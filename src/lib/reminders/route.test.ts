@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { engineFlagArgs } from "./personal";
 import { mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 import { inventoryReminders } from "./inventory-block";
+import { fuelMonthReminders } from "./fuel-month-block";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -447,5 +448,25 @@ describe("engineFlagArgs — одни аргументы движка для к�
 
   it("кладовщик на подписке «только чтение»", () => {
     expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false, false]);
+  });
+});
+
+describe("строка про незакрытые месяцы топлива — всем, у кого «Топливо: запись» (спек § 6)", () => {
+  const line = fuelMonthReminders(
+    { months: [{ month: "2026-09", closed: false, hasBothInvoices: true, deadline: null, hasData: true }], reconcile: true },
+    "2026-10-20",
+  );
+
+  it("обычный сотрудник с правом записи видит строку, хотя ответственный за топливо — другой", () => {
+    // Движок считает строку только для того, кто может закрыть месяц
+    // (`mayReceiveFuelAuditReminder`), — маршрут по ответственному её больше не режет.
+    const out = visibleReminders(line, { responsibilities: resp, viewerMemberId: "m-editor", ownerMemberId: "owner" });
+    expect(out.map((x) => x.category)).toEqual(["fuel_audit"]);
+  });
+
+  it("ответственный и владелец видят её по-прежнему", () => {
+    for (const viewer of ["m-fuel", "owner"]) {
+      expect(visibleReminders(line, { responsibilities: resp, viewerMemberId: viewer, ownerMemberId: "owner" })).toHaveLength(1);
+    }
   });
 });

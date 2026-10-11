@@ -3,7 +3,8 @@
 // ОДНА строка на всю фирму (и в «Все локации» тоже): топливо лежит в голове компании, и
 // считать «по строке на месяц» — значит шуметь. Окно — три последних завершённых месяца
 // от начала аудита; N по всей истории не считаем (слишком дорого для опроса раз в минуту).
-// Видит её только тот, кто может закрыть месяц: «Топливо: запись» (+ подписка не «только чтение»).
+// Видит её каждый, кто может закрыть месяц: «Топливо: запись» (+ подписка не «только чтение»),
+// а не только ответственный за топливо (`viewerAddressed`).
 //
 // Чтения идут под клиентом зрителя (RLS), по голове компании, без `select("*")`.
 // «Сегодня» — день в поясе фирмы (`todayIn`), а не UTC. Не прочитали — молчим: строка по
@@ -94,7 +95,8 @@ async function readFuelBellInput(
     supabase.from("fuel_audit_settings").select("audit_start_month, reconcile_invoices").eq("organization_id", head).maybeSingle(),
     readAll<Pick<FuelAuditMonthEvent, "id" | "month" | "kind" | "half" | "vehicle_id" | "created_at">>((a, b) =>
       supabase.from("fuel_audit_month_events").select("id, month, kind, half, vehicle_id, created_at")
-        .eq("organization_id", head).gte("month", from).lte("month", `${newest}-01`)
+        // Строке нужно одно: закрыт ли месяц сейчас. Пометки машин и половин не читаем.
+        .eq("organization_id", head).in("kind", ["closed", "reopened"]).gte("month", from).lte("month", `${newest}-01`)
         .order("created_at").order("id").range(a, b)),
     // Дата счёта живёт на документе-счёте (fuel_statements.invoice_date), к итогу — через слагаемые (176).
     readAll<InvoiceRow>((a, b) =>
@@ -164,9 +166,16 @@ export function buildBellInput(p: {
  * Один прогон на компанию за запрос: в «Все локации» движок идёт по каждому депо, а читать
  * журнал и счета головы шесть раз подряд незачем (React cache — по примитивам).
  */
-export const loadFuelBellInputCached = cache(async (companyId: string, today: string): Promise<FuelBellInput | null> =>
-  // Топливо лежит в голове компании (230): приводим вход к голове явно (для головы — она сама).
-  loadFuelBellInput(await createClient(), await fuelHeadOf(companyId), today));
+export const loadFuelBellInputCached = cache(async (companyId: string, today: string): Promise<FuelBellInput | null> => {
+  try {
+    // Топливо лежит в голове компании (230): приводим вход к голове явно (для головы — она сама).
+    // Клиент сессии и поиск головы — ВНУТРИ try: их сбой тоже «молчим», а не упавшая лента.
+    return await loadFuelBellInput(await createClient(), await fuelHeadOf(companyId), today);
+  } catch (e) {
+    console.error("[reminders] месяцы топлива не прочитаны", e instanceof Error ? e.message : e);
+    return null;
+  }
+});
 
 /** Строка ленты: одна на компанию, ведёт на экран аудита. */
 export function fuelMonthReminders(input: FuelBellInput | null, today: string): Reminder[] {
@@ -188,5 +197,9 @@ export function fuelMonthReminders(input: FuelBellInput | null, today: string): 
     // Обычная строка — для сведения (её можно скрыть крестиком); за 7 дней до конца срока
     // возражения она становится делом: крестика нет, строка в разделе «Требует решения».
     actionRequired: line.tone === "warn",
+    // Строку видит КАЖДЫЙ, у кого «Топливо: запись» (спек § 6), а не только назначенный
+    // ответственный за топливо или владелец: движок считает её лишь для того, кто может
+    // закрыть месяц (`mayReceiveFuelAuditReminder`), — маршрут по ответственному не нужен.
+    viewerAddressed: true,
   }];
 }
