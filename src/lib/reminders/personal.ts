@@ -11,6 +11,7 @@ import {
   type Reminder,
   type RoutingMember,
 } from "./query";
+import { mayReceiveFuelAuditReminder } from "./fuel-month-block";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { assembleReminders } from "./assemble";
 import { pendingCompanyLinkReminders } from "./company-link-query";
@@ -56,14 +57,16 @@ export function viewerCanWrite(session: ReminderViewer): boolean {
  *    отпуска для него не считаем (декабрь–март);
  *  — подписка только для чтения: строки «Инвентаря» объясняют «после оплаты»;
  *  — «Инвентарь»: без права на раздел его чтения не делаются вовсе;
- *  — «Рабочее время»: без права `worktime` (и у платформы) чтение не делается.
+ *  — «Рабочее время»: без права `worktime` (и у платформы) чтение не делается;
+ *  — «Топливо: месяцы аудита»: без «Топливо: запись» (и у платформы) чтение не делается.
  */
-export function engineFlagArgs(session: ReminderViewer): [boolean, boolean, boolean, boolean] {
+export function engineFlagArgs(session: ReminderViewer): [boolean, boolean, boolean, boolean, boolean] {
   return [
     mayReceiveVacationReminder(session),
     viewerCanWrite(session),
     mayReceiveInventoryReminder(session),
     mayReceiveWorktimeReminder(session),
+    mayReceiveFuelAuditReminder(session),
   ];
 }
 

@@ -28,6 +28,7 @@ import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { countIsStale, inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
+import { fuelMonthReminders, loadFuelBellInput } from "@/lib/reminders/fuel-month-block";
 import { retentionStatus } from "@/lib/worktime/retention";
 import { quantityHiddenFor } from "@/lib/inventory/register";
 import { belowMinimum } from "@/lib/inventory/logic";
@@ -76,13 +77,19 @@ export type ReminderCategory =
   | "vacation"
   | "inventory"
   | "worktime"
+  | "fuel_audit"
   | "company_link";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими
  * подстановками в `params` — «… und {count} weitere»).
  */
-export type ReminderParam = string | number | { key: string; params?: Record<string, string | number> };
+export type ReminderParam =
+  | string
+  | number
+  | { key: string; params?: Record<string, string | number> }
+  // Месяц «YYYY-MM» — название месяца на языке зрителя (reminderTitle/reminderDetail).
+  | { month: string };
 
 export type Reminder = {
   key: string;
@@ -234,6 +241,8 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Срок хранения учёта рабочего времени (§ 7.5) — кадровое дело; читает строку
   // только тот, у кого есть право `worktime` (READ_GATED_REMINDERS ниже).
   worktime: "hr",
+  // Незакрытый месяц аудита топлива (260) — ответственный за топливо, если может закрыть.
+  fuel_audit: "fuel",
 };
 
 /**
@@ -315,6 +324,8 @@ const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>>
   // с просмотром строку не закроет — она уходит владельцу. «Пересчёт открыт дольше
   // 7 дней» сюда не попадает: её движок уже отдал руководителю (`viewerAddressed`).
   inventory: ["inventory"],
+  // Месяц аудита закрывает только «Топливо: запись»; с просмотром строка — шум, она уходит владельцу.
+  fuel_audit: ["fuel"],
 };
 
 /**
@@ -485,6 +496,8 @@ function early<T>(p: PromiseLike<T>): Promise<T> {
 // (mayReceiveInventoryReminder). false — их два чтения не делаются вовсе.
 // `includeWorktime` — получит ли зритель строку про срок хранения учёта рабочего
 // времени (mayReceiveWorktimeReminder). false — одно чтение `worktime_days` не делается.
+// `includeFuelAudit` — получит ли зритель строку про незакрытые месяцы аудита топлива
+// (mayReceiveFuelAuditReminder). false (по умолчанию) — её чтения не делаются.
 // Все флаги зрителя собирает `viewerEngineFlags` (personal.ts): оба места
 // вызова (колокольчик и «Внимание») берут их оттуда, иначе cache() не склеит.
 // Примитивы, а не объекты: cache() сравнивает аргументы по ссылке.
@@ -497,6 +510,7 @@ export const getReminders = cache(
     canWrite: boolean = true,
     includeInventory: boolean = true,
     includeWorktime: boolean = true,
+    includeFuelAudit: boolean = false,
   ): Promise<Reminder[]> => {
   const supabase = await createClient();
   // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
@@ -858,6 +872,12 @@ export const getReminders = cache(
             error: (ev.error ?? days.error)?.message ?? null,
           };
         }),
+  );
+  // ── Топливо: незакрытые месяцы аудита (260, спек § 6). Одна строка на компанию. ──
+  // Данные топлива лежат в голове компании (`companyId`), в «Все локациях» тоже: активная
+  // локация только выбирает, чьим клиентом читаем. Не прочиталось — молчим (null).
+  const fuelMonthsP = early(
+    includeFuelAudit ? loadFuelBellInput(supabase, companyId, todayLocal) : Promise.resolve(null),
   );
   const warrantyCutoff = addDays(today, 30);
   const warrantyP = early(
@@ -1847,6 +1867,9 @@ export const getReminders = cache(
       alsoUserIds: wtAlso,
     }),
   );
+
+  // 21. Топливо: одна строка про незакрытые месяцы аудита (fuel-month-block.ts).
+  out.push(...fuelMonthReminders(await fuelMonthsP, todayLocal));
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   },

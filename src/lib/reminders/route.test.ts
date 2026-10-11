@@ -441,10 +441,10 @@ describe("engineFlagArgs — одни аргументы движка для к�
   });
 
   it("водитель: ни отпуска, ни «Инвентаря»; запись открыта, пока нет billing", () => {
-    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false, false]);
+    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false, false, false]);
   });
 
   it("кладовщик на подписке «только чтение»", () => {
-    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false]);
+    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false, false]);
   });
 });
