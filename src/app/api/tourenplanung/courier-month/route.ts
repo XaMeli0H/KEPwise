@@ -7,7 +7,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
-import { isMonth, monthBounds } from "@/lib/fleet-usage/calendar";
+import { monthBounds } from "@/lib/fleet-usage/calendar";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { contentDisposition, exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { pdfResponse } from "@/lib/export/pdf-table";
@@ -15,7 +15,7 @@ import { addDays } from "@/lib/tourenplanung/week";
 import { buildCourierMonth } from "@/lib/tourenplanung/courier-month";
 import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import { buildCourierMonthPdf } from "@/lib/tourenplanung/courier-month-pdf";
-import { buildCourierMonthWorkbook, defaultReportMonth, monthTitleDe, whereDe } from "@/lib/tourenplanung/courier-month-file";
+import { buildCourierMonthWorkbook, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "@/lib/tourenplanung/courier-month-file";
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
@@ -24,9 +24,8 @@ export async function GET(req: Request) {
   const org = session.organization;
   const today = todayIn(org.timezone);
   const params = new URL(req.url).searchParams;
-  const monthParam = params.get("month");
-  // Без месяца (или с мусором) — прошлый: отчёт сдают за закрытый месяц.
-  const month = isMonth(monthParam) ? monthParam : defaultReportMonth(today);
+  // Без месяца, с мусором или далеко в будущем — прошлый: отчёт сдают за закрытый месяц.
+  const month = reportMonthOf(params.get("month"), today);
   const format = params.get("format") === "pdf" ? "pdf" : "xlsx";
   const start = await beginReportExport(session, {
     module: "scheduling",
@@ -50,7 +49,7 @@ export async function GET(req: Request) {
     today,
     { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: session.isPlatformAdmin },
   );
-  const sheet = buildCourierMonth(period.days, {
+  const built = buildCourierMonth(period.days, {
     dates,
     workdays: period.workdays,
     today,
@@ -58,6 +57,9 @@ export async function GET(req: Request) {
     external: true,
     where: whereDe,
   });
+  // Платформенный аккаунт: больничные уже вырезаны, и день болезни для расчёта обычный — правило
+  // «заметки отсутствия не идут» к нему не применимо. Заметок в файле провайдера нет вовсе.
+  const sheet = session.isPlatformAdmin ? withoutNotes(built) : built;
 
   const input = {
     title: `Kuriere FLEX · ${monthTitleDe(month)}`,

@@ -5,7 +5,7 @@
 // «за свой счёт», пишется как «abwesend» (спек 2026-10-11-flex-courier-day-plan,
 // § 6.4). Чистая логика и сборка Excel; PDF — в courier-month-pdf.tsx.
 import ExcelJS from "exceljs";
-import { shiftMonth } from "@/lib/fleet-usage/calendar";
+import { isMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
 import { fileDate } from "@/lib/export/file-name";
 import type { CourierState } from "./courier";
 import type { CourierMonth } from "./courier-month";
@@ -41,6 +41,31 @@ export function whereDe(s: CourierState): string {
 /** Отчёт сдают за закрытый месяц: по умолчанию — прошлый. */
 export function defaultReportMonth(today: string): string {
   return shiftMonth(today.slice(0, 7), -1);
+}
+
+/**
+ * Месяц выгрузки из адреса: не месяц или позже следующего за «сегодня» (как на экране,
+ * `resolveMonth`) — прошлый месяц, а не пустой файл за 2099 год.
+ */
+export function reportMonthOf(param: string | null | undefined, today: string): string {
+  return isMonth(param) && param <= shiftMonth(today.slice(0, 7), 1) ? param : defaultReportMonth(today);
+}
+
+/**
+ * Лист без единой заметки: пометки у клеток сняты, текст в `details` пуст, а строки, жившие
+ * только ради заметки (пустой день), уходят вместе с ней. Обязателен для платформенного
+ * аккаунта: его читатель уже без больничных, больничный день для расчёта — обычный, и
+ * правило «заметки дней отсутствия не идут» к нему не применяется; «krank bis Fr» ушёл бы
+ * в файл. Лишнее отрезать дешевле, чем потерять замок: заметок у провайдера нет вовсе.
+ */
+export function withoutNotes(sheet: CourierMonth): CourierMonth {
+  const filled = new Set<string>(); // «имя|дата» клеток, у которых есть что показать без заметки
+  for (const r of sheet.rows) for (const c of r.cells) if (c.kind !== "blank") filled.add(`${r.name}|${c.date}`);
+  return {
+    ...sheet,
+    rows: sheet.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, note: false })) })),
+    details: sheet.details.filter((d) => filled.has(`${d.name}|${d.date}`)).map((d) => ({ ...d, note: "" })),
+  };
 }
 
 const MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];

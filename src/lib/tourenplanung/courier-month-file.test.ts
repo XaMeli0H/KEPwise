@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import type { CourierState } from "./courier";
 import { buildCourierMonth, type CourierMonth } from "./courier-month";
-import { LEGEND_DE, buildCourierMonthWorkbook, defaultReportMonth, monthMatrix, monthTitleDe, whereDe } from "./courier-month-file";
+import { LEGEND_DE, buildCourierMonthWorkbook, defaultReportMonth, monthMatrix, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "./courier-month-file";
 
 const absent = (reason: "vacation" | "unpaid" | "sick" | "other"): CourierState =>
   ({ kind: "absent", absence: { reason } as never });
@@ -140,3 +140,67 @@ describe("Excel-файл", () => {
     expect(text.join("|")).toContain("Stand: 11.10.2026 14:30");
   });
 });
+
+describe("reportMonthOf", () => {
+  it("мусор и далёкое будущее — прошлый месяц; ближайший будущий и прошлое — как есть", () => {
+    const today = "2026-10-11";
+    expect(reportMonthOf(null, today)).toBe("2026-09");
+    expect(reportMonthOf("мусор", today)).toBe("2026-09");
+    expect(reportMonthOf("2099-01", today)).toBe("2026-09");
+    expect(reportMonthOf("2026-12", today)).toBe("2026-09");
+    expect(reportMonthOf("2026-11", today)).toBe("2026-11");
+    expect(reportMonthOf("2026-03", today)).toBe("2026-03");
+  });
+});
+
+describe("withoutNotes", () => {
+  const noted: CourierMonth = {
+    ...sheet,
+    details: [
+      { date: "2026-09-02", name: "Ivanov", where: "Tour 6405 (hilft)", note: "krank bis Fr" },
+      { date: "2026-09-12", name: "Ivanov", where: "", note: "Samstag, ohne Einsatz" },
+    ],
+  };
+  it("ни одной заметки в details и ни одной точки", () => {
+    const out = withoutNotes(noted);
+    expect(out.details.every((d) => d.note === "")).toBe(true);
+    expect(out.rows.flatMap((r) => r.cells).some((c) => c.note)).toBe(false);
+    // Исходный лист не тронут: вызывающий может держать его для экрана.
+    expect(noted.rows[0].cells[1].note).toBe(true);
+  });
+  it("строка details пустого дня с заметкой исчезает, строка дня с назначением остаётся", () => {
+    const out = withoutNotes(noted);
+    expect(out.details.map((d) => d.date)).toEqual(["2026-09-02"]);
+  });
+});
+
+describe("Excel-файл платформенного аккаунта", () => {
+  // Больничный вырезан читателем, день болезни — обычный день с заметкой.
+  const days = [
+    { employee_id: "e1", name: "Ivanov", date: "2026-09-01", is_flex: true, entry: null, shadowed: false, note: "krank bis Fr",
+      state: { kind: "own_depot" } as CourierState },
+    { employee_id: "e1", name: "Ivanov", date: "2026-09-13", is_flex: true, entry: null, shadowed: false, note: "Arzttermin",
+      state: { kind: "unassigned" } as CourierState },
+  ];
+  it("заметка обычного дня не доезжает ни до одной ячейки обоих листов", async () => {
+    const built = buildCourierMonth(days as never, {
+      dates: ["2026-09-01", "2026-09-13"],
+      workdays: new Set(["2026-09-01"]),
+      today: "2026-10-11",
+      trackingFrom: "2026-09-01",
+      external: true,
+      where: whereDe,
+    });
+    // Без снятия заметки расчёт её отдаёт: именно этот шаг и закрывает дыру.
+    expect(built.details.map((d) => d.note)).toContain("krank bis Fr");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildCourierMonthWorkbook({
+      title: "Kuriere FLEX · September 2026", company: "Firma", location: "", stand: "11.10.2026 14:30", sheet: withoutNotes(built),
+    })) as ArrayBuffer);
+    const text: string[] = [];
+    for (const ws of wb.worksheets) ws.eachRow((r) => r.eachCell((c) => text.push(String(c.value ?? ""))));
+    expect(text.join("|")).not.toMatch(/krank|Arzttermin/);
+    expect(wb.getWorksheet("Tage")!.rowCount).toBe(2); // шапка и день с назначением
+  });
+});
+
