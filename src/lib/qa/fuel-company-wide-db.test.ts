@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_AUDIT_SETTINGS } from "@/lib/fuel-audit/audit-settings";
 
 const DIR = "supabase/migrations";
 const files = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort();
@@ -182,15 +183,28 @@ describe("аудит топлива по месяцам: журнал, сним�
     expect(body).not.toMatch(/(new|old)\.(audit_start_month|reconcile_invoices)/);
     expect(body).toContain("new.thresholds_changed_at := clock_timestamp();");
     expect(body).toContain("new.thresholds_changed_at := old.thresholds_changed_at;");
-    expect(body).toContain("case when new.thresholds_changed_at is null then null else clock_timestamp() end");
+    // Присланное значение не читается ни в одной ветке: справа от присваивания его нет.
+    expect(body).not.toMatch(/new\.thresholds_changed_at\s+is\b/);
+    expect(body.match(/new\.thresholds_changed_at/g)?.length).toBe(3);
+    // Вставка сравнивает пороги с умолчаниями схемы (158) — они же умолчания кода.
+    const d = DEFAULT_AUDIT_SETTINGS;
+    const defaults = `row(${d.a1Hours}, ${d.a2TankPercent}, ${d.a3MinLiters}::numeric, time '${d.a6From}', time '${d.a6To}', '{${d.workDays.join(",")}}'::integer[],`
+      + ` ${d.plausibleMin}::numeric, ${d.plausibleMax}::numeric, ${d.normTolerancePercent}, ${d.pMinDays}, ${d.pMinKm},`
+      + ` ${d.kmTolerancePercent}, ${d.groupMinSize}, '${JSON.stringify(d.ruleWeights)}'::jsonb)`;
+    expect(body.replace(/\s+/g, " ")).toContain(defaults);
+    expect(body).toMatch(/then clock_timestamp\(\) else null end;/);
+    // Рабочие дни — множеством: отсортированный массив по обе стороны в обеих ветках.
+    expect(body).toContain("v_new_days integer[] := (select array_agg(d order by d) from unnest(new.work_days) as d);");
+    expect(body).toContain("v_old_days := (select array_agg(d order by d) from unnest(old.work_days) as d);");
+    expect(body.match(/v_new_days,/g)?.length).toBe(2);
+    expect(body.match(/v_old_days,/g)?.length).toBe(1);
     // Ни роли, ни JWT триггер не спрашивает: прямой PATCH и служебный ключ идут тем же путём.
     expect(body).not.toMatch(/service_role|request\.jwt|auth\.uid|now\(\)/);
     expect(sql).toMatch(/create trigger fuel_audit_settings_stamp_thresholds before insert or update on public\.fuel_audit_settings/i);
     expect(sql).toMatch(/revoke all on function public\.fuel_audit_settings_stamp_thresholds\(\) from public, anon, authenticated/i);
-    // Приложение отметку при правке не шлёт: единственная запись колонки — признак первого сохранения.
+    // Приложение колонку не шлёт никогда — ни при правке, ни при первом сохранении.
     const action = readFileSync("src/lib/actions/fuel-audit.ts", "utf8");
-    expect(action.match(/thresholds_changed_at:/g)?.length).toBe(1);
-    expect(action).toContain("const firstSaveDiffers = !before && thresholdsChanged(null, parsed.row);");
+    expect(action).not.toMatch(/thresholds_changed_at\s*:/);
   });
 
   it("код verdict_returned — только у «открыт снова»", () => {
@@ -200,6 +214,8 @@ describe("аудит топлива по месяцам: журнал, сним�
 
   it("системное «открыт снова» пишет только служебный ключ, под блокировкой месяца", () => {
     const body = lastDefinition("fuel_month_reopen") ?? "";
+    // Коды человека системному событию запрещены тем же отказом, что и пустой код.
+    expect(body).toMatch(/or btrim\(p_code\) in \('manual', 'verdict_returned'\) then\s+raise exception 'bad_request'/);
     expect(body).toMatch(/security definer/i);
     expect(body).toContain("pg_advisory_xact_lock(hashtextextended('fuel_month:' || p_org::text || ':' || p_month::text, 0))");
     expect(body).toMatch(/kind in \('closed',\s*'reopened'\)/);

@@ -22,7 +22,9 @@
 --      `verdict_returned`). Системное «открыт снова» пишет одна функция
 --      `fuel_month_reopen` — служебным ключом, под блокировкой месяца: два параллельных
 --      пересчёта не дают два `reopened` подряд. Если аккаунт человека удалят, `actor_id`
---      гаснет (иначе журнал не давал бы удалить аккаунт — DSGVO); такое событие отличается от
+--      гаснет (иначе журнал не давал бы удалить аккаунт — DSGVO), а имя остаётся: код при
+--      записи кладёт его в `details.actor_name` (журнал живёт 10 лет, человек может уйти из
+--      команды раньше). Такое событие отличается от
 --      системного по `reason_code`: у системных он не `manual` и не `verdict_returned`.
 --   4. `fuel_audit_settings`: `audit_start_month` (первое число месяца, с которого ведётся
 --      аудит) и `reconcile_invoices` («счета сверяем», по умолчанию да). Фирмам, у которых уже
@@ -32,12 +34,13 @@
 --      последний раз меняли ПОРОГИ ПРАВИЛ (`updated_at` двигает любое сохранение формы). Месяц,
 --      закрытый раньше этой отметки, рядовой пересчёт не трогает (решение 11). Пусто — пороги
 --      не меняли. Отметку ставит БАЗА — триггер `fuel_audit_settings_stamp_thresholds`, для
---      всех ролей, включая служебный ключ: при правке он сам сравнивает четырнадцать колонок
---      порогов со старой строкой, и присланное значение не читается вовсе. Иначе прямой PATCH
+--      всех ролей, включая служебный ключ; присланное значение не читается вовсе — ни при
+--      правке, ни при вставке. Правка: четырнадцать колонок порогов сравниваются со старой
+--      строкой. Вставка: те же колонки сравниваются с умолчаниями схемы (158) — первая строка
+--      с порогами не по умолчанию получает отметку, с умолчаниями — нет. Иначе прямой запрос
 --      через PostgREST менял бы пороги без отметки (заморозка закрытых месяцев его не
---      заметила бы) или подделывал отметку. При вставке сравнивать не с чем: непустое
---      значение — признак «первое сохранение отличается от умолчаний» (его шлёт
---      `saveAuditSettings`), время всё равно ставит база.
+--      заметила бы) или подделывал отметку. Рабочие дни сравниваются как множество
+--      (отсортированный массив), как в коде. Приложение колонку не шлёт никогда.
 --   5. Статус находки — переход в ДВА шага (§ 3.6): миграцию применяют в облаке раньше, чем
 --      выкладывают код. Здесь `check` расширен до шести значений (старые `checked`,
 --      `explained` и новые `ok`, `wrong_vehicle`, `violation`), статусы в данных НЕ трогаются — старый
@@ -81,8 +84,12 @@
 --      Статус месяца вычисляется: закрытый месяц с хвостами показывается «открыт снова»
 --      (§ 3.4, строка 3). Готовность к закрытию проверяет действие `closeMonth`.
 --   г) Новая колонка-порог в `fuel_audit_settings` (новое правило аудита) обязана попасть в
---      сравнение триггера `fuel_audit_settings_stamp_thresholds` и в `thresholdsChanged`
+--      ТРИ места: в сравнение со старой строкой (ветка UPDATE триггера
+--      `fuel_audit_settings_stamp_thresholds`), в сравнение с умолчаниями (ветка INSERT — и
+--      колонка, и её литерал по умолчанию) и в `thresholdsChanged`
 --      (`src/lib/fuel-audit/audit-settings.ts`) — иначе её смена не заморозит закрытые месяцы.
+--      Сменилось умолчание порога в схеме — литерал в ветке INSERT меняется вместе с ним
+--      (и `DEFAULT_AUDIT_SETTINGS` в коде).
 --
 -- Модуль доступа: 'fuel'. Повторный прогон безопасен (if not exists / drop … if exists).
 begin;
@@ -201,7 +208,11 @@ as $fn$
 declare
   v_last text;
 begin
-  if p_org is null or p_month is null or coalesce(btrim(p_code), '') = '' then
+  -- Коды человека (`manual`, `verdict_returned`) системному событию запрещены: по коду
+  -- причины журнал отличает «открыла система» от «открыл человек, чей аккаунт удалён»
+  -- (у обоих actor_id пуст).
+  if p_org is null or p_month is null or coalesce(btrim(p_code), '') = ''
+     or btrim(p_code) in ('manual', 'verdict_returned') then
     raise exception 'bad_request' using errcode = '22023';
   end if;
   -- Блокировка до конца транзакции: второй пересчёт того же месяца ждёт здесь и после
@@ -241,25 +252,39 @@ alter table public.fuel_audit_settings
   add constraint fuel_audit_settings_start_month check (
     audit_start_month is null or extract(day from audit_start_month) = 1);
 
--- Отметку смены порогов ведёт база (шапка, решение 4). Правка: отметка двигается, только
--- если изменилась хотя бы одна колонка-порог, иначе остаётся прежней — присланное значение
--- не читается. Вставка: пусто остаётся пустым, непустое заменяется временем базы.
--- Служебный ключ не исключение. clock_timestamp(), а не now(): с отметкой сравнивается
--- время `closed` из журнала месяца, а оно — clock_timestamp() (триггер выше); now() — начало
--- транзакции, и месяц, закрытый в той же транзакции раньше правки порогов, считался бы
--- закрытым ПОСЛЕ неё.
+-- Отметку смены порогов ведёт база (шапка, решение 4). Присланное значение не читается ни в
+-- одной ветке. Правка: отметка двигается, только если изменилась хотя бы одна колонка-порог,
+-- иначе остаётся прежней. Вставка: отметка ставится, только если пороги отличаются от
+-- умолчаний схемы (литералы — из 158, они же `DEFAULT_AUDIT_SETTINGS` в коде), иначе пусто.
+-- Служебный ключ не исключение. Рабочие дни — отсортированным массивом: «{6,5,4,3,2,1}» и
+-- «{1,2,3,4,5,6}» для правил одно и то же. clock_timestamp(), а не now(): с отметкой
+-- сравнивается время `closed` из журнала месяца, а оно — clock_timestamp() (триггер выше);
+-- now() — начало транзакции, и месяц, закрытый в той же транзакции раньше правки порогов,
+-- считался бы закрытым ПОСЛЕ неё.
 create or replace function public.fuel_audit_settings_stamp_thresholds()
 returns trigger language plpgsql set search_path = public as $fn$
+declare
+  v_new_days integer[] := (select array_agg(d order by d) from unnest(new.work_days) as d);
+  v_old_days integer[];
 begin
   if tg_op = 'INSERT' then
-    new.thresholds_changed_at := case when new.thresholds_changed_at is null then null else clock_timestamp() end;
+    new.thresholds_changed_at := case when
+      row(new.a1_hours, new.a2_tank_percent, new.a3_min_liters, new.a6_from, new.a6_to, v_new_days,
+          new.plausible_min, new.plausible_max, new.norm_tolerance_percent, new.p_min_days, new.p_min_km,
+          new.km_tolerance_percent, new.group_min_size, new.rule_weights)
+      is distinct from
+      row(6, 100, 15::numeric, time '05:00', time '19:00', '{1,2,3,4,5,6}'::integer[],
+          5::numeric, 35::numeric, 15, 7, 200,
+          15, 6, '{"hard":3,"soft":1,"info":0}'::jsonb)
+      then clock_timestamp() else null end;
     return new;
   end if;
-  if row(new.a1_hours, new.a2_tank_percent, new.a3_min_liters, new.a6_from, new.a6_to, new.work_days,
+  v_old_days := (select array_agg(d order by d) from unnest(old.work_days) as d);
+  if row(new.a1_hours, new.a2_tank_percent, new.a3_min_liters, new.a6_from, new.a6_to, v_new_days,
          new.plausible_min, new.plausible_max, new.norm_tolerance_percent, new.p_min_days, new.p_min_km,
          new.km_tolerance_percent, new.group_min_size, new.rule_weights)
      is distinct from
-     row(old.a1_hours, old.a2_tank_percent, old.a3_min_liters, old.a6_from, old.a6_to, old.work_days,
+     row(old.a1_hours, old.a2_tank_percent, old.a3_min_liters, old.a6_from, old.a6_to, v_old_days,
          old.plausible_min, old.plausible_max, old.norm_tolerance_percent, old.p_min_days, old.p_min_km,
          old.km_tolerance_percent, old.group_min_size, old.rule_weights) then
     new.thresholds_changed_at := clock_timestamp();
@@ -605,6 +630,12 @@ commit;
 --   has_function_privilege('authenticated', 'public.fuel_audit_settings_stamp_thresholds()', 'EXECUTE') as thresholds_fn_for_user, -- false
 --   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_month_events'::regclass
 --      and conname = 'fuel_audit_month_events_verdict_returned') as verdict_returned_check,     -- 1
+--   (select count(*) from public.fuel_audit_settings where thresholds_changed_at is not null) as stamped_on_apply, -- 0 при первом применении
+--   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_settings'::regclass
+--      and conname = 'fuel_audit_settings_start_month') as start_month_check,                  -- 1
+--   to_regclass('public.fuel_audit_month_events_org_month_idx') is not null as journal_index,   -- true
+--   has_function_privilege('service_role', 'public.fuel_month_odometer_tail(uuid[],uuid[])', 'EXECUTE') as odometer_tail_for_service, -- true
+--   has_function_privilege('authenticated', 'public.fuel_audit_month_events_stamp()', 'EXECUTE') as events_stamp_for_user, -- false
 --   (select count(*) from public.fuel_audit_findings
 --     where status <> 'open' and decided_details is null) as verdicts_without_snapshot,           -- 0
 --   (select pg_get_function_identity_arguments('public.fuel_month_reopen'::regproc)) as reopen_args, -- p_org uuid, p_month date, p_code text, p_details jsonb

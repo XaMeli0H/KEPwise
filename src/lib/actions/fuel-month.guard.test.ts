@@ -88,6 +88,11 @@ describe("fuel-month: гарды", () => {
     expect(journal).toContain("const orgId = fuelOrgId(session)");
     expect(journal).toContain("organization_id: orgId");
     expect(journal).toContain("actor_id: session.userId");
+    // Имя автора — снимком в событие, из профиля сессии, поверх ключей события.
+    expect(journal).toContain("session.profile?.full_name");
+    expect(journal).toContain("details: { ...(e.details ?? {}), ...(actorName ? { actor_name: actorName } : {}) },");
+    const loader = read("src/lib/fuel-audit/month-server.ts");
+    expect(loader).toContain("closed?.details?.actor_name");
     // Время события ставит база, человек его не присылает.
     expect(journal).not.toContain("created_at:");
     // Отказ без строк не выдаётся за успех.

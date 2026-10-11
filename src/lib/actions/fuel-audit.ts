@@ -20,7 +20,7 @@ import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
-import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput, thresholdsChanged } from "@/lib/fuel-audit/audit-settings";
+import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput } from "@/lib/fuel-audit/audit-settings";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
@@ -373,16 +373,10 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
 
   // Отметку смены порогов (`thresholds_changed_at`, от неё считается заморозка закрытых
   // месяцев) ставит БАЗА — триггер 260 `fuel_audit_settings_stamp_thresholds`: при правке он
-  // сам сравнивает пороги правил со старой строкой и присланное значение не читает вовсе.
-  // Отсюда уходит одно: при ПЕРВОМ сохранении, когда сравнивать базе не с чем, — признак
-  // «пороги отличаются от умолчаний» (любое непустое значение; время триггер ставит своё).
-  // При правке существующей строки колонки в запросе нет.
-  const firstSaveDiffers = !before && thresholdsChanged(null, parsed.row);
+  // сравнивает пороги правил со старой строкой, при первой вставке — с умолчаниями схемы.
+  // Отсюда колонка не уходит никогда, а присланное значение триггер всё равно не читает.
   const { data, error } = await supabase.from("fuel_audit_settings")
-    .upsert(
-      { organization_id: orgId, ...parsed.row, ...(firstSaveDiffers ? { thresholds_changed_at: new Date().toISOString() } : {}) },
-      { onConflict: "organization_id" },
-    )
+    .upsert({ organization_id: orgId, ...parsed.row }, { onConflict: "organization_id" })
     .select("id");
   if (error) {
     console.error("[fuel-audit] settings save:", error.message);

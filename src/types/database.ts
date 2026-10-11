@@ -1011,6 +1011,12 @@ export interface FuelAuditMonthEvent {
   reason_code: string;
   /** Текст человека; у системных событий пуст — причина собирается на экране из кода и `details`. */
   reason: string;
+  /**
+   * Числа и подписи события. У любого события, записанного человеком, — `actor_name?: string`:
+   * имя автора на момент записи (переживает уход из команды и удаление аккаунта). Остальные
+   * ключи — по виду: `plate` (vehicle_*), `net_diff` либо `no_invoice` (half_accepted),
+   * `excluded` / `no_consumption` / `accepted_halves` (closed), числа причины (reopened).
+   */
   details: Record<string, unknown>;
   /** null — событие записала система (или аккаунт автора удалён: тогда `reason_code` ручной). */
   actor_id: string | null;
