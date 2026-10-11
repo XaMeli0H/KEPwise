@@ -24,7 +24,9 @@
 --     новые в одной транзакции. Security invoker — права держит RLS таблицы;
 --   • при переводе сотрудника в другую локацию записи едут с ним, как отпуска
 --     и учёт рабочего времени (§ 5.3): move_employee_to_location — версия 232
---     целиком плюс три вставки, все помечены «245» (перечень — у функции);
+--     целиком плюс вставки, все помечены «245» (перечень — у функции). Едет
+--     история; будущие назначения при переводе отменяются — новая локация
+--     планирует человека заново;
 --   • «учёт ведётся с …» локации не должен сдвигаться из-за переезда: строки
 --     переведённого курьера приезжают со всей его историей, и первый день его
 --     старой локации стал бы началом учёта новой — весь её прошлый месяц
@@ -33,10 +35,11 @@
 --     ключу), дальше он не меняется: переезд его не трогает, триггер «только
 --     отмена» держит его наравне с остальными колонками, а удаление локации
 --     обнуляет (FK on delete set null, как у place_org_id). Начало учёта
---     локации — самая ранняя строка, у которой origin_org_id равен ей самой
---     (живая или снятая); приехавшие с человеком строки в счёт не идут. Индекс
---     под это не нужен: строк одной локации мало, и organization_id уже
---     проиндексирован;
+--     локации — самая ранняя ЖИВАЯ строка, у которой origin_org_id равен ей
+--     самой; приехавшие с человеком строки в счёт не идут, снятые тоже (запись,
+--     по ошибке поставленная на прошлый месяц и убранная, иначе навсегда
+--     зажигала бы тот месяц «не заполнено»). Индекс под это не нужен: строк
+--     одной локации мало, и organization_id уже проиндексирован;
 --   • право проверяется ДО чтения чужих таблиц: триггер вставки — security
 --     definer и читает employees / tours / organizations мимо RLS, поэтому
 --     первым делом спрашивает право «изменять», а все дальнейшие отказы звучат
@@ -51,8 +54,12 @@
 --     остались бы открыты: в сессии поддержки current_user_can_edit_module для
 --     него истинна. Форма отказа — как у больничных (116): not
 --     is_platform_admin() перед условием политики. Переезд сотрудника
---     (move_employee_to_location) под запрет не попадает: это действие админа
---     компании, строки он меняет от имени владельца функции.
+--     (move_employee_to_location) под запрет не попадает: строки он меняет от
+--     имени владельца функции. Обычно это действие админа компании, но
+--     company_admin_or_raise пускает и провайдера с открытой сессией
+--     поддержки — тогда отмену будущих назначений (см. функцию) делает он, и
+--     в removed_by стоит его uid. Строки при этом не теряются: они остаются в
+--     таблице снятыми, а счёт уходит в журнал обеих локаций.
 -- Модуль доступа: 'scheduling'.
 --
 -- Проверка после применения (облако):
@@ -76,7 +83,7 @@
 --    has_function_privilege('anon',
 --      'public.set_courier_days(uuid,uuid,date[],text,uuid,uuid,text,text)', 'EXECUTE') as rpc_anon,    -- false
 --    pg_get_functiondef('public.move_employee_to_location(uuid,uuid)'::regprocedure)
---      like '%courier_day_entries%' as move_ext;                                                        -- true
+--      like '%courier_help_removed%' as move_ext;                                                       -- true
 begin;
 set local lock_timeout = '5s';
 
@@ -219,7 +226,36 @@ create trigger courier_day_entries_only_remove
 --     worktime_assert_employee, 232): переезд держит его строку for update,
 --     так что вставка либо успевает до переезда и уезжает вместе с остальными
 --     строками, либо ждёт и получает отказ — строка не остаётся в локации, где
---     человека уже нет.
+--     человека уже нет;
+--   • повтор того, что на этом дне уже стояло, ссылки заново не сверяет. Правка
+--     заметки — это «снять и поставить ту же строку с другим текстом», а у
+--     курьера, переведённого из другой локации, прошлые дни законно несут
+--     чужие ссылки: тур старого депо, «своё депо» = старая локация, «другое
+--     место» = нынешняя. Сверка с ТЕКУЩЕЙ локацией такую строку не пропустила
+--     бы (тур чужой) или молча переписала бы (место стало бы «своим депо») —
+--     заметку прошлого дня нельзя было бы поправить, не потеряв или не исказив
+--     сам день. Повтор — это те же вид, тур, место и подпись, что у снятой
+--     строки того же курьера на тот же день в той же локации, причём снятой
+--     либо в этой же транзакции (замена через set_courier_days), либо на
+--     прошедшем дне (вернуть снятое по ошибке). Будущий день со старой ссылкой
+--     так не воскресить: помощь на туре, уехавшем с водителем, переезд отменил
+--     не затем, чтобы её вернули кнопкой. Граница эта временная — когда день
+--     пройдёт, вернуть снятую строку снова можно, как любую историю; это
+--     только свои данные и только то, что на дне уже стояло. Новых
+--     возможностей повтор не даёт: право и сотрудник проверены выше, а
+--     поставить можно лишь то, что было видно тому же человеку;
+--   • origin_org_id — где день записан ВПЕРВЫЕ: на прошедшем дне новая строка
+--     наследует его от самой ранней строки этого курьера на этот день (живой
+--     или снятой, сколько бы времени ни прошло). Иначе правка заметки или вида
+--     на сентябрьском дне переведённого курьера — одним сохранением или в два
+--     шага, «убрать» и «поставить» — сделала бы строку «записанной в новой
+--     локации», и начало учёта новой локации уехало бы в сентябрь: весь её
+--     месяц загорелся бы «не заполнено». Сегодня и вперёд наследования нет:
+--     день, который новая локация планирует сама, — её запись, даже если
+--     переезд снял на нём старую;
+--   • «прошедший день» в обоих правилах — по UTC. Для поясов от UTC и восточнее
+--     (других в списке приложения нет) он наступает не раньше местного, так
+--     что сегодняшний день локации прошедшим не считается.
 create or replace function public.courier_day_entries_before_insert()
 returns trigger
 language plpgsql
@@ -229,6 +265,7 @@ as $$
 declare
   v_company uuid;
   v_place_company uuid;
+  v_origin uuid;
 begin
   if auth.uid() is not null
      and (public.is_platform_admin()
@@ -253,6 +290,37 @@ begin
    for share;
   if not found then
     raise exception 'courier_day_entries: bad reference' using errcode = '42501';
+  end if;
+
+  -- Прошедший день числится там, где записан впервые (см. выше).
+  if new.plan_date < (now() at time zone 'UTC')::date then
+    select o.origin_org_id into v_origin
+      from public.courier_day_entries o
+     where o.organization_id = new.organization_id
+       and o.employee_id = new.employee_id
+       and o.plan_date = new.plan_date
+     order by o.created_at, o.id
+     limit 1;
+    if found then
+      new.origin_org_id := v_origin;
+    end if;
+  end if;
+
+  -- Повтор снятой строки этого дня (см. выше): ссылки уже были приняты — либо
+  -- этим же триггером, либо приехали с человеком при переводе.
+  if new.kind in ('tour_help', 'own_depot', 'other_place') and exists (
+    select 1 from public.courier_day_entries o
+     where o.organization_id = new.organization_id
+       and o.employee_id = new.employee_id
+       and o.plan_date = new.plan_date
+       and o.removed_at is not null
+       and (o.removed_at = now() or new.plan_date < (now() at time zone 'UTC')::date)
+       and o.kind = new.kind
+       and o.tour_id is not distinct from new.tour_id
+       and o.place_org_id is not distinct from new.place_org_id
+       and o.label = new.label
+  ) then
+    return new;
   end if;
 
   -- Тур — только у «помогает на туре», и только своей локации.
@@ -428,8 +496,9 @@ revoke all on function public.set_courier_days(uuid, uuid, date[], text, uuid, u
 grant execute on function public.set_courier_days(uuid, uuid, date[], text, uuid, uuid, text, text) to authenticated;
 
 -- Перевод сотрудника в другую локацию (спек § 5.3). Версия 232 целиком;
--- отличий от её тела ровно три (три вставки, ни одной изменённой или убранной
--- строки), каждое помечено «245»:
+-- отличий от её тела ровно шесть — все вставки, каждая помечена «245»; ни одной
+-- убранной строки 232, а изменена одна: последний прежний ключ ответа получил
+-- запятую, потому что за ним теперь идут новые:
 --   1. в начале — блокировка курьера тем же ключом, что у set_courier_days:
 --      замена дней и переезд идут по очереди, а не вперемешку;
 --   2. дни курьера едут с ним — сразу за учётом рабочего времени, под тем же
@@ -442,11 +511,21 @@ grant execute on function public.set_courier_days(uuid, uuid, date[], text, uuid
 --      локации на сегодня и вперёд: тур уехал с ним, и живая строка другого
 --      курьера указывала бы на тур чужой локации. Прошедшие дни остаются
 --      историей — номер тура хранит снимок label. Так же функция отменяет его
---      замены на чужих турах в tour_plan_entries.
+--      замены на чужих турах в tour_plan_entries;
+--   4. три переменные в declare: «сегодня» старой локации и два счётчика;
+--   5. сразу за переездом строк — отмена ЕГО СОБСТВЕННЫХ назначений на сегодня
+--      и вперёд (помощь на туре, своё депо, другое место): «своё депо» на
+--      следующую неделю в новой локации читалось бы как помощь старому депо,
+--      которой никто не назначал. Свободный день (frei) и заметка без
+--      назначения остаются: они про человека, а не про место. Прошлое едет
+--      нетронутым — это история, она и нужна в листе;
+--   6. два новых ключа в ответе: courier_days_removed (п. 5) и
+--      courier_help_removed (п. 3). Приложение кладёт ответ в audit_log обеих
+--      локаций целиком — без счёта отмена чужих дней не оставила бы следа.
 -- В листе новой локации видна вся его история: прежние «своё депо» читаются как
 -- другое место (place_org_id строки не равен текущей локации), помощь на туре
--- старой локации — по снимку номера в label. Сигнатура, ответ (ключи jsonb) и
--- права функции прежние.
+-- старой локации — по снимку номера в label. Сигнатура и права функции
+-- прежние; в ответе прежние ключи на месте, два добавлены.
 CREATE OR REPLACE FUNCTION public.move_employee_to_location(p_employee uuid, p_target uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -464,6 +543,10 @@ declare
   v_plan_removed integer := 0;
   v_complaints integer := 0;
   v_tour_taken text;
+  -- 245: «сегодня» старой локации и счёт отменённых дней курьеров.
+  v_today date;
+  v_days_removed integer := 0;
+  v_help_removed integer := 0;
 begin
   -- 245: тот же ключ, что у set_courier_days, — замена дней ждёт переезда и наоборот.
   perform pg_advisory_xact_lock(hashtextextended('courier_day:' || p_employee::text, 0));
@@ -529,6 +612,23 @@ begin
   update public.courier_day_entries set organization_id = p_target
    where employee_id = p_employee and organization_id <> p_target;
   perform set_config('kepwise.move', 'off', true);
+  -- 245: его будущие назначения не переезжают — новая локация планирует заново.
+  -- День — по поясу старой локации; frei и заметка без назначения остаются.
+  -- Пояс с опечаткой (колонка без check) не должен ронять весь переезд.
+  begin
+    v_today := (now() at time zone coalesce(
+          (select o.timezone from public.organizations o where o.id = v_source), 'Europe/Berlin'))::date;
+  exception when others then
+    v_today := (now() at time zone 'Europe/Berlin')::date;
+  end;
+  with own as (
+    update public.courier_day_entries
+       set removed_at = now(), removed_by = auth.uid()
+     where employee_id = p_employee and removed_at is null
+       and kind in ('tour_help', 'own_depot', 'other_place')
+       and plan_date >= v_today
+    returning 1
+  ) select count(*) into v_days_removed from own;
   with cm as (
     update public.complaints set organization_id = p_target
      where driver_id = p_employee and organization_id <> p_target
@@ -572,13 +672,15 @@ begin
   ) select count(*) into v_plan_removed from r;
   -- 245: чужая «помощь на туре» в старой локации на его турах — тур уехал с ним.
   -- Отменяем сегодня и вперёд (день — по поясу старой локации), прошлое остаётся.
-  update public.courier_day_entries
-     set removed_at = now(), removed_by = auth.uid()
-   where kind = 'tour_help' and removed_at is null
-     and employee_id <> p_employee and organization_id = v_source
-     and tour_id in (select id from public.tours where assigned_employee_id = p_employee)
-     and plan_date >= (now() at time zone coalesce(
-           (select o.timezone from public.organizations o where o.id = v_source), 'Europe/Berlin'))::date;
+  with helpers as (
+    update public.courier_day_entries
+       set removed_at = now(), removed_by = auth.uid()
+     where kind = 'tour_help' and removed_at is null
+       and employee_id <> p_employee and organization_id = v_source
+       and tour_id in (select id from public.tours where assigned_employee_id = p_employee)
+       and plan_date >= v_today
+    returning 1
+  ) select count(*) into v_help_removed from helpers;
   perform set_config('kepwise.move', 'off', true);
 
   return jsonb_build_object(
@@ -590,7 +692,11 @@ begin
     'vehicles_unassigned', v_vehicles,
     'cards_released', v_cards,
     'plan_entries_removed', v_plan_removed,
-    'complaints_moved', v_complaints
+    'complaints_moved', v_complaints,
+    -- 245: сколько будущих дней курьеров отменил переезд — его собственных и
+    -- чужой помощи на его турах.
+    'courier_days_removed', v_days_removed,
+    'courier_help_removed', v_help_removed
   );
 end;
 $function$;
