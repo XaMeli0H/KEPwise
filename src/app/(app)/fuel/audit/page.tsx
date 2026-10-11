@@ -22,6 +22,7 @@ import { monthLabel, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-t
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
+import { buttonClasses } from "@/components/ui/button";
 
 type OpenFinding = { period_from: string | null; details: Record<string, unknown> };
 
@@ -143,7 +144,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           {canEdit ? (
             <Link
               href="/fuel/transactions/import"
-              className="inline-flex min-h-11 items-center rounded-xl bg-accent px-4 font-medium text-accent-foreground"
+              className={buttonClasses("primary")}
             >
               {t(locale, "fuelListEmptyUpload")}
             </Link>
@@ -173,7 +174,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
       {more && (
         <Link
           href={`/fuel/audit?before=${more}`}
-          className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-card text-sm font-medium"
+          className={buttonClasses("secondary", "w-full")}
         >
           {t(locale, "fuelListEarlier")}
         </Link>

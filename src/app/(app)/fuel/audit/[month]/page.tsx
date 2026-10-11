@@ -398,7 +398,7 @@ export default async function FuelAuditMonthPage({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           {/* «Назад» к списку месяцев — стрелка оболочки: своей ссылки рядом с ней не ставим. */}
-          <h1 className="text-xl font-semibold capitalize">{monthLabel(month, locale)}</h1>
+          <h1 className="page-title capitalize">{monthLabel(month, locale)}</h1>
         </div>
         <AuditMenu locale={locale} canEdit={canEdit} />
       </div>
@@ -422,7 +422,7 @@ export default async function FuelAuditMonthPage({
             aria-label={tFormat(locale, "fuelMonthProgress", { done: String(done), total: String(total) })}
             className="h-2 overflow-hidden rounded-full bg-muted"
           >
-            <div className={`h-full rounded-full ${summary.left === 0 ? "bg-success" : "bg-accent"}`} style={{ width: `${percent}%` }} />
+            <div className={`h-full rounded-full ${summary.left === 0 ? "bg-success-vivid" : "bg-accent"}`} style={{ width: `${percent}%` }} />
           </div>
         )}
         {counted && total > 0 && (
