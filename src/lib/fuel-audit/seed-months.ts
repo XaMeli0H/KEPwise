@@ -44,6 +44,24 @@ export const PILOT_MONTH_PLAN: readonly { back: number; plan: SeedMonthPlan }[] 
   { back: 1, plan: "waiting_invoice" },
 ];
 
+/**
+ * Принятое расхождение первой половины месяца «в работе»: `net_diff` снимка в событии
+ * `half_accepted` — наши строки минус счёт. Счёт сида больше строк на 2,10 €, значит −2,10.
+ * Одно число на счёт и на снимок: разойдутся на цент — принятие «погаснет» (`monthSummary`).
+ */
+export const ACCEPTED_HALF_DIFF = -2.1;
+
+/**
+ * Люди сида для прогона топлива (спек § 7): основной прогон идёт под обычным сотрудником.
+ *   • сотрудник ДЕПО с «Топливо: запись», который не состоит в головной фирме, — данные топлива
+ *     лежат в голове, и на нём видно, что депо считает то же самое;
+ *   • человек только с просмотром в фирме без единой выписки — пустые состояния без кнопок.
+ */
+export const FUEL_PEOPLE: readonly { email: string; name: string; org: string; depot: boolean; fuel: "edit" | "view" }[] = [
+  { email: "dora@kepwise.local", name: "Dora Depot", org: "Depot Süd", depot: true, fuel: "edit" },
+  { email: "vera@kepwise.local", name: "Vera View", org: "Demo Nord", depot: false, fuel: "view" },
+];
+
 /** Месяц начала аудита в сиде пилота: первый «закрытый». Всё раньше — «до начала аудита». */
 export function pilotAuditStart(today: string): MonthKey {
   return addMonths(currentMonth(today), -6);

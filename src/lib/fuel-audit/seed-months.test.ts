@@ -4,7 +4,7 @@
 // как их собирают строки сида (scripts/seed-fuel-months.ts), и прогнаны через настоящие правила.
 import { describe, expect, it } from "vitest";
 import {
-  PILOT_MONTH_PLAN, addMonths, currentMonth, demoMonthPlan, lastFinishedMonth, pilotAuditStart, pilotMonths,
+  ACCEPTED_HALF_DIFF, FUEL_PEOPLE, PILOT_MONTH_PLAN, addMonths, currentMonth, demoMonthPlan, lastFinishedMonth, pilotAuditStart, pilotMonths,
   weekdayWithin, type SeedMonthPlan,
 } from "./seed-months";
 import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
@@ -113,8 +113,14 @@ function seededInput(plan: SeedMonthPlan): MonthInput {
     case "empty": return { ...base, month: "2026-07", txCount: 0, vehicles: [], halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2, { hasInvoice: false, matches: false, netDiff: null })] };
     case "in_work": return {
       ...base, month: "2026-08",
-      halves: [half(1), half(2, { matches: false, netDiff: 6.4 })],
-      findings: [finding("A2", "hard"), finding("A3", "soft")],
+      // Первая половина расходится и принята (снимок — то же число), вторая — нет.
+      halves: [half(1, { matches: false, netDiff: ACCEPTED_HALF_DIFF, accepted: true }), half(2, { matches: false, netDiff: -6.4 })],
+      events: [
+        ev("half_accepted", { half: 1, reason: "Servicegebühr", details: { net_diff: ACCEPTED_HALF_DIFF } }),
+        ev("vehicle_excluded", { vehicle_id: "v1", reason: "Leasingrückgabe" }),
+      ],
+      // Третья находка решена «не та машина» — в счёт не идёт.
+      findings: [finding("A2", "hard"), finding("A3", "soft"), finding("A3", "soft", { status: "wrong_vehicle", status_by: "u" })],
     };
     case "waiting_invoice": return {
       ...base, month: "2026-09",
@@ -154,6 +160,26 @@ describe("раскладка сида даёт ожидаемый статус �
     expect(s.step1).toBe(1);
     expect(s.step4).toBe(2);
     expect(s.left).toBe(3);
+  });
+
+  it("«в работе» несёт все пометки месяца, и они действуют", () => {
+    const input = seededInput("in_work");
+    const s = monthSummary(input);
+    // Принятая половина из счётчика ушла, непринятая осталась; машина вне аудита шаг 3 не трогает.
+    expect(s.step1).toBe(1);
+    expect(s.step3).toBe(0);
+    expect(input.findings.filter((f) => f.status === "wrong_vehicle")).toHaveLength(1);
+    // Снимок на цент другой — принятие гаснет: число в счёте и в событии обязано быть одним.
+    const lapsed = { ...input, halves: [half(1, { matches: false, netDiff: ACCEPTED_HALF_DIFF - 0.01 }), input.halves[1]] as [HalfState, HalfState] };
+    expect(monthSummary(lapsed).step1).toBe(2);
+  });
+
+  it("люди прогона: сотрудник депо с записью вне головной фирмы и просмотр в фирме без выписок", () => {
+    const depot = FUEL_PEOPLE.filter((p) => p.depot);
+    expect(depot).toHaveLength(1);
+    expect(depot[0]).toMatchObject({ org: "Depot Süd", fuel: "edit" });
+    expect(FUEL_PEOPLE.find((p) => !p.depot)).toMatchObject({ org: "Demo Nord", fuel: "view" });
+    expect(new Set(FUEL_PEOPLE.map((p) => p.email)).size).toBe(FUEL_PEOPLE.length);
   });
 
   it("чистые месяцы закрыть можно: осталось 0", () => {
