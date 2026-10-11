@@ -216,7 +216,6 @@ export type AuditSettingsInput = {
   pMinKm?: number | string;
   kmTolerancePercent?: number | string;
   groupMinSize?: number | string;
-  ruleWeights?: { hard?: number | string; soft?: number | string; info?: number | string };
   /** «ГГГГ-ММ» из поля месяца; пусто — аудит с начала данных (§ 3.2). */
   auditStartMonth?: string | null;
   /** false — фирма без счетов Hoyer, шаг «Счета» не показывается. */
@@ -264,14 +263,14 @@ function daysField(value: unknown, fallback: number[]): number[] | null {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
-type SettingsRow = Record<string, number | string | boolean | null | number[] | { hard: number; soft: number; info: number }>;
+type SettingsRow = Record<string, number | string | boolean | null | number[]>;
 
 /**
  * Вход формы → строка таблицы, либо код ошибки ПО КОНКРЕТНОМУ ПОЛЮ.
  *
  * Те же границы стоят в CHECK-ограничениях 158 (`fuel_audit_settings_sane`,
  * `fuel_audit_settings_work_days`), и это не дубль ради симметрии: нарушение доедет от базы
- * кодом 23514, а `tError` покажет «Ошибка» — человек не узнает, какое из четырнадцати полей
+ * кодом 23514, а `tError` покажет «Ошибка» — человек не узнает, какое из тринадцати полей
  * он испортил, и будет править наугад.
  */
 // Не экспортируется намеренно: из файла с "use server" наружу можно отдавать только
@@ -316,13 +315,6 @@ function buildAuditSettingsRow(input: AuditSettingsInput, currentMonth: string):
   const groupMinSize = intField(i.groupMinSize, d.groupMinSize, 6, 1000);
   if (groupMinSize === null) return { error: "auditErrGroupSize" };
 
-  const w = i.ruleWeights && typeof i.ruleWeights === "object" ? i.ruleWeights : {};
-  // Вес, в отличие от порога, законно равен нулю: info в рейтинг не идёт.
-  const hard = decField(w.hard, d.ruleWeights.hard, 0);
-  const soft = decField(w.soft, d.ruleWeights.soft, 0);
-  const info = decField(w.info, d.ruleWeights.info, 0);
-  if (hard === null || soft === null || info === null) return { error: "auditErrWeights" };
-
   // Эти два ключа НЕ пишем, если их нет во входе: вызывающий, который про них не знает,
   // не должен молча обнулить сохранённые начало аудита и «счета сверяем».
   const startMonth = "auditStartMonth" in i ? parseStartMonthInput(i.auditStartMonth, currentMonth) : null;
@@ -343,7 +335,8 @@ function buildAuditSettingsRow(input: AuditSettingsInput, currentMonth: string):
       p_min_km: pMinKm,
       km_tolerance_percent: kmTolerancePercent,
       group_min_size: groupMinSize,
-      rule_weights: { hard, soft, info },
+      // `rule_weights` не пишем: поля в форме нет (рейтинг убран), колонка держит умолчание
+      // схемы у новой строки и прежнее значение у существующей.
       ...(startMonth ? { audit_start_month: startMonth.value } : {}),
       ...(typeof i.reconcileInvoices === "boolean" ? { reconcile_invoices: i.reconcileInvoices } : {}),
     },

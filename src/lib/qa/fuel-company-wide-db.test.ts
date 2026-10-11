@@ -180,16 +180,18 @@ describe("аудит топлива по месяцам: журнал, сним�
   it("отметку смены порогов ставит база: присланное значение не читается, служебный ключ не исключение", () => {
     const body = lastDefinition("fuel_audit_settings_stamp_thresholds") ?? "";
     expect(body).toMatch(/set search_path = public/);
-    // Все четырнадцать колонок-порогов — по обе стороны сравнения (те же, что в thresholdsChanged).
+    // Все тринадцать колонок-порогов — по обе стороны сравнения (те же, что в thresholdsChanged).
     for (const column of [
       "a1_hours", "a2_tank_percent", "a3_min_liters", "a6_from", "a6_to", "work_days", "plausible_min", "plausible_max",
-      "norm_tolerance_percent", "p_min_days", "p_min_km", "km_tolerance_percent", "group_min_size", "rule_weights",
+      "norm_tolerance_percent", "p_min_days", "p_min_km", "km_tolerance_percent", "group_min_size",
     ]) {
       expect(body, column).toContain(`new.${column}`);
       expect(body, column).toContain(`old.${column}`);
     }
-    // Месяц начала и «счета сверяем» отметку не двигают.
+    // Месяц начала и «счета сверяем» отметку не двигают. Вес в рейтинге — тоже: рейтинга на
+    // экране нет, и правка веса не должна замораживать закрытые месяцы.
     expect(body).not.toMatch(/(new|old)\.(audit_start_month|reconcile_invoices)/);
+    expect(body).not.toContain("rule_weights");
     expect(body).toContain("new.thresholds_changed_at := clock_timestamp();");
     expect(body).toContain("new.thresholds_changed_at := old.thresholds_changed_at;");
     // Присланное значение не читается ни в одной ветке: справа от присваивания его нет.
@@ -199,7 +201,7 @@ describe("аудит топлива по месяцам: журнал, сним�
     const d = DEFAULT_AUDIT_SETTINGS;
     const defaults = `row(${d.a1Hours}, ${d.a2TankPercent}, ${d.a3MinLiters}::numeric, time '${d.a6From}', time '${d.a6To}', '{${d.workDays.join(",")}}'::integer[],`
       + ` ${d.plausibleMin}::numeric, ${d.plausibleMax}::numeric, ${d.normTolerancePercent}, ${d.pMinDays}, ${d.pMinKm},`
-      + ` ${d.kmTolerancePercent}, ${d.groupMinSize}, '${JSON.stringify(d.ruleWeights)}'::jsonb)`;
+      + ` ${d.kmTolerancePercent}, ${d.groupMinSize})`;
     expect(body.replace(/\s+/g, " ")).toContain(defaults);
     expect(body).toMatch(/then clock_timestamp\(\) else null end;/);
     // Рабочие дни — множеством: отсортированный массив по обе стороны в обеих ветках.
@@ -214,6 +216,11 @@ describe("аудит топлива по месяцам: журнал, сним�
     // Приложение колонку не шлёт никогда — ни при правке, ни при первом сохранении.
     const action = readFileSync("src/lib/actions/fuel-audit.ts", "utf8");
     expect(action).not.toMatch(/thresholds_changed_at\s*:/);
+  });
+
+  it("details журнала — всегда объект: массив или скаляр база не примет", () => {
+    expect(sql).toMatch(/constraint fuel_audit_month_events_details_object check \(jsonb_typeof\(details\) = 'object'\)/i);
+    expect(sql).toMatch(/drop constraint if exists fuel_audit_month_events_details_object/i);
   });
 
   it("код verdict_returned — только у «открыт снова»", () => {

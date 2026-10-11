@@ -4,7 +4,7 @@
 //
 // ПОЧЕМУ ОШИБКА СТОИТ У ПОЛЯ. Действие возвращает код по КОНКРЕТНОМУ полю
 // (`auditErrCorridor`, `auditErrWindow`…), и общий «Ошибка» вверху формы заставил бы
-// человека править четырнадцать порогов наугад. Неизвестный код — единственный случай,
+// человека править тринадцать порогов наугад. Неизвестный код — единственный случай,
 // когда сообщение общее.
 //
 // РАБОЧЕЕ ОКНО НОЧНЫМ НЕ БЫВАЕТ: база требует `a6_from < a6_to` (158), то есть окно
@@ -41,7 +41,6 @@ const ERROR_FIELD: Record<string, string> = {
   auditErrMinInterval: "minInterval",
   auditErrKmTolerance: "kmTolerance",
   auditErrGroupSize: "groupSize",
-  auditErrWeights: "weights",
   auditErrStartMonth: "startMonth",
 };
 
@@ -71,9 +70,6 @@ type FormState = {
   pMinKm: string;
   kmTolerance: string;
   groupSize: string;
-  weightHard: string;
-  weightSoft: string;
-  weightInfo: string;
   startMonth: string;
   reconcileInvoices: boolean;
 };
@@ -93,9 +89,6 @@ function toForm(s: AuditSettings, locale: string): FormState {
     pMinKm: String(s.pMinKm),
     kmTolerance: String(s.kmTolerancePercent),
     groupSize: String(s.groupMinSize),
-    weightHard: decimalText(s.ruleWeights.hard, locale),
-    weightSoft: decimalText(s.ruleWeights.soft, locale),
-    weightInfo: decimalText(s.ruleWeights.info, locale),
     startMonth: s.auditStartMonth ?? "",
     reconcileInvoices: s.reconcileInvoices,
   };
@@ -116,7 +109,6 @@ function toInput(f: FormState): AuditSettingsInput {
     pMinKm: f.pMinKm,
     kmTolerancePercent: f.kmTolerance,
     groupMinSize: f.groupSize,
-    ruleWeights: { hard: f.weightHard, soft: f.weightSoft, info: f.weightInfo },
     auditStartMonth: f.startMonth,
     reconcileInvoices: f.reconcileInvoices,
   };
@@ -330,39 +322,6 @@ export function AuditSettingsForm({ settings }: { settings: AuditSettings }) {
         {numberField("pMinKm", "minInterval", "auditFieldMinKm", d.pMinKm)}
         {numberField("kmTolerance", "kmTolerance", "auditFieldKmTolerance", d.kmTolerancePercent)}
         {numberField("groupSize", "groupSize", "auditFieldGroupSize", d.groupMinSize)}
-      </div>
-
-      <div>
-        <Label>{t("auditFieldWeights")}</Label>
-        <div className="grid grid-cols-3 gap-2">
-          <Input
-            inputMode="decimal"
-            value={form.weightHard}
-            onChange={(e) => set("weightHard", e.target.value)}
-            aria-label={t("auditSeverityHard")}
-            className="tabular-nums"
-            required
-          />
-          <Input
-            inputMode="decimal"
-            value={form.weightSoft}
-            onChange={(e) => set("weightSoft", e.target.value)}
-            aria-label={t("auditSeveritySoft")}
-            className="tabular-nums"
-            required
-          />
-          <Input
-            inputMode="decimal"
-            value={form.weightInfo}
-            onChange={(e) => set("weightInfo", e.target.value)}
-            aria-label={t("auditSeverityInfo")}
-            className="tabular-nums"
-            required
-          />
-        </div>
-        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldWeightsHint")}</p>
-        {defaultHint(`${d.ruleWeights.hard} · ${d.ruleWeights.soft} · ${d.ruleWeights.info}`)}
-        {fieldError("weights")}
       </div>
 
       <div>

@@ -37,8 +37,9 @@
 --      закрытый раньше этой отметки, рядовой пересчёт не трогает (решение 11). Пусто — пороги
 --      не меняли. Отметку ставит БАЗА — триггер `fuel_audit_settings_stamp_thresholds`, для
 --      всех ролей, включая служебный ключ; присланное значение не читается вовсе — ни при
---      правке, ни при вставке. Правка: четырнадцать колонок порогов сравниваются со старой
---      строкой. Вставка: те же колонки сравниваются с умолчаниями схемы (158) — первая строка
+--      правке, ни при вставке. Правка: тринадцать колонок порогов сравниваются со старой
+--      строкой (`rule_weights` среди них НЕТ: рейтинга на экране больше нет, вес на находки
+--      не влияет, и его правка не должна замораживать закрытые месяцы; колонка остаётся). Вставка: те же колонки сравниваются с умолчаниями схемы (158) — первая строка
 --      с порогами не по умолчанию получает отметку, с умолчаниями — нет. Иначе прямой запрос
 --      через PostgREST менял бы пороги без отметки (заморозка закрытых месяцев его не
 --      заметила бы) или подделывал отметку. Рабочие дни сравниваются как множество
@@ -72,6 +73,10 @@
 --      машину; каждую машину обслуживает индекс (organization_id, vehicle_id, recorded_at)
 --      из 157. Только служебный ключ: загрузчик зовёт её после гарда права на топливо, а
 --      границу (локации компании) передаёт сам, из `organizations` по голове.
+--  11. `details` журнала — всегда ОБЪЕКТ (`fuel_audit_month_events_details_object`). Экран и
+--      триггер имени читают его по ключам (`actor_name`, `plate`, `net_diff`…); массив или
+--      скаляр, присланный прямым запросом, прошёл бы `not null` и молча дал бы событие без
+--      имени и без чисел причины — в журнале, который потом нельзя исправить.
 --
 -- На заметку следующим миграциям и коду:
 --   а) Шаг 2 (перевод `checked`, `explained` → `ok`) меняет статус, а страж при смене статуса
@@ -146,6 +151,10 @@ alter table public.fuel_audit_month_events drop constraint if exists fuel_audit_
 alter table public.fuel_audit_month_events
   add constraint fuel_audit_month_events_verdict_returned check (
     reason_code <> 'verdict_returned' or kind = 'reopened');
+-- `details` — всегда объект (шапка, решение 11). Отдельным alter по той же причине.
+alter table public.fuel_audit_month_events drop constraint if exists fuel_audit_month_events_details_object;
+alter table public.fuel_audit_month_events
+  add constraint fuel_audit_month_events_details_object check (jsonb_typeof(details) = 'object');
 -- Журнал месяца по порядку: статус месяца — последнее из closed/reopened, пометки — последнее
 -- событие своей пары.
 create index if not exists fuel_audit_month_events_org_month_idx
@@ -290,22 +299,22 @@ begin
     new.thresholds_changed_at := case when
       row(new.a1_hours, new.a2_tank_percent, new.a3_min_liters, new.a6_from, new.a6_to, v_new_days,
           new.plausible_min, new.plausible_max, new.norm_tolerance_percent, new.p_min_days, new.p_min_km,
-          new.km_tolerance_percent, new.group_min_size, new.rule_weights)
+          new.km_tolerance_percent, new.group_min_size)
       is distinct from
       row(6, 100, 15::numeric, time '05:00', time '19:00', '{1,2,3,4,5,6}'::integer[],
           5::numeric, 35::numeric, 15, 7, 200,
-          15, 6, '{"hard":3,"soft":1,"info":0}'::jsonb)
+          15, 6)
       then clock_timestamp() else null end;
     return new;
   end if;
   v_old_days := (select array_agg(d order by d) from unnest(old.work_days) as d);
   if row(new.a1_hours, new.a2_tank_percent, new.a3_min_liters, new.a6_from, new.a6_to, v_new_days,
          new.plausible_min, new.plausible_max, new.norm_tolerance_percent, new.p_min_days, new.p_min_km,
-         new.km_tolerance_percent, new.group_min_size, new.rule_weights)
+         new.km_tolerance_percent, new.group_min_size)
      is distinct from
      row(old.a1_hours, old.a2_tank_percent, old.a3_min_liters, old.a6_from, old.a6_to, v_old_days,
          old.plausible_min, old.plausible_max, old.norm_tolerance_percent, old.p_min_days, old.p_min_km,
-         old.km_tolerance_percent, old.group_min_size, old.rule_weights) then
+         old.km_tolerance_percent, old.group_min_size) then
     new.thresholds_changed_at := clock_timestamp();
   else
     new.thresholds_changed_at := old.thresholds_changed_at;
@@ -649,6 +658,10 @@ commit;
 --   has_function_privilege('authenticated', 'public.fuel_audit_settings_stamp_thresholds()', 'EXECUTE') as thresholds_fn_for_user, -- false
 --   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_month_events'::regclass
 --      and conname = 'fuel_audit_month_events_verdict_returned') as verdict_returned_check,     -- 1
+--   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_month_events'::regclass
+--      and conname = 'fuel_audit_month_events_details_object') as details_object_check,         -- 1
+--   (select prosrc not like '%rule_weights%' from pg_proc
+--     where proname = 'fuel_audit_settings_stamp_thresholds') as weights_not_a_threshold,       -- true
 --   (select count(*) from public.fuel_audit_settings where thresholds_changed_at is not null) as stamped_on_apply, -- 0 при первом применении
 --   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_settings'::regclass
 --      and conname = 'fuel_audit_settings_start_month') as start_month_check,                  -- 1

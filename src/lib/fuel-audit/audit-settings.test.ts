@@ -26,22 +26,19 @@ describe("DEFAULT_AUDIT_SETTINGS", () => {
       // Шесть: на 4–5 машинах граница выброса по Тьюки совпадает с самой прожорливой,
       // и порог «4» означал бы молча выключенное сравнение с группой.
       groupMinSize: 6,
-      ruleWeights: { hard: 3, soft: 1, info: 0 },
       auditStartMonth: null,
       reconcileInvoices: true,
     });
   });
 
-  it("рабочие дни и веса — копии, а не общий объект", () => {
+  it("рабочие дни — копия, а не общий массив", () => {
     // Умолчания раздаются всем организациям; общий массив означал бы, что
     // правка настроек одной фирмы молча меняет пороги у остальных в том же
     // процессе (один сервер Next держит их все).
     const a = parseAuditSettings(null);
     const b = parseAuditSettings(null);
     a.workDays.push(7);
-    a.ruleWeights.hard = 99;
     expect(b.workDays).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(b.ruleWeights.hard).toBe(3);
     expect(DEFAULT_AUDIT_SETTINGS.workDays).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });
@@ -70,7 +67,6 @@ describe("parseAuditSettings", () => {
       p_min_km: 500,
       km_tolerance_percent: 25,
       group_min_size: 6,
-      rule_weights: { hard: 5, soft: 2, info: 1 },
     });
     expect(s.a1Hours).toBe(8);
     expect(s.a2TankPercent).toBe(110);
@@ -80,7 +76,6 @@ describe("parseAuditSettings", () => {
     expect(s.a6To).toBe("21:00");
     expect(s.workDays).toEqual([1, 2, 3, 4, 5]);
     expect(s.pMinKm).toBe(500);
-    expect(s.ruleWeights).toEqual({ hard: 5, soft: 2, info: 1 });
   });
 
   it("мусор в поле не даёт NaN — берётся умолчание", () => {
@@ -135,14 +130,12 @@ describe("parseAuditSettings", () => {
       a6_from: "25:99",
       a6_to: "",
       work_days: ["понедельник", 9, 0],
-      rule_weights: { hard: "три" },
     });
     expect(s.a6From).toBe("05:00");
     expect(s.a6To).toBe("19:00");
     // Частично испорченный список не чиним по кусочкам: «вторник и суббота» из
     // мусора — это выдумка, а умолчание хотя бы известно человеку.
     expect(s.workDays).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(s.ruleWeights).toEqual({ hard: 3, soft: 1, info: 0 });
   });
 
   it("не строка вообще — умолчания, а не исключение", () => {
@@ -153,9 +146,9 @@ describe("parseAuditSettings", () => {
     expect(parseAuditSettings([])).toEqual(DEFAULT_AUDIT_SETTINGS);
   });
 
-  it("веса правил добираются по одному: задан только hard — soft и info из умолчаний", () => {
-    const s = parseAuditSettings({ rule_weights: { hard: 4, info: 2 } });
-    expect(s.ruleWeights).toEqual({ hard: 4, soft: 1, info: 2 });
+  it("вес в рейтинге (колонка rule_weights) не читается: рейтинга на экране нет", () => {
+    // Колонка в базе осталась, но ни движок, ни экран её не берут — в настройках её нет.
+    expect(parseAuditSettings({ rule_weights: { hard: 9, soft: 9, info: 9 } })).toEqual(DEFAULT_AUDIT_SETTINGS);
   });
 });
 
@@ -213,10 +206,13 @@ describe("thresholdsChanged — менялись ли пороги правил"
     expect(thresholdsChanged(row(), row({ norm_tolerance_percent: 10 }))).toBe(true);
     expect(thresholdsChanged(row(), row({ a3_min_liters: 0 }))).toBe(true);
   });
-  it("окно суток, рабочие дни или вес правила — тоже пороги", () => {
+  it("окно суток и рабочие дни — тоже пороги", () => {
     expect(thresholdsChanged(row(), row({ a6_to: "20:00" }))).toBe(true);
     expect(thresholdsChanged(row(), row({ work_days: [1, 2, 3, 4, 5] }))).toBe(true);
-    expect(thresholdsChanged(row(), row({ rule_weights: { hard: 3, soft: 2, info: 0 } }))).toBe(true);
+  });
+  it("вес в рейтинге порогом НЕ считается: его правка не замораживает закрытые месяцы", () => {
+    expect(thresholdsChanged(row(), row({ rule_weights: { hard: 3, soft: 2, info: 0 } }))).toBe(false);
+    expect(thresholdsChanged(null, row({ rule_weights: { hard: 9, soft: 9, info: 9 } }))).toBe(false);
   });
   it("каждая колонка порога замечается", () => {
     for (const [key, value] of Object.entries({
