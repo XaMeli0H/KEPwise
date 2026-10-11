@@ -1431,9 +1431,9 @@ export default async function EmployeeDetailPage({
               <div className="flex min-w-0 items-center gap-3">
                 {photoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photoUrl} alt={e.full_name} className="size-14 shrink-0 rounded-full object-cover" />
+                  <img src={photoUrl} alt={e.full_name} className="size-24 shrink-0 rounded-full object-cover" />
                 ) : (
-                  <InitialsAvatar name={e.full_name} seed={e.id} size={56} />
+                  <InitialsAvatar name={e.full_name} seed={e.id} size={96} />
                 )}
                 <div className="min-w-0">
                   <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
