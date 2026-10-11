@@ -36,7 +36,10 @@
 --      каскад головы.
 --   4. вью ai.repairs, ai.stock, ai.equipment — заново (прежние редакции: 111 для
 --      ai.repairs, 105 для ai.stock и ai.equipment), с правом select для ai_reader.
---   5. ai.run_query(text, uuid, int) — тело 248; см. «Решения».
+--   5. ai.run_query(text, uuid, int) — тело 248; см. «Решения». ai.qualified_names_ok
+--      (111) НЕ переопределяется: у неё та же слепота к кавычкам (`from"public"."x"` →
+--      `frompublic.x`), но запрос с любой двойной кавычкой до неё теперь не доходит —
+--      run_query отклоняет его раньше. Переопределять её ради недостижимого пути не стал.
 --
 -- Прочитано и оставлено как есть:
 --   • public.transfer_vehicle_to_company (237) — ремонтов не читает, отказы берёт из
@@ -105,15 +108,20 @@
 --     же SQLSTATE и постоянным текстом ('ai_data_error' для класса 22, иначе
 --     'ai_query_failed'); дословно проходят только отказы гейта (42501: not_a_member,
 --     ai_org_not_set, module_forbidden:<модуль из закрытого списка>) и тайм-аут (57014).
---     Запрос человека не вызывает функций схем ai и public вовсе (forbidden_keyword):
---     ai.require_org вписывает в отказ свой аргумент, и вызов из запроса выносил бы
---     закодированное значение чужой строки дословно.
---     Что остаётся — и это шире одного бита. SQLSTATE исходной ошибки сохраняется, а
---     запрос может развести значение строки по разным кодам (22012, 22003, 22P02, 22007,
---     2201B, 42P01, 42704, 54000 …): несколько бит на запрос; сверх того — время ответа и
---     число строк. Коды не схлопнуты намеренно: по подклассу 22 ассистент подсказывает
---     модели, что исправить. Канал убирает только security_barrier на КАЖДОЙ вью ai.* —
---     отдельной миграцией; до неё это осознанный компромисс.
+--     Запрос человека не вызывает функций схем ai и public: ни по имени, ни со схемой, ни
+--     склеив имя в кавычках с соседним токеном — любая двойная кавычка (и доллар) в тексте
+--     запроса сама по себе отказ (раунд 5), а правила границы слова идут по тексту и с
+--     кавычками-как-пробелами. Иначе ai.require_org, вписывающая в отказ свой аргумент,
+--     вынесла бы закодированное значение чужой строки дословно.
+--     Что остаётся — и это шире одного бита. (а) SQLSTATE исходной ошибки сохраняется, и
+--     запрос разводит значение строки по разным кодам (22012, 22003, 22P02, 22007, 2201B,
+--     42P01, 42704, 54000 …) — несколько бит. (б) «Ленивая вью»: `case when <условие на
+--     строку> then exists (select 1 from ai.<вью модуля, которого у вызывающего нет>) end`
+--     поднимает настоящий module_forbidden:<ключ> по условию — около бита на запрос, тот же
+--     класс, что и код ошибки. Сверх того — время ответа и число строк. Коды не схлопнуты
+--     намеренно: по подклассу 22 ассистент подсказывает модели, что исправить. Канал
+--     убирает только security_barrier на КАЖДОЙ вью ai.* — отдельной миграцией; до неё это
+--     осознанный компромисс.
 --   • delete_organization_cascade больше не зависит от порядка системных триггеров
 --     ключей: инвентарь головы без депо уходит явно, как у головы с депо (см. тело).
 --
@@ -923,6 +931,8 @@ declare
   v_state text;
   v_msg text;
   v_exec text;
+  v_words text;
+  v_fn_re text;
   -- 249: помощники слоя ai — в запросе человека их имён с вызовом быть не должно.
   v_helpers constant text[] := array[
     'require_org', 'member_of', 'member_has_module', 'can', 'can_see_employee', 'can_see_vehicle',
@@ -953,6 +963,22 @@ begin
   -- Текст для проверок: без кавычек, иначе `"net".wake()` проходит мимо всего.
   v_probe := replace(v_sql, '"', '');
 
+  -- 249 (раунд 5). Правила ниже с `\m` считают по тексту БЕЗ кавычек, а лексер видит
+  -- `where"require_org"(…)` двумя токенами: склеенное с ключевым словом имя в кавычках
+  -- (`where"require_org"` → `whererequire_org`) теряло границу слова и проходило мимо
+  -- запрета. Двойные кавычки в запросе к вью ai.* не нужны вовсе: все колонки каталога
+  -- (src/lib/assistant/datasets.ts) — строчные snake_case, псевдонимы тоже. Поэтому любая
+  -- двойная кавычка — отказ: это снимает склейку как класс и делает второй проход (v_words)
+  -- вторым слоем, а не единственным. Доллар тоже запрещаем: `$tag$…$tag$` прячет строку от
+  -- фильтра, а `$1` исполнению всё равно не с чем связать.
+  if position('"' in v_sql) > 0 or position('$' in v_sql) > 0 then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+  -- Второй слой: все правила с границей слова — и по v_probe, и по v_words (кавычки →
+  -- пробел). После запрета кавычек выше они совпадают, но страхуют на случай, если запрет
+  -- однажды ослабят.
+  v_words := replace(v_sql, '"', ' ');
+
   if v_probe !~* '^\s*(select|with)\s' then
     raise exception 'not_select' using errcode = '42501';
   end if;
@@ -963,7 +989,8 @@ begin
     raise exception 'too_long' using errcode = '42501';
   end if;
 
-  if v_probe ~* '(set_config|\mset\M|\minto\M|\mcopy\M|\mcall\M|\mdo\M|\mtable\M|\mmerge\M|\mtruncate\M|\mgrant\M|\mrevoke\M|\minsert\M|\mupdate\M|\mdelete\M|\mdrop\M|\malter\M|\mcreate\M|pg_|information_schema|dblink|net\.|http_|\\)' then
+  if v_probe ~* '(set_config|\mset\M|\minto\M|\mcopy\M|\mcall\M|\mdo\M|\mtable\M|\mmerge\M|\mtruncate\M|\mgrant\M|\mrevoke\M|\minsert\M|\mupdate\M|\mdelete\M|\mdrop\M|\malter\M|\mcreate\M|pg_|information_schema|dblink|net\.|http_|\\)'
+     or v_words ~* '(set_config|\mset\M|\minto\M|\mcopy\M|\mcall\M|\mdo\M|\mtable\M|\mmerge\M|\mtruncate\M|\mgrant\M|\mrevoke\M|\minsert\M|\mupdate\M|\mdelete\M|\mdrop\M|\malter\M|\mcreate\M|pg_|information_schema|dblink|net\.|http_|\\)' then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 
@@ -973,7 +1000,8 @@ begin
   -- 239: юникод-экранирование имён и строк (`U&"…"`, `U&'…'`, `UESCAPE`) прячет
   -- от фильтра любое слово; функции, исполняющие SQL из строки, прячут его в
   -- конкатенации; большие объекты читают файлы сервера.
-  if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})' then
+  if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})'
+     or v_words ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})' then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 
@@ -983,28 +1011,31 @@ begin
   -- 'module_forbidden:<значение>', а этот отказ уходит наружу дословно. Вызывать их можно и
   -- без схемы (search_path этой функции — ai, public), и через CTE с именем схемы
   -- (`with public as (…) select public.f()` проходит ai.qualified_names_ok), поэтому
-  -- правил три, все — по тексту без кавычек (v_probe), без учёта регистра и пробелов;
-  -- комментарии и юникод-экранирование отклонены выше:
+  -- правил три, все по тексту без учёта регистра и пробелов и по ОБОИМ текстам (v_probe —
+  -- кавычки вырезаны; v_words — кавычки заменены пробелом), а любая двойная кавычка уже
+  -- отклонена выше; комментарии и юникод-экранирование — тоже:
   --   1) вызов с префиксом ai: `ai . имя (`;
   --   2) имена помощников слоя — списком в v_helpers (его сверяет сторож
   --      src/lib/qa/ai-run-query-escape.test.ts: пересоздание функции их не потеряет);
   --   3) имя ЛЮБОЙ функции схем ai и public по каталогу — новая функция закрыта сразу,
   --      без правки списка. Встроенные функции (count, sum, lower, to_char …) живут в
   --      другой схеме каталога и под правило не попадают.
-  if v_probe ~* '\mai\s*\.\s*[a-z_0-9]+\s*\(' then
+  if v_probe ~* '\mai\s*\.\s*[a-z_0-9]+\s*\(' or v_words ~* '\mai\s*\.\s*[a-z_0-9]+\s*\(' then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
-  if v_probe ~* ('\m(' || array_to_string(v_helpers, '|') || ')\s*\(') then
+  if v_probe ~* ('\m(' || array_to_string(v_helpers, '|') || ')\s*\(')
+     or v_words ~* ('\m(' || array_to_string(v_helpers, '|') || ')\s*\(') then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
-  if exists (
-    select 1
+  -- Имя любой функции схем ai и public — одной альтернацией из каталога (дешевле, чем
+  -- regexp на имя; ~426 имён в один проход вместо 426 проходов), по обоим текстам.
+  v_fn_re := (
+    select '\m(' || string_agg(p.proname, '|') || ')\s*\('
       from pg_catalog.pg_proc p
       join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-     where n.nspname in ('ai', 'public')
-       and p.proname ~ '^[a-z_0-9]+$'
-       and v_probe ~* ('\m' || p.proname || '\s*\(')
-  ) then
+     where n.nspname in ('ai', 'public') and p.proname ~ '^[a-z_0-9]+$'
+  );
+  if v_fn_re is not null and (v_probe ~* v_fn_re or v_words ~* v_fn_re) then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 

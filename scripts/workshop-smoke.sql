@@ -2767,12 +2767,44 @@ begin
   perform smoke.ok('ai_run_query_gate_cannot_carry_data: (e) module_forbidden:maintenance из исполнения — дословно (' || v || ')',
     v = '42501|module_forbidden:maintenance');
 
+  -- (раунд 5) Склейка имени в кавычках с соседним токеном: лексер видит имя как токен,
+  -- а правила границы слова по тексту без кавычек его теряли. Любая двойная кавычка (и
+  -- доллар) — отказ; правила идут и по тексту с кавычками-как-пробелами.
+  foreach t in array array[
+    $q$select 1 as hit from ai.vehicles where"require_org"('x') is null$q$,
+    $q$select 1 as hit from ai.vehicles where"can"('fleet') is null$q$,
+    $q$select 1 as hit from ai.vehicles where"has_active_support_session"(null) is null$q$,
+    $q$select 1 as hit from ai.vehicles where"ts_stat"('select 1') is null$q$,
+    $q$select 1 as hit from ai.vehicles where"ts_rewrite"('x','y','z') is null$q$,
+    $q$select 1 as hit from"public"."employees" limit 1$q$,
+    $q$select 1 as hit from ai.vehicles where"set_config"('x','y',true) is null$q$,
+    $q$select 1 as hit from ai.vehicles where require_org$q$ || chr(9) || $q$('x') is null$q$,
+    $q$select 1 as hit from ai.vehicles where require_org$q$ || chr(10) || $q$('x') is null$q$
+  ] loop
+    v := smoke.ai_state('HN', t);
+    perform smoke.ok('ai_run_query_gate_cannot_carry_data: склейка/кавычка/доллар — отказ: ' || replace(t, chr(10), ' ') || ' → ' || v,
+      v in ('42501|forbidden_keyword', '42501|not_select'));
+  end loop;
+  -- CTE с именем ai сам по себе безвреден (это отношение, не схема): функций он не даёт,
+  -- `select a from ai` отдаёт строки. Но вызов ai.<fn>( через него правило 1 всё равно ловит.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: CTE с именем ai отдаёт строки; ai.require_org( через него — отказ',
+    smoke.ai_state('HN', 'with ai as (select 1 as a) select a from ai') = 'rows:1'
+    and smoke.ai_state('HN', 'with ai as (select 1 as a) select ai.require_org(''x'') as m from ai') = '42501|forbidden_keyword');
+  -- Доллар-квотинг и позиционный параметр — строки с chr(36), иначе $q$ сам бы сломался.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: доллар-квотинг $tag$…$tag$ — forbidden_keyword',
+    smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number = ' || chr(36) || 'tag' || chr(36) || 'x' || chr(36) || 'tag' || chr(36)) = '42501|forbidden_keyword');
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: позиционный параметр ' || chr(36) || '1 — forbidden_keyword',
+    smoke.ai_state('HN', 'select ' || chr(36) || '1 as x from ai.vehicles') = '42501|forbidden_keyword');
+
   -- Встроенные функции под запрет не попали.
   v := smoke.ai_state('HN', $q$select count(*) as n, lower(max(plate_number)) as p, coalesce(sum(current_odometer), 0) as km,
                                       to_char(now(), 'YYYY') as y, string_agg(distinct make, ',') as makes
                                  from ai.vehicles where plate_number like 'WS-SM%'$q$);
   perform smoke.ok('ai_run_query_gate_cannot_carry_data: обычный запрос со встроенными функциями проходит (' || v || ')',
     v = 'rows:1');
+  v := smoke.ai_state('HN', $q$select plate_number as nummer, make, year as baujahr from ai.vehicles where plate_number like 'WS-SM%'$q$);
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: обычный select с псевдонимами без кавычек проходит (' || v || ')',
+    v like 'rows:%' and v <> 'rows:0');
 
   -- Остаток подготовленного оператора от оборванного вызова не мешает следующему.
   execute 'prepare kepwise_ai_probe as select 1';
@@ -2785,11 +2817,10 @@ begin
     and smoke.ai_state('HN', 'execute kepwise_ai_probe') = '42501|not_select'
     and smoke.ai_state('HN', 'deallocate kepwise_ai_probe') = '42501|not_select');
   -- Параметр в тексте запроса.
-  -- Параметр в тексте запроса: разбор его принимает (тип выводится), исполнение без
-  -- значения падает «there is no parameter $1» — наружу код 42P02 и постоянный текст.
-  perform smoke.ok('ai_run_query_gate_cannot_carry_data: `$1` в запросе — 42P02 с постоянным текстом, строк нет',
-    smoke.ai_state('HN', 'select $1 as x from ai.vehicles') = '42P02|ai_query_failed'
-    and smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number = $1') = '42P02|ai_query_failed');
+  -- Параметр в тексте запроса: с раунда 5 любой доллар — forbidden_keyword (см. секцию
+  -- склейки выше), до исполнения.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: ' || chr(36) || '1 в запросе — forbidden_keyword до исполнения',
+    smoke.ai_state('HN', 'select ' || chr(36) || '1 as x from ai.vehicles') = '42501|forbidden_keyword');
 end $$;
 reset role;
 drop view ai.zz_gate_leak, ai.zz_gate_real;
@@ -2808,6 +2839,12 @@ begin
       and not has_table_privilege('authenticated', t, 'select')
       and not has_table_privilege('anon', t, 'select'));
   end loop;
+  perform smoke.ok('schema_249: ни одна функция схем ai и public не названа как встроенная (иначе гейт тихо запретил бы встроенную)',
+    not exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname in ('ai', 'public') and p.proname ~ '^[a-z_0-9]+$'
+         and exists (select 1 from pg_proc b join pg_namespace bn on bn.oid = b.pronamespace
+                      where bn.nspname = 'pg_catalog' and b.proname = p.proname)));
   perform smoke.ok('schema_249: ai.run_query — владелец ai_reader, исполняет authenticated, не anon; флаг ремонтов в списке настроек',
     (select p.proowner::regrole::text = 'ai_reader' and p.prosecdef
             and p.prosrc like '%''kepwise.repair_rpc''%' and p.prosrc like '%query_changed_settings%'

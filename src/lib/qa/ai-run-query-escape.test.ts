@@ -81,6 +81,28 @@ describe("ai.run_query держит фикс 239", () => {
     expect(body).toContain("'ai_query_failed'");
     expect(body).toMatch(/'prepare kepwise_ai_probe as '/);
   });
+  it("любая двойная кавычка или доллар в запросе — отказ, и правила идут по обоим текстам (раунд 5)", () => {
+    // Склейка имени в кавычках с соседним токеном теряла границу слова после снятия кавычек.
+    expect(body).toMatch(/position\('"' in v_sql\)/);
+    expect(body).toMatch(/position\('\$' in v_sql\)/);
+    expect(body).toMatch(/v_words\s*:=\s*replace\(v_sql, '"', ' '\)/);
+    // Второй проход v_words хотя бы у правил границы слова и у каталога функций.
+    expect((body.match(/v_words ~\*/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
+  it("список модулей в функции равен множеству require_org('<ключ>') во вью ai.*", () => {
+    const keys = new Set<string>();
+    for (const f of files) {
+      const sql = readFileSync(join(DIR, f), "utf8").replace(/--[^\n]*/g, "");
+      for (const m of sql.matchAll(/\brequire_org\s*\(\s*'([a-z_]+)'/g)) keys.add(m[1]);
+    }
+    const mArr = body.match(/v_modules\s+constant\s+text\[\]\s*:=\s*array\[([^\]]*)\]/s);
+    expect(mArr, "в функции нет v_modules").toBeTruthy();
+    const listed = new Set([...mArr![1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
+    const missing = [...keys].filter((k) => !listed.has(k)).sort();
+    const extra = [...listed].filter((k) => !keys.has(k)).sort();
+    expect(missing, `ключ require_org есть во вью, но не в v_modules: ${missing.join(", ")}`).toEqual([]);
+    expect(extra, `v_modules шире, чем реально зовут вью: ${extra.join(", ")}`).toEqual([]);
+  });
   it("в списке — каждый флаг kepwise.*, который ставит база", () => {
     const flags = new Set<string>();
     for (const f of files) {
