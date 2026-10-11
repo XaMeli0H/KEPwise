@@ -91,8 +91,9 @@ export type MonthInput = {
   halves: [HalfState, HalfState];
   txCount: number;
   /**
-   * Только находки этого месяца (по `findingMonth`), включая `resolved_gone` и `info`: фильтрует
-   * `monthSummary`, а не загрузчик. «Нет заправок» (`empty`) значит, что находок нет вообще.
+   * Только находки этого месяца, включая `resolved_gone` и `info`: по месяцу их отбирает
+   * вызывающий (загрузчик, по `findingMonth`), `monthSummary` по месяцу не фильтрует.
+   * «Нет заправок» (`empty`) значит, что находок нет вообще.
    */
   findings: readonly {
     id: string; rule: string; severity: FuelAuditSeverity; status: FuelAuditFindingStatus;
