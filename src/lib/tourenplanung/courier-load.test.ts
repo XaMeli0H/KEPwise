@@ -194,9 +194,37 @@ describe("loadCourierPeriod", () => {
       expect(calls.filter((c) => c.table === "organizations")).toHaveLength(1);
     });
 
-    it("сбой чтения локаций — отказ, как у остальных чтений волны", async () => {
-      const { client } = fakeDb({ employees: [emp("anna", { is_flex: true })] }, { organizations: "boom" });
-      await expect(loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null })).rejects.toThrow(/locations.*boom/);
+    it("сбой чтения локаций экран не роняет: период загружен, место подписано снимком, сбой — в логе", async () => {
+      const { client } = fakeDb(
+        {
+          employees: [emp("anna", { is_flex: true })],
+          organizations: orgs,
+          courier_day_entries: [place("e1", "2026-10-12", "loc-2", "Depot Nord"), entry("e2", { plan_date: "2026-10-13", employee_id: "anna", kind: "frei" })],
+        },
+        { organizations: "boom" },
+      );
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const p = await loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null });
+        // Живое имя «Depot Nordstadt» прочитать не удалось — стоит снимок записи.
+        expect(p.days.find((d) => d.date === "2026-10-12")?.state).toEqual({ kind: "other_place", label: "Depot Nord", custom: false });
+        expect(p.days.find((d) => d.date === "2026-10-13")?.state.kind).toBe("frei");
+        expect(p.days).toHaveLength(7);
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(logged.mock.calls[0].join(" ")).toMatch(/courier locations.*boom/);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("а сбой чтения больничных в ту же секунду по-прежнему отказ: мягким стало только чтение имён", async () => {
+      const { client } = fakeDb({ employees: [emp("anna", { is_flex: true })] }, { organizations: "boom", sick_leaves: "down" });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await expect(loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null })).rejects.toThrow(/sick_leaves.*down/);
+      } finally {
+        logged.mockRestore();
+      }
     });
   });
 

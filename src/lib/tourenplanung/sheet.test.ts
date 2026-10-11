@@ -154,6 +154,64 @@ describe("пул «Flex» — недоступный всю неделю в нё
     expect(buildSheet(board, courier).pools.flex.map((f) => f.name)).toEqual(["frei"]);
   });
 
+  // Список людей доски — только водители: FLEX без галочки «водитель» в «Abwesend» по нему
+  // не попадал вовсе, и больной всю неделю курьер не стоял ни в одном пуле.
+  describe("FLEX без галочки «водитель» в «Abwesend»", () => {
+    const helper = (id: string, name = id): BoardEmployee => ({ ...flexEmp(id), full_name: name, is_driver: false });
+
+    it("болеет всю неделю — в «Abwesend» со всеми пятью днями, в «Flex» его нет", () => {
+      const { board, courier } = week({ employees: [helper("helfer")], absences: [sick("helfer", DAYS[0], DAYS[4])] });
+      expect(board.people).toEqual([]);
+      const pools = buildSheet(board, courier).pools;
+      expect(pools.absent).toEqual([{ name: "helfer", reason: "sick", days: [0, 1, 2, 3, 4] }]);
+      expect(pools.flex).toEqual([]);
+    });
+
+    it("болеет пн–вт — в «Abwesend» с этими двумя днями и в «Flex» с оставшимися", () => {
+      const { board, courier } = week({ employees: [helper("helfer")], absences: [sick("helfer", DAYS[0], DAYS[1])] });
+      const pools = buildSheet(board, courier).pools;
+      expect(pools.absent).toEqual([{ name: "helfer", reason: "sick", days: [0, 1] }]);
+      expect(pools.flex).toEqual([{ name: "helfer", free_days: [], open_days: [2, 3, 4] }]);
+    });
+
+    it("причина — как у людей доски: отпуск остаётся отпуском", () => {
+      const absences: BoardLeave[] = [{ employee_id: "helfer", starts_on: DAYS[1], ends_on: DAYS[2], reason: "vacation" }];
+      const { board, courier } = week({ employees: [helper("helfer")], absences });
+      expect(buildSheet(board, courier).pools.absent).toEqual([{ name: "helfer", reason: "vacation", days: [1, 2] }]);
+    });
+
+    it("водитель-FLEX в «Abwesend» не задваивается; порядок — как у доски: сначала FLEX по имени", () => {
+      const driver: BoardEmployee = { ...flexEmp("zed"), is_flex: false };
+      const employees = [flexEmp("mia"), helper("bea"), driver];
+      const absences = [sick("mia", DAYS[0], DAYS[4]), sick("bea", DAYS[0], DAYS[4]), sick("zed", DAYS[0], DAYS[4])];
+      const { board, courier } = week({ employees, absences });
+      const pools = buildSheet(board, courier).pools;
+      expect(pools.absent.map((a) => a.name)).toEqual(["bea", "mia", "zed"]);
+      expect(pools.absent.filter((a) => a.name === "mia")).toHaveLength(1);
+    });
+
+    it("не-FLEX без галочки водителя и ушедший курьер в «Abwesend» не появляются", () => {
+      const office: BoardEmployee = { ...flexEmp("office"), is_flex: false, is_driver: false };
+      const gone: BoardEmployee = { ...helper("gone"), employed_until: "2026-10-09" };
+      const absences = [sick("office", DAYS[0], DAYS[4]), sick("gone", DAYS[0], DAYS[4])];
+      const { board, courier } = week({ employees: [office, gone, flexEmp("kurier")], absences });
+      const pools = buildSheet(board, courier).pools;
+      expect(pools.absent).toEqual([]);
+      expect(pools.flex.map((f) => f.name)).toEqual(["kurier"]);
+    });
+
+    it("дни курьеров приходят только рабочие: праздник внутри больничного у такого человека не перечислен", () => {
+      const { board, courier } = week({ employees: [helper("helfer")], absences: [sick("helfer", DAYS[0], DAYS[4])] });
+      const workdays = new Set(DAYS.filter((d) => d !== DAYS[2]));
+      expect(buildSheet(board, workdayCourierDays(courier, workdays)).pools.absent).toEqual([{ name: "helfer", reason: "sick", days: [0, 1, 3, 4] }]);
+    });
+
+    it("без дней курьеров — как раньше: его нет ни в одном пуле", () => {
+      const { board } = week({ employees: [helper("helfer")], absences: [sick("helfer", DAYS[0], DAYS[4])] });
+      expect(buildSheet(board).pools).toEqual({ absent: [], flex: [], interns: [] });
+    });
+  });
+
   it("(c) болеет пн–ср, чт и пт пусто — в пуле с «offen Do–Fr», дни болезни не перечислены", () => {
     const absences = [sick("kurier", DAYS[0], DAYS[2])];
     const { board, courier } = week({ absences });

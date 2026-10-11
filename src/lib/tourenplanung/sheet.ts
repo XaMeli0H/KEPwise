@@ -90,13 +90,21 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
   const flex: SheetPools["flex"] = [];
   const interns: SheetPools["interns"] = [];
   // Состояние курьера по «сотрудник|дата»; даты вне дней листа сюда не попадут — индекс берётся с доски.
+  // Причина отсутствия — рядом: по ней подписывается «Abwesend» у курьера, которого нет среди людей доски.
   const courierState = new Map<string, CourierDay["state"]["kind"]>();
-  for (const d of courier ?? []) courierState.set(`${d.employee_id}|${d.date}`, d.state.kind);
+  const courierAbsence = new Map<string, Absence["reason"]>();
+  for (const d of courier ?? []) {
+    courierState.set(`${d.employee_id}|${d.date}`, d.state.kind);
+    if (d.state.kind === "absent") courierAbsence.set(`${d.employee_id}|${d.date}`, d.state.absence.reason);
+  }
+  // Сколько первых строк «Abwesend» — люди группы flex: в списке людей доски они идут первыми.
+  let flexAbsent = 0;
   for (const p of board.people) {
     const absentDays = p.cells.map((c, i) => (c.kind === "absent" ? i : -1)).filter((i) => i >= 0);
     if (absentDays.length) {
       const reason = p.cells.find((c) => c.absence)?.absence?.reason ?? "other";
       absent.push({ name: p.employee.full_name, reason, days: absentDays });
+      if (p.group === "flex") flexAbsent++;
     }
     // С днями курьеров пул собирается ниже — по курьерам, а не по людям доски.
     // Недоступный все дни недели в пул не идёт: больной стоит в «Abwesend», а здесь с
@@ -133,6 +141,26 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
     }
     // Локаль задана явно — тот же порядок, что в «Дне» (`dayList`), на любой машине.
     flex.sort((a, b) => a.name.localeCompare(b.name, "de"));
+
+    // «Abwesend» выше собран по людям доски, а в ней только водители. FLEX без галочки «водитель»
+    // туда не попадал: больной всю неделю не стоял ни в «Flex» (недоступен), ни в «Abwesend», а
+    // больной часть недели был в «Flex» с оставшимися днями без слова о том, где остальные.
+    // Его дни отсутствия берём из дней курьеров. Они приходят только рабочие
+    // (`workdayCourierDays`), поэтому праздник внутри отпуска или больничного у такого человека
+    // не перечислен — у людей доски он перечислен; расхождение принято.
+    const onBoard = new Set(board.people.map((p) => p.employee.id));
+    const added: SheetPools["absent"] = [];
+    for (const [id, name] of names) {
+      if (onBoard.has(id)) continue; // уже посчитан по доске — без повторов
+      const days = board.days.map((day, i) => (courierState.get(`${id}|${day}`) === "absent" ? i : -1)).filter((i) => i >= 0);
+      if (!days.length) continue;
+      added.push({ name, reason: courierAbsence.get(`${id}|${board.days[days[0]]}`) ?? "other", days });
+    }
+    if (added.length) {
+      // Порядок — как у доски: группа flex первой, внутри неё по имени (тем же сравнением, что `buildBoard`).
+      const head = [...absent.slice(0, flexAbsent), ...added].sort((a, b) => a.name.localeCompare(b.name));
+      absent.splice(0, flexAbsent, ...head);
+    }
   }
   return { rows, pools: { absent, flex, interns } };
 }

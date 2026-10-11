@@ -87,6 +87,7 @@ export async function loadCourierPeriod(
     // Живые имена локаций своей компании — клиентом вызывающего: RLS отдаёт только те, что ему
     // видны, остальные подписываются снимком. Фильтр по компании обязателен: сервисный читатель
     // выгрузки и платформенный аккаунт RLS не ограничены, без него пришли бы локации всех фирм.
+    // Сбой этого чтения экран не роняет — см. ниже.
     supabase
       .from("organizations")
       .select("id, name, location_name, parent_id")
@@ -94,7 +95,11 @@ export async function loadCourierPeriod(
   ]);
   if (entries.error) throw new Error(`courier entries: ${entries.error.message}`);
   if (tracking.error) throw new Error(`courier tracking: ${tracking.error.message}`);
-  if (places.error) throw new Error(`courier locations: ${places.error.message}`);
+  // Единственное чтение волны, которое не «strict». Остальные обязаны отказывать: от них зависит
+  // вычистка (без больничных больной день стал бы обычным, и его заметка ушла бы в файл). Имена
+  // локаций кормят только подписи, и запасной путь у подписи есть — снимок `label` самой записи.
+  // Ронять из-за них «День», оба листа и обе выгрузки незачем: сбой — в лог, справочник — пустой.
+  if (places.error) console.error(`[tourenplanung] courier locations: ${places.error.message}`);
 
   // Второй замок для платформенного аккаунта: причина «болезнь» не доходит до расчёта вовсе.
   const input: BoardInput = opts.hideSick
@@ -111,7 +116,7 @@ export async function loadCourierPeriod(
   );
   type PlaceRow = { id: string; name: string; location_name: string | null; parent_id: string | null };
   const placeNames = new Map<string, string>();
-  for (const o of (places.data ?? []) as PlaceRow[]) {
+  for (const o of (places.error ? [] : (places.data ?? [])) as PlaceRow[]) {
     const name = liveName(o);
     // Пустое имя подписью не станет — пусть останется снимок.
     if (name) placeNames.set(o.id, name);
