@@ -215,6 +215,8 @@ export async function POST(req: Request) {
             adminBypass,
             userId: session.userId,
             locale,
+            // Доступ к ИИ проверен выше (403); инструментам со служебным чтением он нужен явно.
+            aiAccess: hasAiAccess(session),
             viewer: session,
           });
           if (tu.name === "run_query" && r.ok) {

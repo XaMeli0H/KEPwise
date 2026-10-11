@@ -136,6 +136,17 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "repairErrDoneClosed",
   "repairErrInternal",
   "repairErrStatusHeld",
+  // Аудит топлива по месяцам (11.10): действия месяца и решения у находки возвращают
+  // эти коды в `error` — без списка формы, читающие результат через actionErrorKey,
+  // показали бы общее «Ошибка».
+  "fuelMonthNotReady",
+  "fuelMonthNotClosable",
+  "fuelMonthOpenFirst",
+  "fuelReasonRequired",
+  "fuelHalfNothingToAccept",
+  "odoNotGrowing",
+  "findingVerdictNotAllowed",
+  "findingChangedMeanwhile",
   "error",
 ]);
 

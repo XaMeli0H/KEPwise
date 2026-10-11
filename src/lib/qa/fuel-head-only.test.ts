@@ -31,6 +31,8 @@ const FUEL_DATA = [
   "fuel_stations",
   "fuel_audit_findings",
   "fuel_audit_settings",
+  // Журнал месяцев аудита — тоже в голове (спек аудита по месяцам, § 3.3).
+  "fuel_audit_month_events",
 ];
 const HELPER = /\b(fuelOrgId|fuelHeadOf)\(/;
 const VOCABULARY = ["fuelOrg", "head"];

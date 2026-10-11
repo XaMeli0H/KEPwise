@@ -11,7 +11,6 @@ import type {
   AnalyzeResult,
   VehicleCandidate,
   EmployeeCandidate,
-  FuelCandidate,
   LeaveCandidate,
   DamageCandidate,
 } from "./schema";
@@ -128,21 +127,6 @@ const TOOL: Anthropic.Tool = {
           },
         },
       },
-      fuel: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            vehicle_ref: { type: "string", description: "Plate or fleet number" },
-            period_month: {
-              type: "string",
-              description: "Month YYYY-MM (derive from fill date if daily rows)",
-            },
-            odometer: { type: "number", description: "End-of-month odometer if present" },
-            liters: { type: "number" },
-          },
-        },
-      },
       leaves: {
         type: "array",
         items: {
@@ -180,7 +164,7 @@ const TOOL: Anthropic.Tool = {
         },
       },
     },
-    required: ["confidence", "notes", "vehicles", "employees", "fuel", "leaves", "damages"],
+    required: ["confidence", "notes", "vehicles", "employees", "leaves", "damages"],
   },
 };
 
@@ -189,7 +173,6 @@ function systemPrompt(): string {
 
 - vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), avg_fuel_consumption (L/100km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
 - employees/drivers: full_name, employee_code, phone, email, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref; Personalfragebogen fields when present: address (one cell) or address_street/address_postal_code/address_city, birth_date, birth_name, birth_place, gender (m/w/d), nationality (ISO-2), weekly_hours, probation, probation_months, other_employment, other_employment_marginal.
-- fuel: monthly per-vehicle totals. If the file lists individual fills with dates, aggregate them: one row per vehicle per month, liters = sum of that month's fills, period_month = YYYY-MM. Include odometer only if the file has end-of-month km.
 - leaves: employee_ref, starts_on, ends_on, leave_type (annual/vacation → vacation; unbezahlt/unpaid → unpaid; else other), note (put approver etc. here).
 - damages: body damage records. Map the free-text location to the van sketch catalog — pick the best view and zone_id EXACTLY from:
 ${zoneCatalog()}
@@ -200,6 +183,7 @@ Rules:
 - Normalize: numbers plain (strip units, ',' or '.' decimals), dates to YYYY-MM-DD, months to YYYY-MM, plates uppercased without spaces.
 - Skip header/total/empty rows. Never invent values — omit unknown fields.
 - Mention in notes any columns you could not map (e.g. fuel card, clothing size, cost €).
+- Refuelling data (single fills or monthly litres per vehicle) is NOT imported here: skip those rows and say in notes that fuel comes from the provider statement in the fuel section.
 - Always call report_data.`;
 }
 
@@ -297,13 +281,6 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     other_employment_marginal: bool(r.other_employment_marginal),
   }));
 
-  const fuel: FuelCandidate[] = rows(raw.fuel).map((r) => ({
-    vehicle_ref: ref(r.vehicle_ref),
-    period_month: str(r.period_month)?.slice(0, 7),
-    odometer: num(r.odometer),
-    liters: num(r.liters),
-  }));
-
   const leaves: LeaveCandidate[] = rows(raw.leaves).map((r) => ({
     employee_ref: str(r.employee_ref),
     starts_on: dateStr(r.starts_on),
@@ -338,7 +315,6 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     // Топливные карты приходят только из нашего шаблона (детерминированный
     // разбор); у ИИ-ветки для них нет ни схемы, ни надёжного источника.
     cards: [],
-    fuel,
     leaves,
     damages,
     // «Инвентарь» — тоже только шаблоном (225): номер и вид вещи угадывать нельзя.

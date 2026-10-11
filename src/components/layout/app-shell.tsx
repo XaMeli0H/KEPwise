@@ -176,7 +176,7 @@ export function AppShell({
   }[] = [
     { href: "/employees", label: t("employees"), icon: "users", show: canEmployees, match: ["/employees"] },
     { href: "/fleet", label: t("fleet"), icon: "truck", show: canFleet, match: ["/fleet"] },
-    { href: "/cards", label: t("cardsNav"), icon: "fuel", show: canFuel, match: ["/cards", "/fuel"] },
+    { href: "/fuel/audit", label: t("cardsNav"), icon: "fuel", show: canFuel, match: ["/cards", "/fuel"] },
     { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: canWorkshop, match: ["/workshop", "/maintenance"] },
     { href: "/kepgeo", label: t("kepgeoNav"), icon: "map", show: canKepgeo, match: ["/kepgeo"] },
   ];

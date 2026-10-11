@@ -21,7 +21,9 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remService");
     case "complaint":
       return t(l, "claims");
-    case "fuel":
+    // Прежняя категория "fuel" (аномалия расхода в месячном учёте) убрана вместе с учётом;
+    // подпись «Топливо» теперь у строки про незакрытые месяцы аудита.
+    case "fuel_audit":
       return t(l, "fuel");
     case "task":
       return t(l, "vehicleTasks");

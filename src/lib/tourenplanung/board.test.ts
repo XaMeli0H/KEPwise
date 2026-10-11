@@ -407,7 +407,7 @@ describe("стажёр без водителя на туре (OPS L12)", () => {
   });
 });
 
-describe("счётчик «Стажёры без водителя» ведёт в день (владелец 30.09)", () => {
+describe("счётчик «Стажёры без водителя» ведёт в «Люди» (владелец 30.09; 11.10 — День стал календарным)", () => {
   const c = (date: string, n: number) => ({ date, holes: 0, interns_without: n, flex_open: 0 });
   it("день с максимумом; сегодня — если там столько же; нет стажёров — никуда", () => {
     const counters = [c("2026-09-14", 1), c("2026-09-15", 2), c("2026-09-16", 2)];
@@ -416,11 +416,11 @@ describe("счётчик «Стажёры без водителя» ведёт �
     expect(internsWithoutDay([c("2026-09-14", 0)], "2026-09-14")).toBeNull();
     expect(internsWithoutDay([], "2026-09-14")).toBeNull();
   });
-  it("страница делает счётчик ссылкой в «День», как счётчики дней", async () => {
+  it("страница делает счётчик ссылкой в «Люди»: там стажёр без водителя виден и ставится", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("src/app/(app)/tourenplanung/page.tsx", "utf8");
     const block = page.slice(page.indexOf("internsWithout > 0"), page.indexOf("tpInternsWithoutCount"));
-    expect(block).toMatch(/<Link[\s\S]*href=\{href\(\{ view: "day", date: internsDay \}\)\}/);
+    expect(block).toMatch(/<Link[\s\S]*href=\{href\(\{ view: "people" \}\)\}/);
   });
 });
 

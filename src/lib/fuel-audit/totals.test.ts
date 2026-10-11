@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcile, summarize } from "./totals";
+import { halfMatches, reconcile, summarize } from "./totals";
 
 const row = (o: Partial<Parameters<typeof summarize>[0][number]> = {}) => ({
   liters: 50, product: "diesel" as const, pump_amount_gross: 110, net_amount: 86, price_id: "p", resolution: "resolved" as const, station_id: "s1", voided_at: null,
@@ -113,5 +113,33 @@ describe("суммы по документу", () => {
     expect(t.netAmount).toBeCloseTo(91.94 + 86, 2);
     expect(t.grossPump).toBeCloseTo(109.41 + 110, 2);
     expect(t.docRows).toBe(1);
+  });
+});
+
+describe("halfMatches", () => {
+  it("в допуске 0,50 € на 100 строк — сходится", () => {
+    expect(halfMatches({ count: 100, netAmount: 5000.4, unpriced: 0 }, { net_total: 5000 })).toBe(true);
+  });
+  it("за допуском — не сходится", () => {
+    expect(halfMatches({ count: 100, netAmount: 5000.6, unpriced: 0 }, { net_total: 5000 })).toBe(false);
+  });
+  it("граница допуска включительно", () => {
+    expect(halfMatches({ count: 100, netAmount: 5000.5, unpriced: 0 }, { net_total: 5000 })).toBe(true);
+  });
+  it("минимальный допуск 0,01 € при малом числе строк", () => {
+    expect(halfMatches({ count: 1, netAmount: 50.01, unpriced: 0 }, { net_total: 50 })).toBe(true);
+    expect(halfMatches({ count: 1, netAmount: 50.02, unpriced: 0 }, { net_total: 50 })).toBe(false);
+  });
+  it("допуск не округляется вверх на нечётном числе строк", () => {
+    expect(halfMatches({ count: 3, netAmount: 100.02, unpriced: 0 }, { net_total: 100 })).toBe(false);
+    expect(halfMatches({ count: 3, netAmount: 100.01, unpriced: 0 }, { net_total: 100 })).toBe(true);
+    expect(halfMatches({ count: 7, netAmount: 100.04, unpriced: 0 }, { net_total: 100 })).toBe(false);
+    expect(halfMatches({ count: 7, netAmount: 100.03, unpriced: 0 }, { net_total: 100 })).toBe(true);
+  });
+  it("заправка без цены — не сходится", () => {
+    expect(halfMatches({ count: 1, netAmount: 50, unpriced: 1 }, { net_total: 50 })).toBe(false);
+  });
+  it("счёта нет — не сходится", () => {
+    expect(halfMatches({ count: 1, netAmount: 50, unpriced: 0 }, null)).toBe(false);
   });
 });

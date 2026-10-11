@@ -10,8 +10,6 @@
 // парке при зелёных тестах и исправном экране, и заметили бы это по отсутствию
 // находок через месяц. Умолчание в худшем случае даёт находку не по той границе —
 // это видно и обсуждаемо.
-export type RuleWeights = { hard: number; soft: number; info: number };
-
 export type AuditSettings = {
   /** A1: две заправки одной карты подряд внутри этого числа часов. */
   a1Hours: number;
@@ -27,7 +25,7 @@ export type AuditSettings = {
   /** P: коридор правдоподобия расхода — детектор мусора, а не норма (решение 23). */
   plausibleMin: number;
   plausibleMax: number;
-  /** N: допуск к норме машины, % (решение 23; тот же порог читает «Учёт по машинам», решение 32). */
+  /** N: допуск к норме машины, % (решение 23). */
   normTolerancePercent: number;
   /** P: короткие интервалы не считаем — телематика делает из них шум (решение 33). */
   pMinDays: number;
@@ -36,8 +34,10 @@ export type AuditSettings = {
   kmTolerancePercent: number;
   /** A11 (фаза 5): меньше машин в группе — сравнение с группой не имеет смысла. */
   groupMinSize: number;
-  /** Рейтинг (§ 5.6): вклад одной находки в счёт объекта. */
-  ruleWeights: RuleWeights;
+  /** Первый месяц аудита, «2026-09»; null — с начала данных (§ 3.2). */
+  auditStartMonth: string | null;
+  /** false — фирма без счетов Hoyer: шаг «Счета» месяца не показывается (решение 13). */
+  reconcileInvoices: boolean;
 };
 
 export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
@@ -56,7 +56,8 @@ export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
   // Шесть — наименьшая группа, где сравнение вообще что-то ловит: по Тьюки на 4–5
   // машинах верхний квартиль совпадает с самой прожорливой, и граница ей не по зубам.
   groupMinSize: 6,
-  ruleWeights: { hard: 3, soft: 1, info: 0 },
+  auditStartMonth: null,
+  reconcileInvoices: true,
 };
 
 /** Время из колонки `time` приходит как «05:00:00»; сравнение ведём по «ЧЧ:ММ». */
@@ -86,9 +87,6 @@ function nonNegative(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
-/** Вес правила, как и допуск, законно равен нулю: info в рейтинг не идёт. */
-const weight = nonNegative;
-
 function time(value: unknown, fallback: string): string {
   return typeof value === "string" && TIME_RE.test(value.trim()) ? value.trim().slice(0, 5) : fallback;
 }
@@ -106,19 +104,25 @@ function workDays(value: unknown, fallback: number[]): number[] {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
+/** Колонка date («2026-09-01») → «2026-09»; не дата или не месяц → null. */
+function startMonth(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])(-\d{2})?$/.exec(value.trim());
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
 /**
  * Настройки из строки базы (snake_case) или из ничего. Возвращает всегда полный набор
- * и всегда СВОИ массив и объект весов: умолчания раздаются всем организациям одного
+ * и всегда СВОЙ массив рабочих дней: умолчания раздаются всем организациям одного
  * процесса Next, и общий массив означал бы, что правка у одной фирмы меняет пороги у
  * остальных.
  */
 export function parseAuditSettings(row: unknown): AuditSettings {
   const d = DEFAULT_AUDIT_SETTINGS;
   if (typeof row !== "object" || row === null || Array.isArray(row)) {
-    return { ...d, workDays: [...d.workDays], ruleWeights: { ...d.ruleWeights } };
+    return { ...d, workDays: [...d.workDays] };
   }
   const r = row as Record<string, unknown>;
-  const rw = typeof r.rule_weights === "object" && r.rule_weights !== null ? (r.rule_weights as Record<string, unknown>) : {};
 
   return {
     a1Hours: threshold(r.a1_hours, d.a1Hours),
@@ -137,10 +141,55 @@ export function parseAuditSettings(row: unknown): AuditSettings {
     pMinKm: nonNegative(r.p_min_km, d.pMinKm),
     kmTolerancePercent: nonNegative(r.km_tolerance_percent, d.kmTolerancePercent),
     groupMinSize: threshold(r.group_min_size, d.groupMinSize),
-    ruleWeights: {
-      hard: weight(rw.hard, d.ruleWeights.hard),
-      soft: weight(rw.soft, d.ruleWeights.soft),
-      info: weight(rw.info, d.ruleWeights.info),
-    },
+    auditStartMonth: startMonth(r.audit_start_month),
+    reconcileInvoices: typeof r.reconcile_invoices === "boolean" ? r.reconcile_invoices : d.reconcileInvoices,
   };
+}
+
+/**
+ * Изменились ли ПОРОГИ ПРАВИЛ между прежней строкой настроек и новой. Месяц начала аудита и
+ * «счета сверяем» порогами не считаются: на находки они не влияют. Колонка `rule_weights`
+ * (вес находки в рейтинге) — тоже: рейтинга на экране больше нет, поля в форме нет, колонку
+ * никто не читает; тот же набор из тринадцати колонок сравнивает триггер базы (250). Обе стороны идут через
+ * `parseAuditSettings`, поэтому сравниваются действующие значения: строки нет — умолчания
+ * кода, «05:00:00» и «05:00» — одно время, дни недели — набором, numeric строкой и числом —
+ * одно число. По ответу ставится отметка `thresholds_changed_at`, от которой считается
+ * заморозка закрытых месяцев (`frozenMonths`).
+ */
+export function thresholdsChanged(before: unknown, after: unknown): boolean {
+  const a = parseAuditSettings(before);
+  const b = parseAuditSettings(after);
+  return THRESHOLD_FIELDS.some((k) => (k === "workDays" ? a.workDays.join(",") !== b.workDays.join(",") : a[k] !== b[k]));
+}
+
+/**
+ * Пороги правил — те же тринадцать колонок, что сравнивает триггер базы
+ * `fuel_audit_settings_stamp_thresholds` (250). В рабочем коде функцию выше никто не зовёт:
+ * отметку ставит база. Она и этот список — проверяемый двойник триггера: тест рядом читает
+ * миграцию и роняет сборку, если набор колонок в SQL и здесь разошёлся (новый порог добавили
+ * в одно место и забыли в другом — и смена порога перестала бы замораживать закрытые месяцы).
+ */
+export const THRESHOLD_FIELDS: readonly (keyof AuditSettings)[] = [
+  "a1Hours", "a2TankPercent", "a3MinLiters", "plausibleMin", "plausibleMax", "normTolerancePercent",
+  "pMinDays", "pMinKm", "kmTolerancePercent", "groupMinSize", "a6From", "a6To", "workDays",
+];
+
+/**
+ * Месяц начала аудита из поля формы → значение колонки date (первое число) либо null.
+ * Пусто — null («с начала данных»). Будущий месяц и мусор отвергаются: аудит «с будущего»
+ * оставил бы список месяцев пустым без объяснения. `currentMonth` — «ГГГГ-ММ» в поясе
+ * организации (вызывающий берёт его из todayIn, не из UTC).
+ */
+export function parseStartMonthInput(
+  raw: unknown,
+  currentMonth: string,
+): { ok: true; value: string | null } | { ok: false } {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== "string") return { ok: false };
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(raw.trim());
+  if (!m) return { ok: false };
+  const month = `${m[1]}-${m[2]}`;
+  return month <= currentMonth ? { ok: true, value: `${month}-01` } : { ok: false };
 }

@@ -7,7 +7,7 @@ describe("homePathFor", () => {
     expect(homePathFor((m) => ["fleet", "fuel"].includes(m))).toBe("/fleet");
   });
   it("только топливо — в карты, не в автопарк", () => {
-    expect(homePathFor((m) => m === "fuel")).toBe("/cards");
+    expect(homePathFor((m) => m === "fuel")).toBe("/fuel/audit");
   });
   it("только мастерская — в мастерскую", () => {
     expect(homePathFor((m) => m === "maintenance")).toBe("/workshop");

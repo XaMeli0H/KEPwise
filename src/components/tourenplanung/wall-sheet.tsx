@@ -3,7 +3,7 @@
 // локалях — это документ для стены в немецкой компании. Печать и Excel.
 import type { Locale } from "@/lib/i18n/messages";
 import { t } from "@/lib/i18n/messages";
-import { stammLabel, type Sheet } from "@/lib/tourenplanung/sheet";
+import { flexPoolLabel, stammLabel, type Sheet } from "@/lib/tourenplanung/sheet";
 import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
 import { PrintButton } from "./print-button";
 import { DownloadLink } from "@/components/download/download-link";
@@ -78,7 +78,7 @@ export function WallSheet({
           </div>
           <div>
             <p className="font-bold">Flex</p>
-            {sheet.pools.flex.map((f) => <p key={f.name}>{f.name} <span className="text-[9px]">{f.free_days.length ? `frei ${dl(f.free_days)}` : "voll"}</span></p>)}
+            {sheet.pools.flex.map((f) => <p key={f.name}>{f.name} <span className="text-[9px]">{flexPoolLabel(f, dl)}</span></p>)}
             {!sheet.pools.flex.length && <p>—</p>}
           </div>
           <div>

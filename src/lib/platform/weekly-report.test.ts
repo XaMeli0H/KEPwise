@@ -31,14 +31,12 @@ describe("buildReportInput", () => {
         billing: { previous: { month: "2026-09", state: "bill" as const, vehicles: 43, netCents: 8600 }, current: { month: "2026-10", state: "bill" as const, vehicles: 45, netCents: 9000 } },
         complaintsWeek: 5,
         complaintTop: [{ key: "Tour 7", count: 3, sharePct: 60 }],
-        fuelRisers: [{ vehicle: "B-01", lastDelta: 12.5, streak: 3 }],
         leavesNow: 1,
         newRepairs: 2,
       },
     ]);
     expect(text).toContain("Firma A");
     expect(text).toContain("Tour 7 — 3 (60%)");
-    expect(text).toContain("B-01 +12.5% (3 мес. подряд)");
   });
 
   it("локации — строкой внутри компании, а не отдельной фирмой", () => {
@@ -53,7 +51,6 @@ describe("buildReportInput", () => {
         billing: null,
         complaintsWeek: 0,
         complaintTop: [],
-        fuelRisers: [],
         leavesNow: 0,
         newRepairs: 0,
       },
@@ -68,7 +65,6 @@ describe("buildReportInput", () => {
       locations: [],
       complaintsWeek: 0,
       complaintTop: [],
-      fuelRisers: [],
       leavesNow: 0,
       newRepairs: 0,
     };
@@ -89,13 +85,11 @@ describe("buildReportInput", () => {
         billing: null,
         complaintsWeek: 0,
         complaintTop: [],
-        fuelRisers: [],
         leavesNow: 0,
         newRepairs: 0,
       },
     ]);
     expect(text).toContain("Firma B");
-    expect(text).not.toContain("Расход растёт");
     expect(text).not.toContain("топ:");
   });
 });
@@ -105,7 +99,6 @@ describe("pseudonymizeSummaries — названия фирм в модель н
     fleet: { total: 1, inRepair: 0 },
     complaintsWeek: 0,
     complaintTop: [],
-    fuelRisers: [],
     leavesNow: 0,
     newRepairs: 0,
     billing: null,

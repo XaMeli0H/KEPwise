@@ -41,6 +41,8 @@ export function AssignmentUndo({
         });
         if (!r.ok) {
           setError(tError(r.error));
+          // Отказ часто значит, что экран устарел (отменили в другой вкладке, месяц закрыли).
+          router.refresh();
           return;
         }
         router.refresh();

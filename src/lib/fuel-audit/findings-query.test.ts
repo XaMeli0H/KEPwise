@@ -1,5 +1,5 @@
 // Сторож экрана аудита: название правила вместо кода, фраза с числами из `details`,
-// порядок списка, вкладки и рейтинг.
+// порядок списка и группы экрана месяца.
 //
 // Главное, что здесь проверяется, — обещание решений 24 и 35: человек не видит «A1».
 // Поэтому тест идёт от КОДОВ ДВИЖКА (rules.ts): появилось правило — у него обязано быть
@@ -7,21 +7,18 @@
 import { describe, expect, it } from "vitest";
 import { messages, LOCALES } from "@/lib/i18n/messages";
 import {
-  auditHref,
-  auditKpi,
-  buildRating,
   cardHandoverHref,
   findingText,
   isSetupFinding,
-  matchesTab,
   parseKind,
-  parseTab,
-  repeatKey,
   ruleNameKey,
   RULE_NAME_KEYS,
   sortFindings,
+  sortForMonth,
+  splitForMonth,
   type FindingRow,
 } from "./findings-query";
+import { monthSummary, type MonthInput } from "./month";
 import type { RuleCode } from "./rules";
 
 /** Все коды движка — список из rules.ts, дословно. */
@@ -212,34 +209,19 @@ describe("ссылка на журнал передач карты", () => {
   });
 });
 
-describe("вкладки и фильтр", () => {
-  it("настроечные находки не попадают в общий список", () => {
-    const setup = row({ severity: "info", details: { reason: "no_price" } });
-    expect(isSetupFinding(setup)).toBe(true);
-    expect(matchesTab(setup, "open")).toBe(false);
-    expect(matchesTab(setup, "setup")).toBe(true);
+describe("настройка и фильтр", () => {
+  it("настроечная находка отличается по важности", () => {
+    expect(isSetupFinding(row({ severity: "info", details: { reason: "no_price" } }))).toBe(true);
+    expect(isSetupFinding(row({ severity: "soft" }))).toBe(false);
   });
 
-  it("ушедшая находка живёт только на своей вкладке", () => {
-    const gone = row({ resolved_gone: true, status: "checked" });
-    expect(matchesTab(gone, "checked")).toBe(false);
-    expect(matchesTab(gone, "gone")).toBe(true);
-  });
-
-  it("чужая вкладка и чужой фильтр из адреса не ломают экран", () => {
-    expect(parseTab("сломано")).toBe("open");
+  it("чужой фильтр из адреса не ломает экран", () => {
     expect(parseKind("A1")).toBeNull();
     expect(parseKind("auditRuleTwoInRow")).toBe("auditRuleTwoInRow");
   });
-
-  it("адрес несёт период, вкладку и фильтр", () => {
-    const period = { from: "2026-09-01", to: "2026-09-15", preset: "invoice_1_15" as const };
-    expect(auditHref(period)).toBe("/fuel/audit?preset=invoice_1_15&anchor=2026-09-01");
-    expect(auditHref(period, "setup", "auditRuleNoTank")).toContain("tab=setup&kind=auditRuleNoTank");
-  });
 });
 
-describe("порядок и счётчики", () => {
+describe("порядок общего списка", () => {
   it("важные сверху, внутри — свежие", () => {
     const rows = [
       row({ id: "a", severity: "soft", period_to: "2026-09-15" }),
@@ -249,45 +231,121 @@ describe("порядок и счётчики", () => {
     ];
     expect(sortFindings(rows).map((r) => r.id)).toEqual(["c", "b", "a", "d"]);
   });
+});
 
-  it("новых считает без настроечных и без ушедших", () => {
-    const kpi = auditKpi([
-      row({ id: "1", severity: "hard" }),
-      row({ id: "2", severity: "soft", status: "checked" }),
-      row({ id: "3", severity: "info" }),
-      row({ id: "4", severity: "hard", resolved_gone: true }),
-    ]);
-    expect(kpi).toEqual({ fresh: 1, hard: 1, reviewed: 1, setup: 1, gone: 1 });
+describe("порядок находок на экране месяца", () => {
+  const ids = (rows: FindingRow[]) => sortForMonth(rows).map((f) => f.id);
+
+  it("жёсткая с 20 л стоит выше мягкой с 500 л", () => {
+    expect(ids([
+      row({ id: "soft", severity: "soft", details: { liters: 500 } }),
+      row({ id: "hard", severity: "hard", details: { liters: 20 } }),
+    ])).toEqual(["hard", "soft"]);
+  });
+
+  it("среди жёстких 90 л выше 20 л", () => {
+    expect(ids([
+      row({ id: "h20", severity: "hard", details: { liters: 20 } }),
+      row({ id: "h90", severity: "hard", details: { liters: "90" } }),
+    ])).toEqual(["h90", "h20"]);
+  });
+
+  it("жёсткая без литров — после жёстких с литрами, но выше мягких", () => {
+    expect(ids([
+      row({ id: "soft", severity: "soft", details: { liters: 500 } }),
+      row({ id: "none", severity: "hard", details: {} }),
+      row({ id: "h20", severity: "hard", details: { liters: 20 } }),
+    ])).toEqual(["h20", "none", "soft"]);
+  });
+
+  it("равные литры не прыгают между обновлениями: решает id", () => {
+    expect(ids([
+      row({ id: "b", severity: "soft", details: { liters: 10 } }),
+      row({ id: "a", severity: "soft", details: { liters: 10 } }),
+    ])).toEqual(["a", "b"]);
   });
 });
 
-describe("рейтинг за период", () => {
-  const weights = { hard: 3, soft: 1, info: 0 };
+describe("группы находок на экране месяца", () => {
+  const closedAt = "2026-10-05T10:00:00Z";
 
-  it("считает вес открытых и проверенных, объяснённые не считает", () => {
-    const rating = buildRating(
-      [
-        row({ id: "1", rule: "A2", severity: "hard", vehicle_id: "v1" }),
-        row({ id: "2", rule: "N", severity: "soft", vehicle_id: "v1", status: "checked" }),
-        row({ id: "3", rule: "A2", severity: "hard", vehicle_id: "v2", status: "explained" }),
-      ],
-      weights,
-      new Set<string>(),
-    );
-    expect(rating.vehicles).toEqual([{ id: "v1", score: 4, hard: 1 }]);
+  it("привязка, открытые, с решением, настройка и ушедшие расходятся по своим группам", () => {
+    const g = splitForMonth([
+      row({ id: "a9", rule: "A9", severity: "hard" }),
+      row({ id: "a9-done", rule: "A9", severity: "hard", status: "violation" }),
+      row({ id: "open", severity: "hard" }),
+      row({ id: "old", status: "checked" }),
+      row({ id: "info", rule: "A10", severity: "info" }),
+      row({ id: "gone", resolved_gone: true }),
+    ], null);
+    expect(g.binding.map((f) => f.id)).toEqual(["a9"]);
+    expect(g.bindingDecided.map((f) => f.id)).toEqual(["a9-done"]);
+    expect(g.open.map((f) => f.id)).toEqual(["open"]);
+    // Старое «проверено» — это решение «в порядке», а не открытая находка.
+    expect(g.decided.map((f) => f.id)).toEqual(["old"]);
+    expect(g.setup.map((f) => f.id)).toEqual(["info"]);
+    expect(g.gone.map((f) => f.id)).toEqual(["gone"]);
+    expect(g.late).toEqual([]);
   });
 
-  it("повтор того же правила в прошлом периоде добавляет балл", () => {
-    const rating = buildRating(
-      [row({ id: "1", rule: "A2", severity: "hard", vehicle_id: "v1" })],
-      weights,
-      new Set([repeatKey("veh", "v1", "A2")]),
-    );
-    expect(rating.vehicles[0].score).toBe(4);
+  it("мягкая, открытая системой после закрытия, — отдельной группой; жёсткая остаётся в открытых", () => {
+    const g = splitForMonth([
+      row({ id: "late", severity: "soft", first_seen_at: "2026-10-06T08:00:00Z" }),
+      row({ id: "hard", severity: "hard", first_seen_at: "2026-10-06T08:00:00Z" }),
+      row({ id: "before", severity: "soft", first_seen_at: "2026-10-01T08:00:00Z" }),
+      // Решение вернул человек после закрытия: это его действие, а не новая находка системы.
+      row({ id: "returned", severity: "soft", status_by: "u1", status_at: "2026-10-07T08:00:00Z" }),
+    ], closedAt);
+    expect(g.late.map((f) => f.id)).toEqual(["late"]);
+    expect(g.open.map((f) => f.id).sort()).toEqual(["before", "hard", "returned"]);
   });
 
-  it("ушедшие находки в рейтинг не идут", () => {
-    const rating = buildRating([row({ id: "1", severity: "hard", card_id: "c1", resolved_gone: true })], weights, new Set());
-    expect(rating.cards).toEqual([]);
+  it("месяц не закрывали — группы «после закрытия» нет", () => {
+    expect(splitForMonth([row({ severity: "soft", first_seen_at: "2026-10-06T08:00:00Z" })], null).late).toEqual([]);
+  });
+});
+
+describe("экран и счётчик делят находки одинаково", () => {
+  const closedAt = "2026-10-05T10:00:00Z";
+  const rows = [
+    row({ id: "a9", rule: "A9", severity: "hard" }),
+    row({ id: "a9-done", rule: "A9", severity: "hard", status: "ok" }),
+    row({ id: "hard", severity: "hard" }),
+    row({ id: "hard-late", severity: "hard", first_seen_at: "2026-10-06T08:00:00Z" }),
+    row({ id: "soft", severity: "soft", first_seen_at: "2026-10-01T08:00:00Z" }),
+    row({ id: "soft-late", severity: "soft", first_seen_at: "2026-10-06T08:00:00Z" }),
+    row({ id: "soft-lapsed", severity: "soft", first_seen_at: "2026-09-20T08:00:00Z", status_at: "2026-10-06T09:00:00Z" }),
+    row({ id: "soft-returned", severity: "soft", status_by: "u1", status_at: "2026-10-07T08:00:00Z" }),
+    row({ id: "old-verdict", severity: "soft", status: "explained" }),
+    row({ id: "info", rule: "A10", severity: "info" }),
+    row({ id: "gone", severity: "hard", resolved_gone: true }),
+  ];
+  const input = (closed: boolean): MonthInput => ({
+    month: "2026-09", today: "2026-10-11", auditStart: "2026-09", reconcile: false,
+    events: closed
+      ? [{
+          id: "e1", organization_id: "o", month: "2026-09-01", kind: "closed", half: null, vehicle_id: null,
+          reason_code: "manual", reason: "", details: {}, actor_id: "u1", created_at: closedAt,
+        } as MonthInput["events"][number]]
+      : [],
+    halves: [
+      { half: 1, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null },
+      { half: 2, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null },
+    ],
+    txCount: 10,
+    findings: rows,
+    vehicles: [],
+  });
+
+  it.each([[false], [true]])("месяц закрывали: %s — «Привязка», «Находки» и «после закрытия» совпадают со счётчиком", (closed) => {
+    const summary = monthSummary(input(closed));
+    const groups = splitForMonth(rows, closed ? closedAt : null);
+    expect(groups.binding.length).toBe(summary.step2);
+    expect(groups.open.length).toBe(summary.step4);
+    expect(groups.late.length).toBe(summary.lateSoft);
+  });
+
+  it("после закрытия в счётчике остаются жёсткие и то, что вернул человек", () => {
+    expect(splitForMonth(rows, closedAt).late.map((f) => f.id).sort()).toEqual(["soft-lapsed", "soft-late"]);
   });
 });

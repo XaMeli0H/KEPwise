@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMonth, monthBounds, monthCalendar, resolveMonth, shiftMonth, workdayCount } from "./calendar";
+import { isMonth, monthBounds, monthCalendar, monthDates, resolveMonth, shiftMonth, workdayCount } from "./calendar";
 
 describe("monthCalendar", () => {
   it("Dezember 2025 in NRW: 19 Werktage, F an Weihnachten, B am 24. und 31.", () => {
@@ -58,5 +58,25 @@ describe("месяцы", () => {
     expect(shiftMonth("2026-01", -1)).toBe("2025-12");
     expect(shiftMonth("2025-12", 1)).toBe("2026-01");
     expect(monthBounds("2028-02")).toEqual({ first: "2028-02-01", last: "2028-02-29" });
+  });
+});
+
+describe("monthDates — все календарные дни месяца", () => {
+  it("28, 29, 30 и 31 день; выходные на месте, порядок по возрастанию", () => {
+    expect(monthDates("2026-02")).toHaveLength(28);
+    expect(monthDates("2028-02")).toHaveLength(29);
+    expect(monthDates("2026-09")).toHaveLength(30);
+    expect(monthDates("2026-10")).toHaveLength(31);
+    const feb = monthDates("2028-02");
+    expect(feb[0]).toBe("2028-02-01");
+    expect(feb[28]).toBe("2028-02-29");
+    const oct = monthDates("2026-10");
+    // 3–4 октября 2026 — суббота и воскресенье: календарь от рабочей недели не зависит.
+    expect(oct).toContain("2026-10-03");
+    expect(oct).toContain("2026-10-04");
+    expect(oct).toEqual([...oct].sort());
+    expect(new Set(oct).size).toBe(31);
+    // Декабрь не уходит в следующий год.
+    expect(monthDates("2026-12").at(-1)).toBe("2026-12-31");
   });
 });

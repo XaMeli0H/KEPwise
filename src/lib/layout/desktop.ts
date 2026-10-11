@@ -20,6 +20,13 @@ export const ROOT_PATHS: ReadonlySet<string> = new Set([
   "/fleet",
   "/fuel",
   "/cards",
+  // «Топливо» — четыре вкладки (спек 2026-10-11, § 4.1): /fuel и /cards теперь только
+  // перенаправляют на «Аудит», а корень раздела — сами вкладки. Без них «назад» с
+  // /fuel/audit поднимался на /fuel и возвращал человека на ту же страницу.
+  "/fuel/audit",
+  "/fuel/transactions",
+  "/fuel/analytics",
+  "/cards/registry",
   "/workshop",
   "/tools",
   "/employees",
@@ -85,6 +92,19 @@ export function parentPath(pathname: string): string {
 // `/locations` — только служебные страницы «Все локации» под ним (07.10).
 const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugang\/(batches|lists)$/, /^\/locations$/];
 
+// Адреса-перенаправления, с которых «вверх» попал бы не в свою вкладку. `/cards` ведёт на
+// «Аудит» (первую вкладку «Топлива»), а человек пришёл из «Карт»: с истории карт или
+// передачи «назад» без истории должен вернуть в реестр, а не в аудит (спек 2026-10-11, § 4.1).
+const UP_INSTEAD: Readonly<Record<string, string>> = { "/cards": "/cards/registry" };
+
+// Экраны, чья вкладка — не их родитель по адресу. Загрузка и откат файлов топлива лежат под
+// /fuel/transactions, а открываются из «Аудита» и подсвечивают его вкладку (`tabOfPath`):
+// «назад» без истории возвращает в «Аудит», а не в «Заправки» (спек 2026-10-11, § 4.1).
+const UP_FROM: Readonly<Record<string, string>> = {
+  "/fuel/transactions/import": "/fuel/audit",
+  "/fuel/transactions/statements": "/fuel/audit",
+};
+
 /** Куда ведёт «назад», когда по истории идти некуда: страницу открыли ссылкой
  *  из письма, push-уведомления или QR-кода, и `router.back()` ничего бы не
  *  сделал. Тогда «назад» поднимается на уровень выше: `/incidents/accidents/<id>`
@@ -97,6 +117,8 @@ export function upwardPath(pathname: string): string | null {
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length === 0 || ROOT_PATHS.has(pathname)) return null;
   if (parts.length === 1) return pathname === "/platform" || pathname === "/tools" ? null : "/tools";
+  if (pathname in UP_FROM) return UP_FROM[pathname];
   const up = parentPath(pathname);
+  if (up in UP_INSTEAD) return UP_INSTEAD[up];
   return NO_PAGE.some((re) => re.test(up)) ? upwardPath(up) : up;
 }

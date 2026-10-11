@@ -28,7 +28,7 @@ const session = {
   scope: { all: false, eligible: false },
 } as unknown as SessionContext;
 
-const opts = { module: "fuel", report: "fuel_export", details: { format: "xlsx" } };
+const opts = { module: "fuel", report: "fuel_transactions_export", details: { format: "xlsx" } };
 
 beforeEach(() => {
   chooseExportReader.mockReset();
@@ -92,7 +92,7 @@ describe("beginReportExport", () => {
       organizationId: "org-1",
       entityType: "organization",
       entityId: "org-1",
-      report: "fuel_export",
+      report: "fuel_transactions_export",
       details: { reader: "service", locale: "ru", format: "xlsx" },
     });
     expect(trackAction).toHaveBeenCalledWith(session, "reportExported", "ok");
@@ -184,7 +184,7 @@ describe("beginReportExport — «Все локации»", () => {
       organizationId: "H",
       entityType: "organization",
       entityId: "H",
-      report: "fuel_export",
+      report: "fuel_transactions_export",
       details: { reader: "user", locale: "ru", format: "xlsx" },
     });
   });

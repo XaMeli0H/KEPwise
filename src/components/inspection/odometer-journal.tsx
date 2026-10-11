@@ -24,13 +24,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
 
+type VoidAction = (id: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
+
 export function OdometerJournal({
   entries,
   canVoid,
   tz,
   title,
+  voidAction = voidOdometerEntry,
 }: {
   entries: OdometerJournalEntry[];
+  /**
+   * Чем аннулировать. По умолчанию — обычное действие (показание локации сессии); шаг
+   * «Пробег» месяца аудита топлива подставляет своё, которое берёт машину любой локации
+   * компании (`voidMonthOdometer`).
+   */
+  voidAction?: VoidAction;
   /** Ключ подписи списка; по умолчанию «Последние показания» (карточка обхода). */
   title?: string;
   /**
@@ -51,7 +60,7 @@ export function OdometerJournal({
       <ul className="space-y-1.5">
         {entries.map((e) => (
           <li key={e.id}>
-            <EntryLine entry={e} canVoid={canVoid} tz={tz} />
+            <EntryLine entry={e} canVoid={canVoid} tz={tz} voidAction={voidAction} />
           </li>
         ))}
       </ul>
@@ -59,7 +68,7 @@ export function OdometerJournal({
   );
 }
 
-function EntryLine({ entry, canVoid, tz }: { entry: OdometerJournalEntry; canVoid: boolean; tz: string }) {
+function EntryLine({ entry, canVoid, tz, voidAction }: { entry: OdometerJournalEntry; canVoid: boolean; tz: string; voidAction: VoidAction }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
 
@@ -82,7 +91,7 @@ function EntryLine({ entry, canVoid, tz }: { entry: OdometerJournalEntry; canVoi
         </p>
       ) : canVoid && entry.canVoid ? (
         open ? (
-          <VoidEntryForm id={entry.id} onClose={() => setOpen(false)} />
+          <VoidEntryForm id={entry.id} voidAction={voidAction} onClose={() => setOpen(false)} />
         ) : (
           <button
             type="button"
@@ -112,7 +121,7 @@ function EntryLine({ entry, canVoid, tz }: { entry: OdometerJournalEntry; canVoi
   );
 }
 
-function VoidEntryForm({ id, onClose }: { id: string; onClose: () => void }) {
+function VoidEntryForm({ id, voidAction, onClose }: { id: string; voidAction: VoidAction; onClose: () => void }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
@@ -141,9 +150,11 @@ function VoidEntryForm({ id, onClose }: { id: string; onClose: () => void }) {
     if (!confirmed) return;
     run(async () => {
       try {
-        const r = await voidOdometerEntry(id, reason);
+        const r = await voidAction(id, reason);
         if (!r.ok) {
           setError(tError(r.error));
+          // Отказ часто значит, что экран устарел (показание уже аннулировали, месяц закрыли).
+          router.refresh();
           return;
         }
         onClose();

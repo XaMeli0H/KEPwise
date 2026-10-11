@@ -1,11 +1,14 @@
 // Чистые агрегаты для инструментов трендов чата и платформенного отчёта.
-// Вход — уже посчитанные строки (computeRows из fuel/query.ts); БД здесь нет.
+// Вход — уже посчитанные строки (месячный расход собирает execute.ts из
+// fuel-audit/monthly-fuel.ts); БД здесь нет.
 
 export interface FuelMonthIn {
   periodMonth: string;
   liters: number;
   km: number | null;
   lPer100: number | null;
+  /** Км и расход месяца — пропорцией между показаниями пробега (`MonthlyFuel.estimated`). */
+  estimated?: boolean;
 }
 
 export interface MonthMetric extends FuelMonthIn {

@@ -1,32 +1,31 @@
-// Экран «Заправки» (спек § 7, экран 1): период → итоги → сверка со счётом → список.
+// Экран «Заправки» (спек § 4.4): месяц → итоги → список. Сверка со счётом живёт в аудите месяца.
 //
-// Первый вопрос экрана — «сколько и почём за этот период» (спек § 8). Поэтому крупным
+// Первый вопрос экрана — «сколько и почём за этот месяц» (спек § 8). Поэтому крупным
 // числом стоит нетто по договору: именно его человек сравнивает со счётом Hoyer, и ради
 // этого сравнения всё и строится (решение 22). Литры разных продуктов не складываются
 // (решение 1) — разбивка идёт чипами по продуктам, и рядом всегда видно, сколько строк
 // осталось без цены: неполный итог не должен выглядеть полным.
 //
-// Период и фильтр живут в адресе: ссылкой можно поделиться, «назад» возвращает туда же,
-// и чип фильтра не сбрасывает период (src/lib/fuel-audit/filters.ts).
+// Месяц и фильтр живут в адресе: ссылкой можно поделиться, «назад» возвращает туда же,
+// и чип фильтра не сбрасывает месяц (src/lib/fuel-audit/filters.ts). Старые ссылки с
+// preset/anchor/from приводятся к месяцу якоря (monthFromSearch).
 import Link from "next/link";
 import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { periodFromSearch } from "@/lib/fuel-audit/period";
-import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
-import { reconcile, summarize } from "@/lib/fuel-audit/totals";
+import { resolvePeriod } from "@/lib/fuel-audit/period";
+import { getTransactions } from "@/lib/fuel-audit/query";
+import { summarize } from "@/lib/fuel-audit/totals";
 import { getCompanyFuelOverview } from "@/lib/fuel-audit/company-overview";
 import { resetNoticeOf } from "@/lib/fuel/reset-notice";
-// Карта «версия причины → ключ словаря» лежит рядом с самими кодами
-// (`explain-diff.ts`): там её сверяет тест со словарём.
-import { DIFF_CAUSE_KEY, explainDiff, type DiffCause } from "@/lib/fuel-audit/explain-diff";
 import {
   matchesFilter,
   matchesQuery,
   parseFilter,
+  monthFromSearch,
   parseQuery,
   productFilter,
   QUERY_MAX,
@@ -36,30 +35,23 @@ import {
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { ReplaceGetForm } from "@/components/ui/replace-get-form";
-import { PeriodPicker } from "@/components/fuel-audit/period-picker";
+import { MonthPicker } from "@/components/fuel-audit/month-picker";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionCardGroups } from "@/components/fuel-audit/transaction-card-groups";
-import { InvoiceForm } from "@/components/fuel-audit/invoice-form";
-import { RecomputeButton } from "@/components/fuel-audit/transaction-actions";
-
-/** Пока провайдер выписок один; экран заведомо готов к добавлению второго (фаза 2). */
-const PROVIDER = "hoyer";
-
-/**
- * Деньги в версиях причины приходят числом: разбор локали не знает. Здесь они
- * получают ту же запятую и те же два знака, что и все суммы на экране, —
- * иначе рядом с «192,40 €» стояло бы «-10.60 €».
- */
-function diffValues(values: DiffCause["values"], locale: Locale): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(values).map(([k, v]) => [k, typeof v === "number" ? formatNumber(v, locale, 2) : v]),
-  );
-}
 
 export default async function FuelTransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ preset?: string; anchor?: string; from?: string; to?: string; filter?: string; q?: string }>;
+  searchParams: Promise<{
+    month?: string;
+    // Старые ссылки (до 11.10): приводятся к месяцу якоря.
+    preset?: string;
+    anchor?: string;
+    from?: string;
+    to?: string;
+    filter?: string;
+    q?: string;
+  }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -69,35 +61,30 @@ export default async function FuelTransactionsPage({
   const tz = session.organization.timezone;
   const canEdit = canEditModule(session, "fuel");
   const sp = await searchParams;
-  const period = periodFromSearch(sp, todayIn(tz));
+  const today = todayIn(tz);
+  const month = monthFromSearch(sp, today);
+  const period = resolvePeriod("month", `${month}-01`);
   const filter = parseFilter(sp.filter);
   const query = parseQuery(sp.q);
-  const isInvoicePreset = period.preset === "invoice_1_15" || period.preset === "invoice_16_end";
 
   // Топливо одно на фирму (230): заправки и итог счёта читаются из головы компании — query.ts
   // приводит локацию к голове сам, и из любого депо экран один и тот же.
-  const [rows, invoice, company] = await Promise.all([
+  const [rows, company] = await Promise.all([
     getTransactions(session.organization.id, period),
-    isInvoicePreset
-      ? getInvoice(session.organization.id, PROVIDER, period.from, period.to)
-      : Promise.resolve(null),
     // Когда поддержка обнуляла топливо фирмы: пустой экран без этого читается как
     // «ещё не грузили» или поломка.
     getCompanyFuelOverview(session.organization.id),
   ]);
   const reset = resetNoticeOf(company);
+  // Выгрузка принимает те же параметры, что и раньше: месяц — это пресет «month» с якорем.
+  const exportHref = `/api/fuel/transactions/export?preset=month&anchor=${month}-01`;
   const totals = summarize(rows);
-  const rec = reconcile(totals, invoice);
-  // Версии о причине расхождения. Разбор опирается на те же итоги и на брутто
-  // счёта: без него отличить «не те цены» от «не тот набор строк» нечем, и он
-  // честно молчит, а не выдумывает.
-  const causes = explainDiff({ totals, rec, invoiceGross: invoice?.gross_total ?? null });
-  // Итоги считаются по ВСЕМУ периоду (totals выше), а список сужается чипом и поиском.
+  // Итоги считаются по ВСЕМУ месяцу (totals выше), а список сужается чипом и поиском.
   // Поэтому под поиском рядом со списком стоит «N из M»: иначе короткий список читается
-  // как весь период, и человек решает по неполным числам.
+  // как весь месяц, и человек решает по неполным числам.
   const inFilter = rows.filter((r) => matchesFilter(r, filter));
   const visible = inFilter.filter((r) => matchesQuery(r, query));
-  // Ни одной цены за период — «0,00 €» было бы неправдой: это не «ничего не потратили»,
+  // Ни одной цены за месяц — «0,00 €» было бы неправдой: это не «ничего не потратили»,
   // а «посчитать не по чему». Ставим прочерк, причина и ссылка на цены — ниже.
   const allUnpriced = totals.count > 0 && totals.unpriced === totals.count;
 
@@ -125,7 +112,6 @@ export default async function FuelTransactionsPage({
         <div className="flex items-start gap-2">
           {canEdit && (
             <>
-              <RecomputeButton />
               <Link
                 href="/fuel/transactions/import"
                 className="inline-flex min-h-11 items-center rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
@@ -135,7 +121,7 @@ export default async function FuelTransactionsPage({
             </>
           )}
           {/* Выгрузка — по праву чтения, поэтому вне ветки canEdit: право «Отчёты» и
-              «Топливо: просмотр» дают файл, но не запись. Адрес несёт ТОТ период, что
+              «Топливо: просмотр» дают файл, но не запись. Адрес несёт ТОТ месяц, что
               открыт на экране — иначе человек скачает не то, что видит. */}
           {/* «Загруженные выписки» живёт здесь: строку-ссылку под шапкой убрали
               21.09 (решение владельца — портит вид, ей не пользуются), а других
@@ -144,12 +130,12 @@ export default async function FuelTransactionsPage({
             items={[
               {
                 label: t(locale, "exportExcelPeriod"),
-                href: transactionsHref(period, "all", "/api/fuel/transactions/export"),
+                href: exportHref,
                 icon: "chart",
               },
               {
                 label: t(locale, "exportPdfPeriod"),
-                href: `${transactionsHref(period, "all", "/api/fuel/transactions/export")}&format=pdf`,
+                href: `${exportHref}&format=pdf`,
                 icon: "chart",
               },
               { label: t(locale, "fuelStatementsTitle"), href: "/fuel/transactions/statements", icon: "list" },
@@ -161,7 +147,7 @@ export default async function FuelTransactionsPage({
       {/* Цены и журнал выписок — рядом с заправками, а не только по адресу: «почему нетто
           пустое» и «откуда эти строки» спрашивают, глядя именно на этот список. Ссылки
           хаба — своя задача. */}
-      <PeriodPicker period={period} filter={filter} tz={tz} query={query} />
+      <MonthPicker month={month} currentMonth={today.slice(0, 7)} filter={filter} query={query} locale={locale} />
 
       {rows.length === 0 ? (
         // Пусто — это не «список закончился», а вопрос «а что теперь делать»: одно
@@ -221,7 +207,7 @@ export default async function FuelTransactionsPage({
               {totals.unresolved > 0 && (
                 <Link
                   replace
-                  href={transactionsHref(period, "unresolved")}
+                  href={transactionsHref(month, "unresolved")}
                   className="rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium tabular-nums text-warning"
                 >
                   {t(locale, "fuelUnresolved")}: {totals.unresolved}
@@ -256,102 +242,18 @@ export default async function FuelTransactionsPage({
         </section>
       )}
 
-      {/* Блок держится и на пустом периоде, если человек может править: иначе он
-          исчезал вместе с суммой сразу после «Убрать сумму счёта» — вместе с полями,
-          в которые только что печатали, — и у фирмы, получившей счёт раньше выписки,
-          вписать итог было негде вовсе. */}
-      {isInvoicePreset && (rows.length > 0 || invoice || canEdit) && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <h2 className="text-sm font-semibold">{t(locale, "fuelReconcileTitle")}</h2>
-          {rec.netDiff === null ? (
-            <p className="mt-1 text-sm text-muted-foreground">{t(locale, "fuelReconcileNoInvoice")}</p>
-          ) : (
-            <>
-              <p className="mt-1 text-xs text-muted-foreground">{t(locale, "fuelReconcileDiff")}</p>
-              {/* Красным — только настоящее расхождение. Каждая строка округляется
-                  до цента, и на сотне заправок полцента набегают законно: красить
-                  их как ошибку значит пугать там, где всё сошлось. Порог считает
-                  `explainDiff` — он же объясняет причину ниже. */}
-              <p
-                className={`text-2xl font-semibold tabular-nums ${
-                  causes[0]?.code === "rounding" || Math.abs(rec.netDiff) < 0.01
-                    ? "text-success"
-                    : "text-danger"
-                }`}
-              >
-                {rec.netDiff > 0 ? "+" : ""}
-                {formatNumber(rec.netDiff, locale, 2)} €
-              </p>
-
-              {/* Версии о причине: человек видел одно число и не знал, куда
-                  смотреть. Говорим только то, что следует из данных — ложная
-                  версия отправит искать не там и подорвёт доверие к сверке. */}
-              {causes.length > 0 && (
-                <ul className="mt-2 space-y-1">
-                  {causes.map((c) => (
-                    <li key={c.code} className="text-xs text-muted-foreground">
-                      {tFormat(locale, DIFF_CAUSE_KEY[c.code], diffValues(c.values, locale))}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {/* Это РАЗНИЦА по брутто, а не брутто наших строк: под подписью
-                  «Брутто по колонке» (она же стоит у суммы выше) число со знаком
-                  минус читалось как «у нас минус тринадцать тысяч» — владелец так
-                  его и прочитал, 22.09. Подпись теперь своя. */}
-              {rec.grossDiff !== null && (
-                <p className="text-xs tabular-nums text-muted-foreground">
-                  {t(locale, "fuelReconcileGrossDiff")}: {rec.grossDiff > 0 ? "+" : ""}
-                  {formatNumber(rec.grossDiff, locale, 2)} €
-                </p>
-              )}
-              {/* Строки без цены делают нетто заведомо неполным — иначе расхождение
-                  спишут на провайдера, а дело в нашей таблице цен. */}
-              {rec.unpricedCount > 0 && (
-                <p className="mt-1 text-xs font-medium tabular-nums text-warning">
-                  {t(locale, "fuelUnpriced")}: {rec.unpricedCount}
-                </p>
-              )}
-              {invoice?.invoice_no && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t(locale, "fuelInvoiceNo")}: {invoice.invoice_no}
-                </p>
-              )}
-            </>
-          )}
-          {canEdit && (
-            // key с периодом: при клиентской навигации форма иначе остаётся смонтированной и
-            // держит суммы прошлого периода (сама форма тоже сбрасывает поля — защита двойная).
-            <InvoiceForm
-              key={`${PROVIDER}-${period.from}-${period.to}`}
-              provider={PROVIDER}
-              periodFrom={period.from}
-              periodTo={period.to}
-              invoice={invoice}
-            />
-          )}
-        </section>
-      )}
-
-      {/* Поиск показываем и когда период пуст, но поиск в адресе есть: иначе человек,
-          пришедший по ссылке с `q` на пустой период, видит пустоту без поля и без
-          «Очистить» — выйти можно только сменой периода. */}
+      {/* Поиск показываем и когда месяц пуст, но поиск в адресе есть: иначе человек,
+          пришедший по ссылке с `q` на пустой месяц, видит пустоту без поля и без
+          «Очистить» — выйти можно только сменой месяца. */}
       {(rows.length > 0 || query) && (
         <>
-          {/* Поиск живёт в адресе рядом с периодом и фильтром и ссылкой делится. Форма
+          {/* Поиск живёт в адресе рядом с месяцем и фильтром и ссылкой делится. Форма
               адрес ЗАМЕНЯЕТ (решение владельца 01.10): «назад» ведёт на прежний экран, а не
               на прежний запрос; без JS остаётся обычной GET-формой. Скрытые поля переносят
-              период и чип: без них отправка формы молча увезла бы человека на период по
-              умолчанию. */}
+              месяц и чип: без них отправка формы молча увезла бы человека на текущий
+              месяц. */}
           <ReplaceGetForm action="/fuel/transactions" className="flex gap-2">
-            <input type="hidden" name="preset" value={period.preset} />
-            <input type="hidden" name="anchor" value={period.from} />
-            {period.preset === "custom" && (
-              <>
-                <input type="hidden" name="from" value={period.from} />
-                <input type="hidden" name="to" value={period.to} />
-              </>
-            )}
+            <input type="hidden" name="month" value={month} />
             {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
             <input
               type="search"
@@ -379,7 +281,7 @@ export default async function FuelTransactionsPage({
                 })}
               </span>
               {" "}
-              <Link replace href={transactionsHref(period, filter)} className={actionChipClasses("ml-1 align-middle")}>
+              <Link replace href={transactionsHref(month, filter)} className={actionChipClasses("ml-1 align-middle")}>
                 ✕ {t(locale, "fuelSearchClear")}
               </Link>
             </p>
@@ -394,7 +296,7 @@ export default async function FuelTransactionsPage({
               {chips.map((c) => (
                 <Link replace
                   key={c.value}
-                  href={transactionsHref(period, c.value, "/fuel/transactions", query)}
+                  href={transactionsHref(month, c.value, query)}
                   scroll={false}
                   aria-current={filter === c.value ? "page" : undefined}
                   className={chipClass(filter === c.value)}

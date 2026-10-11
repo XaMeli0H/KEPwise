@@ -1,124 +1,245 @@
 "use client";
 
-// Разбор находки: «Проверено», «Объяснено» (с заметкой) и «Вернуть в открыто» (решение 36).
+// Решение у находки: «В порядке», «Не та машина», «Нарушение» и «Вернуть» (спек 2026-10-11,
+// § 3.6).
 //
-// Почему возврат в открыто стоит рядом, а не спрятан: разобрали неверно — это чинится, а
-// не остаётся закрытым навсегда. Подпись под разбором ставит сервер из сессии, клиент её
-// не присылает вовсе (страж 158), поэтому здесь нет ни одного поля «кто».
+// Почему возврат стоит рядом, а не спрятан: решили неверно — это чинится, а не остаётся
+// навсегда. Подпись под решением ставит сервер из сессии, клиент её не присылает вовсе
+// (страж 158), поэтому здесь нет ни одного поля «кто».
 //
-// Заметка обязательна только для «Объяснено»: «проверено» значит «я смотрел», а
-// «объяснено» — «я знаю причину», и причина без слов не существует. При «Проверено» и при
-// возврате в открыто мы отправляем УЖЕ СОХРАНЁННУЮ заметку обратно: действие пишет поле
+// Комментарий обязателен у ЖЁСТКОЙ находки при любом решении: «я смотрел» без слов у
+// критичного — не разбор. У мягкой «В порядке» ставится одним нажатием, а «Нарушение» и «Не
+// та машина» всё равно открывают поле: там слова почти всегда есть, но требовать их сервер
+// не станет. При возврате отправляем УЖЕ СОХРАНЁННЫЙ комментарий обратно: действие пишет поле
 // целиком, и пустая строка стёрла бы объяснение, написанное коллегой неделю назад.
+//
+// «Не та машина» — только у находки по заправке, и нажатие открывает выбор машины: у
+// заправки без машины это та же привязка, что «Указать машину», у заправки с машиной —
+// перепривязка (`reassignFindingVehicle`). После неё находка обычно уходит, а строка «Машина
+// указана · Отменить» остаётся. Само решение «не та» выносится, когда правильную назвать
+// нельзя. В закрытом месяце заправки не перепривязывают — остаётся только решение.
+//
+// После ЛЮБОГО отказа страница перечитывается: чаще всего он значит, что коллега успел
+// раньше, и карточка на экране уже устарела.
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { setFindingStatus } from "@/lib/actions/fuel-audit";
+import { assignFindingVehicle, getFindingDetails, reassignFindingVehicle, setFindingStatus } from "@/lib/actions/fuel-audit";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
-import type { FuelAuditFindingStatus } from "@/types/database";
+import { Input, Label, Select } from "@/components/ui/input";
+import type { FindingVerdict } from "@/lib/fuel-audit/month";
+import type { VehicleOptionRow } from "@/lib/fuel-audit/query";
 
 /** Столько же, сколько принимает действие: объяснение в два-три предложения. */
 const NOTE_MAX = 500;
+/** Заметка ручной привязки короче (как на карточке заправки). */
+const ASSIGN_NOTE_MAX = 300;
+
+type Decision = Exclude<FindingVerdict, "open">;
+
+const VERDICT_KEY: Record<Decision, string> = {
+  ok: "fuelVerdictOk",
+  wrong_vehicle: "fuelVerdictWrongVehicle",
+  violation: "fuelVerdictViolation",
+};
+
+/**
+ * Парк для «Не та машина». `assign` — у заправки машины нет, `reassign` — машина уже стоит,
+ * `none` — назвать машину здесь нельзя (месяц закрыт или заправка аннулирована).
+ */
+type Fleet =
+  | { state: "idle" | "loading" }
+  | { state: "error"; text: string }
+  | { state: "ready"; mode: "assign" | "reassign" | "none"; vehicles: VehicleOptionRow[] };
 
 export function FindingActions({
   id,
   status,
   note,
+  hard,
+  transactionId,
+  canRebind,
 }: {
   id: string;
-  status: FuelAuditFindingStatus;
-  /** Заметка, которая уже лежит на находке: её же возвращаем при смене статуса. */
+  /** Уже приведённый статус: старые «проверено» и «объяснено» — это «в порядке». */
+  status: FindingVerdict;
+  /** Комментарий, который уже лежит на находке: его же возвращаем при возврате решения. */
   note: string;
+  /** Жёсткая находка: без комментария решение не принимается. */
+  hard: boolean;
+  /** Заправка находки; null — находка по периоду, и «Не та машина» ей не предлагается. */
+  transactionId: string | null;
+  /** Можно ли менять машину у заправки: в закрытом месяце — нет, сервер откажет. */
+  canRebind: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const uid = useId();
   const [pending, run] = useGuardedSubmit();
-  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<Decision | null>(null);
   const [text, setText] = useState(note);
+  const [vehicleId, setVehicleId] = useState("");
+  const [fleet, setFleet] = useState<Fleet>({ state: "idle" });
   const [error, setError] = useState<string | null>(null);
 
-  const save = (next: FuelAuditFindingStatus, value: string) =>
+  const finish = (r: { ok: boolean; error?: string }) => {
+    if (!r.ok) setError(tError(r.error));
+    else setForm(null);
+    router.refresh();
+  };
+
+  const save = (next: FindingVerdict, value: string) =>
     run(async () => {
       setError(null);
       try {
-        const r = await setFindingStatus(id, next, value);
-        if (!r.ok) {
-          setError(tError(r.error));
-          return;
-        }
-        setOpen(false);
-        router.refresh();
+        finish(await setFindingStatus(id, next, value));
       } catch (e) {
         setError(tError(errorCode(e)));
+        router.refresh();
       }
     });
 
+  const assign = () =>
+    run(async () => {
+      setError(null);
+      try {
+        finish(
+          fleet.state === "ready" && fleet.mode === "reassign"
+            ? await reassignFindingVehicle(id, vehicleId, text.slice(0, ASSIGN_NOTE_MAX))
+            : await assignFindingVehicle(id, null, vehicleId, text.slice(0, ASSIGN_NOTE_MAX)),
+        );
+      } catch (e) {
+        setError(tError(errorCode(e)));
+        router.refresh();
+      }
+    });
+
+  // Парк спрашиваем только для «Не та машина»: находок сотни, нажимают единицы.
+  const loadFleet = () => {
+    setFleet({ state: "loading" });
+    getFindingDetails(id)
+      .then((r) => {
+        if (!r.ok || !r.data) {
+          setFleet({ state: "error", text: tError(r.error) });
+          return;
+        }
+        const options = canRebind ? (r.data.assign ?? r.data.reassign) : null;
+        setFleet({
+          state: "ready",
+          mode: !options || options.vehicles.length === 0 ? "none" : r.data.assign ? "assign" : "reassign",
+          vehicles: options?.vehicles ?? [],
+        });
+      })
+      .catch((e) => setFleet({ state: "error", text: tError(errorCode(e)) }));
+  };
+
+  const openForm = (decision: Decision) => {
+    setError(null);
+    setText(note);
+    setVehicleId("");
+    setForm(decision);
+    if (decision === "wrong_vehicle" && (fleet.state === "idle" || fleet.state === "error")) loadFleet();
+  };
+
+  const pick = (decision: Decision) => {
+    if (!hard && decision === "ok") save("ok", note);
+    else openForm(decision);
+  };
+
+  const decisions: Decision[] = transactionId ? ["ok", "wrong_vehicle", "violation"] : ["ok", "violation"];
+  const canName = form === "wrong_vehicle" && fleet.state === "ready" && fleet.mode !== "none";
+
   return (
     <div className="mt-2 space-y-2">
-      {!open && (
+      {form === null && status === "open" && (
         <div className="flex flex-wrap gap-2">
-          {status !== "checked" && (
+          {decisions.map((d) => (
             <Button
+              key={d}
               type="button"
               variant="secondary"
-              onClick={() => save("checked", note)}
-              loading={pending}
+              onClick={() => pick(d)}
+              loading={pending && !hard && d === "ok"}
               disabled={pending}
               className="flex-1 px-3 text-xs sm:flex-initial"
             >
-              {t("auditStatusChecked")}
+              {t(VERDICT_KEY[d])}
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setError(null);
-              setText(note);
-              setOpen(true);
-            }}
-            disabled={pending}
-            className="flex-1 px-3 text-xs sm:flex-initial"
-          >
-            {t("auditStatusExplained")}
-          </Button>
-          {status !== "open" && (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => save("open", note)}
-              loading={pending}
-              disabled={pending}
-              className="px-3 text-xs text-muted-foreground"
-            >
-              {t("auditStatusReopen")}
-            </Button>
-          )}
+          ))}
         </div>
       )}
 
-      {open && (
+      {form === null && status !== "open" && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => save("open", note)}
+          loading={pending}
+          disabled={pending}
+          className="px-3 text-xs text-muted-foreground"
+        >
+          {t("fuelVerdictReturn")}
+        </Button>
+      )}
+
+      {form !== null && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) {
+            // Машину назвали — это привязка, а не решение: находка уйдёт или останется по новой машине.
+            if (canName && vehicleId) {
+              assign();
+              return;
+            }
+            if (hard && !text.trim()) {
               setError(t("findingNoteRequired"));
               return;
             }
-            save("explained", text);
+            save(form, text);
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && !pending) {
               e.preventDefault();
-              setOpen(false);
+              setForm(null);
             }
           }}
           className="space-y-2 rounded-xl border border-border p-3"
         >
+          <p className="text-xs font-semibold">{t(VERDICT_KEY[form])}</p>
+
+          {form === "wrong_vehicle" && fleet.state === "loading" && (
+            <p role="status" className="text-xs text-muted-foreground">{t("auditDetailsLoading")}</p>
+          )}
+          {canName && fleet.state === "ready" && (
+            <div>
+              <Label htmlFor={`${uid}-vehicle`}>{t("fuelVerdictRightVehicle")}</Label>
+              <Select id={`${uid}-vehicle`} value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
+                <option value="">{t("fuelVerdictVehicleUnknown")}</option>
+                {fleet.vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.plate_number}
+                    {v.location ? ` · ${v.location}` : ""}
+                    {v.is_archived ? ` · ${t("archivedLabel")}` : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {form === "wrong_vehicle" && fleet.state === "error" && (
+            // Парк не прочитался: решение вынести можно, а выбор машины — повторить.
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger">
+              {fleet.text}
+              <Button type="button" variant="secondary" onClick={loadFleet} className="min-h-8 px-2.5 py-1 text-xs">
+                {t("fuelVerdictRetry")}
+              </Button>
+            </p>
+          )}
+          {form === "wrong_vehicle" && fleet.state === "ready" && fleet.mode === "none" && (
+            <p className="text-xs leading-snug text-muted-foreground">{t(canRebind ? "fuelVerdictNoVehicles" : "fuelVerdictRebindClosed")}</p>
+          )}
+
           <div>
             <Label htmlFor={`${uid}-note`}>{t("auditNoteLabel")}</Label>
             <Input
@@ -128,15 +249,16 @@ export function FindingActions({
               maxLength={NOTE_MAX}
               placeholder={t("auditNoteHint")}
               autoFocus
-              required
+              required={hard && !(canName && vehicleId)}
             />
+            {hard && <p className="mt-1 text-[11px] text-muted-foreground">{t("fuelVerdictNoteHard")}</p>}
           </div>
           <div className="flex gap-2">
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending} className="shrink-0 px-3 text-xs">
+            <Button type="button" variant="secondary" onClick={() => setForm(null)} disabled={pending} className="shrink-0 px-3 text-xs">
               {t("cancel")}
             </Button>
             <Button type="submit" loading={pending} disabled={pending} className="flex-1 px-3 text-xs">
-              {t("save")}
+              {canName && vehicleId ? t("auditAssignVehicle") : t("save")}
             </Button>
           </div>
         </form>

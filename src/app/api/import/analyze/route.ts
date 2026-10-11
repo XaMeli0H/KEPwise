@@ -32,17 +32,9 @@ async function loadExisting(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
 ): Promise<ExistingData> {
-  const [vehicles, employees, fuel, leaves, marks, cards] = await Promise.all([
+  const [vehicles, employees, leaves, marks, cards] = await Promise.all([
     supabase.from("vehicles").select("id, plate_number, fleet_number").eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name, employee_code").eq("organization_id", orgId),
-    readAll((from, to) =>
-      supabase
-        .from("fuel_entries")
-        .select("vehicle_id, period_month")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
     readAll((from, to) =>
       supabase
         .from("leaves")
@@ -97,9 +89,6 @@ async function loadExisting(
     vehicleIdByRef,
     employeeRefs,
     employeeIdByRef,
-    fuelMonths: new Set(
-      (fuel.data ?? []).map((f) => `${f.vehicle_id}:${f.period_month}`),
-    ),
     leaveKeys: new Set(
       (leaves.data ?? []).map((l) => `${l.employee_id}:${l.starts_on}`),
     ),
@@ -371,13 +360,11 @@ export async function POST(req: Request) {
   }
 
   // Чужой файл — дальше по прежней дороге, к ИИ: права, ключ, квота. ИИ
-  // раскладывает только по автопарку, топливу и кадрам: кому открыт лишь
-  // «Инвентарь», для того есть только шаблон (разбор 06.10, M4).
-  if (
-    !canEditModule(session, "fleet") &&
-    !canEditModule(session, "fuel") &&
-    !canEditModule(session, "hr")
-  ) {
+  // раскладывает только по автопарку и кадрам: кому открыт лишь «Инвентарь»
+  // или «Топливо», для того есть только шаблон (разбор 06.10, M4). Месячное
+  // топливо из чужих файлов больше не заводится (спек 2026-10-11, § 5) —
+  // заправки приходят выпиской провайдера, карты — листом шаблона.
+  if (!canEditModule(session, "fleet") && !canEditModule(session, "hr")) {
     return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
   if (!hasAiAccess(session)) {
@@ -410,7 +397,7 @@ export async function POST(req: Request) {
     // Подсказка — не пожелание, а граница: что модель всё же положила в другие
     // корзины, в предпросмотр не попадает — иначе из отпускного файла заводились бы «сотрудники».
     if (hint) {
-      for (const section of ["vehicles", "employees", "cards", "fuel", "leaves", "damages"] as const) {
+      for (const section of ["vehicles", "employees", "cards", "leaves", "damages"] as const) {
         if (section !== hint) rawResult[section] = [];
       }
     }

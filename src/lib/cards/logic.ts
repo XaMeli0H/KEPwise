@@ -50,6 +50,15 @@ export function overspendPct(actual: number | null, norm: number | null): number
   return Math.round(((actual - norm) / norm) * 100);
 }
 
+/**
+ * Перерасход: факт строго больше нормы с допуском. Сравнение в целых «процентных долях»
+ * (факт × 100 против нормы × (100 + допуск)), чтобы граница не плыла на двоичной дроби.
+ */
+export function overNorm(per100: number | null, norm: number | null, tolerancePercent: number): boolean {
+  if (per100 == null || norm == null || norm <= 0) return false;
+  return per100 * 100 > norm * (100 + tolerancePercent);
+}
+
 /** Доля выбранного месячного лимита в процентах; null — лимит не задан. */
 export function limitProgress(spent: number, limit: number | null): number | null {
   if (limit == null || limit <= 0) return null;
@@ -101,13 +110,13 @@ export function isValidPin(pin: string): boolean {
 export type CardNormSource = "card" | "vehicle";
 
 /**
- * Вердикт «перерасход» для строки карты — тем же порогом, что «Учёт по машинам» и аудит
- * (решение 32: один порог перерасхода на модуль, `norm_tolerance_percent`). До 27.09
- * реестр карт красил «+5 %» в перерасход (порог 0), а «Учёт по машинам» по той же машине
- * за тот же месяц молчал (порог 15 %).
+ * Вердикт «перерасход» для строки карты — тем же порогом, что правило нормы в аудите
+ * топлива (решение 32: один порог перерасхода на модуль, `norm_tolerance_percent`). До 27.09
+ * реестр карт красил «+5 %» в перерасход (порог 0), а учёт расхода по той же машине за тот
+ * же месяц молчал (порог 15 %).
  *
  * Норма — своя у карты, если её задали (это осознанный выбор фирмы: норма водителя), иначе
- * норма машины — ровно та, по которой судит `/fuel`. Откуда норма, экран подписывает.
+ * норма машины — та же, по которой судит аудит. Откуда норма, экран подписывает.
  */
 export function cardConsumptionVerdict(
   actual: number | null,
@@ -120,7 +129,7 @@ export function cardConsumptionVerdict(
   const norm = fromCard ?? fromVehicle;
   const source: CardNormSource | null = fromCard != null ? "card" : fromVehicle != null ? "vehicle" : null;
   const pct = overspendPct(actual, norm);
-  const over = actual != null && norm != null && actual > norm * (1 + tolerancePct / 100);
+  const over = overNorm(actual, norm, tolerancePct);
   return { norm, source, pct, over };
 }
 
@@ -133,6 +142,21 @@ export function cardPositiveOrNull(value: number | null | undefined): number | n
   if (value == null) return null;
   if (!Number.isFinite(value) || value < 0) return "invalid";
   return value === 0 ? null : value;
+}
+
+/**
+ * Заправки карты за месяц по её продукту — из общей выборки заправок вокруг месяца расхода.
+ * По ним реестр выбирает машину, рядом с которой показан расход: расход считается за
+ * ЗАВЕРШЁННЫЙ месяц, и машина обязана быть машиной того же месяца, а не выбранного — иначе
+ * у текущего месяца стоял бы расход прошлого месяца одной машины и номер другой.
+ */
+export function cardRowsOfMonth<T extends { card_id: string | null; occurred_local: string; product: string }>(
+  rows: readonly T[],
+  cardId: string,
+  month: string,
+  product: string,
+): T[] {
+  return rows.filter((r) => r.card_id === cardId && r.product === product && r.occurred_local.slice(0, 7) === month);
 }
 
 /**

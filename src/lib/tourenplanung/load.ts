@@ -28,6 +28,13 @@ export interface LoadOptions {
   includeArchived?: boolean;
   /** Пояс фирмы — в `BoardInput.tz` (день архивации сотрудника, T5). */
   tz?: string | null;
+  /**
+   * Сбой любого чтения — исключение с именем чтения, а не пустой список. Нужен
+   * листу курьеров: без больничных больной день считается обычным, и его заметка
+   * («krank bis Fr») уезжает в файл заказчику. По умолчанию выключен — доска и
+   * аудит топлива читают как раньше, их поведение эта опция не меняет.
+   */
+  strict?: boolean;
 }
 
 /** Неделя доски: активные туры плюс архивные с живыми записями. Поведение не менялось. */
@@ -119,6 +126,13 @@ export async function loadPeriod(
     ),
   ]);
 
+  if (opts.strict) {
+    const reads = { tours, employees, vehicles, leaves, sick_leaves: sick, tour_plan_entries: entries };
+    for (const [name, read] of Object.entries(reads)) {
+      if (read.error) throw new Error(`tourenplanung ${name}: ${read.error.message}`);
+    }
+  }
+
   const allEntries = (entries.data ?? []) as TourPlanEntry[];
   const weekEntries = allEntries.filter((e) => e.plan_date >= first);
   const earlier = allEntries.filter((e) => e.plan_date < first);
@@ -128,11 +142,12 @@ export async function loadPeriod(
   const known = new Set(tourRows.map((t) => t.id));
   const missing = [...new Set(weekEntries.map((e) => e.tour_id).filter((id): id is string => Boolean(id) && !known.has(id as string)))];
   if (missing.length) {
-    const { data: archived } = await supabase
+    const { data: archived, error: archivedError } = await supabase
       .from("tours")
       .select("id, tour_number, zone, is_active, assigned_employee_id")
       .eq("organization_id", orgId)
       .in("id", missing);
+    if (opts.strict && archivedError) throw new Error(`tourenplanung archived tours: ${archivedError.message}`);
     tourRows = tourRows.concat((archived ?? []) as BoardTour[]);
   }
 

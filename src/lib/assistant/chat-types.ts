@@ -13,7 +13,6 @@ export type AssistantProposal = {
   id: string;
   action:
     | "add_inspection"
-    | "add_fuel_entry"
     | "record_odometer"
     | "create_vehicle_task"
     | "add_repair"

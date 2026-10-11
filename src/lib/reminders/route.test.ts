@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { engineFlagArgs } from "./personal";
 import { mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 import { inventoryReminders } from "./inventory-block";
+import { fuelMonthReminders } from "./fuel-month-block";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -13,6 +14,7 @@ const r = (category: Reminder["category"]): Reminder => ({
   actionRequired: false,
 });
 
+// «card» (срок топливной карты) идёт ответственному за топливо — на нём и проверяем маршрут.
 const resp = [
   { category: "fuel" as const, member_id: "m-fuel" },
   { category: "claims" as const, member_id: "m-claims" },
@@ -20,17 +22,17 @@ const resp = [
 
 describe("visibleReminders", () => {
   it("routes a category to its responsible member", () => {
-    const out = visibleReminders([r("fuel"), r("complaint")], {
+    const out = visibleReminders([r("card"), r("complaint")], {
       responsibilities: resp,
       viewerMemberId: "m-fuel",
       ownerMemberId: "owner",
     });
-    expect(out.map((x) => x.category)).toEqual(["fuel"]);
+    expect(out.map((x) => x.category)).toEqual(["card"]);
   });
 
   it("unassigned categories go to the owner", () => {
     // inspection has no responsible → owner; viewer is owner
-    const out = visibleReminders([r("inspection"), r("fuel")], {
+    const out = visibleReminders([r("inspection"), r("card")], {
       responsibilities: resp,
       viewerMemberId: "owner",
       ownerMemberId: "owner",
@@ -39,7 +41,7 @@ describe("visibleReminders", () => {
   });
 
   it("shows nothing to a member with no responsibilities and not owner", () => {
-    const out = visibleReminders([r("fuel"), r("inspection")], {
+    const out = visibleReminders([r("card"), r("inspection")], {
       responsibilities: resp,
       viewerMemberId: "m-nobody",
       ownerMemberId: "owner",
@@ -49,7 +51,7 @@ describe("visibleReminders", () => {
 
   it("personal categories (security) are never routed via responsibilities", () => {
     // даже владельцу — security добавляется адресно на странице, не через фильтр
-    const out = visibleReminders([r("security"), r("fuel")], {
+    const out = visibleReminders([r("security"), r("card")], {
       responsibilities: resp,
       viewerMemberId: "owner",
       ownerMemberId: "owner",
@@ -60,7 +62,7 @@ describe("visibleReminders", () => {
   it("дни рождения видит каждый, а не только кадровик", () => {
     // До 16.09 категория birthday маршрутизировалась в «hr»: коллеги о дне
     // рождения не узнавали, он приходил одному человеку.
-    const out = visibleReminders([r("birthday"), r("fuel")], {
+    const out = visibleReminders([r("birthday"), r("card")], {
       responsibilities: [...resp, { category: "hr" as const, member_id: "m-hr" }],
       viewerMemberId: "m-nobody",
       ownerMemberId: "owner",
@@ -88,7 +90,7 @@ describe("visibleReminders", () => {
   });
 
   it("returns empty when viewer has no member id", () => {
-    expect(visibleReminders([r("fuel")], { responsibilities: resp, viewerMemberId: null, ownerMemberId: "owner" })).toEqual([]);
+    expect(visibleReminders([r("card")], { responsibilities: resp, viewerMemberId: null, ownerMemberId: "owner" })).toEqual([]);
   });
 });
 
@@ -441,10 +443,30 @@ describe("engineFlagArgs — одни аргументы движка для к�
   });
 
   it("водитель: ни отпуска, ни «Инвентаря»; запись открыта, пока нет billing", () => {
-    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false, false]);
+    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false, false, false]);
   });
 
   it("кладовщик на подписке «только чтение»", () => {
-    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false]);
+    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false, false]);
+  });
+});
+
+describe("строка про незакрытые месяцы топлива — всем, у кого «Топливо: запись» (спек § 6)", () => {
+  const line = fuelMonthReminders(
+    { months: [{ month: "2026-09", closed: false, hasBothInvoices: true, deadline: null, hasData: true }], reconcile: true },
+    "2026-10-20",
+  );
+
+  it("обычный сотрудник с правом записи видит строку, хотя ответственный за топливо — другой", () => {
+    // Движок считает строку только для того, кто может закрыть месяц
+    // (`mayReceiveFuelAuditReminder`), — маршрут по ответственному её больше не режет.
+    const out = visibleReminders(line, { responsibilities: resp, viewerMemberId: "m-editor", ownerMemberId: "owner" });
+    expect(out.map((x) => x.category)).toEqual(["fuel_audit"]);
+  });
+
+  it("ответственный и владелец видят её по-прежнему", () => {
+    for (const viewer of ["m-fuel", "owner"]) {
+      expect(visibleReminders(line, { responsibilities: resp, viewerMemberId: viewer, ownerMemberId: "owner" })).toHaveLength(1);
+    }
   });
 });

@@ -370,6 +370,33 @@ export interface TourPlanEntry {
   removed_at: string | null;
 }
 
+export type CourierDayKind = "tour_help" | "own_depot" | "other_place" | "frei" | "note";
+
+/**
+ * День курьера FLEX (245): одно назначение на курьера в день плюс заметка.
+ * Append-only: правка — отмена старой строки (`removed_at`) и новая.
+ */
+export interface CourierDayEntry {
+  id: string;
+  organization_id: string;
+  /** Локация, в которой запись сделана: ставит триггер вставки, переезд сотрудника не меняет; null — её удалили. */
+  origin_org_id: string | null;
+  plan_date: string;
+  employee_id: string;
+  kind: CourierDayKind;
+  /** Только у kind = tour_help; null, если тур удалён. */
+  tour_id: string | null;
+  /** Локация фирмы: у own_depot — своя на момент записи, у other_place — выбранная из списка. */
+  place_org_id: string | null;
+  /** Снимок подписи: номер тура, имя локации или вписанное название; у frei и note пусто. */
+  label: string;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  removed_by: string | null;
+  removed_at: string | null;
+}
+
 export interface Leave {
   id: string;
   organization_id: string;
@@ -1014,8 +1041,12 @@ export type FuelAuditSeverity = "hard" | "soft" | "info";
 /** К чему привязана находка аудита (158): к строке выписки, к машине за период, к карте за период. */
 export type FuelAuditSubjectKind = "transaction" | "vehicle_period" | "card_period";
 
-/** Разбор находки (158): статус снимается обратно в open по праву fuel: edit (решение 36). */
-export type FuelAuditFindingStatus = "open" | "checked" | "explained";
+/**
+ * Решение по находке (158; аудит по месяцам, § 3.6): `ok` — в порядке, `wrong_vehicle` — не та
+ * машина, `violation` — нарушение; любое возвращается в `open`. `checked` и `explained` —
+ * старые значения: код читает их как `ok` и больше не пишет, из базы они уходят следующим релизом.
+ */
+export type FuelAuditFindingStatus = "open" | "ok" | "wrong_vehicle" | "violation" | "checked" | "explained";
 
 /**
  * Находка аудита топлива (158). Живёт по натуральному ключу dedupe_key, а не по id:
@@ -1048,12 +1079,58 @@ export interface FuelAuditFinding {
   last_seen_at: string;
   /** Правило больше не срабатывает: находка остаётся с пометкой, а не стирается. */
   resolved_gone: boolean;
+  /**
+   * Снимок `details` на момент решения: ведёт страж БД (решение — копия, возврат в open —
+   * null), человек не пишет. null и у решений, вынесенных до появления колонки.
+   */
+  decided_details: Record<string, string | number> | null;
+}
+
+/** Событие журнала месяца аудита топлива (§ 3.3 спека аудита по месяцам). */
+export type FuelAuditMonthEventKind =
+  | "closed"
+  | "reopened"
+  | "vehicle_excluded"
+  | "vehicle_included"
+  | "half_accepted"
+  | "half_unaccepted";
+
+/**
+ * Журнал месяца аудита топлива: только добавление, лежит в головной организации. Статус
+ * месяца и действующие пометки вычисляются по последним событиям, в базе их нет.
+ */
+export interface FuelAuditMonthEvent {
+  id: string;
+  organization_id: string;
+  /** Первое число месяца: «2026-09-01». */
+  month: string;
+  kind: FuelAuditMonthEventKind;
+  /** Половина счёта — только у `half_*`. */
+  half: 1 | 2 | null;
+  /** Только у `vehicle_*`. Внешнего ключа нет: машину могут удалить, номер — в `details.plate`. */
+  vehicle_id: string | null;
+  /** Код причины системного события; у человека — `manual` или `verdict_returned`. */
+  reason_code: string;
+  /** Текст человека; у системных событий пуст — причина собирается на экране из кода и `details`. */
+  reason: string;
+  /**
+   * Числа и подписи события. У любого события, записанного человеком, — `actor_name?: string`:
+   * имя автора на момент записи (переживает уход из команды и удаление аккаунта). Ключ ставит
+   * БАЗА по `actor_id` (триггер 250), приложение его не пишет; у системных событий его нет. Остальные
+   * ключи — по виду: `plate` (vehicle_*), `net_diff` либо `no_invoice` (half_accepted),
+   * `excluded` / `no_consumption` / `accepted_halves` (closed), числа причины (reopened).
+   */
+  details: Record<string, unknown>;
+  /** null — событие записала система (или аккаунт автора удалён: тогда `reason_code` ручной). */
+  actor_id: string | null;
+  created_at: string;
 }
 
 /**
- * Пороги правил аудита на организацию (158, решения 20 и 38). Строки может не быть
- * вовсе — она появляется при первом сохранении, и тогда действуют умолчания кода,
- * совпадающие с умолчаниями схемы.
+ * Пороги правил аудита на организацию (158, решения 20 и 38). Строки может не быть:
+ * у фирмы без заправок она появляется при первом сохранении, и до тех пор действуют
+ * умолчания кода, совпадающие с умолчаниями схемы. Фирмам, у которых заправки уже были,
+ * строку создала миграция аудита по месяцам (с началом аудита и умолчаниями схемы).
  */
 export interface FuelAuditSettings {
   id: string;
@@ -1074,6 +1151,12 @@ export interface FuelAuditSettings {
   km_tolerance_percent: number;
   group_min_size: number;
   rule_weights: { hard: number; soft: number; info: number };
+  /** Первое число месяца, с которого ведётся аудит; null — берётся месяц первой заправки. */
+  audit_start_month: string | null;
+  /** Сверяем ли счета Hoyer: false убирает шаг «Счета» из месяца. */
+  reconcile_invoices: boolean;
+  /** Когда в последний раз меняли пороги правил (не любое сохранение формы); null — не меняли. */
+  thresholds_changed_at: string | null;
   created_at: string;
   updated_at: string;
 }

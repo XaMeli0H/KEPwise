@@ -19,10 +19,10 @@ describe("filterTools", () => {
     expect(out.some((t) => t.name === "propose_record_odometer")).toBe(false);
   });
 
-  it("edit даёт и чтение, и запись модуля — чужие не подтекают", () => {
+  it("edit даёт инструменты своего модуля — чужие не подтекают", () => {
     const out = filterTools(TOOLS, { fuel: "edit" }, false);
-    expect(out.some((t) => t.name === "list_fuel_overview")).toBe(true);
-    expect(out.some((t) => t.name === "propose_add_fuel_entry")).toBe(true);
+    expect(out.some((t) => t.name === "list_fuel_audit_months")).toBe(true);
+    expect(out.some((t) => t.name === "fuel_trends")).toBe(true);
     expect(out.some((t) => t.name === "list_employees")).toBe(false);
   });
 

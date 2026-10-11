@@ -21,54 +21,8 @@ const { vacationBalanceReminders, vacationMissingPeople, vacationReminderYear } 
 );
 const { todayIn } = await import("@/lib/i18n/datetime");
 
-type Row = Record<string, unknown>;
-
-/** Фейковый клиент: копит вставки по таблицам, применяет update(...).eq("id", x). */
-function fakeAdmin() {
-  const tables = new Map<string, Row[]>();
-  const rows = (t: string) => tables.get(t) ?? (tables.set(t, []), tables.get(t)!);
-  const from = (table: string) => {
-    let update: Row | null = null;
-    const eqs: Array<[string, unknown]> = [];
-    const b: Record<string | symbol, unknown> = new Proxy(
-      {},
-      {
-        get(_t, prop) {
-          if (prop === "then") {
-            return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => {
-              if (update) {
-                for (const r of rows(table)) if (eqs.every(([c, v]) => r[c] === v)) Object.assign(r, update);
-              }
-              return Promise.resolve({ data: [], error: null }).then(res, rej);
-            };
-          }
-          if (prop === "insert" || prop === "upsert") {
-            return (data: Row | Row[]) => {
-              rows(table).push(...(Array.isArray(data) ? data : [data]).map((r) => ({ ...r })));
-              return b;
-            };
-          }
-          if (prop === "update") {
-            return (patch: Row) => {
-              update = patch;
-              return b;
-            };
-          }
-          if (prop === "eq") {
-            return (c: string, v: unknown) => {
-              eqs.push([c, v]);
-              return b;
-            };
-          }
-          return () => b;
-        },
-      },
-    );
-    return b;
-  };
-  const storage = { from: () => ({ upload: async () => ({ data: {}, error: null }) }) };
-  return { admin: { from, storage, rpc: async () => ({ data: null, error: null }) }, tables };
-}
+// Фейковый служебный клиент — общий с тестом дней курьеров (`fake-admin.ts`).
+const { fakeAdmin } = await import("./fake-admin");
 
 async function missingAt(nowIso: string) {
   const now = new Date(nowIso);

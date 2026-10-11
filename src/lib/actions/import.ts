@@ -19,7 +19,6 @@ import type { SessionContext } from "@/types/database";
 import { isAllScope } from "@/lib/auth/scope";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
-import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
@@ -66,7 +65,6 @@ import type {
   SectionSummary,
   VehicleCandidate,
   EmployeeCandidate,
-  FuelCandidate,
   LeaveCandidate,
   DamageCandidate,
   FuelCardCandidate,
@@ -1253,67 +1251,6 @@ async function assignVehicles(
   }
 }
 
-async function importFuelSection(
-  supabase: Db,
-  session: SessionContext,
-  rows: FuelCandidate[],
-  vehicles: Map<string, string>,
-): Promise<SectionSummary> {
-  const out = section();
-  const orgId = session.organization!.id;
-
-  const { months, unmatched } = aggregateFuelMonths(rows, (ref) =>
-    vehicles.get(norm(ref)),
-  );
-  for (const ref of unmatched) out.errors.push(`Vehicle not found: ${ref}`);
-  out.skipped += unmatched.length;
-
-  // Существующие месяцы — в отчёт как дубли (по-человечески, не молча).
-  const { data: existingMonths } = await readAll((from, to) =>
-      supabase.from("fuel_entries")
-    .select("vehicle_id, period_month")
-    .eq("organization_id", orgId).order("id").range(from, to),
-    );
-  const existingKeys = new Set(
-    (existingMonths ?? []).map((e) => `${e.vehicle_id}:${e.period_month}`),
-  );
-  const refById = new Map([...vehicles.entries()].map(([ref, id]) => [id, ref]));
-  const fresh = months.filter((m) => {
-    if (existingKeys.has(`${m.vehicleId}:${m.periodMonth}`)) {
-      out.duplicates.push(
-        `${refById.get(m.vehicleId) ?? m.vehicleId} ${m.periodMonth.slice(0, 7)}`,
-      );
-      out.skipped++;
-      return false;
-    }
-    return true;
-  });
-
-  const toInsert = fresh.map((m) => ({
-    organization_id: orgId,
-    vehicle_id: m.vehicleId,
-    period_month: m.periodMonth,
-    odometer: m.odometer,
-    liters: m.liters,
-    recorded_by: session.userId,
-    comment: "import",
-  }));
-
-  if (toInsert.length) {
-    // unique (vehicle_id, period_month): существующие месяцы не трогаем.
-    const { error } = await supabase
-      .from("fuel_entries")
-      .upsert(toInsert, { onConflict: "vehicle_id,period_month", ignoreDuplicates: true });
-    if (error) {
-      out.errors.push(error.message);
-      out.skipped += toInsert.length;
-      return out;
-    }
-    out.inserted = toInsert.length;
-  }
-  return out;
-}
-
 async function importLeavesSection(
   supabase: Db,
   session: SessionContext,
@@ -1753,16 +1690,8 @@ export async function importAll(
       : denied(payload.cards);
   }
 
-  const vehicles =
-    payload.fuel.length || payload.damages.length
-      ? await vehicleMap(supabase, orgId)
-      : new Map<string, string>();
-
-  if (payload.fuel.length) {
-    summary.fuel = canEditModule(session, "fuel")
-      ? await importFuelSection(supabase, session, payload.fuel, vehicles)
-      : denied(payload.fuel);
-  }
+  // Месячное топливо (`fuel_entries`) импортом больше не заводится (спек 2026-10-11, § 5).
+  const vehicles = payload.damages.length ? await vehicleMap(supabase, orgId) : new Map<string, string>();
 
   if (payload.leaves.length) {
     summary.leaves = canEditModule(session, "scheduling")

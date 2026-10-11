@@ -120,7 +120,9 @@ describe("S1: построчные правила видят машину деп
     const src = read("src/lib/fuel-audit/findings-server.ts");
     const quiet = between(src, "export async function recomputeFindingsQuietly(", "\n}\n");
     expect(quiet).not.toContain("siblings");
-    expect(quiet).toContain("recomputeFindings(orgId, tz, { halves: opts.halves })");
+    // Один вызов прохода; подсказка о документе и «закрытые не трогать» едут в нём же (§ 3.7).
+    expect(quiet.match(/recomputeFindings\(/g)).toHaveLength(1);
+    expect(quiet).toContain("await recomputeFindings(orgId, tz, { halves: opts.halves, reopenHint: opts.reopenHint, skipClosed: opts.skipClosed })");
     const recompute = read("src/lib/fuel-audit/recompute-server.ts");
     expect(recompute).not.toContain("recomputeSiblings");
     expect(recompute).toContain("fuelHeadOf(orgId)");
@@ -161,10 +163,9 @@ describe("S7/T1: подписи машины, водителя и карты и�
     expect(parseCompanyLabels({ vehicles: "x" }).vehicles.size).toBe(0);
   });
 
-  it("список заправок, готовность, карточка заправки и её соседи — с подписями компании", () => {
+  it("список заправок, карточка заправки и её соседи — с подписями компании", () => {
     const q = read("src/lib/fuel-audit/query.ts");
     expect(between(q, "export async function getTransactionsWith(", "export async function getTransactions(")).toContain("withCompanyLabels(");
-    expect(between(q, "export async function getResolutionRows(", "export type TransactionCardRow")).toContain("withCompanyLabels(");
     const card = between(q, "export async function getTransactionCard(", "export async function getLastStatement(");
     expect(card.match(/withCompanyLabels\(/g)?.length).toBe(2);
     // «В этот день карта передана» — журнал карты едет с картой: функцией компании.

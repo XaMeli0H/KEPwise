@@ -69,7 +69,8 @@ function halvesAround(from: string, to: string): string[] {
 /**
  * Пересчёт находок. Точки одометра — вход расхода (правила P и N), поэтому исчезнувшая
  * точка без пересчёта оставила бы вчерашние находки на новых данных. «Выстрелил и
- * забыл»: провал уходит в лог, кнопка «Пересчитать аудит» догонит.
+ * забыл»: провал уходит в лог; догонит следующий проход по тем же половинам (кнопки
+ * «Пересчитать аудит» в разделе больше нет).
  */
 async function recompute(session: SessionContext, where: string, halves: string[]): Promise<void> {
   await recomputeFindingsQuietly(session.organization!.id, session.organization!.timezone, where, { halves });

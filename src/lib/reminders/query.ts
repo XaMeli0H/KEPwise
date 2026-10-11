@@ -15,9 +15,6 @@ import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import { isOverdue, isResolved } from "@/lib/complaints/calc";
-import { getFuelOverview } from "@/lib/fuel/query";
-import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
-import { fuelUnitKeys } from "@/lib/fuel/units";
 import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
@@ -28,6 +25,7 @@ import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { countIsStale, inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
+import { fuelMonthReminders, loadFuelBellInputCached } from "@/lib/reminders/fuel-month-block";
 import { retentionStatus } from "@/lib/worktime/retention";
 import { quantityHiddenFor } from "@/lib/inventory/register";
 import { belowMinimum } from "@/lib/inventory/logic";
@@ -55,7 +53,6 @@ export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
   | "service"
   | "complaint"
-  | "fuel"
   | "task"
   | "document"
   | "birthday"
@@ -76,13 +73,19 @@ export type ReminderCategory =
   | "vacation"
   | "inventory"
   | "worktime"
+  | "fuel_audit"
   | "company_link";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими
  * подстановками в `params` — «… und {count} weitere»).
  */
-export type ReminderParam = string | number | { key: string; params?: Record<string, string | number> };
+export type ReminderParam =
+  | string
+  | number
+  | { key: string; params?: Record<string, string | number> }
+  // Месяц «YYYY-MM» — название месяца на языке зрителя (reminderTitle/reminderDetail).
+  | { month: string };
 
 export type Reminder = {
   key: string;
@@ -223,7 +226,6 @@ function addDays(iso: string, days: number): string {
 const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCategory>> = {
   service: "fleet",
   complaint: "claims",
-  fuel: "fuel",
   task: "fleet",
   document: "fleet",
   birthday: "hr",
@@ -270,6 +272,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Срок хранения учёта рабочего времени (§ 7.5) — кадровое дело; читает строку
   // только тот, у кого есть право `worktime` (READ_GATED_REMINDERS ниже).
   worktime: "hr",
+  // Незакрытый месяц аудита топлива (250). Строка обращена ко всем, у кого «Топливо: запись»
+  // (`viewerAddressed` в fuel-month-block.ts); категория здесь — запасной маршрут.
+  fuel_audit: "fuel",
 };
 
 /**
@@ -351,6 +356,9 @@ const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>>
   // с просмотром строку не закроет — она уходит владельцу. «Пересчёт открыт дольше
   // 7 дней» сюда не попадает: её движок уже отдал руководителю (`viewerAddressed`).
   inventory: ["inventory"],
+  // Месяц аудита закрывает только «Топливо: запись». Строку движок считает лишь для таких
+  // зрителей и отдаёт её им напрямую (`viewerAddressed`); правило здесь — запасное.
+  fuel_audit: ["fuel"],
 };
 
 /**
@@ -521,6 +529,8 @@ function early<T>(p: PromiseLike<T>): Promise<T> {
 // (mayReceiveInventoryReminder). false — их два чтения не делаются вовсе.
 // `includeWorktime` — получит ли зритель строку про срок хранения учёта рабочего
 // времени (mayReceiveWorktimeReminder). false — одно чтение `worktime_days` не делается.
+// `includeFuelAudit` — получит ли зритель строку про незакрытые месяцы аудита топлива
+// (mayReceiveFuelAuditReminder). false (по умолчанию) — её чтения не делаются.
 // Все флаги зрителя собирает `viewerEngineFlags` (personal.ts): оба места
 // вызова (колокольчик и «Внимание») берут их оттуда, иначе cache() не склеит.
 // Примитивы, а не объекты: cache() сравнивает аргументы по ссылке.
@@ -533,6 +543,7 @@ export const getReminders = cache(
     canWrite: boolean = true,
     includeInventory: boolean = true,
     includeWorktime: boolean = true,
+    includeFuelAudit: boolean = false,
   ): Promise<Reminder[]> => {
   const supabase = await createClient();
   // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
@@ -611,9 +622,6 @@ export const getReminders = cache(
         .range(from, to),
     ),
   );
-  // Окно 13 месяцев: колокольчик считается на каждой странице, вся история
-  // ему не нужна (последний месяц и предыдущий для тренда).
-  const fuelP = early(getFuelOverview(orgId, { sinceIso: fuelWindowStart(today, FUEL_OVERVIEW_MONTHS) }));
   const tasksP = early(getOpenVehicleTasks(orgId));
   const vDocsP = early(
     readAll((from, to) =>
@@ -890,6 +898,12 @@ export const getReminders = cache(
             error: (ev.error ?? days.error)?.message ?? null,
           };
         }),
+  );
+  // ── Топливо: незакрытые месяцы аудита (250, спек § 6). Одна строка на компанию. ──
+  // Данные топлива лежат в голове компании (`companyId`), в «Все локациях» тоже: активная
+  // локация только выбирает, чьим клиентом читаем. Не прочиталось — молчим (null).
+  const fuelMonthsP = early(
+    includeFuelAudit ? loadFuelBellInputCached(companyId, todayLocal) : Promise.resolve(null),
   );
   const warrantyCutoff = addDays(today, 30);
   type WarrantyVehicle = { plate_number: string; make: string; model: string };
@@ -1228,26 +1242,8 @@ export const getReminders = cache(
     });
   }
 
-  // 4. Fuel over-consumption (latest month flagged).
-  // Окно 13 месяцев — см. fuelP в первой волне.
-  const fuel = await fuelP;
-  for (const f of fuel) {
-    if (f.latest?.anomaly) {
-      out.push({
-        key: `fuel-${f.vehicleId}`,
-        category: "fuel",
-        title: vehicleTitle(f.plateNumber, f.make, f.model),
-        detail: "",
-        detailNumber: f.latest.lPer100 ?? undefined,
-        detailDigits: 1,
-        // Единица («л/100 км», «кВт·ч/100 км») зависит от топлива — ключ, а не текст.
-        detailUnitKey: f.latest.lPer100 != null ? fuelUnitKeys(f.fuelType).per100 : undefined,
-        href: `/fuel/${f.vehicleId}`,
-        severity: "yellow",
-        actionRequired: false,
-      });
-    }
-  }
+  // 4. Перерасход по месячным записям топлива убран вместе со старым учётом по машинам
+  // (спек 2026-10-11, решение 8); про топливо теперь одна строка — блок 21 ниже.
 
   // 5. Открытые задачи на авто (просроченные — красные).
   const tasks = await tasksP;
@@ -1945,6 +1941,9 @@ export const getReminders = cache(
       alsoUserIds: wtAlso,
     }),
   );
+
+  // 21. Топливо: одна строка про незакрытые месяцы аудита (fuel-month-block.ts).
+  out.push(...fuelMonthReminders(await fuelMonthsP, todayLocal));
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   },

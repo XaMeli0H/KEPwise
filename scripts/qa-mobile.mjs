@@ -35,7 +35,7 @@ const BASE = process.env.BASE ?? "https://kepwise.de";
 const NET = process.env.NET ?? "4g";
 const HEADED = Boolean(process.env.HEADED);
 const STATE = process.env.STATE ?? ".qa-mobile-state.json";
-const ROUTES = ["/employees", "/fleet", "/fuel", "/workshop", "/tools", "/chat", "/reminders", "/scheduling", "/worktime", "/daily/tours"];
+const ROUTES = ["/employees", "/fleet", "/fuel/audit", "/workshop", "/tools", "/chat", "/reminders", "/scheduling", "/worktime", "/daily/tours"];
 
 const br = await chromium.launch({
   headless: !HEADED,

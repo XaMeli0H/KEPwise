@@ -1,12 +1,16 @@
 // Реестр топливных карт: счётчик в шапке, фильтры (перерасход / истекают /
 // блок) и карточки с полосой «факт против нормы».
 import Link from "next/link";
+import { parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getCards } from "@/lib/cards/query";
 import { needsAttention } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
+import { SectionMenu } from "@/components/ui/section-menu";
+import { AppIcon } from "@/components/ui/app-icon";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
 import { CardHandoverMenu } from "@/components/cards/card-handover-menu";
@@ -14,6 +18,7 @@ import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { MonthSwitcher } from "@/components/cards/month-switcher";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
+import { monthLabel } from "@/lib/fuel-audit/month-text";
 
 type Filter = "all" | "overspend" | "expiring" | "blocked" | "archived";
 
@@ -31,7 +36,7 @@ export default async function CardsRegistryPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/cards");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
   const today = todayIn(session.organization.timezone);
@@ -39,17 +44,19 @@ export default async function CardsRegistryPage({
   const sp = await searchParams;
   const filter: Filter =
     sp.f === "overspend" || sp.f === "expiring" || sp.f === "blocked" || sp.f === "archived" ? sp.f : "all";
-  // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
-  const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
+  // Месяц из адреса — только настоящий «ГГГГ-ММ» («2026-13» и «2026-00» — нет), иначе текущий.
+  const requested = parseMonthKey(sp.m) ?? undefined;
 
-  const { cards, months, month } = await getCards(session.organization.id, today, requested);
+  const { cards, months, month, consumptionMonth } = await getCards(session.organization.id, today, requested, session.organization.timezone);
+  // Расход текущего месяца считается за прошлый (завершённый): подписываем его в строке карты.
+  const consumptionNote = consumptionMonth !== month ? tFormat(locale, "fcConsumptionFor", { month: monthLabel(consumptionMonth, locale) }) : null;
   const attention = cards.filter((c) => needsAttention(c.health)).length;
   // Счётчик в шапке — без архивных: «Все» их не показывает, и число расходилось со списком.
   const liveCount = cards.filter((c) => c.status !== "archived").length;
   const archivedCount = cards.length - liveCount;
 
   const visible = cards.filter((c) => {
-    // Перерасход — тем же порогом, что «Учёт по машинам» и аудит (решение 32).
+    // Перерасход — тем же порогом, что правило нормы в аудите (решение 32).
     if (filter === "overspend") return c.overspend && c.status !== "archived";
     if (filter === "expiring") return c.health === "expiring" || c.health === "expired";
     if (filter === "blocked") return c.status === "blocked" || c.status === "lost";
@@ -88,12 +95,16 @@ export default async function CardsRegistryPage({
 
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="page-title">{t(locale, "fcTitle")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
-          {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="page-title">{t(locale, "fcTitle")}</h1>
+          <p className="text-sm text-muted-foreground">
+            {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
+            {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
+          </p>
+        </div>
+        {/* «Реестр карт в PDF» жил на упразднённом хабе /cards — теперь в меню вкладки. */}
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/cards", icon: "download" }]} />
       </div>
 
       {/* Итог переноса карты (QA 28.09, U4): метку перенос не снимает и не возвращает молча.
@@ -130,6 +141,20 @@ export default async function CardsRegistryPage({
           </Link>
         </div>
       )}
+
+      {/* История выдач и возвратов — всем, кто видит реестр, а не только с правом правки
+          (спек 2026-10-11, § 4.1: «Карты: реестр; передачи — кнопкой внутри»). Раньше на экран
+          вела одна ссылка из шага «Привязка» месяца, и та под условием. */}
+      <Link
+        href="/cards/handovers"
+        className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-card px-3 text-sm font-medium shadow-sm transition-transform duration-100 active:scale-[0.98]"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <AppIcon name="clock" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{t(locale, "fcHoTitle")}</span>
+        </span>
+        <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />
+      </Link>
 
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
@@ -174,7 +199,7 @@ export default async function CardsRegistryPage({
           ]
             .join(" ")
             .toLowerCase(),
-          node: <CardLine card={c} locale={locale} today={today} />,
+          node: <CardLine card={c} locale={locale} today={today} consumptionNote={consumptionNote} />,
         }))}
         placeholder={t(locale, "search")}
         // «Карт пока нет» — только без фильтра: под чипом список пуст по другой

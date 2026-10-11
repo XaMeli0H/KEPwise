@@ -10,6 +10,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { employeeFolders } from "@/lib/personnel/employee-paths";
 import { ERASURE_KEEP_REFS, erasedEmployeePatch, mustKeepEmployeeRow } from "@/lib/personnel/erasure";
+import type { NotIncludedReason } from "@/lib/personnel/export-not-included";
 import { explainDbError } from "./explain-error";
 import {
   checkDismissalAccess,
@@ -28,7 +29,7 @@ import { erasureAccessPlan, type ErasureAccessPlan } from "@/lib/personnel/erasu
 // Выгрузка данных сотрудника. Доступ: владелец/админ или edit по hr/fleet. Org-scoped.
 export async function exportEmployeeData(
   employeeId: string,
-): Promise<{ ok: boolean; error?: string; data?: object }> {
+): Promise<{ ok: boolean; error?: string; data?: object; notIncludedReason?: NotIncludedReason | null }> {
   const session = await getSessionContext();
   if (!session?.organization) return { ok: false, error: "unauthorized" };
   const allowed =
@@ -49,6 +50,15 @@ export async function exportEmployeeData(
   // служебным ключом, потому что политики таблиц режут и админа без права
   // `worktime`; гард выше уже проверил, что сотрудник из этой организации.
   const withWorktime = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "worktime"));
+  // Дни курьера FLEX (245): где человек был в каждый день и заметки о дне.
+  // Читает их политика таблицы только с модулем scheduling (или админу), а
+  // выгрузку делает и кадровик без него — у него запрос вернул бы ноль строк
+  // без ошибки, и пустой список выглядел бы как «записей нет». Поэтому без
+  // права таблица не читается, в файле стоит `courierDays: null`, а ключ назван
+  // в `notIncluded`.
+  // Провайдеру — никогда, как Schwerbehinderung и рабочее время: в заметке
+  // бывает «krank bis Fr», а hasModuleAccess и политика таблицы его пропускают.
+  const withCourierDays = !session.isPlatformAdmin && hasModuleAccess(session, "scheduling");
   let wtAdmin: ReturnType<typeof createAdminClient> | null = null;
   if (withWorktime) {
     try {
@@ -70,6 +80,7 @@ export async function exportEmployeeData(
     wtMonthsRes,
     wtSettingsRes,
     wtEventsRes,
+    courierDaysRes,
   ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
@@ -156,6 +167,23 @@ export async function exportEmployeeData(
               .range(from, to),
           )
         : Promise.resolve({ data: null, error: null }),
+      // Дни курьера растут по строке в день и по строке на каждую правку — только
+      // постранично. Все строки, включая снятые: что стояло и когда убрали — тоже
+      // данные человека. Поля — явно: кто поставил и кто снял (uuid коллег) и
+      // служебные ссылки человеку ничего не говорят, место и тур названы в label.
+      withCourierDays
+        ? readAll((from, to) =>
+            supabase
+              .from("courier_day_entries")
+              .select("plan_date, kind, label, note, created_at, removed_at")
+              .eq("employee_id", employeeId)
+              .eq("organization_id", orgId)
+              .order("plan_date")
+              .order("created_at")
+              .order("id")
+              .range(from, to),
+          )
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -179,6 +207,11 @@ export async function exportEmployeeData(
     console.error("[employee-data] export: worktime", wtError.message);
     return { ok: false, error: "errWorktimeReadFailed" };
   }
+  // И дни курьера: сбой чтения — отказ, а не выгрузка, молча потерявшая их.
+  if (courierDaysRes.error) {
+    console.error("[employee-data] export: courier days", courierDaysRes.error.message);
+    return { ok: false, error: "errCourierDaysReadFailed" };
+  }
 
   // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
   // больничных (RLS), но не файлы, а имя файла может нести диагноз.
@@ -188,8 +221,22 @@ export async function exportEmployeeData(
       : { ...row, certificate_path: undefined, certificates: undefined },
   );
 
+  // Чего в файле нет, потому что у выгружающего нет на это права. Ответ по ст. 15
+  // собирают из этого файла: без списка неполная выгрузка выглядела бы полной, и
+  // человек не узнал бы, что остальное надо попросить у того, у кого право есть.
+  const notIncluded = [
+    ...(withWorktime ? [] : ["worktimeDays", "payTerms", "worktimeMonths", "worktimeSettings", "worktimeJournal"]),
+    ...(withCourierDays ? [] : ["courierDays"]),
+    ...(withHealth ? [] : ["severe_disability"]),
+  ];
+  // Почему их нет. Аккаунту платформы все три раздела закрыты при любых правах — «нет права»
+  // было бы неправдой и отправило бы его искать право, которого ему не дадут; остальным —
+  // право, и экран назовёт какое. null — в файл вошло всё.
+  const notIncludedReason: NotIncludedReason | null = notIncluded.length ? (session.isPlatformAdmin ? "provider" : "right") : null;
+
   return {
     ok: true,
+    notIncludedReason,
     data: {
       exportedAt: new Date().toISOString(),
       employee,
@@ -206,9 +253,14 @@ export async function exportEmployeeData(
             worktimeJournal: wtEventsRes.data ?? [],
           }
         : {}),
+      // Ключ есть всегда: список — прочитано (пустой — записей нет), null — не читалось.
+      courierDays: withCourierDays ? (courierDaysRes.data ?? []) : null,
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
+      notIncluded,
+      // И в самом файле: его читают позже и без экрана.
+      notIncludedReason,
     },
   };
 }
@@ -460,6 +512,18 @@ export async function deleteEmployeeData(
       .eq("organization_id", orgId)
       .select("id");
     if (healthErr) return { ok: false, error: explainDbError(healthErr) };
+    // Дни курьера FLEX (245) — служебным ключом после гарда выше: права delete
+    // на таблицу у authenticated нет вовсе (история append-only), и запрос
+    // пользователя упал бы отказом. Заметки дня — свободный текст о человеке,
+    // оставлять их при стирании нельзя; каскад срабатывает только при удалении
+    // строки. Ошибку видим и не глотаем; ноль строк законен (курьером не был).
+    const { error: courierErr } = await admin
+      .from("courier_day_entries")
+      .delete()
+      .eq("employee_id", employeeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (courierErr) return { ok: false, error: explainDbError(courierErr) };
     // Ставки и настройка «учёт ведётся» (232) — условия договора, уходят вместе с
     // человеком (спек § 5.1). У authenticated на них нет права удаления, а триггер
     // ставок append-only: единственный путь — функция, доступная одному

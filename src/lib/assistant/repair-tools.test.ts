@@ -26,10 +26,18 @@ function chain(rows: () => Row[], table = "") {
     inserted.push({ table, row });
     return c;
   };
-  for (const m of ["select", "eq", "in", "order", "neq", "is", "range"]) c[m] = () => c;
+  for (const m of ["select", "eq", "in", "order", "neq", "is", "not", "gte", "range"]) c[m] = () => c;
   c.then = (resolve: (v: unknown) => unknown) => resolve({ data: rows(), error: null });
   return c;
 }
+
+// Топливо в vehicle_costs_summary считается по заправкам головной организации (v0.68.0):
+// здесь оно не предмет проверки — заправок нет, читается пустой журнал.
+vi.mock("@/lib/fuel-audit/fuel-org-server", () => ({
+  fuelHeadOf: async () => "head",
+  fuelCompanyOrgIds: async () => ["head"],
+}));
+vi.mock("@/lib/fuel-audit/month-server", () => ({ loadMonthViews: vi.fn(), auditStartMonth: vi.fn() }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -441,6 +449,7 @@ describe("M6: vehicle_costs_summary", () => {
         { repair_id: "zzz", quantity: 9, unit_price: 9, price_known: true },
       ],
       fuel_entries: [],
+      fuel_transactions: [],
       vehicle_odometer_entries: [],
     };
     const r = await executeReadTool("vehicle_costs_summary", {}, ORG);
@@ -471,6 +480,7 @@ describe("M6: vehicle_costs_summary", () => {
       repairs: repairs.filter((r) => r.status !== "cancelled"),
       repair_parts: parts,
       fuel_entries: [],
+      fuel_transactions: [],
       vehicle_odometer_entries: [],
     };
     const r = await executeReadTool("vehicle_costs_summary", {}, ORG);

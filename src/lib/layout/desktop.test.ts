@@ -36,6 +36,16 @@ describe("константы", () => {
 });
 
 describe("canGoBackFrom", () => {
+  // Спек 2026-10-11, § 4.1: /fuel и /cards только перенаправляют на «Аудит», корень раздела —
+  // вкладки. Пока /fuel/audit не был корнем, «назад» поднимался на /fuel и возвращал туда же.
+  it("вкладки «Топлива» — корни: «назад» не ведёт на перенаправление", () => {
+    for (const tab of ["/fuel/audit", "/fuel/transactions", "/fuel/analytics", "/cards/registry"]) {
+      expect(canGoBackFrom(tab, true)).toBe(false);
+      expect(upwardPath(tab)).toBeNull();
+    }
+    expect(upwardPath("/fuel/audit/2026-09")).toBe("/fuel/audit");
+    expect(upwardPath("/cards/registry/c1")).toBe("/cards/registry");
+  });
   it("корневой раздел — без «назад», вложенная страница — с ним", () => {
     expect(canGoBackFrom("/employees", true)).toBe(false);
     expect(canGoBackFrom("/employees/abc", true)).toBe(true);
@@ -143,6 +153,22 @@ describe("upwardPath — «назад», когда истории нет (сс�
     expect(upwardPath("/kepgeo/abc/history")).toBe("/kepgeo");
     expect(upwardPath("/marktzugang/lists/GLS")).toBe("/marktzugang");
     expect(upwardPath("/marktzugang/batches/abc")).toBe("/marktzugang");
+  });
+  // /cards только перенаправляет на «Аудит»: подъём на него увёл бы человека из «Карт» в
+  // другую вкладку. Экраны под /cards поднимаются в реестр.
+  it("загрузка и откат файлов топлива поднимаются в «Аудит» — их вкладку, а не в «Заправки»", () => {
+    expect(upwardPath("/fuel/transactions/import")).toBe("/fuel/audit");
+    expect(upwardPath("/fuel/transactions/statements")).toBe("/fuel/audit");
+    // Карточка заправки остаётся в «Заправках».
+    expect(upwardPath("/fuel/transactions/7f3c")).toBe("/fuel/transactions");
+  });
+  it("экраны «Карт» поднимаются в реестр, а не на перенаправление /cards", () => {
+    expect(upwardPath("/cards/handovers")).toBe("/cards/registry");
+    expect(upwardPath("/cards/handover")).toBe("/cards/registry");
+    expect(upwardPath("/cards/registry/c1")).toBe("/cards/registry");
+    expect(upwardPath("/cards/registry/c1/edit")).toBe("/cards/registry/c1");
+    expect(upwardPath("/cards/registry")).toBeNull();
+    expect(upwardPath("/cards")).toBeNull();
   });
   // Сторож: «назад» без истории не должен вести на 404. Карта страниц — та же,
   // что у QA (qa/map.json); новая вложенная страница без страницы-родителя

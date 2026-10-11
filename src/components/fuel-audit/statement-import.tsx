@@ -37,6 +37,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { CardsWithoutHolder, NewStations, Pair, Section, UnknownCards, type PreviewCard } from "./preview-parts";
 import { InvoiceIssues, InvoicePreview, type InvoiceAck } from "./invoice-preview";
 import { FileField } from "@/components/ui/file-field";
+import { RecomputeRetry } from "./recompute-retry";
 
 export function StatementImport({
   /** Куда ведёт «Завести карту»; номер и метку форма читает из адреса. */
@@ -252,12 +253,7 @@ export function StatementImport({
               {t("fuelStatementNotArchived")}
             </p>
           )}
-          {!done.recomputed && (
-            <p className="text-xs text-warning">
-              <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
-              {t("fuelRecomputePartial")}
-            </p>
-          )}
+          {!done.recomputed && <RecomputeRetry className="text-xs" />}
         </div>
       )}
 

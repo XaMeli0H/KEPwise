@@ -12,8 +12,9 @@
 //     одометра) и без открытых находок. Данные подобраны под правила, а не находки
 //     спрятаны: в конце — тот же пересчёт находок, что после загрузки выписки, и его
 //     результат уходит в отчёт qa:demo;
-//   * литры месяца = литры ручной месячной строки (`fuel_entries`, 90–98 % нормы): экран
-//     машины показывает оба числа рядом, и расхождение читалось бы как ошибка;
+//   * литры месяца = пробег между месячными точками журнала одометра × норма машины,
+//     90–98 % нормы (`monthlyKm`): ручных месячных строк `fuel_entries` демо больше не
+//     создаёт — аудит ведётся по месяцам выписки (спек аудита по месяцам, § 6);
 //   * заправка — только в будни 06:00–15:59 по Берлину (окно правила «вне часов» 05–19,
 //     и раньше месячной точки одометра 15:00 UTC: литры месяца ложатся в свой интервал),
 //     не в праздник земли, не в отпуск/больничный водителя, не в день акта передачи машины
@@ -36,6 +37,8 @@ import { addDaysIso } from "@/lib/marktzugang/dates";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { invoicePeriodFor } from "@/lib/fuel-audit/period";
+import type { MonthCloseDetails } from "@/lib/fuel-audit/month";
+import { addMonths, demoMonthPlan, lastFinishedMonth } from "@/lib/fuel-audit/seed-months";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { loadResolveContext } from "@/lib/fuel-audit/query";
 import { resolveTransaction, type ResolveContext, type Resolved } from "@/lib/fuel-audit/resolve";
@@ -177,6 +180,35 @@ const isoWeekday = (iso: string) => {
 };
 const cents = (n: number) => Math.round(n * 100);
 
+/**
+ * Пробег за каждый полный месяц последнего года по месячным точкам журнала одометра: точка
+ * на последний день месяца в 15:00 UTC (так их кладёт seed.ts). Месяц без точки на оба
+ * конца (машина в парке меньше) не попадает в список.
+ */
+export function monthlyKm(
+  points: ReadonlyArray<{ odometer: number; recorded_at: string }>,
+  tz: string,
+  today: string,
+): Array<{ month: string; km: number }> {
+  const endOdometer = new Map<string, number>();
+  for (const p of points) {
+    const at = new Date(p.recorded_at);
+    if (Number.isNaN(at.getTime()) || at.toISOString().slice(11, 19) !== "15:00:00") continue;
+    const day = dateIn(p.recorded_at, tz);
+    if (day !== lastDayOfMonth(day)) continue;
+    endOdometer.set(day.slice(0, 7), p.odometer);
+  }
+  const current = today.slice(0, 7);
+  const oldest = addMonths(current, -12);
+  const out: Array<{ month: string; km: number }> = [];
+  for (const [month, odometer] of endOdometer) {
+    const before = endOdometer.get(addMonths(month, -1));
+    if (before == null || month >= current || month < oldest || odometer <= before) continue;
+    out.push({ month, km: odometer - before });
+  }
+  return out.sort((a, b) => a.month.localeCompare(b.month));
+}
+
 // ── Засев ────────────────────────────────────────────────────────────────────
 
 export interface SeedDemoFuelOptions {
@@ -203,6 +235,9 @@ export interface SeedDemoFuelSummary {
   findings: number;
   openFindings: number;
   findingRules: string[];
+  /** Месяц начала аудита и закрытые месяцы (журнал месяцев) — демо: прошлое закрыто, последний завершённый ждёт счёт. */
+  auditStart: string | null;
+  closedMonths: string[];
 }
 
 type Vehicle = {
@@ -235,7 +270,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const local = (day: string, hhmm: string) => localToUtcIso(`${day}T${hhmm}`, tz);
 
   // ── Что уже засеяно: машины, журнал одометра, месячные литры, закрепления, акты, отсутствия ──
-  const [orgs, vehicles, points, entries, assignments, acts, leaves, sick, repairs] = await Promise.all([
+  const [orgs, vehicles, points, assignments, acts, leaves, sick, repairs] = await Promise.all([
     must(admin.from("organizations").select("id, federal_state").in("id", orgIds), "orgs"),
     must(
       admin.from("vehicles")
@@ -246,9 +281,6 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     readAll<OdoPoint>((from, to) =>
       admin.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at")
         .in("organization_id", orgIds).is("voided_at", null).order("recorded_at").order("id").range(from, to)),
-    readAll<{ vehicle_id: string; period_month: string; liters: number | string }>((from, to) =>
-      admin.from("fuel_entries").select("vehicle_id, period_month, liters")
-        .in("organization_id", orgIds).order("period_month").order("id").range(from, to)),
     must(
       admin.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at")
         .in("organization_id", orgIds).order("assigned_at").limit(1000),
@@ -267,7 +299,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
       admin.from("repairs").select("vehicle_id, occurred_on")
         .in("organization_id", orgIds).eq("status", "in_progress").order("id").range(from, to)),
   ]);
-  for (const r of [points, entries, acts, leaves, sick, repairs]) {
+  for (const r of [points, acts, leaves, sick, repairs]) {
     if (r.error) throw new SeedFuelError(`fuel seed read: ${r.error.message}`);
   }
 
@@ -275,7 +307,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const diesel = vehicleList.filter((v) => v.fuel_type === "diesel" && Number(v.avg_fuel_consumption) > 0);
   // Нечего заправлять — нечего и сеять (так же засев без машин в тестах на фейковой базе).
   if (diesel.length === 0) {
-    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, findingRules: [] };
+    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, findingRules: [], auditStart: null, closedMonths: [] };
   }
   const pointsBy = new Map<string, OdoPoint[]>();
   for (const p of points.data) pointsBy.set(p.vehicle_id, [...(pointsBy.get(p.vehicle_id) ?? []), { ...p, odometer: Number(p.odometer) }]);
@@ -368,7 +400,9 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   );
 
   // ── Договорные цены по половинам счёта: от первой заправки до текущей половины ──
-  const firstMonth = entries.data.map((e) => e.period_month).sort()[0] ?? `${today.slice(0, 7)}-01`;
+  const firstMonth = diesel
+    .flatMap((v) => monthlyKm(pointsBy.get(v.id) ?? [], tz, today).map((m) => `${m.month}-01`))
+    .sort()[0] ?? `${today.slice(0, 7)}-01`;
   const halves = halvesCovering(firstMonth, today);
   // Одно исключение по станции: партнёрская станция фирмы дороже базы в одной половине.
   // Договорная цена одна на фирму (решение владельца 3, 06.10) — одна база на половину.
@@ -414,10 +448,11 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     const stations = stationsBy.get(org) ?? [];
     const norm = Number(v.avg_fuel_consumption);
     const targets: Array<{ from: string; to: string; cents: number; closed: boolean }> = [];
-    for (const e of entries.data.filter((x) => x.vehicle_id === v.id)) {
-      const to = lastDayOfMonth(e.period_month);
-      if (to >= today) continue;
-      targets.push({ from: e.period_month, to, cents: cents(Number(e.liters)), closed: true });
+    for (const m of monthlyKm(pointsBy.get(v.id) ?? [], tz, today)) {
+      const first = `${m.month}-01`;
+      // 90–98 % нормы: зелёная динамика, без «перерасхода» в ленте.
+      const factor = 0.9 + 0.08 * hash01(v.id, m.month, "f");
+      targets.push({ from: first, to: lastDayOfMonth(first), cents: Math.round(m.km * norm * factor), closed: true });
     }
     // Текущий месяц: по пробегу от точки конца прошлого месяца до сегодняшней, 90–96 % нормы.
     const monthStart = `${today.slice(0, 7)}-01`;
@@ -539,77 +574,83 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     }
   }
 
-  // ── Счёт Hoyer (PDF) за последнюю закрытую половину: подтверждает строки выписки ──
-  // Деньги документа = договорная цена строки (НДС 19 %), сбор 0: итог периода сходится
-  // с заправками ровно в 0,00 € — так выглядит период, который бухгалтер уже закрыл.
-  // Счёт один на фирму за половину (230): Hoyer выставляет его фирме, без разбивки по депо.
-  const half = lastClosedHalf(today);
+  // ── Счета Hoyer (PDF) за все завершённые половины, кроме первой половины последнего
+  // завершённого месяца: подтверждают строки выписки ──
+  // Деньги документа = договорная цена строки (НДС 19 %), сбор 0: итог периода сходится с
+  // заправками ровно в 0,00 € — так выглядит период, который бухгалтер уже закрыл. Счёт один
+  // на фирму за половину (230): Hoyer выставляет его фирме, без разбивки по депо.
+  // Без счёта остаётся ровно одна половина — первая у последнего завершённого месяца: он «Ждёт
+  // счёт» (шаги 2–4 при этом чистые — ничего красного), а все месяцы до него со счетами по
+  // обеим половинам закрываются в журнале месяцев ниже.
+  const lastHalf = lastClosedHalf(today);
+  const waitingHalfFrom = `${lastFinishedMonth(today)}-01`;
   const invoiceRows: Row[] = [];
   const partRows: Row[] = [];
-  {
+  const firstTxDay = txs.map((t) => t.occurred_local.slice(0, 10)).sort()[0];
+  for (const half of firstTxDay ? halvesCovering(firstTxDay, lastHalf.to) : []) {
+    if (half.from === waitingHalfFrom) continue;
     const rows = txs.filter((t) => t.occurred_local.slice(0, 10) >= half.from && t.occurred_local.slice(0, 10) <= half.to);
-    if (rows.length > 0) {
-      const id = randomUUID();
-      const halfNo = (Number(half.from.slice(5, 7)) - 1) * 2 + (half.from.endsWith("-01") ? 1 : 2);
-      const invoiceNo = `D${half.to.slice(0, 4)}-${String(4_400 + halfNo * 2).padStart(5, "0")}`;
-      const invoiceDate = addDaysIso(half.to, 3) < today ? addDaysIso(half.to, 3) : today;
-      const stmt = statementOf.get(half.from.slice(0, 7));
-      const after = stmt ? new Date(Date.parse(stmt.uploadedAt) + 3_600_000).toISOString() : ago(2);
-      const onDate = local(invoiceDate, "09:15");
-      const wanted = onDate > after ? onDate : after;
-      const uploadedAt = wanted < ago(1) ? wanted : ago(1);
-      let net = 0;
-      let gross = 0;
-      let liters = 0;
-      for (const t of rows) {
-        const g = Math.round(t.net_amount * 119) / 100;
-        t.doc_statement_id = id;
-        t.doc_net_price = t.net_price;
-        t.doc_net_amount = t.net_amount;
-        t.doc_gross_amount = g;
-        t.doc_vat_rate = 19;
-        net += cents(t.net_amount);
-        gross += cents(g);
-        liters += cents(t.liters);
-      }
-      statementRows.push({
-        id,
-        organization_id: companyId,
-        provider: PROVIDER,
-        file_name: `Hoyer_Rechnung_${invoiceNo}.pdf`,
-        file_sha256: sha(companyId, "invoice", invoiceNo),
-        archive_path: null,
-        period_from: half.from,
-        period_to: half.to,
-        rows_total: rows.length,
-        rows_new: 0,
-        rows_known: rows.length,
-        uploaded_by: ownerUserId,
-        uploaded_at: uploadedAt,
-        source_kind: "invoice_pdf",
-        invoice_no: invoiceNo,
-        invoice_date: invoiceDate,
-        doc_period_from: half.from,
-        doc_period_to: half.to,
-      });
-      const invoiceId = randomUUID();
-      const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
-      invoiceRows.push({
-        id: invoiceId,
-        organization_id: companyId,
-        provider: PROVIDER,
-        period_from: half.from,
-        period_to: half.to,
-        invoice_no: invoiceNo,
-        note: "",
-        created_by: ownerUserId,
-        statement_id: id,
-        source: "invoice_pdf",
-        ...totals,
-      });
-      // Слагаемое периода (176) — то, что пишет `apply_fuel_invoice_totals`; итог = сумма слагаемых.
-      partRows.push({ organization_id: companyId, invoice_id: invoiceId, statement_id: id, invoice_no: invoiceNo, ...totals });
+    if (rows.length === 0) continue;
+    const id = randomUUID();
+    const halfNo = (Number(half.from.slice(5, 7)) - 1) * 2 + (half.from.endsWith("-01") ? 1 : 2);
+    const invoiceNo = `D${half.to.slice(0, 4)}-${String(4_400 + halfNo * 2).padStart(5, "0")}`;
+    const invoiceDate = addDaysIso(half.to, 3) < today ? addDaysIso(half.to, 3) : today;
+    const stmt = statementOf.get(half.from.slice(0, 7));
+    const after = stmt ? new Date(Date.parse(stmt.uploadedAt) + 3_600_000).toISOString() : ago(2);
+    const onDate = local(invoiceDate, "09:15");
+    const wanted = onDate > after ? onDate : after;
+    const uploadedAt = wanted < ago(1) ? wanted : ago(1);
+    let net = 0;
+    let gross = 0;
+    let liters = 0;
+    for (const t of rows) {
+      const g = Math.round(t.net_amount * 119) / 100;
+      t.doc_statement_id = id;
+      t.doc_net_price = t.net_price;
+      t.doc_net_amount = t.net_amount;
+      t.doc_gross_amount = g;
+      t.doc_vat_rate = 19;
+      net += cents(t.net_amount);
+      gross += cents(g);
+      liters += cents(t.liters);
     }
+    statementRows.push({
+      id,
+      organization_id: companyId,
+      provider: PROVIDER,
+      file_name: `Hoyer_Rechnung_${invoiceNo}.pdf`,
+      file_sha256: sha(companyId, "invoice", invoiceNo),
+      archive_path: null,
+      period_from: half.from,
+      period_to: half.to,
+      rows_total: rows.length,
+      rows_new: 0,
+      rows_known: rows.length,
+      uploaded_by: ownerUserId,
+      uploaded_at: uploadedAt,
+      source_kind: "invoice_pdf",
+      invoice_no: invoiceNo,
+      invoice_date: invoiceDate,
+      doc_period_from: half.from,
+      doc_period_to: half.to,
+    });
+    const invoiceId = randomUUID();
+    const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
+    invoiceRows.push({
+      id: invoiceId,
+      organization_id: companyId,
+      provider: PROVIDER,
+      period_from: half.from,
+      period_to: half.to,
+      invoice_no: invoiceNo,
+      note: "",
+      created_by: ownerUserId,
+      statement_id: id,
+      source: "invoice_pdf",
+      ...totals,
+    });
+    // Слагаемое периода (176) — то, что пишет `apply_fuel_invoice_totals`; итог = сумма слагаемых.
+    partRows.push({ organization_id: companyId, invoice_id: invoiceId, statement_id: id, invoice_no: invoiceNo, ...totals });
   }
 
   await insert(admin, "fuel_statements", statementRows, "fuel statements");
@@ -638,6 +679,39 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     "findings",
   ) as Array<{ rule: string; status: string }>;
 
+  // ── Аудит по месяцам: начало аудита и «проверено» для всех месяцев до последнего завершённого ──
+  // Последний завершённый месяц остаётся «ждёт счёт» (у его первой половины счёта нет), месяц
+  // «сегодня» — «идёт месяц». Журнал — ПОСЛЕ пересчёта находок: мягкие находки, появившиеся
+  // после закрытия, показывались бы как «после закрытия появилось». Время события ставит
+  // база (триггер), задним числом его не поставить — поэтому порядок вставки важен.
+  const invoicedStarts = new Set(invoiceRows.map((i) => i.period_from as string));
+  const fullyInvoiced = [...new Set(invoiceRows.map((i) => (i.period_from as string).slice(0, 7)))]
+    .filter((m) => invoicedStarts.has(`${m}-01`) && invoicedStarts.has(`${m}-16`));
+  const monthPlan = demoMonthPlan(today, fullyInvoiced);
+  if (monthPlan.auditStart) {
+    await must(
+      admin.from("fuel_audit_settings").upsert(
+        { organization_id: companyId, audit_start_month: `${monthPlan.auditStart}-01`, reconcile_invoices: true },
+        { onConflict: "organization_id" },
+      ),
+      "audit settings",
+    );
+    await insert(
+      admin,
+      "fuel_audit_month_events",
+      monthPlan.closed.map((m) => ({
+        organization_id: companyId,
+        month: `${m}-01`,
+        kind: "closed",
+        reason_code: "manual",
+        reason: "",
+        details: { excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails,
+        actor_id: ownerUserId,
+      })),
+      "month events",
+    );
+  }
+
   return {
     stations: COMPANY_STATIONS.length + DEPOT_STATIONS.length,
     prices: priceRows.length,
@@ -650,5 +724,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     findings: live.length,
     openFindings: live.filter((f) => f.status === "open").length,
     findingRules: [...new Set(live.map((f) => `${f.rule}:${f.status}`))].sort(),
+    auditStart: monthPlan.auditStart,
+    closedMonths: monthPlan.closed,
   };
 }

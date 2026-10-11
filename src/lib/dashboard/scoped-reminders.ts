@@ -38,9 +38,11 @@ export function attentionModule(session: SessionContext, section: "employees" | 
  * депо без id (`vdoc-missing-reg`, `briefing-<тема>-<корзина>`,
  * `vacation-balance-missing`, `worktime-retention-<месяц>`) считают своё депо, и
  * склейка по ключу молча теряла бы данные второго.
+ * `fuel-audit-months-<месяц>-<число>` (250) — строка про незакрытые месяцы аудита топлива
+ * (`fuel-month-block.ts`): данные в голове.
  * Новый блок движка по компании — допиши его префикс сюда.
  */
-export const COMPANY_KEY_PREFIXES = ["ma-", "inventory-"] as const;
+export const COMPANY_KEY_PREFIXES = ["ma-", "inventory-", "fuel-audit-"] as const;
 
 function isCompanyKey(key: string): boolean {
   return COMPANY_KEY_PREFIXES.some((p) => key.startsWith(p));

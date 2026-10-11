@@ -5,6 +5,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { monthLabel } from "@/lib/fuel-audit/month-label";
+import type { Locale } from "@/lib/i18n/messages";
 
 export function MonthSwitcher({
   months,
@@ -31,11 +33,7 @@ export function MonthSwitcher({
   const label = (m: string) => {
     const d = new Date(`${m}-01T00:00:00Z`);
     if (Number.isNaN(d.getTime())) return m;
-    return new Intl.DateTimeFormat(locale, {
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(d);
+    return monthLabel(m.slice(0, 7), locale as Locale);
   };
 
   const arrow =
@@ -58,7 +56,7 @@ export function MonthSwitcher({
           value={current}
           onChange={(e) => router.replace(href(e.target.value))}
           aria-label={t("periodMonth")}
-          className="h-9 w-full appearance-none rounded-full border border-border bg-card px-3 text-center text-sm font-medium capitalize"
+          className="h-9 w-full appearance-none rounded-full border border-border bg-card px-3 text-center text-sm font-medium"
         >
           {months.map((m) => (
             <option key={m} value={m}>

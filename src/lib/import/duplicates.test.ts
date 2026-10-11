@@ -7,7 +7,6 @@ const existing: ExistingData = {
   vehicleIdByRef: new Map([["B-KW101", "v1"]]),
   employeeRefs: new Set(["IONPOPESCU"]),
   employeeIdByRef: new Map([["IONPOPESCU", "e1"]]),
-  fuelMonths: new Set(["v1:2026-06-01"]),
   leaveKeys: new Set(["e1:2026-07-20"]),
   damageKeys: new Set(["v1:ZGÂRIETURĂUȘĂ"]),
   cardNumbers: new Set(["708123456"]),
@@ -24,7 +23,6 @@ const base: AnalyzeResult = {
   vehicles: [],
   employees: [],
   cards: [],
-  fuel: [],
   leaves: [],
   damages: [],
   inventory: [],
@@ -46,15 +44,11 @@ describe("markDuplicates", () => {
     expect(r.vehicles.map((v) => Boolean(v.duplicate))).toEqual([true, false, true]);
   });
 
-  it("flags existing employees, fuel months and leaves", () => {
+  it("flags existing employees and leaves", () => {
     const r = markDuplicates(
       {
         ...base,
         employees: [{ full_name: "Ion Popescu" }, { full_name: "Nou Angajat" }],
-        fuel: [
-          { vehicle_ref: "B-KW101", period_month: "2026-06", liters: 10 },
-          { vehicle_ref: "B-KW101", period_month: "2026-07", liters: 10 },
-        ],
         leaves: [
           { employee_ref: "Ion Popescu", starts_on: "2026-07-20", ends_on: "2026-07-31" },
           { employee_ref: "Ion Popescu", starts_on: "2026-09-01", ends_on: "2026-09-10" },
@@ -63,7 +57,6 @@ describe("markDuplicates", () => {
       existing,
     );
     expect(r.employees.map((v) => Boolean(v.duplicate))).toEqual([true, false]);
-    expect(r.fuel.map((v) => Boolean(v.duplicate))).toEqual([true, false]);
     expect(r.leaves.map((v) => Boolean(v.duplicate))).toEqual([true, false]);
   });
 

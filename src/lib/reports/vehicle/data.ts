@@ -3,7 +3,7 @@
 // базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
 // календарный день компании делают построители разделов, не сборщик.
 import type { PersonRow } from "@/lib/reports/people";
-import type { RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
+import type { FuelProduct, RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
 
 export type VehicleRow = {
   id: string; organization_id: string; fleet_number: string; plate_number: string;
@@ -64,7 +64,8 @@ export type RepairRow = {
 export type RepairPartRow = {
   repair_id: string; name: string; quantity: number; unit: WorkshopItemUnit; unit_price: number; price_known: boolean;
 };
-export type FuelRow = { period_month: string; odometer: number | null; liters: number };
+/** Топливо машины за месяц и продукт (из заправок; старый месячный итог основного топлива — только там, где его заправок нет). */
+export type FuelRow = { period_month: string; product: FuelProduct; /** Показание на конец месяца — только у старых итогов (source "entries"). */ odometer: number | null; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries"; /** Км и расход месяца — пропорцией между показаниями: печатаются со знаком «~» (см. `MonthlyFuel.estimated`). */ estimated?: boolean };
 export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
 export type PolicyRow = {
   id: string; organization_id: string; scope: "company" | "fleet" | "vehicle"; vehicle_id: string | null; kind: string;
@@ -123,8 +124,6 @@ export type VehicleDossierData = {
   servicePlanItems: ServicePlanItem[];
   servicePoints: VehicleServicePoint[];
   fuel: FuelRow[];
-  /** Последний итог месяца до начала периода — для расхода первого месяца. */
-  fuelBefore: FuelRow | null;
   documents: DocumentRow[];
   policies: PolicyRow[];
   checks: CheckRow[];

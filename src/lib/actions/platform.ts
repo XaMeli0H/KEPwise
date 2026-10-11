@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { voidMonthPointsForReset } from "@/lib/fuel/reset-points";
+import { recomputeFindings } from "@/lib/fuel-audit/findings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
@@ -542,8 +543,8 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
 //   • ОДОМЕТР не наш: показания снимал человек на обходе, удаление у таблицы
 //     отозвано (157), и для аудита это вторая половина входа.
 //   • КОМПАНИЯ целиком (230, прогулка п. 5): топливо одно на фирму и лежит в голове,
-//     поэтому обнуление — уровня компании. Данные топлива (находки, заправки, выписки,
-//     счета) уходят из головы; помесячные записи `fuel_entries` живут в локациях и
+//     поэтому обнуление — уровня компании. Данные топлива (журнал месяцев аудита, находки,
+//     заправки, выписки, счета) уходят из головы; помесячные записи `fuel_entries` живут в локациях и
 //     уходят во ВСЕХ локациях компании, точки пробега обходов и телематики остаются.
 //     Нажатие на строке депо обнуляет его компанию — подтверждение говорит это прямо
 //     и называет число депо. Событие `fuel_reset` пишется в журнал головы.
@@ -694,6 +695,16 @@ export async function resetFuelData(
     return { ok: true, n: count ?? 0 };
   };
 
+  // Журнал месяцев аудита — первым: иначе после обнуления и новой загрузки месяц показывал
+  // бы «Проверено» по событию от стёртых данных. А обрыв на середине оставит месяц открытым
+  // над остатком данных, не закрытым. У людей права удаления из журнала нет вовсе (отозвано
+  // миграцией) — стирает только служебный ключ.
+  const journal = await wipe("fuel_audit_month_events", head);
+  if (!journal.ok) {
+    await failLog(`fuel_audit_month_events: ${journal.error ?? "error"}`);
+    return { ok: false, error: "error", counts: deleted };
+  }
+
   // Находки ссылаются на заправки, заправки — на выписки (`on delete restrict`).
   // Отсюда порядок; встречная загрузка файла в этот момент уронит шаг выписок на
   // внешнем ключе — отказ честный, повтор доделает. Всё это — в голове компании (230).
@@ -752,7 +763,7 @@ export async function resetFuelData(
       entityType: "fuel",
       action: "fuel_reset",
       payload: {
-        ...deleted, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform",
+        ...deleted, monthEvents: journal.n, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform",
         locations: scope.locations.length,
       },
     }),
@@ -769,6 +780,63 @@ export async function resetFuelData(
   // локаций» с топливом с 230 не бывает (до 230 здесь стоял пересчёт депо).
   revalidatePath("/platform");
   return { ok: true, counts: deleted };
+}
+
+/**
+ * Полный пересчёт аудита топлива фирмы «включая закрытые месяцы» (спек 2026-10-11, § 3.7).
+ *
+ * Единственный путь догнать закрытый месяц после тихо упавшего фонового пересчёта. Только
+ * платформа: проход идёт по всей истории по НЫНЕШНИМ порогам и обходит заморозку закрытых
+ * месяцев (решение 11) — закрытый месяц с новыми жёсткими находками откроется снова. Человеку
+ * фирмы с правом «Топливо: запись» этот режим не дан (`recomputeAuditNow` закрытое пропускает).
+ * `orgId` — любая локация компании: проход один на компанию, к голове его приводит пересчёт.
+ */
+export async function recomputeAuditIncludingClosed(
+  orgId: string,
+): Promise<{ ok: boolean; error?: string; written?: number; gone?: number; failed?: number }> {
+  const session = await requirePlatform();
+  if (typeof orgId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
+    return { ok: false, error: "error" };
+  }
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: org, error: orgErr } = await admin.from("organizations").select("id, timezone").eq("id", orgId).maybeSingle();
+  if (orgErr || !org) {
+    if (orgErr) console.error("[platform/fuelRecompute] organization:", orgErr.message);
+    return { ok: false, error: "error" };
+  }
+  // След — под ГОЛОВОЙ компании, как у «Обнулить топливо»: пересчёт один на фирму, и журнал
+  // доступа фирмы читают по голове, из какой бы локации платформа его ни запустила.
+  const head = await headOrgId(admin, org.id as string);
+  // Исход пишется в журнал и при сбое: проход по всей истории мог успеть переписать находки
+  // и открыть закрытые месяцы до того, как упал, — «кто и когда» нужен именно тогда.
+  let outcome = "сбой до окончания прохода";
+  try {
+    const { written, gone, failed } = await recomputeFindings(
+      org.id as string, (org.timezone as string | null) || "Europe/Berlin", { includeFrozen: true },
+    );
+    outcome = `записано ${written}, ушло ${gone}, не записалось ${failed}`;
+    revalidatePath("/fuel", "layout");
+    return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };
+  } catch (e) {
+    console.error("[platform/fuelRecompute]", e);
+    return { ok: false, error: "error" };
+  } finally {
+    const { data: logged, error: logErr } = await admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: head,
+      action: "recompute_fuel_audit",
+      reason: `включая закрытые месяцы: ${outcome}`,
+    }).select("id");
+    // Отказ вставки — не исключение и не строка в ответе: без проверки след терялся бы молча.
+    if (logErr || !logged?.length) {
+      console.error("[platform/fuelRecompute] access log not written:", head, outcome, logErr?.message ?? "0 rows");
+    }
+  }
 }
 
 // Хост: сменить email (логин) владельца компании.

@@ -117,18 +117,6 @@ vi.mock("@/lib/inspection/query", () => ({
     ]);
   },
 }));
-vi.mock("@/lib/fuel/query", () => ({
-  getFuelOverview: async () => [
-    {
-      vehicleId: "v1",
-      plateNumber: "B-1",
-      make: "Ford",
-      model: "Transit",
-      fuelType: "diesel",
-      latest: { anomaly: true, lPer100: 12.3 },
-    },
-  ],
-}));
 vi.mock("@/lib/vehicle-tasks/query", () => ({
   getOpenVehicleTasks: async () => [
     { id: "t1", vehicle_id: "v1", plate_number: "B-1", make: "Ford", model: "Transit", title: "Reifen", due_date: "2026-09-01" },
@@ -255,7 +243,6 @@ const EXPECTED: [string, string, string, string, string | null][] = [
   ["briefing-gleichbehandlung-never", "", "2", "red", null],
   ["briefing-ausweispflicht-never", "", "2", "red", null],
   ["briefing-fahrer_uvv-never", "", "1", "red", null],
-  ["fuel-v1", "B-1 · Ford Transit", "", "yellow", null],
   ["vdoc-d1", "B-1 · Ford Transit", "", "yellow", "2026-10-10"],
   ["vdoc-d3", "B-2 · VW Crafter", "", "yellow", "2026-10-15"],
   ["fine-hearing-f1", "B-3", "", "yellow", "2026-09-30"],

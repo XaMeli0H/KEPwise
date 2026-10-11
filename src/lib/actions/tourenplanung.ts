@@ -8,22 +8,15 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { assertOwned } from "./ownership";
 import { isGone, notStarted } from "@/lib/tourenplanung/board";
+import { requirePlanEdit } from "@/lib/tourenplanung/require-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import type { TourPlanKind } from "@/types/database";
 
 const MAX_DAYS = 7;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-
-async function requirePlanEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "scheduling")) throw refuseEdit(session);
-  return session;
-}
 
 function cleanDates(dates: string[]): string[] {
   const out = [...new Set(dates.filter((d) => ISO.test(d)))].sort();
@@ -36,7 +29,7 @@ function cleanDates(dates: string[]): string[] {
  * (§ 5.7, решение 44). Пересчёт — служебным ключом ПОСЛЕ гарда: этот файл открыт праву
  * `scheduling`, а `fuel` у диспетчера может не быть вовсе, и его сессией пересчёт
  * обновил бы ноль строк без единой ошибки. Область — половины затронутых дат, не вся
- * история: «выстрелил и забыл», провал догонит кнопка «Пересчитать аудит».
+ * история: «выстрелил и забыл», провал догонит следующий проход по тем же половинам.
  */
 async function recomputePlanDays(
   session: Awaited<ReturnType<typeof requirePlanEdit>>,

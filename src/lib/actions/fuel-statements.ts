@@ -9,10 +9,9 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { parseStatement, splitStation, StatementFormatError, STATEMENT_PROVIDERS, type ParsedStatement, type StatementProvider } from "@/lib/fuel-audit/providers";
 import { planImport, type ImportPlan, type PlanCard } from "@/lib/fuel-audit/import-plan";
@@ -36,13 +35,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type Fail = { ok: false; error: string };
 type FormatFail = Fail & { expected?: string[]; got?: string[] };
-
-async function requireFuelEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
-  return session;
-}
 
 function providerOf(form: FormData): StatementProvider | null {
   const p = String(form.get("provider") ?? "hoyer");
@@ -291,7 +283,8 @@ export async function importStatement(
   }
 
   // ── Привязка и цена новых строк. Строки уже в базе: провал пересчёта не отменяет загрузку,
-  // его догонит «Пересчитать» или следующий пересчёт (импорт, цены, передачи карт).
+  // его догонит «Повторить» у предупреждения (`recomputeAuditNow`) или следующий пересчёт
+  // (импорт, цены, передачи карт).
   let recomputed = false;
   try {
     const { failed } = await recomputeTransactions(session.organization.id, tz, { ids: insertedIds });
@@ -303,6 +296,8 @@ export async function importStatement(
   // половинам счёта, которых коснулась выписка.
   await recomputeFindingsQuietly(fuelOrg, tz, "fuel-statements: import", {
     halves: withNeighbourHalves(halvesBetween(plan.periodFrom, plan.periodTo)),
+    // Закрытому месяцу выписки — причина «новая выписка»; соседним половинам она не ставится (§ 3.7).
+    reopenHint: { code: "new_statement", docFrom: plan.periodFrom, docTo: plan.periodTo },
   });
 
   await trackAction(session, "importFuelStatement", "ok");
@@ -368,25 +363,9 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   // пересчитаться без них. Статусы разобранных находок при этом остаются (158).
   await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-statements: rollback", {
     halves: withNeighbourHalves(halvesBetween(String(st.period_from ?? ""), String(st.period_to ?? ""))),
+    reopenHint: { code: "file_rolled_back", docFrom: String(st.period_from ?? ""), docTo: String(st.period_to ?? "") },
   });
   await trackAction(session, "deleteFuelStatement", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, deleted: data as number };
-}
-
-export async function recomputeAll(): Promise<{ ok: boolean; updated?: number; failed?: number; error?: string }> {
-  const session = await requireFuelEdit();
-  try {
-    // Вся компания одним проходом (230): заправки фирмы лежат в голове, откуда бы ни нажали.
-    const { updated, failed } = await recomputeTransactions(session.organization.id, session.organization.timezone);
-    // Кнопка «Пересчитать»: находки без ограничения половинами — по всему, где есть данные.
-    await recomputeFindingsQuietly(fuelOrgId(session), session.organization.timezone, "fuel-statements: recomputeAll");
-    await trackAction(session, "recomputeFuelTransactions", "ok");
-    revalidatePath("/fuel", "layout");
-    return { ok: true, updated, failed };
-  } catch (e) {
-    console.error("[fuel-statements] recompute:", e);
-    await trackAction(session, "recomputeFuelTransactions", errorResult(null));
-    return { ok: false, error: "error" };
-  }
 }

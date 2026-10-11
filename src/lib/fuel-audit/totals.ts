@@ -116,3 +116,18 @@ export function reconcile(totals: Totals, invoice: Pick<FuelInvoice, "net_total"
     unpricedCount: totals.unpriced,
   };
 }
+
+/**
+ * Сходится ли половина со счётом (аудит по месяцам, § 3.5 шаг 1): счёт есть, нет заправок без
+ * цены и |расхождение нетто| ≤ max(0,01 €; 0,005 € × число строк). Единое правило для экрана
+ * и сервера. Сравнение — в целых центах, чтобы граница не гуляла на float.
+ */
+export function halfMatches(
+  totals: Pick<Totals, "count" | "netAmount" | "unpriced">,
+  invoice: Pick<FuelInvoice, "net_total"> | null,
+): boolean {
+  if (!invoice || totals.unpriced !== 0) return false;
+  const diff = Math.abs(toHundredths(totals.netAmount - invoice.net_total));
+  // Допуск в центах не округляем: 0,005 € × строк = count / 2 цента (для 3 строк — 1,5 цента).
+  return diff <= Math.max(1, totals.count / 2);
+}

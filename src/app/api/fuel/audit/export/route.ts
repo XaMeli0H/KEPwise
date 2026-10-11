@@ -19,6 +19,13 @@ import { findingSheet, ruleTotalsSheet } from "@/lib/fuel-audit/audit-export-row
 import { sortFindings } from "@/lib/fuel-audit/findings-query";
 import { fuelExportScope, inScope, scopeSubjects } from "@/lib/fuel-audit/export-scope-server";
 
+/** Месяц находки и, если он закрыт, кто и когда закрыл (спек § 6 «Отчёты»). */
+function monthColumns(data: Awaited<ReturnType<typeof loadAuditExport>>, findingId: string) {
+  const month = data.monthByFinding.get(findingId) ?? null;
+  const closed = month ? data.monthClosed.get(month) : undefined;
+  return { month, monthClosedBy: closed?.by ?? null, monthClosedAt: closed?.at ?? null };
+}
+
 export async function GET(request: Request) {
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
@@ -40,15 +47,17 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const loaded = await loadAuditExport(start.db, start.orgId, period);
   // По одному праву «Отчёты» — только находки машин и карт своих локаций (см. выгрузку
-  // заправок): общее топливо фирмы открывает право «Топливо», не «Отчёты».
-  const data = start.reader === "service"
-    ? await (async () => {
-        const subjects = await scopeSubjects(await fuelExportScope(session, start.reader));
-        return { ...loaded, findings: loaded.findings.filter((f) => inScope(subjects, f)) };
-      })()
-    : loaded;
+  // заправок): общее топливо фирмы открывает право «Топливо», не «Отчёты». Граница уходит В
+  // загрузку: по отобранным находкам читаются и заправки, и месяцы, а имя закрывшего месяц
+  // такому читателю в файл не идёт (месяц и дата закрытия остаются).
+  const subjects = start.reader === "service"
+    ? await scopeSubjects(await fuelExportScope(session, start.reader))
+    : null;
+  const data = await loadAuditExport(
+    start.db, start.orgId, period, tz,
+    subjects ? { keep: (f) => inScope(subjects, f), closerNames: false } : {},
+  );
   const people = createPeople(data.people, {
     showNames,
     driverWord: t(locale, "rptWordDriver"),
@@ -73,6 +82,7 @@ export async function GET(request: Request) {
     vehicle: finding.vehicle_id ? (data.vehicles.get(finding.vehicle_id) ?? null) : null,
     card: finding.card_id ? (data.cards.get(finding.card_id) ?? null) : null,
     driver: people.name(data.driverByFinding.get(finding.id) ?? null),
+    ...monthColumns(data, finding.id),
   }));
 
   return sendSheets({

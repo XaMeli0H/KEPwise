@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunk, derivedChanged, scopeQueries, toNumOrNull } from "./recompute-diff";
+import { chunk, derivedChanged, scopeQueries, toNumOrNull, updatedHalves } from "./recompute-diff";
 import type { Resolved } from "./resolve";
 
 const fresh: Resolved = {
@@ -74,5 +74,22 @@ describe("scopeQueries", () => {
     });
     expect(columns.map((q) => q.column)).toEqual(["employee_id", "vehicle_id", "card_id", "card_number_raw", "card_label_raw"]);
     expect(columns[0].values).toEqual(["e1"]);
+  });
+});
+
+describe("updatedHalves — половины счёта строк, которые пересчёт привязки ПЕРЕПИСАЛ", () => {
+  it("по местному дню заправки, без повторов, по возрастанию", () => {
+    expect(updatedHalves([
+      { occurred_local: "2026-09-20T08:10" }, { occurred_local: "2026-09-03T07:00" },
+      { occurred_local: "2026-09-15T23:59" }, { occurred_local: "2026-10-01T00:05" },
+    ])).toEqual(["2026-09-H1", "2026-09-H2", "2026-10-H1"]);
+  });
+  it("граница половин — 15-е и 16-е; ночь на первое — уже следующий месяц", () => {
+    expect(updatedHalves([{ occurred_local: "2026-09-16T00:00" }])).toEqual(["2026-09-H2"]);
+    expect(updatedHalves([{ occurred_local: "2026-09-30T23:50" }])).toEqual(["2026-09-H2"]);
+  });
+  it("ничего не переписано или время испорчено — пусто: второго прохода не будет", () => {
+    expect(updatedHalves([])).toEqual([]);
+    expect(updatedHalves([{ occurred_local: "когда-то" }, { occurred_local: "" }])).toEqual([]);
   });
 });

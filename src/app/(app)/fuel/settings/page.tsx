@@ -42,10 +42,8 @@ export default async function FuelAuditSettingsPage() {
     { key: "auditFieldMinKm", value: n(settings.pMinKm) },
     { key: "auditFieldKmTolerance", value: n(settings.kmTolerancePercent) },
     { key: "auditFieldGroupSize", value: n(settings.groupMinSize) },
-    {
-      key: "auditFieldWeights",
-      value: `${n(settings.ruleWeights.hard, 1)} · ${n(settings.ruleWeights.soft, 1)} · ${n(settings.ruleWeights.info, 1)}`,
-    },
+    { key: "auditFieldStartMonth", value: settings.auditStartMonth ?? "—" },
+    { key: "auditFieldReconcile", value: t(locale, settings.reconcileInvoices ? "yes" : "no") },
   ];
 
   return (

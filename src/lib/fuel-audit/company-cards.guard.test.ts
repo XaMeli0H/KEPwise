@@ -132,7 +132,14 @@ describe("201: карточка карты в депо видит заправк
     expect(getCard).not.toContain('from("fuel_transactions")');
     expect(getCard).toMatch(/companyCardRefuels\(supabase, orgId, \{ cardId, from: month\.from, to: month\.toExclusive, liveOnly: true \}\)/);
     const getCards = cards.slice(cards.indexOf("export async function getCards("), cards.indexOf("export async function getCard("));
-    expect(getCards).not.toContain('from("fuel_transactions")');
-    expect(getCards).toContain("liveOnly: true");
+    // Счётчик лимита реестра — тоже через функцию компании. Прямое чтение `fuel_transactions`
+    // в реестре одно: заправки МАШИН для расхода за месяц (спек 2026-10-11, § 5) — по голове
+    // компании и без аннулированных.
+    expect(getCards).toMatch(/companyCardRefuels\(supabase, orgId, \{ from: bounds\.from, to: bounds\.toExclusive, liveOnly: true \}\)/);
+    expect(getCards.split('from("fuel_transactions")')).toHaveLength(2);
+    const direct = getCards.slice(getCards.indexOf('from("fuel_transactions")'), getCards.indexOf(".range(from, to)", getCards.indexOf('from("fuel_transactions")')));
+    expect(direct).toContain('.eq("organization_id", head)');
+    expect(direct).toContain('.is("voided_at", null)');
+    expect(direct).toContain('.not("vehicle_id", "is", null)');
   });
 });

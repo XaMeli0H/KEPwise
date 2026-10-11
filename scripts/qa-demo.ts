@@ -19,6 +19,7 @@ import * as nodeModule from "node:module";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { lastFinishedMonth } from "../src/lib/fuel-audit/seed-months";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -135,6 +136,29 @@ async function main() {
   check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
   check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
   {
+    // Аудит по месяцам (250): начало аудита задано, прошлые месяцы закрыты, последний
+    // завершённый месяц не закрыт — он «ждёт счёт» (у его первой половины счёта нет).
+    // Проверяем не только журнал, но и ВЫЧИСЛЕННЫЙ статус — тем же загрузчиком, что у экрана:
+    // журнал «closed» при хвостах экран показал бы «открыт снова».
+    const { data: settings } = await admin.from("fuel_audit_settings")
+      .select("audit_start_month").eq("organization_id", companyId).maybeSingle();
+    check(Boolean(settings?.audit_start_month), `fuel audit start month set (${settings?.audit_start_month})`);
+    check((fuel?.closedMonths.length ?? 0) > 0, `past fuel months closed in the month journal (${fuel?.closedMonths.length ?? 0})`);
+    const { data: events } = await admin.from("fuel_audit_month_events").select("month, kind")
+      .eq("organization_id", companyId).limit(200);
+    const closedSeeded = new Set((events ?? []).filter((e) => e.kind === "closed").map((e) => (e.month as string).slice(0, 7)));
+    check(closedSeeded.size === (fuel?.closedMonths.length ?? -1), `journal has one «closed» per past month (${closedSeeded.size})`);
+    const berlinToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+    const lastFinished = lastFinishedMonth(berlinToday);
+    check(!closedSeeded.has(lastFinished), `last finished month ${lastFinished} has no «closed» in the journal`);
+    const { loadMonthViews } = await import("../src/lib/fuel-audit/month-server");
+    const views = await loadMonthViews(companyId, "Europe/Berlin", [...closedSeeded, lastFinished]);
+    const statusOf = (m: string) => views.find((v) => v.month === m)?.status ?? "missing";
+    const notClosed = [...closedSeeded].filter((m) => statusOf(m) !== "closed").map((m) => `${m}: ${statusOf(m)}`);
+    check(notClosed.length === 0, `closed months are «closed» by computed status${notClosed.length ? ` — ${notClosed.join(", ")}` : ` (${closedSeeded.size})`}`);
+    check(statusOf(lastFinished) === "waiting_invoice", `last finished month ${lastFinished} is «waiting for invoice» (status: ${statusOf(lastFinished)})`);
+  }
+  {
     // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.
     const { data: inv } = await admin.from("fuel_invoices")
       .select("organization_id, statement_id, period_from, period_to, net_total, gross_total")
@@ -152,13 +176,13 @@ async function main() {
   // ── Наполнение ──
   const TABLES = [
     "employees", "vehicles", "tours", "vehicle_documents", "employee_documents", "vehicle_odometer_entries",
-    "fuel_entries", "vehicle_inspections", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
+    "vehicle_inspections", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
     "vehicle_handovers", "fuel_cards",
-    "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "staff_briefings",
+    "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "courier_day_entries", "staff_briefings",
     "staff_briefing_participants", "accidents", "fines", "ma_documents", "company_chat_messages", "org_responsibilities",
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
     "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",
-    "vehicle_day_marks",
+    "fuel_audit_month_events", "vehicle_day_marks",
     // «Инвентарь» (223, 240): реестр фирмы — всё на голове; принтер фирмы для ленты (235).
     "inventory_places", "inventory_items", "inventory_label_profiles",
     // «Рабочее время» (232): прошлый месяц водителей, ставки, журнал.
@@ -174,7 +198,7 @@ async function main() {
     if (error) throw new Error(`${t}: ${error.message}`);
     counts[t] = n ?? 0;
   }
-  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "fuel_entries", "vehicle_day_marks"]) {
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "vehicle_day_marks"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
   }
   // Инвентарь один на фирму (240): вещи Potsdam лежат на голове, в комнатах места-локации

@@ -18,10 +18,9 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import {
@@ -65,13 +64,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Отказ. `issues` — расхождения шлагбаума, `expected`/`got` — колонки шапки. */
 /** `reviewed` — сколько разобранных находок держит счёт от отката (187). */
 export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[]; reviewed?: number };
-
-async function requireFuelEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
-  return session;
-}
 
 function isFail(v: object): v is InvoiceFail {
   return "ok" in v && v.ok === false;
@@ -473,7 +465,8 @@ export async function importInvoice(
   }
 
   // ── Привязка строк счёта к машинам. Строки уже в базе: провал пересчёта не
-  // отменяет загрузку, его догонит «Пересчитать». Подтверждённые строки выписки —
+  // отменяет загрузку: экран покажет предупреждение с «Повторить» (`recomputeAuditNow`).
+  // Подтверждённые строки выписки —
   // тоже: правило поиска карты могло поменяться после их загрузки (второе значение
   // документа, 07.10), а счёт — естественный момент взглянуть на период ещё раз.
   let recomputed = false;
@@ -485,12 +478,15 @@ export async function importInvoice(
   }
   // Находки — после привязки и по половинам, которых коснулся счёт: документ мог
   // задеть и соседнюю половину, если его период шире календарной.
+  // Период счёта для пересчёта и для причины — один: объединение периода документа и половины,
+  // в которую счёт записан.
+  const spanFrom = plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom;
+  const spanTo = plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo;
   await recomputeFindingsQuietly(fuelOrg, tz, "fuel-invoices: import", {
     // С соседними половинами: интервал одометра через 15-е делит литры на обе (27.09).
-    halves: withNeighbourHalves(halvesBetween(
-      plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom,
-      plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo,
-    )),
+    halves: withNeighbourHalves(halvesBetween(spanFrom, spanTo)),
+    // Закрытому месяцу счёта — причина «новый счёт» с номером; соседним половинам она не ставится (§ 3.7).
+    reopenHint: { code: "new_invoice", docFrom: spanFrom, docTo: spanTo, docNo: plan.invoiceNo || undefined },
   });
 
   await trackAction(session, "importFuelInvoice", "ok");
@@ -563,8 +559,12 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
   const to = String(st.period_to ?? "");
   const docFrom = String(st.doc_period_from ?? from);
   const docTo = String(st.doc_period_to ?? to);
+  const spanFrom = docFrom < from ? docFrom : from;
+  const spanTo = docTo > to ? docTo : to;
   await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-invoices: rollback", {
-    halves: withNeighbourHalves(halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to)),
+    halves: withNeighbourHalves(halvesBetween(spanFrom, spanTo)),
+    // Причина — тому же периоду, что и пересчёт: и половине записи, и периоду документа.
+    reopenHint: { code: "file_rolled_back", docFrom: spanFrom, docTo: spanTo, docNo: (st.invoice_no as string | null) || undefined },
   });
   await trackAction(session, "deleteFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");

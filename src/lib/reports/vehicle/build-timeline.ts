@@ -11,6 +11,8 @@ import { conditionText } from "./build-checks";
 import { inspectionMoment } from "./build-damage";
 import { docTypeText } from "./build-documents";
 import { handoverSignerLabel } from "./build-drivers";
+import { productLabelKey } from "@/lib/fuel-audit/labels";
+import { mainProductOf } from "@/lib/fuel-audit/monthly-fuel";
 import { fuelAmount } from "./build-fuel";
 import { fleetPolicyCoversDay, isVehiclePolicy, locationSpans } from "./build-insurance";
 import { repairStatusText } from "./build-repairs";
@@ -133,8 +135,10 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
 
   if (params.sections.includes("fuel")) {
     const unit = ctx.tr(data.vehicle.fuel_type === "electric" ? "fuelKwh" : "fuelLitersUnit");
+    const mainProduct = mainProductOf(data.vehicle.fuel_type);
     for (const f of data.fuel) {
-      add(f.period_month, () => ({ kindLabel: ctx.tr("rptEvFuelMonth"), text: join(`${ctx.month(f.period_month)}: ${fuelAmount(ctx, f.liters)} ${unit}`, f.odometer ? kmText(ctx, f.odometer) : null) }));
+      const other = f.product !== mainProduct ? `${ctx.tr(productLabelKey(f.product))} ` : "";
+      add(f.period_month, () => ({ kindLabel: ctx.tr("rptEvFuelMonth"), text: join(`${ctx.month(f.period_month)}: ${other}${fuelAmount(ctx, f.liters)} ${other ? ctx.tr("fuelLitersUnit") : unit}`, f.odometer ? kmText(ctx, f.odometer) : null) }));
     }
   }
 

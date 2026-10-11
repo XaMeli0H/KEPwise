@@ -23,8 +23,12 @@
 //     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
+import { planVerdictLapses } from "./verdict-snapshot";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { fuelHeadOf } from "./fuel-org-server";
+import { readMonthJournal, reopenClosedMonths } from "./month-reopen-server";
+import { closedMonthsOf, frozenMonths, halvesOfMonths, passHalves, type JournalEvent, type ReopenHint } from "./month-reopen";
+import { auditStartMonth } from "./month-server";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
 import { todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
@@ -137,7 +141,7 @@ export function halvesBetween(from: string, to: string): string[] {
  * всегда пересекает 15-е число (обход месячный), и `consumption.ts` разносит его литры
  * пропорционально по обе стороны границы: импорт, аннулирование или перепривязка заправки
  * 14-го меняют перерасход и правдоподобие (P, N) и в СОСЕДНЕЙ половине. Без соседей её
- * находки оставались на старых литрах до кнопки «Пересчитать аудит».
+ * находки оставались бы на старых литрах до следующего прохода по этой половине.
  */
 export function withNeighbourHalves(halves: readonly string[]): string[] {
   const out = new Set<string>();
@@ -339,7 +343,8 @@ export type FindingRow = {
   card_id: string | null;
   period_from: string | null;
   period_to: string | null;
-  details: Finding["details"];
+  // prev_decided / prev_status — след погашенного решения (verdict-snapshot.ts); правила их не пишут.
+  details: Record<string, string | number | Record<string, string | number>>;
   dedupe_key: string;
   last_seen_at: string;
   resolved_gone: boolean;
@@ -388,6 +393,15 @@ export function dedupeFindings(findings: readonly Finding[]): Finding[] {
 /** Сохранённая находка глазами пересчёта: ключ, к какой половине относится, жива ли. */
 export type StoredFinding = { dedupe_key: string; period_from: string | null; resolved_gone: boolean };
 
+/** Она же с памятью решения (250): статус, снимок на момент решения и текущие details. */
+export type StoredFindingVerdict = StoredFinding & {
+  id: string;
+  status: string;
+  status_at: string | null;
+  decided_details: Record<string, string | number> | null;
+  details: Record<string, string | number | Record<string, string | number>> | null;
+};
+
 /**
  * Ключи находок, которые пересчёт обязан пометить ушедшими: они лежат в ПЕРЕСЧИТАННОЙ
  * половине, а движок их больше не выдал. Находки других половин не трогаем — про них этот
@@ -414,6 +428,26 @@ export function keysToMarkGone(
     if (row.dedupe_key.startsWith("K:") && !kHalves.has(half)) continue;
     if (produced.has(row.dedupe_key)) continue;
     out.push(row.dedupe_key);
+  }
+  return out;
+}
+
+/**
+ * Открытые МЯГКИЕ находки, которые были помечены ушедшими и выданы правилами снова. Upsert
+ * намеренно не трогает `first_seen_at` и `status_at`, поэтому вернувшаяся находка выглядела бы
+ * старой: в закрытом месяце она шла бы в «осталось N» и открывала его, хотя появилась после
+ * закрытия. Таким строкам проход ставит `status_at` = сейчас (и снимает `status_by`, как при
+ * погасшем решении) — тогда `isLateSoft` относит их к «после закрытия появилось».
+ */
+export function idsBackFromGone(
+  rows: readonly { dedupe_key: string; severity: string }[],
+  storedByKey: ReadonlyMap<string, { id: string; status: string; resolved_gone: boolean }>,
+): string[] {
+  const out: string[] = [];
+  for (const row of rows) {
+    if (row.severity !== "soft") continue;
+    const prev = storedByKey.get(row.dedupe_key);
+    if (prev && prev.resolved_gone && prev.status === "open") out.push(prev.id);
   }
   return out;
 }
@@ -673,11 +707,18 @@ export type RecomputeFindingsResult = {
 };
 
 /**
+ * Необязательное у пересчёта: половины, подсказка о документе, «закрытые месяцы не трогать» и
+ * `includeFrozen` — полный пересчёт «включая закрытые» (догнать месяц после сбоя фонового
+ * прохода): заморозка закрытых месяцев после смены порогов на него не действует.
+ */
+export type RecomputeFindingsOpts = { halves?: string[]; reopenHint?: ReopenHint; skipClosed?: boolean; includeFrozen?: boolean };
+
+/**
  * Пересчёт находок КОМПАНИИ. `orgId` — любая её локация (голова или депо): данные топлива
  * с 230 лежат в голове, поэтому вход приводится к голове здесь, а вызовы из всех модулей
  * (передача карты, закрепление, обход, туры…) не меняются. `halves` — половины счёта
- * («2026-09-H2»), которых коснулось действие; без них пересчитывается всё, что есть (кнопка
- * «Пересчитать аудит», передача карты — она меняет привязку по всей истории).
+ * («2026-09-H2»), которых коснулось действие; без них пересчитывается всё, что есть («Повторить»
+ * у предупреждения — `recomputeAuditNow`, передача карты — она меняет привязку по всей истории).
  *
  * ОДИН ПРОХОД НА КОМПАНИЮ (230, прогулка п. 1, 7, 8). Правила периода (P, N, A11, K) — по
  * машинам ВСЕХ локаций; то, что привязано к локации, берётся по локации машины: одометр,
@@ -689,14 +730,28 @@ export type RecomputeFindingsResult = {
  * ПУСТОЙ СПИСОК `halves` ЗНАЧИТ «НЕЧЕГО СЧИТАТЬ», а не «посчитать всё»: даты приходят из
  * формы, и `halvesBetween` на испорченной дате отдаёт пустой список. Иначе опечатка в
  * периоде цены запускала бы полный проход по всей истории компании.
+ *
+ * ЗАКРЫТЫЕ МЕСЯЦЫ (спек 2026-10-11, § 3.7). После записи проход проверяет закрытые месяцы,
+ * половины которых он тронул: появились хвосты — месяц открывается снова, причина выводится
+ * из того, что блокирует. `reopenHint` — период и номер документа от импорта и отката счёта
+ * или выписки. `skipClosed` — для смены порогов и полного пересчёта: половины закрытых
+ * месяцев из прохода исключаются (их находки остаются такими, какими их проверили), а полный
+ * проход идёт от начала аудита до текущего месяца.
+ *
+ * ЗАМОРОЗКА (решение 11). Проход не трогает месяц, закрытый ДО последней смены порогов
+ * (`frozenMonths` по `thresholds_changed_at`): иначе правка тура или передача карты переписала
+ * бы его находки по новым порогам и открыла его. `reopenHint` размораживает только месяцы,
+ * которые пересекает период документа: такой месяц открывается по настоящей причине и
+ * считается по нынешним порогам, а соседние половины чужого замороженного месяца остаются
+ * как есть. `includeFrozen` заморозку снимает целиком.
  */
 export async function recomputeFindings(
   orgId: string,
   tz: string,
-  opts: { halves?: string[] } = {},
+  opts: RecomputeFindingsOpts = {},
 ): Promise<RecomputeFindingsResult> {
   const empty: RecomputeFindingsResult = { written: 0, gone: 0, failed: 0 };
-  const scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
+  let scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
   if (scoped !== null && scoped.length === 0) return empty;
   const db = createAdminClient();
   // Голова компании — владелец данных топлива (230); локации — граница чтений машин.
@@ -704,10 +759,66 @@ export async function recomputeFindings(
   const company = await loadCompany(db, head);
   const companyIds = company.orgs.length > 0 ? company.orgs.map((o) => o.id) : [head];
   const zone = company.head?.timezone || tz;
+
+  // Строка настроек — до остального (читается один раз, пороги правил ниже берутся из неё же):
+  // по её `thresholds_changed_at` решается заморозка месяцев. Строки
+  // может не быть вовсе — она появляется при первом сохранении (решение 20). Тогда действуют
+  // умолчания кода, и создавать её здесь нельзя. Журнал месяцев — одно лёгкое чтение на проход
+  // (его же получает проверка «открыть снова» в конце). Не прочитался — исключение, а не «закрытых нет»: иначе
+  // смена порогов переписала бы находки закрытого месяца и открыла его.
+  const limited = opts.skipClosed || !opts.includeFrozen;
+  const [settingsRow, journal] = await Promise.all([
+    db.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
+    limited ? readMonthJournal(head) : Promise.resolve<JournalEvent[] | null>(null),
+  ]);
+  failed("settings", settingsRow.error);
+  let excluded = new Set<string>();
+  if (opts.skipClosed) {
+    excluded = closedMonthsOf(journal ?? []);
+    if (scoped === null) {
+      // Полный проход — от начала аудита до текущего месяца. Начала нет (ни настройки, ни
+      // заправок) — остаётся проход по всему, где есть данные, минус закрытые месяцы.
+      const start = await auditStartMonth(head);
+      if (start) scoped = halvesOfMonths(start, todayIn(zone).slice(0, 7));
+    }
+  } else if (journal) {
+    // После смены порогов НАХОДКИ замороженного месяца рядовой проход не трогает: не пишет,
+    // не гасит решений и не помечает ушедшими, пока месяц не откроют (счёт или выписка его
+    // периода, возврат решения, вручную). Целиком его пересчитывают только проход с подсказкой
+    // о документе его периода и платформенный полный пересчёт (`includeFrozen`). Закрытие
+    // месяца заморозку не обходит и не должно: его пересчёт идёт, пока месяц ещё открыт, а
+    // открытый месяц не заморожен. Но ПРОВЕРКА «открыть снова» идёт и по замороженным половинам
+    // (`passHalves`): пропавшее показание или изменившийся счёт — хвост и у такого месяца.
+    excluded = frozenMonths(journal, (settingsRow.data?.thresholds_changed_at as string | null | undefined) ?? null);
+  }
+  // Подсказка о документе размораживает только месяцы своего периода; при `skipClosed` её нет.
+  const hintForPass = opts.skipClosed ? null : opts.reopenHint ?? null;
+  // Закрытый месяц с хвостами открывается снова (§ 3.7) — по ЗАПРОШЕННЫМ половинам, в том
+  // числе замороженным и когда считать нечего. Отказ записи результат прохода не портит: месяц
+  // и без события показывается «открыт снова» (§ 3.4). Журнал прохода уже прочитан: он лишь
+  // отбирает месяцы, решает свежее чтение месяца.
+  const checkReopen = async (check: readonly string[]): Promise<void> => {
+    if (check.length === 0) return;
+    try {
+      await reopenClosedMonths(head, zone, check, opts.reopenHint ?? null, journal ?? undefined);
+    } catch (e) {
+      console.error("[fuel-audit] findings month reopen", e);
+    }
+  };
+  let scopedCheck: string[] = [];
+  if (scoped !== null) {
+    const pass = passHalves(scoped, excluded, hintForPass, Boolean(opts.skipClosed));
+    scoped = pass.compute;
+    scopedCheck = pass.check;
+    if (scoped.length === 0) {
+      await checkReopen(scopedCheck);
+      return empty;
+    }
+  }
   const scopedWindow = scoped ? contextWindow(scoped, zone) : null;
 
   // Первая волна: всё, что не зависит от состава половин.
-  const [txs, stored, settingsRow, vehicles, statusEvents, tours, employees, assignments] = await Promise.all([
+  const [txs, stored, vehicles, statusEvents, tours, employees, assignments] = await Promise.all([
     readAll<TxRow>((from, to) =>
       scopedWindow
         ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
@@ -717,16 +828,13 @@ export async function recomputeFindings(
         : db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
             .order("occurred_at").order("id").range(from, to),
     ),
-    readAll<StoredFinding>((from, to) =>
+    readAll<StoredFindingVerdict>((from, to) =>
       scopedWindow
-        ? db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
+        ? db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, status_at, decided_details, details").eq("organization_id", head)
             .gte("period_from", scopedWindow.from).lte("period_from", scopedWindow.to).order("id").range(from, to)
-        : db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
+        : db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, status_at, decided_details, details").eq("organization_id", head)
             .order("id").range(from, to),
     ),
-    // Строки настроек может не быть вовсе — она появляется при первом сохранении
-    // (решение 20). Тогда действуют умолчания кода, и создавать её здесь нельзя.
-    db.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
     // Марка, модель и тип машины — признаки группы сравнения (A11, § 5.5); закрепление —
     // запасной ответ на «кто вёл её в этот день», когда журнала закреплений нет.
     readAll<VehicleRow>((from, to) =>
@@ -757,7 +865,6 @@ export async function recomputeFindings(
   ]);
   failed("transactions", txs.error);
   failed("stored", stored.error);
-  failed("settings", settingsRow.error);
   failed("vehicles", vehicles.error);
   failed("status events", statusEvents.error);
   failed("tours", tours.error);
@@ -770,22 +877,31 @@ export async function recomputeFindings(
   //
   // Точки одометра — третий источник половин, и без него полный проход слеп там, где
   // заправок ещё нет вовсе: правила P и N считаются по одометру и заправок не требуют.
-  // Фирма начала с обхода, выписку не грузила — кнопка «Пересчитать аудит» отвечала бы
+  // Фирма начала с обхода, выписку не грузила — полный проход отвечал бы
   // «ноль записано» при живой опечатке в показании. Берём отрезок от первой живой точки
   // до последней по всем локациям компании.
   const odoSpan = scoped ? null : await odometerSpan(db, companyIds);
-  const halves = scoped ?? [...new Set([
+  // Полный проход — все половины, где есть данные, МИНУС исключённые месяцы (закрытые при
+  // `skipClosed`, замороженные у рядового прохода). Фильтруется только список половин: строки
+  // пишутся и помечаются ушедшими строго по нему, поэтому данные остальных месяцев не теряются.
+  const fullPass = scoped ? null : passHalves([...new Set([
     ...halvesForDates([
       ...txs.data.map((r) => r.occurred_local),
       ...stored.data.map((r) => r.period_from),
     ]),
     ...(odoSpan ? halvesBetween(odoSpan.from, odoSpan.to) : []),
-  ])].sort();
-  if (halves.length === 0) return empty;
+  ])].sort(), excluded, hintForPass, Boolean(opts.skipClosed));
+  const halves = scoped ?? fullPass?.compute ?? [];
+  const reopenCheck = fullPass ? fullPass.check : scopedCheck;
+  const nothing = async (): Promise<RecomputeFindingsResult> => {
+    await checkReopen(reopenCheck);
+    return empty;
+  };
+  if (halves.length === 0) return nothing();
   const window = scopedWindow ?? contextWindow(halves, zone);
-  if (!window) return empty;
+  if (!window) return nothing();
   const periods = halves.map((h) => periodForHalf(h, zone)).filter((p): p is RulePeriod => p !== null);
-  if (periods.length === 0) return empty;
+  if (periods.length === 0) return nothing();
 
   // «Сегодня» — в поясе фирмы: в ночь на шестнадцатое по UTC ещё пятнадцатое, и окно
   // решения 45 съехало бы на половину назад вместе со всем правилом K.
@@ -1000,6 +1116,17 @@ export async function recomputeFindings(
 
   // Находки пишутся только в голову — туда же, где их читает экран аудита любой локации.
   const rows = dedupeFindings(produced).map((f) => findingRow(head, f, new Date().toISOString()));
+
+  // Снимок решения (§ 3.6). Upsert перезаписывает details целиком, поэтому след погашенного
+  // решения (prev_*) переносим в строку для открытой находки, пока человек не решил заново;
+  // у решённой находки details остаются чистыми от rules — след сбрасывается сам.
+  const storedByKey = new Map(stored.data.map((r) => [r.dedupe_key, r]));
+  const plan = planVerdictLapses(rows, storedByKey);
+  for (const row of rows) {
+    const c = plan.carry.get(row.dedupe_key);
+    if (c) row.details = { ...row.details, ...c };
+  }
+  const lapsed = plan.lapses;
   let written = 0;
   let failedRows = 0;
   for (const part of chunk(rows, WRITE_CHUNK)) {
@@ -1013,6 +1140,38 @@ export async function recomputeFindings(
       if ((data?.length ?? 0) < part.length) failedRows += part.length - (data?.length ?? 0);
     } catch (e) {
       console.error("[fuel-audit] findings upsert", e);
+      failedRows += part.length;
+    }
+  }
+
+  // Решение погасло: находка снова «открыта». Примечание (`note`) не трогаем. UPDATE —
+  // compare-and-set по прочитанным status/status_at: решение, вынесенное человеком между
+  // чтением и записью, не переоткрываем. Ноль строк = «изменилось», не сбой: следующий
+  // пересчёт оценит находку заново; сбоем считается только ошибка.
+  const lapseAt = new Date().toISOString();
+  for (const l of lapsed) {
+    try {
+      const q = db.from("fuel_audit_findings")
+        .update({ status: "open", status_by: null, status_at: lapseAt, details: l.details })
+        .eq("id", l.id).eq("organization_id", head).eq("status", l.expectedStatus);
+      const { error } = await (l.expectedStatusAt === null ? q.is("status_at", null) : q.eq("status_at", l.expectedStatusAt)).select("id");
+      if (error) throw error;
+    } catch (e) {
+      console.error("[fuel-audit] findings verdict lapse", e);
+      failedRows += 1;
+    }
+  }
+
+  // Ушедшая мягкая находка вернулась: для месяца она «появилась сейчас» (`idsBackFromGone`).
+  // Только после удачного upsert'а — он и снял пометку «ушла»; отказ — в счёт сбоев.
+  const backIds = idsBackFromGone(rows, storedByKey);
+  for (const part of chunk(backIds, KEYS_PER_QUERY)) {
+    try {
+      const { error } = await db.from("fuel_audit_findings").update({ status_by: null, status_at: lapseAt })
+        .eq("organization_id", head).in("id", part).eq("status", "open").eq("resolved_gone", false).select("id");
+      if (error) throw error;
+    } catch (e) {
+      console.error("[fuel-audit] findings back from gone", e);
       failedRows += part.length;
     }
   }
@@ -1035,13 +1194,19 @@ export async function recomputeFindings(
     }
   }
 
+  // Закрытый месяц с хвостами открывается снова (§ 3.7) — см. `checkReopen` выше. Находки
+  // уже записаны. При `skipClosed` список проверки пуст: такой проход закрытое не открывает.
+  await checkReopen(reopenCheck);
+
   return { written, gone, failed: failedRows, halves };
 }
 
 /**
  * Пересчёт после действия, которое человек уже совершил. «Выстрелил и забыл»: находки
  * производные, их отставание не повод отменять загруженную выписку или сохранённую цену —
- * провал уходит в лог, а кнопка «Пересчитать аудит» догонит. Звать ПОСЛЕ пересчёта
+ * провал уходит в лог, а догоняет следующий проход по тем же половинам либо полный пересчёт
+ * (`recomputeAuditNow` — «Повторить» у предупреждения о неполном пересчёте; закрытые месяцы —
+ * только платформенный `recomputeAuditIncludingClosed`). Кнопки «Пересчитать» в разделе нет. Звать ПОСЛЕ пересчёта
  * привязки (`recomputeTransactions`): правила читают уже пересчитанные колонки строки.
  *
  * `orgId` — любая локация компании: проход один на компанию (230), поэтому рассылки
@@ -1052,10 +1217,10 @@ export async function recomputeFindingsQuietly(
   tz: string,
   /** Откуда позвали — попадает в лог: «[fuel-prices] fuel findings…». */
   where: string,
-  opts: { halves?: string[] } = {},
+  opts: Omit<RecomputeFindingsOpts, "includeFrozen"> = {},
 ): Promise<void> {
   try {
-    const result = await recomputeFindings(orgId, tz, { halves: opts.halves });
+    const result = await recomputeFindings(orgId, tz, { halves: opts.halves, reopenHint: opts.reopenHint, skipClosed: opts.skipClosed });
     if (result.failed > 0) console.error(`[${where}] fuel findings: failed rows`, result.failed);
   } catch (e) {
     console.error(`[${where}] fuel findings:`, e);

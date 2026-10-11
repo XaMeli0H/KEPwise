@@ -27,6 +27,7 @@ import { deletePrice, savePrice } from "@/lib/actions/fuel-prices";
 import { parseNetPrice } from "@/lib/fuel-audit/validate";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { Button } from "@/components/ui/button";
+import { RecomputeRetry } from "./recompute-retry";
 import { Input, Label, Select } from "@/components/ui/input";
 import { AppIcon } from "@/components/ui/app-icon";
 import type { FuelProduct } from "@/types/database";
@@ -78,6 +79,8 @@ export function PriceForm({
   const [pending, run] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<{ text: string; warn: boolean } | null>(null);
+  // Цена сохранена, а пересчёт привязки и нетто прошёл не полностью — строка с «Повторить».
+  const [partial, setPartial] = useState(false);
 
   const [product, setProduct] = useState<FuelProduct>(price?.product ?? "diesel");
   const [stationId, setStationId] = useState(price?.station_id ?? "");
@@ -111,12 +114,14 @@ export function PriceForm({
     setNote(price?.note ?? "");
     setError(null);
     setStatus(null);
+    setPartial(false);
   }
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setStatus(null);
+    setPartial(false);
     if (from > to) {
       setError(t("fuelPriceBadPeriod"));
       return;
@@ -155,10 +160,8 @@ export function PriceForm({
         setNet("");
         setNote("");
         setStationId("");
-        setStatus({
-          text: r.recomputed === false ? `${t("fuelPriceSaved")} · ${t("fuelRecomputePartial")}` : t("fuelPriceSaved"),
-          warn: r.recomputed === false,
-        });
+        setStatus({ text: t("fuelPriceSaved"), warn: false });
+        setPartial(r.recomputed === false);
         router.refresh();
       } catch (err) {
         setError(tError(errorCode(err)));
@@ -259,6 +262,7 @@ export function PriceForm({
           {status.text}
         </p>
       )}
+      {partial && <RecomputeRetry />}
 
       <div className="flex flex-wrap gap-2">
         {price && (
@@ -294,6 +298,7 @@ export function PriceDeleteButton({ id }: { id: string }) {
   // первое обещание навсегда неразрешённым.
   const confirmingRef = useRef(false);
   const [message, setMessage] = useState<{ text: string; warn: boolean } | null>(null);
+  const [partial, setPartial] = useState(false);
 
   const click = async () => {
     if (confirmingRef.current || pending) return;
@@ -318,7 +323,7 @@ export function PriceDeleteButton({ id }: { id: string }) {
           return;
         }
         // Цены больше нет — пересчёт мог не догнать, и тогда нетто в списке ещё старое.
-        if (r.recomputed === false) setMessage({ text: t("fuelRecomputePartial"), warn: true });
+        if (r.recomputed === false) setPartial(true);
         router.refresh();
       } catch (e) {
         setMessage({ text: tError(errorCode(e)), warn: true });
@@ -344,6 +349,7 @@ export function PriceDeleteButton({ id }: { id: string }) {
           {message.text}
         </p>
       )}
+      {partial && <RecomputeRetry className="basis-full text-xs" />}
       {dialog}
     </>
   );

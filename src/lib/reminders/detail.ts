@@ -9,6 +9,7 @@
 //
 // Чистая функция: ни базы, ни сессии — только напоминание и локаль.
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { monthLabel } from "@/lib/fuel-audit/month-label";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { Reminder, ReminderParam } from "./query";
 
@@ -22,7 +23,11 @@ function resolveParams(
   const out: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(params ?? {})) {
     out[name] =
-      typeof value !== "object" ? value : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
+      typeof value !== "object"
+        ? value
+        : "month" in value
+          ? monthLabel(value.month.slice(0, 7), locale)
+          : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
   }
   return out;
 }

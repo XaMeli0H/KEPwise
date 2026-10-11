@@ -76,7 +76,7 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
     tiles.push(tile);
   }
   if (params.sections.includes("fuel")) {
-    const avg = fuelConsumption(data.fuel, data.fuelBefore, p).per100;
+    const avg = fuelConsumption(data.fuel, p).per100;
     const unit = ctx.tr(v.fuel_type === "electric" ? "fuelKwh" : "fuelLitersUnit");
     tiles.push({ label: ctx.tr("rptTileConsumption"), value: avg === null ? nr : `${ctx.number(avg, 1)} ${unit}` });
   }

@@ -2,11 +2,17 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
-import { earliestFuelEntryMonth, getFuelMonthForVehicles } from "@/lib/fuel/query";
+import { fuelCompanyOrgIds, fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
+import { getAuditSettings } from "@/lib/fuel-audit/findings-query";
+import { mainProductOf, monthlyFuelByVehicle, type MonthlyTx } from "@/lib/fuel-audit/monthly-fuel";
+import { addDays } from "@/lib/fuel-audit/period";
+import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import type { OdoPoint } from "@/lib/fuel-audit/consumption";
 import {
   cardConsumptionVerdict,
   cardHealth,
   monthRange,
+  cardRowsOfMonth,
   vehicleOfCardMonth,
   type CardHealth,
   type CardNormSource,
@@ -35,14 +41,14 @@ export type CardRow = FuelCard & {
   /** Факт л/100 км за ВЫБРАННЫЙ месяц; null — за этот месяц данных нет. */
   actualConsumption: number | null;
   /**
-   * Норма, с которой сравнивается факт: своя у карты, иначе норма машины (как на `/fuel`).
+   * Норма, с которой сравнивается факт: своя у карты, иначе норма машины (как в аудите топлива).
    * `normSource` — откуда она, экран это подписывает.
    */
   norm: number | null;
   normSource: CardNormSource | null;
   /** Отклонение факта от нормы, % (округлено) — для бейджа. */
   overspendPct: number | null;
-  /** Перерасход тем же порогом, что `/fuel` и аудит (решение 32). */
+  /** Перерасход тем же порогом, что правило нормы в аудите топлива (решение 32). */
   overspend: boolean;
   /**
    * Литры (или кВт·ч) по САМОЙ карте за ВЫБРАННЫЙ месяц — счётчик месячного лимита.
@@ -62,19 +68,44 @@ type VehicleLite = {
   plate_number: string;
   fuel_type: VehicleFuelType;
   assigned_employee_id: string | null;
+  avg_fuel_consumption: number | string | null;
+  avg_kwh_consumption: number | string | null;
 };
+
+/** Запас вокруг месяца для чтения заправок и точек пробега: интервал между точками длиннее месяца. */
+const CONSUMPTION_MARGIN_DAYS = 62;
+
+/** Предыдущий месяц «YYYY-MM». */
+function prevMonth(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
 
 export async function getCards(
   orgId: string,
   today: string,
-  /** Месяц «YYYY-MM», за который показываем цифры. По умолчанию текущий. */
-  month?: string,
-): Promise<{ cards: CardRow[]; months: string[]; month: string }> {
+  /** Месяц «YYYY-MM», за который показываем цифры; undefined — текущий. */
+  month: string | undefined,
+  /**
+   * Пояс фирмы: границы месяца для расхода считаются в нём. Обязателен: с умолчанием
+   * «Берлин» забытый аргумент молча резал бы месяц чужим поясом.
+   */
+  tz: string,
+): Promise<{ cards: CardRow[]; months: string[]; month: string; consumptionMonth: string }> {
   const supabase = await createClient();
   const selected = month ?? today.slice(0, 7);
   const isCurrent = selected === today.slice(0, 7);
   const bounds = monthBounds(selected);
-  const [{ data: cards }, { data: employees }, { data: vehicles }, fuel, spent, firstTx, firstEntry] = await Promise.all([
+  // Расход — за завершённый месяц по заправкам (спек § 5): выбранный, если он уже закончился,
+  // иначе последний завершённый. Незаконченный месяц даёт половину пробега и ложный «перерасход».
+  const currentMonth = today.slice(0, 7);
+  const factMonth = selected < currentMonth ? selected : prevMonth(currentMonth);
+  const factBounds = monthBounds(factMonth);
+  const factFrom = addDays(`${factMonth}-01`, -CONSUMPTION_MARGIN_DAYS);
+  const factTo = addDays(factBounds.toExclusive.slice(0, 10), CONSUMPTION_MARGIN_DAYS);
+  const head = await fuelHeadOf(orgId);
+  const companyIds = await fuelCompanyOrgIds(head);
+  const [{ data: cards }, { data: employees }, { data: vehicles }, auditSettings, factTxs, factPoints, spent, firstTx] = await Promise.all([
     supabase
       .from("fuel_cards")
       .select("*")
@@ -87,11 +118,43 @@ export async function getCards(
     // Машины — тоже с архивными: в прошлом месяце карта могла ездить на списанной.
     supabase
       .from("vehicles")
-      .select("id, plate_number, fuel_type, assigned_employee_id, is_archived")
+      .select("id, plate_number, fuel_type, assigned_employee_id, is_archived, avg_fuel_consumption, avg_kwh_consumption")
       .eq("organization_id", orgId),
-    // Только выбранный месяц (и предыдущий как база), а не вся история парка
-    // (ночной аудит 27.09, перф).
-    getFuelMonthForVehicles(orgId, selected),
+    // Порог перерасхода — один на фирму (строка головы), тот же, что у правила «выше нормы».
+    getAuditSettings(orgId),
+    // Заправки с машиной вокруг месяца расхода — из общего топлива фирмы (голова, 230), одной
+    // выборкой на все машины реестра; аннулированные вне. Страницами: PostgREST режет на 1000.
+    readAll<FactTxRow>((from, to) =>
+      supabase
+        .from("fuel_transactions")
+        .select("vehicle_id, card_id, occurred_local, occurred_at, liters, product, net_amount")
+        .eq("organization_id", head)
+        .is("voided_at", null)
+        .not("vehicle_id", "is", null)
+        .gte("occurred_local", `${factFrom}T00:00`)
+        .lt("occurred_local", `${factTo}T00:00`)
+        .order("occurred_local")
+        .order("id")
+        .range(from, to),
+    ),
+    // Точки пробега в том же окне — по локациям КОМПАНИИ, как их читает аудит (точки машины,
+    // переехавшей между депо, лежат в журнале прежней локации). Читает сессия человека: RLS
+    // «odometer select» (157) отдаёт только локации, где он состоит с правом «Топливо» или
+    // «Автопарк», — у сотрудника одной локации расход по-прежнему считается по её точкам.
+    // Точка ДО окна (±62 дня) не дочитывается: у машины с обходом реже раза в два месяца
+    // первый интервал окна теряется, и расход месяца остаётся пустым.
+    readAll<FactOdoRow>((from, to) =>
+      supabase
+        .from("vehicle_odometer_entries")
+        .select("vehicle_id, odometer, recorded_at, source")
+        .in("organization_id", companyIds)
+        .is("voided_at", null)
+        .gte("recorded_at", localToUtcIso(`${factFrom}T00:00`, tz))
+        .lt("recorded_at", localToUtcIso(`${factTo}T00:00`, tz))
+        .order("recorded_at")
+        .order("id")
+        .range(from, to),
+    ),
     // Заправки самих карт за выбранный месяц — счётчик лимита и машина месяца. Календарь
     // берём из occurred_local (текст «YYYY-MM-DDTHH:MM»), как на экране «Заправки»:
     // полночь по Берлину не равна полуночи UTC. Аннулированные вне сумм (решение 15).
@@ -104,11 +167,13 @@ export async function getCards(
       data: r.data[0] ? { occurred_local: r.data[0].occurred_local } : null,
       error: r.error,
     })),
-    earliestFuelEntryMonth(orgId),
   ]);
   // Неполный список занизил бы счётчик лимита — молчать нельзя.
   if (spent.error) console.error("[cards] month refuels:", spent.error.message);
   if (firstTx.error) console.error("[cards] first refuel month:", firstTx.error.message);
+  if (factTxs.error) console.error("[cards] consumption refuels:", factTxs.error.message);
+  if (factPoints.error) console.error("[cards] consumption odometer:", factPoints.error.message);
+  const thresholdPct = auditSettings.settings.normTolerancePercent;
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
   const vehicleList = (vehicles ?? []) as (VehicleLite & { is_archived: boolean })[];
   const vehicleById = new Map(vehicleList.map((v) => [v.id, v]));
@@ -121,13 +186,32 @@ export async function getCards(
   // лимит, и его пустая полоса — валидное состояние.
   const starts = [
     firstTx.data ? String(firstTx.data.occurred_local).slice(0, 7) : null,
-    firstEntry,
     selected,
     today.slice(0, 7),
   ].filter((m): m is string => !!m);
   const earliest = starts.reduce((min, m) => (m < min ? m : min));
   const latest = selected > today.slice(0, 7) ? selected : today.slice(0, 7);
   const months = monthRange(earliest, latest);
+  // Расход машин реестра за месяц расхода: заправки и точки раскладываем по машинам один раз.
+  const txByVehicle = new Map<string, MonthlyTx[]>();
+  for (const t of factTxs.data) {
+    if (!t.vehicle_id || !vehicleById.has(t.vehicle_id)) continue;
+    const list = txByVehicle.get(t.vehicle_id) ?? [];
+    list.push({ occurred_local: t.occurred_local, occurred_at: t.occurred_at, liters: Number(t.liters), product: t.product, net_amount: t.net_amount == null ? null : Number(t.net_amount) });
+    txByVehicle.set(t.vehicle_id, list);
+  }
+  const pointsByVehicle = new Map<string, OdoPoint[]>();
+  for (const p of factPoints.data) {
+    const list = pointsByVehicle.get(p.vehicle_id) ?? [];
+    list.push({ recordedAt: p.recorded_at, odometer: Number(p.odometer), source: p.source });
+    pointsByVehicle.set(p.vehicle_id, list);
+  }
+  const per100Of = (v: VehicleLite): number | null => {
+    const main = mainProductOf(v.fuel_type);
+    if (!main) return null;
+    const rows = monthlyFuelByVehicle(txByVehicle.get(v.id) ?? [], pointsByVehicle.get(v.id) ?? [], [], main, tz);
+    return rows.find((r) => r.month === factMonth && r.product === main)?.per100 ?? null;
+  };
   // Литры по карте и продукту: дизель и AdBlue по одной карте не складываются (решение 1).
   const spentByCard = new Map<string, Map<string, number>>();
   const rowsByCard = new Map<string, { vehicle_id: string | null; liters: number | string; product: FuelProduct }[]>();
@@ -142,21 +226,31 @@ export async function getCards(
   }
   return {
     cards: ((cards ?? []) as FuelCard[]).map((c) => {
-      // Машина месяца — по заправкам самой карты (привязка «на момент»). Нет заправок —
-      // для ТЕКУЩЕГО месяца берём машину держателя сейчас; для прошлого — не гадаем.
+      // Машина — по заправкам самой карты (привязка «на момент») за МЕСЯЦ РАСХОДА: расход
+      // рядом с ней посчитан за него. У прошлого месяца это выбранный месяц; у текущего —
+      // последний завершённый (заправки текущего месяца дали бы машину, на которую водитель
+      // пересел вчера, под расходом прежней). Нет заправок — для ТЕКУЩЕГО месяца берём машину
+      // держателя сейчас; для прошлого — не гадаем.
       const product = cardProduct(c.fuel_type);
-      const monthVehicleId = vehicleOfCardMonth((rowsByCard.get(c.id) ?? []).filter((r) => r.product === product));
+      const monthVehicleId = vehicleOfCardMonth(
+        factMonth === selected
+          ? (rowsByCard.get(c.id) ?? []).filter((r) => r.product === product)
+          : cardRowsOfMonth(factTxs.data, c.id, factMonth, product),
+      );
       const vehicle =
         (monthVehicleId ? vehicleById.get(monthVehicleId) : undefined) ??
         (isCurrent && c.current_holder_id ? vehicleByDriver.get(c.current_holder_id) : undefined);
       const metricsApply = cardMetricsApply(c.fuel_type, vehicle?.fuel_type ?? null);
-      const row = vehicle && metricsApply ? (fuel.byVehicle.get(vehicle.id) ?? null) : null;
+      const per100 = vehicle && metricsApply ? per100Of(vehicle) : null;
+      const vehicleNorm = vehicle && metricsApply
+        ? Number(vehicle.fuel_type === "electric" ? vehicle.avg_kwh_consumption : vehicle.avg_fuel_consumption) || null
+        : null;
       const cardNorm = c.consumption_norm == null ? null : Number(c.consumption_norm);
       const verdict = cardConsumptionVerdict(
-        row?.lPer100 ?? null,
+        per100,
         cardNorm,
-        vehicle && metricsApply ? (fuel.norms.get(vehicle.id) ?? null) : null,
-        fuel.thresholdPct,
+        vehicleNorm,
+        thresholdPct,
       );
       return {
         ...c,
@@ -166,7 +260,7 @@ export async function getCards(
         holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
         health: cardHealth(c.status, c.valid_until, today),
         plateNumber: vehicle?.plate_number ?? null,
-        actualConsumption: row?.lPer100 ?? null,
+        actualConsumption: per100,
         norm: verdict.norm,
         normSource: verdict.source,
         overspendPct: verdict.pct,
@@ -178,8 +272,22 @@ export async function getCards(
     }),
     months,
     month: selected,
+    // Месяц, за который посчитан расход: у текущего (незаконченного) месяца он другой —
+    // строка карты подписывает это, иначе «+12 %» читается как расход выбранного месяца.
+    consumptionMonth: factMonth,
   };
 }
+
+type FactTxRow = {
+  vehicle_id: string | null;
+  card_id: string | null;
+  occurred_local: string;
+  occurred_at: string;
+  liters: number | string;
+  product: FuelProduct;
+  net_amount: number | string | null;
+};
+type FactOdoRow = { vehicle_id: string; odometer: number | string; recorded_at: string; source: string };
 
 /** Заправка самой карты для её карточки (спек § 7, экран 7). */
 export type CardRefuel = Pick<
@@ -465,7 +573,7 @@ export async function getCard(
       holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
       health: cardHealth(c.status, c.valid_until, today),
       plateNumber: vehicle?.plate_number ?? null,
-      // Расход машины карточка карты не показывает (он живёт в реестре и на `/fuel`).
+      // Расход машины карточка карты не показывает (он живёт в реестре карт и в аналитике топлива).
       actualConsumption: null,
       norm: cardNorm,
       normSource: cardNorm != null ? "card" : null,
