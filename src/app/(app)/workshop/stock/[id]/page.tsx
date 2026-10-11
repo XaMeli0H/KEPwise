@@ -2,12 +2,13 @@
 // Склад общий на фирму (246); расход в ремонт показан ссылкой на ремонт и номером машины.
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
-import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { getStockItem } from "@/lib/workshop/query";
 import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
-import { workshopCompanyId } from "@/lib/workshop/require-server";
+import { workshopPageRights } from "@/lib/workshop/require-server";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { MovementForm } from "@/components/workshop/movement-form";
@@ -27,12 +28,13 @@ export default async function WorkshopStockItemPage({
 }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
+  const rights = await workshopPageRights(session);
+  if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "maintenance");
+  const canEdit = rights.edit;
 
   const { id } = await params;
-  const data = await getStockItem(workshopCompanyId(session), id);
+  const data = await getStockItem(rights.companyId, id);
   if (!data) notFound();
   const { item, balance, movements, models } = data;
   const mismatch = isStockMismatch(balance);
@@ -90,6 +92,7 @@ export default async function WorkshopStockItemPage({
             {t(locale, "wsMoveIn")} / {t(locale, "wsWriteOffTitle")}
           </p>
           <MovementForm itemId={item.id} />
+          <p className="mt-2 text-xs text-muted-foreground">{t(locale, "wsMistakeHint")}</p>
         </div>
       )}
 

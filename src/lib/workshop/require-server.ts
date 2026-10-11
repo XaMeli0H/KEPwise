@@ -71,6 +71,26 @@ async function requireEdit(alsoFleet: boolean): Promise<OrgSessionContext> {
   return session;
 }
 
+/**
+ * Права для СТРАНИЦ мастерской: те же правила, что у `requireWorkshopAccess` /
+ * `requireWorkshopEdit`, но без исключения на «нет права» — страница сама решает, куда
+ * вести. Право «Мастерская» в любой организации фирмы открывает всю мастерскую фирмы и
+ * правка в «Все локации» не закрыта; `edit` дополнительно требует `canWrite`
+ * (read_only / blocked → false). Ошибка хелпера по-прежнему исключение, не «нет права».
+ */
+export async function workshopPageRights(
+  session: OrgSessionContext,
+): Promise<{ companyId: string; view: boolean; edit: boolean }> {
+  const companyId = workshopCompanyId(session);
+  const view =
+    hasModuleAccess(session, "maintenance") || (await companyHasMaintenance(session, "module_company_ids"));
+  if (!view) return { companyId, view: false, edit: false };
+  const edit =
+    moduleEditRightIgnoringScope(session, "maintenance") ||
+    (!session.isPlatformAdmin && (await companyHasMaintenance(session, "edit_company_ids")));
+  return { companyId, view: true, edit: edit && canWrite(session) };
+}
+
 /** Правка склада, оборудования и ведение ремонта: право «Мастерская» (maintenance: edit) в фирме. */
 export function requireWorkshopEdit(): Promise<OrgSessionContext> {
   return requireEdit(false);

@@ -3,11 +3,12 @@
 // и категориям, карточки позиций.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
-import { workshopCompanyId } from "@/lib/workshop/require-server";
+import { workshopPageRights } from "@/lib/workshop/require-server";
 import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
@@ -22,16 +23,24 @@ export default async function WorkshopStockPage({
 }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
+  // Право «Мастерская» в любой организации фирмы открывает всю мастерскую (не только активную локацию).
+  const rights = await workshopPageRights(session);
+  if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "maintenance");
+  const canEdit = rights.edit;
 
   const sp = await searchParams;
   const showArchived = sp.archived === "1";
 
-  const { items, archivedItems, models } = await getStockOverview(workshopCompanyId(session));
-  // Фильтр по модели парка: совместимость запчасти задана моделью, а не бортом.
-  const model = models.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
+  const { items, archivedItems, models } = await getStockOverview(rights.companyId);
+  // Список для фильтра — модели самих позиций склада (а не видимого парка): позицию под модель
+  // чужой локации иначе нельзя найти. Ключ — make_key|model_key.
+  const filterModels = [
+    ...new Map(
+      [...items, ...archivedItems].flatMap((i) => i.compatible_models).map((m) => [modelKey(m), m] as const),
+    ).values(),
+  ].sort((a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`));
+  const model = filterModels.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
   const base = showArchived ? archivedItems : items;
   const visible = base.filter((i) => itemMatchesModelKey(i, model ? modelKey(model) : ""));
   // В «ниже минимума» и в закупку идут и позиции с остатком в минусе (расход есть, прихода нет).
@@ -98,7 +107,7 @@ export default async function WorkshopStockPage({
         </details>
       )}
 
-      <ModelFilter models={models} value={sp.model ?? ""} />
+      <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
 
       {/* Под фильтром по модели пустой список — это не «склад пуст». */}
       <StockSections

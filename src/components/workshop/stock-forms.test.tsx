@@ -105,6 +105,14 @@ describe("MovementForm — списание без ремонта", () => {
     expect("vehicleId" in input).toBe(false);
   });
 
+  it("количество 0 — сообщение, а не тихий возврат", async () => {
+    render(wrap(<MovementForm itemId="i1" />));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "0" } });
+    fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
+    expect(await screen.findByText(ru.wsErrQuantity)).toBeInTheDocument();
+    expect(addMovement).not.toHaveBeenCalled();
+  });
+
   it("приход причину не требует", async () => {
     render(wrap(<MovementForm itemId="i1" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "5" } });

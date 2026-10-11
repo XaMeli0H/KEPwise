@@ -30,7 +30,11 @@ export function MovementForm({ itemId }: { itemId: string }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const q = Number(quantity);
-    if (!(q > 0) || !occurredOn) return;
+    if (!occurredOn) return;
+    if (!(q > 0)) {
+      setError(t("wsErrQuantity"));
+      return;
+    }
     if (kind === "out" && !reason.trim()) {
       setError(t("wsErrReasonRequired"));
       return;
