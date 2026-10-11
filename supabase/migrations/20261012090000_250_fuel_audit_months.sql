@@ -1,4 +1,4 @@
--- 260. Аудит топлива по месяцам: журнал месяца, снимок решения у находки, месяц начала аудита.
+-- 250. Аудит топлива по месяцам: журнал месяца, снимок решения у находки, месяц начала аудита.
 --
 -- Зачем (заказ владельца 11.10, спек docs/superpowers/specs/2026-10-11-fuel-month-audit-design.md,
 -- § 3.2, 3.3, 3.6). Раздел «Топливо» переходит от половин счёта к месяцам: месяц проходят
@@ -58,7 +58,7 @@
 --   7. Откат файла: `delete_fuel_statement` и `delete_fuel_invoice` защищали «разобранные»
 --      находки условием `status in ('checked','explained')` — новые решения под него не
 --      попали бы, и выписка с вынесенными решениями откатывалась бы молча. Теперь
---      `status <> 'open'`. Тела — из 230 дословно, кроме этой строки (помечено «260»).
+--      `status <> 'open'`. Тела — из 230 дословно, кроме этой строки (помечено «250»).
 --   8. Удаление фирмы уносит журнал внешним ключом `organization_id … on delete cascade`:
 --      стража удаления у таблицы нет, каскад идёт от владельца таблицы мимо отозванных прав.
 --      Тело `delete_organization_cascade` (последняя редакция — 240) поэтому НЕ
@@ -375,7 +375,7 @@ alter table public.fuel_audit_findings
   check (status in ('open', 'ok', 'wrong_vehicle', 'violation', 'checked', 'explained'));
 
 -- Страж update находок. Тело — из 170 дословно; добавлено только про `decided_details`
--- (три места, помечены «260»).
+-- (три места, помечены «250»).
 create or replace function public.fuel_audit_findings_guard_update()
 returns trigger language plpgsql set search_path = public as $fn$
 declare
@@ -389,7 +389,7 @@ declare
   v_fk_unlink boolean;
 begin
   if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role' then
-    -- 260: служебный ключ пишет всё, как раньше, — и статус, и details, и сам снимок. Если
+    -- 250: служебный ключ пишет всё, как раньше, — и статус, и details, и сам снимок. Если
     -- при смене статуса он снимок явно не задал, ведём его за него: решение — текущие
     -- details (уже новые, если пришли тем же запросом), возврат в open — пусто. Иначе
     -- пересчёту, вернувшему находку в open, пришлось бы помнить про чистку снимка.
@@ -423,7 +423,7 @@ begin
      row(old.details, old.severity, old.last_seen_at, old.resolved_gone) then
     raise exception 'fuel_audit_finding_recompute_only' using errcode = '42501';
   end if;
-  -- 260: снимок решения человек не пишет — его ведёт страж строкой ниже. Тот же отказ,
+  -- 250: снимок решения человек не пишет — его ведёт страж строкой ниже. Тот же отказ,
   -- что у details: подложенный снимок «было шесть заправок» спрятал бы от пересчёта, что
   -- данные после решения выросли.
   if new.decided_details is distinct from old.decided_details then
@@ -442,7 +442,7 @@ begin
      and new.status_by is distinct from (select auth.uid()) then
     raise exception 'fuel_audit_finding_status_author' using errcode = '42501';
   end if;
-  -- 260: решение запоминает числа, по которым его вынесли; возврат в open снимок очищает.
+  -- 250: решение запоминает числа, по которым его вынесли; возврат в open снимок очищает.
   -- details у человека здесь не меняются (проверено выше), old и new равны.
   if new.status is distinct from old.status then
     new.decided_details := case when new.status = 'open' then null else old.details end;
@@ -456,10 +456,10 @@ create trigger fuel_audit_findings_guard_update before update on public.fuel_aud
   for each row execute function public.fuel_audit_findings_guard_update();
 
 comment on function public.fuel_audit_findings_guard_update() is
-  'Страж update находок аудита (158). С 170 пропускает transaction_id из значения в NULL, когда заправки уже нет. С 260 ведёт decided_details: смена статуса на решение копирует details, возврат в open очищает; человек колонку не пишет.';
+  'Страж update находок аудита (158). С 170 пропускает transaction_id из значения в NULL, когда заправки уже нет. С 250 ведёт decided_details: смена статуса на решение копирует details, возврат в open очищает; человек колонку не пишет.';
 
 -- ── 5. Откат файла: защищено любое решение, не только старые значения ─────────
--- Тела — из 230 дословно; изменено одно условие в каждой (помечено «260»).
+-- Тела — из 230 дословно; изменено одно условие в каждой (помечено «250»).
 create or replace function public.delete_fuel_invoice(p_statement uuid)
  returns integer
  language plpgsql
@@ -497,7 +497,7 @@ begin
   -- 187: строки, которые привёз сам счёт, уходят delete'ом — и вместе с ними
   -- улики уже разобранных находок. Отказ тем же кодом, что у выписки (158):
   -- число уходит в текст, экран называет его человеку.
-  -- 260: «разобрана» — любое решение (ok, wrong_vehicle, violation и старые checked,
+  -- 250: «разобрана» — любое решение (ok, wrong_vehicle, violation и старые checked,
   -- explained), то есть всё, что не open.
   select count(*) into v_reviewed
     from public.fuel_audit_findings f
@@ -572,7 +572,7 @@ begin
     raise exception 'fuel_statement_confirmed_by_invoice' using errcode = '2BP01';
   end if;
   -- Построчные и периодные находки (158).
-  -- 260: любое решение, не только старые checked и explained.
+  -- 250: любое решение, не только старые checked и explained.
   select count(*) into v_reviewed
     from public.fuel_audit_findings f
    where f.organization_id = v_org
@@ -629,7 +629,7 @@ as $fn$
 $fn$;
 
 comment on function public.fuel_month_odometer_tail(uuid[], uuid[]) is
-  'Хвост журнала пробега для аудита топлива по месяцам (260): по машине — последнее и первое неаннулированное показание в переданных локациях и число показаний, не больше 2. Только служебный ключ.';
+  'Хвост журнала пробега для аудита топлива по месяцам (250): по машине — последнее и первое неаннулированное показание в переданных локациях и число показаний, не больше 2. Только служебный ключ.';
 
 revoke all on function public.fuel_month_odometer_tail(uuid[], uuid[]) from public, anon, authenticated;
 grant execute on function public.fuel_month_odometer_tail(uuid[], uuid[]) to service_role;

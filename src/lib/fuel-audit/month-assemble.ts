@@ -58,7 +58,7 @@ export type MonthInvoiceDocRow = { id: string; invoice_date: string | null };
 
 /**
  * Хвост журнала пробега машины по всем локациям компании, без аннулированных (функция базы
- * `fuel_month_odometer_tail`, 260): моменты последнего и первого показания и число показаний,
+ * `fuel_month_odometer_tail`, 250): моменты последнего и первого показания и число показаний,
  * не больше двух. Машина без показаний строки не имеет.
  */
 export type MonthOdoRow = { vehicle_id: string; last_at: string; first_at: string; points: number };

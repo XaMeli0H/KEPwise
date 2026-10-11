@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T16:42:08.638Z",
+  "generatedAt": "2026-10-11T16:46:43.890Z",
   "routes": [
     {
       "route": "/cards",
@@ -6210,7 +6210,7 @@
     },
     {
       "name": "fuel_audit_month_events",
-      "migration": "20261011131500_260_fuel_audit_months.sql",
+      "migration": "20261012090000_250_fuel_audit_months.sql",
       "rls": true
     },
     {

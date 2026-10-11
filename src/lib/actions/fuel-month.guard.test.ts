@@ -94,7 +94,7 @@ describe("fuel-month: гарды", () => {
     expect(journal).toContain("const orgId = fuelOrgId(session)");
     expect(journal).toContain("organization_id: orgId");
     expect(journal).toContain("actor_id: session.userId");
-    // Имя автора в событие кладёт база (триггер 260), а не этот файл: присланное не доверяется.
+    // Имя автора в событие кладёт база (триггер 250), а не этот файл: присланное не доверяется.
     expect(journal).not.toMatch(/actor_name\s*:/);
     expect(journal).not.toContain("session.profile");
     expect(journal).toContain("details: e.details ?? {},");

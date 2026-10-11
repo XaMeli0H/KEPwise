@@ -369,7 +369,7 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
   }
 
   // Отметку смены порогов (`thresholds_changed_at`, от неё считается заморозка закрытых
-  // месяцев) ставит БАЗА — триггер 260 `fuel_audit_settings_stamp_thresholds`: при правке он
+  // месяцев) ставит БАЗА — триггер 250 `fuel_audit_settings_stamp_thresholds`: при правке он
   // сравнивает пороги правил со старой строкой, при первой вставке — с умолчаниями схемы.
   // Отсюда колонка не уходит никогда, а присланное значение триггер всё равно не читает.
   const { data, error } = await supabase.from("fuel_audit_settings")

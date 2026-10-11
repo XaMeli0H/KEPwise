@@ -136,7 +136,7 @@ async function main() {
   check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
   check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
   {
-    // Аудит по месяцам (260): начало аудита задано, прошлые месяцы закрыты, последний
+    // Аудит по месяцам (250): начало аудита задано, прошлые месяцы закрыты, последний
     // завершённый месяц не закрыт — он «ждёт счёт» (у его первой половины счёта нет).
     // Проверяем не только журнал, но и ВЫЧИСЛЕННЫЙ статус — тем же загрузчиком, что у экрана:
     // журнал «closed» при хвостах экран показал бы «открыт снова».

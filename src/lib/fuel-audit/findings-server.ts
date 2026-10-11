@@ -393,7 +393,7 @@ export function dedupeFindings(findings: readonly Finding[]): Finding[] {
 /** Сохранённая находка глазами пересчёта: ключ, к какой половине относится, жива ли. */
 export type StoredFinding = { dedupe_key: string; period_from: string | null; resolved_gone: boolean };
 
-/** Она же с памятью решения (260): статус, снимок на момент решения и текущие details. */
+/** Она же с памятью решения (250): статус, снимок на момент решения и текущие details. */
 export type StoredFindingVerdict = StoredFinding & {
   id: string;
   status: string;

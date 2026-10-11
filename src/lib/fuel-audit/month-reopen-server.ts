@@ -1,7 +1,7 @@
 // src/lib/fuel-audit/month-reopen-server.ts — системное «месяц открыт снова» (спек § 3.7).
 //
 // Тонкая серверная часть: решения — в чистом `month-reopen.ts`, месяц читает единый загрузчик
-// (`loadMonthViews`), событие пишет функция базы `fuel_month_reopen` (260) — под блокировкой
+// (`loadMonthViews`), событие пишет функция базы `fuel_month_reopen` (250) — под блокировкой
 // месяца и только если последнее из closed/reopened — `closed`.
 //
 // КЛЮЧ СЛУЖЕБНЫЙ — ТА ЖЕ УЗОСТЬ, ЧТО У ПЕРЕСЧЁТА (findings-server.ts):
@@ -70,7 +70,7 @@ export async function reopenClosedMonths(
   let reopened = 0;
   const failures: string[] = [];
   for (const call of reopenCalls(await loadMonthViews(head, tz, targets), hint)) {
-    // p_org — голова компании, p_month — первое число месяца (260).
+    // p_org — голова компании, p_month — первое число месяца (250).
     const { data, error } = await db.rpc("fuel_month_reopen", {
       p_org: head, p_month: call.p_month, p_code: call.p_code, p_details: call.p_details,
     });

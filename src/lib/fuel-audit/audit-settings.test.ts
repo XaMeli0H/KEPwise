@@ -237,8 +237,8 @@ describe("thresholdsChanged — менялись ли пороги правил"
   });
 });
 
-describe("пороги правил — один набор в коде и в триггере базы (260)", () => {
-  const sql = readFileSync("supabase/migrations/20261011131500_260_fuel_audit_months.sql", "utf8");
+describe("пороги правил — один набор в коде и в триггере базы (250)", () => {
+  const sql = readFileSync("supabase/migrations/20261012090000_250_fuel_audit_months.sql", "utf8");
   const from = sql.indexOf("create or replace function public.fuel_audit_settings_stamp_thresholds()");
   const body = sql.slice(from, sql.indexOf("$fn$;", from));
   const snake = (field: string) => field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);

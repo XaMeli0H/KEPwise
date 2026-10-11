@@ -92,7 +92,7 @@ function openHardFindings(input: MonthInput): number {
     !f.resolved_gone && f.rule !== "A9" && f.severity === "hard" && normalizeStatus(f.status) === "open").length;
 }
 
-/** Вызов `fuel_month_reopen` для месяца: `p_month` — первое число (260). */
+/** Вызов `fuel_month_reopen` для месяца: `p_month` — первое число (250). */
 export type ReopenCall = { month: MonthKey; p_month: string; p_code: ReopenCode; p_details: Record<string, string | number> };
 
 /** Каким из прочитанных месяцев писать «открыт снова» и с какой причиной — в порядке прихода. */
