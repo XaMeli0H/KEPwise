@@ -1,7 +1,6 @@
 "use client";
 
-// Действия над заправкой: пересчёт привязки (кнопка списка), ручная привязка к машине и
-// аннулирование строки (карточка заправки).
+// Действия над заправкой: ручная привязка к машине и аннулирование строки (карточка заправки).
 //
 // Обе правки карточки спрятаны за кнопкой и раскрываются по одной: аннулирование
 // неснимаемо (решение 15), и держать его открытой красной формой рядом с обычной
@@ -11,63 +10,14 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
-import { interpolate } from "@/lib/i18n/interpolate";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { overrideVehicle, voidTransaction } from "@/lib/actions/fuel-transactions";
-import { recomputeAll } from "@/lib/actions/fuel-statements";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 
 /** `location` — имя другой локации компании (201): машина депо; своя локация — null. */
 export type VehicleOption = { id: string; fleet_number: string; plate_number: string; location?: string | null; is_archived?: boolean };
-
-/** «Пересчитать»: догоняет привязку и цену после заведения карты, передачи или новой цены. */
-export function RecomputeButton() {
-  const { t, tError } = useI18n();
-  const router = useRouter();
-  const [pending, run] = useGuardedSubmit();
-  const [status, setStatus] = useState<{ text: string; warn: boolean } | null>(null);
-
-  const click = () =>
-    run(async () => {
-      setStatus(null);
-      try {
-        const r = await recomputeAll();
-        if (!r.ok) {
-          setStatus({ text: tError(r.error), warn: true });
-          return;
-        }
-        const done = interpolate(t("fuelRecomputeDone"), { n: r.updated ?? 0 });
-        // Часть строк не пересчиталась — это не «готово»: молчание здесь означало бы,
-        // что человек считает суммы полными.
-        setStatus(
-          r.failed
-            ? { text: `${done} · ${t("fuelRecomputePartial")}`, warn: true }
-            : { text: done, warn: false },
-        );
-        router.refresh();
-      } catch (e) {
-        setStatus({ text: tError(errorCode(e)), warn: true });
-      }
-    });
-
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <Button variant="secondary" onClick={click} loading={pending} disabled={pending}>
-        {t("fuelRecompute")}
-      </Button>
-      {status && (
-        <p
-          role="status"
-          className={`text-right text-xs ${status.warn ? "text-warning" : "text-muted-foreground"}`}
-        >
-          {status.text}
-        </p>
-      )}
-    </div>
-  );
-}
 
 type Open = "none" | "override" | "void";
 

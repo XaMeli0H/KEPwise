@@ -8,7 +8,8 @@
 // Аннулированные строки (решение 15) видны только под своим чипом: в «Все», в продукте и
 // в «без привязки» их нет, потому что они вне сумм — иначе список и итоги расходятся.
 import type { FuelProduct, FuelTransaction } from "@/types/database";
-import type { Period } from "./period";
+import type { MonthKey } from "./month";
+import { isIsoDate } from "./period";
 import { stationLabel } from "./station-name";
 
 const PRODUCTS: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
@@ -95,27 +96,32 @@ export function matchesFilter(row: FilterableRow, filter: TxFilter): boolean {
   return product === null || row.product === product;
 }
 
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 /**
- * Адрес списка с периодом, фильтром и поиском. `anchor` — первый день периода: по нему
- * `periodFromSearch` восстанавливает тот же период (у «свой» дополнительно from/to).
- * Фильтр «все» и пустой поиск в адрес не пишем — короткая ссылка для обычного случая.
- *
- * Поиск живёт в адресе наравне с периодом и фильтром: иначе чип или стрелка периода
- * молча сбрасывали бы его, и человек видел бы другой список, не поняв почему.
+ * Месяц экрана из адреса (спек § 4.4). `?month=YYYY-MM` — единственный живой параметр;
+ * старые ссылки (`preset`/`anchor`/`from`/`to` — закладки, письма, чужие экраны) приводятся
+ * к месяцу якоря, а без якоря — к месяцу `from`. Мусор и пустой адрес — текущий месяц.
  */
-export function transactionsHref(
-  period: Period,
-  filter: TxFilter = "all",
-  basePath = "/fuel/transactions",
-  query = "",
-): string {
-  const params = new URLSearchParams({ preset: period.preset, anchor: period.from });
-  if (period.preset === "custom") {
-    params.set("from", period.from);
-    params.set("to", period.to);
-  }
+export function monthFromSearch(
+  params: { month?: string; preset?: string; anchor?: string; from?: string; to?: string },
+  today: string,
+): MonthKey {
+  if (params.month && MONTH_RE.test(params.month)) return params.month;
+  if (params.anchor && isIsoDate(params.anchor)) return params.anchor.slice(0, 7);
+  if (params.from && isIsoDate(params.from)) return params.from.slice(0, 7);
+  return today.slice(0, 7);
+}
+
+/**
+ * Адрес журнала за месяц с фильтром и поиском. Фильтр «все» и пустой поиск в адрес не
+ * пишем — короткая ссылка для обычного случая. Поиск живёт в адресе наравне с месяцем и
+ * фильтром: иначе чип или стрелка месяца молча сбрасывали бы его.
+ */
+export function transactionsHref(month: MonthKey, filter: TxFilter = "all", query = ""): string {
+  const params = new URLSearchParams({ month });
   if (filter !== "all") params.set("filter", filter);
   const q = parseQuery(query);
   if (q) params.set("q", q);
-  return `${basePath}?${params}`;
+  return `/fuel/transactions?${params}`;
 }

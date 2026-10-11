@@ -14,6 +14,8 @@ import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { PersonRow } from "@/lib/reports/people";
 import type { FindingRow } from "./findings-query";
 import type { Period } from "./period";
+import { findingMonth, type MonthKey } from "./month";
+import { loadMonthViews } from "./month-server";
 import { companyLabels } from "./company-labels";
 import { fuelHeadOf } from "./fuel-org-server";
 
@@ -35,6 +37,10 @@ export type AuditExportData = {
   people: PersonRow[];
   /** id находки → id сотрудника её заправки; иного водителя у находки нет. */
   driverByFinding: Map<string, string>;
+  /** id находки → месяц («2026-09»); у находки без месяца (настройка бака) записи нет. */
+  monthByFinding: Map<string, MonthKey>;
+  /** Месяц → кто и когда закрыл; только месяцы, закрытые сейчас (открытые снова — без записи). */
+  monthClosed: Map<MonthKey, { by: string | null; at: string | null }>;
 };
 
 function failed(what: string, error: { message: string } | null): void {
@@ -47,7 +53,13 @@ function chunks<T>(list: readonly T[], size = ID_CHUNK): T[][] {
   return out;
 }
 
-export async function loadAuditExport(db: ReportDb, orgId: string, period: Period): Promise<AuditExportData> {
+export async function loadAuditExport(
+  db: ReportDb,
+  orgId: string,
+  period: Period,
+  /** Пояс фирмы: от него зависит, какие месяцы уже наступили (статус месяца). */
+  tz: string,
+): Promise<AuditExportData> {
   const head = await fuelHeadOf(orgId);
   // Находки, ПЕРЕСЕКАЮЩИЕСЯ с периодом — та же граница, что у экрана «Аудит» (решение 27):
   // правило «за день по карте» привязано к одному дню, периодные — к половине счёта.
@@ -83,7 +95,7 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
       chunks(txIds).map((part) =>
         db
           .from("fuel_transactions")
-          .select("id, employee_id")
+          .select("id, employee_id, occurred_local")
           .eq("organization_id", head)
           .in("id", part)
           .limit(part.length),
@@ -94,10 +106,25 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
   failed("cards", cardRows.error);
 
   const driverByTx = new Map<string, string>();
-  for (const page of txRows as { data: { id: string; employee_id: string | null }[] | null; error: { message: string } | null }[]) {
+  const localByTx = new Map<string, string>();
+  for (const page of txRows as { data: { id: string; employee_id: string | null; occurred_local: string }[] | null; error: { message: string } | null }[]) {
     failed("transactions", page.error);
-    for (const row of page.data ?? []) if (row.employee_id) driverByTx.set(row.id, row.employee_id);
+    for (const row of page.data ?? []) {
+      if (row.employee_id) driverByTx.set(row.id, row.employee_id);
+      localByTx.set(row.id, row.occurred_local);
+    }
   }
+
+  // Месяц находки — по времени её заправки (находка периода — по period_from), спек § 3.1.
+  const monthByFinding = new Map<string, MonthKey>();
+  for (const f of findings) {
+    const m = findingMonth(f, f.transaction_id ? (localByTx.get(f.transaction_id) ?? null) : null);
+    if (m) monthByFinding.set(f.id, m);
+  }
+  // Читаем после гарда выгрузки (`beginReportExport` в роуте): загрузчик месяцев — служебным ключом.
+  const monthViews = await loadMonthViews(orgId, tz, [...new Set(monthByFinding.values())]);
+  const monthClosed = new Map<MonthKey, { by: string | null; at: string | null }>();
+  for (const v of monthViews) if (v.status === "closed") monthClosed.set(v.month, { by: v.closedBy, at: v.closedAt });
 
   const driverByFinding = new Map<string, string>();
   for (const f of findings) {
@@ -139,5 +166,5 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
   for (const [id, c] of rest.cards) cards.set(id, { card_number: c.card_number, label: c.label });
   for (const e of rest.employees.values()) people.push({ id: e.id, full_name: e.full_name, archive_reason: e.archive_reason });
 
-  return { findings, vehicles, cards, people, driverByFinding };
+  return { findings, vehicles, cards, people, driverByFinding, monthByFinding, monthClosed };
 }

@@ -3,6 +3,7 @@ import {
   filterProduct,
   matchesFilter,
   matchesQuery,
+  monthFromSearch,
   parseFilter,
   parseQuery,
   productFilter,
@@ -10,7 +11,6 @@ import {
   type FilterableRow,
   type SearchableRow,
 } from "./filters";
-import { periodFromSearch, resolvePeriod } from "./period";
 
 const row = (over: Partial<FilterableRow> = {}): FilterableRow => ({
   product: "diesel",
@@ -105,31 +105,48 @@ describe("matchesQuery", () => {
 });
 
 describe("transactionsHref", () => {
-  it("возвращает адрес, из которого получается ТОТ ЖЕ период", () => {
-    for (const preset of ["invoice_1_15", "invoice_16_end", "month", "quarter", "year"] as const) {
-      const period = resolvePeriod(preset, "2026-09-20");
-      const query = Object.fromEntries(new URLSearchParams(transactionsHref(period).split("?")[1]));
-      expect(periodFromSearch(query, "2026-01-01"), preset).toEqual(period);
-    }
+  it("несёт месяц, а не пресет периода", () => {
+    const href = transactionsHref("2026-09");
+    expect(href).toBe("/fuel/transactions?month=2026-09");
+    expect(href).not.toContain("preset=");
+    expect(href).not.toContain("anchor=");
   });
 
-  it("свой период переживает ссылку целиком", () => {
-    const period = resolvePeriod("custom", "2026-09-20", { from: "2026-08-03", to: "2026-08-19" });
-    const query = Object.fromEntries(new URLSearchParams(transactionsHref(period, "unresolved").split("?")[1]));
-    expect(periodFromSearch(query, "2026-01-01")).toEqual(period);
-    expect(query.filter).toBe("unresolved");
-  });
-
-  it("поиск переживает смену периода и чипа, пустой в адрес не пишется", () => {
-    const period = resolvePeriod("month", "2026-09-20");
-    expect(transactionsHref(period, "all", "/fuel/transactions", " Wildau ")).toContain("q=wildau");
-    expect(transactionsHref(period, "unresolved", "/fuel/transactions", "wildau")).toContain("filter=unresolved");
-    expect(transactionsHref(period, "all", "/fuel/transactions", "   ")).not.toContain("q=");
-    expect(transactionsHref(period)).not.toContain("q=");
+  it("поиск переживает смену месяца и чипа, пустой в адрес не пишется", () => {
+    expect(transactionsHref("2026-09", "all", " Wildau ")).toContain("q=wildau");
+    expect(transactionsHref("2026-09", "unresolved", "wildau")).toContain("filter=unresolved");
+    expect(transactionsHref("2026-09", "all", "   ")).not.toContain("q=");
+    expect(transactionsHref("2026-09")).not.toContain("q=");
   });
 
   it("фильтр «все» не пишется в адрес", () => {
-    expect(transactionsHref(resolvePeriod("month", "2026-09-20"))).not.toContain("filter");
-    expect(transactionsHref(resolvePeriod("month", "2026-09-20"), "product:diesel")).toContain("filter=product%3Adiesel");
+    expect(transactionsHref("2026-09")).not.toContain("filter");
+    expect(transactionsHref("2026-09", "product:diesel")).toContain("filter=product%3Adiesel");
+  });
+
+  it("месяц из собственного адреса читается обратно", () => {
+    const q = Object.fromEntries(new URLSearchParams(transactionsHref("2026-02", "voided").split("?")[1]));
+    expect(monthFromSearch(q, "2026-10-11")).toBe("2026-02");
+  });
+});
+
+describe("monthFromSearch", () => {
+  const today = "2026-10-11";
+  it("без параметров — текущий месяц", () => {
+    expect(monthFromSearch({}, today)).toBe("2026-10");
+  });
+  it("мусор вместо месяца — текущий месяц", () => {
+    expect(monthFromSearch({ month: "2026-13" }, today)).toBe("2026-10");
+    expect(monthFromSearch({ month: "sept" }, today)).toBe("2026-10");
+  });
+  it("старые ссылки приводятся к месяцу якоря", () => {
+    expect(monthFromSearch({ preset: "invoice_16_end", anchor: "2026-09-16" }, today)).toBe("2026-09");
+    expect(monthFromSearch({ preset: "quarter", anchor: "2026-07-01" }, today)).toBe("2026-07");
+  });
+  it("свой период без якоря — месяц from", () => {
+    expect(monthFromSearch({ preset: "custom", from: "2026-08-03", to: "2026-08-19" }, today)).toBe("2026-08");
+  });
+  it("month сильнее старых параметров", () => {
+    expect(monthFromSearch({ month: "2026-05", anchor: "2026-09-16" }, today)).toBe("2026-05");
   });
 });

@@ -67,10 +67,39 @@ describe("findingSheet", () => {
 
   it("разобранная и ушедшая находки подписаны своими словами", () => {
     const checked = findingSheet([row({ status: "checked", status_at: "2026-09-18T10:00:00Z" })], l).rows[0];
-    expect(checked[9]).toBe("auditStatusChecked");
+    expect(checked[9]).toBe("auditVerdictOk");
     expect(checked[12]).toBe("T(2026-09-18T10:00:00Z)");
     // «Больше не срабатывает» сильнее статуса разбора — как и на экране.
     expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][9]).toBe("auditGoneBadge");
+  });
+
+  it("старые решения читаются как «В порядке»: explained и checked дают ту же подпись, что ok", () => {
+    const status = (st: string) => findingSheet([row({ status: st as FindingRow["status"] })], l).rows[0][9];
+    expect(status("ok")).toBe("auditVerdictOk");
+    expect(status("explained")).toBe("auditVerdictOk");
+    expect(status("checked")).toBe("auditVerdictOk");
+    expect(status("wrong_vehicle")).toBe("auditVerdictWrongVehicle");
+    expect(status("violation")).toBe("auditVerdictViolation");
+    expect(status("open")).toBe("auditTabOpen");
+  });
+
+  it("находка закрытого месяца несёт месяц, имя закрывшего и дату закрытия", () => {
+    const s = findingSheet(
+      [{ ...row(), month: "2026-09", monthClosedBy: "Anna Roth", monthClosedAt: "2026-10-02T09:30:00Z" }],
+      l,
+    );
+    const i = s.headers.indexOf("fuelExportColMonth");
+    expect(i).toBeGreaterThan(-1);
+    expect(s.rows[0][i]).toBe("2026-09");
+    expect(s.rows[0][s.headers.indexOf("fuelExportColMonthClosedBy")]).toBe("Anna Roth");
+    expect(s.rows[0][s.headers.indexOf("fuelExportColMonthClosedAt")]).toBe("T(2026-10-02T09:30:00Z)");
+    expect(s.headers).toHaveLength(s.rows[0].length);
+  });
+
+  it("находка открытого месяца: колонки закрытия пустые", () => {
+    const s = findingSheet([{ ...row(), month: "2026-10", monthClosedBy: null, monthClosedAt: null }], l);
+    expect(s.rows[0][s.headers.indexOf("fuelExportColMonthClosedBy")]).toBe("");
+    expect(s.rows[0][s.headers.indexOf("fuelExportColMonthClosedAt")]).toBe("");
   });
 
   it("находка одного дня показывает дату, а не «01.09 – 01.09»", () => {

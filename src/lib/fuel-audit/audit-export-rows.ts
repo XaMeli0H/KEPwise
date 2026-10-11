@@ -8,6 +8,7 @@
 //
 // Имя водителя приходит сюда УЖЕ обезличенным (решение 47): находки и рейтинг — это
 // оценка поведения, а файл уходит наружу и не отзывается.
+import { normalizeStatus } from "./month";
 import { findingText, ruleNameKey, type FindingFormat, type FindingRow } from "./findings-query";
 
 export type FindingExportRow = {
@@ -16,6 +17,11 @@ export type FindingExportRow = {
   card: { card_number: string; label: string } | null;
   /** Имя или «Водитель N» — решает вызывающий по галочке. */
   driver: string;
+  /** Месяц находки («2026-09»); у находки без месяца (настройка бака) — null. */
+  month?: string | null;
+  /** Кто и когда закрыл месяц — только у месяца, который закрыт сейчас (спек § 6). */
+  monthClosedBy?: string | null;
+  monthClosedAt?: string | null;
 };
 
 export type FindingExportLabels = {
@@ -33,15 +39,17 @@ const SEVERITY_KEY: Record<string, string> = {
   info: "auditSeverityInfo",
 };
 
+/** Решения месяца (спек § 3.6). Старые `checked` и `explained` приходят сюда уже как `ok`. */
 const STATUS_KEY: Record<string, string> = {
   open: "auditTabOpen",
-  checked: "auditStatusChecked",
-  explained: "auditStatusExplained",
+  ok: "auditVerdictOk",
+  wrong_vehicle: "auditVerdictWrongVehicle",
+  violation: "auditVerdictViolation",
 };
 
 /** «Больше не срабатывает» сильнее статуса разбора — как и на экране. */
 function statusKey(f: FindingRow): string {
-  return f.resolved_gone ? "auditGoneBadge" : (STATUS_KEY[f.status] ?? "auditTabOpen");
+  return f.resolved_gone ? "auditGoneBadge" : (STATUS_KEY[normalizeStatus(f.status)] ?? "auditTabOpen");
 }
 
 function severityKey(severity: string): string {
@@ -54,8 +62,9 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
       l.t("rptPeriod"), l.t("fuelExportColSeverity"), l.t("fuelExportColRule"), l.t("fuelExportColFinding"),
       l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fleetNumber"), l.t("fcNumber"), l.t("driver"),
       l.t("fuelExportColStatus"), l.t("note"), l.t("fuelExportColFirstSeen"), l.t("fuelExportColReviewedAt"),
+      l.t("fuelExportColMonth"), l.t("fuelExportColMonthClosedBy"), l.t("fuelExportColMonthClosedAt"),
     ],
-    rows: rows.map(({ finding: f, vehicle, card, driver }) => {
+    rows: rows.map(({ finding: f, vehicle, card, driver, month, monthClosedBy, monthClosedAt }) => {
       const text = findingText({ rule: f.rule, severity: f.severity, details: f.details ?? {} }, l.fmt);
       const from = f.period_from ?? f.first_seen_at.slice(0, 10);
       const to = f.period_to ?? from;
@@ -76,6 +85,9 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
         // Пустая ячейка, а не дата первого показа: «когда разобрали» у неразобранной
         // находки не существует, и дата тут выглядела бы разбором, которого не было.
         f.status_at && f.status !== "open" ? l.fmt.dateTime(f.status_at) : "",
+        month ?? "",
+        monthClosedBy ?? "",
+        monthClosedAt ? l.fmt.dateTime(monthClosedAt) : "",
       ];
     }),
   };
