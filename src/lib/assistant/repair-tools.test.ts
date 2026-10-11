@@ -125,8 +125,30 @@ describe("propose_add_repair", () => {
   });
 
   it("причина не названа или чужая — breakdown", async () => {
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 1, description: "x", cause: "scheduled" });
+    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "x", cause: "scheduled" });
     expect(r.ok && r.proposal.payload.cause).toBe("breakdown");
+  });
+
+  it("пробег ниже текущего пробега машины — переспрашиваем с числами, а не показываем карточку, которая не запишется", async () => {
+    // База ответила бы repair_odometer_below_current (248, repair_create) уже после нажатия.
+    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84209, description: "Стук" });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload: odometer/) });
+    expect((r as { error: string }).error).toContain("84209");
+    expect((r as { error: string }).error).toContain("84210");
+    // Равный текущему — можно (правило базы: «не ниже»).
+    expect((await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "Стук" })).ok).toBe(true);
+  });
+
+  it("у машины уже есть открытый ремонт — карточка предупреждает теми же словами, что форма; завести можно", async () => {
+    repairsRows = [{ id: "r1", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-01", odometer: 84000 }];
+    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.proposal.fields.map((f) => f.value)).toContain("У машины уже есть открытый ремонт. Завести ещё один всё равно можно.");
+    // Без открытых ремонтов предупреждения нет.
+    repairsRows = [];
+    const clean = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
+    expect(clean.ok && clean.proposal.fields.some((f) => f.value.includes("уже есть открытый ремонт"))).toBe(false);
   });
 
   it.each([
@@ -465,6 +487,28 @@ describe("M6: vehicle_costs_summary", () => {
     expect(d).toContain("openRepairsCost");
     expect(d).toContain("НЕ отменённые");
     expect(d).not.toContain("ЗАВЕРШЁННЫЕ");
+  });
+  it("описание называет настоящий охват: машины активной локации, за всё время — и не обещает равенства со списком и досье", () => {
+    const d = TOOLS.find((t) => t.name === "vehicle_costs_summary")!.description;
+    expect(d).toContain("активной локации");
+    expect(d).toContain("за всё время");
+    expect(d).not.toContain("так же считают список ремонтов");
+  });
+  it("слова о статусе машины — как на экране: «На ремонте» и «к прежнему статусу», не «В ремонте» и не «на базу»", () => {
+    const start = TOOLS.find((t) => t.name === "propose_start_repair")!.description;
+    expect(start).toContain("«На ремонте»");
+    expect(start).not.toContain("«В ремонте»");
+    const done = TOOLS.find((t) => t.name === "propose_complete_repair")!.description;
+    expect(done).toContain("к прежнему статусу");
+    expect(done).not.toContain("возвращается на базу");
+  });
+  it("раздел в ответах называется как в навигации — «Мастерская», а не «Ремонт»", () => {
+    const p = systemPrompt({ locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
+    const at = p.indexOf("Разделы называй");
+    expect(at).toBeGreaterThan(-1);
+    const style = p.slice(at, at + 400);
+    expect(style).toContain("«Мастерская»");
+    expect(style).not.toContain("«Ремонт»");
   });
   it("подсказка витрины ai.repairs даёт то же определение расходов на ремонт", async () => {
     const { DATASETS } = await import("./datasets");

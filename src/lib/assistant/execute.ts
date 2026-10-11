@@ -2,6 +2,7 @@
 // запись — только сборка предложения: пишет пользователь кнопкой на карточке
 // через существующий server action. Здесь insert/update НЕТ.
 import { createClient } from "@/lib/supabase/server";
+import { cents, partLineCost } from "@/lib/maintenance/calc";
 import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import {
@@ -617,13 +618,12 @@ export async function executeReadTool(
             unknownByRepair.set(p.repair_id, (unknownByRepair.get(p.repair_id) ?? 0) + 1);
             continue;
           }
-          const line = Math.round((Number(p.quantity) || 0) * (Number(p.unit_price) || 0) * 100) / 100;
-          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + line);
+          // То же правило, что у экранов, досье и выгрузки (`@/lib/maintenance/calc`): строка — до центов.
+          const line = partLineCost({ quantity: Number(p.quantity) || 0, unit_price: Number(p.unit_price) || 0 });
+          partsByRepair.set(p.repair_id, cents((partsByRepair.get(p.repair_id) ?? 0) + line));
         }
         const costOf = (list: { id: string; labor_cost: unknown }[]) =>
-          Math.round(
-            list.reduce((sum, r) => sum + (Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0) * 100,
-          ) / 100;
+          cents(list.reduce((sum, r) => sum + cents(Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0));
         return {
           ok: true,
           json: (vehicles ?? [])
@@ -1220,6 +1220,19 @@ export async function buildProposal(
       if (od.value == null) return invalidField("odometer", "обязателен: целое число километров");
       if (!description) return invalidField("description", "обязательно: что случилось");
       const cause = input.cause === "accident" ? "accident" : "breakdown";
+      // Пробег ниже текущего пробега машины база отвергает (`repair_odometer_below_current`, 248,
+      // repair_create) — уже после того, как человек нажал кнопку на карточке. Машина загружена,
+      // поэтому говорим сразу и с числами: модель переспросит пробег.
+      const currentOdometer = Number(vehicle!.current_odometer ?? 0);
+      if (od.value < currentOdometer) {
+        return invalidField(
+          "odometer",
+          `пробег ${od.value} км ниже текущего пробега машины (${currentOdometer} км); ` +
+            "новый ремонт заводится с пробегом не ниже текущего — уточни пробег у человека",
+        );
+      }
+      // Второй открытый ремонт завести можно, но человек должен это видеть — как в форме (repairOpenExists).
+      const alreadyOpen = (await openRepairsOf(vehicle!.id)).length > 0;
       return {
         ok: true,
         proposal: {
@@ -1230,6 +1243,7 @@ export async function buildProposal(
             { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
             { label: L("assistOdometer"), value: `${od.value} km` },
             { label: L("assistEffect"), value: L("assistWillBreak") },
+            ...(alreadyOpen ? [{ label: L("assistAttention"), value: L("repairOpenExists") }] : []),
           ],
           payload: { vehicleId: vehicle!.id, odometer: od.value, description, cause },
         },
