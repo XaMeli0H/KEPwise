@@ -50,10 +50,14 @@ export const TOOLS: AssistantTool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
-    name: "list_fuel_overview",
+    name: "list_fuel_audit_months",
     module: "fuel",
     mode: "read",
-    description: "Топливо по авто: последний месяц, литры, расход, аномалии.",
+    description:
+      "Аудит топлива по месяцам: до двенадцати последних месяцев от начала аудита — статус месяца с пояснением, " +
+      "сколько пунктов осталось до закрытия и на каких шагах (счета, привязка, пробег, находки), кто и когда закрыл, " +
+      "почему месяц открыт снова, срок возражения по счёту. Отвечает на «закрыт ли сентябрь», «что осталось по топливу», " +
+      "«какие месяцы не закрыты». Литры, суммы и расход здесь НЕТ — это run_query к ai.fuel_fills.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -61,8 +65,9 @@ export const TOOLS: AssistantTool[] = [
     module: "fuel",
     mode: "read",
     description:
-      "Динамика расхода топлива по месяцам: литры, км, л/100км, изменение к прошлому месяцу, серия роста. " +
-      "Call this when the user asks about trends, anomalies, rising consumption, month-over-month comparisons or 'what changed over time'.",
+      "Динамика расхода по СТАРОМУ ручному месячному учёту (до перехода на заправки из выписок): литры, км, л/100км, " +
+      "изменение к прошлому месяцу, серия роста. Новых месяцев здесь нет — для них run_query к ai.fuel_fills. " +
+      "Call this only for history before the switch to card transactions; for current months query ai.fuel_fills.",
     input_schema: {
       type: "object",
       properties: {
@@ -139,7 +144,7 @@ export const TOOLS: AssistantTool[] = [
     alsoRequires: ["fuel", "maintenance"],
     mode: "read",
     description:
-      "Экономика по каждому авто: затраты на ремонты, литры топлива, пробег за отслеживаемый период и стоимость ремонтов на километр — для вопросов «какая машина самая убыточная». Убыточность оценивай относительно пробега (costPerKm), а не только по абсолютным суммам.",
+      "Экономика по каждому авто: затраты на ремонты, топливо по заправкам из выписок (fuelLiters — литры основного топлива машины, у электромашины кВт·ч; fuelNetAmount — сумма нетто по всем продуктам, только по заправкам с известной ценой), пробег за отслеживаемый период и стоимость ремонтов на километр — для вопросов «какая машина самая убыточная». Убыточность оценивай относительно пробега (costPerKm), а не только по абсолютным суммам.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -188,23 +193,6 @@ export const TOOLS: AssistantTool[] = [
         notes: { type: "string", description: "Заметки (необязательно)" },
       },
       required: ["vehicle", "inspectedOn"],
-    },
-  },
-  {
-    name: "propose_add_fuel_entry",
-    module: "fuel",
-    mode: "write",
-    description: "Предложить запись топлива за месяц: авто, месяц, пробег, литры.",
-    input_schema: {
-      type: "object",
-      properties: {
-        ...vehicleRef,
-        periodMonth: { type: "string", description: "Месяц YYYY-MM" },
-        odometer: { type: "number" },
-        liters: { type: "number" },
-        comment: { type: "string" },
-      },
-      required: ["vehicle", "periodMonth", "odometer", "liters"],
     },
   },
   {

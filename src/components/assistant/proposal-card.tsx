@@ -7,7 +7,6 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
-import { addFuelEntry } from "@/lib/actions/fuel";
 import {
   recordOdometer,
   createVehicle,
@@ -30,7 +29,6 @@ import type { AssistantProposal } from "@/lib/assistant/chat-types";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>> = {
   add_inspection: (p) => addInspection(p),
-  add_fuel_entry: (p) => addFuelEntry(p),
   record_odometer: (p) => recordOdometer(p.vehicleId, p.odometer, p.comment ?? ""),
   create_vehicle_task: (p) => createVehicleTask(p),
   add_repair: (p) => addRepair(p),

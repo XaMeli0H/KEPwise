@@ -9,7 +9,6 @@ src/lib/actions/employee-data.ts:leaves#1
 src/lib/actions/employee-data.ts:sick_leaves#1
 src/lib/assistant/execute.ts:complaints#1
 src/lib/assistant/execute.ts:fuel_entries#1
-src/lib/assistant/execute.ts:fuel_entries#2
 src/lib/assistant/execute.ts:leaves#1
 src/lib/assistant/execute.ts:repairs#1
 src/lib/assistant/execute.ts:repairs#2

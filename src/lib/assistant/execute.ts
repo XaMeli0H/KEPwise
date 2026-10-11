@@ -6,15 +6,18 @@ import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import {
   computeRows,
-  getFuelOverview,
   monthEndPoints,
   EMPTY_MONTH_END,
   type OdometerPointRow,
 } from "@/lib/fuel/query";
-import { DEFAULT_TIMEZONE, todayIn } from "@/lib/i18n/datetime";
+import { DEFAULT_TIMEZONE, dateIn, todayIn } from "@/lib/i18n/datetime";
 import { isElectric } from "@/lib/fuel/units";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
+import { monthRange, type MonthStatusKind } from "@/lib/fuel-audit/month";
+import { auditStartMonth, loadMonthViews } from "@/lib/fuel-audit/month-server";
+import { mainProductOf } from "@/lib/fuel-audit/monthly-fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
@@ -175,6 +178,11 @@ export interface ReadToolContext {
   /** Язык собеседника: лента напоминаний отдаётся модели уже на нём. */
   locale?: Locale;
   /**
+   * `hasAiAccess(session)`, посчитанный вызывающим. Нужен инструментам, которые читают
+   * служебным ключом (list_fuel_audit_months): без явного `true` они отказывают.
+   */
+  aiAccess?: boolean;
+  /**
    * Сессия собеседника — для list_reminders: лента у каждого своя (по
    * ответственным и правам), та же, что в колокольчике, а не вся фирма.
    */
@@ -183,6 +191,24 @@ export interface ReadToolContext {
 
 /** Ответ длиннее этого модели не нужен — она всё равно не сможет им распорядиться. */
 const MAX_RESULT_BYTES = 50_000;
+
+/** Сколько последних месяцев аудита топлива отдаёт list_fuel_audit_months. */
+const FUEL_AUDIT_MONTHS = 12;
+
+/**
+ * Что значит статус месяца аудита топлива (спек 2026-10-11, § 3.4). Уходит модели рядом с
+ * кодом статуса: без пояснения она гадала бы, чем «ready» отличается от «closed».
+ */
+export const FUEL_MONTH_STATUS_MEANING: Record<MonthStatusKind, string> = {
+  before_start: "До начала аудита: месяц раньше месяца начала, проверять и закрывать его не нужно.",
+  running: "Месяц ещё идёт: закрыть его можно только после его окончания.",
+  reopened: "Открыт снова: месяц уже закрывали, но после закрытия появилось существенное — его нужно пройти и закрыть ещё раз.",
+  closed: "Проверено: месяц закрыт, открытых пунктов нет.",
+  empty: "Нет заправок: за месяц нет ни заправок, ни счетов, ни находок — закрывать нечего.",
+  waiting_invoice: "Ждёт счёт: за месяц ещё не загружен счёт поставщика топлива хотя бы за одну половину.",
+  in_work: "В работе: остались открытые пункты (число — в left), месяц закрыть пока нельзя.",
+  ready: "Готов к закрытию: открытых пунктов нет, осталось нажать «Закрыть месяц».",
+};
 
 export async function executeReadTool(
   name: string,
@@ -322,22 +348,60 @@ export async function executeReadTool(
           })),
         };
       }
-      case "list_fuel_overview": {
-        const rows = await getFuelOverview(orgId);
+      case "list_fuel_audit_months": {
+        // Загрузчик месяцев читает СЛУЖЕБНЫМ ключом по всей компании (month-server.ts), сессии
+        // у него нет. Поэтому право проверяется здесь и до первого чтения: чтение топлива (как
+        // у остальных инструментов топлива — filterTools) и доступ к ИИ. Отказ по праву —
+        // данными, как у run_query: модель называет закрытый раздел, а не «не получилось».
+        if (!ctx?.viewer?.organization || ctx.aiAccess !== true) return { ok: false, error: "forbidden" };
+        const fuelLevel = ctx.access.fuel;
+        if (!ctx.adminBypass && fuelLevel !== "view" && fuelLevel !== "edit") {
+          return { ok: true, json: { error: "module_forbidden", module: "fuel" } };
+        }
+        // Организация — из той же сессии, по которой проверено право, а не из аргумента вызова.
+        const fuelOrg = ctx.viewer.organization.id;
+        const tz = ctx.viewer.organization.timezone || DEFAULT_TIMEZONE;
+        const start = await auditStartMonth(fuelOrg);
+        const current = todayIn(tz).slice(0, 7);
+        if (!start || start > current) {
+          return {
+            ok: true,
+            json: {
+              auditStart: start,
+              months: [],
+              note: start
+                ? "Аудит начинается с месяца auditStart — он ещё не наступил."
+                : "Аудит ещё не начат: заправок нет и месяц начала не задан.",
+            },
+          };
+        }
+        const views = await loadMonthViews(fuelOrg, tz, monthRange(start, current).slice(0, FUEL_AUDIT_MONTHS));
         return {
           ok: true,
-          // Единица — рода энергии машины (ночной аудит 27.09): без неё модель называла
-          // «850 л, 22 л/100 км» у электромашины, где это кВт·ч.
-          json: rows.slice(0, MAX_ROWS).map((f) => ({
-            fleet: f.fleetNumber,
-            fuelType: f.fuelType,
-            unit: isElectric(f.fuelType) ? "kWh" : "l",
-            month: f.latest?.periodMonth ?? null,
-            liters: f.latest?.liters ?? null,
-            lPer100: f.latest?.lPer100 ?? null,
-            per100Unit: isElectric(f.fuelType) ? "kWh/100km" : "l/100km",
-            anomaly: f.latest?.anomaly ?? false,
-          })),
+          json: {
+            auditStart: start,
+            months: views.map((v) => ({
+              month: v.month,
+              status: v.status,
+              meaning: FUEL_MONTH_STATUS_MEANING[v.status],
+              // «Осталось N» и по шагам: счета → привязка → пробег → находки.
+              left: v.summary.left,
+              leftBySteps: {
+                invoices: v.summary.step1,
+                binding: v.summary.step2,
+                mileage: v.summary.step3,
+                findings: v.summary.step4,
+              },
+              // Мягкие находки, появившиеся после закрытия: месяц они не открывают.
+              appearedAfterClosing: v.summary.lateSoft,
+              closedBy: v.closedBy,
+              // День закрытия — в поясе фирмы: ночное закрытие в UTC ещё вчерашнее.
+              closedOn: v.closedAt ? dateIn(v.closedAt, tz) : null,
+              objectionDeadline: v.deadline,
+              reopenedBecause: v.reopenEvent?.reason_code ?? null,
+              reopenNote: v.reopenEvent?.reason || null,
+            })),
+          },
         };
       }
       case "fuel_trends": {
@@ -541,22 +605,38 @@ export async function executeReadTool(
         // Затраты по авто: ремонты (работы+запчасти), топливо и пробег за
         // отслеживаемый период (разброс показаний одометра по всем источникам) —
         // чтобы убыточность считалась на километр, а не по абсолютным суммам.
+        // Топливо — по заправкам из выписок (спек 2026-10-11, решение 12): ручной месячный
+        // учёт больше не пишется. Заправки лежат в ГОЛОВЕ компании (230), читаются сессией
+        // человека — RLS уровня компании отдаёт их и сотруднику депо с правом на топливо.
+        // Те же правила, что у витрины ai.fuel_fills: аннулированные — вне счёта, литры —
+        // основного топлива машины, сумма — нетто по заправкам с известной ценой.
+        const fuelHead = await fuelHeadOf(orgId);
         const [
           { data: vehicles },
           { data: repairs },
           { data: parts },
-          { data: fuel },
+          fuel,
           { data: odo },
         ] = await Promise.all([
           supabase
             .from("vehicles")
-            .select("id, fleet_number, plate_number, current_odometer, year")
+            .select("id, fleet_number, plate_number, current_odometer, year, fuel_type")
             .eq("organization_id", orgId)
             .eq("is_archived", false),
           supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
           supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
-          // Только литры: пробег этой витрине больше не нужен — его даёт журнал.
-          supabase.from("fuel_entries").select("vehicle_id, liters").eq("organization_id", orgId),
+          // Таблица растущая — только страницами (иначе 1000 строк и «целый» с виду ответ).
+          readAll<{ vehicle_id: string | null; product: string; liters: number | null; net_amount: number | null }>(
+            (from, to) =>
+              supabase
+                .from("fuel_transactions")
+                .select("vehicle_id, product, liters, net_amount")
+                .eq("organization_id", fuelHead)
+                .is("voided_at", null)
+                .not("vehicle_id", "is", null)
+                .order("id")
+                .range(from, to),
+          ),
           readAll((from, to) =>
             supabase
               .from("vehicle_odometer_entries")
@@ -569,6 +649,16 @@ export async function executeReadTool(
               .range(from, to),
           ),
         ]);
+        // Заправки не прочитались — это не «топлива нет»: нули выглядели бы как самая
+        // экономная машина. Лучше ошибка инструмента, чем уверенный неверный ответ.
+        if (fuel.error) return { ok: false, error: `fuel: ${fuel.error.message}` };
+        const fuelByVehicle = new Map<string, { vehicle_id: string | null; product: string; liters: number | null; net_amount: number | null }[]>();
+        for (const f of fuel.data) {
+          if (!f.vehicle_id) continue;
+          const list = fuelByVehicle.get(f.vehicle_id) ?? [];
+          list.push(f);
+          fuelByVehicle.set(f.vehicle_id, list);
+        }
         const partsByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
           partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
@@ -582,8 +672,19 @@ export async function executeReadTool(
                 (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
                 0,
               );
-              const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
-              const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
+              const vFuel = fuelByVehicle.get(v.id) ?? [];
+              // Литры — только основного топлива машины: AdBlue в той же сумме исказил бы
+              // расход на 100 км. Сумма — по всем продуктам: это деньги на машину.
+              const mainProduct = mainProductOf(v.fuel_type);
+              const fuelLiters =
+                Math.round(
+                  vFuel.filter((f) => f.product === mainProduct).reduce((s, f) => s + Number(f.liters ?? 0), 0) * 100,
+                ) / 100;
+              const priced = vFuel.filter((f) => f.net_amount != null);
+              const fuelNetAmount =
+                priced.length > 0
+                  ? Math.round(priced.reduce((s, f) => s + Number(f.net_amount), 0) * 100) / 100
+                  : null;
               // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
               // месячных строк топлива и `vehicles.current_odometer`: три хранилища в
               // одной разности, и расхождение любого из них молча искажало цену
@@ -604,6 +705,7 @@ export async function executeReadTool(
                 repairsCount: vr.length,
                 repairsCost,
                 fuelLiters,
+                fuelNetAmount,
                 costPerKm:
                   kmTracked && kmTracked > 0
                     ? Math.round((repairsCost / kmTracked) * 100) / 100
@@ -734,7 +836,6 @@ export async function buildProposal(
 
   const needsVehicle = [
     "propose_add_inspection",
-    "propose_add_fuel_entry",
     "propose_record_odometer",
     "propose_create_vehicle_task",
     "propose_add_repair",
@@ -783,33 +884,6 @@ export async function buildProposal(
             condition: num(input.condition),
             equipment,
             notes: str(input.notes) ?? "",
-          },
-        },
-      };
-    }
-    case "propose_add_fuel_entry": {
-      const period = str(input.periodMonth);
-      const odometer = num(input.odometer);
-      const liters = num(input.liters);
-      if (!period || !/^\d{4}-\d{2}/.test(period) || odometer == null || liters == null || liters <= 0) {
-        return { ok: false, error: "invalid_payload" };
-      }
-      return {
-        ok: true,
-        proposal: {
-          action: "add_fuel_entry",
-          fields: [
-            ...vehicleField,
-            { label: L("assistMonth"), value: period.slice(0, 7) },
-            { label: L("assistOdometer"), value: `${odometer} km` },
-            { label: L("assistLiters"), value: `${liters} L` },
-          ],
-          payload: {
-            vehicleId: vehicle!.id,
-            periodMonth: period,
-            odometer,
-            liters,
-            comment: str(input.comment) ?? "",
           },
         },
       };

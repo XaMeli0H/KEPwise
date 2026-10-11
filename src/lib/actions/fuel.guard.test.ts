@@ -87,10 +87,10 @@ describe("акт передачи машины: потолок пробега о
 });
 
 describe("ассистент называет единицы топлива (L3/L9)", () => {
-  it("обзор и тренды отдают род энергии и единицу; окно трендов — по поясу фирмы", () => {
+  it("тренды отдают род энергии и единицу; окно трендов — по поясу фирмы", () => {
     const src = readFileSync("src/lib/assistant/execute.ts", "utf8");
-    const overviewTool = src.slice(src.indexOf('case "list_fuel_overview"'), src.indexOf('case "fuel_trends"'));
-    expect(overviewTool).toContain("per100Unit");
+    // Обзор по месячному учёту (list_fuel_overview) у ассистента убран вместе с самим учётом.
+    expect(src).not.toContain('case "list_fuel_overview"');
     const trends = src.slice(src.indexOf('case "fuel_trends"'), src.indexOf('case "list_vehicle_tasks"'));
     expect(trends).toContain("per100Unit");
     expect(trends).toContain("todayIn(tzWindow)");
