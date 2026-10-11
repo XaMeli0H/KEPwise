@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeMarks, findingMonth, isSetupNoTank, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
+  activeMarks, eventActorName, findingMonth, isSetupNoTank, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
   normalizeStatus, objectionDeadline, type HalfState, type MonthInput,
 } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -286,5 +286,28 @@ describe("monthSummary", () => {
     const s = monthSummary(input({ findings: [finding({ severity: "soft", first_seen_at: "2026-10-05T00:00:00Z" })] }));
     expect(s.lateSoft).toBe(0);
     expect(s.step4).toBe(1);
+  });
+});
+
+describe("eventActorName — чьё имя стоит под событием журнала", () => {
+  const names = new Map([["u1", "Анна Иванова"]]);
+  it("автор в команде — имя из команды, даже если в событии записано прежнее", () => {
+    expect(eventActorName({ actor_id: "u1", details: { actor_name: "Анна Петрова" } }, names)).toBe("Анна Иванова");
+  });
+  it("автор ушёл из команды — имя, записанное базой при событии", () => {
+    expect(eventActorName({ actor_id: "u2", details: { actor_name: " Пётр Сидоров " } }, names)).toBe("Пётр Сидоров");
+  });
+  it("аккаунт удалён (actor_id погас) — имя из события остаётся", () => {
+    expect(eventActorName({ actor_id: null, details: { actor_name: "Пётр Сидоров" } }, names)).toBe("Пётр Сидоров");
+  });
+  it("ни в команде, ни в событии — null: подпись «бывший сотрудник» ставит экран", () => {
+    expect(eventActorName({ actor_id: "u2", details: {} }, names)).toBeNull();
+    expect(eventActorName({ actor_id: "u2", details: { actor_name: "   " } }, names)).toBeNull();
+    expect(eventActorName({ actor_id: null, details: { actor_name: 7 } }, names)).toBeNull();
+    expect(eventActorName({ actor_id: "u2", details: null as never }, names)).toBeNull();
+  });
+  it("события нет — null", () => {
+    expect(eventActorName(null, names)).toBeNull();
+    expect(eventActorName(undefined, names)).toBeNull();
   });
 });

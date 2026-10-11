@@ -10,6 +10,7 @@ import { needsAttention } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
 import { FuelTabs } from "@/components/fuel-audit/fuel-tabs";
 import { SectionMenu } from "@/components/ui/section-menu";
+import { AppIcon } from "@/components/ui/app-icon";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
 import { CardHandoverMenu } from "@/components/cards/card-handover-menu";
@@ -55,7 +56,7 @@ export default async function CardsRegistryPage({
   const archivedCount = cards.length - liveCount;
 
   const visible = cards.filter((c) => {
-    // Перерасход — тем же порогом, что «Учёт по машинам» и аудит (решение 32).
+    // Перерасход — тем же порогом, что правило нормы в аудите (решение 32).
     if (filter === "overspend") return c.overspend && c.status !== "archived";
     if (filter === "expiring") return c.health === "expiring" || c.health === "expired";
     if (filter === "blocked") return c.status === "blocked" || c.status === "lost";
@@ -141,6 +142,20 @@ export default async function CardsRegistryPage({
           </Link>
         </div>
       )}
+
+      {/* История выдач и возвратов — всем, кто видит реестр, а не только с правом правки
+          (спек 2026-10-11, § 4.1: «Карты: реестр; передачи — кнопкой внутри»). Раньше на экран
+          вела одна ссылка из шага «Привязка» месяца, и та под условием. */}
+      <Link
+        href="/cards/handovers"
+        className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-card px-3 text-sm font-medium shadow-sm transition-transform duration-100 active:scale-[0.98]"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <AppIcon name="clock" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{t(locale, "fcHoTitle")}</span>
+        </span>
+        <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />
+      </Link>
 
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 

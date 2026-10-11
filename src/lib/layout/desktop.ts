@@ -92,6 +92,11 @@ export function parentPath(pathname: string): string {
 // `/locations` — только служебные страницы «Все локации» под ним (07.10).
 const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugang\/(batches|lists)$/, /^\/locations$/];
 
+// Адреса-перенаправления, с которых «вверх» попал бы не в свою вкладку. `/cards` ведёт на
+// «Аудит» (первую вкладку «Топлива»), а человек пришёл из «Карт»: с истории карт или
+// передачи «назад» без истории должен вернуть в реестр, а не в аудит (спек 2026-10-11, § 4.1).
+const UP_INSTEAD: Readonly<Record<string, string>> = { "/cards": "/cards/registry" };
+
 /** Куда ведёт «назад», когда по истории идти некуда: страницу открыли ссылкой
  *  из письма, push-уведомления или QR-кода, и `router.back()` ничего бы не
  *  сделал. Тогда «назад» поднимается на уровень выше: `/incidents/accidents/<id>`
@@ -105,5 +110,6 @@ export function upwardPath(pathname: string): string | null {
   if (parts.length === 0 || ROOT_PATHS.has(pathname)) return null;
   if (parts.length === 1) return pathname === "/platform" || pathname === "/tools" ? null : "/tools";
   const up = parentPath(pathname);
+  if (up in UP_INSTEAD) return UP_INSTEAD[up];
   return NO_PAGE.some((re) => re.test(up)) ? upwardPath(up) : up;
 }

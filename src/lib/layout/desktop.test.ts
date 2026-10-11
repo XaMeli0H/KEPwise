@@ -154,6 +154,16 @@ describe("upwardPath — «назад», когда истории нет (сс�
     expect(upwardPath("/marktzugang/lists/GLS")).toBe("/marktzugang");
     expect(upwardPath("/marktzugang/batches/abc")).toBe("/marktzugang");
   });
+  // /cards только перенаправляет на «Аудит»: подъём на него увёл бы человека из «Карт» в
+  // другую вкладку. Экраны под /cards поднимаются в реестр.
+  it("экраны «Карт» поднимаются в реестр, а не на перенаправление /cards", () => {
+    expect(upwardPath("/cards/handovers")).toBe("/cards/registry");
+    expect(upwardPath("/cards/handover")).toBe("/cards/registry");
+    expect(upwardPath("/cards/registry/c1")).toBe("/cards/registry");
+    expect(upwardPath("/cards/registry/c1/edit")).toBe("/cards/registry/c1");
+    expect(upwardPath("/cards/registry")).toBeNull();
+    expect(upwardPath("/cards")).toBeNull();
+  });
   // Сторож: «назад» без истории не должен вести на 404. Карта страниц — та же,
   // что у QA (qa/map.json); новая вложенная страница без страницы-родителя
   // уронит этот тест — тогда родителя надо добавить в NO_PAGE.

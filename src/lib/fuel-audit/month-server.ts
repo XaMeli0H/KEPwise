@@ -25,7 +25,7 @@ import { fuelHeadOf } from "./fuel-org-server";
 import { addDays } from "./period";
 import { chunk, toNum, toNumOrNull } from "./recompute-diff";
 import {
-  activeMarks, monthHalves, monthOf, monthStatus, monthSummary, objectionDeadline,
+  activeMarks, eventActorName, monthHalves, monthOf, monthStatus, monthSummary, objectionDeadline,
   type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
 } from "./month";
 import {
@@ -306,8 +306,7 @@ export async function loadMonthViews(anyOrgId: string, tz: string, months: reado
       status,
       deadline: objectionDeadline(input.halves),
       // Имя — из команды; человек ушёл или аккаунт удалён — то, что записано при закрытии.
-      closedBy: (closed?.actor_id ? names.get(closed.actor_id) : undefined)
-        ?? (typeof closed?.details?.actor_name === "string" && closed.details.actor_name.trim() ? closed.details.actor_name.trim() : null),
+      closedBy: eventActorName(closed, names),
       closedAt: closed?.created_at ?? null,
       // «Открыт снова» бывает и без события (хвосты после тихо упавшего пересчёта, § 3.4):
       // тогда причины в журнале нет, и старое `reopened` до последнего закрытия не годится.

@@ -53,13 +53,17 @@ export async function overrideVehicle(
 
   // День заправки — из базы: по нему и месяц для ворот, и парк на дату.
   const supabase = await createClient();
-  const { data: txDay, error: txErr } = await supabase.from("fuel_transactions").select("occurred_local")
+  const { data: txDay, error: txErr } = await supabase.from("fuel_transactions").select("occurred_local, voided_at")
     .eq("id", txId).eq("organization_id", orgId).maybeSingle();
   if (txErr) {
     console.error("[fuel-transactions] override: fill read:", txErr.message);
     return { ok: false, error: "error" };
   }
   if (typeof txDay?.occurred_local !== "string") return { ok: false, error: "notFound" };
+  // Аннулированную заправку не привязывают («этой строки не было»). Запись ниже отказала бы
+  // тем же кодом, но уже ПОСЛЕ ворот — а ворота у месяца, закрытого с хвостами, пишут в журнал
+  // «открыт снова»: отказ без правки оставил бы в журнале событие ни о чём.
+  if (txDay.voided_at) return { ok: false, error: "fuelAlreadyVoided" };
   // Привязка и её снятие — правка месяца заправки: закрытый месяц сначала открывают.
   const gate = await fillsRefusal(session, [txDay.occurred_local], fillGate);
   if (gate) return { ok: false, error: gate };

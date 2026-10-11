@@ -13,6 +13,24 @@ export function normalizeStatus(s: FuelAuditFindingStatus): FindingVerdict {
   return s === "checked" || s === "explained" ? "ok" : s;
 }
 
+/**
+ * Чьё имя стоит под событием журнала месяца: имя из команды → имя, которое база записала в
+ * событие при вставке (`details.actor_name`, триггер 260) → null. Журнал живёт 10 лет, люди
+ * уходят: второй шаг сохраняет подпись и после ухода из команды, и после удаления аккаунта
+ * (`actor_id` тогда гаснет). null — подписи взять неоткуда: экран пишет «бывший сотрудник».
+ * Одно правило для «закрыл», «вывел из аудита», «принял расхождение» и ленты журнала.
+ */
+export function eventActorName(
+  event: Pick<FuelAuditMonthEvent, "actor_id" | "details"> | null | undefined,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (!event) return null;
+  const member = event.actor_id ? names.get(event.actor_id)?.trim() : "";
+  if (member) return member;
+  const stored = event.details?.actor_name;
+  return typeof stored === "string" && stored.trim() ? stored.trim() : null;
+}
+
 /** Месяц заправки — по первым 7 символам локального времени («2026-09-30T23:50»). */
 export function monthOf(occurredLocal: string): MonthKey {
   return occurredLocal.slice(0, 7);

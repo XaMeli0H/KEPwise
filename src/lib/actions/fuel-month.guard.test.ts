@@ -95,7 +95,9 @@ describe("fuel-month: гарды", () => {
     expect(journal).not.toContain("session.profile");
     expect(journal).toContain("details: e.details ?? {},");
     const loader = read("src/lib/fuel-audit/month-server.ts");
-    expect(loader).toContain("closed?.details?.actor_name");
+    // «Кто закрыл» — общим правилом подписи: команда, иначе имя из самого события.
+    expect(loader).toContain("closedBy: eventActorName(closed, names),");
+    expect(read("src/lib/fuel-audit/month.ts")).toContain("event.details?.actor_name");
     // Время события ставит база, человек его не присылает.
     expect(journal).not.toContain("created_at:");
     // Отказ без строк не выдаётся за успех.
@@ -459,6 +461,10 @@ describe("fuel-transactions: карточка заправки закрытый 
     expect(b.indexOf("writeVehicleOverride(")).toBeGreaterThan(stop);
     // День заправки — из базы, под головой компании, а не от клиента.
     expect(b).toContain('.eq("id", txId).eq("organization_id", orgId).maybeSingle()');
+    // Аннулированной заправке отказ — ДО ворот: ворота у месяца с хвостами пишут «открыт снова».
+    const voidedStop = b.indexOf('if (txDay.voided_at) return { ok: false, error: "fuelAlreadyVoided" };');
+    expect(voidedStop).toBeGreaterThan(guardAt);
+    expect(voidedStop).toBeLessThan(rule);
   });
 
   it("voidTransaction: ворота месяца заправки — до записи аннулирования", () => {

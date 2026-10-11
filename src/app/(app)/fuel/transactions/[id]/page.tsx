@@ -18,6 +18,7 @@ import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { getTransactionCard, getVehicleOptions } from "@/lib/fuel-audit/query";
 import { isMonthClosedNow } from "@/lib/fuel-audit/month-journal-server";
+import { auditStartMonth } from "@/lib/fuel-audit/month-server";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
@@ -53,18 +54,29 @@ export default async function FuelTransactionCardPage({
   const canEdit = canEditModule(session, "fuel");
   const month = tx.occurred_local.slice(0, 7);
   // Одной волной: список машин нужен только форме привязки (аннулированную строку привязывать
-  // нельзя), а «закрыт ли месяц заправки» — одно лёгкое чтение журнала месяца. В закрытом
-  // месяце заправку не правят (сервер откажет) — вместо кнопок стоит причина и ссылка на
-  // месяц. Журнал не прочитался — кнопки остаются: отказ, если он нужен, даст сервер.
-  const [vehicles, monthClosed] = canEdit && !voided
+  // нельзя), «закрыт ли месяц заправки» — одно лёгкое чтение журнала месяца, начало аудита —
+  // настройка и первая заправка. В закрытом месяце заправку не правят (сервер откажет) —
+  // вместо кнопок стоит причина и ссылка на месяц. Журнал не прочитался — кнопки остаются:
+  // отказ, если он нужен, даст сервер.
+  const [vehicles, closedByJournal, auditStart] = canEdit && !voided
     ? await Promise.all([
         getVehicleOptions(session.organization.id, tx.occurred_local.slice(0, 10)),
         isMonthClosedNow(session as OrgSessionContext, month).catch((e) => {
           console.error("[fuel-transactions] card: month journal read:", e);
           return false;
         }),
+        // Гард права на топливо пройден выше — служебное чтение разрешено.
+        auditStartMonth(session.organization.id).catch((e) => {
+          console.error("[fuel-transactions] card: audit start read:", e);
+          return null;
+        }),
       ])
-    : [[], false];
+    : [[], false, null];
+  // Месяц ДО начала аудита сервер править разрешает и при старой отметке «закрыт» в журнале
+  // (`fillGate`: такой месяц вне аудита, а карточка — место, где чинят старые данные). Прятать
+  // кнопки здесь значило бы тупик: «сначала открой месяц» — а открыть его на экране месяца
+  // нельзя. Начало не прочиталось — остаётся прежнее правило: кнопок нет, причина названа.
+  const monthClosed = closedByJournal && !(auditStart !== null && month < auditStart);
   const resolutionKey = resolutionLabelKey(tx.resolution);
   const unit = t(locale, productUnitKey(tx.product));
   // Заданное или составленное имя (05.10): у станций без имени оно больше не пустое.

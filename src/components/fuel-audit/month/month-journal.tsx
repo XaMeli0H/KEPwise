@@ -7,10 +7,12 @@
 // показываются одним: два пересчёта, сработавшие друг за другом, — это одна новость.
 //
 // Журнал живёт 10 лет, а люди уходят: у события, автор которого в команде больше не
-// значится, подпись — «бывший сотрудник», а не пустое место и не идентификатор.
+// значится, подпись — имя, записанное базой в само событие (`eventActorName`), и только
+// когда нет и его — «бывший сотрудник», а не пустое место и не идентификатор.
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { reopenReasonText } from "@/lib/fuel-audit/month-text";
+import { eventActorName } from "@/lib/fuel-audit/month";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
 /** Коды причины, которые пишет человек; всё остальное у `reopened` без автора — система. */
@@ -49,7 +51,7 @@ export function MonthJournal({
   tz,
 }: {
   events: readonly FuelAuditMonthEvent[];
-  /** Имена авторов — только членов команды компании. */
+  /** Имена авторов из команды компании; ушедших подписывает имя из самого события. */
   names: Map<string, string>;
   /** Нынешние номера машин — на случай события без номера в `details`. */
   plates: Map<string, string>;
@@ -110,7 +112,7 @@ export function MonthJournal({
               const line = text(e);
               const who = isSystemEvent(e)
                 ? t(locale, "fuelJournalSystem")
-                : ((e.actor_id ? names.get(e.actor_id) : undefined) ?? t(locale, "fuelFormerEmployee"));
+                : (eventActorName(e, names) ?? t(locale, "fuelFormerEmployee"));
               return (
                 <li key={e.id} className="text-sm leading-snug">
                   <p className="font-medium">{line.title}</p>

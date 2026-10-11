@@ -23,7 +23,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
-import { activeMarks, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
+import { activeMarks, eventActorName, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
 import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month-assemble";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
@@ -44,6 +44,7 @@ import { UNASSIGNED_BLOCK_SHARE } from "@/lib/fuel-audit/readiness";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { vehicleHref } from "@/lib/fuel/vehicle-link";
 import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
+import type { FuelAuditMonthEvent } from "@/types/database";
 import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import type { FindingListShared } from "@/components/fuel-audit/finding-list";
@@ -269,7 +270,9 @@ export default async function FuelAuditMonthPage({
   ]);
 
   const former = t(locale, "fuelFormerEmployee");
-  const nameOf = (id: string | null) => (id ? (names.get(id) ?? former) : former);
+  // Подпись под пометкой — то же правило, что у «закрыл» и ленты журнала: имя из команды,
+  // иначе записанное базой в событие, и лишь без обоих — «бывший сотрудник».
+  const signerOf = (e: Pick<FuelAuditMonthEvent, "actor_id" | "details">) => eventActorName(e, names) ?? former;
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
   const vehicleLinks = new Map<string, string | null>();
   for (const id of vehicleIds) {
@@ -312,7 +315,7 @@ export default async function FuelAuditMonthPage({
         ...input, findings: [], vehicles: [], halves: half === 1 ? [state, settled(2)] : [settled(1), state],
       }).step1 === 1,
       accepted: accepted
-        ? { reason: accepted.reason, who: nameOf(accepted.actor_id), at: accepted.created_at, noInvoice: accepted.details?.no_invoice === true }
+        ? { reason: accepted.reason, who: signerOf(accepted), at: accepted.created_at, noInvoice: accepted.details?.no_invoice === true }
         : null,
     };
   }) as [HalfView, HalfView];
@@ -345,7 +348,7 @@ export default async function FuelAuditMonthPage({
       last: reading
         ? { date: formatDate(reading.at, tz, locale), km: reading.km, source: reading.source }
         : v.lastOdometerAt ? { date: day(v.lastOdometerAt.slice(0, 10)), km: null, source: null } : null,
-      excluded: mark ? { reason: mark.reason, who: nameOf(mark.actor_id), at: mark.created_at } : null,
+      excluded: mark ? { reason: mark.reason, who: signerOf(mark), at: mark.created_at } : null,
     };
   }).sort((a, b) => a.plate.localeCompare(b.plate) || a.id.localeCompare(b.id));
   const canEnter = canEdit && monthVehicleIds.length > 0 && allowed(odometerGate(view, monthVehicleIds[0]));
