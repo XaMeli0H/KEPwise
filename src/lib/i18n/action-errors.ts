@@ -107,6 +107,17 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "invLblErrTapeNoQr",
   // «Все локации» (07.10): общий режим — только чтение; правка — в одной локации.
   "allLocPickToEdit",
+  // Аудит топлива по месяцам (11.10): действия месяца и решения у находки возвращают
+  // эти коды в `error` — без списка формы, читающие результат через actionErrorKey,
+  // показали бы общее «Ошибка».
+  "fuelMonthNotReady",
+  "fuelMonthNotClosable",
+  "fuelMonthOpenFirst",
+  "fuelReasonRequired",
+  "fuelHalfNothingToAccept",
+  "odoNotGrowing",
+  "findingVerdictNotAllowed",
+  "findingChangedMeanwhile",
   "error",
 ]);
 

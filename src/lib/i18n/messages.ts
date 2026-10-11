@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    findingChangedMeanwhile: "Dieser Fund wurde inzwischen geändert. Lade die Seite neu.",
+    fuelMonthOpenFirst: "Öffne zuerst den Monat – er ist abgeschlossen",
     fuelMenuFiles: "Dateien und Rückgängig",
     fuelMenuUpload: "Datei hochladen",
     fuelListEmptyFindings: "Auffälligkeiten gibt es trotzdem schon:",
@@ -6379,6 +6381,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    findingChangedMeanwhile: "Эту находку уже изменили. Обнови страницу.",
+    fuelMonthOpenFirst: "Сначала открой месяц — он закрыт",
     fuelMenuFiles: "Файлы и откат",
     fuelMenuUpload: "Загрузить файл",
     fuelListEmptyFindings: "Находки при этом уже есть:",
@@ -12752,6 +12756,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    findingChangedMeanwhile: "Această constatare a fost modificată între timp. Reîncarcă pagina.",
+    fuelMonthOpenFirst: "Deschide mai întâi luna – este închisă",
     fuelMenuFiles: "Fișiere și anulare",
     fuelMenuUpload: "Încarcă fișier",
     fuelListEmptyFindings: "Totuși există deja constatări:",
@@ -19125,6 +19131,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    findingChangedMeanwhile: "This finding has been changed in the meantime. Reload the page.",
+    fuelMonthOpenFirst: "Reopen the month first — it is closed",
     fuelMenuFiles: "Files and rollback",
     fuelMenuUpload: "Upload file",
     fuelListEmptyFindings: "There are findings already, though:",
@@ -25498,6 +25506,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    findingChangedMeanwhile: "Bu bulgu bu arada değiştirildi. Sayfayı yenile.",
+    fuelMonthOpenFirst: "Önce ayı yeniden aç – kapatılmış",
     fuelMenuFiles: "Dosyalar ve geri alma",
     fuelMenuUpload: "Dosya yükle",
     fuelListEmptyFindings: "Yine de bulgular var:",
@@ -31871,6 +31881,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    findingChangedMeanwhile: "To ustalenie zostało w międzyczasie zmienione. Odśwież stronę.",
+    fuelMonthOpenFirst: "Najpierw otwórz miesiąc – jest zamknięty",
     fuelMenuFiles: "Pliki i wycofanie",
     fuelMenuUpload: "Wgraj plik",
     fuelListEmptyFindings: "Ustalenia już jednak są:",

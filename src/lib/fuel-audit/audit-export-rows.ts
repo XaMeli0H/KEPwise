@@ -24,6 +24,28 @@ export type FindingExportRow = {
   monthClosedAt?: string | null;
 };
 
+/** Месяц глазами выгрузки — часть `MonthView` (month-server.ts). */
+export type ExportMonthView = { month: string; status: string; closedBy: string | null; closedAt: string | null };
+
+/**
+ * Месяц → кто и когда закрыл; только месяцы, закрытые СЕЙЧАС (открытые снова — без записи).
+ *
+ * `withNames = false` — читатель с одним правом «Отчёты» (сервисный ключ выгрузки): месяц и
+ * дата закрытия остаются, ИМЯ закрывшего — пусто. Имя сотрудника фирмы открывает право
+ * «Топливо»; «Отчёты» дают только находки машин и карт своих локаций, а закрыть месяц мог
+ * человек другой локации.
+ */
+export function closedMonthColumns(
+  views: readonly ExportMonthView[],
+  withNames: boolean,
+): Map<string, { by: string | null; at: string | null }> {
+  const out = new Map<string, { by: string | null; at: string | null }>();
+  for (const v of views) {
+    if (v.status === "closed") out.set(v.month, { by: withNames ? v.closedBy : null, at: v.closedAt });
+  }
+  return out;
+}
+
 export type FindingExportLabels = {
   t: (key: string) => string;
   tf: (key: string, values: Record<string, string>) => string;

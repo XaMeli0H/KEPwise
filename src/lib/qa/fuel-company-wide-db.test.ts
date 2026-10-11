@@ -167,6 +167,37 @@ describe("аудит топлива по месяцам: журнал, сним�
     expect(sql).toMatch(/add column if not exists thresholds_changed_at timestamptz;/);
   });
 
+  it("отметку смены порогов ставит база: присланное значение не читается, служебный ключ не исключение", () => {
+    const body = lastDefinition("fuel_audit_settings_stamp_thresholds") ?? "";
+    expect(body).toMatch(/set search_path = public/);
+    // Все четырнадцать колонок-порогов — по обе стороны сравнения (те же, что в thresholdsChanged).
+    for (const column of [
+      "a1_hours", "a2_tank_percent", "a3_min_liters", "a6_from", "a6_to", "work_days", "plausible_min", "plausible_max",
+      "norm_tolerance_percent", "p_min_days", "p_min_km", "km_tolerance_percent", "group_min_size", "rule_weights",
+    ]) {
+      expect(body, column).toContain(`new.${column}`);
+      expect(body, column).toContain(`old.${column}`);
+    }
+    // Месяц начала и «счета сверяем» отметку не двигают.
+    expect(body).not.toMatch(/(new|old)\.(audit_start_month|reconcile_invoices)/);
+    expect(body).toContain("new.thresholds_changed_at := clock_timestamp();");
+    expect(body).toContain("new.thresholds_changed_at := old.thresholds_changed_at;");
+    expect(body).toContain("case when new.thresholds_changed_at is null then null else clock_timestamp() end");
+    // Ни роли, ни JWT триггер не спрашивает: прямой PATCH и служебный ключ идут тем же путём.
+    expect(body).not.toMatch(/service_role|request\.jwt|auth\.uid|now\(\)/);
+    expect(sql).toMatch(/create trigger fuel_audit_settings_stamp_thresholds before insert or update on public\.fuel_audit_settings/i);
+    expect(sql).toMatch(/revoke all on function public\.fuel_audit_settings_stamp_thresholds\(\) from public, anon, authenticated/i);
+    // Приложение отметку при правке не шлёт: единственная запись колонки — признак первого сохранения.
+    const action = readFileSync("src/lib/actions/fuel-audit.ts", "utf8");
+    expect(action.match(/thresholds_changed_at:/g)?.length).toBe(1);
+    expect(action).toContain("const firstSaveDiffers = !before && thresholdsChanged(null, parsed.row);");
+  });
+
+  it("код verdict_returned — только у «открыт снова»", () => {
+    expect(sql).toMatch(/constraint fuel_audit_month_events_verdict_returned check \(\s*reason_code <> 'verdict_returned' or kind = 'reopened'\)/i);
+    expect(sql).toMatch(/drop constraint if exists fuel_audit_month_events_verdict_returned/i);
+  });
+
   it("системное «открыт снова» пишет только служебный ключ, под блокировкой месяца", () => {
     const body = lastDefinition("fuel_month_reopen") ?? "";
     expect(body).toMatch(/security definer/i);

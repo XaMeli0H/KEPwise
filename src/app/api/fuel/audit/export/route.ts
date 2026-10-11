@@ -47,15 +47,17 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const loaded = await loadAuditExport(start.db, start.orgId, period, tz);
   // По одному праву «Отчёты» — только находки машин и карт своих локаций (см. выгрузку
-  // заправок): общее топливо фирмы открывает право «Топливо», не «Отчёты».
-  const data = start.reader === "service"
-    ? await (async () => {
-        const subjects = await scopeSubjects(await fuelExportScope(session, start.reader));
-        return { ...loaded, findings: loaded.findings.filter((f) => inScope(subjects, f)) };
-      })()
-    : loaded;
+  // заправок): общее топливо фирмы открывает право «Топливо», не «Отчёты». Граница уходит В
+  // загрузку: по отобранным находкам читаются и заправки, и месяцы, а имя закрывшего месяц
+  // такому читателю в файл не идёт (месяц и дата закрытия остаются).
+  const subjects = start.reader === "service"
+    ? await scopeSubjects(await fuelExportScope(session, start.reader))
+    : null;
+  const data = await loadAuditExport(
+    start.db, start.orgId, period, tz,
+    subjects ? { keep: (f) => inScope(subjects, f), closerNames: false } : {},
+  );
   const people = createPeople(data.people, {
     showNames,
     driverWord: t(locale, "rptWordDriver"),

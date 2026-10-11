@@ -29,6 +29,15 @@ describe("пересчёт «включая закрытые» — только 
     expect(body).toContain("includeFrozen: true");
     // След в журнале доступа платформы: кто и какой фирме пересчитал.
     expect(body).toContain("platform_access_log");
+    // Под головой компании, при любом исходе прохода, с проверкой результата вставки.
+    expect(body).toContain("const head = await headOrgId(admin, org.id as string);");
+    expect(body).toContain("organization_id: head,");
+    const fin = body.slice(body.indexOf("} finally {"));
+    expect(body.indexOf("} finally {")).toBeGreaterThan(body.indexOf("recomputeFindings("));
+    expect(fin).toContain("platform_access_log");
+    expect(fin).toContain('.select("id")');
+    expect(fin).toContain("logErr || !logged?.length");
+    expect(fin).toContain("outcome");
   });
 
   it("у действия фирмы режима нет: без параметров, закрытые месяцы пропускает", () => {

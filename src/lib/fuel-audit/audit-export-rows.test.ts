@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findingSheet, ruleTotalsSheet, type FindingExportLabels } from "./audit-export-rows";
+import { readFileSync } from "node:fs";
+import { closedMonthColumns, findingSheet, ruleTotalsSheet, type FindingExportLabels } from "./audit-export-rows";
 import type { FindingRow } from "./findings-query";
 
 const l: FindingExportLabels = {
@@ -126,5 +127,46 @@ describe("ruleTotalsSheet", () => {
 
   it("находок нет — лист без строк (пустое состояние подставляет маршрут)", () => {
     expect(ruleTotalsSheet([], l).rows).toEqual([]);
+  });
+});
+
+describe("closedMonthColumns — «кто и когда закрыл» в выгрузке", () => {
+  const views = [
+    { month: "2026-09", status: "closed", closedBy: "Иванова Анна", closedAt: "2026-10-04T09:00:00Z" },
+    { month: "2026-08", status: "reopened", closedBy: "Петров Пётр", closedAt: "2026-09-03T09:00:00Z" },
+    { month: "2026-10", status: "running", closedBy: null, closedAt: null },
+  ];
+
+  it("только месяцы, закрытые сейчас; открытый снова — без записи", () => {
+    const m = closedMonthColumns(views, true);
+    expect([...m.keys()]).toEqual(["2026-09"]);
+    expect(m.get("2026-09")).toEqual({ by: "Иванова Анна", at: "2026-10-04T09:00:00Z" });
+  });
+
+  it("читателю с одним правом «Отчёты» — месяц и дата, имя закрывшего пусто", () => {
+    expect(closedMonthColumns(views, false).get("2026-09")).toEqual({ by: null, at: "2026-10-04T09:00:00Z" });
+  });
+});
+
+describe("выгрузка аудита: граница читателя «Отчёты»", () => {
+  const server = readFileSync("src/lib/fuel-audit/audit-export-server.ts", "utf8");
+  const route = readFileSync("src/app/api/fuel/audit/export/route.ts", "utf8");
+
+  it("находки отбираются ДО чтения месяцев: чужой месяц загрузчик не читает", () => {
+    const keep = server.indexOf("opts.keep");
+    const months = server.indexOf("loadMonthViews(");
+    expect(keep).toBeGreaterThan(0);
+    expect(months).toBeGreaterThan(keep);
+    // Месяцы — только у оставшихся находок.
+    expect(server).toMatch(/loadMonthViews\(orgId, tz, \[\.\.\.new Set\(monthByFinding\.values\(\)\)\]\)/);
+    expect(server).toContain("closedMonthColumns(monthViews, opts.closerNames !== false)");
+  });
+
+  it("роут передаёт границу в загрузку и прячет имя закрывшего у сервисного читателя", () => {
+    expect(route).toContain('start.reader === "service"');
+    expect(route).toMatch(/keep: \(f\) => inScope\(subjects, f\)/);
+    expect(route).toContain("closerNames: false");
+    // Отбор после загрузки (когда месяцы уже прочитаны по всем находкам фирмы) ушёл.
+    expect(route).not.toContain("loaded.findings.filter");
   });
 });

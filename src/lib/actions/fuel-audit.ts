@@ -26,7 +26,7 @@ import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { findingMonth } from "@/lib/fuel-audit/month";
-import { isVerdict, isVerdictReturn, verdictRefusal } from "@/lib/fuel-audit/month-actions";
+import { isVerdict, isVerdictReturn, verdictRefusal, verdictReturnReopens } from "@/lib/fuel-audit/month-actions";
 import { isMonthClosedNow, writeMonthEvents } from "@/lib/fuel-audit/month-journal-server";
 import { AUDIT_ASSIGNED_NOTE, assignableIds, inBatch } from "@/lib/fuel-audit/finding-details";
 import {
@@ -119,7 +119,7 @@ export async function setFindingStatus(
   // Прежние значения — до записи: событие журнала должно показать, с чего на что. Тяжесть и
   // вид находки — тоже отсюда, а не от клиента: по ним решается, нужен ли комментарий.
   const { data: before, error: readErr } = await supabase.from("fuel_audit_findings")
-    .select("id, rule, dedupe_key, status, note, severity, subject_kind, transaction_id, period_from, details")
+    .select("id, rule, dedupe_key, status, note, severity, subject_kind, transaction_id, period_from, details, resolved_gone")
     .eq("id", id).eq("organization_id", orgId).maybeSingle();
   if (readErr) {
     console.error("[fuel-audit] finding read:", readErr.message);
@@ -137,7 +137,10 @@ export async function setFindingStatus(
     // Подпись — своя и только своя (страж 158). Клиент её не присылает вовсе.
     status_by: session.userId,
     status_at: new Date().toISOString(),
-  }).eq("id", id).eq("organization_id", orgId).select("id");
+    // Запись — только поверх того статуса, который мы прочитали: между чтением и записью
+    // находку мог разобрать коллега или вернуть в «открыто» пересчёт. Иначе событие журнала
+    // и «открыт снова» ниже описывали бы переход, которого не было.
+  }).eq("id", id).eq("organization_id", orgId).eq("status", before.status as string).select("id");
   if (error) {
     console.error("[fuel-audit] finding status:", error.message);
     await trackAction(session, "setFuelFindingStatus", errorResult(error.code));
@@ -145,8 +148,12 @@ export async function setFindingStatus(
     // только поломки кода — человеку они ничего не объясняют, поэтому общий код.
     return { ok: false, error: "error" };
   }
-  // Ноль строк без ошибки: находки уже нет — или отказ RLS (право отозвали).
-  if (!data?.length) return { ok: false, error: "notFound" };
+  // Ноль строк без ошибки: статус успели сменить, находки уже нет — или отказ RLS (право
+  // отозвали). Во всех трёх случаях ответ один — «обнови страницу»; журнал не пишется.
+  if (!data?.length) {
+    revalidatePath("/fuel", "layout");
+    return { ok: false, error: "findingChangedMeanwhile" };
+  }
 
   try {
     await recordAuditEvent({
@@ -164,8 +171,10 @@ export async function setFindingStatus(
   }
 
   // Пересчёт находок здесь не нужен: статус — не вход правил. А вот закрытый месяц возврат
-  // решения открывает.
-  if (isVerdictReturn(before.status as FuelAuditFindingStatus, status)) {
+  // решения открывает — если находка входит в «осталось N» (подсказка и ушедшая находка
+  // счётчик не меняют, и месяц из-за них не открывается).
+  if (isVerdictReturn(before.status as FuelAuditFindingStatus, status)
+    && verdictReturnReopens({ severity: before.severity as string, resolvedGone: before.resolved_gone === true })) {
     await reopenAfterVerdictReturn(session, {
       id,
       rule: before.rule as string,
@@ -354,13 +363,16 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
     return { ok: false, error: "error" };
   }
 
-  // Отметка смены порогов — только если пороги правил действительно изменились (месяц начала,
-  // «счета сверяем» и сохранение без изменений не в счёт): от неё считается заморозка закрытых
-  // месяцев. Иначе колонки в строке нет вовсе — upsert одного объекта её не трогает.
-  const changed = thresholdsChanged(before, parsed.row);
+  // Отметку смены порогов (`thresholds_changed_at`, от неё считается заморозка закрытых
+  // месяцев) ставит БАЗА — триггер 260 `fuel_audit_settings_stamp_thresholds`: при правке он
+  // сам сравнивает пороги правил со старой строкой и присланное значение не читает вовсе.
+  // Отсюда уходит одно: при ПЕРВОМ сохранении, когда сравнивать базе не с чем, — признак
+  // «пороги отличаются от умолчаний» (любое непустое значение; время триггер ставит своё).
+  // При правке существующей строки колонки в запросе нет.
+  const firstSaveDiffers = !before && thresholdsChanged(null, parsed.row);
   const { data, error } = await supabase.from("fuel_audit_settings")
     .upsert(
-      { organization_id: orgId, ...parsed.row, ...(changed ? { thresholds_changed_at: new Date().toISOString() } : {}) },
+      { organization_id: orgId, ...parsed.row, ...(firstSaveDiffers ? { thresholds_changed_at: new Date().toISOString() } : {}) },
       { onConflict: "organization_id" },
     )
     .select("id");

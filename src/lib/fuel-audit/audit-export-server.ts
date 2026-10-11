@@ -15,6 +15,7 @@ import type { PersonRow } from "@/lib/reports/people";
 import type { FindingRow } from "./findings-query";
 import type { Period } from "./period";
 import { findingMonth, type MonthKey } from "./month";
+import { closedMonthColumns } from "./audit-export-rows";
 import { loadMonthViews } from "./month-server";
 import { companyLabels } from "./company-labels";
 import { fuelHeadOf } from "./fuel-org-server";
@@ -43,6 +44,16 @@ export type AuditExportData = {
   monthClosed: Map<MonthKey, { by: string | null; at: string | null }>;
 };
 
+/**
+ * Граница читателя с одним правом «Отчёты» (сервисный ключ выгрузки, см. роут):
+ *   • `keep` — какие находки ему положены (машины и карты своих локаций). Отбор идёт СРАЗУ
+ *     после чтения находок, до заправок, подписей и месяцев: загрузчик месяцев читает
+ *     служебным ключом, и месяц, в котором у читателя нет ни одной находки, ему читать незачем;
+ *   • `closerNames: false` — имя закрывшего месяц в файл не идёт (месяц и дата остаются).
+ * Читателю с правом «Топливо» ничего не передают: всё топливо фирмы — его.
+ */
+export type AuditExportOpts = { keep?: (finding: FindingRow) => boolean; closerNames?: boolean };
+
 function failed(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`fuel-audit export ${what}: ${error.message}`);
 }
@@ -59,6 +70,7 @@ export async function loadAuditExport(
   period: Period,
   /** Пояс фирмы: от него зависит, какие месяцы уже наступили (статус месяца). */
   tz: string,
+  opts: AuditExportOpts = {},
 ): Promise<AuditExportData> {
   const head = await fuelHeadOf(orgId);
   // Находки, ПЕРЕСЕКАЮЩИЕСЯ с периодом — та же граница, что у экрана «Аудит» (решение 27):
@@ -75,7 +87,7 @@ export async function loadAuditExport(
       .overrideTypes<FindingRow[], { merge: false }>(),
   );
   failed("findings", findingsRes.error);
-  const findings = findingsRes.data;
+  const findings = opts.keep ? findingsRes.data.filter(opts.keep) : findingsRes.data;
 
   const vehicleIds = [...new Set(findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id)))];
   const cardIds = [...new Set(findings.map((f) => f.card_id).filter((id): id is string => Boolean(id)))];
@@ -123,8 +135,7 @@ export async function loadAuditExport(
   }
   // Читаем после гарда выгрузки (`beginReportExport` в роуте): загрузчик месяцев — служебным ключом.
   const monthViews = await loadMonthViews(orgId, tz, [...new Set(monthByFinding.values())]);
-  const monthClosed = new Map<MonthKey, { by: string | null; at: string | null }>();
-  for (const v of monthViews) if (v.status === "closed") monthClosed.set(v.month, { by: v.closedBy, at: v.closedAt });
+  const monthClosed = closedMonthColumns(monthViews, opts.closerNames !== false);
 
   const driverByFinding = new Map<string, string>();
   for (const f of findings) {

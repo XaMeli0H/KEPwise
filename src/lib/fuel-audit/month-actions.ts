@@ -57,6 +57,38 @@ export function monthClosedNow(view: Pick<ActionMonthView, "input">): boolean {
 }
 
 /**
+ * Почему в месяце нельзя менять пометки («вне аудита», «расхождение принято» и их отмены) —
+ * или null. Закрытый месяц пометок не меняет (решение контролёра 11.10): снятая в нём пометка
+ * тихо вернула бы хвосты, а причину «открыт снова» в журнал на 10 лет пришлось бы выдумывать.
+ * Сначала человек открывает месяц сам — с причиной (`reopenMonth`), потом правит пометки.
+ * «Закрыт» — по журналу (последнее из closed/reopened), а не по статусу: месяц, закрытый с
+ * хвостами и без события, тоже сначала открывают.
+ */
+export function markRefusal(view: Pick<ActionMonthView, "status" | "input">): "fuelMonthNotClosable" | "fuelMonthOpenFirst" | null {
+  if (!monthWorkable(view.status)) return "fuelMonthNotClosable";
+  if (monthClosedNow(view)) return "fuelMonthOpenFirst";
+  return null;
+}
+
+/**
+ * Почему в шаге 3 месяца нельзя внести пробег этой машине — или null. Действие пишет в журнал
+ * пробега служебным ключом, поэтому круг машин узкий: только машины ЭТОГО месяца (с
+ * привязанными заправками в нём — список загрузчика, тот же, что у «вне аудита»). Иначе
+ * человек с правом на топливо двигал бы пробег и график ТО любой машины компании. Идущий
+ * месяц годится (показание пригодится его концу), месяц до начала аудита — нет; в закрытом —
+ * сначала открыть.
+ */
+export function odometerRefusal(
+  view: Pick<ActionMonthView, "status" | "input">,
+  vehicleId: string,
+): "fuelMonthNotClosable" | "fuelMonthOpenFirst" | "notFound" | null {
+  if (view.status === "before_start") return "fuelMonthNotClosable";
+  if (monthClosedNow(view)) return "fuelMonthOpenFirst";
+  if (!view.input.vehicles.some((v) => v.id === vehicleId)) return "notFound";
+  return null;
+}
+
+/**
  * Почему месяц нельзя закрыть — или null. `already` — закрыт и хвостов нет: второе `closed`
  * подряд журналу не нужно (двойное нажатие, вторая вкладка).
  */
@@ -96,6 +128,24 @@ export function halfSnapshot(view: Pick<ActionMonthView, "input">, half: 1 | 2):
   return { net_diff: h.netDiff };
 }
 
+/**
+ * У половины уже лежит действующее принятие с ТЕМ ЖЕ снимком — второе событие не нужно
+ * (двойное нажатие, вторая вкладка). Сравнение — как в `monthSummary`: «счёта не будет» с
+ * «счёта не будет», нетто с нетто в целых центах.
+ */
+export function sameAcceptance(
+  view: Pick<ActionMonthView, "input">,
+  half: 1 | 2,
+  snapshot: { net_diff: number } | { no_invoice: true },
+): boolean {
+  const details = activeMarks(view.input.events).acceptedHalves.get(half)?.details;
+  if (!details) return false;
+  if ("no_invoice" in snapshot) return details.no_invoice === true;
+  if (details.no_invoice === true) return false;
+  const was = details.net_diff;
+  return typeof was === "number" && Math.round(was * 100) === Math.round(snapshot.net_diff * 100);
+}
+
 const VERDICTS: readonly FindingVerdict[] = ["open", "ok", "wrong_vehicle", "violation"];
 
 /** Решение, которое действие ПИШЕТ. Старые `checked` и `explained` только читаются (§ 3.6). */
@@ -121,6 +171,15 @@ export function verdictRefusal(p: {
 /** Решение возвращают: было любое (в том числе старое `checked` / `explained`), стало «открыто». */
 export function isVerdictReturn(before: Parameters<typeof normalizeStatus>[0], next: FindingVerdict): boolean {
   return next === "open" && normalizeStatus(before) !== "open";
+}
+
+/**
+ * Открывает ли возврат решения закрытый месяц: только если находка входит в «осталось N» —
+ * жёсткая или мягкая и не ушедшая (`resolved_gone`). Возврат решения у подсказки (`info`) или
+ * у находки, которой для правил уже нет, счётчик не меняет — и месяц не трогает.
+ */
+export function verdictReturnReopens(f: { severity: string; resolvedGone: boolean }): boolean {
+  return !f.resolvedGone && (f.severity === "hard" || f.severity === "soft");
 }
 
 /**

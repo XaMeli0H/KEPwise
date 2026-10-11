@@ -33,8 +33,9 @@ const USE_SERVER = /^"use server";/m;
 /** Всё, что ходит в базу или пишет: до гарда ничего из этого стоять не должно. */
 const DB_CALLS = [
   "createClient(", "createAdminClient(", "loadMonthViews(", "loadView(", "writeMonthEvents(", "isMonthClosedNow(",
-  "recomputeFindings(", "reopenClosedMonths(", "fuelCompanyOrgIds(", "insertOdometerPoint(", ".from(", ".rpc(",
+  "recomputeFindings(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", ".from(", ".rpc(",
 ];
+const dict = read("src/lib/i18n/action-errors.ts");
 
 describe("fuel-month: гарды", () => {
   it("файл — server actions, наружу только семь действий", () => {
@@ -112,7 +113,10 @@ describe("fuel-month: гарды", () => {
     // Месяц перечитывается ПОСЛЕ пересчёта: готовность решают свежие находки.
     expect(b.lastIndexOf("loadView(")).toBeGreaterThan(recompute);
     expect(b.lastIndexOf("closeRefusal(")).toBeGreaterThan(recompute);
-    expect(b).toContain("throw new ActionError(refusal)");
+    // Один канал отказа с соседями: код в ответе (он переживает прод-сборку) и след в статистике.
+    expect(b).toContain("return { ok: false, error: refusal };");
+    expect(b).toContain("return { ok: false, error: earlyRefusal };");
+    expect(b.match(/trackAction\(session, "closeFuelMonth", errorResult\((refusal|earlyRefusal)\)\)/g)?.length).toBe(2);
     expect(b).toContain('kind: "closed"');
     expect(b).toContain("details: closeDetails(view)");
     // Сбой пересчёта закрытие останавливает: «закрыт» по вчерашним находкам хуже отказа.
@@ -142,14 +146,75 @@ describe("fuel-month: гарды", () => {
     expect(b).toMatch(/half !== 1 && half !== 2/);
   });
 
-  it("отмена пометки в закрытом месяце зовёт проверку «открыть снова»", () => {
-    for (const fn of ["includeVehicle", "unacceptHalf"]) expect(body(src, fn), fn).toContain("reopenIfClosed(");
-    expect(src).toContain("reopenClosedMonths(");
+  it("отказ — кодом в ответе: исключение кидает только гард", () => {
+    expect(src).not.toMatch(/\bthrow\b/);
+    expect(src).not.toMatch(/new ActionError|import \{ ActionError \}/);
   });
 
-  it("addMonthOdometer: машина — компании вызывающего, точка — в организацию машины", () => {
+  it("пометки закрытого месяца не меняются: сначала «Открыть снова», системного reopened нет", () => {
+    for (const fn of ["excludeVehicles", "includeVehicle", "acceptHalf", "unacceptHalf"]) {
+      const b = body(src, fn);
+      const rule = b.indexOf("const refusal = markRefusal(view);");
+      expect(rule, fn).toBeGreaterThan(0);
+      expect(b.indexOf("if (refusal) return { ok: false, error: refusal };"), fn).toBeGreaterThan(rule);
+      expect(b.indexOf("writeMonthEvents("), fn).toBeGreaterThan(rule);
+    }
+    const rules = read("src/lib/fuel-audit/month-actions.ts");
+    expect(body(rules, "markRefusal", "export function ")).toContain('if (monthClosedNow(view)) return "fuelMonthOpenFirst";');
+    // Действия человека системное «открыт снова» не пишут — ни сами, ни проверкой пересчёта.
+    expect(src).not.toContain("reopenClosedMonths");
+    expect(src).not.toContain("reopenIfClosed");
+    expect(src).not.toContain("month-reopen-server");
+    expect(src).not.toContain("fuel_month_reopen");
+  });
+
+  it("«уже так» отвечает ok без события, но сбрасывает кеш раздела", () => {
+    const fn = body(src, "unchanged", "function ");
+    expect(fn).toContain('revalidatePath("/fuel", "layout")');
+    for (const [name, count] of [["closeMonth", 2], ["reopenMonth", 1], ["excludeVehicles", 1], ["includeVehicle", 1], ["acceptHalf", 1], ["unacceptHalf", 1]] as const) {
+      expect(body(src, name).match(/return unchanged\(\);/g)?.length, name).toBe(count);
+      expect(body(src, name), name).not.toContain("return { ok: true };");
+    }
+    // Повторное принятие с тем же снимком — тоже «уже так».
+    const accept = body(src, "acceptHalf");
+    expect(accept.indexOf("sameAcceptance(view, half, snapshot)")).toBeGreaterThan(accept.indexOf("halfSnapshot(view, half)"));
+    expect(accept.indexOf("sameAcceptance(view, half, snapshot)")).toBeLessThan(accept.indexOf("writeMonthEvents("));
+  });
+
+  it("новые коды отказов есть в списке известных ошибок", () => {
+    for (const code of [
+      "fuelMonthNotReady", "fuelMonthNotClosable", "fuelMonthOpenFirst", "fuelReasonRequired", "fuelHalfNothingToAccept",
+      "odoNotGrowing", "findingVerdictNotAllowed", "findingChangedMeanwhile",
+    ]) expect(dict, code).toContain(`"${code}",`);
+  });
+
+  it("addMonthOdometer: служебным ключом — только машине ЭТОГО месяца, не любой машине компании", () => {
     const b = body(src, "addMonthOdometer");
-    const company = b.indexOf("fuelCompanyOrgIds(fuelOrgId(session))");
+    expect(b).toMatch(/^export async function addMonthOdometer\(month: string, vehicleId: string, odometer: number\)/);
+    const view = b.indexOf("await loadView(orgId, tz, month)");
+    const rule = b.indexOf("const refusal = odometerRefusal(view, vehicleId);");
+    const stop = b.indexOf("if (refusal) return { ok: false, error: refusal };");
+    expect(view).toBeGreaterThan(0);
+    expect(rule).toBeGreaterThan(view);
+    expect(stop).toBeGreaterThan(rule);
+    // Отказ — до служебного клиента и до любой записи.
+    for (const call of ["createAdminClient(", "insertOdometerPoint(", "fuelCompanyOrgIds("]) {
+      expect(b.indexOf(call), call).toBeGreaterThan(stop);
+    }
+    const rules = read("src/lib/fuel-audit/month-actions.ts");
+    const fn = body(rules, "odometerRefusal", "export function ");
+    expect(fn).toContain("view.input.vehicles.some((v) => v.id === vehicleId)");
+    expect(fn).toContain('"fuelMonthOpenFirst"');
+  });
+
+  it("addMonthOdometer: машина — компании вызывающего, точка — в организацию машины, след — в audit_log", () => {
+    const b = body(src, "addMonthOdometer");
+    const company = b.indexOf("fuelCompanyOrgIds(orgId)");
+    expect(b).toContain("const orgId = fuelOrgId(session);");
+    const audit = b.indexOf("await recordAuditEvent({");
+    expect(audit).toBeGreaterThan(b.indexOf("insertOdometerPoint("));
+    // Журнал — в локации, где человек действует (RLS audit_log), а не в организации машины.
+    expect(b.slice(audit, audit + 400)).toContain("organizationId: session.organization.id, actorId: session.userId");
     const vehicle = b.indexOf('.in("organization_id", companyIds)');
     const insert = b.indexOf("insertOdometerPoint(");
     expect(company).toBeGreaterThan(0);
@@ -165,7 +230,7 @@ describe("fuel-month: гарды", () => {
   });
 
   it("коды ошибок — через ActionError и словарь, сырой текст базы — в лог", () => {
-    expect(src).not.toContain("throw new Error(");
+    expect(src).not.toContain("new Error(");
     expect(src).not.toMatch(/error:\s*\w+\.message/);
     expect(src).toContain("console.error");
   });
@@ -207,6 +272,26 @@ describe("fuel-audit: три решения у находки", () => {
     expect(helper).toContain('kind: "reopened"');
     expect(helper).toContain('reasonCode: "verdict_returned"');
     expect(helper.indexOf("isMonthClosedNow(")).toBeLessThan(helper.indexOf("writeMonthEvents("));
+  });
+
+  it("запись статуса — поверх прочитанного: сменили между чтением и записью — отказ без журнала", () => {
+    const update = b.indexOf(".update(");
+    const cas = b.indexOf('.eq("status", before.status as string)');
+    expect(cas).toBeGreaterThan(update);
+    const zero = b.indexOf("if (!data?.length) {");
+    expect(zero).toBeGreaterThan(cas);
+    expect(b.slice(zero, zero + 200)).toContain('return { ok: false, error: "findingChangedMeanwhile" };');
+    // Отказ стоит раньше обоих журналов — audit_log и журнала месяца.
+    expect(b.indexOf("recordAuditEvent(")).toBeGreaterThan(zero);
+    expect(b.indexOf("reopenAfterVerdictReturn(")).toBeGreaterThan(zero);
+  });
+
+  it("месяц открывает возврат только той находки, что входит в счётчик", () => {
+    expect(b).toMatch(/select\("[^"]*resolved_gone/);
+    expect(b).toContain("verdictReturnReopens({ severity: before.severity as string, resolvedGone: before.resolved_gone === true })");
+    const at = b.indexOf("verdictReturnReopens(");
+    expect(at).toBeLessThan(b.indexOf("await reopenAfterVerdictReturn("));
+    expect(at).toBeGreaterThan(b.indexOf("isVerdictReturn(before.status"));
   });
 
   it("подпись под решением — из сессии", () => {

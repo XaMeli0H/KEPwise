@@ -804,21 +804,33 @@ export async function recomputeAuditIncludingClosed(
     if (orgErr) console.error("[platform/fuelRecompute] organization:", orgErr.message);
     return { ok: false, error: "error" };
   }
+  // След — под ГОЛОВОЙ компании, как у «Обнулить топливо»: пересчёт один на фирму, и журнал
+  // доступа фирмы читают по голове, из какой бы локации платформа его ни запустила.
+  const head = await headOrgId(admin, org.id as string);
+  // Исход пишется в журнал и при сбое: проход по всей истории мог успеть переписать находки
+  // и открыть закрытые месяцы до того, как упал, — «кто и когда» нужен именно тогда.
+  let outcome = "сбой до окончания прохода";
   try {
     const { written, gone, failed } = await recomputeFindings(
       org.id as string, (org.timezone as string | null) || "Europe/Berlin", { includeFrozen: true },
     );
-    await admin.from("platform_access_log").insert({
-      admin_user_id: session.userId,
-      organization_id: org.id as string,
-      action: "recompute_fuel_audit",
-      reason: `включая закрытые месяцы: записано ${written}, ушло ${gone}, не записалось ${failed}`,
-    });
+    outcome = `записано ${written}, ушло ${gone}, не записалось ${failed}`;
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };
   } catch (e) {
     console.error("[platform/fuelRecompute]", e);
     return { ok: false, error: "error" };
+  } finally {
+    const { data: logged, error: logErr } = await admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: head,
+      action: "recompute_fuel_audit",
+      reason: `включая закрытые месяцы: ${outcome}`,
+    }).select("id");
+    // Отказ вставки — не исключение и не строка в ответе: без проверки след терялся бы молча.
+    if (logErr || !logged?.length) {
+      console.error("[platform/fuelRecompute] access log not written:", head, outcome, logErr?.message ?? "0 rows");
+    }
   }
 }
 
