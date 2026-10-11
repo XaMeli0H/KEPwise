@@ -95,13 +95,18 @@
 --     которому списывали со склада, не удалить, пока эту карточку не перенесут в другую
 --     локацию — ремонты переданной машины остаются при ней (237).
 --   • ai.run_query (тело 248 = 239 + флаг kepwise.repair_rpc) пересоздана с одной
---     правкой: ошибка данных (SQLSTATE класса 22) уходит наружу с тем же кодом и
---     постоянным текстом 'ai_data_error'. Функция выдана authenticated и зовётся и мимо
---     ассистента — напрямую через API; сырой текст «invalid input syntax …: "<значение>"»
---     выносил содержимое строк чужой фирмы из любой вью ai.* без security_barrier.
---     Это закрывает только ТЕКСТ ошибки. Сам факт «упало / не упало» остаётся каналом
---     в один бит на запрос; полностью его закрывает security_barrier на КАЖДОЙ вью
---     ai.* — отдельной миграцией.
+--     правкой — как исполняется запрос. Функция выдана authenticated и зовётся и мимо
+--     ассистента, напрямую через API; сырая ошибка базы выносила содержимое строк чужой
+--     фирмы из любой вью ai.* без security_barrier («invalid input syntax …:
+--     "<значение>"», «relation "<значение>" does not exist» и т. п.). Теперь:
+--     фаза 1 — разбор без строк (PREPARE; не EXPLAIN — планировщик применяет операторы
+--     к образцам значений из статистики), её ошибки идут дословно: это текст самого
+--     запроса и имена каталога; фаза 2 — исполнение, ошибка ЛЮБОГО класса уходит с тем
+--     же SQLSTATE и постоянным текстом ('ai_data_error' для класса 22, иначе
+--     'ai_query_failed'); дословно проходят только отказы гейта (42501: not_a_member,
+--     ai_org_not_set, module_forbidden:<модуль>) и тайм-аут (57014).
+--     Что остаётся: сам факт «упало / не упало» — один бит на запрос — и время ответа.
+--     Их закрывает только security_barrier на КАЖДОЙ вью ai.* — отдельной миграцией.
 --   • delete_organization_cascade больше не зависит от порядка системных триггеров
 --     ключей: инвентарь головы без депо уходит явно, как у головы с депо (см. тело).
 --
@@ -889,10 +894,11 @@ left join lateral (
 revoke all on ai.repairs, ai.stock, ai.equipment from public, anon, authenticated;
 grant select on ai.repairs, ai.stock, ai.equipment to ai_reader;
 
--- ═══ 5. ai.run_query: ошибка данных без значения ════════════════════════════
--- Тело — из 248 дословно (то есть 239 + 'kepwise.repair_rpc' в v_watch), изменено одно:
--- исполнение запроса обёрнуто, ошибка класса 22 уходит наружу с тем же SQLSTATE и
--- текстом 'ai_data_error'. Все проверки, тайм-аут, список настроек, владелец и права —
+-- ═══ 5. ai.run_query: ошибки исполнения без значений строк ══════════════════
+-- Тело — из 248 дословно (то есть 239 + 'kepwise.repair_rpc' в v_watch), изменено одно
+-- место — исполнение запроса: сначала разбор без строк (PREPARE), ошибки которого идут
+-- дословно, затем исполнение, любая ошибка которого уходит наружу с тем же SQLSTATE и
+-- постоянным текстом. Все проверки текста, тайм-аут, список настроек, владелец и права —
 -- прежние; alter owner / revoke / grant повторены как в 248.
 create or replace function ai.run_query(p_sql text, p_org uuid, p_limit int default 200)
 returns jsonb
@@ -908,6 +914,8 @@ declare
   v_before text;
   v_after text;
   v_state text;
+  v_msg text;
+  v_exec text;
   -- 239: настройки, на которых держатся права и стражи. Новый флаг — сюда.
   v_watch constant text[] := array[
     'request.jwt.claims', 'request.jwt.claim', 'request.jwt.claim.sub', 'request.jwt.claim.role',
@@ -968,25 +976,62 @@ begin
     into v_before
     from unnest(v_watch) as w;
 
-  -- 249: ошибка данных (класс 22 — неверное приведение типа, переполнение, плохая дата,
-  -- деление на ноль) несёт в тексте само значение. У вью без security_barrier условие из
-  -- запроса вычисляется и на строках чужой фирмы, и такая ошибка выносила их содержимое
-  -- любому вошедшему, кто зовёт функцию напрямую. Наружу уходит тот же SQLSTATE и
-  -- постоянный текст без значения; DETAIL, HINT и CONTEXT исходной ошибки не переносятся.
-  -- Остальные ошибки (42xxx, отказы гейта — они 42501, тайм-аут 57014) идут как были.
-  -- Блок с exception — подтранзакция: настройки выше (kepwise.ai_org, statement_timeout)
-  -- поставлены до неё и остаются; на пойманном пути всё, что запрос успел изменить,
-  -- откатывается вместе с ней, и функция выходит ошибкой, как и раньше.
+  -- 249. Две фазы. Ошибка, поднятая ПОКА ЧИТАЮТСЯ СТРОКИ, может нести значение строки в
+  -- своём тексте — и не только класс 22: `plate::regclass` даёт 42P01 «relation "<значение>"
+  -- does not exist», так же regtype / regproc / regrole (42704), домены (23514), переполнение
+  -- (54000). У вью без security_barrier условие из запроса доходит и до строк чужой фирмы,
+  -- а функция выдана каждому вошедшему и зовётся напрямую через API.
+  v_exec := format(
+    'select coalesce(jsonb_agg(t), ''[]''::jsonb) from (select * from (%s) q limit %s) t',
+    v_sql,
+    greatest(1, least(coalesce(p_limit, 200), 1000))
+  );
+
+  -- Фаза 1 — только разбор. PREPARE проводит запрос через разбор, анализ и переписывание
+  -- вью и НЕ планирует и не исполняет его: строк не читает, функций не вызывает. Ошибки
+  -- отсюда — синтаксис, неизвестная колонка или вью, несовпадение типов, плохой ЛИТЕРАЛ
+  -- (`'abc'::int`: входная функция типа вызывается на тексте самого запроса) — называют
+  -- только текст запроса и имена из каталога. Они нужны модели дословно, чтобы поправить
+  -- запрос, и уходят наружу как есть.
+  -- Почему не EXPLAIN: планировщик исполняет код. Он вычисляет stable-функции ради оценки
+  -- (ai.require_org сработал бы уже там) и, главное, применяет оператор условия к образцам
+  -- значений из pg_statistic — то есть к настоящим значениям строк, в том числе чужой
+  -- фирмы; оператор, упавший на таком значении, вынес бы его в ошибке «фазы без строк»
+  -- (проверено на копии: `explain … where t === 'x'` с оператором, который падает на
+  -- значении, называет значение из статистики; PREPARE того же запроса проходит молча).
+  -- Запрос сюда доходит одним оператором select | with (проверки выше), так что PREPARE
+  -- не исполняет ничего чужого; имя постоянное, оператор снимается сразу же. Подготовленный
+  -- оператор живёт вне транзакции, поэтому остаток от оборванного вызова убираем заранее.
+  if exists (select 1 from pg_catalog.pg_prepared_statements s where s.name = 'kepwise_ai_probe') then
+    execute 'deallocate kepwise_ai_probe';
+  end if;
+  execute 'prepare kepwise_ai_probe as ' || v_exec;
+  execute 'deallocate kepwise_ai_probe';
+
+  -- Фаза 2 — исполнение. Любая ошибка отсюда (планирование и чтение строк) уходит наружу
+  -- с тем же SQLSTATE и постоянным текстом без значения: 'ai_data_error' для класса 22
+  -- (приведение типа, переполнение, дата, деление на ноль), 'ai_query_failed' для
+  -- остального. DETAIL, HINT и CONTEXT исходной ошибки не переносятся. Дословно проходят
+  -- только отказы нашего же гейта — ai.require_org внутри вью: SQLSTATE 42501 и ровно
+  -- 'ai_org_not_set', 'not_a_member' или 'module_forbidden:<ключ модуля>'; встроенных
+  -- ошибок с таким текстом нет, значение строки в него не попадает.
+  -- `when others` не ловит отмену запроса: тайм-аут (57014, «canceling statement due to
+  -- statement timeout») выходит как был. Блок — подтранзакция: настройки выше
+  -- (kepwise.ai_org, statement_timeout) поставлены до неё и остаются; что запрос успел
+  -- изменить, откатывается вместе с ней, и функция выходит ошибкой, как и раньше.
   begin
-    execute format(
-      'select coalesce(jsonb_agg(t), ''[]''::jsonb) from (select * from (%s) q limit %s) t',
-      v_sql,
-      greatest(1, least(coalesce(p_limit, 200), 1000))
-    ) into v_out;
+    execute v_exec into v_out;
   exception
-    when data_exception then
-      get stacked diagnostics v_state = returned_sqlstate;
-      raise exception 'ai_data_error' using errcode = v_state;
+    when others then
+      get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+      if v_state = '42501'
+         and (v_msg in ('ai_org_not_set', 'not_a_member') or v_msg ~ '^module_forbidden:[a-z_]+$') then
+        raise exception '%', v_msg using errcode = '42501';
+      end if;
+      if left(v_state, 2) = '22' then
+        raise exception 'ai_data_error' using errcode = v_state;
+      end if;
+      raise exception 'ai_query_failed' using errcode = v_state;
   end;
 
   select current_user || '|' || session_user || '|' ||
@@ -1023,5 +1068,5 @@ commit;
 --     where proname = 'delete_organization_cascade') as depot_guard,
 --   (select prosrc like '%(''new'', ''in_progress'')%' from pg_proc
 --     where proname = 'vehicle_transfer_preview') as transfer_stages,
---   (select prosrc like '%ai_data_error%' and prosrc like '%kepwise.repair_rpc%' from pg_proc
+--   (select prosrc like '%ai_query_failed%' and prosrc like '%kepwise.repair_rpc%' from pg_proc
 --     where proname = 'run_query' and pronamespace = 'ai'::regnamespace) as run_query_quiet;

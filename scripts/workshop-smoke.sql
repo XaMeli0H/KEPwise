@@ -1880,7 +1880,8 @@ end $$;
 -- transfer_allowed_after_cancel, transferred_out_repairs_stay, transfer_return_brings_repairs_back,
 -- depot_delete_refused_with_stock_repairs, company_delete_clears_workshop, ai_views_scoped,
 -- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check,
--- ai_views_barrier, ai_run_query_no_value_in_error, schema_249.
+-- ai_views_barrier, ai_run_query_no_value_in_error, ai_run_query_runtime_errors_are_silent,
+-- schema_249.
 -- Сцена 249: A — Anton Admin (админ головной: переносит машины между локациями);
 -- T — Tom Transfer («Автопарк: изменять» в Nord и в WS Fremd: передаёт машины);
 -- связка WS Smoke ↔ WS Fremd активна; W1 (Nord) — переедет в Süd с открытым ремонтом;
@@ -2565,7 +2566,9 @@ reset role;
 do $$
 begin
   insert into public.vehicles (organization_id, fleet_number, plate_number)
-  values (smoke.id('FR'), 'WS-249L', 'LEAKMARK-FR 9');
+  values (smoke.id('FR'), 'WS-249L', 'LEAKMARK-FR 9'),
+         -- годится в имя отношения: `::regclass` на нём даёт «relation "leakmark_fr8" does not exist»
+         (smoke.id('FR'), 'WS-249M', 'LEAKMARK_FR8');
 end $$;
 
 -- Ответ запроса или «SQLSTATE|текст ошибки».
@@ -2607,6 +2610,80 @@ begin
   perform smoke.ok('ai_run_query_no_value_in_error: после пойманной ошибки настройки запроса не остались испорченными — следующий вызов работает',
     smoke.ai_state('HN', 'select 1 as hit from ai.vehicles limit 1') = 'rows:1');
 end $$;
+
+-- ═══ 249. ai_run_query_runtime_errors_are_silent ════════════════════════════
+-- Значение строки несут ошибки не только класса 22: `…::regclass` на тексте строки даёт
+-- 42P01 «relation "<значение>" does not exist». Любая ошибка исполнения выходит из
+-- ai.run_query с тем же SQLSTATE и постоянным текстом; ошибки разбора (текст самого
+-- запроса и имена каталога) и отказы гейта — дословно. Та же вью без барьера, те же
+-- принудительные планы, та же чужая машина с меткой в госномере.
+do $$
+declare v text;
+begin
+  perform smoke.as_user('F');
+  -- (a) regclass на значении чужой строки. Имя отношения база приводит к нижнему регистру.
+  v := smoke.ai_state('HN', $q$select 1 as hit from ai.vehicles
+                                 where case when plate_number like 'LEAKMARK%8' then plate_number::regclass::text else '' end = 'x'$q$);
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (a) ::regclass на строке чужой фирмы — код 42P01, значения в тексте нет (' || v || ')',
+    position('leakmark' in lower(v)) = 0 and v in ('42P01|ai_query_failed', 'rows:0'));
+  v := smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number::regclass::text = ''x''');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (a) то же на своих строках (госномер с пробелом — 42602) — текст постоянный (' || v || ')',
+    v ~ '^42[0-9A-Z]{3}[|]ai_query_failed$');
+  v := smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number::regtype::text = ''x''');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (a) ::regtype — код класса 42 без значения (' || v || ')',
+    v ~ '^42[0-9A-Z]{3}[|]ai_query_failed$');
+  -- (b) класс 22 по-прежнему без значения.
+  v := smoke.ai_state('HN', $q$select 1 as hit from ai.vehicles
+                                 where case when plate_number like 'LEAKMARK%' then plate_number::int else 0 end = 1$q$);
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (b) приведение к числу — 22P02 без значения (' || v || ')',
+    position('LEAKMARK' in v) = 0 and v in ('22P02|ai_data_error', 'rows:0'));
+  -- (c), (d), (e) — ошибки разбора: дословно, строк они не читали.
+  v := smoke.ai_state('HN', 'select nope from ai.vehicles');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (c) неизвестная колонка — дословно (' || v || ')',
+    v = '42703|column "nope" does not exist');
+  v := smoke.ai_state('HN', 'select 1 as hit from ai.no_such_view');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (d) неизвестная вью — дословно (' || v || ')',
+    v = '42P01|relation "ai.no_such_view" does not exist');
+  v := smoke.ai_state('HN', $q$select 'abc'::int as x from ai.vehicles$q$);
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (e) плохой литерал в тексте запроса — дословно, это текст самого запроса (' || v || ')',
+    v = '22P02|invalid input syntax for type integer: "abc"');
+  v := smoke.ai_state('HN', 'select plate_number + 1 as x from ai.vehicles');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (e) несовпадение типов — дословно (' || v || ')',
+    v like '42883|operator does not exist: text + integer%');
+  -- (f) отказы гейта — дословно, хотя приходят уже из исполнения.
+  v := smoke.ai_state('HN', 'select name from ai.stock');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (f) нет права на модуль — дословно (' || v || ')',
+    v = '42501|module_forbidden:maintenance');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (f) отказы самой функции — дословно',
+    smoke.ai_state('H', 'select 1 as hit from ai.vehicles') = '42501|not_a_member'
+    and smoke.ai_state('HN', 'explain select 1 as hit from ai.vehicles') = '42501|not_select'
+    and smoke.ai_state('HN', 'select 1 as hit from public.vehicles') = '42501|unknown_relation');
+  -- (g) обычный запрос.
+  v := smoke.ai_state('HN', $q$select plate_number from ai.vehicles where plate_number like 'WS-SM%'$q$);
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (g) обычный запрос отдаёт строки (' || v || ')',
+    v like 'rows:%' and v <> 'rows:0');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: подготовленный оператор разбора не остаётся в сеансе',
+    (select count(*) from pg_prepared_statements where name = 'kepwise_ai_probe') = 0);
+end $$;
+
+-- (h) Тайм-аут: отмена запроса не ловится обработчиком функции и выходит как была.
+set local statement_timeout = '3s';
+do $$
+declare v text;
+begin
+  perform smoke.as_user('F');
+  begin
+    v := 'no_timeout:' || smoke.ai_state('HN', 'select count(*) as n from generate_series(1, 4000000000) g');
+  exception when query_canceled then
+    v := sqlstate || '|' || sqlerrm;
+  end;
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (h) долгий запрос обрывается тайм-аутом, текст отмены прежний (' || v || ')',
+    v = '57014|canceling statement due to statement timeout');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (h) после отмены оператор разбора не остался, следующий вызов работает',
+    (select count(*) from pg_prepared_statements where name = 'kepwise_ai_probe') = 0
+    and smoke.ai_state('HN', 'select 1 as hit from ai.vehicles limit 1') = 'rows:1');
+end $$;
+set local statement_timeout = 0;
 reset role;
 set local enable_indexscan = on;
 set local enable_bitmapscan = on;
