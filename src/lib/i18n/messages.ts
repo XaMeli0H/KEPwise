@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    empExportPartCourierDays: "Kuriertage",
+    empExportNotIncluded: "In der Datei fehlen mangels Berechtigung: {list}.",
+    cdTourArchived: "Tour {n} ist archiviert – wähle eine andere oder nimm die Einteilung heraus.",
     cdPlaceHint: "Der Name steht im Monatsblatt. Schreib nichts über die Gesundheit.",
     cdPlaceHidden: "anderer Ort",
     cdProviderReadOnly: "Kuriertage pflegen nur Mitarbeitende des Unternehmens: Die Notizen dazu sind für den Anbieter gesperrt (Art. 9 DSGVO).",
@@ -6380,6 +6383,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    empExportPartCourierDays: "дни курьера",
+    empExportNotIncluded: "В файл не вошли (нет права): {list}.",
+    cdTourArchived: "Тур {n} в архиве — выбери другой или убери назначение.",
     cdPlaceHint: "Название попадёт в месячный лист. Не пиши о здоровье.",
     cdPlaceHidden: "другое место",
     cdProviderReadOnly: "Дни курьеров ведут только сотрудники компании: заметки к ним закрыты для провайдера (ст. 9 DSGVO).",
@@ -12754,6 +12760,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    empExportPartCourierDays: "zilele curierului",
+    empExportNotIncluded: "Din fișier lipsesc (fără drept): {list}.",
+    cdTourArchived: "Tura {n} este arhivată – alege alta sau scoate repartizarea.",
     cdPlaceHint: "Denumirea apare în foaia lunară. Nu scrie nimic despre sănătate.",
     cdPlaceHidden: "alt loc",
     cdProviderReadOnly: "Zilele curierilor le gestionează doar angajații companiei: notele lor sunt blocate pentru furnizor (art. 9 GDPR).",
@@ -19128,6 +19137,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    empExportPartCourierDays: "courier days",
+    empExportNotIncluded: "Not included in the file (no permission): {list}.",
+    cdTourArchived: "Tour {n} is archived – pick another one or remove the assignment.",
     cdPlaceHint: "The name goes into the monthly sheet. Don't write anything about health.",
     cdPlaceHidden: "other place",
     cdProviderReadOnly: "Courier days are managed only by the company's own staff: their notes are closed to the provider (Art. 9 GDPR).",
@@ -25502,6 +25514,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    empExportPartCourierDays: "kurye günleri",
+    empExportNotIncluded: "Dosyada yok (yetki yok): {list}.",
+    cdTourArchived: "{n} turu arşivde – başka bir tur seç ya da atamayı kaldır.",
     cdPlaceHint: "Ad, aylık sayfaya girer. Sağlık hakkında bir şey yazma.",
     cdPlaceHidden: "başka yer",
     cdProviderReadOnly: "Kurye günlerini yalnızca şirket çalışanları yönetir: bu günlerin notları sağlayıcıya kapalıdır (GDPR md. 9).",
@@ -31876,6 +31891,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    empExportPartCourierDays: "dni kuriera",
+    empExportNotIncluded: "W pliku brakuje (brak uprawnień): {list}.",
+    cdTourArchived: "Trasa {n} jest w archiwum – wybierz inną albo usuń przydział.",
     cdPlaceHint: "Nazwa trafi do arkusza miesięcznego. Nie pisz nic o zdrowiu.",
     cdPlaceHidden: "inne miejsce",
     cdProviderReadOnly: "Dni kurierów prowadzą tylko pracownicy firmy: notatki do nich są zamknięte dla dostawcy (art. 9 RODO).",

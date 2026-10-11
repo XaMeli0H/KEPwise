@@ -17,7 +17,8 @@ import { intlLocale } from "@/lib/i18n/datetime";
 import type { Absence } from "@/lib/tourenplanung/board";
 import { consecutiveRuns, type CourierState } from "@/lib/tourenplanung/courier";
 import type { CourierDayRow, CourierEntryLite } from "@/lib/tourenplanung/courier-rows";
-import { dayNum, dayShort } from "@/lib/tourenplanung/format";
+import { courierStateWords } from "@/lib/tourenplanung/courier-words";
+import { capFirst, dayNum, dayShort } from "@/lib/tourenplanung/format";
 
 export interface CourierTour {
   id: string;
@@ -44,28 +45,14 @@ export const toursHref = (monday: string, date: string) => `/tourenplanung?week=
 /** Подписи состояний курьера — одни и те же в списке дня и в форме. */
 export function useCourierLabels(locale: string) {
   const { t, tf } = useI18n();
+  /** Отсутствие со сроком: причина — из общих слов, «· до 15.10» дописывает экран дня. */
   const absence = (a: Absence) => {
-    const reason = t(a.reason === "vacation" ? "tpAbsVacation" : a.reason === "unpaid" ? "tpAbsUnpaid" : a.reason === "sick" ? "tpAbsSick" : "tpAbsOther");
+    const reason = courierStateWords({ kind: "absent", absence: a }, t, tf);
     const until = a.ends_on ? tf("tpAbsUntil", { date: dayNum(a.ends_on, locale) }) : t("tpAbsOpen");
     return `${reason} · ${until}`;
   };
-  /** «тур 07 + 09»: два тура в день пишутся через плюс (§ 3.2). */
-  const numbers = (tours: { tour_number: string }[]) => tours.map((x) => x.tour_number).join(" + ");
-  const state = (s: CourierState): string => {
-    switch (s.kind) {
-      case "absent": return absence(s.absence);
-      case "drives": return tf("cdDrives", { n: numbers(s.tours) });
-      // Тура у водителя в этот день может не оказаться — тогда только «едет с …», без «тур —».
-      case "rides_with":
-        return s.tours.length ? tf("cdRidesWith", { name: s.driver_name, n: numbers(s.tours) }) : tf("tpInternWith", { name: s.driver_name });
-      case "tour_help": return tf("cdHelps", { n: s.tour_number });
-      case "own_depot": return t("cdOwnDepot");
-      case "other_place": return s.label;
-      case "frei": return t("cdFrei");
-      case "unassigned":
-      case "outside": return "";
-    }
-  };
+  // Слова состояния — одни с месячным листом (`courierStateWords`); здесь только срок отсутствия поверх.
+  const state = (s: CourierState): string => (s.kind === "absent" ? absence(s.absence) : courierStateWords(s, t, tf));
   /** Что записано в дне — для «ещё стоит» и «был назначен», когда в отчёт идёт не запись. */
   const entry = (e: CourierEntryLite): string => {
     switch (e.kind) {
@@ -141,7 +128,13 @@ export function CourierSheet({
   const e = row.entry;
   const knownTour = e?.kind === "tour_help" && tours.some((x) => x.id === e.tour_id);
   const knownPlace = e?.kind === "other_place" && locations.some((l) => l.id === e.place_org_id);
-  const [choice, setChoice] = useState<Choice | null>(!e || e.kind === "note" ? null : e.kind === "frei" ? "free" : e.kind);
+  // Тур записи убрали в архив (или его больше нет): среди предлагаемых его не найти. Пункт
+  // «Помогает на туре» тогда не выбираем — с пустым списком и закрытой «Сохранить» он был
+  // тупиком без объяснения; вместо этого строка с номером тура из снимка записи.
+  const archivedTour = e?.kind === "tour_help" && !knownTour ? e.label : null;
+  const [choice, setChoice] = useState<Choice | null>(
+    !e || e.kind === "note" || archivedTour !== null ? null : e.kind === "frei" ? "free" : e.kind,
+  );
   const [tourId, setTourId] = useState(knownTour ? (e?.tour_id ?? "") : "");
   const [placeOrgId, setPlaceOrgId] = useState(knownPlace ? (e?.place_org_id ?? "") : "");
   const [placeLabel, setPlaceLabel] = useState(e?.kind === "other_place" && !knownPlace ? e.label : "");
@@ -316,6 +309,7 @@ export function CourierSheet({
             ) : (
               <>
                 <p className="mt-1 text-[11px] text-muted-foreground">{t("tpDaysHint")}</p>
+                {archivedTour !== null && <p className="mt-2 text-xs text-warning">{tf("cdTourArchived", { n: archivedTour })}</p>}
                 <div className="mt-3 space-y-1.5" role="radiogroup" aria-label={t("cdAssignBtn")}>
                   {tours.length > 0 ? (
                     <Radio track="kind-help" checked={choice === "tour_help"} onPick={() => setChoice("tour_help")}>{t("cdKindHelp")}</Radio>
@@ -382,10 +376,11 @@ export function CourierSheet({
                   <Radio track="kind-free" checked={choice === "free"} onPick={() => setChoice("free")}>{t("cdFreeDay")}</Radio>
                   {choice === "free" && (
                     <div className="pl-5">
+                      {/* Ключи причин общие и строчные («отпуск» посреди строки) — подпись пункта начинается с заглавной. */}
                       <div className="flex gap-1.5" role="radiogroup" aria-label={t("cdFreeDay")}>
-                        <Radio track="free-vacation" compact checked={free === "vacation"} disabled={hasPast} onPick={() => setFree("vacation")}>{t("tpAbsVacation")}</Radio>
-                        <Radio track="free-unpaid" compact checked={free === "unpaid"} disabled={hasPast} onPick={() => setFree("unpaid")}>{t("tpAbsUnpaid")}</Radio>
-                        <Radio track="free-frei" compact checked={free === "frei"} onPick={() => setFree("frei")}>{t("cdFrei")}</Radio>
+                        <Radio track="free-vacation" compact checked={free === "vacation"} disabled={hasPast} onPick={() => setFree("vacation")}>{capFirst(t("tpAbsVacation"), locale)}</Radio>
+                        <Radio track="free-unpaid" compact checked={free === "unpaid"} disabled={hasPast} onPick={() => setFree("unpaid")}>{capFirst(t("tpAbsUnpaid"), locale)}</Radio>
+                        <Radio track="free-frei" compact checked={free === "frei"} onPick={() => setFree("frei")}>{capFirst(t("cdFrei"), locale)}</Radio>
                       </div>
                       {hasPast && (
                         <p className="mt-1 text-[11px] text-muted-foreground">

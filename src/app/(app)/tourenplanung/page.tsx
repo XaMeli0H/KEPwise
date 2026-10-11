@@ -10,21 +10,19 @@ import { redirect } from "next/navigation";
 import { canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
-import { intlLocale, todayIn } from "@/lib/i18n/datetime";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet, workdayCourierDays } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
-import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions } from "@/lib/tourenplanung/courier-load";
+import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions, vacationLeftFor } from "@/lib/tourenplanung/courier-load";
 import { dayList, tourDriversByDate, type CourierState } from "@/lib/tourenplanung/courier";
 import { courierDayRows } from "@/lib/tourenplanung/courier-rows";
+import { courierStateWords } from "@/lib/tourenplanung/courier-words";
 import { buildCourierMonth, withoutNotes } from "@/lib/tourenplanung/courier-month";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
-import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
-import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
-import { roundDays } from "@/lib/personnel/card-form";
 import { addDays, calendarWeek, defaultWeek, isoWeekNumber, mondayOf, resolveCalendarDay, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
-import { dayNum, dayShort } from "@/lib/tourenplanung/format";
+import { dayNum, dayShort, monthTitle } from "@/lib/tourenplanung/format";
 import { BoardView, type BoardViewKind } from "@/components/tourenplanung/board-view";
 import { WallSheet } from "@/components/tourenplanung/wall-sheet";
 import { CourierMonthSheet } from "@/components/tourenplanung/courier-month-sheet";
@@ -32,82 +30,18 @@ import { CourierDayView } from "@/components/tourenplanung/courier-day";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { canViewUsage } from "@/lib/fleet-usage/load-server";
-import { monthBounds, resolveMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
-import type { VacationWeek } from "@/types/database";
+import { monthDates, resolveMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
 
 const VIEWS: BoardViewKind[] = ["tours", "people", "day", "sheet"];
 
-/** Все календарные дни месяца (включая выходные): месячный лист не зависит от рабочей недели. */
-function calendarDays(month: string): string[] {
-  const { first, last } = monthBounds(month);
-  const out: string[] = [];
-  for (let d = first; d <= last; d = addDays(d, 1)) out.push(d);
-  return out;
-}
-
-/** Слова колонки «где был» в списке заметок месяца — по языку экрана (файл говорит по-немецки сам). */
-function whereWords(locale: Locale) {
-  return (s: CourierState): string => {
-    switch (s.kind) {
-      case "absent":
-        return t(locale, s.absence.reason === "vacation" ? "tpAbsVacation" : s.absence.reason === "unpaid" ? "tpAbsUnpaid" : s.absence.reason === "sick" ? "tpAbsSick" : "tpAbsOther");
-      case "drives":
-        return tFormat(locale, "cdDrives", { n: s.tours.map((x) => x.tour_number).join(", ") });
-      case "rides_with":
-        return tFormat(locale, "cdRidesWith", { name: s.driver_name, n: s.tours.map((x) => x.tour_number).join(", ") });
-      case "tour_help":
-        return tFormat(locale, "cdHelps", { n: s.tour_number });
-      case "own_depot":
-        return t(locale, "cdOwnDepot");
-      case "other_place":
-        return s.label;
-      case "frei":
-        return t(locale, "cdFrei");
-      case "unassigned":
-        return "—";
-      case "outside":
-        return "";
-    }
-  };
-}
-
-type Db = Awaited<ReturnType<typeof createClient>>;
-
 /**
- * Остаток отпуска за текущий год для формы дня курьера — то же число, что в
- * карточке сотрудника: остаток года из гроссбуха; null — права и якоря нет
- * («лимит не задан»). Сотрудника нет в ответе — ключа нет, форма молчит.
+ * Слова колонки «где был» в списке заметок месяца — по языку экрана (файл говорит
+ * по-немецки сам). Те же слова, что в «Дне» (`courierStateWords`); у дня без
+ * назначения — прочерк.
  */
-async function vacationLeftFor(
-  supabase: Db,
-  org: { id: string; timezone: string; vacation_week: VacationWeek; federal_state: string | null },
-  ids: string[],
-  year: number,
-): Promise<Record<string, number | null>> {
-  if (!ids.length) return {};
-  type Row = {
-    id: string;
-    created_at: string;
-    vacation_days_per_year: number | null;
-    vacation_prorated: boolean;
-    employed_since: string | null;
-    internship_started_on: string | null;
-    employed_until: string | null;
-  };
-  // Только поля отпускного расчёта: наружу уходит одно число на человека.
-  const { data, error } = await supabase
-    .from("employees")
-    .select("id, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
-    .eq("organization_id", org.id)
-    .in("id", ids);
-  if (error) throw new Error(`courier vacation: ${error.message}`);
-  const ledgers = await loadVacationLedgers(supabase, org, (data ?? []) as Row[]);
-  const out: Record<string, number | null> = {};
-  for (const [id, ledger] of ledgers) {
-    const balance = vacationYearBalance(ledger, year);
-    out[id] = balance ? roundDays(balance.remaining) : null;
-  }
-  return out;
+function whereWords(locale: Locale) {
+  return (s: CourierState): string =>
+    courierStateWords(s, (key) => t(locale, key), (key, params) => tFormat(locale, key, params)) || (s.kind === "unassigned" ? "—" : "");
 }
 
 export default async function TourenplanungPage({
@@ -154,7 +88,7 @@ export default async function TourenplanungPage({
   // Врозь они расходятся: без больничных «krank bis Fr» стал бы заметкой обычного дня.
   const platform = session.isPlatformAdmin;
   const courierOpts = { week: vacationWeek, state, hideSick: platform };
-  const monthDates = month ? calendarDays(month) : [];
+  const monthDays = month ? monthDates(month) : [];
   // Форма дня курьера: править её может тот, у кого право есть И кто видит заметки.
   // Платформенный аккаунт заметок не видит (режим поддержки право записи ему даёт) —
   // сохранение из формы без поля заметки стёрло бы заметку дня, поэтому ему только чтение.
@@ -167,7 +101,7 @@ export default async function TourenplanungPage({
     dayPeriod
       ? dayPeriod.then((period) => ({ period, input: { ...period.input, days }, earlier: period.earlier }))
       : monthMode
-        ? loadCourierPeriod(supabase, org, monthDates, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
+        ? loadCourierPeriod(supabase, org, monthDays, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
         : weekSheet
           ? loadCourierPeriod(supabase, org, days, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
           : loadWeek(supabase, org.id, days, today, org.timezone).then((w) => ({ period: null, ...w })),
@@ -201,7 +135,7 @@ export default async function TourenplanungPage({
   const builtMonth =
     monthMode && period && month
       ? buildCourierMonth(period.days, {
-          dates: monthDates,
+          dates: monthDays,
           workdays: period.workdays,
           today,
           trackingFrom: period.trackingFrom,
@@ -263,9 +197,10 @@ export default async function TourenplanungPage({
   const showToday = view === "day" ? date !== today : !days.includes(today);
   // Месяц: «Сегодня» нужна, пока открыт не текущий; дальше следующего месяца не листаем (resolveMonth).
   const currentMonth = today.slice(0, 7);
-  const monthLabel = month
-    ? new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`))
-    : "";
+  // «Октябрь 2026»: заглавная только первая буква, без «г.» (CSS `capitalize` поднимал и её).
+  const monthLabel = month ? monthTitle(month, locale) : "";
+  // Землю локации задают в «Локациях» (`/settings/depots`) — туда же пускает её страница.
+  const canOpenDepots = (isAdmin(session) || hasModuleAccess(session, "depots")) && Boolean(session.company);
   const nextMonthAllowed = month !== null && shiftMonth(month, 1) <= shiftMonth(currentMonth, 1);
 
   return (
@@ -286,7 +221,7 @@ export default async function TourenplanungPage({
       {month ? (
         <div className="flex items-center gap-2">
           <Link replace href={href({ view: "sheet", month: shiftMonth(month, -1) })} aria-label="‹" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">‹</Link>
-          <p className="min-w-0 flex-1 truncate text-sm font-medium capitalize">{monthLabel}</p>
+          <p className="min-w-0 flex-1 truncate text-sm font-medium">{monthLabel}</p>
           {nextMonthAllowed ? (
             <Link replace href={href({ view: "sheet", month: shiftMonth(month, 1) })} aria-label="›" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">›</Link>
           ) : (
@@ -401,7 +336,8 @@ export default async function TourenplanungPage({
         </section>
       ) : (
         <>
-          {board.no_owner_tours > 0 && view !== "sheet" && (
+          {/* В «Дне» от туров остаётся одна строка «Не закрыто туров» (решение 8) — этой подсказки там нет. */}
+          {board.no_owner_tours > 0 && view !== "sheet" && view !== "day" && (
             <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
               {tFormat(locale, "tpNoOwnerHint", { n: board.no_owner_tours })}
               {!canOpenEmployees && ` ${t(locale, "tpAskOwnerAssign")}`}
@@ -439,6 +375,7 @@ export default async function TourenplanungPage({
               providerBlocked={platform}
               hasCouriers={couriersExist}
               canOpenEmployees={canOpenEmployees}
+              canOpenDepots={canOpenDepots}
             />
           ) : view === "sheet" && sheet ? (
             <WallSheet

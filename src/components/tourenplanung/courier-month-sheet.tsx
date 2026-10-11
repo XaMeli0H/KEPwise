@@ -21,6 +21,8 @@ const fullDate = (iso: string, locale: string) =>
   );
 
 const BTN = "rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm";
+/** Глухой фон закреплённой колонки имён (как у нижнего листа формы). */
+const STICKY_BG = { background: "var(--card)" };
 
 /** Фон клетки: «не заполнено» — тревожный, пустое и нерабочая колонка — серый. */
 function cellTone(cell: MonthCell, workday: boolean): string {
@@ -41,7 +43,7 @@ const codeTone = (kind: MonthCell["kind"]) =>
   kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
 
 export function CourierMonthSheet({
-  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees,
+  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees, canOpenDepots,
 }: {
   /** YYYY-MM — для адреса выгрузки. */
   month: string;
@@ -55,6 +57,8 @@ export function CourierMonthSheet({
   /** Есть ли в локации хоть один FLEX или запись дня курьера. */
   hasCouriers: boolean;
   canOpenEmployees: boolean;
+  /** Может открыть «Локации» (`/settings/depots`) — там задают землю; иначе строка про землю без ссылки. */
+  canOpenDepots: boolean;
 }) {
   if (!hasCouriers) {
     return (
@@ -106,7 +110,7 @@ export function CourierMonthSheet({
       )}
       {!hasState && (
         <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-          <Link href="/settings" className="text-accent">{t(locale, "cmNoState")} ›</Link>
+          {canOpenDepots ? <Link href="/settings/depots" className="text-accent">{t(locale, "cmNoState")} ›</Link> : t(locale, "cmNoState")}
         </p>
       )}
 
@@ -114,7 +118,9 @@ export function CourierMonthSheet({
         <table className="min-w-full border-separate border-spacing-0 text-[11px]">
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 bg-card px-2 py-1.5 text-left font-medium text-muted-foreground">
+              {/* Не bg-card: в стеклянном стиле он полупрозрачный, и прокрученные клетки просвечивали
+                  сквозь закреплённую колонку. Сама переменная `--card` глухая в обеих темах. */}
+              <th scope="col" style={STICKY_BG} className="sticky left-0 z-10 px-2 py-1.5 text-left font-medium text-muted-foreground">
                 <span className="sr-only">{t(locale, "employees")}</span>
               </th>
               {sheet.days.map((d) => (
@@ -132,7 +138,7 @@ export function CourierMonthSheet({
           <tbody>
             {sheet.rows.map((r) => (
               <tr key={r.employee_id}>
-                <th scope="row" className="sticky left-0 z-10 max-w-32 truncate whitespace-nowrap border-t border-border bg-card px-2 py-1.5 text-left text-xs font-medium">
+                <th scope="row" style={STICKY_BG} className="sticky left-0 z-10 max-w-32 truncate whitespace-nowrap border-t border-border px-2 py-1.5 text-left text-xs font-medium">
                   {r.name}
                 </th>
                 {r.cells.map((c) => (

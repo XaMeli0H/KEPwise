@@ -7,11 +7,10 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
-import { monthBounds } from "@/lib/fleet-usage/calendar";
+import { monthDates } from "@/lib/fleet-usage/calendar";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { contentDisposition, exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { pdfResponse } from "@/lib/export/pdf-table";
-import { addDays } from "@/lib/tourenplanung/week";
 import { buildCourierMonth } from "@/lib/tourenplanung/courier-month";
 import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import { buildCourierMonthPdf } from "@/lib/tourenplanung/courier-month-pdf";
@@ -39,9 +38,7 @@ export async function GET(req: Request) {
   const platform = session.isPlatformAdmin;
   const noNotes = exportHidesNotes({ platform, reader: start.reader });
 
-  const { first, last } = monthBounds(month);
-  const dates: string[] = [];
-  for (let d = first; d <= last; d = addDays(d, 1)) dates.push(d);
+  const dates = monthDates(month);
   const vacationWeek = session.company?.vacation_week ?? org.vacation_week ?? "mon_fri";
 
   // Читать только start.db: у человека с правом «Отчёты» без `scheduling` это сервисный

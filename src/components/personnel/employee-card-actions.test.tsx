@@ -13,7 +13,9 @@ import { messagesFor } from "@/lib/i18n/messages";
 import { ActionError } from "@/lib/actions/action-error";
 import { ACTION_ERROR_ALIASES } from "@/lib/i18n/action-errors";
 
-const exportEmployeeData = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: false, error: "forbidden" }));
+const exportEmployeeData = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }>>(async () => ({ ok: false, error: "forbidden" }));
+const downloadBlob = vi.fn<(...a: unknown[]) => Promise<void>>(async () => undefined);
+vi.mock("@/lib/download/client", () => ({ downloadBlob: (...a: unknown[]) => downloadBlob(...a) }));
 const deleteEmployeeData = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 const unlinkEmployeeAccess = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 const setSickLeaveDates = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {
@@ -60,6 +62,40 @@ describe("EmployeeDataActions", () => {
     const text = ru[ACTION_ERROR_ALIASES.forbidden ?? "forbidden"];
     expect(text).toBeTruthy();
     await waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+  });
+
+  it("в файл вошло не всё — экран говорит, чего нет, словами разделов", async () => {
+    exportEmployeeData.mockResolvedValueOnce({
+      ok: true,
+      data: { employee: { id: "e1" }, courierDays: null, notIncluded: ["worktimeDays", "payTerms", "courierDays"] },
+    });
+    wrap(<EmployeeDataActions employeeId="e1" canExport canErase />);
+    fireEvent.click(screen.getByText(ru.exportData));
+    const line = ru.empExportNotIncluded.replace("{list}", `${ru.worktime}, ${ru.empExportPartCourierDays}`);
+    await waitFor(() => expect(screen.getByText(line)).toBeTruthy());
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("крупная кнопка (карточка рядом с «Уволить») говорит то же", async () => {
+    exportEmployeeData.mockResolvedValueOnce({ ok: true, data: { notIncluded: ["courierDays"] } });
+    wrap(<EmployeeDataActions employeeId="e1" canExport wide />);
+    fireEvent.click(screen.getByText(ru.exportData));
+    await waitFor(() => expect(screen.getByText(ru.empExportNotIncluded.replace("{list}", ru.empExportPartCourierDays))).toBeTruthy());
+  });
+
+  it("вошло всё — строки нет; после отказа следующей выгрузки прежняя строка не висит", async () => {
+    exportEmployeeData.mockResolvedValueOnce({ ok: true, data: { notIncluded: [] } });
+    wrap(<EmployeeDataActions employeeId="e1" canExport canErase />);
+    fireEvent.click(screen.getByText(ru.exportData));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/В файл не вошли/)).toBeNull();
+
+    exportEmployeeData.mockResolvedValueOnce({ ok: true, data: { notIncluded: ["courierDays"] } });
+    fireEvent.click(screen.getByText(ru.exportData));
+    await waitFor(() => expect(screen.getByText(/В файл не вошли/)).toBeTruthy());
+    // Следующая попытка отказала: «не вошли» про прошлый файл рядом с ошибкой путало бы.
+    fireEvent.click(screen.getByText(ru.exportData));
+    await waitFor(() => expect(screen.queryByText(/В файл не вошли/)).toBeNull());
   });
 });
 

@@ -55,6 +55,46 @@ describe("buildSheet — пул «Flex» и дни курьеров (спек §
   });
 });
 
+describe("пул «Flex» — курьеры без галочки «водитель» (в списке людей доски их нет)", () => {
+  const helper = (id: string, name = id): BoardEmployee => ({ ...flexEmp(id), full_name: name, is_driver: false });
+
+  it("FLEX без галочки водителя стоит в пуле с днями из своих дней курьера", () => {
+    const employees = [flexEmp("kurier"), helper("helfer")];
+    const { board, courier } = setup([entry(DAYS[0], "helfer", "frei"), entry(DAYS[1], "helfer", "own_depot", { place_org_id: ORG, label: "Depot" })], employees);
+    // Доска держит только водителей — по ней его в пуле не было бы.
+    expect(board.people.some((p) => p.employee.id === "helfer")).toBe(false);
+    expect(buildSheet(board, courier).pools.flex).toEqual([
+      { name: "helfer", free_days: [0], open_days: [2, 3, 4] },
+      { name: "kurier", free_days: [], open_days: [0, 1, 2, 3, 4] },
+    ]);
+  });
+
+  it("без повторов: водитель-FLEX есть и на доске, и в днях курьеров — в пуле один раз", () => {
+    const { board, courier } = setup([], [flexEmp("kurier")]);
+    expect(buildSheet(board, courier).pools.flex.map((f) => f.name)).toEqual(["kurier"]);
+  });
+
+  it("порядок — по имени, локаль «de»: Özdemir перед Ozturk, как в «Дне»", () => {
+    const employees = [helper("z", "Stan"), flexEmp("oz"), helper("oe", "Özdemir")];
+    employees[1] = { ...employees[1], full_name: "Ozturk" };
+    const { board, courier } = setup([], employees);
+    expect(buildSheet(board, courier).pools.flex.map((f) => f.name)).toEqual(["Özdemir", "Ozturk", "Stan"]);
+  });
+
+  it("не-FLEX с записью дня (бывший FLEX) в пул не попадает", () => {
+    const ex: BoardEmployee = { ...flexEmp("ex"), is_flex: false };
+    const { board, courier } = setup([entry(DAYS[0], "ex", "frei")], [flexEmp("kurier"), ex]);
+    expect(buildSheet(board, courier).pools.flex.map((f) => f.name)).toEqual(["kurier"]);
+  });
+
+  it("без дней курьеров — как раньше: только люди доски, порядок доски", () => {
+    const employees = [flexEmp("b"), helper("helfer"), flexEmp("a")];
+    const { board } = setup([], employees);
+    expect(buildSheet(board).pools.flex).toEqual(board.people.filter((p) => p.group === "flex").map((p) => ({ name: p.employee.full_name, free_days: [0, 1, 2, 3, 4], open_days: [] })));
+    expect(buildSheet(board).pools.flex.map((f) => f.name)).not.toContain("helfer");
+  });
+});
+
 describe("пул «Flex» — рабочие дни, неделя пн–сб, отсутствие", () => {
   it("праздник (день вне workdays) — ни offen, ни frei, даже с записью frei", () => {
     const holiday = DAYS[2];

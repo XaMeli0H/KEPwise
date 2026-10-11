@@ -10,6 +10,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import type { CourierState } from "@/lib/tourenplanung/courier";
+import { capFirst } from "@/lib/tourenplanung/format";
 import { calendarWeek } from "@/lib/tourenplanung/week";
 import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
 import type { CourierDayProps } from "./courier-day";
@@ -33,6 +34,9 @@ vi.mock("@/lib/actions/courier-plan", () => ({
 
 const { CourierDayView } = await import("./courier-day");
 const ru = messagesFor("ru");
+// Пункты свободного дня в форме — с заглавной буквы; в плашке и в списке те же слова строчные.
+const VACATION = capFirst(ru.tpAbsVacation, "ru");
+const UNPAID = capFirst(ru.tpAbsUnpaid, "ru");
 
 // Неделя 12–18 октября 2026; выбран четверг, он же «сегодня».
 const MON = "2026-10-12";
@@ -420,19 +424,27 @@ describe("форма назначения", () => {
     show({ today: FRI, days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     pick(dialog, ru.cdFreeDay);
-    expect(within(dialog).getByRole("radio", { name: ru.tpAbsVacation })).toBeDisabled();
-    expect(within(dialog).getByRole("radio", { name: ru.tpAbsUnpaid })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: VACATION })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: UNPAID })).toBeDisabled();
     expect(within(dialog).getByRole("radio", { name: ru.cdFrei })).not.toBeDisabled();
     expect(within(dialog).getByText(ru.cdLeavePast)).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling");
+  });
+
+  it("пункты свободного дня — с заглавной буквы: «Отпуск», «За свой счёт», «Frei»", () => {
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    pick(dialog, ru.cdFreeDay);
+    const group = within(dialog).getByRole("radiogroup", { name: ru.cdFreeDay });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Отпуск", "За свой счёт", "Frei"]);
   });
 
   it("сегодня и вперёд — Urlaub и unbezahlt доступны, подсказки про прошедший день нет", () => {
     show({ days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     pick(dialog, ru.cdFreeDay);
-    expect(within(dialog).getByRole("radio", { name: ru.tpAbsVacation })).not.toBeDisabled();
-    expect(within(dialog).getByRole("radio", { name: ru.tpAbsUnpaid })).not.toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: VACATION })).not.toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: UNPAID })).not.toBeDisabled();
     expect(within(dialog).queryByText(ru.cdLeavePast)).toBeNull();
   });
 
@@ -574,6 +586,34 @@ describe("форма назначения", () => {
     await waitFor(() => expect(removeCourierDays).toHaveBeenCalledWith({ employeeId: "popescu", dates: [THU] }));
   });
 
+  it("помогал на туре, который убрали в архив: пункт не выбран, строка с номером тура объясняет, «убрать» на месте", () => {
+    const rusu = row("Rusu", { kind: "tour_help", tour_id: "t-old", tour_number: "6405", no_driver: false }, {
+      entry: { kind: "tour_help", tour_id: "t-old", place_org_id: null, label: "6405", note: "" },
+    });
+    show({ days: weekOf(rusu) });
+    const dialog = open("Rusu");
+    expect(within(dialog).getByText(interpolate(ru.cdTourArchived, { n: "6405" }))).toBeInTheDocument();
+    // Раньше: «Помогает на туре» выбран, список пуст, «Сохранить» закрыта — и ни слова почему.
+    expect(within(dialog).getByRole("radio", { name: ru.cdKindHelp })).toHaveAttribute("aria-checked", "false");
+    expect(within(dialog).queryByLabelText(ru.tpPickTour)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: ru.tpRemove })).toBeInTheDocument();
+    // Другой тур выбирается как обычно.
+    pick(dialog, ru.cdKindHelp);
+    fireEvent.change(within(dialog).getByLabelText(ru.tpPickTour), { target: { value: "t9" } });
+    expect(saveBtn(dialog)).not.toBeDisabled();
+  });
+
+  it("тур на месте — «Помогает на туре» выбран, строки про архив нет", () => {
+    const rusu = row("Rusu", { kind: "tour_help", tour_id: "t9", tour_number: "09", no_driver: false }, {
+      entry: { kind: "tour_help", tour_id: "t9", place_org_id: null, label: "09", note: "" },
+    });
+    show({ days: weekOf(rusu) });
+    const dialog = open("Rusu");
+    expect(within(dialog).getByRole("radio", { name: ru.cdKindHelp })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByLabelText(ru.tpPickTour)).toHaveValue("t9");
+    expect(within(dialog).queryByText(/в архиве/)).toBeNull();
+  });
+
   it("у дня без записи кнопки «убрать» в форме нет", () => {
     show({ days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
@@ -634,7 +674,7 @@ describe("отпуск из формы", () => {
     const dialog = open("Ivanov");
     fireEvent.click(chip(dialog, FRI));
     pick(dialog, ru.cdFreeDay);
-    pick(dialog, ru.tpAbsVacation);
+    pick(dialog, VACATION);
     fireEvent.change(within(dialog).getByLabelText(ru.cdNote), { target: { value: "Umzug" } });
     fireEvent.click(saveBtn(dialog));
     await waitFor(() => expect(setCourierLeave).toHaveBeenCalledWith({ employeeId: "ivanov", dates: [THU, FRI], leaveType: "vacation", note: "Umzug" }));
@@ -654,7 +694,7 @@ describe("отпуск из формы", () => {
     show({ days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     pick(dialog, ru.cdFreeDay);
-    pick(dialog, ru.tpAbsUnpaid);
+    pick(dialog, UNPAID);
     fireEvent.click(saveBtn(dialog));
     await waitFor(() => expect(setCourierLeave).toHaveBeenCalledWith({ employeeId: "ivanov", dates: [THU], leaveType: "unpaid", note: "" }));
     expect(await screen.findByRole("status")).toHaveTextContent(interpolate(ru.cdLeaveDone, { name: "Ivanov", type: ru.tpAbsUnpaid, days: "15.10" }));
@@ -665,7 +705,7 @@ describe("отпуск из формы", () => {
     show({ days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     pick(dialog, ru.cdFreeDay);
-    pick(dialog, ru.tpAbsVacation);
+    pick(dialog, VACATION);
     fireEvent.click(saveBtn(dialog));
     const notice = await screen.findByRole("status");
     fireEvent.click(within(notice).getByRole("button", { name: ru.tpPairUndo }));
@@ -753,7 +793,7 @@ describe("журнал активности: имена событий без к
     show({ days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     pick(dialog, ru.cdFreeDay);
-    pick(dialog, ru.tpAbsVacation);
+    pick(dialog, VACATION);
     fireEvent.click(saveBtn(dialog));
     const notice = await screen.findByRole("status");
     expect([...notice.querySelectorAll("button")].map((b) => clickName(b)).sort()).toEqual(["courier-day:leave-undo", "courier-day:notice-close"]);
@@ -774,6 +814,10 @@ describe("проводка страницы", () => {
     expect(page).toContain("providerBlocked={platform}");
     // Баннер «Дня» — в самом экране, второй над ним не нужен.
     expect(page).toMatch(/platform && !monthMode && view !== "day"/);
+  });
+
+  it("подсказка «у N туров нет ответственного» в «Дне» не стоит: там от туров только «Не закрыто туров»", () => {
+    expect(page).toMatch(/board\.no_owner_tours > 0 && view !== "sheet" && view !== "day"/);
   });
 
   it("локации фирмы, подсказки и остаток отпуска — только тому, кто правит день", () => {

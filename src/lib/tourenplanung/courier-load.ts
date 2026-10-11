@@ -6,7 +6,10 @@
 // 2026-10-11-flex-courier-day-plan, § 4.2, § 5, § 6.3.
 import "server-only";
 import type { OrgSessionContext } from "@/lib/auth/session";
+import { roundDays } from "@/lib/personnel/card-form";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
+import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import type { createClient } from "@/lib/supabase/server";
@@ -126,6 +129,43 @@ export async function loadCourierPeriod(
 
   const trackingFrom = ((tracking.data ?? []) as { plan_date: string }[])[0]?.plan_date ?? null;
   return { days, board, input, earlier: period.earlier, workdays, trackingFrom };
+}
+
+/**
+ * Остаток отпуска за текущий год для формы дня курьера — то же число, что в
+ * карточке сотрудника: остаток года из гроссбуха; null — права и якоря нет
+ * («лимит не задан»). Сотрудника нет в ответе — ключа нет, форма молчит.
+ */
+export async function vacationLeftFor(
+  supabase: Db,
+  org: { id: string; timezone: string; vacation_week: VacationWeek; federal_state: string | null },
+  ids: string[],
+  year: number,
+): Promise<Record<string, number | null>> {
+  if (!ids.length) return {};
+  type Row = {
+    id: string;
+    created_at: string;
+    vacation_days_per_year: number | null;
+    vacation_prorated: boolean;
+    employed_since: string | null;
+    internship_started_on: string | null;
+    employed_until: string | null;
+  };
+  // Только поля отпускного расчёта: наружу уходит одно число на человека.
+  const { data, error } = await supabase
+    .from("employees")
+    .select("id, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
+    .eq("organization_id", org.id)
+    .in("id", ids);
+  if (error) throw new Error(`courier vacation: ${error.message}`);
+  const ledgers = await loadVacationLedgers(supabase, org, (data ?? []) as Row[]);
+  const out: Record<string, number | null> = {};
+  for (const [id, ledger] of ledgers) {
+    const balance = vacationYearBalance(ledger, year);
+    out[id] = balance ? roundDays(balance.remaining) : null;
+  }
+  return out;
 }
 
 /** Есть ли в локации хоть один FLEX или хоть одна запись дня курьера. */

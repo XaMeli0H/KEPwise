@@ -31,6 +31,8 @@ export interface SheetPools {
   /**
    * free_days — дни «frei» (индексы); open_days — дни курьера без тура и без записи
    * («offen»). Без дней курьеров open_days пуст и free_days — «нет тура на доске».
+   * С днями курьеров в пуле все FLEX из них, и без галочки «водитель» (в `board.people`
+   * таких нет), по имени.
    */
   flex: { name: string; free_days: number[]; open_days: number[] }[];
   /** days — дни практики (индексы), если она кончается или начинается посреди недели; иначе пусто. */
@@ -45,7 +47,9 @@ export interface Sheet {
 /**
  * `courier` — дни курьеров тех же дат (спек § 6.6): тогда «frei» остаётся только у дней
  * с видом Frei, дни без тура и без записи — «offen», назначенные (тур, депо, другое
- * место, отпуск…) в пул не попадают. Без него пул считается по доске, как раньше.
+ * место, отпуск…) в пул не попадают. В пуле тогда каждый FLEX из этих дней — и тот,
+ * у кого нет галочки «водитель»: на «Дне» и в месячном листе он есть, и лист на стене
+ * не должен его терять. Без `courier` пул считается по доске, как раньше.
  */
 export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
   const rows: SheetRow[] = board.tours.map((r) => {
@@ -93,18 +97,9 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
       const reason = p.cells.find((c) => c.absence)?.absence?.reason ?? "other";
       absent.push({ name: p.employee.full_name, reason, days: absentDays });
     }
-    if (p.group === "flex") {
-      const daysWhere = (is: (i: number) => boolean) => board.days.map((_, i) => (is(i) ? i : -1)).filter((i) => i >= 0);
-      const stateAt = (i: number) => courierState.get(`${p.employee.id}|${board.days[i]}`);
-      flex.push(
-        courier
-          ? {
-              name: p.employee.full_name,
-              free_days: daysWhere((i) => stateAt(i) === "frei"),
-              open_days: daysWhere((i) => stateAt(i) === "unassigned"),
-            }
-          : { name: p.employee.full_name, free_days: p.cells.map((c, i) => (c.kind === "free" ? i : -1)).filter((i) => i >= 0), open_days: [] },
-      );
+    // С днями курьеров пул собирается ниже — по курьерам, а не по людям доски.
+    if (p.group === "flex" && !courier) {
+      flex.push({ name: p.employee.full_name, free_days: p.cells.map((c, i) => (c.kind === "free" ? i : -1)).filter((i) => i >= 0), open_days: [] });
     }
     if (p.group === "intern") {
       // Только живой водитель: запись с отсутствующим/ушедшим — «ohne Fahrer».
@@ -114,6 +109,18 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
       const working = p.cells.filter((c) => c.kind !== "gone" && c.kind !== "not_started" && c.kind !== "absent").length;
       interns.push({ name: p.employee.full_name, with: w, days: internDays.length < working ? internDays : [] });
     }
+  }
+  if (courier) {
+    // Flex-люди доски и все FLEX из дней курьеров, каждый один раз. Человек доски остаётся и
+    // без единого дня курьера (неделя из одних праздников): подпись тогда «voll».
+    const names = new Map<string, string>();
+    for (const p of board.people) if (p.group === "flex") names.set(p.employee.id, p.employee.full_name);
+    for (const d of courier) if (d.is_flex && !names.has(d.employee_id)) names.set(d.employee_id, d.name);
+    const daysWhere = (id: string, kind: CourierDay["state"]["kind"]) =>
+      board.days.map((day, i) => (courierState.get(`${id}|${day}`) === kind ? i : -1)).filter((i) => i >= 0);
+    for (const [id, name] of names) flex.push({ name, free_days: daysWhere(id, "frei"), open_days: daysWhere(id, "unassigned") });
+    // Локаль задана явно — тот же порядок, что в «Дне» (`dayList`), на любой машине.
+    flex.sort((a, b) => a.name.localeCompare(b.name, "de"));
   }
   return { rows, pools: { absent, flex, interns } };
 }

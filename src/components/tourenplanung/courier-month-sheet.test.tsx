@@ -41,6 +41,7 @@ function show(sheet: CourierMonth, over: Partial<Parameters<typeof CourierMonthS
       providerBlocked={false}
       hasCouriers
       canOpenEmployees
+      canOpenDepots
       {...over}
     />,
   );
@@ -86,10 +87,16 @@ describe("пусто и баннеры", () => {
     expect(screen.queryByText(ru.sickProviderBlocked)).toBeNull();
   });
 
-  it("!hasState — cmNoState со ссылкой в настройки", () => {
+  it("!hasState — cmNoState со ссылкой туда, где землю задают: в локации", () => {
     show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]), { hasState: false });
     const link = screen.getByRole("link", { name: new RegExp(ru.cmNoState) });
-    expect(link).toHaveAttribute("href", "/settings");
+    expect(link).toHaveAttribute("href", "/settings/depots");
+  });
+
+  it("!hasState без права открыть локации — тот же текст без ссылки", () => {
+    show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]), { hasState: false, canOpenDepots: false });
+    expect(screen.getByText(new RegExp(ru.cmNoState))).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: new RegExp(ru.cmNoState) })).toBeNull();
   });
 
   it("с землёй строки про землю нет", () => {
@@ -131,6 +138,20 @@ describe("таблица", () => {
     expect(text("2026-10-07")).toContain("07*");
     expect(text("2026-10-08")).toContain("DEP");
     expect(screen.getAllByRole("columnheader")).toHaveLength(31 + 1);
+  });
+
+  it("закреплённая колонка имён глухая: фон — сама переменная карточки, а не полупрозрачный класс", () => {
+    show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]));
+    const sticky = [
+      screen.getAllByRole("columnheader")[0],
+      screen.getByRole("rowheader", { name: "Anna" }),
+    ];
+    for (const cell of sticky) {
+      expect(cell).toHaveClass("sticky");
+      // В «стекле» .bg-card — color-mix с прозрачностью: клетки и числа дней просвечивали при прокрутке.
+      expect(cell.getAttribute("style")).toContain("var(--card)");
+      expect(cell).not.toHaveClass("bg-card");
+    }
   });
 
   it("сегодня выделено кольцом, точка заметки — только у дня с заметкой", () => {
