@@ -636,49 +636,103 @@ export interface FuelEntry {
   updated_at: string;
 }
 
+/** @deprecated Колонка repairs.severity удалена в 247; тип живёт до замены старых экранов «Ремонтов». */
 export type RepairSeverity = "minor" | "major";
+/** @deprecated Enum repair_status удалён в 247 — этапы теперь RepairStage. */
 export type RepairStatus = "open" | "in_progress" | "done";
 
+/** Этап ремонта (247, enum repair_stage). */
+export type RepairStage = "new" | "in_progress" | "done" | "cancelled";
+/** repair — настоящий ремонт; recorded — «записать выполненную работу» (сразу завершён). */
+export type RepairKind = "repair" | "recorded";
+export type RepairCause = "breakdown" | "accident";
+export type RepairPartSource = "stock" | "one_off";
+
+/** Ремонт (247). Клиент только читает: пишут функции базы repair_* (248). */
 export interface Repair {
   id: string;
+  /** Организация машины; переезжает вместе с ней. */
   organization_id: string;
+  /** Головная организация фирмы; ставит триггер repairs_company_sync. */
+  company_id: string;
   vehicle_id: string;
   occurred_on: string;
-  severity: RepairSeverity;
+  kind: RepairKind;
+  cause: RepairCause;
+  status: RepairStage;
   description: string;
   is_external: boolean;
   service_name: string;
   under_warranty: boolean;
-  is_service: boolean;
-  status: RepairStatus;
   labor_cost: number;
   invoice_number: string;
   odometer: number | null;
   comment: string;
   work_warranty_until: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  finished_odometer: number | null;
+  cancelled_at: string | null;
+  cancel_reason: string;
+  /** Статус машины до ремонта: к нему она возвращается после закрытия последнего открытого. */
+  vehicle_status_before: VehicleStatus | null;
+  /** Точка пробега, записанная ремонтом (source = "repair"). */
+  odometer_entry_id: string | null;
+  /** vehicles.last_service_odometer до «Общего ТО» этого ремонта; null — счётчик не трогали. */
+  counter_before: number | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
-  /** Пункт регламента, который закрывает этот ремонт (143); null — обычный ремонт. */
-  service_item_id: string | null;
-  /**
-   * Снимок точки отсчёта ДО того, как этот ремонт её сдвинул (149). null — ремонт
-   * точку не двигал. Возврат в работу, смена пункта и удаление ремонта
-   * восстанавливают его.
-   */
-  service_point_before: ServicePointSnapshot | null;
 }
 
+/** Запчасть ремонта (247). Строка не удаляется: «убрать» ставит removed_at. */
 export interface RepairPart {
   id: string;
   organization_id: string;
+  company_id: string;
   repair_id: string;
+  source: RepairPartSource;
+  /** Позиция склада; обязательна при source = "stock". */
+  item_id: string | null;
   name: string;
   part_number: string;
   supplier: string;
-  cost: number;
-  install_odometer: number | null;
+  quantity: number;
+  unit: WorkshopItemUnit;
+  unit_price: number;
+  /** false — цену при списании не знали; дописывается один раз. */
+  price_known: boolean;
+  created_by: string;
   created_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
+}
+
+/** Журнал этапов ремонта (247), только дописывается. */
+export interface RepairStageEvent {
+  id: string;
+  company_id: string;
+  vehicle_id: string;
+  /** null — ремонт удалён (строка журнала остаётся при машине). */
+  repair_id: string | null;
+  from_stage: RepairStage | null;
+  to_stage: RepairStage | "deleted";
+  reason: string;
+  actor_id: string;
+  created_at: string;
+}
+
+/** Пункт регламента, закрытый ремонтом (247; вместо repairs.service_item_id + service_point_before). */
+export interface RepairServiceReset {
+  id: string;
+  company_id: string;
+  repair_id: string;
+  item_id: string;
+  vehicle_id: string;
+  /** Снимок точки отсчёта до сдвига; existed = false — точки не было. */
+  point_before: ServicePointSnapshot;
+  applied_at: string;
+  reverted_at: string | null;
 }
 
 export type WorkshopItemCategory =
