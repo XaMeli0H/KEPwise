@@ -370,6 +370,31 @@ export interface TourPlanEntry {
   removed_at: string | null;
 }
 
+export type CourierDayKind = "tour_help" | "own_depot" | "other_place" | "frei" | "note";
+
+/**
+ * День курьера FLEX (245): одно назначение на курьера в день плюс заметка.
+ * Append-only: правка — отмена старой строки (`removed_at`) и новая.
+ */
+export interface CourierDayEntry {
+  id: string;
+  organization_id: string;
+  plan_date: string;
+  employee_id: string;
+  kind: CourierDayKind;
+  /** Только у kind = tour_help; null, если тур удалён. */
+  tour_id: string | null;
+  /** Локация фирмы: у own_depot — своя на момент записи, у other_place — выбранная из списка. */
+  place_org_id: string | null;
+  /** Снимок подписи: номер тура, имя локации или вписанное название; у frei и note пусто. */
+  label: string;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  removed_by: string | null;
+  removed_at: string | null;
+}
+
 export interface Leave {
   id: string;
   organization_id: string;
