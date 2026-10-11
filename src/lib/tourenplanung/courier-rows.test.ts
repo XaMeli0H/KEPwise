@@ -1,7 +1,7 @@
 // Что из дней курьеров уходит в браузер экрану «День» (спек 2026-10-11-flex-courier-day-plan, § 3.6).
 import { describe, expect, it } from "vitest";
 import type { CourierDay, CourierState } from "./courier";
-import { courierDayRows } from "./courier-rows";
+import { courierDayRows, monthCellKey } from "./courier-rows";
 import type { CourierDayEntry, CourierDayKind } from "@/types/database";
 
 const ORG = "org";
@@ -141,5 +141,17 @@ describe("courierDayRows", () => {
       const rows = courierDayRows([...week, meyer], ORG, false, HIDDEN);
       expect(rows.map((r) => r.name)).toEqual(["Braun", "Braun", "Meyer"]);
     });
+  });
+});
+
+describe("monthCellKey", () => {
+  it("«сотрудник|дата»: однофамильцы и соседние дни не сталкиваются", () => {
+    expect(monthCellKey("e1", "2026-10-05")).toBe("e1|2026-10-05");
+    expect(new Set([monthCellKey("e1", "2026-10-05"), monthCellKey("e2", "2026-10-05"), monthCellKey("e1", "2026-10-06")]).size).toBe(3);
+  });
+  it("модуль ключа не клиентский: серверная таблица зовёт функцию, а экспорт \"use client\" вызвать не смогла бы", async () => {
+    const { readFileSync } = await import("node:fs");
+    // Директива — отдельной строкой (в комментариях слова о ней встречаются).
+    expect(readFileSync("src/lib/tourenplanung/courier-rows.ts", "utf8")).not.toMatch(/^\s*["']use client["'];?\s*$/m);
   });
 });

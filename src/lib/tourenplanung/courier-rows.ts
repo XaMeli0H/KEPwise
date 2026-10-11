@@ -13,6 +13,13 @@ export type CourierEntryLite = Pick<CourierDayEntry, "kind" | "tour_id" | "place
 export type CourierDayRow = Omit<CourierDay, "entry"> & { entry: CourierEntryLite | null };
 
 /**
+ * Ключ строки дня и клетки месячного листа: «сотрудник|дата». Живёт здесь, а не в клиентской
+ * обёртке листа: им пользуются и серверная таблица, и клиент, а экспорт модуля с "use client"
+ * на сервере — клиентская ссылка, вызвать её нельзя (11.10 страница месяца так и упала).
+ */
+export const monthCellKey = (employeeId: string, date: string) => `${employeeId}|${date}`;
+
+/**
  * Дни курьеров для экрана «День». `hideNotes` — платформенный аккаунт: заметок
  * нет вовсе, ни текста, ни самой записи «только заметка». Больничные от него
  * скрыты, и «krank bis Fr» под обычным с виду днём выдала бы то, что скрыто.

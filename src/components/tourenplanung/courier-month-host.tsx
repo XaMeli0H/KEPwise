@@ -9,9 +9,12 @@
 //
 // Сохранение и «убрать» закрывают лист и перечитывают экран (`router.refresh`) —
 // адрес не меняется, прокрутка таблицы остаётся на месте.
+//
+// Отсюда наружу — только компоненты и типы: серверная таблица импортирует этот модуль, а
+// любой его экспорт для неё — клиентская ссылка (сторож `qa/tourenplanung-client-boundary.test.ts`).
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { courierRowAction } from "@/lib/tourenplanung/courier";
-import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
+import { monthCellKey, type CourierDayRow } from "@/lib/tourenplanung/courier-rows";
 import { calendarWeek, mondayOf } from "@/lib/tourenplanung/week";
 import { CourierRemoveSheet, CourierSheet, LeaveNoticeBar, type CourierTour, type LeaveNotice } from "./courier-sheet";
 
@@ -28,9 +31,6 @@ export interface CourierMonthForm {
   subscriptionReadOnly: boolean;
   moduleLabel: string;
 }
-
-/** Ключ клетки и строки дня: «сотрудник|дата». */
-export const monthCellKey = (employeeId: string, date: string) => `${employeeId}|${date}`;
 
 const OpenCell = createContext<(key: string) => void>(() => {});
 

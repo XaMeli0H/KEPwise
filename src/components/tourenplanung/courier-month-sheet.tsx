@@ -13,8 +13,9 @@ import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { courierRowAction } from "@/lib/tourenplanung/courier";
 import type { CourierMonth, MonthCell } from "@/lib/tourenplanung/courier-month";
+import { monthCellKey } from "@/lib/tourenplanung/courier-rows";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
-import { CourierMonthHost, MonthCellButton, monthCellKey, type CourierMonthForm } from "./courier-month-host";
+import { CourierMonthHost, MonthCellButton, type CourierMonthForm } from "./courier-month-host";
 
 /** «12.10.2026»: начало учёта может лежать в другом году, чем показанный месяц. */
 const fullDate = (iso: string, locale: string) =>
