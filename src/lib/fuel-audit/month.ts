@@ -1,0 +1,200 @@
+// src/lib/fuel-audit/month.ts — чистая логика месяца аудита топлива (спек § 3.1, 3.4, 3.5).
+// Без клиентов Supabase и Date.now(): «сегодня» приходит параметром (дата в поясе фирмы).
+import { addDays, daysInMonth } from "./period";
+import type {
+  FuelAuditFinding, FuelAuditFindingStatus, FuelAuditMonthEvent, FuelAuditSeverity,
+} from "@/types/database";
+
+export type MonthKey = string; // "2026-09"
+export type FindingVerdict = "open" | "ok" | "wrong_vehicle" | "violation";
+
+/** Старые значения `checked` и `explained` читаются как `ok`. */
+export function normalizeStatus(s: FuelAuditFindingStatus): FindingVerdict {
+  return s === "checked" || s === "explained" ? "ok" : s;
+}
+
+/** Месяц заправки — по первым 7 символам локального времени («2026-09-30T23:50»). */
+export function monthOf(occurredLocal: string): MonthKey {
+  return occurredLocal.slice(0, 7);
+}
+
+function parseMonth(m: MonthKey): [number, number] {
+  const [y, mo] = m.split("-").map(Number);
+  return [y, mo];
+}
+
+function lastDayOf(m: MonthKey): string {
+  const [y, mo] = parseMonth(m);
+  return `${m}-${String(daysInMonth(y, mo)).padStart(2, "0")}`;
+}
+
+/** Две половины счёта Hoyer: 1–15 и 16–конец месяца. */
+export function monthHalves(m: MonthKey): [{ from: string; to: string }, { from: string; to: string }] {
+  return [{ from: `${m}-01`, to: `${m}-15` }, { from: `${m}-16`, to: lastDayOf(m) }];
+}
+
+/** Находка настройки «не указан бак»: period_from заполнен, но к месяцу она не относится. */
+export function isSetupNoTank(f: { details: Record<string, unknown> }): boolean {
+  return f.details?.reason === "no_tank";
+}
+
+export function findingMonth(
+  f: Pick<FuelAuditFinding, "subject_kind" | "period_from" | "details">,
+  txOccurredLocal: string | null,
+): MonthKey | null {
+  if (isSetupNoTank(f)) return null;
+  if (f.subject_kind === "transaction") return txOccurredLocal ? monthOf(txOccurredLocal) : null;
+  return f.period_from ? f.period_from.slice(0, 7) : null;
+}
+
+type MonthMarks = {
+  excludedVehicles: Map<string, FuelAuditMonthEvent>;
+  acceptedHalves: Map<1 | 2, FuelAuditMonthEvent>;
+  lastClose: FuelAuditMonthEvent | null;
+  lastCloseOrReopen: FuelAuditMonthEvent | null;
+  everClosed: boolean;
+};
+
+/** По времени; при равном времени — порядок прихода (сортировка в JS устойчивая). */
+function byTime(events: readonly FuelAuditMonthEvent[]): FuelAuditMonthEvent[] {
+  return [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+}
+
+/** Действующие пометки: у каждой пары (машина / половина) решает последнее событие. */
+export function activeMarks(events: readonly FuelAuditMonthEvent[]): MonthMarks {
+  const excludedVehicles = new Map<string, FuelAuditMonthEvent>();
+  const acceptedHalves = new Map<1 | 2, FuelAuditMonthEvent>();
+  let lastClose: FuelAuditMonthEvent | null = null;
+  let lastCloseOrReopen: FuelAuditMonthEvent | null = null;
+  let everClosed = false;
+  for (const e of byTime(events)) {
+    switch (e.kind) {
+      case "vehicle_excluded": if (e.vehicle_id) excludedVehicles.set(e.vehicle_id, e); break;
+      case "vehicle_included": if (e.vehicle_id) excludedVehicles.delete(e.vehicle_id); break;
+      case "half_accepted": if (e.half) acceptedHalves.set(e.half, e); break;
+      case "half_unaccepted": if (e.half) acceptedHalves.delete(e.half); break;
+      case "closed": lastClose = e; lastCloseOrReopen = e; everClosed = true; break;
+      case "reopened": lastCloseOrReopen = e; break;
+    }
+  }
+  return { excludedVehicles, acceptedHalves, lastClose, lastCloseOrReopen, everClosed };
+}
+
+export type HalfState = {
+  half: 1 | 2; hasInvoice: boolean; matches: boolean; netDiff: number | null;
+  accepted: boolean; invoiceDate: string | null;
+};
+
+export type MonthInput = {
+  month: MonthKey; today: string; auditStart: MonthKey; reconcile: boolean;
+  events: readonly FuelAuditMonthEvent[];
+  halves: [HalfState, HalfState];
+  txCount: number;
+  findings: readonly {
+    id: string; rule: string; severity: FuelAuditSeverity; status: FuelAuditFindingStatus;
+    resolved_gone: boolean; status_by: string | null; status_at: string | null; first_seen_at: string;
+  }[];
+  /** машины с привязанными заправками в месяце */
+  vehicles: readonly { id: string; lastOdometerAt: string | null; hasTwoPoints: boolean }[];
+};
+
+export type MonthSummary = {
+  step1: number; step2: number; step3: number; step4: number; left: number;
+  lateSoft: number; noConsumption: number; waitingInvoice: boolean;
+};
+
+const cents = (n: number) => Math.round(n * 100);
+
+/**
+ * Принятие половины действует, пока расхождение то же, что на момент решения:
+ * у счёта — тот же net_diff, без счёта — пока его и нет (`no_invoice: true`).
+ * Действующее принятие берём из событий, а не из флага `HalfState.accepted`:
+ * флаг не знает про снимок расхождения.
+ */
+function acceptanceHolds(ev: FuelAuditMonthEvent | undefined, h: HalfState): boolean {
+  if (!ev) return false;
+  if (!h.hasInvoice) return ev.details?.no_invoice === true;
+  if (ev.details?.no_invoice === true) return false;
+  const snap = ev.details?.net_diff;
+  return typeof snap === "number" && h.netDiff != null && cents(snap) === cents(h.netDiff);
+}
+
+export function monthSummary(input: MonthInput): MonthSummary {
+  const marks = activeMarks(input.events);
+  const lastDay = lastDayOf(input.month);
+
+  // Шаг 1 — счета.
+  let step1 = 0;
+  let waitingInvoice = false;
+  if (input.reconcile) {
+    for (const h of input.halves) {
+      const held = acceptanceHolds(marks.acceptedHalves.get(h.half), h);
+      if (!h.hasInvoice) {
+        if (!held) { step1++; waitingInvoice = true; }
+      } else if (!h.matches && !held) {
+        step1++;
+      }
+    }
+  }
+
+  // Шаг 2 — привязка (A9). Шаг 4 — остальные hard/soft.
+  const lastCloseAt = marks.lastClose?.created_at ?? null;
+  let step2 = 0, step4 = 0, lateSoft = 0;
+  for (const f of input.findings) {
+    if (f.resolved_gone || normalizeStatus(f.status) !== "open") continue;
+    if (f.rule === "A9") { step2++; continue; }
+    if (f.severity === "info") continue;
+    const late = lastCloseAt != null && f.severity === "soft" && f.status_by === null
+      && (Date.parse(f.first_seen_at) > Date.parse(lastCloseAt)
+        || (f.status_at != null && Date.parse(f.status_at) > Date.parse(lastCloseAt)));
+    if (late) lateSoft++; else step4++;
+  }
+
+  // Шаг 3 — пробег: нужно показание не раньше чем за 7 дней до конца месяца.
+  const threshold = addDays(lastDay, -7);
+  let step3 = 0, noConsumption = 0;
+  for (const v of input.vehicles) {
+    if (marks.excludedVehicles.has(v.id)) continue;
+    if (v.lastOdometerAt == null || v.lastOdometerAt < threshold) step3++;
+    if (!v.hasTwoPoints) noConsumption++;
+  }
+
+  return { step1, step2, step3, step4, left: step1 + step2 + step3 + step4, lateSoft, noConsumption, waitingInvoice };
+}
+
+export type MonthStatusKind = "before_start" | "running" | "reopened" | "closed" | "empty"
+  | "waiting_invoice" | "in_work" | "ready";
+
+/** Таблица § 3.4: условия по порядку, первое подошедшее побеждает. */
+export function monthStatus(input: MonthInput, summary: MonthSummary): MonthStatusKind {
+  if (input.month < input.auditStart) return "before_start";
+  if (input.today <= lastDayOf(input.month)) return "running";
+  const marks = activeMarks(input.events);
+  if (marks.everClosed) {
+    if (marks.lastCloseOrReopen?.kind === "reopened" || summary.left > 0) return "reopened";
+    return "closed";
+  }
+  if (input.txCount === 0 && input.findings.length === 0 && !input.halves.some((h) => h.hasInvoice)) return "empty";
+  if (summary.waitingInvoice) return "waiting_invoice";
+  return summary.left > 0 ? "in_work" : "ready";
+}
+
+/** Срок возражения по счёту Hoyer: самая поздняя дата счёта + 30 дней. */
+export function objectionDeadline(halves: readonly HalfState[]): string | null {
+  const dates = halves.map((h) => h.invoiceDate).filter((d): d is string => !!d);
+  if (dates.length === 0) return null;
+  return addDays(dates.reduce((a, b) => (a > b ? a : b)), 30);
+}
+
+/** Месяцы от новых к старым, обе границы включительно. */
+export function monthRange(first: MonthKey, last: MonthKey): MonthKey[] {
+  const [lo, hi] = first <= last ? [first, last] : [last, first];
+  const out: MonthKey[] = [];
+  let [y, m] = parseMonth(hi);
+  const [ly, lm] = parseMonth(lo);
+  while (y > ly || (y === ly && m >= lm)) {
+    out.push(`${y}-${String(m).padStart(2, "0")}`);
+    if (--m === 0) { m = 12; y--; }
+  }
+  return out;
+}
