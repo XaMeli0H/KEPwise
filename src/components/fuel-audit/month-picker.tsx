@@ -3,18 +3,13 @@
 // месяца сохраняются (иначе выбор сбрасывался бы на каждый клик). Вперёд за текущий месяц
 // не ходим: заправок там быть не может.
 import Link from "next/link";
-import { intlLocale } from "@/lib/i18n/datetime";
+import { monthLabel } from "@/lib/fuel-audit/month-text";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { transactionsHref, type TxFilter } from "@/lib/fuel-audit/filters";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import type { MonthKey } from "@/lib/fuel-audit/month";
 
-/** «September 2026» на языке человека; полдень UTC — чтобы пояс не сдвинул месяц. */
-export function monthLabel(month: MonthKey, locale: Locale): string {
-  return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${month}-15T12:00:00Z`),
-  );
-}
+export { monthLabel };
 
 export function MonthPicker({
   month,

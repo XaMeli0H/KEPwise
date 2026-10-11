@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelListReopenedEarlier: "Früher wieder geöffnet:",
     findingChangedMeanwhile: "Dieser Fund wurde inzwischen geändert. Lade die Seite neu.",
     fuelMonthOpenFirst: "Öffne zuerst den Monat – er ist abgeschlossen",
     fuelMenuFiles: "Dateien und Rückgängig",
@@ -6381,6 +6382,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelListReopenedEarlier: "Открыты снова раньше:",
     findingChangedMeanwhile: "Эту находку уже изменили. Обнови страницу.",
     fuelMonthOpenFirst: "Сначала открой месяц — он закрыт",
     fuelMenuFiles: "Файлы и откат",
@@ -12756,6 +12758,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelListReopenedEarlier: "Redeschise mai devreme:",
     findingChangedMeanwhile: "Această constatare a fost modificată între timp. Reîncarcă pagina.",
     fuelMonthOpenFirst: "Deschide mai întâi luna – este închisă",
     fuelMenuFiles: "Fișiere și anulare",
@@ -19131,6 +19134,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelListReopenedEarlier: "Reopened earlier:",
     findingChangedMeanwhile: "This finding has been changed in the meantime. Reload the page.",
     fuelMonthOpenFirst: "Reopen the month first — it is closed",
     fuelMenuFiles: "Files and rollback",
@@ -25506,6 +25510,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelListReopenedEarlier: "Daha önce yeniden açılanlar:",
     findingChangedMeanwhile: "Bu bulgu bu arada değiştirildi. Sayfayı yenile.",
     fuelMonthOpenFirst: "Önce ayı yeniden aç – kapatılmış",
     fuelMenuFiles: "Dosyalar ve geri alma",
@@ -31881,6 +31886,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelListReopenedEarlier: "Wcześniej otwarte ponownie:",
     findingChangedMeanwhile: "To ustalenie zostało w międzyczasie zmienione. Odśwież stronę.",
     fuelMonthOpenFirst: "Najpierw otwórz miesiąc – jest zamknięty",
     fuelMenuFiles: "Pliki i wycofanie",

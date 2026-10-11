@@ -1,7 +1,7 @@
 // Строки списка месяцев аудита (спек § 4.2): название, статус словами, подстрока и кнопка
 // «Продолжить» там, где от человека ждут действия. Вся строка — ссылка на экран месяца.
 import Link from "next/link";
-import { formatDate } from "@/lib/i18n/datetime";
+import { dateIn, formatDate, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { MonthView } from "@/lib/fuel-audit/month-server";
 import type { MonthStatusKind } from "@/lib/fuel-audit/month";
@@ -9,6 +9,12 @@ import { monthTitle, needsAction, reopenReasonText, statusLabelKey } from "@/lib
 
 /** Календарная дата «ГГГГ-ММ-ДД» — полдень UTC, чтобы пояс не сдвинул день. */
 const day = (iso: string, locale: Locale) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
+
+/** «12.09» — день и месяц события в поясе фирмы. */
+const shortDay = (iso: string, tz: string, locale: Locale) =>
+  new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(
+    new Date(`${dateIn(iso, tz)}T12:00:00Z`),
+  );
 
 /** Подстрока строки: что осталось, до какого числа возражение, кто проверил. */
 export function monthSubline(v: MonthView, locale: Locale, tz: string, today: string): string {
@@ -36,7 +42,11 @@ export function monthSubline(v: MonthView, locale: Locale, tz: string, today: st
       break;
     case "reopened":
       if (left > 0) parts.push(tFormat(locale, "fuelSubLeft", { n: String(left) }));
-      parts.push(reopenReasonText(locale, v.reopenEvent));
+      parts.push(
+        v.reopenEvent
+          ? `${reopenReasonText(locale, v.reopenEvent)} ${shortDay(v.reopenEvent.created_at, tz, locale)}`
+          : reopenReasonText(locale, null),
+      );
       break;
     case "closed": {
       const when = v.closedAt ? formatDate(v.closedAt, tz, locale) : "";

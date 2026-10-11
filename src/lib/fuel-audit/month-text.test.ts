@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reopenReasonText, sortMonths, statusLabelKey, monthTitle } from "./month-text";
+import { reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthTitle } from "./month-text";
 import { t } from "@/lib/i18n/messages";
 import type { MonthStatusKind } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -45,5 +45,24 @@ describe("слова", () => {
   });
   it("название месяца с годом", () => {
     expect(monthTitle("ru", "2026-09").toLowerCase()).toContain("сентябрь");
+  });
+});
+
+describe("reopenedBefore", () => {
+  const e = (month: string, kind: "closed" | "reopened", at: string) => ev({ month: `${month}-01`, kind, created_at: at });
+  it("берёт месяцы старше границы, где последнее событие — «открыт снова», новые выше", () => {
+    const events = [
+      e("2026-01", "closed", "2026-02-05T10:00:00Z"), e("2026-01", "reopened", "2026-04-01T10:00:00Z"),
+      e("2026-03", "closed", "2026-04-05T10:00:00Z"), e("2026-03", "reopened", "2026-06-01T10:00:00Z"),
+      e("2026-02", "closed", "2026-03-05T10:00:00Z"), // закрыт и не открывали
+      e("2026-04", "closed", "2026-05-05T10:00:00Z"), e("2026-04", "reopened", "2026-06-02T10:00:00Z"),
+      e("2026-05", "closed", "2026-06-05T10:00:00Z"), e("2026-05", "reopened", "2026-07-01T10:00:00Z"), // не старше границы
+      e("2026-06", "closed", "2026-07-05T10:00:00Z"), e("2026-06", "reopened", "2026-07-06T10:00:00Z"), e("2026-06", "closed", "2026-07-07T10:00:00Z"), // закрыт заново
+    ];
+    expect(reopenedBefore(events, "2026-05")).toEqual(["2026-04", "2026-03", "2026-01"]);
+    expect(reopenedBefore(events, "2026-05", "2026-03")).toEqual(["2026-04", "2026-03"]);
+  });
+  it("пусто, когда событий нет", () => {
+    expect(reopenedBefore([], "2026-05")).toEqual([]);
   });
 });

@@ -1,8 +1,8 @@
 // src/lib/fuel-audit/month-text.ts — слова списка месяцев аудита топлива (спек § 3.4, § 4.2).
 // Чистые функции: статус и причина превращаются в ключи и текст локали, порядок строк — тут же.
-import { monthLabel } from "@/components/fuel-audit/month-picker";
+import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import type { MonthKey, MonthStatusKind } from "./month";
+import { activeMarks, type MonthKey, type MonthStatusKind } from "./month";
 import type { MonthView } from "./month-server";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
@@ -22,9 +22,39 @@ export function statusLabelKey(kind: MonthStatusKind): string {
   return STATUS_KEY[kind];
 }
 
+/** «September 2026» на языке человека; полдень UTC — чтобы пояс не сдвинул месяц. */
+export function monthLabel(month: MonthKey, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-15T12:00:00Z`),
+  );
+}
+
 /** «Сентябрь 2026» — тот же формат, что у переключателя месяца в «Заправках». */
 export function monthTitle(locale: Locale, month: MonthKey): string {
   return monthLabel(month, locale);
+}
+
+/**
+ * Месяцы старше `olderThan` (и не раньше `from`, если задан), где последнее из closed/reopened —
+ * `reopened`: закрывали, потом открыли снова, и месяц ждёт работы. От новых к старым.
+ * Лёгкая замена загрузчику для месяцев за окном списка: счётчика «осталось N» тут нет.
+ */
+export function reopenedBefore(
+  events: readonly FuelAuditMonthEvent[],
+  olderThan: MonthKey,
+  from: MonthKey | null = null,
+): MonthKey[] {
+  const byMonth = new Map<MonthKey, FuelAuditMonthEvent[]>();
+  for (const e of events) {
+    const m = e.month.slice(0, 7);
+    if (m >= olderThan || (from && m < from)) continue;
+    byMonth.set(m, [...(byMonth.get(m) ?? []), e]);
+  }
+  return [...byMonth.entries()]
+    .filter(([, evs]) => activeMarks(evs).lastCloseOrReopen?.kind === "reopened")
+    .map(([m]) => m)
+    .sort()
+    .reverse();
 }
 
 /** Статусы, в которых от человека ждут действия: у строки кнопка «Продолжить». */

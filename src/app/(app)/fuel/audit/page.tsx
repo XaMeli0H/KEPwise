@@ -13,10 +13,11 @@ import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import type { FuelAuditMonthEvent } from "@/types/database";
 import { isSetupNoTank, monthRange, type MonthKey } from "@/lib/fuel-audit/month";
 import { isMonthKey } from "@/lib/fuel-audit/month-assemble";
 import { auditStartMonth, firstFuelMonth, loadMonthViews } from "@/lib/fuel-audit/month-server";
-import { monthTitle, sortMonths } from "@/lib/fuel-audit/month-text";
+import { monthTitle, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-text";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
@@ -38,12 +39,14 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
   const canEdit = canEditModule(session, "fuel");
   const canOpenFleet = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance");
   const sp = await searchParams;
-  const before = isMonthKey(sp.before) ? sp.before : null;
+  // Дальше текущего месяца список не уходит: будущий `before` сводится к «завтрашнему» окну.
+  const currentMonth = today.slice(0, 7);
+  const before = isMonthKey(sp.before) ? (sp.before > currentMonth ? shiftMonth(currentMonth, 1) : sp.before) : null;
 
   // Одна волна: три запроса друг от друга не зависят. Открытые находки читаем под зрителем
   // (RLS), по голове компании: из них — «не указан бак» и месяцы фирмы без выписок.
   const supabase = await createClient();
-  const [first, start, findings] = await Promise.all([
+  const [first, start, findings, events] = await Promise.all([
     firstFuelMonth(orgId),
     auditStartMonth(orgId),
     readAll<OpenFinding>((from, to) =>
@@ -57,7 +60,21 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
         .range(from, to)
         .overrideTypes<OpenFinding[], { merge: false }>(),
     ),
+    // События закрытия и открытия — лёгкая выборка (единицы в месяц): по ним ищем старые
+    // месяцы, открытые снова, без тяжёлого загрузчика.
+    readAll<FuelAuditMonthEvent>((from, to) =>
+      supabase
+        .from("fuel_audit_month_events")
+        .select("id, organization_id, month, kind, half, vehicle_id, reason_code, reason, details, actor_id, created_at")
+        .eq("organization_id", fuelOrgId(session))
+        .in("kind", ["closed", "reopened"])
+        .order("created_at")
+        .order("id")
+        .range(from, to)
+        .overrideTypes<FuelAuditMonthEvent[], { merge: false }>(),
+    ),
   ]);
+  if (events.error) throw new Error(`fuel audit list events: ${events.error.message}`);
   if (findings.error) throw new Error(`fuel audit list findings: ${findings.error.message}`);
 
   // «Не хватает данных»: машины, у которых не указан бак (расход не посчитать).
@@ -84,6 +101,10 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
     more = all.length > WINDOW ? window[window.length - 1] : null;
     if (more === null && start && first < start) preStart = monthRange(first, shiftMonth(start, -1));
   }
+
+  // Месяцы старше окна, открытые снова: окно их не показывает, а сделать там надо раньше всего.
+  const oldest = window.length ? window[window.length - 1] : null;
+  const reopenedOld = oldest && !noStatements ? reopenedBefore(events.data, oldest, start) : [];
 
   const views = sortMonths(window.length ? await loadMonthViews(orgId, tz, window) : []);
 
@@ -127,6 +148,20 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           )}
           {views.length > 0 && <p className="pt-1 text-muted-foreground">{t(locale, "fuelListEmptyFindings")}</p>}
         </div>
+      )}
+
+      {reopenedOld.length > 0 && (
+        <p className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm">
+          <span className="font-medium">{t(locale, "fuelListReopenedEarlier")}</span>{" "}
+          {reopenedOld.map((m, i) => (
+            <span key={m}>
+              {i > 0 && ", "}
+              <Link href={`/fuel/audit/${m}`} prefetch={false} className="font-medium capitalize text-accent underline underline-offset-2">
+                {monthTitle(locale, m)}
+              </Link>
+            </span>
+          ))}
+        </p>
       )}
 
       {views.length > 0 && <MonthList views={views} locale={locale} tz={tz} today={today} />}
