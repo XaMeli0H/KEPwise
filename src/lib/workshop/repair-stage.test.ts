@@ -24,8 +24,8 @@ describe("repairActions", () => {
   const none = { maintenanceEdit: false };
   const mk = (
     status: RepairStage,
-    o: Partial<{ kind: "repair" | "recorded"; liveParts: number; isMine: boolean }> = {},
-  ) => ({ status, kind: "repair" as const, liveParts: 0, isMine: false, ...o });
+    o: Partial<{ kind: "repair" | "recorded"; liveParts: number; stockPartsEver: number; isMine: boolean }> = {},
+  ) => ({ status, kind: "repair" as const, liveParts: 0, stockPartsEver: 0, isMine: false, ...o });
 
   it("master: new repair can advance, cancel and be deleted", () => {
     const a = repairActions(mk("new"), rights);
@@ -41,6 +41,20 @@ describe("repairActions", () => {
     expect(repairActions(mk("new", { isMine: true, liveParts: 1 }), none).delete).toBe(false);
     expect(repairActions(mk("new", { liveParts: 2 }), rights).delete).toBe(false);
   });
+  it("delete is false once a stock part was ever written off, even if removed", () => {
+    expect(repairActions(mk("new", { stockPartsEver: 1 }), rights).delete).toBe(false);
+    expect(repairActions(mk("new", { isMine: true, stockPartsEver: 1 }), none).delete).toBe(false);
+    expect(repairActions(mk("done", { kind: "recorded", stockPartsEver: 2 }), rights).delete).toBe(false);
+  });
+  it("recorded done can be cancelled by the master, a plain done cannot", () => {
+    expect(repairActions(mk("done", { kind: "recorded" }), rights).cancel).toBe(true);
+    expect(repairActions(mk("done", { kind: "recorded" }), none).cancel).toBe(false);
+    expect(repairActions(mk("done"), rights).cancel).toBe(false);
+  });
+  it("a cancelled recorded work cannot be restored", () => {
+    expect(repairActions(mk("cancelled", { kind: "recorded" }), rights).restore).toBe(false);
+    expect(repairActions(mk("cancelled"), rights).restore).toBe(true);
+  });
   it("stranger without the right cannot delete someone else's repair", () => {
     expect(repairActions(mk("new"), none).delete).toBe(false);
   });
@@ -54,7 +68,7 @@ describe("repairActions", () => {
   });
   it("recorded done: no step back, can be deleted by the master", () => {
     const a = repairActions(mk("done", { kind: "recorded" }), rights);
-    expect(a).toMatchObject({ stepBack: false, editDone: true, delete: true, cancel: false });
+    expect(a).toMatchObject({ stepBack: false, editDone: true, delete: true, cancel: true });
   });
   it("cancelled: only restore", () => {
     expect(repairActions(mk("cancelled"), rights)).toEqual({

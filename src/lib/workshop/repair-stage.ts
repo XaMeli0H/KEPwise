@@ -31,19 +31,32 @@ export interface RepairActions {
 }
 
 export function repairActions(
-  r: { status: RepairStage; kind: RepairKind; liveParts: number; isMine: boolean },
+  r: {
+    status: RepairStage;
+    kind: RepairKind;
+    /** Живые (не убранные) запчасти. */
+    liveParts: number;
+    /** Складские запчасти, которые когда-либо списывались (в том числе убранные). */
+    stockPartsEver: number;
+    isMine: boolean;
+  },
   rights: { maintenanceEdit: boolean },
 ): RepairActions {
   const m = rights.maintenanceEdit;
   const emptyNew = r.status === "new" && r.liveParts === 0;
+  // Было складское списание — удалять нельзя ни в каком виде: журнал склада ссылается на
+  // запчасть, ремонт отменяют (248).
+  const neverStocked = r.stockPartsEver === 0;
+  const recordedDone = r.kind === "recorded" && r.status === "done";
   return {
     advance: m && nextStage(r.status) !== null,
     stepBack: m && prevStage(r.status, r.kind) !== null,
-    cancel: m && (r.status === "new" || r.status === "in_progress"),
-    restore: m && r.status === "cancelled",
+    cancel: m && (r.status === "new" || r.status === "in_progress" || recordedDone),
+    // Отменённую записанную работу не вернуть: в «Новый» она не была.
+    restore: m && r.status === "cancelled" && r.kind !== "recorded",
     // Исключение из «мастерская — право maintenance»: автор убирает свою пустую
     // заготовку (спек 4.5). Записанную работу удаляет только мастер.
-    delete: (emptyNew && (m || r.isMine)) || (m && r.kind === "recorded" && r.status === "done"),
+    delete: neverStocked && ((emptyNew && (m || r.isMine)) || (m && recordedDone)),
     addParts: m && (r.status === "in_progress" || r.status === "done"),
     editDone: m && r.status === "done",
   };

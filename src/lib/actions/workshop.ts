@@ -1,14 +1,17 @@
 // src/lib/actions/workshop.ts — склад запчастей и оборудование мастерской.
 // Гард: модуль 'maintenance' (мастерская = домен обслуживания, отдельного
-// ключа прав по решению из спеки не заводим). Журналы движений и проверок —
-// append-only: экшенов update/delete для них нет намеренно.
+// ключа прав по решению из спеки не заводим). Склад и оборудование общие на
+// фирму (246): строки лежат на головной организации (company_id), «Все локации»
+// правку не закрывает. Журналы движений и проверок — append-only: экшенов
+// update/delete для них нет намеренно. Расход со склада в ремонт идёт функцией
+// базы `repair_add_stock_part` (repairs.ts); здесь расход — только свободный.
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
-import { assertOwned } from "./ownership";
+import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-server";
+import { planKey } from "@/lib/workshop/service-plan";
+import { ActionError } from "./action-error";
 import { explainDbError } from "./explain-error";
 import type {
   CompatibleModel,
@@ -18,12 +21,6 @@ import type {
   WorkshopMovementKind,
 } from "@/types/database";
 
-async function requireMaintenanceAccess() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "maintenance")) throw refuseEdit(session);
-  return session;
-}
 
 /** Сырой текст Postgres наружу не отдаём: ключ словаря с объяснением, текст — в лог. */
 function dbError(error: { message: string; code?: string }): string {
@@ -31,10 +28,48 @@ function dbError(error: { message: string; code?: string }): string {
   return explainDbError(error);
 }
 
-function cleanModels(models: CompatibleModel[]): CompatibleModel[] {
+/** Модель в форме позиции: марка, модель и необязательные годы выпуска. */
+export type CompatibleModelInput = {
+  make: string;
+  model: string;
+  year_from?: number | null;
+  year_to?: number | null;
+};
+
+function year(value: number | null | undefined): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1950 && value <= 2100 ? value : undefined;
+}
+
+/** Ключи марки и модели — по `planKey`, как в регламенте: «Sprinter 316» и «sprinter» сходятся. */
+function cleanModels(models: CompatibleModelInput[]): CompatibleModel[] {
   return models
-    .map((m) => ({ make: m.make.trim(), model: m.model.trim() }))
-    .filter((m) => m.make && m.model);
+    .map((m) => {
+      const make = m.make.trim();
+      const model = m.model.trim();
+      let from = year(m.year_from);
+      let to = year(m.year_to);
+      if (from !== undefined && to !== undefined && from > to) [from, to] = [to, from];
+      return {
+        make,
+        model,
+        make_key: planKey(make),
+        model_key: planKey(model),
+        ...(from !== undefined ? { year_from: from } : {}),
+        ...(to !== undefined ? { year_to: to } : {}),
+      };
+    })
+    .filter((m) => m.make_key && m.model_key);
+}
+
+/** Позиция или оборудование — этой фирмы? Чужой id не уходит в журнал. */
+async function assertCompany(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  table: "workshop_items" | "workshop_equipment",
+  rowId: string,
+  companyId: string,
+): Promise<void> {
+  const { data } = await supabase.from(table).select("id").eq("id", rowId).eq("company_id", companyId).maybeSingle();
+  if (!data) throw new ActionError("notFound");
 }
 
 // ── Склад: позиции ──────────────────────────────────────────────────────────
@@ -45,21 +80,21 @@ export type StockItemInput = {
   unit: WorkshopItemUnit;
   partNumber?: string;
   minQuantity: number;
-  compatibleModels: CompatibleModel[];
+  compatibleModels: CompatibleModelInput[];
   note?: string;
 };
 
 export async function addStockItem(
   input: StockItemInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const name = input.name.trim();
   if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_items")
     .insert({
-      organization_id: session.organization!.id,
+      company_id: workshopCompanyId(session),
       name,
       category: input.category,
       unit: input.unit,
@@ -79,7 +114,7 @@ export async function updateStockItem(
   id: string,
   input: StockItemInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const name = input.name.trim();
   if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
@@ -95,7 +130,7 @@ export async function updateStockItem(
       note: input.note?.trim() ?? "",
     })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("company_id", workshopCompanyId(session))
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
@@ -106,13 +141,13 @@ export async function updateStockItem(
 
 /** Архив вместо удаления — журнал движений сохраняется (append-only история). */
 export async function archiveStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_items")
     .update({ archived_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("company_id", workshopCompanyId(session))
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
@@ -122,13 +157,13 @@ export async function archiveStockItem(id: string): Promise<{ ok: boolean; error
 }
 
 export async function restoreStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_items")
     .update({ archived_at: null })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("company_id", workshopCompanyId(session))
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
@@ -144,7 +179,8 @@ export type MovementInput = {
   kind: WorkshopMovementKind;
   quantity: number;
   unitPrice?: number | null;
-  vehicleId?: string | null;
+  /** Свободный расход (разлили, потеряли, списали): причина обязательна. В ремонт — `addStockPart`. */
+  reason?: string;
   occurredOn: string;
   note?: string;
 };
@@ -152,20 +188,22 @@ export type MovementInput = {
 export async function addMovement(
   input: MovementInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   if (!(input.quantity > 0)) return { ok: false, error: "errAmountInvalid" };
+  const reason = input.reason?.trim() ?? "";
+  // Расход без записи о работе обязан объяснить, куда ушла запчасть (CHECK 246 держит то же).
+  if (input.kind === "out" && !reason) return { ok: false, error: "wsErrReasonRequired" };
   const supabase = await createClient();
-  const orgId = session.organization!.id;
-  await assertOwned(supabase, "workshop_items", input.itemId, orgId, "notFound");
-  await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
+  const companyId = workshopCompanyId(session);
+  await assertCompany(supabase, "workshop_items", input.itemId, companyId);
   const { error } = await supabase.from("workshop_movements").insert({
-    organization_id: orgId,
+    company_id: companyId,
     item_id: input.itemId,
     kind: input.kind,
     quantity: input.quantity,
     // Цена закупки — атрибут прихода; для расхода игнорируем молча.
     unit_price: input.kind === "in" ? (input.unitPrice ?? null) : null,
-    vehicle_id: input.kind === "out" ? (input.vehicleId ?? null) : null,
+    reason: input.kind === "out" ? reason : "",
     occurred_on: input.occurredOn,
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
@@ -204,12 +242,12 @@ function equipmentRow(input: EquipmentInput) {
 export async function addEquipment(
   input: EquipmentInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_equipment")
-    .insert({ organization_id: session.organization!.id, ...equipmentRow(input) })
+    .insert({ company_id: workshopCompanyId(session), ...equipmentRow(input) })
     .select("id")
     .single();
   if (error) return { ok: false, error: dbError(error) };
@@ -221,14 +259,14 @@ export async function updateEquipment(
   id: string,
   input: EquipmentInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_equipment")
     .update(equipmentRow(input))
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("company_id", workshopCompanyId(session))
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
@@ -241,13 +279,13 @@ export async function setEquipmentStatus(
   id: string,
   status: "active" | "retired",
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_equipment")
     .update({ status })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("company_id", workshopCompanyId(session))
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
@@ -268,12 +306,12 @@ export type EquipmentCheckInput = {
 export async function addEquipmentCheck(
   input: EquipmentCheckInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireMaintenanceAccess();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
-  const orgId = session.organization!.id;
-  await assertOwned(supabase, "workshop_equipment", input.equipmentId, orgId, "notFound");
+  const companyId = workshopCompanyId(session);
+  await assertCompany(supabase, "workshop_equipment", input.equipmentId, companyId);
   const { error } = await supabase.from("workshop_equipment_checks").insert({
-    organization_id: orgId,
+    company_id: companyId,
     equipment_id: input.equipmentId,
     checked_on: input.checkedOn,
     result: input.result,

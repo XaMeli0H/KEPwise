@@ -1,0 +1,419 @@
+// Действия ремонтов (спек 2026-10-11 § 3.4–3.6, § 4.5): право → подписка → функция
+// базы → понятный код. Клиент базы подменён: проверяем, КУДА пошло действие и с
+// чем, а переходы и статус машины решает SQL (миграция 248, свои smoke-секции).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionContext } from "@/types/database";
+
+const HEAD = "11111111-1111-4111-8111-111111111111";
+const DEPOT = "22222222-2222-4222-8222-222222222222";
+const VEHICLE = "33333333-3333-4333-8333-333333333333";
+const REPAIR = "44444444-4444-4444-8444-444444444444";
+const ITEM = "55555555-5555-4555-8555-555555555555";
+const PART = "66666666-6666-4666-8666-666666666666";
+const NEW_ID = "77777777-7777-4777-8777-777777777777";
+
+const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
+const inserts: { table: string; row: Record<string, unknown> }[] = [];
+let rpcResult: { data: unknown; error: { message: string; code?: string } | null } = { data: NEW_ID, error: null };
+let dbTouched = 0;
+
+function fakeDb() {
+  dbTouched++;
+  return {
+    from(table: string) {
+      const b: Record<string, unknown> = {
+        select: () => b,
+        insert: (row: Record<string, unknown>) => {
+          inserts.push({ table, row });
+          return b;
+        },
+        eq: () => b,
+        maybeSingle: async () => ({ data: { id: ITEM }, error: null }),
+        single: async () => ({ data: { id: ITEM }, error: null }),
+      };
+      // `await` без терминала (insert без select) тоже отвечает «записано».
+      (b as { then: unknown }).then = (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null });
+      return b;
+    },
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcs.push({ fn, args });
+      return rpcResult;
+    },
+  };
+}
+
+const recompute = vi.fn(async () => {});
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
+}));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
+vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {}, errorResult: () => "error" }));
+vi.mock("@/lib/fuel-audit/findings-server", () => ({
+  recomputeFindingsQuietly: (...a: unknown[]) => (recompute as (...x: unknown[]) => unknown)(...a),
+  currentAndPreviousHalves: () => ["2026-H2"],
+}));
+
+let session: SessionContext;
+vi.mock("@/lib/auth/session", async (orig) => ({
+  ...(await orig<typeof import("@/lib/auth/session")>()),
+  getSessionContext: async () => session,
+}));
+
+const repairs = await import("./repairs");
+const workshop = await import("./workshop");
+
+function sessionWith(
+  access: Record<string, "view" | "edit">,
+  opts: { accessLevel?: string; all?: boolean } = {},
+): SessionContext {
+  return {
+    userId: "u1",
+    organization: { id: DEPOT, parent_id: HEAD, timezone: "Europe/Berlin", is_demo: false },
+    company: { id: HEAD },
+    membership: { is_owner: false, module_access: access },
+    isPlatformAdmin: false,
+    observerMode: false,
+    supportMode: false,
+    profile: { locale: "de" },
+    billing: { accessLevel: opts.accessLevel ?? "full" },
+    scope: opts.all ? { all: true, eligible: true, orgIds: [HEAD, DEPOT], access: {} } : { all: false, eligible: true },
+  } as unknown as SessionContext;
+}
+
+async function codeOf(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    return (e as { digest?: string }).digest ?? (e as Error).message;
+  }
+  return "ok";
+}
+
+beforeEach(() => {
+  rpcs.length = 0;
+  inserts.length = 0;
+  dbTouched = 0;
+  recompute.mockClear();
+  rpcResult = { data: NEW_ID, error: null };
+  session = sessionWith({ maintenance: "edit" });
+});
+
+const newRepair = { vehicleId: VEHICLE, odometer: 120000, description: " Bremse quietscht ", cause: "breakdown" as const };
+
+describe("права и подписка", () => {
+  it("без права на мастерскую и автопарк — forbidden, база не тронута", async () => {
+    session = sessionWith({ hr: "edit" });
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("forbidden");
+    expect(await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "in_progress" }))).toBe("forbidden");
+    expect(rpcs).toEqual([]);
+    expect(dbTouched).toBe(0);
+  });
+
+  it("право только «смотреть» не пускает", async () => {
+    session = sessionWith({ maintenance: "view", fleet: "view" });
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("forbidden");
+  });
+
+  it("подписка read_only → SubscriptionReadOnlyError, ничего не записано", async () => {
+    session = sessionWith({ maintenance: "edit" }, { accessLevel: "read_only" });
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("subscription_read_only");
+    expect(await codeOf(repairs.cancelRepair({ id: REPAIR, reason: "x" }))).toBe("subscription_read_only");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("createRepair с одним fleet: edit проходит", async () => {
+    session = sessionWith({ fleet: "edit" });
+    expect(await repairs.createRepair(newRepair)).toEqual({ id: NEW_ID });
+    expect(rpcs).toEqual([
+      {
+        fn: "repair_create",
+        args: { p_vehicle: VEHICLE, p_odometer: 120000, p_description: "Bremse quietscht", p_cause: "breakdown" },
+      },
+    ]);
+  });
+
+  it("setRepairStage с одним fleet: edit — отказ", async () => {
+    session = sessionWith({ fleet: "edit" });
+    expect(await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "in_progress" }))).toBe("forbidden");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("deleteRepair доступен автору с одним fleet: edit — решает база", async () => {
+    session = sessionWith({ fleet: "edit" });
+    rpcResult = { data: null, error: null };
+    await repairs.deleteRepair(REPAIR);
+    expect(rpcs).toEqual([{ fn: "repair_delete", args: { p_repair: REPAIR } }]);
+  });
+
+  it("recordDoneWork — только мастерская, fleet не пускает", async () => {
+    session = sessionWith({ fleet: "edit" });
+    expect(
+      await codeOf(
+        repairs.recordDoneWork({
+          vehicleId: VEHICLE,
+          occurredOn: "2026-10-01",
+          odometer: 100,
+          description: "Öl",
+          laborCost: 0,
+          parts: [],
+        }),
+      ),
+    ).toBe("forbidden");
+  });
+
+  it("«Все локации» правку не закрывает — как в инвентаре", async () => {
+    session = sessionWith({ maintenance: "edit" }, { all: true });
+    expect(await repairs.createRepair(newRepair)).toEqual({ id: NEW_ID });
+  });
+});
+
+describe("коды базы", () => {
+  it("repair_odometer_below_current доезжает как ActionError с тем же кодом", async () => {
+    rpcResult = { data: null, error: { message: "repair_odometer_below_current", code: "P0001" } };
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("repair_odometer_below_current");
+  });
+
+  it("repair_has_stock_history и служебные коды согласованности доезжают кодами", async () => {
+    for (const code of ["repair_has_stock_history", "repair_vehicle_org_mismatch", "workshop_head_only"]) {
+      rpcResult = { data: null, error: { message: code, code: "P0001" } };
+      expect(await codeOf(repairs.deleteRepair(REPAIR))).toBe(code);
+    }
+  });
+
+  it("cancelRepair не фильтрует по виду и этапу — это решает база", async () => {
+    rpcResult = { data: null, error: null };
+    await repairs.cancelRepair({ id: REPAIR, reason: "ошибочная запись" });
+    expect(rpcs[0]).toEqual({ fn: "repair_cancel", args: { p_repair: REPAIR, p_reason: "ошибочная запись" } });
+  });
+
+  it("неизвестный отказ базы — объяснение, а не сырой текст", async () => {
+    rpcResult = { data: null, error: { message: 'new row violates row-level security policy', code: "42501" } };
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("errNoRightsHere");
+  });
+
+  it("после отказа базы статус машины не пересчитывается", async () => {
+    rpcResult = { data: null, error: { message: "repair_wrong_stage", code: "P0001" } };
+    await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "done" }));
+    expect(recompute).not.toHaveBeenCalled();
+  });
+});
+
+describe("проверка ввода до базы", () => {
+  it("пустая суть, пробег-мусор, чужая причина", async () => {
+    expect(await codeOf(repairs.createRepair({ ...newRepair, description: "   " }))).toBe("errFieldMissing");
+    expect(await codeOf(repairs.createRepair({ ...newRepair, odometer: -5 }))).toBe("odoBadReading");
+    expect(await codeOf(repairs.createRepair({ ...newRepair, odometer: 1.5 }))).toBe("odoBadReading");
+    expect(await codeOf(repairs.createRepair({ ...newRepair, cause: "x" as never }))).toBe("errValueUnsupported");
+    expect(await codeOf(repairs.createRepair({ ...newRepair, vehicleId: "не-uuid" }))).toBe("not_found");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("отмена без причины — repair_reason_required до базы", async () => {
+    expect(await codeOf(repairs.cancelRepair({ id: REPAIR, reason: "  " }))).toBe("repair_reason_required");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("количество запчасти должно быть больше нуля", async () => {
+    expect(await codeOf(repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 0 }))).toBe("errAmountInvalid");
+    expect(await codeOf(repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: Number.NaN }))).toBe("errAmountInvalid");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("цена запчасти не бывает отрицательной", async () => {
+    expect(await codeOf(repairs.setPartPrice({ id: PART, unitPrice: -1 }))).toBe("errAmountInvalid");
+  });
+});
+
+describe("статус машины и пересчёт находок", () => {
+  it("createRepair, setRepairStage, cancel, restore, delete пересчитывают находки по фирме", async () => {
+    rpcResult = { data: { not_reverted: [] }, error: null };
+    await repairs.setRepairStage({ id: REPAIR, stage: "in_progress" });
+    rpcResult = { data: null, error: null };
+    await repairs.cancelRepair({ id: REPAIR, reason: "ошиблись" });
+    await repairs.restoreRepair(REPAIR);
+    await repairs.deleteRepair(REPAIR);
+    rpcResult = { data: NEW_ID, error: null };
+    await repairs.createRepair(newRepair);
+    expect(recompute).toHaveBeenCalledTimes(5);
+    expect(recompute).toHaveBeenCalledWith(DEPOT, "Europe/Berlin", "repairs: status", { halves: ["2026-H2"] });
+  });
+
+  it("запчасти статус машины не меняют — находки не трогаем", async () => {
+    rpcResult = { data: NEW_ID, error: null };
+    await repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 2 });
+    expect(recompute).not.toHaveBeenCalled();
+  });
+});
+
+describe("setRepairStage", () => {
+  it("шаг вперёд на «Завершён» несёт данные завершения и отдаёт неоткатившиеся пункты", async () => {
+    rpcResult = {
+      data: { not_reverted: [{ item_id: ITEM, title: "Ölwechsel", why: "moved_by_other" }] },
+      error: null,
+    };
+    const r = await repairs.setRepairStage({
+      id: REPAIR,
+      stage: "done",
+      completion: {
+        occurredOn: "2026-10-10",
+        laborCost: 80,
+        isExternal: true,
+        serviceName: " Autohaus ",
+        invoiceNumber: "R-1",
+        underWarranty: false,
+        workWarrantyUntil: "2027-10-10",
+        resetCounter: true,
+        resetItemIds: [ITEM],
+        comment: "",
+        finishedOdometer: 120500,
+      },
+    });
+    expect(r).toEqual({ notReverted: [{ itemId: ITEM, title: "Ölwechsel", why: "moved_by_other" }] });
+    expect(rpcs[0]).toEqual({
+      fn: "repair_set_stage",
+      args: {
+        p_repair: REPAIR,
+        p_stage: "done",
+        p_payload: {
+          occurred_on: "2026-10-10",
+          labor_cost: 80,
+          is_external: true,
+          service_name: "Autohaus",
+          invoice_number: "R-1",
+          under_warranty: false,
+          work_warranty_until: "2027-10-10",
+          reset_counter: true,
+          reset_item_ids: [ITEM],
+          comment: "",
+          finished_odometer: 120500,
+        },
+      },
+    });
+  });
+
+  it("шаг без завершения — пустой payload и пустой список", async () => {
+    rpcResult = { data: null, error: null };
+    expect(await repairs.setRepairStage({ id: REPAIR, stage: "new" })).toEqual({ notReverted: [] });
+    expect(rpcs[0].args).toEqual({ p_repair: REPAIR, p_stage: "new", p_payload: {} });
+  });
+});
+
+describe("запчасти", () => {
+  it("со склада: функция получает ремонт, позицию и количество", async () => {
+    await repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 3.5 });
+    expect(rpcs[0]).toEqual({
+      fn: "repair_add_stock_part",
+      args: { p_repair: REPAIR, p_item: ITEM, p_quantity: 3.5 },
+    });
+  });
+
+  it("разовая покупка, убрать, цена", async () => {
+    await repairs.addOneOffPart({ repairId: REPAIR, name: " Schraube ", quantity: 2, unit: "pcs", unitPrice: 1.5, supplier: " Bauhaus " });
+    expect(rpcs[0]).toEqual({
+      fn: "repair_add_one_off_part",
+      args: { p_repair: REPAIR, p_name: "Schraube", p_quantity: 2, p_unit: "pcs", p_unit_price: 1.5, p_supplier: "Bauhaus" },
+    });
+    rpcResult = { data: null, error: null };
+    await repairs.removeRepairPart(PART);
+    await repairs.setPartPrice({ id: PART, unitPrice: 12 });
+    expect(rpcs[1]).toEqual({ fn: "repair_remove_part", args: { p_part: PART } });
+    expect(rpcs[2]).toEqual({ fn: "repair_set_part_price", args: { p_part: PART, p_unit_price: 12 } });
+  });
+
+  it("repair_part_removed и repair_price_already_known доезжают кодами", async () => {
+    rpcResult = { data: null, error: { message: "repair_part_removed", code: "P0001" } };
+    expect(await codeOf(repairs.removeRepairPart(PART))).toBe("repair_part_removed");
+    rpcResult = { data: null, error: { message: "repair_price_already_known", code: "P0001" } };
+    expect(await codeOf(repairs.setPartPrice({ id: PART, unitPrice: 3 }))).toBe("repair_price_already_known");
+  });
+});
+
+describe("recordDoneWork и updateRepair", () => {
+  it("выполненная работа — payload ключами базы", async () => {
+    const r = await repairs.recordDoneWork({
+      vehicleId: VEHICLE,
+      occurredOn: "2026-10-01",
+      odometer: 99000,
+      description: " Glühbirne ",
+      laborCost: 0,
+      underWarranty: true,
+      resetCounter: false,
+      resetItemIds: [],
+      parts: [
+        { source: "stock", itemId: ITEM, quantity: 1 },
+        { source: "one_off", name: "Lampe", quantity: 1, unitPrice: 4, supplier: "" },
+      ],
+    });
+    expect(r).toEqual({ id: NEW_ID });
+    expect(rpcs[0].fn).toBe("repair_record_done");
+    expect(rpcs[0].args.p_vehicle).toBe(VEHICLE);
+    expect(rpcs[0].args.p_payload).toMatchObject({
+      occurred_on: "2026-10-01",
+      odometer: 99000,
+      description: "Glühbirne",
+      labor_cost: 0,
+      under_warranty: true,
+      reset_counter: false,
+      reset_item_ids: [],
+      parts: [
+        { source: "stock", item_id: ITEM, quantity: 1 },
+        { source: "one_off", name: "Lampe", quantity: 1, unit_price: 4, supplier: "" },
+      ],
+    });
+  });
+
+  it("recordDoneWork не двигает статус машины — находки не пересчитываются", async () => {
+    await repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0, parts: [] });
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it("дата не по формату — до базы", async () => {
+    expect(
+      await codeOf(
+        repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "01.10.2026", odometer: 1, description: "x", laborCost: 0, parts: [] }),
+      ),
+    ).toBe("errDateInvalid");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("updateRepair: только заданные поля, ключами базы", async () => {
+    rpcResult = { data: null, error: null };
+    await repairs.updateRepair({ id: REPAIR, description: " новое ", laborCost: 10, underWarranty: false });
+    expect(rpcs[0]).toEqual({
+      fn: "repair_update",
+      args: { p_repair: REPAIR, p_payload: { description: "новое", labor_cost: 10, under_warranty: false } },
+    });
+  });
+});
+
+describe("addMovement: расход — только свободный, с причиной, без машины", () => {
+  const base = { itemId: ITEM, kind: "out" as const, quantity: 2, occurredOn: "2026-10-01" };
+
+  it("расход без причины — отказ до записи", async () => {
+    expect(await workshop.addMovement({ ...base, reason: "  " })).toEqual({ ok: false, error: "wsErrReasonRequired" });
+    expect(inserts).toEqual([]);
+  });
+
+  it("расход пишется на фирму с причиной, цены и машины в строке нет", async () => {
+    expect(await workshop.addMovement({ ...base, reason: " разлили ", unitPrice: 5 })).toEqual({ ok: true });
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].table).toBe("workshop_movements");
+    expect(inserts[0].row).toMatchObject({ company_id: HEAD, item_id: ITEM, kind: "out", reason: "разлили", unit_price: null });
+    expect(inserts[0].row).not.toHaveProperty("vehicle_id");
+    expect(inserts[0].row).not.toHaveProperty("organization_id");
+  });
+
+  it("приход — как раньше: цена сохраняется, причина не нужна", async () => {
+    expect(await workshop.addMovement({ ...base, kind: "in", unitPrice: 7 })).toEqual({ ok: true });
+    expect(inserts[0].row).toMatchObject({ company_id: HEAD, kind: "in", unit_price: 7, reason: "" });
+  });
+
+  it("право на мастерскую обязательно", async () => {
+    session = sessionWith({ fleet: "edit" });
+    expect(await codeOf(workshop.addMovement({ ...base, reason: "x" }))).toBe("forbidden");
+  });
+});

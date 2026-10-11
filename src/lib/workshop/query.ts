@@ -1,9 +1,11 @@
 // I/O-слой мастерской: чтение склада и оборудования одним заходом на страницу.
-// Объёмы пилота малы (20–30 позиций) — остатки считаем в памяти из журнала.
+// Склад и оборудование общие на фирму (246): всё читается по `company_id` (головная
+// организация), активная локация на выборки не влияет. Объёмы пилота малы
+// (20–30 позиций) — остатки считаем в памяти из журнала.
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { planKey } from "./service-plan";
 import { stockBalance, uvvState, type UvvState } from "./logic";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import type {
@@ -20,42 +22,49 @@ export type StockItemRow = WorkshopItem & {
   lastUnitPrice: number | null;
 };
 
-export type VehicleOption = {
-  id: string;
-  fleet_number: string;
-  plate_number: string;
-  make: string;
-  model: string;
-};
+/** Машина для подбора совместимости: марка, модель, год (по ним же сверяет `itemFitsVehicle`). */
+export type FleetModelSource = { make: string; model: string; year: number | null };
 
-/** Уникальные модели действующего парка — источник галочек совместимости. */
-export function distinctModels(
-  vehicles: { make: string; model: string }[],
-): CompatibleModel[] {
+/** Уникальные модели видимого парка — источник галочек совместимости (с ключами `planKey`). */
+export function distinctModels(vehicles: { make: string; model: string }[]): CompatibleModel[] {
   const seen = new Map<string, CompatibleModel>();
   for (const v of vehicles) {
     const make = v.make.trim();
     const model = v.model.trim();
     if (!make || !model) continue;
-    seen.set(`${make.toLowerCase()}|${model.toLowerCase()}`, { make, model });
+    const make_key = planKey(make);
+    const model_key = planKey(model);
+    if (!make_key || !model_key) continue;
+    seen.set(`${make_key}|${model_key}`, { make, model, make_key, model_key });
   }
-  return [...seen.values()].sort((a, b) =>
-    `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`),
-  );
+  return [...seen.values()].sort((a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`));
 }
 
-export async function getStockOverview(orgId: string): Promise<{
+async function readFleetModels(supabase: Awaited<ReturnType<typeof createClient>>): Promise<FleetModelSource[]> {
+  // Видимый парк (RLS: локации, где человек состоит). Источник галочек — не граница
+  // доступа: чужие модели остаются в списке совместимости, если уже выбраны.
+  const { data } = await readAll((from, to) =>
+    supabase
+      .from("vehicles")
+      .select("id, make, model, year")
+      .eq("is_archived", false)
+      .order("id")
+      .range(from, to),
+  );
+  return (data ?? []) as FleetModelSource[];
+}
+
+export async function getStockOverview(companyId: string): Promise<{
   items: StockItemRow[];
   archivedItems: StockItemRow[];
   models: CompatibleModel[];
-  vehicles: VehicleOption[];
 }> {
   const supabase = await createClient();
-  const [{ data: items }, { data: movements }, { data: vehicles }] = await Promise.all([
+  const [{ data: items }, { data: movements }, fleet] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .order("name"),
     // Журнал движений — растущая таблица: без страниц остаток после тысячной
     // строки считался бы неверно, выглядя целым (M7, 27.09).
@@ -63,17 +72,13 @@ export async function getStockOverview(orgId: string): Promise<{
       supabase
         .from("workshop_movements")
         .select("item_id, kind, quantity, unit_price, occurred_on")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to),
     ),
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
+    readFleetModels(supabase),
   ]);
   const byItem = new Map<string, { kind: "in" | "out"; quantity: number }[]>();
   const lastPrice = new Map<string, number>();
@@ -92,78 +97,106 @@ export async function getStockOverview(orgId: string): Promise<{
     balance: stockBalance(byItem.get(it.id) ?? []),
     lastUnitPrice: lastPrice.get(it.id) ?? null,
   }));
-  const sortedVehicles = ((vehicles ?? []) as VehicleOption[]).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
-  );
   return {
     items: rows.filter((r) => !r.archived_at),
     archivedItems: rows.filter((r) => r.archived_at),
-    models: distinctModels(sortedVehicles),
-    vehicles: sortedVehicles,
+    models: distinctModels(fleet),
   };
 }
 
 export type MovementRow = WorkshopMovement & {
   authorName: string;
+  /** Номер машины, если расход ушёл в ремонт; null — приход или свободный расход. */
   vehicleLabel: string | null;
+  /** Ремонт, в который ушла запчасть (ссылка на запись); null — без ремонта. */
+  repairId: string | null;
 };
 
 export async function getStockItem(
-  orgId: string,
+  companyId: string,
   itemId: string,
 ): Promise<{
   item: WorkshopItem;
   balance: number;
   movements: MovementRow[];
   models: CompatibleModel[];
-  vehicles: VehicleOption[];
 } | null> {
   const supabase = await createClient();
-  const [{ data: item }, { data: movements }, { data: vehicles }] = await Promise.all([
+  const [{ data: item }, { data: movements }, fleet] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .eq("id", itemId)
       .maybeSingle(),
     readAll((from, to) =>
       supabase
         .from("workshop_movements")
         .select("*")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .eq("item_id", itemId)
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id")
         .range(from, to),
     ),
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
+    readFleetModels(supabase),
   ]);
   if (!item) return null;
   const list = (movements ?? []) as WorkshopMovement[];
+
+  // Расход в ремонт: запчасть → ремонт → машина. Номер машины чужого депо отдаёт функция
+  // базы (workshop_repair_vehicles), не таблица `vehicles`.
+  const partIds = [...new Set(list.map((m) => m.repair_part_id).filter((x): x is string => Boolean(x)))];
+  const repairByPart = new Map<string, string>();
+  const vehicleByRepair = new Map<string, string>();
+  const plateByVehicle = new Map<string, string>();
+  if (partIds.length) {
+    const { data: parts } = await readAll((from, to) =>
+      supabase
+        .from("repair_parts")
+        .select("id, repair_id")
+        .eq("company_id", companyId)
+        .eq("item_id", itemId)
+        .order("id")
+        .range(from, to),
+    );
+    for (const p of (parts ?? []) as { id: string; repair_id: string }[]) repairByPart.set(p.id, p.repair_id);
+    const repairIds = [...new Set(repairByPart.values())];
+    for (let i = 0; i < repairIds.length; i += 150) {
+      const { data: repairs } = await readAll((from, to) =>
+        supabase
+          .from("repairs")
+          .select("id, vehicle_id")
+          .eq("company_id", companyId)
+          .in("id", repairIds.slice(i, i + 150))
+          .order("id")
+          .range(from, to),
+      );
+      for (const r of (repairs ?? []) as { id: string; vehicle_id: string }[]) vehicleByRepair.set(r.id, r.vehicle_id);
+    }
+    const { data: vehicles, error } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
+    if (error) console.error("[workshop] repair vehicles:", error.message);
+    for (const v of (vehicles ?? []) as { vehicle_id: string; plate: string }[]) plateByVehicle.set(v.vehicle_id, v.plate);
+  }
+
   const authors = await authorNames(supabase, list.map((m) => m.recorded_by));
-  const vehicleById = new Map((vehicles ?? []).map((v) => [v.id, v as VehicleOption]));
-  const sortedVehicles = ((vehicles ?? []) as VehicleOption[]).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
-  );
   return {
     item: item as WorkshopItem,
     balance: stockBalance(list.map((m) => ({ kind: m.kind, quantity: Number(m.quantity) }))),
     movements: list.map((m) => {
-      const v = m.vehicle_id ? vehicleById.get(m.vehicle_id) : null;
+      const repairId = m.repair_part_id ? (repairByPart.get(m.repair_part_id) ?? null) : null;
+      const vehicleId = repairId ? vehicleByRepair.get(repairId) : undefined;
       return {
         ...m,
         quantity: Number(m.quantity),
         unit_price: m.unit_price == null ? null : Number(m.unit_price),
         authorName: authors.get(m.recorded_by) ?? "",
-        vehicleLabel: v ? `${v.plate_number}` : null,
+        vehicleLabel: vehicleId ? (plateByVehicle.get(vehicleId) ?? null) : null,
+        repairId,
       };
     }),
-    models: distinctModels(sortedVehicles),
-    vehicles: sortedVehicles,
+    models: distinctModels(fleet),
   };
 }
 
@@ -176,14 +209,14 @@ export type EquipmentRow = WorkshopEquipment & {
   checks: (WorkshopEquipmentCheck & { authorName: string })[];
 };
 
-export async function getEquipmentList(orgId: string, tz?: string | null): Promise<EquipmentRow[]> {
+export async function getEquipmentList(companyId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
   const today = todayIn(tz);
   const [{ data: equipment }, { data: checks }] = await Promise.all([
     supabase
       .from("workshop_equipment")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .order("status")
       .order("name"),
     // Журнал проверок растёт годами: страницами, иначе за тысячей строк у части
@@ -192,7 +225,7 @@ export async function getEquipmentList(orgId: string, tz?: string | null): Promi
       supabase
         .from("workshop_equipment_checks")
         .select("*")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .order("checked_on", { ascending: false })
         .order("created_at", { ascending: false })
         .range(from, to),
@@ -227,27 +260,33 @@ export type WarrantyEntry = {
   href: string;
 };
 
-export async function getWarrantyOverview(orgId: string): Promise<{
+export async function getWarrantyOverview(
+  companyId: string,
+  /** Документы машин (гарантия дилера, пакеты) лежат на локации; по умолчанию — головная. */
+  orgId: string = companyId,
+): Promise<{
   works: WarrantyEntry[];
   equipment: WarrantyEntry[];
   /** Гарантия дилера и пакеты обслуживания — документы машин (123). */
   vehicles: WarrantyEntry[];
 }> {
   const supabase = await createClient();
-  const [{ data: repairs }, { data: equipment }, { data: vehicleDocs }] = await Promise.all([
+  const [{ data: repairs }, { data: equipment }, { data: vehicleDocs }, { data: repairVehicles }] = await Promise.all([
     readAll((from, to) =>
       supabase
         .from("repairs")
-        .select("id, description, work_warranty_until, vehicle_id, vehicles(plate_number, make, model)")
-        .eq("organization_id", orgId)
+        .select("id, description, work_warranty_until, vehicle_id")
+        .eq("company_id", companyId)
+        .neq("status", "cancelled")
         .not("work_warranty_until", "is", null)
         .order("work_warranty_until")
+        .order("id")
         .range(from, to),
     ),
     supabase
       .from("workshop_equipment")
       .select("id, name, warranty_until, status")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .eq("status", "active")
       .not("warranty_until", "is", null)
       .order("warranty_until"),
@@ -259,8 +298,11 @@ export async function getWarrantyOverview(orgId: string): Promise<{
         .in("doc_type", ["warranty", "maintenance_package"])
         .not("expires_on", "is", null)
         .order("expires_on")
+        .order("id")
         .range(from, to),
     ),
+    // Номер и модель машины чужого депо — функцией базы, не таблицей vehicles.
+    supabase.rpc("workshop_repair_vehicles", { p_company: companyId }),
   ]);
   type VehicleDocRow = {
     id: string;
@@ -275,15 +317,20 @@ export async function getWarrantyOverview(orgId: string): Promise<{
     description: string;
     work_warranty_until: string;
     vehicle_id: string;
-    vehicles: { plate_number: string; make: string; model: string } | null;
   };
+  const labelByVehicle = new Map(
+    ((repairVehicles ?? []) as { vehicle_id: string; plate: string; make: string; model: string }[]).map((v) => [
+      v.vehicle_id,
+      `${v.plate} · ${v.make} ${v.model}`,
+    ]),
+  );
   return {
     works: ((repairs ?? []) as unknown as RepairRow[]).map((r) => ({
       key: `repair-${r.id}`,
-      title: r.vehicles ? `${r.vehicles.plate_number} · ${r.vehicles.make} ${r.vehicles.model}` : r.description,
+      title: labelByVehicle.get(r.vehicle_id) ?? r.description,
       detail: r.description,
       until: r.work_warranty_until,
-      href: `/fleet/${r.vehicle_id}?tab=repairs`,
+      href: `/workshop/repairs/${r.id}`,
     })),
     vehicles: ((vehicleDocs ?? []) as unknown as VehicleDocRow[])
       .filter((d) => !d.vehicles?.is_archived)

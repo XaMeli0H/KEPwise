@@ -1,277 +1,424 @@
-// src/lib/maintenance/query.ts
-// Server-side reads for the maintenance module. RLS scopes to the org.
+// src/lib/maintenance/query.ts — чтение ремонтов Веркштата (спек 2026-10-11).
+//
+// Ремонты принадлежат машине (organization_id), но видны всей фирме (company_id), поэтому
+// все выборки идут по `company_id` — активная локация на них не влияет. Машины мастер из
+// другого депо не читает напрямую (политика 116 требует членства): номер, марку и локацию
+// отдаёт функция `workshop_repair_vehicles`. Растущие таблицы — только `readAll` с
+// `.order()` и `.range()`.
 import { createClient } from "@/lib/supabase/server";
-import type { ReportDb } from "@/lib/reports/export-db-server";
-import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
+import { readAll } from "@/lib/supabase/paged";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
-import type { Repair, RepairPart } from "@/types/database";
-import type { DateRange } from "@/lib/period";
+import type {
+  Repair,
+  RepairPart,
+  RepairServiceReset,
+  RepairStageEvent,
+  VehicleStatus,
+} from "@/types/database";
+import type { RepairStage } from "@/lib/workshop/repair-stage";
 import { repairTotal } from "./calc";
 
-export type RepairListItem = Repair & {
-  fleetNumber: string;
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/** Сколько id кладём в один `in(...)`: длинный список упирается в длину URL. */
+const ID_CHUNK = 150;
+
+function chunks<T>(list: T[], size = ID_CHUNK): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+/** Машина с ремонтами — ответ `workshop_repair_vehicles`. */
+export type RepairVehicle = {
+  vehicleId: string;
   plateNumber: string;
   make: string;
   model: string;
+  year: number | null;
+  organizationId: string;
+  locationLabel: string;
+  currentOdometer: number;
+  status: VehicleStatus;
+};
+
+type RepairVehicleRow = {
+  vehicle_id: string;
+  plate: string;
+  make: string;
+  model: string;
+  year: number | null;
+  organization_id: string;
+  location_label: string;
+  current_odometer: number;
+  status: VehicleStatus;
+};
+
+/**
+ * Машины фирмы, у которых есть ремонты, — через функцию базы (`workshop_repair_vehicles`):
+ * мастер из депо Süd видит номер и модель машины депо Nord, хотя `vehicles` ему не читается.
+ */
+export async function getRepairVehicles(companyId: string): Promise<RepairVehicle[]> {
+  const supabase = await createClient();
+  return fetchRepairVehicles(supabase, companyId);
+}
+
+async function fetchRepairVehicles(supabase: Supabase, companyId: string): Promise<RepairVehicle[]> {
+  const { data, error } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
+  if (error) {
+    console.error("[workshop] repair vehicles:", error.message);
+    return [];
+  }
+  return ((data ?? []) as RepairVehicleRow[])
+    .map((v) => ({
+      vehicleId: v.vehicle_id,
+      plateNumber: v.plate,
+      make: v.make,
+      model: v.model,
+      year: v.year ?? null,
+      organizationId: v.organization_id,
+      locationLabel: v.location_label,
+      currentOdometer: Number(v.current_odometer),
+      status: v.status,
+    }))
+    .sort((a, b) => compareFleetNumbers(a.plateNumber, b.plateNumber));
+}
+
+export type RepairListItem = Repair & {
+  plateNumber: string;
+  make: string;
+  model: string;
+  year: number | null;
+  locationLabel: string;
+  /** Сумма живых запчастей (без убранных). */
   partsCost: number;
+  /** Живые запчасти: от них зависит, можно ли удалить новый ремонт. */
+  liveParts: number;
+  /** Работа + живые запчасти. */
   total: number;
   authorName: string;
 };
 
-export type VehicleOption = {
-  id: string;
-  fleet_number: string;
-  plate_number: string;
-  make: string;
-  model: string;
-  /** Год выпуска: по нему подбирается пункт регламента своего рестайлинга (143). */
-  year: number | null;
-  warranty_expires_at: string | null;
-  warranty_dealer_name: string | null;
+export type RepairFilters = {
+  stage?: RepairStage;
+  vehicleId?: string;
+  /** Локация машины (organization_id ремонта). */
+  orgId?: string;
+  /** «На гарантии»: работа не оплачивалась (`under_warranty`). */
+  warranty?: boolean;
 };
 
-/** Сколько id ремонтов кладём в один `in(...)`: длинный список упирается в длину URL. */
-const REPAIR_ID_CHUNK = 150;
+type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null };
 
-export async function getRepairs(
-  orgId: string,
-  range?: DateRange | null,
-  db?: ReportDb,
-  /** Только одна машина: карточка авто не должна читать ремонты всей фирмы (M3/M9, 27.09). */
-  vehicleId?: string,
-): Promise<RepairListItem[]> {
-  const supabase = db ?? (await createClient());
+/** Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`. */
+export async function getCompanyRepairs(companyId: string, filters: RepairFilters = {}): Promise<RepairListItem[]> {
+  const supabase = await createClient();
   const { data: repairs } = await readAll((from, to) => {
-    let query = supabase
+    let q = supabase
       .from("repairs")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .order("occurred_on", { ascending: false })
+      .order("recorded_at", { ascending: false })
       .order("id")
       .range(from, to);
-    if (vehicleId) query = query.eq("vehicle_id", vehicleId);
-    if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
-    return query;
+    if (filters.stage) q = q.eq("status", filters.stage);
+    else q = q.neq("status", "cancelled");
+    if (filters.vehicleId) q = q.eq("vehicle_id", filters.vehicleId);
+    if (filters.orgId) q = q.eq("organization_id", filters.orgId);
+    if (filters.warranty) q = q.eq("under_warranty", true);
+    return q;
   });
-  const repairIds = ((repairs ?? []) as { id: string }[]).map((r) => r.id);
-  const chunks: string[][] = [];
-  for (let i = 0; i < repairIds.length; i += REPAIR_ID_CHUNK) chunks.push(repairIds.slice(i, i + REPAIR_ID_CHUNK));
-  // Запчасти и машины — растущие таблицы: страницами, иначе за тысячей строк сумма
-  // запчастей и номер машины молча пропадали бы из списка ремонтов.
-  const [parts, { data: vehicles }] = await Promise.all([
-    vehicleId
-      ? Promise.all(
-          chunks.map((ids) =>
-            readAll((from, to) =>
-              supabase
-                .from("repair_parts")
-                .select("repair_id, cost")
-                .eq("organization_id", orgId)
-                .in("repair_id", ids)
-                .order("id")
-                .range(from, to),
-            ).then((r) => (r.data ?? []) as { repair_id: string; cost: number }[]),
-          ),
-        ).then((all) => all.flat())
-      : readAll((from, to) =>
-          supabase
-            .from("repair_parts")
-            .select("repair_id, cost")
-            .eq("organization_id", orgId)
-            .order("id")
-            .range(from, to),
-        ).then((r) => (r.data ?? []) as { repair_id: string; cost: number }[]),
-    readAll((from, to) => {
-      let q = supabase
-        .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, year")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to);
-      if (vehicleId) q = q.eq("id", vehicleId);
-      return q;
-    }),
+  const list = (repairs ?? []) as Repair[];
+  const ids = list.map((r) => r.id);
+  const filtered = Boolean(filters.stage || filters.vehicleId || filters.orgId || filters.warranty);
+
+  const [parts, vehicles] = await Promise.all([
+    filtered ? readPartsFor(supabase, companyId, ids) : readAllParts(supabase, companyId),
+    fetchRepairVehicles(supabase, companyId),
   ]);
-
-  const vMap = new Map((vehicles ?? []).map((v) => [v.id, v]));
-  const partsByRepair = new Map<string, number>();
-  for (const p of parts ?? []) {
-    partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + Number(p.cost));
+  const byRepair = new Map<string, PartCostRow[]>();
+  for (const p of parts) {
+    const cur = byRepair.get(p.repair_id) ?? [];
+    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price) });
+    byRepair.set(p.repair_id, cur);
   }
-  const authors = await authorNames(supabase, (repairs ?? []).map((r) => r.recorded_by));
+  const vMap = new Map(vehicles.map((v) => [v.vehicleId, v]));
+  const authors = await authorNames(supabase, list.map((r) => r.recorded_by));
 
-  return ((repairs ?? []) as Repair[]).map((r) => {
+  return list.map((r) => {
     const v = vMap.get(r.vehicle_id);
-    const partsCost = partsByRepair.get(r.id) ?? 0;
+    const own = byRepair.get(r.id) ?? [];
+    const labor = Number(r.labor_cost);
+    const total = repairTotal(labor, own);
     return {
       ...r,
-      labor_cost: Number(r.labor_cost),
-      fleetNumber: v?.fleet_number ?? "—",
-      plateNumber: v?.plate_number ?? "",
+      labor_cost: labor,
+      plateNumber: v?.plateNumber ?? "",
       make: v?.make ?? "",
       model: v?.model ?? "",
-      partsCost,
-      total: repairTotal(Number(r.labor_cost), [{ cost: partsCost }]),
+      year: v?.year ?? null,
+      locationLabel: v?.locationLabel ?? "",
+      partsCost: total - labor,
+      liveParts: own.filter((p) => !p.removed_at).length,
+      total,
       authorName: authors.get(r.recorded_by) ?? "",
     };
   });
 }
 
-export async function getRepair(orgId: string, id: string) {
+async function readAllParts(supabase: Supabase, companyId: string): Promise<PartCostRow[]> {
+  const { data } = await readAll((from, to) =>
+    supabase
+      .from("repair_parts")
+      .select("repair_id, quantity, unit_price, removed_at")
+      .eq("company_id", companyId)
+      .order("id")
+      .range(from, to),
+  );
+  return (data ?? []) as PartCostRow[];
+}
+
+async function readPartsFor(supabase: Supabase, companyId: string, repairIds: string[]): Promise<PartCostRow[]> {
+  const pages = await Promise.all(
+    chunks(repairIds).map((ids) =>
+      readAll((from, to) =>
+        supabase
+          .from("repair_parts")
+          .select("repair_id, quantity, unit_price, removed_at")
+          .eq("company_id", companyId)
+          .in("repair_id", ids)
+          .order("id")
+          .range(from, to),
+      ).then((r) => (r.data ?? []) as PartCostRow[]),
+    ),
+  );
+  return pages.flat();
+}
+
+export type RepairPartRow = RepairPart & { lineTotal: number };
+
+export type RepairResetRow = RepairServiceReset & { itemTitle: string };
+
+export type RepairEventRow = RepairStageEvent & { actorName: string };
+
+export type RepairDetail = {
+  repair: Repair & { authorName: string };
+  parts: RepairPartRow[];
+  events: RepairEventRow[];
+  /** Пункты регламента, которые закрыл ремонт (откатанные — с `reverted_at`). */
+  resets: RepairResetRow[];
+  vehicle: RepairVehicle | null;
+  partsCost: number;
+  total: number;
+};
+
+/** Ремонт целиком: запчасти, журнал этапов, сброшенные пункты регламента, машина. */
+export async function getRepair(companyId: string, repairId: string): Promise<RepairDetail | null> {
   const supabase = await createClient();
   const { data: repair } = await supabase
     .from("repairs")
     .select("*")
-    .eq("organization_id", orgId)
-    .eq("id", id)
+    .eq("company_id", companyId)
+    .eq("id", repairId)
     .maybeSingle();
   if (!repair) return null;
-  const { data: parts } = await supabase
-    .from("repair_parts")
-    .select("*")
-    .eq("repair_id", id)
-    .order("created_at", { ascending: true });
-  // Марка, модель и год — чтобы форма правки предложила пункт регламента своей
-  // модели (143): без них селекта не было, и ремонту с «машина сломалась» пункт
-  // не привязать никогда.
-  const [{ data: vehicleRow }, { data: serviceItem }] = await Promise.all([
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model, year")
-      .eq("id", repair.vehicle_id)
-      .maybeSingle(),
-    repair.service_item_id
-      ? supabase
-          .from("service_plan_items")
-          .select("id, title, archived_at")
-          .eq("id", repair.service_item_id)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+
+  const [parts, events, resets, vehicles] = await Promise.all([
+    readAll((from, to) =>
+      supabase
+        .from("repair_parts")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("repair_id", repairId)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("repair_stage_events")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("repair_id", repairId)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("repair_service_resets")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("repair_id", repairId)
+        .order("applied_at")
+        .order("id")
+        .range(from, to),
+    ),
+    fetchRepairVehicles(supabase, companyId),
   ]);
-  // Гарантия дилера — документ типа warranty (123), не поле машины.
-  const vehicle = vehicleRow ? { ...vehicleRow, ...(await warrantyByVehicle(supabase, [vehicleRow.id])).get(vehicleRow.id) } : null;
-  const partList = (parts ?? []) as RepairPart[];
-  const authors = await authorNames(supabase, [repair.recorded_by]);
+
+  const resetList = (resets.data ?? []) as RepairServiceReset[];
+  const itemTitles = new Map<string, string>();
+  const itemIds = [...new Set(resetList.map((r) => r.item_id))];
+  if (itemIds.length) {
+    const { data: items } = await supabase.from("service_plan_items").select("id, title").in("id", itemIds).limit(500);
+    for (const i of items ?? []) itemTitles.set(i.id as string, (i.title as string) ?? "");
+  }
+  const eventList = (events.data ?? []) as RepairStageEvent[];
+  const authors = await authorNames(supabase, [
+    (repair as Repair).recorded_by,
+    ...eventList.map((e) => e.actor_id),
+    ...((parts.data ?? []) as RepairPart[]).map((p) => p.created_by),
+  ]);
+
+  const partRows = ((parts.data ?? []) as RepairPart[]).map((p) => ({
+    ...p,
+    quantity: Number(p.quantity),
+    unit_price: Number(p.unit_price),
+    lineTotal: Number(p.quantity) * Number(p.unit_price),
+  }));
+  const labor = Number((repair as Repair).labor_cost);
+  const total = repairTotal(labor, partRows);
   return {
     repair: {
-      ...repair,
-      labor_cost: Number(repair.labor_cost),
-      authorName: authors.get(repair.recorded_by) ?? "",
-    } as Repair & { authorName: string },
-    parts: partList.map((p) => ({ ...p, cost: Number(p.cost) })),
-    vehicle,
-    /** Пункт регламента ремонта (может быть в архиве); null — не привязан или не виден. */
-    serviceItem: (serviceItem as { id: string; title: string; archived_at: string | null } | null) ?? null,
-    total: repairTotal(
-      Number(repair.labor_cost),
-      partList.map((p) => ({ cost: Number(p.cost) })),
-    ),
+      ...(repair as Repair),
+      labor_cost: labor,
+      authorName: authors.get((repair as Repair).recorded_by) ?? "",
+    },
+    parts: partRows,
+    events: eventList.map((e) => ({ ...e, actorName: authors.get(e.actor_id) ?? "" })),
+    resets: resetList.map((r) => ({ ...r, itemTitle: itemTitles.get(r.item_id) ?? "" })),
+    vehicle: vehicles.find((v) => v.vehicleId === (repair as Repair).vehicle_id) ?? null,
+    partsCost: total - labor,
+    total,
   };
 }
 
-/**
- * Гарантия дилера по машинам из документов типа `warranty` (123): самая
- * поздняя дата и её дилер. Пустая карта — гарантии нет.
- */
-async function warrantyByVehicle(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  vehicleIds: string[],
-): Promise<Map<string, { warranty_expires_at: string | null; warranty_dealer_name: string | null }>> {
-  const map = new Map<string, { warranty_expires_at: string | null; warranty_dealer_name: string | null }>();
-  if (!vehicleIds.length) return map;
-  const { data } = await supabase
-    .from("vehicle_documents")
-    .select("vehicle_id, provider, expires_on")
-    .eq("doc_type", "warranty")
-    .in("vehicle_id", vehicleIds)
-    .order("expires_on", { ascending: false, nullsFirst: false })
-    .limit(1000);
-  for (const d of data ?? []) {
-    const id = d.vehicle_id as string;
-    if (map.has(id)) continue;
-    map.set(id, {
-      warranty_expires_at: (d.expires_on as string | null) ?? null,
-      warranty_dealer_name: (d.provider as string | null) ?? null,
-    });
-  }
-  return map;
-}
+// ── Карточка машины ──────────────────────────────────────────────────────────
 
-export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOption[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, year")
-    .eq("organization_id", orgId)
-    .eq("is_archived", false)
-    .order("fleet_number");
-  const rows = (data ?? []) as Omit<VehicleOption, "warranty_expires_at" | "warranty_dealer_name">[];
-  const warranty = await warrantyByVehicle(supabase, rows.map((v) => v.id));
-  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
-  return rows
-    .map((v) => ({ ...v, ...(warranty.get(v.id) ?? { warranty_expires_at: null, warranty_dealer_name: null }) }))
-    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
-}
-
-export async function getMaintenanceReport(orgId: string) {
-  return getRepairs(orgId);
-}
-
-export type VehicleRepairSummary = {
-  vehicleId: string;
-  fleetNumber: string;
-  plateNumber: string;
-  make: string;
-  model: string;
-  count: number;
-  openCount: number;
-  total: number;
-  lastOccurredOn: string | null;
+export type VehicleOpenRepair = {
+  id: string;
+  description: string;
+  status: RepairStage;
+  createdByName: string;
+  recordedAt: string;
+  isMine: boolean;
+  canDelete: boolean;
 };
 
-/** Сводка по каждой активной машине для главной /maintenance (как список топлива). */
-export async function getRepairOverview(orgId: string): Promise<VehicleRepairSummary[]> {
-  const [vehicles, repairs] = await Promise.all([
-    getMaintenanceVehicles(orgId),
-    getRepairs(orgId),
-  ]);
-  const byVehicle = new Map<string, RepairListItem[]>();
-  for (const r of repairs) {
-    const list = byVehicle.get(r.vehicle_id) ?? [];
-    list.push(r);
-    byVehicle.set(r.vehicle_id, list);
+/**
+ * Открытые ремонты машины для блока «Открытый ремонт» (видят `fleet` и `maintenance`).
+ * Через функцию базы: человек с одним «Автопарком» таблицу `repairs` не читает.
+ */
+export async function getVehicleOpenRepairs(vehicleId: string): Promise<VehicleOpenRepair[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("vehicle_open_repairs", { p_vehicle: vehicleId });
+  if (error) {
+    console.error("[workshop] vehicle open repairs:", error.message);
+    return [];
   }
-  return vehicles.map((v) => {
-    const list = byVehicle.get(v.id) ?? []; // уже отсортированы по дате (desc)
-    return {
-      vehicleId: v.id,
-      fleetNumber: v.fleet_number,
-      plateNumber: v.plate_number,
-      make: v.make,
-      model: v.model,
-      count: list.length,
-      openCount: list.filter((r) => r.status === "open").length,
-      total: list.reduce((s, r) => s + r.total, 0),
-      lastOccurredOn: list[0]?.occurred_on ?? null,
-    };
-  });
+  return ((data ?? []) as {
+    id: string;
+    description: string;
+    status: RepairStage;
+    created_by_name: string | null;
+    recorded_at: string;
+    is_mine: boolean;
+    can_delete: boolean;
+  }[]).map((r) => ({
+    id: r.id,
+    description: r.description,
+    status: r.status,
+    createdByName: r.created_by_name ?? "",
+    recordedAt: r.recorded_at,
+    isMine: r.is_mine,
+    canDelete: r.can_delete,
+  }));
 }
 
-/** Ремонты одной машины (+ её данные) — для страницы машины с вкладками. */
-export async function getVehicleRepairs(
-  orgId: string,
-  vehicleId: string,
-  range?: DateRange | null,
-) {
+export type VehicleRepairHistoryRow = {
+  id: string;
+  occurredOn: string;
+  description: string;
+  status: RepairStage;
+  kind: "repair" | "recorded";
+};
+
+/** Строки «ремонт» в истории машины: дата, суть, этап (видят все с историей машины). */
+export async function getVehicleRepairHistory(vehicleId: string): Promise<VehicleRepairHistoryRow[]> {
   const supabase = await createClient();
-  const { data: vehicle } = await supabase
-    .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, year")
-    .eq("id", vehicleId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (!vehicle) return null;
-  const rows = await getRepairs(orgId, range, undefined, vehicleId);
-  return { vehicle, rows };
+  const { data, error } = await supabase.rpc("vehicle_repair_history", { p_vehicle: vehicleId });
+  if (error) {
+    console.error("[workshop] vehicle repair history:", error.message);
+    return [];
+  }
+  return ((data ?? []) as {
+    id: string;
+    occurred_on: string;
+    description: string;
+    status: RepairStage;
+    kind: "repair" | "recorded";
+  }[]).map((r) => ({
+    id: r.id,
+    occurredOn: r.occurred_on,
+    description: r.description,
+    status: r.status,
+    kind: r.kind,
+  }));
+}
+
+export type VehicleRepairStats = {
+  year: number;
+  /** Ремонтов за год по дате работы (без отменённых). */
+  count: number;
+  /** Сумма расходов за год: работа + живые запчасти. */
+  total: number;
+  /** Разрез по месяцам: индекс 0 — январь. */
+  months: { count: number; total: number }[];
+  /** Годы, в которых у машины есть ремонты, — для переключателя года. */
+  years: number[];
+};
+
+/** Статистика расходов по машине за год (переехала из карточки машины в список ремонтов). */
+export async function getVehicleRepairStats(
+  companyId: string,
+  vehicleId: string,
+  year: number,
+): Promise<VehicleRepairStats> {
+  const supabase = await createClient();
+  const { data: repairs } = await readAll((from, to) =>
+    supabase
+      .from("repairs")
+      .select("id, occurred_on, labor_cost")
+      .eq("company_id", companyId)
+      .eq("vehicle_id", vehicleId)
+      .neq("status", "cancelled")
+      .order("occurred_on", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  const list = (repairs ?? []) as { id: string; occurred_on: string; labor_cost: number }[];
+  const years = [...new Set(list.map((r) => Number(r.occurred_on.slice(0, 4))))].sort((a, b) => b - a);
+  const inYear = list.filter((r) => r.occurred_on.startsWith(`${year}-`));
+  const parts = await readPartsFor(supabase, companyId, inYear.map((r) => r.id));
+  const byRepair = new Map<string, PartCostRow[]>();
+  for (const p of parts) {
+    const cur = byRepair.get(p.repair_id) ?? [];
+    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price) });
+    byRepair.set(p.repair_id, cur);
+  }
+  const months = Array.from({ length: 12 }, () => ({ count: 0, total: 0 }));
+  let total = 0;
+  for (const r of inYear) {
+    const sum = repairTotal(Number(r.labor_cost), byRepair.get(r.id) ?? []);
+    const m = months[Number(r.occurred_on.slice(5, 7)) - 1];
+    if (m) {
+      m.count += 1;
+      m.total += sum;
+    }
+    total += sum;
+  }
+  return { year, count: inYear.length, total, months, years };
 }

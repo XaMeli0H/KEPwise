@@ -107,6 +107,22 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "invLblErrTapeNoQr",
   // «Все локации» (07.10): общий режим — только чтение; правка — в одной локации.
   "allLocPickToEdit",
+  // Ремонты Веркштата (248): отказы функций repair_* — каждый со своей причиной.
+  "repairErrNoAccess",
+  "repairErrVehicleArchived",
+  "repairErrOdometerBelow",
+  "repairErrWrongStage",
+  "repairErrReasonRequired",
+  "repairErrNotEmpty",
+  "repairErrNotAuthor",
+  "repairErrCrossCompany",
+  "repairErrPartRemoved",
+  "repairErrPriceKnown",
+  "repairErrRecordedNoStepBack",
+  // Свободный расход со склада без причины.
+  "wsErrReasonRequired",
+  "repairErrHasStockHistory",
+  "repairErrInternal",
   "error",
 ]);
 
@@ -301,6 +317,23 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   already_complete: "errAlreadyComplete",
   telemRateLimit: "telemRateLimitMsg",
   failed: "error",
+  // Ремонты Веркштата (248): функции базы кидают код, действие отдаёт его как есть.
+  repair_no_access: "repairErrNoAccess",
+  repair_vehicle_archived: "repairErrVehicleArchived",
+  repair_odometer_below_current: "repairErrOdometerBelow",
+  repair_wrong_stage: "repairErrWrongStage",
+  repair_reason_required: "repairErrReasonRequired",
+  repair_not_empty: "repairErrNotEmpty",
+  repair_not_author: "repairErrNotAuthor",
+  repair_cross_company: "repairErrCrossCompany",
+  repair_part_removed: "repairErrPartRemoved",
+  repair_price_already_known: "repairErrPriceKnown",
+  repair_recorded_no_step_back: "repairErrRecordedNoStepBack",
+  repair_has_stock_history: "repairErrHasStockHistory",
+  repair_vehicle_org_mismatch: "repairErrInternal",
+  workshop_part_other_company: "repairErrInternal",
+  workshop_part_item_mismatch: "repairErrInternal",
+  workshop_head_only: "repairErrInternal",
 };
 
 /**
