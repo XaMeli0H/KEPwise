@@ -161,10 +161,18 @@ async function ensureUser(
  *                      неизвестна»; разовая покупка) и «Новый» (машина «В ремонте»);
  *   • Sprinter №2    — «Завершён»: работа, гарантия на работу, итоговый пробег выше
  *                      стартового, «Общее ТО» и пункт «Ölwechsel» сброшены;
- *   • Crafter        — «Отменён» с причиной;
+ *   • Crafter        — «Отменён» с причиной; и «выполненная работа» ПО ГАРАНТИИ
+ *                      (under_warranty, работа 0 €) с действующей гарантией на работу;
  *   • Ducato         — «выполненная работа» задним числом, пробег ниже нынешнего
- *                      (модель без пунктов регламента — сбросов нет);
+ *                      (модель без пунктов регламента — сбросов нет); и ещё одна, старая,
+ *                      у которой гарантия на работу уже ИСТЕКЛА (момент «через время»);
+ *   • первая машина «Depot Süd» (S-01…) — «выполненная работа» на машине ВТОРОЙ
+ *                      локации: мастерская одна на фирму, ремонт виден под любой локацией,
+ *                      а `repairs.organization_id` — организация самой машины. Депо нет
+ *                      (или в нём нет машин) — сценарий пропускается с сообщением;
  *   • Master и вся голова парка (B-01…B-15) — без единого ремонта.
+ * Три последних сценария — «выполненная работа»: статус машины она не трогает, склад
+ * не задевает (запчастей со склада в них нет), поэтому остатки и статусы прежние.
  * Статус машин ведёт сама база: руками его здесь не трогаем и не перезаписываем.
  *
  * ПОВТОР. Каждый сценарий опознаётся по точному тексту `description` (маркер) среди
@@ -356,6 +364,97 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
         }),
       });
       created.push("recorded work");
+    }
+
+    // Пробег «задним числом»: ниже нынешнего и не ниже нуля — точка в журнал не идёт.
+    const odometerBack = async (vehicleId: string, km: number) => Math.max(0, (await odometerOf(vehicleId)) - km);
+
+    // 6. «По гарантии» + действующая гарантия на работу: обе отметки сразу в списке и в
+    //    карточке, фильтр «на гарантии» не пуст. Работа не оплачивалась — 0 €.
+    const M_WARRANTY = "Lichtmaschine getauscht (Garantiefall)";
+    if (await needed(M_WARRANTY, "done")) {
+      const crafter = needVan("Crafter");
+      await call<string>("repair_record_done", {
+        p_vehicle: crafter,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -20),
+          odometer: await odometerBack(crafter, 900),
+          description: M_WARRANTY,
+          labor_cost: 0,
+          is_external: true,
+          service_name: "Volkswagen Zentrum Berlin",
+          invoice_number: "GA-2026-0312",
+          under_warranty: true,
+          work_warranty_until: addDaysIso(today, 345),
+          comment: "Herstellergarantie, keine Kosten",
+        }),
+      });
+      created.push("under warranty + valid work warranty");
+    }
+
+    // 7. Гарантия на работу ИСТЕКЛА: работа больше года назад, гарантия была на год.
+    //    Экран обязан сказать «истекла», а не «на гарантии до …»; в фильтр она не попадает.
+    const M_EXPIRED = "Stoßdämpfer hinten erneuert";
+    if (await needed(M_EXPIRED, "done")) {
+      const ducato = needVan("Ducato");
+      await call<string>("repair_record_done", {
+        p_vehicle: ducato,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -400),
+          odometer: await odometerBack(ducato, 24000),
+          description: M_EXPIRED,
+          labor_cost: 320,
+          is_external: true,
+          service_name: "Werkstatt Berlin-Nord",
+          invoice_number: "RE-2025-0871",
+          under_warranty: false,
+          work_warranty_until: addDaysIso(today, -35),
+          comment: "Nachträglich erfasst, Gewährleistung abgelaufen",
+        }),
+      });
+      created.push("work warranty expired");
+    }
+
+    // 8. Машина второй локации (Depot Süd): ремонт лежит на организации машины, а виден
+    //    всей фирме. Пробег равен текущему — точка в журнал не идёт, статус не меняется.
+    const M_DEPOT = "Winterreifen montiert und ausgewuchtet";
+    if (await needed(M_DEPOT, "done")) {
+      const { data: depot } = await supabase
+        .from("organizations")
+        .select("id")
+        .eq("parent_id", headId)
+        .eq("name", "Depot Süd")
+        .maybeSingle();
+      const { data: depotVans, error: depotErr } = depot
+        ? await supabase
+            .from("vehicles")
+            .select("id")
+            .eq("organization_id", depot.id as string)
+            .eq("is_archived", false)
+            .order("fleet_number")
+            .limit(1)
+        : { data: [], error: null };
+      if (depotErr) throw depotErr;
+      const depotVan = depotVans?.[0]?.id as string | undefined;
+      if (!depotVan) {
+        console.log("Workshop repairs: no vehicle in «Depot Süd» — second-location repair skipped");
+      } else {
+        await call<string>("repair_record_done", {
+          p_vehicle: depotVan,
+          p_payload: recordedPayload({
+            occurred_on: addDaysIso(today, -9),
+            odometer: await odometerOf(depotVan),
+            description: M_DEPOT,
+            labor_cost: 80,
+            is_external: false,
+            comment: "Depot Süd, eigene Werkstatt",
+            parts: [
+              { source: "one_off", name: "Auswuchtgewichte Satz", quantity: 1, unit: "set", unit_price: 9.8, supplier: "Reifen Huber" },
+            ],
+          }),
+        });
+        created.push("second location (Depot Süd)");
+      }
     }
   } finally {
     await master.client.auth.signOut();

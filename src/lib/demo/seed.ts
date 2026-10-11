@@ -1008,8 +1008,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "workshop items",
     );
     // Закупка раз в квартал, расход по месяцу — остаток в конце ровно `stock`.
-    // Расход без записи о работе обязан назвать причину (246, reason); ремонтов в демо
-    // нет, поэтому весь расход — «ежемесячное потребление мастерской».
+    // Расход без записи о работе обязан назвать причину (246, reason): этот расход — свободный,
+    // «ежемесячное потребление мастерской». Расход В ремонт пишут сами демо-ремонты
+    // (buildDemoRepairRows: движение со ссылкой repair_part_id, причина ему не нужна).
     const moves: Row[] = [];
     CATALOG.forEach((c, i) => {
       const perMonth = Math.max(1, Math.round(c.min / 3));

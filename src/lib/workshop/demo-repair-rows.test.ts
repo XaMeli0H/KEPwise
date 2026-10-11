@@ -125,6 +125,22 @@ describe("demo repair rows against migrations 246–247", () => {
     expect(by("cancelled")[0].cancel_reason).not.toBe("");
   });
 
+  // B12 (фикс-волна 11.10): фильтр «на гарантии» в демо не должен быть пуст. Такой ремонт в наборе
+  // есть (завершённый, гарантия на работу — год от даты работы); здесь это закреплено, чтобы
+  // правка дат его не увела в прошлое. Сравнение — как в приложении: «до» включительно.
+  it("one done repair carries a work warranty that is still valid today", () => {
+    const today = "2026-10-11";
+    const valid = rows.repairs.filter(
+      (r) => r.status === "done" && typeof r.work_warranty_until === "string" && r.work_warranty_until >= today,
+    );
+    expect(valid).toHaveLength(1);
+    expect(valid[0].kind).toBe("repair");
+    // Запас — месяцы, а не дни: ночной сброс пересоздаёт набор от «сегодня», но срок не должен быть впритык.
+    expect(String(valid[0].work_warranty_until) >= "2027-06-01").toBe(true);
+    // Гарантия без завершения не бывает: у открытого и отменённого ремонта её нет.
+    for (const r of rows.repairs.filter((x) => x.status !== "done")) expect(r.work_warranty_until).toBeNull();
+  });
+
   it("repair organization is the vehicle's own organization", () => {
     const vehicleOrg: Record<string, string> = { "v-open": "org-a", "v-done": "org-a", "v-rec": "org-b", "v-can": "org-a" };
     for (const r of rows.repairs) expect(r.organization_id).toBe(vehicleOrg[r.vehicle_id as string]);
