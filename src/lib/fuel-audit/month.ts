@@ -90,11 +90,19 @@ export type MonthInput = {
   events: readonly FuelAuditMonthEvent[];
   halves: [HalfState, HalfState];
   txCount: number;
+  /**
+   * Только находки этого месяца (по `findingMonth`), включая `resolved_gone` и `info`: фильтрует
+   * `monthSummary`, а не загрузчик. «Нет заправок» (`empty`) значит, что находок нет вообще.
+   */
   findings: readonly {
     id: string; rule: string; severity: FuelAuditSeverity; status: FuelAuditFindingStatus;
     resolved_gone: boolean; status_by: string | null; status_at: string | null; first_seen_at: string;
   }[];
-  /** машины с привязанными заправками в месяце */
+  /**
+   * Машины с привязанными заправками в месяце. `lastOdometerAt` — последнее неаннулированное
+   * показание в ЛОКАЛЬНОМ времени фирмы, в том же формате, что `occurred_local`
+   * («ГГГГ-ММ-ДДTЧЧ:ММ…»), но не UTC-момент с «Z». Сравнение с порогом конца месяца — строковое.
+   */
   vehicles: readonly { id: string; lastOdometerAt: string | null; hasTwoPoints: boolean }[];
 };
 

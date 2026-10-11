@@ -102,6 +102,20 @@ describe("monthStatus", () => {
   it("раньше месяца начала аудита → before_start (раньше «идёт»)", () => {
     expect(status(input({ month: "2026-08", today: "2026-10-01", auditStart: "2026-09" }))).toBe("before_start");
   });
+  it("до начала аудита побеждает «идёт месяц» (строка 1 раньше строки 2)", () => {
+    expect(status(input({ month: "2026-08", auditStart: "2026-09", today: "2026-08-20" }))).toBe("before_start");
+  });
+  it("закрыт, но месяц ещё идёт → running (строка 2 раньше 3–4)", () => {
+    expect(status(input({ today: "2026-09-30", events: [ev("closed", "2026-09-29T10:00:00Z")] }))).toBe("running");
+  });
+  it("закрыт, заправок и находок нет, left 0 → closed, не empty (строка 4 раньше 5)", () => {
+    const i = input({
+      txCount: 0, reconcile: false, findings: [],
+      halves: [half(1, { hasInvoice: false }), half(2, { hasInvoice: false })],
+      events: [ev("closed", "2026-10-01T10:00:00Z")],
+    });
+    expect(status(i)).toBe("closed");
+  });
   it("закрыт и left 0 → closed", () => {
     expect(status(input({ events: [ev("closed", "2026-10-01T10:00:00Z")] }))).toBe("closed");
   });

@@ -128,6 +128,6 @@ export function halfMatches(
 ): boolean {
   if (!invoice || totals.unpriced !== 0) return false;
   const diff = Math.abs(toHundredths(totals.netAmount - invoice.net_total));
-  const tolerance = Math.max(1, toHundredths(0.005 * totals.count));
-  return diff <= tolerance;
+  // Допуск в центах не округляем: 0,005 € × строк = count / 2 цента (для 3 строк — 1,5 цента).
+  return diff <= Math.max(1, totals.count / 2);
 }

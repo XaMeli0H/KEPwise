@@ -130,6 +130,12 @@ describe("halfMatches", () => {
     expect(halfMatches({ count: 1, netAmount: 50.01, unpriced: 0 }, { net_total: 50 })).toBe(true);
     expect(halfMatches({ count: 1, netAmount: 50.02, unpriced: 0 }, { net_total: 50 })).toBe(false);
   });
+  it("допуск не округляется вверх на нечётном числе строк", () => {
+    expect(halfMatches({ count: 3, netAmount: 100.02, unpriced: 0 }, { net_total: 100 })).toBe(false);
+    expect(halfMatches({ count: 3, netAmount: 100.01, unpriced: 0 }, { net_total: 100 })).toBe(true);
+    expect(halfMatches({ count: 7, netAmount: 100.04, unpriced: 0 }, { net_total: 100 })).toBe(false);
+    expect(halfMatches({ count: 7, netAmount: 100.03, unpriced: 0 }, { net_total: 100 })).toBe(true);
+  });
   it("заправка без цены — не сходится", () => {
     expect(halfMatches({ count: 1, netAmount: 50, unpriced: 1 }, { net_total: 50 })).toBe(false);
   });
