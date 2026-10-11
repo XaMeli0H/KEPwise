@@ -1,0 +1,224 @@
+// src/lib/tourenplanung/courier.ts — состояние курьера FLEX в день.
+//
+// Чистая логика без I/O (спек 2026-10-11-flex-courier-day-plan, § 3.1–3.2).
+// «Ведёт тур», «отсутствует» и «едет с» берутся с доски как есть; своя только
+// запись дня курьера. Приоритет один и тот же в «Дне» и в месячном листе:
+// outside → absent → drives → rides_with → запись → unassigned.
+import { absenceOn, isGone, notStarted, type Absence, type Board, type BoardEmployee, type BoardLeave, type TourCell } from "./board";
+import { addDays, weekday } from "./week";
+import type { CourierDayEntry, VacationWeek } from "@/types/database";
+
+type TourRef = { tour_id: string; tour_number: string };
+
+export type CourierState =
+  /** Ещё не вышел / уже ушёл. */
+  | { kind: "outside" }
+  | { kind: "absent"; absence: Absence }
+  | { kind: "drives"; tours: TourRef[] }
+  | { kind: "rides_with"; driver_name: string; tours: TourRef[] }
+  | { kind: "tour_help"; tour_id: string | null; tour_number: string; no_driver: boolean }
+  | { kind: "own_depot" }
+  | { kind: "other_place"; label: string }
+  | { kind: "frei" }
+  | { kind: "unassigned" };
+
+export interface CourierDay {
+  employee_id: string;
+  name: string;
+  date: string;
+  is_flex: boolean;
+  state: CourierState;
+  /** Живая запись дня, включая «только заметка». */
+  entry: CourierDayEntry | null;
+  /** Запись места есть, но в отчёт идёт не она: человек ведёт тур, едет с водителем или отсутствует. */
+  shadowed: boolean;
+  note: string;
+}
+
+export interface CourierInput {
+  /** buildBoard по тем же датам. */
+  board: Board;
+  /** Все сотрудники локации, не только водители. */
+  employees: BoardEmployee[];
+  absences: BoardLeave[];
+  /** Только живые. */
+  entries: CourierDayEntry[];
+  /** Рабочие дни фирмы среди дат. */
+  workdays: ReadonlySet<string>;
+  orgId: string;
+  tz: string | null;
+}
+
+/** Рабочие дни фирмы среди дат: не воскресенье, не суббота при пятидневке, не праздник. */
+export function workdaySet(dates: string[], week: VacationWeek, holidays: ReadonlyMap<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  for (const d of dates) {
+    const dow = weekday(d);
+    if (dow === 0 || (dow === 6 && week === "mon_fri") || holidays.has(d)) continue;
+    out.add(d);
+  }
+  return out;
+}
+
+/**
+ * Кто на клетке тура реально едет. Правило доски (не отсутствует, не ушёл, не
+ * вытеснен заменой) плюс рабочий день для Stammfahrer: закрепление тура дат не
+ * имеет, и в воскресенье «ведёт» даёт только явная запись плана.
+ */
+function driving(cell: TourCell, workdays: ReadonlySet<string>) {
+  return cell.people.filter((p) => !p.absent && !p.gone && !p.displaced && (p.kind !== "stamm" || workdays.has(cell.date)));
+}
+
+/** Кто ведёт тур в день, тем же правилом, что «drives»: tour_id → дата → имена. Форма по нему закрывает «помогает». */
+export function tourDriversByDate(board: Board, workdays: ReadonlySet<string>): Record<string, Record<string, string[]>> {
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const row of board.tours) {
+    const byDate: Record<string, string[]> = {};
+    for (const cell of row.cells) byDate[cell.date] = driving(cell, workdays).map((p) => p.name);
+    out[row.tour.id] = byDate;
+  }
+  return out;
+}
+
+export function courierDays(input: CourierInput): CourierDay[] {
+  const { board, employees, absences, workdays, orgId, tz } = input;
+  const live = input.entries.filter((e) => !e.removed_at);
+
+  // Туры, которые человек ведёт: employee|date → туры в порядке доски (по номеру); номера туров и дни туров без водителя — для «помогает».
+  const drives = new Map<string, TourRef[]>();
+  const tourNumber = new Map<string, string>();
+  const driverlessDay = new Set<string>(); // tour|date, где никто не ведёт
+  for (const row of board.tours) {
+    tourNumber.set(row.tour.id, row.tour.tour_number);
+    for (const cell of row.cells) {
+      const who = driving(cell, workdays);
+      if (!who.length) driverlessDay.add(`${row.tour.id}|${cell.date}`);
+      for (const p of who) {
+        const key = `${p.employee_id}|${cell.date}`;
+        const list = drives.get(key) ?? [];
+        // Один человек дважды в клетке (Stammfahrer и своя же запись) — тур один раз.
+        if (!list.some((t) => t.tour_id === row.tour.id)) list.push({ tour_id: row.tour.id, tour_number: row.tour.tour_number });
+        drives.set(key, list);
+      }
+    }
+  }
+
+  // Пара стажёра: клетка человека на доске. В `board.people` только водители — стажёр с флагом водителя.
+  const personCell = new Map<string, Board["people"][number]["cells"][number]>();
+  for (const row of board.people) for (const c of row.cells) personCell.set(`${row.employee.id}|${c.date}`, c);
+
+  const entryOf = new Map<string, CourierDayEntry>();
+  for (const e of live) entryOf.set(`${e.employee_id}|${e.plan_date}`, e);
+  const withEntry = new Set(live.filter((e) => board.days.includes(e.plan_date)).map((e) => e.employee_id));
+
+  const out: CourierDay[] = [];
+  for (const emp of employees) {
+    // Курьер: FLEX или есть живая запись дня на любую из дат.
+    if (!emp.is_flex && !withEntry.has(emp.id)) continue;
+    for (const date of board.days) {
+      const entry = entryOf.get(`${emp.id}|${date}`) ?? null;
+      const day = (state: CourierState, shadowed = false): CourierDay => ({
+        employee_id: emp.id,
+        name: emp.full_name,
+        date,
+        is_flex: emp.is_flex,
+        state,
+        entry,
+        shadowed,
+        note: entry?.note ?? "",
+      });
+      // Запись места (не «только заметка»), которая может оказаться затенённой.
+      const placed = entry && entry.kind !== "note" ? entry : null;
+
+      if (isGone(emp, date, tz) || notStarted(emp, date)) {
+        out.push(day({ kind: "outside" }));
+        continue;
+      }
+      const absence = absenceOn(absences, emp.id, date);
+      if (absence) {
+        out.push(day({ kind: "absent", absence }, Boolean(placed)));
+        continue;
+      }
+      const ledTours = drives.get(`${emp.id}|${date}`);
+      if (ledTours?.length) {
+        out.push(day({ kind: "drives", tours: ledTours }, Boolean(placed)));
+        continue;
+      }
+      const pair = personCell.get(`${emp.id}|${date}`);
+      if (pair?.kind === "intern_ok" && pair.with) {
+        const tours = drives.get(`${pair.with.employee_id}|${date}`) ?? [];
+        out.push(day({ kind: "rides_with", driver_name: pair.with.name, tours }, Boolean(placed)));
+        continue;
+      }
+      if (placed) {
+        out.push(day(placedState(placed, orgId, tourNumber, driverlessDay)));
+        continue;
+      }
+      out.push(day({ kind: "unassigned" }));
+    }
+  }
+  return out;
+}
+
+function placedState(
+  e: CourierDayEntry,
+  orgId: string,
+  tourNumber: ReadonlyMap<string, string>,
+  driverlessDay: ReadonlySet<string>,
+): CourierState {
+  switch (e.kind) {
+    case "tour_help": {
+      // Живой номер с доски, если тур там есть (перенумерованный не раздваивается), иначе снимок.
+      const onBoard = e.tour_id ? tourNumber.get(e.tour_id) : undefined;
+      return {
+        kind: "tour_help",
+        tour_id: e.tour_id,
+        tour_number: onBoard ?? e.label,
+        // Тура нет на доске — судить о водителе нечем, предупреждение не показываем.
+        no_driver: Boolean(e.tour_id && onBoard !== undefined && driverlessDay.has(`${e.tour_id}|${e.plan_date}`)),
+      };
+    }
+    // Человека перевели в другую локацию: его «своё депо» там — уже чужое место.
+    case "own_depot":
+      return e.place_org_id === orgId ? { kind: "own_depot" } : { kind: "other_place", label: e.label };
+    case "other_place":
+      return { kind: "other_place", label: e.label };
+    case "frei":
+      return { kind: "frei" };
+    default:
+      return { kind: "unassigned" };
+  }
+}
+
+const byName = (a: CourierDay, b: CourierDay) => a.name.localeCompare(b.name);
+
+/**
+ * «День»: курьеры на дату в четырёх списках. `outside` не попадает никуда;
+ * не-FLEX без записи на эту дату в списке нет. «Больше не FLEX» (`exFlex`) — не
+ * FLEX с живой записью, кроме отсутствующих: те стоят в `absent` (запись видна
+ * в раскрытой строке и снимается там).
+ */
+export function dayList(days: CourierDay[], date: string) {
+  const out = { unassigned: [] as CourierDay[], assigned: [] as CourierDay[], absent: [] as CourierDay[], exFlex: [] as CourierDay[] };
+  for (const d of days) {
+    if (d.date !== date || d.state.kind === "outside") continue;
+    if (!d.is_flex && !d.entry) continue;
+    if (d.state.kind === "absent") out.absent.push(d);
+    else if (!d.is_flex) out.exFlex.push(d);
+    else if (d.state.kind === "unassigned") out.unassigned.push(d);
+    else out.assigned.push(d);
+  }
+  for (const list of Object.values(out)) list.sort(byName);
+  return out;
+}
+
+/** Подряд идущие календарные дни: «12, 13, 15» → [[12, 13], [15]]. */
+export function consecutiveRuns(dates: string[]): string[][] {
+  const runs: string[][] = [];
+  for (const d of [...new Set(dates)].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last[last.length - 1], 1) === d) last.push(d);
+    else runs.push([d]);
+  }
+  return runs;
+}
