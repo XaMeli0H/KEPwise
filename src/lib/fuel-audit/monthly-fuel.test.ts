@@ -39,6 +39,13 @@ describe("monthlyFuelByVehicle", () => {
     expect(r[0].per100).toBe(10);
   });
 
+  it("месяц с одним AdBlue не гасит старую запись основного топлива", () => {
+    const r = monthlyFuelByVehicle([tx("2026-08-05T10:00", 10, "adblue")], [], [{ period_month: "2026-08-01", liters: 80, km: 900 }], "diesel");
+    expect(r).toHaveLength(2);
+    expect(r[0]).toMatchObject({ product: "diesel", source: "entries", liters: 80, km: 900 });
+    expect(r[1]).toMatchObject({ product: "adblue", source: "transactions", liters: 10, km: null });
+  });
+
   it("точка одометра внутри месяца — км делится пропорционально, как consumptionForPeriod", () => {
     // Интервал 15.09 → 15.10 (30 суток) с 3000 км; в сентябре лежат 16 суток из 30 → 1600 км.
     const pts = [pt("2026-09-14T22:00:00Z", 20000), pt("2026-10-14T22:00:00Z", 23000)];

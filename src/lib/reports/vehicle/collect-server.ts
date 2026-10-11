@@ -210,19 +210,22 @@ export async function collectVehicleDossier(
     }));
   const itemRows = must<{ repair_id: string; mark_id: string }>("vehicle_damage_repair_items", items);
 
-  // Топливо по месяцам — из заправок; дальше только основной вид топлива машины (AdBlue и прочее
-  // в раздел не идёт: у него нет пробега и расхода). Километры — по уже прочитанному журналу одометра.
+  // Топливо по месяцам — из заправок (все продукты: основное топливо с км и расходом, остальные —
+  // только литрами). Километры — по уже прочитанному журналу одометра.
   const mainProduct = mainProductOf(vehicle.fuel_type as VehicleRow["fuel_type"]);
+  const legacyRows = must<{ period_month: string; odometer: number | null; liters: number }>("fuel_entries", fuel);
+  const legacyOdometer = new Map(legacyRows.map((r) => [r.period_month.slice(0, 7), r.odometer]));
   const monthly = monthlyFuelByVehicle(
     must<{ occurred_local: string; occurred_at: string; liters: number; product: FuelProduct; net_amount: number | null }>("fuel_transactions", fuelTx),
     must<OdometerRow>("vehicle_odometer_entries", odometer).map((r) => ({ recordedAt: r.recorded_at, odometer: Number(r.odometer), source: r.source })),
-    legacyMonthsFromEntries(must<{ period_month: string; odometer: number | null; liters: number }>("fuel_entries", fuel)),
+    legacyMonthsFromEntries(legacyRows),
     mainProduct,
     company.timezone as string,
   );
-  const fuelMonths: FuelRow[] = monthly
-    .filter((m) => m.product === (mainProduct ?? "diesel"))
-    .map((m) => ({ period_month: `${m.month}-01`, liters: m.liters, km: m.km, per100: m.per100, source: m.source }));
+  const fuelMonths: FuelRow[] = monthly.map((m) => ({
+    period_month: `${m.month}-01`, product: m.product, liters: m.liters, km: m.km, per100: m.per100, source: m.source,
+    odometer: m.source === "entries" ? (legacyOdometer.get(m.month) ?? null) : null,
+  }));
 
   return {
     vehicle: vehicle as VehicleRow,

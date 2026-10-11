@@ -29,7 +29,10 @@ export type LegacyMonth = { period_month: string; liters: number | null; km: num
 
 /** Пояс по умолчанию — как у всех фирм пилота; настоящий пояс фирмы передаёт вызывающий. */
 const DEFAULT_TZ = "Europe/Berlin";
-/** Продукт старых строк, когда основной вид топлива машины неизвестен: так считал прежний код. */
+/**
+ * Продукт старых строк, когда `mainProduct` не передан. В жизни не бывает: `vehicles.fuel_type`
+ * not null default 'diesel', вызывающий всегда даёт продукт; параметр допускает null лишь по контракту.
+ */
 const LEGACY_DEFAULT_PRODUCT: FuelProduct = "diesel";
 
 /** Основной продукт машины по её типу топлива; нет типа — null. */
@@ -44,8 +47,8 @@ function nextMonth(m: MonthKey): MonthKey {
 }
 
 /**
- * Месяц → строки по продуктам. Месяц с заправками берёт только их; старая запись
- * нужна лишь там, где заправок нет. Километры — по точкам одометра, пропорционально
+ * Месяц → строки по продуктам. Месяц с заправками основного топлива берёт только их;
+ * старая запись нужна лишь там, где таких заправок нет (заправки других продуктов её не гасят). Километры — по точкам одометра, пропорционально
  * границам интервалов (`consumptionForPeriod`, второй интерполяции нет), и только для
  * основного продукта: у AdBlue и прочих `km` и `per100` — null.
  * `mainProduct` — продукт машины по `vehicles.fuel_type`; null — неизвестен (тогда
@@ -94,7 +97,9 @@ export function monthlyFuelByVehicle(
   const legacyProduct = mainProduct ?? LEGACY_DEFAULT_PRODUCT;
   for (const l of legacy) {
     const month = l.period_month.slice(0, 7);
-    if (byMonth.has(month) || l.liters === null) continue;
+    // Старая запись гасится только заправками ОСНОВНОГО топлива: месяц с одним AdBlue не должен
+    // терять литры основного топлива из старого журнала (спек § 5).
+    if (byMonth.get(month)?.has(legacyProduct) || l.liters === null) continue;
     const km = l.km !== null && l.km > 0 ? l.km : null;
     out.push({ month, product: legacyProduct, liters: l.liters, netAmount: null, km, per100: litersPer100(l.liters, km), source: "entries" });
   }

@@ -65,7 +65,7 @@ describe("ремонты", () => {
 describe("топливо", () => {
   it("итог месяца: литры, км и расход месяца — как посчитаны по заправкам", () => {
     const data = dossierFixture({
-      fuel: [{ period_month: "2026-08-01", liters: 120, km: 1000, per100: 12, source: "transactions" as const }],
+      fuel: [{ period_month: "2026-08-01", liters: 120, km: 1000, per100: 12, source: "transactions" as const, product: "diesel" as const, odometer: null }],
     });
     const sec = buildFuel(data, { ...base, period: { from: "2026-08-01", to: null }, sections: ["fuel"] }, ctxFixture());
     expect(sec.internal).toBe(true);
@@ -74,18 +74,47 @@ describe("топливо", () => {
   });
   it("месяц без пробега показан с литрами, но без км и расхода; в итог расхода не входит", () => {
     const data = dossierFixture({ fuel: [
-      { period_month: "2026-06-01", liters: 90, km: 1000, per100: 9, source: "transactions" as const },
-      { period_month: "2026-07-01", liters: 50, km: null, per100: null, source: "transactions" as const },
-      { period_month: "2026-08-01", liters: 50, km: 1000, per100: 5, source: "transactions" as const },
+      { period_month: "2026-06-01", liters: 90, km: 1000, per100: 9, source: "transactions" as const, product: "diesel" as const, odometer: null },
+      { period_month: "2026-07-01", liters: 50, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null },
+      { period_month: "2026-08-01", liters: 50, km: 1000, per100: 5, source: "transactions" as const, product: "diesel" as const, odometer: null },
     ] });
     const rows = rowsOf(buildFuel(data, { ...base, sections: ["fuel"] }, ctxFixture()));
     expect(rows[1][3]).toBe("—");
     expect(sp(rows[2][3])).toContain("5,0");
     expect(sp(rows[3][3])).toContain("7,0"); // итог: (90 + 50) л / 2000 км, месяц без км не в счёте
   });
+  it("только AdBlue — раздел не пуст, строка с названием продукта и литрами, без км и итога", () => {
+    const data = dossierFixture({ fuel: [{ period_month: "2026-08-01", product: "adblue", odometer: null, liters: 12, km: null, per100: null, source: "transactions" }] });
+    const sec = buildFuel(data, { ...base, sections: ["fuel"] }, ctxFixture());
+    const rows = rowsOf(sec);
+    expect(rows).toHaveLength(1);
+    expect(sp(rows[0][0])).toContain("fuelAdblue");
+    expect(tablesOf(sec)[0].rows[0][1]).toMatchObject({ n: 12 });
+    expect(rows[0][2]).toBe("—");
+  });
+  it("смешанный месяц — строка основного и строка AdBlue; итог расхода только по основному", () => {
+    const data = dossierFixture({ fuel: [
+      { period_month: "2026-08-01", product: "diesel", odometer: null, liters: 100, km: 1000, per100: 10, source: "transactions" },
+      { period_month: "2026-08-01", product: "adblue", odometer: null, liters: 5, km: null, per100: null, source: "transactions" },
+    ] });
+    const rows = rowsOf(buildFuel(data, { ...base, sections: ["fuel"] }, ctxFixture()));
+    expect(rows).toHaveLength(3);
+    expect(sp(rows[1][0])).toContain("fuelAdblue");
+    expect(sp(rows[2][1])).toContain("100"); // итог литров — без AdBlue
+    expect(sp(rows[2][3])).toContain("10,0");
+  });
+  it("хронология: у старого месяца показание остаётся, у месяца по заправкам нет", () => {
+    const data = dossierFixture({ fuel: [
+      { period_month: "2026-05-01", product: "diesel", odometer: 54321, liters: 90, km: null, per100: null, source: "entries" },
+      { period_month: "2026-06-01", product: "diesel", odometer: null, liters: 80, km: null, per100: null, source: "transactions" },
+    ] });
+    const text = sp(buildTimeline(data, { ...base, sections: ["timeline", "fuel"] }, ctxFixture()));
+    expect(text).toContain("54");
+    expect(text.match(/54/g)).toHaveLength(1);
+  });
   it("электро — кВт·ч, не литры", () => {
     const v = { ...dossierFixture().vehicle, fuel_type: "electric" as const };
-    const sec = buildFuel(dossierFixture({ vehicle: v, fuel: [{ period_month: "2026-08-01", liters: 200, km: 1000, per100: 20, source: "transactions" as const }] }), { ...base, sections: ["fuel"] }, ctxFixture());
+    const sec = buildFuel(dossierFixture({ vehicle: v, fuel: [{ period_month: "2026-08-01", liters: 200, km: 1000, per100: 20, source: "transactions" as const, product: "diesel" as const, odometer: null }] }), { ...base, sections: ["fuel"] }, ctxFixture());
     expect(tablesOf(sec)[0].columns).toContain("rptColKwh");
     expect(tablesOf(sec)[0].columns).not.toContain("rptColLiters");
     expect(tablesOf(sec)[0].columns).toContain("rptColPer100Kwh");
@@ -206,7 +235,7 @@ describe("хронология", () => {
   it("внутренние события — только при отмеченном разделе", () => {
     const data = dossierFixture({
       repairs: [repair()],
-      fuel: [{ period_month: "2026-05-01", liters: 90, km: null, per100: null, source: "transactions" as const }],
+      fuel: [{ period_month: "2026-05-01", liters: 90, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null }],
     });
     const without = sp(buildTimeline(data, { ...base, sections: ["timeline"] }, ctxFixture()));
     expect(without).not.toContain("Öl");
@@ -369,7 +398,7 @@ describe("ключи досье есть в словаре", () => {
       repairParts: [{ repair_id: "r2", name: "Filter", cost: 20 }],
       servicePlanItems: [planItem(), planItem({ id: "it2" }), planItem({ id: "it3" }), planItem({ id: "it4", interval_km: 1000, interval_months: 1 })],
       servicePoints: [point({ item_id: "it2", skipped_at: "2026-01-01T00:00:00Z" }), point({ item_id: "it3", last_done_odometer: 99999999 }), point({ item_id: "it4", last_done_odometer: 1000, last_done_on: "2020-01-01" })],
-      fuel: [{ period_month: "2026-07-01", liters: 10, km: null, per100: null, source: "transactions" as const }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const }],
+      fuel: [{ period_month: "2026-07-01", liters: 10, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const, product: "diesel" as const, odometer: null }],
       documents: ["registration", "accounting_control", "insurance", "tuv_hu", "leasing", "warranty", "maintenance_package", "other", "unknown"].map((doc_type, i) => ({ doc_type, number: "1", issued_on: "2025-01-01", expires_on: [null, "2025-02-01", "2026-10-01", "2030-01-01"][i % 4], file_path: i % 2 ? "f" : null })),
       policies: [policy({ id: "p1", status: "cancelled" }), policy({ id: "p2", expires_on: "2025-01-01", starts_on: "2024-01-01", kind: "nonsense" }), policy({ id: "p3", scope: "fleet", vehicle_id: null })],
       checks: [{ inspected_on: "2026-03-01", odometer: 1000, condition: 7, notes: "" }],
@@ -449,13 +478,13 @@ describe("фиксы раунда 1 (задача 10)", () => {
 
   it("топливо: пояснение, когда месяц без пробега; без него — нет", () => {
     const carry = dossierFixture({ fuel: [
-      { period_month: "2026-06-01", liters: 90, km: 1000, per100: 9, source: "transactions" as const },
-      { period_month: "2026-07-01", liters: 50, km: null, per100: null, source: "transactions" as const },
+      { period_month: "2026-06-01", liters: 90, km: 1000, per100: 9, source: "transactions" as const, product: "diesel" as const, odometer: null },
+      { period_month: "2026-07-01", liters: 50, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null },
     ] });
     expect(notes(buildFuel(carry, base, ctxFixture()))).toEqual(["rptFuelCarryNote"]);
-    const ev = { ...carry, vehicle: { ...carry.vehicle, fuel_type: "electric" as const } };
+    const ev = { ...carry, vehicle: { ...carry.vehicle, fuel_type: "electric" as const }, fuel: carry.fuel.map((r) => ({ ...r, product: "electric" as const })) };
     expect(notes(buildFuel(ev, base, ctxFixture()))).toEqual(["rptFuelCarryNoteKwh"]);
-    const clean = dossierFixture({ fuel: [{ period_month: "2026-08-01", liters: 120, km: 1000, per100: 12, source: "transactions" as const }] });
+    const clean = dossierFixture({ fuel: [{ period_month: "2026-08-01", liters: 120, km: 1000, per100: 12, source: "transactions" as const, product: "diesel" as const, odometer: null }] });
     expect(notes(buildFuel(clean, { ...base, period: { from: "2026-08-01", to: null } }, ctxFixture()))).toEqual([]);
   });
 

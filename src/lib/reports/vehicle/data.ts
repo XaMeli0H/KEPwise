@@ -3,7 +3,7 @@
 // базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
 // календарный день компании делают построители разделов, не сборщик.
 import type { PersonRow } from "@/lib/reports/people";
-import type { ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint } from "@/types/database";
+import type { FuelProduct, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint } from "@/types/database";
 
 export type VehicleRow = {
   id: string; organization_id: string; fleet_number: string; plate_number: string;
@@ -52,8 +52,8 @@ export type RepairRow = {
   invoice_number: string; is_external: boolean; service_name: string;
 };
 export type RepairPartRow = { repair_id: string; name: string; cost: number };
-/** Основное топливо машины за месяц (из заправок; старый месячный итог — только там, где заправок нет). */
-export type FuelRow = { period_month: string; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries" };
+/** Топливо машины за месяц и продукт (из заправок; старый месячный итог основного топлива — только там, где его заправок нет). */
+export type FuelRow = { period_month: string; product: FuelProduct; /** Показание на конец месяца — только у старых итогов (source "entries"). */ odometer: number | null; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries" };
 export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
 export type PolicyRow = {
   id: string; organization_id: string; scope: "company" | "fleet" | "vehicle"; vehicle_id: string | null; kind: string;

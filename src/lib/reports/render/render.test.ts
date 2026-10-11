@@ -207,7 +207,7 @@ describe("Excel", () => {
     const document = built({
       repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Bremsen", status: "done", labor_cost: 100, odometer: 60000, invoice_number: "RE-1", is_external: false, service_name: "" }],
       repairParts: [{ repair_id: "r1", name: "Beläge", cost: 20.5 }],
-      fuel: [{ period_month: "2026-07-01", liters: 90, km: null, per100: null, source: "transactions" as const }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const }],
+      fuel: [{ period_month: "2026-07-01", liters: 90, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const, product: "diesel" as const, odometer: null }],
     }, ["repairs", "fuel"], "xlsx");
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(asExcelBuffer(await renderXlsx(document)));
