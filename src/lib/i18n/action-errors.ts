@@ -56,6 +56,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   // протоколы, списанные вещи и файлы — хранят 10 лет, удалить нельзя.
   "errDepotHasInventory",
   "errDepotHasInventoryRecords",
+  // И для ремонтов депо со списаниями со склада мастерской (249, `depot_has_repairs`):
+  // сначала перенести машины в другую локацию.
+  "errDepotHasRepairs",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё

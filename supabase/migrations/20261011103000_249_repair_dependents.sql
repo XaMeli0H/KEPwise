@@ -66,8 +66,20 @@
 --     мастеру без «Автопарка» их намеренно отдаёт workshop_repair_vehicles (248,
 --     спек § 4.5). Витрина показывает подмножество того же (прецедент — 216, штрафы и
 --     ДТП); маска оставила бы мастера с ремонтами «неизвестной машины».
---   • ai.repairs.stage — тип repair_stage, не text: запрос по старому значению
---     ('open') падает ошибкой, а не возвращает пусто.
+--   • Перечисления в витринах отданы текстом (stage, category, unit, status,
+--     last_check_result): каталог ассистента обещает text, и `stage like …` или
+--     string_agg(stage, …) по enum падали бы. Прежняя мысль — оставить repair_stage,
+--     чтобы запрос по старому значению ('open') падал, а не молчал, — снята на ревью:
+--     каталог обязан говорить правду о типе.
+--   • Все три вью — with (security_barrier = true). Без него условие из запроса
+--     человека планировщик вправе опустить под фильтр фирмы и вычислить на чужих
+--     строках, а упавшее выражение (`description::int`) выносит чужой текст в сообщении
+--     об ошибке. Фильтр фирмы стоит ВНУТРИ вью (materialized CTE + соединение по
+--     company_id), барьер закрывает его от условий снаружи. Остальные витрины ai.*
+--     получат барьер отдельной миграцией.
+--   • Даты из отметок времени (started_on, finished_on, cancelled_on) и «сегодня» для
+--     days_to_uvv считаются по часам организации запроса (фирмы пользователя), как на
+--     экранах; у локаций одной фирмы пояс обычно общий.
 --   • ai.equipment считает срок UVV как экран (src/lib/workshop/logic.ts, uvvState):
 --     от последней ПРОЙДЕННОЙ проверки; пройденной нет — от самой ранней записи
 --     журнала; записей нет — от дня заведения единицы. Проверка с замечаниями срок не
@@ -76,8 +88,13 @@
 --     отдельным флагом negative_stock (isStockMismatch); последняя цена — последний
 --     приход с ценой, как на экране склада.
 --   • Код отказа 'depot_has_repairs' — в стиле 'depot_has_inventory' (2BP01 + DETAIL).
---     Экран платформы (src/lib/actions/platform.ts) его пока не переводит — покажет
---     общую «Ошибку»; текст — дело кода, не миграции.
+--     Экран платформы переводит его ключом errDepotHasRepairs (тем же коммитом, что
+--     правка этой миграции по ревью). Следствие, которое стоит знать: депо, где осталась
+--     архивная карточка машины (в том числе переданной в связанную фирму) с ремонтом, по
+--     которому списывали со склада, не удалить, пока эту карточку не перенесут в другую
+--     локацию — ремонты переданной машины остаются при ней (237).
+--   • delete_organization_cascade больше не зависит от порядка системных триггеров
+--     ключей: инвентарь головы без депо уходит явно, как у головы с депо (см. тело).
 --
 -- Повторный запуск безопасен: create or replace, drop view if exists + create.
 -- Данные не трогает. Модуль доступа: 'maintenance'.
@@ -663,7 +680,16 @@ begin
   -- (топливо, рабочее время, инвентарь держат след, пока фирма живёт; удаляется фирма
   -- целиком). Инвентарь фирмы лежит на голове и ссылается на места депо (FK вещей,
   -- строк, отметок и журнала) — он уходит первым, затем депо, затем голова.
-  if v_parent is null and exists (select 1 from public.organizations o where o.parent_id = p_org) then
+  -- 249: ветка идёт и для головы БЕЗ депо. Раньше такая голова уходила одним каскадом,
+  -- и проходил ли он, зависело от порядка системных триггеров ключей: место-локация
+  -- головы держит её ключом inventory_places.location_org_id (NO ACTION), а удаляет это
+  -- место каскад по organization_id. В базе, собранной миграциями, каскад идёт раньше
+  -- проверки; после восстановления из дампа — позже, и компанию без депо удалить было
+  -- нельзя. Теперь инвентарь головы уходит явно, в том же порядке, что у головы с депо
+  -- (отметки → строки → подписи → хэши → журнал → вещи → пересчёты → места). Правила не
+  -- меняются: удаление компании целиком и раньше не проверяло следы инвентаря, отказ
+  -- depot_has_inventory касается только депо и стоит выше.
+  if v_parent is null then
     delete from public.inventory_count_entries e
      where e.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
     delete from public.inventory_count_lines l
@@ -711,9 +737,12 @@ grant execute on function public.delete_organization_cascade(uuid) to service_ro
  * база: детали — только живые строки (removed_at is null), количество × цена.
  * Машина присоединяется С ПРИВЯЗКОЙ К ОРГАНИЗАЦИИ ремонта (как 160): ремонт,
  * указывающий на машину другой организации, не отдаёт её номер.
+ * started_on / finished_on / cancelled_on — дата отметки времени по часам организации
+ * запроса (фирмы пользователя), не по UTC и не по поясу локации машины.
+ * security_barrier: условия из запроса человека не опускаются под фильтр фирмы.
  */
 drop view if exists ai.repairs;
-create view ai.repairs as
+create view ai.repairs with (security_barrier = true) as
 with org as materialized (
   select coalesce(o.parent_id, o.id) as company_id,
          coalesce(nullif(o.timezone, ''), 'Europe/Berlin') as tz
@@ -728,7 +757,7 @@ select
   v.is_archived as vehicle_archived,
   r.kind,
   r.cause,
-  r.status as stage,
+  r.status::text as stage,
   r.description,
   r.occurred_on,
   (r.started_at at time zone org.tz)::date as started_on,
@@ -762,7 +791,7 @@ left join lateral (
  * (src/lib/workshop/logic.ts: stockBalance, isLowStock, isStockMismatch, stockValue).
  */
 drop view if exists ai.stock;
-create view ai.stock as
+create view ai.stock with (security_barrier = true) as
 with org as materialized (
   select coalesce(o.parent_id, o.id) as company_id
     from public.organizations o
@@ -770,8 +799,8 @@ with org as materialized (
 )
 select
   i.name,
-  i.category,
-  i.unit,
+  i.category::text as category,
+  i.unit::text as unit,
   i.part_number,
   i.min_quantity,
   coalesce(mv.stock, 0) as stock,
@@ -801,11 +830,11 @@ where i.archived_at is null;
 /*
  * Оборудование фирмы. Срок следующей UVV — от последней ПРОЙДЕННОЙ проверки (M4,
  * 27.09): проверка с замечаниями срок не двигает. Пройденной нет — от самой ранней
- * записи журнала, записей нет — от дня заведения единицы (T4). «Сегодня» — в поясе
+ * записи журнала, записей нет — от дня заведения единицы (T4). «Сегодня» для days_to_uvv — в поясе
  * фирмы (ai.org_today, 216).
  */
 drop view if exists ai.equipment;
-create view ai.equipment as
+create view ai.equipment with (security_barrier = true) as
 with org as materialized (
   select coalesce(o.parent_id, o.id) as company_id,
          coalesce(nullif(o.timezone, ''), 'Europe/Berlin') as tz
@@ -819,11 +848,11 @@ select
   q.purchase_cost,
   q.supplier,
   q.serial_number,
-  q.status,
+  q.status::text as status,
   q.warranty_until,
   q.uvv_interval_months,
   ch.last_check,
-  ch.last_check_result,
+  ch.last_check_result::text as last_check_result,
   ch.last_passed_check,
   coalesce(ch.last_check_result <> 'passed', false) as defect_open,
   nx.next_uvv,
@@ -861,6 +890,9 @@ commit;
 --     and has_table_privilege('ai_reader', 'ai.stock', 'select')
 --     and has_table_privilege('ai_reader', 'ai.equipment', 'select') as reader_reads,
 --   not has_table_privilege('authenticated', 'ai.repairs', 'select') as client_closed,
+--   (select count(*) = 3 from pg_class c
+--     where c.relnamespace = 'ai'::regnamespace and c.relname in ('repairs', 'stock', 'equipment')
+--       and c.reloptions @> array['security_barrier=true']) as barrier_on,
 --   (select prosrc like '%depot_has_repairs%' from pg_proc
 --     where proname = 'delete_organization_cascade') as depot_guard,
 --   (select prosrc like '%(''new'', ''in_progress'')%' from pg_proc

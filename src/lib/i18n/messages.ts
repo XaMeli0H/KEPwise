@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errDepotHasRepairs: "An diesem Standort gibt es Reparaturen, bei denen Teile aus dem Werkstattlager entnommen wurden. Diese Lagerbuchungen müssen 10 Jahre aufbewahrt werden — deshalb lässt sich der Standort so nicht löschen. Verlege zuerst die Fahrzeuge an einen anderen Standort — die Reparaturen ziehen mit ihnen um.",
     assistOdometerFromCard: "aus der Fahrzeugkarte",
     rptErrNoRepairsRight: "Dir fehlt das Recht „Werkstatt“ oder „Berichte“. Der Firmen-Administrator kann es geben.",
     importRollbackStatusKept: "Fahrzeugstatus bei {count} Fahrzeug(en) bleibt, wie er jetzt ist — der Rollback ändert ihn nicht.",
@@ -6512,6 +6513,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errDepotHasRepairs: "У этой локации есть ремонты, по которым списывали запчасти со склада мастерской. Эти списания обязаны хранить 10 лет — поэтому удалить локацию в таком виде нельзя. Сначала перенеси машины в другую локацию — ремонты переедут вместе с ними.",
     assistOdometerFromCard: "из карточки машины",
     rptErrNoRepairsRight: "Нет права «Мастерская» или «Отчёты». Его выдаёт администратор компании.",
     importRollbackStatusKept: "Статус у машин ({count}) оставлен как сейчас — откат статус не меняет.",
@@ -13018,6 +13020,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errDepotHasRepairs: "Această locație are reparații pentru care s-au scos piese din stocul atelierului. Aceste mișcări de stoc trebuie păstrate 10 ani — de aceea locația nu poate fi ștearsă așa. Mută mai întâi vehiculele în altă locație — reparațiile se mută odată cu ele.",
     assistOdometerFromCard: "din fișa vehiculului",
     rptErrNoRepairsRight: "Îți lipsește dreptul „Atelier” sau „Rapoarte”. Îl acordă administratorul firmei.",
     importRollbackStatusKept: "Statusul a rămas ca acum la {count} vehicul(e) — anularea nu îl modifică.",
@@ -19524,6 +19527,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errDepotHasRepairs: "This location has repairs for which parts were taken from the workshop stock. These stock records must be kept for 10 years — so the location can't be deleted as it is. Move the vehicles to another location first — their repairs move with them.",
     assistOdometerFromCard: "from the vehicle card",
     rptErrNoRepairsRight: "You need the Workshop or Reports permission. Your company admin can grant it.",
     importRollbackStatusKept: "The status of {count} vehicle(s) was left as it is now — rollback never changes it.",
@@ -26030,6 +26034,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errDepotHasRepairs: "Bu lokasyonda, atölye stoğundan parça düşülen onarımlar var. Bu stok kayıtları 10 yıl saklanmak zorunda — bu yüzden lokasyon bu haliyle silinemez. Önce araçları başka bir lokasyona taşı — onarımlar onlarla birlikte taşınır.",
     assistOdometerFromCard: "araç kartından",
     rptErrNoRepairsRight: "„Atölye“ veya „Raporlar“ yetkisi eksik. Şirket yöneticisi verebilir.",
     importRollbackStatusKept: "{count} aracın durumu şu an olduğu gibi bırakıldı — geri alma durumu değiştirmez.",
@@ -32536,6 +32541,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errDepotHasRepairs: "Ta lokalizacja ma naprawy, do których pobrano części z magazynu warsztatu. Te zapisy magazynowe trzeba przechowywać 10 lat — dlatego lokalizacji w tym stanie nie można usunąć. Najpierw przenieś pojazdy do innej lokalizacji — naprawy przeniosą się razem z nimi.",
     assistOdometerFromCard: "z karty pojazdu",
     rptErrNoRepairsRight: "Brakuje uprawnienia „Warsztat” lub „Raporty”. Nadaje je administrator firmy.",
     importRollbackStatusKept: "Status {count} pojazd(ów) pozostał taki, jak teraz — wycofanie go nie zmienia.",

@@ -1879,7 +1879,8 @@ end $$;
 -- Секции: move_vehicle_carries_repairs, transfer_blocked_by_open_repair,
 -- transfer_allowed_after_cancel, transferred_out_repairs_stay, transfer_return_brings_repairs_back,
 -- depot_delete_refused_with_stock_repairs, company_delete_clears_workshop, ai_views_scoped,
--- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check, schema_249.
+-- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check,
+-- ai_views_barrier, schema_249.
 -- Сцена 249: A — Anton Admin (админ головной: переносит машины между локациями);
 -- T — Tom Transfer («Автопарк: изменять» в Nord и в WS Fremd: передаёт машины);
 -- связка WS Smoke ↔ WS Fremd активна; W1 (Nord) — переедет в Süd с открытым ремонтом;
@@ -1901,19 +1902,6 @@ begin
     raise exception 'SMOKE FAIL [%]: ждали % (%), получили % (%)', p_label, p_code, p_detail, v_msg, v_detail;
   end;
   raise exception 'SMOKE FAIL [%]: ждали % (%), вызов прошёл', p_label, p_code, p_detail;
-end $$;
-
--- Место-локация головы без депо (инвентарь, 240) — убрать перед удалением такой головы.
--- К мастерской не относится: внешний ключ inventory_places.location_org_id — NO ACTION,
--- и проходит ли удаление головы без депо, зависит от порядка системных триггеров ключей.
--- В базе, собранной миграциями, каскад по organization_id идёт раньше проверки; в копии
--- из дампа (pg_dump → psql) — позже, и удаление падает на этом ключе ещё до мастерской.
--- Чтобы секции ниже проверяли мастерскую в любой базе, место убираем заранее.
-create function smoke.drop_location_place(p_org text) returns void language plpgsql as $$
-begin
-  perform set_config('kepwise.org_delete', 'on', true);
-  delete from public.inventory_places where organization_id = smoke.id(p_org) and location_org_id = smoke.id(p_org);
-  perform set_config('kepwise.org_delete', '', true);
 end $$;
 
 -- Вопрос ассистента: витрины читаются только через ai.run_query, от имени человека.
@@ -2246,7 +2234,6 @@ begin
     not exists (select 1 from public.organizations where id = smoke.id('DD'))
     and not exists (select 1 from public.repairs where id = smoke.id('RD'))
     and (select count(*) = 1 and bool_and(kind = 'in') from public.workshop_movements where company_id = smoke.id('DH')));
-  perform smoke.drop_location_place('DH');
   perform public.delete_organization_cascade(smoke.id('DH'));
   perform smoke.ok('depot_delete_refused_with_stock_repairs: следом уходит и голова демо со складом',
     not exists (select 1 from public.organizations where id = smoke.id('DH'))
@@ -2305,7 +2292,6 @@ begin
     and not exists (select 1 from public.repair_stage_events where company_id = smoke.id('K'))
     and not exists (select 1 from public.repair_service_resets where company_id = smoke.id('K')));
 
-  perform smoke.drop_location_place('K2');
   perform public.delete_organization_cascade(smoke.id('K2'));
   perform smoke.ok('company_delete_clears_workshop: компания без депо удалена так же',
     not exists (select 1 from public.organizations where id = smoke.id('K2'))
@@ -2440,9 +2426,11 @@ begin
   v := smoke.ai('HS', $q$select stage, kind, parts_cost from ai.repairs where description = 'WS Smoke Ölservice'$q$);
   perform smoke.ok('ai_repairs_parts_total_live_only: записанная работа — kind recorded, этап done, разовая 1 × 8',
     v -> 0 ->> 'kind' = 'recorded' and v -> 0 ->> 'stage' = 'done' and (v -> 0 ->> 'parts_cost')::numeric = 8);
-  perform smoke.expect('ai_repairs_parts_total_live_only: запрос по старому значению этапа падает, а не молчит',
-    'invalid input value for enum repair_stage: "open"',
-    format('select smoke.ai(%L, %L)', 'HS', $q$select description from ai.repairs where stage = 'open'$q$));
+  -- Этап отдан текстом, как обещает каталог: like и string_agg по нему работают.
+  v := smoke.ai('HS', $q$select string_agg(distinct stage, ',' order by stage) as stages,
+                                count(*) filter (where stage like 'in_%') as in_work from ai.repairs$q$);
+  perform smoke.ok('ai_repairs_parts_total_live_only: stage — текст (like и string_agg не падают)',
+    v -> 0 ->> 'stages' like '%done%' and (v -> 0 ->> 'in_work')::int >= 0);
 
   -- Склад: остаток из движений, минимум, минус — отдельным флагом.
   v := smoke.ai('HS', $q$select * from ai.stock where name like 'WS Smoke K%' or name = 'WS Smoke Minus'$q$);
@@ -2506,6 +2494,72 @@ end $$;
 
 reset role;
 
+-- ═══ 249. ai_views_barrier ══════════════════════════════════════════════════
+-- Условие из запроса человека не должно вычисляться на строках чужой фирмы: без
+-- security_barrier планировщик опускает его под фильтр фирмы, и упавшее приведение
+-- типа выносит чужой текст в сообщении об ошибке. Чужие строки помечены меткой; условие
+-- падает только на них — своя фирма его проходит. Ждём пустой ответ без ошибки.
+do $$
+begin
+  insert into public.repairs (organization_id, vehicle_id, occurred_on, description, recorded_by, status, kind)
+  values (smoke.id('FR'), smoke.id('VX'), current_date, 'LEAKMARK Fremd Reparatur', smoke.id('X'), 'done', 'recorded');
+  insert into public.workshop_items (company_id, name) values (smoke.id('FR'), 'LEAKMARK Fremd Teil');
+  insert into public.workshop_equipment (company_id, name) values (smoke.id('FR'), 'LEAKMARK Fremd Gerät');
+end $$;
+
+-- Ответ запроса или текст ошибки — одной строкой.
+create function smoke.ai_try(p_org text, p_sql text) returns text language plpgsql as $$
+begin
+  return 'rows:' || jsonb_array_length(ai.run_query(p_sql, smoke.id(p_org)))::text;
+exception when others then
+  return 'error:' || sqlerrm;
+end $$;
+grant execute on function smoke.ai_try(text, text) to authenticated;
+
+-- Без этого проверка зависела бы от плана: на маленьких таблицах планировщик берёт
+-- индекс по company_id и чужих строк не касается вовсе — и утечки не видно даже без
+-- барьера. Последовательное чтение с хэш-соединением вычисляет условие на всех строках
+-- таблицы, если оно опущено под фильтр фирмы.
+set local enable_indexscan = off;
+set local enable_bitmapscan = off;
+set local enable_nestloop = off;
+
+set local role authenticated;
+do $$
+declare
+  v text;
+  r record;
+begin
+  perform smoke.as_user('M');
+  for r in
+    select * from (values
+      ('ai.repairs',   'description'),
+      ('ai.stock',     'name'),
+      ('ai.equipment', 'name')) t(view_name, col)
+  loop
+    v := smoke.ai_try('HS', format(
+      $q$select 1 as hit from %s where case when %I like 'LEAKMARK%%' then %I::int else 0 end = 1$q$,
+      r.view_name, r.col, r.col));
+    perform smoke.ok('ai_views_barrier: ' || r.view_name || ' — условие с приведением типа не дошло до строк WS Fremd (' || v || ')',
+      v = 'rows:0' and position('LEAKMARK' in v) = 0);
+    -- Грубая форма того же: приведение падает уже на своих строках — в тексте ошибки
+    -- только своё.
+    v := smoke.ai_try('HS', format('select 1 as hit from %s where %I::int = 1', r.view_name, r.col));
+    perform smoke.ok('ai_views_barrier: ' || r.view_name || ' — ошибка приведения называет только свою строку',
+      v like 'error:invalid input syntax for type integer: "WS Smoke%' and position('Fremd' in v) = 0);
+  end loop;
+  -- Сам Xaver свои помеченные строки видит: метка в базе есть, проверка не пустая.
+  perform smoke.as_user('X');
+  perform smoke.ok('ai_views_barrier: X видит свои помеченные строки во всех трёх витринах',
+    smoke.ai_try('FR', $q$select 1 as hit from ai.repairs where description like 'LEAKMARK%'$q$) = 'rows:1'
+    and smoke.ai_try('FR', $q$select 1 as hit from ai.stock where name like 'LEAKMARK%'$q$) = 'rows:1'
+    and smoke.ai_try('FR', $q$select 1 as hit from ai.equipment where name like 'LEAKMARK%'$q$) = 'rows:1');
+end $$;
+reset role;
+set local enable_indexscan = on;
+set local enable_bitmapscan = on;
+set local enable_nestloop = on;
+
 -- ═══ 249. Схема ═════════════════════════════════════════════════════════════
 do $$
 declare t text;
@@ -2516,6 +2570,10 @@ begin
       and not has_table_privilege('authenticated', t, 'select')
       and not has_table_privilege('anon', t, 'select'));
   end loop;
+  perform smoke.ok('schema_249: три витрины мастерской — с security_barrier',
+    (select count(*) = 3 from pg_class c
+      where c.relnamespace = 'ai'::regnamespace and c.relname in ('repairs', 'stock', 'equipment')
+        and c.reloptions @> array['security_barrier=true']));
   perform smoke.ok('schema_249: переезд и превью передачи исполняет authenticated, не anon; удаление организации — только служебный ключ',
     has_function_privilege('authenticated', 'public.move_vehicle_to_location(uuid, uuid)', 'execute')
     and not has_function_privilege('anon', 'public.move_vehicle_to_location(uuid, uuid)', 'execute')

@@ -146,7 +146,7 @@ export const DATASETS: Dataset[] = [
       "stage text (new — новый, машина сломана; in_progress — в работе; done — завершён; " +
       "cancelled — отменён: в суммы и в счёт ремонтов НЕ включай), " +
       "description text, occurred_on date (дата работы), started_on date (взят в работу), " +
-      "finished_on date (завершён), cancelled_on date, cancel_reason text, " +
+      "finished_on date (завершён), cancelled_on date (эти три даты — по часам фирмы пользователя), cancel_reason text, " +
       "odometer int (пробег при заведении), finished_odometer int (пробег на завершении), " +
       "is_external bool (делал сторонний сервис), service_name text, under_warranty bool, work_warranty_until date, " +
       "labor_cost numeric, parts_cost numeric (детали: количество × цена, только не убранные из ремонта), " +
@@ -176,7 +176,7 @@ export const DATASETS: Dataset[] = [
       "last_passed_check date (последняя ПРОЙДЕННАЯ проверка), " +
       "defect_open bool (последняя проверка с замечаниями и пройденной после неё нет), " +
       "next_uvv date (срок следующей — от последней пройденной; пройденной нет — от первой записи или дня заведения), " +
-      "days_to_uvv int (минус — просрочена)",
+      "days_to_uvv int (от сегодняшнего дня по часам фирмы пользователя; минус — просрочена)",
   },
   // ── Жалобы ────────────────────────────────────────────────────────────
   {
