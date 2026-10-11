@@ -25,7 +25,7 @@ import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import type { ModuleAccess } from "@/types/database";
+import { MODULE_KEYS, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery, redactSqlLiterals } from "./sql-guard";
@@ -234,8 +234,8 @@ export async function executeReadTool(
         if (error) {
           // Второй слой проверки живёт в базе и говорит на своём языке: имя
           // закрытого модуля приходит текстом ошибки — ровно `module_forbidden:<модуль>`.
-          // Только целиком: тот же текст внутри цитаты значения строки модулем не считается.
-          const forbidden = /^module_forbidden:([a-z_]+)$/.exec(error.message);
+          // Модулем считается только настоящий ключ права — см. `forbiddenModule`.
+          const forbidden = forbiddenModule(error.message);
           // В журнал (читают автор и админы) — тот же текст, что видит модель: без значений строк.
           // Полный — только в серверный лог.
           // Сырой текст ошибки данных содержит ЗНАЧЕНИЕ строки — в лог идут только SQLSTATE, чистый текст
@@ -249,7 +249,7 @@ export async function executeReadTool(
           });
           await logQuery(orgId, ctx.userId, sql, null, ms, message);
           if (forbidden) {
-            return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
+            return { ok: true, json: { error: "module_forbidden", module: forbidden } };
           }
           return { ok: true, json: { error: "sql_error", message } };
         }
@@ -871,6 +871,20 @@ const GATE_MESSAGES = new Set([
   "ai_org_not_set",
 ]);
 
+/** Ключи прав: модули приложения и спец-ключи `ModuleAccess`. Закрытый список. */
+const GATE_MODULES = new Set<string>([...MODULE_KEYS, "admin", "ai", "ai_usage"]);
+
+/**
+ * Модуль из отказа базы `module_forbidden:<модуль>` — или null. Хелпер базы печатает свой АРГУМЕНТ,
+ * а аргумент может подставить сам запрос: значение чужой строки, перекодированное в строчные буквы,
+ * вышло бы наружу как «модуль». Поэтому шаблона `[a-z_]+` мало — принимается только настоящий
+ * ключ права; всё остальное с этим префиксом идёт общим текстом, как любая незнакомая ошибка.
+ */
+function forbiddenModule(message: string): string | null {
+  const m = /^module_forbidden:([a-z_]+)$/.exec(message);
+  return m && GATE_MODULES.has(m[1]) ? m[1] : null;
+}
+
 /** Постоянный текст, которым база заменяет ошибку ВЫПОЛНЕНИЯ запроса, сохраняя её SQLSTATE. */
 const RUNTIME_WRAPPERS = new Set(["ai_data_error", "ai_query_failed"]);
 
@@ -990,6 +1004,7 @@ function class42IsFromQuery(message: string, sql: string): boolean {
  *  1. обёртки выполнения — только по SQLSTATE (раньше `ai_data_error` стоял в списке шлюза и уходил
  *     голым словом: код и подсказки «nullif», «проверь приведение» терялись);
  *  2. отказы шлюза и `module_forbidden:<модуль>` — дословно (их код 42501, поэтому до ветки класса 42);
+ *     модуль — только настоящий ключ права (`forbiddenModule`), иначе это канал для значения строки;
  *  3. класс 22 и 57014 — постоянные тексты, даже если база прислала сырое сообщение;
  *  4. класс 42 НЕ считается безопасным по коду: фазу по SQLSTATE не различить. Приведение ЗНАЧЕНИЯ
  *     строки во время выполнения поднимает те же коды, что и планировщик: `::regclass` → 42P01,
@@ -1009,7 +1024,7 @@ export function sqlErrorForModel(error: { message: string; code?: string | null 
   const wrapped = RUNTIME_WRAPPERS.has(error.message);
 
   // 2. Отказы шлюза — постоянные строки.
-  if (!wrapped && (/^module_forbidden:[a-z_]+$/.test(error.message) || GATE_MESSAGES.has(error.message))) {
+  if (!wrapped && (forbiddenModule(error.message) !== null || GATE_MESSAGES.has(error.message))) {
     return error.message;
   }
   // 1, 3. Класс 22 (data exception): тексты по подклассам, без значений.

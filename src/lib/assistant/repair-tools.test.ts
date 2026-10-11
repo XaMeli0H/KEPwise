@@ -745,6 +745,35 @@ describe("Round 4: сначала SQLSTATE, постоянные строки б
     return { r: JSON.stringify(r), logged };
   };
 
+  describe("Round 5: module_forbidden — только настоящий ключ права", () => {
+    const SQL = "select count(*) from ai.vehicles";
+
+    it("настоящий модуль — как раньше, с кодом 42501 и без него", async () => {
+      expect(sqlErrorForModel({ message: "module_forbidden:maintenance" })).toBe("module_forbidden:maintenance");
+      expect(sqlErrorForModel({ message: "module_forbidden:maintenance", code: "42501" })).toBe("module_forbidden:maintenance");
+      const { r } = await run(SQL, { message: "module_forbidden:maintenance", code: "42501" });
+      expect(JSON.parse(r)).toEqual({ ok: true, json: { error: "module_forbidden", module: "maintenance" } });
+    });
+    it("выдуманный «модуль» (значение строки, перекодированное в буквы) → общий текст, строки нет ни в ответе, ни в логах", async () => {
+      const m = sqlErrorForModel({ message: "module_forbidden:ghijklmnopabc", code: "42501" });
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("ghijklmnopabc");
+      inserted.length = 0;
+      const { r, logged } = await run(SQL, { message: "module_forbidden:ghijklmnopabc", code: "42501" });
+      expect(r).not.toContain("ghijklmnopabc");
+      expect(r).toContain("sql_error");
+      expect(logged).not.toContain("ghijklmnopabc");
+      expect(JSON.stringify(inserted)).not.toContain("ghijklmnopabc");
+    });
+    it("другой регистр и хвост после ключа → общий текст", async () => {
+      for (const message of ["module_forbidden:Maintenance", "module_forbidden:maintenance и ещё", "x module_forbidden:fleet"]) {
+        expect(sqlErrorForModel({ message, code: "42501" }), message).toMatch(GENERIC);
+        const { r } = await run(SQL, { message, code: "42501" });
+        expect(r, message).toContain("sql_error");
+      }
+    });
+  });
+
   it("серверный лог: литералы запроса обезличены", async () => {
     const { logged } = await run("select count(*) from ai.vehicles where plate = 'B-MU 4711' and note ilike '%Müller%'", {
       message: "ai_data_error",
