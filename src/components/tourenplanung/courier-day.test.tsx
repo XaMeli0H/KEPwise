@@ -468,7 +468,8 @@ describe("форма назначения", () => {
     // Рядом с туром — кто его ведёт в выбранный день.
     expect(within(select).getByRole("option", { name: /^07/ })).toHaveTextContent("Kaya");
     expect(within(select).getByRole("option", { name: /^09/ })).toBeDisabled();
-    expect(within(dialog).getByText(ru.cdTourNoDriverPick)).toBeInTheDocument();
+    // Причина — в самой строке списка (11.10: отдельной подсказки больше нет).
+    expect(within(select).getByRole("option", { name: /^09/ })).toHaveTextContent(ru.cdTourNoDriverMark);
   });
 
   it("тур без водителя в ЛЮБОЙ из выбранных дней отключён; выбранный раньше тур не сохраняется", () => {
@@ -627,28 +628,26 @@ describe("форма назначения", () => {
       const dialog = open("Ivanov");
       pick(dialog, ru.cdKindHelp);
       expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
-      expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
       for (const o of within(within(dialog).getByLabelText(ru.tpPickTour)).getAllByRole("option").slice(1)) expect(o).toBeDisabled();
     });
 
-    it("будний день с туром без водителя — прежняя подсказка; добавили воскресенье — новая", () => {
+    it("будний день с туром без водителя — причина в строке списка; добавили воскресенье — подсказка про день", () => {
       const holey: CourierDayProps["tours"] = [tours[0], { ...tours[1], driversByDate: { ...tours[1].driversByDate, [THU]: [] } }];
       show({ tours: holey, days: weekOf(unassigned("Ivanov")) });
       const dialog = open("Ivanov");
       pick(dialog, ru.cdKindHelp);
-      expect(within(dialog).getByText(ru.cdTourNoDriverPick)).toBeInTheDocument();
+      expect(within(within(dialog).getByLabelText(ru.tpPickTour)).getAllByRole("option").some((o) => o.textContent?.includes(ru.cdTourNoDriverMark))).toBe(true);
       expect(within(dialog).queryByText(ru.cdTourOffDay)).toBeNull();
       fireEvent.click(chip(dialog, SUN));
       expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
-      expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
     });
 
-    it("шестидневка: суббота — колонка «Туров», подсказка про неё прежняя", () => {
+    it("шестидневка: суббота — колонка «Туров», подсказки про день нет", () => {
       const holey: CourierDayProps["tours"] = [{ ...TOURS[0], driversByDate: { ...everyDay(["Kaya"]), [SAT]: [] } }];
       show({ tours: holey, date: SAT, workdays: WEEK.slice(0, 6), offTourDates: [SUN], days: weekOf(row("Ivanov", { kind: "unassigned" }, { date: SAT })) });
       const dialog = open("Ivanov");
       pick(dialog, ru.cdKindHelp);
-      expect(within(dialog).getByText(ru.cdTourNoDriverPick)).toBeInTheDocument();
+      expect(within(within(dialog).getByLabelText(ru.tpPickTour)).getAllByRole("option").some((o) => o.textContent?.includes(ru.cdTourNoDriverMark))).toBe(true);
       expect(within(dialog).queryByText(ru.cdTourOffDay)).toBeNull();
     });
   });

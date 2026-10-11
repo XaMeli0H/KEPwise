@@ -404,24 +404,22 @@ export function CourierSheet({
                   )}
                   {choice === "tour_help" && tours.length > 0 && (
                     <div className="pl-5">
+                      {/* В день вне «Туров» ни один тур выбрать нельзя — говорим, как записать такой день.
+                          Тур без водителя в обычный день объясняет сама строка списка («— нет водителя»). */}
+                      {offTourPicked && <p className="mb-1 text-[11px] text-muted-foreground">{t("cdTourOffDay")}</p>}
                       <select value={tourId} onChange={(ev) => setTourId(ev.target.value)} aria-label={t("tpPickTour")} className={FIELD}>
                         <option value="">{t("tpPickTour")}</option>
                         {tours.map((x) => {
-                          // Рядом с туром — кто его ведёт в выбранные дни.
+                          // Рядом с туром — кто его ведёт в выбранные дни; у закрытого — причина словами.
                           const who = [...new Set(dates.flatMap((d) => x.driversByDate[d] ?? []))];
+                          const closed = driverless(x);
                           return (
-                            <option key={x.id} value={x.id} disabled={driverless(x)}>
-                              {x.tour_number}{x.zone ? ` · ${x.zone}` : ""}{who.length ? ` — ${who.join(", ")}` : ""}
+                            <option key={x.id} value={x.id} disabled={closed}>
+                              {x.tour_number}{x.zone ? ` · ${x.zone}` : ""}{closed ? ` — ${t("cdTourNoDriverMark")}` : who.length ? ` — ${who.join(", ")}` : ""}
                             </option>
                           );
                         })}
                       </select>
-                      {/* В день вне «Туров» совет «поставь его в „Турах“» невыполним — говорим, как записать такой день. */}
-                      {offTourPicked ? (
-                        <p className="mt-1 text-[11px] text-muted-foreground">{t("cdTourOffDay")}</p>
-                      ) : (
-                        tours.some(driverless) && <p className="mt-1 text-[11px] text-muted-foreground">{t("cdTourNoDriverPick")}</p>
-                      )}
                     </div>
                   )}
 

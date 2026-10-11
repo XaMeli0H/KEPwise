@@ -428,7 +428,6 @@ describe("клетка открывает форму поверх листа", (
     const dialog = tap("Anna", "2026-10-10");
     fireEvent.click(within(dialog).getByRole("radio", { name: ru.cdKindHelp }));
     expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
-    expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
   });
 
   it("правила чипов прежние: день отсутствия и день тура для назначения закрыты", () => {
