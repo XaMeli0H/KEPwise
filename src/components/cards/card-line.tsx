@@ -68,7 +68,7 @@ export function CardLine({
         {cardBadgeVisible(card.fuel_type) && (
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              card.fuel_type === "electric" ? "bg-success/15 text-success" : "bg-sky-100 text-sky-700"
+              card.fuel_type === "electric" ? "bg-success/15 text-success" : "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
             }`}
           >
             {card.fuel_type === "electric" && <AppIcon name="zap" className="mr-0.5 inline size-3 -translate-y-px" />}

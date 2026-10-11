@@ -230,8 +230,8 @@ async function FreeDailyBlock({
   const pick = (k: "vacation" | "absent" | "none") => r.value.map((d) => d[k]);
   // «Отсутствует», не «больничный»: причину не называем (ст. 9 DSGVO, как у подписи машины).
   const series = [
-    { key: "vacation", label: t(locale, "dashFreeDriverVacation"), values: pick("vacation"), className: "fill-warning" },
-    { key: "absent", label: t(locale, "dashFreeDriverAbsent"), values: pick("absent"), className: "fill-danger" },
+    { key: "vacation", label: t(locale, "dashFreeDriverVacation"), values: pick("vacation"), className: "fill-warning-vivid" },
+    { key: "absent", label: t(locale, "dashFreeDriverAbsent"), values: pick("absent"), className: "fill-danger-vivid" },
     { key: "none", label: t(locale, "dashNoDriver"), values: pick("none"), className: "fill-muted-foreground" },
   ];
   // Выходной и праздник подписаны в подсказке: провал столбика объясним. Праздник

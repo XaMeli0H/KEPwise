@@ -29,7 +29,7 @@ export function WhatsNewBanner({ locale }: { locale: Locale }) {
       <ul className="space-y-1 pl-1 text-sm text-muted-foreground">
         {WHATS_NEW_ITEMS.map((key) => (
           <li key={key} className="flex gap-2">
-            <span aria-hidden className="text-blue-400">
+            <span aria-hidden className="text-blue-600 dark:text-blue-400">
               •
             </span>
             <span>{t(locale, key)}</span>

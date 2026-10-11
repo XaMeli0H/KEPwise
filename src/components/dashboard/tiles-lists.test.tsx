@@ -72,7 +72,7 @@ describe("DeadlineStrip", () => {
       <DeadlineStrip title="Сроки" months={deadlineMonths(soon, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />,
     );
     expect(line("Leasing · KW 3 · 20.10")).toHaveClass("text-danger");
-    expect(container.querySelector("circle")).toHaveClass("fill-danger");
+    expect(container.querySelector("circle")).toHaveClass("fill-danger-vivid");
   });
 });
 

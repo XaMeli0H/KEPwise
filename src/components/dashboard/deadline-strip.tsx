@@ -87,7 +87,7 @@ export function DeadlineStrip({
           <line key={i} x1={PAD + SEG * i} x2={PAD + SEG * i} y1={6} y2={38} strokeWidth={2} className="stroke-muted-foreground" />
         ))}
         {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={22} r={R} className={d.red ? "fill-danger" : "fill-accent"} />
+          <circle key={i} cx={d.x} cy={22} r={R} className={d.red ? "fill-danger-vivid" : "fill-accent"} />
         ))}
       </svg>
       {total === 0 && emptyText && <p className="mt-2 text-sm text-muted-foreground">{emptyText}</p>}
