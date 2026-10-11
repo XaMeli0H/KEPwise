@@ -34,6 +34,7 @@ export function VehicleForm({
   employees,
   occupiedBy = {},
   statusHeld = false,
+  statusUnknown = false,
 }: {
   vehicle?: Vehicle;
   /** Только выпадающий список водителей — реквизиты сотрудника сюда не тянем. */
@@ -42,6 +43,8 @@ export function VehicleForm({
   occupiedBy?: Record<string, string>;
   /** У машины есть открытый ремонт: статус держит он (триггер 248), форма его не меняет. */
   statusHeld?: boolean;
+  /** Ремонты не загрузились: селект выключен с этим пояснением. */
+  statusUnknown?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -352,7 +355,7 @@ export function VehicleForm({
               <option value="out_of_service">{t("outOfService")}</option>
               <option value="reserved">{t("reserved")}</option>
             </Select>
-            <p id="status-held" className="mt-1 text-xs text-muted-foreground">{t("repairStatusHeld")}</p>
+            <p id="status-held" className="mt-1 text-xs text-muted-foreground">{t(statusUnknown ? "repairOpenLoadFailed" : "repairStatusHeld")}</p>
           </div>
         ) : vehicle ? (
           <p className="text-xs text-muted-foreground">{t("vehStatusViaMenu")}</p>

@@ -27,11 +27,14 @@ const WHY_KEY: Record<string, string> = {
 export function OpenRepairBlock({
   repairs,
   workshopView,
+  canDelete,
   timezone,
 }: {
   repairs: VehicleOpenRepair[];
   /** Право на мастерскую фирмы: без него ссылка в Веркштат увела бы на главную. */
   workshopView: boolean;
+  /** Запись разрешена подпиской (canWrite): под «только чтение» «Удалить» не показываем. */
+  canDelete: boolean;
   timezone: string;
 }) {
   const { t, tf, tError, locale } = useI18n();
@@ -83,7 +86,7 @@ export function OpenRepairBlock({
                     .filter(Boolean)
                     .join(", ")}
                 </p>
-                {(workshopView || r.canDelete) && (
+                {(workshopView || (canDelete && r.canDelete)) && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {workshopView && (
                       <Link
@@ -94,7 +97,7 @@ export function OpenRepairBlock({
                         {t("repairOpenInWorkshop")}
                       </Link>
                     )}
-                    {r.canDelete && (
+                    {canDelete && r.canDelete && (
                       <button
                         type="button"
                         onClick={() => void remove(r.id)}

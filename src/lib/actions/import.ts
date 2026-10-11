@@ -1,6 +1,6 @@
 "use server";
 
-import { statusWasHeld } from "@/lib/fleet/status-hold";
+import { importedStatusWarning } from "@/lib/import/status-check";
 import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "@/lib/actions/action-error";
 import { readAll } from "@/lib/supabase/paged";
@@ -828,15 +828,14 @@ async function importVehiclesSection(
         added.push({ make, model });
         // Статус из файла при открытом ремонте база не принимает (триггер 248, спек § 3.7):
         // остальные колонки сохранены, а про статус говорим строкой предупреждения.
-        if (r.status) {
-          const { data: after } = await supabase
-            .from("vehicles")
-            .select("status")
-            .eq("id", r.record_id)
-            .eq("organization_id", orgId)
-            .maybeSingle();
-          if (statusWasHeld(r.status, after?.status)) out.errors.push(`${fleet}: ${t(locale, "repairStatusHeldImport")}`);
-        }
+        const statusWarning = await importedStatusWarning(supabase, {
+          orgId,
+          vehicleId: r.record_id,
+          requested: r.status,
+          label: fleet,
+          locale,
+        });
+        if (statusWarning) out.errors.push(statusWarning);
         await writeVehicleOdometer(
           supabase, orgId, session.userId, r.record_id, r.current_odometer, fleet, out.errors, true,
         );

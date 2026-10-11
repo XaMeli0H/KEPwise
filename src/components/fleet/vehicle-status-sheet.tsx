@@ -29,6 +29,7 @@ export function VehicleStatusSheet({
   current,
   basePath,
   statusHeld = false,
+  statusUnknown = false,
 }: {
   vehicleId: string;
   current: VehicleStatus;
@@ -36,6 +37,8 @@ export function VehicleStatusSheet({
   basePath: string;
   /** Открытый ремонт держит статус (триггер 248): выбор и «Сохранить» выключены, причина названа. */
   statusHeld?: boolean;
+  /** Ремонты не загрузились: статус считаем удержанным и говорим об этом, а не молча даём менять. */
+  statusUnknown?: boolean;
 }) {
   const { t, tError } = useI18n();
   const [status, setStatus] = useState<VehicleStatus>(current);
@@ -97,7 +100,7 @@ export function VehicleStatusSheet({
             ))}
           </Select>
         </div>
-        {statusHeld && <p role="status" className="mt-2 text-sm text-muted-foreground">{t("repairStatusHeld")}</p>}
+        {statusHeld && <p role="status" className="mt-2 text-sm text-muted-foreground">{t(statusUnknown ? "repairOpenLoadFailed" : "repairStatusHeld")}</p>}
         <div className="mt-3">
           <Label htmlFor="vehicle_status_comment">{t("comment")}</Label>
           <Input

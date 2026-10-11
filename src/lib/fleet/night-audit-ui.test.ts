@@ -28,7 +28,8 @@ describe("карточка машины", () => {
     expect(card).not.toMatch(/from\("repairs"\)/);
     // Адрес `?tab=repairs` остаётся только редиректом на карточку без параметра.
     expect(card).not.toMatch(/tab === "repairs" &&|getVehicleRepairs\(/);
-    expect(card).toMatch(/sp\.tab === "repairs" \|\| sp\.breakdown !== undefined\) redirect\(`\/fleet\/\$\{id\}`\)/);
+    expect(card).toMatch(/sp\.tab === "repairs" \|\| sp\.breakdown !== undefined\) \{/);
+    expect(card).toMatch(/redirect\(qs \? `\/fleet\/\$\{id\}\?\$\{qs\}` : `\/fleet\/\$\{id\}`\)/);
     expect(card).toMatch(/getVehicleOpenRepairs\(id\)/);
     expect(read("src/lib/fleet/history.ts")).not.toMatch(/from\("repairs"\)/);
   });

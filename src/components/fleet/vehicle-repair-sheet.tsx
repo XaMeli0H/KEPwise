@@ -22,21 +22,26 @@ export function VehicleRepairSheet({
   points,
   stock,
   basePath,
+  orgToday,
 }: {
   kind: "new" | "recorded";
   /** Машина самой карточки: форма её не выбирает. */
   vehicle: RepairFormVehicle;
   /** Для предупреждения «у машины уже есть открытый ремонт» (завести всё равно можно). */
-  hasOpenRepair: boolean;
+  hasOpenRepair: boolean | undefined;
   /** Только для «recorded»: регламент фирмы, точки машины, склад. */
   planItems: ServicePlanItem[];
   points: VehicleServicePoint[];
   stock: StockPartOption[];
   /** Карточка без `?repair=1` / `?recorded=1`. */
   basePath: string;
+  /** Сегодня в поясе фирмы (с сервера): дата работы по умолчанию и верхняя граница формы. */
+  orgToday: string;
 }) {
   const router = useRouter();
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  // Тап по фону шторку НЕ закрывает: длинная форма с запчастями пропала бы со всем введённым.
+  // Закрывает кнопка «Отмена» внутри формы.
   const close = () => router.replace(basePath);
   const done = () => {
     router.replace(basePath);
@@ -53,7 +58,7 @@ export function VehicleRepairSheet({
 
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" role="dialog" aria-modal="true">
       <div
         className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}
@@ -75,6 +80,7 @@ export function VehicleRepairSheet({
             planItems={planItems}
             points={points}
             stock={stock}
+            orgToday={orgToday}
             onDone={done}
             onCancel={close}
           />

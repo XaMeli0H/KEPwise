@@ -165,6 +165,8 @@ export interface RollbackResult {
   kept?: number;
   /** Вещи «Инвентаря», которые откат не удалил: они в открытом пересчёте. */
   inCount?: number;
+  /** Машины, у которых текущий статус отличался от снимка: откат статус не возвращает, он остался как сейчас. */
+  statusKept?: number;
 }
 
 async function loadRun(runId: string) {
@@ -352,6 +354,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     (r) => r.table === "employees" || r.table === "tours",
   );
   const errors: string[] = [];
+  let statusKept = 0;
   let restored = 0;
   let archived = 0;
   // Возврат снимка карты меняет держателя — а держателя заправок резолвер читает ТОЛЬКО по
@@ -376,7 +379,22 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   for (const row of [...plan.restore].reverse()) {
     if (!Object.hasOwn(MODULE_BY_TABLE, row.table) || !row.before) continue;
     // Снимок до 215 — адрес одной строкой: restorePatch разберёт его в три колонки.
+    // Статус машины откат не возвращает НИКОГДА: пока открыт ремонт, его держит триггер (248) и
+    // «возврат» молча не сработал бы; а снимок, взятый при открытом ремонте, вернул бы «Сломана»
+    // уже после закрытия ремонта, без ремонта и без события в истории.
     const patch = restorePatch(row.table, row.before, SKIP_COLUMNS);
+    if (row.table === "vehicles") delete patch.status;
+    if (row.table === "vehicles" && typeof row.before.status === "string") {
+      const { data: cur, error: curErr } = await supabase
+        .from("vehicles")
+        .select("status")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      // Не прочитали — считаем «статус остался как есть» (мы его всё равно не пишем).
+      if (curErr) console.error("[import rollback] vehicle status pre-read:", curErr.message);
+      if (cur && cur.status !== row.before.status) statusKept += 1;
+    }
     // У вещи «Инвентаря» — только описательные колонки (столбцовое право 223).
     if (row.table === "inventory_items") {
       for (const key of Object.keys(patch)) if (!INVENTORY_RESTORE.has(key)) delete patch[key];
@@ -764,7 +782,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   }
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors, kept, inCount };
+  return { restored, archived, errors, kept, inCount, statusKept };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */

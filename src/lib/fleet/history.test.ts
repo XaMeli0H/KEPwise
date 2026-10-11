@@ -83,6 +83,13 @@ describe("repairHistoryEvents (ремонты в ленте машины, Вер
     expect(recorded.detail).toContain(t("ru", "repairStageDone"));
   });
 
+  it("чтение не удалось (null) — одна строка-пометка, а не пустая лента", () => {
+    const ev = repairHistoryEvents(null, "ru", true);
+    expect(ev).toHaveLength(1);
+    expect(ev[0].title).toBe(t("ru", "repairHistoryLoadFailed"));
+    expect(ev[0].href).toBeUndefined();
+  });
+
   it("ремонтов нет — строк нет", () => {
     expect(repairHistoryEvents([], "ru", true)).toEqual([]);
   });

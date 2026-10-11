@@ -257,3 +257,44 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
     expect(res.errors).toEqual([]);
   });
 });
+
+describe("rollbackImport — статус машины не возвращается (ремонт держит его)", () => {
+  const VEH = "77777777-7777-4777-8777-777777777777";
+  const snapshotWith = (status: string) => {
+    tables.import_row_snapshots = [
+      {
+        run_id: RUN,
+        table_name: "vehicles",
+        record_id: VEH,
+        before: { id: VEH, organization_id: DEPOT, status, make: "VW", assigned_employee_id: null },
+        seq: 0,
+      },
+    ];
+    tables.import_runs[0].sheet = "vehicles";
+  };
+
+  it("снимок «На базе», сейчас ремонт держит «Сломана»: статус не пишем, остальное вернулось, отчёт говорит об этом", async () => {
+    tables.vehicles = [{ id: VEH, organization_id: DEPOT, status: "out_of_service", make: "Skoda", assigned_employee_id: null }];
+    snapshotWith("at_base");
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toEqual([]);
+    expect(res.restored).toBe(1);
+    expect(res.statusKept).toBe(1);
+    expect(tables.vehicles[0]).toMatchObject({ make: "VW", status: "out_of_service" });
+  });
+
+  it("снимок «Сломана» (взят при открытом ремонте), ремонт закрыт — машина НЕ становится «Сломана» без ремонта", async () => {
+    tables.vehicles = [{ id: VEH, organization_id: DEPOT, status: "at_base", make: "Skoda", assigned_employee_id: null }];
+    snapshotWith("out_of_service");
+    const res = await rollbackImport(RUN);
+    expect(res.statusKept).toBe(1);
+    expect(tables.vehicles[0].status).toBe("at_base");
+  });
+
+  it("статус не менялся — в отчёте нуль", async () => {
+    tables.vehicles = [{ id: VEH, organization_id: DEPOT, status: "at_base", make: "Skoda", assigned_employee_id: null }];
+    snapshotWith("at_base");
+    const res = await rollbackImport(RUN);
+    expect(res.statusKept).toBe(0);
+  });
+});

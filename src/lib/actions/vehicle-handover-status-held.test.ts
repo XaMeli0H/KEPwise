@@ -1,0 +1,108 @@
+// Акт выдачи/возврата при открытом ремонте (спек 2026-10-11 § 3.7): акт проводится, статус
+// остаётся, результат говорит об этом (`statusHeld`), события статуса акт не пишет вовсе.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Call = { table: string; op: string; payload?: unknown };
+const calls: Call[] = [];
+/** Статус, который оставил триггер после UPDATE vehicles. */
+let statusAfterUpdate = "active";
+
+function fakeDb() {
+  return {
+    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) },
+    from(table: string) {
+      const call: Call = { table, op: "select" };
+      let single = false;
+      let busyLookup = false;
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "neq", "is", "in", "order", "limit", "range"]) {
+        b[m] = (...a: unknown[]) => {
+          if (m === "eq" && a[0] === "assigned_employee_id") busyLookup = true;
+          return b;
+        };
+      }
+      b.insert = (payload: unknown) => { call.op = "insert"; call.payload = payload; return b; };
+      b.update = (payload: unknown) => { call.op = "update"; call.payload = payload; return b; };
+      b.delete = () => { call.op = "delete"; return b; };
+      b.single = () => { single = true; return b; };
+      b.maybeSingle = () => { single = true; return b; };
+      b.then = (resolve: (r: { data: unknown; error: null }) => unknown) => {
+        calls.push(call);
+        let data: unknown;
+        if (call.op === "select") {
+          if (table === "vehicles") {
+            data = busyLookup ? null : { id: "v1", fleet_number: "7", plate_number: "KW 1", assigned_employee_id: "e1", is_archived: false };
+          } else if (table === "employees") data = { id: "e1", full_name: "Ion" };
+          else data = single ? null : [];
+        } else if (call.op === "update" && table === "vehicles") {
+          data = [{ id: "v1", status: statusAfterUpdate }];
+        } else {
+          data = single ? { id: "h1" } : [{ id: "h1" }];
+        }
+        return resolve({ data, error: null });
+      };
+      return b;
+    },
+    rpc: async () => ({ data: null, error: null }),
+  };
+}
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
+vi.mock("@/lib/fleet/assignment-server", () => ({ syncVehicleAssignment: vi.fn(async () => true) }));
+vi.mock("@/lib/fuel-audit/recompute-server", () => ({ recomputeQuietly: async () => {} }));
+vi.mock("@/lib/fuel-audit/findings-server", () => ({
+  recomputeFindingsQuietly: async () => {},
+  halvesForDates: () => [],
+  currentAndPreviousHalves: () => [],
+}));
+vi.mock("@/lib/fleet/damage-view", () => ({
+  getOpenVehicleDamageMarks: async () => [],
+  getOpenVehicleDamageMarksForReport: async () => [],
+}));
+vi.mock("@/lib/report/photo-data-urls", () => ({ photoDataUrls: async () => [] }));
+vi.mock("@/lib/report/handover-report-html", () => ({ buildReplacementReportFile: () => ({ html: "<html></html>" }) }));
+vi.mock("@/lib/auth/session", () => ({
+  getSessionContext: async () => ({
+    userId: "u1",
+    profile: { locale: "ru", full_name: "Admin" },
+    organization: { id: "org-1", name: "Org", timezone: "Europe/Berlin" },
+    membership: { module_access: {} },
+  }),
+  canEditModule: () => true,
+  editRefusalCode: (_s: unknown, c = "forbidden") => c,
+}));
+
+const { handOverVehicle } = await import("./vehicle-handover-actions");
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const payload = {
+  mode: "return" as const,
+  employeeId: "e1",
+  vehicleId: "v1",
+  reason: "breakdown" as const,
+  leg: { odometerKm: 1000, note: null, photos: [], newMarks: [] },
+  driverSignature: { name: "Ion", dataUrl: PNG },
+  companySignature: { name: "Boss", dataUrl: PNG },
+};
+
+beforeEach(() => {
+  calls.length = 0;
+  statusAfterUpdate = "at_base";
+});
+
+describe("handOverVehicle и ремонт, который держит статус", () => {
+  it("статус остался другим (ремонт): акт проведён, statusHeld, события статуса нет", async () => {
+    statusAfterUpdate = "out_of_service"; // просили at_base
+    const res = await handOverVehicle(payload);
+    expect(res).toMatchObject({ success: true, statusHeld: true });
+    expect(calls.filter((c) => c.table === "vehicle_status_events")).toHaveLength(0);
+  });
+
+  it("статус сменился как просили: statusHeld нет", async () => {
+    const res = await handOverVehicle(payload);
+    expect(res.success).toBe(true);
+    expect(res).not.toHaveProperty("statusHeld");
+    expect(calls.filter((c) => c.table === "vehicle_status_events")).toHaveLength(0);
+  });
+});

@@ -46,6 +46,7 @@ import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { OpenRepairBlock } from "@/components/fleet/open-repair-block";
 import { VehicleRepairSheet } from "@/components/fleet/vehicle-repair-sheet";
 import { repairMenuRights } from "@/lib/fleet/repair-menu-rights";
+import { openRepairState } from "@/lib/fleet/open-repair-state";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import { getStockOverview } from "@/lib/workshop/query";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
@@ -71,7 +72,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string }>;
+  searchParams: Promise<{ held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -82,7 +83,15 @@ export default async function VehicleDetailPage({
   if (!hasOrgContext(session)) redirect("/login");
   // Ремонты переехали в Веркштат (спек 2026-10-11 § 3.3): вкладки ремонтов и формы поломки в карточке
   // больше нет. Старые закладки и ссылки ведут на саму карточку, без параметра.
-  if (sp.tab === "repairs" || sp.breakdown !== undefined) redirect(`/fleet/${id}`);
+  if (sp.tab === "repairs" || sp.breakdown !== undefined) {
+    const keep = new URLSearchParams();
+    for (const [k, val] of Object.entries(sp)) {
+      if (k === "breakdown" || (k === "tab" && val === "repairs") || typeof val !== "string") continue;
+      keep.set(k, val);
+    }
+    const qs = keep.toString();
+    redirect(qs ? `/fleet/${id}?${qs}` : `/fleet/${id}`);
+  }
   // Мастер цеха с правом только «Мастерская» тоже открывает карточку: пакет
   // обслуживания и гарантия правятся здесь, а не на отдельном экране (12.09).
   if (!hasModuleAccess(session, "fleet") && !hasModuleAccess(session, "maintenance")) {
@@ -117,10 +126,13 @@ export default async function VehicleDetailPage({
   // Право на мастерскую — по фирме, не по активному членству (спек: «одно правило прав»). Считается
   // в той же волне, что и остальное; сбой хелпера права не роняет карточку — ремонтные пункты
   // просто не показываются, причина в логе.
-  const workshopRights = workshopPageRights(session).catch((e) => {
-    console.error("[fleet card] workshop rights:", e instanceof Error ? e.message : e);
-    return { companyId: session.company?.id ?? session.organization.id, view: false, edit: false };
-  });
+  // Сбой — не «права нет»: помечаем `failed`, карточка прячет пункты ремонта и говорит об этом строкой.
+  const workshopRights = workshopPageRights(session)
+    .then((r) => ({ ...r, failed: false }))
+    .catch((e) => {
+      console.error("[fleet card] workshop rights:", e instanceof Error ? e.message : e);
+      return { companyId: session.company?.id ?? session.organization.id, view: false, edit: false, failed: true };
+    });
 
   // ОДНОЙ волной всё, что зависит только от id машины (M9, 27.09): раньше карточка
   // ждала девять запросов ступенями, и каждая ступень — это круг до базы.
@@ -198,13 +210,13 @@ export default async function VehicleDetailPage({
     getVehicleHistory(orgId, id, locale, session.organization.timezone, workshopRights.then((r) => r.view)),
     workshopRights,
     // Открытые ремонты (блок «Открытый ремонт»): функция базы, её видят и «Автопарк», и «Мастерская».
-    // Сбой чтения не роняет карточку; блока тогда нет, причина в логе.
+    // Сбой чтения не роняет карточку, но и не равен «ремонтов нет»: null = не загрузилось (openRepairState).
     getVehicleOpenRepairs(id).catch((e) => {
       console.error("[fleet card] open repairs:", e instanceof Error ? e.message : e);
-      return [];
+      return null;
     }),
-    // Склад — только для шторки «Записать выполненную работу» (?recorded=1).
-    sp.recorded === "1" ? getStockOverview(companyId) : Promise.resolve(null),
+    // Склад — только для шторки «Записать выполненную работу» (?recorded=1) и только тому, кому её можно открыть.
+    sp.recorded === "1" ? workshopRights.then((r) => (r.edit ? getStockOverview(companyId) : null)) : Promise.resolve(null),
     // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
     getVehicleFxDue(orgId, id).catch(() => null),
     // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
@@ -260,13 +272,14 @@ export default async function VehicleDetailPage({
   const awayTo = v.is_archived ? transferredAway(pastHistory, id) : null;
   // Пункты ремонта в «⋯» и шторки форм: право на мастерскую — по фирме (rights), «Автопарк» — право
   // самой карточки. Архивной и переданной машине ремонт не заводят (repairMenuRights).
+  // Права не прочитались — пунктов нет и об этом сказано строкой (не «у тебя нет права»).
   const { canAddRepair, canRecordWork } = repairMenuRights({
-    archived: v.is_archived,
+    archived: v.is_archived || rights.failed,
     workshopEdit: rights.edit,
     fleetEdit: canEditFleetRight,
   });
   // Открытый ремонт держит статус машины (триггер 248): панель статуса и форма это объясняют.
-  const statusHeld = openRepairs.length > 0;
+  const { statusHeld, hasOpenRepair, showBlockError } = openRepairState(openRepairs);
   // Машина самой карточки для форм ремонта: список выбора не нужен (`workshop_repair_vehicles`
   // диспетчеру без права на мастерскую отдаёт пусто), форма получает ровно эту машину.
   const repairFormVehicle = {
@@ -455,6 +468,7 @@ export default async function VehicleDetailPage({
               employees={(employees as EmployeeRef[]) ?? []}
               occupiedBy={occupiedBy}
               statusHeld={statusHeld}
+              statusUnknown={showBlockError}
             />
           </section>
         )}
@@ -496,7 +510,7 @@ export default async function VehicleDetailPage({
       </div>
       {/* Смена статуса — из меню «⋯», адрес ?status=1; только с правом записи в автопарк. */}
       {canEditFleet && sp.status === "1" && (
-        <VehicleStatusSheet vehicleId={id} current={v.status} basePath={`/fleet/${id}`} statusHeld={statusHeld} />
+        <VehicleStatusSheet vehicleId={id} current={v.status} basePath={`/fleet/${id}`} statusHeld={statusHeld} statusUnknown={showBlockError} />
       )}
       {/* Формы ремонта — шторкой в самой карточке (спек § 3.3): диспетчер без права на мастерскую
           остаётся там, куда у него есть доступ. Адрес без права форму не открывает. */}
@@ -504,22 +518,24 @@ export default async function VehicleDetailPage({
         <VehicleRepairSheet
           kind="new"
           vehicle={repairFormVehicle}
-          hasOpenRepair={statusHeld}
+          hasOpenRepair={hasOpenRepair}
           planItems={[]}
           points={[]}
           stock={[]}
           basePath={`/fleet/${id}`}
+          orgToday={today}
         />
       )}
       {canRecordWork && sp.recorded === "1" && (
         <VehicleRepairSheet
           kind="recorded"
           vehicle={repairFormVehicle}
-          hasOpenRepair={statusHeld}
+          hasOpenRepair={hasOpenRepair}
           planItems={planItems}
           points={planPoints}
           stock={recordedStockOptions}
           basePath={`/fleet/${id}`}
+          orgToday={today}
         />
       )}
       {/* Передача в связанную фирму — из меню «⋯», адрес ?transfer=1. Архивная машина не передаётся. */}
@@ -689,7 +705,29 @@ export default async function VehicleDetailPage({
 
           {/* Открытый ремонт (спек § 3.3): суть, этап, кто и когда; «Удалить» — автору пустого нового.
               Нет ремонтов — нет и блока. */}
-          <OpenRepairBlock repairs={openRepairs} workshopView={rights.view} timezone={session.organization.timezone} />
+          {showBlockError ? (
+            <p role="alert" className="mb-4 rounded-2xl border border-warning/45 bg-warning/10 p-3 text-sm">
+              <AppIcon name="warn" className="mr-1 inline size-4 -translate-y-px" />
+              {t(locale, "repairOpenLoadFailed")}
+            </p>
+          ) : (
+            <OpenRepairBlock
+              repairs={openRepairs ?? []}
+              workshopView={rights.view}
+              canDelete={canWrite(session)}
+              timezone={session.organization.timezone}
+            />
+          )}
+          {rights.failed && (
+            <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+              {t(locale, "repairRightsLoadFailed")}
+            </p>
+          )}
+          {sp.held === "1" && (
+            <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
+              {t(locale, "repairHandoverHeld")}
+            </p>
+          )}
 
           {/* Плитки ключевых цифр — только на ПК (hidden до lg), между шапкой и
               оглавлением: сводка к шапке, а оглавление остаётся последним перед

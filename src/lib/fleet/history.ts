@@ -102,10 +102,22 @@ export function assignmentEvents(
  * Записанная работа (kind = recorded) помечена.
  */
 export function repairHistoryEvents(
-  rows: VehicleRepairHistoryRow[],
+  rows: VehicleRepairHistoryRow[] | null,
   locale: Locale,
   workshopView: boolean,
 ): VehicleHistoryEvent[] {
+  // null = чтение не удалось. Не «ремонтов нет»: в ленте стоит строка-пометка, причина — в логе.
+  if (rows === null) {
+    return [
+      {
+        sort: "9999-12-31",
+        date: "",
+        icon: "warn",
+        title: t(locale, "repairHistoryLoadFailed"),
+        detail: "",
+      },
+    ];
+  }
   return rows.map((r) => ({
     sort: r.occurredOn,
     date: r.occurredOn,
@@ -185,9 +197,9 @@ export async function getVehicleHistory(
     // Ремонты — функцией базы (248): таблицу `repairs` человек с одним «Автопарком» не читает,
     // а строку в истории видят все. Без права функция отдаёт пустой список, не ошибку.
     getVehicleRepairHistory(vehicleId).catch((e) => {
-      // Сбой чтения не роняет карточку: лента без ремонтов, причина — в лог.
+      // Сбой чтения не роняет карточку; лента получает пометку «Ремонты не загрузились».
       console.error("[vehicle history] repairs:", e instanceof Error ? e.message : e);
-      return [] as VehicleRepairHistoryRow[];
+      return null;
     }),
     // Аннулированное показание (157) в ленте не показываем: человек аннулировал именно
     // опечатку, и оставить её рядом с верной значит снова заставить гадать, какая из двух.

@@ -10,6 +10,7 @@ let currentStatus = "at_base";
 /** Что вернёт UPDATE ... RETURNING status — то, что оставил триггер. */
 let statusAfterUpdate: string | null = "out_of_service";
 let openRepairs: unknown[] = [];
+let openRepairsThrow = false;
 
 function fakeDb() {
   return {
@@ -28,7 +29,7 @@ function fakeDb() {
             return resolve({ data: statusAfterUpdate === null ? [] : [{ status: statusAfterUpdate }], error: null });
           }
           if (call.op === "insert") return resolve({ data: null, error: null });
-          return resolve({ data: { status: currentStatus }, error: null });
+          return resolve({ data: { status: currentStatus, id: "v1", is_archived: true, assigned_employee_id: null }, error: null });
         },
       };
       return builder;
@@ -47,7 +48,10 @@ vi.mock("@/lib/fuel-audit/findings-server", () => ({
 }));
 vi.mock("@/lib/maintenance/query", async (orig) => ({
   ...(await orig<typeof import("@/lib/maintenance/query")>()),
-  getVehicleOpenRepairs: async () => openRepairs,
+  getVehicleOpenRepairs: async () => {
+    if (openRepairsThrow) throw new Error("repairs open: boom");
+    return openRepairs;
+  },
 }));
 vi.mock("@/lib/fleet/assignment-server", () => ({ syncVehicleAssignment: vi.fn() }));
 vi.mock("@/lib/import/catalog", () => ({ recordVehicleCatalog: vi.fn() }));
@@ -66,7 +70,7 @@ vi.mock("@/lib/auth/session", () => ({
   isAdmin: () => false,
 }));
 
-const { setVehicleStatus } = await import("./fleet");
+const { setVehicleStatus, restoreVehicle } = await import("./fleet");
 
 const writes = (op: string, table: string) => calls.filter((c) => c.table === table && c.op === op);
 
@@ -76,6 +80,7 @@ beforeEach(() => {
   currentStatus = "at_base";
   statusAfterUpdate = "out_of_service";
   openRepairs = [];
+  openRepairsThrow = false;
 });
 
 describe("setVehicleStatus и ремонт, который держит статус", () => {
@@ -110,5 +115,30 @@ describe("setVehicleStatus и ремонт, который держит стат
       digest: "errNoRightsHere",
     });
     expect(writes("insert", "vehicle_status_events")).toHaveLength(0);
+  });
+});
+
+describe("setVehicleStatus: сбой чтения ремонтов", () => {
+  it("rpc упал — отказ кодом из словаря, записи нет", async () => {
+    openRepairsThrow = true;
+    await expect(setVehicleStatus({ vehicleId: "v1", status: "reserved" })).rejects.toMatchObject({ digest: "errSaveFailed" });
+    expect(writes("update", "vehicles")).toHaveLength(0);
+  });
+});
+
+describe("restoreVehicle и ремонт, который держит статус", () => {
+  it("событие истории несёт статус, прочитанный из UPDATE, а не запрошенный at_base", async () => {
+    statusAfterUpdate = "out_of_service";
+    const r = await restoreVehicle("v1");
+    expect(r).toEqual({ ok: true });
+    const [ev] = writes("insert", "vehicle_status_events");
+    expect(ev.payload).toMatchObject({ new_status: "out_of_service", event_type: "restored" });
+  });
+
+  it("ремонта нет — at_base, как раньше", async () => {
+    statusAfterUpdate = "at_base";
+    await restoreVehicle("v1");
+    const [ev] = writes("insert", "vehicle_status_events");
+    expect(ev.payload).toMatchObject({ new_status: "at_base" });
   });
 });
