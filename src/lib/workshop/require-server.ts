@@ -125,6 +125,7 @@ export const REPAIR_DB_CODES = [
   "repair_price_already_known",
   "repair_recorded_no_step_back",
   "repair_has_stock_history",
+  "repair_done_closed",
   "repair_vehicle_org_mismatch",
   "workshop_part_other_company",
   "workshop_part_item_mismatch",

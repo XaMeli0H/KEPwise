@@ -272,7 +272,14 @@ async function RepairsTab({
               )}
             </div>
           ) : (
-            <RepairsBoard repairs={repairs} locale={locale} tz={tz} today={today} showLocation={locations.length > 1} />
+            <RepairsBoard
+              repairs={repairs}
+              locale={locale}
+              tz={tz}
+              today={today}
+              showLocation={locations.length > 1}
+              expandClosed={stage === "done" || stage === "cancelled" || warranty || Boolean(vehicleId)}
+            />
           )}
           {hidden > 0 && (
             <Link

@@ -158,6 +158,7 @@ const RAISED: [string, string][] = [
   ["repair_price_already_known", "repairErrPriceKnown"],
   ["repair_recorded_no_step_back", "repairErrRecordedNoStepBack"],
   ["repair_has_stock_history", "repairErrHasStockHistory"],
+  ["repair_done_closed", "repairErrDoneClosed"],
   ["vehicle_status_held_by_repair", "repairErrStatusHeld"],
   ["repair_vehicle_org_mismatch", "repairErrInternal"],
   ["workshop_part_other_company", "repairErrInternal"],

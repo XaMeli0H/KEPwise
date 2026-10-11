@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { formatDate, formatNumber, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
@@ -15,9 +15,33 @@ function stageClass(s: RepairStage): string {
   return "text-muted-foreground";
 }
 
+/** «Октябрь 2026» по ключу `YYYY-MM` — без «г.» и с заглавной, как заголовок раздела. */
+export function monthTitle(ym: string, locale: Locale): string {
+  const [y, m] = ym.split("-").map(Number);
+  const parts = new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).formatToParts(
+    new Date(Date.UTC(y, m - 1, 1)),
+  );
+  const month = parts.find((x) => x.type === "month")?.value ?? "";
+  const year = parts.find((x) => x.type === "year")?.value ?? String(y);
+  return `${month.charAt(0).toLocaleUpperCase(intlLocale(locale))}${month.slice(1)} ${year}`;
+}
+
+/** Ремонты по месяцам даты работы (`occurred_on`), новые месяцы сверху; порядок строк внутри сохраняется. */
+export function byMonth<T extends { occurred_on: string }>(rows: T[]): { month: string; rows: T[] }[] {
+  const map = new Map<string, T[]>();
+  for (const r of rows) {
+    const key = r.occurred_on.slice(0, 7);
+    const list = map.get(key);
+    if (list) list.push(r);
+    else map.set(key, [r]);
+  }
+  return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([month, list]) => ({ month, rows: list }));
+}
+
 /**
  * Список ремонтов фирмы по этапам: «Новые» и «В работе» сверху, «Завершённые» ниже,
- * отменённые приходят только под фильтром. Серверный компонент: без состояния.
+ * отменённые приходят только под фильтром. Закрытые этапы («Завершён», «Отменён») сложены
+ * по месяцам и свёрнуты: открытая работа не тонет в архиве. Серверный компонент: без состояния.
  */
 export function RepairsBoard({
   repairs,
@@ -25,6 +49,7 @@ export function RepairsBoard({
   tz,
   today,
   showLocation,
+  expandClosed = false,
 }: {
   repairs: RepairListItem[];
   locale: Locale;
@@ -33,11 +58,68 @@ export function RepairsBoard({
   today: string;
   /** У фирмы больше одной локации — подписываем, где стоит машина. */
   showLocation: boolean;
+  /** Человек сам отобрал закрытые ремонты (этап, машина, «на гарантии») — месяцы раскрыты. */
+  expandClosed?: boolean;
 }) {
   const groups = STAGE_ORDER.map((stage) => ({
     stage,
     rows: repairs.filter((r) => r.status === stage),
   })).filter((g) => g.rows.length > 0);
+
+  const row = (r: RepairListItem) => (
+    <li key={r.id}>
+      <Link
+        prefetch={false}
+        href={`/workshop/repairs/${r.id}`}
+        className="block rounded-2xl bg-card p-4 shadow-sm transition-transform duration-100 active:scale-[0.99]"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-base font-extrabold tracking-wide">
+              {r.plateNumber || "—"}
+              <span className="text-xs font-normal text-muted-foreground">
+                {" "}
+                · {[r.make, r.model].filter(Boolean).join(" ")}
+              </span>
+            </p>
+            <p className="truncate text-sm text-muted-foreground">{r.description}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              <span className={stageClass(r.status)}>{t(locale, STAGE_KEY[r.status])}</span>
+              {` · ${formatDate(r.occurred_on, tz, locale)}`}
+              {showLocation && r.locationLabel ? ` · ${r.locationLabel}` : ""}
+              {r.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
+              {r.authorName ? ` · ${r.authorName}` : ""}
+            </p>
+            {/* Два независимых факта: работу не оплачивали («по гарантии») и срок гарантии на работу. */}
+            {r.under_warranty && <p className="mt-0.5 text-xs text-accent">{t(locale, "repairWarranty")}</p>}
+            {r.work_warranty_until &&
+              (isUnderWarranty(r.work_warranty_until, today) ? (
+                <p className="mt-0.5 text-xs text-accent">
+                  {tFormat(locale, "repairWarrantyUntil", {
+                    date: formatDate(r.work_warranty_until, tz, locale),
+                  })}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {tFormat(locale, "repairWorkWarrantyExpired", {
+                    date: formatDate(r.work_warranty_until, tz, locale),
+                  })}
+                </p>
+              ))}
+          </div>
+          <div className="shrink-0 pl-2 text-right">
+            <p className="text-sm font-semibold tabular-nums">{formatNumber(r.total, locale, 2)} €</p>
+            {/* Итог занижен: цена части запчастей неизвестна (как в карточке ремонта). */}
+            {r.status !== "cancelled" && r.unknownPriceParts > 0 && (
+              <p className="max-w-36 text-xs text-warning">
+                {tFormat(locale, "repairTotalsUnknown", { n: r.unknownPriceParts })}
+              </p>
+            )}
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
 
   return (
     <div className="space-y-4">
@@ -46,62 +128,26 @@ export function RepairsBoard({
           <h2 id={`repairs-${g.stage}`} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {t(locale, STAGE_KEY[g.stage])} · {g.rows.length}
           </h2>
-          <ul className="space-y-2">
-            {g.rows.map((r) => (
-              <li key={r.id}>
-                <Link
-                  prefetch={false}
-                  href={`/workshop/repairs/${r.id}`}
-                  className="block rounded-2xl bg-card p-4 shadow-sm transition-transform duration-100 active:scale-[0.99]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-base font-extrabold tracking-wide">
-                        {r.plateNumber || "—"}
-                        <span className="text-xs font-normal text-muted-foreground">
-                          {" "}
-                          · {[r.make, r.model].filter(Boolean).join(" ")}
-                        </span>
-                      </p>
-                      <p className="truncate text-sm text-muted-foreground">{r.description}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        <span className={stageClass(r.status)}>{t(locale, STAGE_KEY[r.status])}</span>
-                        {` · ${formatDate(r.occurred_on, tz, locale)}`}
-                        {showLocation && r.locationLabel ? ` · ${r.locationLabel}` : ""}
-                        {r.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
-                        {r.authorName ? ` · ${r.authorName}` : ""}
-                      </p>
-                      {/* Два независимых факта: работу не оплачивали («по гарантии») и срок гарантии на работу. */}
-                      {r.under_warranty && <p className="mt-0.5 text-xs text-accent">{t(locale, "repairWarranty")}</p>}
-                      {r.work_warranty_until &&
-                        (isUnderWarranty(r.work_warranty_until, today) ? (
-                          <p className="mt-0.5 text-xs text-accent">
-                            {tFormat(locale, "repairWarrantyUntil", {
-                              date: formatDate(r.work_warranty_until, tz, locale),
-                            })}
-                          </p>
-                        ) : (
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {tFormat(locale, "repairWorkWarrantyExpired", {
-                              date: formatDate(r.work_warranty_until, tz, locale),
-                            })}
-                          </p>
-                        ))}
-                    </div>
-                    <div className="shrink-0 pl-2 text-right">
-                      <p className="text-sm font-semibold tabular-nums">{formatNumber(r.total, locale, 2)} €</p>
-                      {/* Итог занижен: цена части запчастей неизвестна (как в карточке ремонта). */}
-                      {r.status !== "cancelled" && r.unknownPriceParts > 0 && (
-                        <p className="max-w-36 text-xs text-warning">
-                          {tFormat(locale, "repairTotalsUnknown", { n: r.unknownPriceParts })}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {g.stage === "done" || g.stage === "cancelled" ? (
+            <div className="space-y-2">
+              {byMonth(g.rows).map((mo) => (
+                <details key={mo.month} open={expandClosed} className="group rounded-2xl bg-card/40">
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-2xl bg-card px-4 text-sm font-medium shadow-sm [&::-webkit-details-marker]:hidden">
+                    <span className="min-w-0 flex-1 truncate">{monthTitle(mo.month, locale)}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {mo.rows.length}
+                      {g.stage === "done" &&
+                        ` · ${formatNumber(mo.rows.reduce((sum, r) => sum + r.total, 0), locale, 2)} €`}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+                  </summary>
+                  <ul className="mt-2 space-y-2">{mo.rows.map(row)}</ul>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <ul className="space-y-2">{g.rows.map(row)}</ul>
+          )}
         </section>
       ))}
     </div>

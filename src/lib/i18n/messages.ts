@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    repairErrDoneClosed: "Die Reparatur ist abgeschlossen und geschlossen. Geh zuerst einen Schritt zurück auf „In Arbeit“ – dann kannst du ändern.",
+    repairDoneClosedNoBack: "Die Reparatur ist abgeschlossen und geschlossen – nur zur Ansicht.",
+    repairDoneClosedHint: "Die Reparatur ist abgeschlossen und geschlossen – hier nur zur Ansicht. Etwas ändern? Geh einen Schritt zurück auf „In Arbeit“, korrigiere und schließe wieder ab. Jeder Schritt steht im Verlauf der Reparatur.",
     whatsNew8: "Die bisherigen Werkstatt-Einträge (Reparaturen, Lager, Ausrüstung) wurden geleert – bitte neu anlegen.",
     whatsNew7: "Reparaturen sind aus der Fahrzeugkarte in die „Werkstatt“ umgezogen. In der Karte bleiben „⋯“ → „Reparatur hinzufügen“, der Block „Offene Reparatur“ und die Zeile im Verlauf; der Wartungsplan ist ein Reiter in „Reparaturen“.",
     assistAttention: "Achtung",
@@ -6505,6 +6508,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    repairErrDoneClosed: "Ремонт завершён и закрыт. Сначала сделай шаг назад в «В работе» — тогда можно менять.",
+    repairDoneClosedNoBack: "Ремонт завершён и закрыт — только просмотр.",
+    repairDoneClosedHint: "Ремонт завершён и закрыт — здесь только просмотр. Нужно что-то изменить? Сделай шаг назад в «В работе», поправь и заверши снова. Каждый шаг виден в истории ремонта.",
     whatsNew8: "Прежние записи мастерской (ремонты, склад, оборудование) очищены — заведи их заново.",
     whatsNew7: "Ремонты переехали из карточки машины в «Мастерскую». В карточке остались «⋯» → «Добавить ремонт», блок «Открытый ремонт» и строка в истории; регламент — вкладка внутри «Ремонтов».",
     assistAttention: "Обрати внимание",
@@ -13004,6 +13010,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    repairErrDoneClosed: "Reparația este finalizată și închisă. Fă mai întâi un pas înapoi la „În lucru” – apoi poți modifica.",
+    repairDoneClosedNoBack: "Reparația este finalizată și închisă – doar vizualizare.",
+    repairDoneClosedHint: "Reparația este finalizată și închisă – aici doar vizualizare. Trebuie schimbat ceva? Fă un pas înapoi la „În lucru”, corectează și finalizează din nou. Fiecare pas se vede în istoricul reparației.",
     whatsNew8: "Înregistrările vechi ale atelierului (reparații, depozit, echipamente) au fost șterse – introdu-le din nou.",
     whatsNew7: "Reparațiile s-au mutat din fișa vehiculului în „Atelier”. În fișă rămân „⋯” → „Adaugă reparație”, blocul „Reparație deschisă” și rândul din istoric; planul de întreținere e o filă în „Reparații”.",
     assistAttention: "Atenție",
@@ -19503,6 +19512,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    repairErrDoneClosed: "The repair is completed and closed. Step back to \"In progress\" first – then you can change it.",
+    repairDoneClosedNoBack: "The repair is completed and closed – view only.",
+    repairDoneClosedHint: "The repair is completed and closed – view only here. Need to change something? Step back to \"In progress\", fix it and complete again. Every step shows in the repair history.",
     whatsNew8: "Previous workshop records (repairs, stock, equipment) were cleared – please enter them again.",
     whatsNew7: "Repairs moved from the vehicle card to \"Workshop\". The card keeps \"⋯\" → \"Add repair\", the \"Open repair\" block and a line in the history; the service plan is a tab inside \"Repairs\".",
     assistAttention: "Note",
@@ -26002,6 +26014,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    repairErrDoneClosed: "Onarım tamamlandı ve kapatıldı. Önce „Çalışmada” adımına geri dön – sonra değiştirebilirsin.",
+    repairDoneClosedNoBack: "Onarım tamamlandı ve kapatıldı – yalnızca görüntülenir.",
+    repairDoneClosedHint: "Onarım tamamlandı ve kapatıldı – burada yalnızca görüntülenir. Bir şeyi değiştirmek mi gerekiyor? „Çalışmada” adımına geri dön, düzelt ve yeniden tamamla. Her adım onarım geçmişinde görünür.",
     whatsNew8: "Atölyenin eski kayıtları (onarımlar, depo, ekipman) temizlendi – yeniden gir.",
     whatsNew7: "Onarımlar araç kartından „Atölye” bölümüne taşındı. Kartta „⋯” → „Onarım ekle”, „Açık onarım” bloğu ve geçmişteki satır kaldı; bakım planı „Onarımlar” içinde bir sekme.",
     assistAttention: "Dikkat",
@@ -32501,6 +32516,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    repairErrDoneClosed: "Naprawa jest zakończona i zamknięta. Najpierw cofnij o krok do „W pracy” – wtedy można zmieniać.",
+    repairDoneClosedNoBack: "Naprawa jest zakończona i zamknięta – tylko podgląd.",
+    repairDoneClosedHint: "Naprawa jest zakończona i zamknięta – tutaj tylko podgląd. Trzeba coś zmienić? Cofnij o krok do „W pracy”, popraw i zakończ ponownie. Każdy krok widać w historii naprawy.",
     whatsNew8: "Dotychczasowe wpisy warsztatu (naprawy, magazyn, wyposażenie) zostały wyczyszczone – wprowadź je od nowa.",
     whatsNew7: "Naprawy przeniosły się z karty pojazdu do „Warsztatu”. W karcie zostały „⋯” → „Dodaj naprawę”, blok „Otwarta naprawa” i wiersz w historii; plan serwisowy to zakładka w „Naprawach”.",
     assistAttention: "Uwaga",

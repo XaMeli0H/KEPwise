@@ -204,6 +204,13 @@ export function RepairStageBar({
         />
       )}
 
+      {/* Завершённый ремонт закрыт (253): данные и запчасти — только просмотр. */}
+      {status === "done" && kind === "repair" && (
+        <p className="rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
+          {t(actions.stepBack ? "repairDoneClosedHint" : "repairDoneClosedNoBack")}
+        </p>
+      )}
+
       {hasButtons && panel !== "complete" && panel !== "edit" && panel !== "editNew" && (
         <div className="space-y-2">
           {actions.advance && next && (

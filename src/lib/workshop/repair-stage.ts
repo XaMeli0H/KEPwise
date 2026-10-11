@@ -29,7 +29,7 @@ export interface RepairActions {
   restore: boolean;
   delete: boolean;
   addParts: boolean;
-  /** «Убрать» и «Внести цену» у запчасти: на любом этапе, кроме отменённого (repair_remove_part). */
+  /** «Убрать» и «Внести цену» у запчасти: кроме отменённого и завершённого ремонта (тот закрыт, 253). */
   removeParts: boolean;
   editDone: boolean;
 }
@@ -54,11 +54,13 @@ export function repairActions(
   // запчасть, ремонт отменяют (248).
   const neverStocked = r.stockPartsEver === 0;
   const recordedDone = r.kind === "recorded" && r.status === "done";
+  const closedDone = r.kind === "repair" && r.status === "done";
   // Отменённую записанную работу не вернуть — остаётся удалить: у базы проверка этапа
   // стоит только на настоящем ремонте (repair_delete).
   const recordedCancelled = r.kind === "recorded" && r.status === "cancelled";
   // Архивную машину шаг назад и возврат из отмены снова «сломали» бы: база отвечает
-  // repair_vehicle_archived. Вперёд, отмена, удаление, запчасти и правка — как обычно.
+  // repair_vehicle_archived. Вперёд, отмена, удаление и запчасти — как обычно. Завершённый
+  // ремонт на такой машине не правится вовсе: он закрыт (253), а шага назад нет.
   const reopen = !r.vehicleArchived;
   return {
     advance: m && nextStage(r.status) !== null,
@@ -69,11 +71,13 @@ export function repairActions(
     // Исключение из «мастерская — право maintenance»: автор убирает свою пустую
     // заготовку (спек 4.5). Записанную работу удаляет только мастер.
     delete: neverStocked && ((emptyNew && (m || r.isMine)) || (m && (recordedDone || recordedCancelled))),
-    addParts: m && (r.status === "in_progress" || r.status === "done"),
+    // Завершённый ремонт закрыт (253, решение владельца 11.10): запчасти и данные правят
+    // после шага назад. Записанная работа шага назад не имеет — она правится на месте.
+    addParts: m && (r.status === "in_progress" || recordedDone),
     // Шире, чем addParts: у нового ремонта, вернувшегося из работы, запчасти остаются, и пока
     // их не уберёшь, его не удалить (repair_not_empty) — без этой кнопки это тупик.
-    removeParts: m && r.status !== "cancelled",
-    editDone: m && r.status === "done",
+    removeParts: m && r.status !== "cancelled" && !closedDone,
+    editDone: m && recordedDone,
   };
 }
 

@@ -68,9 +68,18 @@ describe("repairActions", () => {
     const a = repairActions(mk("in_progress", { liveParts: 3 }), rights);
     expect(a).toMatchObject({ advance: true, stepBack: true, cancel: true, addParts: true, delete: false });
   });
-  it("done: cannot cancel; step back and edit for the master", () => {
-    const a = repairActions(mk("done"), rights);
-    expect(a).toMatchObject({ cancel: false, advance: false, stepBack: true, editDone: true, delete: false });
+  it("done is closed (253): view only, the way to change it is a step back", () => {
+    const a = repairActions(mk("done", { liveParts: 2, stockPartsEver: 1 }), rights);
+    expect(a).toEqual({
+      advance: false,
+      stepBack: true,
+      cancel: false,
+      restore: false,
+      delete: false,
+      addParts: false,
+      removeParts: false,
+      editDone: false,
+    });
   });
   it("recorded done: no step back, can be deleted by the master", () => {
     const a = repairActions(mk("done", { kind: "recorded" }), rights);
@@ -93,8 +102,8 @@ describe("repairActions", () => {
     // Удалить нельзя (не пуст, было списание), добавить нельзя (этап), но убрать — можно: 248 repair_remove_part.
     expect(a).toMatchObject({ delete: false, addParts: false, removeParts: true, cancel: true });
     expect(repairActions(mk("in_progress"), rights).removeParts).toBe(true);
-    expect(repairActions(mk("done"), rights).removeParts).toBe(true);
-    expect(repairActions(mk("done", { kind: "recorded" }), rights).removeParts).toBe(true);
+    expect(repairActions(mk("done"), rights).removeParts).toBe(false);
+    expect(repairActions(mk("done", { kind: "recorded" }), rights)).toMatchObject({ removeParts: true, addParts: true });
     expect(repairActions(mk("cancelled", { kind: "recorded" }), rights).removeParts).toBe(false);
     // Автор без права мастерской запчасти не трогает.
     expect(repairActions(mk("new", { liveParts: 1, isMine: true }), none).removeParts).toBe(false);
@@ -114,7 +123,8 @@ describe("repairActions", () => {
       cancel: true,
       addParts: true,
     });
-    expect(repairActions(mk("done", arch), rights)).toMatchObject({ stepBack: false, editDone: true, addParts: true });
+    // Закрыт и без шага назад: завершённый ремонт архивной машины не правится вовсе.
+    expect(repairActions(mk("done", arch), rights)).toMatchObject({ stepBack: false, editDone: false, addParts: false });
     expect(repairActions(mk("cancelled", arch), rights).restore).toBe(false);
     expect(repairActions(mk("new", arch), rights)).toMatchObject({ advance: true, cancel: true, delete: true });
     expect(repairActions(mk("done", { kind: "recorded", ...arch }), rights)).toMatchObject({ cancel: true, delete: true });

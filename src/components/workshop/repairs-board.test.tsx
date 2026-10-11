@@ -65,3 +65,22 @@ describe("RepairsBoard — гарантия на работу", () => {
     expect(screen.getByText(text("repairWorkWarrantyExpired", "2026-01-01"))).toBeInTheDocument();
   });
 });
+
+describe("закрытые ремонты по месяцам", () => {
+  it("byMonth: новые месяцы сверху, порядок строк внутри месяца сохраняется", async () => {
+    const { byMonth } = await import("./repairs-board");
+    const groups = byMonth([
+      { id: "a", occurred_on: "2026-09-21" },
+      { id: "b", occurred_on: "2026-10-11" },
+      { id: "c", occurred_on: "2026-09-06" },
+    ]);
+    expect(groups.map((g) => g.month)).toEqual(["2026-10", "2026-09"]);
+    expect(groups[1].rows.map((r) => r.id)).toEqual(["a", "c"]);
+  });
+
+  it("monthTitle: «Октябрь 2026» без «г.», по-немецки «Oktober 2026»", async () => {
+    const { monthTitle } = await import("./repairs-board");
+    expect(monthTitle("2026-10", "ru")).toBe("Октябрь 2026");
+    expect(monthTitle("2026-10", "de")).toBe("Oktober 2026");
+  });
+});

@@ -118,13 +118,16 @@ describe("RepairStageBar — кнопки по repairActions", () => {
     expect(has(/Шаг назад: «Новый»/)).toBe(true);
   });
 
-  it("завершённый: правка и шаг назад; записанная работа — без шага назад, но с отменой", () => {
+  it("завершённый закрыт: только шаг назад и пояснение; записанная работа — правка на месте и отмена", () => {
     const { unmount } = render(bar("done", "repair", { liveParts: 0, stockPartsEver: 0 }));
-    expect(has(ru.repairEditDone)).toBe(true);
+    expect(has(ru.repairEditDone)).toBe(false);
+    expect(screen.queryByText(ru.repairDoneClosedHint)).not.toBeNull();
     expect(has(/Шаг назад: «В работе»/)).toBe(true);
     expect(has(ru.repairCancelBtn)).toBe(false);
     unmount();
     render(bar("done", "recorded", { liveParts: 0, stockPartsEver: 0 }));
+    expect(has(ru.repairEditDone)).toBe(true);
+    expect(screen.queryByText(ru.repairDoneClosedHint)).toBeNull();
     expect(has(/Шаг назад/)).toBe(false);
     expect(has(ru.repairCancelBtn)).toBe(true);
   });
