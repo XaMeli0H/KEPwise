@@ -1,6 +1,5 @@
 // src/lib/fuel-audit/month-text.ts — слова списка месяцев аудита топлива (спек § 3.4, § 4.2).
 // Чистые функции: статус и причина превращаются в ключи и текст локали, порядок строк — тут же.
-import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { activeMarks, type MonthKey, type MonthStatusKind } from "./month";
 import type { MonthView } from "./month-server";

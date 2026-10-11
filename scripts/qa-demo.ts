@@ -178,7 +178,7 @@ async function main() {
     "employees", "vehicles", "tours", "vehicle_documents", "employee_documents", "vehicle_odometer_entries",
     "vehicle_inspections", "repairs", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
     "vehicle_handovers", "workshop_items", "workshop_movements", "workshop_equipment", "fuel_cards",
-    "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "staff_briefings",
+    "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "courier_day_entries", "staff_briefings",
     "staff_briefing_participants", "accidents", "fines", "ma_documents", "company_chat_messages", "org_responsibilities",
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
     "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",

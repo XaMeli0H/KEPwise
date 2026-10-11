@@ -44,6 +44,8 @@ export const REPORTS: ReportEntry[] = [
   { id: "fleet_usage_export", group: "exports", titleKey: "fuTitle", descKey: "rptFleetUsageDesc", href: "/fleet/usage", module: "fleet", format: "xlsx" },
   { id: "worktime_export", group: "exports", titleKey: "wtExportTitle", descKey: "wtExportDesc", href: "/worktime", module: "worktime", format: "xlsx", userReaderOnly: true },
   { id: "tourenplanung_export", group: "exports", titleKey: "tpTitle", descKey: "rptTourenplanungDesc", href: "/api/tourenplanung/export", module: "scheduling", format: "xlsx" },
+  // Месячный лист курьеров FLEX: месяц по умолчанию — прошлый (отчёт сдают за закрытый). Одна локация, без allScope.
+  { id: "courier_month_export", group: "exports", titleKey: "rptCourierMonth", descKey: "rptCourierMonthDesc", href: "/api/tourenplanung/courier-month", module: "scheduling", format: "xlsx" },
 ];
 
 export function visibleReports(session: SessionContext): ReportEntry[] {

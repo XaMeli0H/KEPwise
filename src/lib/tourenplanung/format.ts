@@ -11,6 +11,22 @@ export function dayNum(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
 }
 
+/** Первая буква заглавная по правилам локали (турецкая «i» → «İ»); остальное как есть. */
+export function capFirst(text: string, locale: string): string {
+  const [first = "", ...rest] = Array.from(text);
+  return first.toLocaleUpperCase(intlLocale(locale)) + rest.join("");
+}
+
+/**
+ * «2026-10» → «Октябрь 2026» / «Oktober 2026». Месяц берётся отдельно от года:
+ * вместе Intl по-русски отдаёт «октябрь 2026 г.», а заглавной нужна одна первая
+ * буква — CSS `capitalize` поднимал каждое слово («2026 Г.»).
+ */
+export function monthTitle(month: string, locale: string): string {
+  const name = new Intl.DateTimeFormat(intlLocale(locale), { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
+  return `${capFirst(name, locale)} ${month.slice(0, 4)}`;
+}
+
 /** Следующий календарный день (ISO), без часового пояса. */
 function nextDay(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`);

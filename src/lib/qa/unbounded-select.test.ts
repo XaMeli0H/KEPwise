@@ -58,6 +58,8 @@ const GROWING = [
   // Аудит топлива: находки копятся с каждой выпиской и не удаляются (158), журнал месяца
   // append-only на 10 лет (250) — по событию на каждую пометку, закрытие и открытие.
   "fuel_audit_findings", "fuel_audit_month_events",
+  // Дни курьеров FLEX (245): строка на курьера в день плюс строка на каждую правку, append-only.
+  "courier_day_entries",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

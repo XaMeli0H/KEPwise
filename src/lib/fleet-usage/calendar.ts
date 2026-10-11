@@ -47,6 +47,14 @@ export function monthBounds(month: string): { first: string; last: string } {
   return { first: `${month}-01`, last };
 }
 
+/** Все календарные дни месяца, включая выходные и праздники: месячный лист курьеров от рабочей недели не зависит. */
+export function monthDates(month: string): string[] {
+  const { first, last } = monthBounds(month);
+  const out: string[] = [];
+  for (let d = first; d <= last; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
 /**
  * Дни-колонки месяца. `state` — земля локации (или компании); null — праздников
  * не знаем, и «F» не бывает (экран и файл говорят об этом примечанием).

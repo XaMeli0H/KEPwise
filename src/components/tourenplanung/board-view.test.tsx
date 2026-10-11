@@ -56,14 +56,14 @@ function board(over: Partial<BoardInput> = {}) {
   });
 }
 
-function show(p: { input?: Partial<BoardInput>; canEdit?: boolean; view?: "tours" | "people"; today?: string } = {}) {
+function show(p: { input?: Partial<BoardInput>; canEdit?: boolean; view?: "tours" | "people"; today?: string; earlier?: TourPlanEntry[]; highlightDate?: string } = {}) {
   return render(
     <I18nProvider locale="ru" messages={ru}>
       <BoardView
         board={board({ ...(p.today ? { today: p.today } : {}), ...p.input })}
-        earlier={[]}
+        earlier={p.earlier ?? []}
         view={p.view ?? "tours"}
-        date={MON}
+        highlightDate={p.highlightDate ?? null}
         today={p.today ?? MON}
         locale="ru"
         canEdit={p.canEdit ?? true}
@@ -276,13 +276,13 @@ describe("F6: зелёная строка не спорит со счётчик�
   const WED = DAYS[2];
   const title = interpolate(ru.tpPairTitle, { n: 1 });
 
-  it("без пары только прошедший пн — нет зелёного, есть «Прошедшие дни без водителя: 1» со ссылкой в «День»", () => {
+  it("без пары только прошедший пн — нет зелёного, есть «Прошедшие дни без водителя: 1» со ссылкой в «Люди»", () => {
     const rest = DAYS.slice(1).map((d, n) => ride(`r${n}`, d, "a"));
     show({ today: WED, input: { entries: rest } });
     expect(screen.queryByText(ru.tpPairAllOk, { exact: false })).toBeNull();
     expect(screen.queryByText(title)).toBeNull();
     expect(screen.getByText(interpolate(ru.tpPairPastOnly, { n: 1 }))).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: ru.tpPairPastLink })).toHaveAttribute("href", `/tourenplanung?week=${MON}&view=day&date=${MON}`);
+    expect(screen.getByRole("link", { name: ru.tpPairAllLink })).toHaveAttribute("href", `/tourenplanung?week=${MON}&view=people`);
   });
 
   it("прошлая неделя — ни подсказок, ни зелёного", () => {
@@ -305,5 +305,41 @@ describe("F12: почему подсказать некого", () => {
     show({ input: { employees: [anna, boris, ivan, petra], entries: DAYS.map((d, n) => ride(`p${n}`, d, "a", "p")) } });
     expect(screen.getByText(ru.tpPairNoneBusy)).toBeInTheDocument();
     expect(screen.queryByText(ru.tpPairNoneNobody)).toBeNull();
+  });
+});
+
+describe("колонка дня, на которую вёл счётчик (11.10)", () => {
+  it("с date= подсвечена ровно одна колонка; без — ни одной, кроме привычной «сегодня»", () => {
+    const { container, unmount } = show({ highlightDate: DAYS[2] });
+    const ringed = container.querySelectorAll(".ring-1.ring-accent");
+    expect(ringed).toHaveLength(1);
+    expect(ringed[0].textContent).toContain("16");
+    unmount();
+    expect(show().container.querySelectorAll(".ring-1.ring-accent")).toHaveLength(0);
+  });
+});
+
+describe("«вчера ездил …» переехало в лист тура (11.10)", () => {
+  const flexTour = { id: "t3", tour_number: "103", zone: null, is_active: true, assigned_employee_id: null };
+  const tours = [
+    { id: "t1", tour_number: "101", zone: null, is_active: true, assigned_employee_id: "a" },
+    flexTour,
+  ];
+  const rode = { id: "e0", organization_id: "o", plan_date: "2026-09-12", tour_id: "t3", employee_id: "a", kind: "flex" as const, with_employee_id: null, created_by: null, created_at: "", removed_by: null, removed_at: null };
+
+  it("у flex-тура строка с именем того, кто ездил до недели", () => {
+    show({ input: { tours, absences: [] }, earlier: [rode] });
+    openTour("103");
+    expect(screen.getByText(interpolate(ru.tpYesterday, { name: "Anna Albers" }))).toBeInTheDocument();
+  });
+
+  it("у обычного тура и у flex-тура без истории строки нет", () => {
+    show({ input: { tours, absences: [] }, earlier: [rode] });
+    openTour("101");
+    expect(screen.queryByText(interpolate(ru.tpYesterday, { name: "Anna Albers" }))).toBeNull();
+    cleanup();
+    show({ input: { tours, absences: [] } });
+    openTour("103");
+    expect(screen.queryByText(interpolate(ru.tpYesterday, { name: "Anna Albers" }))).toBeNull();
   });
 });

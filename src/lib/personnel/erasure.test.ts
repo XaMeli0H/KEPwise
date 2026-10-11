@@ -123,6 +123,18 @@ describe("обезличивание удаляет дочерние строк�
     expect(health).toBeLessThan(scrub);
   });
 
+  it("дни курьера FLEX (245) удаляются служебным ключом с проверкой результата, до обезличивания строки", () => {
+    // Заметки дня — свободный текст о человеке. У authenticated права delete на
+    // таблицу нет (история), каскад срабатывает только при удалении строки —
+    // без явного шага обезличивание оставило бы их целиком.
+    expect(code).toMatch(/admin\s*\.from\("courier_day_entries"\)\s*\.delete\(\)[\s\S]{0,160}\.select\("id"\)/);
+    const days = code.indexOf('.from("courier_day_entries")\n      .delete()');
+    const scrub = code.indexOf("erasedEmployeePatch(session.userId");
+    expect(days).toBeGreaterThan(0);
+    expect(days).toBeLessThan(scrub);
+    expect(code).toMatch(/if \(courierErr\) return \{ ok: false, error: explainDbError\(courierErr\) \};/);
+  });
+
   it("новые поля анкеты вычищаются", () => {
     expect(erasedEmployeePatch("u", "now")).toMatchObject({
       address_street: "",

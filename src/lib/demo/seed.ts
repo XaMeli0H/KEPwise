@@ -1772,6 +1772,105 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       }
     }
     await insert(admin, "tour_plan_entries", planRows, "tour plan");
+
+    // ── Дни курьеров FLEX (245): рабочие дни прошлого и текущего месяца до сегодня ──
+    // Три FLEX головной локации: у каждого свой круг видов (тур, своё депо, другое
+    // место, Frei). Дни, когда курьер в отпуске, на больничном или сидит на туре
+    // заменой, пропускаем — там «ведёт тур» и отсутствие читаются из своих таблиц.
+    // У второго курьера последние три прошедших дня остаются пустыми: «не заполнено».
+    // Разнородные строки вставляются раздельно по видам: пакет PostgREST подставил бы
+    // NULL там, где у строки нет ключа.
+    {
+      const couriers = people.filter((p) => p.org === companyId && p.flex);
+      const prevFirst = addMonthsClamped(`${today.slice(0, 8)}01`, -1);
+      const holidaysNear = holidaysBetween(year - 1, year + 1, "BE");
+      const isWorkday = (d: string) => weekday(d) >= 1 && weekday(d) <= 5 && !holidaysNear.has(d);
+      const busy = new Set(planRows.map((r) => `${r.employee_id}|${r.plan_date}`));
+      const workDays: string[] = [];
+      for (let d = prevFirst; d <= today; d = addDaysIso(d, 1)) if (isWorkday(d)) workDays.push(d);
+      const free = (p: Person, d: string) => !absences.get(p.id)?.has(d) && !busy.has(`${p.id}|${d}`);
+
+      const helpPool = tours.filter((t) => t.org === companyId && t.driver);
+      /** Тур, на котором в этот день есть водитель (иначе «помогает» некому). */
+      const helpTour = (day: string, from: number) => {
+        for (let i = 0; i < helpPool.length; i++) {
+          const t = helpPool[(from + i) % helpPool.length];
+          if (!absences.get((t.driver as Person).id)?.has(day)) return t;
+        }
+        return null;
+      };
+
+      type Slot = "own" | "help" | "potsdam" | "koeln" | "duesseldorf" | "frei";
+      const CYCLES: Slot[][] = [
+        ["own", "help", "own", "potsdam", "own", "help", "frei"],
+        ["koeln", "koeln", "own", "duesseldorf", "help", "own", "koeln"],
+        ["help", "help", "own", "potsdam", "own", "help", "koeln"],
+      ];
+      const NOTES = ["Abholung 6:30 Uhr", "Paletten für Köln mitnehmen", "Übergabe an Dispo um 15 Uhr"];
+      // Названия локаций — как в location_name / name организаций выше.
+      const OWN_DEPOT = "Berlin-Spandau";
+      const POTSDAM = "Potsdam";
+
+      const gapDays = new Set(couriers[1] ? workDays.filter((d) => d < today && free(couriers[1], d)).slice(-3) : []);
+
+      const byKind: Record<"tour_help" | "own_depot" | "place" | "free_text" | "frei" | "note", Row[]> = {
+        tour_help: [],
+        own_depot: [],
+        place: [],
+        free_text: [],
+        frei: [],
+        note: [],
+      };
+      const base = (p: Person, day: string, note = "") => ({ organization_id: companyId, plan_date: day, employee_id: p.id, note });
+
+      couriers.forEach((p, ci) => {
+        const cycle = CYCLES[ci % CYCLES.length];
+        let k = 0;
+        for (const day of workDays) {
+          if (absences.get(p.id)?.has(day)) continue;
+          if (busy.has(`${p.id}|${day}`)) {
+            // Ведёт тур заменой — назначение не нужно, но о дне можно оставить заметку.
+            if (k % 2 === 0) byKind.note.push({ ...base(p, day, "Hat die Tour vertreten, Schlüssel bei der Dispo"), kind: "note", label: "" });
+            k++;
+            continue;
+          }
+          if (gapDays.has(day) && ci === 1) continue;
+          const slot = cycle[k % cycle.length];
+          const note = k % 5 === 1 ? NOTES[k % NOTES.length] : "";
+          k++;
+          const tour = slot === "help" ? helpTour(day, k + ci * 3) : null;
+          if (tour) {
+            byKind.tour_help.push({ ...base(p, day, note), kind: "tour_help", tour_id: tour.id, label: tour.number });
+          } else if (slot === "frei") {
+            byKind.frei.push({ ...base(p, day, note), kind: "frei", label: "" });
+          } else if (slot === "potsdam") {
+            byKind.place.push({ ...base(p, day, note), kind: "other_place", place_org_id: depotId, label: POTSDAM });
+          } else if (slot === "koeln" || slot === "duesseldorf") {
+            byKind.free_text.push({ ...base(p, day, note), kind: "other_place", label: slot === "koeln" ? "Depot Köln" : "Depot Düsseldorf" });
+          } else {
+            byKind.own_depot.push({ ...base(p, day, note), kind: "own_depot", place_org_id: companyId, label: OWN_DEPOT });
+          }
+        }
+      });
+
+      // Один однодневный Urlaub вперёд — на рабочий день, где курьер свободен; к нему
+      // заметка «только заметка» (отпуск и заметка к дню живут рядом).
+      const urlaubber = couriers[0];
+      if (urlaubber) {
+        let day = D(7);
+        while (!(isWorkday(day) && free(urlaubber, day))) day = addDaysIso(day, 1);
+        await insert(
+          admin,
+          "leaves",
+          [{ organization_id: companyId, employee_id: urlaubber.id, leave_type: "vacation", starts_on: day, ends_on: day, status: "approved", note: "", created_by: ownerUserId }],
+          "courier one-day leave",
+        );
+        markAbsent(urlaubber.id, day, day);
+        byKind.note.push({ ...base(urlaubber, day, "Brückentag, mit der Dispo abgestimmt"), kind: "note", label: "" });
+      }
+
+      for (const [what, rows] of Object.entries(byKind)) await insert(admin, "courier_day_entries", rows, `courier days ${what}`);
+    }
   }
 
   // ── Инструктажи: пять обязательных тем, подписаны всеми, следующий раунд далеко ──

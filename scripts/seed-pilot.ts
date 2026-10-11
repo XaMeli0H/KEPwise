@@ -1226,6 +1226,131 @@ async function main() {
       ];
       const { error: planErr } = await supabase.from("tour_plan_entries").insert(rows);
       if (planErr) throw planErr;
+
+      // ── Дни курьеров FLEX (245): рабочие дни прошлого и текущего месяца до сегодня ──
+      // Три FLEX получают записи всех видов; дни, когда курьер в отпуске, на больничном
+      // или стоит на туре заменой (rows выше), пропускаем — «ведёт тур» и отсутствие
+      // читаются из своих таблиц. У второго FLEX три последних прошедших дня остаются
+      // пустыми («не заполнено»), у третьего — один однодневный Urlaub вперёд. IMP01 сюда
+      // не попадает: у него нет employed_since, а FLEX берутся из driverList.
+      // Разнородные строки вставляются раздельно по видам (NULL-подстановка PostgREST).
+      {
+        const [berlinY, berlinM] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" })
+          .format(now)
+          .split("-")
+          .map(Number);
+        const berlinToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+        const isoAdd = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+        const prevMonthTotal = berlinY * 12 + (berlinM - 1) - 1;
+        const prevFirst = `${Math.floor(prevMonthTotal / 12)}-${String((prevMonthTotal % 12) + 1).padStart(2, "0")}-01`;
+        const holidaysNear = new Set([berlinY - 1, berlinY, berlinY + 1].flatMap((y) => [...publicHolidays(y, "BE").keys()]));
+        const isWorkday = (iso: string) => {
+          const dow = new Date(`${iso}T12:00:00Z`).getUTCDay();
+          return dow >= 1 && dow <= 5 && !holidaysNear.has(iso);
+        };
+        const workDays: string[] = [];
+        for (let d = prevFirst; d <= berlinToday; d = isoAdd(d, 1)) if (isWorkday(d)) workDays.push(d);
+
+        // Названия локаций: у головной — location_name (или имя фирмы), у депо — name.
+        const { data: headRow } = await supabase.from("organizations").select("name, location_name").eq("id", orgId).single();
+        const ownDepotName = ((headRow?.location_name as string | null) || (headRow?.name as string | undefined) || "Hauptstandort").slice(0, 60);
+        const { data: sudRow } = await supabase.from("organizations").select("id").eq("parent_id", orgId).eq("name", "Depot Süd").maybeSingle();
+        const sudId = (sudRow?.id as string | undefined) ?? null;
+
+        // Отсутствия трёх FLEX и водителей туров «для помощи» — по состоянию базы сейчас.
+        // Туры 0–2 заняты больничным и отпуском выше — помогать идут на следующие;
+        // Stammfahrer тура i — driverList[i], если закрепление не было заведено раньше.
+        const helpTours = tourList.slice(3, stammCount);
+        const helpDriver = (idx: number) => tourList[3 + idx].assigned_employee_id ?? driverList[3 + idx]?.id ?? null;
+        const helpDriverIds = helpTours.map((_, i) => helpDriver(i)).filter((x): x is string => Boolean(x));
+        const watchIds = [...flexIds, ...helpDriverIds];
+        const [{ data: leaveRead, error: leaveReadErr }, { data: sickRead, error: sickReadErr }] = await Promise.all([
+          supabase.from("leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId).in("employee_id", watchIds).limit(1000),
+          supabase.from("sick_leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId).in("employee_id", watchIds).limit(1000),
+        ]);
+        if (leaveReadErr) throw leaveReadErr;
+        if (sickReadErr) throw sickReadErr;
+        const absentOn = (id: string, iso: string) =>
+          [...(leaveRead ?? []), ...(sickRead ?? [])].some(
+            (r) => r.employee_id === id && (r.starts_on as string) <= iso && ((r.ends_on as string | null) ?? "9999-12-31") >= iso,
+          );
+        const busy = new Set(rows.map((r) => `${r.employee_id}|${r.plan_date}`));
+        const free = (id: string, iso: string) => !absentOn(id, iso) && !busy.has(`${id}|${iso}`);
+        /** Тур, на котором в этот день есть водитель (иначе «помогает» некому). */
+        const helpTour = (iso: string, from: number) => {
+          for (let i = 0; i < helpTours.length; i++) {
+            const idx = (from + i) % helpTours.length;
+            const driverId = helpDriver(idx);
+            if (driverId && !absentOn(driverId, iso)) return helpTours[idx];
+          }
+          return null;
+        };
+
+        type Slot = "own" | "help" | "depot" | "koeln" | "duesseldorf" | "frei";
+        const CYCLES: Slot[][] = [
+          ["own", "help", "own", "depot", "own", "help", "frei"],
+          ["koeln", "koeln", "own", "duesseldorf", "help", "own", "koeln"],
+          ["help", "help", "own", "depot", "own", "help", "koeln"],
+        ];
+        const NOTES = ["Abholung 6:30 Uhr", "Paletten für Köln mitnehmen", "Übergabe an Dispo um 15 Uhr"];
+        const gapDays = new Set(workDays.filter((d) => d < berlinToday && free(flexIds[1], d)).slice(-3));
+        const byKind: Record<"tour_help" | "own_depot" | "place" | "free_text" | "frei" | "note", Record<string, unknown>[]> = {
+          tour_help: [], own_depot: [], place: [], free_text: [], frei: [], note: [],
+        };
+        const base = (id: string, iso: string, note = "") => ({ organization_id: orgId, plan_date: iso, employee_id: id, note });
+
+        flexIds.forEach((id, ci) => {
+          const cycle = CYCLES[ci % CYCLES.length];
+          let k = 0;
+          for (const iso of workDays) {
+            if (absentOn(id, iso)) continue;
+            if (busy.has(`${id}|${iso}`)) {
+              // Ведёт тур заменой — назначение не нужно, но о дне можно оставить заметку.
+              if (k % 2 === 0) byKind.note.push({ ...base(id, iso, "Hat die Tour vertreten, Schlüssel bei der Dispo"), kind: "note", label: "" });
+              k++;
+              continue;
+            }
+            if (ci === 1 && gapDays.has(iso)) continue;
+            const slot = cycle[k % cycle.length];
+            const note = k % 5 === 1 ? NOTES[k % NOTES.length] : "";
+            k++;
+            const tour = slot === "help" ? helpTour(iso, k + ci * 3) : null;
+            if (tour) {
+              byKind.tour_help.push({ ...base(id, iso, note), kind: "tour_help", tour_id: tour.id, label: String(tour.tour_number) });
+            } else if (slot === "frei") {
+              byKind.frei.push({ ...base(id, iso, note), kind: "frei", label: "" });
+            } else if (slot === "depot" && sudId) {
+              byKind.place.push({ ...base(id, iso, note), kind: "other_place", place_org_id: sudId, label: "Depot Süd" });
+            } else if (slot === "koeln" || slot === "duesseldorf" || slot === "depot") {
+              byKind.free_text.push({ ...base(id, iso, note), kind: "other_place", label: slot === "duesseldorf" ? "Depot Düsseldorf" : "Depot Köln" });
+            } else {
+              byKind.own_depot.push({ ...base(id, iso, note), kind: "own_depot", place_org_id: orgId, label: ownDepotName });
+            }
+          }
+        });
+
+        // Один однодневный Urlaub вперёд у третьего FLEX + заметка к этому дню.
+        let urlaubDay = isoAdd(berlinToday, 7);
+        while (!(isWorkday(urlaubDay) && free(flexIds[2], urlaubDay))) urlaubDay = isoAdd(urlaubDay, 1);
+        const { error: urlaubErr } = await supabase.from("leaves").insert({
+          organization_id: orgId,
+          employee_id: flexIds[2],
+          leave_type: "vacation",
+          starts_on: urlaubDay,
+          ends_on: urlaubDay,
+          status: "approved",
+          note: "Seed: Urlaub 1 Tag",
+        });
+        if (urlaubErr) throw urlaubErr;
+        byKind.note.push({ ...base(flexIds[2], urlaubDay, "Brückentag, mit der Dispo abgestimmt"), kind: "note", label: "" });
+
+        for (const [what, kindRows] of Object.entries(byKind)) {
+          if (!kindRows.length) continue;
+          const { error: courierErr } = await supabase.from("courier_day_entries").insert(kindRows);
+          if (courierErr) throw new Error(`courier days (${what}) failed: ${courierErr.message}`);
+        }
+        console.log("Tourenplanung: Kuriertage —", Object.entries(byKind).map(([k, v]) => `${k} ${v.length}`).join(", "), "+ 1 Urlaubstag");
+      }
       console.log("Tourenplanung: Stammfahrer für", stammCount, "Touren, 3 FLEX, 1 Krankmeldung, 4 Planzeilen");
     }
   }

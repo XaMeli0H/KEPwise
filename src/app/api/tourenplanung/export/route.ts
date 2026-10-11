@@ -7,9 +7,9 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { buildBoard } from "@/lib/tourenplanung/board";
-import { buildSheet, stammLabel } from "@/lib/tourenplanung/sheet";
-import { loadWeek } from "@/lib/tourenplanung/load";
+import { buildSheet, flexPoolLabel, stammLabel, workdayCourierDays } from "@/lib/tourenplanung/sheet";
+import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
+import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { isoWeekNumber, resolveWeek, weekDays, weekFileLabel } from "@/lib/tourenplanung/week";
 import { contentDisposition, exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
@@ -35,11 +35,18 @@ export async function GET(req: Request) {
     details: { format, week },
   });
   if (!start.ok) return start.response;
-  const { input } = await loadWeek(start.db, start.orgId, days, today, org.timezone);
   // Больничные провайдеру не отдаются никогда (038, ст. 9 DSGVO). Сейчас его читатель —
-  // обычный клиент и RLS их не вернёт; фильтр — второй замок на случай смены читателя.
-  if (session.isPlatformAdmin) input.absences = input.absences.filter((a) => a.reason !== "sick");
-  const sheet = buildSheet(buildBoard(input));
+  // обычный клиент и RLS их не вернёт; hideSick — второй замок на случай смены читателя.
+  // Дни курьеров нужны пулу «Flex»: без них лист писал бы «frei» тому, кто эти дни в другом депо.
+  const period = await loadCourierPeriod(
+    start.db,
+    { id: start.orgId, timezone: org.timezone, parent_id: org.parent_id },
+    days,
+    today,
+    { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: session.isPlatformAdmin },
+  );
+  // Только рабочие дни фирмы, как на экране: праздник не «offen» (см. workdayCourierDays).
+  const sheet = buildSheet(period.board, workdayCourierDays(period.days, period.workdays));
   const dl = (idx: number[]) => dayIndexLabel(idx, days, "de");
   const kw = isoWeekNumber(week);
 
@@ -96,7 +103,7 @@ export async function GET(req: Request) {
     ...sheet.pools.absent.map((a) => `${a.name} (${REASON_DE[a.reason]} ${dl(a.days)})`),
     "",
     "Flex",
-    ...sheet.pools.flex.map((f) => `${f.name}${f.free_days.length ? ` (frei ${dl(f.free_days)})` : ""}`),
+    ...sheet.pools.flex.map((f) => `${f.name} (${flexPoolLabel(f, dl)})`),
     "",
     "Praktikanten",
     ...sheet.pools.interns.map((i) => `${i.name}${i.with ? ` (mit ${i.with}` : " (ohne Fahrer"}${i.days.length ? ` ${dl(i.days)}` : ""})`),

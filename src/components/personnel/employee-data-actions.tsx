@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { downloadBlob } from "@/lib/download/client";
+import { notIncludedLine, notIncludedReasonOf } from "@/lib/personnel/export-not-included";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17): выгрузка всех данных сотрудника в JSON
@@ -26,9 +27,12 @@ export function EmployeeDataActions({
   /** Крупная кнопка на всю ячейку — в паре с «Уволить сотрудника». */
   wide?: boolean;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  // Чего нет в только что выгруженном файле и почему (нет права — какого; аккаунт провайдера):
+  // без этой строки неполная выгрузка ушла бы человеку как полная — в сам JSON сразу никто не заглядывает.
+  const [missing, setMissing] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const { confirm, dialog } = useConfirm();
@@ -36,6 +40,7 @@ export function EmployeeDataActions({
   function onExport() {
     startTransition(async () => {
       setError(null);
+      setMissing(null);
       const res = await exportEmployeeData(employeeId);
       // Отказ раньше глотался молча: кнопка «ничего не делала» (LM7).
       if (!res.ok || !res.data) {
@@ -45,6 +50,8 @@ export function EmployeeDataActions({
       const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
       // Общий путь скачивания: на iPhone с экрана «Домой» — меню «Поделиться» (02.10).
       await downloadBlob(blob, `employee-${employeeId}.json`);
+      const file = res.data as { notIncluded?: unknown; notIncludedReason?: unknown };
+      setMissing(notIncludedLine(file.notIncluded, notIncludedReasonOf(res.notIncludedReason ?? file.notIncludedReason), t, tf));
     });
   }
 
@@ -110,6 +117,7 @@ export function EmployeeDataActions({
             {t("exportData")}
           </Button>
         )}
+        {missing && <p className="text-xs text-muted-foreground">{missing}</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
     );
@@ -131,6 +139,7 @@ export function EmployeeDataActions({
           {t("deletePermanently")}
         </Button>
       )}
+      {missing && <p className="w-full text-xs text-muted-foreground">{missing}</p>}
       {dialog}
     </div>
   );
