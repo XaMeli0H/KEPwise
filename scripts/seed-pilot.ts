@@ -149,7 +149,7 @@ async function ensureUser(
  * «Завершён» пишет точку в журнал пробега, а блок месячного обхода засевает журнал
  * только при пустом журнале организации — раньше него ремонты лишили бы его работы.
  *
- * Машины берём из хвоста парка (B-16 и выше), дизель, НЕ закреплённые за водителем:
+ * Машины берём из хвоста парка (номер в парке 16 и выше, госномер B-KEP …), дизель, НЕ закреплённые за водителем:
  *   • блок «цепочка k-метки» (аудит топлива) выбирает первую машину С водителем и
  *     переписывает весь её журнал пробега — наши машины заведомо не она;
  *   • у первых пятнадцати водители, и другие блоки разобрали их под свои истории.
@@ -170,7 +170,7 @@ async function ensureUser(
  *                      локации: мастерская одна на фирму, ремонт виден под любой локацией,
  *                      а `repairs.organization_id` — организация самой машины. Депо нет
  *                      (или в нём нет машин) — сценарий пропускается с сообщением;
- *   • Master и вся голова парка (B-01…B-15) — без единого ремонта.
+ *   • Master и вся голова парка (номера 1…15) — без единого ремонта.
  * Три последних сценария — «выполненная работа»: статус машины она не трогает, склад
  * не задевает (запчастей со склада в них нет), поэтому остатки и статусы прежние.
  * Статус машин ведёт сама база: руками его здесь не трогаем и не перезаписываем.
@@ -205,14 +205,17 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
     .eq("is_archived", false)
     .eq("fuel_type", "diesel")
     .is("assigned_employee_id", null)
-    .like("fleet_number", "B-%")
-    .order("fleet_number");
+    .like("plate_number", "B-KEP %");
   if (fleetErr) throw fleetErr;
-  const tail = (fleet ?? []).filter((v) => Number((v.fleet_number as string).slice(2)) >= 16);
+  // Номер в парке выдаёт триггер из счётчика локации (063) — это число, а не «B-16»:
+  // хвост парка отбираем по числу и сортируем как числа, а не как строки.
+  const tail = (fleet ?? [])
+    .filter((v) => Number(v.fleet_number) >= 16)
+    .sort((a, b) => Number(a.fleet_number) - Number(b.fleet_number));
   const byModel = (model: string) => tail.filter((x) => planKey(x.model) === planKey(model));
   const needVan = (model: string, n = 0) => {
     const v = byModel(model)[n];
-    if (!v) throw new Error(`workshop seed: no free ${model} #${n + 1} among B-16… vehicles without a driver`);
+    if (!v) throw new Error(`workshop seed: no free ${model} #${n + 1} among fleet numbers 16+ (B-KEP …) without a driver`);
     return v.id as string;
   };
   // Пробег — из базы прямо перед вызовом: блоки выше (обход, цепочка) его двигали.

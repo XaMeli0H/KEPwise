@@ -556,7 +556,7 @@ select
      from repairs r join vehicles v on v.id = r.vehicle_id
     order by r.recorded_at;
    ```
-   Пять машин головной фирмы с номерами B-16 и выше и одна машина депо (S-…), у всех
+   Пять машин головной фирмы с номерами парка 16 и выше (госномера B-KEP 1016…) и одна машина депо, у всех
    `assigned_employee_id` пустой у головных. Статусы: Transit — `out_of_service`; Sprinter №1 —
    `in_maintenance` (два открытых ремонта); Sprinter №2 и Crafter — вернулись к прежнему
    статусу; Ducato и машина депо — без изменений. Среди завершённых: одна с `under_warranty`
