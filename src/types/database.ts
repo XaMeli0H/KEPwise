@@ -939,8 +939,12 @@ export type FuelAuditSeverity = "hard" | "soft" | "info";
 /** К чему привязана находка аудита (158): к строке выписки, к машине за период, к карте за период. */
 export type FuelAuditSubjectKind = "transaction" | "vehicle_period" | "card_period";
 
-/** Разбор находки (158): статус снимается обратно в open по праву fuel: edit (решение 36). */
-export type FuelAuditFindingStatus = "open" | "checked" | "explained";
+/**
+ * Решение по находке (158; аудит по месяцам, § 3.6): `ok` — в порядке, `wrong_vehicle` — не та
+ * машина, `violation` — нарушение; любое возвращается в `open`. `checked` и `explained` —
+ * старые значения: код читает их как `ok` и больше не пишет, из базы они уходят следующим релизом.
+ */
+export type FuelAuditFindingStatus = "open" | "ok" | "wrong_vehicle" | "violation" | "checked" | "explained";
 
 /**
  * Находка аудита топлива (158). Живёт по натуральному ключу dedupe_key, а не по id:
@@ -973,6 +977,44 @@ export interface FuelAuditFinding {
   last_seen_at: string;
   /** Правило больше не срабатывает: находка остаётся с пометкой, а не стирается. */
   resolved_gone: boolean;
+  /**
+   * Снимок `details` на момент решения: ведёт страж БД (решение — копия, возврат в open —
+   * null), человек не пишет. null и у решений, вынесенных до появления колонки.
+   */
+  decided_details: Record<string, string | number> | null;
+}
+
+/** Событие журнала месяца аудита топлива (§ 3.3 спека аудита по месяцам). */
+export type FuelAuditMonthEventKind =
+  | "closed"
+  | "reopened"
+  | "vehicle_excluded"
+  | "vehicle_included"
+  | "half_accepted"
+  | "half_unaccepted";
+
+/**
+ * Журнал месяца аудита топлива: только добавление, лежит в головной организации. Статус
+ * месяца и действующие пометки вычисляются по последним событиям, в базе их нет.
+ */
+export interface FuelAuditMonthEvent {
+  id: string;
+  organization_id: string;
+  /** Первое число месяца: «2026-09-01». */
+  month: string;
+  kind: FuelAuditMonthEventKind;
+  /** Половина счёта — только у `half_*`. */
+  half: 1 | 2 | null;
+  /** Только у `vehicle_*`. Внешнего ключа нет: машину могут удалить, номер — в `details.plate`. */
+  vehicle_id: string | null;
+  /** Код причины системного события; у человека — `manual` или `verdict_returned`. */
+  reason_code: string;
+  /** Текст человека; у системных событий пуст — причина собирается на экране из кода и `details`. */
+  reason: string;
+  details: Record<string, unknown>;
+  /** null — событие записала система (или аккаунт автора удалён: тогда `reason_code` ручной). */
+  actor_id: string | null;
+  created_at: string;
 }
 
 /**
@@ -999,6 +1041,10 @@ export interface FuelAuditSettings {
   km_tolerance_percent: number;
   group_min_size: number;
   rule_weights: { hard: number; soft: number; info: number };
+  /** Первое число месяца, с которого ведётся аудит; null — берётся месяц первой заправки. */
+  audit_start_month: string | null;
+  /** Сверяем ли счета Hoyer: false убирает шаг «Счета» из месяца. */
+  reconcile_invoices: boolean;
   created_at: string;
   updated_at: string;
 }

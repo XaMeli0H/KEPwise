@@ -6152,6 +6152,11 @@
       "rls": true
     },
     {
+      "name": "fuel_audit_month_events",
+      "migration": "20261011131500_260_fuel_audit_months.sql",
+      "rls": true
+    },
+    {
       "name": "fuel_audit_settings",
       "migration": "20260920110000_158_fuel_audit_findings.sql",
       "rls": true

@@ -537,8 +537,8 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
 //   • ОДОМЕТР не наш: показания снимал человек на обходе, удаление у таблицы
 //     отозвано (157), и для аудита это вторая половина входа.
 //   • КОМПАНИЯ целиком (230, прогулка п. 5): топливо одно на фирму и лежит в голове,
-//     поэтому обнуление — уровня компании. Данные топлива (находки, заправки, выписки,
-//     счета) уходят из головы; помесячные записи `fuel_entries` живут в локациях и
+//     поэтому обнуление — уровня компании. Данные топлива (журнал месяцев аудита, находки,
+//     заправки, выписки, счета) уходят из головы; помесячные записи `fuel_entries` живут в локациях и
 //     уходят во ВСЕХ локациях компании, точки пробега обходов и телематики остаются.
 //     Нажатие на строке депо обнуляет его компанию — подтверждение говорит это прямо
 //     и называет число депо. Событие `fuel_reset` пишется в журнал головы.
@@ -689,6 +689,16 @@ export async function resetFuelData(
     return { ok: true, n: count ?? 0 };
   };
 
+  // Журнал месяцев аудита — первым: иначе после обнуления и новой загрузки месяц показывал
+  // бы «Проверено» по событию от стёртых данных. А обрыв на середине оставит месяц открытым
+  // над остатком данных, не закрытым. У людей права удаления из журнала нет вовсе (отозвано
+  // миграцией) — стирает только служебный ключ.
+  const journal = await wipe("fuel_audit_month_events", head);
+  if (!journal.ok) {
+    await failLog(`fuel_audit_month_events: ${journal.error ?? "error"}`);
+    return { ok: false, error: "error", counts: deleted };
+  }
+
   // Находки ссылаются на заправки, заправки — на выписки (`on delete restrict`).
   // Отсюда порядок; встречная загрузка файла в этот момент уронит шаг выписок на
   // внешнем ключе — отказ честный, повтор доделает. Всё это — в голове компании (230).
@@ -747,7 +757,7 @@ export async function resetFuelData(
       entityType: "fuel",
       action: "fuel_reset",
       payload: {
-        ...deleted, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform",
+        ...deleted, monthEvents: journal.n, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform",
         locations: scope.locations.length,
       },
     }),
