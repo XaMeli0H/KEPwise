@@ -89,3 +89,24 @@ describe("reopenedBefore", () => {
     expect(reopenedBefore([], "2026-05")).toEqual([]);
   });
 });
+
+describe("monthLabel — «Сентябрь 2026», без суффикса года", () => {
+  const EXPECTED = {
+    de: "September 2026",
+    ru: "Сентябрь 2026",
+    ro: "Septembrie 2026",
+    en: "September 2026",
+    tr: "Eylül 2026",
+    pl: "Wrzesień 2026",
+  } as const;
+  for (const [loc, label] of Object.entries(EXPECTED)) {
+    it(`${loc}: ${label}`, () => {
+      expect(monthLabel("2026-09", loc as keyof typeof EXPECTED)).toBe(label);
+    });
+  }
+  it("ru: ни «г.», ни второй заглавной буквы", () => {
+    const ru = monthLabel("2026-09", "ru");
+    expect(ru).not.toContain("г.");
+    expect(ru.slice(1)).toBe(ru.slice(1).toLowerCase());
+  });
+});

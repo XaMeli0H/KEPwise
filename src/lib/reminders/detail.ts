@@ -8,7 +8,8 @@
 // владелец-русский читал «B-KEP 1001 · Versicherung melden · 2026-09-17».
 //
 // Чистая функция: ни базы, ни сессии — только напоминание и локаль.
-import { formatDate, formatNumber, intlLocale } from "@/lib/i18n/datetime";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { monthLabel } from "@/lib/fuel-audit/month-text";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { Reminder, ReminderParam } from "./query";
 
@@ -25,9 +26,7 @@ function resolveParams(
       typeof value !== "object"
         ? value
         : "month" in value
-          ? new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(
-              new Date(`${value.month}-01T00:00:00.000Z`),
-            )
+          ? monthLabel(value.month.slice(0, 7), locale)
           : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
   }
   return out;

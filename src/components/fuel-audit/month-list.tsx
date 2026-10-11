@@ -92,7 +92,7 @@ export function MonthList({
               className="flex min-h-14 items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition-transform duration-100 active:scale-[0.99]"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold capitalize">{monthLabel(v.month, locale)}</span>
+                <span className="block text-sm font-semibold">{monthLabel(v.month, locale)}</span>
                 <span className="block text-sm">
                   <span className={`font-medium ${TONE[v.status]}`}>
                     {t(locale, statusLabelKey(v.status))}

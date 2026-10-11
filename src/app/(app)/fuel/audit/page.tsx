@@ -161,7 +161,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           {/* Месяцы — таблетками, а не синим подчёркнутым текстом (сторож no-underline-links). */}
           <div className={ACTION_ROW}>
             {reopenedOld.map((m) => (
-              <Link key={m} href={`/fuel/audit/${m}`} prefetch={false} className={actionChipClasses("capitalize")}>
+              <Link key={m} href={`/fuel/audit/${m}`} prefetch={false} className={actionChipClasses()}>
                 {monthLabel(m, locale)}
               </Link>
             ))}
@@ -188,7 +188,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           <ul className="mt-2 space-y-1 text-sm">
             {preStart.map((m) => (
               <li key={m}>
-                <Link href={`/fuel/audit/${m}`} prefetch={false} className="block rounded-lg px-1 py-1.5 capitalize hover:bg-muted">
+                <Link href={`/fuel/audit/${m}`} prefetch={false} className="block rounded-lg px-1 py-1.5 hover:bg-muted">
                   {monthLabel(m, locale)}
                 </Link>
               </li>

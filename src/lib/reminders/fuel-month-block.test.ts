@@ -28,7 +28,7 @@ describe("fuelMonthReminders — одна строка на компанию", (
   it("один месяц: ключ, ссылка, название месяца на языке зрителя", () => {
     const [r] = fuelMonthReminders({ months: [m({})], reconcile: true }, "2026-10-20");
     expect(r).toMatchObject({ key: "fuel-audit-months-2026-09-1", category: "fuel_audit", href: "/fuel/audit", actionRequired: false });
-    expect(reminderTitle(r, "ru")).toBe("Топливо: сентябрь 2026 г. не закрыт");
+    expect(reminderTitle(r, "ru")).toBe("Топливо: Сентябрь 2026 не закрыт");
     expect(reminderTitle(r, "en")).toBe("Fuel: September 2026 not closed");
   });
   it("несколько месяцев — одна строка со счётом", () => {

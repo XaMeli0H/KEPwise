@@ -39,7 +39,7 @@ export function MonthPicker({
       >
         ‹
       </Link>
-      <p className="min-w-0 flex-1 text-center text-sm font-medium capitalize">{monthLabel(month, locale)}</p>
+      <p className="min-w-0 flex-1 text-center text-sm font-medium">{monthLabel(month, locale)}</p>
       {hasNext ? (
         <Link
           replace
