@@ -1789,6 +1789,673 @@ begin
                and tgrelid = 'public.vehicles'::regclass and not tgisinternal));
 end $$;
 
+-- ═══════════════════════════════════════════════════════════════════════════
+-- ═══ 249. Зависимые объекты: переезд, передача, удаление, витрины ассистента ═
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Секции: move_vehicle_carries_repairs, transfer_blocked_by_open_repair,
+-- transfer_allowed_after_cancel, transferred_out_repairs_stay, transfer_return_brings_repairs_back,
+-- depot_delete_refused_with_stock_repairs, company_delete_clears_workshop, ai_views_scoped,
+-- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check, schema_249.
+-- Сцена 249: A — Anton Admin (админ головной: переносит машины между локациями);
+-- T — Tom Transfer («Автопарк: изменять» в Nord и в WS Fremd: передаёт машины);
+-- связка WS Smoke ↔ WS Fremd активна; W1 (Nord) — переедет в Süd с открытым ремонтом;
+-- W2 (Nord) — уйдёт в WS Fremd и вернётся; депо «WS Smoke Ost» с W4 — удаляется;
+-- позиции «Keilriemen» (5 шт. по 12,50), «Minus», «Knapp»; оборудование E2…E4.
+
+-- Ожидаемый отказ с DETAIL (образец — scripts/inventory-smoke.sql).
+create function smoke.expect_detail(p_label text, p_code text, p_detail text, p_sql text) returns void language plpgsql as $$
+declare v_msg text; v_detail text;
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    get stacked diagnostics v_msg = message_text, v_detail = pg_exception_detail;
+    if v_msg = p_code and v_detail is not distinct from p_detail then
+      raise notice 'ok  % → % (%)', p_label, p_code, p_detail;
+      return;
+    end if;
+    raise exception 'SMOKE FAIL [%]: ждали % (%), получили % (%)', p_label, p_code, p_detail, v_msg, v_detail;
+  end;
+  raise exception 'SMOKE FAIL [%]: ждали % (%), вызов прошёл', p_label, p_code, p_detail;
+end $$;
+
+-- Место-локация головы без депо (инвентарь, 240) — убрать перед удалением такой головы.
+-- К мастерской не относится: внешний ключ inventory_places.location_org_id — NO ACTION,
+-- и проходит ли удаление головы без депо, зависит от порядка системных триггеров ключей.
+-- В базе, собранной миграциями, каскад по organization_id идёт раньше проверки; в копии
+-- из дампа (pg_dump → psql) — позже, и удаление падает на этом ключе ещё до мастерской.
+-- Чтобы секции ниже проверяли мастерскую в любой базе, место убираем заранее.
+create function smoke.drop_location_place(p_org text) returns void language plpgsql as $$
+begin
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_places where organization_id = smoke.id(p_org) and location_org_id = smoke.id(p_org);
+  perform set_config('kepwise.org_delete', '', true);
+end $$;
+
+-- Вопрос ассистента: витрины читаются только через ai.run_query, от имени человека.
+create function smoke.ai(p_org text, p_sql text) returns jsonb language plpgsql as $$
+begin
+  return ai.run_query(p_sql, smoke.id(p_org));
+end $$;
+
+-- Сколько строк ответа, где колонка подходит под шаблон like.
+create function smoke.rows_like(p_rows jsonb, p_col text, p_pattern text) returns bigint language sql immutable as $$
+  select count(*) from jsonb_array_elements(p_rows) e where e ->> p_col like p_pattern;
+$$;
+
+-- Слепок журнала склада фирмы: любое изменение существующих строк меняет его.
+create function smoke.movements_md5(p_company text) returns text language sql security definer as $$
+  select md5(coalesce(string_agg(to_jsonb(m)::text, '|' order by m.id), ''))
+    from public.workshop_movements m where m.company_id = smoke.id(p_company);
+$$;
+
+grant execute on all functions in schema smoke to authenticated;
+
+select smoke.put('A',   'a2490000-0000-4000-8000-000000000001'),
+       smoke.put('T',   'a2490000-0000-4000-8000-000000000002'),
+       smoke.put('W1',  'a2490000-0000-4000-8000-000000000011'),
+       smoke.put('W2',  'a2490000-0000-4000-8000-000000000012'),
+       smoke.put('W4',  'a2490000-0000-4000-8000-000000000014'),
+       smoke.put('WK',  'a2490000-0000-4000-8000-000000000015'),
+       smoke.put('WK2', 'a2490000-0000-4000-8000-000000000016'),
+       smoke.put('WD',  'a2490000-0000-4000-8000-000000000017'),
+       smoke.put('I5',  'a2490000-0000-4000-8000-000000000021'),
+       smoke.put('I6',  'a2490000-0000-4000-8000-000000000022'),
+       smoke.put('I7',  'a2490000-0000-4000-8000-000000000023'),
+       smoke.put('IK',  'a2490000-0000-4000-8000-000000000024'),
+       smoke.put('IK2', 'a2490000-0000-4000-8000-000000000025'),
+       smoke.put('ID',  'a2490000-0000-4000-8000-000000000026'),
+       smoke.put('E2',  'a2490000-0000-4000-8000-000000000031'),
+       smoke.put('E3',  'a2490000-0000-4000-8000-000000000032'),
+       smoke.put('E4',  'a2490000-0000-4000-8000-000000000033'),
+       smoke.put('EK',  'a2490000-0000-4000-8000-000000000034'),
+       smoke.put('HO',  'a2490000-0000-4000-8000-000000000041'),
+       smoke.put('K',   'a2490000-0000-4000-8000-000000000042'),
+       smoke.put('KD',  'a2490000-0000-4000-8000-000000000043'),
+       smoke.put('K2',  'a2490000-0000-4000-8000-000000000044'),
+       smoke.put('DH',  'a2490000-0000-4000-8000-000000000045'),
+       smoke.put('DD',  'a2490000-0000-4000-8000-000000000046'),
+       smoke.put('RO',  'a2490000-0000-4000-8000-000000000051'),
+       smoke.put('RK',  'a2490000-0000-4000-8000-000000000052'),
+       smoke.put('RK2', 'a2490000-0000-4000-8000-000000000053'),
+       smoke.put('RD',  'a2490000-0000-4000-8000-000000000054'),
+       smoke.put('PK',  'a2490000-0000-4000-8000-000000000061'),
+       smoke.put('PK2', 'a2490000-0000-4000-8000-000000000062'),
+       smoke.put('PD',  'a2490000-0000-4000-8000-000000000063'),
+       smoke.put('SPK', 'a2490000-0000-4000-8000-000000000071') \g /dev/null
+
+do $$
+begin
+  insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values
+    (smoke.id('A'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-a@workshop.test', '{"full_name":"Anton Admin"}', now(), now()),
+    (smoke.id('T'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-t@workshop.test', '{"full_name":"Tom Transfer"}', now(), now());
+  insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
+    (smoke.id('H'),  smoke.id('A'), false, '{"admin":"edit"}'),
+    (smoke.id('HN'), smoke.id('T'), false, '{"fleet":"edit"}'),
+    (smoke.id('FR'), smoke.id('T'), false, '{"fleet":"edit"}');
+  insert into public.company_links (company_a, company_b, status)
+  select least(smoke.id('H'), smoke.id('FR')), greatest(smoke.id('H'), smoke.id('FR')), 'active';
+
+  insert into public.organizations (id, name, parent_id) values (smoke.id('HO'), 'WS Smoke Ost', smoke.id('H'));
+  insert into public.vehicles (id, organization_id, fleet_number, plate_number, make, model, year, status, current_odometer, last_service_odometer)
+  values (smoke.id('W1'), smoke.id('HN'), 'WS-249A', 'WS-SM 21', 'MERCEDES-BENZ', 'Sprinter', 2021, 'at_base', 40000, 30000),
+         (smoke.id('W2'), smoke.id('HN'), 'WS-249B', 'WS-SM 22', 'FORD', 'Transit', 2020, 'at_base', 7000, 0),
+         (smoke.id('W4'), smoke.id('HO'), 'WS-249D', 'WS-SM 24', 'FORD', 'Transit', 2020, 'at_base', 9000, 0);
+
+  insert into public.workshop_items (id, company_id, name, unit, min_quantity)
+  values (smoke.id('I5'), smoke.id('H'), 'WS Smoke Keilriemen', 'pcs', 0),
+         (smoke.id('I6'), smoke.id('H'), 'WS Smoke Minus', 'pcs', 0),
+         (smoke.id('I7'), smoke.id('H'), 'WS Smoke Knapp', 'pcs', 5);
+  insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, reason)
+  values (smoke.id('H'), smoke.id('I5'), 'in',  5, 12.50, current_date, smoke.id('M'), ''),
+         (smoke.id('H'), smoke.id('I6'), 'in',  1,  4.00, current_date, smoke.id('M'), ''),
+         (smoke.id('H'), smoke.id('I6'), 'out', 3,  null, current_date, smoke.id('M'), 'WS Smoke Zählfehler'),
+         (smoke.id('H'), smoke.id('I7'), 'in',  2,  3.00, current_date, smoke.id('M'), '');
+
+  -- E2: пройдена 400 дней назад, 10 дней назад — проверка с замечаниями. E3: пройденной
+  -- нет вовсе. E4: журнал пуст.
+  insert into public.workshop_equipment (id, company_id, name, uvv_interval_months)
+  values (smoke.id('E2'), smoke.id('H'), 'WS Smoke Kompressor', 12),
+         (smoke.id('E3'), smoke.id('H'), 'WS Smoke Wagenheber', 6),
+         (smoke.id('E4'), smoke.id('H'), 'WS Smoke Presse', 12);
+  insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, result, recorded_by)
+  values (smoke.id('H'), smoke.id('E2'), current_date - 400, 'passed', smoke.id('M')),
+         (smoke.id('H'), smoke.id('E2'), current_date - 10,  'issues', smoke.id('M')),
+         (smoke.id('H'), smoke.id('E3'), current_date - 30,  'issues', smoke.id('M')),
+         (smoke.id('H'), smoke.id('E3'), current_date - 20,  'issues', smoke.id('M'));
+end $$;
+
+set local role authenticated;
+
+-- ═══ 249. move_vehicle_carries_repairs ══════════════════════════════════════
+-- Машина с ремонтом «в работе» переезжает Nord → Süd: ремонт и его запчасти (живые и
+-- убранные) едут за ней, фирма прежняя, журнал склада не тронут, ремонт ведётся дальше.
+do $$
+declare
+  v_mov text;
+  v_events text;
+  v jsonb;
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('RW1', $q$select public.repair_create(smoke.id('W1'), 40000, 'WS Smoke Umzug', 'breakdown')$q$);
+  perform public.repair_set_stage(smoke.id('RW1'), 'in_progress', '{}');
+  perform smoke.run('PW1', $q$select public.repair_add_stock_part(smoke.id('RW1'), smoke.id('I5'), 1)$q$);
+  perform smoke.run('PW2', $q$select public.repair_add_one_off_part(smoke.id('RW1'), 'WS Smoke Schraube', 2, 'pcs', 15, 'Baumarkt')$q$);
+  perform smoke.run('PW3', $q$select public.repair_add_one_off_part(smoke.id('RW1'), 'WS Smoke Fehlkauf', 1, 'pcs', 100, '')$q$);
+  perform public.repair_remove_part(smoke.id('PW3'));
+  v_mov := smoke.movements_md5('H');
+  v_events := smoke.q($q$select count(*)::text from public.repair_stage_events where vehicle_id = smoke.id('W1')$q$);
+
+  perform smoke.expect('move_vehicle_carries_repairs: мастер (не админ фирмы) машину не переносит', 'forbidden',
+    $q$select public.move_vehicle_to_location(smoke.id('W1'), smoke.id('HS'))$q$);
+
+  perform smoke.as_user('A');
+  v := public.move_vehicle_to_location(smoke.id('W1'), smoke.id('HS'));
+  perform smoke.ok('move_vehicle_carries_repairs: машина с открытым ремонтом переехала в Süd, статус по ремонту прежний',
+    (v ->> 'to')::uuid = smoke.id('HS')
+    and smoke.q($q$select organization_id::text from public.vehicles where id = smoke.id('W1')$q$) = smoke.id('HS')::text
+    and smoke.vstatus('W1') = 'in_maintenance');
+  perform smoke.ok('move_vehicle_carries_repairs: ремонт — в организации машины, фирма прежняя, этап не тронут',
+    smoke.q($q$select (organization_id = smoke.id('HS') and company_id = smoke.id('H') and status = 'in_progress')::text
+                 from public.repairs where id = smoke.id('RW1')$q$) = 'true');
+  perform smoke.ok('move_vehicle_carries_repairs: все три запчасти (и убранная) — в Süd, фирма прежняя',
+    smoke.q($q$select (count(*) = 3 and bool_and(organization_id = smoke.id('HS') and company_id = smoke.id('H'))
+                      and count(*) filter (where removed_at is not null) = 1)::text
+                 from public.repair_parts where repair_id = smoke.id('RW1')$q$) = 'true');
+  perform smoke.ok('move_vehicle_carries_repairs: движения склада фирмы не тронуты',
+    smoke.movements_md5('H') = v_mov);
+  perform smoke.ok('move_vehicle_carries_repairs: журнал этапов остался на фирме, строк столько же',
+    smoke.q($q$select count(*)::text from public.repair_stage_events
+                where vehicle_id = smoke.id('W1') and company_id = smoke.id('H')$q$) = v_events);
+
+  perform smoke.as_user('G');
+  perform smoke.ok('move_vehicle_carries_repairs: G («Автопарк» в Süd) теперь видит открытый ремонт машины',
+    (select count(*) from public.vehicle_open_repairs(smoke.id('W1'))) = 1);
+  perform smoke.as_user('F');
+  perform smoke.ok('move_vehicle_carries_repairs: F («Автопарк» в Nord) его больше не видит',
+    (select count(*) from public.vehicle_open_repairs(smoke.id('W1'))) = 0);
+
+  -- Мастер ведёт ремонт дальше: списание после переезда, убрать, разовая без цены, завершить.
+  perform smoke.as_user('M');
+  perform smoke.run('PW4', $q$select public.repair_add_stock_part(smoke.id('RW1'), smoke.id('I5'), 2)$q$);
+  perform smoke.ok('move_vehicle_carries_repairs: новая запчасть после переезда — в Süd, списание — на складе фирмы',
+    smoke.q($q$select (organization_id = smoke.id('HS') and company_id = smoke.id('H'))::text
+                 from public.repair_parts where id = smoke.id('PW4')$q$) = 'true'
+    and smoke.balance('I5') = 2);
+  perform public.repair_remove_part(smoke.id('PW4'));
+  perform smoke.run('PW5', $q$select public.repair_add_one_off_part(smoke.id('RW1'), 'WS Smoke Dichtung', 1, 'pcs', null::numeric, '')$q$);
+  perform public.repair_set_stage(smoke.id('RW1'), 'done', '{"labor_cost": 50}');
+  perform smoke.ok('move_vehicle_carries_repairs: ремонт завершён после переезда, машина вернулась «На базе», событие — в Süd',
+    smoke.q($q$select status::text from public.repairs where id = smoke.id('RW1')$q$) = 'done'
+    and smoke.vstatus('W1') = 'at_base' and smoke.balance('I5') = 4
+    and smoke.q($q$select organization_id::text from public.vehicle_status_events
+                    where vehicle_id = smoke.id('W1') and event_type = 'repaired'$q$) = smoke.id('HS')::text);
+end $$;
+
+-- ═══ 249. transfer_blocked_by_open_repair / transfer_allowed_after_cancel ═══
+-- Передача в связанную фирму: новый ремонт и ремонт «в работе» держат, завершённая
+-- работа и отменённый ремонт — нет.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('T');
+  perform smoke.run('RT1', $q$select public.repair_create(smoke.id('W2'), 7000, 'WS Smoke vor Übergabe', 'breakdown')$q$);
+  v := public.vehicle_transfer_preview(smoke.id('W2'), smoke.id('FR'));
+  perform smoke.ok('transfer_blocked_by_open_repair: превью с новым ремонтом — open_repairs',
+    v -> 'blockers' = '["open_repairs"]'::jsonb);
+  perform smoke.expect('transfer_blocked_by_open_repair: новый ремонт держит передачу', 'open_repairs',
+    $q$select public.transfer_vehicle_to_company(smoke.id('W2'), smoke.id('FR'), '[]')$q$);
+
+  perform smoke.as_user('M');
+  perform public.repair_set_stage(smoke.id('RT1'), 'in_progress', '{}');
+  perform smoke.as_user('T');
+  v := public.vehicle_transfer_preview(smoke.id('W2'), smoke.id('FR'));
+  perform smoke.ok('transfer_blocked_by_open_repair: превью с ремонтом «в работе» — open_repairs',
+    v -> 'blockers' = '["open_repairs"]'::jsonb);
+  perform smoke.expect('transfer_blocked_by_open_repair: ремонт «в работе» держит передачу', 'open_repairs',
+    $q$select public.transfer_vehicle_to_company(smoke.id('W2'), smoke.id('FR'), '[]')$q$);
+
+  perform smoke.as_user('M');
+  perform smoke.run('RT2', $q$select public.repair_record_done(smoke.id('W2'), '{"odometer": 7000, "description": "WS Smoke Ölservice"}')$q$);
+  perform public.repair_cancel(smoke.id('RT1'), 'Falsch angelegt');
+  perform smoke.ok('transfer_allowed_after_cancel: после отмены машина вернулась «На базе»',
+    smoke.vstatus('W2') = 'at_base');
+
+  perform smoke.as_user('T');
+  v := public.vehicle_transfer_preview(smoke.id('W2'), smoke.id('FR'));
+  perform smoke.ok('transfer_allowed_after_cancel: отменённый ремонт и записанная работа не держат; оба остаются у WS Smoke',
+    v -> 'blockers' = '[]'::jsonb and (v #>> '{stays,repairs}')::int = 2);
+  v := public.transfer_vehicle_to_company(smoke.id('W2'), smoke.id('FR'), '[]');
+  perform smoke.put('W2B', (v ->> 'target_id')::uuid);
+  perform smoke.ok('transfer_allowed_after_cancel: машина передана — у WS Smoke архив, у WS Fremd новая карточка',
+    (v ->> 'is_return')::boolean = false
+    and smoke.q($q$select (is_archived and status = 'out_of_service' and organization_id = smoke.id('HN'))::text
+                    from public.vehicles where id = smoke.id('W2')$q$) = 'true'
+    and smoke.q($q$select (not is_archived and status = 'at_base' and organization_id = smoke.id('FR'))::text
+                    from public.vehicles where id = smoke.id('W2B')$q$) = 'true');
+end $$;
+
+-- ═══ 249. transferred_out_repairs_stay ══════════════════════════════════════
+-- Ремонты переданной машины остаются у прежней фирмы при её архивной карточке (237);
+-- функции 248 на такой машине ведут себя как на архивной и ничем неожиданным не падают.
+do $$
+begin
+  perform smoke.ok('transferred_out_repairs_stay: оба ремонта — у Nord при старой карточке, у новой машины WS Fremd ремонтов и журнала нет',
+    smoke.q($q$select (count(*) = 2 and bool_and(organization_id = smoke.id('HN') and company_id = smoke.id('H')))::text
+                 from public.repairs where vehicle_id = smoke.id('W2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repairs where vehicle_id = smoke.id('W2B')$q$) = '0'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events where vehicle_id = smoke.id('W2B')$q$) = '0'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events where vehicle_id = smoke.id('W2')$q$)::int >= 4);
+
+  perform smoke.as_user('M');
+  perform smoke.expect('transferred_out_repairs_stay: новый ремонт на переданной машине', 'repair_vehicle_archived',
+    $q$select public.repair_create(smoke.id('W2'), 7000, 'x', 'breakdown')$q$);
+  perform smoke.expect('transferred_out_repairs_stay: записанная работа на переданной машине', 'repair_vehicle_archived',
+    $q$select public.repair_record_done(smoke.id('W2'), '{"odometer": 7000, "description": "x"}')$q$);
+  perform smoke.expect('transferred_out_repairs_stay: вернуть из отмены ремонт переданной машины', 'repair_vehicle_archived',
+    $q$select public.repair_restore(smoke.id('RT1'))$q$);
+  perform public.repair_update(smoke.id('RT2'), '{"comment": "Nachtrag nach der Übergabe"}');
+  perform smoke.run('PT1', $q$select public.repair_add_one_off_part(smoke.id('RT2'), 'WS Smoke Ölfilter', 1, 'pcs', 8, '')$q$);
+  perform smoke.ok('transferred_out_repairs_stay: завершённую работу переданной машины мастер дополняет; запчасть — в её организации',
+    smoke.q($q$select comment from public.repairs where id = smoke.id('RT2')$q$) = 'Nachtrag nach der Übergabe'
+    and smoke.q($q$select (organization_id = smoke.id('HN') and company_id = smoke.id('H'))::text
+                    from public.repair_parts where id = smoke.id('PT1')$q$) = 'true');
+  perform smoke.ok('transferred_out_repairs_stay: архивная карточка не тронута, в списке мастерской она есть с отметкой',
+    smoke.q($q$select (is_archived and status = 'out_of_service')::text from public.vehicles where id = smoke.id('W2')$q$) = 'true'
+    and (select count(*) = 1 and bool_and(w.is_archived)
+           from public.workshop_repair_vehicles(smoke.id('H')) w where w.vehicle_id = smoke.id('W2')));
+
+  perform smoke.as_user('X');
+  perform smoke.run('RX2', $q$select public.repair_create(smoke.id('W2B'), 7000, 'WS Fremd Empfang', 'breakdown')$q$);
+  perform smoke.ok('transferred_out_repairs_stay: у получателя ремонт заводится в его организации и фирме',
+    smoke.q($q$select (organization_id = smoke.id('FR') and company_id = smoke.id('FR'))::text
+                 from public.repairs where id = smoke.id('RX2')$q$) = 'true'
+    and smoke.vstatus('W2B') = 'out_of_service');
+end $$;
+
+-- ═══ 249. transfer_return_brings_repairs_back ═══════════════════════════════
+-- Возврат: открытый ремонт получателя держит и его; после отмены прежняя карточка
+-- оживает, и её ремонты снова при живой машине.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('T');
+  v := public.vehicle_transfer_preview(smoke.id('W2B'), smoke.id('H'));
+  perform smoke.ok('transfer_return_brings_repairs_back: возврат с открытым ремонтом у получателя — open_repairs',
+    v -> 'blockers' = '["open_repairs"]'::jsonb and (v ->> 'is_return')::boolean);
+  perform smoke.as_user('X');
+  perform public.repair_cancel(smoke.id('RX2'), 'Geht zurück');
+  perform smoke.as_user('T');
+  v := public.transfer_vehicle_to_company(smoke.id('W2B'), smoke.id('H'), '[]');
+  perform smoke.ok('transfer_return_brings_repairs_back: вернулась прежняя карточка — живая, «На базе», в Nord',
+    (v ->> 'is_return')::boolean and (v ->> 'target_id')::uuid = smoke.id('W2')
+    and smoke.q($q$select (not is_archived and status = 'at_base' and organization_id = smoke.id('HN'))::text
+                    from public.vehicles where id = smoke.id('W2')$q$) = 'true');
+  perform smoke.ok('transfer_return_brings_repairs_back: ремонты каждой фирмы остались у своей карточки',
+    smoke.q($q$select (count(*) = 2 and bool_and(organization_id = smoke.id('HN')))::text
+                 from public.repairs where vehicle_id = smoke.id('W2')$q$) = 'true'
+    and smoke.q($q$select (count(*) = 1 and bool_and(organization_id = smoke.id('FR') and status = 'cancelled'))::text
+                    from public.repairs where vehicle_id = smoke.id('W2B')$q$) = 'true');
+
+  perform smoke.as_user('M');
+  perform public.repair_restore(smoke.id('RT1'));
+  perform smoke.ok('transfer_return_brings_repairs_back: отменённый ремонт вернувшейся машины возвращается из отмены, машина «Сломана»',
+    smoke.q($q$select status::text from public.repairs where id = smoke.id('RT1')$q$) = 'new'
+    and smoke.vstatus('W2') = 'out_of_service');
+  perform public.repair_cancel(smoke.id('RT1'), 'Smoke Ende');
+end $$;
+
+reset role;
+
+-- ═══ 249. depot_delete_refused_with_stock_repairs ═══════════════════════════
+-- Депо, у ремонтов которого есть движения склада, не удаляется: списание — след на
+-- голове. Депо без таких ремонтов уходит вместе с ремонтами, журналом и сбросами.
+-- Удаляет платформа служебным ключом (роль в JWT — service_role).
+do $$
+declare v_mov text;
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+  perform smoke.expect_detail('depot_delete_refused_with_stock_repairs: Süd (машина с ремонтом, по которому списывали со склада)',
+    'depot_has_repairs', 'stock_history',
+    format('select public.delete_organization_cascade(%L)', smoke.id('HS')));
+  perform smoke.ok('depot_delete_refused_with_stock_repairs: депо, его машина и ремонт на месте',
+    exists (select 1 from public.organizations where id = smoke.id('HS'))
+    and exists (select 1 from public.repairs where id = smoke.id('RW1')));
+
+  -- Ost: завершённая работа с одной разовой покупкой, строка журнала и сброс пункта.
+  insert into public.repairs (id, organization_id, vehicle_id, occurred_on, description, recorded_by, status, kind)
+  values (smoke.id('RO'), smoke.id('HO'), smoke.id('W4'), current_date, 'WS Smoke Ost Wischer', smoke.id('M'), 'done', 'recorded');
+  insert into public.repair_parts (organization_id, repair_id, source, name, quantity, unit_price, created_by)
+  values (smoke.id('HO'), smoke.id('RO'), 'one_off', 'WS Smoke Wischerblatt', 2, 9, smoke.id('M'));
+  insert into public.repair_stage_events (company_id, vehicle_id, repair_id, to_stage, actor_id)
+  values (smoke.id('H'), smoke.id('W4'), smoke.id('RO'), 'done', smoke.id('M'));
+  insert into public.repair_service_resets (company_id, repair_id, item_id, vehicle_id, point_before)
+  values (smoke.id('H'), smoke.id('RO'), smoke.id('SP1'), smoke.id('W4'), '{"existed": false}');
+  v_mov := smoke.movements_md5('H');
+  perform public.delete_organization_cascade(smoke.id('HO'));
+  perform smoke.ok('depot_delete_refused_with_stock_repairs: депо без списаний удалено с ремонтом, запчастью, журналом и сбросом',
+    not exists (select 1 from public.organizations where id = smoke.id('HO'))
+    and not exists (select 1 from public.repairs where id = smoke.id('RO'))
+    and not exists (select 1 from public.repair_parts where repair_id = smoke.id('RO'))
+    and not exists (select 1 from public.repair_stage_events where vehicle_id = smoke.id('W4'))
+    and not exists (select 1 from public.repair_service_resets where vehicle_id = smoke.id('W4')));
+  perform smoke.ok('depot_delete_refused_with_stock_repairs: склад фирмы при удалении депо не тронут',
+    smoke.movements_md5('H') = v_mov);
+
+  -- Демо-площадка (ночной сброс удаляет площадки раньше головы): уходит вместе со своими
+  -- списаниями; приход головы остаётся, пока жива голова.
+  insert into public.organizations (id, name, is_demo) values (smoke.id('DH'), 'WS Demo', true);
+  insert into public.organizations (id, name, parent_id, is_demo) values (smoke.id('DD'), 'WS Demo Platz', smoke.id('DH'), true);
+  insert into public.vehicles (id, organization_id, fleet_number, plate_number) values (smoke.id('WD'), smoke.id('DD'), 'WS-249G', 'WS-DM 1');
+  insert into public.workshop_items (id, company_id, name) values (smoke.id('ID'), smoke.id('DH'), 'WS Demo Öl');
+  insert into public.repairs (id, organization_id, vehicle_id, occurred_on, description, recorded_by, status)
+  values (smoke.id('RD'), smoke.id('DD'), smoke.id('WD'), current_date, 'WS Demo Reparatur', smoke.id('M'), 'in_progress');
+  insert into public.repair_parts (id, organization_id, repair_id, source, item_id, name, quantity, unit_price, created_by)
+  values (smoke.id('PD'), smoke.id('DD'), smoke.id('RD'), 'stock', smoke.id('ID'), 'WS Demo Öl', 1, 5, smoke.id('M'));
+  insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, repair_part_id)
+  values (smoke.id('DH'), smoke.id('ID'), 'in',  3, 5, current_date, smoke.id('M'), null),
+         (smoke.id('DH'), smoke.id('ID'), 'out', 1, 5, current_date, smoke.id('M'), smoke.id('PD'));
+  perform public.delete_organization_cascade(smoke.id('DD'));
+  perform smoke.ok('depot_delete_refused_with_stock_repairs: демо-площадка удалена вместе со списанием, приход головы остался',
+    not exists (select 1 from public.organizations where id = smoke.id('DD'))
+    and not exists (select 1 from public.repairs where id = smoke.id('RD'))
+    and (select count(*) = 1 and bool_and(kind = 'in') from public.workshop_movements where company_id = smoke.id('DH')));
+  perform smoke.drop_location_place('DH');
+  perform public.delete_organization_cascade(smoke.id('DH'));
+  perform smoke.ok('depot_delete_refused_with_stock_repairs: следом уходит и голова демо со складом',
+    not exists (select 1 from public.organizations where id = smoke.id('DH'))
+    and not exists (select 1 from public.workshop_items where id = smoke.id('ID')));
+end $$;
+
+-- ═══ 249. company_delete_clears_workshop ════════════════════════════════════
+-- Компания целиком: списание со склада держит запчасть (restrict), запчасть — позицию
+-- (restrict). Функция убирает их раньше депо и каскада головы. Два случая: голова с
+-- депо и голова без депо (машина на самой голове).
+do $$
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  insert into public.organizations (id, name) values (smoke.id('K'), 'WS Wegwerf'), (smoke.id('K2'), 'WS Wegwerf Solo');
+  insert into public.organizations (id, name, parent_id) values (smoke.id('KD'), 'WS Wegwerf Depot', smoke.id('K'));
+  insert into public.vehicles (id, organization_id, fleet_number, plate_number)
+  values (smoke.id('WK'),  smoke.id('KD'), 'WS-249E', 'WS-WG 1'),
+         (smoke.id('WK2'), smoke.id('K2'), 'WS-249F', 'WS-WG 2');
+  insert into public.workshop_items (id, company_id, name)
+  values (smoke.id('IK'), smoke.id('K'), 'WS Wegwerf Öl'), (smoke.id('IK2'), smoke.id('K2'), 'WS Wegwerf Solo Öl');
+  insert into public.workshop_equipment (id, company_id, name, uvv_interval_months) values (smoke.id('EK'), smoke.id('K'), 'WS Wegwerf Heber', 12);
+  insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by)
+  values (smoke.id('K'), smoke.id('EK'), current_date, smoke.id('M'));
+  insert into public.service_plan_items (id, company_id, make, model, make_key, model_key, title, title_key, interval_km)
+  values (smoke.id('SPK'), smoke.id('K'), 'FORD', 'Transit', 'ford', 'transit', 'Wegwerf', 'wegwerf', 10000);
+  insert into public.repairs (id, organization_id, vehicle_id, occurred_on, description, recorded_by, status)
+  values (smoke.id('RK'),  smoke.id('KD'), smoke.id('WK'),  current_date, 'WS Wegwerf Reparatur', smoke.id('M'), 'in_progress'),
+         (smoke.id('RK2'), smoke.id('K2'), smoke.id('WK2'), current_date, 'WS Wegwerf Solo Reparatur', smoke.id('M'), 'in_progress');
+  insert into public.repair_parts (id, organization_id, repair_id, source, item_id, name, quantity, unit_price, created_by)
+  values (smoke.id('PK'),  smoke.id('KD'), smoke.id('RK'),  'stock', smoke.id('IK'),  'WS Wegwerf Öl', 1, 5, smoke.id('M')),
+         (smoke.id('PK2'), smoke.id('K2'), smoke.id('RK2'), 'stock', smoke.id('IK2'), 'WS Wegwerf Solo Öl', 1, 5, smoke.id('M'));
+  insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, repair_part_id)
+  values (smoke.id('K'),  smoke.id('IK'),  'in',  3, 5, current_date, smoke.id('M'), null),
+         (smoke.id('K'),  smoke.id('IK'),  'out', 1, 5, current_date, smoke.id('M'), smoke.id('PK')),
+         (smoke.id('K2'), smoke.id('IK2'), 'in',  3, 5, current_date, smoke.id('M'), null),
+         (smoke.id('K2'), smoke.id('IK2'), 'out', 1, 5, current_date, smoke.id('M'), smoke.id('PK2'));
+  insert into public.repair_stage_events (company_id, vehicle_id, repair_id, to_stage, actor_id)
+  values (smoke.id('K'), smoke.id('WK'), smoke.id('RK'), 'new', smoke.id('M')),
+         (smoke.id('K2'), smoke.id('WK2'), smoke.id('RK2'), 'new', smoke.id('M'));
+  insert into public.repair_service_resets (company_id, repair_id, item_id, vehicle_id, point_before)
+  values (smoke.id('K'), smoke.id('RK'), smoke.id('SPK'), smoke.id('WK'), '{"existed": false}');
+
+  perform smoke.ok('company_delete_clears_workshop: сцена собрана — фирма ремонта и запчасти посчитана по голове',
+    (select company_id from public.repairs where id = smoke.id('RK')) = smoke.id('K')
+    and (select company_id from public.repair_parts where id = smoke.id('PK')) = smoke.id('K'));
+
+  perform public.delete_organization_cascade(smoke.id('K'));
+  perform smoke.ok('company_delete_clears_workshop: компания с депо удалена — ни склада, ни оборудования, ни ремонтов, ни журналов',
+    not exists (select 1 from public.organizations where id in (smoke.id('K'), smoke.id('KD')))
+    and not exists (select 1 from public.workshop_items where company_id = smoke.id('K'))
+    and not exists (select 1 from public.workshop_movements where company_id = smoke.id('K'))
+    and not exists (select 1 from public.workshop_equipment where company_id = smoke.id('K'))
+    and not exists (select 1 from public.workshop_equipment_checks where company_id = smoke.id('K'))
+    and not exists (select 1 from public.repairs where company_id = smoke.id('K'))
+    and not exists (select 1 from public.repair_parts where company_id = smoke.id('K'))
+    and not exists (select 1 from public.repair_stage_events where company_id = smoke.id('K'))
+    and not exists (select 1 from public.repair_service_resets where company_id = smoke.id('K')));
+
+  perform smoke.drop_location_place('K2');
+  perform public.delete_organization_cascade(smoke.id('K2'));
+  perform smoke.ok('company_delete_clears_workshop: компания без депо удалена так же',
+    not exists (select 1 from public.organizations where id = smoke.id('K2'))
+    and not exists (select 1 from public.workshop_movements where company_id = smoke.id('K2'))
+    and not exists (select 1 from public.repair_parts where company_id = smoke.id('K2'))
+    and not exists (select 1 from public.repairs where company_id = smoke.id('K2')));
+
+  perform smoke.ok('company_delete_clears_workshop: соседние фирмы целы',
+    exists (select 1 from public.workshop_items where id = smoke.id('I5'))
+    and exists (select 1 from public.repairs where id = smoke.id('RW1'))
+    and exists (select 1 from public.workshop_items where id = smoke.id('IX')));
+end $$;
+
+set local role authenticated;
+
+-- ═══ 249. ai_views_scoped ═══════════════════════════════════════════════════
+-- Витрины ассистента отдают мастерскую ФИРМЫ запроса и только её; без права — отказ,
+-- а не пустой ответ. Читаются только через ai.run_query.
+do $$
+declare
+  v_stock jsonb;
+  v_equipment jsonb;
+  v_repairs jsonb;
+  t text;
+begin
+  -- Mia: право только в Süd — видит склад, оборудование и ремонты всей фирмы.
+  perform smoke.as_user('M');
+  v_stock := smoke.ai('HS', 'select name from ai.stock');
+  v_equipment := smoke.ai('HS', 'select name from ai.equipment');
+  v_repairs := smoke.ai('HS', 'select description, location, plate_number from ai.repairs');
+  perform smoke.ok('ai_views_scoped: M (Süd) видит склад фирмы целиком и ни одной позиции WS Fremd',
+    smoke.rows_like(v_stock, 'name', 'WS Smoke Keilriemen') = 1
+    and jsonb_array_length(v_stock)
+        = smoke.q($q$select count(*)::text from public.workshop_items where company_id = smoke.id('H') and archived_at is null$q$)::int
+    and smoke.rows_like(v_stock, 'name', 'WS Fremd%') = 0);
+  perform smoke.ok('ai_views_scoped: M видит оборудование фирмы и ни одного предмета WS Fremd',
+    smoke.rows_like(v_equipment, 'name', 'WS Smoke Hebebühne') = 1
+    and jsonb_array_length(v_equipment)
+        = smoke.q($q$select count(*)::text from public.workshop_equipment where company_id = smoke.id('H')$q$)::int
+    and smoke.rows_like(v_equipment, 'name', 'WS Fremd%') = 0);
+  perform smoke.ok('ai_views_scoped: M видит ремонты обеих локаций фирмы с номером машины и ни одного ремонта WS Fremd',
+    (select count(*) = 1 from jsonb_array_elements(v_repairs) e
+      where e ->> 'description' = 'WS Smoke Umzug' and e ->> 'location' = 'WS Smoke Süd' and e ->> 'plate_number' = 'WS-SM 21')
+    and (select count(*) = 1 from jsonb_array_elements(v_repairs) e
+          where e ->> 'description' = 'WS Smoke Ölservice' and e ->> 'location' = 'WS Smoke Nord' and e ->> 'plate_number' = 'WS-SM 22')
+    and jsonb_array_length(v_repairs)
+        = smoke.q($q$select count(*)::text from public.repairs where company_id = smoke.id('H')$q$)::int
+    and smoke.rows_like(v_repairs, 'description', 'WS Fremd%') = 0);
+
+  -- Vera: «только просмотр» в Nord — те же строки.
+  perform smoke.as_user('V');
+  perform smoke.ok('ai_views_scoped: V (просмотр в Nord) получает те же три витрины',
+    jsonb_array_length(smoke.ai('HN', 'select name from ai.stock')) = jsonb_array_length(v_stock)
+    and jsonb_array_length(smoke.ai('HN', 'select name from ai.equipment')) = jsonb_array_length(v_equipment)
+    and jsonb_array_length(smoke.ai('HN', 'select description from ai.repairs')) = jsonb_array_length(v_repairs));
+
+  -- Xaver: чужая фирма — только своё.
+  perform smoke.as_user('X');
+  v_stock := smoke.ai('FR', 'select name from ai.stock');
+  v_equipment := smoke.ai('FR', 'select name from ai.equipment');
+  v_repairs := smoke.ai('FR', 'select description, plate_number from ai.repairs');
+  perform smoke.ok('ai_views_scoped: X (WS Fremd) видит свой склад и ни одной позиции WS Smoke',
+    smoke.rows_like(v_stock, 'name', 'WS Fremd Filter') = 1 and smoke.rows_like(v_stock, 'name', 'WS Smoke%') = 0
+    and jsonb_array_length(v_stock)
+        = smoke.q($q$select count(*)::text from public.workshop_items where company_id = smoke.id('FR') and archived_at is null$q$)::int);
+  perform smoke.ok('ai_views_scoped: X видит своё оборудование и ни одного предмета WS Smoke',
+    smoke.rows_like(v_equipment, 'name', 'WS Fremd Kompressor') = 1 and smoke.rows_like(v_equipment, 'name', 'WS Smoke%') = 0);
+  perform smoke.ok('ai_views_scoped: X видит свой ремонт и ни одного ремонта WS Smoke',
+    smoke.rows_like(v_repairs, 'description', 'WS Fremd Empfang') = 1 and smoke.rows_like(v_repairs, 'description', 'WS Smoke%') = 0
+    and jsonb_array_length(v_repairs)
+        = smoke.q($q$select count(*)::text from public.repairs where company_id = smoke.id('FR')$q$)::int);
+  foreach t in array array['ai.stock', 'ai.equipment', 'ai.repairs'] loop
+    perform smoke.expect('ai_views_scoped: X спрашивает ' || t || ' от имени WS Smoke', 'not_a_member',
+      format('select smoke.ai(%L, %L)', 'H', 'select * from ' || t));
+    perform smoke.expect('ai_views_scoped: X спрашивает ' || t || ' от имени депо Süd', 'not_a_member',
+      format('select smoke.ai(%L, %L)', 'HS', 'select * from ' || t));
+  end loop;
+
+  -- Без «Мастерской» — отказ, а не «данных нет».
+  foreach t in array array['ai.stock', 'ai.equipment', 'ai.repairs'] loop
+    perform smoke.as_user('N');
+    perform smoke.expect('ai_views_scoped: N (участник головной без «Мастерской») — ' || t, 'module_forbidden:maintenance',
+      format('select smoke.ai(%L, %L)', 'H', 'select * from ' || t));
+    perform smoke.as_user('F');
+    perform smoke.expect('ai_views_scoped: F (только «Автопарк» в Nord) — ' || t, 'module_forbidden:maintenance',
+      format('select smoke.ai(%L, %L)', 'HN', 'select * from ' || t));
+  end loop;
+
+  -- Мимо ai.run_query витрины не читаются.
+  perform smoke.as_user('M');
+  foreach t in array array['ai.stock', 'ai.equipment', 'ai.repairs'] loop
+    perform smoke.expect('ai_views_scoped: прямое чтение ' || t || ' клиентом',
+      'permission denied for view ' || split_part(t, '.', 2), 'select count(*) from ' || t);
+  end loop;
+end $$;
+
+-- ═══ 249. ai_repairs_parts_total_live_only / ai_stock_flags ═════════════════
+do $$
+declare
+  e jsonb;
+  v jsonb;
+begin
+  perform smoke.as_user('M');
+  -- RW1: со склада 1 × 12,50 + разовая 2 × 15,00 + разовая без цены; убраны разовая за 100
+  -- и списание 2 × 12,50. Работа 50.
+  v := smoke.ai('HS', $q$select * from ai.repairs where description = 'WS Smoke Umzug'$q$);
+  e := v -> 0;
+  perform smoke.ok('ai_repairs_parts_total_live_only: детали — только живые строки (42,50), убранные не входят',
+    jsonb_array_length(v) = 1 and (e ->> 'parts_cost')::numeric = 42.50 and (e ->> 'parts_without_price')::int = 1);
+  perform smoke.ok('ai_repairs_parts_total_live_only: работа 50 + детали 42,50 = 92,50',
+    (e ->> 'labor_cost')::numeric = 50 and (e ->> 'total_cost')::numeric = 92.50);
+  perform smoke.ok('ai_repairs_parts_total_live_only: этап, вид, причина, пробег, даты и машина',
+    e ->> 'stage' = 'done' and e ->> 'kind' = 'repair' and e ->> 'cause' = 'breakdown'
+    and (e ->> 'odometer')::int = 40000 and (e ->> 'finished_odometer')::int = 40000
+    and e ->> 'occurred_on' is not null and e ->> 'started_on' is not null and e ->> 'finished_on' is not null
+    and e ->> 'cancelled_on' is null
+    and e ->> 'make' = 'MERCEDES-BENZ' and e ->> 'model' = 'Sprinter' and (e ->> 'vehicle_archived')::boolean = false);
+  perform smoke.ok('ai_repairs_parts_total_live_only: набор колонок — ровно объявленный, снятых колонок нет',
+    (select array_agg(k order by k) from jsonb_object_keys(e) k)
+      = (select array_agg(k order by k) from unnest(array[
+           'plate_number', 'make', 'model', 'location', 'vehicle_archived', 'kind', 'cause', 'stage', 'description',
+           'occurred_on', 'started_on', 'finished_on', 'cancelled_on', 'cancel_reason', 'odometer', 'finished_odometer',
+           'is_external', 'service_name', 'under_warranty', 'work_warranty_until', 'labor_cost', 'parts_cost',
+           'parts_without_price', 'total_cost']) k));
+
+  v := smoke.ai('HS', $q$select stage, kind, cancel_reason, cancelled_on, parts_cost, total_cost from ai.repairs where description = 'WS Smoke vor Übergabe'$q$);
+  e := v -> 0;
+  perform smoke.ok('ai_repairs_parts_total_live_only: отменённый ремонт виден этапом и причиной, деталей в нём нет',
+    jsonb_array_length(v) = 1 and e ->> 'stage' = 'cancelled' and e ->> 'kind' = 'repair'
+    and e ->> 'cancel_reason' = 'Smoke Ende' and e ->> 'cancelled_on' is not null
+    and (e ->> 'parts_cost')::numeric = 0 and (e ->> 'total_cost')::numeric = 0);
+  v := smoke.ai('HS', $q$select stage, kind, parts_cost from ai.repairs where description = 'WS Smoke Ölservice'$q$);
+  perform smoke.ok('ai_repairs_parts_total_live_only: записанная работа — kind recorded, этап done, разовая 1 × 8',
+    v -> 0 ->> 'kind' = 'recorded' and v -> 0 ->> 'stage' = 'done' and (v -> 0 ->> 'parts_cost')::numeric = 8);
+  perform smoke.expect('ai_repairs_parts_total_live_only: запрос по старому значению этапа падает, а не молчит',
+    'invalid input value for enum repair_stage: "open"',
+    format('select smoke.ai(%L, %L)', 'HS', $q$select description from ai.repairs where stage = 'open'$q$));
+
+  -- Склад: остаток из движений, минимум, минус — отдельным флагом.
+  v := smoke.ai('HS', $q$select * from ai.stock where name like 'WS Smoke K%' or name = 'WS Smoke Minus'$q$);
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Keilriemen';
+  perform smoke.ok('ai_stock_flags: остаток — сумма движений (5 − 1 − 2 + 2 = 4), цена — последний приход с ценой',
+    (e ->> 'stock')::numeric = 4 and e ->> 'unit' = 'pcs' and (e ->> 'last_price')::numeric = 12.50
+    and (e ->> 'stock_value')::numeric = 50 and not (e ->> 'below_minimum')::boolean and not (e ->> 'negative_stock')::boolean);
+  perform smoke.ok('ai_stock_flags: набор колонок — ровно объявленный',
+    (select array_agg(k order by k) from jsonb_object_keys(e) k)
+      = (select array_agg(k order by k) from unnest(array[
+           'name', 'category', 'unit', 'part_number', 'min_quantity', 'stock', 'below_minimum', 'negative_stock',
+           'last_price', 'stock_value']) k));
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Minus';
+  perform smoke.ok('ai_stock_flags: минус (1 − 3 = −2) — negative_stock, без минимума не «ниже минимума», оценка 0',
+    (e ->> 'stock')::numeric = -2 and (e ->> 'negative_stock')::boolean and not (e ->> 'below_minimum')::boolean
+    and (e ->> 'stock_value')::numeric = 0);
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Knapp';
+  perform smoke.ok('ai_stock_flags: остаток 2 при минимуме 5 — below_minimum, не минус',
+    (e ->> 'stock')::numeric = 2 and (e ->> 'min_quantity')::numeric = 5 and (e ->> 'below_minimum')::boolean
+    and not (e ->> 'negative_stock')::boolean and (e ->> 'stock_value')::numeric = 6);
+end $$;
+
+-- ═══ 249. ai_equipment_uses_passed_check ════════════════════════════════════
+-- Срок UVV — от последней ПРОЙДЕННОЙ проверки, как на экране (uvvState): проверка с
+-- замечаниями срок не двигает и видна как открытый дефект.
+do $$
+declare
+  e jsonb;
+  v jsonb;
+begin
+  perform smoke.as_user('V');
+  v := smoke.ai('HN', $q$select * from ai.equipment where name like 'WS Smoke %'$q$);
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Kompressor';
+  perform smoke.ok('ai_equipment_uses_passed_check: срок — от пройденной 400 дней назад, а не от проверки с замечаниями 10 дней назад',
+    (e ->> 'last_passed_check')::date = current_date - 400
+    and (e ->> 'last_check')::date = current_date - 10 and e ->> 'last_check_result' = 'issues'
+    and (e ->> 'next_uvv')::date = (current_date - 400 + interval '12 months')::date
+    and (e ->> 'next_uvv')::date <> (current_date - 10 + interval '12 months')::date);
+  perform smoke.ok('ai_equipment_uses_passed_check: просрочка видна отрицательным days_to_uvv, дефект открыт',
+    (e ->> 'days_to_uvv')::int < 0 and (e ->> 'defect_open')::boolean);
+  perform smoke.ok('ai_equipment_uses_passed_check: набор колонок — ровно объявленный',
+    (select array_agg(k order by k) from jsonb_object_keys(e) k)
+      = (select array_agg(k order by k) from unnest(array[
+           'name', 'description', 'purchased_on', 'purchase_cost', 'supplier', 'serial_number', 'status',
+           'warranty_until', 'uvv_interval_months', 'last_check', 'last_check_result', 'last_passed_check',
+           'defect_open', 'next_uvv', 'days_to_uvv']) k));
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Wagenheber';
+  perform smoke.ok('ai_equipment_uses_passed_check: пройденной нет — срок от самой ранней записи журнала, дефект открыт',
+    e ->> 'last_passed_check' is null and (e ->> 'last_check')::date = current_date - 20
+    and (e ->> 'next_uvv')::date = (current_date - 30 + interval '6 months')::date and (e ->> 'defect_open')::boolean);
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Presse';
+  perform smoke.ok('ai_equipment_uses_passed_check: журнал пуст — срок от дня заведения, дефекта нет',
+    e ->> 'last_check' is null and e ->> 'last_passed_check' is null and not (e ->> 'defect_open')::boolean
+    and (e ->> 'next_uvv')::date = ((now() at time zone 'Europe/Berlin')::date + interval '12 months')::date
+    and (e ->> 'days_to_uvv')::int > 300);
+  select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Hebebühne';
+  perform smoke.ok('ai_equipment_uses_passed_check: пройдена сегодня — дефекта нет, срок через год',
+    e ->> 'last_check_result' = 'passed' and not (e ->> 'defect_open')::boolean
+    and (e ->> 'next_uvv')::date = ((e ->> 'last_passed_check')::date + interval '12 months')::date);
+end $$;
+
+reset role;
+
+-- ═══ 249. Схема ═════════════════════════════════════════════════════════════
+do $$
+declare t text;
+begin
+  foreach t in array array['ai.repairs', 'ai.stock', 'ai.equipment'] loop
+    perform smoke.ok('schema_249: ' || t || ' — читает ai_reader, не клиент',
+      has_table_privilege('ai_reader', t, 'select')
+      and not has_table_privilege('authenticated', t, 'select')
+      and not has_table_privilege('anon', t, 'select'));
+  end loop;
+  perform smoke.ok('schema_249: переезд и превью передачи исполняет authenticated, не anon; удаление организации — только служебный ключ',
+    has_function_privilege('authenticated', 'public.move_vehicle_to_location(uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.move_vehicle_to_location(uuid, uuid)', 'execute')
+    and has_function_privilege('authenticated', 'public.vehicle_transfer_preview(uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.vehicle_transfer_preview(uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.delete_organization_cascade(uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.delete_organization_cascade(uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.delete_organization_cascade(uuid)', 'execute'));
+  perform smoke.ok('schema_249: три переопределённые функции — security definer с search_path = public',
+    (select count(*) = 3 and bool_and(p.prosecdef and 'search_path=public' = any(p.proconfig))
+       from pg_proc p
+      where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('move_vehicle_to_location', 'vehicle_transfer_preview', 'delete_organization_cascade')));
+  perform smoke.ok('schema_249: ни одна функция и ни одна вью не читает снятых колонок ремонтов и склада',
+    not exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname in ('public', 'ai')
+         and p.prosrc ~ '\m(is_service|service_item_id|service_point_before|repair_status|repair_severity)\M')
+    and not exists (
+      select 1 from pg_views w
+       where w.schemaname in ('public', 'ai')
+         and w.definition ~ '\m(is_service|service_item_id|service_point_before|repair_status|repair_severity)\M'));
+end $$;
+
 rollback;
 
 \pset tuples_only on
