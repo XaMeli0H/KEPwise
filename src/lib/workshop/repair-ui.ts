@@ -1,0 +1,106 @@
+// Чистые помощники экранов ремонта: подбор запчастей, предупреждение о минусе,
+// строки списка «что сбросить при завершении». Без I/O и без React — тестируются отдельно.
+import type { CompatibleModel, ServicePlanItem, WorkshopItemUnit } from "@/types/database";
+import { itemFitsVehicle } from "./logic";
+import { planKey, type DueInfo, type VehicleLite } from "./service-plan";
+
+/** Сумма до центов: хвосты float (0.1 + 0.2) на экран не попадают; `repairTotal` не округляет. */
+export function cents(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Позиция склада в шторке «Добавить со склада» (сериализуемая, без лишнего). */
+export type StockPartOption = {
+  id: string;
+  name: string;
+  partNumber: string;
+  unit: WorkshopItemUnit;
+  /** Остаток на момент загрузки страницы; база всё равно пустит в минус. */
+  balance: number;
+  /** Последняя цена прихода; null — прихода с ценой не было, запчасть пойдёт «цена неизвестна». */
+  lastUnitPrice: number | null;
+  compatibleModels: CompatibleModel[];
+};
+
+/** Списание уводит остаток в минус: предупреждаем с числами до подтверждения. */
+export function goesNegative(balance: number, quantity: number): boolean {
+  return quantity > balance;
+}
+
+/**
+ * Что показать в списке выбора запчасти. Без запроса — подходящие к машине и
+ * универсальные (спек 3.4); с запросом — поиск по ВСЕМ позициям, подходящие выше.
+ * Машина без года проходит `itemFitsVehicle` по ключам — это не ошибка выбора.
+ */
+export function partCandidates(
+  items: StockPartOption[],
+  vehicle: VehicleLite | null,
+  query: string,
+): { fitting: StockPartOption[]; other: StockPartOption[] } {
+  const q = query.trim().toLowerCase();
+  const fits = (i: StockPartOption) =>
+    vehicle ? itemFitsVehicle({ compatible_models: i.compatibleModels }, vehicle) : true;
+  const match = (i: StockPartOption) => `${i.name} ${i.partNumber}`.toLowerCase().includes(q);
+  const byName = (a: StockPartOption, b: StockPartOption) => a.name.localeCompare(b.name);
+  if (!q) return { fitting: items.filter(fits).sort(byName), other: [] };
+  return {
+    fitting: items.filter((i) => fits(i) && match(i)).sort(byName),
+    other: items.filter((i) => !fits(i) && match(i)).sort(byName),
+  };
+}
+
+/** Строка списка завершения: пункт регламента с остатком. */
+export type ResetChoiceRow = {
+  itemId: string;
+  title: string;
+  state: DueInfo["state"];
+  severity: DueInfo["severity"];
+  kmLeft: number | null;
+  daysLeft: number | null;
+};
+
+export function toResetRows(choices: { item: Pick<ServicePlanItem, "id" | "title">; due: DueInfo }[]): ResetChoiceRow[] {
+  return choices.map(({ item, due }) => ({
+    itemId: item.id,
+    title: item.title,
+    state: due.state,
+    severity: due.severity,
+    kmLeft: due.kmLeft,
+    daysLeft: due.daysLeft,
+  }));
+}
+
+export type DueKey = "left_km" | "over_km" | "left_days" | "over_days" | "not_set" | "skipped" | "ahead";
+
+/** Как подписать остаток пункта: «осталось 300 км», «просрочено на 1 200 км», по дням, либо ничего. */
+export function dueDescriptor(row: Pick<ResetChoiceRow, "state" | "kmLeft" | "daysLeft">): { key: DueKey; n: number } {
+  if (row.state === "not_set") return { key: "not_set", n: 0 };
+  if (row.state === "skipped") return { key: "skipped", n: 0 };
+  if (row.state === "ahead") return { key: "ahead", n: 0 };
+  // Просрочка важнее остатка: берём то, что наступило раньше.
+  const km = row.kmLeft;
+  const days = row.daysLeft;
+  if (km != null && km < 0) return { key: "over_km", n: -km };
+  if (days != null && days < 0) return { key: "over_days", n: -days };
+  if (km != null) return { key: "left_km", n: km };
+  if (days != null) return { key: "left_days", n: days };
+  return { key: "not_set", n: 0 };
+}
+
+/**
+ * Почему список пунктов пуст: регламента на модель не заведено совсем, или он заведён,
+ * но машине не подходит (у машины нет года, а пункт с диапазоном годов). Пункты есть — "ok".
+ * `itemAppliesTo` и `itemFitsVehicle` по годам расходятся намеренно.
+ */
+export function planState(
+  items: ServicePlanItem[],
+  vehicle: VehicleLite | null,
+  choicesCount: number,
+): "ok" | "no_plan" | "no_fit" {
+  if (choicesCount > 0) return "ok";
+  if (!vehicle) return "no_plan";
+  const mk = planKey(vehicle.make);
+  const md = planKey(vehicle.model);
+  const any = items.some((i) => !i.archived_at && i.make_key === mk && i.model_key === md);
+  return any ? "no_fit" : "no_plan";
+}

@@ -1,0 +1,254 @@
+// Этапы ремонта и кнопки перехода. Кнопки рисуются строго по `repairActions` (считает сервер),
+// у каждого разрушающего действия виден обратный путь: шаг назад, «Убрать», отмена с
+// причиной, «Вернуть из отмены». Двойной клик не пишет дважды (useGuardedSubmit).
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Spinner } from "@/components/ui/spinner";
+import { deleteRepair, restoreRepair, setRepairStage, type NotRevertedPoint } from "@/lib/actions/repairs";
+import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
+import { nextStage, prevStage, type RepairActions, type RepairKind, type RepairStage } from "@/lib/workshop/repair-stage";
+import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import type { RepairCause } from "@/types/database";
+import { RepairCancelDialog } from "./repair-cancel-dialog";
+import { RepairCompleteForm, type CompleteInitial } from "./repair-complete-form";
+import { RepairEditNewForm } from "./repair-edit-new-form";
+
+const STEPS: RepairStage[] = ["new", "in_progress", "done"];
+
+const WHY_KEY: Record<string, string> = {
+  moved_by_other: "repairNotRevertedMoved",
+  point_missing: "repairNotRevertedMissing",
+  counter_changed: "repairNotRevertedCounter",
+};
+
+export type CompleteFormProps = {
+  /** Итоговый пробег по умолчанию. */
+  odometer: number;
+  minOdometer?: number;
+  initial?: CompleteInitial;
+  choices: ResetChoiceRow[];
+  planState: "ok" | "no_plan" | "no_fit";
+};
+
+export function RepairStageBar({
+  repairId,
+  status,
+  kind,
+  actions,
+  canEditNew,
+  basics,
+  complete,
+}: {
+  repairId: string;
+  status: RepairStage;
+  kind: RepairKind;
+  actions: RepairActions;
+  /** «Новый» и есть право мастерской: можно поправить суть и пробег. */
+  canEditNew: boolean;
+  basics: { description: string; odometer: number | null; cause: RepairCause };
+  complete: CompleteFormProps;
+}) {
+  const { t, tf, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useGuardedSubmit();
+  const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"complete" | "edit" | "editNew" | "cancel" | null>(null);
+  const [notReverted, setNotReverted] = useState<NotRevertedPoint[]>([]);
+
+  const next = nextStage(status);
+  const prev = prevStage(status, kind);
+  const stageName = (s: RepairStage) => t(STAGE_KEY[s]);
+
+  const run = (fn: () => Promise<void>) => {
+    setError(null);
+    start(async () => {
+      try {
+        await fn();
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  };
+
+  const forward = () => {
+    if (next === "done") {
+      setPanel("complete");
+      return;
+    }
+    if (next) run(async () => void (await setRepairStage({ id: repairId, stage: next })));
+  };
+
+  const stepBack = async () => {
+    if (!prev) return;
+    const msg =
+      tf("repairStepBackHint", { stage: stageName(prev) }) +
+      (status === "done" ? `\n\n${t("repairStepBackDoneHint")}` : "");
+    if (!(await confirm(msg, tf("repairStepBack", { stage: stageName(prev) })))) return;
+    run(async () => {
+      const r = await setRepairStage({ id: repairId, stage: prev });
+      setNotReverted(r.notReverted);
+    });
+  };
+
+  const restore = async () => {
+    if (!(await confirm(t("repairRestoreHint"), t("repairRestore")))) return;
+    run(() => restoreRepair(repairId));
+  };
+
+  const remove = async () => {
+    const msg = kind === "recorded" ? t("repairDeleteRecordedConfirm") : t("repairDeleteConfirm");
+    if (!(await confirm(msg, t("delete")))) return;
+    setError(null);
+    start(async () => {
+      try {
+        await deleteRepair(repairId);
+        router.push("/workshop/repairs");
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  };
+
+  const btnPrimary =
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
+  const btnSecondary =
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
+  const btnDanger =
+    "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium text-danger transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
+
+  const hasButtons =
+    actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew;
+
+  return (
+    <div className="space-y-3">
+      {status === "cancelled" ? (
+        <p className="inline-flex rounded-full bg-danger/10 px-3 py-1 text-sm font-semibold text-danger">
+          {stageName("cancelled")}
+        </p>
+      ) : (
+        <ol aria-label={t("repairStagesAria")} className="flex gap-1.5">
+          {STEPS.map((s, i) => {
+            const idx = STEPS.indexOf(status);
+            const state = i < idx ? "past" : i === idx ? "current" : "future";
+            return (
+              <li
+                key={s}
+                aria-current={state === "current" ? "step" : undefined}
+                className={`flex min-h-10 flex-1 items-center justify-center rounded-full px-2 text-center text-xs font-semibold ${
+                  state === "current"
+                    ? "bg-accent text-accent-foreground"
+                    : state === "past"
+                      ? "bg-success/15 text-success"
+                      : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {stageName(s)}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {notReverted.length > 0 && (
+        <div role="status" className="space-y-1 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
+          <p className="font-medium">{t("repairNotRevertedTitle")}</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {notReverted.map((n, i) => (
+              <li key={`${n.itemId || "counter"}-${i}`}>
+                {tf(WHY_KEY[n.why] ?? "repairNotRevertedOther", {
+                  title:
+                    (n as { kind?: string }).kind === "counter" || n.why === "counter_changed" || !n.title
+                      ? t("repairResetCounter")
+                      : n.title,
+                })}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setNotReverted([])} className="min-h-11 text-sm font-medium text-accent">
+            {t("repairNotRevertedOk")}
+          </button>
+        </div>
+      )}
+
+      {panel === "complete" && (
+        <RepairCompleteForm
+          repairId={repairId}
+          mode="complete"
+          {...complete}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel === "edit" && (
+        <RepairCompleteForm
+          repairId={repairId}
+          mode="edit"
+          {...complete}
+          onClose={() => setPanel(null)}
+          onNotReverted={setNotReverted}
+        />
+      )}
+      {panel === "editNew" && (
+        <RepairEditNewForm
+          repairId={repairId}
+          description={basics.description}
+          odometer={basics.odometer}
+          cause={basics.cause}
+          onClose={() => setPanel(null)}
+        />
+      )}
+
+      {hasButtons && panel !== "complete" && panel !== "edit" && panel !== "editNew" && (
+        <div className="space-y-2">
+          {actions.advance && next && (
+            <button type="button" onClick={forward} disabled={pending} aria-busy={pending || undefined} className={btnPrimary}>
+              {pending && <Spinner />}
+              {next === "done" ? t("repairComplete") : t("repairStart")}
+            </button>
+          )}
+          {actions.editDone && (
+            <button type="button" onClick={() => setPanel("edit")} disabled={pending} className={btnSecondary}>
+              {t("repairEditDone")}
+            </button>
+          )}
+          {canEditNew && (
+            <button type="button" onClick={() => setPanel("editNew")} disabled={pending} className={btnSecondary}>
+              {t("repairEditNew")}
+            </button>
+          )}
+          {actions.stepBack && prev && (
+            <button type="button" onClick={stepBack} disabled={pending} className={btnSecondary}>
+              {tf("repairStepBack", { stage: stageName(prev) })}
+            </button>
+          )}
+          {actions.restore && (
+            <button type="button" onClick={restore} disabled={pending} className={btnPrimary}>
+              {pending && <Spinner />}
+              {t("repairRestore")}
+            </button>
+          )}
+          {actions.cancel && (
+            <button type="button" onClick={() => setPanel("cancel")} disabled={pending} className={btnDanger}>
+              {t("repairCancelBtn")}
+            </button>
+          )}
+          {actions.delete && (
+            <button type="button" onClick={remove} disabled={pending} className={btnDanger}>
+              {t("delete")}
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {panel === "cancel" && <RepairCancelDialog repairId={repairId} onClose={() => setPanel(null)} onNotReverted={setNotReverted} />}
+      {dialog}
+    </div>
+  );
+}

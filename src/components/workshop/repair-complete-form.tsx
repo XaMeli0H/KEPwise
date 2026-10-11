@@ -1,0 +1,166 @@
+// Форма завершения ремонта (спек 3.4) и правки завершённого на месте.
+// Одна форма на два режима: «complete» переводит ремонт в «Завершён» (setRepairStage),
+// «edit» правит уже завершённый (updateRepair): стоимость, сервис, счёт, гарантию и галочки.
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { localToday } from "@/lib/i18n/local-date";
+import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
+import { Spinner } from "@/components/ui/spinner";
+import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
+
+export type CompleteInitial = Partial<DoneFieldsValue> & {
+  resetCounter?: boolean;
+  resetItemIds?: string[];
+};
+
+export function RepairCompleteForm({
+  repairId,
+  mode,
+  odometer,
+  minOdometer,
+  initial,
+  choices,
+  planState,
+  onClose,
+  onNotReverted,
+}: {
+  repairId: string;
+  mode: "complete" | "edit";
+  /** Итоговый пробег по умолчанию (из ремонта). Только в режиме «complete». */
+  odometer: number;
+  /** Пробег начала ремонта: итоговый не может быть ниже. */
+  minOdometer?: number;
+  initial?: CompleteInitial;
+  choices: ResetChoiceRow[];
+  planState: "ok" | "no_plan" | "no_fit";
+  onClose: () => void;
+  /** Правка завершённого сняла галочки, а откат часть пунктов не вернул — показать список. */
+  onNotReverted?: (list: NotRevertedPoint[]) => void;
+}) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useGuardedSubmit();
+  const [error, setError] = useState<string | null>(null);
+  const [fields, setFields] = useState<DoneFieldsValue>(() => ({
+    occurredOn: initial?.occurredOn ?? localToday(),
+    laborCost: initial?.laborCost ?? "",
+    isExternal: initial?.isExternal ?? false,
+    serviceName: initial?.serviceName ?? "",
+    invoiceNumber: initial?.invoiceNumber ?? "",
+    underWarranty: initial?.underWarranty ?? false,
+    workWarrantyUntil: initial?.workWarrantyUntil ?? "",
+  }));
+  const [finishedOdometer, setFinishedOdometer] = useState(String(odometer));
+  const [counter, setCounter] = useState(initial?.resetCounter ?? false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(initial?.resetItemIds ?? []));
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fields.occurredOn) return;
+    const km = Number(finishedOdometer);
+    if (mode === "complete" && (finishedOdometer === "" || !Number.isFinite(km) || km < 0)) {
+      setError(tError("odoBadReading"));
+      return;
+    }
+    if (mode === "complete" && minOdometer != null && km < minOdometer) {
+      setError(tError("repair_invalid_payload"));
+      return;
+    }
+    setError(null);
+    const patch = {
+      occurredOn: fields.occurredOn,
+      laborCost: Number(fields.laborCost) || 0,
+      isExternal: fields.isExternal,
+      serviceName: fields.isExternal ? fields.serviceName.trim() : "",
+      invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",
+      underWarranty: fields.underWarranty,
+      workWarrantyUntil: fields.workWarrantyUntil || null,
+      resetCounter: counter,
+      resetItemIds: [...selected],
+    };
+    start(async () => {
+      try {
+        if (mode === "complete") {
+          await setRepairStage({
+            id: repairId,
+            stage: "done",
+            completion: { ...patch, finishedOdometer: Math.round(km) },
+          });
+        } else {
+          const r = await updateRepair({ id: repairId, ...patch });
+          if (r.notReverted.length > 0) onNotReverted?.(r.notReverted);
+        }
+        router.refresh();
+        onClose();
+      } catch (err) {
+        setError(tError(errorCode(err)));
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
+      <h2 className="text-base font-semibold">{t("repairCompleteTitle")}</h2>
+      {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
+      <DoneFields value={fields} onChange={setFields} maxDate={localToday()} />
+      {mode === "complete" && (
+        <label className={labelCls}>
+          {t("repairFinishedOdometer")}
+          <input
+            type="number"
+            min="0"
+            step="1"
+            inputMode="numeric"
+            value={finishedOdometer}
+            onChange={(e) => setFinishedOdometer(e.target.value)}
+            className={fieldCls}
+            required
+          />
+          <span className="block text-xs">{t("repairFinishedOdometerHint")}</span>
+        </label>
+      )}
+      <ResetChecklist
+        choices={choices}
+        state={planState}
+        counter={counter}
+        onCounter={setCounter}
+        selected={selected}
+        onToggle={toggle}
+      />
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={pending}
+          className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-medium disabled:opacity-50"
+        >
+          {t("cancel")}
+        </button>
+        <button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+          className="inline-flex min-h-12 flex-[2] items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+        >
+          {pending && <Spinner />}
+          {mode === "complete" ? t("repairCompleteSubmit") : t("save")}
+        </button>
+      </div>
+    </form>
+  );
+}

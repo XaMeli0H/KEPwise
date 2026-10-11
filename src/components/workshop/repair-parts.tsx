@@ -1,0 +1,233 @@
+// Запчасти ремонта: список, «убрать», внесение цены у строки «цена неизвестна»,
+// добавление со склада и разовой покупкой. Суммы — до центов.
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { formatNumber } from "@/lib/i18n/datetime";
+import { removeRepairPart, setPartPrice } from "@/lib/actions/repairs";
+import { Spinner } from "@/components/ui/spinner";
+import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { cents, type StockPartOption } from "@/lib/workshop/repair-ui";
+import type { VehicleLite } from "@/lib/workshop/service-plan";
+import type { RepairPartSource, WorkshopItemUnit } from "@/types/database";
+import { AddOneOffPartForm } from "./add-one-off-part-form";
+import { AddStockPartSheet } from "./add-stock-part-sheet";
+import { fieldCls } from "./repair-done-fields";
+
+export type PartView = {
+  id: string;
+  name: string;
+  source: RepairPartSource;
+  supplier: string;
+  quantity: number;
+  unit: WorkshopItemUnit;
+  unitPrice: number;
+  priceKnown: boolean;
+  removedAt: string | null;
+};
+
+export function RepairParts({
+  repairId,
+  stage,
+  parts,
+  labor,
+  canChange,
+  stock,
+  vehicle,
+}: {
+  repairId: string;
+  stage: "new" | "in_progress" | "done" | "cancelled";
+  parts: PartView[];
+  labor: number;
+  /** repairActions.addParts: добавлять и убирать запчасти. */
+  canChange: boolean;
+  /** Позиции склада для шторки; пусто, когда добавлять нельзя. */
+  stock: StockPartOption[];
+  vehicle: VehicleLite | null;
+}) {
+  const { t, tError, locale } = useI18n();
+  const router = useRouter();
+  const [, run] = useGuardedSubmit();
+  const [sheet, setSheet] = useState(false);
+  const [oneOff, setOneOff] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [priceFor, setPriceFor] = useState<string | null>(null);
+  const [price, setPrice] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const live = parts.filter((p) => !p.removedAt);
+  const removed = parts.filter((p) => p.removedAt);
+  const partsCost = cents(live.reduce((s, p) => s + p.quantity * p.unitPrice, 0));
+  const money = (n: number) => `${formatNumber(cents(n), locale, 2)} €`;
+  const qty = (p: PartView) => formatNumber(p.quantity, locale, p.unit === "liter" ? 1 : 0);
+
+  const act = (id: string, fn: () => Promise<void>) => {
+    setError(null);
+    setBusyId(id);
+    run(async () => {
+      try {
+        await fn();
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      } finally {
+        setBusyId(null);
+      }
+    });
+  };
+
+  const line = (p: PartView, isRemoved: boolean) => (
+    <li key={p.id} className={`rounded-xl border border-border bg-background p-3 ${isRemoved ? "opacity-60" : ""}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`text-sm font-medium ${isRemoved ? "line-through" : ""}`}>{p.name || "—"}</p>
+          <p className="text-xs text-muted-foreground">
+            {qty(p)} {t(WS_UNIT_KEY[p.unit])}
+            {p.source === "stock" ? ` · ${t("repairPartFromStock")}` : ""}
+            {p.supplier ? ` · ${p.supplier}` : ""}
+            {isRemoved ? ` · ${t("repairPartRemoved")}` : ""}
+          </p>
+          {!p.priceKnown && !isRemoved && <p className="text-xs text-warning">{t("repairPartPriceUnknown")}</p>}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-sm font-semibold tabular-nums">{money(p.quantity * p.unitPrice)}</p>
+          {p.priceKnown && (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {qty(p)} × {money(p.unitPrice)}
+            </p>
+          )}
+        </div>
+      </div>
+      {!isRemoved && canChange && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {!p.priceKnown && priceFor !== p.id && (
+            <button
+              type="button"
+              onClick={() => {
+                setPriceFor(p.id);
+                setPrice("");
+              }}
+              className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium"
+            >
+              {t("repairPartSetPrice")}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busyId !== null}
+            onClick={() => act(p.id, () => removeRepairPart(p.id))}
+            aria-busy={busyId === p.id || undefined}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-danger disabled:opacity-50"
+          >
+            {busyId === p.id && <Spinner />}
+            {t("repairPartRemove")}
+          </button>
+        </div>
+      )}
+      {priceFor === p.id && (
+        <form
+          className="mt-2 space-y-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = Number(price);
+            if (price === "" || !(n >= 0)) return;
+            act(p.id, async () => {
+              await setPartPrice({ id: p.id, unitPrice: n });
+              setPriceFor(null);
+            });
+          }}
+        >
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              aria-label={t("wsUnitPrice")}
+              placeholder={t("wsUnitPrice")}
+              className={fieldCls}
+              required
+            />
+            <button
+              type="submit"
+              disabled={busyId !== null}
+              className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground disabled:opacity-50"
+            >
+              {t("save")}
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("repairPartPriceOnce")}</p>
+        </form>
+      )}
+    </li>
+  );
+
+  return (
+    <section aria-labelledby="repair-parts" className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+      <h2 id="repair-parts" className="text-base font-semibold">
+        {t("repairParts")}
+      </h2>
+
+      {live.length === 0 && removed.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {stage === "new" ? t("repairPartsWhenInProgress") : t("repairPartsEmpty")}
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {live.map((p) => line(p, false))}
+          {removed.map((p) => line(p, true))}
+        </ul>
+      )}
+
+      {canChange && (
+        <>
+          <p className="text-xs text-muted-foreground">{t("repairPartsMistake")}</p>
+          {oneOff ? (
+            <AddOneOffPartForm repairId={repairId} onClose={() => setOneOff(false)} />
+          ) : (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setSheet(true)}
+                className="min-h-12 flex-1 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground active:scale-[0.98]"
+              >
+                {t("repairPartAddStock")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOneOff(true)}
+                className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-medium active:scale-[0.98]"
+              >
+                {t("repairPartAddOneOff")}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <dl className="space-y-1 border-t border-border pt-3 text-sm">
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">{t("repairLabor")}</dt>
+          <dd className="tabular-nums">{money(labor)}</dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">{t("repairTotalParts")}</dt>
+          <dd className="tabular-nums">{money(partsCost)}</dd>
+        </div>
+        <div className="flex justify-between font-semibold">
+          <dt>{t("repairTotalLabel")}</dt>
+          <dd className="tabular-nums">{money(labor + partsCost)}</dd>
+        </div>
+      </dl>
+
+      {sheet && <AddStockPartSheet repairId={repairId} items={stock} vehicle={vehicle} onClose={() => setSheet(false)} />}
+    </section>
+  );
+}

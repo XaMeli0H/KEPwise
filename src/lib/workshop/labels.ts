@@ -28,3 +28,11 @@ export const WS_CATEGORY_ICON: Record<WorkshopItemCategory, AppIconName> = {
   consumables: "supplies",
   other: "more",
 };
+
+/** Подписи этапов ремонта (общие для серверных и клиентских экранов ремонта). */
+export const REPAIR_STAGE_KEY = {
+  new: "repairStageNew",
+  in_progress: "repairStageInProgress",
+  done: "repairStageDone",
+  cancelled: "repairStageCancelled",
+} as const;

@@ -1,0 +1,167 @@
+// src/app/(app)/workshop/repairs/[id]/page.tsx — карточка ремонта (спек Веркштата §3.4–3.7).
+//
+// Видимость и кнопки решает право на мастерскую фирмы (`workshopPageRights`), а не членство
+// активной локации. Кнопки этапа считает `repairActions`. Машина, номер и пробег берутся из
+// `getRepairVehicles` (rpc): мастер из другого депо таблицу `vehicles` не читает.
+import { notFound, redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
+import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
+import { todayIn } from "@/lib/i18n/datetime";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { getRepair } from "@/lib/maintenance/query";
+import { getStockOverview } from "@/lib/workshop/query";
+import { repairActions } from "@/lib/workshop/repair-stage";
+import { planState, toResetRows, type ResetChoiceRow, type StockPartOption } from "@/lib/workshop/repair-ui";
+import { resetChoices } from "@/lib/workshop/reset-plan";
+import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
+import type { VehicleLite } from "@/lib/workshop/service-plan";
+import { RepairCard } from "@/components/workshop/repair-card";
+import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function RepairPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) redirect("/login");
+  const { id } = await params;
+  // Не uuid — базе не отдаём: 22P02 выглядел бы как сбой, а это «такого ремонта нет».
+  if (!UUID_RE.test(id)) notFound();
+
+  const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
+
+  // Право и ремонт — одной волной; решение по результатам ниже.
+  const [rights, detail] = await Promise.all([
+    workshopPageRights(session),
+    // companyId считается из сессии так же, как внутри workshopPageRights; без права RLS вернёт null.
+    getRepair(workshopCompanyId(session), id),
+  ]);
+  if (!rights.view) redirect(homePath(session));
+  if (!detail) notFound();
+
+  const { repair, parts } = detail;
+  const stage = repair.status;
+  const writable = canWrite(session);
+  const actions = repairActions(
+    {
+      status: stage,
+      kind: repair.kind,
+      liveParts: parts.filter((p) => !p.removed_at).length,
+      // Любая складская запчасть, в том числе убранная: журнал склада на неё ссылается.
+      stockPartsEver: parts.filter((p) => p.source === "stock").length,
+      isMine: repair.recorded_by === session.userId,
+    },
+    { maintenanceEdit: rights.edit },
+  );
+  // Подписка только для чтения закрывает и удаление автора.
+  if (!writable) actions.delete = false;
+
+  const v = detail.vehicle;
+  const vehicleLite: VehicleLite | null = v
+    ? { id: v.vehicleId, make: v.make, model: v.model, year: v.year, current_odometer: v.currentOdometer }
+    : null;
+
+  // Склад и регламент нужны, только когда можно добавлять запчасти или завершать/править.
+  const needsExtras = rights.edit && (stage === "in_progress" || stage === "done");
+  let stock: StockPartOption[] = [];
+  let planItems: ServicePlanItem[] = [];
+  let points: VehicleServicePoint[] = [];
+  if (needsExtras) {
+    const supabase = await createClient();
+    const [overview, itemsRes, pointsRes] = await Promise.all([
+      getStockOverview(rights.companyId),
+      readAll<ServicePlanItem>((from, to) =>
+        supabase
+          .from("service_plan_items")
+          .select("*")
+          .eq("company_id", rights.companyId)
+          .order("make")
+          .order("id")
+          .range(from, to),
+      ),
+      readAll<VehicleServicePoint>((from, to) =>
+        supabase
+          .from("vehicle_service_points")
+          .select("*")
+          .eq("company_id", rights.companyId)
+          .eq("vehicle_id", repair.vehicle_id)
+          .order("item_id")
+          .range(from, to),
+      ),
+    ]);
+    // Ошибка чтения — исключение, а не «регламента нет».
+    if (itemsRes.error) throw new Error(`repair plan items: ${itemsRes.error.message}`);
+    if (pointsRes.error) throw new Error(`repair plan points: ${pointsRes.error.message}`);
+    planItems = itemsRes.data ?? [];
+    points = pointsRes.data ?? [];
+    stock = overview.items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      partNumber: i.part_number,
+      unit: i.unit,
+      balance: i.balance,
+      lastUnitPrice: i.lastUnitPrice,
+      compatibleModels: i.compatible_models,
+    }));
+  }
+
+  const today = todayIn(tz);
+  let choices: ResetChoiceRow[] = vehicleLite ? toResetRows(resetChoices(planItems, points, vehicleLite, today)) : [];
+  const appliedIds = detail.resets.filter((r) => !r.reverted_at).map((r) => r.item_id);
+  if (stage === "done") {
+    // Закрытый ремонтом пункт может уже не попадать в список (архив) — остаётся строкой, чтобы его можно было снять.
+    for (const r of detail.resets) {
+      if (!r.reverted_at && !choices.some((c) => c.itemId === r.item_id)) {
+        choices = [
+          ...choices,
+          { itemId: r.item_id, title: r.itemTitle, state: "not_set", severity: "green", kmLeft: null, daysLeft: null },
+        ];
+      }
+    }
+  }
+
+  const labor = repair.labor_cost;
+  const complete = {
+    odometer: stage === "done" ? (repair.finished_odometer ?? repair.odometer ?? 0) : (repair.odometer ?? v?.currentOdometer ?? 0),
+    minOdometer: repair.odometer ?? undefined,
+    initial:
+      stage === "done"
+        ? {
+            occurredOn: repair.occurred_on,
+            laborCost: labor ? String(labor) : "",
+            isExternal: repair.is_external,
+            serviceName: repair.service_name,
+            invoiceNumber: repair.invoice_number,
+            underWarranty: repair.under_warranty,
+            workWarrantyUntil: repair.work_warranty_until ?? "",
+            resetCounter: repair.counter_before != null,
+            resetItemIds: appliedIds,
+          }
+        : undefined,
+    choices,
+    planState: planState(planItems, vehicleLite, choices.length),
+  };
+
+  return (
+    <div className="space-y-3">
+      <h1 className="sr-only">{t(locale, "workshopRepairs")}</h1>
+      {!writable && (
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
+      <RepairCard
+        detail={detail}
+        locale={locale}
+        tz={tz}
+        actions={actions}
+        canEditNew={rights.edit && stage === "new"}
+        stock={stock}
+        vehicle={vehicleLite}
+        complete={complete}
+      />
+    </div>
+  );
+}
