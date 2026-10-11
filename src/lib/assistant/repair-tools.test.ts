@@ -573,7 +573,10 @@ describe("Round 3: sqlErrorForModel закрыт по умолчанию", () =>
     expect(sqlErrorForModel({ message: "canceling statement due to statement timeout", code: "57014" })).toMatch(
       /слишком долго.*57014/,
     );
-    expect(sqlErrorForModel({ message: 'relation "ai.nope" does not exist', code: "42P01" })).toContain("ai.nope");
+    // Round 4: 42P01 дословно только когда имя набрано в самом запросе (раньше — всегда).
+    expect(
+      sqlErrorForModel({ message: 'relation "ai.nope" does not exist', code: "42P01" }, "select 1 from ai.nope"),
+    ).toContain("ai.nope");
     expect(sqlErrorForModel({ message: "Müller", code: "P0001" })).not.toContain("Müller");
   });
   it("логгер run_query при ошибке данных не получает сырого значения", async () => {
@@ -588,5 +591,111 @@ describe("Round 3: sqlErrorForModel закрыт по умолчанию", () =>
     spy.mockRestore();
     expect(logged).not.toContain("ЧУЖОЕ");
     expect(logged).toContain("22P02");
+  });
+});
+
+describe("Round 4: сначала SQLSTATE, постоянные строки базы наружу не идут", () => {
+  const GENERIC = /^Запрос не выполнен/;
+
+  it("ai_data_error + 22012 → деление на ноль со SQLSTATE и подсказкой nullif, а не голое слово", () => {
+    const m = sqlErrorForModel({ message: "ai_data_error", code: "22012" });
+    expect(m).toMatch(/Деление на ноль.*22012/);
+    expect(m).toContain("nullif");
+    expect(m).not.toContain("ai_data_error");
+  });
+  it("ai_data_error + 22P02 → текст про преобразование; 22003 → переполнение", () => {
+    expect(sqlErrorForModel({ message: "ai_data_error", code: "22P02" })).toMatch(/преобразования.*22P02/);
+    expect(sqlErrorForModel({ message: "ai_query_failed", code: "22003" })).toMatch(/Переполнение.*22003/);
+  });
+  it("ai_query_failed + 42P01 (::regclass по значению строки) → общий текст, не дословно", () => {
+    const m = sqlErrorForModel({ message: "ai_query_failed", code: "42P01" }, "select 1");
+    expect(m).toMatch(GENERIC);
+    expect(m).toContain("42P01");
+    expect(m).not.toContain("ai_query_failed");
+  });
+  it("ai_query_failed + 42703 и 23505 → общий текст; + 57014 → таймаут", () => {
+    expect(sqlErrorForModel({ message: "ai_query_failed", code: "42703" })).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: "ai_data_error", code: "23505" })).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: "ai_query_failed", code: "57014" })).toMatch(/слишком долго.*57014/);
+  });
+  it("ai_data_error и ai_query_failed БЕЗ кода → общий текст, никогда голое слово", () => {
+    for (const w of ["ai_data_error", "ai_query_failed"]) {
+      const m = sqlErrorForModel({ message: w });
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain(w);
+    }
+  });
+  it("42P01: имени из сообщения нет в запросе → оно пришло из данных, общий текст без него", () => {
+    const m = sqlErrorForModel(
+      { message: 'relation "LEAKMARK 9" does not exist', code: "42P01" },
+      "select name::regclass from ai.vehicles",
+    );
+    expect(m).toMatch(GENERIC);
+    expect(m).not.toContain("LEAKMARK");
+  });
+  it("42P01: имя набрано в самом запросе → дословно", () => {
+    const msg = 'relation "ai.nope" does not exist';
+    expect(sqlErrorForModel({ message: msg, code: "42P01" }, "select count(*) from ai.nope")).toBe(msg);
+    // регистр идентификатора без кавычек база приводит к нижнему
+    expect(sqlErrorForModel({ message: msg, code: "42P01" }, "select count(*) from AI.Nope")).toBe(msg);
+  });
+  it("42P01 / 42704: запрос не передан, имя — часть другого слова, или имени в кавычках нет → общий текст", () => {
+    expect(sqlErrorForModel({ message: 'relation "ai.nope" does not exist', code: "42P01" })).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: 'type "mark" does not exist', code: "42704" }, "select 'x' as remarks")).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: "relation does not exist", code: "42P01" }, "select 1")).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: 'relation "" does not exist', code: "42P01" }, 'select ""')).toMatch(GENERIC);
+  });
+  it("42704: тип набран в запросе → дословно", () => {
+    const msg = 'type "numberic" does not exist';
+    expect(sqlErrorForModel({ message: msg, code: "42704" }, "select km::numberic from ai.vehicles")).toBe(msg);
+  });
+  it("42703 — дословно; класс 42 вне списка планирования (42501, 42P18) — общий текст", () => {
+    const msg = 'column "nope" does not exist';
+    expect(sqlErrorForModel({ message: msg, code: "42703" })).toBe(msg);
+    expect(sqlErrorForModel({ message: "permission denied for table secret", code: "42501" })).toMatch(GENERIC);
+    expect(sqlErrorForModel({ message: 'could not determine type of "Müller"', code: "42P18" })).toMatch(GENERIC);
+  });
+  it("отказы шлюза — дословно, с кодом 42501 и без него; ai_org_not_set в списке", () => {
+    expect(sqlErrorForModel({ message: "ai_org_not_set" })).toBe("ai_org_not_set");
+    expect(sqlErrorForModel({ message: "not_select", code: "42501" })).toBe("not_select");
+    expect(sqlErrorForModel({ message: "module_forbidden:fleet", code: "42501" })).toBe("module_forbidden:fleet");
+  });
+  it("57014 → текст про таймаут", () => {
+    expect(sqlErrorForModel({ message: "canceling statement due to statement timeout", code: "57014" })).toMatch(
+      /слишком долго.*57014/,
+    );
+  });
+
+  const run = async (sql: string, error: { message: string; code?: string }) => {
+    rpcResult = { data: null, error };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await executeReadTool("run_query", { sql }, ORG, { access: { fleet: "view" }, adminBypass: true, userId: "u" });
+    const logged = JSON.stringify(spy.mock.calls);
+    spy.mockRestore();
+    return { r: JSON.stringify(r), logged };
+  };
+
+  it("серверный лог: литералы запроса обезличены", async () => {
+    const { logged } = await run("select count(*) from ai.vehicles where plate = 'B-MU 4711' and note ilike '%Müller%'", {
+      message: "ai_data_error",
+      code: "22P02",
+    });
+    expect(logged).toContain("ai.vehicles");
+    expect(logged).not.toContain("4711");
+    expect(logged).not.toContain("Müller");
+  });
+  it("run_query сквозной: 42P01 с именем из данных до модели и лога не доходит, с именем из запроса — доходит", async () => {
+    const leaked = await run("select count(*) from ai.vehicles where plate::regclass is null", {
+      message: 'relation "LEAKMARK 9" does not exist',
+      code: "42P01",
+    });
+    expect(leaked.r).not.toContain("LEAKMARK");
+    expect(leaked.logged).not.toContain("LEAKMARK");
+    // Незнакомую витрину отсекает ещё checkQuery, до базы доходит опечатка в типе (42704).
+    const own = await run("select count(*)::numberic from ai.vehicles", {
+      message: 'type "numberic" does not exist',
+      code: "42704",
+    });
+    expect(own.r).toContain('type \\"numberic\\" does not exist');
   });
 });

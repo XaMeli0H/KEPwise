@@ -233,22 +233,25 @@ export async function executeReadTool(
 
         if (error) {
           // Второй слой проверки живёт в базе и говорит на своём языке: имя
-          // закрытого модуля приходит внутри текста ошибки.
-          const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
+          // закрытого модуля приходит текстом ошибки — ровно `module_forbidden:<модуль>`.
+          // Только целиком: тот же текст внутри цитаты значения строки модулем не считается.
+          const forbidden = /^module_forbidden:([a-z_]+)$/.exec(error.message);
           // В журнал (читают автор и админы) — тот же текст, что видит модель: без значений строк.
           // Полный — только в серверный лог.
-          // Сырой текст ошибки данных содержит ЗНАЧЕНИЕ строки — в лог идут только SQLSTATE, чистый текст и начало запроса.
+          // Сырой текст ошибки данных содержит ЗНАЧЕНИЕ строки — в лог идут только SQLSTATE, чистый текст
+          // и начало запроса с обезличенными литералами (имена и почты модель вписывает как строки).
+          const message = sqlErrorForModel(error, sql);
           console.error("[assistant run_query]", {
             org: orgId,
             sqlstate: error.code ?? "",
-            message: sqlErrorForModel(error),
-            query: sql.slice(0, 200),
+            message,
+            query: redactSqlLiterals(sql).slice(0, 200),
           });
-          await logQuery(orgId, ctx.userId, sql, null, ms, sqlErrorForModel(error));
+          await logQuery(orgId, ctx.userId, sql, null, ms, message);
           if (forbidden) {
             return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
           }
-          return { ok: true, json: { error: "sql_error", message: sqlErrorForModel(error) } };
+          return { ok: true, json: { error: "sql_error", message } };
         }
 
         const rows = Array.isArray(data) ? data : [];
@@ -854,13 +857,9 @@ function readBool(input: Record<string, unknown>, field: string): FieldRead<bool
 }
 
 /**
- * Текст ошибки запроса — для модели. Ошибки класса 22 (data exception) цитируют ЗНАЧЕНИЕ строки
- * (`invalid input syntax for type integer: "..."`), а витрины не все security_barrier: значение может
- * быть из строки ЧУЖОЙ организации — это канал утечки между фирмами. Такие ошибки заменяем на
- * фиксированный текст с SQLSTATE; ошибки, цитирующие только имена (42703, 42P01, 42601), и коды
- * шлюза (module_forbidden:…) остаются как есть. Полный текст пишет в журнал вызывающий.
+ * Отказы шлюза ai.run_query (249) — постоянные строки без значений строк; идут дословно.
+ * `ai_data_error` и `ai_query_failed` сюда НЕ входят: это обёртки ошибок выполнения, см. ниже.
  */
-/** Фиксированные сообщения, которые поднимает ai_run_query (249): значений строк в них нет. */
 const GATE_MESSAGES = new Set([
   "not_a_member",
   "not_select",
@@ -869,26 +868,107 @@ const GATE_MESSAGES = new Set([
   "forbidden_keyword",
   "unknown_relation",
   "query_changed_settings",
-  "ai_data_error",
+  "ai_org_not_set",
 ]);
 
-export function sqlErrorForModel(error: { message: string; code?: string | null }): string {
+/** Постоянный текст, которым база заменяет ошибку ВЫПОЛНЕНИЯ запроса, сохраняя её SQLSTATE. */
+const RUNTIME_WRAPPERS = new Set(["ai_data_error", "ai_query_failed"]);
+
+/**
+ * Коды класса 42, которые поднимает разбор и планирование: в тексте только то, что набрал сам
+ * автор запроса, и имена из каталога. 42P01 и 42704 сюда не входят — см. `quotedNamesAreFromQuery`.
+ */
+const PLANNING_CODES = new Set([
+  "42601", // syntax error
+  "42703", // undefined column
+  "42883", // undefined function / operator
+  "42804", // datatype mismatch
+  "42846", // cannot coerce
+  "42P02", // undefined parameter
+  "42P10", // invalid column reference
+  "42803", // grouping error
+  "42P20", // windowing error
+  "42702", // ambiguous column
+  "42712", // duplicate alias
+  "42725", // ambiguous function
+]);
+
+/**
+ * 42P01 / 42704: имя в кавычках дословно стоит в тексте запроса — значит, его набрал автор
+ * (регистр не учитываем: идентификатор без кавычек база приводит к нижнему). Имя должно стоять
+ * отдельным словом, а не куском другого; сообщение без имени в кавычках — отказ.
+ */
+function quotedNamesAreFromQuery(message: string, sql: string): boolean {
+  const names = [...message.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  if (names.length === 0 || !sql) return false;
+  const haystack = sql.toLowerCase();
+  const wordChar = /[\p{L}\p{N}_]/u;
+  return names.every((raw) => {
+    const name = raw.toLowerCase();
+    if (!name) return false;
+    for (let at = haystack.indexOf(name); at !== -1; at = haystack.indexOf(name, at + 1)) {
+      const before = haystack[at - 1] ?? "";
+      const after = haystack[at + name.length] ?? "";
+      if (!wordChar.test(before) && !wordChar.test(after)) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Текст ошибки запроса — для модели, журнала `ai_query_log` и серверного лога. ЗАКРЫТ ПО УМОЛЧАНИЮ.
+ *
+ * Зачем: ошибка базы может цитировать ЗНАЧЕНИЕ строки (`invalid input syntax for type integer: "…"`,
+ * `relation "…" does not exist` от `значение::regclass`), а витрины не все security_barrier — значение
+ * может быть из строки ЧУЖОЙ организации. Это канал утечки между фирмами.
+ *
+ * Две фазы, два правила:
+ *  - ПЛАНИРОВАНИЕ (нет колонки, синтаксис, несовпадение типов) цитирует только текст самого автора и
+ *    имена из каталога — идёт дословно, по нему модель переписывает запрос;
+ *  - ВЫПОЛНЕНИЕ видит строки. База (249) заменяет такие ошибки постоянным текстом `ai_data_error` /
+ *    `ai_query_failed` с ИСХОДНЫМ SQLSTATE. Эти слова наружу не выходят никогда: текст выбирается по
+ *    коду (22… → подсказка по подклассу, 57014 → таймаут, любой другой, включая класс 42, → общий).
+ *
+ * Порядок проверок — часть защиты:
+ *  1. обёртки выполнения — только по SQLSTATE (раньше `ai_data_error` стоял в списке шлюза и уходил
+ *     голым словом: код и подсказки «nullif», «проверь приведение» терялись);
+ *  2. отказы шлюза и `module_forbidden:<модуль>` — дословно (их код 42501, поэтому до ветки класса 42);
+ *  3. класс 22 и 57014 — постоянные тексты, даже если база прислала сырое сообщение;
+ *  4. класс 42 — дословно только коды планирования. 42P01 (нет таблицы) и 42704 (нет объекта) —
+ *     ровно то, что поднимает `::regclass` / `::regtype` по ЗНАЧЕНИЮ строки во время выполнения,
+ *     и по коду эти случаи не различить. Поэтому имя из сообщения должно дословно стоять в запросе:
+ *     набранное автором безопасно и полезно вернуть, а имя, которого в запросе нет, пришло из данных.
+ *     Это страховка и на время, пока 249 в облаке не применена, и на случай, если обёртка в базе
+ *     что-то пропустит;
+ *  5. всё прочее (23… с DETAIL, 42501, P0…, неизвестный код, нет кода) — общий текст.
+ *
+ * `sql` — текст запроса, как его прислал автор; без него 42P01 / 42704 закрыты.
+ */
+export function sqlErrorForModel(error: { message: string; code?: string | null }, sql = ""): string {
   const code = error.code ?? "";
   const state = code ? ` (SQLSTATE ${code})` : "";
-  // 1. Фиксированные строки шлюза: ai_run_query / проверка в базе (249) и module_forbidden:<модуль>.
-  if (/^module_forbidden:[a-z_]+$/.test(error.message) || GATE_MESSAGES.has(error.message)) return error.message;
-  // 2. Класс 22 (data exception): цитирует значение строки. Тексты по подклассам, без значений.
+  const generic = `Запрос не выполнен${state}. Упрости запрос или проверь типы.`;
+  const wrapped = RUNTIME_WRAPPERS.has(error.message);
+
+  // 2. Отказы шлюза — постоянные строки.
+  if (!wrapped && (/^module_forbidden:[a-z_]+$/.test(error.message) || GATE_MESSAGES.has(error.message))) {
+    return error.message;
+  }
+  // 1, 3. Класс 22 (data exception): тексты по подклассам, без значений.
   if (code === "22012") return `Деление на ноль в запросе${state}. Защити делитель: nullif(x, 0).`;
   if (code === "22003" || code === "22008") {
     return `Переполнение числа или даты в запросе${state}. Проверь диапазоны значений и приведение типов.`;
   }
   if (code.startsWith("22")) return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
-  // 3. Таймаут — фиксированный текст.
+  // 1, 3. Таймаут.
   if (code === "57014") return `Запрос выполнялся слишком долго${state}. Сузь выборку: фильтр, период, limit.`;
-  // 4. Класс 42 (синтаксис, нет колонки/таблицы/функции) цитирует только идентификаторы — помогает переписать запрос.
-  if (code.startsWith("42") && code !== "42501") return error.message;
-  // 5. Всё остальное — класс 23 (DETAIL со значением), неизвестный код, нет кода, P0-сообщения — закрыто.
-  return `Запрос не выполнен${state}. Упрости запрос или проверь типы.`;
+  // 1. Обёртка выполнения с любым другим кодом (в том числе класса 42) — общий текст.
+  if (wrapped) return generic;
+  // 4. Класс 42: планирование — дословно; 42P01 / 42704 — только если имя набрано в запросе.
+  if (PLANNING_CODES.has(code)) return error.message;
+  if ((code === "42P01" || code === "42704") && quotedNamesAreFromQuery(error.message, sql)) return error.message;
+  // 5. Закрыто.
+  return generic;
 }
 
 type ProposalResult =
