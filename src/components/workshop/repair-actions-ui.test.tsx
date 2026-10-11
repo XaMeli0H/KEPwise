@@ -43,6 +43,7 @@ const oil: StockPartOption = {
   name: "Масло 5W-30",
   partNumber: "",
   unit: "liter",
+  category: "fluids",
   balance: 3,
   lastUnitPrice: null,
   compatibleModels: [],

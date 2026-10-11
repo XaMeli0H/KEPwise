@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServicePlanItem } from "@/types/database";
-import { cents, dueDescriptor, formatQty, goesNegative, qtyStep, qtyValid, partCandidates, planState, type StockPartOption } from "./repair-ui";
+import { cents, dueDescriptor, formatQty, goesNegative, qtyStep, qtyValid, partCandidates, partsByCategory, planState, type StockPartOption } from "./repair-ui";
 
 const vehicle = { id: "v1", make: "Ford", model: "Transit", year: 2020, current_odometer: 100_000 };
 
@@ -9,6 +9,7 @@ const opt = (over: Partial<StockPartOption>): StockPartOption => ({
   name: "Позиция",
   partNumber: "",
   unit: "pcs",
+  category: "other",
   balance: 5,
   lastUnitPrice: null,
   compatibleModels: [],
@@ -95,5 +96,18 @@ describe("количества", () => {
     expect(qtyValid("pcs", 0)).toBe(false);
     expect(qtyStep("liter")).toBe("0.01");
     expect(qtyStep("pcs")).toBe("1");
+  });
+});
+
+describe("partsByCategory", () => {
+  it("делит по категориям в порядке экрана склада и не показывает пустые", () => {
+    const groups = partsByCategory([
+      opt({ id: "a", category: "other" }),
+      opt({ id: "b", category: "fluids" }),
+      opt({ id: "c", category: "brakes" }),
+      opt({ id: "d", category: "fluids" }),
+    ]);
+    expect(groups.map((g) => g.category)).toEqual(["brakes", "fluids", "other"]);
+    expect(groups[1].rows.map((r) => r.id)).toEqual(["b", "d"]);
   });
 });

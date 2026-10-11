@@ -1,6 +1,7 @@
 // Чистые помощники экранов ремонта: подбор запчастей, предупреждение о минусе,
 // строки списка «что сбросить при завершении». Без I/O и без React — тестируются отдельно.
-import type { CompatibleModel, ServicePlanItem, WorkshopItemUnit } from "@/types/database";
+import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
+import type { CompatibleModel, ServicePlanItem, WorkshopItemCategory, WorkshopItemUnit } from "@/types/database";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { itemFitsVehicle } from "./logic";
 import { planKey, type DueInfo, type VehicleLite } from "./service-plan";
@@ -14,6 +15,8 @@ export type StockPartOption = {
   name: string;
   partNumber: string;
   unit: WorkshopItemUnit;
+  /** Категория склада: по ней шторка делит список на разделы, как экран склада. */
+  category: WorkshopItemCategory;
   /** Остаток на момент загрузки страницы; база всё равно пустит в минус. */
   balance: number;
   /** Последняя цена прихода; null — прихода с ценой не было, запчасть пойдёт «цена неизвестна». */
@@ -46,6 +49,14 @@ export function partCandidates(
     fitting: items.filter((i) => fits(i) && match(i)).sort(byName),
     other: items.filter((i) => !fits(i) && match(i)).sort(byName),
   };
+}
+
+/** Позиции по категориям склада — в порядке экрана склада, пустые категории не показываются. */
+export function partsByCategory(items: StockPartOption[]): { category: WorkshopItemCategory; rows: StockPartOption[] }[] {
+  return WORKSHOP_ITEM_CATEGORIES.map((category) => ({
+    category,
+    rows: items.filter((i) => i.category === category),
+  })).filter((g) => g.rows.length > 0);
 }
 
 /** Строка списка завершения: пункт регламента с остатком. */

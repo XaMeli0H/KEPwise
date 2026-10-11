@@ -103,6 +103,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
       name: i.name,
       partNumber: i.part_number,
       unit: i.unit,
+      category: i.category,
       balance: i.balance,
       lastUnitPrice: i.lastUnitPrice,
       compatibleModels: i.compatible_models,

@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { createRepair } from "@/lib/actions/repairs";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/spinner";
 import type { RepairCause, VehicleStatus } from "@/types/database";
 import { fieldCls, labelCls } from "./repair-done-fields";
@@ -27,7 +28,7 @@ export type RepairFormVehicle = {
 export const vehicleText = (v: Pick<RepairFormVehicle, "plateNumber" | "make" | "model">) =>
   [v.plateNumber, [v.make, v.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 
-/** Выбор машины: фиксированная (пришла из карточки машины/адреса) или поиск + список. */
+/** Выбор машины: фиксированная (пришла из карточки машины/адреса) или поле, под которым сразу список парка. */
 export function VehiclePicker({
   vehicles,
   value,
@@ -40,7 +41,6 @@ export function VehiclePicker({
   locked: boolean;
 }) {
   const { t } = useI18n();
-  const [search, setSearch] = useState("");
   const current = vehicles.find((v) => v.vehicleId === value);
   if (vehicles.length === 0) return <p className="text-sm text-muted-foreground">{t("repairNoVehicles")}</p>;
   if (locked && current) {
@@ -51,36 +51,21 @@ export function VehiclePicker({
       </label>
     );
   }
-  const q = search.trim().toLowerCase();
-  const list = vehicles.filter((v) => !q || vehicleText(v).toLowerCase().includes(q) || v.vehicleId === value);
+  // Госномер ищется и слитно: «bkep1016» находит «B-KEP 1016».
+  const options: ComboboxOption[] = vehicles.map((v) => {
+    const label = vehicleText(v);
+    return {
+      value: v.vehicleId,
+      label,
+      searchText: `${label} ${v.plateNumber.replace(/[^\p{L}\p{N}]/gu, "")}`.toLowerCase(),
+    };
+  });
   return (
-    <div className="space-y-2">
-      <label className={labelCls}>
-        {t("repairVehicle")}
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t("repairVehicleSearch")}
-          className={fieldCls}
-        />
-      </label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={t("repairVehicle")}
-        className={fieldCls}
-        required
-      >
-        <option value="" disabled>
-          {t("repairPickVehicle")}
-        </option>
-        {list.map((v) => (
-          <option key={v.vehicleId} value={v.vehicleId}>
-            {vehicleText(v)}
-          </option>
-        ))}
-      </select>
+    <div className={labelCls}>
+      <span>{t("repairVehicle")}</span>
+      <div className="text-foreground">
+        <Combobox options={options} value={value} onChange={onChange} placeholder={t("repairVehicleSearch")} />
+      </div>
     </div>
   );
 }

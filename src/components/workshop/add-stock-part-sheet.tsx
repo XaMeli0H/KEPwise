@@ -11,9 +11,18 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addStockPart } from "@/lib/actions/repairs";
+import { AppIcon } from "@/components/ui/app-icon";
 import { Spinner } from "@/components/ui/spinner";
-import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import { formatQty, goesNegative, partCandidates, qtyStep, qtyValid, type StockPartOption } from "@/lib/workshop/repair-ui";
+import { WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import {
+  formatQty,
+  goesNegative,
+  partCandidates,
+  partsByCategory,
+  qtyStep,
+  qtyValid,
+  type StockPartOption,
+} from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 
 export function AddStockPartSheet({
@@ -95,6 +104,20 @@ export function AddStockPartSheet({
     </li>
   );
 
+  // Внутри «подходят» и «остальные» — разделы склада (шины, тормоза, жидкости…): длинный
+  // список читается по категориям, а не сплошной лентой по алфавиту.
+  const grouped = (list: StockPartOption[]) =>
+    partsByCategory(list).map(({ category, rows }) => (
+      <div key={category} className="space-y-1.5">
+        <p className="flex items-center gap-2 px-1 pt-1">
+          <AppIcon name={WS_CATEGORY_ICON[category]} className="size-4 text-muted-foreground" />
+          <span className="text-sm font-medium">{t(WS_CATEGORY_KEY[category])}</span>
+          <span className="text-xs text-muted-foreground">{rows.length}</span>
+        </p>
+        <ul className="space-y-1.5">{rows.map(row)}</ul>
+      </div>
+    ));
+
   // Монтируется только по тапу (после гидратации) — портал нужен, чтобы шторку не перекрывала навигация.
   if (typeof document === "undefined") return null;
 
@@ -141,7 +164,7 @@ export function AddStockPartSheet({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t("repairStockFitting")}
                 </h3>
-                <ul className="space-y-1.5">{fitting.map(row)}</ul>
+                {grouped(fitting)}
               </section>
             )}
             {other.length > 0 && (
@@ -149,7 +172,7 @@ export function AddStockPartSheet({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t("repairStockOther")}
                 </h3>
-                <ul className="space-y-1.5">{other.map(row)}</ul>
+                {grouped(other)}
               </section>
             )}
             {fitting.length === 0 && other.length === 0 && (

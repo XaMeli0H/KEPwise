@@ -69,7 +69,18 @@ export default async function WorkshopStockPage({
 
   return (
     <div className="space-y-3">
-      <h1 className="page-title">{t(locale, "workshopStock")}</h1>
+      {/* «Добавить позицию» — сверху: под списком в 30+ позиций её приходилось искать прокруткой. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="page-title">{t(locale, "workshopStock")}</h1>
+        {canEdit && !showArchived && (
+          <Link
+            href="/workshop/stock?add=1"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"
+          >
+            ＋ {t(locale, "wsAddItem")}
+          </Link>
+        )}
+      </div>
       {readOnly && (
         <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
           {t(locale, "billingReadOnlyBanner")}
@@ -129,15 +140,6 @@ export default async function WorkshopStockPage({
         orgToday={todayIn(session.organization.timezone)}
         emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
       />
-
-      {canEdit && !showArchived && (
-        <Link
-          href="/workshop/stock?add=1"
-          className="flex items-center gap-2 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
-        >
-          ＋ {t(locale, "wsAddItem")}
-        </Link>
-      )}
 
       {archivedItems.length > 0 && (
         <p className="text-center">

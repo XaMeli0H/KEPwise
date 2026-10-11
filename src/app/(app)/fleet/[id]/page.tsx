@@ -298,6 +298,7 @@ export default async function VehicleDetailPage({
     name: i.name,
     partNumber: i.part_number,
     unit: i.unit,
+    category: i.category,
     balance: i.balance,
     lastUnitPrice: i.lastUnitPrice,
     compatibleModels: i.compatible_models,

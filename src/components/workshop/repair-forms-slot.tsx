@@ -69,6 +69,7 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
       name: i.name,
       partNumber: i.part_number,
       unit: i.unit,
+      category: i.category,
       balance: i.balance,
       lastUnitPrice: i.lastUnitPrice,
       compatibleModels: i.compatible_models,
