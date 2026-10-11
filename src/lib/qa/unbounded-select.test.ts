@@ -55,6 +55,8 @@ const GROWING = [
   // «Инвентарь» (223): вещи фирмы копятся годами (списанные хранятся 10 лет),
   // журнал вещи и строки/отметки пересчётов только дописываются.
   "inventory_items", "inventory_events", "inventory_count_lines", "inventory_count_entries",
+  // Дни курьеров FLEX (245): строка на курьера в день плюс строка на каждую правку, append-only.
+  "courier_day_entries",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

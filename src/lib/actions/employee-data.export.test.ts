@@ -161,3 +161,47 @@ describe("exportEmployeeData — рабочее время (232)", () => {
     expect(res).toEqual({ ok: false, error: "errWorktimeReadFailed" });
   });
 });
+
+describe("exportEmployeeData — дни курьера FLEX (245)", () => {
+  const DAYS = [
+    { plan_date: "2026-10-12", kind: "other_place", label: "Hbf Düsseldorf", note: "ключи у Марка", created_at: "2026-10-09T08:00:00Z", removed_at: null },
+    // Снятая запись — тоже данные человека: что стояло и когда убрали.
+    { plan_date: "2026-10-12", kind: "frei", label: "", note: "", created_at: "2026-10-08T08:00:00Z", removed_at: "2026-10-09T08:00:00Z" },
+  ];
+  const withScheduling = () => {
+    session = { ...(session as object), membership: { module_access: { hr: "edit", scheduling: "view" }, is_owner: false } };
+  };
+
+  it("с правом на «Планировку туров»: все дни человека, живые и снятые, с заметками", async () => {
+    withScheduling();
+    results.courier_day_entries = { data: DAYS, error: null };
+    const res = await exportEmployeeData("e1");
+    expect(res.ok).toBe(true);
+    expect((res.data as { courierDays: unknown }).courierDays).toEqual(DAYS);
+    // Явные поля: ни uuid коллег (кто поставил, кто снял), ни служебных ссылок.
+    const cols = selected.courier_day_entries.split(",").map((c) => c.trim());
+    expect(cols).toEqual(["plan_date", "kind", "label", "note", "created_at", "removed_at"]);
+  });
+
+  it("записей нет — пустой список, не отсутствие ключа", async () => {
+    withScheduling();
+    const res = await exportEmployeeData("e1");
+    expect((res.data as { courierDays: unknown }).courierDays).toEqual([]);
+  });
+
+  it("без права на раздел — ключа нет и таблица не читается: пустой список был бы враньём «записей нет»", async () => {
+    const res = await exportEmployeeData("e1");
+    expect(res.ok).toBe(true);
+    expect(res.data).not.toHaveProperty("courierDays");
+    expect(queried).not.toContain("courier_day_entries");
+  });
+
+  it("сбой чтения — отказ, а не выгрузка без дней", async () => {
+    withScheduling();
+    results.courier_day_entries = { data: null, error: { message: "boom" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await exportEmployeeData("e1");
+    spy.mockRestore();
+    expect(res).toEqual({ ok: false, error: "errCourierDaysReadFailed" });
+  });
+});

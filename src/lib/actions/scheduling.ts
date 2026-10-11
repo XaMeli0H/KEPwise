@@ -3,7 +3,6 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
-import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
@@ -14,6 +13,7 @@ import type { LeaveStatus, LeaveType } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { todayIn } from "@/lib/i18n/datetime";
+import { createLeaveRow } from "@/lib/scheduling/leave-create-server";
 
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
@@ -557,48 +557,15 @@ export async function addLeave(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
-  // Второй отпуск на те же дни списал бы их из остатка дважды (ночной аудит
-  // 27.09, L8/S1-M4): почти всегда это повторное нажатие или забытая запись.
-  // Отказ словами — поправить или удалить существующий.
-  const { data: overlap, error: overlapError } = await supabase
-    .from("leaves")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("employee_id", input.employee_id)
-    .lte("starts_on", input.ends_on)
-    .gte("ends_on", input.starts_on)
-    .limit(1);
-  if (overlapError) throw new ActionError(explainDbError(overlapError));
-  if (overlap?.length) throw new ActionError("leaveOverlap");
-
-  const { data, error } = await supabase
-    .from("leaves")
-    .insert({
-      organization_id: orgId,
-      employee_id: input.employee_id,
-      leave_type: input.leave_type,
-      starts_on: input.starts_on,
-      ends_on: input.ends_on,
-      status: input.status ?? "planned",
-      note: input.note ?? "",
-      created_by: session.userId,
-    })
-    .select("id")
-    .single();
-  if (error) throw new ActionError(explainDbError(error));
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "leave",
-    entityId: data.id,
-    action: "created",
-    payload: {
-      employee_id: input.employee_id,
-      leave_type: input.leave_type,
-      starts_on: input.starts_on,
-      ends_on: input.ends_on,
-    },
+  // Проверка пересечения, строка и событие журнала — общий хелпер: тем же
+  // правилом отпуск ставит форма дня курьера в «Планировке туров».
+  await createLeaveRow(supabase, session, {
+    employee_id: input.employee_id,
+    leave_type: input.leave_type,
+    starts_on: input.starts_on,
+    ends_on: input.ends_on,
+    status: input.status ?? "planned",
+    note: input.note ?? "",
   });
   revalidatePath("/scheduling");
 }

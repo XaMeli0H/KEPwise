@@ -49,6 +49,12 @@ export async function exportEmployeeData(
   // служебным ключом, потому что политики таблиц режут и админа без права
   // `worktime`; гард выше уже проверил, что сотрудник из этой организации.
   const withWorktime = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "worktime"));
+  // Дни курьера FLEX (245): где человек был в каждый день и заметки о дне.
+  // Читает их политика таблицы только с модулем scheduling (или админу), а
+  // выгрузку делает и кадровик без него — у него запрос вернул бы ноль строк
+  // без ошибки, и пустой список выглядел бы как «записей нет». Поэтому без
+  // права ключа в выгрузке нет вовсе, как у рабочего времени.
+  const withCourierDays = hasModuleAccess(session, "scheduling");
   let wtAdmin: ReturnType<typeof createAdminClient> | null = null;
   if (withWorktime) {
     try {
@@ -70,6 +76,7 @@ export async function exportEmployeeData(
     wtMonthsRes,
     wtSettingsRes,
     wtEventsRes,
+    courierDaysRes,
   ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
@@ -156,6 +163,23 @@ export async function exportEmployeeData(
               .range(from, to),
           )
         : Promise.resolve({ data: null, error: null }),
+      // Дни курьера растут по строке в день и по строке на каждую правку — только
+      // постранично. Все строки, включая снятые: что стояло и когда убрали — тоже
+      // данные человека. Поля — явно: кто поставил и кто снял (uuid коллег) и
+      // служебные ссылки человеку ничего не говорят, место и тур названы в label.
+      withCourierDays
+        ? readAll((from, to) =>
+            supabase
+              .from("courier_day_entries")
+              .select("plan_date, kind, label, note, created_at, removed_at")
+              .eq("employee_id", employeeId)
+              .eq("organization_id", orgId)
+              .order("plan_date")
+              .order("created_at")
+              .order("id")
+              .range(from, to),
+          )
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -178,6 +202,11 @@ export async function exportEmployeeData(
   if (wtError) {
     console.error("[employee-data] export: worktime", wtError.message);
     return { ok: false, error: "errWorktimeReadFailed" };
+  }
+  // И дни курьера: сбой чтения — отказ, а не выгрузка, молча потерявшая их.
+  if (courierDaysRes.error) {
+    console.error("[employee-data] export: courier days", courierDaysRes.error.message);
+    return { ok: false, error: "errCourierDaysReadFailed" };
   }
 
   // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
@@ -206,6 +235,7 @@ export async function exportEmployeeData(
             worktimeJournal: wtEventsRes.data ?? [],
           }
         : {}),
+      ...(withCourierDays ? { courierDays: courierDaysRes.data ?? [] } : {}),
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
@@ -460,6 +490,18 @@ export async function deleteEmployeeData(
       .eq("organization_id", orgId)
       .select("id");
     if (healthErr) return { ok: false, error: explainDbError(healthErr) };
+    // Дни курьера FLEX (245) — служебным ключом после гарда выше: права delete
+    // на таблицу у authenticated нет вовсе (история append-only), и запрос
+    // пользователя упал бы отказом. Заметки дня — свободный текст о человеке,
+    // оставлять их при стирании нельзя; каскад срабатывает только при удалении
+    // строки. Ошибку видим и не глотаем; ноль строк законен (курьером не был).
+    const { error: courierErr } = await admin
+      .from("courier_day_entries")
+      .delete()
+      .eq("employee_id", employeeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (courierErr) return { ok: false, error: explainDbError(courierErr) };
     // Ставки и настройка «учёт ведётся» (232) — условия договора, уходят вместе с
     // человеком (спек § 5.1). У authenticated на них нет права удаления, а триггер
     // ставок append-only: единственный путь — функция, доступная одному
