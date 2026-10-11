@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/authors", () => ({ authorNames: vi.fn() }));
 
-import { assignmentEvents, type AssignmentRow } from "./history";
+import { assignmentEvents, repairHistoryEvents, type AssignmentRow } from "./history";
 import { t } from "@/lib/i18n/messages";
 
 const names = new Map([
@@ -53,5 +53,37 @@ describe("assignmentEvents", () => {
     const [ev] = assignmentEvents(rows, names, authorOf, "de");
     expect(ev.detail).toBe(`2026-03-01 → ${t("de", "rptEndNotRecorded")}`);
     expect(t("de", "rptEndNotRecorded")).toBe("Ende nicht erfasst");
+  });
+});
+
+describe("repairHistoryEvents (ремонты в ленте машины, Веркштат 11.10)", () => {
+  const rows = [
+    { id: "r1", occurredOn: "2026-10-01", description: "Bremsen vorne", status: "in_progress" as const, kind: "repair" as const },
+    { id: "r2", occurredOn: "2026-09-12", description: "Ölwechsel", status: "done" as const, kind: "recorded" as const },
+  ];
+
+  it("строка: дата, суть, этап; без права на мастерскую ссылки нет", () => {
+    const ev = repairHistoryEvents(rows, "ru", false);
+    expect(ev).toHaveLength(2);
+    expect(ev[0].date).toBe("2026-10-01");
+    expect(ev[0].title).toContain("Bremsen vorne");
+    expect(ev[0].detail).toBe(t("ru", "repairStageInProgress"));
+    expect(ev.every((e) => e.href === undefined)).toBe(true);
+  });
+
+  it("с правом на мастерскую — ссылка на ремонт в Веркштате", () => {
+    const ev = repairHistoryEvents(rows, "ru", true);
+    expect(ev.map((e) => e.href)).toEqual(["/workshop/repairs/r1", "/workshop/repairs/r2"]);
+  });
+
+  it("записанная работа помечена, у обычного ремонта метки нет", () => {
+    const [repair, recorded] = repairHistoryEvents(rows, "ru", false);
+    expect(repair.detail).not.toContain(t("ru", "repairKindRecorded"));
+    expect(recorded.detail).toContain(t("ru", "repairKindRecorded"));
+    expect(recorded.detail).toContain(t("ru", "repairStageDone"));
+  });
+
+  it("ремонтов нет — строк нет", () => {
+    expect(repairHistoryEvents([], "ru", true)).toEqual([]);
   });
 });

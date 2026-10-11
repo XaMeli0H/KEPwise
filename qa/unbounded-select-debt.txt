@@ -14,7 +14,6 @@ src/lib/assistant/execute.ts:leaves#1
 src/lib/assistant/execute.ts:repairs#1
 src/lib/assistant/execute.ts:repairs#2
 src/lib/fleet/handover-history.ts:vehicle_handovers#1
-src/lib/fleet/history.ts:repairs#1
 src/lib/fleet/history.ts:vehicle_handovers#1
 src/lib/import/export-rows.ts:insurance_premiums#1
 src/lib/platform/weekly-report.ts:complaints#1

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import type { VehicleHistoryEvent } from "@/lib/fleet/history";
@@ -46,7 +47,15 @@ export function VehicleHistorySection({
                 <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="truncate font-medium">{e.title}</p>
+                    <p className="truncate font-medium">
+                      {e.href ? (
+                        <Link prefetch={false} href={e.href} className="underline-offset-2 hover:underline">
+                          {e.title}
+                        </Link>
+                      ) : (
+                        e.title
+                      )}
+                    </p>
                     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
                       {e.reportUrl && showReportLinks && (
                         <a

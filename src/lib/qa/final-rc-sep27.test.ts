@@ -32,11 +32,10 @@ describe("F-R1: «Авто сломалось» без права автопар
     expect(gate).toBeLessThan(firstWrite);
   });
 
-  it("карточка машины: форма поломки — мастерская И автопарк, иначе объяснение", () => {
+  it("карточка машины: формы поломки нет, ремонт — из «⋯» (Веркштат, 11.10)", () => {
     const page = read("src/app/(app)/fleet/[id]/page.tsx");
-    expect(page).toContain("!v.is_archived && canEditMaint && canEditFleetRight && (");
-    expect(page).toContain("!v.is_archived && canEditMaint && !canEditFleetRight && (");
-    expect(page).toContain('t(locale, "breakdownNeedsFleet")');
+    expect(page).not.toContain("breakdownNeedsFleet");
+    expect(page).toContain("repairMenuRights(");
   });
 });
 

@@ -12,17 +12,25 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const card = read("src/app/(app)/fleet/[id]/page.tsx");
 
 describe("карточка машины", () => {
-  it("M2: форма «Авто сломалось» — «Мастерская» И «Автопарк» (F-R1); автопарку — смена статуса", () => {
-    expect(card, "форма поломки создаёт ремонт и меняет статус машины — нужны оба права").toMatch(
-      /!v\.is_archived && canEditMaint && canEditFleetRight && \(/,
-    );
-    expect(card).toMatch(/!v\.is_archived && !canEditMaint && canEditFleet[\s\S]{0,200}\?status=1/);
+  it("M2 (Веркштат, 11.10): формы поломки в карточке нет; ремонт заводят из «⋯» по repairMenuRights", () => {
+    // Раньше форма поломки требовала «Мастерская» И «Автопарк» (F-R1). Теперь ремонт ведёт Веркштат, а из
+    // карточки его заводят шторкой: «Мастерская» по фирме ИЛИ «Автопарк»; статус в ремонте держит база.
+    expect(card).not.toMatch(/RepairForm|breakdownReport|breakdown=1/);
+    expect(card).toMatch(/repairMenuRights\(/);
+    expect(card).toMatch(/workshopEdit: rights\.edit/);
+    expect(card).toMatch(/fleetEdit: canEditFleetRight/);
+    expect(card).toMatch(/canAddRepair=\{canAddRepair\}/);
   });
 
-  it("M3: вкладка ремонтов и её запрос — только с правом чтения «Мастерской»", () => {
-    expect(card).toMatch(/canSeeRepairs = isAdmin\(session\) \|\| hasModuleAccess\(session, "maintenance"\)/);
-    expect(card).toMatch(/tab === "repairs" && canSeeRepairs \? getVehicleRepairs/);
-    expect(card).toMatch(/repairsNoRight/);
+  it("M3 (Веркштат, 11.10): карточка не читает ремонты таблицей — только функции базы, вкладки ремонтов нет", () => {
+    // Человек с одним «Автопарком» таблицу `repairs` не читает (RLS): блок и история идут через rpc,
+    // которые без права отдают пусто, а не «ремонтов нет» по ошибке.
+    expect(card).not.toMatch(/from\("repairs"\)/);
+    // Адрес `?tab=repairs` остаётся только редиректом на карточку без параметра.
+    expect(card).not.toMatch(/tab === "repairs" &&|getVehicleRepairs\(/);
+    expect(card).toMatch(/sp\.tab === "repairs" \|\| sp\.breakdown !== undefined\) redirect\(`\/fleet\/\$\{id\}`\)/);
+    expect(card).toMatch(/getVehicleOpenRepairs\(id\)/);
+    expect(read("src/lib/fleet/history.ts")).not.toMatch(/from\("repairs"\)/);
   });
 
   it("M9: зависимое от машины грузится одной волной, без ступеней", () => {

@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { workshopPageRights } from "@/lib/workshop/require-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -12,13 +14,20 @@ export default async function VehicleHistoryPage({
 }) {
   const { id } = await params;
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fleet")) redirect(homePath(session));
   // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
   // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
   const showReportLinks = canEditModule(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
-  const data = await getVehicleHistory(session.organization.id, id, locale, session.organization.timezone);
+  const data = await getVehicleHistory(
+    session.organization.id,
+    id,
+    locale,
+    session.organization.timezone,
+    // Ссылка на ремонт ведёт в Веркштат — только с правом на него (решает право фирмы, не локации).
+    workshopPageRights(session).then((r) => r.view),
+  );
   if (!data) notFound();
 
   const sub = [
@@ -47,7 +56,15 @@ export default async function VehicleHistoryPage({
                 <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="truncate font-medium">{e.title}</p>
+                    <p className="truncate font-medium">
+                      {e.href ? (
+                        <Link prefetch={false} href={e.href} className="underline-offset-2 hover:underline">
+                          {e.title}
+                        </Link>
+                      ) : (
+                        e.title
+                      )}
+                    </p>
                     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
                       {e.reportUrl && showReportLinks && (
                         <a
