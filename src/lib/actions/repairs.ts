@@ -14,9 +14,9 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
-import { todayIn } from "@/lib/i18n/datetime";
+import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { trackAction } from "@/lib/activity/track-server";
-import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { currentAndPreviousHalves, halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { requireRepairEntry, requireWorkshopEdit, workshopDbError } from "@/lib/workshop/require-server";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { RepairCause, RepairStage, WorkshopItemUnit } from "@/types/database";
@@ -109,7 +109,8 @@ function id(value: unknown): string {
 }
 
 function odometerValue(value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_ODOMETER) {
+  // Ноль — не показание одометра, а незаполненное поле (решение 169): и здесь тоже.
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > MAX_ODOMETER) {
     throw new ActionError("odoBadReading");
   }
   return value;
@@ -215,12 +216,32 @@ function refresh() {
  * правка пробега нового ремонта): расход считается по журналу пробега, и каждое такое
  * действие в остальном приложении зовёт этот пересчёт.
  * Проход один на фирму, годится любая её локация (230).
+ *
+ * `since` — самая ранняя дата точки пробега, которую действие могло аннулировать (шаг назад,
+ * отмена, удаление): точка ремонта помечена моментом записи, и если ремонт завершили в
+ * августе, а переоткрыли в октябре, пересчёт только «вокруг сегодня» оставил бы августовские
+ * находки расхода посчитанными по точке, которой больше нет, а закрытый месяц — без пометки
+ * «открыт снова» (так же считают ручное аннулирование точки и шаг «Пробег» месяца).
  */
-async function statusChanged(session: OrgSessionContext): Promise<void> {
+async function statusChanged(session: OrgSessionContext, since?: string | null): Promise<void> {
   const tz = session.organization.timezone;
-  await recomputeFindingsQuietly(session.organization.id, tz, "repairs: status", {
-    halves: currentAndPreviousHalves(todayIn(tz)),
-  });
+  const today = todayIn(tz);
+  const halves = new Set(currentAndPreviousHalves(today));
+  if (since && since < today) for (const h of halvesBetween(since, today)) halves.add(h);
+  await recomputeFindingsQuietly(session.organization.id, tz, "repairs: status", { halves: [...halves].sort() });
+}
+
+/**
+ * День самой ранней точки пробега, которую ремонт мог записать: при создании (`recorded_at`)
+ * и при завершении (`finished_at`). Читается ДО действия — после него точка уже аннулирована,
+ * а удалённого ремонта нет вовсе. Нет права читать ремонт (диспетчер удаляет свой пустой) или
+ * строки нет — null: пересчёт останется «вокруг сегодня».
+ */
+async function repairPointSince(supabase: Supabase, repairId: string, tz: string): Promise<string | null> {
+  const { data } = await supabase.from("repairs").select("recorded_at, finished_at").eq("id", repairId).maybeSingle();
+  const stamps = [data?.recorded_at, data?.finished_at].filter((x): x is string => typeof x === "string" && x !== "");
+  if (stamps.length === 0) return null;
+  return dateIn(stamps.sort()[0], tz);
 }
 
 // ── Создание и правка ────────────────────────────────────────────────────────
@@ -341,12 +362,14 @@ export async function setRepairStage(input: {
     }
   }
   const supabase = await createClient();
+  // Шаг назад аннулирует точку пробега ремонта — её дату берём до вызова.
+  const since = await repairPointSince(supabase, repairId, session.organization.timezone);
   const data = await call(supabase, "repair_set_stage", {
     p_repair: repairId,
     p_stage: input.stage,
     p_payload: payload,
   });
-  await statusChanged(session);
+  await statusChanged(session, since);
   await trackAction(session, "setRepairStage", "ok");
   refresh();
   return { notReverted: notReverted(data) };
@@ -359,8 +382,9 @@ export async function cancelRepair(input: { id: string; reason: string }): Promi
   const reason = text(input.reason);
   if (!reason) throw new ActionError("repair_reason_required");
   const supabase = await createClient();
+  const since = await repairPointSince(supabase, repairId, session.organization.timezone);
   const data = await call(supabase, "repair_cancel", { p_repair: repairId, p_reason: reason });
-  await statusChanged(session);
+  await statusChanged(session, since);
   await trackAction(session, "cancelRepair", "ok");
   refresh();
   return { notReverted: notReverted(data) };
@@ -383,8 +407,9 @@ export async function restoreRepair(repairId: string): Promise<void> {
 export async function deleteRepair(repairId: string): Promise<NotRevertedResult> {
   const session = await requireRepairEntry();
   const supabase = await createClient();
+  const since = await repairPointSince(supabase, id(repairId), session.organization.timezone);
   const data = await call(supabase, "repair_delete", { p_repair: id(repairId) });
-  await statusChanged(session);
+  await statusChanged(session, since);
   await trackAction(session, "deleteRepair", "ok");
   refresh();
   return { notReverted: notReverted(data) };

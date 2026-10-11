@@ -5,9 +5,17 @@
 -- (спек 3.4, функции 248) завершённый ремонт правился на месте: стоимость, счёт, гарантия,
 -- запчасти, галочки регламента.
 --
--- Что меняется: пять функций 248 отказывают завершённому ремонту вида `repair` кодом
--- `repair_done_closed` — правка полей, добавление запчасти со склада и разовой, «Убрать»,
--- «Внести цену». Тела функций — из 248 дословно, добавлена одна проверка в каждой.
+-- Что меняется: функции 248 отказывают завершённому ремонту вида `repair` кодом
+-- `repair_done_closed` — добавление запчасти со склада и разовой, «Убрать» и правка всего,
+-- что описывает саму работу (дата, суть, пробег, пункты регламента, «Общее ТО»).
+-- Тела функций — из 248 дословно, добавлена одна проверка в каждой.
+--
+-- Что остаётся правкой на месте (решение владельца 11.10 после прогона /qa, «вариант А»):
+-- деньги и бумаги — стоимость работы, внешний сервис, № счёта, «по гарантии», гарантия на
+-- работу (`repair_update` с этими ключами) и цена запчасти «цена неизвестна»
+-- (`repair_set_part_price`, один раз). Счёт приходит позже работы; шаг назад ради номера счёта
+-- аннулировал бы точку пробега и откатывал пункты регламента. Каждая такая правка пишет в
+-- журнал этапов строку `done → done / edited`.
 --
 -- Что НЕ меняется:
 --   • шаг назад «Завершён → В работе» (repair_set_stage) — это и есть путь правки; после него
@@ -18,7 +26,7 @@
 --   • отмена, удаление, перенос машины, откаты — их пути завершённый ремонт не правят.
 --
 -- Цена решения: ремонт на архивной или переданной машине шага назад не имеет (248), значит
--- его завершённая запись теперь не правится вовсе.
+-- у его завершённой записи правятся только деньги и бумаги.
 
 begin;
 
@@ -57,10 +65,17 @@ begin
   if jsonb_typeof(p) <> 'object' then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
-  -- 253: завершённый ремонт закрыт — правят его через шаг назад. Записанная работа шага
-  -- назад не имеет и правится на месте.
+  -- 253: завершённый ремонт закрыт — содержание работы правят через шаг назад. Деньги и
+  -- бумаги (стоимость, сервис, счёт, гарантия) правятся на месте: счёт приходит позже, а
+  -- шаг назад ради него аннулировал бы точку пробега и откатывал пункты регламента.
+  -- Записанная работа шага назад не имеет и правится на месте целиком.
   if r.status = 'done' and r.kind = 'repair' then
-    raise exception 'repair_done_closed' using errcode = 'P0001';
+    for v_key in select jsonb_object_keys(p) loop
+      if not (v_key = any (array['labor_cost', 'is_external', 'service_name', 'invoice_number',
+                                 'under_warranty', 'work_warranty_until'])) then
+        raise exception 'repair_done_closed' using errcode = 'P0001';
+      end if;
+    end loop;
   end if;
   if not (r.status = 'done' or (r.status = 'new' and r.kind = 'repair')) then
     raise exception 'repair_wrong_stage' using errcode = 'P0001';
@@ -248,11 +263,6 @@ begin
   if p.price_known then
     raise exception 'repair_price_already_known' using errcode = 'P0001';
   end if;
-  -- 253: завершённый ремонт закрыт — правят его через шаг назад. Записанная работа шага
-  -- назад не имеет и правится на месте.
-  if r.status = 'done' and r.kind = 'repair' then
-    raise exception 'repair_done_closed' using errcode = 'P0001';
-  end if;
   if r.status = 'cancelled' then
     raise exception 'repair_wrong_stage' using errcode = 'P0001';
   end if;
@@ -262,6 +272,9 @@ begin
   update public.repair_parts
      set unit_price = public.repair_in_amount(p_unit_price), price_known = true
    where id = p.id;
+  if r.status = 'done' then
+    perform public.repair_log_stage(r, 'done', 'edited');
+  end if;
 end;
 $$;
 
@@ -280,13 +293,15 @@ grant execute on function public.repair_set_part_price(uuid, numeric) to authent
 
 commit;
 
--- Проверка после применения (одна строка, оба значения true):
+-- Проверка после применения (одна строка, все три значения true):
 -- select
---   (select count(*) = 5 from pg_proc p
+--   (select count(*) = 4 from pg_proc p
 --     where p.pronamespace = 'public'::regnamespace
 --       and p.proname in ('repair_update', 'repair_add_stock_part', 'repair_add_one_off_part',
---                         'repair_remove_part', 'repair_set_part_price')
+--                         'repair_remove_part')
 --       and p.prosrc like '%repair_done_closed%')                                  as done_is_closed,
+--   (select prosrc like '%''invoice_number''%' and prosrc like '%repair_done_closed%' from pg_proc
+--     where pronamespace = 'public'::regnamespace and proname = 'repair_update')    as money_stays_editable,
 --   (select count(*) = 5 from pg_proc p
 --     where p.pronamespace = 'public'::regnamespace
 --       and p.proname in ('repair_update', 'repair_add_stock_part', 'repair_add_one_off_part',

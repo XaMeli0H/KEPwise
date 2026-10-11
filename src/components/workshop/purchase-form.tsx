@@ -46,6 +46,10 @@ export function PurchaseForm({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
+  // Год последней записанной закупки: список под формой показывает один год, и закупка
+  // другим годом (в январе экран открыт на прошлом) иначе не появилась бы в нём — человек
+  // решил бы, что не записалось, и внёс её второй раз.
+  const [savedYear, setSavedYear] = useState<string | null>(null);
 
   const item = items.find((i) => i.id === itemId);
   const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground";
@@ -118,6 +122,9 @@ export function PurchaseForm({
         setUnitPrice("");
         setNote("");
         setSaved((n) => n + 1);
+        const y = occurredOn.slice(0, 4);
+        setSavedYear(y);
+        router.replace(`/workshop/purchases?year=${y}&add=1`);
         router.refresh();
       } catch (err) {
         setError(tError(errorCode(err)));
@@ -188,7 +195,7 @@ export function PurchaseForm({
       )}
       <div className="flex gap-2">
         <Link
-          href={closeHref}
+          href={savedYear ? `/workshop/purchases?year=${savedYear}` : closeHref}
           replace
           prefetch={false}
           className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-medium"

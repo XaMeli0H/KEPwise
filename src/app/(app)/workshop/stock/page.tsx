@@ -55,6 +55,9 @@ export default async function WorkshopStockPage({
   const low = items.filter((i) => needsRestock(i.balance, i.min_quantity));
   const lowCount = low.length;
   const value = stockValue(items);
+  // Позиции с остатком, у которых цены нет ни в одном приходе, входят в стоимость нулём —
+  // говорим сколько их, иначе «0 €» при полном складе читается как пустой склад.
+  const unpriced = items.filter((i) => i.balance > 0 && i.lastUnitPrice == null).length;
 
   // Новая позиция склада — отдельным экраном, а сохранение возвращает к списку.
   if (canEdit && sp.add) {
@@ -93,6 +96,9 @@ export default async function WorkshopStockPage({
           <p className="mt-1 text-2xl font-bold tabular-nums">
             {formatNumber(value, locale, 0)} <span className="text-base font-normal">€</span>
           </p>
+          {unpriced > 0 && (
+            <p className="mt-0.5 text-xs text-warning">{tFormat(locale, "wsStockValueUnpriced", { n: unpriced })}</p>
+          )}
         </div>
         <div className="rounded-2xl bg-card p-3 shadow-sm">
           <p className="text-xs text-muted-foreground">{t(locale, "wsLowStock")}</p>

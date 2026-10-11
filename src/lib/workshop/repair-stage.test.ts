@@ -78,8 +78,17 @@ describe("repairActions", () => {
       delete: false,
       addParts: false,
       removeParts: false,
+      // Деньги — не содержание работы: цена запчасти и счёт правятся и у закрытого.
+      setPartPrice: true,
       editDone: false,
+      editMoney: true,
     });
+  });
+  it("money edit: only a closed real repair, also on an archived vehicle; recorded work edits in place", () => {
+    expect(repairActions(mk("done", { vehicleArchived: true }), rights)).toMatchObject({ editMoney: true, stepBack: false });
+    expect(repairActions(mk("done", { kind: "recorded" }), rights)).toMatchObject({ editMoney: false, editDone: true });
+    expect(repairActions(mk("in_progress"), rights).editMoney).toBe(false);
+    expect(repairActions(mk("done"), none).editMoney).toBe(false);
   });
   it("recorded done: no step back, can be deleted by the master", () => {
     const a = repairActions(mk("done", { kind: "recorded" }), rights);
@@ -94,7 +103,9 @@ describe("repairActions", () => {
       delete: false,
       addParts: false,
       removeParts: false,
+      setPartPrice: false,
       editDone: false,
+      editMoney: false,
     });
   });
   it("a «new» repair that came back from work keeps its parts: they can be removed (not added), so it is not a dead end", () => {

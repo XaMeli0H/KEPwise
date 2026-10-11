@@ -157,6 +157,7 @@ export function RepairCard({
         labor={cents(repair.labor_cost)}
         canChange={actions.addParts}
         canRemove={actions.removeParts}
+        canSetPrice={actions.setPartPrice}
         stock={actions.addParts ? stock : []}
         vehicle={vehicle}
       />

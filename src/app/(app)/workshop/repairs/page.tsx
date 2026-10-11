@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { canWrite, getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { isUuid } from "@/lib/fuel-audit/validate";
@@ -164,6 +164,15 @@ async function RepairsTab({
     : [firstRepairs, firstPresence];
   const stats = vehicleId ? stats0 : null;
   const { shown: repairs, hidden, done } = capDone(allRepairs, { all: showAll, vehicleFiltered: Boolean(vehicleId) });
+  // Итог месяца считается по ВСЕМ завершённым, а не по показанным 50: иначе месяц, на который
+  // пришёлся срез, выдавал бы «3 · 450 €» за итог при настоящих 12 ремонтах.
+  const doneMonths: Record<string, { count: number; total: number }> = {};
+  for (const r of allRepairs) {
+    if (r.status !== "done") continue;
+    const m = (doneMonths[r.occurred_on.slice(0, 7)] ??= { count: 0, total: 0 });
+    m.count += 1;
+    m.total += r.total;
+  }
   // Год и «показать все» переживают друг друга: смена года не сворачивает список, а
   // «Показать все» не сбрасывает выбранный год.
   const sameParams = {
@@ -240,7 +249,8 @@ async function RepairsTab({
       ) : view === "empty" ? (
         <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
           <p className="text-sm font-medium">{t(locale, "repairListEmpty")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t(locale, "repairListEmptyHint")}</p>
+          {/* Зовём к кнопкам только того, у кого они есть: наблюдателю и фирме «только чтение» — без призыва. */}
+          {canEdit && <p className="mt-1 text-sm text-muted-foreground">{t(locale, "repairListEmptyHint")}</p>}
         </div>
       ) : (
         <>
@@ -279,6 +289,8 @@ async function RepairsTab({
               today={today}
               showLocation={locations.length > 1}
               expandClosed={stage === "done" || stage === "cancelled" || warranty || Boolean(vehicleId)}
+              doneTotal={done}
+              doneMonths={doneMonths}
             />
           )}
           {hidden > 0 && (
@@ -366,6 +378,7 @@ async function PlanTab({
         // Уровень «просмотр» видит регламент, но не получает рабочих полей (B3):
         // иначе ввод пробега уходил в отказ, которого человек не видел.
         canEdit={canEdit}
+        canOpenFleet={hasModuleAccess(session, "fleet")}
       />
     </fieldset>
   );

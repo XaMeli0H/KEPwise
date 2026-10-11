@@ -25,6 +25,9 @@ export type RepairFormVehicle = {
   status?: VehicleStatus;
 };
 
+/** Пробег-подсказка в поле: неизвестный пробег (0) — пустое поле, ноль не показание. */
+export const odometerHint = (km: number) => (km > 0 ? String(km) : "");
+
 export const vehicleText = (v: Pick<RepairFormVehicle, "plateNumber" | "make" | "model">) =>
   [v.plateNumber, [v.make, v.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 
@@ -70,6 +73,21 @@ export function VehiclePicker({
   );
 }
 
+/** Ремонт заводят на машину: без машин в автопарке вместо формы — объяснение. */
+export function NoVehicles({ onCancel }: { onCancel?: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+      <p className="text-sm text-muted-foreground">{t("repairNoVehiclesHint")}</p>
+      {onCancel && (
+        <button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-border bg-background px-4 text-sm">
+          {t("cancel")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function RepairNewForm({
   vehicleId,
   vehicles,
@@ -90,7 +108,7 @@ export function RepairNewForm({
   const [pending, start] = useGuardedSubmit();
   const initial = vehicles.find((v) => v.vehicleId === vehicleId) ?? (vehicles.length === 1 ? vehicles[0] : undefined);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
-  const [odometer, setOdometer] = useState(initial ? String(initial.currentOdometer) : "");
+  const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
   const [description, setDescription] = useState("");
   const [cause, setCause] = useState<RepairCause>("breakdown");
   const [error, setError] = useState<string | null>(null);
@@ -101,13 +119,13 @@ export function RepairNewForm({
     setSelected(id);
     const v = vehicles.find((x) => x.vehicleId === id);
     // Пробег подсказываем текущим, но человек вправе вписать свой: его проверяет база.
-    if (v) setOdometer(String(v.currentOdometer));
+    if (v) setOdometer(odometerHint(v.currentOdometer));
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const km = Number(odometer);
-    if (!vehicle || !description.trim() || odometer === "" || !Number.isFinite(km) || km < 0) {
+    if (!vehicle || !description.trim() || odometer === "" || !Number.isFinite(km) || km <= 0) {
       setError(vehicle ? tError("errFieldMissing") : t("repairPickVehicle"));
       return;
     }
@@ -130,6 +148,9 @@ export function RepairNewForm({
       }
     });
   };
+
+  // Фирма без машин: форму не показываем — её нельзя сохранить; говорим, чего не хватает.
+  if (vehicles.length === 0) return <NoVehicles onCancel={onCancel} />;
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -185,7 +206,9 @@ export function RepairNewForm({
       </div>
       {vehicle && (
         <p className="text-xs text-muted-foreground">
-          {tf("repairOdometerCurrent", { n: formatNumber(vehicle.currentOdometer, locale) })}
+          {vehicle.currentOdometer > 0
+            ? tf("repairOdometerCurrent", { n: formatNumber(vehicle.currentOdometer, locale) })
+            : t("repairOdometerUnknown")}
         </p>
       )}
       <p className="text-xs text-muted-foreground">{t("repairNewHint")}</p>

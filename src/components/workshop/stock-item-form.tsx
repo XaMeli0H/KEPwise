@@ -170,6 +170,9 @@ export function StockItemForm({
               </option>
             ))}
           </select>
+          {/* У позиции с историей цены и остаток записаны в прежней единице: после смены
+              закупки сравнивали бы цену за литр с ценой за штуку. Предупреждаем, не запрещаем. */}
+          {item && unit !== item.unit && <span className="block text-xs text-warning">{t("wsUnitChangeWarn")}</span>}
         </label>
       </div>
       <div className="grid grid-cols-2 gap-2">

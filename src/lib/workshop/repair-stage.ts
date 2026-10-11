@@ -29,9 +29,14 @@ export interface RepairActions {
   restore: boolean;
   delete: boolean;
   addParts: boolean;
-  /** «Убрать» и «Внести цену» у запчасти: кроме отменённого и завершённого ремонта (тот закрыт, 253). */
+  /** «Убрать» у запчасти: кроме отменённого и завершённого ремонта (тот закрыт, 253). */
   removeParts: boolean;
+  /** «Внести цену» у запчасти «цена неизвестна»: кроме отменённого — это деньги, они правятся и у закрытого. */
+  setPartPrice: boolean;
+  /** Правка записанной работы на месте (шага назад у неё нет). */
   editDone: boolean;
+  /** «Поправить счёт и стоимость» у закрытого завершённого ремонта: деньги и бумаги, без шага назад. */
+  editMoney: boolean;
 }
 
 export function repairActions(
@@ -77,7 +82,11 @@ export function repairActions(
     // Шире, чем addParts: у нового ремонта, вернувшегося из работы, запчасти остаются, и пока
     // их не уберёшь, его не удалить (repair_not_empty) — без этой кнопки это тупик.
     removeParts: m && r.status !== "cancelled" && !closedDone,
+    setPartPrice: m && r.status !== "cancelled",
     editDone: m && recordedDone,
+    // Счёт приходит позже работы: стоимость, сервис, № счёта и гарантию правят на месте (253),
+    // и на архивной машине тоже — шага назад там нет.
+    editMoney: m && closedDone,
   };
 }
 

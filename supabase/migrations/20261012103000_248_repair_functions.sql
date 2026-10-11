@@ -104,6 +104,17 @@ alter table public.repairs
     constraint repairs_finished_odometer_before_check
     check (finished_odometer_before is null or finished_odometer_before >= 0);
 
+-- Итоговый пробег прошлого завершения: шаг назад «Завершён → В работе» обнуляет
+-- finished_odometer (ремонт снова открыт), а число нужно форме повторного завершения —
+-- иначе она предлагала бы пробег НАЧАЛА ремонта, и он молча становился итоговым.
+alter table public.repairs
+  add column if not exists last_finished_odometer integer
+    constraint repairs_last_finished_odometer_check
+    check (last_finished_odometer is null or last_finished_odometer >= 0);
+
+comment on column public.repairs.last_finished_odometer is
+  'Итоговый пробег на момент последнего шага назад из «Завершён»: подсказка форме повторного завершения. На расчёты не влияет.';
+
 comment on column public.repairs.finished_odometer_entry_id is
   'Точка пробега, записанная завершением ремонта (248): только когда итоговый пробег выше текущего пробега машины. Шаг назад из «Завершён» её аннулирует.';
 comment on column public.repairs.finished_odometer_before is
@@ -1319,7 +1330,9 @@ begin
     v_not := public.repair_resets_revert(r.id, null) || public.repair_counter_revert(r.id);
     perform public.repair_odometer_void(r.id, 'repair reopened', true);
     update public.repairs
-       set status = 'in_progress', finished_at = null, finished_odometer = null,
+       set status = 'in_progress', finished_at = null,
+           last_finished_odometer = coalesce(finished_odometer, last_finished_odometer),
+           finished_odometer = null,
            finished_odometer_entry_id = null, finished_odometer_before = null,
            vehicle_status_before = public.repair_status_before(r.vehicle_id, r.id)
      where id = r.id;

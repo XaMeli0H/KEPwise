@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
-import { dueDescriptor, type DueKey, type ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import { dueDescriptor, type DueKey, type PlanState, type ResetChoiceRow } from "@/lib/workshop/repair-ui";
 
 export const fieldCls = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm";
 export const labelCls = "block space-y-1 text-xs text-muted-foreground";
@@ -24,28 +24,33 @@ export function DoneFields({
   value,
   onChange,
   maxDate,
+  hideDate = false,
 }: {
   value: DoneFieldsValue;
   onChange: (next: DoneFieldsValue) => void;
   /** Работа не позже сегодня. */
   maxDate?: string;
+  /** Правка денег у закрытого ремонта: дата работы — часть содержания, её здесь нет. */
+  hideDate?: boolean;
 }) {
   const { t } = useI18n();
   const set = <K extends keyof DoneFieldsValue>(k: K, v: DoneFieldsValue[K]) => onChange({ ...value, [k]: v });
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <label className={labelCls}>
-          {t("repairWorkDate")}
-          <input
-            type="date"
-            value={value.occurredOn}
-            max={maxDate}
-            onChange={(e) => set("occurredOn", e.target.value)}
-            className={fieldCls}
-            required
-          />
-        </label>
+      <div className={hideDate ? "" : "grid grid-cols-2 gap-3"}>
+        {!hideDate && (
+          <label className={labelCls}>
+            {t("repairWorkDate")}
+            <input
+              type="date"
+              value={value.occurredOn}
+              max={maxDate}
+              onChange={(e) => set("occurredOn", e.target.value)}
+              className={fieldCls}
+              required
+            />
+          </label>
+        )}
         <label className={labelCls}>
           {t("repairLabor")}
           <input
@@ -135,7 +140,7 @@ export function ResetChecklist({
   onToggle,
 }: {
   choices: ResetChoiceRow[];
-  state: "ok" | "no_plan" | "no_fit";
+  state: PlanState;
   counter: boolean;
   onCounter: (v: boolean) => void;
   selected: ReadonlySet<string>;
@@ -196,6 +201,12 @@ export function ResetChecklist({
       )}
       {state === "no_fit" && (
         <p className="rounded-xl bg-muted/60 p-3 text-sm text-muted-foreground">{t("repairResetNoFit")}</p>
+      )}
+      {state === "no_vehicle" && (
+        <p className="rounded-xl bg-muted/60 p-3 text-sm text-muted-foreground">{t("repairResetPickVehicle")}</p>
+      )}
+      {state === "no_model" && (
+        <p className="rounded-xl bg-muted/60 p-3 text-sm text-muted-foreground">{t("repairResetNoModel")}</p>
       )}
     </fieldset>
   );

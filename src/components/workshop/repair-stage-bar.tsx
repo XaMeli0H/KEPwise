@@ -14,7 +14,7 @@ import { deleteRepair, restoreRepair, setRepairStage, type NotRevertedPoint } fr
 import { REPAIR_STAGE_KEY as STAGE_KEY, notRevertedKey } from "@/lib/workshop/labels";
 import { stashNotReverted } from "@/lib/workshop/not-reverted-flash";
 import { nextStage, prevStage, type RepairActions, type RepairKind, type RepairStage } from "@/lib/workshop/repair-stage";
-import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import type { ResetChoiceRow, PlanState } from "@/lib/workshop/repair-ui";
 import type { RepairCause } from "@/types/database";
 import { RepairCancelDialog } from "./repair-cancel-dialog";
 import { RepairCompleteForm, type CompleteInitial } from "./repair-complete-form";
@@ -29,7 +29,9 @@ export type CompleteFormProps = {
   orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];
-  planState: "ok" | "no_plan" | "no_fit";
+  planState: PlanState;
+  /** Повторное завершение: пункты прошлого круга, чья точка с тех пор новее этого ремонта. */
+  staleTitles?: string[];
 };
 
 export function RepairStageBar({
@@ -58,7 +60,7 @@ export function RepairStageBar({
   const [pending, start] = useGuardedSubmit();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"complete" | "edit" | "editNew" | "cancel" | null>(null);
+  const [panel, setPanel] = useState<"complete" | "edit" | "money" | "editNew" | "cancel" | null>(null);
   const [notReverted, setNotReverted] = useState<NotRevertedPoint[]>([]);
 
   const next = nextStage(status);
@@ -129,7 +131,14 @@ export function RepairStageBar({
     "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium text-danger transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
 
   const hasButtons =
-    actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew;
+    actions.advance ||
+    actions.stepBack ||
+    actions.cancel ||
+    actions.restore ||
+    actions.delete ||
+    actions.editDone ||
+    actions.editMoney ||
+    canEditNew;
 
   return (
     <div className="space-y-3">
@@ -216,10 +225,14 @@ export function RepairStageBar({
           onClose={() => setPanel(null)}
         />
       )}
+      {panel === "money" && (
+        <RepairCompleteForm repairId={repairId} mode="money" kind={kind} {...complete} onClose={() => setPanel(null)} />
+      )}
       {panel === "edit" && (
         <RepairCompleteForm
           repairId={repairId}
           mode="edit"
+          description={basics.description}
           kind={kind}
           {...complete}
           onClose={() => setPanel(null)}
@@ -243,7 +256,7 @@ export function RepairStageBar({
         </p>
       )}
 
-      {hasButtons && panel !== "complete" && panel !== "edit" && panel !== "editNew" && (
+      {hasButtons && panel !== "complete" && panel !== "edit" && panel !== "money" && panel !== "editNew" && (
         <div className="space-y-2">
           {actions.advance && next && (
             <button type="button" onClick={forward} disabled={pending} aria-busy={pending || undefined} className={btnPrimary}>
@@ -254,6 +267,11 @@ export function RepairStageBar({
           {actions.editDone && (
             <button type="button" onClick={() => setPanel("edit")} disabled={pending} className={btnSecondary}>
               {t("repairEditDone")}
+            </button>
+          )}
+          {actions.editMoney && (
+            <button type="button" onClick={() => setPanel("money")} disabled={pending} className={btnSecondary}>
+              {t("repairEditMoney")}
             </button>
           )}
           {canEditNew && (

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T21:38:40.917Z",
+  "generatedAt": "2026-10-11T22:11:21.514Z",
   "routes": [
     {
       "route": "/cards",
@@ -1157,6 +1157,7 @@
         "recorded"
       ],
       "modules": [
+        "fleet",
         "maintenance"
       ],
       "redirects": true

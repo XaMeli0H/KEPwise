@@ -104,7 +104,9 @@ export function StockSections({
                   </span>
                 </>
               );
-              return canEdit ? (
+              // Архивная позиция — в карточку: там «Вернуть из архива», а шторка прихода и
+              // списания предложила бы действие, которое закончится отказом.
+              return canEdit && !item.archived_at ? (
                 <button key={item.id} type="button" onClick={() => setOpenItem(item)} className={rowCls}>
                   {body}
                 </button>

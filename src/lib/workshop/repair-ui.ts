@@ -102,15 +102,20 @@ export function dueDescriptor(row: Pick<ResetChoiceRow, "state" | "kmLeft" | "da
  * но машине не подходит (у машины нет года, а пункт с диапазоном годов). Пункты есть — "ok".
  * `itemAppliesTo` и `itemFitsVehicle` по годам расходятся намеренно.
  */
+export type PlanState = "ok" | "no_plan" | "no_fit" | "no_vehicle" | "no_model";
+
 export function planState(
   items: ServicePlanItem[],
   vehicle: VehicleLite | null,
   choicesCount: number,
-): "ok" | "no_plan" | "no_fit" {
+): PlanState {
   if (choicesCount > 0) return "ok";
-  if (!vehicle) return "no_plan";
+  // Машина ещё не выбрана — регламент у фирмы может быть; сказать «не заведён» было бы неправдой.
+  if (!vehicle) return "no_vehicle";
   const mk = planKey(vehicle.make);
   const md = planKey(vehicle.model);
+  // Без марки и модели пункт для машины не завести: вкладка «Регламент» строит пары из них.
+  if (!mk || !md) return "no_model";
   const any = items.some((i) => !i.archived_at && i.make_key === mk && i.model_key === md);
   return any ? "no_fit" : "no_plan";
 }

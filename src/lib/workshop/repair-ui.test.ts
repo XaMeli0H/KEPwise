@@ -111,3 +111,15 @@ describe("partsByCategory", () => {
     expect(groups[1].rows.map((r) => r.id)).toEqual(["b", "d"]);
   });
 });
+
+describe("planState: почему список регламента пуст", () => {
+  it("машина не выбрана — «выбери машину», а не «регламент не заведён»", () => {
+    expect(planState([], null, 0)).toBe("no_vehicle");
+  });
+  it("у машины нет марки или модели — «укажи марку и модель»", () => {
+    expect(planState([], { ...vehicle, make: "", model: "" }, 0)).toBe("no_model");
+  });
+  it("марка и модель есть, пунктов для них нет — регламент не заведён", () => {
+    expect(planState([], vehicle, 0)).toBe("no_plan");
+  });
+});

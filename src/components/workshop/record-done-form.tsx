@@ -24,7 +24,7 @@ import { resetChoices } from "@/lib/workshop/reset-plan";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { WORKSHOP_ITEM_UNITS, type ServicePlanItem, type VehicleServicePoint, type WorkshopItemUnit } from "@/types/database";
 import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
-import { VehiclePicker, type RepairFormVehicle } from "./repair-new-form";
+import { NoVehicles, VehiclePicker, odometerHint, type RepairFormVehicle } from "./repair-new-form";
 
 type StockRow = { key: number; itemId: string; quantity: string };
 type OneOffRow = {
@@ -64,7 +64,7 @@ export function RecordDoneForm({
   const [pending, start] = useGuardedSubmit();
   const initial = vehicles.find((v) => v.vehicleId === vehicleId) ?? (vehicles.length === 1 ? vehicles[0] : undefined);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
-  const [odometer, setOdometer] = useState(initial ? String(initial.currentOdometer) : "");
+  const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
   const [description, setDescription] = useState("");
   const [fields, setFields] = useState<DoneFieldsValue>(() => ({
     occurredOn: orgToday,
@@ -96,7 +96,7 @@ export function RecordDoneForm({
     setPicked(new Set());
     setStockRows([]);
     const v = vehicles.find((x) => x.vehicleId === id);
-    if (v) setOdometer(String(v.currentOdometer));
+    if (v) setOdometer(odometerHint(v.currentOdometer));
   };
 
   const toggle = (id: string) =>
@@ -196,6 +196,8 @@ export function RecordDoneForm({
 
   const unitLabel = (i: StockPartOption) => t(WS_UNIT_KEY[i.unit]);
   const num = (n: number) => formatQty(n, locale);
+
+  if (vehicles.length === 0) return <NoVehicles onCancel={onCancel} />;
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">

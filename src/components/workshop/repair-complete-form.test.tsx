@@ -113,6 +113,7 @@ describe("RepairCompleteForm", () => {
           orgToday="2026-10-11"
           repairId="r1"
           mode="edit"
+          description="Ölwechsel"
           odometer={5}
           initial={{ occurredOn: "2026-10-01", resetItemIds: [belt.itemId] }}
           choices={[belt]}
@@ -127,7 +128,57 @@ describe("RepairCompleteForm", () => {
     const arg = updateRepair.mock.calls[0][0] as { resetItemIds: string[]; occurredOn: string };
     expect(arg.resetItemIds).toEqual([belt.itemId]);
     expect(arg.occurredOn).toBe("2026-10-01");
+    expect((arg as unknown as { description: string }).description).toBe("Ölwechsel");
     expect(setRepairStage).not.toHaveBeenCalled();
+  });
+
+  it("правка денег у закрытого ремонта: только стоимость, сервис, счёт и гарантия — ни даты, ни галочек", async () => {
+    updateRepair.mockClear();
+    render(
+      wrap(
+        <RepairCompleteForm
+          orgToday="2026-10-11"
+          repairId="r1"
+          mode="money"
+          odometer={5}
+          initial={{ occurredOn: "2026-09-01", laborCost: "120", resetItemIds: [belt.itemId] }}
+          choices={[belt]}
+          planState="ok"
+          onClose={() => {}}
+        />,
+      ),
+    );
+    // Дата работы, итоговый пробег и список регламента — содержание работы: их здесь нет.
+    expect(screen.queryByLabelText(ru.repairWorkDate)).toBeNull();
+    expect(screen.queryByLabelText(ru.repairFinishedOdometer)).toBeNull();
+    expect(screen.queryByText(belt.title)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(updateRepair).toHaveBeenCalled());
+    const arg = updateRepair.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.keys(arg).sort()).toEqual(
+      ["id", "invoiceNumber", "isExternal", "laborCost", "serviceName", "underWarranty", "workWarrantyUntil"].sort(),
+    );
+    expect(arg.laborCost).toBe(120);
+  });
+
+  it("повторное завершение: неизвестный пробег — пустое поле, устаревшие пункты названы и не отмечены", () => {
+    render(
+      wrap(
+        <RepairCompleteForm
+          orgToday="2026-10-11"
+          repairId="r1"
+          mode="complete"
+          odometer={0}
+          initial={{ occurredOn: "2026-09-01", resetItemIds: [] }}
+          staleTitles={["Ölwechsel"]}
+          choices={[belt]}
+          planState="ok"
+          onClose={() => {}}
+        />,
+      ),
+    );
+    expect(screen.getByLabelText(new RegExp(ru.repairFinishedOdometer))).toHaveValue(null);
+    expect(screen.getByText(/Ölwechsel/)).toBeInTheDocument();
   });
 
   it("отказ сервера показан переводом, форма остаётся открытой", async () => {

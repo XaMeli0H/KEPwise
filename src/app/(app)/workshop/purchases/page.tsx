@@ -153,7 +153,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
       {purchases.length === 0 ? (
         <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm text-muted-foreground">{t(locale, "wsPurchasesEmpty")}</p>
-          <p className="text-xs text-muted-foreground">{t(locale, "wsPurchasesEmptyHint")}</p>
+          {canEdit && <p className="text-xs text-muted-foreground">{t(locale, "wsPurchasesEmptyHint")}</p>}
         </div>
       ) : (
         <>

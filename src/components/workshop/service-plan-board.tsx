@@ -97,6 +97,7 @@ export function ServicePlanBoard({
   today,
   locale,
   canEdit,
+  canOpenFleet = false,
 }: {
   items: ServicePlanItem[];
   vehicles: Vehicle[];
@@ -106,6 +107,8 @@ export function ServicePlanBoard({
   locale: string;
   /** Право записи на мастерскую. Без него — только просмотр. */
   canEdit: boolean;
+  /** Человеку открыт «Автопарк»: пустой список марок может вести туда ссылкой. */
+  canOpenFleet?: boolean;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -144,6 +147,7 @@ export function ServicePlanBoard({
               today={today}
               onDone={() => { setEditingId(null); router.refresh(); }}
               onCancel={() => setEditingId(null)}
+              canOpenFleet={canOpenFleet}
             />
           );
         }
@@ -263,6 +267,7 @@ export function ServicePlanBoard({
             today={today}
             onDone={() => { setAdding(false); router.refresh(); }}
             onCancel={() => setAdding(false)}
+            canOpenFleet={canOpenFleet}
           />
         ) : (
           <button
@@ -436,6 +441,7 @@ function ItemForm({
   today,
   onDone,
   onCancel,
+  canOpenFleet,
 }: {
   /** Задан — правка пункта (тот же идентификатор, точки остаются). */
   initial?: ServicePlanItem;
@@ -444,6 +450,7 @@ function ItemForm({
   today: string;
   onDone: () => void;
   onCancel: () => void;
+  canOpenFleet: boolean;
 }) {
   const { t } = useI18n();
   const run = useRunAction();
@@ -551,13 +558,16 @@ function ItemForm({
           <button type="button" onClick={onCancel} className="flex-1 rounded-xl border border-border px-3 py-2 text-sm">
             {t("cancel")}
           </button>
-          {/* Ремонты и регламент теперь на одной странице Веркштата. */}
-          <Link
-            href="/workshop/repairs"
-            className="flex-1 rounded-full bg-accent px-3 py-2 text-center text-sm font-medium text-accent-foreground"
-          >
-            {t("fleet")}
-          </Link>
+          {/* Марки и модели задают в карточках машин. Мастеру без права на автопарк ссылку
+              не показываем: она увела бы его на главную, а не туда, куда зовёт подпись. */}
+          {canOpenFleet && (
+            <Link
+              href="/fleet"
+              className="flex-1 rounded-full bg-accent px-3 py-2 text-center text-sm font-medium text-accent-foreground"
+            >
+              {t("fleet")}
+            </Link>
+          )}
         </div>
       </div>
     );

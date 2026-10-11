@@ -70,7 +70,10 @@ describe("мастерская", () => {
     const hub = read("src/app/(app)/workshop/page.tsx");
     expect(hub).not.toMatch(/href="\/fleet"/);
     const board = read("src/components/workshop/service-plan-board.tsx");
-    expect(board).not.toMatch(/href="\/fleet"/);
+    // В автопарк доска регламента ведёт только того, кого туда пустят (/qa 11.10: кнопка
+    // «Автопарк» вела в список ремонтов — по кругу). Безусловной ссылки быть не должно.
+    expect(board.match(/href="\/fleet"/g) ?? []).toHaveLength(1);
+    expect(board).toMatch(/\{canOpenFleet && \(\s*<Link\s+href="\/fleet"/);
     expect(hub).toMatch(/href="\/workshop\/repairs"/);
     const repairs = read("src/app/(app)/workshop/repairs/page.tsx");
     expect(repairs).toMatch(/workshopPageRights\(/);

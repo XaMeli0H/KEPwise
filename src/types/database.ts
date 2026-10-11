@@ -707,6 +707,8 @@ export interface Repair {
   finished_odometer_before: number | null;
   /** vehicles.last_service_odometer до «Общего ТО» этого ремонта; null — счётчик не трогали. */
   counter_before: number | null;
+  /** Итоговый пробег прошлого завершения (248): подсказка форме повторного завершения после шага назад. */
+  last_finished_odometer: number | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;

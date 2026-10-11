@@ -132,11 +132,38 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
   // пунктами регламента, что были отмечены. Итоговый пробег и «Общее ТО» шаг назад
   // обнуляет в базе — их вносят заново, и форма об этом говорит.
   const reopened = stage === "in_progress" && detail.events.some((e) => e.to_stage === "done");
-  const revertedIds = [...new Set(detail.resets.filter((r) => r.reverted_at).map((r) => r.item_id))].filter((id) =>
-    choices.some((c) => c.itemId === id),
-  );
+  // Подставляем только пункты ПОСЛЕДНЕГО круга (строки сбросов, закрытые последним шагом
+  // назад), а не всю историю: пункт, снятый на прошлой правке, сам не возвращается.
+  const lastRevert = detail.resets.reduce((max, r) => (r.reverted_at && r.reverted_at > max ? r.reverted_at : max), "");
+  const lastRound = lastRevert
+    ? detail.resets.filter((r) => r.reverted_at && Math.abs(Date.parse(r.reverted_at) - Date.parse(lastRevert)) < 5000)
+    : [];
+  // Пункт, чью точку с тех пор сдвинул более поздний ремонт или ручная правка, НЕ подставляем:
+  // повторное завершение вернуло бы точку назад, поверх более свежей (шаг назад её и не
+  // откатывал — он об этом сообщил). Такие пункты названы в форме отдельной строкой.
+  const repairKm = repair.last_finished_odometer ?? repair.odometer ?? 0;
+  const isNewer = (itemId: string) => {
+    const pt = points.find((x) => x.item_id === itemId);
+    if (!pt) return false;
+    return (
+      (pt.last_done_on != null && pt.last_done_on > repair.occurred_on) ||
+      (pt.last_done_odometer != null && pt.last_done_odometer > repairKm)
+    );
+  };
+  const roundIds = [...new Set(lastRound.map((r) => r.item_id))].filter((id) => choices.some((c) => c.itemId === id));
+  const revertedIds = roundIds.filter((id) => !isNewer(id));
+  const staleTitles = roundIds
+    .filter(isNewer)
+    .map((id) => choices.find((c) => c.itemId === id)?.title ?? "")
+    .filter(Boolean);
   const complete = {
-    odometer: stage === "done" ? (repair.finished_odometer ?? repair.odometer ?? 0) : (repair.odometer ?? v?.currentOdometer ?? 0),
+    // После шага назад — прежний итоговый пробег (248 хранит его в last_finished_odometer):
+    // иначе в поле стоял бы пробег НАЧАЛА ремонта и молча становился итоговым.
+    odometer:
+      stage === "done"
+        ? (repair.finished_odometer ?? repair.odometer ?? 0)
+        : ((reopened ? repair.last_finished_odometer : null) ?? repair.odometer ?? v?.currentOdometer ?? 0),
+    staleTitles: reopened ? staleTitles : [],
     minOdometer: repair.odometer ?? undefined,
     orgToday: today,
     initial:

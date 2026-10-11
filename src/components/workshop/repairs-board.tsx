@@ -50,6 +50,8 @@ export function RepairsBoard({
   today,
   showLocation,
   expandClosed = false,
+  doneTotal,
+  doneMonths,
 }: {
   repairs: RepairListItem[];
   locale: Locale;
@@ -60,6 +62,10 @@ export function RepairsBoard({
   showLocation: boolean;
   /** Человек сам отобрал закрытые ремонты (этап, машина, «на гарантии») — месяцы раскрыты. */
   expandClosed?: boolean;
+  /** Всего завершённых (список может быть обрезан до последних 50). */
+  doneTotal?: number;
+  /** Настоящие итоги месяцев по завершённым: число и сумма — не по показанным строкам. */
+  doneMonths?: Record<string, { count: number; total: number }>;
 }) {
   const groups = STAGE_ORDER.map((stage) => ({
     stage,
@@ -126,24 +132,33 @@ export function RepairsBoard({
       {groups.map((g) => (
         <section key={g.stage} aria-labelledby={`repairs-${g.stage}`} className="space-y-2">
           <h2 id={`repairs-${g.stage}`} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {t(locale, STAGE_KEY[g.stage])} · {g.rows.length}
+            {t(locale, STAGE_KEY[g.stage])} · {g.stage === "done" && doneTotal != null ? doneTotal : g.rows.length}
           </h2>
           {g.stage === "done" || g.stage === "cancelled" ? (
             <div className="space-y-2">
-              {byMonth(g.rows).map((mo) => (
+              {byMonth(g.rows).map((mo) => {
+                const full = g.stage === "done" ? doneMonths?.[mo.month] : undefined;
+                const count = full?.count ?? mo.rows.length;
+                const total = full?.total ?? mo.rows.reduce((sum, r) => sum + r.total, 0);
+                return (
                 <details key={mo.month} open={expandClosed} className="group rounded-2xl bg-card/40">
                   <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-2xl bg-card px-4 text-sm font-medium shadow-sm [&::-webkit-details-marker]:hidden">
                     <span className="min-w-0 flex-1 truncate">{monthTitle(mo.month, locale)}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {mo.rows.length}
-                      {g.stage === "done" &&
-                        ` · ${formatNumber(mo.rows.reduce((sum, r) => sum + r.total, 0), locale, 2)} €`}
+                      {count}
+                      {g.stage === "done" && ` · ${formatNumber(total, locale, 2)} €`}
                     </span>
                     <span className="shrink-0 text-xs text-muted-foreground transition group-open:rotate-90">›</span>
                   </summary>
+                  {mo.rows.length < count && (
+                    <p className="mt-2 px-1 text-xs text-muted-foreground">
+                      {tFormat(locale, "repairMonthPartial", { n: mo.rows.length, m: count })}
+                    </p>
+                  )}
                   <ul className="mt-2 space-y-2">{mo.rows.map(row)}</ul>
                 </details>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <ul className="space-y-2">{g.rows.map(row)}</ul>

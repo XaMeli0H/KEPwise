@@ -1,6 +1,9 @@
 // Форма завершения ремонта (спек 3.4) и правки завершённого на месте.
-// Одна форма на два режима: «complete» переводит ремонт в «Завершён» (setRepairStage),
-// «edit» правит уже завершённый (updateRepair): стоимость, сервис, счёт, гарантию и галочки.
+// Одна форма на три режима:
+//   «complete» — переводит ремонт в «Завершён» (setRepairStage);
+//   «edit»     — правит записанную работу целиком (updateRepair): суть, дата, деньги, галочки;
+//   «money»    — правит у закрытого завершённого ремонта только деньги и бумаги (253):
+//                стоимость, сервис, № счёта, гарантию. Остальное — через шаг назад.
 "use client";
 
 import { useState } from "react";
@@ -12,7 +15,7 @@ import { formatNumber } from "@/lib/i18n/datetime";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import type { RepairKind } from "@/lib/workshop/repair-stage";
-import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import type { PlanState, ResetChoiceRow } from "@/lib/workshop/repair-ui";
 import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
 
 export type CompleteInitial = Partial<DoneFieldsValue> & {
@@ -32,9 +35,11 @@ export function RepairCompleteForm({
   planState,
   onClose,
   onNotReverted,
+  description = "",
+  staleTitles = [],
 }: {
   repairId: string;
-  mode: "complete" | "edit";
+  mode: "complete" | "edit" | "money";
   /** Вид записи: в режиме «edit» от него зависит, как исправить пробег (шаг назад или новая запись). */
   kind?: RepairKind;
   /** Итоговый пробег по умолчанию (из ремонта). Только в режиме «complete». */
@@ -45,10 +50,14 @@ export function RepairCompleteForm({
   orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];
-  planState: "ok" | "no_plan" | "no_fit";
+  planState: PlanState;
   onClose: () => void;
   /** Правка завершённого сняла галочки, а откат часть пунктов не вернул — показать список. */
   onNotReverted?: (list: NotRevertedPoint[]) => void;
+  /** Суть записанной работы — правится в режиме «edit». */
+  description?: string;
+  /** Пункты, которые прежнее завершение отмечало, но их точка с тех пор новее этого ремонта. */
+  staleTitles?: string[];
 }) {
   const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
@@ -63,7 +72,9 @@ export function RepairCompleteForm({
     underWarranty: initial?.underWarranty ?? false,
     workWarrantyUntil: initial?.workWarrantyUntil ?? "",
   }));
-  const [finishedOdometer, setFinishedOdometer] = useState(String(odometer));
+  // Пробег неизвестен (0) — поле пустое: ноль не показание, его вписывает человек.
+  const [finishedOdometer, setFinishedOdometer] = useState(odometer > 0 ? String(odometer) : "");
+  const [what, setWhat] = useState(description);
   const [counter, setCounter] = useState(initial?.resetCounter ?? false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initial?.resetItemIds ?? []));
 
@@ -83,7 +94,11 @@ export function RepairCompleteForm({
       return;
     }
     const km = Number(finishedOdometer);
-    if (mode === "complete" && (finishedOdometer === "" || !Number.isFinite(km) || km < 0)) {
+    if (mode === "edit" && !what.trim()) {
+      setError(tError("errFieldMissing"));
+      return;
+    }
+    if (mode === "complete" && (finishedOdometer === "" || !Number.isFinite(km) || km <= 0)) {
       setError(tError("odoBadReading"));
       return;
     }
@@ -92,14 +107,17 @@ export function RepairCompleteForm({
       return;
     }
     setError(null);
-    const patch = {
-      occurredOn: fields.occurredOn,
+    const money = {
       laborCost: Number(fields.laborCost) || 0,
       isExternal: fields.isExternal,
       serviceName: fields.isExternal ? fields.serviceName.trim() : "",
       invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",
       underWarranty: fields.underWarranty,
       workWarrantyUntil: fields.workWarrantyUntil || null,
+    };
+    const patch = {
+      ...money,
+      occurredOn: fields.occurredOn,
       resetCounter: counter,
       resetItemIds: [...selected],
     };
@@ -111,8 +129,11 @@ export function RepairCompleteForm({
             stage: "done",
             completion: { ...patch, finishedOdometer: Math.round(km) },
           });
+        } else if (mode === "money") {
+          // Только деньги и бумаги: другие ключи база у закрытого ремонта отвергнет.
+          await updateRepair({ id: repairId, ...money });
         } else {
-          const r = await updateRepair({ id: repairId, ...patch });
+          const r = await updateRepair({ id: repairId, ...patch, description: what.trim() });
           if (r.notReverted.length > 0) onNotReverted?.(r.notReverted);
         }
         router.refresh();
@@ -126,9 +147,16 @@ export function RepairCompleteForm({
   return (
     <form onSubmit={submit} className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
       <h2 className="text-base font-semibold">
-        {mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
+        {mode === "money" ? t("repairEditMoney") : mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
       </h2>
       {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
+      {mode === "money" && <p className="text-xs text-muted-foreground">{t("repairEditMoneyHint")}</p>}
+      {mode === "edit" && (
+        <label className={labelCls}>
+          {t("repairDescription")}
+          <input value={what} onChange={(e) => setWhat(e.target.value)} maxLength={2000} className={fieldCls} required />
+        </label>
+      )}
       {/* Повторное завершение после шага назад: прежние данные подставлены, кроме пробега и «Общего ТО». */}
       {mode === "complete" && initial && (
         <p className="rounded-xl border border-warning/45 bg-warning/10 p-3 text-xs">{t("repairReopenedHint")}</p>
@@ -139,7 +167,12 @@ export function RepairCompleteForm({
           {t(kind === "recorded" ? "repairEditRecordedOdoHint" : "repairEditDoneOdoHint")}
         </p>
       )}
-      <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
+      {mode === "complete" && staleTitles.length > 0 && (
+        <p className="rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
+          {tf("repairReopenedStale", { list: staleTitles.join(", ") })}
+        </p>
+      )}
+      <DoneFields value={fields} onChange={setFields} maxDate={orgToday} hideDate={mode === "money"} />
       {mode === "complete" && (
         <label className={labelCls}>
           {t("repairFinishedOdometer")}
@@ -156,14 +189,16 @@ export function RepairCompleteForm({
           <span className="block text-xs">{t("repairFinishedOdometerHint")}</span>
         </label>
       )}
-      <ResetChecklist
-        choices={choices}
-        state={planState}
-        counter={counter}
-        onCounter={setCounter}
-        selected={selected}
-        onToggle={toggle}
-      />
+      {mode !== "money" && (
+        <ResetChecklist
+          choices={choices}
+          state={planState}
+          counter={counter}
+          onCounter={setCounter}
+          selected={selected}
+          onToggle={toggle}
+        />
+      )}
       {error && <p className="text-sm text-danger">{error}</p>}
       <div className="flex gap-2">
         <button

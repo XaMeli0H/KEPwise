@@ -84,3 +84,41 @@ describe("закрытые ремонты по месяцам", () => {
     expect(monthTitle("2026-10", "de")).toBe("Oktober 2026");
   });
 });
+
+describe("итог месяца не зависит от обрезки списка", () => {
+  it("строка месяца берёт число и сумму из полных итогов и говорит, сколько показано", async () => {
+    const { RepairsBoard } = await import("./repairs-board");
+    const { render, screen } = await import("@testing-library/react");
+    const row = (id: string) =>
+      ({
+        id,
+        status: "done",
+        kind: "repair",
+        occurred_on: "2026-07-10",
+        description: `Ремонт ${id}`,
+        plateNumber: "B-KEP 1",
+        make: "Ford",
+        model: "Transit",
+        total: 150,
+        unknownPriceParts: 0,
+        under_warranty: false,
+        work_warranty_until: null,
+        locationLabel: "",
+        authorName: "",
+      }) as never;
+    render(
+      <RepairsBoard
+        repairs={[row("a"), row("b"), row("c")]}
+        locale="ru"
+        tz="Europe/Berlin"
+        today="2026-10-11"
+        showLocation={false}
+        doneTotal={62}
+        doneMonths={{ "2026-07": { count: 12, total: 5000 } }}
+      />,
+    );
+    expect(screen.getByText(/Завершён · 62/)).toBeInTheDocument();
+    expect(screen.getByText(/12 · 5.000,00 €|12 · 5 000,00 €/)).toBeInTheDocument();
+    expect(screen.getByText(/Показано 3 из 12/)).toBeInTheDocument();
+  });
+});

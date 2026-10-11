@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
@@ -16,9 +16,9 @@ export default async function VehicleHistoryPage({
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fleet")) redirect(homePath(session));
-  // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
-  // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
-  const showReportLinks = canEditModule(session, "fleet");
+  // Акт — чтение: маршруты актов передачи и ремонта пускают по праву просмотра, и фирма
+  // «только чтение» свои документы видит. Условие — то же, что в карточке машины.
+  const showReportLinks = hasModuleAccess(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
   const data = await getVehicleHistory(
     session.organization.id,

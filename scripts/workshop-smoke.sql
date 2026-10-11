@@ -42,19 +42,25 @@
 -- Сцена 248: машины V2…V10 (Nord, V6 — Süd; V10 — архивная без ремонтов), позиции «Motoröl» (приход 3 л по 9,90) и
 -- «Lampe H7» (приход без цены), пункт «Bremsen».
 -- Секции 249 перечислены у своего блока (переезд, передача, удаление, витрины ассистента).
--- Секции 253 (завершённый ремонт закрыт): done_is_closed_five_functions,
--- done_is_closed_step_back_reopens, done_is_closed_recorded_edits_in_place, schema_253.
--- Под 253 переведены и секции 248: done_resets_points_and_counter (правка завершённого —
--- отказ repair_done_closed, затем шаг назад → завершить заново), clean_input_codes (запчасти —
--- на записанной работе), no_reopen_on_archived_vehicle (завершённый на архивной машине не
--- правится вовсе).
+-- Секции 253 (завершённый ремонт закрыт, деньги и бумаги правятся на месте):
+-- done_is_closed_four_functions, done_is_closed_step_back_reopens, done_money_edits_in_place,
+-- done_money_forbidden_keys, done_money_rights, done_money_part_price, done_money_parts_closed,
+-- done_money_step_back_keeps_odometer, done_is_closed_recorded_edits_in_place, schema_253;
+-- done_money_archived_vehicle живёт в блоке архивной машины (248, рядом с
+-- no_reopen_on_archived_vehicle).
+-- Под 253 переведены и секции 248: done_resets_points_and_counter (правка содержания
+-- завершённого — отказ repair_done_closed, в том числе вперемешку со стоимостью; затем шаг
+-- назад → завершить заново), clean_input_codes (запчасти — на записанной работе),
+-- no_reopen_on_archived_vehicle (у завершённого на архивной машине правятся только деньги
+-- и бумаги: шага назад там нет).
 -- Секции 252 (закупки): purchase_shape_checks, purchase_reversal_must_match,
 -- purchase_reversal_needs_reason, purchase_reversal_foreign_denied,
 -- purchase_reversal_cancels_receipt, purchase_reversal_once,
 -- purchase_last_price_skips_reversed, purchase_adjustment_gives_price,
 -- purchase_ai_stock_last_price, schema_252.
 -- Сцена 253/252: машины Z1…Z3 (Nord), позиции «Zündkerze» и «Kabelbinder», позиции закупок
--- «Kauf …» заводит сам мастер M.
+-- «Kauf …» заводит сам мастер M. На Z1 два ремонта подряд: RC (закрытость и шаг назад) и
+-- RD (деньги на месте, цена запчасти, last_finished_odometer).
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -1046,11 +1052,12 @@ begin
     smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('V2')$q$) = '100600'
     and smoke.q($q$select counter_before::text from public.repairs where id = smoke.id('RA')$q$) = '90000');
 
-  -- 253: завершённый ремонт закрыт. Снять галочку, поправить стоимость или дату на месте
-  -- больше нельзя: отказ один на любой payload (он стоит раньше разбора ключей) и ничего
-  -- не сдвигает. Правка на месте осталась у записанной работы — секция
-  -- done_is_closed_recorded_edits_in_place.
-  perform smoke.expect('done_resets_points_and_counter: завершённый на месте не правится (галочки, стоимость)', 'repair_done_closed',
+  -- 253: завершённый ремонт закрыт. Снять галочку, поправить дату, суть или пробег на месте
+  -- нельзя; на месте правятся только деньги и бумаги (секции done_money_*). Хватает одного
+  -- ключа содержания, чтобы отказ получил весь payload — стоимость вперемешку с галочками не
+  -- проходит и ничего не сдвигает. Содержание на месте правится только у записанной работы —
+  -- секция done_is_closed_recorded_edits_in_place.
+  perform smoke.expect('done_resets_points_and_counter: стоимость вперемешку с галочками — завершённый закрыт целиком', 'repair_done_closed',
     format($q$select public.repair_update(smoke.id('RA'), %L::jsonb)$q$,
       jsonb_build_object('labor_cost', 200, 'reset_counter', false, 'reset_item_ids', jsonb_build_array(smoke.id('SP1')))));
   perform smoke.expect('done_resets_points_and_counter: дата работы и суть — тот же отказ', 'repair_done_closed',
@@ -1797,7 +1804,9 @@ reset role;
 update public.vehicles set is_archived = true, archived_at = now(), status = 'out_of_service' where id = smoke.id('V4');
 set local role authenticated;
 do $$
-declare v_events text;
+declare
+  v_events text;
+  v_money jsonb;
 begin
   perform smoke.as_user('M');
   perform smoke.expect('archived_vehicle: новый ремонт на архивной машине', 'repair_vehicle_archived',
@@ -1829,17 +1838,34 @@ begin
   perform smoke.ok('no_reopen_on_archived_vehicle: отказы ничего не сдвинули',
     smoke.q($q$select string_agg(status::text, ',' order by description) from public.repairs where vehicle_id = smoke.id('V4')$q$)
       = 'cancelled,in_progress,done');
-  -- Закрывать можно: ремонт «в работе» отменяется (и завершается — RV выше). А завершённый
-  -- на архивной машине с 253 не правится вовсе: на месте он закрыт, шага назад у него нет
-  -- (отказ выше). Это названная цена решения 253, а не недосмотр.
+  -- Закрывать можно: ремонт «в работе» отменяется (и завершается — RV выше). У завершённого
+  -- на архивной машине шага назад нет (отказ выше), поэтому с 253 у него правятся только
+  -- деньги и бумаги — на месте; содержание и запчасти закрыты. Это названная цена решения
+  -- 253, а не недосмотр.
   perform public.repair_cancel(smoke.id('RV3'), 'Fahrzeug verkauft');
-  perform smoke.expect('no_reopen_on_archived_vehicle: завершённый ремонт архивной машины на месте не правится', 'repair_done_closed',
-    $q$select public.repair_update(smoke.id('RV'), '{"labor_cost": 80, "invoice_number": "RE-9"}')$q$);
+  perform smoke.expect('no_reopen_on_archived_vehicle: содержание завершённого ремонта архивной машины на месте не правится', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RV'), '{"description": "WS Smoke nachgetragen"}')$q$);
+  perform smoke.expect('no_reopen_on_archived_vehicle: деньги вперемешку с комментарием — тот же отказ', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RV'), '{"labor_cost": 80, "comment": "Nachtrag"}')$q$);
   perform smoke.expect('no_reopen_on_archived_vehicle: и запчасть в него не добавить', 'repair_done_closed',
     $q$select public.repair_add_one_off_part(smoke.id('RV'), 'WS Smoke Nachtrag', 1, 'pcs', 5, '')$q$);
-  perform smoke.ok('no_reopen_on_archived_vehicle: ремонт «в работе» отменён, завершённый остался как был; статус машины и события статуса не тронуты',
+  perform smoke.ok('no_reopen_on_archived_vehicle: отказы у завершённого ничего не оставили — стоимость, счёт и журнал прежние',
+    smoke.q($q$select (status = 'done' and labor_cost = 0 and invoice_number = '' and comment = '')::text
+                 from public.repairs where id = smoke.id('RV')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RV') and reason = 'edited'$q$) = '0');
+  -- done_money_archived_vehicle: правка денег — единственный путь, и он открыт.
+  v_money := public.repair_update(smoke.id('RV'), '{"labor_cost": 80, "invoice_number": "RE-9"}');
+  perform smoke.ok('done_money_archived_vehicle: стоимость и № счёта завершённого ремонта архивной машины правятся на месте, в журнале — done → done «edited»',
+    v_money = '{"not_reverted": []}'::jsonb
+    and smoke.q($q$select (status = 'done' and labor_cost = 80 and invoice_number = 'RE-9')::text
+                     from public.repairs where id = smoke.id('RV')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RV') and from_stage = 'done' and to_stage = 'done'
+                      and reason = 'edited' and actor_id = smoke.id('M')$q$) = '1');
+  perform smoke.ok('no_reopen_on_archived_vehicle: ремонт «в работе» отменён, завершённый остался завершённым и без запчастей; статус машины и события статуса не тронуты',
     smoke.q($q$select status::text from public.repairs where id = smoke.id('RV3')$q$) = 'cancelled'
-    and smoke.q($q$select (status = 'done' and labor_cost = 0 and invoice_number = '')::text from public.repairs where id = smoke.id('RV')$q$) = 'true'
+    and smoke.q($q$select status::text from public.repairs where id = smoke.id('RV')$q$) = 'done'
     and smoke.q($q$select count(*)::text from public.repair_parts where repair_id = smoke.id('RV')$q$) = '0'
     and smoke.vstatus('V4') = 'out_of_service'
     and smoke.q($q$select is_archived::text from public.vehicles where id = smoke.id('V4')$q$) = 'true'
@@ -2942,12 +2968,15 @@ end $$;
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══ 253. Завершённый ремонт закрыт ═════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- Секции: done_is_closed_five_functions, done_is_closed_step_back_reopens,
+-- Секции: done_is_closed_four_functions, done_is_closed_step_back_reopens,
+-- done_money_edits_in_place, done_money_forbidden_keys, done_money_rights,
+-- done_money_part_price, done_money_parts_closed, done_money_step_back_keeps_odometer,
 -- done_is_closed_recorded_edits_in_place, schema_253.
 -- Сцена 253: Z1 и Z2 — Sprinter в Nord (у Z2 точка «Bremsen» стоит руками на 40 000);
 -- позиции «Zündkerze» (приход 3 шт. по 5,00) и «Kabelbinder» (приход без цены).
--- Правка завершённого на месте в секциях 248 переведена сюда же: у ремонта — на путь
--- «шаг назад → правка → завершить», у записанной работы — осталась как была.
+-- Правка завершённого на месте в секциях 248 переведена сюда же: содержание ремонта — на
+-- путь «шаг назад → правка → завершить», деньги и бумаги ремонта — на месте (done_money_*),
+-- у записанной работы всё осталось как было.
 select smoke.put('Z1',  'a2530000-0000-4000-8000-000000000001'),
        smoke.put('Z2',  'a2530000-0000-4000-8000-000000000002'),
        smoke.put('IC',  'a2530000-0000-4000-8000-000000000011'),
@@ -2973,9 +3002,11 @@ end $$;
 
 set local role authenticated;
 
--- ═══ 253. done_is_closed_five_functions ═════════════════════════════════════
--- «Завершён» — закрытая стадия: все пять функций правки отказывают ремонту вида repair
--- одним кодом, и отказ ничего не оставляет.
+-- ═══ 253. done_is_closed_four_functions ═════════════════════════════════════
+-- «Завершён» — закрытая стадия: правка содержания и три функции запчастей отказывают
+-- ремонту вида repair одним кодом, и отказ ничего не оставляет. Пятая функция —
+-- repair_set_part_price — у завершённого работает (done_money_part_price), как и правка
+-- денег и бумаг (done_money_edits_in_place).
 do $$
 declare t text;
 begin
@@ -2986,7 +3017,7 @@ begin
   perform smoke.run('PC2', $q$select public.repair_add_stock_part(smoke.id('RC'), smoke.id('IN'), 1)$q$);
   perform smoke.run('PC3', $q$select public.repair_add_one_off_part(smoke.id('RC'), 'WS Smoke Stecker', 1, 'pcs', 3, 'Baumarkt')$q$);
   perform public.repair_set_stage(smoke.id('RC'), 'done', '{"labor_cost": 100, "invoice_number": "RE-253"}');
-  perform smoke.ok('done_is_closed_five_functions: сцена — ремонт вида repair завершён: три живые запчасти, цена «Kabelbinder» неизвестна',
+  perform smoke.ok('done_is_closed_four_functions: сцена — ремонт вида repair завершён: три живые запчасти, цена «Kabelbinder» неизвестна',
     smoke.q($q$select (status = 'done' and kind = 'repair' and labor_cost = 100)::text from public.repairs where id = smoke.id('RC')$q$) = 'true'
     and smoke.q($q$select count(*)::text from public.repair_parts where repair_id = smoke.id('RC') and removed_at is null$q$) = '3'
     and smoke.q($q$select (not price_known)::text from public.repair_parts where id = smoke.id('PC2')$q$) = 'true'
@@ -2996,23 +3027,28 @@ begin
     $q$select public.repair_update(smoke.id('RC'), '{"labor_cost": 150, "invoice_number": "RE-254", "comment": "Nachtrag"}')$q$,
     $q$select public.repair_add_stock_part(smoke.id('RC'), smoke.id('IC'), 1)$q$,
     $q$select public.repair_add_one_off_part(smoke.id('RC'), 'WS Smoke Nachkauf', 1, 'pcs', 2, '')$q$,
-    $q$select public.repair_remove_part(smoke.id('PC1'))$q$,
-    $q$select public.repair_set_part_price(smoke.id('PC2'), 4)$q$
+    $q$select public.repair_remove_part(smoke.id('PC1'))$q$
   ] loop
-    perform smoke.expect('done_is_closed_five_functions: завершённый ремонт: ' || substring(t from 'public\.(\w+)'), 'repair_done_closed', t);
+    perform smoke.expect('done_is_closed_four_functions: завершённый ремонт: ' || substring(t from 'public\.(\w+)'), 'repair_done_closed', t);
   end loop;
   -- «Закрыт» стоит раньше разбора ввода: плохой ввод не превращает отказ в «исправьте поле».
-  perform smoke.expect('done_is_closed_five_functions: пустой payload правки — тоже «закрыт»', 'repair_done_closed',
-    $q$select public.repair_update(smoke.id('RC'), '{}')$q$);
-  perform smoke.expect('done_is_closed_five_functions: количество ноль — «закрыт», а не «плохой ввод»', 'repair_done_closed',
+  perform smoke.expect('done_is_closed_four_functions: неизвестный ключ правки — «закрыт», а не «плохой ввод»', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RC'), '{"labour": 1}')$q$);
+  perform smoke.expect('done_is_closed_four_functions: количество ноль — «закрыт», а не «плохой ввод»', 'repair_done_closed',
     $q$select public.repair_add_stock_part(smoke.id('RC'), smoke.id('IC'), 0)$q$);
-  perform smoke.expect('done_is_closed_five_functions: позиция чужой фирмы — «закрыт», а не «чужая фирма»', 'repair_done_closed',
+  perform smoke.expect('done_is_closed_four_functions: позиция чужой фирмы — «закрыт», а не «чужая фирма»', 'repair_done_closed',
     $q$select public.repair_add_stock_part(smoke.id('RC'), smoke.id('IX'), 1)$q$);
-  perform smoke.expect('done_is_closed_five_functions: разовая без названия — «закрыт»', 'repair_done_closed',
+  perform smoke.expect('done_is_closed_four_functions: разовая без названия — «закрыт»', 'repair_done_closed',
     $q$select public.repair_add_one_off_part(smoke.id('RC'), ' ', 1, 'pcs', 1, '')$q$);
-  perform smoke.expect('done_is_closed_five_functions: цена без значения — «закрыт»', 'repair_done_closed',
+  -- Цена запчасти у завершённого вносится (253, «вариант А»), поэтому пустая цена — это уже
+  -- обычный отказ ввода, а не «закрыт».
+  perform smoke.expect('done_is_closed_four_functions: цена без значения — «плохой ввод», функция цены завершённому не отказывает', 'repair_invalid_payload',
     $q$select public.repair_set_part_price(smoke.id('PC2'), null)$q$);
-  perform smoke.ok('done_is_closed_five_functions: отказы ничего не оставили — поля, запчасти, склад и журнал этапов прежние',
+  -- Пустой payload запрещённых ключей не несёт: вызов проходит и ничего не меняет — в том
+  -- числе не пишет строку «edited» (проверка ниже: в журнале по-прежнему три строки).
+  perform smoke.ok('done_is_closed_four_functions: пустой payload правки проходит вхолостую',
+    public.repair_update(smoke.id('RC'), '{}') = '{"not_reverted": []}'::jsonb);
+  perform smoke.ok('done_is_closed_four_functions: отказы ничего не оставили — поля, запчасти, склад и журнал этапов прежние',
     smoke.q($q$select (status = 'done' and labor_cost = 100 and invoice_number = 'RE-253' and comment = '')::text
                  from public.repairs where id = smoke.id('RC')$q$) = 'true'
     and smoke.q($q$select (count(*) = 3 and count(*) filter (where removed_at is null) = 3)::text
@@ -3023,10 +3059,10 @@ begin
 
   -- Кто ремонта не ведёт, о закрытости не узнаёт: отказ доступа стоит раньше.
   perform smoke.as_user('X');
-  perform smoke.expect('done_is_closed_five_functions: X (чужая фирма) получает «нет доступа», не «закрыт»', 'repair_no_access',
+  perform smoke.expect('done_is_closed_four_functions: X (чужая фирма) получает «нет доступа», не «закрыт»', 'repair_no_access',
     $q$select public.repair_update(smoke.id('RC'), '{"labor_cost": 1}')$q$);
   perform smoke.as_user('F');
-  perform smoke.expect('done_is_closed_five_functions: F (только «Автопарк») — тоже «нет доступа»', 'repair_no_access',
+  perform smoke.expect('done_is_closed_four_functions: F (только «Автопарк») — тоже «нет доступа»', 'repair_no_access',
     $q$select public.repair_remove_part(smoke.id('PC1'))$q$);
 end $$;
 
@@ -3076,6 +3112,229 @@ begin
                 where repair_id = smoke.id('RC') and (reason = 'edited' or (from_stage = 'done' and to_stage = 'done'))$q$) = '0');
   perform smoke.expect('done_is_closed_step_back_reopens: после повторного завершения ремонт снова закрыт', 'repair_done_closed',
     $q$select public.repair_remove_part(smoke.id('PC4'))$q$);
+end $$;
+
+-- ═══ 253. done_money_* ══════════════════════════════════════════════════════
+-- Решение владельца («вариант А»): завершённый ремонт закрыт, но деньги и бумаги правятся на
+-- месте — счёт приходит позже работы, а шаг назад ради номера счёта аннулировал бы точку
+-- пробега и откатывал пункты регламента. Сцена: второй ремонт на Z1 (RD) с галочкой
+-- «Ölwechsel», «Общим ТО», итоговым пробегом выше текущего (значит, своя точка пробега) и
+-- двумя запчастями — «Zündkerze» с ценой и «Kabelbinder» без цены.
+do $$
+declare
+  v jsonb;
+  v_entry text;
+  v_entries text;
+  v_edited text;
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('RD', $q$select public.repair_create(smoke.id('Z1'), 45300, 'WS Smoke Rechnung später', 'breakdown')$q$);
+  perform public.repair_set_stage(smoke.id('RD'), 'in_progress', '{}');
+  perform smoke.run('PD1', $q$select public.repair_add_stock_part(smoke.id('RD'), smoke.id('IC'), 1)$q$);
+  perform smoke.run('PD2', $q$select public.repair_add_stock_part(smoke.id('RD'), smoke.id('IN'), 1)$q$);
+  perform public.repair_set_stage(smoke.id('RD'), 'done',
+    jsonb_build_object('occurred_on', current_date - 1, 'finished_odometer', 45400, 'labor_cost', 80,
+                       'reset_counter', true, 'reset_item_ids', jsonb_build_array(smoke.id('SP1'))));
+  v_entry := smoke.q($q$select finished_odometer_entry_id::text from public.repairs where id = smoke.id('RD')$q$);
+  v_entries := smoke.q($q$select count(*)::text || '/' || count(*) filter (where voided_at is null)::text
+                            from public.vehicle_odometer_entries where vehicle_id = smoke.id('Z1')$q$);
+  perform smoke.ok('done_money_edits_in_place: сцена — ремонт вида repair завершён: точка «Ölwechsel» и счётчик ТО от него, своя точка пробега 45 400, цена «Kabelbinder» неизвестна',
+    smoke.q($q$select (status = 'done' and kind = 'repair' and labor_cost = 80 and invoice_number = ''
+                      and finished_odometer = 45400 and last_finished_odometer is null
+                      and counter_before = 30000 and occurred_on = current_date - 1)::text
+                 from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and v_entry is not null and smoke.odo('Z1') = 45400
+    and smoke.q($q$select (last_done_odometer = 45400 and last_done_on = current_date - 1 and set_by_repair_id = smoke.id('RD'))::text
+                     from public.vehicle_service_points
+                    where vehicle_id = smoke.id('Z1') and item_id = smoke.id('SP1')$q$) = 'true'
+    and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('Z1')$q$) = '45400'
+    and smoke.q($q$select (unit_price = 0 and not price_known)::text from public.repair_parts where id = smoke.id('PD2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events where repair_id = smoke.id('RD')$q$) = '3');
+
+  -- ── done_money_edits_in_place ──
+  v := public.repair_update(smoke.id('RD'), '{"labor_cost": 95.5, "invoice_number": "RE-777"}');
+  perform smoke.ok('done_money_edits_in_place: стоимость и № счёта записаны, ремонт остался завершённым',
+    v = '{"not_reverted": []}'::jsonb
+    and smoke.q($q$select (status = 'done' and labor_cost = 95.5 and invoice_number = 'RE-777' and finished_at is not null)::text
+                     from public.repairs where id = smoke.id('RD')$q$) = 'true');
+  perform smoke.ok('done_money_edits_in_place: в журнале этапов — одна строка done → done «edited» от M',
+    smoke.q($q$select count(*)::text from public.repair_stage_events
+                where repair_id = smoke.id('RD') and from_stage = 'done' and to_stage = 'done'
+                  and reason = 'edited' and actor_id = smoke.id('M')$q$) = '1'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events where repair_id = smoke.id('RD')$q$) = '4');
+  perform smoke.ok('done_money_edits_in_place: пункт регламента, «Общее ТО» и снимки не тронуты',
+    smoke.q($q$select (last_done_odometer = 45400 and last_done_on = current_date - 1 and set_by_repair_id = smoke.id('RD'))::text
+                 from public.vehicle_service_points
+                where vehicle_id = smoke.id('Z1') and item_id = smoke.id('SP1')$q$) = 'true'
+    and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('Z1')$q$) = '45400'
+    and smoke.q($q$select (count(*) = 1 and count(*) filter (where reverted_at is null) = 1)::text
+                     from public.repair_service_resets where repair_id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select (counter_before = 30000)::text from public.repairs where id = smoke.id('RD')$q$) = 'true');
+  perform smoke.ok('done_money_edits_in_place: точка пробега, итоговый пробег, дата работы и суть не тронуты',
+    smoke.q($q$select finished_odometer_entry_id::text from public.repairs where id = smoke.id('RD')$q$) = v_entry
+    and smoke.q($q$select (e.voided_at is null and e.odometer = 45400)::text from public.repairs r
+                     join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
+                    where r.id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select count(*)::text || '/' || count(*) filter (where voided_at is null)::text
+                     from public.vehicle_odometer_entries where vehicle_id = smoke.id('Z1')$q$) = v_entries
+    and smoke.odo('Z1') = 45400 and smoke.vstatus('Z1') = 'at_base'
+    and smoke.q($q$select (occurred_on = current_date - 1 and description = 'WS Smoke Rechnung später'
+                          and odometer = 45300 and finished_odometer = 45400 and last_finished_odometer is null
+                          and comment = '')::text
+                     from public.repairs where id = smoke.id('RD')$q$) = 'true');
+  -- Остальные четыре ключа «денег и бумаг» — тем же путём.
+  perform public.repair_update(smoke.id('RD'), format(
+    '{"is_external": true, "service_name": "WS Smoke Werkstatt GmbH", "under_warranty": true, "work_warranty_until": "%s"}',
+    current_date + 365)::jsonb);
+  perform smoke.ok('done_money_edits_in_place: внешний сервис, «по гарантии» и гарантия на работу тоже правятся на месте; стоимость и счёт от этого не сбросились, в журнале вторая «edited»',
+    smoke.q($q$select (is_external and service_name = 'WS Smoke Werkstatt GmbH' and under_warranty
+                      and work_warranty_until = current_date + 365
+                      and labor_cost = 95.5 and invoice_number = 'RE-777' and status = 'done')::text
+                 from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and from_stage = 'done' and to_stage = 'done' and reason = 'edited'$q$) = '2');
+  perform smoke.expect('done_money_edits_in_place: стоимость не числом — обычный отказ ввода', 'repair_invalid_payload',
+    $q$select public.repair_update(smoke.id('RD'), '{"labor_cost": "viel"}')$q$);
+
+  -- ── done_money_forbidden_keys ──
+  -- Каждый ключ содержания по отдельности — «закрыт»; так же и вперемешку с разрешённым.
+  v_edited := smoke.q($q$select count(*)::text from public.repair_stage_events
+                          where repair_id = smoke.id('RD') and reason = 'edited'$q$);
+  perform smoke.expect('done_money_forbidden_keys: occurred_on', 'repair_done_closed',
+    format($q$select public.repair_update(smoke.id('RD'), '{"occurred_on": "%s"}')$q$, current_date - 3));
+  perform smoke.expect('done_money_forbidden_keys: description', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"description": "WS Smoke umgeschrieben"}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: odometer', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"odometer": 45350}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: reset_item_ids', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"reset_item_ids": []}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: reset_counter', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"reset_counter": false}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: comment', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"comment": "Nachtrag"}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: finished_odometer (ключ формы завершения)', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"finished_odometer": 45450}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: cause', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"cause": "accident"}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: смешанный payload — стоимость и комментарий', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"labor_cost": 300, "comment": "Nachtrag"}')$q$);
+  perform smoke.expect('done_money_forbidden_keys: смешанный payload — счёт и снятая галочка', 'repair_done_closed',
+    $q$select public.repair_update(smoke.id('RD'), '{"invoice_number": "RE-778", "reset_item_ids": []}')$q$);
+  perform smoke.ok('done_money_forbidden_keys: отказы ничего не изменили — стоимость, счёт, содержание, галочка, счётчик и журнал прежние',
+    smoke.q($q$select (labor_cost = 95.5 and invoice_number = 'RE-777' and comment = '' and cause = 'breakdown'
+                      and description = 'WS Smoke Rechnung später' and occurred_on = current_date - 1
+                      and odometer = 45300 and finished_odometer = 45400 and counter_before = 30000)::text
+                 from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_service_resets where repair_id = smoke.id('RD') and reverted_at is null$q$) = '1'
+    and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('Z1')$q$) = '45400'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and reason = 'edited'$q$) = v_edited);
+
+  -- ── done_money_rights ──
+  -- Правка денег — та же запись в ремонт: «только просмотр» и чужая фирма её не получают.
+  perform smoke.as_user('V');
+  perform smoke.expect('done_money_rights: V («Мастерская: только просмотр») стоимость не правит', 'repair_no_access',
+    $q$select public.repair_update(smoke.id('RD'), '{"labor_cost": 1}')$q$);
+  perform smoke.expect('done_money_rights: V цену запчасти не вносит', 'repair_no_access',
+    $q$select public.repair_set_part_price(smoke.id('PD2'), 1)$q$);
+  perform smoke.as_user('X');
+  perform smoke.expect('done_money_rights: X (чужая фирма) счёт не правит', 'repair_no_access',
+    $q$select public.repair_update(smoke.id('RD'), '{"invoice_number": "FREMD-1"}')$q$);
+  perform smoke.expect('done_money_rights: X цену запчасти не вносит', 'repair_no_access',
+    $q$select public.repair_set_part_price(smoke.id('PD2'), 1)$q$);
+  perform smoke.as_user('N');
+  perform smoke.expect('done_money_rights: N (без «Мастерской») стоимость не правит', 'repair_no_access',
+    $q$select public.repair_update(smoke.id('RD'), '{"labor_cost": 1}')$q$);
+  perform smoke.as_user('F');
+  perform smoke.expect('done_money_rights: F (только «Автопарк») цену запчасти не вносит', 'repair_no_access',
+    $q$select public.repair_set_part_price(smoke.id('PD2'), 1)$q$);
+  perform smoke.as_user('M');
+  perform smoke.ok('done_money_rights: отказы ничего не оставили — стоимость, счёт, цена запчасти и журнал прежние',
+    smoke.q($q$select (labor_cost = 95.5 and invoice_number = 'RE-777')::text from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select (unit_price = 0 and not price_known)::text from public.repair_parts where id = smoke.id('PD2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and reason = 'edited'$q$) = v_edited);
+
+  -- ── done_money_part_price ──
+  perform smoke.expect('done_money_part_price: цена без значения — отказ ввода', 'repair_invalid_payload',
+    $q$select public.repair_set_part_price(smoke.id('PD2'), null)$q$);
+  perform smoke.expect('done_money_part_price: у запчасти с известной ценой цену не меняют', 'repair_price_already_known',
+    $q$select public.repair_set_part_price(smoke.id('PD1'), 6)$q$);
+  perform public.repair_set_part_price(smoke.id('PD2'), 7.5);
+  perform smoke.ok('done_money_part_price: «цена неизвестна» у завершённого ремонта получила цену; количество, склад и статус ремонта прежние',
+    smoke.q($q$select (unit_price = 7.50 and price_known and quantity = 1 and removed_at is null)::text
+                 from public.repair_parts where id = smoke.id('PD2')$q$) = 'true'
+    and smoke.q($q$select (unit_price = 5 and price_known)::text from public.repair_parts where id = smoke.id('PD1')$q$) = 'true'
+    and smoke.q($q$select status::text from public.repairs where id = smoke.id('RD')$q$) = 'done'
+    and smoke.q($q$select count(*)::text from public.workshop_movements where repair_part_id = smoke.id('PD2')$q$) = '1');
+  perform smoke.ok('done_money_part_price: внесённая цена оставила в журнале этапов свою строку done → done «edited»',
+    smoke.q($q$select count(*)::text from public.repair_stage_events
+                where repair_id = smoke.id('RD') and from_stage = 'done' and to_stage = 'done'
+                  and reason = 'edited' and actor_id = smoke.id('M')$q$) = (v_edited::int + 1)::text);
+  perform smoke.expect('done_money_part_price: второй раз цену не внести', 'repair_price_already_known',
+    $q$select public.repair_set_part_price(smoke.id('PD2'), 9)$q$);
+  perform smoke.ok('done_money_part_price: отказ цену не тронул и строки в журнал не добавил',
+    smoke.q($q$select (unit_price = 7.50 and price_known)::text from public.repair_parts where id = smoke.id('PD2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and reason = 'edited'$q$) = (v_edited::int + 1)::text);
+
+  -- ── done_money_parts_closed ──
+  -- Правка денег ремонт не открывает: состав запчастей по-прежнему закрыт.
+  perform smoke.expect('done_money_parts_closed: запчасть со склада в завершённый ремонт', 'repair_done_closed',
+    $q$select public.repair_add_stock_part(smoke.id('RD'), smoke.id('IC'), 1)$q$);
+  perform smoke.expect('done_money_parts_closed: разовая покупка в завершённый ремонт', 'repair_done_closed',
+    $q$select public.repair_add_one_off_part(smoke.id('RD'), 'WS Smoke Nachkauf', 1, 'pcs', 2, '')$q$);
+  perform smoke.expect('done_money_parts_closed: убрать запчасть из завершённого ремонта', 'repair_done_closed',
+    $q$select public.repair_remove_part(smoke.id('PD1'))$q$);
+  perform smoke.expect('done_money_parts_closed: убрать запчасть, которой только что внесли цену', 'repair_done_closed',
+    $q$select public.repair_remove_part(smoke.id('PD2'))$q$);
+  perform smoke.ok('done_money_parts_closed: отказы ничего не оставили — две живые запчасти, движений склада не прибавилось',
+    smoke.q($q$select (count(*) = 2 and count(*) filter (where removed_at is null) = 2)::text
+                 from public.repair_parts where repair_id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.workshop_movements m
+                     join public.repair_parts rp on rp.id = m.repair_part_id
+                    where rp.repair_id = smoke.id('RD')$q$) = '2');
+end $$;
+
+-- ═══ 253/248. done_money_step_back_keeps_odometer ═══════════════════════════
+-- Шаг назад обнуляет finished_odometer (ремонт снова открыт), но запоминает его в
+-- last_finished_odometer — форме повторного завершения нужен прежний итог, а не пробег
+-- начала ремонта. Завершение подсказку не трогает; следующий шаг назад её обновляет.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('M');
+  v := public.repair_set_stage(smoke.id('RD'), 'in_progress', '{}');
+  perform smoke.ok('done_money_step_back_keeps_odometer: шаг назад — итоговый пробег обнулён, прежний (45 400) сохранён; деньги и бумаги на месте',
+    v = '{"not_reverted": []}'::jsonb
+    and smoke.q($q$select (status = 'in_progress' and finished_odometer is null and finished_odometer_entry_id is null
+                          and last_finished_odometer = 45400 and odometer = 45300
+                          and labor_cost = 95.5 and invoice_number = 'RE-777')::text
+                     from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.odo('Z1') = 45300);
+  perform public.repair_set_stage(smoke.id('RD'), 'done', '{"finished_odometer": 45650}');
+  perform smoke.ok('done_money_step_back_keeps_odometer: новое завершение пишет новый итог, подсказка остаётся прежней до следующего шага назад',
+    smoke.q($q$select (status = 'done' and finished_odometer = 45650 and last_finished_odometer = 45400)::text
+                 from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.odo('Z1') = 45650);
+  perform public.repair_set_stage(smoke.id('RD'), 'in_progress', '{}');
+  perform smoke.ok('done_money_step_back_keeps_odometer: повторный шаг назад обновил подсказку — 45 650',
+    smoke.q($q$select (status = 'in_progress' and finished_odometer is null and last_finished_odometer = 45650)::text
+                 from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.odo('Z1') = 45300);
+  -- Клиент подсказку сам не пишет: запись в repairs закрыта (247), путь один — шаг назад.
+  perform smoke.ok('done_money_step_back_keeps_odometer: прямой UPDATE подсказки клиенту закрыт',
+    not has_column_privilege('authenticated', 'public.repairs', 'last_finished_odometer', 'UPDATE'));
+  perform public.repair_set_stage(smoke.id('RD'), 'done', '{"finished_odometer": 45650}');
+  perform smoke.ok('done_money_step_back_keeps_odometer: ремонт завершён заново, машина «На базе»; правки денег пережили шаги назад, строки «edited» в журнале остались',
+    smoke.vstatus('Z1') = 'at_base'
+    and smoke.q($q$select (status = 'done' and finished_odometer = 45650 and last_finished_odometer = 45650
+                          and labor_cost = 95.5 and invoice_number = 'RE-777')::text
+                     from public.repairs where id = smoke.id('RD')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and from_stage = 'done' and to_stage = 'done' and reason = 'edited'$q$) = '3'
+    and smoke.q($q$select count(*)::text from public.repair_stage_events
+                    where repair_id = smoke.id('RD') and from_stage = 'done' and to_stage = 'in_progress'$q$) = '2');
 end $$;
 
 -- ═══ 253. done_is_closed_recorded_edits_in_place ════════════════════════════
@@ -3167,13 +3426,35 @@ reset role;
 -- ═══ 253. Схема ═════════════════════════════════════════════════════════════
 do $$
 begin
-  perform smoke.ok('schema_253: все пять функций правки знают код repair_done_closed и остались security definer',
-    (select count(*) = 5 and bool_and(p.prosecdef and 'search_path=public' = any(p.proconfig))
+  perform smoke.ok('schema_253: код repair_done_closed знают четыре функции — правка и три функции запчастей',
+    (select count(*) = 4
        from pg_proc p
       where p.pronamespace = 'public'::regnamespace
         and p.proname in ('repair_update', 'repair_add_stock_part', 'repair_add_one_off_part',
-                          'repair_remove_part', 'repair_set_part_price')
+                          'repair_remove_part')
         and p.prosrc like '%repair_done_closed%'));
+  perform smoke.ok('schema_253: цена запчасти кода не знает — у завершённого она вносится; правка знает и «закрыт», и ключи денег',
+    (select p.prosrc not like '%repair_done_closed%' and p.prosrc like '%repair_log_stage%' from pg_proc p
+      where p.oid = 'public.repair_set_part_price(uuid, numeric)'::regprocedure)
+    and (select p.prosrc like '%''invoice_number''%' and p.prosrc like '%''labor_cost''%'
+            and p.prosrc like '%repair_done_closed%' from pg_proc p
+          where p.oid = 'public.repair_update(uuid, jsonb)'::regprocedure));
+  perform smoke.ok('schema_253: все пять функций остались security definer с search_path, вошедшему открыты, анониму — нет',
+    (select count(*) = 5 and bool_and(p.prosecdef and 'search_path=public' = any(p.proconfig)
+                                      and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                                      and not has_function_privilege('anon', p.oid, 'EXECUTE'))
+       from pg_proc p
+      where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('repair_update', 'repair_add_stock_part', 'repair_add_one_off_part',
+                          'repair_remove_part', 'repair_set_part_price')));
+  perform smoke.ok('schema_253: repairs.last_finished_odometer — integer, nullable, с проверкой «не меньше нуля»',
+    (select c.data_type = 'integer' and c.is_nullable = 'YES' from information_schema.columns c
+      where c.table_schema = 'public' and c.table_name = 'repairs' and c.column_name = 'last_finished_odometer')
+    and exists (select 1 from pg_constraint k
+                 where k.conrelid = 'public.repairs'::regclass and k.conname = 'repairs_last_finished_odometer_check'));
+  perform smoke.ok('schema_253: шаг назад пишет last_finished_odometer',
+    (select p.prosrc like '%last_finished_odometer = coalesce(finished_odometer, last_finished_odometer)%' from pg_proc p
+      where p.oid = 'public.repair_set_stage(uuid, public.repair_stage, jsonb)'::regprocedure));
   perform smoke.ok('schema_253: шаг назад кода не знает — он и есть путь правки',
     (select p.prosrc not like '%repair_done_closed%' from pg_proc p
       where p.oid = 'public.repair_set_stage(uuid, public.repair_stage, jsonb)'::regprocedure));

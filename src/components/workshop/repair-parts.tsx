@@ -38,6 +38,7 @@ export function RepairParts({
   labor,
   canChange,
   canRemove,
+  canSetPrice = canRemove,
   stock,
   vehicle,
 }: {
@@ -52,6 +53,8 @@ export function RepairParts({
    * ремонта, вернувшегося из работы, запчасти остаются, и без «Убрать» его не удалить.
    */
   canRemove: boolean;
+  /** «Внести цену» у запчасти «цена неизвестна» — шире, чем «Убрать»: доступно и у закрытого завершённого ремонта. */
+  canSetPrice?: boolean;
   /** Позиции склада для шторки; пусто, когда добавлять нельзя. */
   stock: StockPartOption[];
   vehicle: VehicleLite | null;
@@ -120,9 +123,9 @@ export function RepairParts({
           )}
         </div>
       </div>
-      {!isRemoved && canRemove && (
+      {!isRemoved && (canRemove || (canSetPrice && !p.priceKnown)) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {!p.priceKnown && priceFor !== p.id && (
+          {canSetPrice && !p.priceKnown && priceFor !== p.id && (
             <button
               type="button"
               onClick={() => {
@@ -134,16 +137,18 @@ export function RepairParts({
               {t("repairPartSetPrice")}
             </button>
           )}
-          <button
-            type="button"
-            disabled={busyId !== null}
-            onClick={() => act(p.id, () => removeRepairPart(p.id))}
-            aria-busy={busyId === p.id || undefined}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-danger disabled:opacity-50"
-          >
-            {busyId === p.id && <Spinner />}
-            {t("repairPartRemove")}
-          </button>
+          {canRemove && (
+            <button
+              type="button"
+              disabled={busyId !== null}
+              onClick={() => act(p.id, () => removeRepairPart(p.id))}
+              aria-busy={busyId === p.id || undefined}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-danger disabled:opacity-50"
+            >
+              {busyId === p.id && <Spinner />}
+              {t("repairPartRemove")}
+            </button>
+          )}
         </div>
       )}
       {priceFor === p.id && (
