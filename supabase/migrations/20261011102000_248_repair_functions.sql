@@ -483,18 +483,26 @@ language sql
 security definer
 set search_path = public
 as $$
-  select nullif(greatest(
-    case when p_current > coalesce((select max(o.odometer) from public.vehicle_odometer_entries o
-                                     where o.vehicle_id = p_vehicle and o.voided_at is null), 0)
-         then p_current else 0 end,
-    coalesce((select max(r.odometer_before)
-                from public.repairs r
-                join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
-               where r.vehicle_id = p_vehicle and e.voided_at is null), 0),
-    coalesce((select max(r.finished_odometer_before)
-                from public.repairs r
-                join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
-               where r.vehicle_id = p_vehicle and e.voided_at is null), 0)), 0);
+  -- Живых точек нет вовсе — пол это сам пробег с карточки, даже 0 (машина без пробега и
+  -- без журнала: после удаления ремонта она к нулю и возвращается). Живые точки есть и
+  -- держат пробег — пола нет (null).
+  select case
+    when not exists (select 1 from public.vehicle_odometer_entries o
+                      where o.vehicle_id = p_vehicle and o.voided_at is null)
+      then coalesce(p_current, 0)
+    else nullif(greatest(
+      case when p_current > coalesce((select max(o.odometer) from public.vehicle_odometer_entries o
+                                       where o.vehicle_id = p_vehicle and o.voided_at is null), 0)
+           then p_current else 0 end,
+      coalesce((select max(r.odometer_before)
+                  from public.repairs r
+                  join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
+                 where r.vehicle_id = p_vehicle and e.voided_at is null), 0),
+      coalesce((select max(r.finished_odometer_before)
+                  from public.repairs r
+                  join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
+                 where r.vehicle_id = p_vehicle and e.voided_at is null), 0)), 0)
+  end;
 $$;
 
 -- p_final = false — точка создания (odometer_entry_id), true — точка завершения
@@ -570,9 +578,13 @@ begin
   select max(o.odometer) into v_live
     from public.vehicle_odometer_entries o
    where o.vehicle_id = v_vehicle and o.voided_at is null;
-  v_target := case when v_current = e.odometer
-                   then greatest(coalesce(v_live, 0), coalesce(v_floor, 0))
-                   else v_current end;
+  -- Ни живых точек, ни пола (журнал держал пробег, когда ремонт писал точку, а потом те
+  -- точки аннулировали руками): вернуть нечем — пробег не трогаем, как и страж 157 при
+  -- аннулировании единственной точки. Ноль сюда не пишется никогда; пол 0 бывает только
+  -- у машины, у которой до ремонта не было ни пробега, ни журнала.
+  v_target := case when v_current <> e.odometer or (v_live is null and v_floor is null)
+                   then v_current
+                   else greatest(coalesce(v_live, 0), coalesce(v_floor, 0)) end;
   update public.vehicles
      set current_odometer = v_target
    where id = v_vehicle and current_odometer is distinct from v_target;
@@ -1238,6 +1250,15 @@ begin
   r := public.repair_for_write(p_repair);
   if r.kind = 'recorded' then
     raise exception 'repair_recorded_no_step_back' using errcode = 'P0001';
+  end if;
+  -- Сначала переход, потом ввод: форма завершения всегда шлёт payload, и повторный клик
+  -- или ремонт, который коллега уже завершил / вернул назад, обязан получить «не тот
+  -- этап», а не «плохой ввод».
+  if p_stage is null or not (
+       (r.status = 'new' and p_stage = 'in_progress')
+       or (r.status = 'in_progress' and p_stage in ('new', 'done'))
+       or (r.status = 'done' and p_stage = 'in_progress')) then
+    raise exception 'repair_wrong_stage' using errcode = 'P0001';
   end if;
   -- Незнакомый ключ — отказ, как в repair_update; вне завершения payload обязан быть пуст.
   if r.status = 'in_progress' and p_stage = 'done' then
