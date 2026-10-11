@@ -432,6 +432,39 @@ describe("запчасти", () => {
   });
 });
 
+describe("цена разовой запчасти: пусто — «неизвестна»", () => {
+  const base = { repairId: REPAIR, name: "Schraube", quantity: 1, unit: "pcs" as const };
+
+  it("addOneOffPart: null и undefined уходят в базу как null, без errAmountInvalid", async () => {
+    await repairs.addOneOffPart({ ...base, unitPrice: null });
+    await repairs.addOneOffPart(base);
+    expect(rpcs[0].args.p_unit_price).toBeNull();
+    expect(rpcs[1].args.p_unit_price).toBeNull();
+  });
+
+  it("addOneOffPart: 0 — известная цена 0, отрицательная — отказ до базы", async () => {
+    await repairs.addOneOffPart({ ...base, unitPrice: 0 });
+    expect(rpcs[0].args.p_unit_price).toBe(0);
+    expect(await codeOf(repairs.addOneOffPart({ ...base, unitPrice: -1 }))).toBe("errAmountInvalid");
+    expect(rpcs).toHaveLength(1);
+  });
+
+  it("recordDoneWork: у разовой без цены unit_price не отправляется, 0 уходит как 0", async () => {
+    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+    await repairs.recordDoneWork({
+      ...work,
+      parts: [
+        { source: "one_off", name: "A", quantity: 1, unitPrice: null },
+        { source: "one_off", name: "B", quantity: 1, unitPrice: 0 },
+      ],
+    });
+    const parts = (rpcs[0].args.p_payload as { parts: Record<string, unknown>[] }).parts;
+    expect("unit_price" in parts[0]).toBe(false);
+    expect(parts[1].unit_price).toBe(0);
+    expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [{ source: "one_off", name: "C", quantity: 1, unitPrice: -2 }] }))).toBe("errAmountInvalid");
+  });
+});
+
 describe("recordDoneWork и updateRepair", () => {
   it("выполненная работа — payload ключами базы", async () => {
     const r = await repairs.recordDoneWork({

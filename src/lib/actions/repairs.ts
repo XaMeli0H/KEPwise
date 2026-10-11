@@ -25,7 +25,7 @@ import type { RepairCause, RepairStage, WorkshopItemUnit } from "@/types/databas
 /** Запчасть в форме «Записать выполненную работу»: со склада или разовая. */
 export type RecordDonePartInput =
   | { source: "stock"; itemId: string; quantity: number }
-  | { source: "one_off"; name: string; quantity: number; unitPrice: number; supplier?: string };
+  | { source: "one_off"; name: string; quantity: number; unitPrice?: number | null; supplier?: string };
 
 export type RecordDoneInput = {
   vehicleId: string;
@@ -91,7 +91,8 @@ export type OneOffPartInput = {
   name: string;
   quantity: number;
   unit: WorkshopItemUnit;
-  unitPrice: number;
+  /** Пусто (null/undefined) — цена неизвестна; внести её можно позже, один раз. */
+  unitPrice?: number | null;
   supplier?: string;
 };
 
@@ -243,7 +244,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
           source: "one_off",
           name: text(p.name, true),
           quantity: quantity(p.quantity),
-          unit_price: money(p.unitPrice),
+          ...(p.unitPrice == null ? {} : { unit_price: money(p.unitPrice) }),
           supplier: text(p.supplier),
         },
   );
@@ -382,7 +383,7 @@ export async function addOneOffPart(input: OneOffPartInput): Promise<{ id: strin
     p_name: text(input.name, true),
     p_quantity: quantity(input.quantity),
     p_unit: input.unit,
-    p_unit_price: money(input.unitPrice),
+    p_unit_price: input.unitPrice == null ? null : money(input.unitPrice),
     p_supplier: text(input.supplier),
   });
   refresh();

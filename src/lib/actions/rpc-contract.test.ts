@@ -131,10 +131,14 @@ type Call = { source: string; fn: string; keys: string[] | null };
  * объектом (`rpc(fn, {`) раскрывается по union-типу в том же файле.
  */
 function callsIn(path: string): { calls: Call[]; bad: string[] } {
-  const src = readFileSync(path, "utf8");
+  return scanSource(path, readFileSync(path, "utf8"));
+}
+
+/** Разбор текста файла (отдельно от чтения — на нём стоит самопроверка сканера). */
+function scanSource(path: string, src: string): { calls: Call[]; bad: string[] } {
   const calls: Call[] = [];
   const bad: string[] = [];
-  const re = /(?:\.rpc|\bcall)\(\s*(?:supabase\s*,\s*)?("[a-z_0-9]+"|[A-Za-z_][A-Za-z_0-9]*)\s*(\)|,\s*(\{)?)/g;
+  const re = /(?:\.rpc|\bcall)(?:<[^>()]*>)?\(\s*(?:supabase\s*,\s*)?("[a-z_0-9]+"|[A-Za-z_][A-Za-z_0-9]*)\s*(\)|,\s*(\{)?)/g;
   for (const m of src.matchAll(re)) {
     const isLiteral = m[1].startsWith('"');
     const hasObject = Boolean(m[3]);
@@ -149,6 +153,10 @@ function callsIn(path: string): { calls: Call[]; bad: string[] } {
     if (!hasObject) continue; // rpc(fn, args) в общем помощнике — имя не известно, смотрят вызовы helper'а
     const union = src.match(new RegExp(`\\b${m[1]}\\s*:\\s*((?:"[a-z_0-9]+"\\s*\\|?\\s*)+)`));
     const names = union ? [...union[1].matchAll(/"([a-z_0-9]+)"/g)].map((x) => x[1]) : [];
+    if (!names.length) {
+      bad.push(`${path}: rpc(${m[1]}, {…}) — имя функции не литерал и не union из строк; сторож не докажет, что оно не ведёт к функциям мастерской. Впиши литерал или объяви тип как "a" | "b"`);
+      continue;
+    }
     const keys = objectKeys(src, m.index! + m[0].length - 1);
     for (const fn of names.filter((n) => WATCHED.test(n))) calls.push({ source: path, fn, keys });
   }
@@ -157,6 +165,21 @@ function callsIn(path: string): { calls: Call[]; bad: string[] } {
 
 const scanned = sourceFiles(SRC).map((p) => ({ path: p, ...callsIn(p) }));
 const allCalls = scanned.flatMap((s) => s.calls);
+
+describe("самопроверка сканера", () => {
+  it("имя-переменная без union помечается, с union — раскрывается", () => {
+    expect(scanSource("x.ts", "await supabase.rpc(fnVar, { p_a: 1 });").bad).toHaveLength(1);
+    const ok = scanSource("x.ts", 'function f(fn: "repair_create" | "repair_delete") { return supabase.rpc(fn, { p_vehicle: 1 }); }');
+    expect(ok.bad).toEqual([]);
+    expect(ok.calls.map((c) => c.fn)).toEqual(["repair_create", "repair_delete"]);
+  });
+
+  it("обобщённый вызов .rpc<T>(\"fn\", …) виден; переменная вторым аргументом — ошибка", () => {
+    const g = scanSource("x.ts", 'await supabase.rpc<Row[]>("vehicle_open_repairs", { p_vehicle: id });');
+    expect(g.calls).toEqual([{ source: "x.ts", fn: "vehicle_open_repairs", keys: ["p_vehicle"] }]);
+    expect(scanSource("x.ts", 'supabase.rpc<Row>("repair_cancel", args)').bad).toHaveLength(1);
+  });
+});
 
 describe("разбор миграций", () => {
   it("14 клиентских функций мастерской объявлены и выданы authenticated (последним grant)", () => {
