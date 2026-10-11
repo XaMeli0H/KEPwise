@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T14:25:01.876Z",
+  "generatedAt": "2026-10-11T15:46:57.583Z",
   "routes": [
     {
       "route": "/cards",
@@ -1117,7 +1117,8 @@
       "modules": [
         "scheduling",
         "fleet",
-        "hr"
+        "hr",
+        "depots"
       ],
       "redirects": true
     },
@@ -7363,6 +7364,18 @@
       "tested": false
     },
     {
+      "file": "src/lib/demo/courier-days.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/demo/courier-rows-check.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/fake-admin.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/demo/guard.ts",
       "tested": true
     },
@@ -8551,6 +8564,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/export-not-included.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/ids.ts",
       "tested": true
     },
@@ -9331,6 +9348,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/tourenplanung/courier-words.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/tourenplanung/courier.ts",
       "tested": true
     },
@@ -9344,7 +9365,7 @@
     },
     {
       "file": "src/lib/tourenplanung/load.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/tourenplanung/period.ts",
@@ -9591,6 +9612,8 @@
       "src/lib/complaints/query.ts",
       "src/lib/dashboard/attention-server.ts",
       "src/lib/demo/constants.ts",
+      "src/lib/demo/courier-rows-check.ts",
+      "src/lib/demo/fake-admin.ts",
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",
       "src/lib/demo/reset.ts",
@@ -9769,7 +9792,6 @@
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
       "src/lib/telematics/types.ts",
-      "src/lib/tourenplanung/load.ts",
       "src/lib/tourenplanung/require-server.ts",
       "src/lib/tourenplanung/segments.ts",
       "src/lib/tours/query.ts",

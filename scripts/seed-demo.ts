@@ -16,6 +16,7 @@ import sharp from "sharp";
 import { WHATS_NEW_VERSION } from "../src/lib/whats-new";
 import { defaultWeek } from "../src/lib/tourenplanung/week";
 import { todayIn } from "../src/lib/i18n/datetime";
+import { courierDemoRows, demoWorkDays } from "../src/lib/demo/courier-days";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -1979,6 +1980,89 @@ async function main() {
         if (tourId) await supabase.from("vehicles").update({ tour_id: tourId }).eq("id", v.id);
       }
       console.log("Created location «Potsdam» with 3 vehicles, 3 drivers and 3 tours");
+    }
+  }
+
+  // --- Дни курьеров FLEX (245): где был каждый из трёх FLEX в рабочие дни ---
+  //
+  // Прошлый и текущий месяц до сегодня — то, что показывают «День» и месячный
+  // лист. Строки собирает `courierDemoRows` (под тестом на правила миграции):
+  // все виды назначения, в день отсутствия записи нет, в день, когда курьер ведёт
+  // тур заменой (F-13 — вся планируемая неделя, F-14 — понедельник и среда), —
+  // только заметка, у второго курьера три последних прошедших дня пусты. Стоит
+  // после площадки «Potsdam»: она — «другое депо» из списка локаций фирмы.
+  // Кадр «День» (`screenshots.ts`) берёт последний день до сегодня с тремя записями.
+  {
+    const { count: courierCount } = await supabase
+      .from("courier_day_entries")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!courierCount) {
+      const seedToday = todayIn("Europe/Berlin");
+      const days = demoWorkDays(seedToday);
+      const from = days[0] ?? seedToday;
+      const [flexRes, toursRes, leavesRes, sickRes, planRes, headRes, depotRes] = await Promise.all([
+        supabase
+          .from("employees")
+          .select("id, employee_code")
+          .eq("organization_id", orgId)
+          .eq("is_flex", true)
+          .is("archived_at", null)
+          .order("employee_code"),
+        supabase.from("tours").select("id, tour_number, assigned_employee_id").eq("organization_id", orgId).eq("is_active", true).order("tour_number"),
+        supabase.from("leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId).lte("starts_on", seedToday).gte("ends_on", from),
+        supabase
+          .from("sick_leaves")
+          .select("employee_id, starts_on, ends_on")
+          .eq("organization_id", orgId)
+          .lte("starts_on", seedToday)
+          .or(`ends_on.is.null,ends_on.gte.${from}`),
+        supabase
+          .from("tour_plan_entries")
+          .select("employee_id, plan_date, kind")
+          .eq("organization_id", orgId)
+          .is("removed_at", null)
+          .neq("kind", "intern")
+          .gte("plan_date", from)
+          .lte("plan_date", seedToday),
+        supabase.from("organizations").select("name, location_name").eq("id", orgId).single(),
+        supabase.from("organizations").select("id, name").eq("parent_id", orgId).eq("name", "Potsdam").maybeSingle(),
+      ]);
+      for (const res of [flexRes, toursRes, leavesRes, sickRes, planRes, headRes, depotRes]) {
+        if (res.error) throw res.error;
+      }
+
+      const absences = [...(leavesRes.data ?? []), ...(sickRes.data ?? [])] as { employee_id: string; starts_on: string; ends_on: string | null }[];
+      const isAbsent = (employeeId: string, day: string) =>
+        absences.some((a) => a.employee_id === employeeId && a.starts_on <= day && (a.ends_on === null || day <= a.ends_on));
+      const onTour = new Set((planRes.data ?? []).map((r) => `${r.employee_id}|${r.plan_date}`));
+      const head = headRes.data as { name: string; location_name: string | null };
+
+      const byShape = courierDemoRows({
+        orgId,
+        createdBy: userId,
+        couriers: (flexRes.data ?? []).map((e) => e.id as string),
+        days,
+        today: seedToday,
+        isAbsent,
+        drivesTour: (employeeId, day) => onTour.has(`${employeeId}|${day}`),
+        tours: (toursRes.data ?? []).map((t) => ({
+          id: t.id as string,
+          number: t.tour_number as string,
+          driverId: (t.assigned_employee_id as string | null) ?? null,
+        })),
+        // Подпись своего депо — как у сервера: название локации головной, иначе имя компании.
+        ownLabel: (head.location_name ?? "").trim() || head.name,
+        place: depotRes.data ? { id: depotRes.data.id as string, label: depotRes.data.name as string } : null,
+      });
+      // Разнородные строки — раздельно по видам: в общей пачке PostgREST подставил бы NULL
+      // там, где у строки нет ключа (AGENTS.md, «тихие отказы»).
+      for (const [shape, rows] of Object.entries(byShape)) {
+        if (!rows.length) continue;
+        const { error } = await supabase.from("courier_day_entries").insert(rows);
+        if (error) throw new Error(`courier days (${shape}) failed: ${error.message}`);
+      }
+      console.log("Tourenplanung: Kuriertage —", Object.entries(byShape).map(([k, v]) => `${k} ${v.length}`).join(", "));
     }
   }
 

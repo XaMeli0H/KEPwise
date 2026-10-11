@@ -187,9 +187,10 @@ async function resolveShots(): Promise<Shot[]> {
     );
   }
 
-  // Кадр «День» — план дня курьеров FLEX (245): нужен день, где записи есть. Сид
-  // кладёт их на рабочие дни прошлого и текущего месяца до сегодня, поэтому берём
-  // последний день не позже сегодня, где записано хотя бы три курьера.
+  // Кадр «День» — план дня курьеров FLEX (245): нужен день, где записи есть.
+  // `scripts/seed-demo.ts` (блок «Дни курьеров FLEX») кладёт их трём FLEX на будни
+  // прошлого и текущего месяца до сегодня, поэтому берём последний день не позже
+  // сегодня, где записано хотя бы три курьера.
   const { data: courierRows } = await supabase
     .from("courier_day_entries")
     .select("plan_date")
@@ -202,11 +203,17 @@ async function resolveShots(): Promise<Shot[]> {
   for (const r of courierRows ?? []) perDay.set(r.plan_date as string, (perDay.get(r.plan_date as string) ?? 0) + 1);
   const courierDay = [...perDay].find(([, n]) => n >= 3)?.[0];
   if (!courierDay) {
+    // Блок сида пишет дни курьеров, только пока в организации их нет вовсе: пустую таблицу он
+    // заполнит сам, а поверх старых записей ничего не допишет.
+    const none = !(courierRows ?? []).length;
     throw new Error(
-      "В демо-организации нет дней курьеров FLEX (≥ 3 записей на день до сегодня) — " +
-        "кадр «День» вышел бы пустым. Сид идемпотентен и поверх старых записей " +
-        "ничего не допишет — нужен полный пересев:\n" +
-        "  npm run db:reset && docker restart supabase_kong_kepwise && npm run seed && npm run seed:demo",
+      "В демо-организации нет дня до сегодня, где записаны хотя бы три курьера FLEX, — " +
+        "кадр «День» вышел бы пустым. " +
+        (none
+          ? "Записей дней курьеров нет вовсе: их кладёт scripts/seed-demo.ts, достаточно\n  npm run seed:demo"
+          : "Записи есть, но такого дня среди них нет (сид давний или записи правили руками), а " +
+            "seed-demo поверх существующих ничего не допишет — нужен полный пересев:\n" +
+            "  npm run db:reset && docker restart supabase_kong_kepwise && npm run seed && npm run seed:demo"),
     );
   }
 
