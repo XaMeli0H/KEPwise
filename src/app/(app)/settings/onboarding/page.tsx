@@ -50,7 +50,7 @@ export default async function OnboardingSettingsPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-semibold">{t(locale, "onboardingSettings")}</h1>
+      <h1 className="mb-1 page-title">{t(locale, "onboardingSettings")}</h1>
       <p className="mb-4 text-sm text-muted-foreground">{t(locale, "onboardingSettingsDesc")}</p>
       {readOnly && (
         <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">

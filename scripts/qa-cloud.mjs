@@ -269,8 +269,17 @@ function plan(migrations) {
   const all = migrations.map((m) => ({ ...m, cands: candidates(m.sql) }));
   const createdBy = new Map();
   const droppedBy = new Map();
+  // Умолчание — пара «колонка=значение», но новое умолчание той же колонки
+  // заменяет прежнее: 244 ставит ui_style='liquid', и проба 021 («liquid_black»)
+  // читалась бы как «не применена». Поэтому замену ищем по колонке.
+  const defaultBy = new Map();
   all.forEach((m, i) => {
     for (const c of m.cands) {
+      if (c.kind === "default") {
+        const col = c.key.split("=")[0];
+        if (!defaultBy.has(col)) defaultBy.set(col, []);
+        defaultBy.get(col).push(i);
+      }
       const map = c.mode === "drop" ? droppedBy : c.mode === "create" ? createdBy : null;
       if (!map) continue;
       const k = `${c.kind}:${c.key}`;
@@ -288,6 +297,7 @@ function plan(migrations) {
         if (c.mode === "create") {
           if (dropped.some((j) => j > i)) return null;
           if (created.some((j) => j > i)) return null;
+          if (c.kind === "default" && (defaultBy.get(c.key.split("=")[0]) ?? []).some((j) => j > i)) return null;
           if (c.cols && [...c.cols].some((col) => (droppedBy.get(col) ?? []).some((j) => j > i))) return null;
           if (!created.some((j) => j < i)) return c;
           // Объект уже создавался раньше: пробуем различить версии по телу —

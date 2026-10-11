@@ -119,10 +119,10 @@ export default async function LoginPage({
         {/* Ссылка «?demo», а демо ещё не собрано (первый выпуск, сбой ночного
             сброса): без этой строки человек видел обычную форму входа и гадал (QA 30.09). */}
         {!showDemo && params.demo !== undefined && !params.error && (
-          <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">{t(locale, "errDemoNotReady")}</p>
+          <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{t(locale, "errDemoNotReady")}</p>
         )}
         {params.error && (
-          <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
             {/* Коды маппим в локализованный текст; сырую строку Supabase не показываем. */}
             {params.error === "captcha"
               ? t(locale, "loginCaptchaError")

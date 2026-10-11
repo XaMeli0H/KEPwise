@@ -80,7 +80,7 @@ export default async function WorkshopWarrantyPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "workshopWarranty")}</h1>
+      <h1 className="page-title">{t(locale, "workshopWarranty")}</h1>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "wsWarrantyVehicles")}</p>
         <WarrantyList entries={vehicles} today={today} locale={locale} />

@@ -87,7 +87,7 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "maRegistryTitle")}</h1>
+        <h1 className="page-title">{t(locale, "maRegistryTitle")}</h1>
         {canEdit && (
           <Link
             href="/marktzugang/documents/new"

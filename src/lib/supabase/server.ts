@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { timedFetch } from "./timed-fetch";
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -8,6 +9,8 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      // Проверке входа — таймаут 5 с, остальному — нет (почему — timed-fetch.ts).
+      global: { fetch: timedFetch },
       cookies: {
         getAll() {
           return cookieStore.getAll();

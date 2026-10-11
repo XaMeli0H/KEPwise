@@ -46,7 +46,7 @@ export default async function WorktimePage({
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "worktime")}</h1>
+        <h1 className="page-title">{t(locale, "worktime")}</h1>
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "wtSubtitle")}</p>
       </div>
 
@@ -176,7 +176,7 @@ async function WorktimeSection({
 
 function BoardSkeleton() {
   return (
-    <div className="space-y-2" aria-busy="true">
+    <div className="space-y-2" aria-busy="true" data-kw-loading="part">
       <div className="flex gap-1.5">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="h-6 w-24 animate-pulse rounded-full bg-muted/60" />

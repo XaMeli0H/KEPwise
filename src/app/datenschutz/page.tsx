@@ -172,14 +172,11 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
                 <td className="py-1">KEPwise (First-Party)</td>
               </tr>
               <tr className="border-b border-border">
-                <td className="py-1 pr-3 font-mono">kepwise-theme</td>
-                <td className="py-1 pr-3">Helles/dunkles Design</td>
-                <td className="py-1 pr-3">1 Jahr</td>
-                <td className="py-1">KEPwise (First-Party)</td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-1 pr-3 font-mono">kepwise-style2</td>
-                <td className="py-1 pr-3">Oberflächenstil</td>
+                <td className="py-1 pr-3 font-mono">kw-look</td>
+                <td className="py-1 pr-3">
+                  Gewählte Darstellung (automatisch, hell oder dunkel; dunkle Variante), damit die
+                  Seite ohne Flackern in der richtigen Darstellung erscheint
+                </td>
                 <td className="py-1 pr-3">1 Jahr</td>
                 <td className="py-1">KEPwise (First-Party)</td>
               </tr>

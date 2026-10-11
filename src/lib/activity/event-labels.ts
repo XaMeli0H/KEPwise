@@ -148,7 +148,18 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   // документ фирмы. «Взял образец» отдельной строкой больше нет: копию делает
   // создание ведомости, и оно уже записано в журнал аудита.
   downloadBriefingTemplate: "actDownloadBriefingTemplate",
+  // Сторож зависшей загрузки (10.10) — их пишет браузер, не trackAction (см. CLIENT_ACTIONS).
+  navStuck: "actNavStuck",
+  navRecovered: "actNavRecovered",
 };
+
+/**
+ * Действия, которые пишет сам браузер прямо в /api/track, минуя trackAction:
+ * сторож зависшей загрузки (components/layout/loading-watchdog.tsx). Сторож
+ * event-labels.test.ts сверяет, что каждое имя действительно отправляется там.
+ */
+export const CLIENT_ACTIONS = ["navStuck", "navRecovered"] as const;
+export type ClientAction = (typeof CLIENT_ACTIONS)[number];
 
 export type EventLabel =
   /** Известное действие: описание словами, под ним имя в коде. */

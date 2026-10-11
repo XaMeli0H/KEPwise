@@ -68,7 +68,7 @@ export function ResetPasswordFlow() {
   if (step === "invalid") {
     return (
       <div className="space-y-3">
-        <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
           {t("resetLinkInvalid")}
         </p>
         <a

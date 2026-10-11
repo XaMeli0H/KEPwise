@@ -377,10 +377,16 @@ async function main() {
     // <html lang> — по cookie kepwise-locale: переключаем оба.
     const { error } = await supabase
       .from("profiles")
-      .update({ locale })
+      // Оформление лендинга — тёмное с чёрным стеклом, как было до 244 (спек Liquid
+      // Glass, Р8): и в профиле (его сверяет оболочка), и в куке первой отрисовки.
+      // Без этого «Авто» Playwright снял бы лендинг светлым.
+      .update({ locale, theme: "dark", ui_style: "liquid_black" })
       .eq("id", demoUser.id);
     if (error) throw error;
-    await context.addCookies([{ name: "kepwise-locale", value: locale, url: BASE_URL }]);
+    await context.addCookies([
+      { name: "kepwise-locale", value: locale, url: BASE_URL },
+      { name: "kw-look", value: "dark.black", url: BASE_URL },
+    ]);
 
     for (const shot of shots) {
       await shoot(page, locale, shot);

@@ -146,7 +146,7 @@ export default async function NewBriefingPage({
   if (!canEditModule(session, "compliance")) {
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">{t(locale, "briefingsNew")}</h1>
+        <h1 className="page-title">{t(locale, "briefingsNew")}</h1>
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {t(locale, hasModuleEditRight(session, "compliance") ? "briefingSubReadOnly" : "briefingViewOnly")}
         </p>
@@ -271,7 +271,7 @@ export default async function NewBriefingPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "briefingsNew")}</h1>
+      <h1 className="page-title">{t(locale, "briefingsNew")}</h1>
       <BriefingForm
         roster={people}
         roleOptions={JOB_ROLES.map((value) => ({ value, label: t(locale, JOB_ROLE_KEY[value]) }))}

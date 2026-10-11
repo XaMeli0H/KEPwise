@@ -442,7 +442,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
             {!birthday && years && <span className="mr-1" aria-hidden>🎉</span>}
             {e.full_name}
             {interns.has(e.id) && (
-              <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-sky-700">
+              <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
                 {t(locale, "employmentIntern")}
               </span>
             )}
@@ -471,12 +471,12 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
           {/* Праздник не должен прятать статус: именинник может быть в отпуске
               или на больничном, и диспетчеру важнее это. Показываем оба. */}
           {birthday && (
-            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
               {t(locale, "birthdayToday")}
             </span>
           )}
           {years && (
-            <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+            <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               {yearsLabel(years, locale)}
             </span>
           )}

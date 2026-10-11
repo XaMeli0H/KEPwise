@@ -29,7 +29,7 @@ function view(n: number, onDelivered = vi.fn()) {
 }
 
 const pngResponse = (name: string) =>
-  new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), {
+  new Response(new Uint8Array([137, 80, 78, 71]), {
     headers: { "content-type": "image/png", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
   });
 

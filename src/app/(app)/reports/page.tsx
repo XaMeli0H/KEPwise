@@ -26,7 +26,7 @@ export default async function ReportsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "reportsNav")}</h1>
+      <h1 className="page-title">{t(locale, "reportsNav")}</h1>
       {observerBlocked && (
         <p className="rounded-2xl bg-card p-3 text-xs text-muted-foreground shadow-sm">{t(locale, "rptSupportOnly")}</p>
       )}

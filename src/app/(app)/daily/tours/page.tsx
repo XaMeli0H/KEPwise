@@ -38,7 +38,7 @@ export default async function DailyToursPage() {
   return (
     <div className="space-y-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold">{t(locale, "toursTitle")}</h1>
+        <h1 className="page-title">{t(locale, "toursTitle")}</h1>
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "toursManageHint")}</p>
       </div>
 

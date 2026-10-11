@@ -119,7 +119,7 @@ export default async function CardHandoversPage({
     <div className="space-y-3 lg:mx-auto lg:w-full lg:max-w-3xl">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t(locale, "fcHoTitle")}</h1>
+          <h1 className="page-title">{t(locale, "fcHoTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "fcHoDesc")}</p>
         </div>
         <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/cards", icon: "download" }]} />

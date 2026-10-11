@@ -13,9 +13,9 @@ import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 
 const STATUS_CELL: Record<"green" | "yellow" | "red", string> = {
-  green: "bg-emerald-50 text-emerald-700",
-  yellow: "bg-amber-100 text-amber-800",
-  red: "bg-red-100 text-red-800",
+  green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  yellow: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200",
+  red: "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300",
 };
 
 // Today marker — bold ring with a gap so it stays visible over any status fill.

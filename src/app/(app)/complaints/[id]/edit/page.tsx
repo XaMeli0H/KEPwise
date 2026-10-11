@@ -25,7 +25,7 @@ export default async function EditComplaintPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "edit")}</h1>
+      <h1 className="page-title">{t(locale, "edit")}</h1>
       <ComplaintForm drivers={drivers} tours={tours} complaint={data.complaint} />
     </div>
   );

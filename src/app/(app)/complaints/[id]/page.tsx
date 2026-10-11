@@ -56,7 +56,7 @@ export default async function ComplaintDetailPage({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">
+          <h1 className="page-title">
             {complaint.parcel_number || typeLabel(complaint.type, locale)}
           </h1>
           <p className="text-xs text-muted-foreground">

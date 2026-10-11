@@ -163,7 +163,7 @@ export default async function FinesByDriverPage({
       {/* Шапка — та же, что у списка, с кнопкой: иначе вкладки прыгали на 40 px
           при переключении (30.09). */}
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+        <h1 className="page-title">{t(locale, "incFines")}</h1>
         {canEditModule(session, "incidents") && (
           <Link
             href="/incidents/fines/new"

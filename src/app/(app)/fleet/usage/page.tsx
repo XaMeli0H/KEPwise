@@ -49,7 +49,7 @@ export default async function FleetUsagePage({ searchParams }: { searchParams: P
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{t(locale, "fuTitle")}</h1>
+          <h1 className="page-title">{t(locale, "fuTitle")}</h1>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">
             {t(locale, "fuLegend")} {t(locale, "fuHint")}
           </p>
@@ -112,7 +112,7 @@ async function UsageSection({ session, month, monthLabel }: { session: SessionCo
 
 function BoardSkeleton() {
   return (
-    <div className="space-y-2" aria-busy="true">
+    <div className="space-y-2" aria-busy="true" data-kw-loading="part">
       <div className="h-5 w-48 animate-pulse rounded bg-muted/60" />
       <div className="h-64 animate-pulse rounded-xl bg-muted/40" />
     </div>

@@ -286,7 +286,7 @@ export default async function AccidentsPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "incAccidents")}</h1>
+        <h1 className="page-title">{t(locale, "incAccidents")}</h1>
         {canEdit && (
           <Link
             href="/incidents/accidents/new"

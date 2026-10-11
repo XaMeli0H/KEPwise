@@ -86,7 +86,7 @@ export default async function InsurancePage({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">{t(locale, "insTitle")}</h1>
+          <h1 className="page-title">{t(locale, "insTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "insSubtitle")}</p>
         </div>
         {canEdit && (

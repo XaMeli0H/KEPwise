@@ -29,9 +29,9 @@ const DOC_TYPE_KEY: Record<DocumentType, string> = {
 };
 
 const STATUS_BADGE: Record<DocumentStatus, string> = {
-  ok: "bg-emerald-100 text-emerald-700",
-  expiring: "bg-amber-100 text-amber-700",
-  expired: "bg-red-100 text-red-700",
+  ok: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  expiring: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+  expired: "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300",
   no_expiry: "bg-muted text-muted-foreground",
 };
 

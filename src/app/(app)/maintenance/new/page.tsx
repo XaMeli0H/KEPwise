@@ -24,7 +24,7 @@ export default async function NewRepairPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "repairAdd")}</h1>
+      <h1 className="page-title">{t(locale, "repairAdd")}</h1>
       <RepairForm
         vehicles={vehicles}
         defaultVehicleId={defaultVehicleId}

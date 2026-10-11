@@ -97,7 +97,7 @@ export default async function CardsRegistryPage({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t(locale, "fcTitle")}</h1>
+          <h1 className="page-title">{t(locale, "fcTitle")}</h1>
           <p className="text-sm text-muted-foreground">
             {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
             {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}

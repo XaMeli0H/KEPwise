@@ -242,9 +242,9 @@ async function AbsenceBlock({
   const { days, sickHidden, openSick } = a.value;
   const pick = (k: "vacation" | "sick" | "other") => days.map((d) => d[k]);
   const series = [
-    { key: "vacation", label: t(locale, "vacation"), values: pick("vacation"), className: "fill-warning" },
+    { key: "vacation", label: t(locale, "vacation"), values: pick("vacation"), className: "fill-warning-vivid" },
     // Провайдер: слоя больничных нет (выборки не было) — говорим об этом под графиком.
-    ...(sickHidden ? [] : [{ key: "sick", label: t(locale, "sickLeave"), values: pick("sick"), className: "fill-danger" }]),
+    ...(sickHidden ? [] : [{ key: "sick", label: t(locale, "sickLeave"), values: pick("sick"), className: "fill-danger-vivid" }]),
     { key: "other", label: t(locale, "dashAbsOther"), values: pick("other"), className: "fill-muted-foreground" },
   ];
   // Выходной и праздник подписаны в подсказке: провал столбика объясним. Праздник

@@ -55,7 +55,7 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">{listShortName(tracker.list.code)}</h1>
+        <h1 className="page-title">{listShortName(tracker.list.code)}</h1>
         <p className="text-xs text-muted-foreground">
           {t(locale, listKindKey(tracker))} · {tracker.list.version}
         </p>

@@ -62,7 +62,7 @@ export default async function ComplaintsPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "claims")}</h1>
+        <h1 className="page-title">{t(locale, "claims")}</h1>
         <SectionMenu
           items={[
             ...(canEdit

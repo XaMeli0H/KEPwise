@@ -93,7 +93,7 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
               {t(locale, INV_COUNT_STATUS_KEY[count.status])}
             </span>
           </div>
-          <h1 className="text-xl font-semibold leading-snug break-words">{count.title}</h1>
+          <h1 className="page-title leading-snug break-words">{count.title}</h1>
           <p className="text-sm text-muted-foreground">
             {t(locale, view.role === "counter" ? "invCountGoMyLines" : "invCountGoReview")}
           </p>

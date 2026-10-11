@@ -115,11 +115,60 @@ function saveViaAnchor(file: File) {
 }
 
 /**
- * Отдать готовый файл человеку. На iOS с экрана «Домой» — меню «Поделиться»;
+ * Мост приложения KEPwise (оболочка Capacitor, `mobile/`). Он подставляется в
+ * страницу самой оболочкой, сайт библиотеку Capacitor не грузит. Внутри
+ * приложения `a[download]` не работает вовсе (WKWebView молча игнорирует), а
+ * `display-mode: standalone` не срабатывает — поэтому своя ветка.
+ */
+type NativeBridge = {
+  isNativePlatform?: () => boolean;
+  nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown>;
+};
+
+function nativeBridge(): Required<NativeBridge> | null {
+  const cap = (window as Window & { Capacitor?: NativeBridge }).Capacitor;
+  return cap?.isNativePlatform?.() && typeof cap.nativePromise === "function" ? (cap as Required<NativeBridge>) : null;
+}
+
+/** Base64 без префикса data: — так Filesystem.writeFile принимает двоичные данные. */
+async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/**
+ * Файл → кэш приложения → системное меню «Поделиться» («Сохранить в Файлы»,
+ * WhatsApp, почта). Жест пользователя нативному меню не нужен — плашка «Файл
+ * готов» здесь не появляется.
+ */
+async function shareNative(cap: Required<NativeBridge>, file: File): Promise<void> {
+  try {
+    const written = (await cap.nativePromise("Filesystem", "writeFile", {
+      path: `downloads/${file.name.replace(/[/\\]/g, "-")}`,
+      data: await toBase64(file),
+      directory: "CACHE",
+      recursive: true,
+    })) as { uri: string };
+    await cap.nativePromise("Share", "share", { files: [written.uri], title: file.name });
+    set({ kind: "idle" });
+  } catch (e) {
+    // Человек закрыл меню — это его выбор, не ошибка.
+    const message = (e as { message?: string })?.message ?? "";
+    set(/cancel/i.test(message) ? { kind: "idle" } : { kind: "error", key: "dlErrBuild" });
+  }
+}
+
+/**
+ * Отдать готовый файл человеку. В приложении KEPwise — нативное меню «Поделиться».
+ * На iOS с экрана «Домой» — меню «Поделиться» браузера;
  * если жест протух (файл собирался дольше пары секунд) — плашка «Файл готов»,
  * тап по ней даёт свежий жест.
  */
 export async function deliverFile(file: File, opts: { gestureFresh?: boolean } = {}): Promise<void> {
+  const cap = nativeBridge();
+  if (cap) return shareNative(cap, file);
   if (isIos() && isStandalone() && navigator.canShare?.({ files: [file] })) {
     if (opts.gestureFresh === false) {
       set({ kind: "ready", file });

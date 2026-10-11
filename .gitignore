@@ -68,3 +68,9 @@ qa/**/evidence/*.png
 
 # Скриншоты и снимки сторожа паритета телефона и ПК (npm run qa:desktop)
 /qa/desktop/
+
+# нативная оболочка (mobile/): зависимости ставятся там же
+/mobile/node_modules
+
+# qa:mobile — сохранённая сессия демо-входа (scripts/qa-mobile.mjs)
+/.qa-mobile-state.json

@@ -1,0 +1,60 @@
+# KEPwise — нативная оболочка (iOS)
+
+Оболочка на Capacitor 8 открывает **https://kepwise.de/fleet** в нативном окне. Всё
+содержимое — тот же сайт: обновления едут обычным деплоем Vercel, без новой сборки
+приложения. Пересобирать и заливать приложение нужно, только когда меняется сама
+оболочка (иконка, разрешения, нативные функции).
+
+Сайт эту папку не собирает и не проверяет (исключена в `tsconfig.json` и
+`eslint.config.mjs`), у неё свой `package.json`.
+
+## Что внутри
+
+| Файл | Зачем |
+|---|---|
+| `capacitor.config.json` | Bundle ID `de.kepwise.app`, адрес сайта, разрешённые домены, `KEPwiseApp` в User-Agent |
+| `www/offline.html` | Экран «Нет соединения» с кнопкой «Повторить» (6 языков), если сайт не открылся |
+| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото; только iPhone, портрет; без экспортного шифрования |
+| `ios/App/App/*.lproj/InfoPlist.strings` | Тексты запросов разрешений на de/ru/ro/en/tr/pl |
+| `scripts/icons.mjs` | Иконка и заставка из `kepwise-logo/NEW2/deliver` (`npm run icons`) |
+
+Ссылки на чужие домены открываются в Safari, а не внутри приложения.
+
+## Запуск на Mac
+
+Нужны Xcode (последний) и Node 22+.
+
+```sh
+cd mobile
+npm ci
+npx cap sync ios      # копирует www/ и конфиг в проект Xcode
+npx cap open ios      # открывает ios/App/App.xcodeproj
+```
+
+В Xcode: цель **App** → **Signing & Capabilities** → **Team** — выбрать свою команду
+разработчика. Подключить iPhone кабелем, выбрать его сверху и нажать ▶︎. На телефоне
+один раз включить «Режим разработчика» (Настройки → Конфиденциальность и безопасность).
+
+> Пока платный аккаунт не активирован, Xcode предложит «Personal Team». Для неё
+> временно поменяйте Bundle Identifier на `de.kepwise.app.dev` — так основной
+> `de.kepwise.app` останется свободным для платной команды. Приложение с Personal
+> Team живёт на телефоне 7 дней.
+
+## В TestFlight
+
+1. App Store Connect → «Мои приложения» → **+** → новое приложение, Bundle ID `de.kepwise.app`.
+2. В Xcode: устройство **Any iOS Device (arm64)** → Product → **Archive**.
+3. Окно Organizer → **Distribute App** → **App Store Connect** → Upload.
+4. Через 10–30 минут сборка появится в App Store Connect → TestFlight.
+   Внутренние тестеры (до 100, без ревью) — сразу; внешние по публичной ссылке —
+   после Beta App Review.
+
+Перед каждой новой загрузкой увеличить **Build** (`CURRENT_PROJECT_VERSION`) в
+настройках цели; **Version** (`MARKETING_VERSION`) — когда меняется оболочка заметно.
+
+## Дальше (не сделано)
+
+- Нативные уведомления (APNs): ключ `.p8`, плагин `@capacitor/push-notifications`,
+  миграция рядом с `203_push_subscriptions` и отправка в `src/lib/push/send-server.ts`.
+- Проверить в приложении скачивание PDF/Excel-выгрузок.
+- Android — та же оболочка, `npx cap add android`.

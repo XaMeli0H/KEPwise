@@ -18,7 +18,7 @@ export default async function NewComplaintPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "complaintAdd")}</h1>
+      <h1 className="page-title">{t(locale, "complaintAdd")}</h1>
       <ComplaintForm drivers={drivers} tours={tours} />
     </div>
   );

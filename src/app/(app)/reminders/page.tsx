@@ -186,7 +186,7 @@ export default async function RemindersPage() {
       {/* Лента посчитана только что — значок в шапке берёт её число сразу, а не
           через свою минуту. Считаем по `routed`: строка про 2FA в цифру не идёт. */}
       <ReminderBadgeSync cacheKey={`${session.userId}:${orgId}`} count={badgeCount(routed)} />
-      <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
+      <h1 className="page-title">{t(locale, "notifications")}</h1>
       {/* «Все локации» (07.10): напоминания считаются по скрытой активной
           локации — называем её, чтобы список не приняли за общий по всем. */}
       {hiddenDepot && (

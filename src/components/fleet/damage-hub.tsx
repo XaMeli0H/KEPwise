@@ -383,7 +383,7 @@ function InspectionCard({
             {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
           </span>
           {inspection.needsCompletion && (
-            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
               {t('dmgIncompleteBadge')}
             </span>
           )}

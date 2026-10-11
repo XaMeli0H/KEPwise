@@ -48,7 +48,7 @@ export default async function DepotsPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-semibold">{t(locale, "depots")}</h1>
+      <h1 className="mb-1 page-title">{t(locale, "depots")}</h1>
       <p className="mb-4 text-sm text-muted-foreground">{t(locale, "depotsDesc")}</p>
       {readOnly && (
         <p className="mb-3 rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">

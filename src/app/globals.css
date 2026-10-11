@@ -1,7 +1,14 @@
 @import "tailwindcss";
 
-/* Theme is driven by CSS variables that flip between light (:root) and dark (.dark).
-   Default theme = dark (brand navy) — set via <html class="dark"> in the root layout. */
+/* `dark:` следует ВЫБОРУ человека (класс .dark на <html>), а не теме ОС. Без этой
+   строки Tailwind v4 смотрел на prefers-color-scheme, и светлое оформление на
+   тёмном iPhone красило плашки ошибок тёмным (разведка 10.10). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Оформление (244, спек Liquid Glass): переменные светлого (:root) и тёмного (.dark).
+   Класс .dark ставит скрипт в <head> по режиму «Авто / Светлая / Тёмная»
+   (src/lib/appearance/look.ts); тёмный вариант — data-style на <html>:
+   liquid — тёмно-синий, liquid_black — чёрный (только под .dark). */
 :root {
   --background: #f8fafc;
   --foreground: #1e293b;
@@ -12,9 +19,12 @@
   --border: #e2e8f0;
   --accent: #2563eb;
   --accent-foreground: #ffffff;
-  --success: #059669;
-  --warning: #f59e0b;
-  --danger: #ef4444;
+  /* Статусы светлой палитры — для ТЕКСТА на белом стекле (Р9, AA 4,5:1): прежние
+     #f59e0b / #059669 / #ef4444 давали 2,1 / 3,8 / 3,8. При «Авто» светлое теперь
+     обычное, а text-warning — 235 мест. Заливки (bg-warning/10) от тона не страдают. */
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #dc2626;
 }
 
 .dark {
@@ -45,8 +55,27 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  /* Заливки графиков и точек — яркие в обеих темах: --warning/--danger/--success
+     светлой палитры затемнены для ТЕКСТА (Р9), и столбик «Отпуск» стал бы
+     коричневым (стенд ПК 11.10). Текстом эти цвета не использовать. */
+  --color-warning-vivid: #f59e0b;
+  --color-danger-vivid: #ef4444;
+  --color-success-vivid: #10b981;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+}
+
+/* Под iPhone (спек Liquid Glass, этап 3): карточки и группы скруглены, как группы
+   в «Настройках» iOS — 20 px вместо 16 у всех rounded-2xl разом (токен, а не
+   правка 244 мест). Флажки, радио и ползунки — цвета акцента, как системные. */
+@theme {
+  --radius-2xl: 1.25rem;
+}
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+  accent-color: var(--accent);
 }
 
 /* PWA-режим (иконка на телефоне): гасим «резинку» документа на iOS, чтобы при
@@ -128,10 +157,11 @@ html[data-inapp-browser] [data-landing-header] {
   position: static;
 }
 
-/* ─── Liquid glass styles ────────────────────────────────────────────────────
-   Two variants share the same frosted treatment via the [data-style^="liquid"]
-   prefix selector: "liquid" (over the navy/light theme) and "liquid_black"
-   (true-black iPhone look). Per-user choice in Settings. */
+/* ─── Liquid Glass ────────────────────────────────────────────────────────────
+   Единственный стиль (с 244 классического нет). data-style на <html> — тёмный
+   вариант: "liquid" — тёмно-синий, "liquid_black" — чёрный; чёрный действует
+   только в тёмном оформлении (:where(.dark) — без прибавки специфичности, чтобы
+   лендинг `html:has([data-landing]) body` по-прежнему перебивал фон). */
 
 /* Let the gradient show through the app column. */
 [data-style^="liquid"] .app-root {
@@ -241,8 +271,8 @@ html[data-inapp-browser] [data-landing-header] {
   box-shadow: 0 12px 34px rgba(2, 6, 23, 0.34);
 }
 
-/* Variant backgrounds. */
-[data-style="liquid"] body {
+/* Фон: свечение акцента над фоном оформления — светлого и тёмно-синего. */
+[data-style^="liquid"] body {
   background:
     radial-gradient(120% 80% at 8% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 60%),
     radial-gradient(120% 80% at 92% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
@@ -250,10 +280,9 @@ html[data-inapp-browser] [data-landing-header] {
   background-attachment: fixed;
 }
 
-/* True-black iPhone variant. Self-contained: it forces a readable dark palette
-   regardless of the light/dark theme, so "light theme + black glass" is never a
-   broken (unreadable) combo — no need to bounce the user to another style. */
-[data-style="liquid_black"] {
+/* Чёрный вариант — только в тёмном оформлении (до 244 он сам делал экран тёмным и
+   запирал выбор темы; теперь «Авто + Чёрный» днём — светлое). */
+[data-style="liquid_black"]:where(.dark) {
   --background: #05070c;
   --card: #141a26;
   --muted: #1a2233;
@@ -262,18 +291,73 @@ html[data-inapp-browser] [data-landing-header] {
   --muted-foreground: #9aa7bd;
   --border: #2a3550;
 }
-[data-style="liquid_black"] body {
+[data-style="liquid_black"]:where(.dark) body {
   background:
     radial-gradient(120% 70% at 12% 0%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 52%),
     radial-gradient(120% 70% at 88% 100%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 48%),
     #05070c;
   background-attachment: fixed;
 }
-[data-style="liquid_black"] .bg-card,
-[data-style="liquid_black"] .app-header,
-[data-style="liquid_black"] .app-nav,
-[data-style="liquid_black"] .app-sheet {
+[data-style="liquid_black"]:where(.dark) .bg-card,
+[data-style="liquid_black"]:where(.dark) .app-header,
+[data-style="liquid_black"]:where(.dark) .app-nav,
+[data-style="liquid_black"]:where(.dark) .app-sheet {
   background: color-mix(in srgb, #141a26 64%, transparent);
+}
+
+/* ─── Под iPhone: оболочка (спек Liquid Glass, этап 2) ─────────────────────────
+   Только внутри приложения (.app-root): лендинг, вход и юридические страницы
+   остаются на своём шрифте и вёрстке. */
+
+/* Шрифт: на Apple — системный (SF), как в приложениях iPhone; на остальных
+   устройствах -apple-system / BlinkMacSystemFont не находятся, и остаётся Geist.
+   Хвост эмодзи — тот же, что у body (чат фирмы, 28.09). */
+/* Селектор — body под оболочкой, а не .app-root: окна, меню «⋯» и листы рисуются
+   порталом в body, вне .app-root, и остались бы на Geist (стыки 11.10). */
+html:has(.app-root) body,
+html:has(.app-root) .chat-text {
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+}
+
+/* Шапка — без своей панели: логотип, фирма и колокольчик стоят прямо на фоне,
+   как заголовок в iOS. Под шапкой ничего не проезжает (она отдельная строка
+   колонки, прокручивается только main), поэтому стекло ей не нужно. */
+[data-style^="liquid"] .app-header {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Нижнее меню — плавающая стеклянная «таблетка» на всю ширину колонки. Размытие
+   не сильнее прежнего (Р10: blur 16px), только форма. */
+[data-style^="liquid"] .app-nav {
+  margin-inline: 0.75rem;
+  padding: 0.375rem 0.25rem;
+  border-radius: 2rem;
+}
+
+/* Крупный заголовок страницы (Р5): явный класс, а не `main h1` — заголовки
+   окон, ошибок и карточек с именем остаются своими. В слое components: утилита
+   на самом заголовке (mb-1, split-lead…) по-прежнему перебивает. Длинное слово
+   (немецкие составные) переносится с дефисом, а не уходит за край. */
+@layer components {
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+  @media (max-width: 1023.98px) {
+    .page-title {
+      font-size: 2.125rem;
+      line-height: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+  }
 }
 
 /* Hide the in-app scroll bars (still scrollable) — the overlay scrollbar looked
@@ -304,7 +388,7 @@ html[data-inapp-browser] [data-landing-header] {
   border-right: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
   box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
 }
-[data-style="liquid_black"] .app-sidebar {
+[data-style="liquid_black"]:where(.dark) .app-sidebar {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
 
@@ -394,6 +478,11 @@ html[data-inapp-browser] [data-landing-header] {
    страницы — раскрываем их по содержимому. Основной путь печати документов —
    PDF-выгрузки программы; это лишь страховка для Ctrl+P. */
 @media print {
+  /* Лист A4 уже 1024 px — без этого заголовок печатался бы телефонным, 34 px. */
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
   .app-sidebar,
   .app-header,
   .app-nav,

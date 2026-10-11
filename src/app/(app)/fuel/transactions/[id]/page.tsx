@@ -77,7 +77,7 @@ export default async function FuelTransactionCardPage({
   return (
     <div className="space-y-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold">{t(locale, "fuelTxCardTitle")}</h1>
+        <h1 className="page-title">{t(locale, "fuelTxCardTitle")}</h1>
         <p className="text-sm tabular-nums text-muted-foreground">{formatDateTime(tx.occurred_at, tz, locale)}</p>
       </div>
 

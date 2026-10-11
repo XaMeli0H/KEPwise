@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Копия воркера MapLibre для карты KEPgeo (см. maplibre-worker.test.ts):
     // минифицированный чужой код, линтить его — 1100 предупреждений впустую.
     "public/maplibre/**",
+    // Нативная оболочка (Capacitor): свой package.json, сайт её не собирает.
+    "mobile/**",
   ]),
 ]);
 

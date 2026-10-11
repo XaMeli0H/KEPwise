@@ -898,7 +898,7 @@ function PointRow({
         : p.at
           ? tf("kgStateStale", { time: time(p.at) })
           : t("kgStateNoFix");
-  const stateColor = look === "moving" ? "text-success" : look === "parked" ? "text-blue-400" : "text-muted-foreground";
+  const stateColor = look === "moving" ? "text-success" : look === "parked" ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground";
   const reason =
     p.unmatched === "fleet_dup" ? t("kgFleetDup") : p.unmatched === "provider_dup" ? t("kgProviderDup") : p.unmatched === "unknown" ? t("kgUnknownHint") : null;
   const relayUp = p.telemetry.relay === true;

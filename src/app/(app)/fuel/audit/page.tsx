@@ -116,7 +116,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
     <div className="space-y-3 lg:mx-auto lg:w-full lg:max-w-3xl">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t(locale, "cardsNav")}</h1>
+          <h1 className="page-title">{t(locale, "cardsNav")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "fuelListSubtitle")}</p>
         </div>
         <AuditMenu locale={locale} canEdit={canEdit} />

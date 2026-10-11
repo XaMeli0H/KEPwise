@@ -56,7 +56,7 @@ export default async function InventoryCountsPage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "invCounts")}</h1>
+        <h1 className="page-title">{t(locale, "invCounts")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "invCountsSubtitle")}</p>
       </div>
 

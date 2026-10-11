@@ -39,7 +39,7 @@ export default async function ResponsibilitiesPage() {
   );
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
+      <h1 className="page-title">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
       <TeamTabs locale={locale} active="resp" canTeam={canTeam} canOnline={canTeam && isAdmin(session) && !session.observerMode} canResp />
       <p className="text-sm text-muted-foreground">{t(locale, "responsibilitiesHint")}</p>
       {readOnly ? (

@@ -42,7 +42,7 @@ export default async function ToolsPage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "toolsNav")}</h1>
+        <h1 className="page-title">{t(locale, "toolsNav")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "toolsSubtitle")}</p>
       </div>
 

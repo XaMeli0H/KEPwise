@@ -37,7 +37,7 @@ export default async function TeamOnlinePage() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t(locale, "team")}</h1>
+        <h1 className="page-title">{t(locale, "team")}</h1>
         {canOnline && "rows" in result && result.rows.length > 0 && <OnlineRefresh />}
       </div>
       <TeamTabs locale={locale} active="online" canTeam canOnline={canOnline} canResp={canResp} />

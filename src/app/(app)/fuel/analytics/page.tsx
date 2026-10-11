@@ -123,7 +123,7 @@ export default async function FuelAnalyticsPage({
   return (
     <div className="space-y-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold">{t(locale, "fuelAnalyticsTitle")}</h1>
+        <h1 className="page-title">{t(locale, "fuelAnalyticsTitle")}</h1>
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "fuelAnalyticsHint")}</p>
         {/* 230: цифры по всей фирме, из какой локации ни открыть. Без этой строки число
             приняли бы за цифру одного депо — раньше экран считал только локацию. */}

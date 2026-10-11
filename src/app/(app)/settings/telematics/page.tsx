@@ -67,7 +67,7 @@ export default async function TelematicsSettingsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "telemTitle")}</h1>
+        <h1 className="page-title">{t(locale, "telemTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "telemDesc")}</p>
       </div>
       {readOnly && (
@@ -104,7 +104,7 @@ export default async function TelematicsSettingsPage() {
 
 function TrackersSkeleton({ title }: { title: string }) {
   return (
-    <section className="space-y-3 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-sm" aria-busy>
+    <section className="space-y-3 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-sm" aria-busy data-kw-loading="part">
       <p className="text-sm font-medium">{title}</p>
       <div className="h-14 animate-pulse rounded-xl bg-muted/50" />
       <div className="h-14 animate-pulse rounded-xl bg-muted/50" />

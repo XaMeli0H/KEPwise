@@ -615,8 +615,8 @@ export interface Profile {
   id: string;
   full_name: string;
   locale: string;
-  theme: "dark" | "light";
-  ui_style: "classic" | "liquid" | "liquid_black";
+  theme: "system" | "light" | "dark";
+  ui_style: "liquid" | "liquid_black";
   /** Версия заметки «Что нового», которую человек закрыл; пусто — не видел. */
   whats_new_seen: string;
   created_at: string;

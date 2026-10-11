@@ -106,7 +106,7 @@ export default async function PlatformPage() {
     const locale = resolveLocale(session.profile?.locale);
     return (
       <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
+        <h1 className="page-title"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
         <p className="text-sm text-muted-foreground">{tFormat(locale, "platformElsewhere", { host: admin ?? "" })}</p>
         <a
           href={adminUrl("/platform", admin) ?? "/platform"}
@@ -328,7 +328,7 @@ export default async function PlatformPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
+      <h1 className="page-title"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
 
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         {[

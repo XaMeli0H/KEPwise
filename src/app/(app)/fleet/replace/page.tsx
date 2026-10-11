@@ -60,7 +60,7 @@ export default async function ReplaceVehiclePage({
 
   return (
     <div className="space-y-4">
-      <h1 className="split-lead text-xl font-semibold">
+      <h1 className="split-lead page-title">
         <AppIcon name="key" className="inline size-5 -translate-y-px" /> {t(locale, "replaceVehicleTitle")}
       </h1>
       <div className="rounded-2xl bg-card p-4 shadow-sm">

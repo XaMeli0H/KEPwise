@@ -27,7 +27,7 @@ export default async function NewAccidentPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "accNew")}</h1>
+      <h1 className="page-title">{t(locale, "accNew")}</h1>
       {/* Машин в фирме ещё нет — форма показала бы пустой обязательный список и
           отказала бы на «Сохранить», не объяснив причину. Вместо формы — что
           сделать и куда (то же решение, что на заведении штрафа). */}

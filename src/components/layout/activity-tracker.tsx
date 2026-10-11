@@ -12,6 +12,7 @@ import { clickName, clicksAllowed, deviceOf, pathPattern, type ActivityDevice } 
 import { createQueue, type ActivityEvent } from "@/lib/activity/queue";
 import { navSampleIsUsable, startsNavigation } from "@/lib/activity/nav-timing";
 import { USER_INPUT_EVENTS, presenceIsActive } from "@/lib/activity/idle";
+import { LOADING_ATTR } from "@/lib/activity/stuck-watch";
 
 const ENDPOINT = "/api/track";
 // Цена сбора — вызовы функций Vercel и CPU (Hobby: 1 млн вызовов и 4 ч CPU в
@@ -148,13 +149,29 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       return () => clearTimeout(t);
     }
     if (clickAtRef.current != null) {
-      const navMs = Math.round(performance.now() - clickAtRef.current);
+      const clickAt = clickAtRef.current;
       clickAtRef.current = null;
-      // Вкладка должна быть видима и сейчас: переход, который человек не видел,
-      // измеряет что угодно, только не скорость приложения.
-      if (navSampleIsUsable(navMs, document.visibilityState === "visible")) {
+      // Конец перехода — ГОТОВЫЙ экран, а не смена адреса (10.10). Адрес меняется,
+      // как только показан экран загрузки, и до этого замер писал 34–48 мс там,
+      // где человек смотрел на логотип секунды, а зависший переход выглядел
+      // быстрым. Готов — когда на экране не осталось ни одной пометки ожидания
+      // (data-kw-loading; сторож — src/lib/qa/loading-marker.test.ts). Опрос раз
+      // в 100 мс: точность замера ±0,1 с. Новый переход отменяет недомеренный.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const check = () => {
+        const navMs = Math.round(performance.now() - clickAt);
+        // Вкладка должна быть видима всё время: переход, который человек не
+        // видел, измеряет что угодно, только не скорость приложения. Дольше
+        // окна — не пишем: такие ловит сторож зависаний (navStuck).
+        if (!navSampleIsUsable(navMs, document.visibilityState === "visible")) return;
+        if (document.querySelector(`[${LOADING_ATTR}]`)) {
+          timer = setTimeout(check, 100);
+          return;
+        }
         perfQueue.push({ path: p, device: currentDevice(), ttfb_ms: null, lcp_ms: null, nav_ms: navMs });
-      }
+      };
+      check();
+      return () => clearTimeout(timer);
     }
   }, [enabled, pathname, queue, perfQueue]);
 
