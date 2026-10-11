@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopMovementKind } from "@/types/database";
@@ -41,24 +42,28 @@ export function MovementForm({ itemId, orgToday }: { itemId: string; orgToday: s
     }
     setError(null);
     start(async () => {
-      const r = await addMovement({
-        itemId,
-        kind,
-        quantity: q,
-        unitPrice: unitPrice === "" ? null : Number(unitPrice),
-        reason: kind === "out" ? reason.trim() : undefined,
-        occurredOn,
-        note,
-      });
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
+      try {
+        const r = await addMovement({
+          itemId,
+          kind,
+          quantity: q,
+          unitPrice: unitPrice === "" ? null : Number(unitPrice),
+          reason: kind === "out" ? reason.trim() : undefined,
+          occurredOn,
+          note,
+        });
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        setQuantity("");
+        setUnitPrice("");
+        setReason("");
+        setNote("");
+        router.refresh();
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
-      setQuantity("");
-      setUnitPrice("");
-      setReason("");
-      setNote("");
-      router.refresh();
     });
   };
 

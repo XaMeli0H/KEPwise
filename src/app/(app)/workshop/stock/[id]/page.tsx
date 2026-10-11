@@ -2,17 +2,19 @@
 // Склад общий на фирму (246); расход в ремонт показан ссылкой на ремонт и номером машины.
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
-import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockItem } from "@/lib/workshop/query";
 import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
-import { workshopPageRights } from "@/lib/workshop/require-server";
+import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { MovementForm } from "@/components/workshop/movement-form";
 import { ArchiveItemButton } from "@/components/workshop/archive-item-button";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** « (2019–2022)», « (ab 2019)» — без года ограничение не показываем. */
 function yearsSuffix(from?: number, to?: number): string {
@@ -28,13 +30,19 @@ export default async function WorkshopStockItemPage({
 }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
-  const rights = await workshopPageRights(session);
+  const { id } = await params;
+  // Не uuid — базе не отдаём: 22P02 выглядел бы как сбой, а это «такой позиции нет».
+  if (!UUID_RE.test(id)) notFound();
+  // Право и позиция — одной волной; без права RLS вернёт null, решение ниже уведёт со страницы.
+  const [rights, data] = await Promise.all([
+    workshopPageRights(session),
+    getStockItem(workshopCompanyId(session), id),
+  ]);
   if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = rights.edit;
-
-  const { id } = await params;
-  const data = await getStockItem(rights.companyId, id);
+  // Право есть, а подписка в «только чтение»: форм нет — говорим почему (как в ремонтах).
+  const readOnly = !canWrite(session);
   if (!data) notFound();
   const { item, balance, movements, models } = data;
   const mismatch = isStockMismatch(balance);
@@ -42,6 +50,11 @@ export default async function WorkshopStockItemPage({
 
   return (
     <div className="space-y-3">
+      {readOnly && (
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
       <div className="min-w-0">
         <h1 className="truncate text-xl font-semibold">{item.name}</h1>
         <p className="text-sm text-muted-foreground">

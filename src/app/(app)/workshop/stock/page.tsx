@@ -3,12 +3,12 @@
 // и категориям, карточки позиций.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
-import { workshopPageRights } from "@/lib/workshop/require-server";
+import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
@@ -24,15 +24,22 @@ export default async function WorkshopStockPage({
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
   // Право «Мастерская» в любой организации фирмы открывает всю мастерскую (не только активную локацию).
-  const rights = await workshopPageRights(session);
+  // Право, адрес и склад — одной волной: фирма считается из сессии так же, как внутри
+  // workshopPageRights; без права RLS отдаст пустой склад, а решение ниже уведёт со страницы.
+  const [rights, sp, overview] = await Promise.all([
+    workshopPageRights(session),
+    searchParams,
+    getStockOverview(workshopCompanyId(session)),
+  ]);
   if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = rights.edit;
+  // Право есть, а подписка в «только чтение»: кнопок нет — говорим почему (как в ремонтах).
+  const readOnly = !canWrite(session);
 
-  const sp = await searchParams;
   const showArchived = sp.archived === "1";
 
-  const { items, archivedItems, models } = await getStockOverview(rights.companyId);
+  const { items, archivedItems, models } = overview;
   // Список для фильтра — модели самих позиций склада (а не видимого парка): позицию под модель
   // чужой локации иначе нельзя найти. Ключ — make_key|model_key.
   const filterModels = [
@@ -62,6 +69,11 @@ export default async function WorkshopStockPage({
   return (
     <div className="space-y-3">
       <h1 className="page-title">{t(locale, "workshopStock")}</h1>
+      {readOnly && (
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-card p-3 shadow-sm">

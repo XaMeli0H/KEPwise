@@ -82,7 +82,7 @@ describe("addMovement: ввод", () => {
 
 describe("проверка оборудования и правки по id", () => {
   it("проверка из будущего и битый equipmentId отсекаются", async () => {
-    const base = { equipmentId: EQUIP, checkedOn: today(), result: "ok" as const };
+    const base = { equipmentId: EQUIP, checkedOn: today(), result: "passed" as const };
     await expect(addEquipmentCheck({ ...base, checkedOn: tomorrow() })).rejects.toMatchObject({ digest: "date_in_future" });
     await expect(addEquipmentCheck({ ...base, equipmentId: "x" })).rejects.toMatchObject({ digest: "not_found" });
     expect(dbTouched).toBe(0);

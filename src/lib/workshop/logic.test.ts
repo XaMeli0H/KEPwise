@@ -11,6 +11,7 @@ import {
   itemFitsVehicle,
   nextCheckDate,
   modelKey,
+  lastReceiptPrice,
   stockBalance,
   stockValue,
 } from "./logic";
@@ -47,6 +48,43 @@ describe("stockBalance", () => {
   });
   it("can go negative (склад догоняет реальность, не блокируем)", () => {
     expect(stockBalance([{ kind: "out", quantity: 3 }])).toBe(-3);
+  });
+  it("хвост плавающей запятой не даёт ни ложного минуса, ни «−0»: 0.3 − 0.1 − 0.2 = 0", () => {
+    const b = stockBalance([
+      { kind: "in", quantity: 0.3 },
+      { kind: "out", quantity: 0.1 },
+      { kind: "out", quantity: 0.2 },
+    ]);
+    expect(b).toBe(0);
+    expect(Object.is(b, -0)).toBe(false);
+    expect(stockBalance([{ kind: "in", quantity: 0.1 }, { kind: "in", quantity: 0.2 }])).toBe(0.3);
+  });
+});
+
+describe("lastReceiptPrice", () => {
+  // Журнал приходит новыми сверху — как его читает склад и как сортирует база.
+  it("последний приход с ценой; возврат из ремонта ценой закупки не считается (248, repair_part_put_stock)", () => {
+    expect(
+      lastReceiptPrice([
+        { kind: "in", unit_price: 9, repair_part_id: "p1" },
+        { kind: "out", unit_price: null, repair_part_id: "p1" },
+        { kind: "in", unit_price: 12.5, repair_part_id: null },
+        { kind: "in", unit_price: 10, repair_part_id: null },
+      ]),
+    ).toBe(12.5);
+  });
+  it("приход без цены пропускается, расход цену не несёт", () => {
+    expect(
+      lastReceiptPrice([
+        { kind: "in", unit_price: null, repair_part_id: null },
+        { kind: "out", unit_price: null, repair_part_id: null },
+        { kind: "in", unit_price: 7, repair_part_id: null },
+      ]),
+    ).toBe(7);
+  });
+  it("закупок с ценой нет — null, даже если был возврат с ценой", () => {
+    expect(lastReceiptPrice([{ kind: "in", unit_price: 9, repair_part_id: "p1" }])).toBeNull();
+    expect(lastReceiptPrice([])).toBeNull();
   });
 });
 

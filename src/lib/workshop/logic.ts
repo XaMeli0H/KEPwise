@@ -3,13 +3,30 @@
 import type { CompatibleModel, WorkshopMovementKind } from "@/types/database";
 import { planKey, type VehicleLite } from "./service-plan";
 
+/**
+ * Остаток по журналу, до сотых (точность колонки `quantity numeric(10,2)`): хвост плавающей
+ * запятой (0.3 − 0.1 − 0.2 = −2.8e−17) иначе давал бы «остаток не сходится» и «−0» у
+ * позиции ровно в нуле. Округляет сам — потребителям округлять не нужно.
+ */
 export function stockBalance(
   movements: { kind: WorkshopMovementKind; quantity: number }[],
 ): number {
-  return movements.reduce(
-    (sum, m) => sum + (m.kind === "in" ? m.quantity : -m.quantity),
-    0,
-  );
+  const sum = movements.reduce((acc, m) => acc + (m.kind === "in" ? m.quantity : -m.quantity), 0);
+  const rounded = Math.round(sum * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Последняя закупочная цена позиции — правило базы (248, `repair_part_put_stock`): последний
+ * ПРИХОД с ценой, который не возврат из ремонта (`repair_part_id is null`). Возврат несёт
+ * цену, по которой запчасть уходила, а не цену закупки: с ним экран склада и списание в
+ * ремонт называли бы разные цены. `movements` — новые сверху.
+ */
+export function lastReceiptPrice(
+  movements: { kind: WorkshopMovementKind; unit_price: number | string | null; repair_part_id: string | null }[],
+): number | null {
+  const m = movements.find((x) => x.kind === "in" && x.unit_price != null && !x.repair_part_id);
+  return m ? Number(m.unit_price) : null;
 }
 
 /** Ниже минимума только при заданном (>0) минимуме. */

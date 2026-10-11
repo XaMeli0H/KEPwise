@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addStockItem, updateStockItem } from "@/lib/actions/workshop";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { planKey } from "@/lib/workshop/service-plan";
@@ -108,23 +109,27 @@ export function StockItemForm({
       note,
     };
     start(async () => {
-      const r = item ? await updateStockItem(item.id, input) : await addStockItem(input);
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
-      }
-      if (returnTo) {
-        router.push(returnTo);
-        return;
-      }
-      router.refresh();
-      onDone?.();
-      if (!item) {
-        setName("");
-        setPartNumber("");
-        setMinQuantity("0");
-        setSelected(new Map());
-        setNote("");
+      try {
+        const r = item ? await updateStockItem(item.id, input) : await addStockItem(input);
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        if (returnTo) {
+          router.push(returnTo);
+          return;
+        }
+        router.refresh();
+        onDone?.();
+        if (!item) {
+          setName("");
+          setPartNumber("");
+          setMinQuantity("0");
+          setSelected(new Map());
+          setNote("");
+        }
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
     });
   };

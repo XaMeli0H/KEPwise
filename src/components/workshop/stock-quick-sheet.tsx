@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { Spinner } from "@/components/ui/spinner";
@@ -51,20 +52,24 @@ export function StockQuickSheet({
     }
     setError(null);
     start(async () => {
-      const r = await addMovement({
-        itemId: item.id,
-        kind,
-        quantity: q,
-        unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
-        reason: kind === "out" ? reason.trim() : undefined,
-        occurredOn: orgToday,
-      });
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
+      try {
+        const r = await addMovement({
+          itemId: item.id,
+          kind,
+          quantity: q,
+          unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
+          reason: kind === "out" ? reason.trim() : undefined,
+          occurredOn: orgToday,
+        });
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        router.refresh();
+        onClose();
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
-      router.refresh();
-      onClose();
     });
   };
 

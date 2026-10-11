@@ -166,7 +166,7 @@ export function EquipmentSection({
                   </ul>
                 )}
                 {canEdit && eq.status === "active" && eq.uvv_interval_months && (
-                  <EquipmentCheckForm equipmentId={eq.id} />
+                  <EquipmentCheckForm equipmentId={eq.id} orgToday={today} />
                 )}
               </div>
             </details>
