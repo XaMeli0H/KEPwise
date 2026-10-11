@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServicePlanItem } from "@/types/database";
-import { cents, dueDescriptor, goesNegative, partCandidates, planState, type StockPartOption } from "./repair-ui";
+import { cents, dueDescriptor, formatQty, goesNegative, qtyStep, qtyValid, partCandidates, planState, type StockPartOption } from "./repair-ui";
 
 const vehicle = { id: "v1", make: "Ford", model: "Transit", year: 2020, current_odometer: 100_000 };
 
@@ -77,5 +77,23 @@ describe("planState", () => {
 describe("cents", () => {
   it("округляет хвосты float", () => {
     expect(cents(0.1 + 0.2)).toBe(0.3);
+  });
+});
+
+describe("количества", () => {
+  it("formatQty: до двух знаков без хвостовых нулей", () => {
+    expect(formatQty(4.3, "ru")).toBe("4,3");
+    expect(formatQty(0.25, "ru")).toBe("0,25");
+    expect(formatQty(2, "ru")).toBe("2");
+    expect(formatQty(3, "en")).toBe("3");
+  });
+  it("qtyValid / qtyStep: литры дробные, штуки и комплекты целые", () => {
+    expect(qtyValid("liter", 4.3)).toBe(true);
+    expect(qtyValid("liter", 0.25)).toBe(true);
+    expect(qtyValid("pcs", 0.5)).toBe(false);
+    expect(qtyValid("set", 2)).toBe(true);
+    expect(qtyValid("pcs", 0)).toBe(false);
+    expect(qtyStep("liter")).toBe("0.01");
+    expect(qtyStep("pcs")).toBe("1");
   });
 });

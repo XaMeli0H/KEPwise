@@ -10,11 +10,10 @@ import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { formatNumber } from "@/lib/i18n/datetime";
 import { addStockPart } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import { goesNegative, partCandidates, type StockPartOption } from "@/lib/workshop/repair-ui";
+import { formatQty, goesNegative, partCandidates, qtyStep, qtyValid, type StockPartOption } from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 
 export function AddStockPartSheet({
@@ -38,8 +37,7 @@ export function AddStockPartSheet({
 
   const picked = items.find((i) => i.id === pickedId) ?? null;
   const { fitting, other } = partCandidates(items, vehicle, query);
-  const digits = (u: StockPartOption["unit"]) => (u === "liter" ? 1 : 0);
-  const num = (n: number, u: StockPartOption["unit"]) => formatNumber(n, locale, digits(u));
+  const num = (n: number, _u: StockPartOption["unit"]) => formatQty(n, locale);
   const q = Number(quantity);
   const negative = picked ? q > 0 && goesNegative(picked.balance, q) : false;
 
@@ -56,6 +54,10 @@ export function AddStockPartSheet({
     if (!picked) return;
     if (!(q > 0)) {
       setError(t("wsErrQuantity"));
+      return;
+    }
+    if (!qtyValid(picked.unit, q)) {
+      setError(t("repairQtyWhole"));
       return;
     }
     // Минус: предупреждение с числами уже на экране, кнопка названа «Всё равно списать» —
@@ -97,7 +99,7 @@ export function AddStockPartSheet({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex h-[100dvh] items-end justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-[90] flex h-[100dvh] items-end justify-center bg-black/50" onClick={pending ? undefined : onClose}>
       <div
         role="dialog"
         aria-label={t("repairStockTitle")}
@@ -107,7 +109,12 @@ export function AddStockPartSheet({
         <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-border" aria-hidden />
         <div className="mb-3 flex items-center justify-between gap-3">
           <p className="text-base font-semibold">{t("repairStockTitle")}</p>
-          <button type="button" onClick={onClose} className="min-h-11 px-2 text-sm text-muted-foreground">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            className="min-h-11 px-2 text-sm text-muted-foreground disabled:opacity-50"
+          >
             {t("cancel")}
           </button>
         </div>
@@ -155,14 +162,14 @@ export function AddStockPartSheet({
         )}
 
         {picked && (
-          <form onSubmit={submit} className="mt-3 shrink-0 space-y-2 border-t border-border pt-3">
+          <form onSubmit={submit} noValidate className="mt-3 shrink-0 space-y-2 border-t border-border pt-3">
             <p className="truncate text-sm font-semibold">{picked.name}</p>
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("wsMoveQuantity")} ({t(WS_UNIT_KEY[picked.unit])})
               <input
                 type="number"
                 min="0"
-                step={picked.unit === "liter" ? "0.5" : "1"}
+                step={qtyStep(picked.unit)}
                 inputMode="decimal"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}

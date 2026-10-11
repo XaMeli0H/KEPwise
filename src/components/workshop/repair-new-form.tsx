@@ -9,7 +9,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { createRepair } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
-import type { RepairCause } from "@/types/database";
+import type { RepairCause, VehicleStatus } from "@/types/database";
 import { fieldCls, labelCls } from "./repair-done-fields";
 
 /** Машина в выборе формы: хватает полей `RepairVehicle` из `getRepairVehicles`. */
@@ -20,6 +20,8 @@ export type RepairFormVehicle = {
   model: string;
   year: number | null;
   currentOdometer: number;
+  /** Статус машины: без явного `hasOpenRepair` по нему выводится предупреждение. */
+  status?: VehicleStatus;
 };
 
 export const vehicleText = (v: Pick<RepairFormVehicle, "plateNumber" | "make" | "model">) =>
@@ -86,7 +88,7 @@ export function VehiclePicker({
 export function RepairNewForm({
   vehicleId,
   vehicles,
-  hasOpenRepair = false,
+  hasOpenRepair,
   onDone,
   onCancel,
 }: {
@@ -153,9 +155,15 @@ export function RepairNewForm({
         onChange={pickVehicle}
         locked={Boolean(vehicleId) && vehicles.some((v) => v.vehicleId === vehicleId)}
       />
-      {hasOpenRepair && (
+      {(hasOpenRepair ?? false) && (
         <p role="status" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
           {t("repairOpenExists")}
+        </p>
+      )}
+      {/* Список ремонтов не знает об открытых ремонтах машины — судим по её статусу. */}
+      {hasOpenRepair === undefined && vehicle?.status && (vehicle.status === "out_of_service" || vehicle.status === "in_maintenance") && (
+        <p role="status" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
+          {t("repairVehicleBusy")}
         </p>
       )}
       <label className={labelCls}>

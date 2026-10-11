@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { localToday } from "@/lib/i18n/local-date";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,7 +44,7 @@ export function RepairCompleteForm({
   /** Правка завершённого сняла галочки, а откат часть пунктов не вернул — показать список. */
   onNotReverted?: (list: NotRevertedPoint[]) => void;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +78,7 @@ export function RepairCompleteForm({
       return;
     }
     if (mode === "complete" && minOdometer != null && km < minOdometer) {
-      setError(tError("repair_invalid_payload"));
+      setError(tf("repairFinishedOdoBelow", { n: formatNumber(minOdometer, locale) }));
       return;
     }
     setError(null);
@@ -114,7 +115,9 @@ export function RepairCompleteForm({
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
-      <h2 className="text-base font-semibold">{t("repairCompleteTitle")}</h2>
+      <h2 className="text-base font-semibold">
+        {mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
+      </h2>
       {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
       <DoneFields value={fields} onChange={setFields} maxDate={localToday()} />
       {mode === "complete" && (

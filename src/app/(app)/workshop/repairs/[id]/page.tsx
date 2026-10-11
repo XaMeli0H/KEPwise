@@ -5,7 +5,7 @@
 // `getRepairVehicles` (rpc): мастер из другого депо таблицу `vehicles` не читает.
 import { notFound, redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasOrgContext, moduleEditRightIgnoringScope } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -51,7 +51,8 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
       liveParts: parts.filter((p) => !p.removed_at).length,
       // Любая складская запчасть, в том числе убранная: журнал склада на неё ссылается.
       stockPartsEver: parts.filter((p) => p.source === "stock").length,
-      isMine: repair.recorded_by === session.userId,
+      // Автор убирает свою пустую заготовку, только если сервер пустит (requireRepairEntry): мастерская ИЛИ fleet: edit.
+      isMine: repair.recorded_by === session.userId && (rights.edit || moduleEditRightIgnoringScope(session, "fleet")),
     },
     { maintenanceEdit: rights.edit },
   );

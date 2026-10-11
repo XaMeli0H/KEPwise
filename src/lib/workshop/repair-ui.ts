@@ -1,6 +1,7 @@
 // Чистые помощники экранов ремонта: подбор запчастей, предупреждение о минусе,
 // строки списка «что сбросить при завершении». Без I/O и без React — тестируются отдельно.
 import type { CompatibleModel, ServicePlanItem, WorkshopItemUnit } from "@/types/database";
+import { intlLocale } from "@/lib/i18n/datetime";
 import { itemFitsVehicle } from "./logic";
 import { planKey, type DueInfo, type VehicleLite } from "./service-plan";
 
@@ -103,4 +104,20 @@ export function planState(
   const md = planKey(vehicle.model);
   const any = items.some((i) => !i.archived_at && i.make_key === mk && i.model_key === md);
   return any ? "no_fit" : "no_plan";
+}
+
+/** Количество на экране: до двух знаков, хвостовые нули не печатаем (4,3 л; 0,25 л; 2 шт). */
+export function formatQty(n: number, locale: string): string {
+  return new Intl.NumberFormat(intlLocale(locale), { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
+}
+
+/** Шаг поля количества: штуки и комплекты — целые, литры — до сотых. */
+export function qtyStep(unit: WorkshopItemUnit): "1" | "0.01" {
+  return unit === "liter" ? "0.01" : "1";
+}
+
+/** Количество допустимо: больше нуля; штуки и комплекты — целое. */
+export function qtyValid(unit: WorkshopItemUnit, q: number): boolean {
+  if (!(q > 0) || !Number.isFinite(q)) return false;
+  return unit === "liter" || Number.isInteger(q);
 }

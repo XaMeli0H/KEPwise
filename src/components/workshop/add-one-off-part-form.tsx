@@ -9,6 +9,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { addOneOffPart } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import { WORKSHOP_ITEM_UNITS, type WorkshopItemUnit } from "@/types/database";
 import { fieldCls, labelCls } from "./repair-done-fields";
 
@@ -34,6 +35,10 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
       setError(t("wsErrQuantity"));
       return;
     }
+    if (!qtyValid(unit, q)) {
+      setError(t("repairQtyWhole"));
+      return;
+    }
     setError(null);
     start(async () => {
       try {
@@ -43,7 +48,7 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
           quantity: q,
           unit,
           // Пусто — «цена неизвестна» (внести позже один раз), а не 0 €.
-          unitPrice: (unitPrice === "" ? null : Number(unitPrice)) as number,
+          unitPrice: unitPrice === "" ? null : Number(unitPrice),
           supplier: supplier.trim(),
         });
         router.refresh();
@@ -55,7 +60,7 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-background p-3">
+    <form onSubmit={submit} noValidate className="space-y-3 rounded-2xl border border-border bg-background p-3">
       <div>
         <p className="text-sm font-semibold">{t("repairOneOffTitle")}</p>
         <p className="text-xs text-muted-foreground">{t("repairOneOffHint")}</p>
@@ -70,7 +75,7 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
           <input
             type="number"
             min="0"
-            step="0.5"
+            step={qtyStep(unit)}
             inputMode="decimal"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}

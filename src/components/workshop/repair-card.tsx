@@ -10,6 +10,10 @@ import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { RepairParts, type PartView } from "./repair-parts";
 import { RepairStageBar, type CompleteFormProps } from "./repair-stage-bar";
 
+/** Правка завершённого: база пишет done → done с причиной 'edited'. */
+const isEdit = (e: { from_stage: string | null; to_stage: string; reason: string }) =>
+  e.from_stage === "done" && e.to_stage === "done" && e.reason === "edited";
+
 export function RepairCard({
   detail,
   locale,
@@ -56,8 +60,10 @@ export function RepairCard({
         </p>
         <p className="text-base">{repair.description}</p>
         <p className="text-xs text-muted-foreground">
-          {t(locale, repair.cause === "accident" ? "repairCauseAccident" : "repairCauseBreakdown")}
-          {` · ${formatDate(repair.occurred_on, tz, locale)}`}
+          {repair.kind === "recorded"
+            ? ""
+            : `${t(locale, repair.cause === "accident" ? "repairCauseAccident" : "repairCauseBreakdown")} · `}
+          {formatDate(repair.occurred_on, tz, locale)}
           {repair.odometer != null ? ` · ${formatNumber(repair.odometer, locale)} km` : ""}
           {v?.locationLabel ? ` · ${v.locationLabel}` : ""}
           {repair.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
@@ -84,11 +90,11 @@ export function RepairCard({
             {[repair.service_name, repair.invoice_number].filter(Boolean).join(" · ")}
           </p>
         )}
-        {repair.under_warranty && (
+        {/* Два независимых факта: работа не оплачивалась, и гарантия на работу до даты. */}
+        {repair.under_warranty && <p className="text-xs text-accent">{t(locale, "repairWarranty")}</p>}
+        {repair.work_warranty_until && (
           <p className="text-xs text-accent">
-            {repair.work_warranty_until
-              ? tFormat(locale, "repairWarrantyUntil", { date: formatDate(repair.work_warranty_until, tz, locale) })
-              : t(locale, "repairWarranty")}
+            {tFormat(locale, "repairWarrantyUntil", { date: formatDate(repair.work_warranty_until, tz, locale) })}
           </p>
         )}
         {stage === "cancelled" && (
@@ -142,14 +148,17 @@ export function RepairCard({
                 <p>
                   {e.to_stage === "deleted"
                     ? t(locale, "repairJournalDeleted")
-                    : e.from_stage
+                    : isEdit(e)
+                      ? t(locale, "repairJournalEdited")
+                      : e.from_stage
                       ? `${stageLabel(e.from_stage)} → ${stageLabel(e.to_stage)}`
                       : `${t(locale, "repairJournalCreated")} · ${stageLabel(e.to_stage)}`}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {formatDateTime(e.created_at, tz, locale)}
                   {e.actorName ? ` · ${e.actorName}` : ""}
-                  {e.reason ? ` · ${e.reason}` : ""}
+                  {/* Системная причина «edited» уже переведена в заголовке; свободный текст человека печатаем как есть. */}
+                  {e.reason && !isEdit(e) ? ` · ${e.reason}` : ""}
                 </p>
               </li>
             ))}

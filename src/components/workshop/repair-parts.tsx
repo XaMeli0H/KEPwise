@@ -11,7 +11,7 @@ import { formatNumber } from "@/lib/i18n/datetime";
 import { removeRepairPart, setPartPrice } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import { cents, type StockPartOption } from "@/lib/workshop/repair-ui";
+import { cents, formatQty, type StockPartOption } from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import type { RepairPartSource, WorkshopItemUnit } from "@/types/database";
 import { AddOneOffPartForm } from "./add-one-off-part-form";
@@ -49,7 +49,7 @@ export function RepairParts({
   stock: StockPartOption[];
   vehicle: VehicleLite | null;
 }) {
-  const { t, tError, locale } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
   const [, run] = useGuardedSubmit();
   const [sheet, setSheet] = useState(false);
@@ -61,9 +61,12 @@ export function RepairParts({
 
   const live = parts.filter((p) => !p.removedAt);
   const removed = parts.filter((p) => p.removedAt);
-  const partsCost = cents(live.reduce((s, p) => s + p.quantity * p.unitPrice, 0));
+  // Сумма печатных строк: итог равен сумме того, что напечатано (каждая строка — до центов).
+  const lineTotal = (p: PartView) => cents(p.quantity * p.unitPrice);
+  const partsCost = cents(live.reduce((s, p) => s + lineTotal(p), 0));
+  const unknownCount = live.filter((p) => !p.priceKnown).length;
   const money = (n: number) => `${formatNumber(cents(n), locale, 2)} €`;
-  const qty = (p: PartView) => formatNumber(p.quantity, locale, p.unit === "liter" ? 1 : 0);
+  const qty = (p: PartView) => formatQty(p.quantity, locale);
 
   const act = (id: string, fn: () => Promise<void>) => {
     setError(null);
@@ -91,10 +94,13 @@ export function RepairParts({
             {p.supplier ? ` · ${p.supplier}` : ""}
             {isRemoved ? ` · ${t("repairPartRemoved")}` : ""}
           </p>
-          {!p.priceKnown && !isRemoved && <p className="text-xs text-warning">{t("repairPartPriceUnknown")}</p>}
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-sm font-semibold tabular-nums">{money(p.quantity * p.unitPrice)}</p>
+          {p.priceKnown ? (
+            <p className="text-sm font-semibold tabular-nums">{money(lineTotal(p))}</p>
+          ) : (
+            <p className="text-sm font-semibold text-warning">{t("repairPartPriceUnknown")}</p>
+          )}
           {p.priceKnown && (
             <p className="text-xs tabular-nums text-muted-foreground">
               {qty(p)} × {money(p.unitPrice)}
@@ -225,6 +231,9 @@ export function RepairParts({
           <dt>{t("repairTotalLabel")}</dt>
           <dd className="tabular-nums">{money(labor + partsCost)}</dd>
         </div>
+        {unknownCount > 0 && (
+          <p className="text-xs text-warning">{tf("repairTotalsUnknown", { n: unknownCount })}</p>
+        )}
       </dl>
 
       {sheet && <AddStockPartSheet repairId={repairId} items={stock} vehicle={vehicle} onClose={() => setSheet(false)} />}

@@ -61,6 +61,8 @@ export function RepairStageBar({
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"complete" | "edit" | "editNew" | "cancel" | null>(null);
   const [notReverted, setNotReverted] = useState<NotRevertedPoint[]>([]);
+  // Ремонт удалён, но часть пунктов регламента не откатилась: остаёмся прочитать список.
+  const [deleted, setDeleted] = useState(false);
 
   const next = nextStage(status);
   const prev = prevStage(status, kind);
@@ -109,8 +111,13 @@ export function RepairStageBar({
     setError(null);
     start(async () => {
       try {
-        await deleteRepair(repairId);
-        router.push("/workshop/repairs");
+        const r = await deleteRepair(repairId);
+        if (r.notReverted.length > 0) {
+          setNotReverted(r.notReverted);
+          setDeleted(true);
+        } else {
+          router.push("/workshop/repairs");
+        }
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -125,7 +132,8 @@ export function RepairStageBar({
     "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium text-danger transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
 
   const hasButtons =
-    actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew;
+    !deleted &&
+    (actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew);
 
   return (
     <div className="space-y-3">
@@ -164,17 +172,24 @@ export function RepairStageBar({
             {notReverted.map((n, i) => (
               <li key={`${n.itemId || "counter"}-${i}`}>
                 {tf(WHY_KEY[n.why] ?? "repairNotRevertedOther", {
-                  title:
-                    (n as { kind?: string }).kind === "counter" || n.why === "counter_changed" || !n.title
-                      ? t("repairResetCounter")
-                      : n.title,
+                  title: n.kind === "counter" || !n.title ? t("repairResetCounter") : n.title,
                 })}
               </li>
             ))}
           </ul>
-          <button type="button" onClick={() => setNotReverted([])} className="min-h-11 text-sm font-medium text-accent">
-            {t("repairNotRevertedOk")}
-          </button>
+          {deleted ? (
+            <button
+              type="button"
+              onClick={() => router.push("/workshop/repairs")}
+              className="min-h-11 text-sm font-medium text-accent"
+            >
+              {t("repairBackToList")}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setNotReverted([])} className="min-h-11 text-sm font-medium text-accent">
+              {t("repairNotRevertedOk")}
+            </button>
+          )}
         </div>
       )}
 

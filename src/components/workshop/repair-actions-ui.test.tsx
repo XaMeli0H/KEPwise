@@ -54,8 +54,8 @@ describe("AddStockPartSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /Масло 5W-30/ }));
     fireEvent.change(screen.getByLabelText(new RegExp(ru.wsMoveQuantity)), { target: { value: "5" } });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("На складе 3,0");
-    expect(alert.textContent).toContain("списываете 5,0");
+    expect(alert.textContent).toContain("На складе 3 ");
+    expect(alert.textContent).toContain("списываете 5 ");
     expect(addStockPart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: ru.repairStockNegativeConfirm }));
     await waitFor(() => expect(addStockPart).toHaveBeenCalledTimes(1));

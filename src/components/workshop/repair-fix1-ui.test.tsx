@@ -1,0 +1,243 @@
+// Fix round 1 к карточке ремонта: запчасти (неизвестная цена, убрать, внести цену), строки формы
+// «выполненная работа», отмена без причины, список notReverted, количества по единицам.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/context";
+import { messagesFor } from "@/lib/i18n/messages";
+import { repairActions } from "@/lib/workshop/repair-stage";
+import type { StockPartOption } from "@/lib/workshop/repair-ui";
+
+const removeRepairPart = vi.fn(async (_id: string) => undefined);
+const setPartPrice = vi.fn(async (_i: unknown) => undefined);
+const cancelRepair = vi.fn(async (_i: unknown) => ({ notReverted: [] }));
+const recordDoneWork = vi.fn(async (_i: unknown) => ({ id: "new1" }));
+const addStockPart = vi.fn(async (_i: unknown) => ({ id: "p" }));
+const deleteRepair = vi.fn();
+const push = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: (u: string) => push(u), replace: () => {} }),
+}));
+vi.mock("@/lib/actions/repairs", () => ({
+  removeRepairPart: (i: string) => removeRepairPart(i),
+  setPartPrice: (i: unknown) => setPartPrice(i),
+  cancelRepair: (i: unknown) => cancelRepair(i),
+  recordDoneWork: (i: unknown) => recordDoneWork(i),
+  addStockPart: (i: unknown) => addStockPart(i),
+  addOneOffPart: vi.fn(),
+  deleteRepair: (i: unknown) => deleteRepair(i),
+  setRepairStage: vi.fn(),
+  updateRepair: vi.fn(),
+  restoreRepair: vi.fn(),
+}));
+
+const { RepairParts } = await import("./repair-parts");
+const { RecordDoneForm } = await import("./record-done-form");
+const { RepairCancelDialog } = await import("./repair-cancel-dialog");
+const { AddStockPartSheet } = await import("./add-stock-part-sheet");
+const { RepairStageBar } = await import("./repair-stage-bar");
+const ru = messagesFor("ru");
+
+const wrap = (node: React.ReactNode) => (
+  <I18nProvider locale="ru" messages={ru}>
+    {node}
+  </I18nProvider>
+);
+
+beforeEach(() => {
+  for (const f of [removeRepairPart, setPartPrice, cancelRepair, recordDoneWork, addStockPart, deleteRepair, push]) f.mockClear();
+});
+afterEach(cleanup);
+
+const unknown = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Лампа",
+  source: "stock" as const,
+  supplier: "",
+  quantity: 1,
+  unit: "pcs" as const,
+  unitPrice: 0,
+  priceKnown: false,
+  removedAt: null,
+};
+const known = { ...unknown, id: "22222222-2222-4222-8222-222222222222", name: "Масло", unit: "liter" as const, quantity: 4.3, unitPrice: 10, priceKnown: true };
+
+describe("RepairParts", () => {
+  const view = () =>
+    render(
+      wrap(<RepairParts repairId="r1" stage="in_progress" parts={[unknown, known]} labor={0} canChange stock={[]} vehicle={null} />),
+    );
+
+  it("неизвестная цена: «цена неизвестна» вместо 0,00 €, в итогах пометка; количество без хвостовых нулей", () => {
+    view();
+    const row = screen.getByText("Лампа").closest("li") as HTMLElement;
+    expect(within(row).getByText(ru.repairPartPriceUnknown)).toBeInTheDocument();
+    expect(within(row).queryByText(/0,00/)).toBeNull();
+    expect(screen.getByText("Сумма без 1 поз. с неизвестной ценой")).toBeInTheDocument();
+    const oil = screen.getByText("Масло").closest("li") as HTMLElement;
+    expect(oil.textContent).toContain("4,3 литр");
+    expect(oil.textContent).toContain("43,00");
+  });
+
+  it("«Убрать» зовёт removeRepairPart", async () => {
+    view();
+    const row = screen.getByText("Масло").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: ru.repairPartRemove }));
+    await waitFor(() => expect(removeRepairPart).toHaveBeenCalledWith(known.id));
+  });
+
+  it("«Внести цену» зовёт setPartPrice", async () => {
+    view();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartSetPrice }));
+    fireEvent.change(screen.getByLabelText(ru.wsUnitPrice), { target: { value: "12.5" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(setPartPrice).toHaveBeenCalledWith({ id: unknown.id, unitPrice: 12.5 }));
+  });
+});
+
+const oil: StockPartOption = {
+  id: "33333333-3333-4333-8333-333333333333",
+  name: "Масло 5W-30",
+  partNumber: "",
+  unit: "liter",
+  balance: 10,
+  lastUnitPrice: 5,
+  compatibleModels: [],
+};
+const lamp: StockPartOption = { ...oil, id: "44444444-4444-4444-8444-444444444444", name: "Лампа H7", unit: "pcs" };
+
+describe("количества в шторке склада", () => {
+  it("4,3 литра принимаются", async () => {
+    render(wrap(<AddStockPartSheet repairId="r1" items={[oil]} vehicle={null} onClose={() => {}} />));
+    fireEvent.click(screen.getByRole("button", { name: /Масло 5W-30/ }));
+    fireEvent.change(screen.getByLabelText(new RegExp(ru.wsMoveQuantity)), { target: { value: "4.3" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.repairStockBookOut }));
+    await waitFor(() => expect(addStockPart).toHaveBeenCalled());
+    expect((addStockPart.mock.calls[0][0] as { quantity: number }).quantity).toBe(4.3);
+  });
+
+  it("0,5 штуки отклоняются сообщением", async () => {
+    render(wrap(<AddStockPartSheet repairId="r1" items={[lamp]} vehicle={null} onClose={() => {}} />));
+    fireEvent.click(screen.getByRole("button", { name: /Лампа H7/ }));
+    fireEvent.change(screen.getByLabelText(new RegExp(ru.wsMoveQuantity)), { target: { value: "0.5" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.repairStockBookOut }));
+    expect(await screen.findByText(ru.repairQtyWhole)).toBeInTheDocument();
+    expect(addStockPart).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecordDoneForm", () => {
+  const vehicle = { vehicleId: "55555555-5555-4555-8555-555555555555", plateNumber: "B-XX 1", make: "Ford", model: "Transit", year: 2020, currentOdometer: 1000 };
+  const form = () =>
+    render(wrap(<RecordDoneForm vehicles={[vehicle]} planItems={[]} points={[]} stock={[oil]} onDone={() => {}} />));
+  const fillBase = () => {
+    fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
+  };
+  const submit = () => fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
+
+  it("разовая запчасть без цены уходит без цены, с единицей; пустая строка игнорируется", async () => {
+    form();
+    fillBase();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddOneOff }));
+    fireEvent.change(screen.getByLabelText(ru.partName), { target: { value: "Масло в бочке" } });
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2.5" } });
+    fireEvent.change(screen.getByLabelText(ru.wsUnit), { target: { value: "liter" } });
+    // вторая строка совсем пустая
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddStock }));
+    submit();
+    await waitFor(() => expect(recordDoneWork).toHaveBeenCalled());
+    const arg = recordDoneWork.mock.calls[0][0] as { parts: Record<string, unknown>[]; vehicleId: string };
+    expect(arg.vehicleId).toBe(vehicle.vehicleId);
+    expect(arg.parts).toEqual([
+      { source: "one_off", name: "Масло в бочке", quantity: 2.5, unit: "liter", unitPrice: null, supplier: "" },
+    ]);
+  });
+
+  it("складская строка без позиции — ошибка у строки, на сервер не уходит", async () => {
+    form();
+    fillBase();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddStock }));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
+    submit();
+    const alerts = await screen.findAllByText(ru.repairRowNeedItem);
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(recordDoneWork).not.toHaveBeenCalled();
+  });
+
+  it("разовая строка с количеством, но без названия — ошибка у строки", async () => {
+    form();
+    fillBase();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddOneOff }));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "1" } });
+    submit();
+    expect((await screen.findAllByText(ru.repairRowNeedName)).length).toBeGreaterThan(0);
+    expect(recordDoneWork).not.toHaveBeenCalled();
+  });
+});
+
+describe("RepairCancelDialog", () => {
+  it("без причины отмены не бывает", () => {
+    render(wrap(<RepairCancelDialog repairId="r1" onClose={() => {}} />));
+    const btn = screen.getByRole("button", { name: ru.repairCancelConfirm });
+    expect(btn).toBeDisabled();
+    fireEvent.submit(btn.closest("form") as HTMLFormElement);
+    expect(cancelRepair).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(ru.repairCancelReason), { target: { value: "ошиблись машиной" } });
+    expect(btn).not.toBeDisabled();
+  });
+});
+
+describe("notReverted после удаления", () => {
+  it("список виден, строка счётчика — «Общее ТО», выход — по явной кнопке", async () => {
+    deleteRepair.mockResolvedValueOnce({
+      notReverted: [
+        { itemId: null, kind: "counter", title: "", why: "counter_changed" },
+        { itemId: "i1", kind: "plan_item", title: "Ремень", why: "moved_by_other" },
+      ],
+    });
+    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false }, { maintenanceEdit: true });
+    render(
+      wrap(
+        <RepairStageBar
+          repairId="r1"
+          status="done"
+          kind="recorded"
+          actions={actions}
+          canEditNew={false}
+          basics={{ description: "x", odometer: 1, cause: "breakdown" }}
+          complete={{ odometer: 1, choices: [], planState: "no_plan" }}
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: ru.delete }));
+    const confirmBtns = await screen.findAllByRole("button", { name: ru.delete });
+    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
+    expect(await screen.findByText(/Ремень/)).toBeInTheDocument();
+    expect(screen.getByText(/Общее ТО — /)).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairBackToList }));
+    expect(push).toHaveBeenCalledWith("/workshop/repairs");
+  });
+
+  it("пустой notReverted — сразу к списку", async () => {
+    deleteRepair.mockResolvedValueOnce({ notReverted: [] });
+    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false }, { maintenanceEdit: true });
+    render(
+      wrap(
+        <RepairStageBar
+          repairId="r1"
+          status="done"
+          kind="recorded"
+          actions={actions}
+          canEditNew={false}
+          basics={{ description: "x", odometer: 1, cause: "breakdown" }}
+          complete={{ odometer: 1, choices: [], planState: "no_plan" }}
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: ru.delete }));
+    const confirmBtns = await screen.findAllByRole("button", { name: ru.delete });
+    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workshop/repairs"));
+  });
+});

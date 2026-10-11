@@ -36,6 +36,7 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
     model: v.model,
     year: v.year,
     currentOdometer: v.currentOdometer,
+    status: v.status,
   }));
 
   let planItems: ServicePlanItem[] = [];
