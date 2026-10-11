@@ -15,6 +15,8 @@ const VEHICLE = {
 
 type Row = Record<string, unknown>;
 let repairsRows: Row[] = [];
+let tables: Record<string, Row[]> = {};
+let rpcResult: { data: unknown; error: { message: string; code?: string } | null } = { data: [], error: null };
 
 function chain(rows: () => Row[]) {
   const c: Record<string, unknown> = {};
@@ -25,11 +27,16 @@ function chain(rows: () => Row[]) {
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: (table: string) => chain(() => (table === "vehicles" ? [VEHICLE] : repairsRows)),
+    from: (table: string) =>
+      chain(() => tables[table] ?? (table === "vehicles" ? [VEHICLE] : repairsRows)),
+    rpc: async () => rpcResult,
   }),
 }));
 
-import { buildProposal } from "./execute";
+import { readFileSync } from "node:fs";
+import { buildProposal, executeReadTool, parseHumanNumber, sqlErrorForModel } from "./execute";
+import { filterTools } from "./tools";
+import type { ModuleAccess } from "@/types/database";
 import { TOOLS } from "./tools";
 
 const ORG = "org-1";
@@ -39,6 +46,8 @@ const props = (name: string) =>
 
 beforeEach(() => {
   repairsRows = [];
+  tables = {};
+  rpcResult = { data: [], error: null };
 });
 
 describe("схемы инструментов ремонта", () => {
@@ -120,7 +129,7 @@ describe("propose_add_repair", () => {
     [{ odometer: 10, description: "   " }],
   ])("кривой ввод %j — отказ invalid_payload", async (bad) => {
     const r = await build("propose_add_repair", { vehicle: "KEP-12", ...bad });
-    expect(r).toEqual({ ok: false, error: "invalid_payload" });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload/) });
   });
 
   it("неизвестная машина — vehicle_not_found", async () => {
@@ -181,7 +190,7 @@ describe("propose_record_done_work", () => {
     [{ workWarrantyUntil: "скоро" }],
   ])("кривой ввод %j — отказ invalid_payload", async (bad) => {
     const r = await build("propose_record_done_work", { ...ok, ...bad });
-    expect(r).toEqual({ ok: false, error: "invalid_payload" });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload/) });
   });
 });
 
@@ -286,9 +295,156 @@ describe("propose_start_repair / propose_complete_repair", () => {
     [{ workWarrantyUntil: "потом" }],
   ])("кривой ввод завершения %j — invalid_payload", async (bad) => {
     repairsRows = [{ id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" }];
-    expect(await build("propose_complete_repair", { vehicle: "KEP-12", ...bad })).toEqual({
+    expect(await build("propose_complete_repair", { vehicle: "KEP-12", ...bad })).toMatchObject({
       ok: false,
-      error: "invalid_payload",
+      error: expect.stringMatching(/^invalid_payload/),
     });
+  });
+});
+
+describe("M5: число, которое есть, но не разобрано, не теряется молча", () => {
+  const done = { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" };
+
+  it.each([
+    ["12500", 12500],
+    ["12 500", 12500],
+    ["1 200,50", 1200.5],
+    ["1200.50", 1200.5],
+    ["1.200,50", 1200.5],
+    ["1,200.50", 1200.5],
+    ["300 €", 300],
+    [300, 300],
+  ])("parseHumanNumber(%j) = %j", (raw, want) => {
+    expect(parseHumanNumber(raw)).toEqual({ kind: "ok", value: want });
+  });
+
+  it.each(["1.200", "12,500", "-5", "много", "1,2,3", "12 5"])("неоднозначное %j — bad", (raw) => {
+    expect(parseHumanNumber(raw)).toEqual({ kind: "bad" });
+  });
+
+  it("нет ключа и пустая строка — absent", () => {
+    expect(parseHumanNumber(undefined)).toEqual({ kind: "absent" });
+    expect(parseHumanNumber("  ")).toEqual({ kind: "absent" });
+  });
+
+  it("завершение: «1 200,50» принято, стоимость в payload", async () => {
+    repairsRows = [done];
+    const r = await build("propose_complete_repair", { vehicle: "KEP-12", laborCost: "1 200,50", finishedOdometer: "84 500" });
+    expect(r.ok && r.proposal.payload).toMatchObject({ completion: { laborCost: 1200.5, finishedOdometer: 84500 } });
+  });
+
+  it.each([
+    [{ laborCost: "1.200" }, "laborCost"],
+    [{ laborCost: "сто" }, "laborCost"],
+    [{ finishedOdometer: 84500.5 }, "finishedOdometer"],
+    [{ finishedOdometer: "12,500" }, "finishedOdometer"],
+    [{ occurredOn: "10.10.2026" }, "occurredOn"],
+  ])("завершение: %j — invalid_payload с именем поля, ремонт не нужен", async (bad, field) => {
+    repairsRows = [];
+    const r = await build("propose_complete_repair", { vehicle: "KEP-12", ...bad });
+    expect(!r.ok && r.error).toMatch(new RegExp("^invalid_payload: " + field));
+  });
+
+  it("add_repair: дробный пробег и строка-мусор — invalid_payload; «84 210» принято", async () => {
+    const bad = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210.5, description: "x" });
+    expect(!bad.ok && bad.error).toMatch(/^invalid_payload: odometer/);
+    const junk = await build("propose_add_repair", { vehicle: "KEP-12", odometer: "около ста тысяч", description: "x" });
+    expect(!junk.ok && junk.error).toMatch(/^invalid_payload: odometer/);
+    const ok = await build("propose_add_repair", { vehicle: "KEP-12", odometer: "84 210", description: "x" });
+    expect(ok.ok && ok.proposal.payload.odometer).toBe(84210);
+  });
+
+  it("record_done_work: сумма строкой «0,5» принята, «1.200» — нет", async () => {
+    const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d" };
+    const ok = await build("propose_record_done_work", { ...base, laborCost: "0,5" });
+    expect(ok.ok && ok.proposal.payload.laborCost).toBe(0.5);
+    const bad = await build("propose_record_done_work", { ...base, laborCost: "1.200" });
+    expect(!bad.ok && bad.error).toMatch(/^invalid_payload: laborCost/);
+  });
+});
+
+describe("I2: набор инструментов ремонта по ролям", () => {
+  const names = (a: ModuleAccess) => filterTools(TOOLS, a, false).map((t) => t.name);
+  const repairTools = [
+    "propose_add_repair",
+    "propose_record_done_work",
+    "propose_report_breakdown",
+    "propose_start_repair",
+    "propose_complete_repair",
+  ];
+  const mine = (a: ModuleAccess) => names(a).filter((n) => repairTools.includes(n));
+
+  it("только автопарк: сообщить о поломке — да, мастерские — нет", () => {
+    expect(mine({ fleet: "edit" })).toEqual(["propose_report_breakdown"]);
+  });
+  it("только мастерская: все пять, включая сообщение о поломке", () => {
+    expect(mine({ maintenance: "edit" }).sort()).toEqual([...repairTools].sort());
+  });
+  it("оба права: каждый инструмент ровно один раз", () => {
+    expect(mine({ fleet: "edit", maintenance: "edit" }).sort()).toEqual([...repairTools].sort());
+  });
+  it("просмотр без изменения — ни одного", () => {
+    expect(mine({ fleet: "view", maintenance: "view" })).toEqual([]);
+  });
+  it("prompt.ts называет только существующие инструменты", () => {
+    const prompt = readFileSync("src/lib/assistant/prompt.ts", "utf8");
+    for (const n of prompt.match(/propose_[a-z_]+/g) ?? []) expect(TOOLS.some((t) => t.name === n), n).toBe(true);
+  });
+});
+
+describe("M6: vehicle_costs_summary", () => {
+  it("цена неизвестна — не в сумме, а в unknownPriceParts; считаются завершённые; суммы до центов", async () => {
+    tables = {
+      repairs: [
+        { id: "a", vehicle_id: "veh-1", labor_cost: 100, status: "done" },
+        { id: "b", vehicle_id: "veh-1", labor_cost: 50, status: "in_progress" },
+      ],
+      repair_parts: [
+        { repair_id: "a", quantity: 2, unit_price: 10.105, price_known: true },
+        { repair_id: "a", quantity: 1, unit_price: 0, price_known: false },
+        { repair_id: "b", quantity: 1, unit_price: 0, price_known: false },
+        { repair_id: "zzz", quantity: 9, unit_price: 9, price_known: true },
+      ],
+      fuel_entries: [],
+      vehicle_odometer_entries: [],
+    };
+    const r = await executeReadTool("vehicle_costs_summary", {}, ORG);
+    expect(r.ok).toBe(true);
+    const row = (r as { json: Record<string, unknown>[] }).json[0];
+    expect(row).toMatchObject({ repairsCount: 1, openRepairs: 1, unknownPriceParts: 2 });
+    expect(row.repairsCost).toBe(120.21);
+  });
+  it("описание говорит, что сумма без позиций с неизвестной ценой", () => {
+    const d = TOOLS.find((t) => t.name === "vehicle_costs_summary")!.description;
+    expect(d).toContain("unknownPriceParts");
+    expect(d).toContain("openRepairs");
+  });
+});
+
+describe("Security: ошибки запроса не несут значений строк", () => {
+  it("22P02 с цитатой значения — значения нет в тексте, SQLSTATE есть", () => {
+    const msg = sqlErrorForModel({ message: 'invalid input syntax for type integer: "Müller GmbH, Hauptstr. 5"', code: "22P02" });
+    expect(msg).not.toContain("Müller");
+    expect(msg).toContain("22P02");
+  });
+  it("без кода, но с цитатой в конце — тоже вычищено", () => {
+    expect(sqlErrorForModel({ message: 'invalid input syntax for type date: "секрет"' })).not.toContain("секрет");
+  });
+  it("42703 с именем колонки — имя остаётся", () => {
+    const m = 'column "severity" does not exist';
+    expect(sqlErrorForModel({ message: m, code: "42703" })).toBe(m);
+  });
+  it("module_forbidden — без изменений", () => {
+    expect(sqlErrorForModel({ message: "module_forbidden:maintenance", code: "P0001" })).toBe("module_forbidden:maintenance");
+  });
+  it("run_query: сырая ошибка базы с чужим значением до модели не доходит", async () => {
+    rpcResult = { data: null, error: { message: 'invalid input syntax for type integer: "ЧУЖОЕ"', code: "22P02" } };
+    const r = await executeReadTool("run_query", { sql: "select count(*) from ai.vehicles" }, ORG, {
+      access: { fleet: "view" },
+      adminBypass: true,
+      userId: "u",
+    });
+    expect(JSON.stringify(r)).not.toContain("ЧУЖОЕ");
+    expect(JSON.stringify(r)).toContain("22P02");
   });
 });

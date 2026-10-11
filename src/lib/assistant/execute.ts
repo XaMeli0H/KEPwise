@@ -239,7 +239,7 @@ export async function executeReadTool(
           if (forbidden) {
             return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
           }
-          return { ok: true, json: { error: "sql_error", message: error.message } };
+          return { ok: true, json: { error: "sql_error", message: sqlErrorForModel(error) } };
         }
 
         const rows = Array.isArray(data) ? data : [];
@@ -557,7 +557,7 @@ export async function executeReadTool(
           readAll((from, to) =>
             supabase
               .from("repairs")
-              .select("id, vehicle_id, labor_cost")
+              .select("id, vehicle_id, labor_cost, status")
               .eq("organization_id", orgId)
               .neq("status", "cancelled")
               .order("id")
@@ -566,7 +566,7 @@ export async function executeReadTool(
           readAll((from, to) =>
             supabase
               .from("repair_parts")
-              .select("repair_id, quantity, unit_price")
+              .select("repair_id, quantity, unit_price, price_known")
               .eq("organization_id", orgId)
               .is("removed_at", null)
               .order("id")
@@ -586,19 +586,34 @@ export async function executeReadTool(
               .range(from, to),
           ),
         ]);
+        // Цена неизвестна (price_known = false) — не ноль, а отсутствие числа: в сумму такие позиции не входят,
+        // их число отдаём отдельно. Считаются только завершённые ремонты; незавершённые — отдельным счётчиком.
+        const repairRows = repairs ?? [];
+        const stageOf = new Map(repairRows.map((r) => [r.id, r.status as string]));
         const partsByRepair = new Map<string, number>();
+        const unknownByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
-          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (Number(p.quantity) || 0) * (Number(p.unit_price) || 0));
+          if (!stageOf.has(p.repair_id)) continue; // отменённый или чужой ремонт
+          if (p.price_known === false) {
+            unknownByRepair.set(p.repair_id, (unknownByRepair.get(p.repair_id) ?? 0) + 1);
+            continue;
+          }
+          partsByRepair.set(
+            p.repair_id,
+            (partsByRepair.get(p.repair_id) ?? 0) + (Number(p.quantity) || 0) * (Number(p.unit_price) || 0),
+          );
         }
         return {
           ok: true,
           json: (vehicles ?? [])
             .map((v) => {
-              const vr = (repairs ?? []).filter((r) => r.vehicle_id === v.id);
-              const repairsCost = vr.reduce(
-                (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
-                0,
-              );
+              const vr = repairRows.filter((r) => r.vehicle_id === v.id);
+              const done = vr.filter((r) => r.status === "done");
+              const repairsCost =
+                Math.round(
+                  done.reduce((sum, r) => sum + (Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0) * 100,
+                ) / 100;
+              const unknownPriceParts = vr.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
               const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
               const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
               // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
@@ -618,8 +633,10 @@ export async function executeReadTool(
                 year: v.year,
                 odometer: v.current_odometer,
                 kmTracked,
-                repairsCount: vr.length,
+                repairsCount: done.length,
+                openRepairs: vr.filter((r) => r.status === "new" || r.status === "in_progress").length,
                 repairsCost,
+                unknownPriceParts,
                 fuelLiters,
                 costPerKm:
                   kmTracked && kmTracked > 0
@@ -728,6 +745,87 @@ export async function executeReadTool(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "failed" };
   }
+}
+
+
+/** Разобранное число из ввода модели: ключа нет / разобрано / ключ есть, но смысл неоднозначен. */
+export type ParsedNumber = { kind: "absent" } | { kind: "ok"; value: number } | { kind: "bad" };
+
+/**
+ * Число из ввода модели. Число — как есть. Строка — в привычных человеческих видах:
+ * «12500», «12 500», «1 200,50», «1200.50», «1.200,50», «1,200.50»; хвост «€»/«EUR»/«km» отбрасывается.
+ * Неоднозначное («1.200», «12,500» — тысячи или дробь?), с минусом и мусор — «bad»: молча терять
+ * продиктованную сумму нельзя, поэтому «ключ есть, но не разобран» отличается от «ключа нет».
+ */
+export function parseHumanNumber(v: unknown): ParsedNumber {
+  if (v === undefined || v === null) return { kind: "absent" };
+  if (typeof v === "number") return Number.isFinite(v) ? { kind: "ok", value: v } : { kind: "bad" };
+  if (typeof v !== "string") return { kind: "bad" };
+  const raw = v.trim().replace(/\s*(€|eur|euro|евро|km|км)\.?$/i, "").trim();
+  if (raw === "") return v.trim() === "" ? { kind: "absent" } : { kind: "bad" };
+  const SP = "[ \\u00a0\\u202f]";
+  let norm: string | null = null;
+  if (/^\d+$/.test(raw)) norm = raw;
+  else if (/^\d+[.,]\d{1,2}$/.test(raw)) norm = raw.replace(",", ".");
+  else if (new RegExp(`^\\d{1,3}(${SP}\\d{3})+([.,]\\d{1,2})?$`).test(raw)) {
+    norm = raw.replace(new RegExp(SP, "g"), "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(raw)) norm = raw.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(raw)) norm = raw.replace(/,/g, "");
+  if (norm === null) return { kind: "bad" };
+  const n = Number(norm);
+  return Number.isFinite(n) ? { kind: "ok", value: n } : { kind: "bad" };
+}
+
+/** Ответ модели на «ключ есть, но разобрать нельзя»: текст, по которому она может исправиться. */
+function invalidField(field: string, hint: string): { ok: false; error: string } {
+  return { ok: false, error: `invalid_payload: ${field} — ${hint}` };
+}
+
+type FieldRead<T> = { ok: true; value: T | null } | { ok: false; error: string };
+
+/** Сумма в евро: неотрицательная, до центов. */
+function readMoney(input: Record<string, unknown>, field: string): FieldRead<number> {
+  const p = parseHumanNumber(input[field]);
+  if (p.kind === "absent") return { ok: true, value: null };
+  if (p.kind === "bad" || p.value < 0) {
+    return invalidField(field, "ожидается неотрицательное число, например 1200.50 или 1 200,50; неоднозначные записи вроде «1.200» не принимаются");
+  }
+  return { ok: true, value: Math.round(p.value * 100) / 100 };
+}
+
+/** Пробег: целое неотрицательное число километров. */
+function readKm(input: Record<string, unknown>, field: string): FieldRead<number> {
+  const p = parseHumanNumber(input[field]);
+  if (p.kind === "absent") return { ok: true, value: null };
+  if (p.kind === "bad" || p.value < 0 || !Number.isInteger(p.value)) {
+    return invalidField(field, "ожидается целое число километров, например 84210 или 84 210");
+  }
+  return { ok: true, value: p.value };
+}
+
+/** Дата YYYY-MM-DD: ключа нет — null; есть, но формат другой — ошибка. */
+function readDate(input: Record<string, unknown>, field: string): FieldRead<string> {
+  const v = input[field];
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { ok: true, value: null };
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return { ok: true, value: v.trim() };
+  return invalidField(field, "ожидается дата в формате YYYY-MM-DD");
+}
+
+/**
+ * Текст ошибки запроса — для модели. Ошибки класса 22 (data exception) цитируют ЗНАЧЕНИЕ строки
+ * (`invalid input syntax for type integer: "..."`), а витрины не все security_barrier: значение может
+ * быть из строки ЧУЖОЙ организации — это канал утечки между фирмами. Такие ошибки заменяем на
+ * фиксированный текст с SQLSTATE; ошибки, цитирующие только имена (42703, 42P01, 42601), и коды
+ * шлюза (module_forbidden:…) остаются как есть. Полный текст пишет в журнал вызывающий.
+ */
+export function sqlErrorForModel(error: { message: string; code?: string | null }): string {
+  const code = error.code ?? "";
+  const quotesValue = /:\s*"[^"]*"\s*$/.test(error.message) && /invalid input|out of range|invalid|overflow|division/i.test(error.message);
+  if (code.startsWith("22") || (!code && quotesValue)) {
+    const state = code.startsWith("22") ? ` (SQLSTATE ${code})` : "";
+    return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
+  }
+  return error.message;
 }
 
 type ProposalResult =
@@ -871,9 +969,11 @@ export async function buildProposal(
       };
     }
     case "propose_add_repair": {
-      const odometer = num(input.odometer);
+      const od = readKm(input, "odometer");
+      if (!od.ok) return od;
       const description = str(input.description);
-      if (odometer == null || odometer < 0 || !description) return { ok: false, error: "invalid_payload" };
+      if (od.value == null) return invalidField("odometer", "обязателен: целое число километров");
+      if (!description) return invalidField("description", "обязательно: что случилось");
       const cause = input.cause === "accident" ? "accident" : "breakdown";
       return {
         ok: true,
@@ -883,30 +983,31 @@ export async function buildProposal(
             ...vehicleField,
             { label: L("assistWork"), value: description },
             { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
-            { label: L("assistOdometer"), value: `${odometer} km` },
+            { label: L("assistOdometer"), value: `${od.value} km` },
             { label: L("assistEffect"), value: L("assistWillBreak") },
           ],
-          payload: { vehicleId: vehicle!.id, odometer, description, cause },
+          payload: { vehicleId: vehicle!.id, odometer: od.value, description, cause },
         },
       };
     }
     case "propose_record_done_work": {
-      const occurredOn = day(input.occurredOn);
-      const odometer = num(input.odometer);
+      const occurred = readDate(input, "occurredOn");
+      if (!occurred.ok) return occurred;
+      const od = readKm(input, "odometer");
+      if (!od.ok) return od;
+      const cost = readMoney(input, "laborCost");
+      if (!cost.ok) return cost;
+      const until = readDate(input, "workWarrantyUntil");
+      if (!until.ok) return until;
       const description = str(input.description);
-      const laborCost = num(input.laborCost);
-      const workWarrantyUntil = day(input.workWarrantyUntil);
-      if (
-        !occurredOn ||
-        odometer == null ||
-        odometer < 0 ||
-        !description ||
-        laborCost == null ||
-        laborCost < 0 ||
-        (input.workWarrantyUntil != null && !workWarrantyUntil)
-      ) {
-        return { ok: false, error: "invalid_payload" };
-      }
+      if (!occurred.value) return invalidField("occurredOn", "обязательна: дата работы YYYY-MM-DD");
+      if (od.value == null) return invalidField("odometer", "обязателен: пробег на момент работы, целое число километров");
+      if (!description) return invalidField("description", "обязательно: что сделано");
+      if (cost.value == null) return invalidField("laborCost", "обязательна: стоимость работы в евро, 0 если не оплачивалась");
+      const occurredOn = occurred.value;
+      const odometer = od.value;
+      const laborCost = cost.value;
+      const workWarrantyUntil = until.value;
       const serviceName = str(input.serviceName);
       const invoiceNumber = str(input.invoiceNumber);
       return {
@@ -1058,6 +1159,10 @@ export async function buildProposal(
             ...vehicleField,
             { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
             ...(comment ? [{ label: L("assistWork"), value: comment }] : []),
+            {
+              label: L("assistOdometer"),
+              value: `${Number(vehicle!.current_odometer ?? 0)} km · ${L("assistOdometerFromCard")}`,
+            },
             { label: L("assistEffect"), value: L("assistWillBreak") },
           ],
           payload: {
@@ -1105,6 +1210,19 @@ export async function buildProposal(
     case "propose_start_repair":
     case "propose_complete_repair": {
       const completing = name === "propose_complete_repair";
+      // Ввод проверяем ДО поиска ремонта: продиктованное значение, которое не разобрали, не теряем молча.
+      const cost = completing ? readMoney(input, "laborCost") : ({ ok: true, value: null } as FieldRead<number>);
+      if (!cost.ok) return cost;
+      const fin = completing ? readKm(input, "finishedOdometer") : ({ ok: true, value: null } as FieldRead<number>);
+      if (!fin.ok) return fin;
+      const occ = completing ? readDate(input, "occurredOn") : ({ ok: true, value: null } as FieldRead<string>);
+      if (!occ.ok) return occ;
+      const until = completing ? readDate(input, "workWarrantyUntil") : ({ ok: true, value: null } as FieldRead<string>);
+      if (!until.ok) return until;
+      const laborCost = cost.value;
+      const finishedOdometer = fin.value;
+      const occurredOn = occ.value;
+      const workWarrantyUntil = until.value;
       const wanted = completing ? "in_progress" : "new";
       const needle = str(input.description)?.toLowerCase();
       const hits = (await openRepairsOf(vehicle!.id)).filter(
@@ -1129,18 +1247,6 @@ export async function buildProposal(
             payload: { id: hit.id, stage: "in_progress" },
           },
         };
-      }
-      const laborCost = num(input.laborCost);
-      const finishedOdometer = num(input.finishedOdometer);
-      const occurredOn = day(input.occurredOn);
-      const workWarrantyUntil = day(input.workWarrantyUntil);
-      if (
-        (laborCost != null && laborCost < 0) ||
-        (finishedOdometer != null && finishedOdometer < 0) ||
-        (input.occurredOn != null && !occurredOn) ||
-        (input.workWarrantyUntil != null && !workWarrantyUntil)
-      ) {
-        return { ok: false, error: "invalid_payload" };
       }
       const serviceName = str(input.serviceName);
       const invoiceNumber = str(input.invoiceNumber);
