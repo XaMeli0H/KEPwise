@@ -61,18 +61,19 @@ export function useConfirm() {
       aria-modal="true"
     >
       <div
-        className="max-h-[80dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg"
+        className="max-h-[80dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg lg:p-4"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Как алерт iOS (спек Liquid Glass, этап 3): текст по центру, две равные
-            капсулы. Подтверждение — насыщенный красный: светлый --danger тёмной темы
-            под белым текстом не проходит по контрасту. */}
-        <p className="text-center text-sm text-foreground">{pending.message}</p>
-        <div className="mt-4 flex gap-2">
+        {/* На телефоне — как алерт iOS (спек Liquid Glass, этап 3): текст по центру,
+            две равные капсулы, подтверждение насыщенным красным (светлый --danger тёмной
+            темы под белым текстом не проходит по контрасту). С lg — прежнее окно
+            (решение владельца 11.10: ПК не меняем). */}
+        <p className="text-center text-sm text-foreground lg:text-left">{pending.message}</p>
+        <div className="mt-4 flex gap-2 lg:justify-end">
           <button
             type="button"
             onClick={() => settle(false)}
-            className="min-h-11 flex-1 rounded-full bg-foreground/[0.08] px-3 text-sm font-medium text-foreground hover:bg-foreground/[0.12]"
+            className="min-h-11 flex-1 rounded-full bg-foreground/[0.08] px-3 text-sm font-medium text-foreground hover:bg-foreground/[0.12] lg:min-h-9 lg:flex-none lg:rounded-lg lg:border lg:border-border lg:bg-transparent lg:font-normal lg:text-muted-foreground lg:hover:bg-muted"
           >
             {t("cancel")}
           </button>
@@ -80,7 +81,7 @@ export function useConfirm() {
             type="button"
             autoFocus
             onClick={() => settle(true)}
-            className="min-h-11 flex-1 rounded-full bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700"
+            className="min-h-11 flex-1 rounded-full bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700 lg:min-h-9 lg:flex-none lg:rounded-lg lg:bg-danger lg:font-medium lg:hover:bg-danger lg:hover:opacity-90"
           >
             {pending.confirmLabel ?? t("confirm")}
           </button>

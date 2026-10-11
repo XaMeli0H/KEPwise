@@ -59,17 +59,21 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* Под iPhone (спек Liquid Glass, этап 3): карточки и группы скруглены, как группы
-   в «Настройках» iOS — 20 px вместо 16 у всех rounded-2xl разом (токен, а не
-   правка 244 мест). Флажки, радио и ползунки — цвета акцента, как системные. */
-@theme {
-  --radius-2xl: 1.25rem;
-}
-input[type="checkbox"],
-input[type="radio"],
-input[type="range"],
-progress {
-  accent-color: var(--accent);
+/* Под iPhone (спек Liquid Glass, этап 3) — ТОЛЬКО ТЕЛЕФОН (< lg, решение владельца
+   11.10: ПК остаётся как был, его раскладка и дашборды удобнее): карточки и группы
+   скруглены, как группы в «Настройках» iOS — 20 px вместо 16 у всех rounded-2xl
+   разом (переменная, которую читает утилита, а не правка 244 мест). Флажки, радио
+   и ползунки — цвета акцента, как системные. */
+@media (max-width: 1023.98px) {
+  :root {
+    --radius-2xl: 1.25rem;
+  }
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"],
+  progress {
+    accent-color: var(--accent);
+  }
 }
 
 /* PWA-режим (иконка на телефоне): гасим «резинку» документа на iOS, чтобы при
@@ -307,10 +311,14 @@ html[data-inapp-browser] [data-landing-header] {
    устройствах -apple-system / BlinkMacSystemFont не находятся, и остаётся Geist.
    Хвост эмодзи — тот же, что у body (чат фирмы, 28.09). */
 /* Селектор — body под оболочкой, а не .app-root: окна, меню «⋯» и листы рисуются
-   порталом в body, вне .app-root, и остались бы на Geist (стыки 11.10). */
-html:has(.app-root) body,
-html:has(.app-root) .chat-text {
-  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+   порталом в body, вне .app-root, и остались бы на Geist (стыки 11.10). Только
+   телефон: на ПК (в том числе Mac) — прежний Geist, переносы в дашбордах не
+   меняются (решение владельца 11.10). */
+@media (max-width: 1023.98px) {
+  html:has(.app-root) body,
+  html:has(.app-root) .chat-text {
+    font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+  }
 }
 
 /* Шапка — без своей панели: логотип, фирма и колокольчик стоят прямо на фоне,

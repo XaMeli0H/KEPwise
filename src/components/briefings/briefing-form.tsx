@@ -61,7 +61,6 @@ import type {
   JobRole,
 } from "@/types/database";
 import { FileField } from "@/components/ui/file-field";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Готовая тема из справочника — уже переведённая страницей. */
 export interface PresetOption {
@@ -769,15 +768,21 @@ export function BriefingForm({
             <p className="text-sm font-semibold">{labels.whoTitle}</p>
             {/* Сотрудники | Должности (§ 4.4). Переключение не теряет выбор
                 другого режима: вернулся — отметки на месте. */}
-            <SegmentedControl
-              label={labels.whoTitle}
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: "people", label: labels.modePeople },
-                { value: "roles", label: labels.modeRoles },
-              ]}
-            />
+            <div className="flex gap-2" role="group" aria-label={labels.whoTitle}>
+              {(["people", "roles"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
+                  className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-medium ${
+                    mode === m ? "bg-accent text-accent-foreground" : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  {m === "people" ? labels.modePeople : labels.modeRoles}
+                </button>
+              ))}
+            </div>
 
             {mode === "people" ? (
               <PeoplePicker
