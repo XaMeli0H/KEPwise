@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T14:42:12.032Z",
+  "generatedAt": "2026-10-11T16:10:46.737Z",
   "routes": [
     {
       "route": "/cards",
@@ -3610,14 +3610,6 @@
         "delete"
       ],
       "guard": "requireBriefingAccess",
-      "helper": false
-    },
-    {
-      "name": "recomputeAll",
-      "file": "fuel-statements.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -7697,7 +7689,7 @@
     },
     {
       "file": "src/lib/fuel-audit/fuel-edit-guard.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fuel-audit/fuel-org-server.ts",
@@ -7769,6 +7761,10 @@
     },
     {
       "file": "src/lib/fuel-audit/month-reopen.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-screen.ts",
       "tested": true
     },
     {
@@ -9646,7 +9642,6 @@
       "src/lib/fuel-audit/export-request.ts",
       "src/lib/fuel-audit/export-scope-server.ts",
       "src/lib/fuel-audit/finding-details-server.ts",
-      "src/lib/fuel-audit/fuel-edit-guard.ts",
       "src/lib/fuel-audit/fuel-org-server.ts",
       "src/lib/fuel-audit/fuel-org.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
