@@ -79,6 +79,10 @@ export default async function TourenplanungPage({
   const canOpenEmployees = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
   // Заводить туры в «Операции → Туры» — то же право, что у createTour: scheduling или hr «изменять».
   const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
+  // FLEX выбирают в карточке сотрудника, в блоке «Закреплённые туры»; блок виден тому же праву,
+  // что заводит туры (employees/[id]/page.tsx). Ссылку «Сотрудники ›» в пустом «FLEX» получает
+  // только тот, кто и раздел откроет, и блок увидит.
+  const canSetFlex = canOpenEmployees && canManageTours;
 
   const supabase = await createClient();
   // Одна загрузка на страницу: «День» читает неделю целиком вместе с днями курьеров
@@ -381,7 +385,9 @@ export default async function TourenplanungPage({
               canEdit={canEdit}
               subscriptionReadOnly={subscriptionReadOnly}
               moduleLabel={t(locale, "scheduling")}
-              canOpenEmployees={canOpenEmployees}
+              canSetFlex={canSetFlex}
+              hasState={state !== null}
+              canOpenDepots={canOpenDepots}
               providerBlocked={platform}
               hasCouriers={couriersExist}
             />
@@ -396,7 +402,7 @@ export default async function TourenplanungPage({
               hasState={state !== null}
               providerBlocked={platform}
               hasCouriers={couriersExist}
-              canOpenEmployees={canOpenEmployees}
+              canSetFlex={canSetFlex}
               canOpenDepots={canOpenDepots}
               form={{
                 rows: courierForm.rows,

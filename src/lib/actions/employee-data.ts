@@ -10,6 +10,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { employeeFolders } from "@/lib/personnel/employee-paths";
 import { ERASURE_KEEP_REFS, erasedEmployeePatch, mustKeepEmployeeRow } from "@/lib/personnel/erasure";
+import type { NotIncludedReason } from "@/lib/personnel/export-not-included";
 import { explainDbError } from "./explain-error";
 import {
   checkDismissalAccess,
@@ -28,7 +29,7 @@ import { erasureAccessPlan, type ErasureAccessPlan } from "@/lib/personnel/erasu
 // Выгрузка данных сотрудника. Доступ: владелец/админ или edit по hr/fleet. Org-scoped.
 export async function exportEmployeeData(
   employeeId: string,
-): Promise<{ ok: boolean; error?: string; data?: object }> {
+): Promise<{ ok: boolean; error?: string; data?: object; notIncludedReason?: NotIncludedReason | null }> {
   const session = await getSessionContext();
   if (!session?.organization) return { ok: false, error: "unauthorized" };
   const allowed =
@@ -228,9 +229,14 @@ export async function exportEmployeeData(
     ...(withCourierDays ? [] : ["courierDays"]),
     ...(withHealth ? [] : ["severe_disability"]),
   ];
+  // Почему их нет. Аккаунту платформы все три раздела закрыты при любых правах — «нет права»
+  // было бы неправдой и отправило бы его искать право, которого ему не дадут; остальным —
+  // право, и экран назовёт какое. null — в файл вошло всё.
+  const notIncludedReason: NotIncludedReason | null = notIncluded.length ? (session.isPlatformAdmin ? "provider" : "right") : null;
 
   return {
     ok: true,
+    notIncludedReason,
     data: {
       exportedAt: new Date().toISOString(),
       employee,
@@ -253,6 +259,8 @@ export async function exportEmployeeData(
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
       notIncluded,
+      // И в самом файле: его читают позже и без экрана.
+      notIncludedReason,
     },
   };
 }

@@ -44,10 +44,20 @@ export interface CourierDayProps {
   canEdit: boolean;
   subscriptionReadOnly: boolean;
   moduleLabel: string;
-  canOpenEmployees: boolean;
+  /**
+   * Может сам выбрать FLEX: открывает «Сотрудников» И видит в карточке блок «Закреплённые туры»
+   * (право «изменять» scheduling или hr). Остальным ссылка вела бы в карточку без этого блока —
+   * им подсказка «попроси того, кто ведёт кадры».
+   */
+  canSetFlex: boolean;
+  /** Земля локации задана: без неё праздники не знаем и считаем их рабочими днями. */
+  hasState: boolean;
+  /** Может открыть «Локации» — там задают землю; иначе строка про землю без ссылки. */
+  canOpenDepots: boolean;
   /**
    * Платформенный аккаунт: больничных в списке нет — стоит баннер; заметок нет
-   * вовсе (сервер их уже вычистил, `courierDayRows`); форма только для чтения.
+   * вовсе (сервер их уже вычистил, `courierDayRows`); форма только для чтения — и
+   * об этом баннер говорит сразу, до первого нажатия.
    */
   providerBlocked: boolean;
   hasCouriers: boolean;
@@ -62,7 +72,7 @@ const NAV = "rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm";
 
 export function CourierDayView({
   days, date, weekDates, workdays, offTourDates, today, holes, tours, locations, suggestions, vacationLeft, locale,
-  canEdit, subscriptionReadOnly, moduleLabel, canOpenEmployees, providerBlocked, hasCouriers,
+  canEdit, subscriptionReadOnly, moduleLabel, canSetFlex, hasState, canOpenDepots, providerBlocked, hasCouriers,
 }: CourierDayProps) {
   const { t, tf, tError } = useI18n();
   const labels = useCourierLabels(locale);
@@ -85,8 +95,19 @@ export function CourierDayView({
   );
 
   // Баннер стоит и над пустым экраном: счётчики дней над ним у этого аккаунта тоже без больничных.
+  // Вторая строка — почему дни здесь не назначить и что сделать: раньше это говорил только лист,
+  // после нажатия на курьера («Назначить» на строке нет, а причины на экране не было).
   const sickBanner = providerBlocked && (
-    <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{t("sickProviderBlocked")}</p>
+    <div className="space-y-1 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+      <p>{t("sickProviderBlocked")}</p>
+      <p>{t("cdProviderReadOnly")}</p>
+    </div>
+  );
+  // Без земли праздник в списке не подписан «нерабочий день» — говорим почему (как месячный лист).
+  const noStateLine = !hasState && (
+    <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+      {canOpenDepots ? <Link href="/settings/depots" className="text-accent">{t("cmNoState")} ›</Link> : t("cmNoState")}
+    </p>
   );
 
   if (!hasCouriers) {
@@ -96,7 +117,7 @@ export function CourierDayView({
         {holesLink}
         <section className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           <p>{t("cdNoCouriers")}</p>
-          {canOpenEmployees ? (
+          {canSetFlex ? (
             <Link href="/employees" className="mt-2 inline-flex text-accent">{t("employees")} ›</Link>
           ) : (
             <p className="mt-2 text-xs">{t("cdNoCouriersAsk")}</p>
@@ -137,6 +158,7 @@ export function CourierDayView({
     <div className="space-y-2">
       {notice && <LeaveNoticeBar notice={notice} onClose={() => setNotice(null)} />}
       {sickBanner}
+      {noStateLine}
       {holesLink}
 
       {/* Шапка дня: стрелки ведут на вчера и завтра по календарю, включая выходные (§ 3.5). */}
@@ -161,8 +183,14 @@ export function CourierDayView({
       <section className={CARD}>
         <p className={HEAD}>{t("cdUnassigned")} · {lists.unassigned.length}</p>
         {lists.unassigned.length === 0 ? (
-          // Никого нет вовсе (день до первого курьера) — «все распределены» было бы неправдой.
-          <p className="mt-1 text-sm text-muted-foreground">{total === 0 ? t("cdNobodyThisDay") : t("cdAllAssigned")}</p>
+          // Никого нет вовсе (день до первого курьера) — «все распределены» было бы неправдой. Как и
+          // в день, когда все в отпуске или остались одни бывшие FLEX: распределённых нет — фразы нет,
+          // блоки ниже говорят сами.
+          total === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">{t("cdNobodyThisDay")}</p>
+          ) : lists.assigned.length > 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">{t("cdAllAssigned")}</p>
+          ) : null
         ) : (
           <div className="mt-1 divide-y divide-border">
             {lists.unassigned.map((r) => {

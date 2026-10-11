@@ -91,7 +91,9 @@ function show(over: Partial<CourierDayProps> = {}) {
         canEdit
         subscriptionReadOnly={false}
         moduleLabel={ru.scheduling}
-        canOpenEmployees
+        canSetFlex
+        hasState
+        canOpenDepots
         providerBlocked={false}
         hasCouriers
         {...over}
@@ -116,23 +118,59 @@ afterEach(() => {
 });
 
 describe("списки дня", () => {
-  it("нет курьеров — текст cdNoCouriers; со ссылкой при canOpenEmployees, с cdNoCouriersAsk без неё", () => {
-    const first = show({ hasCouriers: false, canOpenEmployees: true });
+  it("нет курьеров — текст cdNoCouriers; со ссылкой при canSetFlex, с cdNoCouriersAsk без неё", () => {
+    const first = show({ hasCouriers: false, canSetFlex: true });
     expect(screen.getByText(ru.cdNoCouriers)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: new RegExp(ru.employees) })).toHaveAttribute("href", "/employees");
     expect(screen.queryByText(ru.cdNoCouriersAsk)).toBeNull();
     first.unmount();
 
-    show({ hasCouriers: false, canOpenEmployees: false });
+    show({ hasCouriers: false, canSetFlex: false });
     expect(screen.getByText(ru.cdNoCouriers)).toBeInTheDocument();
     expect(screen.getByText(ru.cdNoCouriersAsk)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: new RegExp(ru.employees) })).toBeNull();
+  });
+
+  it("подсказка называет место, где FLEX выбирают на самом деле: блок и пункт карточки — словами её же кнопок", () => {
+    // «Галочки FLEX» в карточке нет с 04.10: FLEX — пункт списка «Закрепить тур» в блоке «Закреплённые туры».
+    for (const locale of ["de", "ru", "ro", "en", "tr", "pl"] as const) {
+      const dict = messagesFor(locale);
+      expect(dict.cdNoCouriers).toContain(dict.assignedTours);
+      expect(dict.cdNoCouriers).toContain(dict.addTourAssignment);
+      expect(dict.cdNoCouriers).not.toMatch(/Häkchen|Галочка|Bifa|tick|işaret|Ptaszek/i);
+    }
   });
 
   it("нет курьеров у платформенного аккаунта — баннер о больничных всё равно стоит", () => {
     show({ hasCouriers: false, providerBlocked: true });
     expect(screen.getByText(ru.cdNoCouriers)).toBeInTheDocument();
     expect(screen.getByText(ru.sickProviderBlocked)).toBeInTheDocument();
+  });
+
+  it("платформенный аккаунт: почему дни не назначить и что сделать — в баннере, до первого нажатия", () => {
+    show({ providerBlocked: true, canEdit: true, days: [unassigned("Ivanov")] });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(ru.cdProviderReadOnly)).toBeInTheDocument();
+    // Текст называет тип аккаунта и выход — войти аккаунтом фирмы.
+    expect(ru.cdProviderReadOnly).toMatch(/аккаунт провайдера KEPwise/);
+    expect(ru.cdProviderReadOnly).toMatch(/войди обычным аккаунтом фирмы/);
+  });
+
+  it("у обычного аккаунта этой строки нет", () => {
+    show({ days: [unassigned("Ivanov")] });
+    expect(screen.queryByText(ru.cdProviderReadOnly)).toBeNull();
+  });
+
+  it("земля не задана — строка об этом и в «FLEX»; со ссылкой в «Локации» тому, кто их откроет", () => {
+    const first = show({ hasState: false, canOpenDepots: true, days: [unassigned("Ivanov")] });
+    expect(screen.getByRole("link", { name: new RegExp(ru.cmNoState) })).toHaveAttribute("href", "/settings/depots");
+    first.unmount();
+    const second = show({ hasState: false, canOpenDepots: false, days: [unassigned("Ivanov")] });
+    expect(screen.getByText(ru.cmNoState)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: new RegExp(ru.cmNoState) })).toBeNull();
+    second.unmount();
+    show({ days: [unassigned("Ivanov")] });
+    expect(screen.queryByText(new RegExp(ru.cmNoState))).toBeNull();
   });
 
   it("два unassigned, один assigned — счётчики блоков 2 и 1", () => {
@@ -147,6 +185,28 @@ describe("списки дня", () => {
     show({ days: [row("Popescu", { kind: "frei" })] });
     expect(screen.getByText(ru.cdAllAssigned)).toBeInTheDocument();
     expect(screen.getByText(`${ru.cdUnassigned} · 0`)).toBeInTheDocument();
+  });
+
+  it("все курьеры отсутствуют — «Все курьеры распределены» было бы неправдой: под «Не распределены · 0» фразы нет", () => {
+    const away = (name: string) => row(name, { kind: "absent", absence: { reason: "vacation", starts_on: MON, ends_on: FRI } });
+    show({ days: [away("Ivanov"), away("Meyer"), row("Popescu", { kind: "absent", absence: { reason: "sick", starts_on: MON, ends_on: null } })] });
+    expect(screen.getByText(`${ru.cdUnassigned} · 0`)).toBeInTheDocument();
+    expect(screen.queryByText(ru.cdAllAssigned)).toBeNull();
+    expect(screen.queryByText(ru.cdNobodyThisDay)).toBeNull();
+    expect(screen.getByText(`${ru.cdAbsent} · 3`)).toBeInTheDocument();
+  });
+
+  it("остались одни бывшие FLEX с записями — фразы тоже нет", () => {
+    show({ days: [row("Braun", { kind: "frei" }, { is_flex: false, entry: { kind: "frei", tour_id: null, place_org_id: null, label: "", note: "" } })] });
+    expect(screen.getByText(`${ru.cdUnassigned} · 0`)).toBeInTheDocument();
+    expect(screen.queryByText(ru.cdAllAssigned)).toBeNull();
+    expect(screen.queryByText(ru.cdNobodyThisDay)).toBeNull();
+    expect(screen.getByText(`${ru.cdExFlex} · 1`)).toBeInTheDocument();
+  });
+
+  it("один распределён, остальные отсутствуют — «Все курьеры распределены» верно", () => {
+    show({ days: [row("Popescu", { kind: "own_depot" }), row("Meyer", { kind: "absent", absence: { reason: "vacation", starts_on: MON, ends_on: FRI } })] });
+    expect(screen.getByText(ru.cdAllAssigned)).toBeInTheDocument();
   });
 
   it("в этот день в фирме нет ни одного курьера — так и сказано, а не «все распределены»", () => {
@@ -381,11 +441,13 @@ describe("форма назначения", () => {
     expect(screen.getAllByRole("button", { name: ru.tpRemove })).toHaveLength(3);
   });
 
-  it("запись закрыта подпиской — про право модуля форма молчит (баннер в оболочке)", () => {
+  it("запись закрыта подпиской — лист говорит об этом сам, а про право модуля молчит", () => {
     show({ canEdit: false, subscriptionReadOnly: true, days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
     expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
     expect(within(dialog).queryByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeNull();
+    // Курьер без записи: без этой строки в листе были бы только заголовок и крестик.
+    expect(within(dialog).getByText(ru.billingReadOnlyBanner)).toBeInTheDocument();
   });
 
   it("tours пуст — пункта cdKindHelp нет, есть cdNoToursHint", () => {
@@ -971,6 +1033,20 @@ describe("журнал активности: имена событий без к
 // (образец — employee-card-wiring.test.ts).
 describe("проводка страницы", () => {
   const page = readFileSync("src/app/(app)/tourenplanung/page.tsx", "utf8");
+
+  it("ссылка «Сотрудники ›» в пустом «FLEX» — тому, кто и раздел откроет, и блок «Закреплённые туры» увидит", () => {
+    expect(page).toContain("const canSetFlex = canOpenEmployees && canManageTours;");
+    expect(page.match(/canSetFlex=\{canSetFlex\}/g)).toHaveLength(2);
+    // То же право, что показывает блок в карточке сотрудника.
+    const card = readFileSync("src/app/(app)/employees/[id]/page.tsx", "utf8");
+    expect(card).toContain('const showToursBlock = canEditModule(session, "scheduling") || canEditModule(session, "hr");');
+    expect(page).toContain('const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");');
+  });
+
+  it("земля локации доходит и до «Дня»: строка «земля не задана» стоит там же, где на месячном листе", () => {
+    expect(page.match(/hasState=\{state !== null\}/g)).toHaveLength(2);
+    expect(page.match(/canOpenDepots=\{canOpenDepots\}/g)).toHaveLength(2);
+  });
 
   it("один флаг платформенного аккаунта подан во все три места; что именно вычищается — courier-rows.test.ts", () => {
     expect(page).toContain("const platform = session.isPlatformAdmin;");

@@ -86,7 +86,7 @@ function show(sheet: CourierMonth, over: Partial<Omit<Props, "form">> & { form?:
         hasState
         providerBlocked={false}
         hasCouriers
-        canOpenEmployees
+        canSetFlex
         canOpenDepots
         {...rest}
         form={{
@@ -129,14 +129,14 @@ afterEach(() => {
 
 describe("пусто и баннеры", () => {
   it("без курьеров — cdNoCouriers, таблицы нет; без права на «Сотрудников» — просьба к тому, кто ведёт кадры", () => {
-    show(month([]), { hasCouriers: false, canOpenEmployees: false });
+    show(month([]), { hasCouriers: false, canSetFlex: false });
     expect(screen.getByText(ru.cdNoCouriers)).toBeInTheDocument();
     expect(screen.getByText(ru.cdNoCouriersAsk)).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("с правом на «Сотрудников» вместо просьбы — ссылка в раздел", () => {
-    show(month([]), { hasCouriers: false, canOpenEmployees: true });
+    show(month([]), { hasCouriers: false, canSetFlex: true });
     expect(screen.queryByText(ru.cdNoCouriersAsk)).toBeNull();
     expect(screen.getByRole("link", { name: new RegExp(ru.employees) })).toHaveAttribute("href", "/employees");
   });
@@ -148,6 +148,19 @@ describe("пусто и баннеры", () => {
     expect(screen.queryByText(/Учёт ведётся с/)).toBeNull();
   });
 
+  it("учёт не начат: «назначь первый день» — только тому, кто может назначить; остальным — что дней ещё не назначали", () => {
+    const sheet = () => month([day("Anna", "2026-10-05", { kind: "unassigned" })], { trackingFrom: null });
+    // Без права «изменять».
+    const reader = show(sheet(), { form: { canEdit: false } });
+    expect(screen.getByText(ru.cmTrackingNoneRead)).toBeInTheDocument();
+    expect(screen.queryByText(ru.cmTrackingNone)).toBeNull();
+    reader.unmount();
+    // Платформенный аккаунт: право записи в сеансе поддержки есть, а назначать он не может.
+    show(sheet(), { providerBlocked: true, form: { canEdit: true } });
+    expect(screen.getByText(ru.cmTrackingNoneRead)).toBeInTheDocument();
+    expect(screen.queryByText(ru.cmTrackingNone)).toBeNull();
+  });
+
   it("учёт идёт — «Учёт ведётся с …» и число не заполненных дней", () => {
     const sheet = month([day("Anna", "2026-10-05", { kind: "unassigned" }), day("Anna", "2026-10-06", { kind: "unassigned" })]);
     show(sheet);
@@ -155,14 +168,17 @@ describe("пусто и баннеры", () => {
     expect(screen.getByText(new RegExp(interpolate(ru.cmUnfilled, { n: 2 })))).toBeInTheDocument();
   });
 
-  it("providerBlocked — баннер о закрытых больничных", () => {
+  it("providerBlocked — баннер о закрытых больничных и, до первого нажатия, почему клетки только читаются", () => {
     show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]), { providerBlocked: true });
     expect(screen.getByText(ru.sickProviderBlocked)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(ru.cdProviderReadOnly)).toBeInTheDocument();
   });
 
   it("без providerBlocked баннера нет", () => {
     show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]));
     expect(screen.queryByText(ru.sickProviderBlocked)).toBeNull();
+    expect(screen.queryByText(ru.cdProviderReadOnly)).toBeNull();
   });
 
   it("!hasState — cmNoState со ссылкой туда, где землю задают: в локации", () => {
@@ -473,11 +489,12 @@ describe("клетка открывает форму поверх листа", (
     expect(within(dialog).getByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeInTheDocument();
   });
 
-  it("запись закрыта подпиской — про право модуля форма молчит (баннер в оболочке)", () => {
+  it("запись закрыта подпиской — лист говорит об этом сам, а про право модуля молчит", () => {
     show(month(monthOf("Anna")), { form: { canEdit: false, subscriptionReadOnly: true } });
     const dialog = tap("Anna", "2026-10-06");
     expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
     expect(within(dialog).queryByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeNull();
+    expect(within(dialog).getByText(ru.billingReadOnlyBanner)).toBeInTheDocument();
   });
 });
 

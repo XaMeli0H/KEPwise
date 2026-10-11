@@ -51,7 +51,7 @@ const codeTone = (kind: MonthCell["kind"]) =>
   kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
 
 export function CourierMonthSheet({
-  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees, canOpenDepots, form,
+  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canSetFlex, canOpenDepots, form,
 }: {
   /** YYYY-MM — для адреса выгрузки. */
   month: string;
@@ -64,7 +64,8 @@ export function CourierMonthSheet({
   providerBlocked: boolean;
   /** Есть ли в локации хоть один FLEX или запись дня курьера. */
   hasCouriers: boolean;
-  canOpenEmployees: boolean;
+  /** Может сам выбрать FLEX в карточке сотрудника (см. `CourierDayProps.canSetFlex`). */
+  canSetFlex: boolean;
   /** Может открыть «Локации» (`/settings/depots`) — там задают землю; иначе строка про землю без ссылки. */
   canOpenDepots: boolean;
   /** Что нужно форме назначения, которую открывает клетка (то же, что получает «День»). */
@@ -74,7 +75,7 @@ export function CourierMonthSheet({
     return (
       <section className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
         <p>{t(locale, "cdNoCouriers")}</p>
-        {canOpenEmployees ? (
+        {canSetFlex ? (
           <Link href="/employees" className="mt-2 inline-flex text-accent">{t(locale, "employees")} ›</Link>
         ) : (
           <p className="mt-2 text-xs">{t(locale, "cdNoCouriersAsk")}</p>
@@ -114,14 +115,19 @@ export function CourierMonthSheet({
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {sheet.trackingFrom !== null
             ? `${tFormat(locale, "cmTrackingFrom", { date: fullDate(sheet.trackingFrom, locale) })} · ${tFormat(locale, "cmUnfilled", { n: sheet.unfilled })}`
-            : t(locale, "cmTrackingNone")}
+            : // «Назначь первый день» — только тому, кто назначить может; остальным — что учёта ещё нет.
+              t(locale, form.canEdit && !providerBlocked ? "cmTrackingNone" : "cmTrackingNoneRead")}
         </p>
         <DownloadLink href={file("pdf")} className={BTN}>⤓ {t(locale, "tpPdf")}</DownloadLink>
         <DownloadLink href={file("xlsx")} className={BTN}>⤓ {t(locale, "tpExcel")}</DownloadLink>
       </div>
 
       {providerBlocked && (
-        <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+        // Вторая строка — почему клетки здесь только читаются и что сделать: до первого нажатия.
+        <div className="space-y-1 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+          <p>{t(locale, "sickProviderBlocked")}</p>
+          <p>{t(locale, "cdProviderReadOnly")}</p>
+        </div>
       )}
       {!hasState && (
         <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">

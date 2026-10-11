@@ -209,10 +209,15 @@ describe("exportEmployeeData — дни курьера FLEX (245)", () => {
       session = { ...(session as object), isPlatformAdmin: true, membership: null, observerMode: support, supportMode: support };
       const res = await exportEmployeeData("e1");
       expect(res.ok).toBe(true);
-      const data = res.data as { courierDays: unknown; notIncluded: string[] };
+      const data = res.data as { courierDays: unknown; notIncluded: string[]; notIncludedReason: string | null };
       expect(data.courierDays).toBeNull();
       expect(data.notIncluded).toContain("courierDays");
       expect(queried).not.toContain("courier_day_entries");
+      // Причина — тип аккаунта, а не право: и в ответе действия, и в самом файле.
+      expect(res.notIncludedReason).toBe("provider");
+      expect(data.notIncludedReason).toBe("provider");
+      // Ему закрыты все три раздела разом.
+      expect(data.notIncluded).toEqual(expect.arrayContaining(["worktimeDays", "courierDays", "severe_disability"]));
     }
   });
 
@@ -237,6 +242,9 @@ describe("exportEmployeeData — файл называет то, чего в н�
     expect(data.notIncluded).not.toContain("severe_disability");
     // Когда учёт не отдаётся, не меняется: ключей по-прежнему нет.
     for (const key of WORKTIME) expect(res.data).not.toHaveProperty(key);
+    // Причина — право: экран назовёт какое. Она же лежит в файле.
+    expect(res.notIncludedReason).toBe("right");
+    expect((res.data as { notIncludedReason: string }).notIncludedReason).toBe("right");
   });
 
   it("всё отдано — список пуст, но есть", async () => {
@@ -244,6 +252,9 @@ describe("exportEmployeeData — файл называет то, чего в н�
     session = { ...(session as object), membership: { module_access: { hr: "edit", worktime: "view", scheduling: "view" }, is_owner: false } };
     const res = await exportEmployeeData("e1");
     expect((res.data as { notIncluded: string[] }).notIncluded).toEqual([]);
+    // Нечего объяснять — причины нет.
+    expect(res.notIncludedReason).toBeNull();
+    expect((res.data as { notIncludedReason: unknown }).notIncludedReason).toBeNull();
   });
 
   it("редактор автопарка без кадров: Schwerbehinderung тоже названа", async () => {

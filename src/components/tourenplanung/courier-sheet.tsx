@@ -129,12 +129,14 @@ function SheetShell({ title, pending, error, onClose, children }: {
 
 /**
  * Почему править нельзя. Платформенному аккаунту причина своя: право модуля тут ни при чём,
- * заметок он не видит. Подписка закрыла запись — баннер уже в оболочке, про право модуля молчим.
+ * заметок он не видит. Подписка закрыла запись — говорим это и здесь, теми же словами, что
+ * баннер оболочки: лист без единой строки (курьер без записи) выглядел сломанным, а про право
+ * модуля при подписке было бы неправдой.
  */
 function ReadOnlyReason({ providerBlocked, subscriptionReadOnly, moduleLabel }: { providerBlocked: boolean; subscriptionReadOnly: boolean; moduleLabel: string }) {
   const { t, tf } = useI18n();
   if (providerBlocked) return <p className="mt-3 text-xs text-muted-foreground">{t("cdProviderReadOnly")}</p>;
-  if (subscriptionReadOnly) return null;
+  if (subscriptionReadOnly) return <p className="mt-3 text-xs text-muted-foreground">{t("billingReadOnlyBanner")}</p>;
   return <p className="mt-3 text-xs text-muted-foreground">{tf("cdReadOnly", { module: moduleLabel })}</p>;
 }
 
