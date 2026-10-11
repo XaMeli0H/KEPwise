@@ -29,7 +29,7 @@ import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import { accessNoteKey, closeHint, markNoteKey, monthProgress } from "@/lib/fuel-audit/month-screen";
-import { monthTitle, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
+import { monthLabel, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { getTransactions, type InvoiceRow } from "@/lib/fuel-audit/query";
 import {
@@ -398,7 +398,7 @@ export default async function FuelAuditMonthPage({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           {/* «Назад» к списку месяцев — стрелка оболочки: своей ссылки рядом с ней не ставим. */}
-          <h1 className="text-xl font-semibold capitalize">{monthTitle(locale, month)}</h1>
+          <h1 className="text-xl font-semibold capitalize">{monthLabel(month, locale)}</h1>
         </div>
         <AuditMenu locale={locale} canEdit={canEdit} />
       </div>

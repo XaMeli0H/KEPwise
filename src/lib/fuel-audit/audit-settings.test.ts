@@ -4,7 +4,8 @@
 // делает каждое сравнение ложным — и движок молчит на всём парке, выглядя
 // исправным. Поэтому разбор проверяем на мусоре, а не только на пустоте.
 import { describe, it, expect } from "vitest";
-import { DEFAULT_AUDIT_SETTINGS, parseAuditSettings, parseStartMonthInput, thresholdsChanged } from "./audit-settings";
+import { readFileSync } from "node:fs";
+import { DEFAULT_AUDIT_SETTINGS, THRESHOLD_FIELDS, parseAuditSettings, parseStartMonthInput, thresholdsChanged } from "./audit-settings";
 
 describe("DEFAULT_AUDIT_SETTINGS", () => {
   it("совпадает с умолчаниями миграции 158 — иначе экран и база разойдутся", () => {
@@ -233,5 +234,31 @@ describe("thresholdsChanged — менялись ли пороги правил"
   });
   it("строки ещё не было, значение не по умолчанию — да", () => {
     expect(thresholdsChanged(null, row({ a1_hours: 8 }))).toBe(true);
+  });
+});
+
+describe("пороги правил — один набор в коде и в триггере базы (260)", () => {
+  const sql = readFileSync("supabase/migrations/20261011131500_260_fuel_audit_months.sql", "utf8");
+  const from = sql.indexOf("create or replace function public.fuel_audit_settings_stamp_thresholds()");
+  const body = sql.slice(from, sql.indexOf("$fn$;", from));
+  const snake = (field: string) => field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+  it("триггер сравнивает ровно тринадцать колонок — те же, что THRESHOLD_FIELDS", () => {
+    expect(from).toBeGreaterThan(0);
+    // `new.<колонка>` в теле триггера, кроме самой отметки; рабочие дни идут переменной.
+    const columns = new Set([...body.matchAll(/\bnew\.([a-z0-9_]+)/g)].map((m) => m[1]).filter((c) => c !== "thresholds_changed_at"));
+    expect(columns.size).toBe(13);
+    expect([...columns].sort()).toEqual(THRESHOLD_FIELDS.map(snake).sort());
+  });
+
+  it("сравнение симметрично: каждая колонка стоит и со стороны old", () => {
+    for (const field of THRESHOLD_FIELDS) {
+      expect(body, field).toContain(`old.${snake(field)}`);
+    }
+  });
+
+  it("вес в рейтинге порогом не считается ни там, ни там", () => {
+    expect(body).not.toContain("rule_weights");
+    expect(THRESHOLD_FIELDS).not.toContain("ruleWeights");
   });
 });

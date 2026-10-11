@@ -18,7 +18,7 @@ import { isSetupNoTank, type MonthKey } from "@/lib/fuel-audit/month";
 import { isMonthKey } from "@/lib/fuel-audit/month-assemble";
 import { auditBounds, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import { listWindow } from "@/lib/fuel-audit/month-screen";
-import { monthTitle, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-text";
+import { monthLabel, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-text";
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
@@ -161,7 +161,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           <div className={ACTION_ROW}>
             {reopenedOld.map((m) => (
               <Link key={m} href={`/fuel/audit/${m}`} prefetch={false} className={actionChipClasses("capitalize")}>
-                {monthTitle(locale, m)}
+                {monthLabel(m, locale)}
               </Link>
             ))}
           </div>
@@ -188,7 +188,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
             {preStart.map((m) => (
               <li key={m}>
                 <Link href={`/fuel/audit/${m}`} prefetch={false} className="block rounded-lg px-1 py-1.5 capitalize hover:bg-muted">
-                  {monthTitle(locale, m)}
+                  {monthLabel(m, locale)}
                 </Link>
               </li>
             ))}

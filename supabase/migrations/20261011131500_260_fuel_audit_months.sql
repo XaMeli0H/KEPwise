@@ -114,7 +114,7 @@ create table if not exists public.fuel_audit_month_events (
   -- Только у vehicle_*; внешнего ключа нет намеренно (шапка, решение 2).
   vehicle_id uuid,
   -- Код причины системного события (new_invoice, new_statement, file_rolled_back,
-  -- invoice_total_changed, new_hard_findings, odometer_missing), у человека — manual или
+  -- invoice_total_changed, new_hard_findings, odometer_missing, leftovers), у человека — manual или
   -- verdict_returned. Без check списком: коды причин меняются вместе с пересчётом, как коды
   -- правил у находок (158). Что может написать человек, держит политика вставки.
   reason_code text not null default 'manual',
@@ -684,6 +684,13 @@ commit;
 --   (select prosrc like '%decided_details%' from pg_proc where proname = 'fuel_audit_findings_guard_update') as guard_snapshot, -- true
 --   (select bool_and(prosrc like '%f.status <> ''open''%') from pg_proc
 --     where proname in ('delete_fuel_statement', 'delete_fuel_invoice')) as rollback_any_verdict, -- true
+--   (select with_check like '%verified_uid%' and with_check like '%fuel_edit_company_ids%' from pg_policies
+--     where schemaname = 'public' and tablename = 'fuel_audit_month_events' and cmd = 'INSERT') as insert_signed, -- true: подпись своя (197) и право правки топлива
+--   (select prosecdef from pg_proc where oid = 'public.fuel_month_reopen(uuid,date,text,jsonb)'::regprocedure) as reopen_definer, -- true
+--   (select string_agg(conname, ',' order by conname) from pg_constraint
+--     where conrelid = 'public.fuel_audit_month_events'::regclass and conname in (
+--       'fuel_audit_month_events_kind', 'fuel_audit_month_events_half',
+--       'fuel_audit_month_events_vehicle', 'fuel_audit_month_events_reason')) as journal_checks, -- fuel_audit_month_events_half,fuel_audit_month_events_kind,fuel_audit_month_events_reason,fuel_audit_month_events_vehicle
 --   (select count(*) from public.organizations o where o.parent_id is null
 --      and exists (select 1 from public.fuel_transactions t where t.organization_id = o.id)
 --      and not exists (select 1 from public.fuel_audit_settings s

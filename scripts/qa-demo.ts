@@ -137,7 +137,9 @@ async function main() {
   check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
   {
     // Аудит по месяцам (260): начало аудита задано, прошлые месяцы закрыты, последний
-    // завершённый месяц в журнале не закрыт — он «в работе» (первая половина без счёта).
+    // завершённый месяц не закрыт — он «ждёт счёт» (у его первой половины счёта нет).
+    // Проверяем не только журнал, но и ВЫЧИСЛЕННЫЙ статус — тем же загрузчиком, что у экрана:
+    // журнал «closed» при хвостах экран показал бы «открыт снова».
     const { data: settings } = await admin.from("fuel_audit_settings")
       .select("audit_start_month").eq("organization_id", companyId).maybeSingle();
     check(Boolean(settings?.audit_start_month), `fuel audit start month set (${settings?.audit_start_month})`);
@@ -148,7 +150,13 @@ async function main() {
     check(closedSeeded.size === (fuel?.closedMonths.length ?? -1), `journal has one «closed» per past month (${closedSeeded.size})`);
     const berlinToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
     const lastFinished = lastFinishedMonth(berlinToday);
-    check(!closedSeeded.has(lastFinished), `last finished month ${lastFinished} is not closed (in work)`);
+    check(!closedSeeded.has(lastFinished), `last finished month ${lastFinished} has no «closed» in the journal`);
+    const { loadMonthViews } = await import("../src/lib/fuel-audit/month-server");
+    const views = await loadMonthViews(companyId, "Europe/Berlin", [...closedSeeded, lastFinished]);
+    const statusOf = (m: string) => views.find((v) => v.month === m)?.status ?? "missing";
+    const notClosed = [...closedSeeded].filter((m) => statusOf(m) !== "closed").map((m) => `${m}: ${statusOf(m)}`);
+    check(notClosed.length === 0, `closed months are «closed» by computed status${notClosed.length ? ` — ${notClosed.join(", ")}` : ` (${closedSeeded.size})`}`);
+    check(statusOf(lastFinished) === "waiting_invoice", `last finished month ${lastFinished} is «waiting for invoice» (status: ${statusOf(lastFinished)})`);
   }
   {
     // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.

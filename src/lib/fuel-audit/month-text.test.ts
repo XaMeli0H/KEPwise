@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthTitle } from "./month-text";
+import { reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthLabel } from "./month-text";
 import { t } from "@/lib/i18n/messages";
 import type { MonthStatusKind } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -67,7 +67,7 @@ describe("слова", () => {
     }
   });
   it("название месяца с годом", () => {
-    expect(monthTitle("ru", "2026-09").toLowerCase()).toContain("сентябрь");
+    expect(monthLabel("2026-09", "ru").toLowerCase()).toContain("сентябрь");
   });
 });
 

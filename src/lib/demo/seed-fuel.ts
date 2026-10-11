@@ -235,7 +235,7 @@ export interface SeedDemoFuelSummary {
   findings: number;
   openFindings: number;
   findingRules: string[];
-  /** Месяц начала аудита и закрытые месяцы (журнал месяцев) — демо: прошлое закрыто, последний завершённый в работе. */
+  /** Месяц начала аудита и закрытые месяцы (журнал месяцев) — демо: прошлое закрыто, последний завершённый ждёт счёт. */
   auditStart: string | null;
   closedMonths: string[];
 }

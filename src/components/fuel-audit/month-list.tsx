@@ -5,7 +5,7 @@ import { dateIn, formatDate, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { MonthView } from "@/lib/fuel-audit/month-server";
 import type { MonthStatusKind } from "@/lib/fuel-audit/month";
-import { monthTitle, needsAction, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
+import { monthLabel, needsAction, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 
 /** Календарная дата «ГГГГ-ММ-ДД» — полдень UTC, чтобы пояс не сдвинул день. */
 const day = (iso: string, locale: Locale) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
@@ -92,7 +92,7 @@ export function MonthList({
               className="flex min-h-14 items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition-transform duration-100 active:scale-[0.99]"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold capitalize">{monthTitle(locale, v.month)}</span>
+                <span className="block text-sm font-semibold capitalize">{monthLabel(v.month, locale)}</span>
                 <span className="block text-sm">
                   <span className={`font-medium ${TONE[v.status]}`}>
                     {t(locale, statusLabelKey(v.status))}

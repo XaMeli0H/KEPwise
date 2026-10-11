@@ -159,13 +159,20 @@ export function parseAuditSettings(row: unknown): AuditSettings {
 export function thresholdsChanged(before: unknown, after: unknown): boolean {
   const a = parseAuditSettings(before);
   const b = parseAuditSettings(after);
-  const scalars: (keyof AuditSettings)[] = [
-    "a1Hours", "a2TankPercent", "a3MinLiters", "plausibleMin", "plausibleMax", "normTolerancePercent",
-    "pMinDays", "pMinKm", "kmTolerancePercent", "groupMinSize", "a6From", "a6To",
-  ];
-  if (scalars.some((k) => a[k] !== b[k])) return true;
-  return a.workDays.join(",") !== b.workDays.join(",");
+  return THRESHOLD_FIELDS.some((k) => (k === "workDays" ? a.workDays.join(",") !== b.workDays.join(",") : a[k] !== b[k]));
 }
+
+/**
+ * Пороги правил — те же тринадцать колонок, что сравнивает триггер базы
+ * `fuel_audit_settings_stamp_thresholds` (260). В рабочем коде функцию выше никто не зовёт:
+ * отметку ставит база. Она и этот список — проверяемый двойник триггера: тест рядом читает
+ * миграцию и роняет сборку, если набор колонок в SQL и здесь разошёлся (новый порог добавили
+ * в одно место и забыли в другом — и смена порога перестала бы замораживать закрытые месяцы).
+ */
+export const THRESHOLD_FIELDS: readonly (keyof AuditSettings)[] = [
+  "a1Hours", "a2TankPercent", "a3MinLiters", "plausibleMin", "plausibleMax", "normTolerancePercent",
+  "pMinDays", "pMinKm", "kmTolerancePercent", "groupMinSize", "a6From", "a6To", "workDays",
+];
 
 /**
  * Месяц начала аудита из поля формы → значение колонки date (первое число) либо null.

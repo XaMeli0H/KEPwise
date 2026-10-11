@@ -22,16 +22,14 @@ export function statusLabelKey(kind: MonthStatusKind): string {
   return STATUS_KEY[kind];
 }
 
-/** «September 2026» на языке человека; полдень UTC — чтобы пояс не сдвинул месяц. */
+/**
+ * «September 2026» на языке человека — тот же формат, что у переключателя месяца в
+ * «Заправках»; полдень UTC — чтобы пояс не сдвинул месяц.
+ */
 export function monthLabel(month: MonthKey, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${month}-15T12:00:00Z`),
   );
-}
-
-/** «Сентябрь 2026» — тот же формат, что у переключателя месяца в «Заправках». */
-export function monthTitle(locale: Locale, month: MonthKey): string {
-  return monthLabel(month, locale);
 }
 
 /**
