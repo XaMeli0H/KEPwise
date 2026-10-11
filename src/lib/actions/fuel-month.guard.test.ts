@@ -393,24 +393,51 @@ describe("fuel-audit: перепривязка заправки из наход�
   it("право записи — до первого обращения к базе", () => {
     const at = b.indexOf("await requireFuelEdit()");
     expect(at).toBeGreaterThan(0);
-    for (const call of ["readFinding(", "readFindingRows(", "loadView(", "passGate(", "companyFleetOn(", "writeVehicleOverride("]) {
+    for (const call of ["readFinding(", "readFindingRows(", "bindingRefusal(", "companyFleetOn(", "writeVehicleOverride("]) {
       expect(b.indexOf(call), call).toBeGreaterThan(at);
     }
   });
 
   it("только находка по одной заправке; строку сервер берёт из находки, а не от клиента", () => {
-    expect(b).toMatch(/^export async function reassignFindingVehicle\(\s*findingId: string,\s*vehicleId: string,\s*\)/);
+    expect(b).toMatch(/^export async function reassignFindingVehicle\(\s*findingId: string,\s*vehicleId: string,\s*note: string,\s*\)/);
     expect(b).toContain('finding.subject_kind !== "transaction" || !finding.transaction_id');
     expect(b).toContain("row = (await readFindingRows(session, finding))[0];");
-    expect(b).toContain("[row.id], vehicleId, AUDIT_ASSIGNED_NOTE");
+    // Слова человека — в заметку привязки; без них — служебный ключ.
+    expect(b).toContain("[row.id], vehicleId, cleanNote || AUDIT_ASSIGNED_NOTE");
   });
 
   it("закрытый месяц не правят: ворота — до проверки парка и до записи", () => {
-    const rule = b.indexOf("const refusal = await passGate(session, month, monthGate(view));");
-    const stop = b.indexOf("if (refusal) return { ok: false, error: refusal };");
-    expect(rule).toBeGreaterThan(b.indexOf("await loadView(fuelOrgId(session), session.organization.timezone, month)"));
+    const rule = b.indexOf("const gate = await bindingRefusal(session, [row.occurred_local]);");
+    const stop = b.indexOf("if (gate) return { ok: false, error: gate };");
+    expect(rule).toBeGreaterThan(b.indexOf("await requireFuelEdit()"));
     expect(stop).toBeGreaterThan(rule);
     expect(b.indexOf("companyFleetOn(")).toBeGreaterThan(stop);
     expect(b.indexOf("writeVehicleOverride(")).toBeGreaterThan(b.indexOf("fleet.some((v) => v.id === vehicleId)"));
+  });
+
+  it("«Указать машину» и «Отменить» закрытый месяц тоже не правят: те же ворота, до записи", () => {
+    for (const [name, call] of [
+      ["assignFindingVehicle", "const gate = await bindingRefusal(session, rows.filter((r) => chosen.includes(r.id)).map((r) => r.occurred_local));"],
+      ["undoFindingAssignment", "const gate = await bindingRefusal(session, days);"],
+    ] as const) {
+      const fn = body(audit, name);
+      const rule = fn.indexOf(call);
+      const stop = fn.indexOf("if (gate) return { ok: false, error: gate };");
+      expect(rule, name).toBeGreaterThan(fn.indexOf("await requireFuelEdit()"));
+      expect(stop, name).toBeGreaterThan(rule);
+      expect(fn.indexOf("writeVehicleOverride("), name).toBeGreaterThan(stop);
+    }
+  });
+
+  it("ворота привязки — общие: месяц каждой заправки, закрытый и «до начала аудита» — отказ", () => {
+    const fn = body(audit, "bindingRefusal", "async function ");
+    expect(fn).toContain("occurredLocal.map((at) => at.slice(0, 7))");
+    expect(fn).toContain("const refusal = await passGate(session, month, bindingGate(view));");
+    expect(fn).toContain("if (refusal) return refusal;");
+    const rules = read("src/lib/fuel-audit/month-actions.ts");
+    const gate = body(rules, "bindingGate", "export function ");
+    expect(gate).toContain('return view.status === "before_start" ? "not_closable" : monthGate(view);');
+    // Наружу из файла действий ворота не торчат: это не server action.
+    expect(audit).not.toMatch(/export (async )?function bindingRefusal/);
   });
 });

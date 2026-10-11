@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:39:08.302Z",
+  "generatedAt": "2026-10-11T13:57:24.616Z",
   "routes": [
     {
       "route": "/cards",
@@ -3583,6 +3583,14 @@
       "helper": false
     },
     {
+      "name": "reassignFindingVehicle",
+      "file": "fuel-audit.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "rebuildDemoNow",
       "file": "demo-platform.ts",
       "tables": [],
@@ -5964,6 +5972,18 @@
       "helper": false
     },
     {
+      "name": "voidMonthOdometer",
+      "file": "fuel-month.ts",
+      "tables": [
+        "vehicle_odometer_entries"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "voidOdometerEntry",
       "file": "fuel-odometer.ts",
       "tables": [
@@ -7734,6 +7754,10 @@
     {
       "file": "src/lib/fuel-audit/month-bell.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-gate-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/month-journal-server.ts",
@@ -9630,6 +9654,7 @@
       "src/lib/fuel-audit/fuel-org-server.ts",
       "src/lib/fuel-audit/fuel-org.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
+      "src/lib/fuel-audit/month-gate-server.ts",
       "src/lib/fuel-audit/month-journal-server.ts",
       "src/lib/fuel-audit/month-reopen-server.ts",
       "src/lib/fuel-audit/month-server.ts",

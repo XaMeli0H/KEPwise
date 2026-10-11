@@ -27,7 +27,7 @@ import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { findingMonth } from "@/lib/fuel-audit/month";
 import {
-  isVerdict, isVerdictReturn, monthGate, parseMonthKey, verdictRefusal, verdictReturnReopens,
+  bindingGate, isVerdict, isVerdictReturn, parseMonthKey, verdictRefusal, verdictReturnReopens,
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { isMonthClosedNow, writeMonthEvents } from "@/lib/fuel-audit/month-journal-server";
@@ -470,6 +470,26 @@ export async function getFindingDetails(
 const ASSIGN_NOTE_MAX = 300;
 
 /**
+ * Можно ли менять привязку заправок этих дней — код отказа или null. Привязка из находки —
+ * правка месяца: закрытый месяц не правят (`fuelMonthOpenFirst`; в замороженном месяце она
+ * сменила бы машину без пересчёта находок), месяц до начала аудита открыт только на чтение
+ * (`fuelMonthNotClosable`), а месяц, закрытый по журналу, но с хвостами, сначала открывает
+ * система (`passGate`). Проверяется месяц КАЖДОЙ затронутой заправки; отказ одного месяца —
+ * отказ всему вызову. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: месяц читается служебным ключом.
+ */
+async function bindingRefusal(session: OrgSessionContext, occurredLocal: readonly string[]): Promise<string | null> {
+  for (const raw of [...new Set(occurredLocal.map((at) => at.slice(0, 7)))].sort()) {
+    const month = parseMonthKey(raw);
+    if (!month) return "notFound";
+    const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
+    if (!view) return "error";
+    const refusal = await passGate(session, month, bindingGate(view));
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+/**
  * «Указать машину» из аудита: одна заправка находки (`txIds` из одного id) или все её
  * заправки без машины (`txIds = null`). Под капотом — та же ручная привязка, что на карточке
  * заправки (`writeVehicleOverride`): то же событие журнала на каждую строку, тот же откат при
@@ -508,6 +528,9 @@ export async function assignFindingVehicle(
   // Строку уже привязали (коллега, пересчёт) или она не из этой находки — не трогаем её молча.
   if (!chosen.every((id) => free.has(id))) return { ok: false, error: "auditNothingToAssign" };
 
+  const gate = await bindingRefusal(session, rows.filter((r) => chosen.includes(r.id)).map((r) => r.occurred_local));
+  if (gate) return { ok: false, error: gate };
+
   // Машина — из парка компании на дату самой ранней заправки пачки (с машинами, ушедшими в
   // архив позже неё). Машина чужой фирмы в списке не бывает.
   const earliest = rows.filter((r) => chosen.includes(r.id)).map((r) => r.occurred_local.slice(0, 10)).sort()[0] ?? null;
@@ -539,15 +562,18 @@ export async function assignFindingVehicle(
  * та после перепривязки перестала срабатывать.
  *
  * Только находка по одной заправке, и заправку сервер берёт из самой находки — id строки от
- * клиента не принимается. Закрытый месяц не правят (как пометки, `monthGate`): сначала
- * «Открыть снова»; месяц, закрытый по журналу, но с хвостами, сначала открывает система.
+ * клиента не принимается. Закрытый месяц не правят (`bindingRefusal`): сначала «Открыть
+ * снова»; месяц, закрытый по журналу, но с хвостами, сначала открывает система.
  */
 export async function reassignFindingVehicle(
   findingId: string,
   vehicleId: string,
+  note: string,
 ): Promise<Result & { recomputed?: boolean }> {
   const session = await requireFuelEdit();
   if (!isUuid(findingId) || !isUuid(vehicleId)) return { ok: false, error: "notFound" };
+  // Слова человека идут в заметку привязки; без них — служебный ключ, как у «Указать машину».
+  const cleanNote = typeof note === "string" ? note.trim().slice(0, ASSIGN_NOTE_MAX) : "";
 
   let row;
   try {
@@ -564,12 +590,8 @@ export async function reassignFindingVehicle(
   // Машины ещё нет — это «Указать машину»; та же машина — менять нечего.
   if (row.vehicle_id === null || row.vehicle_id === vehicleId) return { ok: false, error: "auditNothingToAssign" };
 
-  const month = parseMonthKey(row.occurred_local.slice(0, 7));
-  if (!month) return { ok: false, error: "notFound" };
-  const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
-  if (!view) return { ok: false, error: "error" };
-  const refusal = await passGate(session, month, monthGate(view));
-  if (refusal) return { ok: false, error: refusal };
+  const gate = await bindingRefusal(session, [row.occurred_local]);
+  if (gate) return { ok: false, error: gate };
 
   // Машина — из парка компании на дату заправки (с ушедшими в архив позже неё); машина чужой
   // фирмы в списке не бывает.
@@ -581,7 +603,7 @@ export async function reassignFindingVehicle(
     return { ok: false, error: "error" };
   }
 
-  const r = await writeVehicleOverride(session, fuelOrgId(session), [row.id], vehicleId, AUDIT_ASSIGNED_NOTE);
+  const r = await writeVehicleOverride(session, fuelOrgId(session), [row.id], vehicleId, cleanNote || AUDIT_ASSIGNED_NOTE);
   if (!r.ok) {
     if (r.error === "error") await trackAction(session, "reassignFuelFindingVehicle", errorResult("write"));
     return { ok: false, error: r.error };
@@ -608,16 +630,22 @@ export async function undoFindingAssignment(
   const only = { by: batch.by, at: batch.at, note: batch.note, vehicleId: batch.vehicleId };
 
   let ids: string[];
+  let days: string[];
   try {
     const finding = await readFinding(session, findingId);
     if (!finding) return { ok: false, error: "notFound" };
     // Пачку ищем среди строк САМОЙ находки: id строк от клиента не принимаем вовсе.
-    ids = (await readFindingRows(session, finding)).filter((row) => inBatch(row, only)).map((row) => row.id);
+    const batchRows = (await readFindingRows(session, finding)).filter((row) => inBatch(row, only));
+    ids = batchRows.map((row) => row.id);
+    days = batchRows.map((row) => row.occurred_local);
   } catch (e) {
     console.error("[fuel-audit] undo read:", e);
     return { ok: false, error: "error" };
   }
   if (ids.length === 0) return { ok: false, error: "auditUndoGone" };
+
+  const gate = await bindingRefusal(session, days);
+  if (gate) return { ok: false, error: gate };
 
   const r = await writeVehicleOverride(session, fuelOrgId(session), ids, null, "", only);
   if (!r.ok) {

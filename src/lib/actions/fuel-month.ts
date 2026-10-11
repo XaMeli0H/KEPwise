@@ -49,7 +49,7 @@ import { halvesBetween, recomputeFindings } from "@/lib/fuel-audit/findings-serv
 import { activeMarks } from "@/lib/fuel-audit/month";
 import {
   EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
-  odometerGate, odometerRecomputeRange, parseMonthKey, sameAcceptance,
+  odometerGate, odometerRecomputeRange, odometerVoidRanges, parseMonthKey, sameAcceptance,
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
@@ -61,14 +61,17 @@ type Result = { ok: boolean; error?: string };
 /** id в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 100;
 
-/** Отказ журнала → код для человека: право отозвали — как отказ гарда, остальное — «Ошибка». */
-async function journalRefused(session: OrgSessionContext, name: string, r: Exclude<MonthJournalResult, "ok">): Promise<Result> {
-  await trackAction(session, name, errorResult(r));
+/**
+ * Отказ журнала → код для человека: право отозвали — как отказ гарда, остальное — «Ошибка».
+ * Имя действия в статистику пишет само действие, строкой у вызова `trackAction`: сторож
+ * справочника действий (event-labels.test.ts) читает имена из кода и переменную не видит.
+ */
+function journalRefused(session: OrgSessionContext, r: Exclude<MonthJournalResult, "ok">): Result {
   return { ok: false, error: r === "refused" ? editRefusalCode(session) : "error" };
 }
 
-async function done(session: OrgSessionContext, name: string): Promise<Result> {
-  await trackAction(session, name, "ok");
+/** Событие записано: сбросить кеш раздела. */
+function done(): Result {
   revalidatePath("/fuel", "layout");
   return { ok: true };
 }
@@ -135,8 +138,12 @@ export async function closeMonth(month: string): Promise<Result> {
   }
 
   const written = await writeMonthEvents(session, [{ month, kind: "closed", details: closeDetails(view) }]);
-  if (written !== "ok") return journalRefused(session, "closeFuelMonth", written);
-  return done(session, "closeFuelMonth");
+  if (written !== "ok") {
+    await trackAction(session, "closeFuelMonth", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "closeFuelMonth", "ok");
+  return done();
 }
 
 /**
@@ -161,8 +168,12 @@ export async function reopenMonth(month: string, reason: string): Promise<Result
   if (!closed) return unchanged();
 
   const written = await writeMonthEvents(session, [{ month, kind: "reopened", reasonCode: "manual", reason: why }]);
-  if (written !== "ok") return journalRefused(session, "reopenFuelMonth", written);
-  return done(session, "reopenFuelMonth");
+  if (written !== "ok") {
+    await trackAction(session, "reopenFuelMonth", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "reopenFuelMonth", "ok");
+  return done();
 }
 
 /**
@@ -232,8 +243,12 @@ export async function excludeVehicles(month: string, vehicleIds: string[], reaso
   const written = await writeMonthEvents(session, fresh.map((id) => ({
     month, kind: "vehicle_excluded" as const, vehicleId: id, reason: why, details: { plate: plates.get(id) ?? "" },
   })));
-  if (written !== "ok") return journalRefused(session, "excludeFuelVehicles", written);
-  return done(session, "excludeFuelVehicles");
+  if (written !== "ok") {
+    await trackAction(session, "excludeFuelVehicles", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "excludeFuelVehicles", "ok");
+  return done();
 }
 
 /** «Вернуть в аудит»: обратное событие к пометке. В закрытом месяце — сначала открыть. */
@@ -252,8 +267,12 @@ export async function includeVehicle(month: string, vehicleId: string): Promise<
   // Номер — тот, что записан при пометке: возвращают ту же машину, под тем же номером.
   const plate = typeof mark.details?.plate === "string" ? mark.details.plate : "";
   const written = await writeMonthEvents(session, [{ month, kind: "vehicle_included", vehicleId, details: { plate } }]);
-  if (written !== "ok") return journalRefused(session, "includeFuelVehicle", written);
-  return done(session, "includeFuelVehicle");
+  if (written !== "ok") {
+    await trackAction(session, "includeFuelVehicle", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "includeFuelVehicle", "ok");
+  return done();
 }
 
 /**
@@ -281,8 +300,12 @@ export async function acceptHalf(month: string, half: 1 | 2, reason: string): Pr
   if (sameAcceptance(view, half, snapshot)) return unchanged();
 
   const written = await writeMonthEvents(session, [{ month, kind: "half_accepted", half, reason: why, details: snapshot }]);
-  if (written !== "ok") return journalRefused(session, "acceptFuelHalf", written);
-  return done(session, "acceptFuelHalf");
+  if (written !== "ok") {
+    await trackAction(session, "acceptFuelHalf", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "acceptFuelHalf", "ok");
+  return done();
 }
 
 /** Отмена принятия: обратное событие. В закрытом месяце — сначала открыть. */
@@ -299,8 +322,12 @@ export async function unacceptHalf(month: string, half: 1 | 2): Promise<Result> 
   if (!activeMarks(view.input.events).acceptedHalves.has(half)) return unchanged();
 
   const written = await writeMonthEvents(session, [{ month, kind: "half_unaccepted", half }]);
-  if (written !== "ok") return journalRefused(session, "unacceptFuelHalf", written);
-  return done(session, "unacceptFuelHalf");
+  if (written !== "ok") {
+    await trackAction(session, "unacceptFuelHalf", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "unacceptFuelHalf", "ok");
+  return done();
 }
 
 /**
@@ -501,11 +528,13 @@ export async function voidMonthOdometer(month: string, entryId: string, reason: 
     console.error("[fuel-month] odometer void audit failed (void kept, signed on row):", entryId, e);
   }
 
-  // Исчезнувшая точка меняет интервал от себя до сегодня — расход считается заново во всех
-  // его половинах. Пересчёт ждём; его сбой аннулирование не отменяет.
-  const range = odometerRecomputeRange(todayIn(tz), String(entry.recorded_at).slice(0, 10));
+  // Исчезнувшая точка меняет интервал и до себя, и после — до сегодня: расход считается
+  // заново во всех этих половинах. Пересчёт ждём; его сбой аннулирование не отменяет.
+  const halves = [...new Set(
+    odometerVoidRanges(todayIn(tz), String(entry.recorded_at).slice(0, 10)).flatMap((r) => halvesBetween(r.from, r.to)),
+  )];
   try {
-    const { failed } = await recomputeFindings(orgId, tz, { halves: halvesBetween(range.from, range.to) });
+    const { failed } = await recomputeFindings(orgId, tz, { halves });
     if (failed > 0) console.error("[fuel-month] odometer void: recompute failed rows", failed);
   } catch (e) {
     console.error("[fuel-month] odometer void: recompute", e);

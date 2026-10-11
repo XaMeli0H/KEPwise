@@ -76,7 +76,7 @@ export type FindingListShared = {
   tz: string;
   /** Показывать ли кнопки решения и отмену привязки: кнопка, которая откажет, — пустое обещание. */
   canEdit: boolean;
-  /** Можно ли менять машину у заправки («Не та машина»): в закрытом месяце — нет. */
+  /** Можно ли менять привязку заправки («Указать машину», «Не та машина», «Отменить»): в закрытом месяце — нет. */
   canRebind?: boolean;
   /** Месяц только на чтение (до начала аудита): в «Подробнее» нет и «Указать машину». */
   readOnly?: boolean;
@@ -208,7 +208,8 @@ export function FindingList({
               key={(batches.get(f.id) ?? []).map((b) => `${b.at}|${b.vehicleId}`).join(",")}
               findingId={f.id}
               tz={tz}
-              readOnly={readOnly}
+              // В закрытом месяце привязку не меняют — «Указать машину» в «Подробнее» нет.
+              readOnly={readOnly || !canRebind}
             >
               {/* Номер машины — ссылка, только если человек её откроет: право «Автопарк» или
                   «Мастерская» и машина его локации (§ 4.1). Иначе номер — просто текст. */}
@@ -254,7 +255,7 @@ export function FindingList({
             {/* Пачки «Указать машину»: видны и у находки в «Больше не актуально» — туда A9
                 уходит после привязки, и отмена должна быть там, где её ищут. */}
             {(batches.get(f.id) ?? []).map((b) => (
-              <AssignmentUndo key={`${b.by}|${b.at}|${b.vehicleId}`} findingId={f.id} batch={b} canEdit={canEdit} />
+              <AssignmentUndo key={`${b.by}|${b.at}|${b.vehicleId}`} findingId={f.id} batch={b} canEdit={canEdit && canRebind} />
             ))}
 
             {f.note && <p className="mt-2 rounded-xl bg-muted p-2 text-xs leading-snug break-words">{f.note}</p>}

@@ -102,6 +102,17 @@ export function odometerGate(
 }
 
 /**
+ * Привязка заправки к машине из находки («Указать машину», «Не та машина», «Отменить»). В
+ * месяце до начала аудита её нет (`not_closable`): он открыт только на чтение. В идущем
+ * месяце привязывать можно — заправки уже есть, а счётчика ещё нет. Закрытый — как
+ * `monthGate`: закрытый месяц не правят (решение контролёра 11.10), и привязка — тоже правка:
+ * в замороженном месяце она сменила бы машину без пересчёта находок.
+ */
+export function bindingGate(view: Pick<ActionMonthView, "status" | "input">): "ok" | "open_first" | "sync_reopen" | "not_closable" {
+  return view.status === "before_start" ? "not_closable" : monthGate(view);
+}
+
+/**
  * Почему месяц нельзя закрыть — или null. `already` — закрыт и хвостов нет: второе `closed`
  * подряд журналу не нужно (двойное нажатие, вторая вкладка).
  */
@@ -208,4 +219,17 @@ export function odometerRecomputeRange(today: string, previousDay: string | null
   const prev = previousDay && ISO_DATE_RE.test(previousDay) ? previousDay : null;
   const from = prev === null || prev > near ? near : prev < far ? far : prev;
   return { from, to: addDays(today, HALF_MARGIN_DAYS) };
+}
+
+/**
+ * Отрезки дат, половины которых пересчитать после АННУЛИРОВАНИЯ показания. Исчезнувшая точка
+ * меняет интервал и ДО себя, и ПОСЛЕ (соседние точки теперь смыкаются через неё), поэтому
+ * первый отрезок — запас вокруг дня самой точки, без потолка давности: показание могли
+ * внести и полгода назад. Второй — от точки до сегодня, как после нового показания
+ * (`odometerRecomputeRange`, с потолком давности): расход считался от неё вперёд.
+ */
+export function odometerVoidRanges(today: string, entryDay: string): { from: string; to: string }[] {
+  const forward = odometerRecomputeRange(today, entryDay);
+  if (!ISO_DATE_RE.test(entryDay)) return [forward];
+  return [{ from: addDays(entryDay, -HALF_MARGIN_DAYS), to: addDays(entryDay, HALF_MARGIN_DAYS) }, forward];
 }

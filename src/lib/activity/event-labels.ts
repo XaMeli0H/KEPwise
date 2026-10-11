@@ -74,6 +74,13 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   undoFuelFindingVehicle: "actUndoFuelFindingVehicle",
   reassignFuelFindingVehicle: "actReassignFuelFindingVehicle",
   voidFuelMonthOdometer: "actVoidFuelMonthOdometer",
+  closeFuelMonth: "actCloseFuelMonth",
+  reopenFuelMonth: "actReopenFuelMonth",
+  excludeFuelVehicles: "actExcludeFuelVehicles",
+  includeFuelVehicle: "actIncludeFuelVehicle",
+  acceptFuelHalf: "actAcceptFuelHalf",
+  unacceptFuelHalf: "actUnacceptFuelHalf",
+  addFuelMonthOdometer: "actAddFuelMonthOdometer",
   saveFuelInvoice: "actSaveFuelInvoice",
   clearFuelInvoice: "actClearFuelInvoice",
   // Счёт Hoyer (168) — отдельно от выписки: у владельца в статистике должно быть

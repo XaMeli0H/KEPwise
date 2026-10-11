@@ -479,7 +479,8 @@ export default async function FuelAuditMonthPage({
         decided={sortForMonth(groups.bindingDecided)}
         gone={assignedGone}
         plain={beforeStart}
-        note={null}
+        // В закрытом месяце привязку не меняют: кнопок нет, причина — словами.
+        note={canDecide && closed ? t(locale, "fuelMonthNoteClosed") : null}
         shared={shared}
       />
       <StepOdometer

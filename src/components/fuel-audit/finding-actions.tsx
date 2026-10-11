@@ -107,7 +107,7 @@ export function FindingActions({
       try {
         finish(
           fleet.state === "ready" && fleet.mode === "reassign"
-            ? await reassignFindingVehicle(id, vehicleId)
+            ? await reassignFindingVehicle(id, vehicleId, text.slice(0, ASSIGN_NOTE_MAX))
             : await assignFindingVehicle(id, null, vehicleId, text.slice(0, ASSIGN_NOTE_MAX)),
         );
       } catch (e) {

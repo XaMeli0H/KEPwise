@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  bindingGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
 } from "./month-actions";
@@ -297,5 +298,49 @@ describe("что пересчитать после внесённого проб
     expect(odometerRecomputeRange("2026-10-12", "2025-10-01").from).toBe("2026-07-12");
     expect(odometerRecomputeRange("2026-10-12", "2026-10-10").from).toBe("2026-09-26");
     expect(odometerRecomputeRange("2026-10-12", "вчера").from).toBe("2026-09-26");
+  });
+});
+
+describe("что пересчитать после аннулированного показания", () => {
+  it("свежая точка: запас вокруг неё и отрезок до сегодня", () => {
+    expect(odometerVoidRanges("2026-10-12", "2026-10-01")).toEqual([
+      { from: "2026-09-15", to: "2026-10-17" },
+      { from: "2026-09-26", to: "2026-10-28" },
+    ]);
+  });
+
+  it("интервал ДО точки тоже пересчитывается", () => {
+    const [around] = odometerVoidRanges("2026-10-12", "2026-09-10");
+    expect(around.from).toBe("2026-08-25");
+    expect(around.from < "2026-09-10").toBe(true);
+  });
+
+  it("точка старше потолка давности: её половины всё равно в пересчёте", () => {
+    const [around, forward] = odometerVoidRanges("2026-10-12", "2026-03-10");
+    expect(around).toEqual({ from: "2026-02-22", to: "2026-03-26" });
+    // Отрезок до сегодня — с потолком, как у нового показания.
+    expect(forward.from).toBe("2026-07-12");
+  });
+
+  it("битая дата точки — хотя бы запас вокруг сегодня", () => {
+    expect(odometerVoidRanges("2026-10-12", "вчера")).toEqual([{ from: "2026-09-26", to: "2026-10-28" }]);
+  });
+});
+
+describe("привязка заправки из находки: когда месяц её допускает", () => {
+  it("месяц не закрывали — можно; идущий месяц — тоже", () => {
+    expect(bindingGate(view())).toBe("ok");
+    expect(bindingGate({ ...view(), status: "running" })).toBe("ok");
+  });
+
+  it("до начала аудита — нет: месяц только на чтение", () => {
+    expect(bindingGate({ ...view(), status: "before_start" })).toBe("not_closable");
+  });
+
+  it("закрыт — сначала открыть; закрыт с хвостами — сначала системное открытие", () => {
+    expect(bindingGate(view({ events: [ev("closed")] }))).toBe("open_first");
+    const tails = view({ events: [ev("closed")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
+    expect(tails.status).toBe("reopened");
+    expect(bindingGate(tails)).toBe("sync_reopen");
   });
 });
