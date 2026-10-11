@@ -166,7 +166,7 @@ export default async function RemindersPage() {
           category: "security",
           title: t(locale, "twoFaTitle"),
           detail: t(locale, "twoFaReminderHint"),
-          href: "/settings#security",
+          href: "/settings/profile#security",
           severity: "yellow",
           actionRequired: false,
         },

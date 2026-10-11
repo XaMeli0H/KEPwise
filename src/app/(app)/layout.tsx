@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { AppShell } from "@/components/layout/app-shell";
 import { BirthdayBanner } from "@/components/personnel/birthday-banner";
-import { WhatsNewBanner } from "@/components/layout/whats-new-banner";
+import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { shouldShowWhatsNew } from "@/lib/whats-new";
 import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
 import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
@@ -269,11 +269,6 @@ export default async function AppLayout({
             {t(locale, "demoBanner")}
           </p>
         )}
-        {/* Первой строкой и только один раз: заметка о новом важнее праздников,
-            но живёт до первого крестика. */}
-        {shouldShowWhatsNew(session.profile?.whats_new_seen) && (
-          <WhatsNewBanner locale={locale} />
-        )}
         <BirthdayBanner names={birthdayNames} locale={locale} />
         <AnniversaryBanner people={anniversaries} today={orgToday} />
         {supportRequest && (
@@ -289,6 +284,10 @@ export default async function AppLayout({
         )}
         {children}
       </AppShell>
+      {/* «Что нового» — окном поверх экрана и только один раз (с 11.10; раньше — карточка
+          сверху, которую не закрывали): живёт до «Понятно» или крестика. Стоит ВНЕ оболочки:
+          внутри неё страница — свой слой, и `position: fixed` считался бы от него, а не от окна. */}
+      {shouldShowWhatsNew(session.profile?.whats_new_seen) && <WhatsNewDialog locale={locale} />}
       {/* Кабинет без компании — установка PWA не предлагается: это не рабочее место водителя. */}
       {!(session.isPlatformAdmin && !session.organization) && <InstallPrompt />}
       {/* Скачивание файлов (02.10): на iPhone с экрана «Домой» файл уходит в меню

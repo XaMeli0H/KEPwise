@@ -108,7 +108,8 @@ const SKIPPED = {
   "/fleet/usage": "ведомость v0.54.0: телефон — один день, ПК — таблица месяца; раскладка до правила 03.10, владелец в курсе",
 };
 
-const CHROME = [".app-sidebar", ".app-header", ".app-nav", ".desk-back", ".card-toc", ".chat-launcher"];
+// `.settings-nav` — колонка разделов настроек на ПК: навигация по тому же списку, что на /settings.
+const CHROME = [".app-sidebar", ".app-header", ".app-nav", ".desk-back", ".card-toc", ".settings-nav", ".chat-launcher"];
 const PHONE = {
   width: 390,
   viewport: { width: 390, height: 844 },

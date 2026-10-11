@@ -1,0 +1,111 @@
+// «Мой профиль»: личные настройки — аккаунт, второй фактор, уведомления, язык, оформление.
+// Открыт каждому, в том числе в общем виде «Все локации» (путь в ALL_SCOPE_EXACT).
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
+import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
+import { AppearanceSettings } from "@/components/layout/appearance-settings";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { ChangePasswordForm } from "@/components/settings/change-password-form";
+import { CredentialField } from "@/components/settings/credential-field";
+import { PushSettingsSection } from "@/components/settings/push-settings-section";
+import { SettingsShell } from "@/components/settings/settings-shell";
+import { changeOwnEmail } from "@/lib/actions/auth";
+import { LOOK_COOKIE, lookFromProfile, parseLook } from "@/lib/appearance/look";
+import { getSessionContext, isDemoSession } from "@/lib/auth/session";
+import { isDemoEmail } from "@/lib/demo/constants";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
+import { pushPublicKey } from "@/lib/push/vapid-server";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function SettingsProfilePage() {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  const locale = resolveLocale(session.profile?.locale);
+
+  // Оформление (244): выбор — из профиля (источник правды); без профиля — из куки
+  // первой отрисовки. Расхождение кука/профиль оболочка чинит сама (AppearanceSync).
+  const store = await cookies();
+  // Демо-посетитель — общий аккаунт: его выбор живёт только в куке браузера.
+  const look = session.profile && !isDemoEmail(session.email)
+    ? lookFromProfile(session.profile.theme, session.profile.ui_style)
+    : (parseLook(store.get(LOOK_COOKIE)?.value) ?? lookFromProfile("dark", "liquid_black"));
+
+  // 2FA: есть ли у пользователя подтверждённый аутентификатор. Той же волной —
+  // свои устройства с push (203; RLS: только свои строки).
+  // «Уведомления чата» по каждой фирме человека — выключатель только здесь
+  // (решение владельца 28.09); `company_chat_reads` отдаёт по RLS лишь свои строки.
+  // Публичное демо (212): аккаунт общий на всех посетителей — почту входа,
+  // пароль, 2FA и push здесь не показываем (сервер их всё равно отклонит).
+  const demo = isDemoSession(session);
+  const pushKey = demo ? null : pushPublicKey();
+  const supabase = await createClient();
+  const [{ data: factors }, pushDevicesRes, chatMutesRes] = await Promise.all([
+    demo ? Promise.resolve({ data: null }) : supabase.auth.mfa.listFactors(),
+    pushKey
+      ? supabase
+          .from("push_subscriptions")
+          .select("id, user_agent, created_at")
+          .order("created_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: null }),
+    pushKey && session.companies.length
+      ? supabase
+          .from("company_chat_reads")
+          .select("organization_id, muted")
+          .eq("user_id", session.userId)
+          .in("organization_id", session.companies.map((c) => c.id))
+          .limit(session.companies.length)
+      : Promise.resolve({ data: null }),
+  ]);
+  const pushDevices = (pushDevicesRes.data ?? []) as { id: string; user_agent: string; created_at: string }[];
+  const mutedCompanies = new Set(
+    ((chatMutesRes.data ?? []) as { organization_id: string; muted: boolean }[])
+      .filter((r) => r.muted)
+      .map((r) => r.organization_id),
+  );
+  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
+
+  return (
+    <SettingsShell session={session} locale={locale} active="profile">
+      {demo ? (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t(locale, "demoAccountLocked")}</p>
+        </section>
+      ) : (
+        <>
+          <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+            <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
+            <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword action={changeOwnEmail} />
+            <ChangePasswordForm />
+          </section>
+          <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+            <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
+            {verifiedTotp ? <TwoFactorManage factorId={verifiedTotp.id} /> : <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />}
+          </section>
+        </>
+      )}
+      {pushKey && (
+        <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>
+          <PushSettingsSection
+            pushKey={pushKey}
+            devices={pushDevices}
+            thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
+            companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}
+          />
+        </section>
+      )}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>
+        <LanguageSwitcher />
+      </section>
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "appearance")}</p>
+        <AppearanceSettings current={look} />
+      </section>
+    </SettingsShell>
+  );
+}

@@ -133,8 +133,11 @@ export function rangeBounds(range: HistoryRange, now: Date, tz: string | null): 
     // Свои даты — целые дни в поясе фирмы; сегодняшний день кончается «сейчас».
     const start = localMidnightUtc(custom.since, tz).getTime();
     const end = Math.min(localMidnightUtc(shiftDate(custom.until, 1), tz).getTime(), now.getTime());
-    // Тот же зажим, что у пресетов: 7 календарных дней бывают длиннее 168 ч.
-    const floor = custom.days <= TRACK_MAX_DAYS ? end - custom.days * 86_400_000 : -Infinity;
+    // Тот же зажим, что у пресетов: 7 календарных дней бывают длиннее 168 ч. Только у
+    // периода ровно в предел: день и короткий период в 168 ч укладываются и так, а зажим
+    // «N×24 ч» срезал у 25-часового дня перевода часов первый час (ревью стыков 11.10 —
+    // с листанием по дням это стал основной путь, и ночная поездка пропадала бы).
+    const floor = custom.days === TRACK_MAX_DAYS ? end - custom.days * 86_400_000 : -Infinity;
     return { since: new Date(Math.max(start, floor)).toISOString(), until: new Date(end).toISOString() };
   }
   const until = now.toISOString();
@@ -479,4 +482,57 @@ export function trackCameraMove(
 ): "fit" | "fly" | null {
   if (points && points.length > 0) return done === points ? null : "fit";
   return hasCenter && done === null ? "fly" : null;
+}
+
+// ── Лента «По порядку» (11.10) ───────────────────────────────────────────
+
+/** Строка ленты «По порядку»: поездка или стоянка. */
+export type FeedRow = {
+  key: string;
+  kind: "trip" | "stop";
+  start: string;
+  end: string | null;
+  durationS: number | null;
+  distanceKm: number | null;
+  liters: number | null;
+  /** Поездка: «откуда → куда»; стоянка: адрес или координаты. */
+  place: string | null;
+  lat: number | null;
+  lon: number | null;
+};
+
+/** Поездки и стоянки одной лентой по времени начала; строки без времени в ленту не идут. */
+export function feedRows(trips: Trip[], stops: Stop[]): FeedRow[] {
+  const rows: FeedRow[] = [];
+  trips.forEach((tr, i) => {
+    if (!tr.startTime) return;
+    rows.push({
+      key: `t${i}-${tr.startTime}`,
+      kind: "trip",
+      start: tr.startTime,
+      end: tr.endTime,
+      durationS: tr.durationS,
+      distanceKm: tr.distanceKm,
+      liters: tr.spentFuelLiters,
+      place: tr.startAddress || tr.endAddress ? `${tr.startAddress ?? "—"} → ${tr.endAddress ?? "—"}` : null,
+      lat: tr.startLat,
+      lon: tr.startLon,
+    });
+  });
+  stops.forEach((st, i) => {
+    if (!st.startTime) return;
+    rows.push({
+      key: `s${i}-${st.startTime}`,
+      kind: "stop",
+      start: st.startTime,
+      end: st.endTime,
+      durationS: st.durationS,
+      distanceKm: null,
+      liters: null,
+      place: st.address ?? null,
+      lat: st.lat,
+      lon: st.lon,
+    });
+  });
+  return rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }

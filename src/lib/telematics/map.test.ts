@@ -269,6 +269,34 @@ describe("подпись маркера — пересоздаём только 
     const moving = { ...base, state: "moving" as const };
     expect(markerSignature({ ...moving, courseDeg: 10 }, false)).not.toBe(markerSignature(moving, false));
   });
+  // 254: фото водителя на метке. Ключ вида — путь; подписанная ссылка в подпись не входит.
+  it("фото водителя появилось, сменилось или убрано — новый вид; без фото подпись прежняя", () => {
+    const s = markerSignature(base, false);
+    expect(markerSignature({ ...base, driverPhotoPath: null }, false)).toBe(s);
+    const withPhoto = markerSignature({ ...base, driverPhotoPath: "o/employees/e1/a.jpg" }, false);
+    expect(withPhoto).not.toBe(s);
+    expect(markerSignature({ ...base, driverPhotoPath: "o/employees/e1/b.jpg" }, false)).not.toBe(withPhoto);
+  });
+  it("у несопоставленной точки фото в вид не входит — метка всегда с номером", () => {
+    const u = { ...base, unmatched: "unknown" as const };
+    expect(markerSignature({ ...u, driverPhotoPath: "o/employees/e1/a.jpg" }, false)).toBe(markerSignature(u, false));
+  });
+});
+
+describe("фото водителя в точке карты (254)", () => {
+  it("путь и ссылка доходят до точки только вместе", () => {
+    const both = buildMapData([row()], [veh({ driver_photo_path: "o/employees/e1/a.jpg", driver_photo_url: "https://x/a.jpg" })], NOW);
+    expect(both.points[0].driverPhotoPath).toBe("o/employees/e1/a.jpg");
+    expect(both.points[0].driverPhotoUrl).toBe("https://x/a.jpg");
+    // Путь не прошёл сверку папки и ссылки нет — метка с номером, а не битая картинка.
+    const unsigned = buildMapData([row()], [veh({ driver_photo_path: "o/employees/e1/a.jpg", driver_photo_url: null })], NOW);
+    expect(unsigned.points[0].driverPhotoPath).toBeNull();
+    expect(unsigned.points[0].driverPhotoUrl).toBeNull();
+  });
+  it("парк без фото — точка как раньше", () => {
+    const none = buildMapData([row()], [veh()], NOW);
+    expect(none.points[0].driverPhotoPath).toBeNull();
+  });
 });
 
 // Решение владельца 28.09: «нет связи» клиент не видит. Молчащий трекер на

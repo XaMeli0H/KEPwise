@@ -45,6 +45,12 @@ export interface MapVehicle {
   fleet_number: string | null;
   /** Кто за рулём сейчас; null — машина без водителя. */
   driver_name: string | null;
+  /**
+   * Фото закреплённого водителя (254): путь — постоянный ключ вида метки, ссылка —
+   * подписанная и меняется от запроса к запросу. Нет водителя или фото — метка с номером.
+   */
+  driver_photo_path?: string | null;
+  driver_photo_url?: string | null;
   /** Машина в архиве: точку не сшиваем, но и «проверь номер» не говорим. */
   is_archived?: boolean;
 }
@@ -127,6 +133,9 @@ export interface MapPoint {
   plate: string;
   fleetNumber: string | null;
   driverName: string | null;
+  /** Фото закреплённого водителя для метки; оба поля заданы вместе или оба пусты. */
+  driverPhotoPath?: string | null;
+  driverPhotoUrl?: string | null;
   lat: number;
   lon: number;
   courseDeg: number | null;
@@ -321,6 +330,8 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
       plate: v?.plate_number ?? r.plate,
       fleetNumber: v?.fleet_number ?? null,
       driverName: v?.driver_name ?? null,
+      driverPhotoPath: (v?.driver_photo_url && v.driver_photo_path) || null,
+      driverPhotoUrl: (v?.driver_photo_path && v.driver_photo_url) || null,
       lat: r.lat,
       lon: r.lon,
       courseDeg: r.course_deg,
@@ -369,9 +380,11 @@ function compareFleet(a: string | null, b: string | null): number {
  * пересоздаётся лишь тот, у кого сменился вид.
  */
 export function markerSignature(
-  p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg"> & { silentLong?: boolean },
+  p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg" | "driverPhotoPath"> & { silentLong?: boolean },
   picked: boolean,
 ): string {
   const arrow = p.state === "moving" && p.courseDeg !== null && !p.unmatched ? Math.round(p.courseDeg) : "";
-  return [p.unmatched ? "u" : pointLook(p), p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0].join("|");
+  // Фото — по пути, не по ссылке: подпись ссылки меняется, а вид метки нет.
+  const photo = p.unmatched ? "" : (p.driverPhotoPath ?? "");
+  return [p.unmatched ? "u" : pointLook(p), p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0, photo].join("|");
 }

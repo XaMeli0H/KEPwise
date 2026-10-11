@@ -2,6 +2,7 @@
 // ответов провайдера, зажим `clampedTo`, CSV в европейском формате.
 import { describe, expect, it } from "vitest";
 import {
+  feedRows,
   trackCameraMove,
   customRange,
   durationParts,
@@ -373,5 +374,41 @@ describe("кнопки «Вчера · Сегодня · Этот месяц» (
     expect(trackAllowed("today")).toBe(true);
     expect(trackAllowed("yesterday")).toBe(true);
     expect(isHistoryRange("month")).toBe(true);
+  });
+});
+
+// 11.10: «где машина была в 13:00» — поездки и стоянки одной лентой по времени.
+describe("лента «По порядку»", () => {
+  const trip = (startTime: string | null, endTime: string | null) =>
+    ({ startTime, endTime, durationS: 600, distanceKm: 5, averageSpeedKmh: 30, maxSpeedKmh: 50, spentFuelLiters: 0.7, startAddress: "A", endAddress: "B", startLat: 52.5, startLon: 13.4, endLat: 52.6, endLon: 13.5 }) as never;
+  const stop = (startTime: string | null, endTime: string | null, address: string | null = "Depot") =>
+    ({ startTime, endTime, durationS: 1800, address, lat: 52.5, lon: 13.4, engineHours: null, spentFuelLiters: null }) as never;
+
+  it("сливает поездки и стоянки по времени начала", () => {
+    const rows = feedRows(
+      [trip("2026-10-01T09:17:00Z", "2026-10-01T10:14:00Z"), trip("2026-10-01T07:24:00Z", "2026-10-01T08:47:00Z")],
+      [stop("2026-10-01T08:47:00Z", "2026-10-01T09:17:00Z")],
+    );
+    expect(rows.map((r) => `${r.kind} ${r.start.slice(11, 16)}`)).toEqual(["trip 07:24", "stop 08:47", "trip 09:17"]);
+    expect(rows[0].place).toBe("A → B");
+    expect(rows[1].place).toBe("Depot");
+    expect(rows[1].distanceKm).toBeNull();
+  });
+  it("строка без времени начала в ленту не идёт; ключи разные у одинакового времени", () => {
+    const rows = feedRows([trip(null, null), trip("2026-10-01T07:00:00Z", null)], [stop("2026-10-01T07:00:00Z", null, null)]);
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(2);
+    expect(rows.find((r) => r.kind === "stop")?.place).toBeNull();
+  });
+});
+
+// Ревью стыков 11.10: листание по дням — основной путь, и день перевода часов (25 ч)
+// не должен терять первый час из-за зажима «N×24 ч».
+describe("день перевода часов целиком", () => {
+  it("25.10.2026 в Берлине начинается с полуночи, а не с 01:00", () => {
+    const now = new Date("2026-10-27T10:00:00Z");
+    const b = rangeBounds("d:2026-10-25:2026-10-25", now, "Europe/Berlin");
+    expect(b.since).toBe("2026-10-24T22:00:00.000Z");
+    expect(b.until).toBe("2026-10-25T23:00:00.000Z");
   });
 });

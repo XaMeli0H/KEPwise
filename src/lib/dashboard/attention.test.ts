@@ -22,6 +22,37 @@ describe("groupReminders", () => {
     expect(g).toEqual([]);
   });
 
+  // Решение владельца 11.10: срок дальше месяца в карточку автопарка ещё не выходит.
+  it("автопарк: срок дальше 30 дней не показан, ближний, просроченный и без даты — остаются", () => {
+    const doc = (id: string, date?: string) => ({ ...rem("document", `vdoc-${id}`, `/fleet/${id}`), ...(date ? { detailDate: date } : {}) }) as Reminder;
+    const g = groupReminders(
+      [doc("far", "2026-11-12"), doc("edge", "2026-11-10"), doc("soon", "2026-10-25"), doc("late", "2026-09-21"), doc("nodate")],
+      mech,
+      "fleet",
+      "ru",
+      "2026-10-11",
+    );
+    expect(g).toHaveLength(1);
+    expect(g[0].items.map((i) => i.href)).toEqual(["/fleet/edge", "/fleet/soon", "/fleet/late", "/fleet/nodate"]);
+    expect(g[0].count).toBe(4);
+  });
+  it("автопарк: все сроки дальше месяца — группы нет вовсе; без даты «сегодня» лента целиком", () => {
+    const far = { ...rem("insurance", "policy-end-1", "/insurance/1"), detailDate: "2026-12-01" } as Reminder;
+    const rights = { ...mech, insurance: true };
+    expect(groupReminders([far], rights, "fleet", "ru", "2026-10-11")).toEqual([]);
+    expect(groupReminders([far], rights, "fleet", "ru")).toHaveLength(1);
+  });
+  it("автопарк: «учёт» и «прочий документ» горизонт не трогает — их нет на шкале сроков", () => {
+    const far = (id: string, detailKey: string) => ({ ...rem("document", `vdoc-${id}`, `/fleet/${id}`), detailDate: "2026-12-01", detailKey }) as Reminder;
+    const g = groupReminders([far("acc", "vdocAccounting"), far("oth", "otherDoc"), far("hu", "vdocTuvHu")], mech, "fleet", "ru", "2026-10-11");
+    expect(g[0].items.map((i) => i.href)).toEqual(["/fleet/acc", "/fleet/oth"]);
+  });
+
+  it("сотрудники: горизонт не действует", () => {
+    const sick = { ...rem("sick_note", "sick-note-1", "/employees/a"), detailDate: "2026-12-01" } as Reminder;
+    expect(groupReminders([sick], hr, "employees", "ru", "2026-10-11")).toHaveLength(1);
+  });
+
   it("огнетушитель — отдельная группа от обхода", () => {
     const g = groupReminders(
       [rem("inspection", "inspection-v1", "/inspection/v1"), rem("inspection", "fx-v1-2026-11", "/inspection/v1")],

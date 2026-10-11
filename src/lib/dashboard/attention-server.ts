@@ -5,6 +5,7 @@ import { depotLabel } from "@/lib/auth/active-org";
 import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
 import { hasModuleAccess } from "@/lib/auth/session";
 import { fleetListRight } from "@/lib/fleet/fleet-view";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { employeesListRight, type EmployeeRoster } from "@/lib/personnel/roster-view";
 import { engineFlagArgs, viewerCanSeeHealth } from "@/lib/reminders/personal";
@@ -138,12 +139,14 @@ export async function fleetAttentionGroups(
   const locale = resolveLocale(session.profile?.locale);
   const rights = rightsOf(session);
   const service = serviceGroup(serviceRows, locale);
+  // Горизонт карточки — месяц от сегодня по поясу фирмы (ATTENTION_HORIZON_DAYS).
+  const today = todayIn(session.organization?.timezone);
   if (isAllScope(session)) {
     const reminders = await scopedEngineReminders(session, "fleet");
-    const groups = sortGroups([...(service ? [service] : []), ...groupReminders(reminders, rights, "fleet", locale)]);
+    const groups = sortGroups([...(service ? [service] : []), ...groupReminders(reminders, rights, "fleet", locale, today)]);
     const hrefOrg = addRecordOrgs(hrefOrgMap(reminders), "/fleet/", serviceRows);
     return scopeAttentionLinks(groups, hrefOrg, depotNamer(session));
   }
-  const fromEngine = groupReminders(await engineReminders(session), rights, "fleet", locale);
+  const fromEngine = groupReminders(await engineReminders(session), rights, "fleet", locale, today);
   return sortGroups([...(service ? [service] : []), ...fromEngine]);
 }

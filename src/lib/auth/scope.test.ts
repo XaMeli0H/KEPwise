@@ -268,6 +268,7 @@ describe("allScopePathAllowed — что открыто в «Все локаци
       "/reports/employee",
       "/tools",
       "/settings",
+      "/settings/profile",
       "/chat",
       "/reminders",
       "/locations/pick",

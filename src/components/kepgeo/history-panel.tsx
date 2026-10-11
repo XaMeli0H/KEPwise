@@ -18,11 +18,11 @@
 // трек рисует общая карта раздела (слой `TrackOverlay` в live-map.tsx),
 // панель отдаёт его наверх (`onOverlay`), «на карте» — через `onFocus`.
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { vehicleStops, vehicleSummary, vehicleTrack, vehicleTrips } from "@/lib/actions/kepgeo-history";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { dateIn, formatDate, formatDateTime, formatNumber, formatTime } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/locales";
 import {
   durationParts,
@@ -40,6 +40,9 @@ import {
   type TrackPoint,
   type Trip,
   type TripsResult,
+  customRange,
+  feedRows,
+  type FeedRow,
 } from "@/lib/telematics/kepgeo-history";
 import { AppIcon } from "@/components/ui/app-icon";
 import { PeriodPicker, periodChip as chip } from "./period-picker";
@@ -58,8 +61,11 @@ export interface HistoryVehicle {
   online: boolean | null;
 }
 
-type View = "trips" | "stops" | "summary";
-type Kind = "track" | View;
+// «По порядку» (11.10) — поездки и стоянки одной лентой по времени, по дням: так находят,
+// где машина была в 13:00, не сверяя две вкладки. Своего запроса у ленты нет — она
+// собирается из тех же поездок и стоянок.
+type View = "feed" | "trips" | "stops" | "summary";
+type Kind = "track" | Exclude<View, "feed">;
 type Slot<T> = { status: "loading" } | { status: "ok"; data: T } | { status: "error"; code: string };
 type Slots = {
   track: Partial<Record<HistoryRange, Slot<TrackResult>>>;
@@ -68,8 +74,9 @@ type Slots = {
   summary: Partial<Record<HistoryRange, Slot<SummaryResult>>>;
 };
 
-const VIEW_LABEL: Record<View, string> = { trips: "kgHistTabTrips", stops: "kgHistTabStops", summary: "kgHistTabSummary" };
-const INITIAL_RANGE: HistoryRange = "today";
+const VIEW_LABEL: Record<View, string> = { feed: "kgHistTabFeed", trips: "kgHistTabTrips", stops: "kgHistTabStops", summary: "kgHistTabSummary" };
+/** Какие куски нужны виду: лента — поездки и стоянки разом. */
+const VIEW_KINDS: Record<View, Exclude<Kind, "track">[]> = { feed: ["trips", "stops"], trips: ["trips"], stops: ["stops"], summary: ["summary"] };
 
 export function HistoryPanel({
   locale,
@@ -103,15 +110,27 @@ export function HistoryPanel({
   onFocus: (lat: number, lon: number) => void;
 }) {
   const { t, tf, tError } = useI18n();
+  // Сегодня — своими датами, а не пресетом `today`: тот же ключ даёт листание «День»,
+  // и возврат стрелкой на сегодня берёт уже загруженное, а не спрашивает провайдера заново.
+  const [INITIAL_RANGE] = useState<HistoryRange>(() => customRange(today, today));
   const [range, setRange] = useState<HistoryRange>(INITIAL_RANGE);
-  const [view, setView] = useState<View>("trips");
+  const [view, setView] = useState<View>("feed");
   const [track, setTrack] = useState(true);
+  // Выбранный отрезок ленты: на карте остаётся только его часть трека (11.10 — раньше
+  // «На карте» у поездки показывало трек всего периода, и поездка в нём терялась).
+  const [seg, setSeg] = useState<{ key: string; start: string; end: string } | null>(null);
+  /** Подсвеченная строка ленты: поездка с отрезком или место, к которому подъехала карта. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const clearPick = () => {
+    setSeg(null);
+    setPicked(null);
+  };
   // Стартовые запросы помечены «грузится» уже в начальном состоянии — эффект
   // монтирования только шлёт их, синхронного setState в нём нет.
   const active = Boolean(vehicle) && connected && canRead;
   const [slots, setSlots] = useState<Slots>(() =>
     active
-      ? { track: { [INITIAL_RANGE]: { status: "loading" as const } }, trips: { [INITIAL_RANGE]: { status: "loading" as const } }, stops: {}, summary: {} }
+      ? { track: { [INITIAL_RANGE]: { status: "loading" as const } }, trips: { [INITIAL_RANGE]: { status: "loading" as const } }, stops: { [INITIAL_RANGE]: { status: "loading" as const } }, summary: {} }
       : { track: {}, trips: {}, stops: {}, summary: {} },
   );
 
@@ -159,7 +178,8 @@ export function HistoryPanel({
     if (!active) return;
     fetchInto("track", INITIAL_RANGE);
     fetchInto("trips", INITIAL_RANGE);
-  }, [active, fetchInto]);
+    fetchInto("stops", INITIAL_RANGE);
+  }, [active, fetchInto, INITIAL_RANGE]);
 
   /**
    * Упавший кусок — заново (аудит 27.09): `ensure` не трогает уже лежащий
@@ -173,16 +193,21 @@ export function HistoryPanel({
 
   const onRange = (r: HistoryRange) => {
     setRange(r);
-    ensure(view, r);
+    clearPick();
+    for (const k of VIEW_KINDS[view]) ensure(k, r);
     if (track) ensure("track", r);
   };
   const onView = (v: View) => {
     setView(v);
-    ensure(v, range);
+    // Отрезок живёт только в ленте: в других видах кнопки «весь трек» нет,
+    // и обрезанная линия осталась бы без объяснения.
+    clearPick();
+    for (const k of VIEW_KINDS[v]) ensure(k, range);
   };
   const onTrack_ = () => {
     const next = !track;
     setTrack(next);
+    clearPick();
     if (next) ensure("track", range);
   };
 
@@ -195,12 +220,58 @@ export function HistoryPanel({
   };
 
   const trackSlot = trackAllowed(range) ? slots.track[range] : undefined;
-  const trackPoints = track && trackSlot?.status === "ok" ? trackSlot.data.points : null;
+  const allPoints = track && trackSlot?.status === "ok" ? trackSlot.data.points : null;
+  // Отрезок — точки трека между началом и концом выбранной строки. useMemo: карта
+  // вписывает трек один раз на массив, новый массив на каждый рендер дёргал бы камеру.
+  const trackPoints = useMemo(() => {
+    if (!allPoints || !seg) return allPoints;
+    const a = Date.parse(seg.start);
+    const b = Date.parse(seg.end);
+    return allPoints.filter((p) => {
+      const at = p.fixTime ? Date.parse(p.fixTime) : NaN;
+      return at >= a && at <= b;
+    });
+  }, [allPoints, seg]);
   // Трек — на общую карту раздела.
   useEffect(() => {
     onTrack(trackPoints);
   }, [trackPoints, onTrack]);
-  const viewSlot = slots[view][range];
+  const viewSlot = view === "feed" ? undefined : slots[view][range];
+  const tripsSlot = slots.trips[range];
+  const stopsSlot = slots.stops[range];
+  const feedStatus =
+    tripsSlot?.status === "error" || stopsSlot?.status === "error"
+      ? "error"
+      : tripsSlot?.status === "ok" && stopsSlot?.status === "ok"
+        ? "ok"
+        : "loading";
+
+  /** Нажатие на строку ленты: поездка — её отрезок трека, стоянка — точка на карте. */
+  const pickRow = (row: FeedRow) => {
+    if (picked === row.key) {
+      clearPick();
+      return;
+    }
+    setPicked(row.key);
+    // Отрезок — только когда в треке есть хотя бы две точки этой поездки. Иначе (трек
+    // выключен, период длиннее 7 дней, поездка без конца, точек в интервале нет) карта
+    // подъезжает к началу: пустая линия вместо трека выглядела бы как поломка.
+    const a = Date.parse(row.start);
+    const b = row.end ? Date.parse(row.end) : NaN;
+    const inside =
+      row.kind === "trip" && allPoints && Number.isFinite(b)
+        ? allPoints.filter((p) => {
+            const at = p.fixTime ? Date.parse(p.fixTime) : NaN;
+            return at >= a && at <= b;
+          }).length
+        : 0;
+    if (inside >= 2 && row.end) {
+      setSeg({ key: row.key, start: row.start, end: row.end });
+      return;
+    }
+    setSeg(null);
+    if (row.lat !== null && row.lon !== null) onFocus(row.lat, row.lon);
+  };
 
   const buildCsv = (kind: "trips" | "stops"): string | null => {
     if (kind === "trips") {
@@ -270,6 +341,7 @@ export function HistoryPanel({
           {/* Период и трек на карте (трек рисует карта над шторкой). */}
           {/* Период — общий с событиями; «Трек» стоит в конце ряда и при переносе уходит вправо. */}
           <PeriodPicker
+            stepper
             range={range}
             today={today}
             limit={{ days: CUSTOM_MAX_DAYS, code: "kgHistRangeTooLong" }}
@@ -314,10 +386,45 @@ export function HistoryPanel({
             ))}
           </div>
 
-          {!viewSlot || viewSlot.status === "loading" ? (
+          {view === "feed" ? (
+            feedStatus === "loading" ? (
+              <p className="px-1 text-sm text-muted-foreground">{t("kgHistLoading")}</p>
+            ) : feedStatus === "error" ? (
+              <Note
+                tone="err"
+                retry={{
+                  label: t("errorBoundaryRetry"),
+                  onClick: () => {
+                    if (tripsSlot?.status === "error") retry("trips", range);
+                    if (stopsSlot?.status === "error") retry("stops", range);
+                  },
+                }}
+              >
+                {tError((tripsSlot?.status === "error" ? tripsSlot.code : stopsSlot?.status === "error" ? stopsSlot.code : "error"))}
+              </Note>
+            ) : (
+              <FeedList
+                rows={feedRows(
+                  tripsSlot?.status === "ok" ? tripsSlot.data.trips : [],
+                  stopsSlot?.status === "ok" ? stopsSlot.data.stops : [],
+                )}
+                timezone={timezone}
+                locale={locale}
+                picked={picked}
+                cut={seg !== null}
+                canCut={Boolean(allPoints)}
+                onPick={pickRow}
+                onWhole={clearPick}
+                nf={nf}
+                dur={dur}
+                t={t}
+                tf={tf}
+              />
+            )
+          ) : !viewSlot || viewSlot.status === "loading" ? (
             <p className="px-1 text-sm text-muted-foreground">{t("kgHistLoading")}</p>
           ) : viewSlot.status === "error" ? (
-            <Note tone="err" retry={{ label: t("errorBoundaryRetry"), onClick: () => retry(view, range) }}>
+            <Note tone="err" retry={{ label: t("errorBoundaryRetry"), onClick: () => retry(view as Exclude<View, "feed">, range) }}>
               {tError(viewSlot.code)}
             </Note>
           ) : view === "trips" ? (
@@ -360,6 +467,95 @@ export function HistoryPanel({
 
 type T = (k: string) => string;
 type TF = (k: string, p: Record<string, string | number>) => string;
+
+function FeedList({
+  rows, timezone, locale, picked, cut, canCut, onPick, onWhole, nf, dur, t, tf,
+}: {
+  rows: FeedRow[];
+  timezone: string | null;
+  locale: Locale;
+  picked: string | null;
+  /** На карте сейчас отрезок, а не весь трек — есть что возвращать. */
+  cut: boolean;
+  /** Трек загружен — нажатие на поездку оставит на карте только её отрезок. */
+  canCut: boolean;
+  onPick: (row: FeedRow) => void;
+  onWhole: () => void;
+  nf: (n: number, digits?: number) => string;
+  dur: (s: number | null) => string;
+  t: T;
+  tf: TF;
+}) {
+  if (rows.length === 0) return <EmptyCard title={t("kgHistNoTrips")} />;
+  // Дни — по поясу фирмы; строка относится ко дню своего начала.
+  const days: { day: string; rows: FeedRow[] }[] = [];
+  for (const r of rows) {
+    const day = dateIn(r.start, timezone);
+    const last = days[days.length - 1];
+    if (last && last.day === day) last.rows.push(r);
+    else days.push({ day, rows: [r] });
+  }
+  const hhmm = (iso: string | null) => (iso ? formatTime(iso, timezone, locale) : "—");
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <p className="text-xs text-muted-foreground">{canCut ? t("kgHistFeedHint") : ""}</p>
+        {cut && (
+          <button type="button" className={chip(false)} onClick={onWhole}>
+            {t("kgHistWholeTrack")}
+          </button>
+        )}
+      </div>
+      {days.map(({ day, rows: list }) => {
+        const trips = list.filter((r) => r.kind === "trip");
+        const km = trips.reduce((s, r) => s + (r.distanceKm ?? 0), 0);
+        const secs = trips.reduce((s, r) => s + (r.durationS ?? 0), 0);
+        return (
+          <section key={day} className="space-y-1.5">
+            <h3 className="flex flex-wrap items-baseline justify-between gap-x-3 px-1 text-sm font-semibold">
+              <span>{formatDate(`${day}T12:00:00Z`, "UTC", locale)}</span>
+              <span className="font-mono text-[10.5px] font-normal uppercase tracking-[0.08em] text-muted-foreground">
+                {tf("kgHistTripsTotal", { n: trips.length, km: nf(km, 1), time: dur(secs) })}
+              </span>
+            </h3>
+            <ul className="space-y-1.5">
+              {list.map((r) => {
+                const on = picked === r.key;
+                return (
+                  <li key={r.key}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => onPick(r)}
+                      className={`w-full rounded-2xl border p-3 text-left text-[13px] ${on ? "border-accent bg-accent/15" : "border-transparent bg-card"} ${r.kind === "stop" ? "text-muted-foreground" : ""}`}
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className={`font-semibold tabular-nums ${r.kind === "trip" ? "text-foreground" : ""}`}>
+                          {hhmm(r.start)}–{hhmm(r.end)}
+                          <span className="font-normal"> · {t(r.kind === "trip" ? "kgHistFeedDrive" : "kgHistFeedStop")}</span>
+                        </span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {r.kind === "trip" && r.distanceKm !== null ? `${tf("kgHistKm", { v: nf(r.distanceKm, 1) })} · ` : ""}
+                          {dur(r.durationS)}
+                          {r.liters !== null && r.liters > 0 ? ` · ${tf("kgHistLiters", { v: nf(r.liters, 1) })}` : ""}
+                        </span>
+                      </span>
+                      {(r.place || (r.kind === "stop" && r.lat !== null && r.lon !== null)) && (
+                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                          {r.place ?? `${nf(r.lat as number, 5)}, ${nf(r.lon as number, 5)}`}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 function TripsList({
   trips, time, nf, dur, t, tf, btn, onFocus, onCsv,

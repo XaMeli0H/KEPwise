@@ -59,7 +59,7 @@ export async function setSupportAccess(enabled: boolean) {
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
 }
 
 // Выключатель всех ИИ-функций фирмы (216, BetrVG §87). Как согласие на доступ
@@ -129,7 +129,7 @@ async function decideSupportRequest(
     if (orgErr) return { ok: false, error: explainDbError(orgErr) };
   }
   revalidatePath("/", "layout");
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   revalidatePath("/platform");
   return { ok: true };
 }
@@ -169,7 +169,7 @@ export async function acceptAvv() {
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
 }
 
 // Название компании (13.09): только из головной организации — у депо своё
@@ -237,7 +237,7 @@ export async function setInspectionInterval(months: number) {
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   revalidatePath("/reminders");
   revalidatePath("/inspection");
 }
