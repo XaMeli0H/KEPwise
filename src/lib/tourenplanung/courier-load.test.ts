@@ -90,20 +90,33 @@ describe("loadCourierPeriod", () => {
     expect(none.workdays.has("2026-10-03")).toBe(true);
   });
 
-  it("живая запись ставит день, снятая — нет, но trackingFrom помнит и её", async () => {
+  it("живая запись ставит день, снятая — нет, и начало учёта снятую не помнит", async () => {
     const { client } = fakeDb({
       employees: [emp("anna", { is_flex: true })],
       courier_day_entries: [
         entry("e1", { plan_date: "2026-10-13", employee_id: "anna", kind: "frei" }),
         entry("e2", { plan_date: "2026-10-14", employee_id: "anna", kind: "frei", removed_at: "2026-10-14T08:00:00Z" }),
-        entry("e0", { plan_date: "2026-09-30", employee_id: "anna", kind: "frei", removed_at: "2026-10-01T08:00:00Z" }),
+        // Ошибочная клетка 02.09: поставили и сразу убрали — начало учёта не сдвигается назад.
+        entry("e0", { plan_date: "2026-09-02", employee_id: "anna", kind: "own_depot", removed_at: "2026-10-12T08:00:00Z" }),
       ],
     });
     const p = await loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null });
     const byDate = Object.fromEntries(p.days.map((d) => [d.date, d.state.kind]));
     expect(byDate["2026-10-13"]).toBe("frei");
     expect(byDate["2026-10-14"]).toBe("unassigned");
-    expect(p.trackingFrom).toBe("2026-09-30");
+    expect(p.trackingFrom).toBe("2026-10-13");
+  });
+
+  it("сняли самую раннюю запись — начало учёта переезжает к следующей живой; живых нет — учёт не начат", async () => {
+    const rows = (firstRemoved: boolean, secondRemoved: boolean) => [
+      entry("a", { plan_date: "2026-10-05", employee_id: "anna", kind: "frei", removed_at: firstRemoved ? "2026-10-06T08:00:00Z" : null }),
+      entry("b", { plan_date: "2026-10-13", employee_id: "anna", kind: "frei", removed_at: secondRemoved ? "2026-10-14T08:00:00Z" : null }),
+    ];
+    const from = async (a: boolean, b: boolean) =>
+      (await loadCourierPeriod(fakeDb({ employees: [emp("anna", { is_flex: true })], courier_day_entries: rows(a, b) }).client, ORG, WEEK, TODAY, { week: "mon_sat", state: null })).trackingFrom;
+    expect(await from(false, false)).toBe("2026-10-05");
+    expect(await from(true, false)).toBe("2026-10-13");
+    expect(await from(true, true)).toBeNull();
   });
 
   it("записи другой организации не попадают ни в дни, ни в начало учёта", async () => {
@@ -261,6 +274,82 @@ describe("loadCourierPeriod", () => {
     await expect(loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null })).rejects.toThrow(new RegExp(table));
   });
 
+  describe("кто в месяце не работал — в месячном листе не стоит (решение 45)", () => {
+    const OCT = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
+    const NOW = "2026-10-20";
+    const month = async (tables: Tables, external: boolean) => {
+      const p = await loadCourierPeriod(fakeDb(tables).client, ORG, OCT, NOW, { week: "mon_fri", state: null });
+      return buildCourierMonth(p.days, { dates: OCT, workdays: p.workdays, today: NOW, trackingFrom: p.trackingFrom, external, where: (s) => s.kind });
+    };
+    const anna = emp("anna", { is_flex: true });
+
+    it("ушёл в августе и лежит в архиве — строки в октябре нет ни на экране, ни в файле", async () => {
+      const tables = { employees: [anna, emp("gone", { is_flex: true, employed_until: "2026-08-31", archived_at: "2026-09-01T08:00:00Z" })] };
+      for (const external of [false, true]) expect((await month(tables, external)).rows.map((r) => r.employee_id)).toEqual(["anna"]);
+    });
+
+    it("выходит в декабре — строки в октябре нет", async () => {
+      const tables = { employees: [anna, emp("soon", { is_flex: true, employed_since: "2026-12-01" })] };
+      for (const external of [false, true]) expect((await month(tables, external)).rows.map((r) => r.employee_id)).toEqual(["anna"]);
+    });
+
+    it("ушёл 7-го — строка есть, дни после ухода пустые", async () => {
+      const tables = {
+        employees: [emp("mid", { is_flex: true, employed_until: "2026-10-07" })],
+        courier_day_entries: [entry("e1", { plan_date: "2026-10-05", employee_id: "mid", kind: "frei" })],
+      };
+      for (const external of [false, true]) {
+        const m = await month(tables, external);
+        expect(m.rows.map((r) => r.employee_id)).toEqual(["mid"]);
+        const by = (d: string) => m.rows[0].cells.find((c) => c.date === d)!;
+        expect(by("2026-10-05").code).toBe("FR");
+        expect(by("2026-10-07").kind).toBe("unfilled"); // последний день работы — ещё его день
+        expect(m.rows[0].cells.filter((c) => c.date > "2026-10-07").every((c) => c.kind === "blank" && !c.leftover)).toBe(true);
+      }
+    });
+
+    it("ушёл раньше, но на день месяца осталась живая запись — на экране строка с помеченной клеткой, в файле строки нет", async () => {
+      const tables = {
+        employees: [anna, emp("gone", { is_flex: true, employed_until: "2026-08-31" })],
+        courier_day_entries: [entry("e1", { plan_date: "2026-10-06", employee_id: "gone", kind: "own_depot", place_org_id: ORG.id, label: "Depot" })],
+      };
+      const screen = await month(tables, false);
+      const row = screen.rows.find((r) => r.employee_id === "gone")!;
+      expect(row.leftoverOnly).toBe(true);
+      expect(row.cells.filter((c) => c.leftover).map((c) => c.date)).toEqual(["2026-10-06"]);
+      expect((await month(tables, true)).rows.map((r) => r.employee_id)).toEqual(["anna"]);
+    });
+
+    it("стёртый по ст. 17 FLEX курьером не бывает: ни строки, ни дня — даже с живой записью", async () => {
+      const tables = {
+        employees: [
+          anna,
+          // Обезличивание оставляет is_flex и даты; имя — «Gelöschte Person», причина архива — метка стирания.
+          emp("erased", { is_flex: true, full_name: "Gelöschte Person", archived_at: "2026-10-15T08:00:00Z", archive_reason: "DSGVO Art. 17" }),
+          // Обычный архивный (уволен 15.10) с другой причиной — остаётся: первую половину месяца он работал.
+          emp("fired", { is_flex: true, archived_at: "2026-10-15T08:00:00Z", archive_reason: "Kündigung" }),
+        ],
+        courier_day_entries: [entry("e1", { plan_date: "2026-10-06", employee_id: "erased", kind: "frei" })],
+      };
+      const p = await loadCourierPeriod(fakeDb(tables).client, ORG, OCT, NOW, { week: "mon_fri", state: null });
+      expect(p.days.some((d) => d.employee_id === "erased")).toBe(false);
+      // Доска своих людей не теряет: вход доски прежний.
+      expect(p.input.employees.map((e) => e.id).sort()).toEqual(["anna", "erased", "fired"]);
+      for (const external of [false, true]) {
+        const m = await month(tables, external);
+        expect(m.rows.map((r) => r.employee_id).sort()).toEqual(["anna", "fired"]);
+        expect(JSON.stringify(m)).not.toMatch(/Gelöschte/);
+      }
+    });
+
+    it("сбой чтения стёртых — отказ, а не лист со стёртым человеком", async () => {
+      // Двойник роняет таблицу целиком: первым падает чтение сотрудников доски — отказ в любом случае.
+      await expect(
+        loadCourierPeriod(fakeDb({ employees: [anna] }, { employees: "boom" }).client, ORG, OCT, NOW, { week: "mon_fri", state: null }),
+      ).rejects.toThrow(/employees|erased/);
+    });
+  });
+
   it("не-FLEX с живой записью остаётся в днях, пока запись есть", async () => {
     const { client } = fakeDb({
       employees: [emp("cora")],
@@ -280,6 +369,13 @@ describe("hasCouriers", () => {
     expect(
       await hasCouriers(fakeDb({ courier_day_entries: [entry("e", { plan_date: "2026-10-13", employee_id: "a", kind: "frei" })] }).client, ORG.id),
     ).toBe(true);
+    // Одна снятая запись и ни одного FLEX — курьеров нет: подсказка, где выбирают FLEX, возвращается.
+    expect(
+      await hasCouriers(
+        fakeDb({ employees: [emp("a")], courier_day_entries: [entry("e", { plan_date: "2026-10-13", employee_id: "a", kind: "frei", removed_at: "2026-10-13T09:00:00Z" })] }).client,
+        ORG.id,
+      ),
+    ).toBe(false);
     // Чужие данные не в счёт.
     expect(await hasCouriers(fakeDb({ employees: [emp("a", { is_flex: true, organization_id: "other" })] }).client, ORG.id)).toBe(false);
   });
@@ -376,7 +472,7 @@ describe("исходник — замки, которые не видны пов
     expect(src).toMatch(/только после гарда/);
   });
   it("начало учёта читается по origin_org_id; записям периода эта колонка не нужна", () => {
-    expect(src).toMatch(/\.select\("plan_date"\)\s*\.eq\("organization_id", org\.id\)\s*\.eq\("origin_org_id", org\.id\)/);
+    expect(src).toMatch(/\.select\("plan_date"\)\s*\.eq\("organization_id", org\.id\)\s*\.eq\("origin_org_id", org\.id\)\s*\.is\("removed_at", null\)/);
     expect(src.match(/origin_org_id/g)?.length).toBeGreaterThanOrEqual(2);
     for (const m of src.matchAll(/\.select\(\s*"([^"]*)"/g)) expect(m[1]).not.toMatch(/origin_org_id/);
   });

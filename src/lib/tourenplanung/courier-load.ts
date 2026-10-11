@@ -7,6 +7,7 @@
 import "server-only";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { roundDays } from "@/lib/personnel/card-form";
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
@@ -29,9 +30,13 @@ export interface CourierPeriod {
   earlier: TourPlanEntry[];
   workdays: Set<string>;
   /**
-   * Начало учёта: день самой ранней записи, СДЕЛАННОЙ в этой локации (живой или снятой);
-   * null — таких не было. Записи, приехавшие с переведённым курьером, не в счёт (245,
-   * `origin_org_id`): иначе история его прежней локации сдвигала бы начало учёта новой.
+   * Начало учёта: день самой ранней ЖИВОЙ записи, сделанной в этой локации; null — таких нет
+   * («учёт ещё не начат»). Снятая запись не в счёт (решение владельца 11.10): иначе одна
+   * ошибочная клетка в прошлом месяце, сразу убранная, навсегда сдвигала бы начало назад, и
+   * все рабочие дни с неё стояли бы «не заполнено» — в том числе в файле заказчику. Обратная
+   * сторона: сняли самую раннюю запись — начало переезжает вперёд, к следующей живой.
+   * Записи, приехавшие с переведённым курьером, не в счёт (245, `origin_org_id`): иначе
+   * история его прежней локации сдвигала бы начало учёта новой.
    */
   trackingFrom: string | null;
 }
@@ -59,7 +64,7 @@ export async function loadCourierPeriod(
   const first = dates[0];
   const last = dates[dates.length - 1];
   const companyId = org.parent_id ?? org.id;
-  const [period, entries, tracking, places] = await Promise.all([
+  const [period, entries, tracking, places, erasedRead] = await Promise.all([
     // strict: сбой чтения (больничные!) — отказ, а не лист, где больной день стал обычным с заметкой.
     loadPeriod(supabase, org.id, dates, today, { tz: org.timezone, strict: true }),
     readAll((a, b) =>
@@ -75,13 +80,15 @@ export async function loadCourierPeriod(
         .order("id")
         .range(a, b),
     ),
-    // Первая запись, сделанная в этой локации, живая или снятая: до неё в листе «нет данных»,
-    // а не «не назначен». Приехавшие с переведённым человеком (origin другой) не считаются.
+    // Первая живая запись, сделанная в этой локации: до неё в листе «нет данных», а не
+    // «не назначен». Снятые не считаются — ошибочная и тут же убранная запись начало учёта не
+    // двигает. Приехавшие с переведённым человеком (origin другой) не считаются тоже.
     supabase
       .from("courier_day_entries")
       .select("plan_date")
       .eq("organization_id", org.id)
       .eq("origin_org_id", org.id)
+      .is("removed_at", null)
       .order("plan_date")
       .limit(1),
     // Живые имена локаций своей компании — клиентом вызывающего: RLS отдаёт только те, что ему
@@ -92,8 +99,22 @@ export async function loadCourierPeriod(
       .from("organizations")
       .select("id, name, location_name, parent_id")
       .or(`id.eq.${companyId},parent_id.eq.${companyId}`),
+    // Стёртые по ст. 17: обезличивание оставляет строке `is_flex` и ставит имя «Gelöschte
+    // Person» — без этого чтения такой человек стоял бы строкой в листе и в файле заказчику.
+    // Отдельным запросом одних id: выборку сотрудников `loadPeriod` делит с доской и аудитом.
+    readAll((a, b) =>
+      supabase
+        .from("employees")
+        .select("id")
+        .eq("organization_id", org.id)
+        .eq("archive_reason", DSGVO_DELETED_REASON)
+        .order("id")
+        .range(a, b),
+    ),
   ]);
   if (entries.error) throw new Error(`courier entries: ${entries.error.message}`);
+  // Тоже отказ, а не пустой список: молча пропустить стёртого в файл наружу нельзя.
+  if (erasedRead.error) throw new Error(`courier erased: ${erasedRead.error.message}`);
   if (tracking.error) throw new Error(`courier tracking: ${tracking.error.message}`);
   // Единственное чтение волны, которое не «strict». Остальные обязаны отказывать: от них зависит
   // вычистка (без больничных больной день стал бы обычным, и его заметка ушла бы в файл). Имена
@@ -121,9 +142,11 @@ export async function loadCourierPeriod(
     // Пустое имя подписью не станет — пусть останется снимок.
     if (name) placeNames.set(o.id, name);
   }
+  // Стёртый курьером не бывает нигде: ни в «Дне», ни в листах, ни в файлах. Доска его не теряет.
+  const erased = new Set(((erasedRead.data ?? []) as { id: string }[]).map((e) => e.id));
   const days = courierDays({
     board,
-    employees: input.employees,
+    employees: erased.size ? input.employees.filter((e) => !erased.has(e.id)) : input.employees,
     absences: input.absences,
     entries: live,
     workdays,
@@ -173,7 +196,11 @@ export async function vacationLeftFor(
   return out;
 }
 
-/** Есть ли в локации хоть один FLEX или хоть одна запись дня курьера. */
+/**
+ * Есть ли в локации хоть один FLEX или хоть одна ЖИВАЯ запись дня курьера. Снятые записи не в
+ * счёт: одна убранная запись у локации без FLEX иначе навсегда прятала бы подсказку, где
+ * выбирают FLEX, и оставляла бы пустой лист с кнопками выгрузки.
+ */
 export async function hasCouriers(supabase: Db, orgId: string): Promise<boolean> {
   const [flex, entries] = await Promise.all([
     supabase
@@ -182,7 +209,11 @@ export async function hasCouriers(supabase: Db, orgId: string): Promise<boolean>
       .eq("organization_id", orgId)
       .eq("is_flex", true)
       .is("archived_at", null),
-    supabase.from("courier_day_entries").select("id", { count: "exact", head: true }).eq("organization_id", orgId),
+    supabase
+      .from("courier_day_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .is("removed_at", null),
   ]);
   if (flex.error) throw new Error(`courier flex count: ${flex.error.message}`);
   if (entries.error) throw new Error(`courier entries count: ${entries.error.message}`);

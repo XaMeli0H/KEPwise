@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cmLeftover: "Eintrag an einem Tag, an dem die Person nicht im Betrieb ist – lässt sich entfernen",
+    cmFileNoNotes: "Auszug ohne Notizen; frei eingetragene Orte stehen als „anderer Ort“. Die vollständige Datei exportiert, wer die Berechtigung „{module}“ hat.",
     cmOpenDay: "Tag öffnen ›",
     empExportPartCourierDays: "Kuriertage",
     empExportNotIncluded: "In der Datei fehlen mangels Berechtigung: {list}.",
@@ -6384,6 +6386,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cmLeftover: "запись на день, когда человек в фирме не работает, — её можно убрать",
+    cmFileNoNotes: "Файл без заметок; места, вписанные вручную, подписаны «anderer Ort». Полный файл выгружает тот, у кого есть право «{module}».",
     cmOpenDay: "открыть день ›",
     empExportPartCourierDays: "дни курьера",
     empExportNotIncluded: "В файл не вошли (нет права): {list}.",
@@ -12762,6 +12766,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cmLeftover: "înregistrare într-o zi în care persoana nu lucrează în firmă – poate fi scoasă",
+    cmFileNoNotes: "Extras fără note; locurile introduse manual apar ca „anderer Ort”. Fișierul complet îl exportă cine are dreptul „{module}”.",
     cmOpenDay: "deschide ziua ›",
     empExportPartCourierDays: "zilele curierului",
     empExportNotIncluded: "Din fișier lipsesc (fără drept): {list}.",
@@ -19140,6 +19146,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cmLeftover: "entry on a day the person is not with the company – can be removed",
+    cmFileNoNotes: "Extract without notes; places typed in by hand are shown as “anderer Ort”. The full file is exported by whoever has the “{module}” permission.",
     cmOpenDay: "open day ›",
     empExportPartCourierDays: "courier days",
     empExportNotIncluded: "Not included in the file (no permission): {list}.",
@@ -25518,6 +25526,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cmLeftover: "kişinin firmada çalışmadığı bir güne ait kayıt – kaldırılabilir",
+    cmFileNoNotes: "Notsuz özet; elle yazılan yerler “anderer Ort” olarak görünür. Tam dosyayı “{module}” yetkisi olan dışa aktarır.",
     cmOpenDay: "günü aç ›",
     empExportPartCourierDays: "kurye günleri",
     empExportNotIncluded: "Dosyada yok (yetki yok): {list}.",
@@ -31896,6 +31906,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cmLeftover: "wpis na dzień, w którym osoba nie pracuje w firmie – można go usunąć",
+    cmFileNoNotes: "Wyciąg bez notatek; miejsca wpisane ręcznie są oznaczone jako „anderer Ort”. Pełny plik eksportuje osoba z uprawnieniem „{module}”.",
     cmOpenDay: "otwórz dzień ›",
     empExportPartCourierDays: "dni kuriera",
     empExportNotIncluded: "W pliku brakuje (brak uprawnień): {list}.",

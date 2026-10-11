@@ -9,6 +9,7 @@ import { isMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
 import { fileDate } from "@/lib/export/file-name";
 import type { CourierState } from "./courier";
 import type { CourierMonth } from "./courier-month";
+import { weekday } from "./week";
 
 /** Слова колонки «где был» файла: больничный здесь не отличим от прочего отсутствия. */
 export function whereDe(s: CourierState): string {
@@ -66,6 +67,19 @@ export function exportHidesNotes(opts: { platform: boolean; reader: "user" | "se
   return opts.platform || opts.reader === "service";
 }
 
+/**
+ * Какие пометки файл несёт над таблицей — чтобы урезанный файл не выглядел полным:
+ *   • `sick` — платформенному аккаунту: больничных в файле нет;
+ *   • `noNotes` — тому, кого читает сервисный ключ (право «Отчёты» без `scheduling`): заметок
+ *     нет, вписанные места подписаны «anderer Ort», полный файл выгрузит тот, у кого право на
+ *     план. Бухгалтер и диспетчер получают за один месяц разные файлы — этот должен сказать
+ *     о себе сам.
+ * Оба условия сразу — обе строки. Человеку с правом на план — ни одной.
+ */
+export function exportFileNotes(opts: { platform: boolean; reader: "user" | "service" }): ("sick" | "noNotes")[] {
+  return [...(opts.platform ? (["sick"] as const) : []), ...(opts.reader === "service" ? (["noNotes"] as const) : [])];
+}
+
 const MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
 /** «2026-10» → «Oktober 2026». */
@@ -87,10 +101,32 @@ export const LEGEND_DE: { code: string; label: string }[] = [
   { code: "—", label: "nicht ausgefüllt" },
 ];
 
-/** Таблица «курьеры × дни»: шапка с пустым углом и номерами дней, по строке на курьера. */
-export function monthMatrix(sheet: CourierMonth): { header: string[]; rows: string[][] } {
+/** Серое в таблице: нерабочая колонка, день вне работы в фирме и день до начала учёта выглядят одинаково. */
+export const LEGEND_GREY_DE = "kein Arbeitstag / nicht im Betrieb / vor Beginn der Erfassung";
+/** Вместо строк таблицы, когда в месяце нет ни одного курьера. */
+export const NO_COURIERS_DE = "Keine FLEX-Kuriere in diesem Monat.";
+/** Дни недели шапки — Excel и PDF. Индекс — `weekday()`: 0 — воскресенье. */
+export const WEEKDAYS_DE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
+/**
+ * Строка под «Stand»: с какого дня ведётся учёт. Нужна, когда месяц начинается раньше учёта —
+ * серые дни до него иначе читаются как «курьер не работал»; учёт не начат — так и сказано.
+ * Месяц целиком после начала учёта — строки нет (null): объяснять нечего.
+ */
+export function trackingLineDe(sheet: CourierMonth): string | null {
+  if (sheet.trackingFrom === null) return "Noch nichts erfasst";
+  const first = sheet.days[0]?.date;
+  return first !== undefined && sheet.trackingFrom > first ? `Erfasst seit ${fileDate(sheet.trackingFrom)}` : null;
+}
+
+/**
+ * Таблица «курьеры × дни»: шапка с пустым углом и номерами дней, под ней — дни недели
+ * (как в PDF), по строке на курьера.
+ */
+export function monthMatrix(sheet: CourierMonth): { header: string[]; weekdays: string[]; rows: string[][] } {
   return {
     header: ["", ...sheet.days.map((d) => String(Number(d.date.slice(8, 10))))],
+    weekdays: ["", ...sheet.days.map((d) => WEEKDAYS_DE[weekday(d.date)])],
     rows: sheet.rows.map((r) => [r.name, ...r.cells.map((c) => c.code)]),
   };
 }
@@ -106,8 +142,8 @@ export interface MonthFileInput {
   /** «11.10.2026 14:30» в поясе фирмы. */
   stand: string;
   sheet: CourierMonth;
-  /** Пометка над таблицей (наблюдатель платформы: больничные закрыты). */
-  note?: string;
+  /** Пометки над таблицей, по строке на каждую (`exportFileNotes`): больничные закрыты, файл без заметок. */
+  notes?: string[];
 }
 
 const BORDER = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
@@ -122,32 +158,42 @@ export async function buildCourierMonthWorkbook(input: MonthFileInput): Promise<
   const ws = wb.addWorksheet("Monat");
   const place = [input.company, input.location && input.location !== input.company ? input.location : ""].filter(Boolean).join(" · ");
   ws.addRow([`${input.title} · ${place}`]).font = { bold: true, size: 12 };
-  ws.addRow([`Stand: ${input.stand}`]).font = { size: 9, color: { argb: "FF5B6478" } };
-  if (input.note) ws.addRow([input.note]).font = { italic: true, size: 9 };
+  const small = { size: 9, color: { argb: "FF5B6478" } };
+  ws.addRow([`Stand: ${input.stand}`]).font = small;
+  const tracking = trackingLineDe(sheet);
+  if (tracking) ws.addRow([tracking]).font = small;
+  for (const note of input.notes ?? []) ws.addRow([note]).font = { italic: true, size: 9 };
   ws.addRow([]);
 
-  const { header, rows } = monthMatrix(sheet);
+  const { header, weekdays, rows } = monthMatrix(sheet);
   const head = ws.addRow(header);
   head.font = { bold: true };
   const headRow = head.number;
+  // Дни недели — второй строкой шапки, как в PDF: «12» без «Mo» в файле заказчику ничего не говорит.
+  const wdRow = ws.addRow(weekdays);
+  wdRow.font = small;
+  const firstRow = wdRow.number + 1; // первая строка курьера
   rows.forEach((values) => ws.addRow(values));
 
   const dayCol = (i: number) => i + 2; // колонка 1 — имена
   const border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
-  for (let r = headRow; r <= headRow + rows.length; r++) {
+  for (let r = headRow; r < firstRow + rows.length; r++) {
     const row = ws.getRow(r);
+    const inHead = r < firstRow;
     for (let i = 0; i < sheet.days.length; i++) {
       const cell = row.getCell(dayCol(i));
       cell.alignment = { horizontal: "center", vertical: "middle" };
       cell.border = border;
-      const kind = r === headRow ? null : sheet.rows[r - headRow - 1].cells[i].kind;
+      const kind = inHead ? null : sheet.rows[r - firstRow].cells[i].kind;
       if (kind === "unfilled") cell.fill = fill(MONTH_COLORS.unfilled);
       else if (!sheet.days[i].workday || kind === "blank") cell.fill = fill(MONTH_COLORS.grey);
-      else if (r === headRow) cell.fill = fill(MONTH_COLORS.head);
+      else if (inHead) cell.fill = fill(MONTH_COLORS.head);
     }
     row.getCell(1).border = border;
-    if (r === headRow) row.getCell(1).fill = fill(MONTH_COLORS.head);
+    if (inHead) row.getCell(1).fill = fill(MONTH_COLORS.head);
   }
+  // Курьеров в месяце нет — строка-объяснение, а не таблица из одной шапки (как недельная выгрузка).
+  if (!rows.length) ws.addRow([NO_COURIERS_DE]).font = { italic: true };
 
   ws.addRow([]);
   ws.addRow(["Legende"]).font = { bold: true };
@@ -156,10 +202,14 @@ export async function buildCourierMonthWorkbook(input: MonthFileInput): Promise<
     row.getCell(1).alignment = { horizontal: "right" };
     row.getCell(1).font = { bold: true };
   }
+  // Серое объясняет образец цвета: кода у такой клетки нет.
+  const grey = ws.addRow(["", LEGEND_GREY_DE]);
+  grey.getCell(1).fill = fill(MONTH_COLORS.grey);
+  grey.getCell(1).border = border;
 
   ws.getColumn(1).width = 26;
   for (let i = 0; i < sheet.days.length; i++) ws.getColumn(dayCol(i)).width = 5;
-  ws.views = [{ state: "frozen", xSplit: 1, ySplit: headRow }];
+  ws.views = [{ state: "frozen", xSplit: 1, ySplit: wdRow.number }];
   ws.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
   const tage = wb.addWorksheet("Tage");

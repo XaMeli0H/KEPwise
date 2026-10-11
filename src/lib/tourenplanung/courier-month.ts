@@ -13,8 +13,22 @@ export interface MonthCell {
   note: boolean;
   /** Место вписано руками, а не выбрано из локаций фирмы: `withoutNotes` прячет его подпись и код. */
   custom?: true;
+  /**
+   * Только экран: день, когда человек в фирме не работает (ушёл, ещё не вышел), а живая запись
+   * осталась. Клетка пустая и серая, как соседние, но экран помечает её знаком: запись можно
+   * снять. `"note"` — запись была одной заметкой: `withoutNotes` такую пометку убирает. В файле
+   * наружу (`external`) пометки не бывает.
+   */
+  leftover?: "entry" | "note";
 }
-export interface MonthRow { employee_id: string; name: string; cells: MonthCell[]; unfilled: number }
+export interface MonthRow {
+  employee_id: string;
+  name: string;
+  cells: MonthCell[];
+  unfilled: number;
+  /** Весь месяц человек вне фирмы — строка стоит только ради записей, которые осталось снять (экран). */
+  leftoverOnly?: true;
+}
 export interface CourierMonth {
   days: { date: string; workday: boolean }[];
   rows: MonthRow[];
@@ -128,6 +142,12 @@ export function buildCourierMonth(days: CourierDay[], opts: {
   const details: CourierMonth["details"] = [];
   const rows: MonthRow[] = [];
   for (const [employee_id, { name, byDate }] of byEmployee) {
+    // Кто в этом месяце в фирме не работал ни дня (ушёл раньше, выйдет позже), в листе не стоит:
+    // файл заказчику — про тех, кто работал. На экране строка остаётся, только если на эти дни
+    // есть живая запись: иначе её нечем найти и снять (решение 45).
+    const dayList = [...byDate.values()];
+    const leftoverOnly = dayList.every((d) => d.state.kind === "outside");
+    if (leftoverOnly && (external || !dayList.some((d) => d.entry))) continue;
     let unfilledInRow = 0;
     const cells = dates.map((date): MonthCell => {
       const d = byDate.get(date);
@@ -146,9 +166,12 @@ export function buildCourierMonth(days: CourierDay[], opts: {
       if (kind !== "blank" || note !== "") details.push({ date, employee_id, name, where: where(d.state), note });
       const cell: MonthCell = { date, kind, code, note: note !== "" };
       if (d.state.kind === "other_place" && d.state.custom) cell.custom = true;
+      if (!external && d.state.kind === "outside" && d.entry) cell.leftover = d.entry.kind === "note" ? "note" : "entry";
       return cell;
     });
-    rows.push({ employee_id, name, cells, unfilled: unfilledInRow });
+    const row: MonthRow = { employee_id, name, cells, unfilled: unfilledInRow };
+    if (leftoverOnly) row.leftoverOnly = true;
+    rows.push(row);
   }
 
   rows.sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -175,6 +198,9 @@ export function buildCourierMonth(days: CourierDay[], opts: {
  * все такие места сходятся в один код и одну строку легенды с подписью `hiddenPlace`
  * (её даёт вызывающий: экран — на языке человека, файл — немецкую). Локация, выбранная из
  * списка фирмы, и номера туров остаются как есть.
+ *
+ * Пометка «запись после ухода» у клетки, где записью была одна заметка, снимается тоже, а
+ * строка, стоявшая только ради таких заметок, уходит: о заметке не должно говорить ничего.
  */
 export function withoutNotes(sheet: CourierMonth, hiddenPlace: string): CourierMonth {
   // Ключ — «сотрудник|дата», не имя: два однофамильца иначе делили бы одну клетку.
@@ -197,12 +223,20 @@ export function withoutNotes(sheet: CourierMonth, hiddenPlace: string): CourierM
     hiddenCode = freeCode(hiddenPlace, new Set([...RESERVED, ...legend.map((l) => l.code)]));
     legend.push({ code: hiddenCode, label: hiddenPlace });
   }
+  const rows = sheet.rows
+    .map((r): MonthRow => ({
+      ...r,
+      cells: r.cells.map((c): MonthCell => {
+        const { leftover, ...rest } = c;
+        const cell: MonthCell = c.custom ? { ...rest, code: hiddenCode, note: false } : { ...rest, note: false };
+        if (leftover === "entry") cell.leftover = leftover;
+        return cell;
+      }),
+    }))
+    .filter((r) => !r.leftoverOnly || r.cells.some((c) => c.leftover));
   return {
     ...sheet,
-    rows: sheet.rows.map((r) => ({
-      ...r,
-      cells: r.cells.map((c) => (c.custom ? { ...c, code: hiddenCode, note: false } : { ...c, note: false })),
-    })),
+    rows,
     legend,
     details: sheet.details
       .filter((d) => filled.has(key(d.employee_id, d.date)))

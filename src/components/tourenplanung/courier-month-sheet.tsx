@@ -37,9 +37,14 @@ function cellTone(cell: MonthCell, workday: boolean): string {
 /** Подпись клетки для чтения с экрана: «—» и пустое сами по себе ничего не говорят. */
 function cellLabel(name: string, c: MonthCell, locale: Locale): string {
   const head = `${name} · ${dayNum(c.date, locale)}`;
+  // Запись на день вне работы в фирме: знак «×» вслух ничего не скажет — говорим, что это и что с ним делать.
+  if (c.leftover) return `${head}: ${t(locale, "cmLeftover")}`;
   if (c.kind === "blank") return head;
   return `${head}: ${c.kind === "unfilled" ? t(locale, "cmLegendUnfilled") : c.code}`;
 }
+
+/** Знак клетки с записью на день, когда человек в фирме не работает. Только экран: в файлах его нет. */
+const LEFTOVER = "×";
 
 /** Цвет кода: отсутствие приглушено, чтобы работа читалась сразу. */
 const codeTone = (kind: MonthCell["kind"]) =>
@@ -99,6 +104,8 @@ export function CourierMonthSheet({
     { code: "A", label: t(locale, "tpAbsOther") },
     { code: "—", label: t(locale, "cmLegendUnfilled"), tone: "bg-warning/20" },
     ...sheet.legend,
+    // Знак объясняем, только когда он в таблице есть: случай редкий, строка легенды была бы шумом.
+    ...(sheet.rows.some((r) => r.cells.some((c) => c.leftover)) ? [{ code: LEFTOVER, label: t(locale, "cmLeftover"), tone: "bg-muted/40" }] : []),
   ];
 
   return (
@@ -154,7 +161,8 @@ export function CourierMonthSheet({
                   const inner = `relative block min-h-8 w-full px-0.5 py-1.5 text-center font-medium tabular-nums ${codeTone(c.kind)} ${c.date === today ? "ring-1 ring-inset ring-accent" : ""}`;
                   const content = (
                     <>
-                      {c.code}
+                      {/* Ушёл или ещё не вышел, а запись осталась: серую клетку от соседних отличает знак (решение 45). */}
+                      {c.leftover ? <span data-leftover aria-hidden className="text-muted-foreground">{LEFTOVER}</span> : c.code}
                       {c.note && <span data-note-dot aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-accent" />}
                     </>
                   );

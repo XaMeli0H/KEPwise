@@ -3,7 +3,10 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import type { CourierState } from "./courier";
 import { buildCourierMonth, type CourierMonth } from "./courier-month";
-import { LEGEND_DE, buildCourierMonthWorkbook, defaultReportMonth, exportHidesNotes, monthMatrix, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "./courier-month-file";
+import {
+  LEGEND_DE, LEGEND_GREY_DE, NO_COURIERS_DE, buildCourierMonthWorkbook, defaultReportMonth, exportFileNotes, exportHidesNotes, monthMatrix,
+  monthTitleDe, reportMonthOf, trackingLineDe, whereDe, withoutNotes,
+} from "./courier-month-file";
 
 const absent = (reason: "vacation" | "unpaid" | "sick" | "other"): CourierState =>
   ({ kind: "absent", absence: { reason } as never });
@@ -85,6 +88,10 @@ describe("monthMatrix", () => {
   it("шапка: пустая первая ячейка, дальше номера дней", () => {
     expect(monthMatrix(sheet).header).toEqual(["", "1", "2", "12"]);
   });
+  it("под номерами дней — дни недели, как в PDF", () => {
+    // 01.09.2026 — вторник, 02.09 — среда, 12.09 — суббота.
+    expect(monthMatrix(sheet).weekdays).toEqual(["", "Di", "Mi", "Sa"]);
+  });
   it("по строке на курьера: имя и коды клеток", () => {
     const { rows } = monthMatrix(sheet);
     expect(rows).toHaveLength(sheet.rows.length);
@@ -139,6 +146,94 @@ describe("Excel-файл", () => {
     expect(text).toContain("Schlüssel");
     expect(text.join("|")).not.toMatch(/krank/i);
     expect(text.join("|")).toContain("Stand: 11.10.2026 14:30");
+  });
+});
+
+describe("trackingLineDe — строка под «Stand»", () => {
+  const withStart = (trackingFrom: string | null): CourierMonth => ({ ...sheet, trackingFrom });
+  it("учёт начался позже первого дня месяца — «Erfasst seit TT.MM.JJJJ»", () => {
+    expect(trackingLineDe(withStart("2026-09-02"))).toBe("Erfasst seit 02.09.2026");
+    // Месяц целиком до начала учёта (отчёт по умолчанию — прошлый месяц): строка та же.
+    expect(trackingLineDe(withStart("2026-10-12"))).toBe("Erfasst seit 12.10.2026");
+  });
+  it("учёт не начат — «Noch nichts erfasst»", () => {
+    expect(trackingLineDe(withStart(null))).toBe("Noch nichts erfasst");
+  });
+  it("месяц целиком после начала учёта — строки нет", () => {
+    expect(trackingLineDe(withStart("2026-09-01"))).toBeNull();
+    expect(trackingLineDe(withStart("2026-08-15"))).toBeNull();
+  });
+});
+
+describe("Excel-файл объясняет серое и пустое", () => {
+  /** Ячейки листа «Monat» строками: [[A, B, …], …]. */
+  const monat = async (input: Partial<Parameters<typeof buildCourierMonthWorkbook>[0]> & { sheet: CourierMonth }) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildCourierMonthWorkbook({
+      title: "Kuriere FLEX · September 2026", company: "Firma", location: "Köln", stand: "11.10.2026 14:30", ...input,
+    })) as ArrayBuffer);
+    const ws = wb.getWorksheet("Monat")!;
+    const rows: string[][] = [];
+    ws.eachRow({ includeEmpty: true }, (r) => {
+      const out: string[] = [];
+      r.eachCell({ includeEmpty: true }, (c) => out.push(String(c.value ?? "")));
+      rows.push(out);
+    });
+    return { ws, rows, col1: rows.map((r) => r[0] ?? "") };
+  };
+
+  it("месяц начинается раньше учёта — под «Stand» стоит «Erfasst seit …»", async () => {
+    const { col1 } = await monat({ sheet: { ...sheet, trackingFrom: "2026-09-02" } });
+    const stand = col1.findIndex((v) => v.startsWith("Stand: "));
+    expect(col1[stand + 1]).toBe("Erfasst seit 02.09.2026");
+  });
+
+  it("учёт не начат — «Noch nichts erfasst»", async () => {
+    const { col1 } = await monat({ sheet: { ...sheet, trackingFrom: null } });
+    expect(col1[col1.findIndex((v) => v.startsWith("Stand: ")) + 1]).toBe("Noch nichts erfasst");
+  });
+
+  it("месяц целиком после начала учёта — про учёт ни строки", async () => {
+    const { col1 } = await monat({ sheet });
+    expect(col1.some((v) => /Erfasst seit|Noch nichts erfasst/.test(v))).toBe(false);
+  });
+
+  it("в легенде есть серый образец с объяснением; у клетки образца — тот же серый, что у пустых клеток", async () => {
+    const { ws, rows } = await monat({ sheet });
+    const at = rows.findIndex((r) => r[1] === LEGEND_GREY_DE);
+    expect(at).toBeGreaterThan(rows.findIndex((r) => r[0] === "Legende"));
+    expect(rows[at][0]).toBe("");
+    const swatch = ws.getRow(at + 1).getCell(1).fill as ExcelJS.FillPattern;
+    // Пустая клетка Ivanov за 12.09 (нерабочий день): та же заливка.
+    const nameRow = rows.findIndex((r) => r[0] === "Ivanov") + 1;
+    const blank = ws.getRow(nameRow).getCell(4).fill as ExcelJS.FillPattern;
+    expect(swatch.fgColor?.argb).toBe("FFE5E7EB");
+    expect(blank.fgColor?.argb).toBe(swatch.fgColor?.argb);
+  });
+
+  it("курьеров в месяце нет — строка «Keine FLEX-Kuriere in diesem Monat.» вместо строк таблицы, курсивом", async () => {
+    const { ws, rows, col1 } = await monat({ sheet: { ...sheet, rows: [], details: [], unfilled: 0 } });
+    const at = col1.indexOf(NO_COURIERS_DE);
+    // Сразу под шапкой: номера дней, дни недели, объяснение.
+    expect(rows[at - 2].slice(1, 4)).toEqual(["1", "2", "12"]);
+    expect(rows[at - 1].slice(1, 4)).toEqual(["Di", "Mi", "Sa"]);
+    expect(ws.getRow(at + 1).font?.italic).toBe(true);
+    expect(col1).toContain("Legende");
+  });
+
+  it("с курьерами строки-объяснения нет; шапка — номера дней и под ними дни недели, обе закреплены", async () => {
+    const { ws, rows, col1 } = await monat({ sheet });
+    expect(col1).not.toContain(NO_COURIERS_DE);
+    const head = rows.findIndex((r) => r[1] === "1" && r[2] === "2");
+    expect(rows[head + 1].slice(0, 4)).toEqual(["", "Di", "Mi", "Sa"]);
+    expect(rows[head + 2][0]).toBe("Ivanov");
+    expect(ws.views[0]).toMatchObject({ state: "frozen", xSplit: 1, ySplit: head + 2 });
+  });
+
+  it("пометки файла — по строке на каждую, между «Stand» и таблицей", async () => {
+    const { col1 } = await monat({ sheet, notes: ["Erste Zeile.", "Zweite Zeile."] });
+    const stand = col1.findIndex((v) => v.startsWith("Stand: "));
+    expect(col1.slice(stand + 1, stand + 3)).toEqual(["Erste Zeile.", "Zweite Zeile."]);
   });
 });
 
@@ -230,6 +325,28 @@ describe("exportHidesNotes — кому файл идёт без заметок 
   });
 });
 
+describe("exportFileNotes — какие пометки несёт файл", () => {
+  it("человек с правом на план — ни одной: его файл полный", () => {
+    expect(exportFileNotes({ platform: false, reader: "user" })).toEqual([]);
+  });
+  it("человек только с «Отчётами» (сервисный читатель) — пометка, что файл без заметок", () => {
+    expect(exportFileNotes({ platform: false, reader: "service" })).toEqual(["noNotes"]);
+  });
+  it("платформенный аккаунт — про больничные; читает сервисным ключом — обе строки", () => {
+    expect(exportFileNotes({ platform: true, reader: "user" })).toEqual(["sick"]);
+    expect(exportFileNotes({ platform: true, reader: "service" })).toEqual(["sick", "noNotes"]);
+  });
+  it("у каждого урезанного файла пометка есть, у полного — ни одной", () => {
+    for (const platform of [false, true]) {
+      for (const reader of ["user", "service"] as const) {
+        const opts = { platform, reader };
+        if (exportHidesNotes(opts)) expect(exportFileNotes(opts).length).toBeGreaterThan(0);
+        else expect(exportFileNotes(opts)).toEqual([]);
+      }
+    }
+  });
+});
+
 // Маршрут целиком тест не поднимает; здесь — что решение о заметках в нём одно и стоит там, где надо.
 describe("маршрут выгрузки месяца — проводка", () => {
   const route = readFileSync("src/app/api/tourenplanung/courier-month/route.ts", "utf8");
@@ -244,6 +361,12 @@ describe("маршрут выгрузки месяца — проводка", ()
   it("вычистка стоит на широком условии, больничные и пометка в файле — только на платформенном аккаунте", () => {
     expect(route).toMatch(/noNotes \? withoutNotes\(built, t\("de", "cdPlaceHidden"\)\) : built/);
     expect(route).toContain("hideSick: platform");
-    expect(route).toMatch(/note: platform \? t\("de", "sickProviderBlocked"\) : undefined/);
+    expect(route).toContain('sick: t("de", "sickProviderBlocked")');
+  });
+
+  it("пометки файла — из того же решения: читатель и платформа, немецкая подпись модуля из словаря", () => {
+    expect(route).toContain("exportFileNotes({ platform, reader: start.reader })");
+    expect(route).toContain('noNotes: tFormat("de", "cmFileNoNotes", { module: t("de", "scheduling") })');
+    expect(route).toMatch(/^\s*notes,$/m);
   });
 });

@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
-import { t } from "@/lib/i18n/messages";
+import { t, tFormat } from "@/lib/i18n/messages";
 import { monthDates } from "@/lib/fleet-usage/calendar";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { contentDisposition, exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
@@ -14,7 +14,7 @@ import { pdfResponse } from "@/lib/export/pdf-table";
 import { buildCourierMonth } from "@/lib/tourenplanung/courier-month";
 import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import { buildCourierMonthPdf } from "@/lib/tourenplanung/courier-month-pdf";
-import { buildCourierMonthWorkbook, exportHidesNotes, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "@/lib/tourenplanung/courier-month-file";
+import { buildCourierMonthWorkbook, exportFileNotes, exportHidesNotes, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "@/lib/tourenplanung/courier-month-file";
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
@@ -63,6 +63,13 @@ export async function GET(req: Request) {
   // «заметки отсутствия не идут» к нему не применимо. Заметок в его файле нет вовсе, а место,
   // вписанное руками, подписано «anderer Ort». То же получает человек только с «Отчётами».
   const sheet = noNotes ? withoutNotes(built, t("de", "cdPlaceHidden")) : built;
+  // Урезанный файл говорит о себе сам: платформенному аккаунту — про больничные, человеку только
+  // с «Отчётами» — что заметок нет и кто выгрузит полный. Подписи немецкие: файл уходит наружу.
+  const noteText = {
+    sick: t("de", "sickProviderBlocked"),
+    noNotes: tFormat("de", "cmFileNoNotes", { module: t("de", "scheduling") }),
+  };
+  const notes = exportFileNotes({ platform, reader: start.reader }).map((kind) => noteText[kind]);
 
   const input = {
     title: `Kuriere FLEX · ${monthTitleDe(month)}`,
@@ -71,7 +78,7 @@ export async function GET(req: Request) {
     // «11.10.2026, 14:30» → «11.10.2026 14:30»; прошлые дни правятся без срока, по штампу видно, какой файл ушёл.
     stand: formatDateTime(new Date().toISOString(), org.timezone, "de").replace(", ", " "),
     sheet,
-    note: platform ? t("de", "sickProviderBlocked") : undefined,
+    notes,
   };
   const fileOf = (ext: string) =>
     exportFileName({ what: "Kuriere FLEX", company: fileCompanyLabel(session), label: month, ext });

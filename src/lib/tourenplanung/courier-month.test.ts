@@ -116,9 +116,11 @@ describe("коды клеток", () => {
   });
 
   it("outside — пустая серая клетка", () => {
-    const cell = build([day({ kind: "outside" })]).rows[0].cells[0];
+    // Второй день — рабочий: строка того, кто не работал в месяце ни дня, в лист не идёт вовсе.
+    const cell = build([day({ kind: "outside" }), day({ kind: "own_depot" }, { date: "2026-10-06" })]).rows[0].cells[0];
     expect(cell.kind).toBe("blank");
     expect(cell.code).toBe("");
+    expect(cell.leftover).toBeUndefined();
   });
 
   it("больничный: external false → K, external true → A", () => {
@@ -418,5 +420,69 @@ describe("withoutNotes — однофамильцы", () => {
     expect(built.details.map((d) => d.employee_id).sort()).toEqual(["e1", "e2"]);
     const out = withoutNotes(built, HIDDEN);
     expect(out.details).toEqual([{ date: "2026-10-10", employee_id: "e2", name: "Ivanov", where: "own_depot", note: "" }]);
+  });
+});
+
+describe("кто в месяце не работал — в листе не стоит (решение 45)", () => {
+  const ENTRY = { id: "x", kind: "own_depot", note: "" } as never;
+  const NOTE = { id: "n", kind: "note", note: "позвонить" } as never;
+  const outsideAll = (over: Partial<CourierDay> = {}) => DATES.map((date) => day({ kind: "outside" }, { employee_id: "gone", name: "Weg", date, ...over }));
+  const worker = () => day({ kind: "own_depot" }, { date: "2026-10-05" });
+
+  it("все дни месяца вне фирмы — строки нет ни на экране, ни в файле", () => {
+    for (const external of [false, true]) {
+      const m = build([...outsideAll(), worker()], { external });
+      expect(m.rows.map((r) => r.name)).toEqual(["Ivanov"]);
+    }
+  });
+
+  it("ушёл посреди месяца — строка есть, дни после ухода пустые и без пометки", () => {
+    for (const external of [false, true]) {
+      const m = build(
+        [
+          day({ kind: "own_depot" }, { date: "2026-10-05" }),
+          day({ kind: "unassigned" }, { date: "2026-10-06" }),
+          ...["07", "08", "09", "10"].map((d) => day({ kind: "outside" }, { date: `2026-10-${d}` })),
+        ],
+        { external },
+      );
+      expect(m.rows).toHaveLength(1);
+      expect(m.rows[0].leftoverOnly).toBeUndefined();
+      expect(m.rows[0].cells.map((c) => c.code)).toEqual(["DEP", "—", "", "", "", ""]);
+      expect(m.rows[0].cells.some((c) => c.leftover)).toBe(false);
+    }
+  });
+
+  it("ушёл раньше, а живая запись на день месяца осталась: на экране строка с помеченной клеткой, в файле строки нет", () => {
+    const days = [...outsideAll().map((d) => (d.date === "2026-10-07" ? { ...d, entry: ENTRY } : d)), worker()];
+    const screen = build(days);
+    const row = screen.rows.find((r) => r.employee_id === "gone")!;
+    expect(row.leftoverOnly).toBe(true);
+    expect(row.cells.map((c) => c.leftover ?? "")).toEqual(["", "", "entry", "", "", ""]);
+    // Сама клетка остаётся пустой и серой: в счёт дней и в «по дням» она не идёт.
+    expect(row.cells[2]).toMatchObject({ kind: "blank", code: "", note: false });
+    expect(screen.details.some((d) => d.employee_id === "gone")).toBe(false);
+
+    const file = build(days, { external: true });
+    expect(file.rows.map((r) => r.employee_id)).toEqual(["e1"]);
+    expect(JSON.stringify(file)).not.toMatch(/leftover/);
+  });
+
+  it("ушёл посреди месяца с записью на день после ухода — клетка помечена только на экране", () => {
+    const days = [day({ kind: "own_depot" }, { date: "2026-10-05" }), day({ kind: "outside" }, { date: "2026-10-08", entry: ENTRY })];
+    expect(build(days).rows[0].cells.find((c) => c.date === "2026-10-08")!.leftover).toBe("entry");
+    expect(build(days, { external: true }).rows[0].cells.find((c) => c.date === "2026-10-08")!.leftover).toBeUndefined();
+  });
+
+  it("withoutNotes: пометка от одной заметки снимается, строка только ради неё уходит; пометка назначения остаётся", () => {
+    const noteOnly = build([...outsideAll().map((d) => (d.date === "2026-10-07" ? { ...d, entry: NOTE, note: "позвонить" } : d)), worker()]);
+    expect(noteOnly.rows.find((r) => r.employee_id === "gone")!.cells[2].leftover).toBe("note");
+    const cleaned = withoutNotes(noteOnly, HIDDEN);
+    expect(cleaned.rows.map((r) => r.employee_id)).toEqual(["e1"]);
+    expect(JSON.stringify(cleaned)).not.toMatch(/leftover":"note|позвонить/);
+
+    const placed = build([...outsideAll().map((d) => (d.date === "2026-10-07" ? { ...d, entry: ENTRY } : d)), worker()]);
+    const kept = withoutNotes(placed, HIDDEN).rows.find((r) => r.employee_id === "gone")!;
+    expect(kept.cells[2].leftover).toBe("entry");
   });
 });

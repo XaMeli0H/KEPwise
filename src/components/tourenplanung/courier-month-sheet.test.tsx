@@ -320,6 +320,46 @@ describe("клетка открывает форму поверх листа", (
     expect(within(dialog).getByRole("button", { name: ru.tpRemove })).toBeInTheDocument();
   });
 
+  it("запись после ухода: клетка помечена знаком «×», подпись говорит, что это и что её можно убрать; обычная серая — без знака", () => {
+    show(month(monthOf("Anna", {
+      "2026-10-06": { state: { kind: "outside" }, entry: entry("own_depot", { place_org_id: ORG, label: "Depot" }) },
+      "2026-10-07": { state: { kind: "outside" } },
+    })));
+    expect(tdOf("Anna", "2026-10-06").querySelector("[data-leftover]")).toHaveTextContent("×");
+    expect(tdOf("Anna", "2026-10-06").className).toContain("bg-muted/40");
+    expect(tdOf("Anna", "2026-10-07").querySelector("[data-leftover]")).toBeNull();
+    expect(cell("Anna", "2026-10-06")).toHaveAttribute("aria-label", `Anna · 06.10: ${ru.cmLeftover}`);
+    // Знак объяснён в легенде — только когда он на экране есть.
+    expect(within(screen.getByTestId("cm-legend")).getByText(ru.cmLeftover)).toBeInTheDocument();
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).getByRole("button", { name: ru.tpRemove })).toBeInTheDocument();
+  });
+
+  it("знака «×» нет — и строки о нём в легенде нет", () => {
+    show(month(monthOf("Anna")));
+    expect(document.querySelector("[data-leftover]")).toBeNull();
+    expect(within(screen.getByTestId("cm-legend")).queryByText(ru.cmLeftover)).toBeNull();
+  });
+
+  it("весь месяц вне фирмы: с живой записью строка есть, без записи — строки нет", () => {
+    const gone = (name: string, on: Record<string, Partial<CourierDay>> = {}) => DATES.map((d) => day(name, d, { kind: "outside" }, on[d]));
+    show(month([
+      ...monthOf("Anna"),
+      ...gone("Weg"),
+      ...gone("Rest", { "2026-10-06": { entry: entry("frei") } }),
+    ]));
+    expect(screen.queryByRole("row", { name: /Weg/ })).toBeNull();
+    expect(screen.getByRole("row", { name: /Rest/ })).toBeInTheDocument();
+    expect(tdOf("Rest", "2026-10-06").querySelector("[data-leftover]")).not.toBeNull();
+  });
+
+  it("платформенный аккаунт: запись после ухода из одной заметки не выдаёт себя ни знаком, ни строкой", () => {
+    const gone = DATES.map((d) => day("Rest", d, { kind: "outside" }, d === "2026-10-06" ? { entry: entry("note", { note: "krank bis Fr" }), note: "krank bis Fr" } : {}));
+    show(platformMonth([...monthOf("Anna"), ...gone]), { providerBlocked: true });
+    expect(screen.queryByRole("row", { name: /Rest/ })).toBeNull();
+    expect(document.querySelector("[data-leftover]")).toBeNull();
+  });
+
   it("больше не FLEX: день с записью снимается, день без записи — не кнопка", () => {
     const braun = DATES.map((d) => day("Braun", d, { kind: "unassigned" }, { is_flex: false }));
     braun[5] = day("Braun", "2026-10-06", { kind: "frei" }, { is_flex: false, entry: entry("frei") });
