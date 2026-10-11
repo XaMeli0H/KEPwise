@@ -45,6 +45,13 @@ function collectRoutes() {
       // Параметры адреса, которыми открываются отдельные экраны (?add=, ?edit=).
       const params = [...new Set([...src.matchAll(/sp\.(\w+)\s*===?/g)].map((m) => m[1]))];
       const modules = [...new Set([...src.matchAll(/(?:hasModuleAccess|canEditModule)\(\s*session\s*,\s*["'](\w+)["']/g)].map((m) => m[1]))];
+      // Мастерская (246): права на неё решает одна функция на фирму, модуль не пишется
+      // литералом: `workshopPageRights(session)`, `requireWorkshopAccess()`,
+      // `requireWorkshopEdit()` — всё это модуль «maintenance». `repairMenuRights(` —
+      // чистая раскладка меню карточки машины, права она не проверяет: не считаем.
+      if (/\b(?:workshopPageRights|requireWorkshopAccess|requireWorkshopEdit)\(/.test(src) && !modules.includes("maintenance")) {
+        modules.push("maintenance");
+      }
       return {
         route: route === "/" ? "/" : route.replace(/\/$/, ""),
         file,

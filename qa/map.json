@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:50:53.287Z",
+  "generatedAt": "2026-10-11T14:35:44.015Z",
   "routes": [
     {
       "route": "/cards",
@@ -270,7 +270,8 @@
         "status",
         "repair",
         "transfer",
-        "move"
+        "move",
+        "held"
       ],
       "modules": [
         "fleet",
@@ -297,7 +298,8 @@
       "file": "src/app/(app)/fleet/[id]/history/page.tsx",
       "params": [],
       "modules": [
-        "fleet"
+        "fleet",
+        "maintenance"
       ],
       "redirects": true
     },
@@ -1112,14 +1114,18 @@
       "route": "/workshop",
       "file": "src/app/(app)/workshop/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
       "route": "/workshop/equipment",
       "file": "src/app/(app)/workshop/equipment/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
@@ -1136,14 +1142,18 @@
         "new",
         "recorded"
       ],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
       "route": "/workshop/repairs/[id]",
       "file": "src/app/(app)/workshop/repairs/[id]/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
@@ -1159,14 +1169,18 @@
       "params": [
         "archived"
       ],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
       "route": "/workshop/stock/[id]",
       "file": "src/app/(app)/workshop/stock/[id]/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "maintenance"
+      ],
       "redirects": true
     },
     {
@@ -1511,30 +1525,6 @@
       "helper": false
     },
     {
-      "name": "addRepair",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireMaintenanceAccess",
-      "helper": false
-    },
-    {
-      "name": "addRepairPart",
-      "file": "maintenance.ts",
-      "tables": [
-        "repair_parts"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireMaintenanceAccess",
-      "helper": false
-    },
-    {
       "name": "addSickLeave",
       "file": "personnel.ts",
       "tables": [
@@ -1603,14 +1593,6 @@
         "update"
       ],
       "guard": "getSessionContext",
-      "helper": false
-    },
-    {
-      "name": "advanceRepairStage",
-      "file": "maintenance.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "делегирует:completeRepair",
       "helper": false
     },
     {
@@ -1981,19 +1963,6 @@
       "helper": false
     },
     {
-      "name": "completeRepair",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs",
-        "vehicles"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireMaintenanceAccess",
-      "helper": false
-    },
-    {
       "name": "completeVehicleDamageInspection",
       "file": "vehicle-inspection-actions.ts",
       "tables": [
@@ -2083,7 +2052,6 @@
         "vehicle_damage_marks",
         "vehicle_damage_repair_items",
         "vehicle_damage_repairs",
-        "repairs",
         "organizations"
       ],
       "ops": [
@@ -2602,34 +2570,10 @@
     },
     {
       "name": "deleteRepair",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireMaintenanceAccess",
-      "helper": false
-    },
-    {
-      "name": "deleteRepair",
       "file": "repairs.ts",
       "tables": [],
       "ops": [],
       "guard": "requireRepairEntry",
-      "helper": false
-    },
-    {
-      "name": "deleteRepairPart",
-      "file": "maintenance.ts",
-      "tables": [
-        "repair_parts"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireMaintenanceAccess",
       "helper": false
     },
     {
@@ -3961,16 +3905,6 @@
       "helper": false
     },
     {
-      "name": "reportBreakdown",
-      "file": "fleet.ts",
-      "tables": [
-        "vehicles"
-      ],
-      "ops": [],
-      "guard": "requireFleetAccess",
-      "helper": false
-    },
-    {
       "name": "requestPasswordReset",
       "file": "auth.ts",
       "tables": [],
@@ -4335,22 +4269,6 @@
       "tables": [],
       "ops": [],
       "guard": "requireUser",
-      "helper": false
-    },
-    {
-      "name": "saveRepair",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs",
-        "repair_parts",
-        "vehicles"
-      ],
-      "ops": [
-        "insert",
-        "update",
-        "delete"
-      ],
-      "guard": "requireMaintenanceAccess",
       "helper": false
     },
     {
@@ -5306,19 +5224,6 @@
       "helper": false
     },
     {
-      "name": "startRepairWork",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs",
-        "vehicles"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireMaintenanceAccess",
-      "helper": false
-    },
-    {
       "name": "startSupportSession",
       "file": "platform.ts",
       "tables": [
@@ -5822,18 +5727,6 @@
       ],
       "ops": [],
       "guard": "requireAdmin",
-      "helper": false
-    },
-    {
-      "name": "updateRepair",
-      "file": "maintenance.ts",
-      "tables": [
-        "repairs"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireMaintenanceAccess",
       "helper": false
     },
     {
@@ -7624,6 +7517,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/open-repair-state.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/photo-upload.ts",
       "tested": false
     },
@@ -8060,6 +7957,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/import/status-check.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/import/template-access.ts",
       "tested": true
     },
@@ -8456,19 +8357,7 @@
       "tested": true
     },
     {
-      "file": "src/lib/maintenance/labels.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/maintenance/parts-label.ts",
-      "tested": false
-    },
-    {
       "file": "src/lib/maintenance/query.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/maintenance/service-counter-server.ts",
       "tested": false
     },
     {
@@ -9004,6 +8893,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/repairs-export-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/repairs-export.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reports/unfallbericht/build-server.ts",
       "tested": true
     },
@@ -9110,6 +9007,10 @@
     {
       "file": "src/lib/reports/vehicle/params.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/repair-sums.ts",
+      "tested": false
     },
     {
       "file": "src/lib/reports/vehicle/rights-server.ts",
@@ -9468,12 +9369,12 @@
       "tested": true
     },
     {
-      "file": "src/lib/workshop/service-plan.ts",
+      "file": "src/lib/workshop/seed-shapes.ts",
       "tested": true
     },
     {
-      "file": "src/lib/workshop/service-point-server.ts",
-      "tested": false
+      "file": "src/lib/workshop/service-plan.ts",
+      "tested": true
     },
     {
       "file": "src/lib/worktime/board.ts",
@@ -9723,10 +9624,7 @@
       "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
-      "src/lib/maintenance/labels.ts",
-      "src/lib/maintenance/parts-label.ts",
       "src/lib/maintenance/query.ts",
-      "src/lib/maintenance/service-counter-server.ts",
       "src/lib/marktzugang/export-server.ts",
       "src/lib/marktzugang/file-facts-server.ts",
       "src/lib/marktzugang/finding-view.ts",
@@ -9801,6 +9699,7 @@
       "src/lib/reports/vehicle/fixtures.ts",
       "src/lib/reports/vehicle/fuel.ts",
       "src/lib/reports/vehicle/mark-numbers.ts",
+      "src/lib/reports/vehicle/repair-sums.ts",
       "src/lib/reports/vehicle/rights-server.ts",
       "src/lib/reports/vehicle/sketch-marks.ts",
       "src/lib/responsibilities/query.ts",
@@ -9828,7 +9727,6 @@
       "src/lib/vehicle-tasks/visible.ts",
       "src/lib/workshop/labels.ts",
       "src/lib/workshop/plan-query.ts",
-      "src/lib/workshop/service-point-server.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"
     ],
