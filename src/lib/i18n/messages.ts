@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelBellManyMonths: "Kraftstoff: nicht abgeschlossene Monate: {n}",
+    fuelBellOneMonth: "Kraftstoff: {month} nicht abgeschlossen",
     auditErrStartMonth: "Startmonat: ein Monat bis einschließlich dem aktuellen",
     auditFieldReconcileHint: "Hat deine Firma keine Hoyer-Rechnungen, schalte das aus – dann erscheint der Schritt „Rechnungen“ nicht.",
     auditFieldReconcile: "Hoyer-Rechnungen abgleichen",
@@ -6324,6 +6326,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelBellManyMonths: "Топливо: не закрыто месяцев: {n}",
+    fuelBellOneMonth: "Топливо: {month} не закрыт",
     auditErrStartMonth: "Месяц начала: любой месяц не позже текущего",
     auditFieldReconcileHint: "Если у фирмы нет счетов Hoyer, выключи — тогда шаг «Счета» не показывается.",
     auditFieldReconcile: "Сверять счета Hoyer",
@@ -12642,6 +12646,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelBellManyMonths: "Combustibil: luni neînchise: {n}",
+    fuelBellOneMonth: "Combustibil: {month} neînchis",
     auditErrStartMonth: "Luna de start: orice lună până la cea curentă inclusiv",
     auditFieldReconcileHint: "Dacă firma ta nu are facturi Hoyer, oprește — atunci pasul „Facturi” nu apare.",
     auditFieldReconcile: "Verifică facturile Hoyer",
@@ -18960,6 +18966,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelBellManyMonths: "Fuel: unclosed months: {n}",
+    fuelBellOneMonth: "Fuel: {month} not closed",
     auditErrStartMonth: "Start month: any month up to and including the current one",
     auditFieldReconcileHint: "If your company has no Hoyer invoices, turn this off — the “Invoices” step is then not shown.",
     auditFieldReconcile: "Reconcile Hoyer invoices",
@@ -25278,6 +25286,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelBellManyMonths: "Yakıt: kapatılmamış ay sayısı: {n}",
+    fuelBellOneMonth: "Yakıt: {month} kapatılmadı",
     auditErrStartMonth: "Başlangıç ayı: içinde bulunulan ay dahil, bu aydan geç olmamalı",
     auditFieldReconcileHint: "Firmanın Hoyer faturası yoksa kapat — o zaman „Faturalar” adımı gösterilmez.",
     auditFieldReconcile: "Hoyer faturalarını karşılaştır",
@@ -31596,6 +31606,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelBellManyMonths: "Paliwo: niezamkniętych miesięcy: {n}",
+    fuelBellOneMonth: "Paliwo: {month} niezamknięty",
     auditErrStartMonth: "Miesiąc startu: dowolny miesiąc nie późniejszy niż bieżący",
     auditFieldReconcileHint: "Jeśli firma nie ma faktur Hoyer, wyłącz — krok „Faktury” się wtedy nie pokazuje.",
     auditFieldReconcile: "Uzgadniaj faktury Hoyer",
