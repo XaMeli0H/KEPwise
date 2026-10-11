@@ -24,7 +24,7 @@ import { saveAuditSettings, type AuditSettingsInput } from "@/lib/actions/fuel-a
 import { DEFAULT_AUDIT_SETTINGS, type AuditSettings } from "@/lib/fuel-audit/audit-settings";
 import { dayShort } from "@/lib/tourenplanung/format";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Checkbox, Input, Label } from "@/components/ui/input";
 
 /**
  * Код ошибки действия → поле формы. Расхождение этой карты с действием видно сразу:
@@ -42,6 +42,7 @@ const ERROR_FIELD: Record<string, string> = {
   auditErrKmTolerance: "kmTolerance",
   auditErrGroupSize: "groupSize",
   auditErrWeights: "weights",
+  auditErrStartMonth: "startMonth",
 };
 
 /**
@@ -73,6 +74,8 @@ type FormState = {
   weightHard: string;
   weightSoft: string;
   weightInfo: string;
+  startMonth: string;
+  reconcileInvoices: boolean;
 };
 
 function toForm(s: AuditSettings, locale: string): FormState {
@@ -93,6 +96,8 @@ function toForm(s: AuditSettings, locale: string): FormState {
     weightHard: decimalText(s.ruleWeights.hard, locale),
     weightSoft: decimalText(s.ruleWeights.soft, locale),
     weightInfo: decimalText(s.ruleWeights.info, locale),
+    startMonth: s.auditStartMonth ?? "",
+    reconcileInvoices: s.reconcileInvoices,
   };
 }
 
@@ -112,6 +117,8 @@ function toInput(f: FormState): AuditSettingsInput {
     kmTolerancePercent: f.kmTolerance,
     groupMinSize: f.groupSize,
     ruleWeights: { hard: f.weightHard, soft: f.weightSoft, info: f.weightInfo },
+    auditStartMonth: f.startMonth,
+    reconcileInvoices: f.reconcileInvoices,
   };
 }
 
@@ -351,6 +358,29 @@ export function AuditSettingsForm({ settings }: { settings: AuditSettings }) {
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldWeightsHint")}</p>
         {defaultHint(`${d.ruleWeights.hard} · ${d.ruleWeights.soft} · ${d.ruleWeights.info}`)}
         {fieldError("weights")}
+      </div>
+
+      <div>
+        <Label htmlFor={`${uid}-startMonth`}>{t("auditFieldStartMonth")}</Label>
+        <Input
+          id={`${uid}-startMonth`}
+          type="month"
+          value={form.startMonth}
+          onChange={(e) => set("startMonth", e.target.value)}
+        />
+        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldStartMonthHint")}</p>
+        {fieldError("startMonth")}
+      </div>
+
+      <div>
+        <Checkbox
+          role="switch"
+          checked={form.reconcileInvoices}
+          onChange={(e) => set("reconcileInvoices", e.target.checked)}
+          disabled={pending}
+          label={t("auditFieldReconcile")}
+        />
+        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldReconcileHint")}</p>
       </div>
 
       {/* Ошибка без известного поля — единственный случай общего сообщения. */}

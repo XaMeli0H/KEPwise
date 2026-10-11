@@ -38,6 +38,10 @@ export type AuditSettings = {
   groupMinSize: number;
   /** Рейтинг (§ 5.6): вклад одной находки в счёт объекта. */
   ruleWeights: RuleWeights;
+  /** Первый месяц аудита, «2026-09»; null — с начала данных (§ 3.2). */
+  auditStartMonth: string | null;
+  /** false — фирма без счетов Hoyer: шаг «Счета» месяца не показывается (решение 13). */
+  reconcileInvoices: boolean;
 };
 
 export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
@@ -57,6 +61,8 @@ export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
   // машинах верхний квартиль совпадает с самой прожорливой, и граница ей не по зубам.
   groupMinSize: 6,
   ruleWeights: { hard: 3, soft: 1, info: 0 },
+  auditStartMonth: null,
+  reconcileInvoices: true,
 };
 
 /** Время из колонки `time` приходит как «05:00:00»; сравнение ведём по «ЧЧ:ММ». */
@@ -106,6 +112,13 @@ function workDays(value: unknown, fallback: number[]): number[] {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
+/** Колонка date («2026-09-01») → «2026-09»; не дата или не месяц → null. */
+function startMonth(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])(-\d{2})?$/.exec(value.trim());
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
 /**
  * Настройки из строки базы (snake_case) или из ничего. Возвращает всегда полный набор
  * и всегда СВОИ массив и объект весов: умолчания раздаются всем организациям одного
@@ -142,5 +155,7 @@ export function parseAuditSettings(row: unknown): AuditSettings {
       soft: weight(rw.soft, d.ruleWeights.soft),
       info: weight(rw.info, d.ruleWeights.info),
     },
+    auditStartMonth: startMonth(r.audit_start_month),
+    reconcileInvoices: typeof r.reconcile_invoices === "boolean" ? r.reconcile_invoices : d.reconcileInvoices,
   };
 }

@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    auditErrStartMonth: "Startmonat: ein Monat bis einschließlich dem aktuellen",
+    auditFieldReconcileHint: "Hat deine Firma keine Hoyer-Rechnungen, schalte das aus – dann erscheint der Schritt „Rechnungen“ nicht.",
+    auditFieldReconcile: "Hoyer-Rechnungen abgleichen",
+    auditFieldStartMonthHint: "Frühere Monate zeigen wir nicht an. Leer lassen: ab Beginn der Daten.",
+    auditFieldStartMonth: "Audit ab Monat",
     wtHideOffDays: "Wochenenden und Feiertage ausblenden",
     wtShowOffDays: "Wochenenden und Feiertage anzeigen ({n})",
     filesChosen: "{n} Dateien ausgewählt",
@@ -6319,6 +6324,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    auditErrStartMonth: "Месяц начала: любой месяц не позже текущего",
+    auditFieldReconcileHint: "Если у фирмы нет счетов Hoyer, выключи — тогда шаг «Счета» не показывается.",
+    auditFieldReconcile: "Сверять счета Hoyer",
+    auditFieldStartMonthHint: "Более ранние месяцы мы не показываем. Оставь пустым — аудит пойдёт с начала данных.",
+    auditFieldStartMonth: "Аудит с месяца",
     wtHideOffDays: "Скрыть выходные и праздники",
     wtShowOffDays: "Показать выходные и праздники ({n})",
     filesChosen: "Выбрано файлов: {n}",
@@ -12632,6 +12642,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    auditErrStartMonth: "Luna de start: orice lună până la cea curentă inclusiv",
+    auditFieldReconcileHint: "Dacă firma ta nu are facturi Hoyer, oprește — atunci pasul „Facturi” nu apare.",
+    auditFieldReconcile: "Verifică facturile Hoyer",
+    auditFieldStartMonthHint: "Lunile mai vechi nu le afișăm. Lasă gol: auditul pornește de la începutul datelor.",
+    auditFieldStartMonth: "Audit din luna",
     wtHideOffDays: "Ascunde weekendurile și sărbătorile",
     wtShowOffDays: "Arată weekendurile și sărbătorile ({n})",
     filesChosen: "Fișiere alese: {n}",
@@ -18945,6 +18960,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    auditErrStartMonth: "Start month: any month up to and including the current one",
+    auditFieldReconcileHint: "If your company has no Hoyer invoices, turn this off — the “Invoices” step is then not shown.",
+    auditFieldReconcile: "Reconcile Hoyer invoices",
+    auditFieldStartMonthHint: "We don't show earlier months. Leave empty to audit from the start of the data.",
+    auditFieldStartMonth: "Audit from month",
     wtHideOffDays: "Hide weekends and holidays",
     wtShowOffDays: "Show weekends and holidays ({n})",
     filesChosen: "{n} files chosen",
@@ -25258,6 +25278,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    auditErrStartMonth: "Başlangıç ayı: içinde bulunulan ay dahil, bu aydan geç olmamalı",
+    auditFieldReconcileHint: "Firmanın Hoyer faturası yoksa kapat — o zaman „Faturalar” adımı gösterilmez.",
+    auditFieldReconcile: "Hoyer faturalarını karşılaştır",
+    auditFieldStartMonthHint: "Daha eski ayları göstermiyoruz. Boş bırakırsan denetim verilerin başından başlar.",
+    auditFieldStartMonth: "Denetim başlangıç ayı",
     wtHideOffDays: "Hafta sonlarını ve tatilleri gizle",
     wtShowOffDays: "Hafta sonlarını ve tatilleri göster ({n})",
     filesChosen: "{n} dosya seçildi",
@@ -31571,6 +31596,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    auditErrStartMonth: "Miesiąc startu: dowolny miesiąc nie późniejszy niż bieżący",
+    auditFieldReconcileHint: "Jeśli firma nie ma faktur Hoyer, wyłącz — krok „Faktury” się wtedy nie pokazuje.",
+    auditFieldReconcile: "Uzgadniaj faktury Hoyer",
+    auditFieldStartMonthHint: "Wcześniejszych miesięcy nie pokazujemy. Zostaw puste, żeby audyt szedł od początku danych.",
+    auditFieldStartMonth: "Audyt od miesiąca",
     wtHideOffDays: "Ukryj weekendy i święta",
     wtShowOffDays: "Pokaż weekendy i święta ({n})",
     filesChosen: "Wybrane pliki: {n}",

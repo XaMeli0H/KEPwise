@@ -27,6 +27,8 @@ describe("DEFAULT_AUDIT_SETTINGS", () => {
       // и порог «4» означал бы молча выключенное сравнение с группой.
       groupMinSize: 6,
       ruleWeights: { hard: 3, soft: 1, info: 0 },
+      auditStartMonth: null,
+      reconcileInvoices: true,
     });
   });
 
@@ -154,5 +156,27 @@ describe("parseAuditSettings", () => {
   it("веса правил добираются по одному: задан только hard — soft и info из умолчаний", () => {
     const s = parseAuditSettings({ rule_weights: { hard: 4, info: 2 } });
     expect(s.ruleWeights).toEqual({ hard: 4, soft: 1, info: 2 });
+  });
+});
+
+describe("начало аудита и «счета не сверяем»", () => {
+  it("audit_start_month первым числом → месяц «ГГГГ-ММ»", () => {
+    expect(parseAuditSettings({ audit_start_month: "2026-09-01" }).auditStartMonth).toBe("2026-09");
+  });
+
+  it("колонок нет — месяца нет, счета сверяем", () => {
+    const s = parseAuditSettings({});
+    expect(s.auditStartMonth).toBeNull();
+    expect(s.reconcileInvoices).toBe(true);
+  });
+
+  it("мусор вместо месяца — null, а не выдуманная дата", () => {
+    expect(parseAuditSettings({ audit_start_month: "вчера" }).auditStartMonth).toBeNull();
+    expect(parseAuditSettings({ audit_start_month: "2026-13-01" }).auditStartMonth).toBeNull();
+  });
+
+  it("reconcile_invoices: false → false; не-булево → умолчание true", () => {
+    expect(parseAuditSettings({ reconcile_invoices: false }).reconcileInvoices).toBe(false);
+    expect(parseAuditSettings({ reconcile_invoices: "no" }).reconcileInvoices).toBe(true);
   });
 });

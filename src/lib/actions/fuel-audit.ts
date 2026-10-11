@@ -14,6 +14,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
+import { todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
@@ -135,6 +136,10 @@ export type AuditSettingsInput = {
   kmTolerancePercent?: number | string;
   groupMinSize?: number | string;
   ruleWeights?: { hard?: number | string; soft?: number | string; info?: number | string };
+  /** «ГГГГ-ММ» из поля месяца; пусто — аудит с начала данных (§ 3.2). */
+  auditStartMonth?: string | null;
+  /** false — фирма без счетов Hoyer, шаг «Счета» не показывается. */
+  reconcileInvoices?: boolean;
 };
 
 /** Пустое поле формы — умолчание кода, а не NULL: колонки not null, а строка пишется целиком. */
@@ -178,7 +183,21 @@ function daysField(value: unknown, fallback: number[]): number[] | null {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
-type SettingsRow = Record<string, number | string | number[] | { hard: number; soft: number; info: number }>;
+type SettingsRow = Record<string, number | string | boolean | null | number[] | { hard: number; soft: number; info: number }>;
+
+/**
+ * Месяц начала аудита → первое число месяца для колонки date. Пусто — null (с начала данных).
+ * Будущий месяц отвергаем: аудит «с будущего» оставил бы список месяцев пустым без объяснения.
+ * Текущий месяц — по поясу организации, не по UTC (ночью по Берлину UTC — ещё вчера).
+ */
+function startMonthField(value: unknown, currentMonth: string): string | null | undefined {
+  if (omitted(value)) return null;
+  if (typeof value !== "string") return undefined;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value.trim());
+  if (!m) return undefined;
+  const month = `${m[1]}-${m[2]}`;
+  return month <= currentMonth ? `${month}-01` : undefined;
+}
 
 /**
  * Вход формы → строка таблицы, либо код ошибки ПО КОНКРЕТНОМУ ПОЛЮ.
@@ -191,7 +210,7 @@ type SettingsRow = Record<string, number | string | number[] | { hard: number; s
 // Не экспортируется намеренно: из файла с "use server" наружу можно отдавать только
 // асинхронные функции — иначе прод-сборка падает («Only async functions are allowed to be
 // exported in a "use server" file»). Проверяется через saveAuditSettings.
-function buildAuditSettingsRow(input: AuditSettingsInput): { row: SettingsRow } | { error: string } {
+function buildAuditSettingsRow(input: AuditSettingsInput, currentMonth: string): { row: SettingsRow } | { error: string } {
   const d = DEFAULT_AUDIT_SETTINGS;
   const i = input && typeof input === "object" ? input : {};
 
@@ -237,6 +256,10 @@ function buildAuditSettingsRow(input: AuditSettingsInput): { row: SettingsRow } 
   const info = decField(w.info, d.ruleWeights.info, 0);
   if (hard === null || soft === null || info === null) return { error: "auditErrWeights" };
 
+  const auditStartMonth = startMonthField(i.auditStartMonth, currentMonth);
+  if (auditStartMonth === undefined) return { error: "auditErrStartMonth" };
+  const reconcileInvoices = typeof i.reconcileInvoices === "boolean" ? i.reconcileInvoices : d.reconcileInvoices;
+
   return {
     row: {
       a1_hours: a1Hours,
@@ -253,6 +276,8 @@ function buildAuditSettingsRow(input: AuditSettingsInput): { row: SettingsRow } 
       km_tolerance_percent: kmTolerancePercent,
       group_min_size: groupMinSize,
       rule_weights: { hard, soft, info },
+      audit_start_month: auditStartMonth,
+      reconcile_invoices: reconcileInvoices,
     },
   };
 }
@@ -270,7 +295,7 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
   const session = await requireFuelEdit();
   // Настройки аудита — одна строка на фирму, под головной организацией (спек 2026-10-06).
   const orgId = fuelOrgId(session);
-  const parsed = buildAuditSettingsRow(input);
+  const parsed = buildAuditSettingsRow(input, todayIn(session.organization.timezone).slice(0, 7));
   if ("error" in parsed) return { ok: false, error: parsed.error };
 
   const supabase = await createClient();
