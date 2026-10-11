@@ -22,9 +22,11 @@
 --      `verdict_returned`). Системное «открыт снова» пишет одна функция
 --      `fuel_month_reopen` — служебным ключом, под блокировкой месяца: два параллельных
 --      пересчёта не дают два `reopened` подряд. Если аккаунт человека удалят, `actor_id`
---      гаснет (иначе журнал не давал бы удалить аккаунт — DSGVO), а имя остаётся: код при
---      записи кладёт его в `details.actor_name` (журнал живёт 10 лет, человек может уйти из
---      команды раньше). Такое событие отличается от
+--      гаснет (иначе журнал не давал бы удалить аккаунт — DSGVO), а имя остаётся: БАЗА при
+--      вставке кладёт `profiles.full_name` автора в `details.actor_name` (триггер
+--      `fuel_audit_month_events_stamp`; журнал живёт 10 лет, человек может уйти из команды
+--      раньше). Присланное клиентом имя перезаписывается, у системного события ключ
+--      снимается — приложение этот ключ не пишет. Такое событие отличается от
 --      системного по `reason_code`: у системных он не `manual` и не `verdict_returned`.
 --   4. `fuel_audit_settings`: `audit_start_month` (первое число месяца, с которого ведётся
 --      аудит) и `reconcile_invoices` («счета сверяем», по умолчанию да). Фирмам, у которых уже
@@ -160,10 +162,27 @@ create trigger fuel_data_head_only before insert or update of organization_id on
 -- время задним числом спрятало бы событие под более ранние. Для ВСЕХ ролей, включая
 -- служебный ключ. clock_timestamp(), а не now(): события одной транзакции не должны
 -- получить одно и то же время.
+--
+-- Имя автора тоже ставит база (шапка, решение 3): `details.actor_name` — `profiles.full_name`
+-- того, чей `actor_id` (его держит политика вставки: только свой), взятое в момент записи.
+-- Присланное значение ключа перезаписывается всегда: человек с правом правки топлива
+-- вставляет строку и напрямую через PostgREST, и подложенное имя всплыло бы как «кто закрыл»
+-- через годы, когда его аккаунта уже нет. У системного события (`actor_id` пуст) ключ
+-- снимается. Остальные ключи details (plate, net_diff, no_invoice, doc_no, count, итог
+-- закрытия) не трогаются. Имени в профиле нет — пустая строка, а не присланное.
+-- security definer: профиль автора читается мимо RLS `profiles` — одна колонка, по первичному
+-- ключу, только для строки, которую вставляет сам автор. Вызвать функцию напрямую нельзя
+-- (права отозваны; триггеру они не нужны), search_path закреплён.
 create or replace function public.fuel_audit_month_events_stamp()
-returns trigger language plpgsql set search_path = public as $fn$
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $fn$
 begin
   new.created_at := clock_timestamp();
+  if new.actor_id is not null then
+    new.details := coalesce(new.details, '{}'::jsonb) || jsonb_build_object('actor_name',
+      coalesce((select p.full_name from public.profiles p where p.id = new.actor_id), ''));
+  else
+    new.details := coalesce(new.details, '{}'::jsonb) - 'actor_name';
+  end if;
   return new;
 end;
 $fn$;
@@ -636,6 +655,8 @@ commit;
 --   to_regclass('public.fuel_audit_month_events_org_month_idx') is not null as journal_index,   -- true
 --   has_function_privilege('service_role', 'public.fuel_month_odometer_tail(uuid[],uuid[])', 'EXECUTE') as odometer_tail_for_service, -- true
 --   has_function_privilege('authenticated', 'public.fuel_audit_month_events_stamp()', 'EXECUTE') as events_stamp_for_user, -- false
+--   (select prosecdef and prosrc like '%actor_name%' and proconfig::text like '%search_path=public, pg_temp%'
+--      from pg_proc where oid = 'public.fuel_audit_month_events_stamp()'::regprocedure) as events_stamp_definer, -- true
 --   (select count(*) from public.fuel_audit_findings
 --     where status <> 'open' and decided_details is null) as verdicts_without_snapshot,           -- 0
 --   (select pg_get_function_identity_arguments('public.fuel_month_reopen'::regproc)) as reopen_args, -- p_org uuid, p_month date, p_code text, p_details jsonb

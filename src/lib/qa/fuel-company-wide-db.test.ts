@@ -145,7 +145,16 @@ describe("аудит топлива по месяцам: журнал, сним�
   it("время события ставит база, а не клиент: на его порядке держится статус месяца", () => {
     const body = lastDefinition("fuel_audit_month_events_stamp") ?? "";
     expect(body).toContain("new.created_at := clock_timestamp()");
-    expect(body).toMatch(/set search_path = public/);
+    expect(body).toMatch(/security definer set search_path = public, pg_temp/);
+    // Имя автора — из профиля того, чей actor_id, поверх присланного; у системного события ключ снят.
+    expect(body).toContain("if new.actor_id is not null then");
+    expect(body.replace(/\s+/g, " ")).toContain(
+      "new.details := coalesce(new.details, '{}'::jsonb) || jsonb_build_object('actor_name', coalesce((select p.full_name from public.profiles p where p.id = new.actor_id), ''));");
+    expect(body).toContain("new.details := coalesce(new.details, '{}'::jsonb) - 'actor_name';");
+    // Мимо RLS читается одна колонка одной таблицы.
+    expect(body.match(/\bfrom public\.\w+/g)).toEqual(["from public.profiles"]);
+    // Приложение ключ не пишет: единственный автор имени — база.
+    expect(readFileSync("src/lib/fuel-audit/month-journal-server.ts", "utf8")).not.toMatch(/actor_name\s*:/);
     expect(sql).toMatch(/create trigger fuel_audit_month_events_stamp before insert on public\.fuel_audit_month_events/i);
     expect(sql).toMatch(/revoke all on function public\.fuel_audit_month_events_stamp\(\) from public, anon, authenticated/i);
   });

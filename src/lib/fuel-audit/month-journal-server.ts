@@ -11,9 +11,9 @@
 //   • `organization_id` — ГОЛОВА компании (`fuelOrgId`), иначе триггер «только голова» откажет;
 //   • `actor_id` — вызывающий, из сессии, никогда из входных данных;
 //   • `created_at` не передаётся — время ставит база;
-//   • имя автора на момент записи — в `details.actor_name` каждого события: журнал живёт 10
-//     лет, а «кто закрыл» по `actor_id` гаснет, когда человек уходит из команды или его
-//     аккаунт удаляют. Имя — из профиля сессии, клиент его не присылает;
+//   • имя автора (`details.actor_name`) отсюда НЕ пишется: его ставит база по `actor_id`
+//     (триггер 260 `fuel_audit_month_events_stamp`) и присланное значение перезаписывает —
+//     иначе прямой запрос мимо этого файла подложил бы в журнал чужое имя;
 //   • результат вставки проверяется: отказ без строк не выдаётся за успех.
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
@@ -48,9 +48,6 @@ export async function writeMonthEvents(
 ): Promise<MonthJournalResult> {
   if (events.length === 0) return "ok";
   const orgId = fuelOrgId(session);
-  // Имя, каким его знает профиль вызывающего. Пустое — ключа нет вовсе: читатель покажет
-  // нейтральную подпись, а не пустую строку.
-  const actorName = typeof session.profile?.full_name === "string" ? session.profile.full_name.trim() : "";
   // Все ключи — в каждой строке: пакетная вставка PostgREST подставляет NULL вместо
   // умолчания схемы там, где ключа в строке нет.
   const rows = events.map((e) => ({
@@ -61,8 +58,7 @@ export async function writeMonthEvents(
     vehicle_id: e.vehicleId ?? null,
     reason_code: e.reasonCode ?? "manual",
     reason: e.reason ?? "",
-    // `actor_name` — последним: ключ события с тем же именем подпись не перебьёт.
-    details: { ...(e.details ?? {}), ...(actorName ? { actor_name: actorName } : {}) },
+    details: e.details ?? {},
     actor_id: session.userId,
   }));
   const supabase = await createClient();
