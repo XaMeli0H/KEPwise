@@ -178,6 +178,7 @@ describe("exportEmployeeData — дни курьера FLEX (245)", () => {
     const res = await exportEmployeeData("e1");
     expect(res.ok).toBe(true);
     expect((res.data as { courierDays: unknown }).courierDays).toEqual(DAYS);
+    expect((res.data as { notIncluded: string[] }).notIncluded).not.toContain("courierDays");
     // Явные поля: ни uuid коллег (кто поставил, кто снял), ни служебных ссылок.
     const cols = selected.courier_day_entries.split(",").map((c) => c.trim());
     expect(cols).toEqual(["plan_date", "kind", "label", "note", "created_at", "removed_at"]);
@@ -189,11 +190,30 @@ describe("exportEmployeeData — дни курьера FLEX (245)", () => {
     expect((res.data as { courierDays: unknown }).courierDays).toEqual([]);
   });
 
-  it("без права на раздел — ключа нет и таблица не читается: пустой список был бы враньём «записей нет»", async () => {
+  it("кадровик без права на раздел: courierDays — null, а не пустой список, и файл сам говорит, чего в нём нет", async () => {
     const res = await exportEmployeeData("e1");
     expect(res.ok).toBe(true);
-    expect(res.data).not.toHaveProperty("courierDays");
+    const data = res.data as { courierDays: unknown; notIncluded: string[] };
+    // Пустой список был бы враньём «записей нет»; отсутствие ключа — молчанием.
+    expect(data.courierDays).toBeNull();
+    expect(data.notIncluded).toContain("courierDays");
     expect(queried).not.toContain("courier_day_entries");
+  });
+
+  it("платформенный аккаунт заметок дня не получает никогда — даже с открытым входом в фирму", async () => {
+    // В заметке бывает «krank bis Fr»: провайдеру её не отдаёт ни лист, ни выгрузка.
+    // Политика таблицы его пропускает, поэтому отсекает код, а не база.
+    results.courier_day_entries = { data: DAYS, error: null };
+    for (const support of [false, true]) {
+      queried.length = 0;
+      session = { ...(session as object), isPlatformAdmin: true, membership: null, observerMode: support, supportMode: support };
+      const res = await exportEmployeeData("e1");
+      expect(res.ok).toBe(true);
+      const data = res.data as { courierDays: unknown; notIncluded: string[] };
+      expect(data.courierDays).toBeNull();
+      expect(data.notIncluded).toContain("courierDays");
+      expect(queried).not.toContain("courier_day_entries");
+    }
   });
 
   it("сбой чтения — отказ, а не выгрузка без дней", async () => {
@@ -203,5 +223,33 @@ describe("exportEmployeeData — дни курьера FLEX (245)", () => {
     const res = await exportEmployeeData("e1");
     spy.mockRestore();
     expect(res).toEqual({ ok: false, error: "errCourierDaysReadFailed" });
+  });
+});
+
+describe("exportEmployeeData — файл называет то, чего в нём нет", () => {
+  const WORKTIME = ["worktimeDays", "payTerms", "worktimeMonths", "worktimeSettings", "worktimeJournal"];
+
+  it("кадровик без планировки и учёта времени: дни курьера и учёт названы в notIncluded", async () => {
+    const res = await exportEmployeeData("e1");
+    const data = res.data as { notIncluded: string[] };
+    expect(data.notIncluded).toEqual(expect.arrayContaining(["courierDays", ...WORKTIME]));
+    // Schwerbehinderung кадровику отдана — в списке её нет.
+    expect(data.notIncluded).not.toContain("severe_disability");
+    // Когда учёт не отдаётся, не меняется: ключей по-прежнему нет.
+    for (const key of WORKTIME) expect(res.data).not.toHaveProperty(key);
+  });
+
+  it("всё отдано — список пуст, но есть", async () => {
+    adminAllowed = true;
+    session = { ...(session as object), membership: { module_access: { hr: "edit", worktime: "view", scheduling: "view" }, is_owner: false } };
+    const res = await exportEmployeeData("e1");
+    expect((res.data as { notIncluded: string[] }).notIncluded).toEqual([]);
+  });
+
+  it("редактор автопарка без кадров: Schwerbehinderung тоже названа", async () => {
+    session = { ...(session as object), membership: { module_access: { fleet: "edit" }, is_owner: false } };
+    const res = await exportEmployeeData("e1");
+    expect(res.data).not.toHaveProperty("severe_disability");
+    expect((res.data as { notIncluded: string[] }).notIncluded).toContain("severe_disability");
   });
 });

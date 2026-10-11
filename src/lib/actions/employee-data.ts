@@ -53,8 +53,11 @@ export async function exportEmployeeData(
   // Читает их политика таблицы только с модулем scheduling (или админу), а
   // выгрузку делает и кадровик без него — у него запрос вернул бы ноль строк
   // без ошибки, и пустой список выглядел бы как «записей нет». Поэтому без
-  // права ключа в выгрузке нет вовсе, как у рабочего времени.
-  const withCourierDays = hasModuleAccess(session, "scheduling");
+  // права таблица не читается, в файле стоит `courierDays: null`, а ключ назван
+  // в `notIncluded`.
+  // Провайдеру — никогда, как Schwerbehinderung и рабочее время: в заметке
+  // бывает «krank bis Fr», а hasModuleAccess и политика таблицы его пропускают.
+  const withCourierDays = !session.isPlatformAdmin && hasModuleAccess(session, "scheduling");
   let wtAdmin: ReturnType<typeof createAdminClient> | null = null;
   if (withWorktime) {
     try {
@@ -217,6 +220,15 @@ export async function exportEmployeeData(
       : { ...row, certificate_path: undefined, certificates: undefined },
   );
 
+  // Чего в файле нет, потому что у выгружающего нет на это права. Ответ по ст. 15
+  // собирают из этого файла: без списка неполная выгрузка выглядела бы полной, и
+  // человек не узнал бы, что остальное надо попросить у того, у кого право есть.
+  const notIncluded = [
+    ...(withWorktime ? [] : ["worktimeDays", "payTerms", "worktimeMonths", "worktimeSettings", "worktimeJournal"]),
+    ...(withCourierDays ? [] : ["courierDays"]),
+    ...(withHealth ? [] : ["severe_disability"]),
+  ];
+
   return {
     ok: true,
     data: {
@@ -235,10 +247,12 @@ export async function exportEmployeeData(
             worktimeJournal: wtEventsRes.data ?? [],
           }
         : {}),
-      ...(withCourierDays ? { courierDays: courierDaysRes.data ?? [] } : {}),
+      // Ключ есть всегда: список — прочитано (пустой — записей нет), null — не читалось.
+      courierDays: withCourierDays ? (courierDaysRes.data ?? []) : null,
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
+      notIncluded,
     },
   };
 }

@@ -43,6 +43,8 @@ const revalidated: string[] = [];
 /** Политика отказала в удалении: ноль строк без ошибки. */
 let denyDelete = false;
 let rpcError: { code: string; message: string } | null = null;
+/** Журнал не принял событие «отпуск удалён». */
+let auditDeleteFails = false;
 let seq = 0;
 
 function fakeDb() {
@@ -136,9 +138,18 @@ vi.mock("@/lib/auth/session", async (orig) => ({
 
 /** Локации фирмы, кроме активной; головная без названия локации — с пустым именем. */
 let locations: { id: string; name: string }[] = [];
-vi.mock("@/lib/tourenplanung/courier-load", () => ({ firmLocations: async () => locations }));
+/** Список локаций не прочитался: нет служебного ключа или запрос упал. */
+let locationsFail = false;
+vi.mock("@/lib/tourenplanung/courier-load", () => ({
+  firmLocations: async () => {
+    if (locationsFail) throw new Error("firm locations: boom");
+    return locations;
+  },
+}));
 
-const recordAuditEvent = vi.fn<(e: { action: string; payload: Row }) => Promise<void>>(async () => {});
+const recordAuditEvent = vi.fn<(e: { action: string; payload: Row }) => Promise<void>>(async (e) => {
+  if (auditDeleteFails && e.action === "deleted") throw new Error("audit_log insert failed: boom");
+});
 vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: (e: { action: string; payload: Row }) => recordAuditEvent(e) }));
 
 // Настоящий хелпер под шпионом: и число вызовов, и его проверка пересечения.
@@ -207,6 +218,8 @@ beforeEach(() => {
   revalidated.length = 0;
   denyDelete = false;
   rpcError = null;
+  auditDeleteFails = false;
+  locationsFail = false;
   recordAuditEvent.mockClear();
   vi.mocked(createLeaveRow).mockClear();
 });
@@ -307,6 +320,15 @@ describe("setCourierDays", () => {
     expect(lastRpc().p_label).toBe("Kep GmbH");
   });
 
+  it("other_place: список локаций не прочитался — отказ с причиной, а не голая ошибка", async () => {
+    locationsFail = true;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await digest(setCourierDays({ employeeId: EMP, dates: [MON], kind: "other_place", placeOrgId: DEPOT }));
+    spy.mockRestore();
+    expect(res).toBe("errSaveFailed");
+    expect(writes).toEqual([]);
+  });
+
   it("other_place: placeOrgId не из фирмы — отказ", async () => {
     const base = { employeeId: EMP, dates: [MON], kind: "other_place" as const };
     expect(await digest(setCourierDays({ ...base, placeOrgId: FOREIGN_ORG, placeLabel: "Berlin" }))).toBe("errRecordGone");
@@ -319,7 +341,8 @@ describe("setCourierDays", () => {
     const base = { employeeId: EMP, dates: [MON], kind: "other_place" as const };
     expect(await digest(setCourierDays(base))).toBe("errPlaceEmpty");
     expect(await digest(setCourierDays({ ...base, placeLabel: "   \n " }))).toBe("errPlaceEmpty");
-    expect(await digest(setCourierDays({ ...base, placeLabel: "x".repeat(61) }))).toBe("errPlaceEmpty");
+    // Слишком длинное — своя причина: «впиши название» человеку с названием в поле было бы неправдой.
+    expect(await digest(setCourierDays({ ...base, placeLabel: "x".repeat(61) }))).toBe("errPlaceTooLong");
     expect(writes).toEqual([]);
 
     // Ровно 60 — проходит; пробелы по краям и подряд идущие внутри схлопываются.
@@ -466,6 +489,28 @@ describe("setCourierLeave", () => {
     expect(recordAuditEvent.mock.calls.map((c) => c[0].action)).toEqual(["created", "created", "deleted", "deleted"]);
   });
 
+  it("откат не снял отпуска — id уходят в лог, человек видит исходную причину, экраны перечитываются", async () => {
+    rpcError = { code: "XX000", message: "boom" };
+    denyDelete = true;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await digest(setCourierLeave({ employeeId: EMP, dates: [MON, THU], leaveType: "vacation" }));
+    const logged = spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+    spy.mockRestore();
+    expect(res).toBe("errSaveFailed");
+    // Политика отказала в удалении (ноль строк без ошибки): отпуска остались — это не тишина.
+    expect(state.leaves).toHaveLength(2);
+    for (const l of state.leaves) expect(logged).toContain(String(l.id));
+    expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
+  });
+
+  it("отказ между проверками и первой записью отпуска — экраны всё равно перечитываются", async () => {
+    // Гонка: отпуск на эти дни успели поставить между предпроверкой и вставкой.
+    vi.mocked(createLeaveRow).mockRejectedValueOnce(Object.assign(new Error("leaveOverlap"), { digest: "leaveOverlap" }));
+    expect(await digest(setCourierLeave({ employeeId: EMP, dates: [MON], leaveType: "vacation" }))).toBe("leaveOverlap");
+    expect(state.leaves).toEqual([]);
+    expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
+  });
+
   it("вид отпуска не из двух — отказ", async () => {
     expect(await digest(setCourierLeave({ employeeId: EMP, dates: [MON], leaveType: "other" as never }))).toBe("error");
     expect(writes).toEqual([]);
@@ -518,8 +563,8 @@ describe("undoCourierLeave", () => {
     state.leaves = [
       { id: "l-other-emp", organization_id: ORG, employee_id: OTHER_EMP, leave_type: "vacation", starts_on: MON, ends_on: MON },
       { id: "l-foreign", organization_id: FOREIGN_ORG, employee_id: EMP, leave_type: "vacation", starts_on: MON, ends_on: MON },
-      { id: "l-long", organization_id: ORG, employee_id: EMP, leave_type: "vacation", starts_on: "2026-11-02", ends_on: "2026-11-20" },
-      { id: "l-kind", organization_id: ORG, employee_id: EMP, leave_type: "other", starts_on: THU, ends_on: THU },
+      { id: "l-long", organization_id: ORG, employee_id: EMP, leave_type: "vacation", starts_on: "2026-11-02", ends_on: "2026-11-20", created_by: "u1" },
+      { id: "l-kind", organization_id: ORG, employee_id: EMP, leave_type: "other", starts_on: THU, ends_on: THU, created_by: "u1" },
     ];
     for (const id of ["l-other-emp", "l-foreign", "l-missing"]) {
       expect(await digest(undoCourierLeave({ employeeId: EMP, leaveIds: [id], restore: [] }))).toBe("errRecordGone");
@@ -531,6 +576,36 @@ describe("undoCourierLeave", () => {
     expect(writes).toEqual([]);
   });
 
+  it("отпуск, который поставил другой человек, этим путём не удаляется", async () => {
+    // «Отменить» — это «верни моё только что сделанное», а не второй способ удалять отпуска.
+    state.leaves = [
+      { id: "l-colleague", organization_id: ORG, employee_id: EMP, leave_type: "vacation", starts_on: MON, ends_on: MON, created_by: "u2" },
+      { id: "l-import", organization_id: ORG, employee_id: EMP, leave_type: "vacation", starts_on: THU, ends_on: THU, created_by: null },
+    ];
+    for (const id of ["l-colleague", "l-import"]) {
+      expect(await digest(undoCourierLeave({ employeeId: EMP, leaveIds: [id], restore: [] }))).toBe("errRecordGone");
+    }
+    expect(state.leaves).toHaveLength(2);
+    expect(writes).toEqual([]);
+  });
+
+  it("журнал не принял событие об удалении — назначение всё равно возвращено, а действие отказывает", async () => {
+    state.courier_day_entries = [entry(MON, { note: "ключи у Марка" })];
+    const before = live();
+    const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation", note: "отпросился" });
+    auditDeleteFails = true;
+    revalidated.length = 0;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await digest(undoCourierLeave({ employeeId: EMP, leaveIds: done.leaveIds, restore: done.restore }));
+    spy.mockRestore();
+    // Не «успех»: запись журнала потеряна, и человек должен об этом узнать.
+    expect(res).toBe("errLeaveUndoNotLogged");
+    // Но и не полусделанное: отпуска нет, назначение на месте, заметка отпуска убрана.
+    expect(state.leaves).toEqual([]);
+    expect(live()).toEqual(before);
+    expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
+  });
+
   it("restore на день вне отпуска или с плохими данными — отказ до удаления отпуска", async () => {
     const done = await setCourierLeave({ employeeId: EMP, dates: [MON], leaveType: "vacation" });
     writes.length = 0;
@@ -540,7 +615,7 @@ describe("undoCourierLeave", () => {
     expect(await undo([{ ...frei, date: THU }])).toBe("error");
     expect(await undo([{ ...frei, date: MON }, { ...frei, date: MON }])).toBe("error");
     expect(await undo([{ ...frei, date: MON, note: "n".repeat(501) }])).toBe("errNoteTooLong");
-    expect(await undo([{ ...frei, date: MON, kind: "other_place", label: "x".repeat(61) }])).toBe("errPlaceEmpty");
+    expect(await undo([{ ...frei, date: MON, kind: "other_place", label: "x".repeat(61) }])).toBe("errPlaceTooLong");
     expect(await undo([{ ...frei, date: MON, kind: "other_place", placeOrgId: FOREIGN_ORG, label: "Berlin" }])).toBe("errRecordGone");
     expect(await undo([{ ...frei, date: MON, kind: "tour_help", tourId: FOREIGN_TOUR, label: "0001" }])).toBe("tour_not_found");
     expect(writes).toEqual([]);

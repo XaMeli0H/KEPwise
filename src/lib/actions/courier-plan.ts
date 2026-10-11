@@ -88,11 +88,15 @@ function cleanNote(raw: unknown): string {
   return note;
 }
 
-/** Своё название места: пробелы по краям долой, подряд идущие — в один; 1–60 знаков. */
+/**
+ * Своё название места: пробелы по краям долой, подряд идущие — в один; 1–60 знаков.
+ * Пустое и слишком длинное — разные причины: «впиши название» человеку, у которого
+ * оно вписано, было бы неправдой.
+ */
 function cleanPlaceLabel(raw: unknown): string {
   const label = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
-  const n = chars(label);
-  if (n < 1 || n > MAX_LABEL) throw new ActionError("errPlaceEmpty");
+  if (!label) throw new ActionError("errPlaceEmpty");
+  if (chars(label) > MAX_LABEL) throw new ActionError("errPlaceTooLong");
   return label;
 }
 
@@ -170,7 +174,17 @@ async function resolveEntry(
     }
     if (typeof input.placeOrgId !== "string") throw new ActionError("error");
     // Локации фирмы, кроме своей (своя — это «своё депо»). Имя — из списка, не из запроса.
-    const place = (await firmLocations(session)).find((l) => l.id === input.placeOrgId);
+    // Список читается служебным ключом и при сбое бросает обычный Error (нет ключа,
+    // запрос упал): его текст прод-сборка стёрла бы до «Ошибка». Причину — в лог,
+    // человеку — код с объяснением.
+    let places: { id: string; name: string }[];
+    try {
+      places = await firmLocations(session);
+    } catch (e) {
+      console.error("[courier-plan] firm locations failed:", e);
+      throw new ActionError("errSaveFailed");
+    }
+    const place = places.find((l) => l.id === input.placeOrgId);
     if (!place) throw new ActionError("errRecordGone");
     const label = cutLabel(place.name.trim() || companyName(session));
     if (!label) throw new ActionError("errSaveFailed");
@@ -232,26 +246,34 @@ async function liveEntries(supabase: Db, orgId: string, employeeId: string, date
 
 /**
  * Удалить отпуска, поставленные из формы курьера: только своей локации, только
- * этого сотрудника, только Urlaub и unbezahlt. Возвращает удалённые id — ноль
- * строк без ошибки означает отказ политики, решает вызывающий.
+ * этого сотрудника, только Urlaub и unbezahlt и только те, что поставил сам
+ * вызывающий (`created_by` пишет `createLeaveRow` из сессии; у отпусков из
+ * импорта и сида автора нет — они сюда не попадают).
+ *
+ * `removed` — удалённые id: ноль строк без ошибки означает отказ политики, решает
+ * вызывающий. `unlogged` — удалённые, о которых журнал не принял событие: отпуск
+ * уже удалён, поэтому здесь не бросаем (иначе план остался бы полусделанным), но
+ * и не молчим — вызывающий обязан довести это до человека или до лога с id.
  */
 async function deleteCourierLeaves(
   supabase: Db,
   session: OrgSessionContext,
   employeeId: string,
   ids: string[],
-): Promise<string[]> {
+): Promise<{ removed: string[]; unlogged: string[] }> {
   const orgId = session.organization.id;
   const { data, error } = await supabase
     .from("leaves")
     .delete()
     .eq("organization_id", orgId)
     .eq("employee_id", employeeId)
+    .eq("created_by", session.userId)
     .in("id", ids)
     .in("leave_type", [...LEAVE_TYPES])
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   const removed = ((data ?? []) as { id: string }[]).map((r) => r.id);
+  const unlogged: string[] = [];
   for (const id of removed) {
     try {
       await recordAuditEvent({
@@ -263,11 +285,11 @@ async function deleteCourierLeaves(
         payload: { employee_id: employeeId, source: "courier_plan" },
       });
     } catch (e) {
-      // Отпуск уже удалён: из-за журнала бросать план в полусделанном виде нельзя.
-      console.error("[courier-plan] leave delete audit failed (leave removed):", e);
+      console.error(`[courier-plan] leave ${id} deleted, audit event not written:`, e);
+      unlogged.push(id);
     }
   }
-  return removed;
+  return { removed, unlogged };
 }
 
 /**
@@ -410,14 +432,20 @@ export async function setCourierLeave(input: {
     // иначе человек видит «не сохранилось», а повтор отвечает «на эти дни уже есть».
     if (leaveIds.length) {
       try {
-        await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
+        const { removed, unlogged } = await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
+        // Ноль или меньше строк без ошибки — отказ политики: отпуска остались в базе,
+        // а человеку уйдёт «не сохранилось». Их id — единственный след для разбора.
+        const left = leaveIds.filter((id) => !removed.includes(id));
+        if (left.length) console.error("[courier-plan] leave rollback left leaves in place:", left.join(", "));
+        if (unlogged.length) console.error("[courier-plan] leave rollback not in audit log:", unlogged.join(", "));
       } catch (rollbackError) {
-        console.error("[courier-plan] leave rollback failed:", rollbackError);
+        console.error("[courier-plan] leave rollback failed, leaves in place:", leaveIds.join(", "), rollbackError);
       }
-      // Откат мог не пройти — пусть оба экрана покажут, что в базе на самом деле.
-      revalidatePath("/tourenplanung");
-      revalidatePath("/scheduling");
     }
+    // Всегда, а не только после отката: отказ мог прийти от гонки (отпуск успели
+    // поставить в «Отпусках»), и оба экрана должны показать, что в базе на самом деле.
+    revalidatePath("/tourenplanung");
+    revalidatePath("/scheduling");
     throw e;
   }
 
@@ -429,9 +457,10 @@ export async function setCourierLeave(input: {
 /**
  * «Отменить» в плашке после отпуска из формы: удалить отпуск и вернуть снятое
  * назначение с заметкой. Запросу не верим ни в чём, кроме идентификаторов:
- *   • отпуска перечитываются — своя локация, этот сотрудник, Urlaub или
- *     unbezahlt, в сумме не больше недели (длиннее форма курьера не ставит,
- *     а трёхнедельный отпуск из «Отпусков» этим путём удалять нельзя);
+ *   • отпуска перечитываются — своя локация, этот сотрудник, поставлены самим
+ *     вызывающим, Urlaub или unbezahlt, в сумме не больше недели (длиннее форма
+ *     курьера не ставит, а трёхнедельный отпуск из «Отпусков» или отпуск,
+ *     поставленный коллегой, этим путём удалять нельзя);
  *   • возвращаемые записи — только на дни этих отпусков и через ту же проверку,
  *     что у `setCourierDays`: подписи считает сервер;
  *   • всё это — ДО удаления: плохой запрос не оставляет полусделанного.
@@ -461,11 +490,13 @@ export async function undoCourierLeave(input: {
     .select("id, leave_type, starts_on, ends_on")
     .eq("organization_id", orgId)
     .eq("employee_id", employeeId)
+    // «Отменить» — это «верни моё только что сделанное», а не второй способ удалять отпуска.
+    .eq("created_by", session.userId)
     .in("id", leaveIds)
     .limit(leaveIds.length);
   if (readError) throw new ActionError(explainDbError(readError));
   const leaves = (found ?? []) as { id: string; leave_type: string; starts_on: string; ends_on: string }[];
-  // Отпуск уже убрали в «Отпусках» или он не этого человека — показать актуальное.
+  // Отпуск уже убрали в «Отпусках», он не этого человека или поставлен не тобой — показать актуальное.
   if (leaves.length !== leaveIds.length) throw new ActionError("errRecordGone");
   const leaveDays: string[] = [];
   for (const leave of leaves) {
@@ -490,7 +521,7 @@ export async function undoCourierLeave(input: {
     restore.push({ date: r.date as string, entry });
   }
 
-  const removed = await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
+  const { removed, unlogged } = await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
   // Ноль строк без ошибки — отказ политики: отпуск на месте, план не трогаем.
   if (!removed.length) throw new ActionError("errNoRightsHere");
   // Сразу после удаления: если возврат назначения ниже сорвётся, экраны всё равно
@@ -514,4 +545,8 @@ export async function undoCourierLeave(input: {
   for (const { entry, dates } of groups.values()) {
     await writeDays(supabase, orgId, employeeId, dates.sort(), entry);
   }
+  // Журнал не принял событие об удалении. Назначение уже возвращено — бросать его
+  // посреди было нельзя, — но и «успех» здесь был бы потерей записи без следа для
+  // человека: говорим прямо, что отпуск отменён, а в журнале этого нет.
+  if (unlogged.length) throw new ActionError("errLeaveUndoNotLogged");
 }
