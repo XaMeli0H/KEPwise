@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T15:46:57.583Z",
+  "generatedAt": "2026-10-11T19:23:03.826Z",
   "routes": [
     {
       "route": "/cards",
@@ -4530,9 +4530,7 @@
     {
       "name": "setCourierDays",
       "file": "courier-plan.ts",
-      "tables": [
-        "employees"
-      ],
+      "tables": [],
       "ops": [],
       "guard": "requirePlanEdit",
       "helper": false
