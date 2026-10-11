@@ -57,35 +57,48 @@ export function monthClosedNow(view: Pick<ActionMonthView, "input">): boolean {
 }
 
 /**
- * Почему в месяце нельзя менять пометки («вне аудита», «расхождение принято» и их отмены) —
- * или null. Закрытый месяц пометок не меняет (решение контролёра 11.10): снятая в нём пометка
- * тихо вернула бы хвосты, а причину «открыт снова» в журнал на 10 лет пришлось бы выдумывать.
- * Сначала человек открывает месяц сам — с причиной (`reopenMonth`), потом правит пометки.
- * «Закрыт» — по журналу (последнее из closed/reopened), а не по статусу: месяц, закрытый с
- * хвостами и без события, тоже сначала открывают.
+ * Что делать с месяцем перед правкой: `ok` — править; `open_first` — отказ «сначала открой»;
+ * `sync_reopen` — сначала дописать в журнал системное «открыт снова», потом править.
+ *
+ * Решает ВЫЧИСЛЕННЫЙ статус, а не один журнал:
+ *   • закрыт и хвостов нет (статус `closed`) — закрытый месяц не правят (решение контролёра
+ *     11.10): сначала человек открывает его сам, с причиной (`reopenMonth`);
+ *   • в журнале последнее — `closed`, но хвосты есть (статус `reopened`, § 3.4, строка 3:
+ *     запись «открыт снова» после пересчёта не удалась) — экран показывает месяц открытым, и
+ *     отказ был бы тупиком. Журнал сначала делают правдивым: событие с причиной из того, что
+ *     блокирует месяц УЖЕ СЕЙЧАС, до действия человека, — и только потом действие;
+ *   • закрывали и открыли событием либо не закрывали вовсе — править.
  */
-export function markRefusal(view: Pick<ActionMonthView, "status" | "input">): "fuelMonthNotClosable" | "fuelMonthOpenFirst" | null {
-  if (!monthWorkable(view.status)) return "fuelMonthNotClosable";
-  if (monthClosedNow(view)) return "fuelMonthOpenFirst";
-  return null;
+export function monthGate(view: Pick<ActionMonthView, "status" | "input">): "ok" | "open_first" | "sync_reopen" {
+  if (!monthClosedNow(view)) return "ok";
+  return view.status === "reopened" ? "sync_reopen" : "open_first";
 }
 
 /**
- * Почему в шаге 3 месяца нельзя внести пробег этой машине — или null. Действие пишет в журнал
- * пробега служебным ключом, поэтому круг машин узкий: только машины ЭТОГО месяца (с
- * привязанными заправками в нём — список загрузчика, тот же, что у «вне аудита»). Иначе
- * человек с правом на топливо двигал бы пробег и график ТО любой машины компании. Идущий
- * месяц годится (показание пригодится его концу), месяц до начала аудита — нет; в закрытом —
- * сначала открыть.
+ * Пометки («вне аудита», «расхождение принято» и их отмены): в идущем месяце и до начала
+ * аудита их нет вовсе (`not_closable`), дальше — как `monthGate`.
  */
-export function odometerRefusal(
+export function markGate(view: Pick<ActionMonthView, "status" | "input">): "ok" | "open_first" | "sync_reopen" | "not_closable" {
+  return monthWorkable(view.status) ? monthGate(view) : "not_closable";
+}
+
+/**
+ * Пробег шага 3 этой машине. Действие пишет в журнал пробега служебным ключом, поэтому круг
+ * машин узкий: только машины ЭТОГО месяца (с привязанными заправками в нём — список
+ * загрузчика, тот же, что у «вне аудита»). Иначе человек с правом на топливо двигал бы пробег
+ * и график ТО любой машины компании. Идущий месяц годится (показание пригодится его концу),
+ * месяц до начала аудита — нет (`not_closable`); закрытый — как `monthGate`. Закрытый месяц
+ * не выдаёт, есть ли в нём машина: «сначала открой» важнее, чем `not_found`.
+ */
+export function odometerGate(
   view: Pick<ActionMonthView, "status" | "input">,
   vehicleId: string,
-): "fuelMonthNotClosable" | "fuelMonthOpenFirst" | "notFound" | null {
-  if (view.status === "before_start") return "fuelMonthNotClosable";
-  if (monthClosedNow(view)) return "fuelMonthOpenFirst";
-  if (!view.input.vehicles.some((v) => v.id === vehicleId)) return "notFound";
-  return null;
+): "ok" | "open_first" | "sync_reopen" | "not_closable" | "not_found" {
+  if (view.status === "before_start") return "not_closable";
+  const gate = monthGate(view);
+  if (gate === "open_first") return gate;
+  if (!view.input.vehicles.some((v) => v.id === vehicleId)) return "not_found";
+  return gate;
 }
 
 /**

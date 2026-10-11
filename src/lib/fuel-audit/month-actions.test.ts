@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  markRefusal, monthClosedNow, monthDate, monthHalfKeys, monthWorkable, odometerRecomputeRange, odometerRefusal,
+  markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
 } from "./month-actions";
@@ -98,44 +98,60 @@ describe("можно ли закрыть месяц", () => {
 });
 
 describe("пометки и пробег: закрытый месяц сначала открывают", () => {
+  // В журнале последнее — closed, но хвосты есть: запись «открыт снова» после пересчёта не удалась.
   const tails = () => view({ events: [ev("closed")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
 
-  it("в рабочем месяце пометки меняются", () => {
-    expect(markRefusal(view())).toBeNull();
-    expect(markRefusal(view({ halves: [half(1), half(2, { hasInvoice: false, matches: false, netDiff: null })] }))).toBeNull();
-    // Открыт снова событием — уже не закрыт.
-    expect(markRefusal(view({ events: [ev("closed"), ev("reopened")] }))).toBeNull();
+  it("не закрывали — править", () => {
+    expect(markGate(view())).toBe("ok");
+    expect(markGate(view({ halves: [half(1), half(2, { hasInvoice: false, matches: false, netDiff: null })] }))).toBe("ok");
+    expect(monthGate(view())).toBe("ok");
   });
 
-  it("в закрытом — отказ «сначала открой», и с хвостами без события тоже", () => {
-    expect(markRefusal(view({ events: [ev("closed")] }))).toBe("fuelMonthOpenFirst");
-    expect(tails().status).toBe("reopened");
-    expect(markRefusal(tails())).toBe("fuelMonthOpenFirst");
+  it("закрыт и хвостов нет — «сначала открой»", () => {
+    const closed = view({ events: [ev("closed")] });
+    expect(closed.status).toBe("closed");
+    expect(markGate(closed)).toBe("open_first");
     // Закрыли заново после «открыт снова».
-    expect(markRefusal(view({ events: [ev("closed"), ev("reopened"), ev("closed")] }))).toBe("fuelMonthOpenFirst");
+    expect(markGate(view({ events: [ev("closed"), ev("reopened"), ev("closed")] }))).toBe("open_first");
+  });
+
+  it("закрыт по журналу, но есть хвосты — не тупик: сначала дописать «открыт снова»", () => {
+    expect(tails().status).toBe("reopened");
+    expect(tails().summary.left).toBeGreaterThan(0);
+    expect(markGate(tails())).toBe("sync_reopen");
+    expect(monthGate(tails())).toBe("sync_reopen");
+  });
+
+  it("закрыли и открыли событием — править, с хвостами и без", () => {
+    expect(markGate(view({ events: [ev("closed"), ev("reopened")] }))).toBe("ok");
+    expect(markGate(view({ events: [ev("closed"), ev("reopened")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] }))).toBe("ok");
   });
 
   it("идущий месяц и месяц до начала аудита пометок не имеют", () => {
-    expect(markRefusal(view({ today: "2026-09-30" }))).toBe("fuelMonthNotClosable");
-    expect(markRefusal(view({ auditStart: "2026-10" }))).toBe("fuelMonthNotClosable");
+    expect(markGate(view({ today: "2026-09-30" }))).toBe("not_closable");
+    expect(markGate(view({ auditStart: "2026-10" }))).toBe("not_closable");
     // До начала аудита важнее, чем «закрыт»: начало сдвинули вперёд после закрытия.
-    expect(markRefusal(view({ auditStart: "2026-10", events: [ev("closed")] }))).toBe("fuelMonthNotClosable");
+    expect(markGate(view({ auditStart: "2026-10", events: [ev("closed")] }))).toBe("not_closable");
   });
 
   it("пробег вносят только машине этого месяца", () => {
-    expect(odometerRefusal(view(), "v1")).toBeNull();
-    expect(odometerRefusal(view(), "чужая")).toBe("notFound");
-    expect(odometerRefusal(view({ vehicles: [] }), "v1")).toBe("notFound");
+    expect(odometerGate(view(), "v1")).toBe("ok");
+    expect(odometerGate(view(), "чужая")).toBe("not_found");
+    expect(odometerGate(view({ vehicles: [] }), "v1")).toBe("not_found");
   });
 
-  it("пробег: идущий месяц годится, до начала аудита и закрытый — нет", () => {
-    expect(odometerRefusal(view({ today: "2026-09-30" }), "v1")).toBeNull();
-    expect(odometerRefusal(view({ auditStart: "2026-10" }), "v1")).toBe("fuelMonthNotClosable");
-    expect(odometerRefusal(view({ events: [ev("closed")] }), "v1")).toBe("fuelMonthOpenFirst");
-    expect(odometerRefusal(tails(), "v1")).toBe("fuelMonthOpenFirst");
-    expect(odometerRefusal(view({ events: [ev("closed"), ev("reopened")] }), "v1")).toBeNull();
+  it("пробег: идущий месяц годится, до начала аудита и закрытый без хвостов — нет", () => {
+    expect(odometerGate(view({ today: "2026-09-30" }), "v1")).toBe("ok");
+    expect(odometerGate(view({ auditStart: "2026-10" }), "v1")).toBe("not_closable");
+    expect(odometerGate(view({ events: [ev("closed")] }), "v1")).toBe("open_first");
+    expect(odometerGate(view({ events: [ev("closed"), ev("reopened")] }), "v1")).toBe("ok");
     // Закрытый месяц не выдаёт, есть ли в нём машина: сначала «открой».
-    expect(odometerRefusal(view({ events: [ev("closed")] }), "чужая")).toBe("fuelMonthOpenFirst");
+    expect(odometerGate(view({ events: [ev("closed")] }), "чужая")).toBe("open_first");
+  });
+
+  it("пробег в месяце «закрыт с хвостами»: своей машине — после записи «открыт снова», чужой — отказ без записи", () => {
+    expect(odometerGate(tails(), "v1")).toBe("sync_reopen");
+    expect(odometerGate(tails(), "чужая")).toBe("not_found");
   });
 });
 

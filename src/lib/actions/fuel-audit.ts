@@ -149,10 +149,18 @@ export async function setFindingStatus(
     return { ok: false, error: "error" };
   }
   // Ноль строк без ошибки: статус успели сменить, находки уже нет — или отказ RLS (право
-  // отозвали). Во всех трёх случаях ответ один — «обнови страницу»; журнал не пишется.
+  // отозвали). Журнал в любом из трёх случаев не пишется.
   if (!data?.length) {
+    // Перечитываем, чтобы не соврать о причине: находки нет (или её скрыл RLS) — «не
+    // найдена»; она есть, но уже с другим статусом — «изменили, обнови страницу».
+    const { data: now, error: nowErr } = await supabase.from("fuel_audit_findings")
+      .select("id, status").eq("id", id).eq("organization_id", orgId).maybeSingle();
+    if (nowErr) console.error("[fuel-audit] finding re-read:", nowErr.message);
     revalidatePath("/fuel", "layout");
-    return { ok: false, error: "findingChangedMeanwhile" };
+    if (now && now.status !== before.status) return { ok: false, error: "findingChangedMeanwhile" };
+    // Статус прежний, а запись не прошла: отказ политики update (право отозвали) — как и
+    // раньше, «не найдена».
+    return { ok: false, error: "notFound" };
   }
 
   try {

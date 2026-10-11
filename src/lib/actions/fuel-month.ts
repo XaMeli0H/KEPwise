@@ -16,8 +16,14 @@
 //     (см. `addMonthOdometer`); граница там — машины месяца и локации компании по голове.
 //
 // ЗАКРЫТЫЙ МЕСЯЦ НЕ ПРАВЯТ. Пометки («вне аудита», «расхождение принято» и их отмены) и
-// пробег шага 3 в закрытом месяце отвечают `fuelMonthOpenFirst`: сначала человек открывает
-// месяц сам, с причиной (`reopenMonth`). Системного «открыт снова» эти действия не пишут.
+// пробег шага 3 в месяце, который закрыт и без хвостов, отвечают `fuelMonthOpenFirst`:
+// сначала человек открывает месяц сам, с причиной (`reopenMonth`).
+//
+// «ЗАКРЫТ ПО ЖУРНАЛУ, НО С ХВОСТАМИ» — НЕ ТУПИК. Если запись «открыт снова» после пересчёта
+// не удалась, экран всё равно показывает месяц открытым (§ 3.4). Тогда действие сначала
+// дописывает в журнал системное `reopened` (`openStaleClosed` → `reopenClosedMonths`: причина —
+// то, что блокирует месяц уже сейчас, ДО действия человека) и только потом делает своё. Запись
+// не удалась — действие не выполняется. Причин от действий человека система не выдумывает.
 //
 // ОТКАЗ — КОДОМ В ОТВЕТЕ. Все семь действий возвращают `{ ok: false, error }`; исключение
 // (`ActionError`) кидает только гард.
@@ -42,9 +48,10 @@ import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
 import { halvesBetween, recomputeFindings } from "@/lib/fuel-audit/findings-server";
 import { activeMarks } from "@/lib/fuel-audit/month";
 import {
-  EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markRefusal, monthHalfKeys,
-  odometerRecomputeRange, odometerRefusal, parseMonthKey, sameAcceptance,
+  EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
+  odometerGate, odometerRecomputeRange, parseMonthKey, sameAcceptance,
 } from "@/lib/fuel-audit/month-actions";
+import { reopenClosedMonths } from "@/lib/fuel-audit/month-reopen-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
 import { loadMonthViews, type MonthView } from "@/lib/fuel-audit/month-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
@@ -77,6 +84,39 @@ async function done(session: OrgSessionContext, name: string): Promise<Result> {
   await trackAction(session, name, "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
+}
+
+/**
+ * Месяц закрыт по журналу, но с хвостами (`sync_reopen`): дописать системное «открыт снова».
+ * Причину выводит проверка пересчёта из того, что блокирует месяц сейчас (§ 3.7); событие
+ * пишет функция базы под блокировкой месяца — параллельный вызов второго не добавит (тогда
+ * ответ 0, и это тоже успех: журнал уже правдив). false — запись не удалась.
+ * ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА и только по решению `monthGate`.
+ */
+async function openStaleClosed(session: OrgSessionContext, month: string): Promise<boolean> {
+  try {
+    await reopenClosedMonths(fuelOrgId(session), session.organization.timezone, monthHalfKeys(month), null);
+    return true;
+  } catch (e) {
+    console.error("[fuel-month] stale closed month: reopen write failed:", month, e);
+    return false;
+  }
+}
+
+/**
+ * Общий вход пометок и пробега: код отказа — или null, когда править можно (в том числе после
+ * успешной записи «открыт снова» у месяца, закрытого с хвостами).
+ */
+async function passGate(
+  session: OrgSessionContext,
+  month: string,
+  gate: "ok" | "open_first" | "sync_reopen" | "not_closable" | "not_found",
+): Promise<string | null> {
+  if (gate === "ok") return null;
+  if (gate === "not_closable") return "fuelMonthNotClosable";
+  if (gate === "open_first") return "fuelMonthOpenFirst";
+  if (gate === "not_found") return "notFound";
+  return (await openStaleClosed(session, month)) ? null : "error";
 }
 
 /** «Уже так»: события нет, но кеш раздела сбрасываем — отставшая вкладка увидит, как есть. */
@@ -130,6 +170,10 @@ export async function closeMonth(month: string): Promise<Result> {
   const refusal = closeRefusal(view);
   if (refusal === "already") return unchanged();
   if (refusal) {
+    // Не закрыт заново — но если по журналу он всё ещё «закрыт», а хвосты есть, журнал
+    // дописываем здесь же: месяц тронули, и «открыт снова» в нём должно стоять событием.
+    // Сбой записи отказ не меняет (он в логе): месяц и так показывается открытым (§ 3.4).
+    if (monthGate(view) === "sync_reopen") await openStaleClosed(session, month);
     await trackAction(session, "closeFuelMonth", errorResult(refusal));
     // Пересчёт мог изменить находки — экран должен показать месяц таким, каким его не закрыли.
     revalidatePath("/fuel", "layout");
@@ -216,7 +260,7 @@ export async function excludeVehicles(month: string, vehicleIds: string[], reaso
 
   const view = await loadView(orgId, session.organization.timezone, month);
   if (!view) return { ok: false, error: "error" };
-  const refusal = markRefusal(view);
+  const refusal = await passGate(session, month, markGate(view));
   if (refusal) return { ok: false, error: refusal };
 
   const ids = [...new Set(vehicleIds)];
@@ -246,7 +290,7 @@ export async function includeVehicle(month: string, vehicleId: string): Promise<
 
   const view = await loadView(orgId, session.organization.timezone, month);
   if (!view) return { ok: false, error: "error" };
-  const refusal = markRefusal(view);
+  const refusal = await passGate(session, month, markGate(view));
   if (refusal) return { ok: false, error: refusal };
   const mark = activeMarks(view.input.events).excludedVehicles.get(vehicleId);
   if (!mark) return unchanged();
@@ -275,7 +319,7 @@ export async function acceptHalf(month: string, half: 1 | 2, reason: string): Pr
 
   const view = await loadView(orgId, session.organization.timezone, month);
   if (!view) return { ok: false, error: "error" };
-  const refusal = markRefusal(view);
+  const refusal = await passGate(session, month, markGate(view));
   if (refusal) return { ok: false, error: refusal };
   const snapshot = halfSnapshot(view, half);
   // Половина сходится или фирма счета не сверяет: принимать нечего.
@@ -296,7 +340,7 @@ export async function unacceptHalf(month: string, half: 1 | 2): Promise<Result> 
 
   const view = await loadView(orgId, session.organization.timezone, month);
   if (!view) return { ok: false, error: "error" };
-  const refusal = markRefusal(view);
+  const refusal = await passGate(session, month, markGate(view));
   if (refusal) return { ok: false, error: refusal };
   if (!activeMarks(view.input.events).acceptedHalves.has(half)) return unchanged();
 
@@ -317,7 +361,7 @@ export async function unacceptHalf(month: string, half: 1 | 2): Promise<Result> 
  * ПОЭТОМУ КРУГ МАШИН — УЗКИЙ, И ЗАДАЁТ ЕГО СЕРВЕР. Право на топливо — не право на автопарк:
  * пробег двигает и график ТО. Принимается только машина ЭТОГО месяца — с привязанными
  * заправками в нём, по списку загрузчика (тот же, что у «вне аудита»); месяц — не раньше
- * начала аудита и не закрытый сейчас (`odometerRefusal`). Затем вторая граница: машина лежит в
+ * начала аудита и не закрытый без хвостов (`odometerGate`). Затем вторая граница: машина лежит в
  * одной из локаций компании вызывающего (список — из `organizations` по голове из сессии, не
  * из ввода). Точка ложится в организацию машины, автор — вызывающий; событие — в `audit_log`
  * локации, где человек действует.
@@ -335,7 +379,7 @@ export async function addMonthOdometer(month: string, vehicleId: string, odomete
 
   const view = await loadView(orgId, tz, month);
   if (!view) return { ok: false, error: "error" };
-  const refusal = odometerRefusal(view, vehicleId);
+  const refusal = await passGate(session, month, odometerGate(view, vehicleId));
   if (refusal) return { ok: false, error: refusal };
 
   let companyIds: string[];

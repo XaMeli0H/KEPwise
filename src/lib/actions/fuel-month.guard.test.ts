@@ -33,7 +33,8 @@ const USE_SERVER = /^"use server";/m;
 /** Всё, что ходит в базу или пишет: до гарда ничего из этого стоять не должно. */
 const DB_CALLS = [
   "createClient(", "createAdminClient(", "loadMonthViews(", "loadView(", "writeMonthEvents(", "isMonthClosedNow(",
-  "recomputeFindings(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", ".from(", ".rpc(",
+  "recomputeFindings(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", "passGate(",
+  "openStaleClosed(", "reopenClosedMonths(", ".from(", ".rpc(",
 ];
 const dict = read("src/lib/i18n/action-errors.ts");
 
@@ -151,21 +152,37 @@ describe("fuel-month: гарды", () => {
     expect(src).not.toMatch(/new ActionError|import \{ ActionError \}/);
   });
 
-  it("пометки закрытого месяца не меняются: сначала «Открыть снова», системного reopened нет", () => {
+  it("пометки закрытого месяца не меняются: решает вычисленный статус, отказ — до записи", () => {
     for (const fn of ["excludeVehicles", "includeVehicle", "acceptHalf", "unacceptHalf"]) {
       const b = body(src, fn);
-      const rule = b.indexOf("const refusal = markRefusal(view);");
+      const rule = b.indexOf("const refusal = await passGate(session, month, markGate(view));");
       expect(rule, fn).toBeGreaterThan(0);
       expect(b.indexOf("if (refusal) return { ok: false, error: refusal };"), fn).toBeGreaterThan(rule);
       expect(b.indexOf("writeMonthEvents("), fn).toBeGreaterThan(rule);
     }
     const rules = read("src/lib/fuel-audit/month-actions.ts");
-    expect(body(rules, "markRefusal", "export function ")).toContain('if (monthClosedNow(view)) return "fuelMonthOpenFirst";');
-    // Действия человека системное «открыт снова» не пишут — ни сами, ни проверкой пересчёта.
-    expect(src).not.toContain("reopenClosedMonths");
-    expect(src).not.toContain("reopenIfClosed");
-    expect(src).not.toContain("month-reopen-server");
+    const gate = body(rules, "monthGate", "export function ");
+    expect(gate).toContain('if (!monthClosedNow(view)) return "ok";');
+    expect(gate).toContain('return view.status === "reopened" ? "sync_reopen" : "open_first";');
+    const pass = body(src, "passGate", "async function ");
+    expect(pass).toContain('if (gate === "open_first") return "fuelMonthOpenFirst";');
+  });
+
+  it("закрыт по журналу, но с хвостами: сначала системное «открыт снова», сбой записи — действие не идёт", () => {
+    const pass = body(src, "passGate", "async function ");
+    expect(pass).toContain('return (await openStaleClosed(session, month)) ? null : "error";');
+    const open = body(src, "openStaleClosed", "async function ");
+    // Причину выводит проверка пересчёта из того, что блокирует; подсказки-причины от действия нет.
+    expect(open).toContain("await reopenClosedMonths(fuelOrgId(session), session.organization.timezone, monthHalfKeys(month), null);");
+    expect(open).toContain("return false;");
+    // Системное событие зовётся только отсюда — и только по решению ворот.
+    expect(src.match(/reopenClosedMonths\(/g)?.length).toBe(1);
+    expect(src.match(/openStaleClosed\(session, month\)/g)?.length).toBe(2);
     expect(src).not.toContain("fuel_month_reopen");
+    // closeMonth: не закрыл заново — журнал такого месяца всё равно становится правдивым.
+    const close = body(src, "closeMonth");
+    expect(close).toContain('if (monthGate(view) === "sync_reopen") await openStaleClosed(session, month);');
+    expect(close.indexOf("openStaleClosed(")).toBeGreaterThan(close.indexOf("await recomputeFindings("));
   });
 
   it("«уже так» отвечает ok без события, но сбрасывает кеш раздела", () => {
@@ -192,7 +209,7 @@ describe("fuel-month: гарды", () => {
     const b = body(src, "addMonthOdometer");
     expect(b).toMatch(/^export async function addMonthOdometer\(month: string, vehicleId: string, odometer: number\)/);
     const view = b.indexOf("await loadView(orgId, tz, month)");
-    const rule = b.indexOf("const refusal = odometerRefusal(view, vehicleId);");
+    const rule = b.indexOf("const refusal = await passGate(session, month, odometerGate(view, vehicleId));");
     const stop = b.indexOf("if (refusal) return { ok: false, error: refusal };");
     expect(view).toBeGreaterThan(0);
     expect(rule).toBeGreaterThan(view);
@@ -202,9 +219,10 @@ describe("fuel-month: гарды", () => {
       expect(b.indexOf(call), call).toBeGreaterThan(stop);
     }
     const rules = read("src/lib/fuel-audit/month-actions.ts");
-    const fn = body(rules, "odometerRefusal", "export function ");
+    const fn = body(rules, "odometerGate", "export function ");
     expect(fn).toContain("view.input.vehicles.some((v) => v.id === vehicleId)");
-    expect(fn).toContain('"fuelMonthOpenFirst"');
+    // Чужая машина отсеивается ДО записи «открыт снова»: not_found стоит раньше sync_reopen.
+    expect(fn.indexOf('return "not_found"')).toBeLessThan(fn.lastIndexOf("return gate;"));
   });
 
   it("addMonthOdometer: машина — компании вызывающего, точка — в организацию машины, след — в audit_log", () => {
@@ -280,7 +298,11 @@ describe("fuel-audit: три решения у находки", () => {
     expect(cas).toBeGreaterThan(update);
     const zero = b.indexOf("if (!data?.length) {");
     expect(zero).toBeGreaterThan(cas);
-    expect(b.slice(zero, zero + 200)).toContain('return { ok: false, error: "findingChangedMeanwhile" };');
+    // Причина нуля строк различается перечитыванием: другой статус — «изменили», иначе «не найдена».
+    const after = b.slice(zero, b.indexOf("recordAuditEvent(", zero));
+    expect(after).toMatch(/\.select\("id, status"\)\.eq\("id", id\)\.eq\("organization_id", orgId\)\.maybeSingle\(\)/);
+    expect(after).toContain('if (now && now.status !== before.status) return { ok: false, error: "findingChangedMeanwhile" };');
+    expect(after).toContain('return { ok: false, error: "notFound" };');
     // Отказ стоит раньше обоих журналов — audit_log и журнала месяца.
     expect(b.indexOf("recordAuditEvent(")).toBeGreaterThan(zero);
     expect(b.indexOf("reopenAfterVerdictReturn(")).toBeGreaterThan(zero);
