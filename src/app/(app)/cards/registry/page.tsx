@@ -42,7 +42,7 @@ export default async function CardsRegistryPage({
   // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
   const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
 
-  const { cards, months, month } = await getCards(session.organization.id, today, requested);
+  const { cards, months, month } = await getCards(session.organization.id, today, requested, session.organization.timezone ?? undefined);
   const attention = cards.filter((c) => needsAttention(c.health)).length;
   // Счётчик в шапке — без архивных: «Все» их не показывает, и число расходилось со списком.
   const liveCount = cards.filter((c) => c.status !== "archived").length;

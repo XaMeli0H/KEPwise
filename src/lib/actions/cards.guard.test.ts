@@ -90,7 +90,8 @@ describe("M4, M6, M7: реестр и карточка", () => {
   it("реестр не читает все заправки фирмы ради списка месяцев", () => {
     const getCards = query.slice(query.indexOf("export async function getCards("), query.indexOf("/** Заправка самой карты"));
     expect(getCards).not.toContain("getFuelMonthsByVehicle(");
-    expect(getCards).toContain("getFuelMonthForVehicles(");
+    expect(getCards).not.toContain("getFuelMonthForVehicles(");
+    expect(getCards).toContain("monthlyFuelByVehicle(");
   });
   it("0 в норме или лимите — «без лимита», а не немое «Ошибка»", () => {
     expect(actions).toContain("cardNumbers(input)");

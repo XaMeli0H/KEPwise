@@ -50,6 +50,15 @@ export function overspendPct(actual: number | null, norm: number | null): number
   return Math.round(((actual - norm) / norm) * 100);
 }
 
+/**
+ * Перерасход: факт строго больше нормы с допуском. Сравнение в целых «процентных долях»
+ * (факт × 100 против нормы × (100 + допуск)), чтобы граница не плыла на двоичной дроби.
+ */
+export function overNorm(per100: number | null, norm: number | null, tolerancePercent: number): boolean {
+  if (per100 == null || norm == null || norm <= 0) return false;
+  return per100 * 100 > norm * (100 + tolerancePercent);
+}
+
 /** Доля выбранного месячного лимита в процентах; null — лимит не задан. */
 export function limitProgress(spent: number, limit: number | null): number | null {
   if (limit == null || limit <= 0) return null;
@@ -120,7 +129,7 @@ export function cardConsumptionVerdict(
   const norm = fromCard ?? fromVehicle;
   const source: CardNormSource | null = fromCard != null ? "card" : fromVehicle != null ? "vehicle" : null;
   const pct = overspendPct(actual, norm);
-  const over = actual != null && norm != null && actual > norm * (1 + tolerancePct / 100);
+  const over = overNorm(actual, norm, tolerancePct);
   return { norm, source, pct, over };
 }
 

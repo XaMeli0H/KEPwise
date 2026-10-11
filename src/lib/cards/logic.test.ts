@@ -6,6 +6,7 @@ import {
   needsAttention,
   limitProgress,
   limitTone,
+  overNorm,
   overspendPct,
 } from "./logic";
 
@@ -160,5 +161,16 @@ describe("ночной аудит 27.09 — топливные карты", () =
   it("M5: переключатель месяцев — сплошной ряд, новые первыми", () => {
     expect(monthRange("2025-11", "2026-02")).toEqual(["2026-02", "2026-01", "2025-12", "2025-11"]);
     expect(monthRange("2026-09", "2026-09")).toEqual(["2026-09"]);
+  });
+});
+
+describe("overNorm", () => {
+  it("строго выше нормы с допуском — перерасход", () => {
+    expect(overNorm(11.6, 10, 15)).toBe(true);
+    expect(overNorm(11.5, 10, 15)).toBe(false);
+  });
+  it("нет факта или нормы — не перерасход", () => {
+    expect(overNorm(null, 10, 15)).toBe(false);
+    expect(overNorm(12, null, 15)).toBe(false);
   });
 });
