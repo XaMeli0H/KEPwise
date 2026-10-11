@@ -4,12 +4,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
-import {
-  computeRows,
-  monthEndPoints,
-  EMPTY_MONTH_END,
-  type OdometerPointRow,
-} from "@/lib/fuel/query";
 import { DEFAULT_TIMEZONE, dateIn, todayIn } from "@/lib/i18n/datetime";
 import { isElectric } from "@/lib/fuel/units";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
@@ -17,7 +11,15 @@ import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
 import { monthRange, type MonthStatusKind } from "@/lib/fuel-audit/month";
 import { auditStartMonth, loadMonthViews } from "@/lib/fuel-audit/month-server";
-import { mainProductOf } from "@/lib/fuel-audit/monthly-fuel";
+import {
+  legacyMonthsFromEntries,
+  mainProductOf,
+  monthlyFuelByVehicle,
+  type MonthlyFuel,
+} from "@/lib/fuel-audit/monthly-fuel";
+import { addDays } from "@/lib/fuel-audit/period";
+import { chunk } from "@/lib/fuel-audit/recompute-diff";
+import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
@@ -28,7 +30,7 @@ import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import type { ModuleAccess } from "@/types/database";
+import type { FuelProduct, ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery, redactSqlLiterals } from "./sql-guard";
@@ -191,6 +193,137 @@ export interface ReadToolContext {
 
 /** Ответ длиннее этого модели не нужен — она всё равно не сможет им распорядиться. */
 const MAX_RESULT_BYTES = 50_000;
+
+/** Пояснение человека к «открыт снова» уходит модели — не длиннее этого. */
+const REOPEN_NOTE_MAX = 200;
+/** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
+const IDS_PER_QUERY = 100;
+/**
+ * Запас перед окном месяцев для заправок и точек пробега: интервал между показаниями бывает
+ * длиннее месяца, и без запаса первый месяц окна остался бы без километров (то же число,
+ * что в реестре карт — src/lib/cards/query.ts).
+ */
+const FUEL_MARGIN_DAYS = 62;
+
+type SessionDb = Awaited<ReturnType<typeof createClient>>;
+type VehicleFuelType = "diesel" | "petrol" | "electric" | null;
+
+/**
+ * Топливо машин по месяцам — ТЕМ ЖЕ расчётом, что досье машины и реестр карт
+ * (`monthlyFuelByVehicle`): заправки из выписок, километры по интервалам журнала пробега,
+ * старый месячный учёт — только за месяцы без заправок основного топлива. Второго расчёта
+ * расхода у ассистента нет намеренно: число, отличное от экрана, хуже отсутствия ответа.
+ *
+ * Читает сессией человека (RLS): заправки — под головой компании (230) и только по
+ * переданным машинам; журнал и старый учёт — в локации `orgId`. `sinceMonth` («YYYY-MM») —
+ * первый месяц, который нужен вызывающему; null — вся история машин.
+ * Ошибка любого чтения — ошибка, а не «топлива нет»: нули выглядели бы как экономная машина.
+ */
+async function monthlyFuelFor(
+  supabase: SessionDb,
+  orgId: string,
+  vehicles: readonly { id: string; fuel_type: VehicleFuelType }[],
+  tz: string,
+  sinceMonth: string | null,
+): Promise<{ ok: true; byVehicle: Map<string, MonthlyFuel[]> } | { ok: false; error: string }> {
+  const byVehicle = new Map<string, MonthlyFuel[]>();
+  if (vehicles.length === 0) return { ok: true, byVehicle };
+  const head = await fuelHeadOf(orgId);
+  // Нижние границы чтения; «вся история» — граница заведомо раньше любых данных (так запрос
+  // остаётся одной цепочкой с `.range()`, которую видит сторож unbounded-select).
+  const marginDay = sinceMonth ? addDays(`${sinceMonth}-01`, -FUEL_MARGIN_DAYS) : "1900-01-01";
+  const marginUtc = sinceMonth ? localToUtcIso(`${marginDay}T00:00`, tz) : "1900-01-01T00:00:00Z";
+  // Старому учёту километры даёт показание предыдущего месяца — берём месяц с запасом.
+  const legacySince = sinceMonth ? `${shiftMonth(sinceMonth, -1)}-01` : "1900-01-01";
+
+  type Tx = {
+    vehicle_id: string | null; occurred_local: string; occurred_at: string;
+    liters: number | string; product: FuelProduct; net_amount: number | string | null;
+  };
+  type Point = { vehicle_id: string; odometer: number | string; recorded_at: string; source: string };
+  type Entry = { vehicle_id: string; period_month: string; odometer: number | null; liters: number | string };
+
+  const parts = chunk(vehicles.map((v) => v.id), IDS_PER_QUERY);
+  const [txPages, pointPages, entryPages] = await Promise.all([
+    Promise.all(parts.map((ids) =>
+      readAll<Tx>((from, to) =>
+        supabase
+          .from("fuel_transactions")
+          .select("vehicle_id, occurred_local, occurred_at, liters, product, net_amount")
+          .eq("organization_id", head)
+          .is("voided_at", null)
+          .in("vehicle_id", ids)
+          .gte("occurred_local", `${marginDay}T00:00`)
+          .order("occurred_at")
+          .order("id")
+          .range(from, to)))),
+    // Аннулированные показания (157) в расчёт не идут.
+    Promise.all(parts.map((ids) =>
+      readAll<Point>((from, to) =>
+        supabase
+          .from("vehicle_odometer_entries")
+          .select("vehicle_id, odometer, recorded_at, source")
+          .eq("organization_id", orgId)
+          .is("voided_at", null)
+          .in("vehicle_id", ids)
+          .gte("recorded_at", marginUtc)
+          .order("recorded_at")
+          .order("id")
+          .range(from, to)))),
+    Promise.all(parts.map((ids) =>
+      readAll<Entry>((from, to) =>
+        supabase
+          .from("fuel_entries")
+          .select("vehicle_id, period_month, odometer, liters")
+          .eq("organization_id", orgId)
+          .in("vehicle_id", ids)
+          .gte("period_month", legacySince)
+          .order("period_month")
+          .order("id")
+          .range(from, to)))),
+  ]);
+  for (const [what, pages] of [["fuel", txPages], ["odometer", pointPages], ["fuel log", entryPages]] as const) {
+    const failed = pages.find((p) => p.error);
+    if (failed?.error) return { ok: false, error: `${what}: ${failed.error.message}` };
+  }
+  const group = <T extends { vehicle_id: string | null }>(pages: { data: T[] }[]) => {
+    const out = new Map<string, T[]>();
+    for (const row of pages.flatMap((p) => p.data)) {
+      if (!row.vehicle_id) continue;
+      const list = out.get(row.vehicle_id) ?? [];
+      list.push(row);
+      out.set(row.vehicle_id, list);
+    }
+    return out;
+  };
+  const txs = group(txPages);
+  const points = group(pointPages);
+  const entries = group(entryPages);
+  for (const v of vehicles) {
+    byVehicle.set(
+      v.id,
+      monthlyFuelByVehicle(
+        // numeric из PostgREST может прийти строкой — суммы не должны склеиваться.
+        (txs.get(v.id) ?? []).map((t) => ({
+          occurred_local: t.occurred_local,
+          occurred_at: t.occurred_at,
+          liters: Number(t.liters),
+          product: t.product,
+          net_amount: t.net_amount == null ? null : Number(t.net_amount),
+        })),
+        (points.get(v.id) ?? []).map((p) => ({ recordedAt: p.recorded_at, odometer: Number(p.odometer), source: p.source })),
+        legacyMonthsFromEntries(
+          (entries.get(v.id) ?? []).map((e) => ({ period_month: e.period_month, odometer: e.odometer, liters: Number(e.liters) })),
+        ),
+        mainProductOf(v.fuel_type),
+        tz,
+      ),
+    );
+  }
+  return { ok: true, byVehicle };
+}
+
+const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 /** Сколько последних месяцев аудита топлива отдаёт list_fuel_audit_months. */
 const FUEL_AUDIT_MONTHS = 12;
@@ -399,19 +532,19 @@ export async function executeReadTool(
               closedOn: v.closedAt ? dateIn(v.closedAt, tz) : null,
               objectionDeadline: v.deadline,
               reopenedBecause: v.reopenEvent?.reason_code ?? null,
-              reopenNote: v.reopenEvent?.reason || null,
+              // Текст печатал человек — модели хватит начала.
+              reopenNote: v.reopenEvent?.reason ? v.reopenEvent.reason.slice(0, REOPEN_NOTE_MAX) : null,
             })),
           },
         };
       }
       case "fuel_trends": {
         const months = Math.min(Math.max(Number(input.months) || 6, 1), 12);
-        // +1 месяц назад: первый месяц окна — baseline для км/л·100км
         // Окно — по календарю фирмы, а не UTC (ночной аудит 27.09): в первую ночь месяца
         // по Берлину UTC ещё в прошлом месяце, и окно съезжало на месяц.
         const tzWindow = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
-        const sinceMonth = shiftMonth(todayIn(tzWindow).slice(0, 7), -months);
-        const sinceIso = `${sinceMonth}-01`;
+        const currentMonth = todayIn(tzWindow).slice(0, 7);
+        const firstMonth = shiftMonth(currentMonth, -(months - 1));
 
         let vehicleFilter: string | null = null;
         if (typeof input.vehicle === "string" && input.vehicle.trim()) {
@@ -419,72 +552,38 @@ export async function executeReadTool(
           if (!v) return { ok: false, error: `vehicle not found: ${input.vehicle}` };
           vehicleFilter = v.id;
         }
-        // Точки журнала — на месяц раньше окна: километрам первого месяца нужна база.
-        const pointsSince = new Date(localToUtcIso(`${shiftMonth(sinceMonth, -1)}-01T00:00`, tzWindow));
-        const [{ data: vehicles }, { data: entries }, orgRow, points] = await Promise.all([
-          supabase
-            .from("vehicles")
-            .select("id, fleet_number, fuel_type, avg_fuel_consumption, avg_kwh_consumption")
-            .eq("organization_id", orgId)
-            .eq("is_archived", false),
-          supabase
-            .from("fuel_entries")
-            .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
-            .eq("organization_id", orgId)
-            .gte("period_month", sinceIso)
-            .order("period_month", { ascending: true }),
-          // Пояс фирмы: месяц журнала режется по нему, иначе ночная точка 1-го числа
-          // уедет в предыдущий месяц и километры двух месяцев разъедутся.
-          supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle(),
-          // Километры — из журнала одометра, как и на самом экране (решение 32).
-          // Аннулированные точки не читаем; таблица растущая — только страницами.
-          readAll<OdometerPointRow>((from, to) =>
-            supabase
-              .from("vehicle_odometer_entries")
-              .select("vehicle_id, odometer, recorded_at")
-              .eq("organization_id", orgId)
-              .is("voided_at", null)
-              .gte("recorded_at", pointsSince.toISOString())
-              .order("vehicle_id")
-              .order("recorded_at")
-              .order("id")
-              .range(from, to),
-          ),
-        ]);
-        const monthEnd = monthEndPoints(points.data, orgRow.data?.timezone || DEFAULT_TIMEZONE);
-        const byVehicle = new Map<string, NonNullable<typeof entries>>();
-        for (const e of entries ?? []) {
-          if (vehicleFilter && e.vehicle_id !== vehicleFilter) continue;
-          const list = byVehicle.get(e.vehicle_id) ?? [];
-          list.push(e);
-          byVehicle.set(e.vehicle_id, list);
-        }
-        const trends = [...byVehicle.entries()]
-          .map(([vid, list]) => {
-            const v = (vehicles ?? []).find((x) => x.id === vid);
-            const rows = computeRows(
-              {
-                avg_fuel_consumption: v?.avg_fuel_consumption ?? null,
-                avg_kwh_consumption: v?.avg_kwh_consumption ?? null,
-                fuel_type: v?.fuel_type ?? null,
-              },
-              list,
-              monthEnd.get(vid) ?? EMPTY_MONTH_END,
-            );
-            const trend = fuelTrend(
-              v?.fleet_number ?? "?",
-              rows
-                .filter((r) => !r.isBaseline) // baseline-месяц не показываем
-                .map((r) => ({
-                  periodMonth: r.periodMonth.slice(0, 7),
-                  liters: r.liters,
-                  km: r.km,
-                  lPer100: r.lPer100,
-                })),
-            );
+        const { data: vehicleRows, error: vehiclesError } = await supabase
+          .from("vehicles")
+          .select("id, fleet_number, fuel_type")
+          .eq("organization_id", orgId)
+          .eq("is_archived", false);
+        if (vehiclesError) return { ok: false, error: `vehicles: ${vehiclesError.message}` };
+        const vehicles = ((vehicleRows ?? []) as { id: string; fleet_number: string; fuel_type: VehicleFuelType }[])
+          .filter((v) => !vehicleFilter || v.id === vehicleFilter);
+        // Месяцы с заправками — из выписок, старые месяцы без заправок — из прежнего месячного
+        // учёта; километры и расход — тем же расчётом, что досье машины (monthlyFuelFor).
+        const fuel = await monthlyFuelFor(supabase, orgId, vehicles, tzWindow, firstMonth);
+        if (!fuel.ok) return { ok: false, error: fuel.error };
+        const trends = vehicles
+          .map((v) => {
+            const main = mainProductOf(v.fuel_type);
+            // Ряд — по основному топливу машины: AdBlue в динамике расхода не участвует.
+            const rows = (fuel.byVehicle.get(v.id) ?? [])
+              .filter((r) => r.product === main && r.month >= firstMonth && r.month <= currentMonth)
+              .map((r) => ({
+                periodMonth: r.month,
+                liters: round(r.liters, 2),
+                // Километры месяца — доля интервала между показаниями, поэтому дробные; до целых.
+                km: r.km == null ? null : Math.round(r.km),
+                // Три знака: округление до показа — дело того, кто показывает число.
+                lPer100: r.per100 == null ? null : round(r.per100, 3),
+                // transactions — заправки из выписок; entries — прежний ручной месячный учёт.
+                source: r.source,
+              }));
+            const trend = fuelTrend(v.fleet_number, rows);
             // Единица машины — рядом с её рядом чисел: литры и кВт·ч не одно и то же.
-            const electric = isElectric(v?.fuel_type ?? null);
-            return { ...trend, fuelType: v?.fuel_type ?? null, unit: electric ? "kWh" : "l", per100Unit: electric ? "kWh/100km" : "l/100km" };
+            const electric = isElectric(v.fuel_type);
+            return { ...trend, fuelType: v.fuel_type, unit: electric ? "kWh" : "l", per100Unit: electric ? "kWh/100km" : "l/100km" };
           })
           .filter((t) => t.months.length > 0)
           .sort(
@@ -605,38 +704,23 @@ export async function executeReadTool(
         // Затраты по авто: ремонты (работы+запчасти), топливо и пробег за
         // отслеживаемый период (разброс показаний одометра по всем источникам) —
         // чтобы убыточность считалась на километр, а не по абсолютным суммам.
-        // Топливо — по заправкам из выписок (спек 2026-10-11, решение 12): ручной месячный
-        // учёт больше не пишется. Заправки лежат в ГОЛОВЕ компании (230), читаются сессией
-        // человека — RLS уровня компании отдаёт их и сотруднику депо с правом на топливо.
-        // Те же правила, что у витрины ai.fuel_fills: аннулированные — вне счёта, литры —
-        // основного топлива машины, сумма — нетто по заправкам с известной ценой.
-        const fuelHead = await fuelHeadOf(orgId);
-        const [
-          { data: vehicles },
-          { data: repairs },
-          { data: parts },
-          fuel,
-          { data: odo },
-        ] = await Promise.all([
-          supabase
-            .from("vehicles")
-            .select("id, fleet_number, plate_number, current_odometer, year, fuel_type")
-            .eq("organization_id", orgId)
-            .eq("is_archived", false),
+        const { data: vehicleRows, error: vehiclesError } = await supabase
+          .from("vehicles")
+          .select("id, fleet_number, plate_number, current_odometer, year, fuel_type")
+          .eq("organization_id", orgId)
+          .eq("is_archived", false);
+        if (vehiclesError) return { ok: false, error: `vehicles: ${vehiclesError.message}` };
+        const vehicles = (vehicleRows ?? []) as {
+          id: string; fleet_number: string; plate_number: string; current_odometer: number | null;
+          year: number | null; fuel_type: VehicleFuelType;
+        }[];
+        const tzFuel = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
+        const [{ data: repairs }, { data: parts }, fuel, { data: odo }] = await Promise.all([
           supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
           supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
-          // Таблица растущая — только страницами (иначе 1000 строк и «целый» с виду ответ).
-          readAll<{ vehicle_id: string | null; product: string; liters: number | null; net_amount: number | null }>(
-            (from, to) =>
-              supabase
-                .from("fuel_transactions")
-                .select("vehicle_id, product, liters, net_amount")
-                .eq("organization_id", fuelHead)
-                .is("voided_at", null)
-                .not("vehicle_id", "is", null)
-                .order("id")
-                .range(from, to),
-          ),
+          // Топливо — по заправкам из выписок (спек 2026-10-11, решение 12), тем же расчётом,
+          // что досье машины: вся история машин локации, только их заправки.
+          monthlyFuelFor(supabase, orgId, vehicles, tzFuel, null),
           readAll((from, to) =>
             supabase
               .from("vehicle_odometer_entries")
@@ -649,42 +733,41 @@ export async function executeReadTool(
               .range(from, to),
           ),
         ]);
-        // Заправки не прочитались — это не «топлива нет»: нули выглядели бы как самая
+        // Топливо не прочиталось — это не «топлива нет»: нули выглядели бы как самая
         // экономная машина. Лучше ошибка инструмента, чем уверенный неверный ответ.
-        if (fuel.error) return { ok: false, error: `fuel: ${fuel.error.message}` };
-        const fuelByVehicle = new Map<string, { vehicle_id: string | null; product: string; liters: number | null; net_amount: number | null }[]>();
-        for (const f of fuel.data) {
-          if (!f.vehicle_id) continue;
-          const list = fuelByVehicle.get(f.vehicle_id) ?? [];
-          list.push(f);
-          fuelByVehicle.set(f.vehicle_id, list);
-        }
+        if (!fuel.ok) return { ok: false, error: fuel.error };
         const partsByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
           partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
         }
         return {
           ok: true,
-          json: (vehicles ?? [])
+          json: vehicles
             .map((v) => {
               const vr = (repairs ?? []).filter((r) => r.vehicle_id === v.id);
               const repairsCost = vr.reduce(
                 (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
                 0,
               );
-              const vFuel = fuelByVehicle.get(v.id) ?? [];
+              const vFuel = fuel.byVehicle.get(v.id) ?? [];
               // Литры — только основного топлива машины: AdBlue в той же сумме исказил бы
-              // расход на 100 км. Сумма — по всем продуктам: это деньги на машину.
-              const mainProduct = mainProductOf(v.fuel_type);
-              const fuelLiters =
-                Math.round(
-                  vFuel.filter((f) => f.product === mainProduct).reduce((s, f) => s + Number(f.liters ?? 0), 0) * 100,
-                ) / 100;
-              const priced = vFuel.filter((f) => f.net_amount != null);
+              // картину. Сумма — по всем продуктам: это деньги на машину.
+              const mainRows = vFuel.filter((r) => r.product === mainProductOf(v.fuel_type));
+              const fuelLiters = round(mainRows.reduce((s, r) => s + r.liters, 0), 2);
+              const priced = vFuel.filter((r) => r.netAmount != null);
               const fuelNetAmount =
-                priced.length > 0
-                  ? Math.round(priced.reduce((s, f) => s + Number(f.net_amount), 0) * 100) / 100
-                  : null;
+                priced.length > 0 ? round(priced.reduce((s, r) => s + (r.netAmount ?? 0), 0), 2) : null;
+              // Расход — ТЕМ ЖЕ правилом, что итог досье (`fuelConsumption`): только месяцы с
+              // пробегом, литры — те, что стоят за расходом месяца. Делить все литры на размах
+              // всего журнала нельзя: у машины с журналом за три года и выписками за два месяца
+              // вышло бы «0,4 л/100 км» — уверенно и неверно.
+              const consumption = fuelConsumption(
+                mainRows.map((r) => ({
+                  period_month: `${r.month}-01`, product: r.product, odometer: null,
+                  liters: r.liters, km: r.km, per100: r.per100, source: r.source,
+                })),
+                { from: null, to: null },
+              );
               // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
               // месячных строк топлива и `vehicles.current_odometer`: три хранилища в
               // одной разности, и расхождение любого из них молча искажало цену
@@ -710,10 +793,10 @@ export async function executeReadTool(
                   kmTracked && kmTracked > 0
                     ? Math.round((repairsCost / kmTracked) * 100) / 100
                     : null,
-                fuelPer100km:
-                  kmTracked && kmTracked > 0 && fuelLiters > 0
-                    ? Math.round((fuelLiters / kmTracked) * 1000) / 10
-                    : null,
+                // Километры, на которых посчитан расход (месяцы с заправками и пробегом), —
+                // не то же, что kmTracked.
+                fuelKm: consumption.km > 0 ? Math.round(consumption.km) : null,
+                fuelPer100km: consumption.per100 == null ? null : round(consumption.per100, 1),
               };
             })
             .slice(0, MAX_ROWS),

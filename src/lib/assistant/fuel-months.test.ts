@@ -146,6 +146,15 @@ describe("list_fuel_audit_months — что отдаёт", () => {
     });
   });
 
+  it("пояснение человека к «открыт снова» уходит модели обрезанным до 200 знаков", async () => {
+    auditStartMonth.mockResolvedValue("2026-09");
+    loadMonthViews.mockImplementation(async (_o: string, _t: string, months: string[]) =>
+      months.map((m) => view(m, { status: "reopened", reopenEvent: { reason_code: "manual", reason: "я".repeat(500) } as MonthView["reopenEvent"] })));
+    const r = await executeReadTool("list_fuel_audit_months", {}, "depot", ctx());
+    const first = (r as { ok: true; json: { months: { reopenNote: string }[] } }).json.months[0];
+    expect(first.reopenNote).toHaveLength(200);
+  });
+
   it("не больше двенадцати последних месяцев", async () => {
     auditStartMonth.mockResolvedValue("2024-01");
     loadMonthViews.mockImplementation(async (_o: string, _t: string, months: string[]) => months.map((m) => view(m)));
