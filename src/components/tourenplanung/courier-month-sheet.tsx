@@ -1,0 +1,180 @@
+// Месячный лист курьеров FLEX на экране (вкладка «Лист», режим «Месяц · курьеры»).
+//
+// Таблица «курьеры × календарные дни месяца»: что видит фирма перед тем, как
+// отправить отчёт заказчику. Данные считает `buildCourierMonth`, здесь только
+// разметка: ни запросов, ни состояния — серверный компонент, `<details>` без JS.
+// Клетка — ссылка на «День» этой даты (любой, в том числе серой). Спек
+// 2026-10-11-flex-courier-day-plan, § 6.3.
+import Link from "next/link";
+import { DownloadLink } from "@/components/download/download-link";
+import { intlLocale } from "@/lib/i18n/datetime";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import type { CourierMonth, MonthCell } from "@/lib/tourenplanung/courier-month";
+import { dayNum, dayShort } from "@/lib/tourenplanung/format";
+
+const dayHref = (date: string) => `/tourenplanung?view=day&date=${date}`;
+
+/** «12.10.2026»: начало учёта может лежать в другом году, чем показанный месяц. */
+const fullDate = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${iso}T12:00:00Z`),
+  );
+
+const BTN = "rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm";
+
+/** Фон клетки: «не заполнено» — тревожный, пустое и нерабочая колонка — серый. */
+function cellTone(cell: MonthCell, workday: boolean): string {
+  if (cell.kind === "unfilled") return "bg-warning/20";
+  if (cell.kind === "blank" || !workday) return "bg-muted/40";
+  return "";
+}
+
+/** Цвет кода: отсутствие приглушено, чтобы работа читалась сразу. */
+const codeTone = (kind: MonthCell["kind"]) =>
+  kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
+
+export function CourierMonthSheet({
+  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees,
+}: {
+  /** YYYY-MM — для адреса выгрузки. */
+  month: string;
+  sheet: CourierMonth;
+  locale: Locale;
+  today: string;
+  /** Земля локации задана: без неё праздники не знаем и считаем их рабочими. */
+  hasState: boolean;
+  /** Платформенный аккаунт: больничных в таблице нет, счётчик «не заполнено» завышен. */
+  providerBlocked: boolean;
+  /** Есть ли в локации хоть один FLEX или запись дня курьера. */
+  hasCouriers: boolean;
+  canOpenEmployees: boolean;
+}) {
+  if (!hasCouriers) {
+    return (
+      <section className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+        <p>{t(locale, "cdNoCouriers")}</p>
+        {canOpenEmployees ? (
+          <Link href="/employees" className="mt-2 inline-flex text-accent">{t(locale, "employees")} ›</Link>
+        ) : (
+          <p className="mt-2 text-xs">{t(locale, "cdNoCouriersAsk")}</p>
+        )}
+      </section>
+    );
+  }
+
+  const workday = new Map(sheet.days.map((d) => [d.date, d.workday]));
+  const notes = sheet.details.filter((d) => d.note !== "");
+  const file = (format: "pdf" | "xlsx") => `/api/tourenplanung/courier-month?month=${month}&format=${format}`;
+
+  // Постоянные коды листа; сокращения мест месяца идут следом из `sheet.legend`.
+  const legend: { code: string; label: string; tone?: string }[] = [
+    { code: "07", label: t(locale, "cmLegendDrives") },
+    { code: "12+", label: t(locale, "cmLegendHelp") },
+    { code: "07*", label: t(locale, "cmLegendMulti") },
+    { code: "DEP", label: t(locale, "cmLegendOwn") },
+    { code: "U", label: t(locale, "tpAbsVacation") },
+    { code: "UU", label: t(locale, "tpAbsUnpaid") },
+    { code: "FR", label: t(locale, "cdFrei") },
+    // Платформенному аккаунту больничные не отдаются вовсе — кода K в его таблице не бывает.
+    ...(providerBlocked ? [] : [{ code: "K", label: t(locale, "tpAbsSick") }]),
+    { code: "A", label: t(locale, "tpAbsOther") },
+    { code: "—", label: t(locale, "cmLegendUnfilled"), tone: "bg-warning/20" },
+    ...sheet.legend,
+  ];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {sheet.trackingFrom !== null
+            ? `${tFormat(locale, "cmTrackingFrom", { date: fullDate(sheet.trackingFrom, locale) })} · ${tFormat(locale, "cmUnfilled", { n: sheet.unfilled })}`
+            : t(locale, "cmTrackingNone")}
+        </p>
+        <DownloadLink href={file("pdf")} className={BTN}>⤓ {t(locale, "tpPdf")}</DownloadLink>
+        <DownloadLink href={file("xlsx")} className={BTN}>⤓ {t(locale, "tpExcel")}</DownloadLink>
+      </div>
+
+      {providerBlocked && (
+        <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+      )}
+      {!hasState && (
+        <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+          <Link href="/settings" className="text-accent">{t(locale, "cmNoState")} ›</Link>
+        </p>
+      )}
+
+      <div className="overflow-x-auto rounded-2xl bg-card shadow-sm">
+        <table className="min-w-full border-separate border-spacing-0 text-[11px]">
+          <thead>
+            <tr>
+              <th scope="col" className="sticky left-0 z-10 bg-card px-2 py-1.5 text-left font-medium text-muted-foreground">
+                <span className="sr-only">{t(locale, "employees")}</span>
+              </th>
+              {sheet.days.map((d) => (
+                <th
+                  key={d.date}
+                  scope="col"
+                  className={`min-w-9 px-0.5 py-1 text-center font-medium ${d.workday ? "" : "bg-muted/40 text-muted-foreground"} ${d.date === today ? "text-accent" : ""}`}
+                >
+                  <span className="block">{Number(d.date.slice(8))}</span>
+                  <span className="block text-[9px] font-normal text-muted-foreground">{dayShort(d.date, locale)}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.map((r) => (
+              <tr key={r.employee_id}>
+                <th scope="row" className="sticky left-0 z-10 max-w-32 truncate whitespace-nowrap border-t border-border bg-card px-2 py-1.5 text-left text-xs font-medium">
+                  {r.name}
+                </th>
+                {r.cells.map((c) => (
+                  <td key={c.date} className={`border-t border-border p-0 text-center ${cellTone(c, workday.get(c.date) ?? true)}`}>
+                    <Link
+                      replace
+                      href={dayHref(c.date)}
+                      aria-label={`${r.name} · ${dayNum(c.date, locale)}: ${c.code || "·"}`}
+                      className={`relative block min-h-8 px-0.5 py-1.5 font-medium tabular-nums ${codeTone(c.kind)} ${c.date === today ? "ring-1 ring-inset ring-accent" : ""}`}
+                    >
+                      {c.code}
+                      {c.note && <span data-note-dot aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-accent" />}
+                    </Link>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <ul data-testid="cm-legend" className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        {legend.map((l) => (
+          <li key={`${l.code}|${l.label}`}>
+            <span className={`rounded px-1 font-medium text-foreground ${l.tone ?? ""}`}>{l.code}</span> {l.label}
+          </li>
+        ))}
+        <li>
+          <span aria-hidden className="mr-1 inline-block size-1.5 rounded-full bg-accent align-middle" />
+          {t(locale, "cmLegendNote")}
+        </li>
+      </ul>
+
+      {notes.length > 0 && (
+        <details className="rounded-2xl bg-card p-3 text-xs shadow-sm">
+          <summary className="cursor-pointer font-medium">{tFormat(locale, "cmNotes", { n: notes.length })}</summary>
+          <ul className="mt-2 space-y-2">
+            {notes.map((n) => (
+              <li key={`${n.date}|${n.name}`}>
+                <p>
+                  <span className="font-medium">{dayShort(n.date, locale)} {dayNum(n.date, locale)} · {n.name}</span>{" "}
+                  <span className="text-muted-foreground">{n.where}</span>
+                </p>
+                <p className="whitespace-pre-wrap">{n.note}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}

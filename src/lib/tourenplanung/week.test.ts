@@ -16,6 +16,14 @@ describe("resolveCalendarDay — date= вкладки «День»", () => {
     expect(resolveCalendarDay("2026-10-1", today)).toBe(today);
     expect(resolveCalendarDay("2026-02-31", today)).toBe(today);
   });
+  it("год вне 2000–2100 — сегодня: от руки набранный адрес не должен ронять страницу", () => {
+    expect(resolveCalendarDay("0000-01-01", today)).toBe(today);
+    expect(resolveCalendarDay("9999-12-31", today)).toBe(today);
+    expect(resolveCalendarDay("1999-12-31", today)).toBe(today);
+    expect(resolveCalendarDay("2101-01-01", today)).toBe(today);
+    expect(resolveCalendarDay("2000-01-01", today)).toBe("2000-01-01");
+    expect(resolveCalendarDay("2100-12-31", today)).toBe("2100-12-31");
+  });
 });
 
 describe("calendarWeek — семь календарных дней, пн–вс", () => {

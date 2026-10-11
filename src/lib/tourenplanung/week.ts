@@ -77,14 +77,16 @@ export function resolveDay(param: string | undefined, days: string[], today: str
 }
 
 /**
- * `date=` вкладки «День»: любая существующая календарная дата (суббота и
- * воскресенье тоже), иначе сегодня. Строже `resolveWeek`: 31 февраля не
+ * `date=` вкладки «День»: любая существующая календарная дата 2000–2100 годов
+ * (суббота и воскресенье тоже), иначе сегодня. Строже `resolveWeek`: 31 февраля не
  * «переезжает» в март, а считается мусором.
  */
 export function resolveCalendarDay(param: string | undefined, today: string): string {
   if (param && /^\d{4}-\d{2}-\d{2}$/.test(param)) {
     const t = Date.parse(`${param}T00:00:00Z`);
-    if (!Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === param) return param;
+    // Год вне 2000–2100 — тоже мусор: `0000-01-01` и `9999-12-31` круглятся без потерь, но дальше ломают расчёт.
+    const year = Number(param.slice(0, 4));
+    if (!Number.isNaN(t) && year >= 2000 && year <= 2100 && new Date(t).toISOString().slice(0, 10) === param) return param;
   }
   return today;
 }

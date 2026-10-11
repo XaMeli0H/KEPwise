@@ -282,7 +282,7 @@ describe("F6: зелёная строка не спорит со счётчик�
     expect(screen.queryByText(ru.tpPairAllOk, { exact: false })).toBeNull();
     expect(screen.queryByText(title)).toBeNull();
     expect(screen.getByText(interpolate(ru.tpPairPastOnly, { n: 1 }))).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: ru.tpPairPastLink })).toHaveAttribute("href", `/tourenplanung?week=${MON}&view=people`);
+    expect(screen.getByRole("link", { name: ru.tpPairAllLink })).toHaveAttribute("href", `/tourenplanung?week=${MON}&view=people`);
   });
 
   it("прошлая неделя — ни подсказок, ни зелёного", () => {
