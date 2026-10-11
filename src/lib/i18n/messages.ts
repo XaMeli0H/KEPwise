@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cmNoRowsThisMonth: "Keine FLEX-Kuriere in diesem Monat.",
     empExportPartWithRight: "{part} (Berechtigung „{module}“)",
     empExportNotIncludedProvider: "Nicht in der Datei: {list}. Für das Anbieter-Konto sind diese Daten gesperrt – den Export macht ein Mitarbeiter des Unternehmens.",
     cmTrackingNoneRead: "Noch nichts erfasst – bisher wurde keinem Kurier ein Tag zugeteilt.",
@@ -6393,6 +6394,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cmNoRowsThisMonth: "В этом месяце курьеров FLEX не было.",
     empExportPartWithRight: "{part} (право «{module}»)",
     empExportNotIncludedProvider: "В файл не вошли: {list}. Для аккаунта провайдера эти данные закрыты — выгрузку делает сотрудник компании.",
     cmTrackingNoneRead: "Учёт ещё не начат — ни одного дня курьерам пока не назначено.",
@@ -12780,6 +12782,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cmNoRowsThisMonth: "Niciun curier FLEX în această lună.",
     empExportPartWithRight: "{part} (dreptul „{module}”)",
     empExportNotIncludedProvider: "Nu sunt în fișier: {list}. Pentru contul de furnizor aceste date sunt blocate – exportul îl face un angajat al companiei.",
     cmTrackingNoneRead: "Încă nu s-a înregistrat nimic – niciunui curier nu i s-a atribuit încă o zi.",
@@ -19167,6 +19170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cmNoRowsThisMonth: "No FLEX couriers in this month.",
     empExportPartWithRight: "{part} (permission “{module}”)",
     empExportNotIncludedProvider: "Not in the file: {list}. These data are closed to the provider account – the export is done by a member of the company’s staff.",
     cmTrackingNoneRead: "Nothing tracked yet – no courier has been assigned a day so far.",
@@ -25554,6 +25558,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cmNoRowsThisMonth: "Bu ayda FLEX kurye yoktu.",
     empExportPartWithRight: "{part} (“{module}” yetkisi)",
     empExportNotIncludedProvider: "Dosyada yok: {list}. Bu veriler sağlayıcı hesabına kapalı – dışa aktarmayı şirketin bir çalışanı yapar.",
     cmTrackingNoneRead: "Henüz kayıt yok – şimdiye kadar hiçbir kuryeye gün atanmadı.",
@@ -31941,6 +31946,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cmNoRowsThisMonth: "W tym miesiącu nie było kurierów FLEX.",
     empExportPartWithRight: "{part} (uprawnienie „{module}”)",
     empExportNotIncludedProvider: "W pliku brakuje: {list}. Dla konta dostawcy te dane są zamknięte – eksport robi pracownik firmy.",
     cmTrackingNoneRead: "Nic jeszcze nie zapisano – żadnemu kurierowi nie przydzielono dotąd dnia.",

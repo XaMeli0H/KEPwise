@@ -135,6 +135,18 @@ describe("пусто и баннеры", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("курьеры есть, а строк в месяце нет — таблица со строкой «в этом месяце курьеров не было»", () => {
+    show(month([]), { hasCouriers: true });
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText(ru.cmNoRowsThisMonth)).toBeInTheDocument();
+    expect(screen.queryByText(ru.cdNoCouriers)).toBeNull();
+  });
+
+  it("строки есть — строки про пустой месяц нет", () => {
+    show(month([day("Anna", "2026-10-05", { kind: "unassigned" })]));
+    expect(screen.queryByText(ru.cmNoRowsThisMonth)).toBeNull();
+  });
+
   it("с правом на «Сотрудников» вместо просьбы — ссылка в раздел", () => {
     show(month([]), { hasCouriers: false, canSetFlex: true });
     expect(screen.queryByText(ru.cdNoCouriersAsk)).toBeNull();

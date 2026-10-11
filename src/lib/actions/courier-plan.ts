@@ -629,6 +629,10 @@ export async function undoCourierLeave(input: {
       if (standing.note !== note) renote.push({ stored: standing, note });
       continue;
     }
+    // В дне назначения нет: возвращается только заметка. Отпуск назначений не снимает (решение
+    // владельца 11.10), так что возвращать назначение серверу нечему: раз его нет, его убрал
+    // человек — и запрос клиента его не воскрешает (ни снятое коллегой, ни тур из архива).
+    if (r.kind !== "note") continue;
     const entry = await resolveEntry(
       supabase,
       session,

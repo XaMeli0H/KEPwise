@@ -157,6 +157,15 @@ export function CourierMonthSheet({
             </tr>
           </thead>
           <tbody>
+            {/* Курьеры в локации есть, а в этом месяце никто из них не работал (все приняты позже
+                или месяц до первого приёма): без строки таблица из одной шапки выглядит поломкой. */}
+            {sheet.rows.length === 0 && (
+              <tr>
+                <td colSpan={sheet.days.length + 1} className="border-t border-border px-2 py-3 text-xs text-muted-foreground">
+                  {t(locale, "cmNoRowsThisMonth")}
+                </td>
+              </tr>
+            )}
             {sheet.rows.map((r) => (
               <tr key={r.employee_id}>
                 <th scope="row" style={STICKY_BG} className="sticky left-0 z-10 max-w-32 truncate whitespace-nowrap border-t border-border px-2 py-1.5 text-left text-xs font-medium">

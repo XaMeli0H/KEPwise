@@ -774,20 +774,21 @@ describe("undoCourierLeave", () => {
     expect(live()).toEqual([]);
   });
 
-  it("подпись при возврате считает сервер: номер тура и имя локации — не из запроса", async () => {
-    const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation" });
+  it("в дне без назначения отмена назначений не создаёт: из запроса возвращается только заметка", async () => {
+    // Назначение отпуск не снимает, так что «вернуть» его нечему: если его нет, его убрал
+    // человек (коллега в «Отсутствуют»), и подставленный запрос его не воскрешает.
+    const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE, WED], leaveType: "vacation" });
     await undoCourierLeave({
       employeeId: EMP,
       leaveIds: done.leaveIds,
       restore: [
         { date: MON, kind: "tour_help", tourId: TOUR, placeOrgId: null, label: "подделка", note: "" },
         { date: TUE, kind: "other_place", tourId: null, placeOrgId: DEPOT, label: "подделка", note: "" },
+        { date: WED, kind: "note", tourId: null, placeOrgId: null, label: "", note: "была заметка" },
       ],
     });
-    expect(live()).toEqual([
-      { plan_date: MON, kind: "tour_help", label: "6405", note: "" },
-      { plan_date: TUE, kind: "other_place", label: "Düsseldorf", note: "" },
-    ]);
+    expect(state.leaves).toEqual([]);
+    expect(live()).toEqual([{ plan_date: WED, kind: "note", label: "", note: "была заметка" }]);
   });
 
   it("чужой отпуск, длинный отпуск и отпуск другого вида не удаляются", async () => {
@@ -845,12 +846,25 @@ describe("undoCourierLeave", () => {
     const frei = { kind: "frei", tourId: null, placeOrgId: null, label: "", note: "" };
     expect(await undo([{ ...frei, date: THU }])).toBe("error");
     expect(await undo([{ ...frei, date: MON }, { ...frei, date: MON }])).toBe("error");
-    expect(await undo([{ ...frei, date: MON, note: "n".repeat(501) }])).toBe("errNoteTooLong");
-    expect(await undo([{ ...frei, date: MON, kind: "other_place", label: "x".repeat(61) }])).toBe("errPlaceTooLong");
-    expect(await undo([{ ...frei, date: MON, kind: "other_place", placeOrgId: FOREIGN_ORG, label: "Berlin" }])).toBe("errRecordGone");
-    expect(await undo([{ ...frei, date: MON, kind: "tour_help", tourId: FOREIGN_TOUR, label: "0001" }])).toBe("tour_not_found");
+    expect(await undo([{ ...frei, date: MON, kind: "note", note: "n".repeat(501) }])).toBe("errNoteTooLong");
+    expect(await undo([{ ...frei, date: MON, kind: "note", note: "  " }])).toBe("error");
     expect(writes).toEqual([]);
     expect(state.leaves).toHaveLength(1);
+  });
+
+  it("чужой тур и чужая локация в restore не записываются: в дне без назначения назначение не создаётся", async () => {
+    const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation" });
+    writes.length = 0;
+    await undoCourierLeave({
+      employeeId: EMP,
+      leaveIds: done.leaveIds,
+      restore: [
+        { date: MON, kind: "other_place", tourId: null, placeOrgId: FOREIGN_ORG, label: "Berlin", note: "" },
+        { date: TUE, kind: "tour_help", tourId: FOREIGN_TOUR, placeOrgId: null, label: "0001", note: "" },
+      ] as never,
+    });
+    expect(state.leaves).toEqual([]);
+    expect(live()).toEqual([]);
   });
 
   it("политика отказала в удалении (ноль строк) — errNoRightsHere, план не трогаем", async () => {
