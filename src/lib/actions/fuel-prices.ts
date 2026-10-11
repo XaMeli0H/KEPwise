@@ -4,7 +4,10 @@
 // Цены, станции и итоги счетов — одни на фирму (решение владельца 3, 06.10): пишутся под
 // голову компании (`fuelOrgId`), из какой бы локации их ни правили.
 // После сохранения или удаления цены — пересчёт нетто заправок (recomputeTransactions); его провал
-// не отменяет сохранение, а возвращается флагом recomputed: false («Пересчитать» догонит).
+// не отменяет сохранение, а возвращается флагом recomputed: false — экран показывает
+// предупреждение с кнопкой «Повторить» (`recomputeAuditNow`).
+// Ручной итог счёта (`saveInvoice` / `clearInvoice`) вносят в шаге 1 экрана месяца; в закрытом
+// месяце его не правят (`invoiceRefusal`).
 // Клиенту уходят только i18n-коды ошибок; сырой текст БД — в лог сервера.
 "use server";
 
@@ -16,6 +19,8 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { reopenClosedMonths } from "@/lib/fuel-audit/month-reopen-server";
+import { fillsRefusal } from "@/lib/fuel-audit/month-gate-server";
+import { fillGate, invoiceMonthDays } from "@/lib/fuel-audit/month-actions";
 import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STATION_SHORT_MAX } from "@/lib/fuel-audit/station-name";
@@ -112,6 +117,19 @@ async function reopenAfterInvoiceEdit(
   } catch (e) {
     console.error("[fuel-prices] month reopen:", e);
   }
+}
+
+/**
+ * Ворота ручного итога счёта: итог — данные шага 1 месяца, и в закрытом месяце его не правят,
+ * как и пометки (`fuelMonthOpenFirst`; месяц, закрытый по журналу, но с хвостами, сначала
+ * открывает система). Правило — как у карточки заправки (`fillGate`): месяц до начала аудита
+ * вне аудита и правится. Проверяется каждый месяц периода. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА и
+ * после отказов, не требующих записи: ворота могут дописать в журнал «открыт снова».
+ */
+async function invoiceRefusal(session: Parameters<typeof fillsRefusal>[0], periodFrom: string, periodTo: string): Promise<string | null> {
+  const days = invoiceMonthDays(periodFrom, periodTo);
+  if (!days) return "fuelPriceBadPeriod";
+  return fillsRefusal(session, days, fillGate);
 }
 
 export type PriceInput = {
@@ -292,6 +310,9 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     return { ok: false, error: "fuelInvoiceSaveIsDoc" };
   }
 
+  const gate = await invoiceRefusal(session, input.periodFrom, input.periodTo);
+  if (gate) return { ok: false, error: gate };
+
   const after = {
     period_from: input.periodFrom, period_to: input.periodTo,
     invoice_no: cleanText(input.invoiceNo, INVOICE_NO_MAX),
@@ -358,6 +379,9 @@ export async function clearInvoice(input: {
   if ((old as { source?: string }).source === "invoice_pdf") {
     return { ok: false, error: "fuelInvoiceClearIsDoc" };
   }
+
+  const gate = await invoiceRefusal(session, input.periodFrom, input.periodTo);
+  if (gate) return { ok: false, error: gate };
 
   // `.select()` обязателен: отказ политики — ноль строк без ошибки, и «убрано» без
   // проверки означало бы, что итог остался, а карточка обещала обратное.

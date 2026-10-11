@@ -20,6 +20,7 @@ import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput } from "@/lib/fuel-audit/audit-settings";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
@@ -407,13 +408,15 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
 export type RecomputeAuditResult = Result & { written?: number; gone?: number; failed?: number };
 
 /**
- * Полный пересчёт аудита (решение 26): экран сам ничего не считает и не пишет, поэтому явный
- * пересчёт догоняет находки после сбоя фонового прохода. Кнопки в разделе больше нет
- * (решение 16) — действие остаётся для платформенного кабинета.
+ * «Повторить» рядом с предупреждением «пересчитано не полностью» (решение 26): экран сам
+ * ничего не считает и не пишет, поэтому после сбоя фонового прохода человек догоняет его сам.
+ * Два шага, в том же порядке, что у действий, которые отстали: привязка и нетто заправок
+ * (`recomputeTransactions` — именно её провал даёт предупреждение), затем находки.
  *
- * Закрытые месяцы пропускаются (§ 3.7): догоняются только незакрытые, от начала аудита.
- * Закрытый месяц догоняет только платформа — `recomputeAuditIncludingClosed` в
+ * Закрытые месяцы находками не трогаются (§ 3.7): догоняются только незакрытые, от начала
+ * аудита. Закрытый месяц догоняет только платформа — `recomputeAuditIncludingClosed` в
  * `actions/platform.ts`: этот режим обходит заморозку, и праву «Топливо: запись» он не дан.
+ * Полного прохода по всей истории «включая закрытые» у фирмы нет вовсе.
  *
  * В отличие от фоновых вызовов, здесь пересчёт НЕ тихий: вызывающий ждёт ответа, поэтому
  * числа возвращаются ему (сколько записано, сколько ушло, сколько не записалось).
@@ -423,8 +426,11 @@ export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
   // Пересчёт один на фирму: находки лежат под головной организацией.
   const orgId = fuelOrgId(session);
   try {
+    // Привязка и нетто — вся компания одним проходом (230), как после правки цены.
+    const tx = await recomputeTransactions(session.organization.id, session.organization.timezone);
     // Без `halves`: неизвестно, что именно отстало. Закрытые месяцы не трогаем.
-    const { written, gone, failed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
+    const { written, gone, failed: findingsFailed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
+    const failed = tx.failed + findingsFailed;
     await trackAction(session, "recomputeFuelAudit", failed > 0 ? errorResult("partial") : "ok");
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };

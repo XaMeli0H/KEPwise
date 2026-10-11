@@ -153,6 +153,8 @@ function VoidEntryForm({ id, voidAction, onClose }: { id: string; voidAction: Vo
         const r = await voidAction(id, reason);
         if (!r.ok) {
           setError(tError(r.error));
+          // Отказ часто значит, что экран устарел (показание уже аннулировали, месяц закрыли).
+          router.refresh();
           return;
         }
         onClose();

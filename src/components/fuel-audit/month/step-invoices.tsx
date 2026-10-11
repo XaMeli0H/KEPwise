@@ -6,12 +6,18 @@
 // «Сходится» решает сервер (`halfMatches`, одно правило на экран и на закрытие); сюда
 // приходит готовое состояние половины. Принятие привязано к снимку расхождения: изменилась
 // сумма — оно гаснет, и карточка говорит об этом прямо, а не молча возвращает кнопку.
+//
+// Ручной итог счёта: у половины БЕЗ загруженного счёта сумму можно внести, исправить и убрать
+// руками (`InvoiceForm` → `saveInvoice` / `clearInvoice`). Итог из документа руками не правят —
+// у него свой откат в «Файлах Hoyer», и формы у такой половины нет.
 import Link from "next/link";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { DIFF_CAUSE_KEY, type DiffCause } from "@/lib/fuel-audit/explain-diff";
 import { acceptHalf, unacceptHalf } from "@/lib/actions/fuel-month";
 import { buttonClasses } from "@/components/ui/button";
+import { InvoiceForm } from "@/components/fuel-audit/invoice-form";
+import type { InvoiceRow } from "@/lib/fuel-audit/query";
 import { ReasonAction } from "./reason-dialog";
 import { StepNote, StepShell } from "./step-shell";
 
@@ -33,6 +39,11 @@ export type HalfView = {
   causes: DiffCause[];
   /** Половина — единица счётчика: счёта нет или он расходится, и действующего принятия нет. */
   open: boolean;
+  /**
+   * Ручной итог этой половины: провайдер и уже внесённая строка (null — ещё не вносили).
+   * null — у половины есть итог из загруженного счёта: руками его не правят.
+   */
+  manual: { provider: string; invoice: InvoiceRow | null } | null;
   /** Последнее принятие по журналу (действует оно или уже погасло — решает `open`). */
   accepted: { reason: string; who: string; at: string; noInvoice: boolean } | null;
 };
@@ -46,6 +57,7 @@ export function StepInvoices({
   tz,
   canMark,
   canUpload,
+  canInvoice,
   plain = false,
   note,
 }: {
@@ -59,6 +71,8 @@ export function StepInvoices({
   canMark: boolean;
   /** Ссылка «Загрузить файл»: право записи. */
   canUpload: boolean;
+  /** Ручной итог счёта (внести, исправить, убрать): право записи, месяц в аудите и не закрыт. */
+  canInvoice: boolean;
   /** Месяц до начала аудита: строка шага без «к решению». */
   plain?: boolean;
   /** Почему кнопок нет — одной строкой; null — кнопки есть. */
@@ -170,6 +184,22 @@ export function StepInvoices({
                     />
                   )}
                 </div>
+              )}
+              {canInvoice && h.manual && (
+                <details className="mt-2">
+                  <summary className="inline-flex min-h-8 cursor-pointer items-center text-xs font-medium text-accent">
+                    {t(locale, h.manual.invoice ? "fuelStep1ManualEdit" : "fuelStep1ManualEnter")}
+                  </summary>
+                  <p className="mt-1 text-xs leading-snug text-muted-foreground">{t(locale, "fuelStep1ManualHint")}</p>
+                  {/* Период в ключе: форма не должна донести суммы одной половины в другую. */}
+                  <InvoiceForm
+                    key={`${h.manual.provider}|${h.from}|${h.to}`}
+                    provider={h.manual.provider}
+                    periodFrom={h.from}
+                    periodTo={h.to}
+                    invoice={h.manual.invoice}
+                  />
+                </details>
               )}
             </li>
           );

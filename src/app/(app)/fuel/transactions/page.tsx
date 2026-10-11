@@ -14,7 +14,7 @@ import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { getTransactions } from "@/lib/fuel-audit/query";

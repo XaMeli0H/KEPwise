@@ -291,7 +291,8 @@ export async function importStatement(
   }
 
   // ── Привязка и цена новых строк. Строки уже в базе: провал пересчёта не отменяет загрузку,
-  // его догонит «Пересчитать» или следующий пересчёт (импорт, цены, передачи карт).
+  // его догонит «Повторить» у предупреждения (`recomputeAuditNow`) или следующий пересчёт
+  // (импорт, цены, передачи карт).
   let recomputed = false;
   try {
     const { failed } = await recomputeTransactions(session.organization.id, tz, { ids: insertedIds });
@@ -375,21 +376,4 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   await trackAction(session, "deleteFuelStatement", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, deleted: data as number };
-}
-
-export async function recomputeAll(): Promise<{ ok: boolean; updated?: number; failed?: number; error?: string }> {
-  const session = await requireFuelEdit();
-  try {
-    // Вся компания одним проходом (230): заправки фирмы лежат в голове, откуда бы ни нажали.
-    const { updated, failed } = await recomputeTransactions(session.organization.id, session.organization.timezone);
-    // Кнопка «Пересчитать»: находки без ограничения половинами — по всему, где есть данные.
-    await recomputeFindingsQuietly(fuelOrgId(session), session.organization.timezone, "fuel-statements: recomputeAll");
-    await trackAction(session, "recomputeFuelTransactions", "ok");
-    revalidatePath("/fuel", "layout");
-    return { ok: true, updated, failed };
-  } catch (e) {
-    console.error("[fuel-statements] recompute:", e);
-    await trackAction(session, "recomputeFuelTransactions", errorResult(null));
-    return { ok: false, error: "error" };
-  }
 }

@@ -21,6 +21,7 @@ import { overrideNoteText } from "@/lib/fuel-audit/finding-details";
 import { assignFindingVehicle, getFindingDetails } from "@/lib/actions/fuel-audit";
 import type { FindingDetailsView, HeldVehicleView, PersonView, VehicleView } from "@/lib/fuel-audit/finding-details-server";
 import { Button } from "@/components/ui/button";
+import { RecomputeRetry } from "./recompute-retry";
 import { Input, Label, Select } from "@/components/ui/input";
 
 type State =
@@ -357,7 +358,7 @@ function AssignForm({
   const [vehicleId, setVehicleId] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [partial, setPartial] = useState(false);
   const [pending, run] = useGuardedSubmit();
 
   const submit = (e: React.FormEvent) => {
@@ -368,16 +369,18 @@ function AssignForm({
     }
     run(async () => {
       setError(null);
-      setWarning(null);
+      setPartial(false);
       try {
         const r = await assignFindingVehicle(findingId, scope.kind === "one" ? [scope.id] : null, vehicleId, note);
         if (!r.ok) {
           setError(tError(r.error));
+          // Отказ часто значит, что экран устарел (месяц закрыли, заправки уже привязали).
+          router.refresh();
           return;
         }
         // Привязка записана, а нетто пересчитать не удалось — скажем прямо, иначе человек
         // решит, что цена не подставилась вовсе (как на карточке заправки).
-        if (r.recomputed === false) setWarning(t("fuelRecomputePartial"));
+        if (r.recomputed === false) setPartial(true);
         router.refresh();
         if (r.recomputed !== false) onDone();
       } catch (err) {
@@ -433,11 +436,7 @@ function AssignForm({
           {error}
         </p>
       )}
-      {warning && (
-        <p role="status" className="text-xs text-warning">
-          {warning}
-        </p>
-      )}
+      {partial && <RecomputeRetry className="text-xs" />}
       <div className="flex gap-2">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={pending} className="shrink-0 px-3 text-xs">
           {t("cancel")}

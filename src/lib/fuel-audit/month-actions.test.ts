@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  bindingGate, fillCardLocked, fillGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  bindingGate, fillCardLocked, fillGate, invoiceMonthDays, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
@@ -423,5 +423,21 @@ describe("карточка заправки: прятать ли кнопки (�
     expect(fillCardLocked(view())).toBe(false);
     expect(fillCardLocked(view({ events: [ev("closed"), ev("reopened")] }))).toBe(false);
     expect(fillCardLocked(null)).toBe(false);
+  });
+});
+
+describe("ручной итог счёта: какие месяцы проверить перед записью", () => {
+  it("половина месяца — один месяц", () => {
+    expect(invoiceMonthDays("2026-09-01", "2026-09-15")).toEqual(["2026-09-01"]);
+    expect(invoiceMonthDays("2026-09-16", "2026-09-30")).toEqual(["2026-09-01"]);
+  });
+  it("период через границу — каждый месяц, которого он касается", () => {
+    expect(invoiceMonthDays("2026-08-20", "2026-10-03")).toEqual(["2026-08-01", "2026-09-01", "2026-10-01"]);
+    expect(invoiceMonthDays("2026-12-16", "2027-01-15")).toEqual(["2026-12-01", "2027-01-01"]);
+  });
+  it("испорченные даты, перевёрнутый и слишком длинный период — null: писать нельзя", () => {
+    expect(invoiceMonthDays("нет", "2026-09-15")).toBeNull();
+    expect(invoiceMonthDays("2026-09-16", "2026-09-01")).toBeNull();
+    expect(invoiceMonthDays("2020-01-01", "2026-09-15")).toBeNull();
   });
 });

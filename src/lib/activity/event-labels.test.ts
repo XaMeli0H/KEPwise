@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describeEvent, ACTION_LABEL_KEYS, ACTION_NAME_CONSTANTS } from "@/lib/activity/event-labels";
+import { describeEvent, ACTION_LABEL_KEYS, ACTION_NAME_CONSTANTS, RETIRED_ACTION_NAMES } from "@/lib/activity/event-labels";
 import { messages } from "@/lib/i18n/messages";
 
 describe("describeEvent", () => {
@@ -116,7 +116,12 @@ describe("справочник действий", () => {
     // справочник описывал 16 действий при 9 живых вызовах, а заметка о релизе
     // перечисляла ремонты и туры, которых в журнале не было. Владелец решил бы,
     // что статистика врёт, а не что её не дописали.
-    const unused = Object.keys(ACTION_LABEL_KEYS).filter((n) => !names.has(n)).sort();
+    // Исключение одно и поимённое: действия, которых уже нет, а события в журнале остались
+    // (RETIRED_ACTION_NAMES). Подпись им нужна, вызова быть не должно.
+    const retired = new Set(RETIRED_ACTION_NAMES);
+    const unused = Object.keys(ACTION_LABEL_KEYS).filter((n) => !names.has(n) && !retired.has(n)).sort();
+    expect(RETIRED_ACTION_NAMES.filter((n) => !(n in ACTION_LABEL_KEYS)), "у ушедшего действия нет подписи").toEqual([]);
+    expect(RETIRED_ACTION_NAMES.filter((n) => names.has(n)), "действие снова пишется — убери его из RETIRED_ACTION_NAMES").toEqual([]);
     expect(
       unused,
       "Эти действия описаны словами, но trackAction их нигде не пишет.\n" +

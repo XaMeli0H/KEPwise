@@ -31,6 +31,17 @@ export const REPORT_EXPORTED_ACTION = "reportExported";
 /** Константы имён действий, которые сторож event-labels.test.ts умеет подставить. */
 export const ACTION_NAME_CONSTANTS: Record<string, string> = { REPORT_EXPORTED_ACTION };
 
+/**
+ * Действия, которых в коде больше нет, а события в журнале активности остались (история не
+ * стирается). Подпись у них есть, вызова `trackAction` — нет, и это правильно: сторож
+ * (event-labels.test.ts) пропускает только имена из этого списка и следит, чтобы ни одно из
+ * них не вернулось в код незаметно.
+ *   • addFuelEntry / deleteFuelEntry — старый ручной месячный учёт топлива;
+ *   • recomputeFuelTransactions — кнопка «Пересчитать» в «Заправках» (её заменил «Повторить»,
+ *     который пишет `recomputeFuelAudit`).
+ */
+export const RETIRED_ACTION_NAMES: readonly string[] = ["addFuelEntry", "deleteFuelEntry", "recomputeFuelTransactions"];
+
 export const ACTION_LABEL_KEYS: Record<string, string> = {
   addCardHandover: "actAddCardHandover",
   addCard: "actAddCard",
@@ -67,6 +78,11 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   importFuelStatement: "actImportFuelStatement",
   deleteFuelStatement: "actDeleteFuelStatement",
   recomputeFuelTransactions: "actRecomputeFuelTransactions",
+  // Старый месячный учёт топлива (убран в аудите по месяцам). Действий больше нет, но их
+  // события лежат в журнале активности — он append-only, и без подписи старая строка
+  // показалась бы владельцу сырым кодом. См. RETIRED_ACTION_NAMES.
+  addFuelEntry: "actAddFuelEntry",
+  deleteFuelEntry: "actDeleteFuelEntry",
   saveFuelPrice: "actSaveFuelPrice",
   deleteFuelPrice: "actDeleteFuelPrice",
   renameFuelStation: "actRenameFuelStation",

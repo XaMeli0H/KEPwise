@@ -14,6 +14,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { overrideVehicle, voidTransaction } from "@/lib/actions/fuel-transactions";
 import { Button } from "@/components/ui/button";
+import { RecomputeRetry } from "./recompute-retry";
 import { Input, Label, Select } from "@/components/ui/input";
 
 /** `location` — имя другой локации компании (201): машина депо; своя локация — null. */
@@ -83,23 +84,25 @@ function OverrideForm({
   const [vehicleId, setVehicleId] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [partial, setPartial] = useState(false);
   const [pending, run] = useGuardedSubmit();
 
   const save = (id: string | null, text: string) =>
     run(async () => {
       setError(null);
-      setWarning(null);
+      setPartial(false);
       try {
         const r = await overrideVehicle(txId, id, text);
         if (!r.ok) {
           setError(tError(r.error));
+          // Отказ часто значит, что экран устарел (месяц закрыли, заправку уже поправили).
+          router.refresh();
           return;
         }
         // Привязка записана, а нетто пересчитать не удалось — скажем прямо, иначе человек
         // решит, что цена не подставилась вовсе.
         if (r.recomputed === false) {
-          setWarning(t("fuelRecomputePartial"));
+          setPartial(true);
           router.refresh();
           return;
         }
@@ -166,11 +169,7 @@ function OverrideForm({
           {error}
         </p>
       )}
-      {warning && (
-        <p role="status" className="text-sm text-warning">
-          {warning}
-        </p>
-      )}
+      {partial && <RecomputeRetry />}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={onClose} disabled={pending} className="shrink-0">
           {t("cancel")}

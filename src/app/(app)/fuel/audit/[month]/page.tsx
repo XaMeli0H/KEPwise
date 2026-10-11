@@ -30,7 +30,7 @@ import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import { monthTitle, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
-import { getTransactions } from "@/lib/fuel-audit/query";
+import { getTransactions, type InvoiceRow } from "@/lib/fuel-audit/query";
 import {
   getFindings, getSubjectLabels, sortForMonth, splitForMonth, type SubjectLabels,
 } from "@/lib/fuel-audit/findings-query";
@@ -58,10 +58,6 @@ import { MonthJournal } from "@/components/fuel-audit/month/month-journal";
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 50;
 
-type InvoiceRow = {
-  id: string; period_from: string; period_to: string; invoice_no: string | null;
-  net_total: number | string; gross_total: number | string | null; source: string;
-};
 
 type LastReading = { at: string; km: number | null; source: string | null };
 
@@ -198,7 +194,7 @@ export default async function FuelAuditMonthPage({
     loadMonthViews(orgId, tz, [month]),
     getTransactions(orgId, period),
     getFindings(head, period),
-    supabase.from("fuel_invoices").select("id, period_from, period_to, invoice_no, net_total, gross_total, source")
+    supabase.from("fuel_invoices").select("id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, source")
       .eq("organization_id", head).gte("period_from", period.from).lte("period_from", period.to)
       .order("period_from").order("id").limit(50),
     companyScope(session),
@@ -286,6 +282,7 @@ export default async function FuelAuditMonthPage({
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────
+  const live = txs.filter((r) => !r.voided_at);
   const settled = (half: 1 | 2): HalfState => ({ half, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null });
   const halfViews = monthHalves(month).map((range, i): HalfView => {
     const half = (i + 1) as 1 | 2;
@@ -296,6 +293,12 @@ export default async function FuelAuditMonthPage({
     const own = halfInvoices(invoices, range);
     const invoice = halfInvoiceTotal(own);
     const accepted = marks.acceptedHalves.get(half);
+    // Ручной итог — только у половины без загруженного счёта: ни одного итога (внести) либо
+    // один ручной (исправить, убрать). Провайдер — внесённого итога, иначе заправок половины.
+    const manualRow = own.length === 1 && own[0].source !== "invoice_pdf" ? own[0] : null;
+    const manual = own.length === 0 || manualRow
+      ? { provider: manualRow?.provider ?? halfRows(live, range)[0]?.provider ?? "hoyer", invoice: manualRow }
+      : null;
     return {
       half,
       from: range.from,
@@ -314,6 +317,7 @@ export default async function FuelAuditMonthPage({
       open: monthSummary({
         ...input, findings: [], vehicles: [], halves: half === 1 ? [state, settled(2)] : [settled(1), state],
       }).step1 === 1,
+      manual,
       accepted: accepted
         ? { reason: accepted.reason, who: signerOf(accepted), at: accepted.created_at, noInvoice: accepted.details?.no_invoice === true }
         : null,
@@ -321,7 +325,6 @@ export default async function FuelAuditMonthPage({
   }) as [HalfView, HalfView];
 
   // ── Шаг 2: привязка ──────────────────────────────────────────────────────────
-  const live = txs.filter((r) => !r.voided_at);
   const unassigned = live.filter((r) => r.resolution !== "resolved" && r.resolution !== "override").length;
   const blocked = live.length > 0 && unassigned / live.length > UNASSIGNED_BLOCK_SHARE;
   // Ушедшие группы показываем только ради отмены привязки.
@@ -467,6 +470,8 @@ export default async function FuelAuditMonthPage({
           tz={tz}
           canMark={canMark}
           canUpload={canDecide}
+          // Ручной итог — правка месяца: в закрытом сервер откажет «сначала открой».
+          canInvoice={canDecide && !closed}
           plain={beforeStart}
           note={markNote}
         />

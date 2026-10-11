@@ -482,3 +482,38 @@ describe("fuel-transactions: карточка заправки закрытый 
     expect(dict).toContain('"fuelMonthOpenFirst",');
   });
 });
+
+describe("fuel-prices: ручной итог счёта закрытый месяц не правит", () => {
+  const prices = read("src/lib/actions/fuel-prices.ts");
+  const GATE = "const gate = await invoiceRefusal(session, input.periodFrom, input.periodTo);";
+  const STOP = "if (gate) return { ok: false, error: gate };";
+
+  it("saveInvoice: ворота месяцев периода — после гарда и отказа «итог из документа», до записи", () => {
+    const b = body(prices, "saveInvoice");
+    const rule = b.indexOf(GATE);
+    const stop = b.indexOf(STOP);
+    expect(rule).toBeGreaterThan(b.indexOf("await requireFuelEdit()"));
+    // Отказ без записи не должен оставлять в журнале системное «открыт снова».
+    expect(rule).toBeGreaterThan(b.indexOf('return { ok: false, error: "fuelInvoiceSaveIsDoc" };'));
+    expect(stop).toBeGreaterThan(rule);
+    expect(b.indexOf('.from("fuel_invoices").upsert(')).toBeGreaterThan(stop);
+  });
+
+  it("clearInvoice: ворота — после «убирать нечего» и «итог из документа», до удаления", () => {
+    const b = body(prices, "clearInvoice");
+    const rule = b.indexOf(GATE);
+    const stop = b.indexOf(STOP);
+    expect(rule).toBeGreaterThan(b.indexOf("await requireFuelEdit()"));
+    expect(rule).toBeGreaterThan(b.indexOf("if (!old) return { ok: true };"));
+    expect(rule).toBeGreaterThan(b.indexOf('return { ok: false, error: "fuelInvoiceClearIsDoc" };'));
+    expect(stop).toBeGreaterThan(rule);
+    expect(b.indexOf('.from("fuel_invoices").delete()')).toBeGreaterThan(stop);
+  });
+
+  it("правило то же, что у карточки заправки: закрытый — «сначала открой», до начала аудита — можно", () => {
+    const fn = body(prices, "invoiceRefusal", "async function ");
+    expect(fn).toContain("invoiceMonthDays(periodFrom, periodTo)");
+    expect(fn).toContain("return fillsRefusal(session, days, fillGate);");
+    expect(prices).not.toMatch(/export (async )?function invoiceRefusal/);
+  });
+});
