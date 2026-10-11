@@ -17,7 +17,7 @@ import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { hasCouriers, loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import type { CourierState } from "@/lib/tourenplanung/courier";
-import { buildCourierMonth } from "@/lib/tourenplanung/courier-month";
+import { buildCourierMonth, withoutNotes } from "@/lib/tourenplanung/courier-month";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { addDays, calendarWeek, defaultWeek, isoWeekNumber, mondayOf, resolveCalendarDay, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
@@ -105,7 +105,10 @@ export default async function TourenplanungPage({
   // Одна загрузка на страницу: «День» читает неделю целиком вместе с днями курьеров
   // и строит из неё доску счётчиков, остальные виды — прежняя `loadWeek`. «Сегодня»
   // нужен знать, есть ли в локации курьеры, во всех видах — в той же волне.
-  const courierOpts = { week: vacationWeek, state, hideSick: session.isPlatformAdmin };
+  // Один флаг на три места месячного листа: больничные скрыты, заметок нет, баннер стоит.
+  // Врозь они расходятся: без больничных «krank bis Fr» стал бы заметкой обычного дня.
+  const platform = session.isPlatformAdmin;
+  const courierOpts = { week: vacationWeek, state, hideSick: platform };
   const monthDates = month ? calendarDays(month) : [];
   const [loaded, couriersExist] = await Promise.all([
     view === "day"
@@ -119,7 +122,7 @@ export default async function TourenplanungPage({
   // Месяц: доска уже построена загрузкой за весь период — второй раз её не считаем.
   const board = monthMode && period ? period.board : buildBoard(input);
   const sheet = view === "sheet" && !monthMode ? buildSheet(board) : null;
-  const courierMonth =
+  const builtMonth =
     monthMode && period && month
       ? buildCourierMonth(period.days, {
           dates: monthDates,
@@ -130,6 +133,7 @@ export default async function TourenplanungPage({
           where: whereWords(locale),
         })
       : null;
+  const courierMonth = builtMonth && platform ? withoutNotes(builtMonth) : builtMonth;
 
   // «День» — адрес без `week=` (неделя следует за днём); остальным видам дата нужна
   // только как подсветка колонки, поэтому пишется лишь когда передана явно.
@@ -321,7 +325,7 @@ export default async function TourenplanungPage({
               locale={locale}
               today={today}
               hasState={state !== null}
-              providerBlocked={session.isPlatformAdmin}
+              providerBlocked={platform}
               hasCouriers={couriersExist}
               canOpenEmployees={canOpenEmployees}
             />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCourierMonth, placeCodes } from "./courier-month";
+import { buildCourierMonth, placeCodes, withoutNotes } from "./courier-month";
 import type { CourierDay, CourierState } from "./courier";
 import type { Absence } from "./board";
 
@@ -273,5 +273,26 @@ describe("легенда и строки", () => {
   it("trackingFrom пробрасывается как есть", () => {
     expect(build([], { trackingFrom: "2026-10-12" }).trackingFrom).toBe("2026-10-12");
     expect(build([]).rows).toEqual([]);
+  });
+});
+
+describe("withoutNotes", () => {
+  // Ivanov: заметка у дня с назначением и заметка у пустой субботы (строка details живёт только ради неё).
+  const noted = () =>
+    build([
+      day({ kind: "own_depot" }, { date: "2026-10-06", note: "krank bis Fr" }),
+      day({ kind: "unassigned" }, { date: "2026-10-10", note: "Samstag, ohne Einsatz" }),
+    ]);
+  it("ни одной заметки в details и ни одной точки", () => {
+    const built = noted();
+    const out = withoutNotes(built);
+    expect(out.details.every((d) => d.note === "")).toBe(true);
+    expect(out.rows.flatMap((r) => r.cells).some((c) => c.note)).toBe(false);
+    // Исходный лист не тронут: вызывающий может держать его для экрана.
+    expect(built.rows[0].cells.some((c) => c.note)).toBe(true);
+  });
+  it("строка details пустого дня с заметкой исчезает, строка дня с назначением остаётся", () => {
+    expect(noted().details.map((d) => d.date)).toEqual(["2026-10-06", "2026-10-10"]);
+    expect(withoutNotes(noted()).details.map((d) => d.date)).toEqual(["2026-10-06"]);
   });
 });

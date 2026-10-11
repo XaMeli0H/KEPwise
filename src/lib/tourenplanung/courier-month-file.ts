@@ -51,22 +51,8 @@ export function reportMonthOf(param: string | null | undefined, today: string): 
   return isMonth(param) && param <= shiftMonth(today.slice(0, 7), 1) ? param : defaultReportMonth(today);
 }
 
-/**
- * Лист без единой заметки: пометки у клеток сняты, текст в `details` пуст, а строки, жившие
- * только ради заметки (пустой день), уходят вместе с ней. Обязателен для платформенного
- * аккаунта: его читатель уже без больничных, больничный день для расчёта — обычный, и
- * правило «заметки дней отсутствия не идут» к нему не применяется; «krank bis Fr» ушёл бы
- * в файл. Лишнее отрезать дешевле, чем потерять замок: заметок у провайдера нет вовсе.
- */
-export function withoutNotes(sheet: CourierMonth): CourierMonth {
-  const filled = new Set<string>(); // «имя|дата» клеток, у которых есть что показать без заметки
-  for (const r of sheet.rows) for (const c of r.cells) if (c.kind !== "blank") filled.add(`${r.name}|${c.date}`);
-  return {
-    ...sheet,
-    rows: sheet.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, note: false })) })),
-    details: sheet.details.filter((d) => filled.has(`${d.name}|${d.date}`)).map((d) => ({ ...d, note: "" })),
-  };
-}
+// `withoutNotes` живёт рядом с `buildCourierMonth` (экран не тянет ExcelJS); здесь — для маршрута выгрузки.
+export { withoutNotes } from "./courier-month";
 
 const MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 

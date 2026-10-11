@@ -29,6 +29,13 @@ function cellTone(cell: MonthCell, workday: boolean): string {
   return "";
 }
 
+/** Подпись клетки для чтения с экрана: «—» и пустое сами по себе ничего не говорят. */
+function cellLabel(name: string, c: MonthCell, locale: Locale): string {
+  const head = `${name} · ${dayNum(c.date, locale)}`;
+  if (c.kind === "blank") return head;
+  return `${head}: ${c.kind === "unfilled" ? t(locale, "cmLegendUnfilled") : c.code}`;
+}
+
 /** Цвет кода: отсутствие приглушено, чтобы работа читалась сразу. */
 const codeTone = (kind: MonthCell["kind"]) =>
   kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
@@ -132,8 +139,10 @@ export function CourierMonthSheet({
                   <td key={c.date} className={`border-t border-border p-0 text-center ${cellTone(c, workday.get(c.date) ?? true)}`}>
                     <Link
                       replace
+                      // ~300 ссылок на экране: предзагрузка каждой дала бы сотни запросов «Дня», а человек откроет одну.
+                      prefetch={false}
                       href={dayHref(c.date)}
-                      aria-label={`${r.name} · ${dayNum(c.date, locale)}: ${c.code || "·"}`}
+                      aria-label={cellLabel(r.name, c, locale)}
                       className={`relative block min-h-8 px-0.5 py-1.5 font-medium tabular-nums ${codeTone(c.kind)} ${c.date === today ? "ring-1 ring-inset ring-accent" : ""}`}
                     >
                       {c.code}
@@ -163,8 +172,8 @@ export function CourierMonthSheet({
         <details className="rounded-2xl bg-card p-3 text-xs shadow-sm">
           <summary className="cursor-pointer font-medium">{tFormat(locale, "cmNotes", { n: notes.length })}</summary>
           <ul className="mt-2 space-y-2">
-            {notes.map((n) => (
-              <li key={`${n.date}|${n.name}`}>
+            {notes.map((n, i) => (
+              <li key={`${n.date}|${n.name}|${i}`}>
                 <p>
                   <span className="font-medium">{dayShort(n.date, locale)} {dayNum(n.date, locale)} · {n.name}</span>{" "}
                   <span className="text-muted-foreground">{n.where}</span>

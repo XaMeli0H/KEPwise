@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { buildCourierMonth, type CourierMonth } from "@/lib/tourenplanung/courier-month";
+import { withoutNotes } from "@/lib/tourenplanung/courier-month";
 import type { CourierDay, CourierState } from "@/lib/tourenplanung/courier";
 
 vi.mock("@/lib/download/client", () => ({ downloadFile: vi.fn() }));
@@ -143,6 +144,34 @@ describe("таблица", () => {
     expect(link("2026-10-13")).not.toHaveClass("ring-accent");
     expect(link("2026-10-12").querySelector("[data-note-dot]")).not.toBeNull();
     expect(link("2026-10-13").querySelector("[data-note-dot]")).toBeNull();
+  });
+});
+
+describe("платформенный аккаунт: заметок нет", () => {
+  // Лист платформы строит страница: withoutNotes после buildCourierMonth (больничный день там — обычный, с заметкой).
+  const platformSheet = () =>
+    withoutNotes(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]));
+
+  it("ни точки заметки, ни блока «Заметки»", () => {
+    const { container } = show(platformSheet(), { providerBlocked: true });
+    expect(container.querySelector("[data-note-dot]")).toBeNull();
+    expect(container.querySelector("details")).toBeNull();
+    expect(screen.queryByText(/Заметки/)).toBeNull();
+    expect(container).not.toHaveTextContent("krank bis Fr");
+  });
+
+  it("у обычного аккаунта та же заметка видна (контроль теста)", () => {
+    const { container } = show(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]));
+    expect(container.querySelector("[data-note-dot]")).not.toBeNull();
+    expect(container.querySelector("details")).not.toBeNull();
+  });
+});
+
+describe("подписи клеток для экранного чтения", () => {
+  it("незаполненная читается словами, пустая — без кода", () => {
+    show(month([day("Anna", "2026-10-05", { kind: "unassigned" })]));
+    expect(screen.getByRole("link", { name: `Anna · 05.10: ${ru.cmLegendUnfilled}` })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anna · 04.10" })).toBeInTheDocument();
   });
 });
 

@@ -153,27 +153,6 @@ describe("reportMonthOf", () => {
   });
 });
 
-describe("withoutNotes", () => {
-  const noted: CourierMonth = {
-    ...sheet,
-    details: [
-      { date: "2026-09-02", name: "Ivanov", where: "Tour 6405 (hilft)", note: "krank bis Fr" },
-      { date: "2026-09-12", name: "Ivanov", where: "", note: "Samstag, ohne Einsatz" },
-    ],
-  };
-  it("ни одной заметки в details и ни одной точки", () => {
-    const out = withoutNotes(noted);
-    expect(out.details.every((d) => d.note === "")).toBe(true);
-    expect(out.rows.flatMap((r) => r.cells).some((c) => c.note)).toBe(false);
-    // Исходный лист не тронут: вызывающий может держать его для экрана.
-    expect(noted.rows[0].cells[1].note).toBe(true);
-  });
-  it("строка details пустого дня с заметкой исчезает, строка дня с назначением остаётся", () => {
-    const out = withoutNotes(noted);
-    expect(out.details.map((d) => d.date)).toEqual(["2026-09-02"]);
-  });
-});
-
 describe("Excel-файл платформенного аккаунта", () => {
   // Больничный вырезан читателем, день болезни — обычный день с заметкой.
   const days = [
