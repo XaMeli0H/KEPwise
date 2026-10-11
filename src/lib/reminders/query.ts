@@ -28,7 +28,7 @@ import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { countIsStale, inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
-import { fuelMonthReminders, loadFuelBellInput } from "@/lib/reminders/fuel-month-block";
+import { fuelMonthReminders, loadFuelBellInputCached } from "@/lib/reminders/fuel-month-block";
 import { retentionStatus } from "@/lib/worktime/retention";
 import { quantityHiddenFor } from "@/lib/inventory/register";
 import { belowMinimum } from "@/lib/inventory/logic";
@@ -877,7 +877,7 @@ export const getReminders = cache(
   // Данные топлива лежат в голове компании (`companyId`), в «Все локациях» тоже: активная
   // локация только выбирает, чьим клиентом читаем. Не прочиталось — молчим (null).
   const fuelMonthsP = early(
-    includeFuelAudit ? loadFuelBellInput(supabase, companyId, todayLocal) : Promise.resolve(null),
+    includeFuelAudit ? loadFuelBellInputCached(companyId, todayLocal) : Promise.resolve(null),
   );
   const warrantyCutoff = addDays(today, 30);
   const warrantyP = early(

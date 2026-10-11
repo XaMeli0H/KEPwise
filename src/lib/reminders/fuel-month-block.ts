@@ -8,7 +8,9 @@
 // Чтения идут под клиентом зрителя (RLS), по голове компании, без `select("*")`.
 // «Сегодня» — день в поясе фирмы (`todayIn`), а не UTC. Не прочитали — молчим: строка по
 // неизвестному состоянию месяцев была бы враньём.
+import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
 import { activeMarks, monthHalves, monthRange, type MonthKey } from "@/lib/fuel-audit/month";
 import { fuelBellLine, type BellMonth } from "@/lib/fuel-audit/month-bell";
 import { addDays } from "@/lib/fuel-audit/period";
@@ -110,20 +112,39 @@ async function readFuelBellInput(
   }
 
   const s = (settings.data ?? null) as SettingsRow | null;
-  const start = s?.audit_start_month ? s.audit_start_month.slice(0, 7) : null;
-  const reconcile = s?.reconcile_invoices ?? true;
+  return buildBellInput({
+    wide,
+    startMonth: s?.audit_start_month ? s.audit_start_month.slice(0, 7) : null,
+    reconcile: s?.reconcile_invoices ?? true,
+    events: events.data,
+    invoices: invoices.data,
+    txExists: txs.map((t) => (t.data?.length ?? 0) > 0),
+  });
+}
 
+/**
+ * Раскладка прочитанного по месяцам окна — в памяти. Первая половина счёта — период с 1-го
+ * по 15-е, вторая — с 16-го; дата счёта лежит на документе слагаемого (объект или массив).
+ * `txExists[i]` — есть ли неаннулированная заправка в месяце `wide[i]`; месяцы до начала
+ * аудита отбрасываются здесь, а не запросом (настройки читаются в той же волне).
+ */
+export function buildBellInput(p: {
+  wide: readonly MonthKey[];
+  startMonth: MonthKey | null;
+  reconcile: boolean;
+  events: readonly Pick<FuelAuditMonthEvent, "id" | "month" | "kind" | "half" | "vehicle_id" | "created_at">[];
+  invoices: readonly InvoiceRow[];
+  txExists: readonly boolean[];
+}): FuelBellInput {
   const months: BellMonth[] = [];
-  wide.forEach((m, i) => {
-    if (start && m < start) return;
-    const marks = activeMarks(
-      events.data.filter((e) => e.month.slice(0, 7) === m) as FuelAuditMonthEvent[],
-    );
-    const inv = invoices.data.filter((r) => r.period_from.slice(0, 7) === m);
+  p.wide.forEach((m, i) => {
+    if (p.startMonth && m < p.startMonth) return;
+    const marks = activeMarks(p.events.filter((e) => e.month.slice(0, 7) === m) as FuelAuditMonthEvent[]);
+    const inv = p.invoices.filter((r) => r.period_from.slice(0, 7) === m);
     const halves = new Set(inv.map((r) => (r.period_from.slice(8, 10) <= "15" ? 1 : 2)));
     const dates = inv.flatMap((r) =>
-      (r.fuel_invoice_parts ?? []).flatMap((p) => {
-        const st = p.fuel_statements;
+      (r.fuel_invoice_parts ?? []).flatMap((part) => {
+        const st = part.fuel_statements;
         return (Array.isArray(st) ? st : st ? [st] : []).map((x) => x.invoice_date);
       }),
     ).filter((d): d is string => !!d);
@@ -132,11 +153,18 @@ async function readFuelBellInput(
       closed: marks.lastCloseOrReopen?.kind === "closed",
       hasBothInvoices: halves.size === 2,
       deadline: dates.length ? addDays(dates.reduce((x, y) => (x > y ? x : y)), 30) : null,
-      hasData: inv.length > 0 || (txs[i].data?.length ?? 0) > 0,
+      hasData: inv.length > 0 || Boolean(p.txExists[i]),
     });
   });
-  return { months, reconcile };
+  return { months, reconcile: p.reconcile };
 }
+
+/**
+ * Один прогон на компанию за запрос: в «Все локации» движок идёт по каждому депо, а читать
+ * журнал и счета головы шесть раз подряд незачем (React cache — по примитивам).
+ */
+export const loadFuelBellInputCached = cache(async (head: string, today: string): Promise<FuelBellInput | null> =>
+  loadFuelBellInput(await createClient(), head, today));
 
 /** Строка ленты: одна на компанию, ведёт на экран аудита. */
 export function fuelMonthReminders(input: FuelBellInput | null, today: string): Reminder[] {
@@ -144,7 +172,9 @@ export function fuelMonthReminders(input: FuelBellInput | null, today: string): 
   const line = fuelBellLine(input.months, today, input.reconcile);
   if (!line) return [];
   return [{
-    key: "fuel-audit-months",
+    // Состояние — в ключе (как `inventory-open-<…>`): скрытая обычная строка не прячет ни
+    // другой месяц, ни число, ни жёлтую строку у срока. Префикс `fuel-audit-` — склейка по компании.
+    key: `fuel-audit-months-${line.firstMonth}-${line.count}${line.tone === "warn" ? "-warn" : ""}`,
     category: "fuel_audit",
     title: "",
     ...(line.count === 1
