@@ -15,6 +15,7 @@ export function RepairFormsHost({
   planItems,
   points,
   stock,
+  orgToday,
 }: {
   open: "new" | "recorded";
   defaultVehicleId?: string;
@@ -22,6 +23,7 @@ export function RepairFormsHost({
   planItems: ServicePlanItem[];
   points: VehicleServicePoint[];
   stock: StockPartOption[];
+  orgToday: string;
 }) {
   const router = useRouter();
   const toList = () => router.replace("/workshop/repairs");
@@ -35,6 +37,7 @@ export function RepairFormsHost({
       planItems={planItems}
       points={points}
       stock={stock}
+      orgToday={orgToday}
       onDone={toRepair}
       onCancel={toList}
     />

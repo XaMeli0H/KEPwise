@@ -129,7 +129,7 @@ describe("количества в шторке склада", () => {
 describe("RecordDoneForm", () => {
   const vehicle = { vehicleId: "55555555-5555-4555-8555-555555555555", plateNumber: "B-XX 1", make: "Ford", model: "Transit", year: 2020, currentOdometer: 1000 };
   const form = () =>
-    render(wrap(<RecordDoneForm vehicles={[vehicle]} planItems={[]} points={[]} stock={[oil]} onDone={() => {}} />));
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[oil]} onDone={() => {}} />));
   const fillBase = () => {
     fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
   };
@@ -175,6 +175,25 @@ describe("RecordDoneForm", () => {
   });
 });
 
+describe("дата работы — по часам фирмы, а не устройства", () => {
+  afterEach(() => vi.useRealTimers());
+  const vehicle = { vehicleId: "55555555-5555-4555-8555-555555555555", plateNumber: "B-XX 1", make: "Ford", model: "Transit", year: 2020, currentOdometer: 1000 };
+
+  it("по умолчанию orgToday, даже когда устройство уже в завтра; позже orgToday — отказ", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 12, 1, 0, 0)); // на устройстве уже 12.10
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
+    const date = screen.getByLabelText(ru.repairWorkDate) as HTMLInputElement;
+    expect(date.value).toBe("2026-10-11");
+    expect(date.max).toBe("2026-10-11");
+    fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
+    fireEvent.change(date, { target: { value: "2026-10-12" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
+    expect(await screen.findByText(/позже сегодняшней \(2026-10-11/)).toBeInTheDocument();
+    expect(recordDoneWork).not.toHaveBeenCalled();
+  });
+});
+
 describe("RepairCancelDialog", () => {
   it("без причины отмены не бывает", () => {
     render(wrap(<RepairCancelDialog repairId="r1" onClose={() => {}} />));
@@ -205,7 +224,7 @@ describe("notReverted после удаления", () => {
           actions={actions}
           canEditNew={false}
           basics={{ description: "x", odometer: 1, cause: "breakdown" }}
-          complete={{ odometer: 1, choices: [], planState: "no_plan" }}
+          complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" }}
         />,
       ),
     );
@@ -231,7 +250,7 @@ describe("notReverted после удаления", () => {
           actions={actions}
           canEditNew={false}
           basics={{ description: "x", odometer: 1, cause: "breakdown" }}
-          complete={{ odometer: 1, choices: [], planState: "no_plan" }}
+          complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" }}
         />,
       ),
     );

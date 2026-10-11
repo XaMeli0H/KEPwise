@@ -1,6 +1,7 @@
 // Слот форм на странице списка ремонтов: ?new=1 — «Добавить ремонт», ?recorded=1 —
 // «Записать выполненную работу». Серверный: для второй формы подгружает склад и регламент,
 // сам решает по праву на мастерскую фирмы (адрес можно набрать руками без кнопки).
+import { todayIn } from "@/lib/i18n/datetime";
 import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
@@ -84,6 +85,7 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
       planItems={planItems}
       points={points}
       stock={stock}
+      orgToday={todayIn(session.organization.timezone)}
     />
   );
 }

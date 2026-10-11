@@ -68,6 +68,7 @@ export function RepairCancelDialog({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={3}
+            maxLength={500}
             required
             aria-required
             className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base"

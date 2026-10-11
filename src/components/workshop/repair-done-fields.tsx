@@ -75,6 +75,7 @@ export function DoneFields({
             <input
               value={value.serviceName}
               onChange={(e) => set("serviceName", e.target.value)}
+              maxLength={200}
               className={fieldCls}
             />
           </label>
@@ -83,6 +84,7 @@ export function DoneFields({
             <input
               value={value.invoiceNumber}
               onChange={(e) => set("invoiceNumber", e.target.value)}
+              maxLength={100}
               className={fieldCls}
             />
           </label>

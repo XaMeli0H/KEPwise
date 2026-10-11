@@ -77,7 +77,7 @@ describe("AddStockPartSheet", () => {
   });
 });
 
-const complete = { odometer: 1, choices: [], planState: "no_plan" as const };
+const complete = { odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" as const };
 const basics = { description: "x", odometer: 1, cause: "breakdown" as const };
 
 function bar(status: RepairStage, kind: RepairKind, opts: { liveParts: number; stockPartsEver: number; isMine?: boolean; edit?: boolean }) {

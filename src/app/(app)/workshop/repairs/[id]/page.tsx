@@ -127,6 +127,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
   const complete = {
     odometer: stage === "done" ? (repair.finished_odometer ?? repair.odometer ?? 0) : (repair.odometer ?? v?.currentOdometer ?? 0),
     minOdometer: repair.odometer ?? undefined,
+    orgToday: today,
     initial:
       stage === "done"
         ? {

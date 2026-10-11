@@ -67,7 +67,7 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
       </div>
       <label className={labelCls}>
         {t("partName")}
-        <input value={name} onChange={(e) => setName(e.target.value)} className={fieldCls} required />
+        <input value={name} onChange={(e) => setName(e.target.value)} className={fieldCls} required maxLength={200} />
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className={labelCls}>
@@ -109,7 +109,7 @@ export function AddOneOffPartForm({ repairId, onClose }: { repairId: string; onC
         </label>
         <label className={labelCls}>
           {t("partSupplier")}
-          <input value={supplier} onChange={(e) => setSupplier(e.target.value)} className={fieldCls} />
+          <input value={supplier} onChange={(e) => setSupplier(e.target.value)} className={fieldCls} maxLength={200} />
         </label>
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}

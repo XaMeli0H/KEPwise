@@ -53,7 +53,7 @@ describe("RepairCompleteForm", () => {
   it("модель без регламента: «Общее ТО» и подсказка со ссылкой на вкладку «Регламент»", () => {
     render(
       wrap(
-        <RepairCompleteForm repairId="r1" mode="complete" odometer={120000} choices={[]} planState="no_plan" onClose={() => {}} />,
+        <RepairCompleteForm orgToday="2026-10-11" repairId="r1" mode="complete" odometer={120000} choices={[]} planState="no_plan" onClose={() => {}} />,
       ),
     );
     expect(screen.getByText(ru.repairResetCounter)).toBeInTheDocument();
@@ -66,6 +66,7 @@ describe("RepairCompleteForm", () => {
     render(
       wrap(
         <RepairCompleteForm
+          orgToday="2026-10-11"
           repairId="r1"
           mode="complete"
           odometer={120000}
@@ -95,7 +96,7 @@ describe("RepairCompleteForm", () => {
   it("ничего не отмечено — списки пустые, а не пропущены", async () => {
     render(
       wrap(
-        <RepairCompleteForm repairId="r1" mode="complete" odometer={5} choices={[belt]} planState="ok" onClose={() => {}} />,
+        <RepairCompleteForm orgToday="2026-10-11" repairId="r1" mode="complete" odometer={5} choices={[belt]} planState="ok" onClose={() => {}} />,
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: ru.repairCompleteSubmit }));
@@ -109,6 +110,7 @@ describe("RepairCompleteForm", () => {
     render(
       wrap(
         <RepairCompleteForm
+          orgToday="2026-10-11"
           repairId="r1"
           mode="edit"
           odometer={5}
@@ -132,7 +134,7 @@ describe("RepairCompleteForm", () => {
     setRepairStage.mockRejectedValueOnce(new Error("repair_wrong_stage"));
     const onClose = vi.fn();
     render(
-      wrap(<RepairCompleteForm repairId="r1" mode="complete" odometer={5} choices={[]} planState="no_plan" onClose={onClose} />),
+      wrap(<RepairCompleteForm orgToday="2026-10-11" repairId="r1" mode="complete" odometer={5} choices={[]} planState="no_plan" onClose={onClose} />),
     );
     fireEvent.click(screen.getByRole("button", { name: ru.repairCompleteSubmit }));
     await waitFor(() => expect(setRepairStage).toHaveBeenCalled());

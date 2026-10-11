@@ -61,7 +61,7 @@ export function RepairEditNewForm({
       <p className="text-xs text-muted-foreground">{t("repairEditNewHint")}</p>
       <label className={labelCls}>
         {t("repairDescription")}
-        <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required />
+        <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required maxLength={2000} />
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className={labelCls}>

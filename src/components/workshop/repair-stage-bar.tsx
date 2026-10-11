@@ -31,6 +31,7 @@ export type CompleteFormProps = {
   /** Итоговый пробег по умолчанию. */
   odometer: number;
   minOdometer?: number;
+  orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];
   planState: "ok" | "no_plan" | "no_fit";

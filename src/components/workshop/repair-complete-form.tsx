@@ -9,7 +9,6 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
-import { localToday } from "@/lib/i18n/local-date";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
@@ -25,6 +24,7 @@ export function RepairCompleteForm({
   mode,
   odometer,
   minOdometer,
+  orgToday,
   initial,
   choices,
   planState,
@@ -37,6 +37,8 @@ export function RepairCompleteForm({
   odometer: number;
   /** Пробег начала ремонта: итоговый не может быть ниже. */
   minOdometer?: number;
+  /** Сегодня в часовом поясе ФИРМЫ (с сервера): база отвергает дату позже него. */
+  orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];
   planState: "ok" | "no_plan" | "no_fit";
@@ -49,7 +51,7 @@ export function RepairCompleteForm({
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<DoneFieldsValue>(() => ({
-    occurredOn: initial?.occurredOn ?? localToday(),
+    occurredOn: initial?.occurredOn ?? orgToday,
     laborCost: initial?.laborCost ?? "",
     isExternal: initial?.isExternal ?? false,
     serviceName: initial?.serviceName ?? "",
@@ -72,6 +74,10 @@ export function RepairCompleteForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fields.occurredOn) return;
+    if (fields.occurredOn > orgToday) {
+      setError(tf("repairDateFuture", { date: orgToday }));
+      return;
+    }
     const km = Number(finishedOdometer);
     if (mode === "complete" && (finishedOdometer === "" || !Number.isFinite(km) || km < 0)) {
       setError(tError("odoBadReading"));
@@ -119,7 +125,7 @@ export function RepairCompleteForm({
         {mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
       </h2>
       {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
-      <DoneFields value={fields} onChange={setFields} maxDate={localToday()} />
+      <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
       {mode === "complete" && (
         <label className={labelCls}>
           {t("repairFinishedOdometer")}

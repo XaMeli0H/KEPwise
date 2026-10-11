@@ -173,7 +173,7 @@ export function RepairNewForm({
           onChange={(e) => setDescription(e.target.value)}
           className={fieldCls}
           required
-          maxLength={500}
+          maxLength={2000}
         />
       </label>
       <div className="grid grid-cols-2 gap-3">

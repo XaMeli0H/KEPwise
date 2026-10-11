@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    repairDateFuture: "Das Datum der Arbeit darf nicht nach heute liegen ({date}, Zeitzone der Firma).",
     dmgWorkshopFailed: "Karosserie-Reparatur gespeichert. Die Kosten konnten nicht in der Werkstatt erfasst werden – bitte trage sie dort nach.",
     dmgWorkshopNoRight: "Karosserie-Reparatur gespeichert. Die Kosten sind nicht in der Werkstatt erfasst – dir fehlt das Recht auf die Werkstatt.",
     wsStockNegative: "Bestand stimmt nicht – bitte Einkauf erfassen",
@@ -6488,6 +6489,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    repairDateFuture: "Дата работы не может быть позже сегодняшней ({date}, часовой пояс фирмы).",
     dmgWorkshopFailed: "Кузовной ремонт сохранён. Расход не удалось записать в Веркштат — внесите его там вручную.",
     dmgWorkshopNoRight: "Кузовной ремонт сохранён. Расход не записан в Веркштат — нет права на мастерскую.",
     wsStockNegative: "Остаток не сходится — внесите закупку",
@@ -12970,6 +12972,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    repairDateFuture: "Data lucrării nu poate fi după ziua de azi ({date}, fusul orar al firmei).",
     dmgWorkshopFailed: "Reparația caroseriei a fost salvată. Costul nu a putut fi înregistrat în atelier – introdu-l acolo manual.",
     dmgWorkshopNoRight: "Reparația caroseriei a fost salvată. Costul nu a fost înregistrat în atelier – nu ai dreptul la atelier.",
     wsStockNegative: "Stocul nu se potrivește – introdu achiziția",
@@ -19452,6 +19455,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    repairDateFuture: "The work date cannot be later than today ({date}, company time zone).",
     dmgWorkshopFailed: "Body repair saved. The cost could not be recorded in the workshop – please add it there manually.",
     dmgWorkshopNoRight: "Body repair saved. The cost was not recorded in the workshop – you don't have the workshop permission.",
     wsStockNegative: "Stock doesn't add up – please enter the purchase",
@@ -25934,6 +25938,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    repairDateFuture: "İş tarihi bugünden ({date}, firma saat dilimi) sonra olamaz.",
     dmgWorkshopFailed: "Kaporta onarımı kaydedildi. Maliyet atölyeye kaydedilemedi – lütfen orada elle ekle.",
     dmgWorkshopNoRight: "Kaporta onarımı kaydedildi. Maliyet atölyeye kaydedilmedi – atölye yetkin yok.",
     wsStockNegative: "Stok tutmuyor – lütfen alımı girin",
@@ -32416,6 +32421,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    repairDateFuture: "Data pracy nie może być późniejsza niż dziś ({date}, strefa czasowa firmy).",
     dmgWorkshopFailed: "Naprawa karoserii zapisana. Nie udało się zapisać kosztu w warsztacie – dodaj go tam ręcznie.",
     dmgWorkshopNoRight: "Naprawa karoserii zapisana. Koszt nie został zapisany w warsztacie – brak uprawnienia do warsztatu.",
     wsStockNegative: "Stan się nie zgadza – wprowadź zakup",

@@ -7,7 +7,6 @@ import { useState } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { localToday } from "@/lib/i18n/local-date";
 import { recordDoneWork, type RecordDonePartInput } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
@@ -43,6 +42,7 @@ export function RecordDoneForm({
   planItems,
   points,
   stock,
+  orgToday,
   onDone,
   onCancel,
 }: {
@@ -54,6 +54,8 @@ export function RecordDoneForm({
   points: VehicleServicePoint[];
   /** Позиции склада для запчастей. */
   stock: StockPartOption[];
+  /** Сегодня в часовом поясе ФИРМЫ (с сервера): дата работы по умолчанию и верхняя граница. */
+  orgToday: string;
   /** Запись создана: `id` ремонта. */
   onDone: (repairId: string) => void;
   onCancel?: () => void;
@@ -65,7 +67,7 @@ export function RecordDoneForm({
   const [odometer, setOdometer] = useState(initial ? String(initial.currentOdometer) : "");
   const [description, setDescription] = useState("");
   const [fields, setFields] = useState<DoneFieldsValue>(() => ({
-    occurredOn: localToday(),
+    occurredOn: orgToday,
     laborCost: "",
     isExternal: false,
     serviceName: "",
@@ -86,7 +88,7 @@ export function RecordDoneForm({
   const lite: VehicleLite | null = vehicle
     ? { id: vehicle.vehicleId, make: vehicle.make, model: vehicle.model, year: vehicle.year, current_odometer: vehicle.currentOdometer }
     : null;
-  const choices = lite ? toResetRows(resetChoices(planItems, points, lite, localToday())) : [];
+  const choices = lite ? toResetRows(resetChoices(planItems, points, lite, orgToday)) : [];
   const listState = planState(planItems, lite, choices.length);
 
   const pickVehicle = (id: string) => {
@@ -121,6 +123,10 @@ export function RecordDoneForm({
     }
     if (!description.trim() || !fields.occurredOn || odometer === "" || !Number.isFinite(km) || km < 0) {
       setError(tError("errFieldMissing"));
+      return;
+    }
+    if (fields.occurredOn > orgToday) {
+      setError(tf("repairDateFuture", { date: orgToday }));
       return;
     }
     const parts: RecordDonePartInput[] = [];
@@ -207,7 +213,7 @@ export function RecordDoneForm({
       />
       <label className={labelCls}>
         {t("repairDescription")}
-        <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required maxLength={500} />
+        <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required maxLength={2000} />
       </label>
       <label className={labelCls}>
         {t("odometer")} (km)
@@ -222,7 +228,7 @@ export function RecordDoneForm({
           required
         />
       </label>
-      <DoneFields value={fields} onChange={setFields} maxDate={localToday()} />
+      <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{t("repairParts")}</legend>
@@ -304,7 +310,7 @@ export function RecordDoneForm({
             <div key={r.key} className="space-y-2 rounded-xl border border-border bg-background p-3">
               <label className={labelCls}>
                 {t("partName")}
-                <input value={r.name} onChange={(e) => upd({ name: e.target.value })} className={fieldCls} />
+                <input value={r.name} onChange={(e) => upd({ name: e.target.value })} className={fieldCls} maxLength={200} />
               </label>
               <div className="grid grid-cols-3 gap-2">
                 <label className={labelCls}>
@@ -344,7 +350,7 @@ export function RecordDoneForm({
               </div>
               <label className={labelCls}>
                 {t("partSupplier")}
-                <input value={r.supplier} onChange={(e) => upd({ supplier: e.target.value })} className={fieldCls} />
+                <input value={r.supplier} onChange={(e) => upd({ supplier: e.target.value })} className={fieldCls} maxLength={200} />
               </label>
               {rowErr[`o${r.key}`] && (
                 <p role="alert" className="text-sm text-danger">
