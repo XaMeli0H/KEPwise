@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accessRecomputeFuelAudit: "Kraftstoffaudit neu berechnet, einschließlich abgeschlossener Monate",
     findingVerdictNotAllowed: "Diese Entscheidung ist für diesen Fund nicht möglich.",
     fuelHalfNothingToAccept: "Hier gibt es nichts zu akzeptieren: Die Rechnung stimmt oder der Rechnungsabgleich ist ausgeschaltet.",
     odoNotGrowing: "Der Kilometerstand ist niedriger als der letzte Eintrag. Prüf die Zahl.",
@@ -6338,6 +6339,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accessRecomputeFuelAudit: "Пересчёт аудита топлива, включая закрытые месяцы",
     findingVerdictNotAllowed: "Такое решение для этой находки недоступно.",
     fuelHalfNothingToAccept: "Здесь нечего принимать: счёт сходится или сверка счетов выключена.",
     odoNotGrowing: "Показание меньше последнего записанного. Проверь число.",
@@ -12670,6 +12672,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accessRecomputeFuelAudit: "Recalcularea auditului de combustibil, inclusiv lunile închise",
     findingVerdictNotAllowed: "Această decizie nu este disponibilă pentru această constatare.",
     fuelHalfNothingToAccept: "Nu e nimic de acceptat aici: factura se potrivește sau verificarea facturilor e oprită.",
     odoNotGrowing: "Kilometrajul e mai mic decât ultima înregistrare. Verifică numărul.",
@@ -19002,6 +19005,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accessRecomputeFuelAudit: "Fuel audit recalculated, including closed months",
     findingVerdictNotAllowed: "This decision isn't available for this finding.",
     fuelHalfNothingToAccept: "There is nothing to accept here: the invoice matches or invoice reconciliation is turned off.",
     odoNotGrowing: "The reading is lower than the last recorded one. Check the number.",
@@ -25334,6 +25338,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accessRecomputeFuelAudit: "Yakıt denetimi yeniden hesaplandı, kapalı aylar dahil",
     findingVerdictNotAllowed: "Bu karar bu bulgu için kullanılamaz.",
     fuelHalfNothingToAccept: "Burada kabul edilecek bir şey yok: fatura tutuyor veya fatura karşılaştırması kapalı.",
     odoNotGrowing: "Kilometre değeri son kayıttan düşük. Sayıyı kontrol et.",
@@ -31666,6 +31671,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accessRecomputeFuelAudit: "Ponowne przeliczenie audytu paliwa, w tym zamkniętych miesięcy",
     findingVerdictNotAllowed: "Ta decyzja nie jest dostępna dla tego ustalenia.",
     fuelHalfNothingToAccept: "Nie ma tu czego akceptować: faktura się zgadza albo uzgadnianie faktur jest wyłączone.",
     odoNotGrowing: "Stan licznika jest niższy niż ostatni wpis. Sprawdź liczbę.",

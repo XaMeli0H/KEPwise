@@ -86,6 +86,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Обнуление данных по топливу фирмы (resetFuelData) и его сбой.
   reset_fuel: "accessResetFuel",
   reset_fuel_failed: "accessResetFuelFailed",
+  recompute_fuel_audit: "accessRecomputeFuelAudit",
 };
 import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 

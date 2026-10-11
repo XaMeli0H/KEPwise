@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { activeMarks, monthHalves, monthRange, type MonthKey } from "@/lib/fuel-audit/month";
 import { fuelBellLine, type BellMonth } from "@/lib/fuel-audit/month-bell";
+import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
 import { addDays } from "@/lib/fuel-audit/period";
 import { readAll } from "@/lib/supabase/paged";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -163,8 +164,9 @@ export function buildBellInput(p: {
  * Один прогон на компанию за запрос: в «Все локации» движок идёт по каждому депо, а читать
  * журнал и счета головы шесть раз подряд незачем (React cache — по примитивам).
  */
-export const loadFuelBellInputCached = cache(async (head: string, today: string): Promise<FuelBellInput | null> =>
-  loadFuelBellInput(await createClient(), head, today));
+export const loadFuelBellInputCached = cache(async (companyId: string, today: string): Promise<FuelBellInput | null> =>
+  // Топливо лежит в голове компании (230): приводим вход к голове явно (для головы — она сама).
+  loadFuelBellInput(await createClient(), await fuelHeadOf(companyId), today));
 
 /** Строка ленты: одна на компанию, ведёт на экран аудита. */
 export function fuelMonthReminders(input: FuelBellInput | null, today: string): Reminder[] {
