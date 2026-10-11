@@ -15,9 +15,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { halvesForDates, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
@@ -28,13 +27,6 @@ import { fillsRefusal } from "@/lib/fuel-audit/month-gate-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 const NOTE_MAX = 300;
-
-async function requireFuelEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
-  return session;
-}
 
 export async function overrideVehicle(
   txId: string,

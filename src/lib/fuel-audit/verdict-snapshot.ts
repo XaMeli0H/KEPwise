@@ -77,6 +77,21 @@ export type VerdictLapse = {
 };
 
 /**
+ * Снимок решения без следа прошлого круга. База копирует в снимок `details` целиком, а у
+ * находки, решение по которой уже гасло, там лежат `prev_decided` и `prev_status`. Вложить
+ * такой снимок в новый след как есть — значит растить строку на снимок с каждым кругом
+ * «решили → выросла → решили». Сравнению эти ключи не нужны: оно смотрит только числа `FIELDS`.
+ */
+function flatSnapshot(decided: Snapshot): Snapshot {
+  const out: Snapshot = {};
+  for (const [key, value] of Object.entries(decided as Record<string, unknown>)) {
+    if (key === "prev_decided" || key === "prev_status") continue;
+    if (typeof value === "string" || typeof value === "number") out[key] = value;
+  }
+  return out;
+}
+
+/**
  * Выбор строк пересчёта: у каких открытых находок переносим след погашенного решения
  * (`carry`, по dedupe_key) и какие решения гаснут (`lapses`). Чистая функция.
  */
@@ -92,14 +107,14 @@ export function planVerdictLapses(
     if (prev.status === "open") {
       const pd = prev.details?.prev_decided;
       const ps = prev.details?.prev_status;
-      if (pd && typeof pd === "object" && typeof ps === "string") carry.set(row.dedupe_key, { prev_decided: pd, prev_status: ps });
+      if (pd && typeof pd === "object" && typeof ps === "string") carry.set(row.dedupe_key, { prev_decided: flatSnapshot(pd), prev_status: ps });
     } else if (!verdictStillHolds(row.rule, prev.decided_details, row.details as Snapshot)) {
       // Триггер очистит decided_details при возврате в open — прежний снимок кладём в details.
       lapses.push({
         id: prev.id,
         details: {
           ...row.details,
-          ...(prev.decided_details ? { prev_decided: prev.decided_details } : {}),
+          ...(prev.decided_details ? { prev_decided: flatSnapshot(prev.decided_details) } : {}),
           prev_status: prev.status,
         },
         expectedStatus: prev.status,

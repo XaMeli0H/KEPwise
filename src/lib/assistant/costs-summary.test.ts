@@ -28,7 +28,11 @@ function query(table: string) {
 }
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => query(t) }) }));
-vi.mock("@/lib/fuel-audit/fuel-org-server", () => ({ fuelHeadOf: async () => "head" }));
+vi.mock("@/lib/fuel-audit/fuel-org-server", () => ({
+  fuelHeadOf: async () => "head",
+  // Локации компании — граница чтения журнала пробега (как у аудита и досье).
+  fuelCompanyOrgIds: async () => ["head", "depot"],
+}));
 vi.mock("@/lib/fuel-audit/month-server", () => ({ loadMonthViews: vi.fn(), auditStartMonth: vi.fn() }));
 vi.mock("@/lib/i18n/datetime", async (orig) => ({
   ...(await orig<typeof import("@/lib/i18n/datetime")>()),
@@ -95,6 +99,11 @@ describe("vehicle_costs_summary — топливо по заправкам", () 
     expect(calls.find((c) => c.table === "vehicles")?.filters).toContainEqual(["eq", "organization_id", "depot"]);
     // Старый месячный учёт читается только своей локации и только как запас для месяцев без заправок.
     expect(calls.find((c) => c.table === "fuel_entries")?.filters).toContainEqual(["eq", "organization_id", "depot"]);
+    // Журнал пробега — по локациям компании: точки машины, переехавшей из другого депо, тоже нужны.
+    const fuelOdo = calls.filter((c) => c.table === "vehicle_odometer_entries")
+      .filter((c) => c.filters.some((f) => f[0] === "in" && f[1] === "organization_id"));
+    expect(fuelOdo.length).toBeGreaterThan(0);
+    for (const c of fuelOdo) expect(c.filters).toContainEqual(["in", "organization_id", ["head", "depot"]]);
   });
 
   it("длинный журнал и два месяца выписок: расход — только по этим месяцам, а не литры на весь пробег", async () => {

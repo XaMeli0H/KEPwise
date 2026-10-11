@@ -381,7 +381,8 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
     return { ok: false, error: "error" };
   }
   // Ноль строк без ошибки — отказ RLS: право fuel: edit отозвали, пока экран был открыт.
-  if (!data?.length) return { ok: false, error: "Forbidden" };
+  // Код из словаря («на этот раздел у тебя нет прав»), а не сырое слово.
+  if (!data?.length) return { ok: false, error: "errNoRightsHere" };
 
   try {
     await recordAuditEvent({

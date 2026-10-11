@@ -18,10 +18,9 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import {
@@ -65,13 +64,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Отказ. `issues` — расхождения шлагбаума, `expected`/`got` — колонки шапки. */
 /** `reviewed` — сколько разобранных находок держит счёт от отката (187). */
 export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[]; reviewed?: number };
-
-async function requireFuelEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
-  return session;
-}
 
 function isFail(v: object): v is InvoiceFail {
   return "ok" in v && v.ok === false;

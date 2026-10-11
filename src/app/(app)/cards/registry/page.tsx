@@ -1,6 +1,7 @@
 // Реестр топливных карт: счётчик в шапке, фильтры (перерасход / истекают /
 // блок) и карточки с полосой «факт против нормы».
 import Link from "next/link";
+import { parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
@@ -43,8 +44,8 @@ export default async function CardsRegistryPage({
   const sp = await searchParams;
   const filter: Filter =
     sp.f === "overspend" || sp.f === "expiring" || sp.f === "blocked" || sp.f === "archived" ? sp.f : "all";
-  // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
-  const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
+  // Месяц из адреса — только настоящий «ГГГГ-ММ» («2026-13» и «2026-00» — нет), иначе текущий.
+  const requested = parseMonthKey(sp.m) ?? undefined;
 
   const { cards, months, month, consumptionMonth } = await getCards(session.organization.id, today, requested, session.organization.timezone);
   // Расход текущего месяца считается за прошлый (завершённый): подписываем его в строке карты.

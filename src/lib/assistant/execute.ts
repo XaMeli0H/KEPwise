@@ -8,7 +8,7 @@ import { DEFAULT_TIMEZONE, dateIn, todayIn } from "@/lib/i18n/datetime";
 import { isElectric } from "@/lib/fuel/units";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
-import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
+import { fuelCompanyOrgIds, fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
 import { monthRange, type MonthStatusKind } from "@/lib/fuel-audit/month";
 import { auditStartMonth, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import {
@@ -215,7 +215,8 @@ type VehicleFuelType = "diesel" | "petrol" | "electric" | null;
  * расхода у ассистента нет намеренно: число, отличное от экрана, хуже отсутствия ответа.
  *
  * Читает сессией человека (RLS): заправки — под головой компании (230) и только по
- * переданным машинам; журнал и старый учёт — в локации `orgId`. `sinceMonth` («YYYY-MM») —
+ * переданным машинам; журнал пробега — по локациям компании (сколько отдаст RLS), старый
+ * учёт — в локации `orgId`. `sinceMonth` («YYYY-MM») —
  * первый месяц, который нужен вызывающему; null — вся история машин.
  * Ошибка любого чтения — ошибка, а не «топлива нет»: нули выглядели бы как экономная машина.
  */
@@ -229,6 +230,12 @@ async function monthlyFuelFor(
   const byVehicle = new Map<string, MonthlyFuel[]>();
   if (vehicles.length === 0) return { ok: true, byVehicle };
   const head = await fuelHeadOf(orgId);
+  // Показания пробега — по локациям КОМПАНИИ, как их читает аудит и досье (точки машины,
+  // переехавшей между депо, лежат в журнале прежней локации). Читает сессия человека: RLS
+  // «odometer select» (157) отдаёт лишь локации, где он состоит с правом «Топливо» или
+  // «Автопарк», — у сотрудника одной локации расчёт остаётся по её точкам. При окне
+  // (`sinceMonth`) точка ДО окна не дочитывается: первый интервал у редко обходимой машины теряется.
+  const companyIds = await fuelCompanyOrgIds(head);
   // Нижние границы чтения; «вся история» — граница заведомо раньше любых данных (так запрос
   // остаётся одной цепочкой с `.range()`, которую видит сторож unbounded-select).
   const marginDay = sinceMonth ? addDays(`${sinceMonth}-01`, -FUEL_MARGIN_DAYS) : "1900-01-01";
@@ -263,7 +270,7 @@ async function monthlyFuelFor(
         supabase
           .from("vehicle_odometer_entries")
           .select("vehicle_id, odometer, recorded_at, source")
-          .eq("organization_id", orgId)
+          .in("organization_id", companyIds)
           .is("voided_at", null)
           .in("vehicle_id", ids)
           .gte("recorded_at", marginUtc)

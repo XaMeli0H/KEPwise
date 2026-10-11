@@ -45,7 +45,7 @@ import { insertOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
-import { halvesBetween, recomputeFindings } from "@/lib/fuel-audit/findings-server";
+import { halvesBetween, recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { activeMarks } from "@/lib/fuel-audit/month";
 import {
   EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
@@ -149,7 +149,7 @@ export async function closeMonth(month: string): Promise<Result> {
 /**
  * «Открыть снова»: закрыли по ошибке — или нужно поправить пометки и пробег закрытого месяца.
  * Причина словами обязательна (и в базе — check 260). Месяц, который сейчас не закрыт,
- * открывать нечем — ответ `ok` без события.
+ * открывать нечем — ответ `ok` без события. После записи — тихий пересчёт двух половин месяца.
  */
 export async function reopenMonth(month: string, reason: string): Promise<Result> {
   const session = await requireFuelEdit();
@@ -172,6 +172,11 @@ export async function reopenMonth(month: string, reason: string): Promise<Result
     await trackAction(session, "reopenFuelMonth", errorResult(written));
     return journalRefused(session, written);
   }
+  // Открытый месяц снова считается рядовым пересчётом — в том числе размораживается (решение
+  // 11): догоняем его сразу, чтобы находки по нынешним порогам человек увидел на этом же
+  // экране, а не после чьего-то следующего действия. Месяц уже открыт; провал пересчёта его
+  // не закрывает обратно — только лог, догонит следующий проход.
+  await recomputeFindingsQuietly(fuelOrgId(session), session.organization.timezone, "fuel-month: reopen", { halves: monthHalfKeys(month) });
   await trackAction(session, "reopenFuelMonth", "ok");
   return done();
 }

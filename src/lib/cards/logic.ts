@@ -145,6 +145,21 @@ export function cardPositiveOrNull(value: number | null | undefined): number | n
 }
 
 /**
+ * Заправки карты за месяц по её продукту — из общей выборки заправок вокруг месяца расхода.
+ * По ним реестр выбирает машину, рядом с которой показан расход: расход считается за
+ * ЗАВЕРШЁННЫЙ месяц, и машина обязана быть машиной того же месяца, а не выбранного — иначе
+ * у текущего месяца стоял бы расход прошлого месяца одной машины и номер другой.
+ */
+export function cardRowsOfMonth<T extends { card_id: string | null; occurred_local: string; product: string }>(
+  rows: readonly T[],
+  cardId: string,
+  month: string,
+  product: string,
+): T[] {
+  return rows.filter((r) => r.card_id === cardId && r.product === product && r.occurred_local.slice(0, 7) === month);
+}
+
+/**
  * Машина, на которой карта ездила в месяце: та, куда легло больше всего литров её
  * заправок за этот месяц (привязка «на момент» — резолвер аудита). Реестр за прошлый
  * месяц раньше брал машину держателя СЕЙЧАС: водитель пересел — и прошлый месяц карты

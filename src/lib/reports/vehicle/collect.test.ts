@@ -96,11 +96,32 @@ describe("сборщик досье: граница", () => {
     const { db, calls } = fakeDb("org-b");
     await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "co" }, params);
     const byVehicle = calls.slice(1).filter((c) => c.filters.some(([op, col]) => op === "eq" && col === "vehicle_id"));
-    const vehicleScoped = byVehicle.filter((c) => c.table !== "vehicle_service_points" && c.table !== "fuel_transactions");
+    // Единственное чтение машины шире её локации — показания пробега ДЛЯ РАСХОДА ТОПЛИВА: по
+    // локациям компании машины, как их читает аудит (ниже — отдельной проверкой).
+    const fuelOdometer = (c: Call) => c.table === "vehicle_odometer_entries" && c.filters.some(([op, col]) => op === "in" && col === "organization_id");
+    const vehicleScoped = byVehicle.filter((c) => c.table !== "vehicle_service_points" && c.table !== "fuel_transactions" && !fuelOdometer(c));
     expect(vehicleScoped.length).toBeGreaterThan(8);
     for (const c of vehicleScoped) {
       expect(c.filters, c.table).toContainEqual(["eq", "organization_id", "org-b"]);
     }
+  });
+
+  it("показания для расхода топлива — по локациям КОМПАНИИ машины (как в аудите), журнал раздела — по её локации", async () => {
+    const { db, calls } = fakeDb("org-b");
+    await collectVehicleDossier(db, { orgIds: ["org-b"], companyId: "co" }, params);
+    const odo = calls.filter((c) => c.table === "vehicle_odometer_entries");
+    // Чтение исправлений актов (по handover_id) — отдельное: здесь только чтения по машине.
+    const byVeh = odo.filter((c) => c.filters.some(([op, col]) => op === "eq" && col === "vehicle_id"));
+    const wide = byVeh.filter((c) => c.filters.some(([op, col]) => op === "in" && col === "organization_id"));
+    expect(wide).toHaveLength(1);
+    // Граница — организации компании из базы, а не список разрешённых локаций из запроса.
+    expect(wide[0].filters).toContainEqual(["in", "organization_id", COMPANY_ORGS]);
+    expect(wide[0].filters).toContainEqual(["eq", "vehicle_id", "veh"]);
+    expect(wide[0].filters).toContainEqual(["is", "voided_at", null]);
+    // Остальные чтения журнала — по локации машины.
+    const narrow = byVeh.filter((c) => c !== wide[0]);
+    expect(narrow.length).toBeGreaterThan(0);
+    for (const c of narrow) expect(c.filters).toContainEqual(["eq", "organization_id", "org-b"]);
   });
 
   it("заправки — из головы компании по машине, без аннулированных (230)", async () => {

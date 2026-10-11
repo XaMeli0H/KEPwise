@@ -96,6 +96,7 @@ import {
   monthRange,
   statusTransitionAllowed,
   vehicleOfCardMonth,
+  cardRowsOfMonth,
 } from "./logic";
 
 describe("ночной аудит 27.09 — топливные карты", () => {
@@ -172,5 +173,28 @@ describe("overNorm", () => {
   it("нет факта или нормы — не перерасход", () => {
     expect(overNorm(null, 10, 15)).toBe(false);
     expect(overNorm(12, null, 15)).toBe(false);
+  });
+});
+
+describe("cardRowsOfMonth — заправки карты за месяц расхода", () => {
+  const row = (card_id: string | null, occurred_local: string, vehicle_id: string, product = "diesel") =>
+    ({ card_id, occurred_local, vehicle_id, liters: 40, product });
+  const rows = [
+    row("c1", "2026-09-10T08:00", "v-old"),
+    row("c1", "2026-09-28T23:50", "v-old"),
+    row("c1", "2026-10-02T08:00", "v-new"),
+    row("c2", "2026-09-11T08:00", "v-other"),
+    row("c1", "2026-09-12T08:00", "v-old", "adblue"),
+    row(null, "2026-09-13T08:00", "v-none"),
+  ];
+  it("только своя карта, свой продукт и месяц по местному времени", () => {
+    expect(cardRowsOfMonth(rows, "c1", "2026-09", "diesel").map((r) => r.occurred_local)).toEqual(["2026-09-10T08:00", "2026-09-28T23:50"]);
+  });
+  it("машина рядом с расходом — машина месяца расхода, а не выбранного (водитель пересел в октябре)", () => {
+    expect(vehicleOfCardMonth(cardRowsOfMonth(rows, "c1", "2026-09", "diesel"))).toBe("v-old");
+    expect(vehicleOfCardMonth(cardRowsOfMonth(rows, "c1", "2026-10", "diesel"))).toBe("v-new");
+  });
+  it("заправок в месяце нет — пусто", () => {
+    expect(cardRowsOfMonth(rows, "c1", "2026-08", "diesel")).toEqual([]);
   });
 });

@@ -35,7 +35,7 @@ const USE_SERVER = /^"use server";/m;
 /** Всё, что ходит в базу или пишет: до гарда ничего из этого стоять не должно. */
 const DB_CALLS = [
   "createClient(", "createAdminClient(", "loadMonthViews(", "loadView(", "writeMonthEvents(", "isMonthClosedNow(",
-  "recomputeFindings(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", "passGate(",
+  "recomputeFindings(", "recomputeFindingsQuietly(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", "passGate(",
   "openStaleClosed(", "reopenClosedMonths(", ".from(", ".rpc(",
 ];
 const dict = read("src/lib/i18n/action-errors.ts");
@@ -72,9 +72,13 @@ describe("fuel-month: гарды", () => {
   });
 
   it("месяц и его данные — головы компании: действия месяца идут через fuelOrgId(session)", () => {
-    // `reopenMonth` ходит в базу только через вход журнала — он приводит сессию к голове сам.
-    for (const fn of ACTIONS.filter((a) => a !== "reopenMonth")) expect(body(src, fn), fn).toContain("fuelOrgId(session)");
+    for (const fn of ACTIONS) expect(body(src, fn), fn).toContain("fuelOrgId(session)");
+    // `reopenMonth` пишет в журнал через общий вход, а после записи тихо пересчитывает две
+    // половины месяца — по голове компании, после гарда и только после удачной записи.
     const reopen = body(src, "reopenMonth");
+    const quiet = reopen.indexOf('recomputeFindingsQuietly(fuelOrgId(session), session.organization.timezone, "fuel-month: reopen", { halves: monthHalfKeys(month) })');
+    expect(quiet).toBeGreaterThan(reopen.indexOf("writeMonthEvents(session,"));
+    expect(quiet).toBeGreaterThan(reopen.indexOf('if (written !== "ok")'));
     expect(reopen).toContain("isMonthClosedNow(session, month)");
     expect(reopen).toContain("writeMonthEvents(session,");
     expect(reopen).not.toContain("createAdminClient(");

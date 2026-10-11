@@ -19,7 +19,7 @@ import {
 } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
-import { reportActionError } from "@/lib/i18n/action-errors";
+import { errorCode, reportActionError } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
@@ -730,16 +730,22 @@ export function OrgRow({
                 start(async () => {
                   // Результат читаем: проход мог записать часть находок и упасть на остальных —
                   // «готово» без чисел скрыло бы недосчитанный месяц.
-                  const r = await recomputeAuditIncludingClosed(org.id);
-                  if (r.written === undefined) {
-                    alert(tError(r.error ?? "error"));
-                    return;
+                  // Гард и сеть бросают исключение (право сняли, сессия истекла): без catch кнопка
+                  // молча отпускалась бы, и «ничего не произошло» читалось как «пересчитано».
+                  try {
+                    const r = await recomputeAuditIncludingClosed(org.id);
+                    if (r.written === undefined) {
+                      alert(tError(r.error ?? "error"));
+                      return;
+                    }
+                    setRecomputeMsg(
+                      fill(t(r.ok ? "platFuelRecomputeDone" : "platFuelRecomputePartial"), {
+                        written: r.written, gone: r.gone ?? 0, failed: r.failed ?? 0,
+                      }),
+                    );
+                  } catch (e) {
+                    alert(tError(errorCode(e)));
                   }
-                  setRecomputeMsg(
-                    fill(t(r.ok ? "platFuelRecomputeDone" : "platFuelRecomputePartial"), {
-                      written: r.written, gone: r.gone ?? 0, failed: r.failed ?? 0,
-                    }),
-                  );
                 });
               }}
               className="min-h-9 self-start rounded-lg border border-border px-3 text-xs hover:bg-muted disabled:opacity-50"

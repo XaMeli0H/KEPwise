@@ -82,4 +82,12 @@ describe("planVerdictLapses", () => {
       },
     ]);
   });
+  it("снимок со следом прошлого круга — в новый след идёт без вложенных prev_*: строка не растёт с каждым кругом", () => {
+    // Решение вынесли по находке, у которой в details лежал след прежнего погасшего решения:
+    // база скопировала details в снимок целиком, вместе с prev_decided и prev_status.
+    const decided = { count: 3, prev_decided: { count: 1 }, prev_status: "ok" } as unknown as Record<string, string | number>;
+    const p = planVerdictLapses(row({ count: 6 }), st({ id: "9", status: "violation", status_at: null, decided_details: decided }));
+    expect(p.lapses).toHaveLength(1);
+    expect(p.lapses[0].details).toEqual({ count: 6, prev_decided: { count: 3 }, prev_status: "violation" });
+  });
 });

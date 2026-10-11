@@ -168,7 +168,7 @@ export async function collectVehicleDossier(
 
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
   // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
-  const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashes, items, parts, planItems, employees, snaps, moves] = await Promise.all([
+  const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashes, items, parts, planItems, employees, snaps, moves, fuelOdometer] = await Promise.all([
     hIds.length ? page((f, t) => db.from("vehicle_handover_signatures").select("id, handover_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("handover_id", hIds).order("signed_at").order("id").range(f, t)) : none,
     hIds.length ? page((f, t) => db.from("vehicle_handover_photos").select("id, handover_id, photo_path, note").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
     hIds.length ? page((f, t) => db.from("vehicle_handover_report_hashes").select("handover_id, report_html_sha256").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
@@ -187,6 +187,10 @@ export async function collectVehicleDossier(
       : none,
     // Переезд пишется в журнал ОБЕИХ локаций (depots.ts moveTo), поэтому — по всей компании, с дедупликацией ниже.
     page((f, t) => db.from("audit_log").select("created_at, payload").in("organization_id", companyOrgIds).eq("entity_type", "vehicle").eq("entity_id", vid).eq("action", "moved_location").order("created_at").order("id").range(f, t)),
+    // Показания пробега для расхода топлива — по ВСЕМ локациям компании, как их читает аудит
+    // (findings-server.ts): расход в досье и находка в аудите обязаны считаться по одним точкам.
+    // Раздел «Пробег» досье по-прежнему печатает журнал локации машины (первый круг).
+    page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").in("organization_id", companyOrgIds).eq("vehicle_id", vid).is("voided_at", null).order("recorded_at").order("id").range(f, t)),
   ]);
 
   const [accidents, fines] = await incidentsWave;
@@ -217,7 +221,7 @@ export async function collectVehicleDossier(
   const legacyOdometer = new Map(legacyRows.map((r) => [r.period_month.slice(0, 7), r.odometer]));
   const monthly = monthlyFuelByVehicle(
     must<{ occurred_local: string; occurred_at: string; liters: number; product: FuelProduct; net_amount: number | null }>("fuel_transactions", fuelTx),
-    must<OdometerRow>("vehicle_odometer_entries", odometer).map((r) => ({ recordedAt: r.recorded_at, odometer: Number(r.odometer), source: r.source })),
+    must<OdometerRow>("vehicle_odometer_entries", fuelOdometer).map((r) => ({ recordedAt: r.recorded_at, odometer: Number(r.odometer), source: r.source })),
     legacyMonthsFromEntries(legacyRows),
     mainProduct,
     company.timezone as string,
