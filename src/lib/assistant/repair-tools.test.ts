@@ -18,8 +18,14 @@ let repairsRows: Row[] = [];
 let tables: Record<string, Row[]> = {};
 let rpcResult: { data: unknown; error: { message: string; code?: string } | null } = { data: [], error: null };
 
-function chain(rows: () => Row[]) {
+const inserted: { table: string; row: Row }[] = [];
+
+function chain(rows: () => Row[], table = "") {
   const c: Record<string, unknown> = {};
+  c.insert = (row: Row) => {
+    inserted.push({ table, row });
+    return c;
+  };
   for (const m of ["select", "eq", "in", "order", "neq", "is", "range"]) c[m] = () => c;
   c.then = (resolve: (v: unknown) => unknown) => resolve({ data: rows(), error: null });
   return c;
@@ -28,12 +34,13 @@ function chain(rows: () => Row[]) {
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) =>
-      chain(() => tables[table] ?? (table === "vehicles" ? [VEHICLE] : repairsRows)),
+      chain(() => tables[table] ?? (table === "vehicles" ? [VEHICLE] : repairsRows), table),
     rpc: async () => rpcResult,
   }),
 }));
 
 import { readFileSync } from "node:fs";
+import { systemPrompt } from "./prompt";
 import { buildProposal, executeReadTool, parseHumanNumber, sqlErrorForModel } from "./execute";
 import { filterTools } from "./tools";
 import type { ModuleAccess } from "@/types/database";
@@ -47,6 +54,7 @@ const props = (name: string) =>
 beforeEach(() => {
   repairsRows = [];
   tables = {};
+  inserted.length = 0;
   rpcResult = { data: [], error: null };
 });
 
@@ -411,7 +419,7 @@ describe("M6: vehicle_costs_summary", () => {
     const r = await executeReadTool("vehicle_costs_summary", {}, ORG);
     expect(r.ok).toBe(true);
     const row = (r as { json: Record<string, unknown>[] }).json[0];
-    expect(row).toMatchObject({ repairsCount: 1, openRepairs: 1, unknownPriceParts: 2 });
+    expect(row).toMatchObject({ repairsCount: 1, openRepairs: 1, unknownPriceParts: 1 });
     expect(row.repairsCost).toBe(120.21);
   });
   it("описание говорит, что сумма без позиций с неизвестной ценой", () => {
@@ -446,5 +454,100 @@ describe("Security: ошибки запроса не несут значений
     });
     expect(JSON.stringify(r)).not.toContain("ЧУЖОЕ");
     expect(JSON.stringify(r)).toContain("22P02");
+  });
+});
+
+describe("Round 2 C: флаги и даты на этапе предложения", () => {
+  const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", laborCost: 0 };
+  const TODAY = "2026-10-11";
+  const buildT = (name: string, input: Record<string, unknown>) => buildProposal(name, input, ORG, "ru", TODAY);
+
+  it.each([
+    ["true", true],
+    ["да", true],
+    [1, true],
+    ["нет", false],
+    [false, false],
+  ])("underWarranty %j принят как %j", async (raw, want) => {
+    const r = await buildT("propose_record_done_work", { ...base, underWarranty: raw });
+    expect(r.ok && (r.proposal.payload.underWarranty ?? false)).toBe(want);
+  });
+
+  it("resetCounter «да» не теряется, мусор — invalid_payload", async () => {
+    const ok = await buildT("propose_record_done_work", { ...base, resetCounter: "да" });
+    expect(ok.ok && ok.proposal.payload.resetCounter).toBe(true);
+    const bad = await buildT("propose_record_done_work", { ...base, resetCounter: "может быть" });
+    expect(!bad.ok && bad.error).toMatch(/^invalid_payload: resetCounter/);
+  });
+
+  it("завершение: флаг-мусор отказывает ДО поиска ремонта", async () => {
+    repairsRows = [];
+    const r = await buildT("propose_complete_repair", { vehicle: "KEP-12", underWarranty: "возможно" });
+    expect(!r.ok && r.error).toMatch(/^invalid_payload: underWarranty/);
+  });
+
+  it("несуществующий день и дата из будущего отвергаются сразу", async () => {
+    const feb = await buildT("propose_record_done_work", { ...base, occurredOn: "2026-02-31" });
+    expect(!feb.ok && feb.error).toMatch(/^invalid_payload: occurredOn.*календар/);
+    const fut = await buildT("propose_record_done_work", { ...base, occurredOn: "2026-10-12" });
+    expect(!fut.ok && fut.error).toMatch(/^invalid_payload: occurredOn.*будущем/);
+    const today = await buildT("propose_record_done_work", { ...base, occurredOn: TODAY });
+    expect(today.ok).toBe(true);
+  });
+
+  it("завершение: дата работы из будущего отвергается; гарантия «до» в будущем — нормально", async () => {
+    repairsRows = [{ id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" }];
+    const fut = await buildT("propose_complete_repair", { vehicle: "KEP-12", occurredOn: "2027-01-01" });
+    expect(!fut.ok && fut.error).toMatch(/^invalid_payload: occurredOn/);
+    const ok = await buildT("propose_complete_repair", { vehicle: "KEP-12", workWarrantyUntil: "2027-01-01" });
+    expect(ok.ok).toBe(true);
+  });
+});
+
+describe("Round 2 B: инструкции про ремонт строятся по набору инструментов роли", () => {
+  const base = { locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "" };
+  const namesFor = (a: ModuleAccess) => filterTools(TOOLS, a, false).map((t) => t.name);
+  const workshopNames = ["propose_add_repair", "propose_start_repair", "propose_complete_repair"];
+
+  it("только автопарк: есть propose_report_breakdown, трёх мастерских имён нет", () => {
+    const p = systemPrompt({ ...base, toolNames: namesFor({ fleet: "edit" }) });
+    expect(p).toContain("propose_report_breakdown");
+    for (const n of workshopNames) expect(p).not.toContain(n);
+  });
+
+  it("мастерская: все названы", () => {
+    const p = systemPrompt({ ...base, toolNames: namesFor({ maintenance: "edit" }) });
+    for (const n of [...workshopNames, "propose_report_breakdown", "propose_record_done_work"]) expect(p).toContain(n);
+  });
+
+  it("без прав на ремонт: ни одного имени", () => {
+    const p = systemPrompt({ ...base, toolNames: namesFor({ claims: "edit" }) });
+    for (const n of [...workshopNames, "propose_report_breakdown", "propose_record_done_work"]) expect(p).not.toContain(n);
+  });
+});
+
+describe("Round 2 E: журнал запросов и SQLSTATE-тексты", () => {
+  it("в ai_query_log уходит отредактированный текст, значения строки там нет", async () => {
+    const logged: string[] = [];
+    rpcResult = { data: null, error: { message: 'invalid input syntax for type integer: "ЧУЖОЕ"', code: "22P02" } };
+    const spy = vi.spyOn(console, "error").mockImplementation((...a) => void logged.push(a.join(" ")));
+    await executeReadTool("run_query", { sql: "select count(*) from ai.vehicles" }, ORG, {
+      access: { fleet: "view" },
+      adminBypass: true,
+      userId: "u",
+    });
+    spy.mockRestore();
+    const row = inserted.find((i) => i.table === "ai_query_log")?.row;
+    expect(String(row?.error)).toContain("22P02");
+    expect(JSON.stringify(row)).not.toContain("ЧУЖОЕ");
+    // полный текст — только в серверном логе
+    expect(logged.join("\n")).toContain("ЧУЖОЕ");
+  });
+
+  it("22012 → деление на ноль, 22003/22008 → переполнение, остальные 22 → преобразование", () => {
+    expect(sqlErrorForModel({ message: "division by zero", code: "22012" })).toMatch(/Деление на ноль.*22012/);
+    expect(sqlErrorForModel({ message: 'out of range: "9999999999"', code: "22003" })).toMatch(/Переполнение.*22003/);
+    expect(sqlErrorForModel({ message: 'date/time field value out of range: "2026-13-45"', code: "22008" })).not.toContain("2026-13-45");
+    expect(sqlErrorForModel({ message: 'invalid x: "v"', code: "22P02" })).toMatch(/преобразования.*22P02/);
   });
 });

@@ -235,7 +235,10 @@ export async function executeReadTool(
           // Второй слой проверки живёт в базе и говорит на своём языке: имя
           // закрытого модуля приходит внутри текста ошибки.
           const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
-          await logQuery(orgId, ctx.userId, sql, null, ms, error.message);
+          // В журнал (читают автор и админы) — тот же текст, что видит модель: без значений строк.
+          // Полный — только в серверный лог.
+          console.error("[assistant run_query]", error.code ?? "", error.message);
+          await logQuery(orgId, ctx.userId, sql, null, ms, sqlErrorForModel(error));
           if (forbidden) {
             return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
           }
@@ -613,7 +616,7 @@ export async function executeReadTool(
                 Math.round(
                   done.reduce((sum, r) => sum + (Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0) * 100,
                 ) / 100;
-              const unknownPriceParts = vr.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
+              const unknownPriceParts = done.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
               const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
               const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
               // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
@@ -803,12 +806,43 @@ function readKm(input: Record<string, unknown>, field: string): FieldRead<number
   return { ok: true, value: p.value };
 }
 
-/** Дата YYYY-MM-DD: ключа нет — null; есть, но формат другой — ошибка. */
-function readDate(input: Record<string, unknown>, field: string): FieldRead<string> {
+/**
+ * Дата YYYY-MM-DD: ключа нет — null; есть, но формат другой, день несуществующий (2026-02-31) или позже
+ * «сегодня» организации (если оно передано и `notAfter`) — ошибка сразу, а не отказ после подтверждения.
+ */
+function readDate(
+  input: Record<string, unknown>,
+  field: string,
+  opts: { today?: string; notAfter?: boolean } = {},
+): FieldRead<string> {
   const v = input[field];
   if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { ok: true, value: null };
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return { ok: true, value: v.trim() };
-  return invalidField(field, "ожидается дата в формате YYYY-MM-DD");
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
+    return invalidField(field, "ожидается дата в формате YYYY-MM-DD");
+  }
+  const d = v.trim();
+  const parsed = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== d) {
+    return invalidField(field, `${d} — такого дня в календаре нет`);
+  }
+  if (opts.notAfter && opts.today && d > opts.today) {
+    return invalidField(field, `${d} в будущем; сегодня у организации ${opts.today}, дата работы не может быть позже`);
+  }
+  return { ok: true, value: d };
+}
+
+/** Флаг: true/false, "true"/"false", «да»/«нет», yes/no, 1/0. Другое — ошибка, а не молчаливое «нет». */
+function readBool(input: Record<string, unknown>, field: string): FieldRead<boolean> {
+  const v = input[field];
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { ok: true, value: null };
+  if (typeof v === "boolean") return { ok: true, value: v };
+  if (v === 1 || v === 0) return { ok: true, value: v === 1 };
+  if (typeof v === "string") {
+    const w = v.trim().toLowerCase();
+    if (["true", "да", "yes", "1", "ja"].includes(w)) return { ok: true, value: true };
+    if (["false", "нет", "no", "0", "nein"].includes(w)) return { ok: true, value: false };
+  }
+  return invalidField(field, "ожидается true или false (допустимо «да»/«нет»)");
 }
 
 /**
@@ -823,6 +857,10 @@ export function sqlErrorForModel(error: { message: string; code?: string | null 
   const quotesValue = /:\s*"[^"]*"\s*$/.test(error.message) && /invalid input|out of range|invalid|overflow|division/i.test(error.message);
   if (code.startsWith("22") || (!code && quotesValue)) {
     const state = code.startsWith("22") ? ` (SQLSTATE ${code})` : "";
+    if (code === "22012") return `Деление на ноль в запросе${state}. Защити делитель: nullif(x, 0).`;
+    if (code === "22003" || code === "22008") {
+      return `Переполнение числа или даты в запросе${state}. Проверь диапазоны значений и приведение типов.`;
+    }
     return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
   }
   return error.message;
@@ -838,6 +876,8 @@ export async function buildProposal(
   input: Record<string, unknown>,
   orgId: string,
   locale: Locale,
+  /** «Сегодня» организации (YYYY-MM-DD): без него дату работы «не из будущего» проверит только действие. */
+  today?: string,
 ): Promise<ProposalResult> {
   const L = (k: string) => t(locale, k);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -991,8 +1031,14 @@ export async function buildProposal(
       };
     }
     case "propose_record_done_work": {
-      const occurred = readDate(input, "occurredOn");
+      const occurred = readDate(input, "occurredOn", { today, notAfter: true });
       if (!occurred.ok) return occurred;
+      const warrantyFlag = readBool(input, "underWarranty");
+      if (!warrantyFlag.ok) return warrantyFlag;
+      const resetFlag = readBool(input, "resetCounter");
+      if (!resetFlag.ok) return resetFlag;
+      const underWarranty = warrantyFlag.value;
+      const resetCounter = resetFlag.value;
       const od = readKm(input, "odometer");
       if (!od.ok) return od;
       const cost = readMoney(input, "laborCost");
@@ -1022,9 +1068,9 @@ export async function buildProposal(
             { label: L("assistCost"), value: `${laborCost} €` },
             ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
             ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
-            ...(input.underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
             ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
-            ...(input.resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            ...(resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
             { label: L("assistEffect"), value: L("assistNoStatusChange") },
           ],
           payload: {
@@ -1035,9 +1081,9 @@ export async function buildProposal(
             laborCost,
             ...(serviceName ? { isExternal: true, serviceName } : {}),
             ...(invoiceNumber ? { invoiceNumber } : {}),
-            ...(input.underWarranty === true ? { underWarranty: true } : {}),
+            ...(underWarranty === true ? { underWarranty: true } : {}),
             ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
-            ...(input.resetCounter === true ? { resetCounter: true } : {}),
+            ...(resetCounter === true ? { resetCounter: true } : {}),
             parts: [],
           },
         },
@@ -1215,10 +1261,16 @@ export async function buildProposal(
       if (!cost.ok) return cost;
       const fin = completing ? readKm(input, "finishedOdometer") : ({ ok: true, value: null } as FieldRead<number>);
       if (!fin.ok) return fin;
-      const occ = completing ? readDate(input, "occurredOn") : ({ ok: true, value: null } as FieldRead<string>);
+      const occ = completing ? readDate(input, "occurredOn", { today, notAfter: true }) : ({ ok: true, value: null } as FieldRead<string>);
       if (!occ.ok) return occ;
       const until = completing ? readDate(input, "workWarrantyUntil") : ({ ok: true, value: null } as FieldRead<string>);
       if (!until.ok) return until;
+      const wFlag = completing ? readBool(input, "underWarranty") : ({ ok: true, value: null } as FieldRead<boolean>);
+      if (!wFlag.ok) return wFlag;
+      const rFlag = completing ? readBool(input, "resetCounter") : ({ ok: true, value: null } as FieldRead<boolean>);
+      if (!rFlag.ok) return rFlag;
+      const underWarranty = wFlag.value;
+      const resetCounter = rFlag.value;
       const laborCost = cost.value;
       const finishedOdometer = fin.value;
       const occurredOn = occ.value;
@@ -1256,9 +1308,9 @@ export async function buildProposal(
         ...(finishedOdometer != null ? { finishedOdometer } : {}),
         ...(serviceName ? { isExternal: true, serviceName } : {}),
         ...(invoiceNumber ? { invoiceNumber } : {}),
-        ...(input.underWarranty === true ? { underWarranty: true } : {}),
+        ...(underWarranty === true ? { underWarranty: true } : {}),
         ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
-        ...(input.resetCounter === true ? { resetCounter: true } : {}),
+        ...(resetCounter === true ? { resetCounter: true } : {}),
       };
       return {
         ok: true,
@@ -1275,9 +1327,9 @@ export async function buildProposal(
               : []),
             ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
             ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
-            ...(input.underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
             ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
-            ...(input.resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            ...(resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
             { label: L("assistEffect"), value: L("assistWillReturn") },
           ],
           payload: { id: hit.id, stage: "done", completion },
