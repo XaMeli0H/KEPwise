@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { loadResolveContext } from "./query";
-import { chunk, derivedChanged, scopeQueries, toNum, toNumOrNull, type ScopeInput } from "./recompute-diff";
+import { chunk, derivedChanged, scopeQueries, toNum, toNumOrNull, updatedHalves, type ScopeInput } from "./recompute-diff";
 import { resolveTransaction, type ResolveInput } from "./resolve";
 import { fuelHeadOf } from "./fuel-org-server";
 import type { FuelTransactionResolution } from "@/types/database";
@@ -52,8 +52,12 @@ export async function recomputeTransactions(
    * пересчёт его сессией тихо обновил бы ноль строк. По умолчанию — сессия пользователя.
    */
   opts: { ids?: string[]; client?: RecomputeClient } = {},
-): Promise<{ updated: number; failed: number }> {
-  if (opts.ids && opts.ids.length === 0) return { updated: 0, failed: 0 };
+  /**
+   * `halves` — половины счёта строк, которые этот проход действительно переписал (без повторов):
+   * по ним вызывающий может обновить находки ровно там, где что-то изменилось.
+   */
+): Promise<{ updated: number; failed: number; halves: string[] }> {
+  if (opts.ids && opts.ids.length === 0) return { updated: 0, failed: 0, halves: [] };
   const supabase = opts.client ?? await createClient();
   const head = await fuelHeadOf(orgId);
   const ctx = await loadResolveContext(orgId, tz, supabase);
@@ -74,6 +78,8 @@ export async function recomputeTransactions(
 
   let updated = 0;
   let failed = 0;
+  // Строки, чей update подтверждён базой.
+  const changed: { occurred_local: string }[] = [];
   const now = new Date().toISOString();
 
   const writes: (() => Promise<void>)[] = [];
@@ -97,8 +103,10 @@ export async function recomputeTransactions(
           .eq("id", row.id).eq("organization_id", head).select("id");
         if (error) throw error;
         // Ноль строк без ошибки — отказ RLS; считаем провалом, а не успехом.
-        if (data?.length) updated += 1;
-        else failed += 1;
+        if (data?.length) {
+          updated += 1;
+          changed.push({ occurred_local: row.occurred_local });
+        } else failed += 1;
       } catch (e) {
         console.error("fuel-audit recompute update", row.id, e);
         failed += 1;
@@ -109,7 +117,7 @@ export async function recomputeTransactions(
   for (const batch of chunk(writes, WRITE_BATCH)) {
     await Promise.all(batch.map((w) => w()));
   }
-  return { updated, failed };
+  return { updated, failed, halves: updatedHalves(changed) };
 }
 
 /**

@@ -280,6 +280,13 @@ export async function seedFuelMonths(
     .select("id", { count: "exact", head: true })
     .eq("organization_id", orgId);
   if (seeded) {
+    // Журнал главной фирмы есть, а у «GLS Pilot Ost» выписки нет — прошлый запуск оборвался
+    // до второй фирмы: молча выйти значило бы оставить её без данных под видом «засеяно».
+    const { data: ost } = await supabase.from("organizations").select("id").eq("name", "GLS Pilot Ost").is("parent_id", null).maybeSingle();
+    const { count: ostStatements } = ost
+      ? await supabase.from("fuel_statements").select("id", { count: "exact", head: true }).eq("organization_id", ost.id as string)
+      : { count: 1 };
+    if (!ostStatements) throw new Error("fuel months seed: найден частичный засев месяцев топлива (журнал есть, у «GLS Pilot Ost» выписки нет) — выполни db:reset");
     console.log("Fuel months already seeded");
     return;
   }

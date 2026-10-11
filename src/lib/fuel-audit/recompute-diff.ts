@@ -2,6 +2,7 @@
 // PostgREST отдаёт numeric числом, но при смене настроек может прийти строкой ("111.80");
 // без нормализации 111.8 !== "111.80", и пересчёт переписывал бы каждую строку каждый раз.
 import type { Resolved } from "./resolve";
+import { halfKeyFor } from "./rules";
 
 export function toNum(v: number | string): number {
   return typeof v === "number" ? v : Number(v);
@@ -93,4 +94,21 @@ export function scopeQueries(scope: ScopeInput): { column: ScopeColumn; values: 
   return dimensions
     .map(([column, values]) => ({ column, values: cleanValues(values) }))
     .filter((q) => q.values.length > 0);
+}
+
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Половины счёта («2026-09-H2») заправок, которые пересчёт привязки и цены ПЕРЕПИСАЛ, — без
+ * повторов, по возрастанию. По ним вызывающий обновляет находки там, где данные действительно
+ * изменились, в том числе в закрытом месяце (с проверкой «открыть снова»). Половина — по
+ * местному дню заправки (`occurred_local`), как у счёта и у правил; испорченное время пропускается.
+ */
+export function updatedHalves(rows: readonly { occurred_local: string }[]): string[] {
+  const out = new Set<string>();
+  for (const r of rows) {
+    const day = typeof r.occurred_local === "string" ? r.occurred_local.slice(0, 10) : "";
+    if (ISO_DAY_RE.test(day)) out.add(halfKeyFor(day));
+  }
+  return [...out].sort();
 }

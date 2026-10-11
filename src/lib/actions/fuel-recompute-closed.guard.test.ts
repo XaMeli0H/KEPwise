@@ -48,6 +48,20 @@ describe("пересчёт «включая закрытые» — только 
     expect(audit).not.toContain("includeClosed");
   });
 
+  it("«Повторить»: половины переписанных заправок идут вторым проходом БЕЗ skipClosed — с проверкой «открыть снова»", () => {
+    const body = fn(audit, "recomputeAuditNow");
+    const tx = body.indexOf("await recomputeTransactions(");
+    const open = body.indexOf("skipClosed: true");
+    const touched = body.indexOf("await recomputeFindings(orgId, session.organization.timezone, { halves: tx.halves })");
+    expect(tx).toBeGreaterThan(0);
+    expect(open).toBeGreaterThan(tx);
+    expect(touched).toBeGreaterThan(open);
+    // Ничего не переписано — второго прохода нет.
+    expect(body).toContain("if (tx.halves.length > 0)");
+    const server = read("src/lib/fuel-audit/recompute-server.ts");
+    expect(server).toContain("halves: updatedHalves(changed)");
+  });
+
   it("тихий пересчёт режим наружу не отдаёт", () => {
     const quiet = fn(findings, "recomputeFindingsQuietly");
     expect(quiet).toContain('Omit<RecomputeFindingsOpts, "includeFrozen">');

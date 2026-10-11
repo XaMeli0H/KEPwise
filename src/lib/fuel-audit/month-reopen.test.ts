@@ -84,14 +84,30 @@ describe("reopenReason — что открывает закрытый месяц
     const v = view("2026-08", { halves: [half(1), half(2, { matches: false, netDiff: -3 })] });
     expect(reopenReason(v, septemberInvoice)).toEqual({ code: "invoice_total_changed", details: {} });
   });
-  it("шаг 1 без подсказки: счёта нет — файл откатили; счёт есть, но не сходится — итог изменился", () => {
+  it("шаг 1 без подсказки: счёта нет — общий код (никто ничего не откатывал); счёт не сходится — итог изменился", () => {
+    // Так выглядит включение «Сверять счета Hoyer» после закрытия: сверка включена, счёта
+    // за половину нет, подсказки нет. Настоящий откат и стёртый итог несут свою подсказку.
     const gone = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
-    expect(reopenReason(gone, null)).toEqual({ code: "file_rolled_back", details: {} });
+    expect(gone.summary.left).toBe(1);
+    expect(reopenReason(gone, null)).toEqual({ code: "leftovers", details: { count: 1 } });
     const differs = view("2026-09", { halves: [half(1, { matches: false, netDiff: 7 }), half(2)] });
     expect(reopenReason(differs, null)).toEqual({ code: "invoice_total_changed", details: {} });
     // Чужая подсказка (документ другого месяца) — то же, что её отсутствие.
     const other: ReopenHint = { code: "new_invoice", docFrom: "2026-10-01", docTo: "2026-10-15" };
-    expect(reopenReason(gone, other)?.code).toBe("file_rolled_back");
+    expect(reopenReason(gone, other)?.code).toBe("leftovers");
+  });
+  it("«файл откатили» — только из подсказки; счёта нет и есть причина точнее — называется она", () => {
+    const gone = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
+    expect(reopenReason(gone, { code: "file_rolled_back", docFrom: "2026-09-01", docTo: "2026-09-15" })?.code).toBe("file_rolled_back");
+    const withHard = view("2026-09", {
+      halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)], findings: [finding()],
+    });
+    expect(reopenReason(withHard, null)).toEqual({ code: "new_hard_findings", details: { count: 1 } });
+    const withOdo = view("2026-09", {
+      halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)],
+      vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }],
+    });
+    expect(reopenReason(withOdo, null)?.code).toBe("odometer_missing");
   });
   it("половина без счёта, закрытая действующим «счёта не будет», причиной не становится", () => {
     const accepted = { ...ev("2026-09", "half_accepted", "2026-10-04T10:00:00Z"), half: 1 as const, details: { no_invoice: true } };

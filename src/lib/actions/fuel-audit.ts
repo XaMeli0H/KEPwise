@@ -414,8 +414,11 @@ export type RecomputeAuditResult = Result & { written?: number; gone?: number; f
  * Два шага, в том же порядке, что у действий, которые отстали: привязка и нетто заправок
  * (`recomputeTransactions` — именно её провал даёт предупреждение), затем находки.
  *
- * Закрытые месяцы находками не трогаются (§ 3.7): догоняются только незакрытые, от начала
- * аудита. Закрытый месяц догоняет только платформа — `recomputeAuditIncludingClosed` в
+ * Находки: (а) все незакрытые месяцы от начала аудита (`skipClosed`, § 3.7); (б) половины
+ * заправок, которые шаг привязки только что переписал, — обычным проходом: если правка
+ * привязки или цены задела закрытый месяц, его находки обновятся и он вернётся в работу, когда
+ * в нём снова есть что делать. Находки ЗАМОРОЖЕННОГО месяца (закрыт до смены порогов) остаются
+ * как проверены. Закрытый месяц целиком, по нынешним порогам, догоняет только платформа — `recomputeAuditIncludingClosed` в
  * `actions/platform.ts`: этот режим обходит заморозку, и праву «Топливо: запись» он не дан.
  * Полного прохода по всей истории «включая закрытые» у фирмы нет вовсе.
  *
@@ -430,8 +433,18 @@ export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
     // Привязка и нетто — вся компания одним проходом (230), как после правки цены.
     const tx = await recomputeTransactions(session.organization.id, session.organization.timezone);
     // Без `halves`: неизвестно, что именно отстало. Закрытые месяцы не трогаем.
-    const { written, gone, failed: findingsFailed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
-    const failed = tx.failed + findingsFailed;
+    const open = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
+    // Половины заправок, которые привязка или цена только что ПЕРЕПИСАЛА, — обычным проходом,
+    // без `skipClosed`: так же поступают действия, после которых пересчёт отстал (цена, импорт).
+    // Закрытый месяц, в котором после этого есть что делать, вернётся в работу с причиной в
+    // журнале; находки замороженного месяца остаются как проверены (заморозка действует и здесь).
+    let touched = { written: 0, gone: 0, failed: 0 };
+    if (tx.halves.length > 0) {
+      touched = await recomputeFindings(orgId, session.organization.timezone, { halves: tx.halves });
+    }
+    const written = open.written + touched.written;
+    const gone = open.gone + touched.gone;
+    const failed = tx.failed + open.failed + touched.failed;
     await trackAction(session, "recomputeFuelAudit", failed > 0 ? errorResult("partial") : "ok");
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };
