@@ -303,6 +303,8 @@ export async function importStatement(
   // половинам счёта, которых коснулась выписка.
   await recomputeFindingsQuietly(fuelOrg, tz, "fuel-statements: import", {
     halves: withNeighbourHalves(halvesBetween(plan.periodFrom, plan.periodTo)),
+    // Закрытому месяцу выписки — причина «новая выписка»; соседним половинам она не ставится (§ 3.7).
+    reopenHint: { code: "new_statement", docFrom: plan.periodFrom, docTo: plan.periodTo },
   });
 
   await trackAction(session, "importFuelStatement", "ok");
@@ -368,6 +370,7 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   // пересчитаться без них. Статусы разобранных находок при этом остаются (158).
   await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-statements: rollback", {
     halves: withNeighbourHalves(halvesBetween(String(st.period_from ?? ""), String(st.period_to ?? ""))),
+    reopenHint: { code: "file_rolled_back", docFrom: String(st.period_from ?? ""), docTo: String(st.period_to ?? "") },
   });
   await trackAction(session, "deleteFuelStatement", "ok");
   revalidatePath("/fuel", "layout");

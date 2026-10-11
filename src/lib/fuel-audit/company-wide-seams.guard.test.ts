@@ -120,7 +120,9 @@ describe("S1: построчные правила видят машину деп
     const src = read("src/lib/fuel-audit/findings-server.ts");
     const quiet = between(src, "export async function recomputeFindingsQuietly(", "\n}\n");
     expect(quiet).not.toContain("siblings");
-    expect(quiet).toContain("recomputeFindings(orgId, tz, { halves: opts.halves })");
+    // Один вызов прохода; подсказка о документе и «закрытые не трогать» едут в нём же (§ 3.7).
+    expect(quiet.match(/recomputeFindings\(/g)).toHaveLength(1);
+    expect(quiet).toContain("await recomputeFindings(orgId, tz, { halves: opts.halves, reopenHint: opts.reopenHint, skipClosed: opts.skipClosed })");
     const recompute = read("src/lib/fuel-audit/recompute-server.ts");
     expect(recompute).not.toContain("recomputeSiblings");
     expect(recompute).toContain("fuelHeadOf(orgId)");

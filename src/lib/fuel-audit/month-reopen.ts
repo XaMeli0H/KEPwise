@@ -1,0 +1,99 @@
+// src/lib/fuel-audit/month-reopen.ts — что открывает закрытый месяц аудита (спек § 3.7, решение 11).
+// Чистая часть: без клиентов Supabase и Date.now(). Запись события — в month-reopen-server.ts.
+//
+// Причина выводится из того, ЧТО БЛОКИРУЕТ месяц, а не из того, кто позвал пересчёт: вызовов
+// пересчёта около тридцати, и протаскивать причину через каждый ненадёжно. Подсказку несут
+// только импорт и откат счёта и выписки и ручная правка итога — и она годится лишь месяцу, с
+// которым пересекается период документа: импорт пересчитывает и соседние половины, чужой счёт
+// им причиной не ставится.
+//
+// Новые мягкие находки месяц не открывают: `monthSummary` уводит их в `lateSoft`, мимо
+// «осталось N». Смена порогов не открывает, потому что такой пересчёт закрытые месяцы
+// пропускает (`closedMonthsToSkip`).
+import { activeMarks, monthHalves, monthRange, type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary } from "./month";
+import type { FuelAuditMonthEvent } from "@/types/database";
+
+export type ReopenCode = "new_invoice" | "new_statement" | "file_rolled_back" | "invoice_total_changed"
+  | "new_hard_findings" | "odometer_missing";
+
+/** Что сделал человек с документом: период и номер — для причины в журнале месяца. */
+export type ReopenHint = {
+  code: "new_invoice" | "new_statement" | "file_rolled_back" | "invoice_total_changed";
+  docFrom: string;
+  docTo: string;
+  docNo?: string;
+};
+
+/** Месяц глазами проверки — та часть `MonthView` (month-server.ts), что нужна решению. */
+export type ReopenView = { month: MonthKey; status: MonthStatusKind; summary: MonthSummary; input: MonthInput };
+
+const HALF_RE = /^(\d{4})-(0[1-9]|1[0-2])-H[12]$/;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Период документа пересекает месяц. Испорченная дата — «не пересекает», а не выдуманный период. */
+function touchesMonth(hint: ReopenHint, month: MonthKey): boolean {
+  if (!ISO_DATE_RE.test(hint.docFrom) || !ISO_DATE_RE.test(hint.docTo)) return false;
+  const [from, to] = hint.docFrom <= hint.docTo ? [hint.docFrom, hint.docTo] : [hint.docTo, hint.docFrom];
+  const [first, second] = monthHalves(month);
+  return from <= second.to && to >= first.from;
+}
+
+/**
+ * Причина системного «открыт снова» — или `null`, если писать нечего: месяц не закрыт, хвостов
+ * нет либо событие `reopened` после последнего `closed` уже есть (второе подряд не пишем —
+ * то же правило держит `fuel_month_reopen` под блокировкой).
+ */
+export function reopenReason(
+  view: ReopenView,
+  hint: ReopenHint | null,
+): { code: ReopenCode; details: Record<string, string | number> } | null {
+  // «Закрыт с хвостами» статус называет «открыт снова» (§ 3.4, строка 3) — и с событием, и без.
+  if (view.status !== "reopened") return null;
+  if (activeMarks(view.input.events).lastCloseOrReopen?.kind !== "closed") return null;
+  const s = view.summary;
+  if (s.step1 > 0) {
+    if (hint && touchesMonth(hint, view.month)) {
+      const docNo = hint.docNo?.trim();
+      return { code: hint.code, details: docNo ? { doc_no: docNo } : {} };
+    }
+    return { code: "invoice_total_changed", details: {} };
+  }
+  if (s.step2 + s.step4 > 0) return { code: "new_hard_findings", details: { count: s.step2 + s.step4 } };
+  if (s.step3 > 0) return { code: "odometer_missing", details: {} };
+  return null;
+}
+
+/** Месяцы половин («2026-09-H1» → «2026-09») без повторов, по возрастанию. */
+export function monthsOfHalves(halves: readonly string[]): MonthKey[] {
+  const out = new Set<MonthKey>();
+  for (const h of halves) if (HALF_RE.test(h)) out.add(h.slice(0, 7));
+  return [...out].sort();
+}
+
+/** Половины без закрытых месяцев: смена порогов и полный пересчёт закрытое не трогают (§ 3.7). */
+export function closedMonthsToSkip(halves: readonly string[], closed: ReadonlySet<MonthKey>): string[] {
+  return halves.filter((h) => !closed.has(h.slice(0, 7)));
+}
+
+/**
+ * Обе половины каждого месяца от начала аудита до текущего включительно — проход «все
+ * незакрытые месяцы». Начало позже текущего месяца или испорченный ключ — пустой список.
+ */
+export function halvesOfMonths(start: MonthKey, current: MonthKey): string[] {
+  if (!MONTH_RE.test(start) || !MONTH_RE.test(current) || start > current) return [];
+  return monthRange(start, current).reverse().flatMap((m) => [`${m}-H1`, `${m}-H2`]);
+}
+
+/**
+ * Месяцы, закрытые СЕЙЧАС: у месяца решает последнее из `closed` / `reopened` — то же правило,
+ * что в `activeMarks` и в `fuel_month_reopen`. Остальные события журнала не мешают.
+ */
+export function closedMonthsOf(events: readonly Pick<FuelAuditMonthEvent, "month" | "kind" | "created_at">[]): Set<MonthKey> {
+  const last = new Map<MonthKey, "closed" | "reopened">();
+  // По времени; при равном времени — порядок прихода (сортировка устойчивая).
+  for (const e of [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    if (e.kind === "closed" || e.kind === "reopened") last.set(e.month.slice(0, 7), e.kind);
+  }
+  return new Set([...last].filter(([, kind]) => kind === "closed").map(([month]) => month));
+}

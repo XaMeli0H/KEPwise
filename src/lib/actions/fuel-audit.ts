@@ -317,9 +317,10 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
     console.error("[fuel-audit] settings audit failed (settings kept):", orgId, e);
   }
 
-  // Порог меняет ответ КАЖДОГО правила на всей истории, а не в одной половине счёта:
-  // сузили коридор — вчерашние «в норме» стали находками. Поэтому пересчёт полный.
-  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-audit: settings");
+  // Порог меняет ответ КАЖДОГО правила, а не в одной половине счёта: сузили коридор —
+  // вчерашние «в норме» стали находками. Поэтому пересчёт полный — но только незакрытых
+  // месяцев от начала аудита (§ 3.7): закрытые остаются с находками, какими их проверили.
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-audit: settings", { skipClosed: true });
   await trackAction(session, "saveFuelAuditSettings", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
@@ -339,9 +340,9 @@ export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
   // Пересчёт один на фирму: находки лежат под головной организацией.
   const orgId = fuelOrgId(session);
   try {
-    // Без `halves` — вся история организации: кнопку жмут именно тогда, когда неизвестно,
-    // что именно отстало.
-    const { written, gone, failed } = await recomputeFindings(orgId, session.organization.timezone);
+    // Без `halves` — все месяцы от начала аудита: кнопку жмут именно тогда, когда неизвестно,
+    // что именно отстало. Закрытые месяцы полный пересчёт пропускает (§ 3.7).
+    const { written, gone, failed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
     await trackAction(session, "recomputeFuelAudit", failed > 0 ? errorResult("partial") : "ok");
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };

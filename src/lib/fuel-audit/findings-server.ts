@@ -26,6 +26,8 @@ import { readAll } from "@/lib/supabase/paged";
 import { planVerdictLapses } from "./verdict-snapshot";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { fuelHeadOf } from "./fuel-org-server";
+import { openHalves, reopenClosedMonths } from "./month-reopen-server";
+import type { ReopenHint } from "./month-reopen";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
 import { todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
@@ -683,6 +685,9 @@ export type RecomputeFindingsResult = {
   halves?: string[];
 };
 
+/** Необязательное у пересчёта: половины, подсказка о документе и «закрытые месяцы не трогать». */
+export type RecomputeFindingsOpts = { halves?: string[]; reopenHint?: ReopenHint; skipClosed?: boolean };
+
 /**
  * Пересчёт находок КОМПАНИИ. `orgId` — любая её локация (голова или депо): данные топлива
  * с 230 лежат в голове, поэтому вход приводится к голове здесь, а вызовы из всех модулей
@@ -700,14 +705,21 @@ export type RecomputeFindingsResult = {
  * ПУСТОЙ СПИСОК `halves` ЗНАЧИТ «НЕЧЕГО СЧИТАТЬ», а не «посчитать всё»: даты приходят из
  * формы, и `halvesBetween` на испорченной дате отдаёт пустой список. Иначе опечатка в
  * периоде цены запускала бы полный проход по всей истории компании.
+ *
+ * ЗАКРЫТЫЕ МЕСЯЦЫ (спек 2026-10-11, § 3.7). После записи проход проверяет закрытые месяцы,
+ * половины которых он тронул: появились хвосты — месяц открывается снова, причина выводится
+ * из того, что блокирует. `reopenHint` — период и номер документа от импорта и отката счёта
+ * или выписки. `skipClosed` — для смены порогов и полного пересчёта: половины закрытых
+ * месяцев из прохода исключаются (их находки остаются такими, какими их проверили), а полный
+ * проход идёт от начала аудита до текущего месяца.
  */
 export async function recomputeFindings(
   orgId: string,
   tz: string,
-  opts: { halves?: string[] } = {},
+  opts: RecomputeFindingsOpts = {},
 ): Promise<RecomputeFindingsResult> {
   const empty: RecomputeFindingsResult = { written: 0, gone: 0, failed: 0 };
-  const scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
+  let scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
   if (scoped !== null && scoped.length === 0) return empty;
   const db = createAdminClient();
   // Голова компании — владелец данных топлива (230); локации — граница чтений машин.
@@ -715,6 +727,12 @@ export async function recomputeFindings(
   const company = await loadCompany(db, head);
   const companyIds = company.orgs.length > 0 ? company.orgs.map((o) => o.id) : [head];
   const zone = company.head?.timezone || tz;
+  if (opts.skipClosed) {
+    // Журнал не прочитался — исключение, а не «закрытых нет»: иначе смена порогов переписала
+    // бы находки закрытого месяца и открыла его.
+    scoped = await openHalves(head, zone, scoped);
+    if (scoped !== null && scoped.length === 0) return empty;
+  }
   const scopedWindow = scoped ? contextWindow(scoped, zone) : null;
 
   // Первая волна: всё, что не зависит от состава половин.
@@ -1075,6 +1093,14 @@ export async function recomputeFindings(
     }
   }
 
+  // Закрытый месяц с хвостами открывается снова (§ 3.7). Находки уже записаны: отказ здесь
+  // результат пересчёта не портит — месяц и без события показывается «открыт снова» (§ 3.4).
+  try {
+    await reopenClosedMonths(head, zone, halves, opts.reopenHint ?? null);
+  } catch (e) {
+    console.error("[fuel-audit] findings month reopen", e);
+  }
+
   return { written, gone, failed: failedRows, halves };
 }
 
@@ -1092,10 +1118,10 @@ export async function recomputeFindingsQuietly(
   tz: string,
   /** Откуда позвали — попадает в лог: «[fuel-prices] fuel findings…». */
   where: string,
-  opts: { halves?: string[] } = {},
+  opts: RecomputeFindingsOpts = {},
 ): Promise<void> {
   try {
-    const result = await recomputeFindings(orgId, tz, { halves: opts.halves });
+    const result = await recomputeFindings(orgId, tz, { halves: opts.halves, reopenHint: opts.reopenHint, skipClosed: opts.skipClosed });
     if (result.failed > 0) console.error(`[${where}] fuel findings: failed rows`, result.failed);
   } catch (e) {
     console.error(`[${where}] fuel findings:`, e);

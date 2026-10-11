@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
+import {
+  closedMonthsOf, closedMonthsToSkip, halvesOfMonths, monthsOfHalves, reopenReason,
+  type ReopenHint, type ReopenView,
+} from "./month-reopen";
+import type { FuelAuditMonthEvent } from "@/types/database";
+
+let seq = 0;
+function ev(month: string, kind: FuelAuditMonthEvent["kind"], at: string): FuelAuditMonthEvent {
+  return {
+    id: `e${++seq}`, organization_id: "o", month: `${month}-01`, kind, half: null, vehicle_id: null,
+    reason_code: "manual", reason: "", details: {}, actor_id: "u", created_at: at,
+  };
+}
+const half = (n: 1 | 2, extra: Partial<HalfState> = {}): HalfState => ({
+  half: n, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null, ...extra,
+});
+const CLOSED_AT = "2026-10-05T10:00:00Z";
+/** Месяц, закрытый 5 октября; `extra` добавляет то, что случилось после. */
+function view(month: string, extra: Partial<MonthInput> = {}): ReopenView {
+  const input: MonthInput = {
+    month, today: "2026-10-12", auditStart: "2026-01", reconcile: true,
+    events: [ev(month, "closed", CLOSED_AT)],
+    halves: [half(1), half(2)], txCount: 10, findings: [], vehicles: [], ...extra,
+  };
+  const summary = monthSummary(input);
+  return { month, input, summary, status: monthStatus(input, summary) };
+}
+const finding = (extra: Record<string, unknown> = {}) => ({
+  id: `f${++seq}`, rule: "A1", severity: "hard" as const, status: "open" as const, resolved_gone: false,
+  status_by: null, status_at: null, first_seen_at: "2026-10-06T00:00:00Z", ...extra,
+});
+const septemberInvoice: ReopenHint = { code: "new_invoice", docFrom: "2026-09-01", docTo: "2026-09-15", docNo: "RE-4711" };
+
+describe("половины и месяцы", () => {
+  it("monthsOfHalves — месяцы половин без повторов", () => {
+    expect(monthsOfHalves(["2026-08-H2", "2026-09-H1", "2026-09-H2"])).toEqual(["2026-08", "2026-09"]);
+  });
+  it("monthsOfHalves — испорченный ключ пропускается, порядок по возрастанию", () => {
+    expect(monthsOfHalves(["2026-09-H1", "мусор", "2026-13-H1", "2026-09-H3", "2025-12-H2"])).toEqual(["2025-12", "2026-09"]);
+  });
+  it("closedMonthsToSkip — половины закрытых месяцев уходят из прохода", () => {
+    expect(closedMonthsToSkip(["2026-08-H2", "2026-09-H1"], new Set(["2026-08"]))).toEqual(["2026-09-H1"]);
+  });
+  it("closedMonthsToSkip — закрытых нет: список прежний", () => {
+    expect(closedMonthsToSkip(["2026-08-H2", "2026-09-H1"], new Set())).toEqual(["2026-08-H2", "2026-09-H1"]);
+  });
+  it("halvesOfMonths — обе половины каждого месяца от начала до текущего", () => {
+    expect(halvesOfMonths("2026-09", "2026-10")).toEqual(["2026-09-H1", "2026-09-H2", "2026-10-H1", "2026-10-H2"]);
+    expect(halvesOfMonths("2026-12", "2027-01")).toEqual(["2026-12-H1", "2026-12-H2", "2027-01-H1", "2027-01-H2"]);
+  });
+  it("halvesOfMonths — начало позже текущего месяца или мусор: считать нечего", () => {
+    expect(halvesOfMonths("2026-11", "2026-10")).toEqual([]);
+    expect(halvesOfMonths("сентябрь", "2026-10")).toEqual([]);
+  });
+});
+
+describe("closedMonthsOf — закрытые сейчас месяцы по журналу", () => {
+  it("последнее из closed/reopened решает", () => {
+    const closed = closedMonthsOf([
+      ev("2026-08", "closed", "2026-09-05T10:00:00Z"),
+      ev("2026-09", "closed", "2026-10-05T10:00:00Z"),
+      ev("2026-09", "reopened", "2026-10-06T10:00:00Z"),
+      ev("2026-07", "closed", "2026-08-05T10:00:00Z"),
+      ev("2026-07", "reopened", "2026-08-06T10:00:00Z"),
+      ev("2026-07", "closed", "2026-08-07T10:00:00Z"),
+    ]);
+    expect([...closed].sort()).toEqual(["2026-07", "2026-08"]);
+  });
+  it("порядок строк не важен, прочие события не мешают", () => {
+    const closed = closedMonthsOf([
+      ev("2026-09", "reopened", "2026-10-06T10:00:00Z"),
+      ev("2026-09", "closed", "2026-10-05T10:00:00Z"),
+      ev("2026-08", "vehicle_excluded", "2026-09-09T10:00:00Z"),
+      ev("2026-08", "closed", "2026-09-05T10:00:00Z"),
+    ]);
+    expect([...closed]).toEqual(["2026-08"]);
+  });
+  it("журнал пуст — закрытых нет", () => expect(closedMonthsOf([]).size).toBe(0));
+});
+
+describe("reopenReason — что открывает закрытый месяц (§ 3.7)", () => {
+  it("счёт за этот месяц: код из подсказки и номер документа", () => {
+    const v = view("2026-09", { halves: [half(1, { matches: false, netDiff: 12.5 }), half(2)] });
+    expect(v.summary.step1).toBe(1);
+    expect(reopenReason(v, septemberInvoice)).toEqual({ code: "new_invoice", details: { doc_no: "RE-4711" } });
+  });
+  it("соседний месяц: чужой счёт причиной не ставится", () => {
+    const v = view("2026-08", { halves: [half(1), half(2, { matches: false, netDiff: -3 })] });
+    expect(reopenReason(v, septemberInvoice)).toEqual({ code: "invoice_total_changed", details: {} });
+  });
+  it("шаг 1 без подсказки — итог счёта изменился", () => {
+    const v = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
+    expect(reopenReason(v, null)).toEqual({ code: "invoice_total_changed", details: {} });
+  });
+  it("откат файла и выписка — свои коды; без номера документа details пусты", () => {
+    const v = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
+    expect(reopenReason(v, { code: "file_rolled_back", docFrom: "2026-09-01", docTo: "2026-09-15", docNo: "RE-1" }))
+      .toEqual({ code: "file_rolled_back", details: { doc_no: "RE-1" } });
+    expect(reopenReason(v, { code: "new_statement", docFrom: "2026-09-10", docTo: "2026-10-03" }))
+      .toEqual({ code: "new_statement", details: {} });
+  });
+  it("период документа касается месяца одним днём — это его документ", () => {
+    const v = view("2026-09", { halves: [half(1), half(2, { matches: false, netDiff: 1 })] });
+    expect(reopenReason(v, { code: "new_statement", docFrom: "2026-09-30", docTo: "2026-10-15" })?.code).toBe("new_statement");
+    expect(reopenReason(v, { code: "new_statement", docFrom: "2026-10-01", docTo: "2026-10-15" })?.code).toBe("invoice_total_changed");
+    expect(reopenReason(v, { code: "new_statement", docFrom: "нет", docTo: "2026-10-15" })?.code).toBe("invoice_total_changed");
+  });
+  it("только мягкие находки после закрытия — месяц не открывается", () => {
+    const v = view("2026-09", { findings: [finding({ severity: "soft" }), finding({ severity: "soft" })] });
+    expect(v.summary.lateSoft).toBe(2);
+    expect(v.summary.left).toBe(0);
+    expect(reopenReason(v, septemberInvoice)).toBeNull();
+  });
+  it("новые жёсткие находки — с числом", () => {
+    const v = view("2026-09", { findings: [finding(), finding({ rule: "A4" })] });
+    expect(v.summary.step4).toBe(2);
+    expect(reopenReason(v, null)).toEqual({ code: "new_hard_findings", details: { count: 2 } });
+  });
+  it("непривязанная заправка (шаг 2) считается вместе с находками", () => {
+    const v = view("2026-09", { findings: [finding({ rule: "A9" }), finding()] });
+    expect(reopenReason(v, null)).toEqual({ code: "new_hard_findings", details: { count: 2 } });
+  });
+  it("находки блокируют, шаг 1 чист — подсказка документа причиной не становится", () => {
+    const v = view("2026-09", { findings: [finding()] });
+    expect(reopenReason(v, septemberInvoice)).toEqual({ code: "new_hard_findings", details: { count: 1 } });
+  });
+  it("пропало показание пробега", () => {
+    const v = view("2026-09", { vehicles: [{ id: "v1", lastOdometerAt: "2026-09-10T08:00", hasTwoPoints: true }] });
+    expect(v.summary.step3).toBe(1);
+    expect(reopenReason(v, null)).toEqual({ code: "odometer_missing", details: {} });
+  });
+  it("порядок причин: счёт, затем находки, затем пробег", () => {
+    const v = view("2026-09", {
+      halves: [half(1, { matches: false, netDiff: 5 }), half(2)],
+      findings: [finding()],
+      vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: false }],
+    });
+    expect(reopenReason(v, null)?.code).toBe("invoice_total_changed");
+  });
+  it("закрыт и хвостов нет — null", () => {
+    const v = view("2026-09");
+    expect(v.status).toBe("closed");
+    expect(reopenReason(v, septemberInvoice)).toBeNull();
+  });
+  it("уже открыт снова — второе событие не пишем", () => {
+    const v = view("2026-09", {
+      events: [ev("2026-09", "closed", CLOSED_AT), ev("2026-09", "reopened", "2026-10-06T10:00:00Z")],
+      findings: [finding()],
+    });
+    expect(v.status).toBe("reopened");
+    expect(reopenReason(v, null)).toBeNull();
+  });
+  it("после повторного закрытия снова открывается", () => {
+    const v = view("2026-09", {
+      events: [
+        ev("2026-09", "closed", CLOSED_AT), ev("2026-09", "reopened", "2026-10-06T10:00:00Z"),
+        ev("2026-09", "closed", "2026-10-07T10:00:00Z"),
+      ],
+      findings: [finding()],
+    });
+    expect(reopenReason(v, null)?.code).toBe("new_hard_findings");
+  });
+  it("месяц не закрывали — null, сколько бы ни осталось", () => {
+    const v = view("2026-09", { events: [], findings: [finding()] });
+    expect(v.status).toBe("in_work");
+    expect(reopenReason(v, septemberInvoice)).toBeNull();
+  });
+});

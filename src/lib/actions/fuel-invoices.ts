@@ -491,6 +491,11 @@ export async function importInvoice(
       plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom,
       plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo,
     )),
+    // Закрытому месяцу счёта — причина «новый счёт» с номером; соседним половинам она не ставится (§ 3.7).
+    reopenHint: {
+      code: "new_invoice", docFrom: plan.docPeriodFrom || plan.periodFrom, docTo: plan.docPeriodTo || plan.periodTo,
+      docNo: plan.invoiceNo || undefined,
+    },
   });
 
   await trackAction(session, "importFuelInvoice", "ok");
@@ -565,6 +570,7 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
   const docTo = String(st.doc_period_to ?? to);
   await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-invoices: rollback", {
     halves: withNeighbourHalves(halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to)),
+    reopenHint: { code: "file_rolled_back", docFrom, docTo, docNo: (st.invoice_no as string | null) ?? undefined },
   });
   await trackAction(session, "deleteFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");
