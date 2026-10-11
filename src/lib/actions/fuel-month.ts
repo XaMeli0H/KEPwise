@@ -1,0 +1,390 @@
+// src/lib/actions/fuel-month.ts — действия месяца аудита топлива (спек 2026-10-11, § 3.3,
+// 3.5, 3.8): закрыть и открыть снова, вывести машину из аудита и вернуть, принять расхождение
+// по счёту и отменить, внести пробег из шага 3.
+//
+// Гард у всех один — `requireFuelEdit()`: право «Топливо: запись» вместе с биллингом; в режиме
+// «Все локации» отказ называет, что сделать (`allLocPickToEdit`). Закрывает любой с этим
+// правом (решение владельца 4), в том числе сотрудник депо, не состоящий в головной.
+//
+// ДВА КЛИЕНТА, И У КАЖДОГО СВОЯ ГРАНИЦА:
+//   • журнал месяца пишет ЧЕЛОВЕК — обычным клиентом под RLS (`writeMonthEvents`): политика
+//     260 держит подпись, ручной код причины и право на топливо компании. Правок и удалений
+//     нет: ошиблись — пишется обратное событие;
+//   • месяц читает единый загрузчик `loadMonthViews` — служебным ключом по всем локациям
+//     компании, строго ПОСЛЕ гарда: иначе сотрудник депо видел бы другое «осталось N», чем
+//     головной офис. Тем же ключом — номера машин для журнала и точка пробега машины депо
+//     (см. `addMonthOdometer`); граница там — список локаций компании по голове из сессии.
+//
+// «УЖЕ ТАК» — НЕ ОШИБКА. Месяц уже закрыт, машина уже возвращена, принятие уже отменено
+// (двойное нажатие, вторая вкладка, коллега успел раньше) — действие отвечает `ok` и второе
+// событие в журнал не пишет.
+//
+// Клиенту уходят только коды словаря; сырой текст базы — в лог сервера.
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
+import { editRefusalCode, type OrgSessionContext } from "@/lib/auth/session";
+import { errorResult, trackAction } from "@/lib/activity/track-server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { todayIn } from "@/lib/i18n/datetime";
+import { insertOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
+import { halvesBetween, recomputeFindings } from "@/lib/fuel-audit/findings-server";
+import { activeMarks } from "@/lib/fuel-audit/month";
+import {
+  EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, monthClosedNow, monthHalfKeys, monthWorkable,
+  odometerRecomputeRange, parseMonthKey,
+} from "@/lib/fuel-audit/month-actions";
+import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
+import { reopenClosedMonths } from "@/lib/fuel-audit/month-reopen-server";
+import { loadMonthViews, type MonthView } from "@/lib/fuel-audit/month-server";
+import { isUuid } from "@/lib/fuel-audit/validate";
+
+type Result = { ok: boolean; error?: string };
+
+/** id в одном `in(...)`: длинный список не влезает в адрес запроса. */
+const IDS_PER_QUERY = 100;
+
+/**
+ * Месяц из единого загрузчика. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: чтение идёт служебным ключом.
+ * Сбой чтения — null и строка в логе: действие отвечает «Ошибка», а не решает по половине данных.
+ */
+async function loadView(orgId: string, tz: string, month: string): Promise<MonthView | null> {
+  try {
+    return (await loadMonthViews(orgId, tz, [month]))[0] ?? null;
+  } catch (e) {
+    console.error("[fuel-month] month read:", month, e);
+    return null;
+  }
+}
+
+/** Отказ журнала → код для человека: право отозвали — как отказ гарда, остальное — «Ошибка». */
+async function journalRefused(session: OrgSessionContext, name: string, r: Exclude<MonthJournalResult, "ok">): Promise<Result> {
+  await trackAction(session, name, errorResult(r));
+  return { ok: false, error: r === "refused" ? editRefusalCode(session) : "error" };
+}
+
+async function done(session: OrgSessionContext, name: string): Promise<Result> {
+  await trackAction(session, name, "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true };
+}
+
+/**
+ * Пометку сняли в ЗАКРЫТОМ месяце — у него могли появиться хвосты (машина без пробега,
+ * половина с расхождением). Замка на данные нет (решение владельца 3): пометка снимается, а
+ * месяц открывает та же проверка, что после пересчёта (§ 3.7), — событие `reopened` с причиной
+ * из того, что блокирует. Хвостов нет — месяц остаётся закрытым. Сбой проверки действие не
+ * отменяет: закрытый месяц с хвостами и без события показывается «открыт снова» (§ 3.4).
+ */
+async function reopenIfClosed(session: OrgSessionContext, view: MonthView, month: string): Promise<void> {
+  if (!monthClosedNow(view)) return;
+  try {
+    await reopenClosedMonths(fuelOrgId(session), session.organization.timezone, monthHalfKeys(month), null);
+  } catch (e) {
+    console.error("[fuel-month] reopen check:", month, e);
+  }
+}
+
+/**
+ * «Закрыть месяц» (§ 3.8): отметка «кто и когда» с итогом, замка на данные нет.
+ *
+ * Пересчёт двух половин — СИНХРОННЫЙ и до проверки готовности: кнопки «Пересчитать» в разделе
+ * нет, а тихий пересчёт после последнего события мог не сработать. Его сбой закрытие
+ * останавливает: «закрыт» по вчерашним находкам хуже отказа.
+ *
+ * Отказы — исключением с кодом: `fuelMonthNotClosable` (месяц ещё идёт или он раньше начала
+ * аудита) и `fuelMonthNotReady` (осталось N или ждёт счёт).
+ */
+export async function closeMonth(month: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  // Журнал, находки и счета — головы компании, из какой бы локации ни закрывали.
+  const orgId = fuelOrgId(session);
+  const tz = session.organization.timezone;
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+
+  // До пересчёта — только «есть ли что закрывать»: пересчитывать месяц до начала аудита незачем.
+  const early = await loadView(orgId, tz, month);
+  if (!early) return { ok: false, error: "error" };
+  const earlyRefusal = closeRefusal(early);
+  if (earlyRefusal === "already") return { ok: true };
+  if (earlyRefusal === "fuelMonthNotClosable") throw new ActionError(earlyRefusal);
+
+  try {
+    const { failed } = await recomputeFindings(orgId, tz, { halves: monthHalfKeys(month) });
+    if (failed > 0) {
+      console.error("[fuel-month] close: recompute failed rows", month, failed);
+      await trackAction(session, "closeFuelMonth", errorResult("recompute"));
+      return { ok: false, error: "error" };
+    }
+  } catch (e) {
+    console.error("[fuel-month] close: recompute", month, e);
+    await trackAction(session, "closeFuelMonth", errorResult("recompute"));
+    return { ok: false, error: "error" };
+  }
+
+  const view = await loadView(orgId, tz, month);
+  if (!view) return { ok: false, error: "error" };
+  const refusal = closeRefusal(view);
+  if (refusal === "already") return { ok: true };
+  if (refusal) throw new ActionError(refusal);
+
+  const written = await writeMonthEvents(session, [{ month, kind: "closed", details: closeDetails(view) }]);
+  if (written !== "ok") return journalRefused(session, "closeFuelMonth", written);
+  return done(session, "closeFuelMonth");
+}
+
+/**
+ * «Открыть снова»: закрыли по ошибке. Причина словами обязательна (и в базе — check 260).
+ * Месяц, который сейчас не закрыт, открывать нечем — ответ `ok` без события.
+ */
+export async function reopenMonth(month: string, reason: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+  const why = cleanReason(reason);
+  if (!why) return { ok: false, error: "fuelReasonRequired" };
+
+  let closed: boolean;
+  try {
+    // Журнал головы компании: к голове сессию приводит сам вход журнала (month-journal-server.ts).
+    closed = await isMonthClosedNow(session, month);
+  } catch (e) {
+    console.error("[fuel-month] reopen: journal read", month, e);
+    return { ok: false, error: "error" };
+  }
+  if (!closed) return { ok: true };
+
+  const written = await writeMonthEvents(session, [{ month, kind: "reopened", reasonCode: "manual", reason: why }]);
+  if (written !== "ok") return journalRefused(session, "reopenFuelMonth", written);
+  return done(session, "reopenFuelMonth");
+}
+
+/**
+ * Номера машин для журнала: журнал живёт 10 лет, а машину могут удалить (260, решение 2).
+ * Служебным ключом — машина депо, в котором человек не состоит, под его RLS не видна;
+ * граница — локации компании по голове из сессии. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА.
+ * Сбой чтения — null и строка в логе.
+ */
+async function vehiclePlates(head: string, ids: readonly string[]): Promise<Map<string, string> | null> {
+  const out = new Map<string, string>();
+  try {
+    const companyIds = await fuelCompanyOrgIds(head);
+    const admin = createAdminClient();
+    for (let i = 0; i < ids.length; i += IDS_PER_QUERY) {
+      const { data, error } = await admin.from("vehicles").select("id, plate_number")
+        .in("organization_id", companyIds).in("id", ids.slice(i, i + IDS_PER_QUERY)).limit(IDS_PER_QUERY);
+      if (error) {
+        console.error("[fuel-month] plates read:", error.message);
+        return null;
+      }
+      for (const v of data ?? []) out.set(v.id as string, typeof v.plate_number === "string" ? v.plate_number : "");
+    }
+  } catch (e) {
+    console.error("[fuel-month] plates read:", e);
+    return null;
+  }
+  return out;
+}
+
+/**
+ * «Вне аудита за этот месяц» — одной или нескольким машинам с общей причиной (решение
+ * владельца 7: без пробега месяц закрыть можно). Событие — на каждую машину, с номером на
+ * момент пометки. Принимаются только машины МЕСЯЦА (с привязанными заправками в нём) — их
+ * список строит загрузчик, id от клиента сами ничего не решают. Уже помеченные пропускаются.
+ */
+export async function excludeVehicles(month: string, vehicleIds: string[], reason: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+  if (!Array.isArray(vehicleIds) || vehicleIds.length === 0) return { ok: false, error: "notFound" };
+  if (vehicleIds.length > EXCLUDE_MAX) {
+    // Экран шлёт пачками не больше EXCLUDE_MAX; сюда попадает только вызов мимо экрана.
+    console.error("[fuel-month] exclude: too many vehicles", vehicleIds.length);
+    return { ok: false, error: "error" };
+  }
+  if (!vehicleIds.every((id) => isUuid(id))) return { ok: false, error: "notFound" };
+  const why = cleanReason(reason);
+  if (!why) return { ok: false, error: "fuelReasonRequired" };
+
+  const view = await loadView(orgId, session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  if (!monthWorkable(view.status)) return { ok: false, error: "fuelMonthNotClosable" };
+
+  const ids = [...new Set(vehicleIds)];
+  const ofMonth = new Set(view.input.vehicles.map((v) => v.id));
+  // Чужая машина, машина без заправок в месяце, выдуманный id — отказ всей пачке, а не
+  // молчаливый пропуск: человек считал бы, что пометил всех.
+  if (!ids.every((id) => ofMonth.has(id))) return { ok: false, error: "notFound" };
+  const already = activeMarks(view.input.events).excludedVehicles;
+  const fresh = ids.filter((id) => !already.has(id));
+  if (fresh.length === 0) return { ok: true };
+
+  const plates = await vehiclePlates(orgId, fresh);
+  if (!plates) return { ok: false, error: "error" };
+
+  const written = await writeMonthEvents(session, fresh.map((id) => ({
+    month, kind: "vehicle_excluded" as const, vehicleId: id, reason: why, details: { plate: plates.get(id) ?? "" },
+  })));
+  if (written !== "ok") return journalRefused(session, "excludeFuelVehicles", written);
+  return done(session, "excludeFuelVehicles");
+}
+
+/**
+ * «Вернуть в аудит»: обратное событие к пометке. В закрытом месяце возвращённая машина без
+ * пробега открывает месяц снова (`reopenIfClosed`).
+ */
+export async function includeVehicle(month: string, vehicleId: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  if (!parseMonthKey(month) || !isUuid(vehicleId)) return { ok: false, error: "notFound" };
+
+  const view = await loadView(orgId, session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  if (!monthWorkable(view.status)) return { ok: false, error: "fuelMonthNotClosable" };
+  const mark = activeMarks(view.input.events).excludedVehicles.get(vehicleId);
+  if (!mark) return { ok: true };
+
+  // Номер — тот, что записан при пометке: возвращают ту же машину, под тем же номером.
+  const plate = typeof mark.details?.plate === "string" ? mark.details.plate : "";
+  const written = await writeMonthEvents(session, [{ month, kind: "vehicle_included", vehicleId, details: { plate } }]);
+  if (written !== "ok") return journalRefused(session, "includeFuelVehicle", written);
+  await reopenIfClosed(session, view, month);
+  return done(session, "includeFuelVehicle");
+}
+
+/**
+ * «Принять расхождение» / «Счёта не будет» у половины. В журнал ложится СНИМОК расхождения,
+ * посчитанный сервером на момент решения (нетто либо `no_invoice`), — клиент его не присылает.
+ * Принятие действует, пока расхождение то же: новый счёт, выписка или правка итога гасят его,
+ * и половина возвращается в счётчик (§ 3.5, шаг 1).
+ */
+export async function acceptHalf(month: string, half: 1 | 2, reason: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+  if (half !== 1 && half !== 2) return { ok: false, error: "notFound" };
+  const why = cleanReason(reason);
+  if (!why) return { ok: false, error: "fuelReasonRequired" };
+
+  const view = await loadView(orgId, session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  if (!monthWorkable(view.status)) return { ok: false, error: "fuelMonthNotClosable" };
+  const snapshot = halfSnapshot(view, half);
+  // Половина сходится или фирма счета не сверяет: принимать нечего.
+  if (!snapshot) return { ok: false, error: "fuelHalfNothingToAccept" };
+
+  const written = await writeMonthEvents(session, [{ month, kind: "half_accepted", half, reason: why, details: snapshot }]);
+  if (written !== "ok") return journalRefused(session, "acceptFuelHalf", written);
+  return done(session, "acceptFuelHalf");
+}
+
+/**
+ * Отмена принятия: обратное событие. В закрытом месяце половина с расхождением возвращается в
+ * счётчик и открывает месяц снова (`reopenIfClosed`).
+ */
+export async function unacceptHalf(month: string, half: 1 | 2): Promise<Result> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+  if (half !== 1 && half !== 2) return { ok: false, error: "notFound" };
+
+  const view = await loadView(orgId, session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  if (!monthWorkable(view.status)) return { ok: false, error: "fuelMonthNotClosable" };
+  if (!activeMarks(view.input.events).acceptedHalves.has(half)) return { ok: true };
+
+  const written = await writeMonthEvents(session, [{ month, kind: "half_unaccepted", half }]);
+  if (written !== "ok") return journalRefused(session, "unacceptFuelHalf", written);
+  await reopenIfClosed(session, view, month);
+  return done(session, "unacceptFuelHalf");
+}
+
+/**
+ * «Внести» пробег в шаге 3 — по праву «Топливо: запись», без права на Check-up и для машины
+ * ЛЮБОЙ локации компании (§ 4.3). Точка пишется сегодняшним моментом: задним числом показание
+ * не ставится, а шагу 3 годится любое показание не раньше чем за 7 дней до конца месяца.
+ *
+ * ПОЧЕМУ СЛУЖЕБНЫЙ КЛЮЧ. Политика вставки журнала пробега (157) требует членства в
+ * организации МАШИНЫ, а топливо ведут на всю фирму из одной локации: под своим клиентом
+ * человек из головы не внёс бы пробег машине депо, и месяц нельзя было бы довести до нуля.
+ * Поэтому запись — служебным ключом, строго после гарда и после проверки, что машина лежит в
+ * одной из локаций компании вызывающего (список — из `organizations` по голове из сессии, не
+ * из ввода). Точка ложится в организацию машины, автор — вызывающий.
+ *
+ * Показание меньше последнего живого — отказ `odoNotGrowing`: счётчик назад не идёт, а
+ * опечатку прошлого показания чинят аннулированием в «Журнале пробега».
+ */
+export async function addMonthOdometer(vehicleId: string, odometer: number): Promise<Result> {
+  const session = await requireFuelEdit();
+  const tz = session.organization.timezone;
+  if (!isUuid(vehicleId)) return { ok: false, error: "notFound" };
+  const km = typeof odometer === "number" ? odometer : Number.NaN;
+  if (!Number.isInteger(km) || km <= 0 || km > MAX_ODOMETER) return { ok: false, error: "odoBadReading" };
+
+  let companyIds: string[];
+  try {
+    companyIds = await fuelCompanyOrgIds(fuelOrgId(session));
+  } catch (e) {
+    console.error("[fuel-month] odometer: company read", e);
+    return { ok: false, error: "error" };
+  }
+  if (companyIds.length === 0) return { ok: false, error: "notFound" };
+
+  const admin = createAdminClient();
+  const { data: vehicle, error: vehicleErr } = await admin.from("vehicles").select("id, organization_id")
+    .eq("id", vehicleId).in("organization_id", companyIds).maybeSingle();
+  if (vehicleErr) {
+    console.error("[fuel-month] odometer: vehicle read", vehicleErr.message);
+    return { ok: false, error: "error" };
+  }
+  // Машина чужой фирмы — «не найдена», как и несуществующая.
+  if (!vehicle) return { ok: false, error: "notFound" };
+
+  // Последнее живое показание — по всем локациям компании: журнал машины, переехавшей между
+  // депо, лежит в обеих.
+  const { data: last, error: lastErr } = await admin.from("vehicle_odometer_entries").select("odometer, recorded_at")
+    .in("organization_id", companyIds).eq("vehicle_id", vehicleId).is("voided_at", null)
+    .order("recorded_at", { ascending: false }).order("id", { ascending: false }).limit(1);
+  if (lastErr) {
+    console.error("[fuel-month] odometer: last reading", lastErr.message);
+    return { ok: false, error: "error" };
+  }
+  const previous = last?.[0] ?? null;
+  if (previous && km < Number(previous.odometer)) return { ok: false, error: "odoNotGrowing" };
+
+  const pointError = await insertOdometerPoint(admin, {
+    orgId: vehicle.organization_id as string,
+    vehicleId,
+    odometer: km,
+    recordedBy: session.userId,
+    source: "manual",
+  });
+  if (pointError) {
+    console.error("[fuel-month] odometer: insert", pointError);
+    await trackAction(session, "addFuelMonthOdometer", errorResult("insert"));
+    return { ok: false, error: pointError === "odoBadReading" ? pointError : "error" };
+  }
+
+  // Новая точка закрывает интервал от прошлого показания до сегодня — расход меняется во
+  // всех его половинах. Пересчёт ждём: человек должен увидеть месяц уже с новыми находками.
+  // Его сбой показание не отменяет — точка записана, находки догонит следующий пересчёт.
+  const previousDay = typeof previous?.recorded_at === "string" ? previous.recorded_at.slice(0, 10) : null;
+  const range = odometerRecomputeRange(todayIn(tz), previousDay);
+  try {
+    const { failed } = await recomputeFindings(fuelOrgId(session), tz, { halves: halvesBetween(range.from, range.to) });
+    if (failed > 0) console.error("[fuel-month] odometer: recompute failed rows", failed);
+  } catch (e) {
+    console.error("[fuel-month] odometer: recompute", e);
+  }
+
+  await trackAction(session, "addFuelMonthOdometer", "ok");
+  revalidatePath("/fuel", "layout");
+  // Триггер 157 поднял `current_odometer` машины; обход считает «нет пробега за месяц» по
+  // живым точкам — обе страницы обязаны показать новое число.
+  revalidatePath("/inspection", "layout");
+  revalidatePath("/fleet", "layout");
+  return { ok: true };
+}

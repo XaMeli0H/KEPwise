@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest";
+import {
+  EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
+  monthClosedNow, monthDate, monthHalfKeys, monthWorkable, odometerRecomputeRange, parseMonthKey, verdictRefusal,
+  type ActionMonthView,
+} from "./month-actions";
+import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
+import type { FuelAuditMonthEvent } from "@/types/database";
+
+let seq = 0;
+function ev(kind: FuelAuditMonthEvent["kind"], extra: Partial<FuelAuditMonthEvent> = {}): FuelAuditMonthEvent {
+  seq++;
+  return {
+    id: `e${seq}`, organization_id: "head", month: "2026-09-01", kind, half: null, vehicle_id: null,
+    reason_code: "manual", reason: "", details: {}, actor_id: "u1",
+    created_at: new Date(Date.UTC(2026, 9, 5, 10, 0, seq)).toISOString(), ...extra,
+  };
+}
+
+const half = (n: 1 | 2, extra: Partial<HalfState> = {}): HalfState =>
+  ({ half: n, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: "2026-10-02", ...extra });
+
+function view(extra: Partial<MonthInput> = {}): ActionMonthView {
+  const input: MonthInput = {
+    month: "2026-09", today: "2026-10-12", auditStart: "2026-09", reconcile: true,
+    events: [], halves: [half(1), half(2)], txCount: 10, findings: [],
+    vehicles: [{ id: "v1", lastOdometerAt: "2026-09-29T08:00", hasTwoPoints: true }],
+    ...extra,
+  };
+  const summary = monthSummary(input);
+  return { input, summary, status: monthStatus(input, summary) };
+}
+
+describe("ввод действий месяца", () => {
+  it("месяц — только «ГГГГ-ММ»", () => {
+    expect(parseMonthKey("2026-09")).toBe("2026-09");
+    for (const bad of ["2026-13", "2026-9", "2026-09-01", "2026-00", "", null, 202609, "2026-09; drop"]) {
+      expect(parseMonthKey(bad), String(bad)).toBeNull();
+    }
+  });
+
+  it("в журнал месяц идёт первым числом, в пересчёт — двумя половинами", () => {
+    expect(monthDate("2026-09")).toBe("2026-09-01");
+    expect(monthHalfKeys("2026-09")).toEqual(["2026-09-H1", "2026-09-H2"]);
+  });
+
+  it("причина обрезается, пробелы причиной не считаются", () => {
+    expect(cleanReason("  лизинг вернули  ")).toBe("лизинг вернули");
+    expect(cleanReason("   ")).toBe("");
+    expect(cleanReason(undefined)).toBe("");
+    expect(cleanReason("x".repeat(REASON_MAX + 50))).toHaveLength(REASON_MAX);
+    expect(EXCLUDE_MAX).toBe(200);
+  });
+});
+
+describe("можно ли закрыть месяц", () => {
+  it("готовый месяц закрывается", () => {
+    const v = view();
+    expect(v.status).toBe("ready");
+    expect(closeRefusal(v)).toBeNull();
+  });
+
+  it("идущий месяц и месяц до начала аудита — не закрываются вовсе", () => {
+    expect(closeRefusal(view({ today: "2026-09-30" }))).toBe("fuelMonthNotClosable");
+    expect(closeRefusal(view({ auditStart: "2026-10" }))).toBe("fuelMonthNotClosable");
+    expect(monthWorkable("running")).toBe(false);
+    expect(monthWorkable("before_start")).toBe(false);
+    expect(monthWorkable("waiting_invoice")).toBe(true);
+    expect(monthWorkable("reopened")).toBe(true);
+  });
+
+  it("остались пункты или нет счёта — не готов", () => {
+    expect(closeRefusal(view({ halves: [half(1), half(2, { hasInvoice: false, matches: false, netDiff: null })] })))
+      .toBe("fuelMonthNotReady");
+    expect(closeRefusal(view({ vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: false }] })))
+      .toBe("fuelMonthNotReady");
+  });
+
+  it("уже закрытый без хвостов — второе closed не пишем; закрытый с хвостами — не готов", () => {
+    const closed = view({ events: [ev("closed")] });
+    expect(closed.status).toBe("closed");
+    expect(closeRefusal(closed)).toBe("already");
+    expect(monthClosedNow(closed)).toBe(true);
+    const tails = view({ events: [ev("closed")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
+    expect(tails.status).toBe("reopened");
+    expect(closeRefusal(tails)).toBe("fuelMonthNotReady");
+    // «Открыт снова» по хвостам без события: в журнале последнее — всё ещё closed.
+    expect(monthClosedNow(tails)).toBe(true);
+  });
+
+  it("открытый снова месяц без хвостов закрывается заново", () => {
+    const v = view({ events: [ev("closed"), ev("reopened")] });
+    expect(v.status).toBe("reopened");
+    expect(monthClosedNow(v)).toBe(false);
+    expect(closeRefusal(v)).toBeNull();
+  });
+});
+
+describe("итог закрытия", () => {
+  it("три числа: машины вне аудита, расход не посчитан, принятые половины", () => {
+    const v = view({
+      events: [
+        ev("vehicle_excluded", { vehicle_id: "v2", reason: "в ремонте весь месяц" }),
+        // Пометка машины, у которой заправок в месяце уже нет, в итог не идёт.
+        ev("vehicle_excluded", { vehicle_id: "gone", reason: "перепривязали" }),
+        ev("half_accepted", { half: 2, reason: "скидка", details: { net_diff: -3.2 } }),
+      ],
+      halves: [half(1), half(2, { matches: false, netDiff: -3.2 })],
+      vehicles: [
+        { id: "v1", lastOdometerAt: "2026-09-29T08:00", hasTwoPoints: false },
+        { id: "v2", lastOdometerAt: null, hasTwoPoints: false },
+      ],
+    });
+    expect(closeRefusal(v)).toBeNull();
+    expect(closeDetails(v)).toEqual({ excluded: 1, no_consumption: 1, accepted_halves: 1 });
+  });
+
+  it("фирма без сверки счетов: принятых половин нет", () => {
+    const v = view({ reconcile: false, halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
+    expect(closeRefusal(v)).toBeNull();
+    expect(closeDetails(v)).toEqual({ excluded: 0, no_consumption: 0, accepted_halves: 0 });
+  });
+});
+
+describe("снимок расхождения половины", () => {
+  it("нет счёта — «счёта не будет»; расходится — нетто; сходится — принимать нечего", () => {
+    const v = view({ halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2, { matches: false, netDiff: 12.34 })] });
+    expect(halfSnapshot(v, 1)).toEqual({ no_invoice: true });
+    expect(halfSnapshot(v, 2)).toEqual({ net_diff: 12.34 });
+    expect(halfSnapshot(view(), 1)).toBeNull();
+  });
+
+  it("фирма счета не сверяет — принимать нечего", () => {
+    expect(halfSnapshot(view({ reconcile: false, halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] }), 1)).toBeNull();
+  });
+
+  it("принятие с этим снимком снимает половину со счётчика", () => {
+    const halves: [HalfState, HalfState] = [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2, { matches: false, netDiff: 12.34 })];
+    const before = view({ halves });
+    expect(before.summary.step1).toBe(2);
+    const after = view({
+      halves,
+      events: [
+        ev("half_accepted", { half: 1, reason: "счёта не будет", details: halfSnapshot(before, 1) ?? {} }),
+        ev("half_accepted", { half: 2, reason: "скидка", details: halfSnapshot(before, 2) ?? {} }),
+      ],
+    });
+    expect(after.summary.step1).toBe(0);
+    expect(after.summary.waitingInvoice).toBe(false);
+  });
+});
+
+describe("решение у находки", () => {
+  it("пишутся только четыре значения; старые — нет", () => {
+    for (const ok of ["open", "ok", "wrong_vehicle", "violation"]) expect(isVerdict(ok)).toBe(true);
+    for (const bad of ["checked", "explained", "", null, "OK"]) expect(isVerdict(bad), String(bad)).toBe(false);
+  });
+
+  it("жёсткая находка без комментария решения не получает; мягкая — получает", () => {
+    for (const status of ["ok", "wrong_vehicle", "violation"] as const) {
+      expect(verdictRefusal({ status, severity: "hard", subjectKind: "transaction", note: "  " })).toBe("findingNoteRequired");
+      expect(verdictRefusal({ status, severity: "hard", subjectKind: "transaction", note: "канистра" })).toBeNull();
+      expect(verdictRefusal({ status, severity: "soft", subjectKind: "transaction", note: "" })).toBeNull();
+    }
+  });
+
+  it("возврат в «открыто» комментария не требует даже у жёсткой", () => {
+    expect(verdictRefusal({ status: "open", severity: "hard", subjectKind: "card_period", note: "" })).toBeNull();
+  });
+
+  it("«не та машина» — только у находки по заправке", () => {
+    for (const subjectKind of ["vehicle_period", "card_period"]) {
+      expect(verdictRefusal({ status: "wrong_vehicle", severity: "soft", subjectKind, note: "x" })).toBe("findingVerdictNotAllowed");
+    }
+    expect(verdictRefusal({ status: "ok", severity: "soft", subjectKind: "card_period", note: "" })).toBeNull();
+  });
+
+  it("возврат решения — только из решения в «открыто», старые значения тоже решение", () => {
+    expect(isVerdictReturn("ok", "open")).toBe(true);
+    expect(isVerdictReturn("checked", "open")).toBe(true);
+    expect(isVerdictReturn("explained", "open")).toBe(true);
+    expect(isVerdictReturn("open", "open")).toBe(false);
+    expect(isVerdictReturn("ok", "violation")).toBe(false);
+  });
+});
+
+describe("что пересчитать после внесённого пробега", () => {
+  it("без прошлого показания — запас вокруг сегодня", () => {
+    expect(odometerRecomputeRange("2026-10-12", null)).toEqual({ from: "2026-09-26", to: "2026-10-28" });
+  });
+
+  it("прошлое показание в августе — пересчёт от него: сентябрь закрывают в октябре", () => {
+    expect(odometerRecomputeRange("2026-10-12", "2026-08-20")).toEqual({ from: "2026-08-20", to: "2026-10-28" });
+  });
+
+  it("прошлое показание год назад — не дальше потолка; свежее и битое — запас вокруг сегодня", () => {
+    expect(odometerRecomputeRange("2026-10-12", "2025-10-01").from).toBe("2026-07-12");
+    expect(odometerRecomputeRange("2026-10-12", "2026-10-10").from).toBe("2026-09-26");
+    expect(odometerRecomputeRange("2026-10-12", "вчера").from).toBe("2026-09-26");
+  });
+});

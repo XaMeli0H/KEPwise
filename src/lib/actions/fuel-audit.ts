@@ -16,7 +16,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -24,6 +24,10 @@ import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput, thresholdsChanged } from 
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
+import { findingMonth } from "@/lib/fuel-audit/month";
+import { isVerdict, isVerdictReturn, verdictRefusal } from "@/lib/fuel-audit/month-actions";
+import { isMonthClosedNow, writeMonthEvents } from "@/lib/fuel-audit/month-journal-server";
 import { AUDIT_ASSIGNED_NOTE, assignableIds, inBatch } from "@/lib/fuel-audit/finding-details";
 import {
   companyFleetOn,
@@ -34,7 +38,7 @@ import {
   type FindingDetailsView,
 } from "@/lib/fuel-audit/finding-details-server";
 import { writeVehicleOverride } from "@/lib/fuel-audit/override-server";
-import type { FuelAuditFindingStatus } from "@/types/database";
+import type { FuelAuditFinding, FuelAuditFindingStatus } from "@/types/database";
 
 /** Заметка к находке: объяснение в два-три предложения, а не документ. */
 const NOTE_MAX = 500;
@@ -42,23 +46,62 @@ const NOTE_MAX = 500;
 const DECIMAL_MAX = 9999.99;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
-const STATUSES: readonly FuelAuditFindingStatus[] = ["open", "checked", "explained"];
-
 type Result = { ok: boolean; error?: string };
 
-async function requireFuelEdit() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
-  return session;
+/** Что о находке нужно, чтобы найти её месяц и подписать событие журнала. */
+type ReturnedFinding = {
+  id: string;
+  rule: string;
+  subject_kind: "transaction" | "vehicle_period" | "card_period";
+  transaction_id: string | null;
+  period_from: string | null;
+  details: FuelAuditFinding["details"];
+};
+
+/**
+ * Решение вернули в «открыто» — если месяц находки сейчас закрыт, в его журнал ложится
+ * `reopened` с кодом `verdict_returned` от имени человека (§ 3.6). Зовётся ПОСЛЕ записи
+ * статуса: событие без возвращённого решения было бы неправдой.
+ *
+ * Сбой здесь возврат решения не отменяет и наружу не идёт: возвращённая находка снова в
+ * счётчике, а закрытый месяц с хвостами и без события показывается «открыт снова» (§ 3.4).
+ */
+async function reopenAfterVerdictReturn(session: OrgSessionContext, f: ReturnedFinding): Promise<void> {
+  try {
+    let occurredLocal: string | null = null;
+    if (f.subject_kind === "transaction" && f.transaction_id) {
+      const supabase = await createClient();
+      const { data, error } = await supabase.from("fuel_transactions").select("occurred_local")
+        .eq("id", f.transaction_id).eq("organization_id", fuelOrgId(session)).maybeSingle();
+      if (error) console.error("[fuel-audit] verdict return: transaction read:", error.message);
+      occurredLocal = typeof data?.occurred_local === "string" ? data.occurred_local : null;
+    }
+    // Находка по заправке — месяц заправки, по периоду — `period_from`; «не указан бак» к
+    // месяцу не относится. Заправка не прочиталась — `period_from` находки лежит в её месяце.
+    const month = findingMonth(f, occurredLocal)
+      ?? (f.subject_kind === "transaction" && f.period_from ? f.period_from.slice(0, 7) : null);
+    if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+    if (!(await isMonthClosedNow(session, month))) return;
+    const written = await writeMonthEvents(session, [{
+      month, kind: "reopened", reasonCode: "verdict_returned", details: { finding_id: f.id, rule: f.rule },
+    }]);
+    if (written !== "ok") console.error("[fuel-audit] verdict return: month not reopened in journal:", month, f.id, written);
+  } catch (e) {
+    console.error("[fuel-audit] verdict return: reopen failed:", f.id, e);
+  }
 }
 
 /**
- * Статус находки: «проверено», «объяснено» или «вернуть в открыто» (решение 36).
+ * Решение у находки: «В порядке», «Не та машина», «Нарушение» или «вернуть в открыто»
+ * (спек 2026-10-11, § 3.6).
  *
- * Возврат в «открыто» разрешён намеренно: разобрали неверно — это чинится, а не остаётся
- * закрытым навсегда. Заметка обязательна только для «объяснено»: «проверено» значит «я
- * смотрел», а «объяснено» — «я знаю причину», и причина без слов не существует.
+ * Возврат в «открыто» разрешён всегда: разобрали неверно — это чинится, а не остаётся
+ * закрытым навсегда. Комментарий обязателен у жёсткой находки при любом решении: «я смотрел»
+ * без слов у критичного — не разбор. «Не та машина» — только у находки по заправке.
+ *
+ * Старые значения `checked` и `explained` в базе ещё лежат и читаются как «В порядке», но
+ * действие их больше НЕ ПИШЕТ — отказ кодом `findingVerdictNotAllowed`. Тип параметра
+ * остаётся широким, пока экран со старыми кнопками не переписан.
  */
 export async function setFindingStatus(
   id: string,
@@ -69,19 +112,24 @@ export async function setFindingStatus(
   // Находки — общие на фирму (спек 2026-10-06): лежат под головной организацией.
   const orgId = fuelOrgId(session);
   if (!isUuid(id)) return { ok: false, error: "notFound" };
-  if (!STATUSES.includes(status)) return { ok: false, error: "error" };
+  if (!isVerdict(status)) return { ok: false, error: "findingVerdictNotAllowed" };
   const cleanNote = typeof note === "string" ? note.trim().slice(0, NOTE_MAX) : "";
-  if (status === "explained" && !cleanNote) return { ok: false, error: "findingNoteRequired" };
 
   const supabase = await createClient();
-  // Прежние значения — до записи: событие журнала должно показать, с чего на что.
+  // Прежние значения — до записи: событие журнала должно показать, с чего на что. Тяжесть и
+  // вид находки — тоже отсюда, а не от клиента: по ним решается, нужен ли комментарий.
   const { data: before, error: readErr } = await supabase.from("fuel_audit_findings")
-    .select("id, rule, dedupe_key, status, note").eq("id", id).eq("organization_id", orgId).maybeSingle();
+    .select("id, rule, dedupe_key, status, note, severity, subject_kind, transaction_id, period_from, details")
+    .eq("id", id).eq("organization_id", orgId).maybeSingle();
   if (readErr) {
     console.error("[fuel-audit] finding read:", readErr.message);
     return { ok: false, error: "error" };
   }
   if (!before) return { ok: false, error: "notFound" };
+  const refusal = verdictRefusal({
+    status, severity: before.severity as string, subjectKind: before.subject_kind as string, note: cleanNote,
+  });
+  if (refusal) return { ok: false, error: refusal };
 
   const { data, error } = await supabase.from("fuel_audit_findings").update({
     status,
@@ -113,6 +161,19 @@ export async function setFindingStatus(
     // статуса `status_by` был вызывающим, — вернуть чужую прежнюю подпись невозможно. Сам
     // разбор при этом не теряется: кто и когда лежит на строке (status_by/status_at).
     console.error("[fuel-audit] finding status audit failed (status kept, signed on row):", id, e);
+  }
+
+  // Пересчёт находок здесь не нужен: статус — не вход правил. А вот закрытый месяц возврат
+  // решения открывает.
+  if (isVerdictReturn(before.status as FuelAuditFindingStatus, status)) {
+    await reopenAfterVerdictReturn(session, {
+      id,
+      rule: before.rule as string,
+      subject_kind: before.subject_kind as ReturnedFinding["subject_kind"],
+      transaction_id: (before.transaction_id as string | null) ?? null,
+      period_from: (before.period_from as string | null) ?? null,
+      details: (before.details as FuelAuditFinding["details"] | null) ?? {},
+    });
   }
 
   await trackAction(session, "setFuelFindingStatus", "ok");
