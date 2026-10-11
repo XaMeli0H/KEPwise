@@ -1,0 +1,468 @@
+-- 245. Tourenplanung: день курьера FLEX — одно назначение на курьера в день (11.10).
+--
+-- Зачем: у фирмы есть курьеры FLEX без своего тура — их каждый день раскидывают
+-- руками: помочь на туре второй машиной, остаться в своём депо, уехать в другое
+-- депо или город, взять свободный день. Сегодня это живёт в мессенджере, а в
+-- конце месяца заказчику нужен лист «кто где был». Доска туров (135) знает
+-- только «кто ведёт тур»; куда делся курьер без тура — нигде не записано
+-- (спек docs/superpowers/specs/2026-10-11-flex-courier-day-plan-design.md, § 5).
+--
+-- Решение:
+--   • одна append-only таблица по дням, устроена как tour_plan_entries (135):
+--     отмена — removed_at, delete нет; правка = отмена старой строки + новая;
+--   • одна живая строка на курьера в день (уникальный индекс): назначение одно,
+--     заметка — колонка той же строки; вид «note» — заметка без назначения
+--     (курьер ведёт тур или в отпуске, а сказать о дне что-то надо);
+--   • отпуск и больничный сюда НЕ копируются: Urlaub и unbezahlt — настоящие
+--     строки leaves, здесь только Frei. Лист читает отсутствие из карточек,
+--     как доска, и не расходится с «Отпусками»;
+--   • label — снимок подписи (номер тура, имя локации, вписанное название):
+--     живое значение читается, пока читается, снимок — запасной (тур в архиве
+--     другой локации, локация скрыта RLS). Поэтому tour_id и place_org_id —
+--     on delete set null, а не cascade: день остаётся в листе и без ссылки;
+--   • замена атомарна: set_courier_days снимает живые строки дней и ставит
+--     новые в одной транзакции. Security invoker — права держит RLS таблицы;
+--   • при переводе сотрудника в другую локацию записи едут с ним, как отпуска
+--     и учёт рабочего времени (§ 5.3): move_employee_to_location — версия 232
+--     целиком плюс одна строка под флагом kepwise.move.
+-- Модуль доступа: 'scheduling'.
+--
+-- Проверка после применения (облако):
+--   select
+--    to_regclass('public.courier_day_entries') is not null as tbl,                                     -- true
+--    (select count(*) from pg_policies where tablename = 'courier_day_entries') as policies,            -- 3
+--    has_table_privilege('authenticated', 'public.courier_day_entries', 'UPDATE') as upd_open,          -- true
+--    has_table_privilege('authenticated', 'public.courier_day_entries', 'DELETE') as del_open,          -- false
+--    has_table_privilege('anon', 'public.courier_day_entries', 'SELECT') as anon_read,                  -- false
+--    (select count(*) from pg_trigger where tgrelid = 'public.courier_day_entries'::regclass
+--       and tgname in ('courier_day_entries_only_remove', 'courier_day_entries_before_insert',
+--                      'zzz_org_change_guard')) as triggers,                                            -- 3
+--    has_function_privilege('authenticated',
+--      'public.set_courier_days(uuid,uuid,date[],text,uuid,uuid,text,text)', 'EXECUTE') as rpc_auth,    -- true
+--    has_function_privilege('anon',
+--      'public.set_courier_days(uuid,uuid,date[],text,uuid,uuid,text,text)', 'EXECUTE') as rpc_anon,    -- false
+--    (select prosrc like '%courier_day_entries%' from pg_proc
+--      where oid = 'public.move_employee_to_location(uuid,uuid)'::regprocedure) as move_ext;            -- true
+begin;
+set local lock_timeout = '5s';
+
+create table if not exists public.courier_day_entries (
+  id uuid primary key default gen_random_uuid(),
+  -- Локация, где курьер числится (при переезде едет с ним — см. конец файла).
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  plan_date date not null,
+  employee_id uuid not null references public.employees (id) on delete cascade,
+  kind text not null
+    constraint courier_day_entries_kind_check
+    check (kind in ('tour_help', 'own_depot', 'other_place', 'frei', 'note')),
+  -- Только у tour_help. Обязательность держит триггер вставки, а не check:
+  -- удаление тура обнуляет ссылку, и строка должна это пережить.
+  tour_id uuid references public.tours (id) on delete set null,
+  -- Локация фирмы: у own_depot — своя на момент записи, у other_place — выбранная
+  -- из списка (null — место вписано руками, оно в label).
+  place_org_id uuid references public.organizations (id) on delete set null,
+  -- Снимок подписи: номер тура, имя локации или вписанное название.
+  label text not null default '',
+  note text not null default '',
+  -- Автор — из сессии, не из запроса: строка — история «кто поставил».
+  created_by uuid references auth.users (id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  removed_by uuid references auth.users (id) on delete set null,
+  removed_at timestamptz,
+  constraint courier_day_entries_note_len check (char_length(note) <= 500),
+  constraint courier_day_entries_label_len check (char_length(label) <= 60),
+  constraint courier_day_entries_place_label check (
+    kind not in ('tour_help', 'own_depot', 'other_place') or label <> ''
+  ),
+  constraint courier_day_entries_note_kind check (kind <> 'note' or note <> '')
+);
+
+comment on table public.courier_day_entries is
+  'Tourenplanung: день курьера FLEX — помогает на туре, своё депо, другое место, Frei или только заметка. Одна живая строка на курьера в день. Append-only, отмена через removed_at.';
+comment on column public.courier_day_entries.label is
+  'Снимок подписи на момент записи: номер тура, имя локации или вписанное название. Запасной — когда живое значение не читается.';
+
+create index if not exists courier_day_entries_org_date_idx
+  on public.courier_day_entries (organization_id, plan_date);
+
+-- Живые строки: один курьер — один день — одно назначение.
+create unique index if not exists courier_day_entries_live_uidx
+  on public.courier_day_entries (organization_id, plan_date, employee_id)
+  where removed_at is null;
+
+-- Update — только отмена, как у tour_plan_entries (135): removed_at ставится
+-- один раз, removed_by — из сессии. Два исключения оттуда же:
+--   • FK tour_id / place_org_id / created_by / removed_by стоят on delete set
+--     null: удаление тура, локации или аккаунта обнуляет колонку изнутри
+--     FK-действия. Это не правка человеком — иначе аккаунт нельзя удалить
+--     вовсе. Каскад узнаём по pg_trigger_depth() > 1 (FK-действие — само
+--     триггер, наш срабатывает внутри него); прямой update той же колонки идёт
+--     с глубины 1 и по-прежнему падает. Остальная строка при этом прежняя —
+--     сверяем целиком (to_jsonb, образец 232), чтобы новая колонка не осталась
+--     без присмотра;
+--   • переезд между локациями меняет organization_id под флагом транзакции
+--     kepwise.move (ставит только move_employee_to_location; из PostgREST
+--     set_config недостижим). Под флагом меняется одна эта колонка.
+create or replace function public.courier_day_entries_only_remove()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  c_refs constant text[] := array['tour_id', 'place_org_id', 'created_by', 'removed_by'];
+  c_removal constant text[] := array['removed_at', 'removed_by'];
+begin
+  if pg_trigger_depth() > 1
+     and (new.tour_id is null or new.tour_id is not distinct from old.tour_id)
+     and (new.place_org_id is null or new.place_org_id is not distinct from old.place_org_id)
+     and (new.created_by is null or new.created_by is not distinct from old.created_by)
+     and (new.removed_by is null or new.removed_by is not distinct from old.removed_by)
+     and (to_jsonb(new) - c_refs) = (to_jsonb(old) - c_refs) then
+    return new;
+  end if;
+  if new.organization_id <> old.organization_id then
+    if current_setting('kepwise.move', true) is distinct from 'on'
+       or (to_jsonb(new) - 'organization_id') <> (to_jsonb(old) - 'organization_id') then
+      raise exception 'courier_day_entries: organization_id is changed by move only' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if (to_jsonb(new) - c_removal) <> (to_jsonb(old) - c_removal) then
+    raise exception 'courier_day_entries: only removal is allowed' using errcode = '42501';
+  end if;
+  if old.removed_at is not null then
+    raise exception 'courier_day_entries: already removed' using errcode = '42501';
+  end if;
+  if new.removed_at is null then
+    raise exception 'courier_day_entries: only removal is allowed' using errcode = '42501';
+  end if;
+  -- Кто отменил — из сессии; сервисный ключ (сид, кроны) без сессии оставляет как передано.
+  if auth.uid() is not null then
+    new.removed_by := auth.uid();
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.courier_day_entries_only_remove() from public, anon, authenticated;
+
+drop trigger if exists courier_day_entries_only_remove on public.courier_day_entries;
+create trigger courier_day_entries_only_remove
+  before update on public.courier_day_entries
+  for each row execute function public.courier_day_entries_only_remove();
+
+-- Insert: автор — из сессии (default не спасает, если колонку передали), строка
+-- рождается живой, а ссылки — из своей фирмы: FK проверяет существование, не
+-- организацию, а action можно обойти прямым запросом.
+-- Security definer — из-за place_org_id: «другое депо» выбирают из всех локаций
+-- компании, включая те, где диспетчер не состоит (спек § 4.2), а политика
+-- organizations такие строки от него прячет — под правами вызывающего проверка
+-- «локация той же компании» отказывала бы законному выбору. Функция ничего не
+-- возвращает и не пишет в другие таблицы; права на вставку по-прежнему держит
+-- политика insert.
+create or replace function public.courier_day_entries_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_place_company uuid;
+begin
+  if auth.uid() is not null then
+    new.created_by := auth.uid();
+    -- Отмену задним числом вставкой не подделать: «кто снял» пишет только update.
+    new.removed_at := null;
+    new.removed_by := null;
+  end if;
+  if not exists (
+    select 1 from public.employees e where e.id = new.employee_id and e.organization_id = new.organization_id
+  ) then
+    raise exception 'courier_day_entries: employee of another organization' using errcode = '42501';
+  end if;
+
+  -- Тур — только у «помогает на туре», и только своей локации.
+  if new.kind = 'tour_help' then
+    if new.tour_id is null or not exists (
+      select 1 from public.tours t where t.id = new.tour_id and t.organization_id = new.organization_id
+    ) then
+      raise exception 'courier_day_entries: tour_help needs a tour of the same organization' using errcode = '42501';
+    end if;
+  else
+    new.tour_id := null;
+  end if;
+
+  -- Место: своё депо — своя локация на момент записи; другое место — локация
+  -- той же компании, но не своя (или null: название вписано в label).
+  if new.kind = 'own_depot' then
+    new.place_org_id := new.organization_id;
+  elsif new.kind = 'other_place' then
+    if new.place_org_id is not null then
+      if new.place_org_id = new.organization_id then
+        raise exception 'courier_day_entries: other_place is the own organization' using errcode = '42501';
+      end if;
+      select coalesce(o.parent_id, o.id) into v_company
+        from public.organizations o where o.id = new.organization_id;
+      select coalesce(o.parent_id, o.id) into v_place_company
+        from public.organizations o where o.id = new.place_org_id;
+      if v_place_company is null or v_place_company is distinct from v_company then
+        raise exception 'courier_day_entries: place of another company' using errcode = '42501';
+      end if;
+    end if;
+  else
+    new.place_org_id := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.courier_day_entries_before_insert() from public, anon, authenticated;
+
+drop trigger if exists courier_day_entries_before_insert on public.courier_day_entries;
+create trigger courier_day_entries_before_insert
+  before insert on public.courier_day_entries
+  for each row execute function public.courier_day_entries_before_insert();
+
+-- Страж 194: новая таблица с organization_id — под общий триггер. Переезд
+-- (security definer, владелец postgres) ему не мешает.
+drop trigger if exists zzz_org_change_guard on public.courier_day_entries;
+create trigger zzz_org_change_guard before update on public.courier_day_entries
+  for each row when (old.organization_id is distinct from new.organization_id)
+  execute function public.guard_org_change();
+
+alter table public.courier_day_entries enable row level security;
+
+-- Чтение — участник с модулем scheduling или админ. Те же права, что у политики
+-- 135, но на set-returning хелперах (116, как 159 переписал tour_plan_entries):
+-- подзапрос считается один раз на запрос, а лист читает таблицу месяцем.
+drop policy if exists "scheduling can read courier_day_entries" on public.courier_day_entries;
+create policy "scheduling can read courier_day_entries"
+  on public.courier_day_entries for select to authenticated
+  using (
+    organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('scheduling')))
+  );
+
+drop policy if exists "scheduling can insert courier_day_entries" on public.courier_day_entries;
+create policy "scheduling can insert courier_day_entries"
+  on public.courier_day_entries for insert to authenticated
+  with check (public.current_user_can_edit_module(organization_id, 'scheduling'));
+
+drop policy if exists "scheduling can remove courier_day_entries" on public.courier_day_entries;
+create policy "scheduling can remove courier_day_entries"
+  on public.courier_day_entries for update to authenticated
+  using (public.current_user_can_edit_module(organization_id, 'scheduling'))
+  with check (public.current_user_can_edit_module(organization_id, 'scheduling'));
+
+-- delete-политики нет намеренно: история. Право тоже отзываем (образец
+-- 106/107, запись как в 217): иначе будущая политика for all откроет
+-- физическое удаление. Обезличивание сотрудника (ст. 17) стирает строки
+-- служебным ключом — ему право остаётся.
+revoke all on public.courier_day_entries from anon, authenticated;
+grant select, insert, update on public.courier_day_entries to authenticated;
+
+-- Замена назначения на дни одной транзакцией: снять живые строки курьера на
+-- эти дни и, если задан вид, поставить новые. p_kind is null — только снять.
+-- Возвращает число вставленных строк. Security invoker: и отмену, и вставку
+-- проверяют политики таблицы, триггеры ставят автора и сверяют ссылки.
+-- Блокировка на курьера — чтобы два диспетчера, сохранившие один день разом,
+-- не получили 23505 от уникального индекса: второй ждёт первого и заменяет его
+-- строку («Сохранить заменяет прежнее назначение», спек § 4.1). Прямую вставку
+-- мимо функции по-прежнему держит индекс.
+create or replace function public.set_courier_days(
+  p_org uuid,
+  p_employee uuid,
+  p_dates date[],
+  p_kind text,
+  p_tour uuid,
+  p_place_org uuid,
+  p_label text,
+  p_note text
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_inserted integer := 0;
+begin
+  -- Дни — календарная неделя, не больше (спек § 4.1).
+  if p_org is null or p_employee is null
+     or coalesce(array_length(p_dates, 1), 0) not between 1 and 7
+     or array_position(p_dates, null) is not null then
+    raise exception 'bad_input' using errcode = 'P0001';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('courier_day:' || p_employee::text, 0));
+
+  update public.courier_day_entries
+     set removed_at = now(), removed_by = auth.uid()
+   where organization_id = p_org and employee_id = p_employee
+     and plan_date = any (p_dates) and removed_at is null;
+
+  if p_kind is not null then
+    with ins as (
+      insert into public.courier_day_entries
+        (organization_id, plan_date, employee_id, kind, tour_id, place_org_id, label, note)
+      select p_org, d.plan_date, p_employee, p_kind, p_tour, p_place_org,
+             coalesce(p_label, ''), coalesce(p_note, '')
+        from (select distinct unnest(p_dates) as plan_date) d
+      returning 1
+    ) select count(*) into v_inserted from ins;
+  end if;
+
+  return v_inserted;
+end;
+$$;
+
+comment on function public.set_courier_days(uuid, uuid, date[], text, uuid, uuid, text, text) is
+  'День курьера FLEX (245): снять живые назначения курьера на дни и поставить новые одной транзакцией; p_kind is null — только снять. Возвращает число вставленных строк.';
+
+revoke all on function public.set_courier_days(uuid, uuid, date[], text, uuid, uuid, text, text) from public, anon;
+grant execute on function public.set_courier_days(uuid, uuid, date[], text, uuid, uuid, text, text) to authenticated;
+
+-- Перевод сотрудника в другую локацию (спек § 5.3). Версия 232 целиком;
+-- добавлено (245): дни курьера едут с ним — сразу за учётом рабочего времени,
+-- под тем же флагом kepwise.move (update таблицы — только отмена, смену
+-- organization_id её триггер пропускает лишь под флагом). В листе новой локации
+-- видна вся его история: прежние «своё депо» читаются как другое место
+-- (place_org_id строки не равен текущей локации), помощь на туре старой локации
+-- — по снимку номера в label. Сигнатура, ответ и права функции прежние.
+CREATE OR REPLACE FUNCTION public.move_employee_to_location(p_employee uuid, p_target uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_source uuid;
+  v_company uuid;
+  v_target_company uuid;
+  v_code text;
+  v_code_cleared boolean := false;
+  v_vehicles integer := 0;
+  v_cards integer := 0;
+  v_plan_removed integer := 0;
+  v_complaints integer := 0;
+  v_tour_taken text;
+begin
+  select organization_id, employee_code into v_source, v_code
+    from public.employees where id = p_employee for update;
+  if v_source is null then raise exception 'not_found' using errcode = 'P0002'; end if;
+  if v_source = p_target then raise exception 'same_location' using errcode = '22023'; end if;
+  select coalesce(parent_id, id) into v_company from public.organizations where id = v_source;
+  select coalesce(parent_id, id) into v_target_company from public.organizations where id = p_target;
+  if v_target_company is null or v_target_company <> v_company then
+    raise exception 'other_company' using errcode = '42501';
+  end if;
+  perform public.company_admin_or_raise(v_company);
+
+  if v_code is not null and exists (
+    select 1 from public.employees where organization_id = p_target and employee_code = v_code
+  ) then
+    v_code_cleared := true;
+  end if;
+
+  -- 150: машины старой локации остаются без него — закрываем и открытые закрепления,
+  -- чтобы история водителей машины не держала висящую строку.
+  with u as (
+    update public.vehicles set assigned_employee_id = null
+     where assigned_employee_id = p_employee and organization_id <> p_target
+    returning id
+  ), closed as (
+    update public.vehicle_assignments a
+       set released_at = now()
+      from u
+     where a.vehicle_id = u.id and a.employee_id = p_employee and a.released_at is null
+    returning 1
+  )
+  select count(*) into v_vehicles from u;
+  with c as (
+    update public.fuel_cards set current_holder_id = null
+     where current_holder_id = p_employee and organization_id <> p_target
+    returning 1
+  ) select count(*) into v_cards from c;
+
+  update public.employees
+     set organization_id = p_target,
+         employee_code = case when v_code_cleared then null else employee_code end
+   where id = p_employee;
+  update public.employee_documents set organization_id = p_target where employee_id = p_employee;
+  update public.employment_periods set organization_id = p_target where employee_id = p_employee;
+  update public.leaves set organization_id = p_target where employee_id = p_employee;
+  update public.sick_leaves set organization_id = p_target where employee_id = p_employee;
+  update public.employee_ausweis_notices set organization_id = p_target where employee_id = p_employee;
+  -- 215: отпуск по годам (214) и здоровье — после employees, same-org-триггеры
+  -- сверяют с уже новой организацией сотрудника.
+  update public.employee_vacation_years set organization_id = p_target where employee_id = p_employee;
+  update public.employee_hr_health set organization_id = p_target where employee_id = p_employee;
+  -- 232: учёт рабочего времени едет за сотрудником (закон считает по работодателю,
+  -- депо — одна фирма). Журнал и ставки неизменяемы — переезд только под флагом.
+  perform set_config('kepwise.move', 'on', true);
+  update public.worktime_days set organization_id = p_target where employee_id = p_employee;
+  update public.worktime_employee_months set organization_id = p_target where employee_id = p_employee;
+  update public.worktime_employee_settings set organization_id = p_target where employee_id = p_employee;
+  update public.employee_pay_terms set organization_id = p_target where employee_id = p_employee;
+  update public.worktime_events set organization_id = p_target where employee_id = p_employee;
+  -- 245: дни курьера FLEX едут с ним, живые и отменённые, — как отпуска.
+  update public.courier_day_entries set organization_id = p_target where employee_id = p_employee;
+  perform set_config('kepwise.move', 'off', true);
+  with cm as (
+    update public.complaints set organization_id = p_target
+     where driver_id = p_employee and organization_id <> p_target
+    returning 1
+  ) select count(*) into v_complaints from cm;
+  -- Занятый номер тура в целевой локации (174). Проверяем ДО переноса: иначе
+  -- `unique (organization_id, tour_number)` уронит весь переезд человека на 23505,
+  -- и он прочитает «Такая запись уже есть» без единого намёка, что именно занято.
+  -- Архивные туры тоже считаются: ограничение на них распространяется.
+  select t.tour_number into v_tour_taken
+    from public.tours t
+   where t.assigned_employee_id = p_employee
+     and t.organization_id <> p_target
+     and exists (
+       select 1 from public.tours x
+        where x.organization_id = p_target
+          and x.tour_number = t.tour_number
+          and x.assigned_employee_id is distinct from p_employee
+     )
+   order by t.tour_number
+   limit 1;
+  if v_tour_taken is not null then
+    raise exception 'tour_number_taken:%', v_tour_taken using errcode = '23505';
+  end if;
+
+  -- Туры человека и план по ним (135); переезд записей — только под флагом.
+  perform set_config('kepwise.move', 'on', true);
+  update public.tour_plan_entries set organization_id = p_target
+   where tour_id in (select id from public.tours where assigned_employee_id = p_employee);
+  update public.tours set organization_id = p_target where assigned_employee_id = p_employee;
+  update public.tour_plan_entries set organization_id = p_target
+   where kind = 'intern' and employee_id = p_employee;
+  -- Что осталось живым в старой локации с ним в роли замены/flex — на чужих
+  -- турах: отменяем. removed_by триггер сам берёт из сессии, если она есть.
+  with r as (
+    update public.tour_plan_entries
+       set removed_at = now(), removed_by = auth.uid()
+     where employee_id = p_employee and removed_at is null and kind <> 'intern'
+       and organization_id <> p_target
+    returning 1
+  ) select count(*) into v_plan_removed from r;
+  perform set_config('kepwise.move', 'off', true);
+
+  return jsonb_build_object(
+    'from', v_source, 'to', p_target,
+    'code_cleared', v_code_cleared,
+    -- Прежний табельный номер (174): стирая его, обязаны сказать, что стёрли.
+    -- Приложение кладёт весь ответ в audit_log обеих локаций.
+    'employee_code_before', v_code,
+    'vehicles_unassigned', v_vehicles,
+    'cards_released', v_cards,
+    'plan_entries_removed', v_plan_removed,
+    'complaints_moved', v_complaints
+  );
+end;
+$function$;
+
+commit;
