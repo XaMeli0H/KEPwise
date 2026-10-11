@@ -7,7 +7,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { buildSheet, flexPoolLabel, stammLabel } from "@/lib/tourenplanung/sheet";
+import { buildSheet, flexPoolLabel, stammLabel, workdayCourierDays } from "@/lib/tourenplanung/sheet";
 import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { isoWeekNumber, resolveWeek, weekDays, weekFileLabel } from "@/lib/tourenplanung/week";
@@ -45,7 +45,8 @@ export async function GET(req: Request) {
     today,
     { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: session.isPlatformAdmin },
   );
-  const sheet = buildSheet(period.board, period.days);
+  // Только рабочие дни фирмы, как на экране: праздник не «offen» (см. workdayCourierDays).
+  const sheet = buildSheet(period.board, workdayCourierDays(period.days, period.workdays));
   const dl = (idx: number[]) => dayIndexLabel(idx, days, "de");
   const kw = isoWeekNumber(week);
 

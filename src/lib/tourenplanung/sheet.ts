@@ -134,6 +134,16 @@ export function stammLabel(r: SheetRow, dl: (idx: number[]) => string): { text: 
 }
 
 /**
+ * Дни курьеров только рабочих дней фирмы — то, что отдают `buildSheet` недельного листа.
+ * Праздник (и нерабочая суббота) не «offen»: день без тура и записи там не дыра. Цена:
+ * запись «frei», поставленная на праздник, из пула тоже выпадает. Месячный лист так же
+ * считает «не распределён» только по рабочим дням.
+ */
+export function workdayCourierDays(days: CourierDay[], workdays: ReadonlySet<string>): CourierDay[] {
+  return days.filter((d) => workdays.has(d.date));
+}
+
+/**
  * Подпись человека из пула «Flex»: «frei Mo–Di; offen Mi», ни того ни другого — «voll».
  * Одна на экран, Excel и PDF — три копии разошлись бы на первой правке.
  */

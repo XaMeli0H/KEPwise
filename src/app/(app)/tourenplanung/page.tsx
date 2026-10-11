@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
-import { buildSheet } from "@/lib/tourenplanung/sheet";
+import { buildSheet, workdayCourierDays } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions } from "@/lib/tourenplanung/courier-load";
 import { dayList, tourDriversByDate, type CourierState } from "@/lib/tourenplanung/courier";
@@ -196,7 +196,8 @@ export default async function TourenplanungPage({
   const { period, input, earlier } = loaded;
   // Месяц и недельный лист: доска уже построена загрузкой за те же дни — второй раз её не считаем.
   const board = (monthMode || weekSheet) && period ? period.board : buildBoard(input);
-  const sheet = weekSheet && period ? buildSheet(board, period.days) : null;
+  // Пул «Flex» считает только рабочие дни фирмы: праздник не «offen» (см. workdayCourierDays).
+  const sheet = weekSheet && period ? buildSheet(board, workdayCourierDays(period.days, period.workdays)) : null;
   const builtMonth =
     monthMode && period && month
       ? buildCourierMonth(period.days, {

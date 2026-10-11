@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBoard, type BoardEmployee } from "./board";
 import { courierDays } from "./courier";
-import { flexPoolLabel, buildSheet } from "./sheet";
+import { flexPoolLabel, buildSheet, workdayCourierDays } from "./sheet";
 import { weekDays } from "./week";
 import type { CourierDayEntry } from "@/types/database";
 
@@ -52,6 +52,39 @@ describe("buildSheet — пул «Flex» и дни курьеров (спек §
     const flex = buildSheet(board, courier).pools.flex;
     expect(flex.find((f) => f.name === "a")).toMatchObject({ free_days: [0], open_days: [1, 2, 3, 4] });
     expect(flex.find((f) => f.name === "b")).toMatchObject({ free_days: [], open_days: [0, 1, 2, 3, 4] });
+  });
+});
+
+describe("пул «Flex» — рабочие дни, неделя пн–сб, отсутствие", () => {
+  it("праздник (день вне workdays) — ни offen, ни frei, даже с записью frei", () => {
+    const holiday = DAYS[2];
+    const { board, courier } = setup([entry(holiday, "kurier", "frei"), entry(DAYS[3], "kurier", "frei")]);
+    const workdays = new Set(DAYS.filter((d) => d !== holiday));
+    expect(buildSheet(board, workdayCourierDays(courier, workdays)).pools.flex).toEqual([
+      { name: "kurier", free_days: [3], open_days: [0, 1, 4] },
+    ]);
+    expect(workdayCourierDays(courier, workdays).some((d) => d.date === holiday)).toBe(false);
+  });
+
+  it("неделя пн–сб: индекс 5 (суббота) попадает в пул", () => {
+    const days6 = weekDays("2026-10-12", "mon_sat");
+    const employees = [flexEmp("kurier")];
+    const board = buildBoard({ days: days6, today: "2026-10-12", tours: [], employees, vehicles: [], absences: [], entries: [] });
+    const courier = courierDays({
+      board, employees, absences: [], entries: [entry(days6[5], "kurier", "frei")],
+      workdays: new Set(days6), orgId: ORG, tz: "Europe/Berlin",
+    });
+    expect(buildSheet(board, courier).pools.flex[0]).toMatchObject({ free_days: [5], open_days: [0, 1, 2, 3, 4] });
+  });
+
+  it("курьер в отпуске всю неделю — пул пуст, подпись «voll»", () => {
+    const employees = [flexEmp("kurier")];
+    const absences = [{ employee_id: "kurier", starts_on: DAYS[0], ends_on: DAYS[4], reason: "vacation" as const }];
+    const board = buildBoard({ days: DAYS, today: "2026-10-12", tours: [], employees, vehicles: [], absences, entries: [] });
+    const courier = courierDays({ board, employees, absences, entries: [], workdays: new Set(DAYS), orgId: ORG, tz: "Europe/Berlin" });
+    const f = buildSheet(board, courier).pools.flex.find((x) => x.name === "kurier")!;
+    expect(f).toEqual({ name: "kurier", free_days: [], open_days: [] });
+    expect(flexPoolLabel(f, dl)).toBe("voll");
   });
 });
 
