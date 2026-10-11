@@ -7,8 +7,8 @@ import { messagesFor } from "@/lib/i18n/messages";
 import { repairActions, type RepairKind, type RepairStage } from "@/lib/workshop/repair-stage";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
 
-const addStockPart = vi.fn(async (_input: unknown) => ({ id: "p1" }));
-const setRepairStage = vi.fn(async (_input: unknown) => ({ notReverted: [] }));
+const addStockPart = vi.fn<(input: unknown) => Promise<{ id: string }>>(async () => ({ id: "p1" }));
+const setRepairStage = vi.fn<(input: unknown) => Promise<{ notReverted: unknown[] }>>(async () => ({ notReverted: [] }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),

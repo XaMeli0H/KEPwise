@@ -15,14 +15,12 @@ const NEW_ID = "77777777-7777-4777-8777-777777777777";
 const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
 const inserts: { table: string; row: Record<string, unknown> }[] = [];
 let rpcResult: { data: unknown; error: { message: string; code?: string } | null } = { data: NEW_ID, error: null };
-let dbTouched = 0;
 /** Ответ хелперов RLS module_company_ids / edit_company_ids (право «Мастерская» по фирмам). */
 let guardCompanies: string[] = [];
 let guardError: { message: string; code?: string } | null = null;
 const guardCalls: string[] = [];
 
 function fakeDb() {
-  dbTouched++;
   return {
     from(table: string) {
       const b: Record<string, unknown> = {
@@ -112,7 +110,6 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
 beforeEach(() => {
   rpcs.length = 0;
   inserts.length = 0;
-  dbTouched = 0;
   guardCompanies = [];
   guardError = null;
   guardCalls.length = 0;

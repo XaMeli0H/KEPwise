@@ -42,7 +42,9 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone, preselect
   // список меток родителя всё равно обновляем — один раз.
   const pendingDone = useRef<string[] | null>(null)
   const onDoneRef = useRef(onDone)
-  onDoneRef.current = onDone
+  useEffect(() => {
+    onDoneRef.current = onDone
+  }, [onDone])
   useEffect(() => {
     pendingDone.current = workshopNotice ? workshopNotice.closedIds : null
   }, [workshopNotice])

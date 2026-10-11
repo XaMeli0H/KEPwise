@@ -6,9 +6,9 @@ import { ActionError } from "@/lib/actions/action-error";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
-const addEquipmentCheck = vi.fn(async (_input: unknown): Promise<{ ok: boolean; error?: string }> => ({ ok: true }));
-const setEquipmentStatus = vi.fn(async (_id: string, _s: string): Promise<{ ok: boolean; error?: string }> => ({ ok: true }));
-const addEquipment = vi.fn(async (_input: unknown): Promise<{ ok: boolean; error?: string }> => ({ ok: true }));
+const addEquipmentCheck = vi.fn<(input: unknown) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
+const setEquipmentStatus = vi.fn<(id: string, s: string) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
+const addEquipment = vi.fn<(input: unknown) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),

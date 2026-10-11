@@ -8,11 +8,11 @@ import { repairActions } from "@/lib/workshop/repair-stage";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
 import { takeNotReverted } from "@/lib/workshop/not-reverted-flash";
 
-const removeRepairPart = vi.fn(async (_id: string) => undefined);
-const setPartPrice = vi.fn(async (_i: unknown) => undefined);
-const cancelRepair = vi.fn(async (_i: unknown) => ({ notReverted: [] }));
-const recordDoneWork = vi.fn(async (_i: unknown) => ({ id: "new1" }));
-const addStockPart = vi.fn(async (_i: unknown) => ({ id: "p" }));
+const removeRepairPart = vi.fn<(id: string) => Promise<undefined>>(async () => undefined);
+const setPartPrice = vi.fn<(i: unknown) => Promise<undefined>>(async () => undefined);
+const cancelRepair = vi.fn<(i: unknown) => Promise<{ notReverted: unknown[] }>>(async () => ({ notReverted: [] }));
+const recordDoneWork = vi.fn<(i: unknown) => Promise<{ id: string }>>(async () => ({ id: "new1" }));
+const addStockPart = vi.fn<(i: unknown) => Promise<{ id: string }>>(async () => ({ id: "p" }));
 const deleteRepair = vi.fn();
 const push = vi.fn();
 const replace = vi.fn();

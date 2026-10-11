@@ -6,8 +6,8 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
 
-const setRepairStage = vi.fn(async (_input: unknown) => ({ notReverted: [] }));
-const updateRepair = vi.fn(async (_input: unknown) => ({ notReverted: [] }));
+const setRepairStage = vi.fn<(input: unknown) => Promise<{ notReverted: unknown[] }>>(async () => ({ notReverted: [] }));
+const updateRepair = vi.fn<(input: unknown) => Promise<{ notReverted: unknown[] }>>(async () => ({ notReverted: [] }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),

@@ -6,9 +6,9 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { CompatibleModel } from "@/types/database";
 
-const addStockItem = vi.fn(async (_input: unknown) => ({ ok: true }));
-const updateStockItem = vi.fn(async (_id: string, _input: unknown) => ({ ok: true }));
-const addMovement = vi.fn(async (_input: unknown) => ({ ok: true }));
+const addStockItem = vi.fn<(input: unknown) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+const updateStockItem = vi.fn<(id: string, input: unknown) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+const addMovement = vi.fn<(input: unknown) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
