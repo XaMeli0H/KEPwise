@@ -50,6 +50,12 @@ describe("мелкие функции", () => {
     expect(findingMonth({ subject_kind: "vehicle_period", period_from: "2026-08-16", details: {} }, null)).toBe("2026-08");
     expect(findingMonth({ subject_kind: "vehicle_period", period_from: "2026-08-16", details: { reason: "no_tank" } }, null)).toBeNull();
   });
+  it("findingMonth: заправку удалили (ссылка погасла) — месяц по period_from находки", () => {
+    const f = { subject_kind: "transaction" as const, period_from: "2026-09-30", details: {} };
+    expect(findingMonth(f, null)).toBe("2026-09");
+    // Время заправки, если оно есть, важнее: 30.09 23:50 — сентябрь, что бы ни стояло в периоде.
+    expect(findingMonth({ ...f, period_from: "2026-10-01" }, "2026-09-30T23:50")).toBe("2026-09");
+  });
   it("monthRange — от новых к старым", () =>
     expect(monthRange("2025-11", "2026-02")).toEqual(["2026-02", "2026-01", "2025-12", "2025-11"]));
   it("monthRange — один месяц", () => expect(monthRange("2026-09", "2026-09")).toEqual(["2026-09"]));

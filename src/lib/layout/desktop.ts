@@ -97,6 +97,14 @@ const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugan
 // передачи «назад» без истории должен вернуть в реестр, а не в аудит (спек 2026-10-11, § 4.1).
 const UP_INSTEAD: Readonly<Record<string, string>> = { "/cards": "/cards/registry" };
 
+// Экраны, чья вкладка — не их родитель по адресу. Загрузка и откат файлов топлива лежат под
+// /fuel/transactions, а открываются из «Аудита» и подсвечивают его вкладку (`tabOfPath`):
+// «назад» без истории возвращает в «Аудит», а не в «Заправки» (спек 2026-10-11, § 4.1).
+const UP_FROM: Readonly<Record<string, string>> = {
+  "/fuel/transactions/import": "/fuel/audit",
+  "/fuel/transactions/statements": "/fuel/audit",
+};
+
 /** Куда ведёт «назад», когда по истории идти некуда: страницу открыли ссылкой
  *  из письма, push-уведомления или QR-кода, и `router.back()` ничего бы не
  *  сделал. Тогда «назад» поднимается на уровень выше: `/incidents/accidents/<id>`
@@ -109,6 +117,7 @@ export function upwardPath(pathname: string): string | null {
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length === 0 || ROOT_PATHS.has(pathname)) return null;
   if (parts.length === 1) return pathname === "/platform" || pathname === "/tools" ? null : "/tools";
+  if (pathname in UP_FROM) return UP_FROM[pathname];
   const up = parentPath(pathname);
   if (up in UP_INSTEAD) return UP_INSTEAD[up];
   return NO_PAGE.some((re) => re.test(up)) ? upwardPath(up) : up;

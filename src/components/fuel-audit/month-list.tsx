@@ -1,5 +1,5 @@
 // Строки списка месяцев аудита (спек § 4.2): название, статус словами, подстрока и кнопка
-// «Продолжить» там, где от человека ждут действия. Вся строка — ссылка на экран месяца.
+// «Продолжить» там, где от человека ждут действия (и он может его сделать: право записи). Вся строка — ссылка на экран месяца.
 import Link from "next/link";
 import { dateIn, formatDate, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
@@ -72,7 +72,13 @@ const TONE: Record<MonthStatusKind, string> = {
   before_start: "text-muted-foreground",
 };
 
-export function MonthList({ views, locale, tz, today }: { views: MonthView[]; locale: Locale; tz: string; today: string }) {
+export function MonthList({
+  views, locale, tz, today, canEdit,
+}: {
+  views: MonthView[]; locale: Locale; tz: string; today: string;
+  /** «Продолжить» — приглашение работать: тому, кто только смотрит, её не показываем. */
+  canEdit: boolean;
+}) {
   return (
     <ul className="space-y-2">
       {views.map((v) => {
@@ -95,7 +101,7 @@ export function MonthList({ views, locale, tz, today }: { views: MonthView[]; lo
                   {sub && <span className="text-muted-foreground"> · {sub}</span>}
                 </span>
               </span>
-              {needsAction(v.status) && (
+              {canEdit && needsAction(v.status) && (
                 <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
                   {t(locale, "fuelListContinue")}
                 </span>

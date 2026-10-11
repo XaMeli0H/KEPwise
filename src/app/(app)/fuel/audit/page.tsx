@@ -14,19 +14,16 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import type { FuelAuditMonthEvent } from "@/types/database";
-import { isSetupNoTank, monthRange, type MonthKey } from "@/lib/fuel-audit/month";
+import { isSetupNoTank, type MonthKey } from "@/lib/fuel-audit/month";
 import { isMonthKey } from "@/lib/fuel-audit/month-assemble";
-import { auditStartMonth, firstFuelMonth, loadMonthViews } from "@/lib/fuel-audit/month-server";
+import { auditBounds, loadMonthViews } from "@/lib/fuel-audit/month-server";
+import { listWindow } from "@/lib/fuel-audit/month-screen";
 import { monthTitle, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-text";
-import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 
-/** Сколько месяцев показываем за раз; «Раньше» подгружает следующие. */
-const WINDOW = 12;
-
-type OpenFinding = { period_from: string | null; vehicle_id: string | null; details: Record<string, unknown> };
+type OpenFinding = { period_from: string | null; details: Record<string, unknown> };
 
 export default async function FuelAuditPage({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
   const session = await getSessionContext();
@@ -40,26 +37,26 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
   const canEdit = canEditModule(session, "fuel");
   const canOpenFleet = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance");
   const sp = await searchParams;
-  // Дальше текущего месяца список не уходит: будущий `before` сводится к «завтрашнему» окну.
+  // `before` собирают и руками: будущий месяц и месяц раньше начала аудита отбрасывает `listWindow`.
   const currentMonth = today.slice(0, 7);
-  const before = isMonthKey(sp.before) ? (sp.before > currentMonth ? shiftMonth(currentMonth, 1) : sp.before) : null;
+  const before = isMonthKey(sp.before) ? sp.before : null;
 
-  // Одна волна: три запроса друг от друга не зависят. Открытые находки читаем под зрителем
-  // (RLS), по голове компании: из них — «не указан бак» и месяцы фирмы без выписок.
+  // Одна волна: три чтения друг от друга не зависят. Находки читаем под зрителем (RLS), по
+  // голове компании, и только те, что экрану нужны: открытые «не указан бак».
   const supabase = await createClient();
-  const [first, start, findings, events] = await Promise.all([
-    firstFuelMonth(orgId),
-    auditStartMonth(orgId),
-    readAll<OpenFinding>((from, to) =>
+  const [bounds, tanks, events] = await Promise.all([
+    auditBounds(orgId),
+    readAll<{ vehicle_id: string | null }>((from, to) =>
       supabase
         .from("fuel_audit_findings")
-        .select("period_from, vehicle_id, details")
+        .select("vehicle_id")
         .eq("organization_id", fuelOrgId(session))
         .eq("status", "open")
         .eq("resolved_gone", false)
+        .eq("details->>reason", "no_tank")
         .order("id")
         .range(from, to)
-        .overrideTypes<OpenFinding[], { merge: false }>(),
+        .overrideTypes<{ vehicle_id: string | null }[], { merge: false }>(),
     ),
     // События закрытия и открытия — лёгкая выборка (единицы в месяц): по ним ищем старые
     // месяцы, открытые снова, без тяжёлого загрузчика.
@@ -76,32 +73,38 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
     ),
   ]);
   if (events.error) throw new Error(`fuel audit list events: ${events.error.message}`);
-  if (findings.error) throw new Error(`fuel audit list findings: ${findings.error.message}`);
+  if (tanks.error) throw new Error(`fuel audit list findings: ${tanks.error.message}`);
+  const { first, start } = bounds;
 
   // «Не хватает данных»: машины, у которых не указан бак (расход не посчитать).
-  const noTank = new Set(findings.data.filter(isSetupNoTank).map((f) => f.vehicle_id).filter(Boolean)).size;
+  const noTank = new Set(tanks.data.map((f) => f.vehicle_id).filter(Boolean)).size;
 
-  // Какие месяцы показать. Без выписок — только месяцы, где уже есть находки.
-  let window: MonthKey[] = [];
-  let more: MonthKey | null = null;
-  let preStart: MonthKey[] = [];
+  // Фирма без единой выписки: список — месяцы, где уже есть находки (правила P и N считаются
+  // по пробегу и заправок не требуют). Только тогда и читаем открытые находки целиком.
   const noStatements = first === null;
-  if (first === null) {
-    const months = new Set<MonthKey>();
-    for (const f of findings.data) {
-      if (isSetupNoTank(f)) continue;
+  const findingMonths: MonthKey[] = [];
+  if (noStatements) {
+    const open = await readAll<OpenFinding>((from, to) =>
+      supabase
+        .from("fuel_audit_findings")
+        .select("period_from, details")
+        .eq("organization_id", fuelOrgId(session))
+        .eq("status", "open")
+        .eq("resolved_gone", false)
+        .order("id")
+        .range(from, to)
+        .overrideTypes<OpenFinding[], { merge: false }>(),
+    );
+    if (open.error) throw new Error(`fuel audit list findings: ${open.error.message}`);
+    for (const f of open.data) {
       // period_from лежит в месяце заправки или периода находки (month-server.ts).
-      if (f.period_from) months.add(f.period_from.slice(0, 7));
+      if (!isSetupNoTank(f) && f.period_from) findingMonths.push(f.period_from.slice(0, 7));
     }
-    window = [...months].sort().reverse().slice(0, WINDOW);
-  } else {
-    const lo = start ?? first;
-    const top = before ? shiftMonth(before, -1) : today.slice(0, 7);
-    const all = lo <= top ? monthRange(lo, top) : [];
-    window = all.slice(0, WINDOW);
-    more = all.length > WINDOW ? window[window.length - 1] : null;
-    if (more === null && start && first < start) preStart = monthRange(first, shiftMonth(start, -1));
   }
+
+  // Какие месяцы показать — чистое решение (`listWindow`): страницы по двенадцать, `before`
+  // раньше начала аудита пустого экрана не даёт.
+  const { window, more, preStart } = listWindow({ first, start, before, currentMonth, findingMonths });
 
   // Месяцы старше окна, открытые снова: окно их не показывает, а сделать там надо раньше всего.
   const oldest = window.length ? window[window.length - 1] : null;
@@ -165,7 +168,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
         </div>
       )}
 
-      {views.length > 0 && <MonthList views={views} locale={locale} tz={tz} today={today} />}
+      {views.length > 0 && <MonthList views={views} locale={locale} tz={tz} today={today} canEdit={canEdit} />}
 
       {more && (
         <Link

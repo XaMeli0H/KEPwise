@@ -25,11 +25,11 @@ import { fuelHeadOf } from "./fuel-org-server";
 import { addDays } from "./period";
 import { chunk, toNum, toNumOrNull } from "./recompute-diff";
 import {
-  activeMarks, eventActorName, monthHalves, monthOf, monthStatus, monthSummary, objectionDeadline,
+  activeMarks, eventActorName, monthHalves, monthStatus, monthSummary, objectionDeadline,
   type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
 } from "./month";
 import {
-  buildMonthInputs, isMonthKey,
+  buildMonthInputs, isMonthKey, startMonthFrom,
   type MonthFindingRow, type MonthInvoiceDocRow, type MonthInvoicePartRow, type MonthInvoiceRow,
   type MonthOdoRow, type MonthTxRow,
 } from "./month-assemble";
@@ -66,20 +66,6 @@ function failed(what: string, error: { message: string } | null): void {
   // Неполный вход — это «готов к закрытию», посчитанное по половине данных. Лучше ошибка
   // на экране, чем месяц, закрытый с непрочитанными находками.
   if (error) throw new Error(`fuel-audit month ${what}: ${error.message}`);
-}
-
-/**
- * Месяц начала аудита (§ 3.2): настройка фирмы (колонка date, «2026-09-01»), иначе месяц
- * первой заправки; нет ни того, ни другого — null.
- */
-function startMonthFrom(
-  settings: { audit_start_month?: unknown } | null,
-  firstTx: { occurred_local?: unknown } | null,
-): MonthKey | null {
-  const raw = settings?.audit_start_month;
-  const set = typeof raw === "string" ? raw.trim().slice(0, 7) : null;
-  if (isMonthKey(set)) return set;
-  return typeof firstTx?.occurred_local === "string" ? monthOf(firstTx.occurred_local) : null;
 }
 
 /**
@@ -173,6 +159,20 @@ export async function auditStartMonth(anyOrgId: string): Promise<MonthKey | null
   failed("settings", settings.error);
   failed("first transaction", first.error);
   return startMonthFrom(settings.data, first.data);
+}
+
+/**
+ * Обе границы списка месяцев одним заходом: месяц первой заправки и месяц начала аудита —
+ * настройка и первая заправка читаются по разу (экран списка звал обе функции выше, и первая
+ * заправка читалась дважды). ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА ПРАВА НА ТОПЛИВО.
+ */
+export async function auditBounds(anyOrgId: string): Promise<{ first: MonthKey | null; start: MonthKey | null }> {
+  const head = await fuelHeadOf(anyOrgId);
+  const db = createAdminClient();
+  const [settings, first] = await Promise.all([settingsQuery(db, head), firstTxQuery(db, head)]);
+  failed("settings", settings.error);
+  failed("first transaction", first.error);
+  return { first: startMonthFrom(null, first.data), start: startMonthFrom(settings.data, first.data) };
 }
 
 /**

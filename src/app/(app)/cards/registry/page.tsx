@@ -8,7 +8,6 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getCards } from "@/lib/cards/query";
 import { needsAttention } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
-import { FuelTabs } from "@/components/fuel-audit/fuel-tabs";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { AppIcon } from "@/components/ui/app-icon";
 import { FocusScreen } from "@/components/ui/focus-screen";
@@ -95,7 +94,6 @@ export default async function CardsRegistryPage({
 
   return (
     <div className="space-y-3">
-      <FuelTabs active="cards" />
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">{t(locale, "fcTitle")}</h1>

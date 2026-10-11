@@ -156,6 +156,12 @@ describe("upwardPath — «назад», когда истории нет (сс�
   });
   // /cards только перенаправляет на «Аудит»: подъём на него увёл бы человека из «Карт» в
   // другую вкладку. Экраны под /cards поднимаются в реестр.
+  it("загрузка и откат файлов топлива поднимаются в «Аудит» — их вкладку, а не в «Заправки»", () => {
+    expect(upwardPath("/fuel/transactions/import")).toBe("/fuel/audit");
+    expect(upwardPath("/fuel/transactions/statements")).toBe("/fuel/audit");
+    // Карточка заправки остаётся в «Заправках».
+    expect(upwardPath("/fuel/transactions/7f3c")).toBe("/fuel/transactions");
+  });
   it("экраны «Карт» поднимаются в реестр, а не на перенаправление /cards", () => {
     expect(upwardPath("/cards/handovers")).toBe("/cards/registry");
     expect(upwardPath("/cards/handover")).toBe("/cards/registry");

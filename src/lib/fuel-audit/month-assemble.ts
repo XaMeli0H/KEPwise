@@ -23,6 +23,20 @@ export function isMonthKey(value: unknown): value is MonthKey {
   return typeof value === "string" && MONTH_RE.test(value);
 }
 
+/**
+ * Месяц начала аудита (§ 3.2): настройка фирмы (колонка date, «2026-09-01»), иначе месяц
+ * первой заправки; нет ни того, ни другого — null.
+ */
+export function startMonthFrom(
+  settings: { audit_start_month?: unknown } | null,
+  firstTx: { occurred_local?: unknown } | null,
+): MonthKey | null {
+  const raw = settings?.audit_start_month;
+  const set = typeof raw === "string" ? raw.trim().slice(0, 7) : null;
+  if (isMonthKey(set)) return set;
+  return typeof firstTx?.occurred_local === "string" ? monthOf(firstTx.occurred_local) : null;
+}
+
 /** Заправка окна. Аннулированные тоже приходят: по ним находка узнаёт свой месяц. */
 export type MonthTxRow = TotalsInput & { id: string; occurred_local: string; vehicle_id: string | null };
 

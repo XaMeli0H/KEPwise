@@ -56,12 +56,19 @@ export function isSetupNoTank(f: { details: Record<string, unknown> }): boolean 
   return f.details?.reason === "no_tank";
 }
 
+/**
+ * Месяц находки (§ 3.1): по заправке — месяц её местного времени, по периоду — `period_from`,
+ * «не указан бак» — ни к какому месяцу. Заправки у находки может уже не быть (файл откатили —
+ * внешний ключ погасил ссылку) либо она не прочиталась: тогда месяц берётся из `period_from`
+ * находки — он лежит в месяце заправки. Одно правило для загрузчика месяца, решения у находки
+ * и выгрузки: иначе находка удалённой заправки выпадала бы из счётчика, а решить её было можно.
+ */
 export function findingMonth(
   f: Pick<FuelAuditFinding, "subject_kind" | "period_from" | "details">,
   txOccurredLocal: string | null,
 ): MonthKey | null {
   if (isSetupNoTank(f)) return null;
-  if (f.subject_kind === "transaction") return txOccurredLocal ? monthOf(txOccurredLocal) : null;
+  if (f.subject_kind === "transaction" && txOccurredLocal) return monthOf(txOccurredLocal);
   return f.period_from ? f.period_from.slice(0, 7) : null;
 }
 

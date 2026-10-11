@@ -28,6 +28,7 @@ import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
+import { accessNoteKey, closeHint, markNoteKey, monthProgress } from "@/lib/fuel-audit/month-screen";
 import { monthTitle, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { getTransactions, type InvoiceRow } from "@/lib/fuel-audit/query";
@@ -221,18 +222,13 @@ export default async function FuelAuditMonthPage({
   // Почему кнопок нет вовсе — одна причина на экран.
   // Сначала — есть ли у человека право записи вообще: тому, кто только смотрит, «выбери
   // локацию» ничего бы не дало. Затем — что мешает праву: «Все локации» или подписка.
-  const accessNote = canEdit
-    ? beforeStart ? t(locale, "fuelMonthNoteBeforeStart") : null
-    : !moduleEditRightIgnoringScope(session, "fuel") ? t(locale, "fuelMonthNoteViewOnly")
-      : isAllScope(session) ? t(locale, "fuelMonthNoteAllLoc")
-      // Право есть, а писать не даёт подписка: плашка подписки стоит сверху, здесь — следствие.
-      : !canWrite(session) ? t(locale, "fuelMonthNoteBilling")
-      : t(locale, "fuelMonthNoteViewOnly");
+  const accessKey = accessNoteKey({
+    canEdit, beforeStart, hasEditRight: moduleEditRightIgnoringScope(session, "fuel"), allScope: isAllScope(session), canWrite: canWrite(session),
+  });
+  const accessNote = accessKey ? t(locale, accessKey) : null;
   // Почему в шагах 1 и 3 нет пометок, хотя право есть.
-  const markNote = !canEdit || beforeStart ? null
-    : status === "running" ? t(locale, "fuelMonthNoteRunning")
-    : closed ? t(locale, "fuelMonthNoteClosed")
-    : null;
+  const markKey = markNoteKey({ canEdit, beforeStart, status });
+  const markNote = markKey ? t(locale, markKey) : null;
 
   // ── Находки месяца: ровно те, что считает загрузчик ──────────────────────────
   const ofMonth = new Set(input.findings.map((f) => f.id));
@@ -362,14 +358,14 @@ export default async function FuelAuditMonthPage({
 
   // ── Шапка ────────────────────────────────────────────────────────────────────
   const counted = !beforeStart;
-  // Всего единиц месяца на момент открытия: решённые и оставшиеся вместе.
-  const total =
-    (input.reconcile ? 2 : 0) +
-    Math.max(summary.step2, groups.binding.length + groups.bindingDecided.length) +
-    Math.max(summary.step3, input.vehicles.length) +
-    Math.max(summary.step4, groups.open.length + groups.decided.filter((f) => f.severity !== "info").length);
-  const done = Math.max(0, total - summary.left);
-  const percent = total > 0 ? Math.round((done / total) * 100) : summary.left === 0 ? 100 : 0;
+  // Всего единиц месяца на момент открытия: решённые и оставшиеся вместе (`monthProgress`).
+  const { total, done, percent } = monthProgress({
+    reconcile: input.reconcile,
+    summary,
+    binding: groups.binding.length + groups.bindingDecided.length,
+    vehicles: input.vehicles.length,
+    findings: groups.open.length + groups.decided.filter((f) => f.severity !== "info").length,
+  });
   const audited = input.vehicles.filter((v) => !marks.excludedVehicles.has(v.id)).length;
   const monthEnd = day(period.to);
   const today = todayIn(tz);
@@ -389,13 +385,10 @@ export default async function FuelAuditMonthPage({
 
   // ── Низ ──────────────────────────────────────────────────────────────────────
   const workable = monthWorkable(status);
-  const closable = summary.left === 0 && !summary.waitingInvoice;
+  const hint = closeHint(summary);
+  const closable = hint.closable;
   const showClose = canEdit && workable && !closed;
-  const closeHint = closable
-    ? t(locale, "fuelMonthCloseReady")
-    : summary.left > 0
-      ? tFormat(locale, summary.waitingInvoice ? "fuelMonthCloseLeftInvoice" : "fuelMonthCloseLeft", { n: String(summary.left) })
-      : t(locale, "fuelMonthCloseInvoice");
+  const closeHintText = hint.withCount ? tFormat(locale, hint.key, { n: String(summary.left) }) : t(locale, hint.key);
   const footerNote = accessNote ?? (canEdit && status === "running" ? tFormat(locale, "fuelMonthRunningUntil", { date: monthEnd }) : null);
 
   // У фирмы без сверки счетов шагов три, и номера идут подряд.
@@ -522,7 +515,7 @@ export default async function FuelAuditMonthPage({
         month={month}
         showClose={showClose}
         closable={closable}
-        closeHint={closeHint}
+        closeHint={closeHintText}
         showReopen={canEdit && closed}
         reopenHint={t(locale, "fuelMonthReopenHint")}
         note={footerNote}

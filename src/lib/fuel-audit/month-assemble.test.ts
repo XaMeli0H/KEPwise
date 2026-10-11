@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildMonthInputs, instantToLocal,
+  buildMonthInputs, instantToLocal, startMonthFrom,
   type MonthFindingRow, type MonthInvoiceRow, type MonthOdoRow, type MonthTxRow, type RawMonthData,
 } from "./month-assemble";
 import { monthStatus, monthSummary, objectionDeadline } from "./month";
@@ -183,9 +183,13 @@ describe("buildMonthInputs — находки месяца", () => {
     expect(m.findings).toHaveLength(1);
   });
 
-  it("находка по заправке, которой больше нет, к месяцу не относится", () => {
-    const m = one(raw({ findings: [finding({ subject_kind: "transaction", transaction_id: null })] }));
-    expect(m.findings).toEqual([]);
+  it("находка по заправке, которой больше нет: месяц — по period_from; без периода — ни к какому", () => {
+    // То же правило, что у решения по находке (`setFindingStatus`): иначе её можно было бы
+    // решить, а в счётчике месяца её не было бы.
+    const kept = one(raw({ findings: [finding({ subject_kind: "transaction", transaction_id: null })] }));
+    expect(kept.findings).toHaveLength(1);
+    const lost = one(raw({ findings: [finding({ subject_kind: "transaction", transaction_id: null, period_from: null })] }));
+    expect(lost.findings).toEqual([]);
   });
 
   it("ушедшие и справочные находки месяца остаются во входе; наружу — только поля контракта", () => {
@@ -273,5 +277,37 @@ describe("buildMonthInputs — начало аудита и «счета не с
     const m = one(raw({ auditStart: null }));
     expect(m.auditStart).toBe("2026-09");
     expect(monthStatus(m, monthSummary(m))).toBe("empty");
+  });
+});
+
+describe("startMonthFrom — месяц начала аудита", () => {
+  it("настройка фирмы важнее первой заправки; дата обрезается до месяца", () => {
+    expect(startMonthFrom({ audit_start_month: "2026-09-01" }, { occurred_local: "2026-03-14T08:10" })).toBe("2026-09");
+    expect(startMonthFrom({ audit_start_month: " 2026-09-01 " }, null)).toBe("2026-09");
+  });
+  it("настройки нет или она испорчена — месяц первой заправки", () => {
+    expect(startMonthFrom(null, { occurred_local: "2026-03-14T08:10" })).toBe("2026-03");
+    expect(startMonthFrom({ audit_start_month: null }, { occurred_local: "2026-03-14T08:10" })).toBe("2026-03");
+    expect(startMonthFrom({ audit_start_month: "2026-13-01" }, { occurred_local: "2026-03-14T08:10" })).toBe("2026-03");
+    expect(startMonthFrom({ audit_start_month: 202609 }, { occurred_local: "2026-03-14T08:10" })).toBe("2026-03");
+  });
+  it("ни настройки, ни заправок — null", () => {
+    expect(startMonthFrom(null, null)).toBeNull();
+    expect(startMonthFrom({}, {})).toBeNull();
+  });
+});
+
+describe("находка удалённой заправки", () => {
+  it("остаётся в своём месяце и в счётчике: месяц берётся из period_from", () => {
+    const data: RawMonthData = {
+      months: ["2026-09"], today: "2026-10-12", tz: TZ, auditStart: "2026-09", reconcile: false,
+      txs: [tx("2026-09-10T08:00")],
+      // Заправку откатили вместе с файлом: FK погасил transaction_id, period_from остался.
+      findings: [finding({ subject_kind: "transaction", transaction_id: null, period_from: "2026-09-20" })],
+      invoices: [], invoiceParts: [], invoiceDocs: [], events: [], odometer: [],
+    };
+    const [input] = buildMonthInputs(data);
+    expect(input.findings).toHaveLength(1);
+    expect(monthSummary(input).step4).toBe(1);
   });
 });
