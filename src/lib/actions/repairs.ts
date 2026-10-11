@@ -25,7 +25,7 @@ import type { RepairCause, RepairStage, WorkshopItemUnit } from "@/types/databas
 /** Запчасть в форме «Записать выполненную работу»: со склада или разовая. */
 export type RecordDonePartInput =
   | { source: "stock"; itemId: string; quantity: number }
-  | { source: "one_off"; name: string; quantity: number; unitPrice?: number | null; supplier?: string };
+  | { source: "one_off"; name: string; quantity: number; unit?: WorkshopItemUnit; unitPrice?: number | null; supplier?: string };
 
 export type RecordDoneInput = {
   vehicleId: string;
@@ -128,6 +128,11 @@ function quantity(value: unknown): number {
     throw new ActionError("errAmountInvalid");
   }
   return Math.round(value * 100) / 100;
+}
+
+function unitValue(value: unknown): WorkshopItemUnit {
+  if (!UNITS.includes(value as WorkshopItemUnit)) throw new ActionError("errValueUnsupported");
+  return value as WorkshopItemUnit;
 }
 
 function date(value: unknown): string {
@@ -244,6 +249,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
           source: "one_off",
           name: text(p.name, true),
           quantity: quantity(p.quantity),
+          ...(p.unit === undefined ? {} : { unit: unitValue(p.unit) }),
           ...(p.unitPrice == null ? {} : { unit_price: money(p.unitPrice) }),
           supplier: text(p.supplier),
         },

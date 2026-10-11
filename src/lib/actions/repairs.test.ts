@@ -465,6 +465,34 @@ describe("цена разовой запчасти: пусто — «неизв�
   });
 });
 
+describe("единица и поставщик разовой запчасти доезжают до базы", () => {
+  const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+
+  it("recordDoneWork: unit и supplier уходят в payload, без unit ключа нет", async () => {
+    await repairs.recordDoneWork({
+      ...work,
+      parts: [
+        { source: "one_off", name: "Öl", quantity: 2, unit: "liter", unitPrice: 5, supplier: " Shell " },
+        { source: "one_off", name: "Schraube", quantity: 1 },
+      ],
+    });
+    const parts = (rpcs[0].args.p_payload as { parts: Record<string, unknown>[] }).parts;
+    expect(parts[0]).toMatchObject({ unit: "liter", supplier: "Shell" });
+    expect("unit" in parts[1]).toBe(false);
+  });
+
+  it("recordDoneWork: чужая единица — отказ до базы", async () => {
+    const bad = { source: "one_off", name: "x", quantity: 1, unit: "kg" } as unknown as Parameters<typeof repairs.recordDoneWork>[0]["parts"][number];
+    expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [bad] }))).toBe("errValueUnsupported");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("addOneOffPart: p_unit и p_supplier передаются", async () => {
+    await repairs.addOneOffPart({ repairId: REPAIR, name: "Öl", quantity: 1, unit: "liter", unitPrice: null, supplier: " Shell " });
+    expect(rpcs[0].args).toMatchObject({ p_unit: "liter", p_supplier: "Shell" });
+  });
+});
+
 describe("recordDoneWork и updateRepair", () => {
   it("выполненная работа — payload ключами базы", async () => {
     const r = await repairs.recordDoneWork({
