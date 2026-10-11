@@ -46,7 +46,7 @@ import { SICK_CERT_RULE_SINCE, sickCertState } from "@/lib/personnel/sick-certif
 import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
-import { daysUntil as wsDaysUntil, uvvState as wsUvvState } from "@/lib/workshop/logic";
+import { daysUntil as wsDaysUntil, liveChecks as wsLiveChecks, uvvState as wsUvvState } from "@/lib/workshop/logic";
 import type { OrgResponsibility, ResponsibilityCategory } from "@/types/database";
 
 export type ReminderSeverity = "red" | "yellow";
@@ -952,7 +952,7 @@ export const getReminders = cache(
     readAll((from, to) =>
       supabase
         .from("workshop_equipment_checks")
-        .select("equipment_id, checked_on, result")
+        .select("id, voids_id, equipment_id, checked_on, result")
         .eq("company_id", companyId)
         .order("checked_on", { ascending: false })
         .order("created_at", { ascending: false })
@@ -1582,8 +1582,19 @@ export const getReminders = cache(
   const warrRepairs = warrRepairsRes.error ? [] : warrRepairsRes.data;
   if (wsEquipRes.error) console.error("[reminders] оборудование не прочитано", wsEquipRes.error.message);
   const wsEquip = wsEquipRes.error ? [] : wsEquipRes.data;
+  // Машину чужой локации RLS не отдаёт, и строка шла без номера («Гарантия на работу»).
+  // Номер и модель такой машины даёт функция мастерской — получатель с правом «Мастерская»
+  // видит её и в самом ремонте. Запрос — только когда такая строка есть.
+  const foreignVehicles = new Map<string, WarrantyVehicle>();
+  if (warrRepairs.some((r) => !embeddedOne(r.vehicle))) {
+    const { data: fleet, error: fleetError } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
+    if (fleetError) console.error("[reminders] машины мастерской не прочитаны", fleetError.message);
+    for (const v of (fleet ?? []) as { vehicle_id: string; plate: string; make: string; model: string }[]) {
+      foreignVehicles.set(v.vehicle_id, { plate_number: v.plate, make: v.make, model: v.model });
+    }
+  }
   for (const r of warrRepairs) {
-    const vehicle = embeddedOne(r.vehicle);
+    const vehicle = embeddedOne(r.vehicle) ?? foreignVehicles.get(r.vehicle_id) ?? null;
     out.push({
       key: `warranty-repair-${r.id}`,
       category: "warranty",
@@ -1606,7 +1617,10 @@ export const getReminders = cache(
   // Журнал одной единицы, новые сверху: срок — от последней ПРОЙДЕННОЙ проверки,
   // последняя с замечаниями — открытый дефект (M4, 27.09; правило `uvvState`).
   const checksByEq = new Map<string, { checked_on: string; result: string }[]>();
-  for (const c of (wsChecks ?? []) as { equipment_id: string; checked_on: string; result: string }[]) {
+  // Отменённые проверки и сами отмены в срок не идут (255, `liveChecks`).
+  for (const c of wsLiveChecks(
+    (wsChecks ?? []) as { id: string; voids_id: string | null; equipment_id: string; checked_on: string; result: string }[],
+  )) {
     const list = checksByEq.get(c.equipment_id) ?? [];
     list.push(c);
     checksByEq.set(c.equipment_id, list);

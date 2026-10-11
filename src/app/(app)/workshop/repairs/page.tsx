@@ -45,7 +45,7 @@ type SP = {
   recorded?: string;
 };
 
-type PlanVehicle = VehicleLite & { fleet_number: string };
+type PlanVehicle = VehicleLite & { fleet_number: string; sub_label?: string };
 
 export default async function WorkshopRepairsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await getSessionContext();
@@ -354,11 +354,17 @@ async function PlanTab({
 
   const items = must("items", itemsRes);
   // Архивные (они приходят ради подписи в списке ремонтов) в регламент не идут. Подпись
-  // строки — госномер: бортовой номер функция мастерской не отдаёт.
+  // строки — госномер: номер парка уникален в депо, а не в фирме, и один список на фирму
+  // показал бы две «четвёрки». Номер парка и депо идут рядом (255), чтобы машину узнали
+  // так же, как её зовут в «Автопарке».
+  const manyLocations = new Set(fleet.map((v) => v.organizationId)).size > 1;
   const vehicles: PlanVehicle[] = repairPickerVehicles(fleet)
     .map((v) => ({
       id: v.vehicleId,
       fleet_number: v.plateNumber,
+      sub_label: [v.fleetNumber ? `№ ${v.fleetNumber}` : "", manyLocations ? v.locationLabel : ""]
+        .filter(Boolean)
+        .join(" · "),
       make: v.make,
       model: v.model,
       year: v.year,

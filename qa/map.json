@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T22:41:35.083Z",
+  "generatedAt": "2026-10-11T23:28:21.167Z",
   "routes": [
     {
       "route": "/cards",
@@ -1128,7 +1128,6 @@
         "scheduling",
         "fuel",
         "marktzugang",
-        "maintenance",
         "insurance",
         "incidents",
         "inventory",
@@ -6003,6 +6002,18 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "voidEquipmentCheck",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_equipment_checks"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {

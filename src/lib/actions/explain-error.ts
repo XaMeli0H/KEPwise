@@ -192,6 +192,11 @@ const CONSTRAINTS: [string, string][] = [
   ["workshop_reversal_invalid", "wsErrReversalInvalid"],
   ["workshop_movements_reversal_check", "wsErrReversalInvalid"],
   ["workshop_movements_adjustment_check", "wsErrReversalInvalid"],
+  // 255: отмена ошибочной проверки UVV.
+  ["workshop_check_already_voided", "wsErrCheckAlreadyVoided"],
+  ["workshop_equipment_checks_voids_key", "wsErrCheckAlreadyVoided"],
+  ["workshop_check_void_invalid", "wsErrCheckVoidInvalid"],
+  ["workshop_equipment_checks_void_check", "wsErrCheckVoidInvalid"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

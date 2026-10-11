@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { CompatibleModel } from "@/types/database";
 import { planKey } from "./service-plan";
 import {
+  liveChecks,
+  uvvState,
   daysUntil,
   buildCompatibleModels,
   isLowStock,
@@ -264,5 +266,28 @@ describe("olderThanAYear: опечатка в годе", () => {
     expect(olderThanAYear("2025-10-12", "2026-10-12")).toBe(false);
     expect(olderThanAYear("2026-09-01", "2026-10-12")).toBe(false);
     expect(olderThanAYear("", "2026-10-12")).toBe(false);
+  });
+});
+
+describe("liveChecks — отменённые проверки UVV в расчёт не идут (255)", () => {
+  const row = (id: string, checked_on: string, result: string, voids_id: string | null = null) => ({ id, checked_on, result, voids_id });
+
+  it("убирает и строку-отмену, и отменённую проверку, порядок остальных сохраняет", () => {
+    const rows = [row("v", "2026-10-12", "passed", "b"), row("c", "2026-09-01", "issues"), row("b", "2026-08-01", "passed"), row("a", "2025-08-01", "passed")];
+    expect(liveChecks(rows).map((r) => r.id)).toEqual(["c", "a"]);
+  });
+
+  it("отмена ошибочной «пройдена» возвращает срок к предыдущей пройденной — предмет просрочен", () => {
+    const rows = [row("v", "2026-10-12", "passed", "b"), row("b", "2026-10-01", "passed"), row("a", "2025-08-01", "passed")];
+    expect(uvvState(rows.filter((r) => !r.voids_id), 12, "2026-10-12").kind).toBe("ok");
+    const s = uvvState(liveChecks(rows), 12, "2026-10-12");
+    expect(s).toMatchObject({ kind: "overdue", lastPassedOn: "2025-08-01", nextCheckOn: "2026-08-01" });
+  });
+
+  it("отменили единственную проверку: первая проверка, а со старым днём заведения — просрочено", () => {
+    const rows = [row("v", "2026-10-12", "passed", "a"), row("a", "2026-10-01", "passed")];
+    expect(liveChecks(rows)).toEqual([]);
+    expect(uvvState(liveChecks(rows), 12, "2026-10-12", "2026-09-01").kind).toBe("first_due");
+    expect(uvvState(liveChecks(rows), 12, "2026-10-12", "2025-01-01").kind).toBe("overdue");
   });
 });

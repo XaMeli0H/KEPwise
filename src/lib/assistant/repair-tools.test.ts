@@ -148,13 +148,15 @@ describe("propose_add_repair", () => {
   });
 
   it("у машины уже есть открытый ремонт — карточка предупреждает теми же словами, что форма; завести можно", async () => {
-    repairsRows = [{ id: "r1", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-01", odometer: 84000 }];
+    // Открытые ремонты — из функции базы `vehicle_open_repairs`, а не из таблицы `repairs`:
+    // диспетчер с одним «Автопарком» таблицу не читает (repairsRows пуст), а предупреждение обязано быть.
+    rpcResult = { data: [{ id: "r1", description: "Сцепление", status: "in_progress" }], error: null };
     const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.fields.map((f) => f.value)).toContain("У машины уже есть открытый ремонт. Завести ещё один всё равно можно.");
     // Без открытых ремонтов предупреждения нет.
-    repairsRows = [];
+    rpcResult = { data: [], error: null };
     const clean = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
     expect(clean.ok && clean.proposal.fields.some((f) => f.value.includes("уже есть открытый ремонт"))).toBe(false);
   });

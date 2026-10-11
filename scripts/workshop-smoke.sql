@@ -3756,6 +3756,136 @@ begin
           where c.relnamespace = 'ai'::regnamespace and c.relname = 'stock'));
 end $$;
 
+-- ═══ 255. check_void / repair_vehicles_fleet_number / ai_views_barrier_all ══
+-- Отмена ошибочной проверки UVV — строка-отмена со ссылкой voids_id; журнал только дописывается.
+select smoke.put('EV',   'a2550000-0000-4000-8000-000000000001'),
+       smoke.put('EV2',  'a2550000-0000-4000-8000-000000000002'),
+       smoke.put('CV1',  'a2550000-0000-4000-8000-000000000011'),
+       smoke.put('CV2',  'a2550000-0000-4000-8000-000000000012'),
+       smoke.put('CV3',  'a2550000-0000-4000-8000-000000000013'),
+       smoke.put('CVX',  'a2550000-0000-4000-8000-000000000014'),
+       smoke.put('VD1',  'a2550000-0000-4000-8000-000000000021'),
+       smoke.put('VD2',  'a2550000-0000-4000-8000-000000000022') \g /dev/null
+
+set local role authenticated;
+
+do $$
+declare
+  v_row jsonb;
+begin
+  perform smoke.as_user('M');
+  insert into public.workshop_equipment (id, company_id, name, uvv_interval_months)
+  values (smoke.id('EV'), smoke.id('H'), 'WS Smoke Storno Heber', 12),
+         (smoke.id('EV2'), smoke.id('H'), 'WS Smoke Storno Kompressor', 12);
+  insert into public.workshop_equipment_checks (id, company_id, equipment_id, checked_on, result, recorded_by)
+  values (smoke.id('CV1'), smoke.id('H'), smoke.id('EV'), current_date - 500, 'passed', smoke.id('M'));
+  insert into public.workshop_equipment_checks (id, company_id, equipment_id, checked_on, result, recorded_by)
+  values (smoke.id('CV2'), smoke.id('H'), smoke.id('EV'), current_date - 10, 'passed', smoke.id('M'));
+  insert into public.workshop_equipment_checks (id, company_id, equipment_id, checked_on, result, recorded_by)
+  values (smoke.id('CV3'), smoke.id('H'), smoke.id('EV2'), current_date - 5, 'issues', smoke.id('M'));
+
+  v_row := smoke.ai('HS', $q$select last_check, last_passed_check, days_to_uvv from ai.equipment where name = 'WS Smoke Storno Heber'$q$) -> 0;
+  perform smoke.ok('check_void: до отмены срок — от свежей пройденной',
+    (v_row ->> 'last_passed_check')::date = current_date - 10 and (v_row ->> 'days_to_uvv')::int > 300);
+
+  perform smoke.expect('check_void: отмена без причины',
+    'new row for relation "workshop_equipment_checks" violates check constraint "workshop_equipment_checks_void_check"',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV'), current_date, smoke.id('M'), smoke.id('CV2'), '  ')$q$);
+  perform smoke.expect('check_void: отмена проверки другого предмета', 'workshop_check_void_invalid',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV2'), current_date, smoke.id('M'), smoke.id('CV2'), 'falsch')$q$);
+  perform smoke.expect('check_void: отмена несуществующей проверки', 'workshop_check_void_invalid',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV'), current_date, smoke.id('M'), smoke.id('CVX'), 'falsch')$q$);
+
+  perform smoke.as_user('V');
+  perform smoke.expect('check_void: с правом «смотреть» отменить нельзя',
+    'new row violates row-level security policy for table "workshop_equipment_checks"',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV'), current_date, smoke.id('V'), smoke.id('CV2'), 'falsch')$q$);
+  perform smoke.as_user('X');
+  perform smoke.expect('check_void: чужая фирма не отменяет нашу проверку своей строкой', 'workshop_check_void_invalid',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('FR'), smoke.id('EX'), current_date, smoke.id('X'), smoke.id('CV2'), 'falsch')$q$);
+
+  perform smoke.as_user('M');
+  perform smoke.ok('check_void: отмена проходит',
+    smoke.affected($q$insert into public.workshop_equipment_checks (id, company_id, equipment_id, checked_on, result, recorded_by, voids_id, note)
+       values (smoke.id('VD1'), smoke.id('H'), smoke.id('EV'), current_date, 'issues', smoke.id('M'), smoke.id('CV2'), 'falscher Heber')$q$) = 1);
+  perform smoke.ok('check_void: результат строки-отмены скопирован с цели',
+    (select result = 'passed' from public.workshop_equipment_checks where id = smoke.id('VD1')));
+  perform smoke.expect('check_void: вторая отмена той же проверки', 'workshop_check_already_voided',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV'), current_date, smoke.id('M'), smoke.id('CV2'), 'noch einmal')$q$);
+  perform smoke.expect('check_void: отмену не отменяют', 'workshop_check_void_invalid',
+    $q$insert into public.workshop_equipment_checks (company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('H'), smoke.id('EV'), current_date, smoke.id('M'), smoke.id('VD1'), 'zurück')$q$);
+  perform smoke.expect('check_void: журнал по-прежнему не правится', 'permission denied for table workshop_equipment_checks',
+    $q$update public.workshop_equipment_checks set voids_id = null where id = smoke.id('VD1')$q$);
+
+  v_row := smoke.ai('HS', $q$select last_check, last_passed_check, days_to_uvv, defect_open from ai.equipment where name = 'WS Smoke Storno Heber'$q$) -> 0;
+  perform smoke.ok('check_void: после отмены ai.equipment считает от прежней пройденной — просрочено',
+    (v_row ->> 'last_check')::date = current_date - 500
+    and (v_row ->> 'last_passed_check')::date = current_date - 500
+    and (v_row ->> 'days_to_uvv')::int < 0);
+
+  -- Отмена единственной проверки (с замечаниями): дефект закрыт, срок — от дня заведения.
+  perform smoke.ok('check_void: отмена единственной проверки',
+    smoke.affected($q$insert into public.workshop_equipment_checks (id, company_id, equipment_id, checked_on, recorded_by, voids_id, note)
+       values (smoke.id('VD2'), smoke.id('H'), smoke.id('EV2'), current_date, smoke.id('M'), smoke.id('CV3'), 'kein Mangel')$q$) = 1);
+  v_row := smoke.ai('HS', $q$select last_check, defect_open, next_uvv from ai.equipment where name = 'WS Smoke Storno Kompressor'$q$) -> 0;
+  perform smoke.ok('check_void: проверок как не было — нет дефекта, срок от дня заведения',
+    v_row ->> 'last_check' is null and not (v_row ->> 'defect_open')::boolean and v_row ->> 'next_uvv' is not null);
+end $$;
+
+-- Служебная роль: пара «отмена — цель» не расходится и при UPDATE мимо клиента.
+reset role;
+do $$
+begin
+  perform smoke.expect('check_void: voids_id не меняется и служебной ролью', 'workshop_check_void_invalid',
+    $q$update public.workshop_equipment_checks set voids_id = null where id = smoke.id('VD1')$q$);
+  perform smoke.expect('check_void: отменённая проверка не переезжает на другой предмет', 'workshop_check_void_invalid',
+    $q$update public.workshop_equipment_checks set equipment_id = smoke.id('EV2') where id = smoke.id('CV2')$q$);
+  -- Самоссылка не мешает удалению предмета вместе с журналом.
+  perform smoke.ok('check_void: предмет с отменённой проверкой удаляется каскадом',
+    smoke.affected($q$delete from public.workshop_equipment where id = smoke.id('EV')$q$) = 1);
+  perform smoke.ok('check_void: журнал предмета ушёл вместе с ним',
+    not exists (select 1 from public.workshop_equipment_checks where equipment_id = smoke.id('EV')));
+end $$;
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  perform smoke.ok('repair_vehicles_fleet_number: функция отдаёт номер парка',
+    (select count(*) > 0 and bool_and(v.fleet_number is not null) from public.workshop_repair_vehicles(smoke.id('H')) v)
+    and exists (select 1 from public.workshop_repair_vehicles(smoke.id('H')) v
+                 where v.plate = 'WS-SM 41' and btrim(v.fleet_number) <> ''));
+  perform smoke.as_user('X');
+  perform smoke.ok('repair_vehicles_fleet_number: чужой фирме — пусто',
+    (select count(*) = 0 from public.workshop_repair_vehicles(smoke.id('H'))));
+end $$;
+
+reset role;
+do $$
+begin
+  perform smoke.ok('ai_views_barrier_all: в схеме ai нет вью без security_barrier',
+    (select count(*) = 0 from pg_class c
+      where c.relnamespace = 'ai'::regnamespace and c.relkind = 'v'
+        and not coalesce(c.reloptions, '{}') @> array['security_barrier=true']));
+  perform smoke.ok('schema_255: колонка, CHECK, индекс и страж на месте; страж клиенту не выдан',
+    exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'workshop_equipment_checks' and column_name = 'voids_id')
+    and exists (select 1 from pg_constraint where conname = 'workshop_equipment_checks_void_check')
+    and exists (select 1 from pg_indexes where indexname = 'workshop_equipment_checks_voids_key' and indexdef like '%UNIQUE%')
+    and exists (select 1 from pg_trigger where tgname = 'workshop_equipment_check_void_integrity'
+                   and tgrelid = 'public.workshop_equipment_checks'::regclass and not tgisinternal)
+    and not has_function_privilege('authenticated', 'public.workshop_equipment_check_void_integrity()', 'execute')
+    and has_table_privilege('ai_reader', 'ai.equipment', 'select')
+    and not has_table_privilege('authenticated', 'ai.equipment', 'select'));
+end $$;
+
 rollback;
 
 \pset tuples_only on

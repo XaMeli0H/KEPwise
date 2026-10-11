@@ -866,6 +866,8 @@ export interface WorkshopEquipmentCheck {
   note: string;
   recorded_by: string;
   created_at: string;
+  /** Строка-отмена (255): id ошибочной проверки. Читать журнал — только через `liveChecks`. */
+  voids_id: string | null;
 }
 
 export type FuelCardStatus = "active" | "blocked" | "lost" | "archived";

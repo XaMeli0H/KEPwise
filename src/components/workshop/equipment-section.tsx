@@ -7,6 +7,7 @@ import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { daysUntil } from "@/lib/workshop/logic";
 import type { EquipmentRow } from "@/lib/workshop/query";
 import { EquipmentForm } from "@/components/workshop/equipment-form";
+import { VoidCheckButton } from "@/components/workshop/void-check-button";
 import {
   EquipmentCheckForm,
   RetireEquipmentButton,
@@ -144,23 +145,41 @@ export function EquipmentSection({
           {(eq.checks.length > 0 || (canEdit && eq.status === "active" && eq.uvv_interval_months)) && (
             <details className="group mt-2">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-accent [&::-webkit-details-marker]:hidden">
-                {t(locale, "wsChecksLog")} · {eq.checks.length}
+                {t(locale, "wsChecksLog")} · {eq.liveCount}
                 <span className="transition group-open:rotate-90">›</span>
               </summary>
               <div className="mt-2 space-y-2">
                 {eq.checks.length > 0 && (
                   <ul className="divide-y divide-border text-sm">
                     {eq.checks.map((c) => (
-                      <li key={c.id} className="flex items-center gap-2 py-1.5">
-                        <span className={`shrink-0 text-xs font-medium ${c.result === "passed" ? "text-success" : "text-warning"}`}>
-                          {c.result === "passed" ? "✓" : "!"}
+                      <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                        <span
+                          className={`shrink-0 text-xs font-medium ${
+                            c.voided ? "text-muted-foreground" : c.result === "passed" ? "text-success" : "text-warning"
+                          }`}
+                        >
+                          {c.voided ? "×" : c.result === "passed" ? "✓" : "!"}
                         </span>
                         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-                          {formatDate(c.checked_on, null, locale)} ·{" "}
-                          {t(locale, c.result === "passed" ? "wsCheckPassed" : "wsCheckIssues")}
-                          {c.authorName && ` · ${c.authorName}`}
-                          {c.note && ` · ${c.note}`}
+                          <span className={c.voided ? "line-through" : undefined}>
+                            {formatDate(c.checked_on, null, locale)} ·{" "}
+                            {t(locale, c.result === "passed" ? "wsCheckPassed" : "wsCheckIssues")}
+                            {c.authorName && ` · ${c.authorName}`}
+                            {c.note && ` · ${c.note}`}
+                          </span>
+                          {c.voided && (
+                            <span className="mt-0.5 block">
+                              {tFormat(locale, "wsCheckVoidedInfo", {
+                                date: formatDate(c.voided.on, null, locale),
+                                reason: c.voided.reason,
+                              })}
+                              {c.voided.authorName && ` · ${c.voided.authorName}`}
+                            </span>
+                          )}
                         </span>
+                        {/* Отмена — только живой проверки и только на действующем предмете:
+                            на списанном нет и формы проверки (сначала «Вернуть»). */}
+                        {canEdit && eq.status === "active" && !c.voided && <VoidCheckButton checkId={c.id} />}
                       </li>
                     ))}
                   </ul>

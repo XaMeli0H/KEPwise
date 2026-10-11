@@ -192,7 +192,9 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.equipment",
     module: "maintenance",
-    purpose: "Оборудование мастерской — одно на фирму: покупка, гарантия и сроки UVV-проверок.",
+    purpose:
+      "Оборудование мастерской — одно на фирму: покупка, гарантия и сроки UVV-проверок. " +
+      "Проверки, отменённые как ошибка, в колонки проверок и срок не входят.",
     columns:
       "name text, description text, purchased_on date, purchase_cost numeric, supplier text, " +
       "serial_number text, status text (active|retired), warranty_until date, uvv_interval_months int, " +

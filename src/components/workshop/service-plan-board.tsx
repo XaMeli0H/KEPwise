@@ -50,7 +50,11 @@ const ICONS: { key: ServicePlanIcon; labelKey: string }[] = [
 ];
 const inputCls = "min-h-10 rounded-xl border border-border bg-card px-3 text-sm";
 
-type Vehicle = VehicleLite & { fleet_number: string };
+type Vehicle = VehicleLite & {
+  fleet_number: string;
+  /** Номер парка и депо (255) — мелко под госномером. */
+  sub_label?: string;
+};
 type T = (key: string) => string;
 type ActionResult = { ok: boolean; error?: string };
 
@@ -376,7 +380,12 @@ function PointRow({
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border py-2 first:border-t-0">
-      <span className="min-w-16 text-sm font-medium">{vehicle.fleet_number}</span>
+      <span className="min-w-16 text-sm font-medium">
+        {vehicle.fleet_number}
+        {vehicle.sub_label && (
+          <span className="block text-xs font-normal text-muted-foreground">{vehicle.sub_label}</span>
+        )}
+      </span>
       <span className={`min-w-28 text-xs ${tone}`}>
         {due.state === "skipped"
           ? t("servicePlanSkip")

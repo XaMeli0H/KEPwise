@@ -121,6 +121,18 @@ async function openRepairsOf(vehicleId: string) {
   return data ?? [];
 }
 
+/**
+ * Есть ли у машины открытый ремонт — для предупреждения «уже в ремонте» при заведении нового.
+ * Через функцию базы, а не таблицу `repairs`: диспетчер с одним «Автопарком» таблицу не читает,
+ * и предупреждение для него молчало бы (форма на экране берёт то же из `vehicle_open_repairs`).
+ */
+async function hasOpenRepair(vehicleId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("vehicle_open_repairs", { p_vehicle: vehicleId });
+  if (error) return (await openRepairsOf(vehicleId)).length > 0;
+  return ((data ?? []) as unknown[]).length > 0;
+}
+
 /** Задача авто по подстроке названия среди задач нужного статуса. */
 async function resolveVehicleTask(
   orgId: string,
@@ -1399,7 +1411,7 @@ export async function buildProposal(
         );
       }
       // Второй открытый ремонт завести можно, но человек должен это видеть — как в форме (repairOpenExists).
-      const alreadyOpen = (await openRepairsOf(vehicle!.id)).length > 0;
+      const alreadyOpen = await hasOpenRepair(vehicle!.id);
       return {
         ok: true,
         proposal: {

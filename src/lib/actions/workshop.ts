@@ -465,3 +465,46 @@ export async function addEquipmentCheck(
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
+
+/** Длина причины отмены проверки — как в CHECK базы (255). */
+const VOID_REASON_MAX = 200;
+
+/**
+ * «Это ошибка» у проверки UVV (255): журнал не правится — дописывается строка-отмена со
+ * ссылкой `voids_id` и причиной. Отменённая проверка остаётся в журнале зачёркнутой, срок
+ * следующей считается без неё. Саму отмену не снимают: верную проверку записывают заново.
+ * Что цель — проверка этой фирмы и что её ещё не отменяли, перепроверяет страж базы.
+ */
+export async function voidEquipmentCheck(input: {
+  checkId: string;
+  reason: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireWorkshopEdit();
+  const checkId = rowId(input.checkId);
+  const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, VOID_REASON_MAX) : "";
+  if (!reason) return { ok: false, error: "wsErrCheckVoidReason" };
+  const supabase = await createClient();
+  const companyId = workshopCompanyId(session);
+  const { data: target, error: readError } = await supabase
+    .from("workshop_equipment_checks")
+    .select("id, equipment_id, result, voids_id")
+    .eq("id", checkId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (readError) return { ok: false, error: dbError(readError) };
+  if (!target) return { ok: false, error: "notFound" };
+  if (target.voids_id) return { ok: false, error: "wsErrCheckVoidInvalid" };
+  const { error } = await supabase.from("workshop_equipment_checks").insert({
+    company_id: companyId,
+    equipment_id: target.equipment_id,
+    // День отмены — сегодня фирмы: отмена случилась сейчас, а не в день ошибочной проверки.
+    checked_on: todayIn(session.organization.timezone),
+    result: target.result,
+    note: reason,
+    recorded_by: session.userId,
+    voids_id: checkId,
+  });
+  if (error) return { ok: false, error: dbError(error) };
+  revalidatePath("/workshop", "layout");
+  return { ok: true };
+}

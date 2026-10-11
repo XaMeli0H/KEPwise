@@ -6,7 +6,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { planKey } from "./service-plan";
-import { lastReceiptPrice, stockBalance, uvvState, type UvvState } from "./logic";
+import { lastReceiptPrice, liveChecks, stockBalance, uvvState, type UvvState } from "./logic";
 import { supplierSuggestions } from "./purchases";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import type {
@@ -388,8 +388,17 @@ export type EquipmentRow = WorkshopEquipment & {
   nextCheckOn: string | null;
   /** Пройдена / дефект открыт / срок — одно правило с напоминаниями (`uvvState`). */
   uvv: UvvState;
-  checks: (WorkshopEquipmentCheck & { authorName: string })[];
+  /**
+   * Журнал для экрана: живые проверки и отменённые (зачёркнуты, с `voided`). Самих строк-отмен
+   * здесь нет — они свёрнуты в `voided` своей цели.
+   */
+  checks: (WorkshopEquipmentCheck & { authorName: string; voided: CheckVoid | null })[];
+  /** Сколько проверок в расчёте (без отменённых). */
+  liveCount: number;
 };
+
+/** Отмена ошибочной проверки (255): когда, почему и кто. */
+export type CheckVoid = { on: string; reason: string; authorName: string };
 
 export async function getEquipmentList(companyId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
@@ -420,18 +429,32 @@ export async function getEquipmentList(companyId: string, tz?: string | null): P
   const allChecks = (checks ?? []) as WorkshopEquipmentCheck[];
   const authors = await authorNames(supabase, allChecks.map((c) => c.recorded_by));
   return ((equipment ?? []) as WorkshopEquipment[]).map((eq) => {
-    const own = allChecks
-      .filter((c) => c.equipment_id === eq.id)
-      .map((c) => ({ ...c, authorName: authors.get(c.recorded_by) ?? "" }));
-    const last = own[0] ?? null;
-    const uvv = uvvState(own, eq.uvv_interval_months, today, eq.created_at ? dateIn(eq.created_at, tz) : null);
+    const own = allChecks.filter((c) => c.equipment_id === eq.id);
+    // В расчёт идут только живые проверки (255): ни отмена, ни отменённая срок не двигают.
+    const live = liveChecks(own);
+    const voidOf = new Map(own.filter((c) => c.voids_id).map((c) => [c.voids_id as string, c]));
+    const shown = own
+      .filter((c) => !c.voids_id)
+      .map((c) => {
+        const v = voidOf.get(c.id);
+        return {
+          ...c,
+          authorName: authors.get(c.recorded_by) ?? "",
+          voided: v
+            ? { on: dateIn(v.created_at, tz), reason: v.note, authorName: authors.get(v.recorded_by) ?? "" }
+            : null,
+        };
+      });
+    const last = live[0] ?? null;
+    const uvv = uvvState(live, eq.uvv_interval_months, today, eq.created_at ? dateIn(eq.created_at, tz) : null);
     return {
       ...eq,
       purchase_cost: eq.purchase_cost == null ? null : Number(eq.purchase_cost),
       lastCheck: last,
       nextCheckOn: uvv.nextCheckOn,
       uvv,
-      checks: own,
+      checks: shown,
+      liveCount: live.length,
     };
   });
 }

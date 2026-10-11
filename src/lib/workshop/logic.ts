@@ -213,6 +213,16 @@ export type UvvState = {
 
 export const UVV_WARN_DAYS = 30;
 
+/**
+ * Живые проверки журнала (255): без строк-отмен и без отменённых ими проверок. Единственный
+ * вход в расчёт срока UVV — экран, напоминания и будущие читатели журнала зовут её, вью
+ * ассистента `ai.equipment` повторяет то же условие в SQL. Порядок строк сохраняется.
+ */
+export function liveChecks<T extends { id: string; voids_id: string | null }>(rows: T[]): T[] {
+  const voided = new Set(rows.map((r) => r.voids_id).filter((x): x is string => Boolean(x)));
+  return rows.filter((r) => !r.voids_id && !voided.has(r.id));
+}
+
 export function uvvState(
   checks: { checked_on: string; result: string }[],
   intervalMonths: number | null,
