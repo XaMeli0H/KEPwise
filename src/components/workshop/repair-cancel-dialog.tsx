@@ -1,5 +1,6 @@
 // Отмена ремонта: причина обязательна (спек 3.6). Запчасти вернутся на склад, машина — в
-// прежний статус; ремонт остаётся в списке как «Отменён», его можно вернуть.
+// прежний статус; ремонт остаётся в списке как «Отменён», его можно вернуть. Записанную
+// работу вернуть нельзя (в «Новый» она не была) — у неё свой текст, без этого обещания.
 "use client";
 
 import { useState } from "react";
@@ -9,14 +10,17 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { cancelRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
+import type { RepairKind } from "@/lib/workshop/repair-stage";
 import { Spinner } from "@/components/ui/spinner";
 
 export function RepairCancelDialog({
   repairId,
+  kind,
   onClose,
   onNotReverted,
 }: {
   repairId: string;
+  kind: RepairKind;
   onClose: () => void;
   onNotReverted?: (list: NotRevertedPoint[]) => void;
 }) {
@@ -61,7 +65,7 @@ export function RepairCancelDialog({
         className="w-full max-w-md space-y-3 rounded-2xl bg-card p-4 shadow-lg"
       >
         <h2 className="text-base font-semibold">{t("repairCancelTitle")}</h2>
-        <p className="text-sm text-muted-foreground">{t("repairCancelHint")}</p>
+        <p className="text-sm text-muted-foreground">{t(kind === "recorded" ? "repairCancelRecordedHint" : "repairCancelHint")}</p>
         <label className="block space-y-1 text-xs text-muted-foreground">
           {t("repairCancelReason")}
           <textarea

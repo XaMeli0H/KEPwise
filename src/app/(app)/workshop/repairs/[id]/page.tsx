@@ -53,6 +53,8 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
       stockPartsEver: parts.filter((p) => p.source === "stock").length,
       // Автор убирает свою пустую заготовку, только если сервер пустит (requireRepairEntry): мастерская ИЛИ fleet: edit.
       isMine: repair.recorded_by === session.userId && (rights.edit || moduleEditRightIgnoringScope(session, "fleet")),
+      // Архивная или переданная машина: шаг назад и возврат из отмены база не пустит.
+      vehicleArchived: Boolean(detail.vehicle?.is_archived),
     },
     { maintenanceEdit: rights.edit },
   );
@@ -158,6 +160,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
         detail={detail}
         locale={locale}
         tz={tz}
+        today={today}
         actions={actions}
         canEditNew={rights.edit && stage === "new"}
         stock={stock}

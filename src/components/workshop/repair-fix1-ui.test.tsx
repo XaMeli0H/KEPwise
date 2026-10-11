@@ -196,13 +196,46 @@ describe("дата работы — по часам фирмы, а не устр
 
 describe("RepairCancelDialog", () => {
   it("без причины отмены не бывает", () => {
-    render(wrap(<RepairCancelDialog repairId="r1" onClose={() => {}} />));
+    render(wrap(<RepairCancelDialog repairId="r1" kind="repair" onClose={() => {}} />));
     const btn = screen.getByRole("button", { name: ru.repairCancelConfirm });
     expect(btn).toBeDisabled();
     fireEvent.submit(btn.closest("form") as HTMLFormElement);
     expect(cancelRepair).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(ru.repairCancelReason), { target: { value: "ошиблись машиной" } });
     expect(btn).not.toBeDisabled();
+  });
+
+  it("записанной работе не обещают возврат из отмены — у неё свой текст", () => {
+    render(wrap(<RepairCancelDialog repairId="r1" kind="recorded" onClose={() => {}} />));
+    expect(screen.getByText(ru.repairCancelRecordedHint)).toBeInTheDocument();
+    expect(screen.queryByText(ru.repairCancelHint)).toBeNull();
+    cleanup();
+    render(wrap(<RepairCancelDialog repairId="r1" kind="repair" onClose={() => {}} />));
+    expect(screen.getByText(ru.repairCancelHint)).toBeInTheDocument();
+  });
+});
+
+describe("RepairStageBar — отменённая записанная работа", () => {
+  it("вернуть нельзя, но удалить можно: тупика нет", () => {
+    const actions = repairActions(
+      { status: "cancelled", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false },
+      { maintenanceEdit: true },
+    );
+    render(
+      wrap(
+        <RepairStageBar
+          repairId="r1"
+          status="cancelled"
+          kind="recorded"
+          actions={actions}
+          canEditNew={false}
+          basics={{ description: "x", odometer: 1, cause: "breakdown" }}
+          complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "ok" }}
+        />,
+      ),
+    );
+    expect(screen.getByRole("button", { name: ru.delete })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ru.repairRestore })).toBeNull();
   });
 });
 
@@ -214,7 +247,7 @@ describe("notReverted после удаления", () => {
         { itemId: "i1", kind: "plan_item", title: "Ремень", why: "moved_by_other" },
       ],
     });
-    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false }, { maintenanceEdit: true });
+    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false }, { maintenanceEdit: true });
     render(
       wrap(
         <RepairStageBar
@@ -240,7 +273,7 @@ describe("notReverted после удаления", () => {
 
   it("пустой notReverted — сразу к списку", async () => {
     deleteRepair.mockResolvedValueOnce({ notReverted: [] });
-    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false }, { maintenanceEdit: true });
+    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false }, { maintenanceEdit: true });
     render(
       wrap(
         <RepairStageBar

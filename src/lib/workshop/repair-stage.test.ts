@@ -24,8 +24,14 @@ describe("repairActions", () => {
   const none = { maintenanceEdit: false };
   const mk = (
     status: RepairStage,
-    o: Partial<{ kind: "repair" | "recorded"; liveParts: number; stockPartsEver: number; isMine: boolean }> = {},
-  ) => ({ status, kind: "repair" as const, liveParts: 0, stockPartsEver: 0, isMine: false, ...o });
+    o: Partial<{
+      kind: "repair" | "recorded";
+      liveParts: number;
+      stockPartsEver: number;
+      isMine: boolean;
+      vehicleArchived: boolean;
+    }> = {},
+  ) => ({ status, kind: "repair" as const, liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false, ...o });
 
   it("master: new repair can advance, cancel and be deleted", () => {
     const a = repairActions(mk("new"), rights);
@@ -80,6 +86,26 @@ describe("repairActions", () => {
       addParts: false,
       editDone: false,
     });
+  });
+  it("a cancelled recorded work is not a dead end: the master deletes it (248: stage check is for kind = repair only)", () => {
+    const a = repairActions(mk("cancelled", { kind: "recorded" }), rights);
+    expect(a).toMatchObject({ delete: true, restore: false, cancel: false, addParts: false, editDone: false });
+    expect(repairActions(mk("cancelled", { kind: "recorded" }), none).delete).toBe(false);
+    // Было складское списание — журнал склада ссылается на запчасть, удалить нельзя.
+    expect(repairActions(mk("cancelled", { kind: "recorded", stockPartsEver: 1 }), rights).delete).toBe(false);
+  });
+  it("archived vehicle: the repair only moves towards closure — no step back, no restore", () => {
+    const arch = { vehicleArchived: true };
+    expect(repairActions(mk("in_progress", arch), rights)).toMatchObject({
+      advance: true,
+      stepBack: false,
+      cancel: true,
+      addParts: true,
+    });
+    expect(repairActions(mk("done", arch), rights)).toMatchObject({ stepBack: false, editDone: true, addParts: true });
+    expect(repairActions(mk("cancelled", arch), rights).restore).toBe(false);
+    expect(repairActions(mk("new", arch), rights)).toMatchObject({ advance: true, cancel: true, delete: true });
+    expect(repairActions(mk("done", { kind: "recorded", ...arch }), rights)).toMatchObject({ cancel: true, delete: true });
   });
   it("no workshop right and not the author: nothing allowed", () => {
     const a = repairActions(mk("in_progress"), none);

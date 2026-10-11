@@ -39,6 +39,8 @@ export function repairActions(
     /** Складские запчасти, которые когда-либо списывались (в том числе убранные). */
     stockPartsEver: number;
     isMine: boolean;
+    /** Машина в архиве или передана в связанную фирму: ремонт движется только к закрытию (248). */
+    vehicleArchived: boolean;
   },
   rights: { maintenanceEdit: boolean },
 ): RepairActions {
@@ -48,15 +50,21 @@ export function repairActions(
   // запчасть, ремонт отменяют (248).
   const neverStocked = r.stockPartsEver === 0;
   const recordedDone = r.kind === "recorded" && r.status === "done";
+  // Отменённую записанную работу не вернуть — остаётся удалить: у базы проверка этапа
+  // стоит только на настоящем ремонте (repair_delete).
+  const recordedCancelled = r.kind === "recorded" && r.status === "cancelled";
+  // Архивную машину шаг назад и возврат из отмены снова «сломали» бы: база отвечает
+  // repair_vehicle_archived. Вперёд, отмена, удаление, запчасти и правка — как обычно.
+  const reopen = !r.vehicleArchived;
   return {
     advance: m && nextStage(r.status) !== null,
-    stepBack: m && prevStage(r.status, r.kind) !== null,
+    stepBack: m && reopen && prevStage(r.status, r.kind) !== null,
     cancel: m && (r.status === "new" || r.status === "in_progress" || recordedDone),
     // Отменённую записанную работу не вернуть: в «Новый» она не была.
-    restore: m && r.status === "cancelled" && r.kind !== "recorded",
+    restore: m && reopen && r.status === "cancelled" && r.kind !== "recorded",
     // Исключение из «мастерская — право maintenance»: автор убирает свою пустую
     // заготовку (спек 4.5). Записанную работу удаляет только мастер.
-    delete: neverStocked && ((emptyNew && (m || r.isMine)) || (m && recordedDone)),
+    delete: neverStocked && ((emptyNew && (m || r.isMine)) || (m && (recordedDone || recordedCancelled))),
     addParts: m && (r.status === "in_progress" || r.status === "done"),
     editDone: m && r.status === "done",
   };

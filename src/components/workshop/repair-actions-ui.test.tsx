@@ -82,7 +82,7 @@ const basics = { description: "x", odometer: 1, cause: "breakdown" as const };
 
 function bar(status: RepairStage, kind: RepairKind, opts: { liveParts: number; stockPartsEver: number; isMine?: boolean; edit?: boolean }) {
   const actions = repairActions(
-    { status, kind, liveParts: opts.liveParts, stockPartsEver: opts.stockPartsEver, isMine: opts.isMine ?? false },
+    { status, kind, liveParts: opts.liveParts, stockPartsEver: opts.stockPartsEver, isMine: opts.isMine ?? false, vehicleArchived: false },
     { maintenanceEdit: opts.edit ?? true },
   );
   return wrap(

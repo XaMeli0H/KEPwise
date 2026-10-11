@@ -263,7 +263,7 @@ export function RepairStageBar({
         </div>
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
-      {panel === "cancel" && <RepairCancelDialog repairId={repairId} onClose={() => setPanel(null)} onNotReverted={setNotReverted} />}
+      {panel === "cancel" && <RepairCancelDialog repairId={repairId} kind={kind} onClose={() => setPanel(null)} onNotReverted={setNotReverted} />}
       {dialog}
     </div>
   );

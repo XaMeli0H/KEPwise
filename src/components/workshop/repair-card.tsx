@@ -2,6 +2,7 @@
 // закрытые пункты регламента, журнал этапов. Состояния и действия — в клиентских детях.
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { isUnderWarranty } from "@/lib/maintenance/calc";
 import type { RepairDetail } from "@/lib/maintenance/query";
 import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
 import type { RepairActions } from "@/lib/workshop/repair-stage";
@@ -18,6 +19,7 @@ export function RepairCard({
   detail,
   locale,
   tz,
+  today,
   actions,
   canEditNew,
   stock,
@@ -27,6 +29,8 @@ export function RepairCard({
   detail: RepairDetail;
   locale: Locale;
   tz: string | null;
+  /** «Сегодня» в поясе фирмы: по нему гарантия на работу действует или истекла. */
+  today: string;
   actions: RepairActions;
   canEditNew: boolean;
   stock: StockPartOption[];
@@ -92,10 +96,20 @@ export function RepairCard({
         )}
         {/* Два независимых факта: работа не оплачивалась, и гарантия на работу до даты. */}
         {repair.under_warranty && <p className="text-xs text-accent">{t(locale, "repairWarranty")}</p>}
-        {repair.work_warranty_until && (
-          <p className="text-xs text-accent">
-            {tFormat(locale, "repairWarrantyUntil", { date: formatDate(repair.work_warranty_until, tz, locale) })}
-          </p>
+        {/* Истёкшую гарантию действующей не печатаем: дата есть, а права по ней уже нет. */}
+        {repair.work_warranty_until &&
+          (isUnderWarranty(repair.work_warranty_until, today) ? (
+            <p className="text-xs text-accent">
+              {tFormat(locale, "repairWarrantyUntil", { date: formatDate(repair.work_warranty_until, tz, locale) })}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {tFormat(locale, "repairWorkWarrantyExpired", { date: formatDate(repair.work_warranty_until, tz, locale) })}
+            </p>
+          ))}
+        {/* Шага назад и возврата из отмены у такой машины нет (repairActions) — говорим почему. */}
+        {v?.is_archived && (stage !== "cancelled" || repair.kind === "repair") && (
+          <p className="rounded-xl bg-warning/10 p-3 text-sm">{t(locale, "repairVehicleArchivedNote")}</p>
         )}
         {stage === "cancelled" && (
           <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger">
