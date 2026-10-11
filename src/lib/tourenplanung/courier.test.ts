@@ -191,6 +191,20 @@ describe("courierDays — кто и в каком состоянии", () => {
     expect(at(out, "fi", TUE).state).toEqual({ kind: "unassigned" });
   });
 
+  it("FLEX-стажёр с парой в воскресенье: водитель — Stammfahrer, rides_with несёт его тур", () => {
+    const { out } = run({
+      employees: [
+        flex("fi", { employed_since: null, internship_started_on: "2026-09-01" }),
+        emp("kaya", { full_name: "Kaya" }),
+      ],
+      tours: [tour("t1", "07", "kaya")],
+      plan: [planEntry({ plan_date: SUN, employee_id: "fi", kind: "intern", with_employee_id: "kaya" })],
+    });
+    const s = at(out, "fi", SUN).state;
+    expect(s.kind).toBe("rides_with");
+    if (s.kind === "rides_with") expect(s.tours).toEqual([{ tour_id: "t1", tour_number: "07" }]);
+  });
+
   it("tour_help: водитель тура в отпуске — no_driver true", () => {
     const help = (date: string) => entry({ plan_date: date, employee_id: "f1", kind: "tour_help", tour_id: "t1", label: "6405" });
     const { out } = run({

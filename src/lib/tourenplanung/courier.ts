@@ -4,7 +4,7 @@
 // «Ведёт тур», «отсутствует» и «едет с» берутся с доски как есть; своя только
 // запись дня курьера. Приоритет один и тот же в «Дне» и в месячном листе:
 // outside → absent → drives → rides_with → запись → unassigned.
-import { absenceOn, isGone, notStarted, type Absence, type Board, type BoardEmployee, type BoardLeave, type TourCell } from "./board";
+import { absenceOn, isGone, notStarted, type Absence, type Board, type BoardEmployee, type BoardLeave, type PersonCell, type TourCell } from "./board";
 import { addDays, weekday } from "./week";
 import type { CourierDayEntry, VacationWeek } from "@/types/database";
 
@@ -104,7 +104,7 @@ export function courierDays(input: CourierInput): CourierDay[] {
   }
 
   // Пара стажёра: клетка человека на доске. В `board.people` только водители — стажёр с флагом водителя.
-  const personCell = new Map<string, Board["people"][number]["cells"][number]>();
+  const personCell = new Map<string, PersonCell>();
   for (const row of board.people) for (const c of row.cells) personCell.set(`${row.employee.id}|${c.date}`, c);
 
   const entryOf = new Map<string, CourierDayEntry>();
@@ -146,7 +146,13 @@ export function courierDays(input: CourierInput): CourierDay[] {
       }
       const pair = personCell.get(`${emp.id}|${date}`);
       if (pair?.kind === "intern_ok" && pair.with) {
-        const tours = drives.get(`${pair.with.employee_id}|${date}`) ?? [];
+        // Нет туров по правилу «ведёт» (Stammfahrer в нерабочий день) — берём те, что доска
+        // показывает у водителя: пару в нерабочий день ставят сознательно, номер тура нужен.
+        let tours = drives.get(`${pair.with.employee_id}|${date}`) ?? [];
+        if (!tours.length) {
+          const boardTours = personCell.get(`${pair.with.employee_id}|${date}`)?.tours ?? [];
+          tours = boardTours.map((t) => ({ tour_id: t.tour_id, tour_number: t.tour_number }));
+        }
         out.push(day({ kind: "rides_with", driver_name: pair.with.name, tours }, Boolean(placed)));
         continue;
       }
