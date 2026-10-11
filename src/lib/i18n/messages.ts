@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptCourierMonthDesc: "Wo jeder Kurier an welchem Tag war; Vormonat",
+    rptCourierMonth: "Kuriere FLEX – Monat",
     whatsNew6: "In der hellen Darstellung sind Warnungen und Status dunkler geworden – draußen in der Sonne besser lesbar.",
     whatsNew5: "Die Darstellung wird in deinem Konto gespeichert und gilt jetzt auf allen deinen Geräten gleich – es zählt die zuletzt gewählte. Hast du nie gewählt, bleibt es wie bisher: dunkel, schwarzes Glas.",
     whatsNew4: "„Einstellungen“ → „Darstellung“: „Automatisch“ (wie am Handy: hell am Tag, dunkel in der Nacht), „Hell“ oder „Dunkel“. Für Dunkel wählst du „Dunkelblau“ oder „Schwarz“.",
@@ -6320,6 +6322,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptCourierMonthDesc: "Где был каждый курьер в каждый день; прошлый месяц",
+    rptCourierMonth: "Курьеры FLEX — месяц",
     whatsNew6: "В светлом оформлении предупреждения и статусы стали темнее — их легче читать на солнце.",
     whatsNew5: "Оформление сохраняется в учётной записи и теперь одно на всех твоих устройствах — то, что выбрано последним. Если ты ничего не выбирал, всё как раньше: тёмное, чёрное стекло.",
     whatsNew4: "«Настройки» → «Оформление»: «Авто» (как на телефоне: днём светлое, ночью тёмное), «Светлая» или «Тёмная». Для тёмного выбираешь «Тёмно-синий» или «Чёрный».",
@@ -12634,6 +12638,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptCourierMonthDesc: "Unde a fost fiecare curier în fiecare zi; luna trecută",
+    rptCourierMonth: "Curieri FLEX – lună",
     whatsNew6: "În aspectul luminos, avertismentele și stările sunt mai închise – se citesc mai ușor în soare.",
     whatsNew5: "Aspectul se salvează în contul tău și acum e același pe toate dispozitivele tale – cel ales ultima dată. Dacă n-ai ales nimic, rămâne ca înainte: întunecat, sticlă neagră.",
     whatsNew4: "„Setări” → „Aspect”: „Automat” (ca pe telefon: deschis ziua, închis noaptea), „Luminos” sau „Întunecat”. Pentru întunecat alegi „Bleumarin” sau „Negru”.",
@@ -18948,6 +18954,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptCourierMonthDesc: "Where each courier was on each day; previous month",
+    rptCourierMonth: "FLEX couriers – month",
     whatsNew6: "In the light appearance, warnings and statuses are darker – easier to read in the sun.",
     whatsNew5: "Your appearance is saved in your account and is now the same on all your devices – the one chosen last. If you never chose, nothing changes: dark, black glass.",
     whatsNew4: "\"Settings\" → \"Appearance\": \"Auto\" (like your phone: light by day, dark at night), \"Light\" or \"Dark\". For dark you pick \"Navy\" or \"Black\".",
@@ -25262,6 +25270,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptCourierMonthDesc: "Her kuryenin hangi gün nerede olduğu; geçen ay",
+    rptCourierMonth: "FLEX kuryeler – ay",
     whatsNew6: "Açık görünümde uyarılar ve durumlar koyulaştı – güneşte daha kolay okunur.",
     whatsNew5: "Görünüm hesabına kaydedilir ve artık tüm cihazlarında aynıdır – en son seçilen. Hiç seçmediysen değişen bir şey yok: koyu, siyah cam.",
     whatsNew4: "\"Ayarlar\" → \"Görünüm\": \"Otomatik\" (telefondaki gibi: gündüz açık, gece koyu), \"Açık\" veya \"Koyu\". Koyu için \"Lacivert\" ya da \"Siyah\" seçersin.",
@@ -31576,6 +31586,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptCourierMonthDesc: "Gdzie każdy kurier był w danym dniu; poprzedni miesiąc",
+    rptCourierMonth: "Kurierzy FLEX – miesiąc",
     whatsNew6: "W jasnym wyglądzie ostrzeżenia i statusy są ciemniejsze – łatwiej je czytać w słońcu.",
     whatsNew5: "Wygląd zapisuje się na twoim koncie i teraz jest taki sam na wszystkich twoich urządzeniach – ten wybrany ostatnio. Jeśli nic nie wybierałeś, zostaje jak dotąd: ciemny, czarne szkło.",
     whatsNew4: "„Ustawienia” → „Wygląd”: „Automatycznie” (jak w telefonie: w dzień jasny, w nocy ciemny), „Jasny” lub „Ciemny”. Dla ciemnego wybierasz „Granatowy” albo „Czarny”.",

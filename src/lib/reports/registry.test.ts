@@ -57,6 +57,16 @@ describe("реестр отчётов", () => {
       "fuel_cards_export",
     ]);
   });
+  it("месячный лист курьеров виден с правом «Планирование» и с правом «Отчёты», без обоих — нет", () => {
+    expect(visibleReports(s({ scheduling: "view" })).map((r) => r.id)).toContain("courier_month_export");
+    expect(visibleReports(s({ reports: "view" })).map((r) => r.id)).toContain("courier_month_export");
+    expect(visibleReports(s({ fuel: "view" })).map((r) => r.id)).not.toContain("courier_month_export");
+    expect(REPORTS.find((r) => r.id === "courier_month_export")).toMatchObject({
+      href: "/api/tourenplanung/courier-month",
+      module: "scheduling",
+      format: "xlsx",
+    });
+  });
   it("нет ни reports, ни модулей с выгрузкой — хаба нет", () => {
     expect(showReportsHub(s({ inspection: "edit" }))).toBe(false);
   });
