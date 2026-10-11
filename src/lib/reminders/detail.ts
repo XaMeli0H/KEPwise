@@ -9,7 +9,7 @@
 //
 // Чистая функция: ни базы, ни сессии — только напоминание и локаль.
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
-import { monthLabel } from "@/lib/fuel-audit/month-text";
+import { monthLabel } from "@/lib/fuel-audit/month-label";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { Reminder, ReminderParam } from "./query";
 

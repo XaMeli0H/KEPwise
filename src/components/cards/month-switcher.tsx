@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { monthLabel } from "@/lib/fuel-audit/month-text";
+import { monthLabel } from "@/lib/fuel-audit/month-label";
 import type { Locale } from "@/lib/i18n/messages";
 
 export function MonthSwitcher({

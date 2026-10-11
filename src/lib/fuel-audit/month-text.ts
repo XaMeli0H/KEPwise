@@ -22,22 +22,7 @@ export function statusLabelKey(kind: MonthStatusKind): string {
   return STATUS_KEY[kind];
 }
 
-/**
- * «Сентябрь 2026» на языке человека: название месяца и год, первая буква строки заглавная,
- * без «г.»/«р.» (их даёт Intl для ru/ro и т.п.). Собрано из частей, а не вычищено из текста;
- * полдень UTC — чтобы пояс не сдвинул месяц. Заглавную ставим здесь — CSS `capitalize`
- * поднял бы и «г.».
- */
-export function monthLabel(month: MonthKey, locale: Locale): string {
-  const loc = intlLocale(locale);
-  const parts = new Intl.DateTimeFormat(loc, { month: "long", year: "numeric", timeZone: "UTC" }).formatToParts(
-    new Date(`${month}-15T12:00:00Z`),
-  );
-  const name = parts.find((p) => p.type === "month")?.value ?? "";
-  const year = parts.find((p) => p.type === "year")?.value ?? "";
-  const text = `${name} ${year}`.trim();
-  return text.charAt(0).toLocaleUpperCase(loc) + text.slice(1);
-}
+export { monthLabel } from "./month-label";
 
 /**
  * Месяцы старше `olderThan` (и не раньше `from`, если задан), где последнее из closed/reopened —

@@ -3,7 +3,7 @@
 // месяца сохраняются (иначе выбор сбрасывался бы на каждый клик). Вперёд за текущий месяц
 // не ходим: заправок там быть не может.
 import Link from "next/link";
-import { monthLabel } from "@/lib/fuel-audit/month-text";
+import { monthLabel } from "@/lib/fuel-audit/month-label";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { transactionsHref, type TxFilter } from "@/lib/fuel-audit/filters";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
