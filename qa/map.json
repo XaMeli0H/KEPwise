@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:11:07.541Z",
+  "generatedAt": "2026-10-11T13:44:11.239Z",
   "routes": [
     {
       "route": "/cards",
@@ -1112,18 +1112,14 @@
       "route": "/workshop",
       "file": "src/app/(app)/workshop/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/workshop/equipment",
       "file": "src/app/(app)/workshop/equipment/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1135,13 +1131,19 @@
         "vehicle",
         "org",
         "warranty",
+        "all",
         "year",
         "new",
         "recorded"
       ],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/repairs/[id]",
+      "file": "src/app/(app)/workshop/repairs/[id]/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1157,18 +1159,14 @@
       "params": [
         "archived"
       ],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/workshop/stock/[id]",
       "file": "src/app/(app)/workshop/stock/[id]/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -7630,6 +7628,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fleet/repair-menu-rights.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/replacement.ts",
       "tested": false
     },
@@ -7655,6 +7657,10 @@
     },
     {
       "file": "src/lib/fleet/status-at.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/status-hold.ts",
       "tested": true
     },
     {
@@ -9446,8 +9452,16 @@
       "tested": true
     },
     {
+      "file": "src/lib/workshop/repair-ui.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/repairs-list.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/require-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/workshop/reset-plan.ts",
@@ -9814,7 +9828,6 @@
       "src/lib/vehicle-tasks/visible.ts",
       "src/lib/workshop/labels.ts",
       "src/lib/workshop/plan-query.ts",
-      "src/lib/workshop/require-server.ts",
       "src/lib/workshop/service-point-server.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"
