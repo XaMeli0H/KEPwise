@@ -1,24 +1,24 @@
 // Склад секциями по категориям: каждая — со своей иконкой, внутри плотные
 // строки (название · совместимые модели · остаток). Позиция ниже минимума
 // подсвечена и показывает «есть / надо». Тап по строке открывает шторку
-// быстрых действий (расход на машину / приход).
+// быстрых действий (списание без ремонта / приход). Остаток в минусе — бейдж
+// «остаток не сходится».
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
-import { isLowStock } from "@/lib/workshop/logic";
+import { isStockMismatch, needsRestock } from "@/lib/workshop/logic";
 import { WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { AppIcon } from "@/components/ui/app-icon";
 import { StockQuickSheet } from "@/components/workshop/stock-quick-sheet";
-import type { StockItemRow, VehicleOption } from "@/lib/workshop/query";
+import type { StockItemRow } from "@/lib/workshop/query";
 import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
 
 export function StockSections({
   items,
   emptyLabelKey = "wsNoItems",
-  vehicles,
   canEdit,
 }: {
   items: StockItemRow[];
@@ -29,7 +29,6 @@ export function StockSections({
    * человек увидел бы сырой ключ вместо текста.
    */
   emptyLabelKey?: "wsNoItems" | "wsNoItemsForModel";
-  vehicles: VehicleOption[];
   canEdit: boolean;
 }) {
   const { t, locale } = useI18n();
@@ -60,7 +59,8 @@ export function StockSections({
 
           <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
             {rows.map((item, i) => {
-              const low = isLowStock(item.balance, item.min_quantity);
+              const low = needsRestock(item.balance, item.min_quantity);
+              const mismatch = isStockMismatch(item.balance);
               const digits = item.unit === "liter" ? 1 : 0;
               const models =
                 item.compatible_models.length === 0
@@ -77,12 +77,17 @@ export function StockSections({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{item.name}</span>
+                    {mismatch && (
+                      <span className="mt-0.5 inline-block rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">
+                        {t("wsStockMismatch")}
+                      </span>
+                    )}
                     <span className="block truncate text-xs text-muted-foreground">{models}</span>
                   </span>
                   <span className="shrink-0 text-right">
                     <span className={`block text-sm font-semibold tabular-nums ${low ? "text-danger" : ""}`}>
                       {formatNumber(item.balance, locale, digits)}
-                      {low && (
+                      {low && item.min_quantity > 0 && (
                         <span className="font-normal text-muted-foreground">
                           {" / "}
                           {formatNumber(item.min_quantity, locale, digits)}
@@ -112,7 +117,6 @@ export function StockSections({
       {openItem && (
         <StockQuickSheet
           item={openItem}
-          vehicles={vehicles}
           onClose={() => setOpenItem(null)}
         />
       )}

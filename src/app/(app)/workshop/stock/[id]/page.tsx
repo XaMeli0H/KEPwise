@@ -1,14 +1,24 @@
-// Карточка позиции склада: остаток, приход/расход, журнал движений, правка.
+// Карточка позиции склада: остаток, приход/списание, журнал движений, правка.
+// Склад общий на фирму (246); расход в ремонт показан ссылкой на ремонт и номером машины.
+import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { getStockItem } from "@/lib/workshop/query";
-import { isLowStock } from "@/lib/workshop/logic";
+import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
+import { workshopCompanyId } from "@/lib/workshop/require-server";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { MovementForm } from "@/components/workshop/movement-form";
 import { ArchiveItemButton } from "@/components/workshop/archive-item-button";
+
+/** « (2019–2022)», « (ab 2019)» — без года ограничение не показываем. */
+function yearsSuffix(from?: number, to?: number): string {
+  if (from == null && to == null) return "";
+  if (from != null && to != null) return ` (${from}–${to})`;
+  return from != null ? ` (${from}–)` : ` (–${to})`;
+}
 
 export default async function WorkshopStockItemPage({
   params,
@@ -16,16 +26,17 @@ export default async function WorkshopStockItemPage({
   params: Promise<{ id: string }>;
 }) {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "maintenance");
 
   const { id } = await params;
-  const data = await getStockItem(session.organization.id, id);
+  const data = await getStockItem(workshopCompanyId(session), id);
   if (!data) notFound();
-  const { item, balance, movements, models, vehicles } = data;
-  const low = isLowStock(balance, Number(item.min_quantity));
+  const { item, balance, movements, models } = data;
+  const mismatch = isStockMismatch(balance);
+  const low = mismatch || isLowStock(balance, Number(item.min_quantity));
 
   return (
     <div className="space-y-3">
@@ -55,11 +66,17 @@ export default async function WorkshopStockItemPage({
             </p>
           )}
         </div>
+        {mismatch && (
+          <div className="mt-2 rounded-xl bg-danger/10 p-3 text-sm text-danger">
+            <p className="font-medium">{t(locale, "wsStockMismatch")}</p>
+            <p className="text-xs">{t(locale, "wsStockMismatchHint")}</p>
+          </div>
+        )}
         <p className="mt-2 text-xs text-muted-foreground">
           {t(locale, "wsCompatibleModels")}:{" "}
           {item.compatible_models.length === 0
             ? t(locale, "wsAllModels")
-            : item.compatible_models.map((m) => `${m.make} ${m.model}`).join(", ")}
+            : item.compatible_models.map((m) => `${m.make} ${m.model}${yearsSuffix(m.year_from, m.year_to)}`).join(", ")}
         </p>
         {item.note && <p className="mt-1 text-xs text-muted-foreground">{item.note}</p>}
         {item.archived_at && (
@@ -70,9 +87,9 @@ export default async function WorkshopStockItemPage({
       {canEdit && !item.archived_at && (
         <div className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">
-            {t(locale, "wsMoveIn")} / {t(locale, "wsMoveOut")}
+            {t(locale, "wsMoveIn")} / {t(locale, "wsWriteOffTitle")}
           </p>
-          <MovementForm itemId={item.id} vehicles={vehicles} />
+          <MovementForm itemId={item.id} />
         </div>
       )}
 
@@ -99,6 +116,28 @@ export default async function WorkshopStockItemPage({
                     ` · ${formatNumber(m.unit_price, locale, 2)} €`}
                   {m.vehicleLabel && ` · ${m.vehicleLabel}`}
                   {m.authorName && ` · ${m.authorName}`}
+                </span>
+                <span className="block text-xs">
+                  {m.repair_part_id ? (
+                    m.repairId ? (
+                      <Link
+                        prefetch={false}
+                        href={`/workshop/repairs/${m.repairId}`}
+                        className="font-medium text-accent"
+                      >
+                        {t(locale, m.kind === "out" ? "wsMoveToRepair" : "wsMoveFromRepair")} ›
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {t(locale, m.kind === "out" ? "wsMoveToRepair" : "wsMoveFromRepair")}
+                      </span>
+                    )
+                  ) : m.kind === "out" ? (
+                    <span className="text-muted-foreground">
+                      {t(locale, "wsMoveFreeOut")}
+                      {m.reason && `: ${m.reason}`}
+                    </span>
+                  ) : null}
                 </span>
                 {m.note && <span className="block truncate text-xs text-muted-foreground/80">{m.note}</span>}
               </span>

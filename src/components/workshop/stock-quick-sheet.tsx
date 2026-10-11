@@ -1,5 +1,5 @@
-// Шторка быстрых действий по позиции склада: расход (обязательно на машину —
-// списание уходит на конкретное авто) и приход. Рутина в два тапа, без захода
+// Шторка быстрых действий по позиции склада: свободное списание (без машины, с
+// обязательной причиной — на машину запчасть уходит внутри ремонта) и приход. Рутина в два тапа, без захода
 // в карточку; карточка остаётся для истории и правки.
 "use client";
 
@@ -14,16 +14,14 @@ import { addMovement } from "@/lib/actions/workshop";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import type { StockItemRow, VehicleOption } from "@/lib/workshop/query";
+import type { StockItemRow } from "@/lib/workshop/query";
 import type { WorkshopMovementKind } from "@/types/database";
 
 export function StockQuickSheet({
   item,
-  vehicles,
   onClose,
 }: {
   item: StockItemRow;
-  vehicles: VehicleOption[];
   onClose: () => void;
 }) {
   const { t, locale, tError } = useI18n();
@@ -31,7 +29,7 @@ export function StockQuickSheet({
   const [pending, start] = useGuardedSubmit();
   const [kind, setKind] = useState<WorkshopMovementKind>("out");
   const [quantity, setQuantity] = useState("1");
-  const [vehicleId, setVehicleId] = useState("");
+  const [reason, setReason] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -42,8 +40,8 @@ export function StockQuickSheet({
     e.preventDefault();
     const q = Number(quantity);
     if (!(q > 0)) return;
-    if (kind === "out" && !vehicleId) {
-      setError(t("wsPickVehicle"));
+    if (kind === "out" && !reason.trim()) {
+      setError(t("wsErrReasonRequired"));
       return;
     }
     setError(null);
@@ -53,7 +51,7 @@ export function StockQuickSheet({
         kind,
         quantity: q,
         unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
-        vehicleId: kind === "out" ? vehicleId : null,
+        reason: kind === "out" ? reason.trim() : undefined,
         occurredOn: localToday(),
       });
       if (!r.ok) {
@@ -100,27 +98,6 @@ export function StockQuickSheet({
             </button>
           </div>
 
-          {kind === "out" && (
-            <label className="block space-y-1 text-xs text-muted-foreground">
-              {t("wsMoveVehicle")}
-              {vehicles.length === 0 && <span className="block text-sm">{t("emptyNoVehiclesHint")}</span>}
-              <select
-                value={vehicleId}
-                onChange={(e) => setVehicleId(e.target.value)}
-                className={field}
-                required
-                disabled={vehicles.length === 0}
-              >
-                <option value="">{t("wsPickVehicle")}</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.plate_number} · {v.make} {v.model}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
           <div className={kind === "in" ? "grid grid-cols-2 gap-2" : ""}>
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("wsMoveQuantity")}
@@ -150,6 +127,22 @@ export function StockQuickSheet({
               </label>
             )}
           </div>
+
+          {kind === "out" && (
+            <div className="space-y-1">
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                {t("wsWriteOffReason")}
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className={field}
+                  required
+                  aria-required
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">{t("wsWriteOffHint")}</p>
+            </div>
+          )}
 
           {error && <p className="text-sm text-danger">{error}</p>}
 

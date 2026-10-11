@@ -24,6 +24,12 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 /** Сколько id кладём в один `in(...)`: длинный список упирается в длину URL. */
 const ID_CHUNK = 150;
 
+/** Ошибка чтения — исключение: частичная выборка с видом полной хуже падения (сумма, остаток). */
+function must<T extends { error: { message: string } | null }>(what: string, r: T): T {
+  if (r.error) throw new Error(`repairs ${what}: ${r.error.message}`);
+  return r;
+}
+
 function chunks<T>(list: T[], size = ID_CHUNK): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -66,10 +72,7 @@ export async function getRepairVehicles(companyId: string): Promise<RepairVehicl
 
 async function fetchRepairVehicles(supabase: Supabase, companyId: string): Promise<RepairVehicle[]> {
   const { data, error } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
-  if (error) {
-    console.error("[workshop] repair vehicles:", error.message);
-    return [];
-  }
+  if (error) throw new Error(`repairs vehicles: ${error.message}`);
   return ((data ?? []) as RepairVehicleRow[])
     .map((v) => ({
       vehicleId: v.vehicle_id,
@@ -114,7 +117,7 @@ type PartCostRow = { repair_id: string; quantity: number; unit_price: number; re
 /** Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`. */
 export async function getCompanyRepairs(companyId: string, filters: RepairFilters = {}): Promise<RepairListItem[]> {
   const supabase = await createClient();
-  const { data: repairs } = await readAll((from, to) => {
+  const { data: repairs } = must("list", await readAll((from, to) => {
     let q = supabase
       .from("repairs")
       .select("*")
@@ -129,7 +132,7 @@ export async function getCompanyRepairs(companyId: string, filters: RepairFilter
     if (filters.orgId) q = q.eq("organization_id", filters.orgId);
     if (filters.warranty) q = q.eq("under_warranty", true);
     return q;
-  });
+  }));
   const list = (repairs ?? []) as Repair[];
   const ids = list.map((r) => r.id);
   const filtered = Boolean(filters.stage || filters.vehicleId || filters.orgId || filters.warranty);
@@ -169,14 +172,14 @@ export async function getCompanyRepairs(companyId: string, filters: RepairFilter
 }
 
 async function readAllParts(supabase: Supabase, companyId: string): Promise<PartCostRow[]> {
-  const { data } = await readAll((from, to) =>
+  const { data } = must("parts", await readAll((from, to) =>
     supabase
       .from("repair_parts")
       .select("repair_id, quantity, unit_price, removed_at")
       .eq("company_id", companyId)
       .order("id")
       .range(from, to),
-  );
+  ));
   return (data ?? []) as PartCostRow[];
 }
 
@@ -191,7 +194,7 @@ async function readPartsFor(supabase: Supabase, companyId: string, repairIds: st
           .in("repair_id", ids)
           .order("id")
           .range(from, to),
-      ).then((r) => (r.data ?? []) as PartCostRow[]),
+      ).then((r) => (must("parts", r).data ?? []) as PartCostRow[]),
     ),
   );
   return pages.flat();
@@ -217,12 +220,14 @@ export type RepairDetail = {
 /** Ремонт целиком: запчасти, журнал этапов, сброшенные пункты регламента, машина. */
 export async function getRepair(companyId: string, repairId: string): Promise<RepairDetail | null> {
   const supabase = await createClient();
-  const { data: repair } = await supabase
+  const { data: repair, error: repairError } = await supabase
     .from("repairs")
     .select("*")
     .eq("company_id", companyId)
     .eq("id", repairId)
     .maybeSingle();
+  // Нет строки — null («ремонта нет»); сбой базы — исключение, а не «не найден».
+  if (repairError) throw new Error(`repairs detail: ${repairError.message}`);
   if (!repair) return null;
 
   const [parts, events, resets, vehicles] = await Promise.all([
@@ -259,11 +264,19 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     fetchRepairVehicles(supabase, companyId),
   ]);
 
+  must("parts", parts);
+  must("events", events);
+  must("resets", resets);
   const resetList = (resets.data ?? []) as RepairServiceReset[];
   const itemTitles = new Map<string, string>();
   const itemIds = [...new Set(resetList.map((r) => r.item_id))];
   if (itemIds.length) {
-    const { data: items } = await supabase.from("service_plan_items").select("id, title").in("id", itemIds).limit(500);
+    const { data: items, error: itemsError } = await supabase
+      .from("service_plan_items")
+      .select("id, title")
+      .in("id", itemIds)
+      .limit(500);
+    if (itemsError) throw new Error(`repairs plan items: ${itemsError.message}`);
     for (const i of items ?? []) itemTitles.set(i.id as string, (i.title as string) ?? "");
   }
   const eventList = (events.data ?? []) as RepairStageEvent[];
@@ -315,10 +328,7 @@ export type VehicleOpenRepair = {
 export async function getVehicleOpenRepairs(vehicleId: string): Promise<VehicleOpenRepair[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("vehicle_open_repairs", { p_vehicle: vehicleId });
-  if (error) {
-    console.error("[workshop] vehicle open repairs:", error.message);
-    return [];
-  }
+  if (error) throw new Error(`repairs open: ${error.message}`);
   return ((data ?? []) as {
     id: string;
     description: string;
@@ -350,10 +360,7 @@ export type VehicleRepairHistoryRow = {
 export async function getVehicleRepairHistory(vehicleId: string): Promise<VehicleRepairHistoryRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("vehicle_repair_history", { p_vehicle: vehicleId });
-  if (error) {
-    console.error("[workshop] vehicle repair history:", error.message);
-    return [];
-  }
+  if (error) throw new Error(`repairs history: ${error.message}`);
   return ((data ?? []) as {
     id: string;
     occurred_on: string;
@@ -388,7 +395,7 @@ export async function getVehicleRepairStats(
   year: number,
 ): Promise<VehicleRepairStats> {
   const supabase = await createClient();
-  const { data: repairs } = await readAll((from, to) =>
+  const { data: repairs } = must("stats", await readAll((from, to) =>
     supabase
       .from("repairs")
       .select("id, occurred_on, labor_cost")
@@ -398,7 +405,7 @@ export async function getVehicleRepairStats(
       .order("occurred_on", { ascending: false })
       .order("id")
       .range(from, to),
-  );
+  ));
   const list = (repairs ?? []) as { id: string; occurred_on: string; labor_cost: number }[];
   const years = [...new Set(list.map((r) => Number(r.occurred_on.slice(0, 4))))].sort((a, b) => b - a);
   const inYear = list.filter((r) => r.occurred_on.startsWith(`${year}-`));

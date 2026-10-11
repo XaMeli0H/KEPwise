@@ -1,5 +1,6 @@
-// Форма позиции склада (создание/правка). Совместимость — галочки по моделям
-// фактического парка орги; пусто = универсальная позиция (подходит всем).
+// Форма позиции склада (создание/правка). Совместимость — галочки по моделям парка
+// фирмы с необязательными годами выпуска; пусто = универсальная позиция (подходит
+// всем). Ключи марки/модели (`planKey`) сервер считает сам при сохранении.
 "use client";
 
 import { useState } from "react";
@@ -8,6 +9,13 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { addStockItem, updateStockItem } from "@/lib/actions/workshop";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { planKey } from "@/lib/workshop/service-plan";
+import {
+  buildCompatibleModels,
+  COMPAT_YEAR_MAX,
+  COMPAT_YEAR_MIN,
+  type CompatSelection,
+} from "@/lib/workshop/logic";
 import { Spinner } from "@/components/ui/spinner";
 import {
   WORKSHOP_ITEM_CATEGORIES,
@@ -18,7 +26,16 @@ import {
   type WorkshopItemUnit,
 } from "@/types/database";
 
-const modelKey = (m: CompatibleModel) => `${m.make.toLowerCase()}|${m.model.toLowerCase()}`;
+// Ключ галочки — по planKey, как у регламента: «Sprinter» и «SPRINTER» одна модель.
+const modelKey = (m: Pick<CompatibleModel, "make" | "model">) => `${planKey(m.make)}|${planKey(m.model)}`;
+
+const yearText = (n: number | undefined) => (n == null ? "" : String(n));
+
+function selectionOf(item?: WorkshopItem): CompatSelection {
+  return new Map(
+    (item?.compatible_models ?? []).map((m) => [modelKey(m), { from: yearText(m.year_from), to: yearText(m.year_to) }]),
+  );
+}
 
 export function StockItemForm({
   models,
@@ -40,19 +57,35 @@ export function StockItemForm({
   const [unit, setUnit] = useState<WorkshopItemUnit>(item?.unit ?? "pcs");
   const [partNumber, setPartNumber] = useState(item?.part_number ?? "");
   const [minQuantity, setMinQuantity] = useState(item ? String(item.min_quantity) : "0");
-  const [selected, setSelected] = useState<Set<string>>(
-    new Set((item?.compatible_models ?? []).map(modelKey)),
-  );
+  const [selected, setSelected] = useState<CompatSelection>(() => selectionOf(item));
   const [note, setNote] = useState(item?.note ?? "");
   const [error, setError] = useState<string | null>(null);
+
+  // Модели парка + уже выбранные у позиции (модель могла уйти из парка — выбор не теряем).
+  const options = (() => {
+    const byKey = new Map<string, CompatibleModel>();
+    for (const m of [...models, ...(item?.compatible_models ?? [])]) {
+      if (!byKey.has(modelKey(m))) byKey.set(modelKey(m), m);
+    }
+    return [...byKey.values()];
+  })();
 
   const toggle = (m: CompatibleModel) => {
     const key = modelKey(m);
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       if (next.has(key)) next.delete(key);
-      else next.add(key);
+      else next.set(key, { from: "", to: "" });
       return next;
+    });
+  };
+
+  const setYears = (m: CompatibleModel, part: "from" | "to", value: string) => {
+    const key = modelKey(m);
+    setSelected((prev) => {
+      const cur = prev.get(key);
+      if (!cur) return prev;
+      return new Map(prev).set(key, { ...cur, [part]: value });
     });
   };
 
@@ -60,13 +93,18 @@ export function StockItemForm({
     e.preventDefault();
     if (!name.trim()) return;
     setError(null);
+    const compat = buildCompatibleModels(options, selected, modelKey);
+    if (!compat.ok) {
+      setError(t("wsErrYearRange"));
+      return;
+    }
     const input = {
       name,
       category,
       unit,
       partNumber,
       minQuantity: Number(minQuantity) || 0,
-      compatibleModels: models.filter((m) => selected.has(modelKey(m))),
+      compatibleModels: compat.models,
       note,
     };
     start(async () => {
@@ -85,7 +123,7 @@ export function StockItemForm({
         setName("");
         setPartNumber("");
         setMinQuantity("0");
-        setSelected(new Set());
+        setSelected(new Map());
         setNote("");
       }
     });
@@ -152,15 +190,16 @@ export function StockItemForm({
           {t("wsCompatibleModels")}{" "}
           <span className="text-muted-foreground/70">({selected.size === 0 ? t("wsAllModels") : selected.size})</span>
         </legend>
-        {models.length === 0 && <p className="text-sm text-muted-foreground">{t("wsNoModelsHint")}</p>}
+        {options.length === 0 && <p className="text-sm text-muted-foreground">{t("wsNoModelsHint")}</p>}
         <div className="flex flex-wrap gap-1.5">
-          {models.map((m) => {
+          {options.map((m) => {
             const active = selected.has(modelKey(m));
             return (
               <button
                 key={modelKey(m)}
                 type="button"
                 onClick={() => toggle(m)}
+                aria-pressed={active}
                 className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? "border-accent bg-accent text-accent-foreground"
@@ -172,6 +211,46 @@ export function StockItemForm({
             );
           })}
         </div>
+        {options
+          .filter((m) => selected.has(modelKey(m)))
+          .map((m) => {
+            const years = selected.get(modelKey(m))!;
+            const yearField =
+              "min-h-10 w-full rounded-xl border border-border bg-card px-3 text-sm";
+            return (
+              <div key={modelKey(m)} className="grid grid-cols-[1fr_5.5rem_5.5rem] items-end gap-2 pt-1">
+                <span className="truncate pb-2.5 text-xs font-medium">
+                  {m.make} {m.model}
+                </span>
+                <label className="space-y-0.5 text-[11px] text-muted-foreground">
+                  {t("wsYearFrom")}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={COMPAT_YEAR_MIN}
+                    max={COMPAT_YEAR_MAX}
+                    step="1"
+                    value={years.from}
+                    onChange={(e) => setYears(m, "from", e.target.value)}
+                    className={yearField}
+                  />
+                </label>
+                <label className="space-y-0.5 text-[11px] text-muted-foreground">
+                  {t("wsYearTo")}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={COMPAT_YEAR_MIN}
+                    max={COMPAT_YEAR_MAX}
+                    step="1"
+                    value={years.to}
+                    onChange={(e) => setYears(m, "to", e.target.value)}
+                    className={yearField}
+                  />
+                </label>
+              </div>
+            );
+          })}
       </fieldset>
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("note")}

@@ -1,13 +1,28 @@
 import { describe, expect, it } from "vitest";
+import type { CompatibleModel } from "@/types/database";
+import { planKey } from "./service-plan";
 import {
   daysUntil,
+  buildCompatibleModels,
   isLowStock,
+  isStockMismatch,
+  itemMatchesModelKey,
+  needsRestock,
   itemFitsVehicle,
   nextCheckDate,
   modelKey,
   stockBalance,
   stockValue,
 } from "./logic";
+
+/** Элемент совместимости как его пишет сервер: ключи по planKey, годы необязательны. */
+const cm = (make: string, model: string, years: { year_from?: number; year_to?: number } = {}): CompatibleModel => ({
+  make,
+  model,
+  make_key: planKey(make),
+  model_key: planKey(model),
+  ...years,
+});
 
 describe("stockBalance", () => {
   it("sums incoming minus outgoing", () => {
@@ -72,8 +87,8 @@ describe("daysUntil", () => {
 describe("itemFitsVehicle", () => {
   const item = {
     compatible_models: [
-      { make: "MERCEDES-BENZ", model: "Sprinter" },
-      { make: "FORD", model: "Transit" },
+      cm("MERCEDES-BENZ", "Sprinter"),
+      cm("FORD", "Transit"),
     ],
   };
   const v = (make: string, model: string, year?: number | null) => ({
@@ -94,10 +109,10 @@ describe("itemFitsVehicle", () => {
   });
   it("planKey keeps digits: «Sprinter» does NOT fit «Sprinter 316» (keys sprinter vs sprinter316)", () => {
     expect(itemFitsVehicle(item, v("Mercedes-Benz", "Sprinter 316"))).toBe(false);
-    const own = { compatible_models: [{ make: "Mercedes-Benz", model: "Sprinter 316" }] };
+    const own = { compatible_models: [cm("Mercedes-Benz", "Sprinter 316")] };
     expect(itemFitsVehicle(own, v("Mercedes-Benz", "sprinter-316"))).toBe(true);
   });
-  it("uses make_key/model_key when present", () => {
+  it("compares by stored make_key/model_key, not by the display spelling", () => {
     const keyed = { compatible_models: [{ make: "x", model: "y", make_key: "ford", model_key: "transit" }] };
     expect(itemFitsVehicle(keyed, v("Ford", "Transit"))).toBe(true);
   });
@@ -105,7 +120,7 @@ describe("itemFitsVehicle", () => {
     expect(itemFitsVehicle({ compatible_models: [] }, v("FIAT", "Ducato"))).toBe(true);
   });
   it("year range: outside → false, inside → true, vehicle without year passes by keys", () => {
-    const ranged = { compatible_models: [{ make: "Ford", model: "Transit", year_from: 2019, year_to: 2022 }] };
+    const ranged = { compatible_models: [cm("Ford", "Transit", { year_from: 2019, year_to: 2022 })] };
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2018))).toBe(false);
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2023))).toBe(false);
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2020))).toBe(true);
@@ -126,8 +141,67 @@ describe("stockValue", () => {
 });
 
 describe("modelKey", () => {
-  it("normalises make+model to a stable lowercase key", () => {
-    expect(modelKey({ make: "MERCEDES-BENZ", model: "Sprinter" })).toBe("mercedes-benz|sprinter");
-    expect(modelKey({ make: "Ford", model: "Transit" })).toBe(modelKey({ make: "FORD", model: "TRANSIT" }));
+  it("joins planKey make and model keys", () => {
+    expect(modelKey(cm("MERCEDES-BENZ", "Sprinter"))).toBe("mercedesbenz|sprinter");
+    expect(modelKey(cm("Ford", "Transit"))).toBe(modelKey(cm("FORD", "TRANSIT")));
+  });
+});
+
+describe("itemMatchesModelKey", () => {
+  const ford = { compatible_models: [cm("Ford", "Transit")] };
+  it("empty key = no filter", () => {
+    expect(itemMatchesModelKey(ford, "")).toBe(true);
+  });
+  it("universal item shows together with matching ones", () => {
+    expect(itemMatchesModelKey({ compatible_models: [] }, modelKey(cm("FIAT", "Ducato")))).toBe(true);
+  });
+  it("matches by keys, not by spelling", () => {
+    expect(itemMatchesModelKey(ford, modelKey(cm("FORD", "transit")))).toBe(true);
+    expect(itemMatchesModelKey(ford, modelKey(cm("Fiat", "Ducato")))).toBe(false);
+  });
+});
+
+describe("stock mismatch", () => {
+  it("negative balance is a mismatch and needs restock even without a minimum", () => {
+    expect(isStockMismatch(-1)).toBe(true);
+    expect(isStockMismatch(0)).toBe(false);
+    expect(needsRestock(-2, 0)).toBe(true);
+    expect(needsRestock(0, 0)).toBe(false);
+    expect(needsRestock(3, 5)).toBe(true);
+    expect(needsRestock(5, 5)).toBe(false);
+  });
+});
+
+describe("buildCompatibleModels", () => {
+  const opts = [cm("Ford", "Transit"), cm("Fiat", "Ducato")];
+  const keyOf = (m: { make: string; model: string }) => `${m.make}|${m.model}`;
+  it("keeps only selected models; empty years = no limit", () => {
+    const sel = new Map([["Ford|Transit", { from: "", to: "" }]]);
+    expect(buildCompatibleModels(opts, sel, keyOf)).toEqual({
+      ok: true,
+      models: [{ make: "Ford", model: "Transit" }],
+    });
+  });
+  it("passes years as numbers", () => {
+    const sel = new Map([["Fiat|Ducato", { from: "2019", to: "2022" }]]);
+    expect(buildCompatibleModels(opts, sel, keyOf)).toEqual({
+      ok: true,
+      models: [{ make: "Fiat", model: "Ducato", year_from: 2019, year_to: 2022 }],
+    });
+  });
+  it("one-sided range is fine", () => {
+    const sel = new Map([["Ford|Transit", { from: "", to: "2020" }]]);
+    expect(buildCompatibleModels(opts, sel, keyOf)).toEqual({
+      ok: true,
+      models: [{ make: "Ford", model: "Transit", year_to: 2020 }],
+    });
+  });
+  it("rejects from > to and non-year input", () => {
+    expect(buildCompatibleModels(opts, new Map([["Ford|Transit", { from: "2023", to: "2020" }]]), keyOf)).toEqual({ ok: false });
+    expect(buildCompatibleModels(opts, new Map([["Ford|Transit", { from: "abc", to: "" }]]), keyOf)).toEqual({ ok: false });
+    expect(buildCompatibleModels(opts, new Map([["Ford|Transit", { from: "1800", to: "" }]]), keyOf)).toEqual({ ok: false });
+  });
+  it("nothing selected = empty list (universal item)", () => {
+    expect(buildCompatibleModels(opts, new Map(), keyOf)).toEqual({ ok: true, models: [] });
   });
 });

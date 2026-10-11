@@ -157,6 +157,12 @@ async function call(supabase: Supabase, fn: string, args: Record<string, unknown
   return data;
 }
 
+/** Id из ответа функции: пусто — это сбой, а не строка «null». */
+function newId(data: unknown): string {
+  if (typeof data !== "string" || !data) throw new ActionError("error");
+  return data;
+}
+
 function refresh() {
   revalidatePath("/workshop", "layout");
   revalidatePath("/fleet");
@@ -200,7 +206,7 @@ export async function createRepair(input: {
   await trackAction(session, "createRepair", "ok");
   revalidatePath(`/fleet/${vehicleId}`);
   refresh();
-  return { id: String(data) };
+  return { id: newId(data) };
 }
 
 /** «Записать выполненную работу»: запись сразу «Завершён», статус машины не трогает. */
@@ -238,7 +244,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
   await trackAction(session, "recordDoneWork", "ok");
   revalidatePath(`/fleet/${vehicleId}`);
   refresh();
-  return { id: String(data) };
+  return { id: newId(data) };
 }
 
 /** Правка полей: нового ремонта (суть, пробег, причина) и завершённого (стоимость, сервис, галочки…). */
@@ -271,6 +277,8 @@ export async function setRepairStage(input: {
   const session = await requireWorkshopEdit();
   const repairId = id(input.id);
   if (!STAGES.includes(input.stage)) throw new ActionError("errValueUnsupported");
+  // Отмена — отдельное действие с обязательной причиной (cancelRepair).
+  if (input.stage === "cancelled") throw new ActionError("repair_wrong_stage");
   const payload: Record<string, unknown> = {};
   if (input.stage === "done" && input.completion) {
     Object.assign(payload, donePayload(input.completion));
@@ -337,7 +345,7 @@ export async function addStockPart(input: { repairId: string; itemId: string; qu
     p_quantity: quantity(input.quantity),
   });
   refresh();
-  return { id: String(data) };
+  return { id: newId(data) };
 }
 
 /** Разовая покупка: склад не трогает. */
@@ -354,7 +362,7 @@ export async function addOneOffPart(input: OneOffPartInput): Promise<{ id: strin
     p_supplier: text(input.supplier),
   });
   refresh();
-  return { id: String(data) };
+  return { id: newId(data) };
 }
 
 /** Убрать запчасть: строка остаётся с отметкой, складская возвращается встречным приходом. */

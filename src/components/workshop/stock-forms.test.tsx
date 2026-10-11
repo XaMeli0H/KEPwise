@@ -1,0 +1,115 @@
+// Склад на фирме (Task 10): форма позиции шлёт модели с годами, свободное списание
+// требует причину и не предлагает машину — на машину запчасть уходит внутри ремонта.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/context";
+import { messagesFor } from "@/lib/i18n/messages";
+import type { CompatibleModel } from "@/types/database";
+
+const addStockItem = vi.fn(async (_input: unknown) => ({ ok: true }));
+const updateStockItem = vi.fn(async (_id: string, _input: unknown) => ({ ok: true }));
+const addMovement = vi.fn(async (_input: unknown) => ({ ok: true }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
+}));
+vi.mock("@/lib/actions/workshop", () => ({
+  addStockItem: (i: unknown) => addStockItem(i),
+  updateStockItem: (id: string, i: unknown) => updateStockItem(id, i),
+  addMovement: (i: unknown) => addMovement(i),
+}));
+
+const { StockItemForm } = await import("./stock-item-form");
+const { MovementForm } = await import("./movement-form");
+const ru = messagesFor("ru");
+
+const transit: CompatibleModel = { make: "Ford", model: "Transit", make_key: "ford", model_key: "transit" };
+
+const wrap = (node: React.ReactNode) => (
+  <I18nProvider locale="ru" messages={ru}>
+    {node}
+  </I18nProvider>
+);
+
+beforeEach(() => {
+  addStockItem.mockClear();
+  updateStockItem.mockClear();
+  addMovement.mockClear();
+});
+afterEach(cleanup);
+
+describe("StockItemForm — совместимость с годами", () => {
+  it("отправляет отмеченную модель с годами; пустой год не уходит", async () => {
+    render(wrap(<StockItemForm models={[transit]} />));
+    fireEvent.change(screen.getByLabelText(ru.wsItemName), { target: { value: "Фильтр" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ford Transit" }));
+    fireEvent.change(screen.getByLabelText(ru.wsYearFrom), { target: { value: "2019" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(addStockItem).toHaveBeenCalled());
+    const input = addStockItem.mock.calls[0][0] as { compatibleModels: Record<string, unknown>[] };
+    expect(input.compatibleModels).toEqual([{ make: "Ford", model: "Transit", year_from: 2019 }]);
+  });
+
+  it("«с года» позже «по год» — отказ с причиной, на сервер не уходит", async () => {
+    render(wrap(<StockItemForm models={[transit]} />));
+    fireEvent.change(screen.getByLabelText(ru.wsItemName), { target: { value: "Фильтр" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ford Transit" }));
+    fireEvent.change(screen.getByLabelText(ru.wsYearFrom), { target: { value: "2023" } });
+    fireEvent.change(screen.getByLabelText(ru.wsYearTo), { target: { value: "2020" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    expect(await screen.findByText(ru.wsErrYearRange)).toBeInTheDocument();
+    expect(addStockItem).not.toHaveBeenCalled();
+  });
+
+  it("модель позиции, которой уже нет в парке, остаётся выбранной при правке", async () => {
+    const item = {
+      id: "i1",
+      name: "Ремень",
+      category: "consumables",
+      unit: "pcs",
+      part_number: "",
+      min_quantity: 0,
+      note: "",
+      compatible_models: [{ make: "Opel", model: "Movano", make_key: "opel", model_key: "movano", year_to: 2021 }],
+    } as never;
+    render(wrap(<StockItemForm models={[transit]} item={item} />));
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(updateStockItem).toHaveBeenCalled());
+    const input = updateStockItem.mock.calls[0][1] as { compatibleModels: unknown[] };
+    expect(input.compatibleModels).toEqual([{ make: "Opel", model: "Movano", year_to: 2021 }]);
+  });
+});
+
+describe("MovementForm — списание без ремонта", () => {
+  const openWriteOff = () => fireEvent.click(screen.getByRole("button", { name: ru.wsWriteOffTitle }));
+
+  it("у списания нет поля «машина», причина обязательна", async () => {
+    render(wrap(<MovementForm itemId="i1" />));
+    openWriteOff();
+    expect(screen.queryByText(ru.wsMoveVehicle)).toBeNull();
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
+    fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
+    expect(await screen.findByText(ru.wsErrReasonRequired)).toBeInTheDocument();
+    expect(addMovement).not.toHaveBeenCalled();
+  });
+
+  it("с причиной уходит расход без машины", async () => {
+    render(wrap(<MovementForm itemId="i1" />));
+    openWriteOff();
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText(ru.wsWriteOffReason), { target: { value: "разлили" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(addMovement).toHaveBeenCalled());
+    const input = addMovement.mock.calls[0][0] as Record<string, unknown>;
+    expect(input).toMatchObject({ itemId: "i1", kind: "out", quantity: 2, reason: "разлили" });
+    expect("vehicleId" in input).toBe(false);
+  });
+
+  it("приход причину не требует", async () => {
+    render(wrap(<MovementForm itemId="i1" />));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(addMovement).toHaveBeenCalled());
+    expect(addMovement.mock.calls[0][0]).toMatchObject({ kind: "in", quantity: 5 });
+  });
+});

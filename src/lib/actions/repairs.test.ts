@@ -16,6 +16,10 @@ const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
 const inserts: { table: string; row: Record<string, unknown> }[] = [];
 let rpcResult: { data: unknown; error: { message: string; code?: string } | null } = { data: NEW_ID, error: null };
 let dbTouched = 0;
+/** Ответ хелперов RLS module_company_ids / edit_company_ids (право «Мастерская» по фирмам). */
+let guardCompanies: string[] = [];
+let guardError: { message: string; code?: string } | null = null;
+const guardCalls: string[] = [];
 
 function fakeDb() {
   dbTouched++;
@@ -36,6 +40,10 @@ function fakeDb() {
       return b;
     },
     rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "module_company_ids" || fn === "edit_company_ids") {
+        guardCalls.push(`${fn}:${args.p_module}`);
+        return { data: guardError ? null : guardCompanies, error: guardError };
+      }
       rpcs.push({ fn, args });
       return rpcResult;
     },
@@ -97,6 +105,9 @@ beforeEach(() => {
   rpcs.length = 0;
   inserts.length = 0;
   dbTouched = 0;
+  guardCompanies = [];
+  guardError = null;
+  guardCalls.length = 0;
   recompute.mockClear();
   rpcResult = { data: NEW_ID, error: null };
   session = sessionWith({ maintenance: "edit" });
@@ -110,7 +121,6 @@ describe("права и подписка", () => {
     expect(await codeOf(repairs.createRepair(newRepair))).toBe("forbidden");
     expect(await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "in_progress" }))).toBe("forbidden");
     expect(rpcs).toEqual([]);
-    expect(dbTouched).toBe(0);
   });
 
   it("право только «смотреть» не пускает", async () => {
@@ -122,6 +132,54 @@ describe("права и подписка", () => {
     session = sessionWith({ maintenance: "edit" }, { accessLevel: "read_only" });
     expect(await codeOf(repairs.createRepair(newRepair))).toBe("subscription_read_only");
     expect(await codeOf(repairs.cancelRepair({ id: REPAIR, reason: "x" }))).toBe("subscription_read_only");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("право «Мастерская» выдано в другой локации фирмы — хелпер RLS пускает", async () => {
+    session = sessionWith({ hr: "edit" });
+    guardCompanies = [HEAD];
+    expect(await repairs.createRepair(newRepair)).toEqual({ id: NEW_ID });
+    expect(guardCalls).toEqual(["edit_company_ids:maintenance"]);
+    await repairs.cancelRepair({ id: REPAIR, reason: "x" });
+  });
+
+  it("хелпер вернул другую фирму — forbidden", async () => {
+    session = sessionWith({ hr: "edit" });
+    guardCompanies = [DEPOT];
+    expect(await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "in_progress" }))).toBe("forbidden");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("ошибка хелпера — ошибка, а не «нет права»", async () => {
+    session = sessionWith({ hr: "edit" });
+    guardError = { message: "connection reset", code: "08006" };
+    const code = await codeOf(repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 1 }));
+    expect(code).not.toBe("forbidden");
+    expect(code).not.toBe("ok");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("blocked подписка закрывает запись и мастеру из другой локации", async () => {
+    session = sessionWith({ hr: "edit" }, { accessLevel: "blocked" });
+    guardCompanies = [HEAD];
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("subscription_read_only");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("fleet-only: части и правка ремонта закрыты", async () => {
+    session = sessionWith({ fleet: "edit" });
+    expect(await codeOf(repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 1 }))).toBe("forbidden");
+    expect(await codeOf(repairs.addOneOffPart({ repairId: REPAIR, name: "x", quantity: 1, unit: "pcs", unitPrice: 1 }))).toBe("forbidden");
+    expect(await codeOf(repairs.removeRepairPart(PART))).toBe("forbidden");
+    expect(await codeOf(repairs.setPartPrice({ id: PART, unitPrice: 1 }))).toBe("forbidden");
+    expect(await codeOf(repairs.updateRepair({ id: REPAIR, description: "x" }))).toBe("forbidden");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("read_only закрывает складские действия", async () => {
+    session = sessionWith({ maintenance: "edit" }, { accessLevel: "read_only" });
+    expect(await codeOf(repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 1 }))).toBe("subscription_read_only");
+    expect(await codeOf(repairs.removeRepairPart(PART))).toBe("subscription_read_only");
     expect(rpcs).toEqual([]);
   });
 
@@ -250,6 +308,16 @@ describe("статус машины и пересчёт находок", () => {
 });
 
 describe("setRepairStage", () => {
+  it("отмена идёт только через cancelRepair", async () => {
+    expect(await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "cancelled" }))).toBe("repair_wrong_stage");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("пустой id в ответе создания — сбой, а не строка «null»", async () => {
+    rpcResult = { data: null, error: null };
+    expect(await codeOf(repairs.createRepair(newRepair))).toBe("error");
+  });
+
   it("шаг вперёд на «Завершён» несёт данные завершения и отдаёт неоткатившиеся пункты", async () => {
     rpcResult = {
       data: { not_reverted: [{ item_id: ITEM, title: "Ölwechsel", why: "moved_by_other" }] },

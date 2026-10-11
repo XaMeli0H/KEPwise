@@ -16,6 +16,12 @@ import type {
   WorkshopMovement,
 } from "@/types/database";
 
+/** Ошибка чтения — исключение: остаток по обрезанному журналу выглядел бы полным. */
+function must<T extends { error: { message: string } | null }>(what: string, r: T): T {
+  if (r.error) throw new Error(`workshop ${what}: ${r.error.message}`);
+  return r;
+}
+
 export type StockItemRow = WorkshopItem & {
   balance: number;
   /** Последняя закупочная цена (из прихода) — для оценки стоимости остатка. */
@@ -43,14 +49,14 @@ export function distinctModels(vehicles: { make: string; model: string }[]): Com
 async function readFleetModels(supabase: Awaited<ReturnType<typeof createClient>>): Promise<FleetModelSource[]> {
   // Видимый парк (RLS: локации, где человек состоит). Источник галочек — не граница
   // доступа: чужие модели остаются в списке совместимости, если уже выбраны.
-  const { data } = await readAll((from, to) =>
+  const { data } = must("fleet", await readAll((from, to) =>
     supabase
       .from("vehicles")
       .select("id, make, model, year")
       .eq("is_archived", false)
       .order("id")
       .range(from, to),
-  );
+  ));
   return (data ?? []) as FleetModelSource[];
 }
 
@@ -60,12 +66,13 @@ export async function getStockOverview(companyId: string): Promise<{
   models: CompatibleModel[];
 }> {
   const supabase = await createClient();
-  const [{ data: items }, { data: movements }, fleet] = await Promise.all([
+  const [itemsRes, movementsRes, fleet] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
       .eq("company_id", companyId)
-      .order("name"),
+      .order("name")
+      .order("id"),
     // Журнал движений — растущая таблица: без страниц остаток после тысячной
     // строки считался бы неверно, выглядя целым (M7, 27.09).
     readAll((from, to) =>
@@ -80,6 +87,8 @@ export async function getStockOverview(companyId: string): Promise<{
     ),
     readFleetModels(supabase),
   ]);
+  const items = must("items", itemsRes).data;
+  const movements = must("movements", movementsRes).data;
   const byItem = new Map<string, { kind: "in" | "out"; quantity: number }[]>();
   const lastPrice = new Map<string, number>();
   for (const m of movements ?? []) {
@@ -122,7 +131,7 @@ export async function getStockItem(
   models: CompatibleModel[];
 } | null> {
   const supabase = await createClient();
-  const [{ data: item }, { data: movements }, fleet] = await Promise.all([
+  const [itemRes, movementsRes, fleet] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
@@ -142,6 +151,9 @@ export async function getStockItem(
     ),
     readFleetModels(supabase),
   ]);
+  // Нет строки — null; сбой базы — исключение, а не «позиции нет».
+  const item = must("item", itemRes).data;
+  const movements = must("item movements", movementsRes).data;
   if (!item) return null;
   const list = (movements ?? []) as WorkshopMovement[];
 
@@ -152,7 +164,7 @@ export async function getStockItem(
   const vehicleByRepair = new Map<string, string>();
   const plateByVehicle = new Map<string, string>();
   if (partIds.length) {
-    const { data: parts } = await readAll((from, to) =>
+    const { data: parts } = must("item parts", await readAll((from, to) =>
       supabase
         .from("repair_parts")
         .select("id, repair_id")
@@ -160,11 +172,11 @@ export async function getStockItem(
         .eq("item_id", itemId)
         .order("id")
         .range(from, to),
-    );
+    ));
     for (const p of (parts ?? []) as { id: string; repair_id: string }[]) repairByPart.set(p.id, p.repair_id);
     const repairIds = [...new Set(repairByPart.values())];
     for (let i = 0; i < repairIds.length; i += 150) {
-      const { data: repairs } = await readAll((from, to) =>
+      const { data: repairs } = must("item repairs", await readAll((from, to) =>
         supabase
           .from("repairs")
           .select("id, vehicle_id")
@@ -172,11 +184,11 @@ export async function getStockItem(
           .in("id", repairIds.slice(i, i + 150))
           .order("id")
           .range(from, to),
-      );
+      ));
       for (const r of (repairs ?? []) as { id: string; vehicle_id: string }[]) vehicleByRepair.set(r.id, r.vehicle_id);
     }
     const { data: vehicles, error } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
-    if (error) console.error("[workshop] repair vehicles:", error.message);
+    if (error) throw new Error(`workshop repair vehicles: ${error.message}`);
     for (const v of (vehicles ?? []) as { vehicle_id: string; plate: string }[]) plateByVehicle.set(v.vehicle_id, v.plate);
   }
 
@@ -212,13 +224,14 @@ export type EquipmentRow = WorkshopEquipment & {
 export async function getEquipmentList(companyId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
   const today = todayIn(tz);
-  const [{ data: equipment }, { data: checks }] = await Promise.all([
+  const [equipmentRes, checksRes] = await Promise.all([
     supabase
       .from("workshop_equipment")
       .select("*")
       .eq("company_id", companyId)
       .order("status")
-      .order("name"),
+      .order("name")
+      .order("id"),
     // Журнал проверок растёт годами: страницами, иначе за тысячей строк у части
     // оборудования «последняя проверка» молча пропадала бы (M7, 27.09).
     readAll((from, to) =>
@@ -228,9 +241,12 @@ export async function getEquipmentList(companyId: string, tz?: string | null): P
         .eq("company_id", companyId)
         .order("checked_on", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id")
         .range(from, to),
     ),
   ]);
+  const equipment = must("equipment", equipmentRes).data;
+  const checks = must("equipment checks", checksRes).data;
   const allChecks = (checks ?? []) as WorkshopEquipmentCheck[];
   const authors = await authorNames(supabase, allChecks.map((c) => c.recorded_by));
   return ((equipment ?? []) as WorkshopEquipment[]).map((eq) => {
@@ -271,7 +287,7 @@ export async function getWarrantyOverview(
   vehicles: WarrantyEntry[];
 }> {
   const supabase = await createClient();
-  const [{ data: repairs }, { data: equipment }, { data: vehicleDocs }, { data: repairVehicles }] = await Promise.all([
+  const [repairsRes, equipmentRes, docsRes, repairVehiclesRes] = await Promise.all([
     readAll((from, to) =>
       supabase
         .from("repairs")
@@ -304,6 +320,10 @@ export async function getWarrantyOverview(
     // Номер и модель машины чужого депо — функцией базы, не таблицей vehicles.
     supabase.rpc("workshop_repair_vehicles", { p_company: companyId }),
   ]);
+  const repairs = must("warranty repairs", repairsRes).data;
+  const equipment = must("warranty equipment", equipmentRes).data;
+  const vehicleDocs = must("warranty documents", docsRes).data;
+  const repairVehicles = must("warranty vehicles", repairVehiclesRes).data;
   type VehicleDocRow = {
     id: string;
     doc_type: "warranty" | "maintenance_package";

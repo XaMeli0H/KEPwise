@@ -68,7 +68,9 @@ async function assertCompany(
   rowId: string,
   companyId: string,
 ): Promise<void> {
-  const { data } = await supabase.from(table).select("id").eq("id", rowId).eq("company_id", companyId).maybeSingle();
+  const { data, error } = await supabase.from(table).select("id").eq("id", rowId).eq("company_id", companyId).maybeSingle();
+  // Сбой чтения — не «позиции нет»: объясняем причину, а не прячем её за notFound.
+  if (error) throw new ActionError(dbError(error));
   if (!data) throw new ActionError("notFound");
 }
 

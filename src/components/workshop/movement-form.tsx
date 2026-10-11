@@ -1,4 +1,5 @@
-// Приход/расход по позиции склада. Расход можно привязать к машине (опционально).
+// Приход/расход по позиции склада. Расход здесь — только свободное списание без
+// машины и с обязательной причиной; на машину запчасть уходит внутри ремонта.
 "use client";
 
 import { useState } from "react";
@@ -9,26 +10,19 @@ import { useI18n } from "@/lib/i18n/context";
 import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopMovementKind } from "@/types/database";
-import type { VehicleOption } from "@/lib/workshop/query";
 
 function today(): string {
   return localToday();
 }
 
-export function MovementForm({
-  itemId,
-  vehicles,
-}: {
-  itemId: string;
-  vehicles: VehicleOption[];
-}) {
+export function MovementForm({ itemId }: { itemId: string }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [kind, setKind] = useState<WorkshopMovementKind>("in");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
-  const [vehicleId, setVehicleId] = useState("");
+  const [reason, setReason] = useState("");
   const [occurredOn, setOccurredOn] = useState(today);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +31,10 @@ export function MovementForm({
     e.preventDefault();
     const q = Number(quantity);
     if (!(q > 0) || !occurredOn) return;
+    if (kind === "out" && !reason.trim()) {
+      setError(t("wsErrReasonRequired"));
+      return;
+    }
     setError(null);
     start(async () => {
       const r = await addMovement({
@@ -44,7 +42,7 @@ export function MovementForm({
         kind,
         quantity: q,
         unitPrice: unitPrice === "" ? null : Number(unitPrice),
-        vehicleId: vehicleId || null,
+        reason: kind === "out" ? reason.trim() : undefined,
         occurredOn,
         note,
       });
@@ -54,7 +52,7 @@ export function MovementForm({
       }
       setQuantity("");
       setUnitPrice("");
-      setVehicleId("");
+      setReason("");
       setNote("");
       router.refresh();
     });
@@ -73,7 +71,7 @@ export function MovementForm({
           {t("wsMoveIn")}
         </button>
         <button type="button" onClick={() => setKind("out")} className={tabCls(kind === "out")}>
-          {t("wsMoveOut")}
+          {t("wsWriteOffTitle")}
         </button>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -115,17 +113,19 @@ export function MovementForm({
           />
         </label>
       ) : (
-        <label className="block space-y-1 text-xs text-muted-foreground">
-          {t("wsMoveVehicle")}
-          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field}>
-            <option value="">{t("wsNoVehicle")}</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.plate_number} · {v.make} {v.model}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="space-y-1">
+          <label className="block space-y-1 text-xs text-muted-foreground">
+            {t("wsWriteOffReason")}
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className={field}
+              required
+              aria-required
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{t("wsWriteOffHint")}</p>
+        </div>
       )}
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("note")}

@@ -11,6 +11,7 @@ import "server-only";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { companyIdOf } from "@/lib/auth/active-org";
+import { createClient } from "@/lib/supabase/server";
 import {
   canWrite,
   getSessionContext,
@@ -26,30 +27,53 @@ export function workshopCompanyId(session: OrgSessionContext): string {
   return session.company?.id ?? companyIdOf(session.organization);
 }
 
-/** Просмотр мастерской: вход + субъект + право на модуль `maintenance`. */
+/**
+ * Право «Мастерская» на фирму решают те же хелперы, что и RLS: `maintenance` в ЛЮБОЙ
+ * организации фирмы открывает всю мастерскую фирмы (143). Членство активной локации — лишь
+ * быстрый путь: мастер, чьё право выдано в депо Nord, под головной или Süd иначе получал бы
+ * отказ там, где база его пускает. Ошибка хелпера — это ошибка, а не «нет права».
+ */
+async function companyHasMaintenance(session: OrgSessionContext, fn: "module_company_ids" | "edit_company_ids") {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(fn, { p_module: "maintenance" });
+  if (error) throw workshopDbError(error);
+  const companyId = workshopCompanyId(session);
+  return ((data ?? []) as unknown[]).some((x) => x === companyId);
+}
+
+/** Просмотр мастерской: вход + субъект + право на модуль `maintenance` в фирме. */
 export async function requireWorkshopAccess(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!hasModuleAccess(session, "maintenance")) throw new ActionError("forbidden");
+  if (hasModuleAccess(session, "maintenance")) return session;
+  if (!(await companyHasMaintenance(session, "module_company_ids"))) throw new ActionError("forbidden");
   return session;
 }
 
 /**
- * Правка по любому из модулей (вход + субъект + право + платёжный барьер). Право без
- * учёта «Все локации» — мастерская общая, выбирать локацию для правки не нужно. Право
- * есть, а подписка в «только чтение» — своя причина, а не «нет прав».
+ * Правка (вход + субъект + право + платёжный барьер). Право без учёта «Все локации» —
+ * мастерская общая, выбирать локацию для правки не нужно. Право есть, а подписка в «только
+ * чтение» — своя причина, а не «нет прав». `alsoFleet` — исключение спека § 4.5 (завести
+ * ремонт, удалить свой пустой): достаточно `fleet: edit` в активной локации; право на
+ * машину в её организации перепроверяет функция базы.
  */
-async function requireEditAny(modules: string[]): Promise<OrgSessionContext> {
+async function requireEdit(alsoFleet: boolean): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!modules.some((m) => moduleEditRightIgnoringScope(session, m))) throw new ActionError("forbidden");
+  const fast =
+    moduleEditRightIgnoringScope(session, "maintenance") ||
+    (alsoFleet && moduleEditRightIgnoringScope(session, "fleet"));
+  // Платформа без поддержки до хелперов не доходит: её решает moduleEditRightIgnoringScope.
+  if (!fast && (session.isPlatformAdmin || !(await companyHasMaintenance(session, "edit_company_ids")))) {
+    throw new ActionError("forbidden");
+  }
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
   return session;
 }
 
-/** Правка склада, оборудования и ведение ремонта: право «Мастерская» (maintenance: edit). */
+/** Правка склада, оборудования и ведение ремонта: право «Мастерская» (maintenance: edit) в фирме. */
 export function requireWorkshopEdit(): Promise<OrgSessionContext> {
-  return requireEditAny(["maintenance"]);
+  return requireEdit(false);
 }
 
 /**
@@ -58,7 +82,7 @@ export function requireWorkshopEdit(): Promise<OrgSessionContext> {
  * этому человеку, решает функция базы по машине и автору.
  */
 export function requireRepairEntry(): Promise<OrgSessionContext> {
-  return requireEditAny(["maintenance", "fleet"]);
+  return requireEdit(true);
 }
 
 type DbErr = { message: string; code?: string; details?: string | null };

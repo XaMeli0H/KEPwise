@@ -44,25 +44,12 @@ export function daysUntil(dateIso: string, todayIso: string): number {
 }
 
 /**
- * Элемент списка совместимости. Зеркалит CompatibleModel из БД после миграции 246
- * (ключи и годы); здесь структурный тип, чтобы не зависеть от порядка правок types.
- */
-export type CompatibleModelLike = {
-  make: string;
-  model: string;
-  make_key?: string;
-  model_key?: string;
-  year_from?: number | null;
-  year_to?: number | null;
-};
-
-/**
  * Подходит ли позиция машине — по правилу регламента: ключ марки и модели
  * (`planKey`) и годы выпуска. Пустой список = универсальная позиция. Машина без
  * года проходит по ключам (позиция не должна пропадать из выбора из-за пустого поля).
  */
 export function itemFitsVehicle(
-  item: { compatible_models: CompatibleModelLike[] },
+  item: { compatible_models: CompatibleModel[] },
   vehicle: VehicleLite,
 ): boolean {
   if (item.compatible_models.length === 0) return true;
@@ -70,8 +57,8 @@ export function itemFitsVehicle(
   const model = planKey(vehicle.model);
   const year = vehicle.year ?? null;
   return item.compatible_models.some((m) => {
-    if ((m.make_key ?? planKey(m.make)) !== make) return false;
-    if ((m.model_key ?? planKey(m.model)) !== model) return false;
+    if (m.make_key !== make) return false;
+    if (m.model_key !== model) return false;
     if (year == null) return true;
     if (m.year_from != null && year < m.year_from) return false;
     if (m.year_to != null && year > m.year_to) return false;
@@ -89,9 +76,76 @@ export function stockValue(
   );
 }
 
-/** Ключ модели для URL и сравнения: «mercedes-benz|sprinter». */
-export function modelKey(m: CompatibleModel): string {
-  return `${m.make}|${m.model}`.toLowerCase();
+/** Ключ модели для URL и сравнения: «mercedesbenz|sprinter» (ключи `planKey`, 246). */
+export function modelKey(m: Pick<CompatibleModel, "make_key" | "model_key">): string {
+  return `${m.make_key}|${m.model_key}`;
+}
+
+/**
+ * Позиция под фильтром склада по модели (`?model=`): универсальная (пустой список)
+ * показывается вместе с подходящими. Годы не участвуют — фильтр по модели, не по борту.
+ * Пустой ключ = фильтра нет.
+ */
+export function itemMatchesModelKey(
+  item: { compatible_models: CompatibleModel[] },
+  key: string,
+): boolean {
+  if (!key || item.compatible_models.length === 0) return true;
+  return item.compatible_models.some((m) => modelKey(m) === key);
+}
+
+/** Годы выпуска в форме позиции: разумные границы те же, что режет сервер. */
+export const COMPAT_YEAR_MIN = 1950;
+export const COMPAT_YEAR_MAX = 2100;
+
+/** Что пользователь отметил в форме: ключ модели → годы строками (пусто = без ограничения). */
+export type CompatSelection = Map<string, { from: string; to: string }>;
+
+/** Модель в том виде, как её принимает сервер: ключи `planKey` он считает сам. */
+export type CompatInput = { make: string; model: string; year_from?: number; year_to?: number };
+
+function parseYear(raw: string): number | null | "bad" {
+  const v = raw.trim();
+  if (v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= COMPAT_YEAR_MIN && n <= COMPAT_YEAR_MAX ? n : "bad";
+}
+
+/**
+ * Список совместимости из формы: отмеченные модели с необязательными годами.
+ * Пустой год = без границы; «с года» позже «по год» или нечисловой год — отказ.
+ */
+export function buildCompatibleModels(
+  options: Pick<CompatibleModel, "make" | "model">[],
+  selected: CompatSelection,
+  keyOf: (m: Pick<CompatibleModel, "make" | "model">) => string,
+): { ok: true; models: CompatInput[] } | { ok: false } {
+  const models: CompatInput[] = [];
+  for (const m of options) {
+    const years = selected.get(keyOf(m));
+    if (!years) continue;
+    const from = parseYear(years.from);
+    const to = parseYear(years.to);
+    if (from === "bad" || to === "bad") return { ok: false };
+    if (from != null && to != null && from > to) return { ok: false };
+    models.push({
+      make: m.make,
+      model: m.model,
+      ...(from != null ? { year_from: from } : {}),
+      ...(to != null ? { year_to: to } : {}),
+    });
+  }
+  return { ok: true, models };
+}
+
+/** Остаток ушёл в минус: расход записан, а приход ещё нет («остаток не сходится»). */
+export function isStockMismatch(balance: number): boolean {
+  return balance < 0;
+}
+
+/** В «ниже минимума» и в список закупки: ниже заданного минимума ИЛИ остаток не сходится. */
+export function needsRestock(balance: number, minQuantity: number): boolean {
+  return isLowStock(balance, minQuantity) || isStockMismatch(balance);
 }
 
 /**
