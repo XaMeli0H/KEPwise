@@ -1,6 +1,7 @@
 // Чистая логика мастерской: остатки склада, сроки UVV-проверок, совместимость.
 // Без I/O — остаток никогда не хранится в БД, только считается из журнала.
 import type { CompatibleModel, WorkshopMovementKind } from "@/types/database";
+import { planKey, type VehicleLite } from "./service-plan";
 
 export function stockBalance(
   movements: { kind: WorkshopMovementKind; quantity: number }[],
@@ -42,17 +43,40 @@ export function daysUntil(dateIso: string, todayIso: string): number {
   return Math.round(ms / 86_400_000);
 }
 
-/** Пустой список моделей = универсальная позиция. Сравнение без учёта регистра. */
+/**
+ * Элемент списка совместимости. Зеркалит CompatibleModel из БД после миграции 246
+ * (ключи и годы); здесь структурный тип, чтобы не зависеть от порядка правок types.
+ */
+export type CompatibleModelLike = {
+  make: string;
+  model: string;
+  make_key?: string;
+  model_key?: string;
+  year_from?: number | null;
+  year_to?: number | null;
+};
+
+/**
+ * Подходит ли позиция машине — по правилу регламента: ключ марки и модели
+ * (`planKey`) и годы выпуска. Пустой список = универсальная позиция. Машина без
+ * года проходит по ключам (позиция не должна пропадать из выбора из-за пустого поля).
+ */
 export function itemFitsVehicle(
-  models: CompatibleModel[],
-  vehicle: { make: string; model: string },
+  item: { compatible_models: CompatibleModelLike[] },
+  vehicle: VehicleLite,
 ): boolean {
-  if (models.length === 0) return true;
-  const make = vehicle.make.trim().toLowerCase();
-  const model = vehicle.model.trim().toLowerCase();
-  return models.some(
-    (m) => m.make.trim().toLowerCase() === make && m.model.trim().toLowerCase() === model,
-  );
+  if (item.compatible_models.length === 0) return true;
+  const make = planKey(vehicle.make);
+  const model = planKey(vehicle.model);
+  const year = vehicle.year ?? null;
+  return item.compatible_models.some((m) => {
+    if ((m.make_key ?? planKey(m.make)) !== make) return false;
+    if ((m.model_key ?? planKey(m.model)) !== model) return false;
+    if (year == null) return true;
+    if (m.year_from != null && year < m.year_from) return false;
+    if (m.year_to != null && year > m.year_to) return false;
+    return true;
+  });
 }
 
 /** Оценка стоимости остатков: Σ balance × последняя закупочная цена (без цены — 0). */

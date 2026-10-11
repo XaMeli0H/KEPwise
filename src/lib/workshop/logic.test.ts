@@ -70,20 +70,46 @@ describe("daysUntil", () => {
 });
 
 describe("itemFitsVehicle", () => {
-  const models = [
-    { make: "MERCEDES-BENZ", model: "Sprinter" },
-    { make: "FORD", model: "Transit" },
-  ];
-  it("matches make+model case-insensitively", () => {
-    expect(itemFitsVehicle(models, { make: "Mercedes-Benz", model: "sprinter" })).toBe(true);
-    expect(itemFitsVehicle(models, { make: "FORD", model: "Transit" })).toBe(true);
+  const item = {
+    compatible_models: [
+      { make: "MERCEDES-BENZ", model: "Sprinter" },
+      { make: "FORD", model: "Transit" },
+    ],
+  };
+  const v = (make: string, model: string, year?: number | null) => ({
+    id: "v",
+    make,
+    model,
+    year,
+    current_odometer: 0,
+  });
+  it("matches make+model by planKey (case and punctuation insensitive)", () => {
+    expect(itemFitsVehicle(item, v("Mercedes-Benz", "sprinter"))).toBe(true);
+    expect(itemFitsVehicle(item, v("Mercedes Benz", "Sprinter"))).toBe(true);
+    expect(itemFitsVehicle(item, v("FORD", "Transit"))).toBe(true);
   });
   it("rejects other models", () => {
-    expect(itemFitsVehicle(models, { make: "FIAT", model: "Ducato" })).toBe(false);
-    expect(itemFitsVehicle(models, { make: "MERCEDES-BENZ", model: "eSprinter" })).toBe(false);
+    expect(itemFitsVehicle(item, v("FIAT", "Ducato"))).toBe(false);
+    expect(itemFitsVehicle(item, v("MERCEDES-BENZ", "eSprinter"))).toBe(false);
+  });
+  it("planKey keeps digits: «Sprinter» does NOT fit «Sprinter 316» (keys sprinter vs sprinter316)", () => {
+    expect(itemFitsVehicle(item, v("Mercedes-Benz", "Sprinter 316"))).toBe(false);
+    const own = { compatible_models: [{ make: "Mercedes-Benz", model: "Sprinter 316" }] };
+    expect(itemFitsVehicle(own, v("Mercedes-Benz", "sprinter-316"))).toBe(true);
+  });
+  it("uses make_key/model_key when present", () => {
+    const keyed = { compatible_models: [{ make: "x", model: "y", make_key: "ford", model_key: "transit" }] };
+    expect(itemFitsVehicle(keyed, v("Ford", "Transit"))).toBe(true);
   });
   it("empty list = универсальная позиция, подходит всем", () => {
-    expect(itemFitsVehicle([], { make: "FIAT", model: "Ducato" })).toBe(true);
+    expect(itemFitsVehicle({ compatible_models: [] }, v("FIAT", "Ducato"))).toBe(true);
+  });
+  it("year range: outside → false, inside → true, vehicle without year passes by keys", () => {
+    const ranged = { compatible_models: [{ make: "Ford", model: "Transit", year_from: 2019, year_to: 2022 }] };
+    expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2018))).toBe(false);
+    expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2023))).toBe(false);
+    expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2020))).toBe(true);
+    expect(itemFitsVehicle(ranged, v("Ford", "Transit", null))).toBe(true);
   });
 });
 

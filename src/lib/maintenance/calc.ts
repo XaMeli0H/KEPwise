@@ -1,8 +1,14 @@
 // Pure maintenance math. No I/O.
 
-/** Total repair cost = labour + all parts. */
-export function repairTotal(laborCost: number, parts: { cost: number }[]): number {
-  return parts.reduce((sum, p) => sum + (p.cost || 0), laborCost || 0);
+/** Total repair cost = labour + Σ quantity × unit price of live (not removed) parts. */
+export function repairTotal(
+  laborCost: number,
+  parts: { quantity: number; unit_price: number; removed_at: string | null }[],
+): number {
+  return parts.reduce(
+    (sum, p) => (p.removed_at ? sum : sum + (p.quantity || 0) * (p.unit_price || 0)),
+    laborCost || 0,
+  );
 }
 
 /** True if the vehicle's warranty is still valid on `today` (both ISO YYYY-MM-DD). */

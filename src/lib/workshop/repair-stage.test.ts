@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { nextStage, prevStage, repairActions, vehicleStatusFor, type RepairStage } from "./repair-stage";
+
+describe("nextStage / prevStage", () => {
+  it("goes forward new → in_progress → done", () => {
+    expect(nextStage("new")).toBe("in_progress");
+    expect(nextStage("in_progress")).toBe("done");
+    expect(nextStage("done")).toBeNull();
+    expect(nextStage("cancelled")).toBeNull();
+  });
+  it("goes back done → in_progress → new", () => {
+    expect(prevStage("done", "repair")).toBe("in_progress");
+    expect(prevStage("in_progress", "repair")).toBe("new");
+    expect(prevStage("new", "repair")).toBeNull();
+    expect(prevStage("cancelled", "repair")).toBeNull();
+  });
+  it("a recorded work was never in progress: no step back", () => {
+    expect(prevStage("done", "recorded")).toBeNull();
+  });
+});
+
+describe("repairActions", () => {
+  const rights = { maintenanceEdit: true };
+  const none = { maintenanceEdit: false };
+  const mk = (
+    status: RepairStage,
+    o: Partial<{ kind: "repair" | "recorded"; liveParts: number; isMine: boolean }> = {},
+  ) => ({ status, kind: "repair" as const, liveParts: 0, isMine: false, ...o });
+
+  it("master: new repair can advance, cancel and be deleted", () => {
+    const a = repairActions(mk("new"), rights);
+    expect(a).toMatchObject({ advance: true, stepBack: false, cancel: true, restore: false, delete: true });
+  });
+  it("author without workshop right deletes his own empty new repair", () => {
+    const a = repairActions(mk("new", { isMine: true }), none);
+    expect(a.delete).toBe(true);
+    expect(a.advance).toBe(false);
+    expect(a.cancel).toBe(false);
+  });
+  it("delete is false with live parts, even for the master", () => {
+    expect(repairActions(mk("new", { isMine: true, liveParts: 1 }), none).delete).toBe(false);
+    expect(repairActions(mk("new", { liveParts: 2 }), rights).delete).toBe(false);
+  });
+  it("stranger without the right cannot delete someone else's repair", () => {
+    expect(repairActions(mk("new"), none).delete).toBe(false);
+  });
+  it("in progress: parts can be added, cancel and step back allowed", () => {
+    const a = repairActions(mk("in_progress", { liveParts: 3 }), rights);
+    expect(a).toMatchObject({ advance: true, stepBack: true, cancel: true, addParts: true, delete: false });
+  });
+  it("done: cannot cancel; step back and edit for the master", () => {
+    const a = repairActions(mk("done"), rights);
+    expect(a).toMatchObject({ cancel: false, advance: false, stepBack: true, editDone: true, delete: false });
+  });
+  it("recorded done: no step back, can be deleted by the master", () => {
+    const a = repairActions(mk("done", { kind: "recorded" }), rights);
+    expect(a).toMatchObject({ stepBack: false, editDone: true, delete: true, cancel: false });
+  });
+  it("cancelled: only restore", () => {
+    expect(repairActions(mk("cancelled"), rights)).toEqual({
+      advance: false,
+      stepBack: false,
+      cancel: false,
+      restore: true,
+      delete: false,
+      addParts: false,
+      editDone: false,
+    });
+  });
+  it("no workshop right and not the author: nothing allowed", () => {
+    const a = repairActions(mk("in_progress"), none);
+    expect(Object.values(a).every((v) => v === false)).toBe(true);
+  });
+});
+
+describe("vehicleStatusFor", () => {
+  it("any in_progress repair → in_maintenance", () => {
+    expect(vehicleStatusFor([{ status: "new" }, { status: "in_progress" }], "active")).toBe("in_maintenance");
+  });
+  it("only new repairs → out_of_service", () => {
+    expect(vehicleStatusFor([{ status: "new" }], "active")).toBe("out_of_service");
+  });
+  it("no open repairs → the status before", () => {
+    expect(vehicleStatusFor([], "active")).toBe("active");
+    expect(vehicleStatusFor([], "reserved")).toBe("reserved");
+  });
+  it("before = broken or in repair → at_base", () => {
+    expect(vehicleStatusFor([], "out_of_service")).toBe("at_base");
+    expect(vehicleStatusFor([], "in_maintenance")).toBe("at_base");
+  });
+});

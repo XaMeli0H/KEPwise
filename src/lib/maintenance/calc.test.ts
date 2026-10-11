@@ -2,14 +2,22 @@ import { describe, expect, it } from "vitest";
 import { repairTotal, isUnderWarranty, lastServiceOdometer, hasServiceBase } from "./calc";
 
 describe("repairTotal", () => {
-  it("labour plus parts", () => {
-    expect(repairTotal(100, [{ cost: 50 }, { cost: 25 }])).toBe(175);
+  const part = (quantity: number, unit_price: number, removed_at: string | null = null) => ({
+    quantity,
+    unit_price,
+    removed_at,
+  });
+  it("labour plus quantity × unit price", () => {
+    expect(repairTotal(100, [part(2, 25), part(1, 25)])).toBe(175);
   });
   it("labour only when no parts", () => {
     expect(repairTotal(80, [])).toBe(80);
   });
-  it("handles zero labour", () => {
-    expect(repairTotal(0, [{ cost: 40 }])).toBe(40);
+  it("handles zero labour and fractional quantity", () => {
+    expect(repairTotal(0, [part(1.5, 40)])).toBe(60);
+  });
+  it("ignores removed parts", () => {
+    expect(repairTotal(10, [part(1, 50), part(3, 100, "2026-10-11T10:00:00Z")])).toBe(60);
   });
 });
 
