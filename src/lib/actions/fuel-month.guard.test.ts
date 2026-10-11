@@ -510,10 +510,34 @@ describe("fuel-prices: ручной итог счёта закрытый мес�
     expect(b.indexOf('.from("fuel_invoices").delete()')).toBeGreaterThan(stop);
   });
 
-  it("правило то же, что у карточки заправки: закрытый — «сначала открой», до начала аудита — можно", () => {
+  it("ворота смотрят месяц ТОГО ЖЕ периода, что пишется: ровно половина, иначе отказ", () => {
     const fn = body(prices, "invoiceRefusal", "async function ");
-    expect(fn).toContain("invoiceMonthDays(periodFrom, periodTo)");
-    expect(fn).toContain("return fillsRefusal(session, days, fillGate);");
+    // Месяц выводится на сервере из периода записи; отдельного «месяца» от клиента нет.
+    expect(fn).toContain("const month = invoiceHalfMonth(periodFrom, periodTo);");
+    expect(fn).toContain('if (!month) return "fuelPriceBadPeriod";');
+    expect(fn).toContain("return fillsRefusal(session, [`${month}-01`], fillGate);");
     expect(prices).not.toMatch(/export (async )?function invoiceRefusal/);
+    // Запись и удаление идут по тем же input.periodFrom / input.periodTo, что прошли ворота.
+    const save = body(prices, "saveInvoice");
+    expect(save).toContain("period_from: input.periodFrom, period_to: input.periodTo,");
+    expect(save).toContain('{ onConflict: "organization_id,provider,period_from,period_to" }');
+    const clear = body(prices, "clearInvoice");
+    expect(clear.slice(clear.indexOf('.from("fuel_invoices").delete()')))
+      .toContain('.eq("period_from", input.periodFrom).eq("period_to", input.periodTo)');
+    // Строка итога ищется по периоду, а не по id: «id с другим периодом» здесь невозможен.
+    expect(save).not.toContain('.eq("id"');
+    expect(clear).not.toContain('.eq("id"');
+  });
+
+  it("ворота — до записи и до побочного «открыт снова»; отказ ничего не пишет", () => {
+    for (const name of ["saveInvoice", "clearInvoice"]) {
+      const b = body(prices, name);
+      const stop = b.indexOf(STOP);
+      expect(stop, name).toBeGreaterThan(0);
+      for (const write of ["auditMoney(", "reopenAfterInvoiceEdit(", "revalidatePath(", ".upsert(", ".delete()"]) {
+        const at = b.indexOf(write);
+        if (at !== -1) expect(at, `${name}: ${write}`).toBeGreaterThan(stop);
+      }
+    }
   });
 });

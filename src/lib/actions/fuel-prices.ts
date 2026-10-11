@@ -20,7 +20,7 @@ import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { reopenClosedMonths } from "@/lib/fuel-audit/month-reopen-server";
 import { fillsRefusal } from "@/lib/fuel-audit/month-gate-server";
-import { fillGate, invoiceMonthDays } from "@/lib/fuel-audit/month-actions";
+import { fillGate, invoiceHalfMonth } from "@/lib/fuel-audit/month-actions";
 import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STATION_SHORT_MAX } from "@/lib/fuel-audit/station-name";
@@ -123,13 +123,20 @@ async function reopenAfterInvoiceEdit(
  * Ворота ручного итога счёта: итог — данные шага 1 месяца, и в закрытом месяце его не правят,
  * как и пометки (`fuelMonthOpenFirst`; месяц, закрытый по журналу, но с хвостами, сначала
  * открывает система). Правило — как у карточки заправки (`fillGate`): месяц до начала аудита
- * вне аудита и правится. Проверяется каждый месяц периода. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА и
- * после отказов, не требующих записи: ворота могут дописать в журнал «открыт снова».
+ * вне аудита и правится.
+ *
+ * МЕСЯЦ ВОРОТ — ИЗ ТОГО ЖЕ ПЕРИОДА, ЧТО ПИШЕТСЯ. Отдельного «месяца» клиент не присылает:
+ * он выводится здесь из `periodFrom` / `periodTo`, по которым действие дальше делает upsert
+ * или delete (строка итога ищется по провайдеру и периоду, не по id). Период обязан быть ровно
+ * одной половиной счёта (`invoiceHalfMonth`): период через границу месяца или произвольный
+ * отрезок — отказ, иначе итог «с 16 августа по 15 сентября» правил бы закрытый месяц мимо ворот.
+ * ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА и после отказов, не требующих записи: ворота могут дописать в
+ * журнал «открыт снова».
  */
 async function invoiceRefusal(session: Parameters<typeof fillsRefusal>[0], periodFrom: string, periodTo: string): Promise<string | null> {
-  const days = invoiceMonthDays(periodFrom, periodTo);
-  if (!days) return "fuelPriceBadPeriod";
-  return fillsRefusal(session, days, fillGate);
+  const month = invoiceHalfMonth(periodFrom, periodTo);
+  if (!month) return "fuelPriceBadPeriod";
+  return fillsRefusal(session, [`${month}-01`], fillGate);
 }
 
 export type PriceInput = {

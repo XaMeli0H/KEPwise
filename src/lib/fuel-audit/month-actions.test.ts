@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  bindingGate, fillCardLocked, fillGate, invoiceMonthDays, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  bindingGate, fillCardLocked, fillGate, invoiceHalfMonth, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
@@ -426,18 +426,29 @@ describe("карточка заправки: прятать ли кнопки (�
   });
 });
 
-describe("ручной итог счёта: какие месяцы проверить перед записью", () => {
-  it("половина месяца — один месяц", () => {
-    expect(invoiceMonthDays("2026-09-01", "2026-09-15")).toEqual(["2026-09-01"]);
-    expect(invoiceMonthDays("2026-09-16", "2026-09-30")).toEqual(["2026-09-01"]);
+describe("ручной итог счёта: месяц берётся из записываемого периода, и период — ровно половина", () => {
+  it("точная половина → её месяц", () => {
+    expect(invoiceHalfMonth("2026-09-01", "2026-09-15")).toBe("2026-09");
+    expect(invoiceHalfMonth("2026-09-16", "2026-09-30")).toBe("2026-09");
+    expect(invoiceHalfMonth("2026-02-16", "2026-02-28")).toBe("2026-02");
+    expect(invoiceHalfMonth("2028-02-16", "2028-02-29")).toBe("2028-02");
   });
-  it("период через границу — каждый месяц, которого он касается", () => {
-    expect(invoiceMonthDays("2026-08-20", "2026-10-03")).toEqual(["2026-08-01", "2026-09-01", "2026-10-01"]);
-    expect(invoiceMonthDays("2026-12-16", "2027-01-15")).toEqual(["2026-12-01", "2027-01-01"]);
+  it("период через границу месяца — отказ: закрытый соседний месяц так не обойти", () => {
+    expect(invoiceHalfMonth("2026-08-16", "2026-09-15")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-16", "2026-10-15")).toBeNull();
+    expect(invoiceHalfMonth("2026-12-16", "2027-01-15")).toBeNull();
   });
-  it("испорченные даты, перевёрнутый и слишком длинный период — null: писать нельзя", () => {
-    expect(invoiceMonthDays("нет", "2026-09-15")).toBeNull();
-    expect(invoiceMonthDays("2026-09-16", "2026-09-01")).toBeNull();
-    expect(invoiceMonthDays("2020-01-01", "2026-09-15")).toBeNull();
+  it("не половина: весь месяц, обрезанный и сдвинутый отрезок, не тот конец февраля", () => {
+    expect(invoiceHalfMonth("2026-09-01", "2026-09-30")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-01", "2026-09-14")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-02", "2026-09-15")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-16", "2026-09-29")).toBeNull();
+    expect(invoiceHalfMonth("2026-02-16", "2026-02-29")).toBeNull();
+  });
+  it("испорченные и перевёрнутые даты — отказ", () => {
+    expect(invoiceHalfMonth("нет", "2026-09-15")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-15", "2026-09-01")).toBeNull();
+    expect(invoiceHalfMonth("2026-13-01", "2026-13-15")).toBeNull();
+    expect(invoiceHalfMonth("2026-09-01T00:00", "2026-09-15")).toBeNull();
   });
 });

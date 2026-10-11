@@ -4,7 +4,7 @@
 // «что положить в журнал» решается здесь и проверяется тестами.
 import { addDays } from "./period";
 import {
-  activeMarks, monthRange, normalizeStatus,
+  activeMarks, monthHalves, normalizeStatus,
   type FindingVerdict, type MonthCloseDetails, type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
 } from "./month";
 
@@ -123,22 +123,19 @@ export function fillGate(view: Pick<ActionMonthView, "status" | "input">): "ok" 
   return view.status === "before_start" ? "ok" : monthGate(view);
 }
 
-/** Дальше этого ручной итог счёта не тянется: счёт Hoyer — половина месяца. */
-const INVOICE_MONTHS_MAX = 12;
-
 /**
- * Месяцы, которых касается период ручного итога счёта, — первым числом каждого, по
- * возрастанию: по ним действие проверяет ворота месяца (`fillsRefusal`). Итог счёта — данные
- * шага 1, и в закрытом месяце его не правят так же, как пометки. null — период испорчен,
- * перевёрнут или длиннее `INVOICE_MONTHS_MAX` месяцев: проверить нечего, писать нельзя.
+ * Месяц ручного итога счёта — или null, если период не ровно одна половина счёта (1–15 или
+ * 16–конец месяца). Итог — данные шага 1 месяца, и в закрытом месяце его не правят, как и
+ * пометки; ворота проверяют ИМЕННО тот месяц, чью половину действие запишет или удалит.
+ * Форма шага 1 шлёт только точную половину, поэтому всё остальное (период через границу
+ * месяца, произвольный отрезок, испорченные даты) — отказ: такой итог экран месяца всё равно
+ * не учитывает, а проверить «все месяцы, которых он касается» было бы лазейкой мимо ворот.
  */
-export function invoiceMonthDays(periodFrom: string, periodTo: string): string[] | null {
-  if (!ISO_DATE_RE.test(periodFrom) || !ISO_DATE_RE.test(periodTo) || periodFrom > periodTo) return null;
-  const first = parseMonthKey(periodFrom.slice(0, 7));
-  const last = parseMonthKey(periodTo.slice(0, 7));
-  if (!first || !last) return null;
-  const months = monthRange(first, last);
-  return months.length > INVOICE_MONTHS_MAX ? null : months.reverse().map((m) => `${m}-01`);
+export function invoiceHalfMonth(periodFrom: string, periodTo: string): MonthKey | null {
+  if (!ISO_DATE_RE.test(periodFrom) || !ISO_DATE_RE.test(periodTo)) return null;
+  const month = parseMonthKey(periodFrom.slice(0, 7));
+  if (!month) return null;
+  return monthHalves(month).some((h) => h.from === periodFrom && h.to === periodTo) ? month : null;
 }
 
 /**
