@@ -52,7 +52,8 @@ export type RepairRow = {
   invoice_number: string; is_external: boolean; service_name: string;
 };
 export type RepairPartRow = { repair_id: string; name: string; cost: number };
-export type FuelRow = { period_month: string; odometer: number | null; liters: number };
+/** Основное топливо машины за месяц (из заправок; старый месячный итог — только там, где заправок нет). */
+export type FuelRow = { period_month: string; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries" };
 export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
 export type PolicyRow = {
   id: string; organization_id: string; scope: "company" | "fleet" | "vehicle"; vehicle_id: string | null; kind: string;
@@ -111,8 +112,6 @@ export type VehicleDossierData = {
   servicePlanItems: ServicePlanItem[];
   servicePoints: VehicleServicePoint[];
   fuel: FuelRow[];
-  /** Последний итог месяца до начала периода — для расхода первого месяца. */
-  fuelBefore: FuelRow | null;
   documents: DocumentRow[];
   policies: PolicyRow[];
   checks: CheckRow[];

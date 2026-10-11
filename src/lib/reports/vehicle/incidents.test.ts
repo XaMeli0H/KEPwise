@@ -10,6 +10,9 @@ import { buildVehicleDossier } from "./build";
 import { collectVehicleDossier } from "./collect-server";
 import { exportVehicleDossier, type DossierExportDeps } from "./export-server";
 import { ctxFixture, dossierFixture } from "./fixtures";
+
+// Голова компании — запрос служебным клиентом; здесь компания всегда та же, что у сборщика.
+vi.mock("@/lib/fuel-audit/fuel-org-server", () => ({ fuelHeadOf: async (id: string) => id }));
 import { parseDossierParams, VEHICLE_SECTIONS, type DossierParams } from "./params";
 import type { VehicleAccidentRow, VehicleFineRow } from "./data";
 

@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectVehicleDossier, DossierScopeError } from "./collect-server";
+
+// Голова компании — отдельный запрос служебным клиентом; в этих тестах компания всегда "co".
+vi.mock("@/lib/fuel-audit/fuel-org-server", () => ({ fuelHeadOf: async () => "co" }));
 
 // Подделка клиента PostgREST: записывает фильтры каждого запроса (приём из
 // src/lib/personnel/release-server.test.ts). Сервисный ключ обходит RLS, поэтому
@@ -82,7 +85,7 @@ describe("сборщик досье: граница", () => {
     const { db, calls } = fakeDb("org-a");
     await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
     // company_transfers (237) без organization_id: граница — target_org и target_id (тест ниже).
-    const scoped = calls.slice(1).filter((c) => !["organizations", "service_plan_items", "vehicle_service_points", "company_transfers"].includes(c.table));
+    const scoped = calls.slice(1).filter((c) => !["organizations", "service_plan_items", "vehicle_service_points", "company_transfers", "fuel_transactions"].includes(c.table));
     expect(scoped.length).toBeGreaterThan(20);
     for (const c of scoped) {
       expect(c.filters.some(([, col]) => col === "organization_id"), `${c.table} без organization_id`).toBe(true);
@@ -93,11 +96,21 @@ describe("сборщик досье: граница", () => {
     const { db, calls } = fakeDb("org-b");
     await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "co" }, params);
     const byVehicle = calls.slice(1).filter((c) => c.filters.some(([op, col]) => op === "eq" && col === "vehicle_id"));
-    const vehicleScoped = byVehicle.filter((c) => c.table !== "vehicle_service_points");
+    const vehicleScoped = byVehicle.filter((c) => c.table !== "vehicle_service_points" && c.table !== "fuel_transactions");
     expect(vehicleScoped.length).toBeGreaterThan(8);
     for (const c of vehicleScoped) {
       expect(c.filters, c.table).toContainEqual(["eq", "organization_id", "org-b"]);
     }
+  });
+
+  it("заправки — из головы компании по машине, без аннулированных (230)", async () => {
+    const { db, calls } = fakeDb("org-b");
+    await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "co" }, params);
+    const tx = calls.filter((c) => c.table === "fuel_transactions");
+    expect(tx).toHaveLength(1);
+    expect(tx[0].filters).toContainEqual(["eq", "organization_id", "co"]);
+    expect(tx[0].filters).toContainEqual(["eq", "vehicle_id", "veh"]);
+    expect(tx[0].filters).toContainEqual(["is", "voided_at", null]);
   });
 
   it("второй круг (подписи, фото, хеши, отметки, позиции, запчасти) — по организации машины", async () => {

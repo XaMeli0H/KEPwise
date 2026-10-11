@@ -134,7 +134,7 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
   if (params.sections.includes("fuel")) {
     const unit = ctx.tr(data.vehicle.fuel_type === "electric" ? "fuelKwh" : "fuelLitersUnit");
     for (const f of data.fuel) {
-      add(f.period_month, () => ({ kindLabel: ctx.tr("rptEvFuelMonth"), text: join(`${ctx.month(f.period_month)}: ${fuelAmount(ctx, f.liters)} ${unit}`, f.odometer ? kmText(ctx, f.odometer) : null) }));
+      add(f.period_month, () => ({ kindLabel: ctx.tr("rptEvFuelMonth"), text: `${ctx.month(f.period_month)}: ${fuelAmount(ctx, f.liters)} ${unit}` }));
     }
   }
 

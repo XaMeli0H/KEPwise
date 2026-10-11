@@ -24,12 +24,8 @@ export function buildFuel(data: VehicleDossierData, params: DossierParams, ctx: 
   const km = (n: number) => numCell(n > 0 ? n : null, n > 0 ? `${ctx.number(n)} ${ctx.tr("km")}` : "—", "km");
   const per100 = (n: number | null) => numCell(n, n === null ? "—" : ctx.number(n, 1), "decimal");
   const amount = (n: number) => numCell(n, fuelAmount(ctx, n), "decimal");
-  const table = rows.map((r) => {
-    const month = r.period_month.slice(0, 10);
-    const c = fuelConsumption(data.fuel, data.fuelBefore, { from: month, to: month });
-    return [ctx.month(r.period_month), amount(r.liters), km(c.km), per100(c.per100)];
-  });
-  const total = fuelConsumption(data.fuel, data.fuelBefore, params.period);
+  const table = rows.map((r) => [ctx.month(r.period_month), amount(r.liters), km(r.km ?? 0), per100(r.per100)]);
+  const total = fuelConsumption(data.fuel, params.period);
   table.push([ctx.tr("rptColTotal"), amount(rows.reduce((sum, r) => sum + r.liters, 0)), km(total.km), per100(total.per100)]);
   section.blocks = [{
     kind: "table",
@@ -37,10 +33,9 @@ export function buildFuel(data: VehicleDossierData, params: DossierParams, ctx: 
     rows: table,
     numeric: [false, true, true, true],
   }];
-  // Сумма месяцев и то, что вошло в расход, расходятся, когда у месяца нет пробега:
-  // его количество ушло в следующий месяц или (хвост) не вошло никуда. Говорим прямо.
-  const shownAmount = rows.reduce((s, r) => s + r.liters, 0);
-  if (rows.some((r) => r.odometer === null) || Math.abs(shownAmount - total.liters) > 1e-6) {
+  // Итоговый расход считается по месяцам с пробегом; если в периоде есть месяцы без него
+  // (одометр не снимали), их количество в расход не входит — говорим прямо.
+  if (rows.some((r) => r.km === null)) {
     section.blocks.push({ kind: "note", text: ctx.tr(electric ? "rptFuelCarryNoteKwh" : "rptFuelCarryNote") });
   }
   return section;
