@@ -284,7 +284,16 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
     // 1. «Новый»: только что заведён, машина стала «Сломана».
     const M_NEW = "Bremsen quietschen vorn rechts, Fahrer meldet längeren Bremsweg";
     if (await needed(M_NEW, "new")) {
-      await create(needVan("Transit"), M_NEW, "breakdown");
+      const stale = await create(needVan("Transit"), M_NEW, "breakdown");
+      // Заведён 20 дней назад: в списке должна быть метка «Открыт N дн.» (с 14 дней). Дату
+      // заведения функция ставит сама, сдвигаем её служебным клиентом.
+      const { data: aged, error: agedError } = await supabase
+        .from("repairs")
+        .update({ recorded_at: new Date(Date.now() - 20 * 86_400_000).toISOString() })
+        .eq("id", stale)
+        .select("id");
+      if (agedError) throw new Error(`workshop seed: ageing repair failed: ${agedError.message}`);
+      if (!aged?.length) throw new Error("workshop seed: ageing repair updated no rows");
       created.push("new");
     }
 
@@ -2153,6 +2162,33 @@ async function main() {
     if (checkRows.length) {
       const { error: wsChecksError } = await supabase.from("workshop_equipment_checks").insert(checkRows);
       if (wsChecksError) throw wsChecksError;
+    }
+    // Ошибочная проверка и её отмена (255): зачёркнутая строка журнала должна быть в сиде,
+    // иначе прогон не увидит ни её, ни того, что срок считается без неё. Две вставки по одной
+    // строке: разнородные строки пакетом получили бы NULL вместо умолчаний.
+    const voidEq = eqByName.get("Reifenmontiermaschine RM-500");
+    const { count: voidCount } = await supabase
+      .from("workshop_equipment_checks")
+      .select("id", { count: "exact", head: true })
+      .eq("company_id", orgId)
+      .not("voids_id", "is", null);
+    if (voidEq && !voidCount) {
+      const { data: wrong, error: wrongError } = await supabase
+        .from("workshop_equipment_checks")
+        .insert({ company_id: orgId, equipment_id: voidEq, checked_on: daysAgo(3), result: "issues", note: "Druckluft undicht", recorded_by: recordedBy })
+        .select("id")
+        .single();
+      if (wrongError) throw wrongError;
+      const { error: voidError } = await supabase.from("workshop_equipment_checks").insert({
+        company_id: orgId,
+        equipment_id: voidEq,
+        checked_on: daysAgo(2),
+        result: "issues",
+        note: "Falsches Gerät – gemeint war der Kompressor",
+        recorded_by: recordedBy,
+        voids_id: wrong.id,
+      });
+      if (voidError) throw voidError;
     }
     console.log(
       `Workshop stock: +${missingItems.length} items, +${newMovements.length} movements; equipment +${missingEq.length}, checks +${checkRows.length}`,

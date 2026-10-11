@@ -170,7 +170,9 @@ export const DATASETS: Dataset[] = [
       "finished_on date (завершён), cancelled_on date (отменён; started_on, finished_on и cancelled_on — " +
       "по часам организации запроса), cancel_reason text, " +
       "odometer int (пробег при заведении), finished_odometer int (пробег на завершении), " +
-      "is_external bool (делал сторонний сервис), service_name text, under_warranty bool, work_warranty_until date, " +
+      "is_external bool (делал сторонний сервис), service_name text, under_warranty bool, " +
+      "work_warranty_until date (гарантия на работу действует ТОЛЬКО у завершённого ремонта, stage = done; " +
+      "у ремонта, возвращённого в работу, дата осталась, но гарантии нет — отбирай с условием на stage), " +
       "labor_cost numeric, parts_cost numeric (детали: количество × цена, только не убранные из ремонта), " +
       "parts_without_price int (сколько деталей без известной цены — в parts_cost они нулём, сумма занижена), " +
       "total_cost numeric (работа + детали). Расходы на ремонт машины = сумма total_cost по всем ремонтам, " +

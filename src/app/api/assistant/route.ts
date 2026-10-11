@@ -108,18 +108,20 @@ export async function POST(req: Request) {
   const locale = resolveLocale(session.profile?.locale);
   // Модель функции «чат»: настройка владельца платформы → env → дефолт.
   const MODEL = await getFeatureModel("chat");
-  // Мастерская общая на фирму: инструменты ремонтов — по праву в любой её локации.
+  // Мастерская общая на фирму: ИНСТРУМЕНТЫ ремонтов — по праву в любой её локации (их
+  // действия решают по фирме сами). Витрины данных — нет: `ai.require_org('maintenance')`
+  // пускает по праву в организации запроса, и каталог, обещающий мастеру из другого депо
+  // витрины мастерской, кончался бы отказом базы. Поэтому каталог и run_query идут с
+  // правами активной локации (`access`), а набор инструментов — с `toolAccess`.
+  const access = session.membership?.module_access ?? {};
   const workshopLevel = companyModuleLevel(session, "maintenance");
-  const access = {
-    ...(session.membership?.module_access ?? {}),
-    ...(workshopLevel ? { maintenance: workshopLevel } : {}),
-  };
+  const toolAccess = { ...access, ...(workshopLevel ? { maintenance: workshopLevel } : {}) };
   const adminBypass = canAdmin(session);
   // run_query и list_reminders добавляются ПОСЛЕ фильтра: права у них не
   // модульные (каталог витрин / своя лента) — см. toolsForUser.
   // Провайдеру больничные закрыты самой базой (038): инструмент, который их
   // пишет, ему не предлагаем — иначе карточка «вот что запишу» кончалась отказом.
-  const tools = toolsForUser(access, adminBypass).filter(
+  const tools = toolsForUser(toolAccess, adminBypass).filter(
     (tool) => !(session.isPlatformAdmin && /sick_leave/.test(tool.name)),
   );
   const anthropic = await createOrgAiClient(orgId);
