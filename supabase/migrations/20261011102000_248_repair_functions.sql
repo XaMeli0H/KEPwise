@@ -470,8 +470,8 @@ as $$
           coalesce(p_reason, ''), public.verified_uid());
 $$;
 
--- Точка пробега ремонта. Пробег 0 — точки нет (журнал нулей не принимает): диспетчер
--- сообщает о поломке машины, у которой пробег ещё не заведён.
+-- Точка пробега ремонта. Пишется только при пробеге строго выше текущего пробега машины
+-- (см. repair_odometer_write); равный текущему и нулевой пробег точки не дают.
 --
 -- «Пол» пробега — значение, которое не держит ни одна живая точка журнала (импорт,
 -- карточка; 221 такое состояние бережёт намеренно). Запоминается рядом с точкой ремонта:
@@ -523,7 +523,12 @@ begin
   select r.vehicle_id into v_vehicle from public.repairs r where r.id = p_repair;
   select v.organization_id, v.current_odometer into v_org, v_current
     from public.vehicles v where v.id = v_vehicle for update;
-  if p_odometer is null or p_odometer <= 0 then
+  -- Точка пишется, ТОЛЬКО когда ремонт приносит новое, более высокое показание. Пробег,
+  -- равный текущему, — это число с карточки, а не снятое с прибора (диспетчер сообщил о
+  -- поломке, кузовной ремонт записал работу): точка «сегодня, тот же пробег» утверждала
+  -- бы, что машина стояла, и сдвигала бы километры и расход между периодами. Пробег
+  -- остаётся в самом ремонте; odometer_entry_id — null, аннулировать потом нечего.
+  if p_odometer is null or p_odometer <= v_current then
     return;
   end if;
   v_floor := public.repair_odometer_floor(v_vehicle, v_current);
@@ -1020,7 +1025,7 @@ end;
 $$;
 
 -- «Записать выполненную работу»: запись сразу завершена; статус машины и события статуса
--- не трогает; точку пробега пишет, только если пробег не ниже текущего.
+-- не трогает; точку пробега пишет, только если пробег строго выше текущего.
 -- payload: occurred_on, odometer, description, labor_cost, is_external, service_name,
 -- invoice_number, under_warranty, work_warranty_until, reset_counter, reset_item_ids,
 -- parts [{source: 'stock', item_id, quantity} | {source: 'one_off', name, quantity,
@@ -1076,9 +1081,8 @@ begin
           'done', 'recorded', now(), v_odometer)
   returning id into v_id;
   perform public.repair_done_fields_apply(v_id, p - 'occurred_on');
-  if v_odometer >= v.current_odometer then
-    perform public.repair_odometer_write(v_id, v_odometer, false);
-  end if;
+  -- Точка — только при пробеге строго выше текущего (правило в repair_odometer_write).
+  perform public.repair_odometer_write(v_id, v_odometer, false);
 
   if jsonb_typeof(p -> 'parts') = 'array' then
     for v_part in select * from jsonb_array_elements(p -> 'parts') loop
@@ -1260,6 +1264,14 @@ begin
        or (r.status = 'done' and p_stage = 'in_progress')) then
     raise exception 'repair_wrong_stage' using errcode = 'P0001';
   end if;
+  -- На архивной (и переданной в связанную фирму) машине ремонт движется только к
+  -- закрытию: вперёд, отмена, удаление. Шаг назад снова открыл бы ремонт, статус машины
+  -- при этом не меняется (архив), а после разархивации или возврата из связанной фирмы
+  -- триггер удержания молча оживил бы карточку как «в ремонте».
+  if (p_stage = 'new' or (r.status = 'done' and p_stage = 'in_progress'))
+     and exists (select 1 from public.vehicles v where v.id = r.vehicle_id and v.is_archived) then
+    raise exception 'repair_vehicle_archived' using errcode = 'P0001';
+  end if;
   -- Незнакомый ключ — отказ, как в repair_update; вне завершения payload обязан быть пуст.
   if r.status = 'in_progress' and p_stage = 'done' then
     perform public.repair_json_keys(p, array['occurred_on', 'labor_cost', 'is_external', 'service_name',
@@ -1372,8 +1384,8 @@ end;
 $$;
 
 -- Вернуть из отмены: только настоящий ремонт; он снова новый, машина снова «Сломана».
--- Запчасти не восстанавливаются. Точка пробега пишется заново, если пробег ремонта не
--- ниже нынешнего пробега машины (иначе пробег остаётся только в самом ремонте).
+-- Запчасти не восстанавливаются. Точка пробега пишется заново, если пробег ремонта строго
+-- выше нынешнего пробега машины (иначе пробег остаётся только в самом ремонте).
 create or replace function public.repair_restore(p_repair uuid)
 returns void
 language plpgsql
@@ -1397,9 +1409,7 @@ begin
          odometer_entry_id = null, odometer_before = null,
          vehicle_status_before = public.repair_status_before(r.vehicle_id, r.id)
    where id = r.id;
-  if coalesce(r.odometer, 0) >= v.current_odometer then
-    perform public.repair_odometer_write(r.id, r.odometer, false);
-  end if;
+  perform public.repair_odometer_write(r.id, r.odometer, false);
   perform public.repair_log_stage(r, 'new', '');
   perform public.repair_sync_vehicle_status(r.vehicle_id, r.cause, null);
 end;

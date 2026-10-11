@@ -1401,7 +1401,7 @@ begin
   -- Диспетчер сообщил о поломке с пробегом «как на карточке» (120 000 = текущему).
   perform smoke.run('RX4', $q$select public.repair_create(smoke.id('V11'), 120000, 'WS Smoke gleich', 'breakdown')$q$);
   v := public.repair_delete(smoke.id('RX4'));
-  perform smoke.ok('void_restores_pre_repair_odometer: точка, равная текущему пробегу, аннулирована — пробег не упал до 100 000',
+  perform smoke.ok('void_restores_pre_repair_odometer: ремонт на текущем пробеге точки не писал; после удаления пробег не упал до 100 000',
     smoke.odo('V11') = 120000
     and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
                     where vehicle_id = smoke.id('V11') and voided_at is null$q$) = '1');
@@ -1436,7 +1436,7 @@ begin
   perform smoke.ok('done_writes_final_odometer: итоговый пробег выше текущего — точка в журнале, пробег машины 20 300',
     smoke.odo('V12') = 20300
     and smoke.q($q$select (e.source = 'repair' and e.odometer = 20300 and e.voided_at is null
-                          and e.id <> r.odometer_entry_id and e.recorded_by = smoke.id('M'))::text
+                          and r.odometer_entry_id is null and e.recorded_by = smoke.id('M'))::text
                      from public.repairs r join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
                     where r.id = smoke.id('RY')$q$) = 'true');
   perform smoke.ok('done_writes_final_odometer: первый сброс «Bremsen» — точки не было; счётчик ТО = 20 300',
@@ -1451,16 +1451,16 @@ begin
     v = jsonb_build_object('not_reverted', jsonb_build_array(
           jsonb_build_object('item_id', null, 'title', '', 'why', 'counter_changed')))
     and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('V12')$q$) = '20111');
-  perform smoke.ok('done_writes_final_odometer: шаг назад аннулировал точку завершения, пробег вернулся к 20 000, точка создания жива',
+  perform smoke.ok('done_writes_final_odometer: шаг назад аннулировал точку завершения, пробег вернулся к 20 000 (точки создания не было: ремонт заведён на текущем пробеге)',
     smoke.odo('V12') = 20000
     and smoke.q($q$select (finished_odometer_entry_id is null and finished_odometer is null)::text
                      from public.repairs where id = smoke.id('RY')$q$) = 'true'
     and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
                     where vehicle_id = smoke.id('V12') and odometer = 20300 and voided_at is not null
                       and void_reason = 'repair reopened'$q$) = '1'
-    and smoke.q($q$select (e.voided_at is null)::text from public.repairs r
-                     join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
-                    where r.id = smoke.id('RY')$q$) = 'true'
+    and smoke.q($q$select (odometer_entry_id is null)::text from public.repairs where id = smoke.id('RY')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V12') and voided_at is null$q$) = '1'
     and smoke.q($q$select count(*)::text from public.vehicle_service_points
                     where vehicle_id = smoke.id('V12') and item_id = smoke.id('SP2')$q$) = '0');
 
@@ -1610,6 +1610,65 @@ begin
   perform smoke.ok('void_never_writes_zero: удаление ремонта новой машины → ровно 0', smoke.odo('V15') = 0);
 end $$;
 
+-- ═══ 248 (раунд 3). equal_odometer_writes_no_point ══════════════════════════
+-- Ремонт пишет точку в журнал пробега, только когда приносит новое, более высокое
+-- показание. Пробег «как на карточке» — не показание прибора: точка «сегодня, тот же
+-- пробег» сдвигала бы километры и расход между периодами. V14: пробег 41 000, живых
+-- точек нет.
+do $$
+declare
+  v jsonb;
+  v_entries text;
+begin
+  perform smoke.as_user('M');
+  v_entries := smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$);
+
+  perform smoke.run('RE1', $q$select public.repair_create(smoke.id('V14'), 41000, 'WS Smoke gleicher Stand', 'breakdown')$q$);
+  perform smoke.ok('equal_odometer_writes_no_point: новый ремонт ровно на текущем пробеге — строк в журнале не прибавилось, ссылки на точку нет, пробег в ремонте есть',
+    smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$) = v_entries
+    and smoke.q($q$select (odometer_entry_id is null and odometer_before is null and odometer = 41000)::text
+                     from public.repairs where id = smoke.id('RE1')$q$) = 'true'
+    and smoke.odo('V14') = 41000 and smoke.vstatus('V14') = 'out_of_service');
+  v := public.repair_delete(smoke.id('RE1'));
+  perform smoke.ok('equal_odometer_writes_no_point: удаление проходит, пробег не изменился, в журнале ничего не аннулировано',
+    smoke.odo('V14') = 41000 and smoke.vstatus('V14') = 'at_base'
+    and smoke.q($q$select count(*)::text from public.repairs where id = smoke.id('RE1')$q$) = '0'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$) = v_entries);
+
+  -- Правка пробега нового ремонта: до текущего — точки нет, выше — точка есть.
+  perform smoke.run('RE2', $q$select public.repair_create(smoke.id('V14'), 41200, 'WS Smoke Korrektur', 'breakdown')$q$);
+  v := public.repair_update(smoke.id('RE2'), '{"odometer": 41000}');
+  perform smoke.ok('equal_odometer_writes_no_point: правка пробега нового ремонта до текущего (41 000) — прежняя точка аннулирована, новой нет',
+    smoke.odo('V14') = 41000
+    and smoke.q($q$select (odometer_entry_id is null and odometer = 41000)::text from public.repairs where id = smoke.id('RE2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V14') and voided_at is null$q$) = '0');
+  v := public.repair_cancel(smoke.id('RE2'), 'Nur Test');
+  perform smoke.ok('equal_odometer_writes_no_point: отмена ремонта без точки ничего не аннулирует, пробег 41 000', smoke.odo('V14') = 41000);
+  perform public.repair_restore(smoke.id('RE2'));
+  perform smoke.ok('equal_odometer_writes_no_point: возврат из отмены на текущем пробеге точки не пишет',
+    smoke.q($q$select (odometer_entry_id is null)::text from public.repairs where id = smoke.id('RE2')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V14') and voided_at is null$q$) = '0');
+  v := public.repair_delete(smoke.id('RE2'));
+
+  -- Записанная работа: кузовной ремонт передаёт пробег с карточки — точки нет.
+  v_entries := smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$);
+  perform smoke.run('RE3', $q$select public.repair_record_done(smoke.id('V14'), '{"odometer": 41000, "description": "WS Smoke Karosserie"}')$q$);
+  perform smoke.ok('equal_odometer_writes_no_point: записанная работа ровно на текущем пробеге — точки нет',
+    smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$) = v_entries
+    and smoke.q($q$select (odometer_entry_id is null and odometer = 41000 and finished_odometer = 41000)::text
+                     from public.repairs where id = smoke.id('RE3')$q$) = 'true'
+    and smoke.odo('V14') = 41000);
+  perform smoke.run('RE4', $q$select public.repair_record_done(smoke.id('V14'), '{"odometer": 41500, "description": "WS Smoke Inspektion"}')$q$);
+  perform smoke.ok('equal_odometer_writes_no_point: записанная работа выше текущего — ровно одна новая точка, пробег 41 500',
+    smoke.q($q$select count(*)::text from public.vehicle_odometer_entries where vehicle_id = smoke.id('V14')$q$)::int = v_entries::int + 1
+    and smoke.q($q$select (e.odometer = 41500 and e.source = 'repair' and e.voided_at is null)::text
+                     from public.repairs r join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
+                    where r.id = smoke.id('RE4')$q$) = 'true'
+    and smoke.odo('V14') = 41500);
+end $$;
+
 -- ═══ 248. depot_master_runs_foreign_repair ══════════════════════════════════
 -- Mia (право только в Süd) вела все ремонты машин Nord выше. Здесь — что она видит.
 do $$
@@ -1675,6 +1734,9 @@ begin
   perform smoke.run('RV', $q$select public.repair_create(smoke.id('V4'), 30000, 'WS Smoke vor Archiv', 'breakdown')$q$);
   perform smoke.run('RV2', $q$select public.repair_create(smoke.id('V4'), 30000, 'WS Smoke doppelt', 'breakdown')$q$);
   perform public.repair_cancel(smoke.id('RV2'), 'Doppelt');
+  -- Третий ремонт уйдёт в архив уже «в работе» (no_reopen_on_archived_vehicle).
+  perform smoke.run('RV3', $q$select public.repair_create(smoke.id('V4'), 30000, 'WS Smoke in Arbeit', 'breakdown')$q$);
+  perform public.repair_set_stage(smoke.id('RV3'), 'in_progress', '{}');
 end $$;
 reset role;
 -- Автопарк убрал машину в архив (как archiveVehicle: is_archived + «Не на ходу»).
@@ -1699,6 +1761,28 @@ begin
   perform smoke.ok('archived_vehicle: и завершение статус не трогает, событий статуса не прибавилось',
     smoke.q($q$select status::text from public.repairs where id = smoke.id('RV')$q$) = 'done'
     and smoke.vstatus('V4') = 'out_of_service'
+    and smoke.q($q$select count(*)::text from public.vehicle_status_events where vehicle_id = smoke.id('V4')$q$) = v_events);
+
+  -- no_reopen_on_archived_vehicle: на архивной машине ремонт движется только к закрытию.
+  perform smoke.expect('no_reopen_on_archived_vehicle: шаг назад из «Завершён» на архивной машине', 'repair_vehicle_archived',
+    $q$select public.repair_set_stage(smoke.id('RV'), 'in_progress', '{}')$q$);
+  perform smoke.expect('no_reopen_on_archived_vehicle: шаг назад из «В работе» в «Новый»', 'repair_vehicle_archived',
+    $q$select public.repair_set_stage(smoke.id('RV3'), 'new', '{}')$q$);
+  perform smoke.expect('no_reopen_on_archived_vehicle: вернуть отменённый ремонт', 'repair_vehicle_archived',
+    $q$select public.repair_restore(smoke.id('RV2'))$q$);
+  perform smoke.expect('no_reopen_on_archived_vehicle: неверный переход остаётся «не тем этапом»', 'repair_wrong_stage',
+    $q$select public.repair_set_stage(smoke.id('RV'), 'new', '{}')$q$);
+  perform smoke.ok('no_reopen_on_archived_vehicle: отказы ничего не сдвинули',
+    smoke.q($q$select string_agg(status::text, ',' order by description) from public.repairs where vehicle_id = smoke.id('V4')$q$)
+      = 'cancelled,in_progress,done');
+  -- Закрывать можно: ремонт «в работе» отменяется (и завершается — RV выше), завершённый правится.
+  perform public.repair_cancel(smoke.id('RV3'), 'Fahrzeug verkauft');
+  perform public.repair_update(smoke.id('RV'), '{"labor_cost": 80, "invoice_number": "RE-9"}');
+  perform smoke.ok('no_reopen_on_archived_vehicle: ремонт «в работе» отменён, завершённый поправлен; статус машины и события статуса не тронуты',
+    smoke.q($q$select status::text from public.repairs where id = smoke.id('RV3')$q$) = 'cancelled'
+    and smoke.q($q$select (labor_cost = 80 and invoice_number = 'RE-9')::text from public.repairs where id = smoke.id('RV')$q$) = 'true'
+    and smoke.vstatus('V4') = 'out_of_service'
+    and smoke.q($q$select is_archived::text from public.vehicles where id = smoke.id('V4')$q$) = 'true'
     and smoke.q($q$select count(*)::text from public.vehicle_status_events where vehicle_id = smoke.id('V4')$q$) = v_events);
 end $$;
 
