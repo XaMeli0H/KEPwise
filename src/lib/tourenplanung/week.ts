@@ -75,3 +75,21 @@ export function resolveDay(param: string | undefined, days: string[], today: str
   if (days.includes(today)) return today;
   return days[0];
 }
+
+/**
+ * `date=` вкладки «День»: любая существующая календарная дата (суббота и
+ * воскресенье тоже), иначе сегодня. Строже `resolveWeek`: 31 февраля не
+ * «переезжает» в март, а считается мусором.
+ */
+export function resolveCalendarDay(param: string | undefined, today: string): string {
+  if (param && /^\d{4}-\d{2}-\d{2}$/.test(param)) {
+    const t = Date.parse(`${param}T00:00:00Z`);
+    if (!Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === param) return param;
+  }
+  return today;
+}
+
+/** Семь календарных дней недели, пн–вс: «День» и месячный лист не зависят от рабочей недели фирмы. */
+export function calendarWeek(monday: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}

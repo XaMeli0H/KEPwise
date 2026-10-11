@@ -1,9 +1,10 @@
 // src/app/(app)/tourenplanung/page.tsx — недельный план туров по дням (135).
 //
 // Доска считается из карточек (туры, водители, машины, отпуска, больничные)
-// и записей плана; руками ставятся только замены и стажёры. Четыре вида одной
-// недели: туры полосками, люди лентой, день списком, лист на стену. Право:
-// читать — модуль «Отпуска» (scheduling), ставить — его же «изменять».
+// и записей плана; руками ставятся только замены и стажёры. Четыре вида: туры
+// полосками, люди лентой, лист на стену — по неделе; «День» — по календарю
+// (дни курьеров FLEX). Право: читать — модуль «Отпуска» (scheduling), ставить —
+// его же «изменять».
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -11,10 +12,12 @@ import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { buildBoard, internsWithoutDay, pairCardState } from "@/lib/tourenplanung/board";
+import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
-import { addDays, defaultWeek, isoWeekNumber, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
+import { hasCouriers, loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
+import { resolveFederalState } from "@/lib/scheduling/holidays";
+import { addDays, calendarWeek, defaultWeek, isoWeekNumber, mondayOf, resolveCalendarDay, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { BoardView, type BoardViewKind } from "@/components/tourenplanung/board-view";
 import { WallSheet } from "@/components/tourenplanung/wall-sheet";
@@ -37,10 +40,16 @@ export default async function TourenplanungPage({
   const org = session.organization;
   const today = todayIn(org.timezone);
   const vacationWeek = session.company?.vacation_week ?? org.vacation_week ?? "mon_fri";
-  const week = resolveWeek(sp.week, today, vacationWeek);
-  const days = weekDays(week, vacationWeek);
-  const date = resolveDay(sp.date, days, today);
   const view: BoardViewKind = VIEWS.includes(sp.view as BoardViewKind) ? (sp.view as BoardViewKind) : "tours";
+  // «День» листается по календарю, включая субботу и воскресенье: его неделя —
+  // та, где лежит выбранный день, а `week=` в адресе игнорируется. Остальные
+  // виды — как раньше, неделя из адреса.
+  const calendarDay = view === "day" ? resolveCalendarDay(sp.date, today) : null;
+  const week = calendarDay ? mondayOf(calendarDay) : resolveWeek(sp.week, today, vacationWeek);
+  const days = weekDays(week, vacationWeek);
+  const date = calendarDay ?? resolveDay(sp.date, days, today);
+  // Колонка, на которую вёл счётчик дня над доской: только явный `date=`, а не «сегодня или понедельник».
+  const highlightDate = view === "tours" && sp.date && days.includes(sp.date) ? sp.date : null;
   const canEdit = canEditModule(session, "scheduling");
   // Подписка закрыла запись: canEdit ложен не из-за права модуля — лист про право не говорит, баннер есть в оболочке.
   const subscriptionReadOnly = !canWrite(session);
@@ -50,22 +59,39 @@ export default async function TourenplanungPage({
   const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
 
   const supabase = await createClient();
-  const { input, earlier } = await loadWeek(supabase, org.id, days, today, org.timezone);
+  // Одна загрузка на страницу: «День» читает неделю целиком вместе с днями курьеров
+  // и строит из неё доску счётчиков, остальные виды — прежняя `loadWeek`. «Сегодня»
+  // нужен знать, есть ли в локации курьеры, во всех видах — в той же волне.
+  const [loaded, couriersExist] = await Promise.all([
+    view === "day"
+      ? loadCourierPeriod(supabase, org, calendarWeek(week), today, {
+          week: vacationWeek,
+          state: resolveFederalState(org, session.company),
+          hideSick: session.isPlatformAdmin,
+        }).then((period) => ({ period, input: { ...period.input, days }, earlier: period.earlier }))
+      : loadWeek(supabase, org.id, days, today, org.timezone).then((w) => ({ period: null, ...w })),
+    hasCouriers(supabase, org.id),
+  ]);
+  const { period, input, earlier } = loaded;
   const board = buildBoard(input);
   const sheet = view === "sheet" ? buildSheet(board) : null;
 
+  // «День» — адрес без `week=` (неделя следует за днём); остальным видам дата нужна
+  // только как подсветка колонки, поэтому пишется лишь когда передана явно.
   const href = (over: { week?: string; view?: BoardViewKind; date?: string }) => {
     const q = new URLSearchParams();
-    q.set("week", over.week ?? week);
     const v = over.view ?? view;
+    if (v !== "day") q.set("week", over.week ?? week);
     if (v !== "tours") q.set("view", v);
     if (v === "day") q.set("date", over.date ?? date);
+    else if (over.date) q.set("date", over.date);
     return `/tourenplanung?${q.toString()}`;
   };
+  // Стрелки недели в «Дне» сдвигают выбранный день на семь, а не сбрасывают его.
+  const shiftWeek = (n: number) => (view === "day" ? href({ date: addDays(date, n) }) : href({ week: addDays(week, n) }));
   const kw = isoWeekNumber(week);
   const totalHoles = board.counters.reduce((n, c) => n + c.holes, 0);
   const internsWithout = Math.max(...board.counters.map((c) => c.interns_without), 0);
-  const internsDay = internsWithoutDay(board.counters, today);
   // На «Турах» у редактора те же стажёры стоят карточкой «Стажёр без пары» с
   // подсказкой — второй счётчик с другим числом (максимум по дням против числа
   // стажёров) только путал бы. Там, где карточки нет, счётчик остаётся ссылкой.
@@ -75,7 +101,8 @@ export default async function TourenplanungPage({
   const cardKind = pairCardState(board, today).kind;
   const pairCardShown = view === "tours" && canEdit && (cardKind === "suggest" || cardKind === "past_only");
   const flexOpen = Math.max(...board.counters.map((c) => c.flex_open), 0);
-  const isCurrentWeek = days.includes(today);
+  // В «Дне» «Сегодня» нужна, пока выбран не сегодняшний день; в остальных — пока неделя не текущая.
+  const showToday = view === "day" ? date !== today : !days.includes(today);
 
   return (
     <div className="space-y-3">
@@ -93,13 +120,14 @@ export default async function TourenplanungPage({
 
       {/* Неделя: стрелки, подпись, «Сегодня». */}
       <div className="flex items-center gap-2">
-        <Link replace href={href({ week: addDays(week, -7) })} aria-label="‹" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">‹</Link>
+        <Link replace href={shiftWeek(-7)} aria-label="‹" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">‹</Link>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">
           {tFormat(locale, "tpWeekLabel", { n: kw, from: dayNum(days[0], locale), to: dayNum(days[days.length - 1], locale) })}
         </p>
-        <Link replace href={href({ week: addDays(week, 7) })} aria-label="›" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">›</Link>
-        {!isCurrentWeek && (
-          <Link replace href={href({ week: defaultWeek(today, vacationWeek), view: "day", date: today })} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">
+        <Link replace href={shiftWeek(7)} aria-label="›" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">›</Link>
+        {showToday && (
+          // Без курьеров «День» пуст: ведём на «Туры» текущей недели.
+          <Link replace href={couriersExist ? href({ view: "day", date: today }) : href({ week: defaultWeek(today, vacationWeek), view: "tours" })} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">
             {t(locale, "tpToday")}
           </Link>
         )}
@@ -126,7 +154,7 @@ export default async function TourenplanungPage({
             <Link
               replace
               key={c.date}
-              href={href({ view: "day", date: c.date })}
+              href={href({ view: "tours", date: c.date })}
               className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
                 c.holes > 0
                   ? "bg-danger/15 text-danger"
@@ -138,11 +166,11 @@ export default async function TourenplanungPage({
               {dayShort(c.date, locale)} {c.holes > 0 ? tFormat(locale, "tpHolesShort", { n: c.holes }) : session.isPlatformAdmin ? "" : t(locale, "tpClosedShort")}
             </Link>
           ))}
-          {/* Ведёт в «День», где стажёры без водителя стоят в «Не закрыто» с кнопкой — как счётчики дней. */}
-          {internsWithout > 0 && internsDay && !pairCardShown && (
+          {/* Ведёт в «Люди»: там стажёр без водителя виден в ленте и ставится кнопкой. */}
+          {internsWithout > 0 && !pairCardShown && (
             <Link
               replace
-              href={href({ view: "day", date: internsDay })}
+              href={href({ view: "people" })}
               className="shrink-0 rounded-full bg-warning/15 px-2.5 py-1 text-[11px] font-medium text-warning"
             >
               {tFormat(locale, "tpInternsWithoutCount", { n: internsWithout })} ›
@@ -160,7 +188,8 @@ export default async function TourenplanungPage({
         <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
       )}
 
-      {board.tours.length === 0 ? (
+      {/* «Нет туров» закрывает только виды, которым туры нужны; «День» от них не зависит. */}
+      {board.tours.length === 0 && view !== "day" ? (
         <section className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {/* Туры заводят в «Операции → Туры» (решение 50), не в карточке: до 27.09 текст
               и ссылка вели в «Сотрудники», где кнопки создания тура нет (OPS M6). Экран
@@ -179,7 +208,13 @@ export default async function TourenplanungPage({
               {!canOpenEmployees && ` ${t(locale, "tpAskOwnerAssign")}`}
             </p>
           )}
-          {view === "sheet" && sheet ? (
+          {view === "day" && period ? (
+            // Заглушка до экрана дня курьера: дата и число строк курьеров этого дня.
+            <section className="rounded-2xl bg-card p-3 text-sm shadow-sm">
+              <p className="font-semibold">{dayShort(date, locale)} {dayNum(date, locale)}</p>
+              <p className="text-muted-foreground">{period.days.filter((d) => d.date === date).length}</p>
+            </section>
+          ) : view === "sheet" && sheet ? (
             <WallSheet
               sheet={sheet}
               days={days}
@@ -194,7 +229,7 @@ export default async function TourenplanungPage({
               board={board}
               earlier={earlier}
               view={view}
-              date={date}
+              highlightDate={highlightDate}
               today={today}
               locale={locale}
               canEdit={canEdit}

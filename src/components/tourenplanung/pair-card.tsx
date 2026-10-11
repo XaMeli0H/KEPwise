@@ -64,7 +64,7 @@ export function PairCard({
     return (
       <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
         <span>{tf("tpPairPastOnly", { n: state.days })}</span>
-        <Link replace prefetch="auto" href={`/tourenplanung?week=${week}&view=day&date=${state.first}`} className="shrink-0 font-medium">{t("tpPairPastLink")}</Link>
+        <Link replace prefetch="auto" href={`/tourenplanung?week=${week}&view=people`} className="shrink-0 font-medium">{t("tpPairPastLink")}</Link>
       </div>
     );
   }

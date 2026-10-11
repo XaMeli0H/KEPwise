@@ -1,9 +1,9 @@
 "use client";
 
-// Доска Tourenplanung: три вида одной недели (туры полосками, люди лентой,
-// день списком) и лист снизу, которым ставят и убирают людей. Данные приходят
-// готовой доской с сервера; здесь только показ и два server action.
-import Link from "next/link";
+// Доска Tourenplanung: два вида одной недели (туры полосками, люди лентой) и
+// лист снизу, которым ставят и убирают людей. «День» по календарю рисует сама
+// страница (дни курьеров FLEX), доска его не знает. Данные приходят готовой
+// доской с сервера; здесь только показ и server action.
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { candidatesFor, internDaysOnTour, internPairingsOn, type Absence, type Board, type PersonCell, type TourCell, type TourRow } from "@/lib/tourenplanung/board";
 import { personSegments, tourSegments } from "@/lib/tourenplanung/segments";
 import { dayNum, dayShort, daysLabel } from "@/lib/tourenplanung/format";
+import { lastFlexDriver } from "@/lib/tourenplanung/flex-hint";
 import { PairCard, PairNoticeBar, undoFor, type PairNotice } from "./pair-card";
 import type { TourPlanEntry, TourPlanKind } from "@/types/database";
 
@@ -27,7 +28,7 @@ export function BoardView({
   board,
   earlier,
   view,
-  date,
+  highlightDate = null,
   today,
   locale,
   canEdit,
@@ -37,8 +38,10 @@ export function BoardView({
 }: {
   board: Board;
   earlier: TourPlanEntry[];
+  /** «День» доска не рисует — его рисует страница; значение `"day"` здесь лишь часть адреса. */
   view: BoardViewKind;
-  date: string;
+  /** Колонка дня, на которую вёл счётчик над доской («Туры»); null — без подсветки. */
+  highlightDate?: string | null;
   today: string;
   locale: string;
   canEdit: boolean;
@@ -53,10 +56,9 @@ export function BoardView({
   // Плашка «✓ … едет с …» живёт здесь, а не в карточке: после router.refresh
   // карточка может исчезнуть (все с парой), а «Отменить» должно остаться.
   const [notice, setNotice] = useState<PairNotice | null>(null);
-  const hrefDay = (d: string) => `/tourenplanung?week=${week}&view=day&date=${d}`;
   return (
     <>
-      {/* Плашка с «Отменить» — в любом виде: стажёра ставят и из листа тура, открытого из «Дня». */}
+      {/* Плашка с «Отменить» — в любом виде: стажёра ставят и из листа тура. */}
       {notice && (
         <div className="mb-2">
           <PairNoticeBar notice={notice} onClose={() => setNotice(null)} />
@@ -74,11 +76,10 @@ export function BoardView({
           />
         </div>
       )}
-      {view === "tours" && <ToursView board={board} today={today} locale={locale} onPick={setTarget} />}
+      {view === "tours" && <ToursView board={board} today={today} highlightDate={highlightDate} locale={locale} onPick={setTarget} />}
       {view === "people" && <PeopleView board={board} today={today} locale={locale} onPick={setTarget} />}
-      {view === "day" && <DayView board={board} earlier={earlier} date={date} locale={locale} hrefDay={hrefDay} onPick={setTarget} />}
       {target && (
-        <PlanSheet board={board} target={target} locale={locale} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} onClose={() => setTarget(null)} onNotice={setNotice} />
+        <PlanSheet board={board} earlier={earlier} target={target} locale={locale} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} onClose={() => setTarget(null)} onNotice={setNotice} />
       )}
     </>
   );
@@ -126,7 +127,7 @@ const cellClass = (kind: TourCell["kind"] | "planned_absent") => {
 
 /* ───────────── Туры: полоски ───────────── */
 
-function ToursView({ board, today, locale, onPick }: { board: Board; today: string; locale: string; onPick: (t: Target) => void }) {
+function ToursView({ board, today, highlightDate, locale, onPick }: { board: Board; today: string; highlightDate: string | null; locale: string; onPick: (t: Target) => void }) {
   const { t, tf } = useLabels(locale);
   const n = board.days.length;
   return (
@@ -134,7 +135,7 @@ function ToursView({ board, today, locale, onPick }: { board: Board; today: stri
       <div className="grid gap-1 text-[10px] text-muted-foreground" style={{ gridTemplateColumns: `4.2rem repeat(${n}, minmax(0, 1fr))` }}>
         <div />
         {board.days.map((d) => (
-          <div key={d} className={`text-center ${d === today ? "font-semibold text-accent" : ""}`}>
+          <div key={d} className={`rounded-md text-center ${d === today ? "font-semibold text-accent" : ""} ${d === highlightDate ? "ring-1 ring-accent" : ""}`}>
             {dayShort(d, locale)}<br />{dayNum(d, locale)}
           </div>
         ))}
@@ -282,137 +283,12 @@ function PeopleView({ board, today, locale, onPick }: { board: Board; today: str
   );
 }
 
-/* ───────────── День: список ───────────── */
-
-function DayView({
-  board, earlier, date, locale, hrefDay, onPick,
-}: { board: Board; earlier: TourPlanEntry[]; date: string; locale: string; hrefDay: (d: string) => string; onPick: (t: Target) => void }) {
-  const { t, tf, absence, goneLabel } = useLabels(locale);
-  const idx = board.days.indexOf(date);
-  const prev = idx > 0 ? board.days[idx - 1] : null;
-  const next = idx >= 0 && idx < board.days.length - 1 ? board.days[idx + 1] : null;
-  const cells = board.tours.map((r) => ({ row: r, cell: r.cells[idx] })).filter((x) => x.cell);
-  const holes = cells.filter((x) => x.cell.kind === "hole");
-  const flexOpen = cells.filter((x) => x.cell.kind === "flex");
-  // Тур, у которого Stammfahrer ушёл (архив или конец договора серединой
-  // недели). В «Турах» и «Листе» он виден жёлтой клеткой, а в «Дне» до 14.09
-  // не попадал ни в одну секцию и исчезал с экрана целиком — то есть невидим
-  // был именно тот случай, где на маршруте нет никого. Дырой его по-прежнему
-  // не считаем (решение в qa/decisions.md), поэтому отдельным блоком.
-  const noOwner = cells.filter((x) => x.cell.kind === "no_owner");
-  const internsNone = board.people.filter((p) => p.cells[idx]?.kind === "intern_none");
-  const free = board.people.filter((p) => p.cells[idx]?.kind === "free");
-  const onTours = cells.filter((x) => x.cell.kind === "stamm" || x.cell.kind === "planned");
-  const nameById = new Map(board.people.map((p) => [p.employee.id, p.employee.full_name]));
-  // «Вчера ездил …»: последняя запись flex до этого дня (в неделе или до неё).
-  const lastFlexDriver = (tourId: string): string | null => {
-    for (let i = idx - 1; i >= 0; i--) {
-      const c = board.tours.find((r) => r.tour.id === tourId)?.cells[i];
-      const p = c?.people.find((x) => x.kind === "flex" && !x.absent);
-      if (p) return p.name;
-    }
-    const e = earlier.filter((x) => x.tour_id === tourId && x.kind === "flex").sort((a, b) => b.plan_date.localeCompare(a.plan_date))[0];
-    return e ? nameById.get(e.employee_id) ?? null : null;
-  };
-  const Row = ({ x, tone }: { x: { row: TourRow; cell: TourCell }; tone: "r" | "g" | "b" | "f" }) => {
-    const c = x.cell;
-    const live = c.people.filter((p) => !p.absent && !p.gone && !p.displaced);
-    const dot = { r: "bg-danger", g: "bg-success", b: "bg-accent", f: "bg-muted-foreground" }[tone];
-    const struck = c.people.find((p) => p.absent || p.gone);
-    const yesterday = c.kind === "flex" ? lastFlexDriver(c.tour_id) : null;
-    return (
-      <button type="button" onClick={() => onPick({ type: "tour", tourId: c.tour_id, date })} className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm">
-        <span className="min-w-0">
-          <span className={`mr-2 inline-block size-2 rounded-full ${dot}`} />
-          <b>{x.row.tour.tour_number}</b>{x.row.tour.zone && <span className="ml-1 text-[10px] text-muted-foreground">{x.row.tour.zone}</span>}{" "}
-          {c.kind === "hole" ? (
-            <span className="text-muted-foreground line-through">{c.stamm_absent?.name}</span>
-          ) : (
-            <span>{live.map((p) => p.name).join(" + ")}</span>
-          )}
-          <small className="block text-[11px] text-muted-foreground">
-            {c.kind === "hole" && c.stamm_absent && absence(c.stamm_absent.absence)}
-            {c.kind === "hole" && struck && ` · ${
-              !struck.gone
-                ? tf("tpStandsAbsent", { name: struck.name })
-                : struck.moved ? goneLabel(struck) : `${struck.name} · ${goneLabel(struck)}`
-            }`}
-            {c.kind === "planned" && c.stamm_absent && tf("tpFor", { name: c.stamm_absent.name })}
-            {c.kind === "flex" && (yesterday ? tf("tpYesterday", { name: yesterday }) : t("tpFlex"))}
-            {c.kind === "no_owner" && t("tpNoOwner")}
-            {c.interns.length > 0 && ` · ${t("tpIntern")}: ${c.interns.map((i) => i.name).join(", ")}`}
-          </small>
-        </span>
-        {(c.kind === "hole" || c.kind === "flex") && <span className="shrink-0 rounded-full bg-danger/15 px-2.5 py-1 text-[11px] font-medium text-danger">{t("tpCloseBtn")}</span>}
-        {c.vehicle_label && c.kind !== "hole" && c.kind !== "flex" && <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{c.vehicle_label}</span>}
-      </button>
-    );
-  };
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 text-sm">
-        {prev ? <Link replace href={hrefDay(prev)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">‹ {dayShort(prev, locale)}</Link> : <span className="w-12" />}
-        <p className="flex-1 text-center font-semibold">{dayShort(date, locale)} {dayNum(date, locale)}</p>
-        {next ? <Link replace href={hrefDay(next)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">{dayShort(next, locale)} ›</Link> : <span className="w-12" />}
-      </div>
-      {(holes.length > 0 || internsNone.length > 0) && (
-        <section className="rounded-2xl bg-card p-3 shadow-sm">
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-danger">{t("tpNotClosed")} · {holes.length + internsNone.length}</p>
-          <div className="divide-y divide-border">
-            {holes.map((x) => <Row key={x.row.tour.id} x={x} tone="r" />)}
-            {internsNone.map((p) => (
-              <button key={p.employee.id} type="button" onClick={() => onPick({ type: "intern", employeeId: p.employee.id, date })} className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm">
-                <span><span className="mr-2 inline-block size-2 rounded-full bg-danger" />{p.employee.full_name}<small className="block text-[11px] text-muted-foreground">{t("tpIntern")} · {t("tpInternNone")}</small></span>
-                <span className="shrink-0 rounded-full bg-danger/15 px-2.5 py-1 text-[11px] font-medium text-danger">{t("tpCloseBtn")}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      <section className="rounded-2xl bg-card p-3 shadow-sm">
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("tpFreeToday")} · {free.length}</p>
-        {free.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("tpNoCandidates")}</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {free.map((p) => (
-              <button key={p.employee.id} type="button" onClick={() => onPick({ type: "person", employeeId: p.employee.id, date })} className="rounded-full bg-muted px-2.5 py-1 text-xs">
-                {p.employee.full_name}{p.employee.is_flex && <span className="ml-1 text-[10px] text-muted-foreground">flex</span>}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-      {flexOpen.length > 0 && (
-        <details className="rounded-2xl bg-card p-3 shadow-sm">
-          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tf("tpFlexOpenCount", { n: flexOpen.length })}</summary>
-          <div className="divide-y divide-border">{flexOpen.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
-        </details>
-      )}
-      {noOwner.length > 0 && (
-        <details className="rounded-2xl bg-card p-3 shadow-sm" open>
-          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-warning">
-            {tf("tpNoOwnerHint", { n: noOwner.length })}
-          </summary>
-          <div className="divide-y divide-border">{noOwner.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
-        </details>
-      )}
-      <section className="rounded-2xl bg-card p-3 shadow-sm">
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("tpOnTours")} · {onTours.length}</p>
-        <div className="divide-y divide-border">
-          {onTours.map((x) => <Row key={x.row.tour.id} x={x} tone={x.cell.kind === "planned" ? "b" : "g"} />)}
-        </div>
-      </section>
-    </div>
-  );
-}
-
 /* ───────────── Лист снизу ───────────── */
 
 function PlanSheet({
-  board, target, locale, canEdit, subscriptionReadOnly, moduleLabel, onClose, onNotice,
+  board, earlier, target, locale, canEdit, subscriptionReadOnly, moduleLabel, onClose, onNotice,
 }: {
-  board: Board; target: Target; locale: string; canEdit: boolean; subscriptionReadOnly: boolean; moduleLabel: string; onClose: () => void;
+  board: Board; earlier: TourPlanEntry[]; target: Target; locale: string; canEdit: boolean; subscriptionReadOnly: boolean; moduleLabel: string; onClose: () => void;
   /** Плашка с «Отменить» на доске после того, как лист закрылся (стажёр из листа тура). */
   onNotice: (n: PairNotice) => void;
 }) {
@@ -502,6 +378,8 @@ function PlanSheet({
   const internCandidates = candidates.filter((c) => c.intern);
   const internBlocked = !internDriver ? "tpInternNeedsDriver" : internCandidates.length === 0 ? "tpNoInternsWhy" : null;
 
+  const yesterday = cell?.kind === "flex" ? lastFlexDriver(board, earlier, cell.tour_id, dayIdx) : null;
+
   const title =
     target.type === "tour" && row
       ? `${row.tour.tour_number} · ${dayShort(target.date, locale)} ${dayNum(target.date, locale)}`
@@ -524,6 +402,8 @@ function PlanSheet({
         </div>
         {cell?.stamm_absent && <p className="text-xs text-danger">{cell.stamm_absent.name}: {absence(cell.stamm_absent.absence)}</p>}
         {cell && cell.kind === "no_owner" && <p className="text-xs text-warning">{t("tpNoOwner")}</p>}
+        {/* «Вчера ездил …» жило в старом «Дне»; у flex-тура теперь — здесь. */}
+        {yesterday && <p className="text-xs text-muted-foreground">{tf("tpYesterday", { name: yesterday })}</p>}
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
         {/* Кто стоит сейчас (кроме Stammfahrer) — с кнопкой «убрать»; вытесненный Stammfahrer — подписью. */}
