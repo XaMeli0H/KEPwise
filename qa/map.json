@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T14:35:44.015Z",
+  "generatedAt": "2026-10-11T15:13:58.550Z",
   "routes": [
     {
       "route": "/cards",
@@ -9330,6 +9330,10 @@
     },
     {
       "file": "src/lib/whats-new.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/demo-repair-rows.ts",
       "tested": true
     },
     {

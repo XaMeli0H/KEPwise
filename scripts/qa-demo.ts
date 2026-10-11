@@ -167,9 +167,9 @@ async function main() {
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
   // Мастерская (246): склад и оборудование лежат на фирме (company_id), organization_id там нет.
-  // Ремонтов в демо нет намеренно: их рождают только функции базы под пользователем (248),
-  // а ночной сброс ходит служебным ключом — см. шапку src/lib/demo/seed.ts.
-  for (const t of ["workshop_items", "workshop_movements", "workshop_equipment"]) {
+  // Ремонты демо вставлены напрямую служебным ключом (функции repair_* ему недоступны) —
+  // см. шапку src/lib/workshop/demo-repair-rows.ts; считаем по company_id: машины депо тоже.
+  for (const t of ["repairs", "repair_parts", "workshop_items", "workshop_movements", "workshop_equipment"]) {
     const { count: n, error } = await admin.from(t).select("*", { count: "exact", head: true }).eq("company_id", companyId);
     if (error) throw new Error(`${t}: ${error.message}`);
     counts[t] = n ?? 0;

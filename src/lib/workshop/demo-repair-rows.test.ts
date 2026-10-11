@@ -1,0 +1,168 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildDemoRepairRows } from "./demo-repair-rows";
+
+const MIGRATIONS = [
+  "20260618140000_016_maintenance.sql",
+  "20260831220000_079_workshop.sql",
+  "20261011100000_246_workshop_company_wide.sql",
+  "20261011101000_247_repair_stages_schema.sql",
+].map((f) => readFileSync(resolve(process.cwd(), "supabase/migrations", f), "utf8").replace(/--.*$/gm, ""));
+const sql = MIGRATIONS.join("\n");
+
+/** Столбцы таблицы без умолчания и с not null, с учётом add/drop column. */
+function requiredColumns(table: string): string[] {
+  const cols = new Map<string, boolean>(); // имя -> обязателен
+  const def = (name: string, rest: string) => {
+    const r = /\bnot null\b/i.test(rest) && !/\bdefault\b/i.test(rest) && !/\bgenerated\b/i.test(rest);
+    cols.set(name, r);
+  };
+  // Порядок по файлам важен: create → alter (79, 246, 247 идут позже 16).
+  for (const text of MIGRATIONS) {
+    const create = new RegExp(`create table public\\.${table} \\(([\\s\\S]*?)\\n\\);`, "i").exec(text);
+    if (create) {
+      cols.clear();
+      for (const line of create[1].split("\n")) {
+        const m = /^\s+(\w+)\s+(.*)$/.exec(line);
+        if (!m || ["constraint", "primary", "unique", "check", "foreign"].includes(m[1].toLowerCase())) continue;
+        def(m[1], m[2]);
+      }
+    }
+    for (const alter of text.matchAll(new RegExp(`alter table public\\.${table}\\b([\\s\\S]*?);`, "gi"))) {
+      for (const part of alter[1].split(/,\s*\n/)) {
+        const drop = /drop column (?:if exists )?(\w+)/i.exec(part);
+        if (drop) cols.delete(drop[1]);
+        const add = /add column (?:if not exists )?(\w+)\s+([\s\S]*)/i.exec(part);
+        if (add) def(add[1], add[2]);
+      }
+    }
+  }
+  return [...cols].filter(([, req]) => req).map(([n]) => n).filter((n) => n !== "id");
+}
+
+const enumValues = (name: string) => {
+  const m = new RegExp(`create type public\\.${name} as enum \\(([^)]*)\\)`, "i").exec(sql);
+  return [...(m?.[1] ?? "").matchAll(/'(\w+)'/g)].map((x) => x[1]);
+};
+
+let n = 0;
+const rows = buildDemoRepairRows({
+  companyId: "company",
+  userId: "owner",
+  today: "2026-10-11",
+  newId: () => `id-${++n}`,
+  open: { id: "v-open", orgId: "org-a", odometer: 60000 },
+  done: { id: "v-done", orgId: "org-a", odometer: 50000 },
+  recorded: { id: "v-rec", orgId: "org-b", odometer: 40000 },
+  cancelled: { id: "v-can", orgId: "org-a", odometer: 30000 },
+  stockOpen: { id: "item-1", name: "Innenraumfilter", part_number: "IF-450", unit: "pcs", price: 11.2 },
+  stockDone: { id: "item-2", name: "Bremsbeläge", part_number: "BB", unit: "set", price: 58.9 },
+});
+
+describe("demo repair rows against migrations 246–247", () => {
+  it.each([
+    ["repairs", rows.repairs],
+    ["repair_parts", rows.repair_parts],
+    ["repair_stage_events", rows.repair_stage_events],
+    ["workshop_movements", rows.workshop_movements],
+  ] as const)("%s: every NOT NULL column without default is present and keys are uniform", (table, list) => {
+    expect(list.length).toBeGreaterThan(0);
+    const required = requiredColumns(table);
+    expect(required.length).toBeGreaterThan(2);
+    const keys0 = Object.keys(list[0]).sort();
+    for (const row of list) {
+      for (const col of required) expect(row, `${table}.${col}`).toHaveProperty(col);
+      for (const col of required) expect((row as Record<string, unknown>)[col], `${table}.${col} is null`).not.toBeNull();
+      expect(Object.keys(row).sort()).toEqual(keys0);
+    }
+  });
+
+  it("the migration parser itself sees the columns it should", () => {
+    expect(requiredColumns("repairs")).toEqual(expect.arrayContaining(["organization_id", "vehicle_id", "description", "recorded_by", "company_id"]));
+    expect(requiredColumns("repairs")).not.toContain("severity");
+    expect(requiredColumns("workshop_movements")).toEqual(expect.arrayContaining(["company_id", "item_id", "kind", "quantity", "occurred_on", "recorded_by"]));
+    expect(requiredColumns("workshop_movements")).not.toContain("organization_id");
+    expect(requiredColumns("repair_parts")).toEqual(expect.arrayContaining(["repair_id", "source", "name", "quantity", "created_by"]));
+    expect(requiredColumns("repair_stage_events")).toEqual(expect.arrayContaining(["company_id", "vehicle_id", "to_stage", "actor_id"]));
+  });
+
+  it("no column that migrations dropped is written", () => {
+    for (const m of rows.workshop_movements) {
+      expect(m).not.toHaveProperty("organization_id");
+      expect(m).not.toHaveProperty("vehicle_id");
+    }
+    for (const r of rows.repairs) {
+      for (const dropped of ["severity", "is_service", "service_item_id", "service_point_before"]) expect(r).not.toHaveProperty(dropped);
+      expect(r).not.toHaveProperty("odometer_entry_id");
+    }
+  });
+
+  it("stages and kinds are valid", () => {
+    const stages = enumValues("repair_stage");
+    expect(stages).toEqual(["new", "in_progress", "done", "cancelled"]);
+    for (const r of rows.repairs) {
+      expect(stages).toContain(r.status);
+      expect(["repair", "recorded"]).toContain(r.kind);
+      expect(["breakdown", "accident"]).toContain(r.cause);
+    }
+    const toStages = ["new", "in_progress", "done", "cancelled", "deleted"];
+    for (const e of rows.repair_stage_events) {
+      expect(toStages).toContain(e.to_stage);
+      if (e.from_stage !== null) expect(stages).toContain(e.from_stage);
+    }
+    for (const p of rows.repair_parts) expect(["stock", "one_off"]).toContain(p.source);
+  });
+
+  it("the scenario set: one in progress, a done repair, a recorded work, a cancelled one", () => {
+    const by = (s: string, k?: string) => rows.repairs.filter((r) => r.status === s && (!k || r.kind === k));
+    expect(by("in_progress")).toHaveLength(1);
+    expect(by("done", "repair")).toHaveLength(1);
+    expect(by("done", "recorded")).toHaveLength(1);
+    expect(by("cancelled")).toHaveLength(1);
+    expect(by("cancelled")[0].cancel_reason).not.toBe("");
+  });
+
+  it("repair organization is the vehicle's own organization", () => {
+    const vehicleOrg: Record<string, string> = { "v-open": "org-a", "v-done": "org-a", "v-rec": "org-b", "v-can": "org-a" };
+    for (const r of rows.repairs) expect(r.organization_id).toBe(vehicleOrg[r.vehicle_id as string]);
+    for (const p of rows.repair_parts) {
+      const repair = rows.repairs.find((r) => r.id === p.repair_id);
+      expect(p.organization_id).toBe(repair?.organization_id);
+    }
+  });
+
+  it("a stock part's movement points at the same item, part and price; free outs need no reason", () => {
+    const stock = rows.repair_parts.filter((p) => p.source === "stock");
+    expect(stock.length).toBe(2);
+    for (const p of stock) {
+      const mv = rows.workshop_movements.filter((m) => m.repair_part_id === p.id);
+      expect(mv).toHaveLength(1);
+      expect(mv[0].item_id).toBe(p.item_id);
+      expect(mv[0].quantity).toBe(p.quantity);
+      expect(mv[0].unit_price).toBe(p.unit_price);
+      expect(mv[0].kind).toBe("out");
+      expect(mv[0].company_id).toBe(p.company_id);
+    }
+    for (const p of rows.repair_parts.filter((x) => x.source === "one_off")) expect(p.item_id).toBeNull();
+  });
+
+  it("events form a chain per repair and end at the repair's stage", () => {
+    for (const r of rows.repairs) {
+      const ev = rows.repair_stage_events.filter((e) => e.repair_id === r.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+      expect(ev.length).toBeGreaterThan(0);
+      expect(ev[0].from_stage).toBeNull();
+      expect(ev.at(-1)?.to_stage).toBe(r.status);
+      for (let k = 1; k < ev.length; k++) expect(ev[k].from_stage).toBe(ev[k - 1].to_stage);
+    }
+  });
+
+  it("dates are spread over past weeks and never in the future", () => {
+    const days = new Set(rows.repairs.map((r) => r.occurred_on));
+    expect(days.size).toBe(4);
+    for (const r of rows.repairs) expect(String(r.occurred_on) <= "2026-10-11").toBe(true);
+    for (const e of rows.repair_stage_events) expect(String(e.created_at).slice(0, 10) <= "2026-10-11").toBe(true);
+    // fuel-seed берёт самую раннюю дату ремонта машины, стоящей в in_maintenance
+    expect(rows.repairs.find((r) => r.status === "in_progress")?.occurred_on).toBe("2026-10-09");
+  });
+});

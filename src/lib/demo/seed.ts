@@ -18,7 +18,7 @@
 //
 // Что покрыто: люди и анкеты, туры и Tourenplanung, машины с журналом пробега и
 // закреплений за 13 месяцев, обходы, задачи, рекламации, акты, мастерская (склад и
-// оборудование; ремонтов в демо нет: их рождают только функции базы под пользователем),
+// оборудование, ремонты — прямыми вставками служебного ключа: функции repair_* ему недоступны),
 // топливные карты, ДТП и штрафы, страховки, отпуска, инструктажи, Marktzugang, чат —
 // и топливо по Hoyer (seed-fuel.ts): станции, договорные цены, год выписок Umsatzliste,
 // счёт PDF за последнюю закрытую половину, сведённый в ноль, аудит без открытых находок;
@@ -40,6 +40,8 @@ import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
 import { readAll } from "@/lib/supabase/paged";
+import { buildDemoRepairRows } from "@/lib/workshop/demo-repair-rows";
+import { compatModel } from "@/lib/workshop/seed-shapes";
 import { uploadSignatures } from "./signatures";
 import { seedDemoAccidentCase } from "./seed-accident-case";
 import { seedDemoFuel, type SeedDemoFuelSummary } from "./seed-fuel";
@@ -783,14 +785,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   });
   await insert(admin, "vehicle_inspections", inspRows, "inspections");
 
-  // ── Ремонты: в публичное демо НЕ засеваются (248) ──
-  // Ремонт рождают только функции базы (repair_create, repair_record_done, …) под
-  // живым пользователем: они узнают автора по verified_uid(), а ночной сброс ходит
-  // служебным ключом без JWT и пароля посетителя не знает (создаёт его случайным).
-  // Прямая вставка в repairs минует сами функции (журнал этапов, точку пробега,
-  // статус машины) — получились бы строки, которых приложение никогда не пишет.
-  // Поэтому склад и оборудование мастерской ниже есть, а ремонтов в демо нет;
-  // машина Ducato остаётся «В ремонте» по статусу из засева.
+  // ── Ремонты: засеваются ниже, в блоке «Мастерская» (им нужны позиции склада) ──
 
   // ── Задачи по машинам: одна открытая (третье жёлтое), остальные сделаны ──
   const TASKS: Array<{ plate: string; title: string; type: string; due: number; open?: boolean }> = [
@@ -964,9 +959,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
 
   // ── Мастерская: склад выше минимума, оборудование с UVV в порядке ──
   {
-    const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
-    const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
-    const transit = { make: "FORD", model: "Transit" };
+    const sprinter = compatModel("Mercedes-Benz", "Sprinter");
+    const crafter = compatModel("Volkswagen", "Crafter");
+    const transit = compatModel("Ford", "Transit");
     const CATALOG = [
       { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "SR-23565", stock: 14, price: 118.5 },
       { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "WR-23565", stock: 12, price: 132 },
@@ -1074,6 +1069,49 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       ),
       "uvv checks",
     );
+
+    // ── Ремонты (248): прямыми вставками служебного ключа ──
+    // Функции repair_* ночному сбросу недоступны (нужен пользователь), а запись в таблицы
+    // служебному ключу открыта. Набор небольшой и согласованный; строки собирает чистая
+    // buildDemoRepairRows (проверена против миграций). Известное упрощение — в её шапке:
+    // без точек журнала пробега, сбросов регламента и событий статуса. Любой сбой здесь
+    // логируется и не ломает ночной сброс: демо без ремонтов лучше, чем без демо.
+    try {
+      const stockOf = (part: string) => {
+        const c = CATALOG.find((x) => x.part === part);
+        if (!c) throw new SeedError(`demo repairs: stock item ${part} missing`);
+        return { id: c.id, name: c.name, part_number: c.part, unit: c.unit, price: c.price };
+      };
+      const asVan = (plate: string) => {
+        const v = van(plate);
+        return { id: v.id, orgId: v.org, odometer: v.odometer };
+      };
+      const rows = buildDemoRepairRows({
+        companyId,
+        userId: ownerUserId,
+        today,
+        newId: randomUUID,
+        open: asVan("B-DT 2004"), // Ducato: засев уже держит его в in_maintenance
+        done: asVan("B-DT 2002"),
+        recorded: asVan("B-DT 2006"),
+        cancelled: asVan("B-DT 2003"),
+        stockOpen: stockOf("IF-450"),
+        stockDone: stockOf("BB-SPR-V"),
+      });
+      // Порядок важен: движение ссылается на запчасть, запчасть и событие — на ремонт.
+      await must(admin.from("repairs").insert(rows.repairs), "demo repairs insert");
+      await must(admin.from("repair_parts").insert(rows.repair_parts), "demo repair parts insert");
+      await must(admin.from("workshop_movements").insert(rows.workshop_movements), "demo repair movements insert");
+      await must(admin.from("repair_stage_events").insert(rows.repair_stage_events), "demo repair stage events insert");
+    } catch (e) {
+      console.error("demo seed: repairs skipped —", e instanceof Error ? e.message : e);
+      // Недописанный набор хуже пустого: убираем всё, что успело лечь (ремонты этой фирмы
+      // в демо только наши). Порядок обратный вставке; ошибки очистки не важны.
+      await admin.from("repair_stage_events").delete().eq("company_id", companyId).select("id");
+      await admin.from("workshop_movements").delete().eq("company_id", companyId).not("repair_part_id", "is", null).select("id");
+      await admin.from("repair_parts").delete().eq("company_id", companyId).select("id");
+      await admin.from("repairs").delete().eq("company_id", companyId).select("id");
+    }
   }
 
   // ── Инвентарь (223, 240): один реестр фирмы, всё на месте и выше минимума ──

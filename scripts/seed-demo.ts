@@ -16,7 +16,7 @@ import sharp from "sharp";
 import { WHATS_NEW_VERSION } from "../src/lib/whats-new";
 import { defaultWeek } from "../src/lib/tourenplanung/week";
 import { todayIn } from "../src/lib/i18n/datetime";
-import { recordedPayload } from "../src/lib/workshop/seed-shapes";
+import { compatModel, recordedPayload } from "../src/lib/workshop/seed-shapes";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -1287,9 +1287,9 @@ async function main() {
       .select("*", { count: "exact", head: true })
       .eq("company_id", orgId); // 246: склад мастерской лежит на фирме (головная организация)
     if (!itemCount) {
-      const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
-      const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
-      const transit = { make: "FORD", model: "Transit" };
+      const sprinter = compatModel("Mercedes-Benz", "Sprinter");
+      const crafter = compatModel("Volkswagen", "Crafter");
+      const transit = compatModel("Ford", "Transit");
       // stock/used/price — только для генерации движений, в таблицу не идут.
       // Четыре позиции осознанно ниже минимума: иначе плашку «Докупить» не снять.
       const CATALOG = [
