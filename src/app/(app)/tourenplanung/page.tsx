@@ -16,7 +16,7 @@ import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet, workdayCourierDays } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions, vacationLeftFor } from "@/lib/tourenplanung/courier-load";
-import { courierRowAction, tourDriversByDate, type CourierState } from "@/lib/tourenplanung/courier";
+import { courierRowAction, offTourDays, tourDriversByDate, type CourierState } from "@/lib/tourenplanung/courier";
 import { courierDayRows } from "@/lib/tourenplanung/courier-rows";
 import { courierStateWords } from "@/lib/tourenplanung/courier-words";
 import { buildCourierMonth, withoutNotes } from "@/lib/tourenplanung/courier-month";
@@ -159,6 +159,9 @@ export default async function TourenplanungPage({
     if (!period || !(view === "day" || monthMode)) return null;
     const drivers = tourDriversByDate(period.board, period.workdays);
     return {
+      // Дни, которых нет в колонках «Туров» (воскресенье, при пятидневке и суббота): там
+      // «Помогает на туре» закрыт, и форма говорит, как записать такой день.
+      offTourDates: offTourDays(view === "day" ? calendarWeek(week) : monthDays, vacationWeek),
       rows: courierDayRows(period.days, org.id, platform, t(locale, "cdPlaceHidden")),
       tours: period.board.tours
         .filter((r) => r.tour.is_active)
@@ -173,6 +176,7 @@ export default async function TourenplanungPage({
       ...courierForm,
       weekDates,
       workdays: weekDates.filter((d) => period.workdays.has(d)),
+      offTourDates: courierForm.offTourDates,
       holes: period.workdays.has(date)
         ? period.board.tours.reduce((n, r) => n + r.cells.filter((c) => c.date === date && c.kind === "hole").length, 0)
         : 0,
@@ -366,6 +370,7 @@ export default async function TourenplanungPage({
               date={date}
               weekDates={courierDay.weekDates}
               workdays={courierDay.workdays}
+              offTourDates={courierDay.offTourDates}
               today={today}
               holes={courierDay.holes}
               tours={courierDay.tours}
@@ -396,6 +401,7 @@ export default async function TourenplanungPage({
               form={{
                 rows: courierForm.rows,
                 tours: courierForm.tours,
+                offTourDates: courierForm.offTourDates,
                 locations: firmPlaces,
                 suggestions: placeNames,
                 vacationLeft,

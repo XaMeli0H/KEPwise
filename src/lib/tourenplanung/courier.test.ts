@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildBoard, type BoardEmployee, type BoardLeave, type BoardTour } from "./board";
-import { consecutiveRuns, courierDays, courierRowAction, dayList, tourDriversByDate, workdaySet, type CourierDay } from "./courier";
+import { consecutiveRuns, courierDays, courierRowAction, dayList, offTourDays, tourDriversByDate, workdaySet, type CourierDay } from "./courier";
 import { weekDays } from "./week";
 import type { CourierDayEntry, TourPlanEntry } from "@/types/database";
 
@@ -498,6 +498,19 @@ describe("consecutiveRuns", () => {
     expect(consecutiveRuns(["2026-12-31", "2027-01-01"])).toEqual([["2026-12-31", "2027-01-01"]]);
     expect(consecutiveRuns(["2026-10-13", "2026-10-12", "2026-10-13"])).toEqual([["2026-10-12", "2026-10-13"]]);
     expect(consecutiveRuns([])).toEqual([]);
+  });
+});
+
+describe("offTourDays — дни, которых нет в колонках «Туров»", () => {
+  // Пн 12 – вс 18.10.2026.
+  const week = ["2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18"];
+  it("пятидневка — суббота и воскресенье; шестидневка — только воскресенье", () => {
+    expect(offTourDays(week, "mon_fri")).toEqual(["2026-10-17", "2026-10-18"]);
+    expect(offTourDays(week, "mon_sat")).toEqual(["2026-10-18"]);
+  });
+  it("праздник колонкой остаётся: правило — только день недели", () => {
+    // 3 октября 2026 — суббота и праздник; 25 декабря 2026 — пятница и праздник.
+    expect(offTourDays(["2026-12-25"], "mon_fri")).toEqual([]);
   });
 });
 

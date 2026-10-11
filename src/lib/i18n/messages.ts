@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cdTourOffDay: "An diesem Tag werden unter „Touren“ keine Touren geplant – wähle „Eigenes Depot“ und trag die Tour in die Notiz ein.",
+    cdChipHasEntry: "schon eingetragen",
+    cdReplacesDay: "{day}: schon eingeteilt – {what}. Speichern ersetzt das.",
+    cdTourArchivedNote: "Die Notiz kannst du trotzdem ändern.",
     cmLeftover: "Eintrag an einem Tag, an dem die Person nicht im Betrieb ist – lässt sich entfernen",
     cmFileNoNotes: "Auszug ohne Notizen; frei eingetragene Orte stehen als „anderer Ort“. Die vollständige Datei exportiert, wer die Berechtigung „{module}“ hat.",
     cmOpenDay: "Tag öffnen ›",
@@ -6386,6 +6390,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cdTourOffDay: "В этот день туры в «Турах» не ведутся — поставь «Своё депо» и впиши тур в заметку.",
+    cdChipHasEntry: "уже есть запись",
+    cdReplacesDay: "{day}: уже стоит {what} — сохранение заменит.",
+    cdTourArchivedNote: "Заметку при этом можно поправить.",
     cmLeftover: "запись на день, когда человек в фирме не работает, — её можно убрать",
     cmFileNoNotes: "Файл без заметок; места, вписанные вручную, подписаны «anderer Ort». Полный файл выгружает тот, у кого есть право «{module}».",
     cmOpenDay: "открыть день ›",
@@ -12766,6 +12774,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cdTourOffDay: "În această zi nu se planifică ture în „Ture” – alege „Depoul propriu” și scrie tura în notă.",
+    cdChipHasEntry: "are deja o înregistrare",
+    cdReplacesDay: "{day}: deja repartizat – {what}. Salvarea îl înlocuiește.",
+    cdTourArchivedNote: "Nota o poți modifica oricum.",
     cmLeftover: "înregistrare într-o zi în care persoana nu lucrează în firmă – poate fi scoasă",
     cmFileNoNotes: "Extras fără note; locurile introduse manual apar ca „anderer Ort”. Fișierul complet îl exportă cine are dreptul „{module}”.",
     cmOpenDay: "deschide ziua ›",
@@ -19146,6 +19158,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cdTourOffDay: "No tours are planned under “Tours” on this day – pick “Own depot” and put the tour in the note.",
+    cdChipHasEntry: "already has an entry",
+    cdReplacesDay: "{day}: already assigned – {what}. Saving replaces it.",
+    cdTourArchivedNote: "You can still change the note.",
     cmLeftover: "entry on a day the person is not with the company – can be removed",
     cmFileNoNotes: "Extract without notes; places typed in by hand are shown as “anderer Ort”. The full file is exported by whoever has the “{module}” permission.",
     cmOpenDay: "open day ›",
@@ -25526,6 +25542,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cdTourOffDay: "Bu gün “Turlar”da tur planlanmıyor – “Kendi depo”yu seç ve turu nota yaz.",
+    cdChipHasEntry: "zaten kayıt var",
+    cdReplacesDay: "{day}: zaten atanmış – {what}. Kaydedince değişir.",
+    cdTourArchivedNote: "Notu yine de değiştirebilirsin.",
     cmLeftover: "kişinin firmada çalışmadığı bir güne ait kayıt – kaldırılabilir",
     cmFileNoNotes: "Notsuz özet; elle yazılan yerler “anderer Ort” olarak görünür. Tam dosyayı “{module}” yetkisi olan dışa aktarır.",
     cmOpenDay: "günü aç ›",
@@ -31906,6 +31926,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cdTourOffDay: "W tym dniu w „Trasach” nie planuje się tras – wybierz „Własny depot” i wpisz trasę w notatce.",
+    cdChipHasEntry: "jest już wpis",
+    cdReplacesDay: "{day}: już przydzielono – {what}. Zapis to zastąpi.",
+    cdTourArchivedNote: "Notatkę możesz mimo to zmienić.",
     cmLeftover: "wpis na dzień, w którym osoba nie pracuje w firmie – można go usunąć",
     cmFileNoNotes: "Wyciąg bez notatek; miejsca wpisane ręcznie są oznaczone jako „anderer Ort”. Pełny plik eksportuje osoba z uprawnieniem „{module}”.",
     cmOpenDay: "otwórz dzień ›",

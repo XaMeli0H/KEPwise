@@ -68,6 +68,18 @@ export function workdaySet(dates: string[], week: VacationWeek, holidays: Readon
 }
 
 /**
+ * Дни, которых нет в колонках вкладки «Туры»: воскресенье всегда, суббота — при пятидневке
+ * (`weekDays`). Праздник колонкой остаётся. В такой день водителя на тур поставить негде,
+ * поэтому «Помогает на туре» в форме курьера закрыт.
+ */
+export function offTourDays(dates: string[], week: VacationWeek): string[] {
+  return dates.filter((d) => {
+    const dow = weekday(d);
+    return dow === 0 || (dow === 6 && week === "mon_fri");
+  });
+}
+
+/**
  * Кто на клетке тура реально едет. Правило доски (не отсутствует, не ушёл, не
  * вытеснен заменой) плюс рабочий день для Stammfahrer: закрепление тура дат не
  * имеет, и в воскресенье «ведёт» даёт только явная запись плана.

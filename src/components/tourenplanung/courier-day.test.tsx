@@ -80,6 +80,7 @@ function show(over: Partial<CourierDayProps> = {}) {
         date={THU}
         weekDates={WEEK}
         workdays={WORKDAYS}
+        offTourDates={[SAT, SUN]}
         today={THU}
         holes={0}
         tours={TOURS}
@@ -183,7 +184,8 @@ describe("списки дня", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Meyer")).toBeInTheDocument();
     expect(screen.getByText(new RegExp(ru.tpAbsVacation))).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling");
+    // Сразу на этого человека: отпуск убирают в «Отпусках», искать его в общем списке незачем.
+    expect(screen.getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling?emp=meyer");
   });
 
   it("отсутствует и есть запись дня — в раскрытой строке «был назначен … · убрать»", async () => {
@@ -428,7 +430,7 @@ describe("форма назначения", () => {
     expect(within(dialog).getByRole("radio", { name: UNPAID })).toBeDisabled();
     expect(within(dialog).getByRole("radio", { name: ru.cdFrei })).not.toBeDisabled();
     expect(within(dialog).getByText(ru.cdLeavePast)).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling");
+    expect(within(dialog).getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling?emp=ivanov");
   });
 
   it("пункты свободного дня — с заглавной буквы: «Отпуск», «За свой счёт», «Frei»", () => {
@@ -483,6 +485,110 @@ describe("форма назначения", () => {
     for (const d of [TUE, WED, SAT, SUN]) expect(chip(dialog, d)).toBeDisabled();
     expect(chip(dialog, MON)).not.toBeDisabled();
     expect(chip(dialog, FRI)).not.toBeDisabled();
+  });
+
+  describe("сохранение на несколько дней показывает, что заменит", () => {
+    const depot: CourierDayRow["entry"] = { kind: "own_depot", tour_id: null, place_org_id: "org", label: "Köln", note: "" };
+    // Четверг пуст (с него открыта форма); в среду «депо Köln», в пятницу — одна заметка.
+    const days = () =>
+      weekOf(unassigned("Ivanov"), {
+        [WED]: { state: { kind: "other_place", label: "депо Köln", custom: true }, entry: place("депо Köln") },
+        [FRI]: { note: "позвонить", entry: { kind: "note", tour_id: null, place_org_id: null, label: "", note: "позвонить" } },
+      });
+    const lines = (dialog: HTMLElement) => within(dialog).queryByTestId("cd-replaces");
+
+    it("чип дня, где уже есть запись, помечен точкой и словами для чтения с экрана; пустой — нет", () => {
+      show({ days: days() });
+      const dialog = open("Ivanov");
+      for (const d of [WED, FRI]) {
+        expect(chip(dialog, d).querySelector("[data-entry-dot]")).not.toBeNull();
+        expect(chip(dialog, d)).toHaveAccessibleName(new RegExp(ru.cdChipHasEntry));
+      }
+      for (const d of [MON, TUE, THU]) {
+        expect(chip(dialog, d).querySelector("[data-entry-dot]")).toBeNull();
+        expect(chip(dialog, d)).not.toHaveAccessibleName(new RegExp(ru.cdChipHasEntry));
+      }
+    });
+
+    it("выбран вид и день с назначением — строка «Ср …: уже стоит депо Köln — сохранение заменит» над «Сохранить»", () => {
+      show({ days: days() });
+      const dialog = open("Ivanov");
+      fireEvent.click(chip(dialog, WED));
+      // Вид ещё не выбран — сохранится одна заметка, а она назначения не заменяет: строки нет.
+      expect(lines(dialog)).toBeNull();
+      pick(dialog, ru.cdOwnDepot);
+      const list = lines(dialog)!;
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(list).toHaveTextContent(interpolate(ru.cdReplacesDay, { day: "ср 14.10", what: "депо Köln" }));
+      // Строка стоит выше кнопки «Сохранить».
+      expect(list.compareDocumentPosition(saveBtn(dialog)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Сняли день — строки нет.
+      fireEvent.click(chip(dialog, WED));
+      expect(lines(dialog)).toBeNull();
+    });
+
+    it("по строке на каждый такой день; заметка-одиночка тоже названа — её текст сохранение заменит", () => {
+      show({ days: days() });
+      const dialog = open("Ivanov");
+      fireEvent.click(chip(dialog, WED));
+      fireEvent.click(chip(dialog, FRI));
+      pick(dialog, ru.cdFreeDay);
+      // Вид свободного дня ещё не выбран.
+      expect(lines(dialog)).toBeNull();
+      pick(dialog, capFirst(ru.cdFrei, "ru"));
+      expect(within(lines(dialog)!).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        interpolate(ru.cdReplacesDay, { day: "ср 14.10", what: "депо Köln" }),
+        interpolate(ru.cdReplacesDay, { day: "пт 16.10", what: ru.cdNote }),
+      ]);
+    });
+
+    it("день, с которого форму открыли, в строки не идёт; отпуск назначений не заменяет — строк нет", () => {
+      const popescu = row("Popescu", { kind: "own_depot" }, { entry: depot });
+      show({ days: weekOf(popescu, { [FRI]: { state: { kind: "own_depot" }, entry: depot } }) });
+      const dialog = open("Popescu");
+      pick(dialog, ru.cdOtherPlace);
+      expect(lines(dialog)).toBeNull();
+      fireEvent.click(chip(dialog, FRI));
+      expect(lines(dialog)).toHaveTextContent(interpolate(ru.cdReplacesDay, { day: "пт 16.10", what: ru.cdOwnDepot }));
+      pick(dialog, ru.cdFreeDay);
+      pick(dialog, VACATION);
+      expect(lines(dialog)).toBeNull();
+    });
+  });
+
+  describe("«Помогает на туре» в день, которого нет во вкладке «Туры»", () => {
+    // В субботу (пятидневка) туры никто не ведёт: Stammfahrer «ведёт» только в рабочий день.
+    const tours: CourierDayProps["tours"] = TOURS.map((x) => ({ ...x, driversByDate: { ...x.driversByDate, [SAT]: [], [SUN]: [] } }));
+
+    it("выбрана суббота — вместо «поставь его в „Турах“» сказано, как записать такой день", () => {
+      show({ tours, date: SAT, days: weekOf(row("Ivanov", { kind: "unassigned" }, { date: SAT })) });
+      const dialog = open("Ivanov");
+      pick(dialog, ru.cdKindHelp);
+      expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
+      expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
+      for (const o of within(within(dialog).getByLabelText(ru.tpPickTour)).getAllByRole("option").slice(1)) expect(o).toBeDisabled();
+    });
+
+    it("будний день с туром без водителя — прежняя подсказка; добавили воскресенье — новая", () => {
+      const holey: CourierDayProps["tours"] = [tours[0], { ...tours[1], driversByDate: { ...tours[1].driversByDate, [THU]: [] } }];
+      show({ tours: holey, days: weekOf(unassigned("Ivanov")) });
+      const dialog = open("Ivanov");
+      pick(dialog, ru.cdKindHelp);
+      expect(within(dialog).getByText(ru.cdTourNoDriverPick)).toBeInTheDocument();
+      expect(within(dialog).queryByText(ru.cdTourOffDay)).toBeNull();
+      fireEvent.click(chip(dialog, SUN));
+      expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
+      expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
+    });
+
+    it("шестидневка: суббота — колонка «Туров», подсказка про неё прежняя", () => {
+      const holey: CourierDayProps["tours"] = [{ ...TOURS[0], driversByDate: { ...everyDay(["Kaya"]), [SAT]: [] } }];
+      show({ tours: holey, date: SAT, workdays: WEEK.slice(0, 6), offTourDates: [SUN], days: weekOf(row("Ivanov", { kind: "unassigned" }, { date: SAT })) });
+      const dialog = open("Ivanov");
+      pick(dialog, ru.cdKindHelp);
+      expect(within(dialog).getByText(ru.cdTourNoDriverPick)).toBeInTheDocument();
+      expect(within(dialog).queryByText(ru.cdTourOffDay)).toBeNull();
+    });
   });
 
   it("несколько дней одним сохранением: своё депо с заметкой", async () => {
@@ -592,7 +698,7 @@ describe("форма назначения", () => {
     });
     show({ days: weekOf(rusu) });
     const dialog = open("Rusu");
-    expect(within(dialog).getByText(interpolate(ru.cdTourArchived, { n: "6405" }))).toBeInTheDocument();
+    expect(within(dialog).getByText(`${interpolate(ru.cdTourArchived, { n: "6405" })} ${ru.cdTourArchivedNote}`)).toBeInTheDocument();
     // Раньше: «Помогает на туре» выбран, список пуст, «Сохранить» закрыта — и ни слова почему.
     expect(within(dialog).getByRole("radio", { name: ru.cdKindHelp })).toHaveAttribute("aria-checked", "false");
     expect(within(dialog).queryByLabelText(ru.tpPickTour)).toBeNull();
@@ -601,6 +707,33 @@ describe("форма назначения", () => {
     pick(dialog, ru.cdKindHelp);
     fireEvent.change(within(dialog).getByLabelText(ru.tpPickTour), { target: { value: "t9" } });
     expect(saveBtn(dialog)).not.toBeDisabled();
+  });
+
+  it("тур записи в архиве, пункт не выбран: «Сохранить» правит одну заметку — запись на туре остаётся за сервером", async () => {
+    const rusu = row("Rusu", { kind: "tour_help", tour_id: "t-old", tour_number: "6405", no_driver: false }, {
+      entry: { kind: "tour_help", tour_id: "t-old", place_org_id: null, label: "6405", note: "" },
+    });
+    show({ days: weekOf(rusu) });
+    const dialog = open("Rusu");
+    // Заметки не было и не вписано — сохранять нечего.
+    expect(saveBtn(dialog)).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(ru.cdNote), { target: { value: "Paket lag im Büro" } });
+    expect(saveBtn(dialog)).not.toBeDisabled();
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(setCourierDays).toHaveBeenCalledWith({ employeeId: "rusu", dates: [THU], kind: "note", note: "Paket lag im Büro" }));
+  });
+
+  it("тур записи в архиве: стереть заметку можно тем же «Сохранить», не снимая запись", async () => {
+    const rusu = row("Rusu", { kind: "tour_help", tour_id: "t-old", tour_number: "6405", no_driver: false }, {
+      note: "alt",
+      entry: { kind: "tour_help", tour_id: "t-old", place_org_id: null, label: "6405", note: "alt" },
+    });
+    show({ days: weekOf(rusu) });
+    const dialog = open("Rusu");
+    fireEvent.change(within(dialog).getByLabelText(ru.cdNote), { target: { value: "" } });
+    expect(saveBtn(dialog)).not.toBeDisabled();
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(setCourierDays).toHaveBeenCalledWith({ employeeId: "rusu", dates: [THU], kind: "note", note: "" }));
   });
 
   it("тур на месте — «Помогает на туре» выбран, строки про архив нет", () => {
@@ -710,6 +843,40 @@ describe("отпуск из формы", () => {
     const notice = await screen.findByRole("status");
     fireEvent.click(within(notice).getByRole("button", { name: ru.tpPairUndo }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(ru.errRecordGone));
+    // Отпуска уже нет — повторять нечем: кнопки нет, остаётся закрыть.
+    expect(within(screen.getByRole("status")).queryByRole("button", { name: ru.tpPairUndo })).toBeNull();
+  });
+
+  it("отмена не прошла (нет сети, сбой записи) — кнопка «Отменить» остаётся, второе нажатие зовёт действие снова", async () => {
+    undoCourierLeave.mockRejectedValueOnce(new ActionError("errSaveFailed"));
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    pick(dialog, ru.cdFreeDay);
+    pick(dialog, VACATION);
+    fireEvent.click(saveBtn(dialog));
+    const notice = await screen.findByRole("status");
+    fireEvent.click(within(notice).getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(ru.errSaveFailed));
+    // Отпуск стоит, данные для возврата — только в этой плашке: кнопка обязана остаться.
+    const again = within(screen.getByRole("status")).getByRole("button", { name: ru.tpPairUndo });
+    await waitFor(() => expect(again).not.toBeDisabled());
+    fireEvent.click(again);
+    await waitFor(() => expect(undoCourierLeave).toHaveBeenCalledTimes(2));
+    expect(undoCourierLeave).toHaveBeenLastCalledWith({ employeeId: "ivanov", ...LEAVE_RESULT });
+    // Вторая попытка прошла — плашка закрылась, прошлый отказ над ней не висит.
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("журнал не принял отмену — отпуска уже нет, кнопки «Отменить» нет", async () => {
+    undoCourierLeave.mockRejectedValueOnce(new ActionError("errLeaveUndoNotLogged"));
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    pick(dialog, ru.cdFreeDay);
+    pick(dialog, VACATION);
+    fireEvent.click(saveBtn(dialog));
+    fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(ru.errLeaveUndoNotLogged));
+    expect(within(screen.getByRole("status")).queryByRole("button", { name: ru.tpPairUndo })).toBeNull();
   });
 
   it("остаток: число, ноль, «лимит не задан», следующий год; без ключа — ничего", () => {
@@ -833,9 +1000,16 @@ describe("проводка страницы", () => {
   it("месячный лист получает ту же форму, что «День»: одни строки с одной вычисткой, одна волна загрузки", () => {
     // Строки формы считаются один раз — второго пути мимо вычистки платформенного аккаунта нет.
     expect(page.match(/courierDayRows\(/g)).toHaveLength(1);
-    expect(page).toMatch(/rows: courierForm\.rows,\s*tours: courierForm\.tours,\s*locations: firmPlaces,\s*suggestions: placeNames,\s*vacationLeft,/);
+    expect(page).toMatch(/rows: courierForm\.rows,\s*tours: courierForm\.tours,\s*offTourDates: courierForm\.offTourDates,\s*locations: firmPlaces,\s*suggestions: placeNames,\s*vacationLeft,/);
     expect(page.match(/await Promise\.all\(/g)).toHaveLength(1);
     expect(page.match(/loadCourierPeriod\(supabase, org, monthDays/g)).toHaveLength(1);
+  });
+
+  it("дни вне колонок «Туров» считаются один раз и уходят в обе формы — «День» и месячный лист", () => {
+    expect(page.match(/offTourDays\(/g)).toHaveLength(1);
+    expect(page).toContain('offTourDays(view === "day" ? calendarWeek(week) : monthDays, vacationWeek)');
+    expect(page).toContain("offTourDates={courierDay.offTourDates}");
+    expect(page).toContain("offTourDates: courierForm.offTourDates,");
   });
 
   it("дыры дня — клетки этого дня, в нерабочий день их нет; туры формы — только активные", () => {

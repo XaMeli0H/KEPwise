@@ -40,6 +40,9 @@ export interface LeaveNotice {
 type Choice = "tour_help" | "own_depot" | "other_place" | "free";
 type FreeKind = "vacation" | "unpaid" | "frei";
 
+/** «Отпуска» с фильтром на человека: отпуск и больничный убирают там, и искать его в общем списке незачем. */
+export const leavesHref = (employeeId: string) => `/scheduling?emp=${encodeURIComponent(employeeId)}`;
+
 /** «Туры» той же недели с подсвеченной колонкой дня. */
 export const toursHref = (monday: string, date: string) => `/tourenplanung?week=${monday}&view=tours&date=${date}`;
 
@@ -174,7 +177,7 @@ function Radio({ checked, disabled = false, onPick, compact = false, track, chil
 const FIELD = "min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm";
 
 export function CourierSheet({
-  row, week, weekDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, dayHref, onClose, onNotice,
+  row, week, weekDates, offTourDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, dayHref, onClose, onNotice,
 }: {
   /** День, с которого открыли форму. */
   row: CourierDayRow;
@@ -182,6 +185,12 @@ export function CourierSheet({
   week: CourierDayRow[];
   /** Дни, которые можно выбрать: календарная неделя дня; в месячном листе — только дни показанного месяца. */
   weekDates: string[];
+  /**
+   * Дни, которых нет в колонках вкладки «Туры»: воскресенье всегда, суббота — при пятидневке.
+   * Водителя на тур в такой день поставить негде, поэтому «Помогает на туре» там закрыт — и
+   * подсказка «поставь его в „Турах“» вела бы в тупик.
+   */
+  offTourDates: string[];
   today: string;
   tours: CourierTour[];
   locations: { id: string; name: string }[];
@@ -259,10 +268,26 @@ export function CourierSheet({
     return tf("cdVacationLeft", { n: new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 2 }).format(vacationLeft) });
   })();
 
+  // Что сохранение заменит в ДРУГИХ выбранных днях: назначение и заметку. О дне, с которого форму
+  // открыли, человек знает сам — он на него смотрит. Отпуск назначений не трогает (решение
+  // владельца 11.10), заметка без назначения — тоже (решение 44): строк тогда нет.
+  const replacesAssignment = !noteOnly && choice !== null && !(choice === "free" && free !== "frei");
+  const replaced = replacesAssignment
+    ? dates.flatMap((d) => {
+        const entry = d === row.date ? null : (stateOn.get(d)?.entry ?? null);
+        return entry ? [{ date: d, what: labels.entry(entry) }] : [];
+      })
+    : [];
+  // «Помогает на туре» в день, которого нет во вкладке «Туры»: тур там никто не ведёт и поставить некому.
+  const offTourPicked = dates.some((d) => offTourDates.includes(d));
+
   const text = note.trim();
+  // Тур записи в архиве, пункт не выбран: «Сохранить» правит одну заметку, назначение остаётся
+  // как стояло (решение 44) — поэтому и стереть заметку можно тут же, не снимая запись.
+  const noteCleared = archivedTour !== null && row.note.trim() !== "";
   const canSave =
     noteOnly || choice === null
-      ? text !== ""
+      ? text !== "" || noteCleared
       : choice === "tour_help"
         ? tour !== null && !driverless(tour)
         : choice === "free"
@@ -330,6 +355,8 @@ export function CourierSheet({
             <div className="mt-3 flex gap-1" role="group" aria-label={t("tpDaysHint")}>
               {weekDates.map((d) => {
                 const on = picked.includes(d);
+                // В дне уже что-то стоит (назначение или заметка): сохранение на несколько дней это заменит.
+                const taken = Boolean(stateOn.get(d)?.entry);
                 return (
                   <button
                     key={d}
@@ -338,10 +365,16 @@ export function CourierSheet({
                     aria-pressed={on}
                     disabled={dayClosed(d)}
                     onClick={() => toggleDay(d)}
-                    className={`min-h-9 flex-1 rounded-lg border text-xs disabled:opacity-40 ${on ? "border-accent bg-accent/20 font-semibold" : "border-border bg-background text-muted-foreground"}`}
+                    className={`relative min-h-9 flex-1 rounded-lg border text-xs disabled:opacity-40 ${on ? "border-accent bg-accent/20 font-semibold" : "border-border bg-background text-muted-foreground"}`}
                   >
                     {dayShort(d, locale)}
                     <small className="block text-[10px] font-normal">{dayNum(d, locale)}</small>
+                    {taken && (
+                      <>
+                        <span data-entry-dot aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />
+                        <span className="sr-only">, {t("cdChipHasEntry")}</span>
+                      </>
+                    )}
                   </button>
                 );
               })}
@@ -358,7 +391,9 @@ export function CourierSheet({
             ) : (
               <>
                 <p className="mt-1 text-[11px] text-muted-foreground">{t("tpDaysHint")}</p>
-                {archivedTour !== null && <p className="mt-2 text-xs text-warning">{tf("cdTourArchived", { n: archivedTour })}</p>}
+                {archivedTour !== null && (
+                  <p className="mt-2 text-xs text-warning">{tf("cdTourArchived", { n: archivedTour })} {t("cdTourArchivedNote")}</p>
+                )}
                 <div className="mt-3 space-y-1.5" role="radiogroup" aria-label={t("cdAssignBtn")}>
                   {tours.length > 0 ? (
                     <Radio track="kind-help" checked={choice === "tour_help"} onPick={() => setChoice("tour_help")}>{t("cdKindHelp")}</Radio>
@@ -379,7 +414,12 @@ export function CourierSheet({
                           );
                         })}
                       </select>
-                      {tours.some(driverless) && <p className="mt-1 text-[11px] text-muted-foreground">{t("cdTourNoDriverPick")}</p>}
+                      {/* В день вне «Туров» совет «поставь его в „Турах“» невыполним — говорим, как записать такой день. */}
+                      {offTourPicked ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">{t("cdTourOffDay")}</p>
+                      ) : (
+                        tours.some(driverless) && <p className="mt-1 text-[11px] text-muted-foreground">{t("cdTourNoDriverPick")}</p>
+                      )}
                     </div>
                   )}
 
@@ -434,7 +474,7 @@ export function CourierSheet({
                       {hasPast && (
                         <p className="mt-1 text-[11px] text-muted-foreground">
                           {t("cdLeavePast")}{" "}
-                          <Link href="/scheduling" className="text-accent">{t("scheduling")} ›</Link>
+                          <Link href={leavesHref(row.employee_id)} className="text-accent">{t("scheduling")} ›</Link>
                         </p>
                       )}
                       {balance && <p className="mt-1 text-[11px] text-muted-foreground">{balance}</p>}
@@ -457,6 +497,15 @@ export function CourierSheet({
                 />
                 <p className="mt-1 text-[11px] text-muted-foreground">{t("cdNoteHint")}</p>
               </div>
+            )}
+
+            {/* По строке на каждый другой день, где сохранение заменит то, что стоит. */}
+            {replaced.length > 0 && (
+              <ul data-testid="cd-replaces" className="mt-3 space-y-0.5 text-[11px] text-warning">
+                {replaced.map((r) => (
+                  <li key={r.date}>{tf("cdReplacesDay", { day: `${dayShort(r.date, locale)} ${dayNum(r.date, locale)}`, what: r.what })}</li>
+                ))}
+              </ul>
             )}
 
             <div className="mt-3 flex items-center justify-between gap-2">
@@ -527,7 +576,7 @@ export function CourierRemoveSheet({
         {note && <p className="whitespace-pre-line text-muted-foreground">{note}</p>}
       </div>
       {/* Отпуск и больничный убирают в «Отпусках», здесь — только запись дня. */}
-      {row.state.kind === "absent" && <Link href="/scheduling" className="mt-2 inline-flex text-xs text-accent">{t("scheduling")} ›</Link>}
+      {row.state.kind === "absent" && <Link href={leavesHref(row.employee_id)} className="mt-2 inline-flex text-xs text-accent">{t("scheduling")} ›</Link>}
       {canEdit ? (
         <div className="mt-3">
           <button
@@ -548,35 +597,46 @@ export function CourierRemoveSheet({
   );
 }
 
-/** Плашка после отпуска из формы: «Отменить» удаляет отпуск и возвращает снятое назначение с заметкой (§ 4.3). */
+/**
+ * После этих отказов повторять «Отменить» нечем: отпуска уже нет (убрали в «Отпусках» или сама
+ * отмена прошла, а журнал её не принял). После любого другого (нет сети, сбой записи) отпуск
+ * стоит, и кнопка обязана остаться — данные для возврата есть только в этой плашке.
+ */
+const UNDO_DONE_CODES = new Set(["errRecordGone", "errLeaveUndoNotLogged"]);
+
+/** Плашка после отпуска из формы: «Отменить» удаляет отпуск и возвращает заметки дней, как были (§ 4.3). */
 export function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () => void }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // Код, а не текст: по нему решается, осталась ли кнопка.
+  const [failure, setFailure] = useState<string | null>(null);
+  const error = failure === null ? null : tError(failure);
   return (
     <div role="status" className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${error ? "bg-danger/15 text-danger" : "bg-success/15 text-success"}`}>
       <span className="min-w-0">{error ?? notice.text}</span>
       <span className="flex shrink-0 items-center gap-1">
-        {!error && (
+        {(failure === null || !UNDO_DONE_CODES.has(failure.split(":")[0])) && (
           <button
             type="button"
             data-track="courier-day:leave-undo"
             disabled={pending}
-            onClick={() =>
+            onClick={() => {
+              // Каждое нажатие — с чистого листа: прошлый отказ не должен висеть над новой попыткой.
+              setFailure(null);
               start(async () => {
                 try {
-                  // Ровно то, что вернуло действие: какие отпуска удалить и какие записи дня вернуть.
+                  // Ровно то, что вернуло действие: какие отпуска удалить и какие заметки дня вернуть.
                   await undoCourierLeave({ employeeId: notice.employeeId, leaveIds: notice.leaveIds, restore: notice.restore });
                   onClose();
                   router.refresh();
                 } catch (e) {
-                  setError(tError(errorCode(e)));
-                  // Отмена могла пройти наполовину (отпуск удалён, назначение не вернулось) — показать, что в базе.
+                  setFailure(errorCode(e));
+                  // Отмена могла пройти наполовину (отпуск удалён, заметка не вернулась) — показать, что в базе.
                   router.refresh();
                 }
-              })
-            }
+              });
+            }}
             className="rounded-full border border-current px-2.5 py-1 font-medium disabled:opacity-50"
           >
             {t("tpPairUndo")}

@@ -5,7 +5,9 @@
 //   • подпись считает сервер: номер тура и имя локации из запроса не берутся;
 //   • место «из фирмы» — только из её локаций, своё название — 1–60 знаков;
 //   • отпуск из формы: отказ `leaveOverlap` раньше любых изменений, подряд идущие
-//     дни — одна запись, «Отменить» возвращает снятое назначение как было;
+//     дни — одна запись; назначение дня отпуск не снимает, «Отменить» возвращает заметки;
+//   • сохранение одной заметки назначения не снимает: в дне с назначением меняется только
+//     заметка, остальное уходит в базу как стояло;
 //   • помощник на туре не меняет, кто вёл тур: пересчёт аудита топлива не зовётся.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +29,9 @@ const YESTERDAY = "2026-10-13";
 const TODAY = "2026-10-14";
 const MON = "2026-10-19";
 const TUE = "2026-10-20";
+const WED = "2026-10-21";
 const THU = "2026-10-22";
+const FRI = "2026-10-23";
 
 type Row = Record<string, unknown>;
 const state: { employees: Row[]; tours: Row[]; leaves: Row[]; courier_day_entries: Row[] } = {
@@ -43,6 +47,8 @@ const revalidated: string[] = [];
 /** Политика отказала в удалении: ноль строк без ошибки. */
 let denyDelete = false;
 let rpcError: { code: string; message: string } | null = null;
+/** Отказ базы не у каждого вызова: функция решает по очереди вызовов. */
+let rpcErrorFor: (() => { code: string; message: string } | null) | null = null;
 /** Журнал не принял событие «отпуск удалён». */
 let auditDeleteFails = false;
 let seq = 0;
@@ -92,7 +98,8 @@ function fakeDb() {
     async rpc(name: string, args: Row) {
       writes.push(`rpc:${name}`);
       rpcCalls.push({ name, ...args });
-      if (rpcError) return { data: null, error: rpcError };
+      const failure = rpcError ?? rpcErrorFor?.() ?? null;
+      if (failure) return { data: null, error: failure };
       const dates = args.p_dates as string[];
       state.courier_day_entries = state.courier_day_entries.filter(
         (e) => !(e.organization_id === args.p_org && e.employee_id === args.p_employee && dates.includes(e.plan_date as string)),
@@ -218,6 +225,7 @@ beforeEach(() => {
   revalidated.length = 0;
   denyDelete = false;
   rpcError = null;
+  rpcErrorFor = null;
   auditDeleteFails = false;
   locationsFail = false;
   recordAuditEvent.mockClear();
@@ -315,7 +323,8 @@ describe("setCourierDays", () => {
   it("tour_help: чужой, архивный или не названный тур — отказ, записи нет", async () => {
     const base = { employeeId: EMP, dates: [MON], kind: "tour_help" as const };
     expect(await digest(setCourierDays({ ...base, tourId: FOREIGN_TOUR }))).toBe("tour_not_found");
-    expect(await digest(setCourierDays({ ...base, tourId: ARCHIVED_TOUR }))).toBe("errTourInArchive:6499");
+    // Причина — словами формы курьера («выбери другой»), а не экрана туров («не заводи новый»).
+    expect(await digest(setCourierDays({ ...base, tourId: ARCHIVED_TOUR }))).toBe("cdTourArchived:6499");
     expect(await digest(setCourierDays({ ...base, tourId: null }))).toBe("error");
     expect(writes).toEqual([]);
   });
@@ -424,6 +433,125 @@ describe("setCourierDays", () => {
     expect(lastRpc()).toMatchObject({ p_kind: "note", p_tour: null, p_place_org: null, p_label: "", p_note: "опоздает" });
   });
 
+  describe("только заметка не снимает назначение (решение 44)", () => {
+    const full = () =>
+      state.courier_day_entries
+        .map(({ plan_date, kind, tour_id, place_org_id, label, note }) => ({ plan_date, kind, tour_id, place_org_id, label, note }))
+        .sort((a, b) => String(a.plan_date).localeCompare(String(b.plan_date)));
+
+    it("ср «депо Köln», заметка «позвонить» на вт и ср: среда остаётся «депо Köln» с заметкой, вторник — только заметка", async () => {
+      state.courier_day_entries = [entry(WED, { kind: "other_place", place_org_id: null, label: "депо Köln" })];
+      await setCourierDays({ employeeId: EMP, dates: [TUE, WED], kind: "note", note: "позвонить" });
+      expect(full()).toEqual([
+        { plan_date: TUE, kind: "note", tour_id: null, place_org_id: null, label: "", note: "позвонить" },
+        { plan_date: WED, kind: "other_place", tour_id: null, place_org_id: null, label: "депо Köln", note: "позвонить" },
+      ]);
+      // По вызову базы на каждый вид записи, дни не пересекаются.
+      expect(rpcCalls.map((c) => [c.p_kind, c.p_dates])).toEqual([["other_place", [WED]], ["note", [TUE]]]);
+      expect(revalidated).toEqual(["/tourenplanung"]);
+    });
+
+    it("каждое назначение переписывается как стояло: вид, тур, место и подпись — из строки базы", async () => {
+      state.courier_day_entries = [
+        entry(MON, { kind: "tour_help", tour_id: TOUR, place_org_id: null, label: "6405" }),
+        entry(TUE, { kind: "own_depot", place_org_id: ORG, label: "Köln" }),
+        entry(WED, { kind: "other_place", place_org_id: DEPOT, label: "Düsseldorf alt" }),
+        entry(THU, { kind: "frei", place_org_id: null, label: "" }),
+        entry(FRI, { kind: "own_depot", place_org_id: ORG, label: "Köln" }),
+      ];
+      await setCourierDays({ employeeId: EMP, dates: [MON, TUE, WED, THU, FRI], kind: "note", note: "ключ у вахтёра" });
+      expect(full()).toEqual([
+        { plan_date: MON, kind: "tour_help", tour_id: TOUR, place_org_id: null, label: "6405", note: "ключ у вахтёра" },
+        { plan_date: TUE, kind: "own_depot", tour_id: null, place_org_id: ORG, label: "Köln", note: "ключ у вахтёра" },
+        // Подпись — снимок того дня, а не нынешнее имя локации («Düsseldorf»): база приняла бы только её.
+        { plan_date: WED, kind: "other_place", tour_id: null, place_org_id: DEPOT, label: "Düsseldorf alt", note: "ключ у вахтёра" },
+        { plan_date: THU, kind: "frei", tour_id: null, place_org_id: null, label: "", note: "ключ у вахтёра" },
+        { plan_date: FRI, kind: "own_depot", tour_id: null, place_org_id: ORG, label: "Köln", note: "ключ у вахтёра" },
+      ]);
+      // Одинаковые назначения — одним вызовом: «своё депо» на вт и пт.
+      expect(rpcCalls.map((c) => [c.p_kind, c.p_dates])).toEqual([
+        ["tour_help", [MON]], ["own_depot", [TUE, FRI]], ["other_place", [WED]], ["frei", [THU]],
+      ]);
+    });
+
+    it("запись на туре, который убрали в архив: заметка правится, запись остаётся на том же туре", async () => {
+      state.courier_day_entries = [entry(MON, { kind: "tour_help", tour_id: ARCHIVED_TOUR, place_org_id: null, label: "6499", note: "старое" })];
+      await setCourierDays({ employeeId: EMP, dates: [MON], kind: "note", note: "новое" });
+      expect(full()).toEqual([{ plan_date: MON, kind: "tour_help", tour_id: ARCHIVED_TOUR, place_org_id: null, label: "6499", note: "новое" }]);
+    });
+
+    it("записи, приехавшие с переведённым сотрудником, уходят в базу как стояли — без сверки с нынешней локацией", async () => {
+      // Прошлая неделя, до перевода: тур прежней локации, «своё депо» прежней локации, «другое
+      // место», которым была нынешняя, и тур, который с тех пор удалили (ссылка обнулена).
+      const [d1, d2, d3, d4] = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08"];
+      state.courier_day_entries = [
+        entry(d1, { kind: "tour_help", tour_id: FOREIGN_TOUR, place_org_id: null, label: "0001" }),
+        entry(d2, { kind: "own_depot", place_org_id: DEPOT, label: "Düsseldorf" }),
+        entry(d3, { kind: "other_place", place_org_id: ORG, label: "Köln" }),
+        entry(d4, { kind: "tour_help", tour_id: null, place_org_id: null, label: "6400" }),
+      ];
+      await setCourierDays({ employeeId: EMP, dates: [d1, d2, d3, d4], kind: "note", note: "сверено" });
+      expect(full()).toEqual([
+        { plan_date: d1, kind: "tour_help", tour_id: FOREIGN_TOUR, place_org_id: null, label: "0001", note: "сверено" },
+        { plan_date: d2, kind: "own_depot", tour_id: null, place_org_id: DEPOT, label: "Düsseldorf", note: "сверено" },
+        { plan_date: d3, kind: "other_place", tour_id: null, place_org_id: ORG, label: "Köln", note: "сверено" },
+        { plan_date: d4, kind: "tour_help", tour_id: null, place_org_id: null, label: "6400", note: "сверено" },
+      ]);
+    });
+
+    it("пустая заметка: у назначения стирается заметка, само оно остаётся; день без назначения очищается", async () => {
+      state.courier_day_entries = [
+        entry(MON, { note: "ключи у Марка" }),
+        entry(TUE, { kind: "note", place_org_id: null, label: "", note: "позвонить" }),
+        entry(WED),
+      ];
+      await setCourierDays({ employeeId: EMP, dates: [MON, TUE, WED], kind: "note", note: "" });
+      expect(live()).toEqual([
+        { plan_date: MON, kind: "own_depot", label: "Köln", note: "" },
+        { plan_date: WED, kind: "own_depot", label: "Köln", note: "" },
+      ]);
+      // Среда уже без заметки — её строку не переписываем.
+      expect(rpcCalls.map((c) => [c.p_kind, c.p_dates])).toEqual([["own_depot", [MON]], [null, [TUE]]]);
+    });
+
+    it("та же заметка у назначения — базу не зовём вовсе", async () => {
+      state.courier_day_entries = [entry(MON, { note: "ключи у Марка" })];
+      await setCourierDays({ employeeId: EMP, dates: [MON], kind: "note", note: "ключи у Марка" });
+      expect(rpcCalls).toEqual([]);
+    });
+
+    it("назначение в день, когда человек в фирме уже не работает, заметка не трогает", async () => {
+      state.employees[0].employed_until = MON;
+      state.courier_day_entries = [entry(TUE)];
+      await setCourierDays({ employeeId: EMP, dates: [MON, TUE], kind: "note", note: "позвонить" });
+      expect(live()).toEqual([
+        { plan_date: MON, kind: "note", label: "", note: "позвонить" },
+        { plan_date: TUE, kind: "own_depot", label: "Köln", note: "" },
+      ]);
+    });
+
+    it("сохранение с видом по-прежнему заменяет то, что стояло", async () => {
+      state.courier_day_entries = [entry(WED, { kind: "other_place", place_org_id: null, label: "депо Köln", note: "старое" })];
+      await setCourierDays({ employeeId: EMP, dates: [TUE, WED], kind: "frei", note: "" });
+      expect(live()).toEqual([
+        { plan_date: TUE, kind: "frei", label: "", note: "" },
+        { plan_date: WED, kind: "frei", label: "", note: "" },
+      ]);
+    });
+
+    it("вторая группа не записалась — отказ виден, экран перечитывается: первая уже в базе", async () => {
+      state.courier_day_entries = [entry(WED)];
+      let calls = 0;
+      const realRpcError = () => (++calls === 2 ? { code: "XX000", message: "boom" } : null);
+      // Первый вызов (назначение среды) проходит, второй (заметка вторника) падает.
+      rpcErrorFor = realRpcError;
+      expect(await digest(setCourierDays({ employeeId: EMP, dates: [TUE, WED], kind: "note", note: "позвонить" }))).toBe("errSaveFailed");
+      rpcErrorFor = null;
+      expect(live()).toEqual([{ plan_date: WED, kind: "own_depot", label: "Köln", note: "позвонить" }]);
+      expect(revalidated).toEqual(["/tourenplanung"]);
+    });
+  });
+
   it("дни: не ISO, несуществующая дата, пусто или больше семи — отказ; повторы схлопываются", async () => {
     const run = (dates: unknown) => digest(setCourierDays({ employeeId: EMP, dates: dates as string[], kind: "frei" }));
     expect(await run([])).toBe("error");
@@ -490,26 +618,64 @@ describe("setCourierLeave", () => {
     expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
   });
 
-  it("назначение этих дней снимается и возвращается в restore; чужие дни и чужие курьеры не тронуты", async () => {
+  it("отпуск назначений не снимает: пн–пт «депо Köln» с заметками остаются живыми и без изменений (решение владельца 11.10)", async () => {
+    // Неделя вперёд от «сегодня»: пн–пт 19–23.10.
+    const week = [MON, TUE, WED, THU, FRI];
+    state.courier_day_entries = [
+      ...week.map((d) => entry(d, { kind: "other_place", place_org_id: null, label: "депо Köln", note: `заметка ${d}` })),
+      entry(MON, { employee_id: OTHER_EMP }),
+    ];
+    const before = structuredClone(state.courier_day_entries);
+    const res = await setCourierLeave({ employeeId: EMP, dates: week, leaveType: "vacation" });
+    expect(state.leaves).toHaveLength(1);
+    expect(state.leaves[0]).toMatchObject({ starts_on: MON, ends_on: FRI });
+    // Ни одна запись не тронута — база не звалась вовсе, возвращать нечего.
+    expect(state.courier_day_entries).toEqual(before);
+    expect(rpcCalls).toEqual([]);
+    expect(res.restore).toEqual([]);
+
+    // Отпуск удалили в «Отпусках» (плашки уже нет): записи как стояли — день снова «депо Köln».
+    state.leaves = [];
+    expect(state.courier_day_entries).toEqual(before);
+  });
+
+  it("заметка при отпуске: у назначения меняется только заметка, в день без назначения ложится «только заметка»; restore — что было", async () => {
     state.courier_day_entries = [
       entry(MON, { note: "ключи у Марка" }),
+      entry(TUE, { kind: "note", place_org_id: null, label: "", note: "позвонить" }),
       entry(THU),
       entry(MON, { employee_id: OTHER_EMP }),
     ];
-    const res = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation" });
+    const res = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE, WED], leaveType: "vacation", note: "отпросился" });
+    expect(live().filter((e) => e.plan_date !== THU)).toEqual([
+      { plan_date: MON, kind: "own_depot", label: "Köln", note: "" }, // чужой курьер — не тронут
+      { plan_date: MON, kind: "own_depot", label: "Köln", note: "отпросился" },
+      { plan_date: TUE, kind: "note", label: "", note: "отпросился" },
+      { plan_date: WED, kind: "note", label: "", note: "отпросился" },
+    ]);
+    // Четверг вне отпуска — как был.
+    expect(live().find((e) => e.plan_date === THU)).toEqual({ plan_date: THU, kind: "own_depot", label: "Köln", note: "" });
     expect(res.restore).toEqual([
       { date: MON, kind: "own_depot", tourId: null, placeOrgId: ORG, label: "Köln", note: "ключи у Марка" },
+      { date: TUE, kind: "note", tourId: null, placeOrgId: null, label: "", note: "позвонить" },
     ]);
-    expect(lastRpc()).toMatchObject({ p_kind: null, p_dates: [MON, TUE] });
-    expect(state.courier_day_entries.map((e) => `${e.employee_id === EMP ? "emp" : "other"}:${e.plan_date}`).sort()).toEqual([
-      `emp:${THU}`,
-      `other:${MON}`,
-    ]);
+  });
+
+  it("без заметки: прежняя запись «только заметка» дня отпуска снимается и возвращается в restore, назначения не тронуты", async () => {
+    state.courier_day_entries = [
+      entry(MON, { note: "ключи у Марка" }),
+      entry(TUE, { kind: "note", place_org_id: null, label: "", note: "позвонить" }),
+    ];
+    const res = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation" });
+    expect(live()).toEqual([{ plan_date: MON, kind: "own_depot", label: "Köln", note: "ключи у Марка" }]);
+    expect(rpcCalls.map((c) => [c.p_kind, c.p_dates])).toEqual([[null, [TUE]]]);
+    expect(res.restore).toEqual([{ date: TUE, kind: "note", tourId: null, placeOrgId: null, label: "", note: "позвонить" }]);
   });
 
   it("план не записался после создания отпуска — отпуск убирается, человек видит причину", async () => {
     rpcError = { code: "XX000", message: "boom" };
-    expect(await digest(setCourierLeave({ employeeId: EMP, dates: [MON, THU], leaveType: "vacation" }))).toBe("errSaveFailed");
+    // С заметкой: без неё и без прежних заметок отпуск план не пишет вовсе.
+    expect(await digest(setCourierLeave({ employeeId: EMP, dates: [MON, THU], leaveType: "vacation", note: "отпросился" }))).toBe("errSaveFailed");
     expect(state.leaves).toEqual([]);
     expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
     expect(recordAuditEvent.mock.calls.map((c) => c[0].action)).toEqual(["created", "created", "deleted", "deleted"]);
@@ -519,7 +685,7 @@ describe("setCourierLeave", () => {
     rpcError = { code: "XX000", message: "boom" };
     denyDelete = true;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await digest(setCourierLeave({ employeeId: EMP, dates: [MON, THU], leaveType: "vacation" }));
+    const res = await digest(setCourierLeave({ employeeId: EMP, dates: [MON, THU], leaveType: "vacation", note: "отпросился" }));
     const logged = spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
     spy.mockRestore();
     expect(res).toBe("errSaveFailed");
@@ -553,6 +719,8 @@ describe("undoCourierLeave", () => {
     const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation", note: "отпросился" });
     expect(done.restore).toHaveLength(2);
     expect(state.leaves).toHaveLength(1);
+    // Назначения отпуск не снял — сменилась только заметка; её отмена и вернёт.
+    expect(live().map((e) => [e.kind, e.note])).toEqual([["own_depot", "отпросился"], ["other_place", "отпросился"]]);
 
     revalidated.length = 0;
     await undoCourierLeave({ employeeId: EMP, leaveIds: done.leaveIds, restore: done.restore });
@@ -560,6 +728,43 @@ describe("undoCourierLeave", () => {
     expect(live()).toEqual(before);
     expect(recordAuditEvent.mock.calls.at(-1)?.[0]).toMatchObject({ action: "deleted", payload: { source: "courier_plan" } });
     expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);
+  });
+
+  it("отмена никогда не снимает назначение, оставленное отпуском: ни пустым restore, ни подменённым", async () => {
+    state.courier_day_entries = [entry(MON, { note: "ключи у Марка" }), entry(TUE)];
+    const done = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE, WED], leaveType: "vacation", note: "отпросился" });
+    expect(live().map((e) => [e.plan_date, e.kind, e.note])).toEqual([
+      [MON, "own_depot", "отпросился"], [TUE, "own_depot", "отпросился"], [WED, "note", "отпросился"],
+    ]);
+    // Запрос «верни» без единой записи (плашка потеряла данные, запрос собран руками):
+    // назначения стоят, уходит только заметка-одиночка среды, записанная с отпуском.
+    await undoCourierLeave({ employeeId: EMP, leaveIds: done.leaveIds, restore: [] });
+    expect(state.leaves).toEqual([]);
+    expect(live().map((e) => [e.plan_date, e.kind, e.note])).toEqual([[MON, "own_depot", "отпросился"], [TUE, "own_depot", "отпросился"]]);
+  });
+
+  it("в дне с назначением из запроса берётся одна заметка: вид, тур и место — те, что стоят в базе", async () => {
+    state.courier_day_entries = [entry(MON, { kind: "tour_help", tour_id: FOREIGN_TOUR, place_org_id: null, label: "0001", note: "старая" })];
+    const done = await setCourierLeave({ employeeId: EMP, dates: [MON], leaveType: "vacation", note: "отпросился" });
+    await undoCourierLeave({
+      employeeId: EMP,
+      leaveIds: done.leaveIds,
+      // Подменённый вид и место: взять из запроса можно только заметку.
+      restore: [{ date: MON, kind: "other_place", tourId: null, placeOrgId: FOREIGN_ORG, label: "подделка", note: "старая" }],
+    });
+    // Тур прежней локации сотрудника (не этой фирмы-локации) — запись уходит в базу как стояла.
+    expect(lastRpc()).toMatchObject({ p_kind: "tour_help", p_tour: FOREIGN_TOUR, p_place_org: null, p_label: "0001", p_note: "старая" });
+    expect(live()).toEqual([{ plan_date: MON, kind: "tour_help", label: "0001", note: "старая" }]);
+  });
+
+  it("отмена на следующий день (вкладка осталась открытой): заметка назначения прошедшего дня возвращается как стояла", async () => {
+    // Запись приехала с переведённым сотрудником: «своё депо» прежней локации.
+    state.courier_day_entries = [entry(TODAY, { kind: "own_depot", place_org_id: DEPOT, label: "Düsseldorf", note: "до 14" })];
+    const done = await setCourierLeave({ employeeId: EMP, dates: [TODAY], leaveType: "unpaid", note: "отпросился" });
+    vi.setSystemTime(new Date("2026-10-15T07:00:00Z"));
+    await undoCourierLeave({ employeeId: EMP, leaveIds: done.leaveIds, restore: done.restore });
+    expect(state.leaves).toEqual([]);
+    expect(lastRpc()).toMatchObject({ p_dates: [TODAY], p_kind: "own_depot", p_place_org: DEPOT, p_label: "Düsseldorf", p_note: "до 14" });
   });
 
   it("заметка, записанная вместе с отпуском, уходит вместе с ним", async () => {
@@ -626,7 +831,7 @@ describe("undoCourierLeave", () => {
     spy.mockRestore();
     // Не «успех»: запись журнала потеряна, и человек должен об этом узнать.
     expect(res).toBe("errLeaveUndoNotLogged");
-    // Но и не полусделанное: отпуска нет, назначение на месте, заметка отпуска убрана.
+    // Но и не полусделанное: отпуска нет, назначение на месте, его заметка — прежняя.
     expect(state.leaves).toEqual([]);
     expect(live()).toEqual(before);
     expect(revalidated.sort()).toEqual(["/scheduling", "/tourenplanung"]);

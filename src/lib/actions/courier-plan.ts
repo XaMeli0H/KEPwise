@@ -2,7 +2,13 @@
 //
 // Четыре действия: назначить день (помогает на туре, своё депо, другое место,
 // Frei, только заметка), убрать, поставить день отпуска из формы и отменить его
-// с возвратом снятого назначения. Спек 2026-10-11-flex-courier-day-plan, § 4, § 5.2.
+// с возвратом прежних заметок. Спек 2026-10-11-flex-courier-day-plan, § 4, § 5.2.
+//
+// Два правила, которые держат все четыре (решения после /qa 11.10):
+//   • сохранение одной заметки назначения не снимает: в дне, где стоит «депо Köln», меняется
+//     только заметка, само назначение переписывается как стояло (`keepWithNote`);
+//   • отпуск из формы назначения не снимает тоже: правило состояния и так прячет запись под
+//     отсутствием («Был назначен: …»), а удалят отпуск в «Отпусках» — день снова «депо Köln».
 //
 // Гард один — `requirePlanEdit` (право «изменять» модуля scheduling; подписку в
 // «только чтение» и общий вид закрывает он же); сразу за ним — `refuseProvider`:
@@ -36,7 +42,10 @@ import { assertOwned } from "./ownership";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
-/** Снятое назначение дня — то, что «Отменить» у отпуска вернёт на место. */
+/**
+ * Запись дня, как она стояла, — то, что «Отменить» у отпуска вернёт на место: прежняя заметка
+ * назначения (само назначение отпуск не трогает) или прежняя запись «только заметка».
+ */
 export interface CourierRestore {
   date: string;
   kind: CourierDayKind;
@@ -173,7 +182,9 @@ async function resolveEntry(
     if (error) throw new ActionError(explainDbError(error));
     if (!tour) throw new ActionError("tour_not_found");
     const label = cutLabel(String(tour.tour_number ?? ""));
-    if (!tour.is_active && !restoring) throw new ActionError(`errTourInArchive:${label}`);
+    // Тур ушёл в архив, пока форма была открыта. Причина — словами формы курьера («выбери
+    // другой»), а не экрана туров («верни его, а не заводи новый»: человек тур не заводил).
+    if (!tour.is_active && !restoring) throw new ActionError(`cdTourArchived:${label}`);
     if (!label) throw new ActionError("errSaveFailed");
     return { kind, tourId: input.tourId, placeOrgId: null, label, note };
   }
@@ -235,6 +246,71 @@ async function writeDays(
   if (error) throw new ActionError(explainDbError(error));
   // Функция отвечает числом вставленных строк: меньше, чем дней, — запись легла не вся.
   if (entry && data !== dates.length) throw new ActionError("errSaveFailed");
+}
+
+/**
+ * Назначения, которые уже стоят в днях, — с новой заметкой и больше ни с чем новым: вид, тур,
+ * место и подпись берутся из самой строки базы байт в байт, не из запроса и не заново из
+ * справочников. Поэтому здесь нет ни одной проверки ссылок: тур в архиве, тур или место
+ * прежней локации переведённого сотрудника, удалённый тур (ссылка обнулена, подпись осталась)
+ * — всё переписывается как стояло.
+ *
+ * Правка = отмена строки + новая строка (таблица append-only). Триггер вставки (245) узнаёт
+ * такой повтор сам: строка с тем же видом, туром, местом и подписью, что у только что снятой
+ * в этом дне, принимается без сверки ссылок с нынешней локацией. Изменённую подпись или тур
+ * он по-прежнему отклонит — поэтому и нельзя ничего «освежать» по дороге.
+ */
+function keepWithNote(items: { stored: CourierRestore; note: string }[]): { date: string; entry: EntryValues }[] {
+  return items.map(({ stored: e, note }) => ({
+    date: e.date,
+    entry: { kind: e.kind, tourId: e.tourId, placeOrgId: e.placeOrgId, label: e.label, note },
+  }));
+}
+
+/** Одинаковые записи — одним вызовом базы: «депо Köln» на три дня — одна транзакция. */
+async function writeGroups(supabase: Db, orgId: string, employeeId: string, items: { date: string; entry: EntryValues }[]): Promise<void> {
+  const groups = new Map<string, { entry: EntryValues; dates: string[] }>();
+  for (const { date, entry } of items) {
+    const key = JSON.stringify(entry);
+    const group = groups.get(key) ?? { entry, dates: [] };
+    group.dates.push(date);
+    groups.set(key, group);
+  }
+  for (const { entry, dates } of groups.values()) {
+    await writeDays(supabase, orgId, employeeId, dates.sort(), entry);
+  }
+}
+
+/**
+ * Дни из запроса, когда человек в фирме работает. Отсекает сервер, а не только экран —
+ * правило то же, что у доски (`setPlanEntries`). Лишние дни отбрасываем, а не роняем весь
+ * вызов: неделя законно захватывает день ухода. Не осталось ни одного — говорим об этом,
+ * иначе «Сохранить» молча не сделает ничего.
+ */
+async function workingDates(supabase: Db, session: OrgSessionContext, employeeId: string, asked: string[]): Promise<string[]> {
+  const orgId = session.organization.id;
+  const { data: emp, error: empError } = await supabase
+    .from("employees")
+    .select("employed_since, internship_started_on, employed_until, archived_at")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (empError) throw new ActionError(explainDbError(empError));
+  if (!emp) throw new ActionError("employee_not_found");
+  const asBoardEmployee = {
+    id: employeeId,
+    full_name: "",
+    is_driver: false,
+    is_flex: true,
+    employed_since: (emp.employed_since as string | null) ?? null,
+    internship_started_on: (emp.internship_started_on as string | null) ?? null,
+    employed_until: (emp.employed_until as string | null) ?? null,
+    archived_at: (emp.archived_at as string | null) ?? null,
+  };
+  const tz = session.organization.timezone;
+  const dates = asked.filter((d) => !isGone(asBoardEmployee, d, tz) && !notStarted(asBoardEmployee, d));
+  if (!dates.length) throw new ActionError("errNotWorkingThen");
+  return dates;
 }
 
 /** Живые записи курьера на эти дни — в том виде, в каком их вернёт «Отменить». */
@@ -311,6 +387,11 @@ async function deleteCourierLeaves(
 /**
  * Назначить день курьера. Прежнее назначение этих дней заменяется (спек § 4.1);
  * повторное нажатие с теми же данными — не ошибка.
+ *
+ * Исключение — «только заметка» (решение 44): она назначения не заменяет. В дне, где стоит
+ * «помогает на туре», «своё депо», «другое место» или Frei, меняется одна заметка; запись
+ * «только заметка» пишется лишь в дни без назначения. Иначе заметка «позвонить», сохранённая
+ * на вт и ср, молча снимала бы «депо Köln» со среды. Снять назначение — это «Убрать».
  */
 export async function setCourierDays(input: {
   employeeId: string;
@@ -329,41 +410,33 @@ export async function setCourierDays(input: {
   const employeeId = await ownedEmployeeId(supabase, input.employeeId, orgId);
   const entry = await resolveEntry(supabase, session, input, false);
 
-  // «Только заметка» без текста — это «убрать»: строки вида note без заметки не бывает.
-  if (entry.kind === "note" && !entry.note) {
-    await writeDays(supabase, orgId, employeeId, asked, null);
+  if (entry.kind !== "note") {
+    const dates = await workingDates(supabase, session, employeeId, asked);
+    await writeDays(supabase, orgId, employeeId, dates, entry);
     revalidatePath("/tourenplanung");
     return;
   }
 
-  // Дни, когда человек в фирме не работает, отсекает сервер, а не только экран —
-  // правило то же, что у доски (`setPlanEntries`). Лишние дни отбрасываем, а не
-  // роняем весь вызов: неделя законно захватывает день ухода. Не осталось ни
-  // одного — говорим об этом, иначе «Сохранить» молча не сделает ничего.
-  const { data: emp, error: empError } = await supabase
-    .from("employees")
-    .select("employed_since, internship_started_on, employed_until, archived_at")
-    .eq("id", employeeId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (empError) throw new ActionError(explainDbError(empError));
-  if (!emp) throw new ActionError("employee_not_found");
-  const asBoardEmployee = {
-    id: employeeId,
-    full_name: "",
-    is_driver: false,
-    is_flex: true,
-    employed_since: (emp.employed_since as string | null) ?? null,
-    internship_started_on: (emp.internship_started_on as string | null) ?? null,
-    employed_until: (emp.employed_until as string | null) ?? null,
-    archived_at: (emp.archived_at as string | null) ?? null,
-  };
-  const tz = session.organization.timezone;
-  const dates = asked.filter((d) => !isGone(asBoardEmployee, d, tz) && !notStarted(asBoardEmployee, d));
-  if (!dates.length) throw new ActionError("errNotWorkingThen");
-
-  await writeDays(supabase, orgId, employeeId, dates, entry);
-  revalidatePath("/tourenplanung");
+  const stored = await liveEntries(supabase, orgId, employeeId, asked);
+  const placed = stored.filter((e) => e.kind !== "note");
+  const placedDates = new Set(placed.map((e) => e.date));
+  // «Только заметка» без текста: в днях без назначения это «убрать» (строки вида note без
+  // заметки не бывает), в днях с назначением — стереть его заметку, не трогая само назначение.
+  // С текстом — только рабочие в фирме дни, как у любого назначения.
+  const dates = entry.note ? await workingDates(supabase, session, employeeId, asked) : asked;
+  // Назначение с той же заметкой не переписываем: лишняя строка истории ни о чём.
+  const kept = keepWithNote(
+    placed.filter((e) => dates.includes(e.date) && e.note !== entry.note).map((e) => ({ stored: e, note: entry.note })),
+  );
+  const free = dates.filter((d) => !placedDates.has(d));
+  try {
+    await writeGroups(supabase, orgId, employeeId, kept);
+    if (free.length) await writeDays(supabase, orgId, employeeId, free, entry.note ? entry : null);
+  } finally {
+    // Групп может быть несколько, и это не одна транзакция: сорвалась вторая — экран всё равно
+    // должен показать, что первая уже записана.
+    revalidatePath("/tourenplanung");
+  }
 }
 
 /**
@@ -385,7 +458,14 @@ export async function removeCourierDays(input: { employeeId: string; dates: stri
 /**
  * Urlaub или unbezahlt из формы курьера (§ 4.3): настоящая запись «Отпусков» тем
  * же правилом, что там, со статусом `approved`; подряд идущие дни — одна запись.
- * Назначение этих дней снимается и возвращается в ответе — его вернёт «Отменить».
+ *
+ * Назначение этих дней НЕ снимается (решение владельца 11.10). Отпуск, поставленный в самих
+ * «Отпусках», запись дня не трогает: она прячется под отсутствием («Был назначен: …») и
+ * оживает, когда отпуск удалят. Тот же результат обязан давать и путь из формы — иначе
+ * вернуть назначение могла бы только плашка «Отменить», которой после перезагрузки уже нет.
+ * Меняется только заметка, и только если её вписали: в дне с назначением она заменяет его
+ * заметку, в дне без назначения ложится записью «только заметка» (без текста такие дни
+ * очищаются, как раньше). `restore` — что было в изменённых днях до этого: «Отменить» вернёт.
  *
  * Порядок: всё, что может отказать, — до первой записи. Пересечение проверяем
  * по ВСЕМ отрезкам сразу: иначе отпуск на пн–вт уже лежал бы в базе, когда
@@ -413,13 +493,22 @@ export async function setCourierLeave(input: {
   const supabase = await createClient();
   const employeeId = await ownedEmployeeId(supabase, input.employeeId, orgId);
   const runs = consecutiveRuns(dates);
-  const [restore] = await Promise.all([
+  const [stored] = await Promise.all([
     liveEntries(supabase, orgId, employeeId, dates),
     // Один отрезок проверит сам `createLeaveRow` — до своей вставки, второй запрос не нужен.
     ...(runs.length > 1
       ? runs.map((run) => assertNoLeaveOverlap(supabase, orgId, employeeId, run[0], run[run.length - 1]))
       : []),
   ]);
+  const placed = stored.filter((e) => e.kind !== "note");
+  const placedDates = new Set(placed.map((e) => e.date));
+  const notes = stored.filter((e) => e.kind === "note");
+  // Назначения, у которых меняется заметка; без вписанной заметки не трогаем ни одного.
+  const renoted = note ? placed.filter((e) => e.note !== note) : [];
+  const kept = keepWithNote(renoted.map((e) => ({ stored: e, note })));
+  const free = dates.filter((d) => !placedDates.has(d));
+  // Что «Отменить» вернёт: прежние заметки назначений и прежние записи «только заметка».
+  const restore = [...renoted, ...notes].sort((a, b) => a.date.localeCompare(b.date));
 
   const leaveIds: string[] = [];
   try {
@@ -438,14 +527,12 @@ export async function setCourierLeave(input: {
         }),
       );
     }
-    // Заметка при отпуске хранится записью «только заметка»; без неё дни просто снимаются.
-    await writeDays(
-      supabase,
-      orgId,
-      employeeId,
-      dates,
-      note ? { kind: "note", tourId: null, placeOrgId: null, label: "", note } : null,
-    );
+    await writeGroups(supabase, orgId, employeeId, kept);
+    // В днях без назначения заметка при отпуске хранится записью «только заметка»; без неё
+    // прежняя заметка таких дней снимается. Нечего писать и нечего снимать — базу не зовём.
+    if (free.length && (note || notes.length)) {
+      await writeDays(supabase, orgId, employeeId, free, note ? { kind: "note", tourId: null, placeOrgId: null, label: "", note } : null);
+    }
   } catch (e) {
     // Гонка или сбой посреди записи: созданные этим вызовом отпуска убираем,
     // иначе человек видит «не сохранилось», а повтор отвечает «на эти дни уже есть».
@@ -474,8 +561,10 @@ export async function setCourierLeave(input: {
 }
 
 /**
- * «Отменить» в плашке после отпуска из формы: удалить отпуск и вернуть снятое
- * назначение с заметкой. Запросу не верим ни в чём, кроме идентификаторов:
+ * «Отменить» в плашке после отпуска из формы: удалить отпуск и вернуть заметки дней,
+ * как были. Назначение, которое отпуск оставил на месте, отмена не снимает никогда: в
+ * таком дне возвращается только заметка, а вид, тур и место — те, что стоят в базе.
+ * Запросу не верим ни в чём, кроме идентификаторов:
  *   • отпуска перечитываются — своя локация, этот сотрудник, поставлены самим
  *     вызывающим, Urlaub или unbezahlt, в сумме не больше недели (длиннее форма
  *     курьера не ставит, а трёхнедельный отпуск из «Отпусков» или отпуск,
@@ -528,8 +617,18 @@ export async function undoCourierLeave(input: {
   }
   if (!asked.every((r) => leaveDays.includes(r.date as string))) throw new ActionError("error");
 
+  // Что стоит в днях отпуска сейчас — до удаления: от этого зависит, что можно трогать.
+  const current = new Map((await liveEntries(supabase, orgId, employeeId, leaveDays)).map((e) => [e.date, e]));
   const restore: { date: string; entry: EntryValues }[] = [];
+  const renote: { stored: CourierRestore; note: string }[] = [];
   for (const r of asked) {
+    const standing = current.get(r.date as string);
+    if (standing && standing.kind !== "note") {
+      // Назначение на месте: из запроса берётся одна заметка, остальное — строка базы.
+      const note = cleanNote(r.note);
+      if (standing.note !== note) renote.push({ stored: standing, note });
+      continue;
+    }
     const entry = await resolveEntry(
       supabase,
       session,
@@ -540,6 +639,7 @@ export async function undoCourierLeave(input: {
     if (entry.kind === "note" && !entry.note) throw new ActionError("error");
     restore.push({ date: r.date as string, entry });
   }
+  restore.push(...keepWithNote(renote));
 
   const { removed, unlogged } = await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
   // Ноль строк без ошибки — отказ политики: отпуск на месте, план не трогаем.
@@ -549,22 +649,13 @@ export async function undoCourierLeave(input: {
   revalidatePath("/tourenplanung");
   revalidatePath("/scheduling");
 
-  // Дни отпуска без прежнего назначения очищаем: там могла лечь заметка, записанная
-  // вместе с отпуском, — без него она осталась бы в листе сама по себе.
-  const restored = new Set(restore.map((r) => r.date));
-  const cleared = leaveDays.filter((d) => !restored.has(d));
+  // Заметку, записанную вместе с отпуском в день без прежней записи, убираем: без отпуска она
+  // осталась бы в листе сама по себе. Только записи «только заметка» — назначение, оставленное
+  // отпуском на месте, отмена не снимает, упомянут его день в запросе или нет.
+  const asksFor = new Set(asked.map((r) => r.date as string));
+  const cleared = leaveDays.filter((d) => !asksFor.has(d) && current.get(d)?.kind === "note");
   if (cleared.length) await writeDays(supabase, orgId, employeeId, cleared, null);
-  // Одинаковые назначения — одним вызовом: «депо Köln» на три дня — одна транзакция.
-  const groups = new Map<string, { entry: EntryValues; dates: string[] }>();
-  for (const { date, entry } of restore) {
-    const key = JSON.stringify(entry);
-    const group = groups.get(key) ?? { entry, dates: [] };
-    group.dates.push(date);
-    groups.set(key, group);
-  }
-  for (const { entry, dates } of groups.values()) {
-    await writeDays(supabase, orgId, employeeId, dates.sort(), entry);
-  }
+  await writeGroups(supabase, orgId, employeeId, restore);
   // Журнал не принял событие об удалении. Назначение уже возвращено — бросать его
   // посреди было нельзя, — но и «успех» здесь был бы потерей записи без следа для
   // человека: говорим прямо, что отпуск отменён, а в журнале этого нет.

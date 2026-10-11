@@ -19,7 +19,7 @@ import { dayList } from "@/lib/tourenplanung/courier";
 import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { addDays } from "@/lib/tourenplanung/week";
-import { CourierSheet, LeaveNoticeBar, toursHref, useCourierLabels, type CourierTour, type LeaveNotice } from "./courier-sheet";
+import { CourierSheet, LeaveNoticeBar, leavesHref, toursHref, useCourierLabels, type CourierTour, type LeaveNotice } from "./courier-sheet";
 
 export interface CourierDayProps {
   /** Дни курьеров за всю календарную неделю выбранного дня. */
@@ -29,6 +29,8 @@ export interface CourierDayProps {
   weekDates: string[];
   /** Рабочие дни фирмы среди `weekDates`. */
   workdays: string[];
+  /** Дни недели, которых нет в колонках «Туров»: воскресенье, при пятидневке и суббота. */
+  offTourDates: string[];
   today: string;
   /** Дыры по турам в этот день. */
   holes: number;
@@ -59,7 +61,7 @@ const SMALL_BTN = "shrink-0 rounded-full border border-border px-2.5 py-1 text-[
 const NAV = "rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm";
 
 export function CourierDayView({
-  days, date, weekDates, workdays, today, holes, tours, locations, suggestions, vacationLeft, locale,
+  days, date, weekDates, workdays, offTourDates, today, holes, tours, locations, suggestions, vacationLeft, locale,
   canEdit, subscriptionReadOnly, moduleLabel, canOpenEmployees, providerBlocked, hasCouriers,
 }: CourierDayProps) {
   const { t, tf, tError } = useI18n();
@@ -272,7 +274,8 @@ export function CourierDayView({
                         <span className="block truncate font-medium">{r.name}</span>
                         <small className="block text-[11px] text-muted-foreground">{reason}</small>
                       </span>
-                      <Link href="/scheduling" className="shrink-0 text-xs text-accent">{t("scheduling")} ›</Link>
+                      {/* Сразу на этого человека: отпуск убирают в «Отпусках», а запись дня при этом оживает. */}
+                      <Link href={leavesHref(r.employee_id)} className="shrink-0 text-xs text-accent">{t("scheduling")} ›</Link>
                     </div>
                     {/* В отчёт идёт отсутствие; запись дня (или заметка к отпуску) видна и снимается здесь. */}
                     {r.entry && (r.shadowed || note) && (
@@ -297,6 +300,7 @@ export function CourierDayView({
           row={opened}
           week={days.filter((d) => d.employee_id === opened.employee_id)}
           weekDates={weekDates}
+          offTourDates={offTourDates}
           today={today}
           tours={tours}
           locations={locations}

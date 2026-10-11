@@ -93,6 +93,7 @@ function show(sheet: CourierMonth, over: Partial<Omit<Props, "form">> & { form?:
           // Та же вычистка, что на «Дне»: платформенному аккаунту — без заметок и вписанных мест.
           rows: courierDayRows(DAYS_OF.get(sheet) ?? [], ORG, providerBlocked, ru.cdPlaceHidden),
           tours: TOURS,
+          offTourDates: DATES.filter((d) => !WORKDAYS.has(d)),
           locations: [{ id: "loc2", name: "Depot Nord" }],
           suggestions: [],
           vacationLeft: {},
@@ -302,6 +303,8 @@ describe("клетка открывает форму поверх листа", (
     expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
     expect(within(dialog).getByText(new RegExp(ru.tpAbsVacation))).toBeInTheDocument();
     expect(within(dialog).getByText(interpolate(ru.cdWasSet, { what: "Depot Köln" }))).toBeInTheDocument();
+    // Отпуск убирают в «Отпусках» — ссылка ведёт сразу на этого человека.
+    expect(within(dialog).getByRole("link", { name: new RegExp(ru.scheduling) })).toHaveAttribute("href", "/scheduling?emp=anna");
     fireEvent.click(within(dialog).getByRole("button", { name: ru.tpRemove }));
     await waitFor(() => expect(removeCourierDays).toHaveBeenCalledWith({ employeeId: "anna", dates: ["2026-10-06"] }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -389,6 +392,15 @@ describe("клетка открывает форму поверх листа", (
     dialog = tap("Anna", "2026-10-31");
     expect(chips(dialog)).toHaveLength(6);
     expect(chips(dialog).at(-1)).toHaveTextContent("31.10");
+  });
+
+  it("суббота в месячном листе: «Помогает на туре» объясняет, как записать день, — дни вне «Туров» дошли до формы", () => {
+    const tours = [{ ...TOURS[0], driversByDate: { ...TOURS[0].driversByDate, "2026-10-10": [] } }];
+    show(month(monthOf("Anna", { "2026-10-10": { state: { kind: "frei" }, entry: entry("frei") } })), { form: { tours } });
+    const dialog = tap("Anna", "2026-10-10");
+    fireEvent.click(within(dialog).getByRole("radio", { name: ru.cdKindHelp }));
+    expect(within(dialog).getByText(ru.cdTourOffDay)).toBeInTheDocument();
+    expect(within(dialog).queryByText(ru.cdTourNoDriverPick)).toBeNull();
   });
 
   it("правила чипов прежние: день отсутствия и день тура для назначения закрыты", () => {

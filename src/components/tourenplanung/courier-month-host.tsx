@@ -23,6 +23,8 @@ export interface CourierMonthForm {
   /** Дни курьеров за месяц (`courierDayRows`): платформенному аккаунту — уже без заметок и вписанных мест. */
   rows: CourierDayRow[];
   tours: CourierTour[];
+  /** Дни месяца, которых нет в колонках «Туров»: воскресенья, при пятидневке и субботы. */
+  offTourDates: string[];
   /** Остальные локации фирмы, подсказки мест и остаток отпуска — только правящему; иначе пусто. */
   locations: { id: string; name: string }[];
   suggestions: string[];
@@ -87,6 +89,7 @@ export function CourierMonthHost({ month, today, locale, providerBlocked, form, 
           row={row}
           week={form.rows.filter((r) => r.employee_id === row.employee_id)}
           weekDates={weekDates}
+          offTourDates={form.offTourDates}
           today={today}
           tours={form.tours}
           locations={form.locations}
