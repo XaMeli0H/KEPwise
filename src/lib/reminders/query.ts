@@ -53,7 +53,6 @@ export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
   | "service"
   | "complaint"
-  | "fuel"
   | "task"
   | "document"
   | "birthday"
@@ -191,7 +190,6 @@ function addDays(iso: string, days: number): string {
 const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCategory>> = {
   service: "fleet",
   complaint: "claims",
-  fuel: "fuel",
   task: "fleet",
   document: "fleet",
   birthday: "hr",

@@ -35,7 +35,7 @@ export function CardLine({
   consumptionNote?: string | null;
 }) {
   const dim = card.status === "blocked" || card.status === "lost" || card.status === "archived";
-  // Вердикт посчитан слоем данных тем же порогом, что `/fuel` и аудит (решение 32):
+  // Вердикт посчитан слоем данных тем же порогом, что правило нормы в аудите (решение 32):
   // «+5 %» при допуске 15 % — не перерасход, и строку в красное не красим.
   const pct = card.overspendPct;
   const over = card.overspend;

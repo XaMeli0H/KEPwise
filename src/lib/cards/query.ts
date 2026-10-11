@@ -40,14 +40,14 @@ export type CardRow = FuelCard & {
   /** Факт л/100 км за ВЫБРАННЫЙ месяц; null — за этот месяц данных нет. */
   actualConsumption: number | null;
   /**
-   * Норма, с которой сравнивается факт: своя у карты, иначе норма машины (как на `/fuel`).
+   * Норма, с которой сравнивается факт: своя у карты, иначе норма машины (как в аудите топлива).
    * `normSource` — откуда она, экран это подписывает.
    */
   norm: number | null;
   normSource: CardNormSource | null;
   /** Отклонение факта от нормы, % (округлено) — для бейджа. */
   overspendPct: number | null;
-  /** Перерасход тем же порогом, что `/fuel` и аудит (решение 32). */
+  /** Перерасход тем же порогом, что правило нормы в аудите топлива (решение 32). */
   overspend: boolean;
   /**
    * Литры (или кВт·ч) по САМОЙ карте за ВЫБРАННЫЙ месяц — счётчик месячного лимита.
@@ -558,7 +558,7 @@ export async function getCard(
       holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
       health: cardHealth(c.status, c.valid_until, today),
       plateNumber: vehicle?.plate_number ?? null,
-      // Расход машины карточка карты не показывает (он живёт в реестре и на `/fuel`).
+      // Расход машины карточка карты не показывает (он живёт в реестре карт и в аналитике топлива).
       actualConsumption: null,
       norm: cardNorm,
       normSource: cardNorm != null ? "card" : null,

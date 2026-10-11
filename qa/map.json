@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:57:24.616Z",
+  "generatedAt": "2026-10-11T14:42:12.032Z",
   "routes": [
     {
       "route": "/cards",
@@ -7841,7 +7841,7 @@
     },
     {
       "file": "src/lib/fuel-audit/readiness.ts",
-      "tested": true
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/recompute-diff.ts",
@@ -7906,10 +7906,6 @@
     {
       "file": "src/lib/fuel/month-point.ts",
       "tested": true
-    },
-    {
-      "file": "src/lib/fuel/query.ts",
-      "tested": false
     },
     {
       "file": "src/lib/fuel/reset-notice.ts",
@@ -9662,11 +9658,11 @@
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
+      "src/lib/fuel-audit/readiness.ts",
       "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
       "src/lib/fuel-audit/vehicle-drivers-server.ts",
-      "src/lib/fuel/query.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",

@@ -42,7 +42,7 @@ describe("downloadFile — плашка во время сборки (/qa 02.10)
 
   it("причина отказа из x-error-code — наблюдателю «только в сессии поддержки»", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("Forbidden", { status: 403, headers: { "x-error-code": "rptSupportOnly" } })));
-    await downloadFile("/api/fuel/export?format=pdf");
+    await downloadFile("/api/fuel/transactions/export?format=pdf");
     expect(getDownloadState()).toEqual({ kind: "error", key: "rptSupportOnly" });
   });
 });

@@ -84,13 +84,10 @@ describe("M4, M6, M7: реестр и карточка", () => {
   });
   it("карточка карты не грузит журнал топлива фирмы, всех сотрудников и машины", () => {
     const getCard = query.slice(query.indexOf("export async function getCard("), query.indexOf("export type JournalAuthor"));
-    expect(getCard).not.toContain("getFuelOverview(");
     expect(getCard).not.toMatch(/from\("employees"\)/);
   });
   it("реестр не читает все заправки фирмы ради списка месяцев", () => {
     const getCards = query.slice(query.indexOf("export async function getCards("), query.indexOf("/** Заправка самой карты"));
-    expect(getCards).not.toContain("getFuelMonthsByVehicle(");
-    expect(getCards).not.toContain("getFuelMonthForVehicles(");
     expect(getCards).toContain("monthlyFuelByVehicle(");
   });
   it("0 в норме или лимите — «без лимита», а не немое «Ошибка»", () => {

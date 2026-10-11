@@ -60,6 +60,13 @@ function realIds(org) {
 
 const skipped = new Set();
 
+/** Прошлый календарный месяц «ГГГГ-ММ» в поясе сида (Европа/Берлин). */
+function previousMonthKey() {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit" })
+    .format(new Date()).split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
 function expand(route, ids) {
   if (!route.includes("[")) return [route];
   // Сегмент адреса → чем подставлять. Угадывать нельзя: чужой идентификатор
@@ -83,7 +90,10 @@ function expand(route, ids) {
   // Точные правила — ПЕРЕД угадыванием по сегменту: у /fuel/transactions/[id] сегмент
   // «fuel» тоже совпадает, и туда подставлялся id МАШИНЫ. Страница отдавала 404, а обход
   // ругается только на 500 — карточка заправки не отрисовывалась ни в одном прогоне.
-  const exact = [["/fuel/transactions/", ids.fuelTx]];
+  // /fuel/audit/[month] — ключ месяца «ГГГГ-ММ», а не id: с id машины страница месяца
+  // уводила на список, и экран месяца не отрисовывался ни в одном прогоне. Прошлый месяц —
+  // завершённый: у него есть шаги и журнал (текущий показывает только «месяц идёт»).
+  const exact = [["/fuel/transactions/", ids.fuelTx], ["/fuel/audit/", previousMonthKey()]];
   const direct = exact.find(([prefix]) => route.startsWith(prefix));
   const seg = Object.keys(guess).find((k) => route.includes(`/${k}/`));
   const id = direct ? direct[1] : seg ? guess[seg] : null;
@@ -173,7 +183,9 @@ const PASSES = [
     // а страницы модулей по-прежнему уводят — право не расширяет доступ к экранам.
     org: "GLS Pilot", email: "petru@kepwise.local", label: "только отчёты",
     renders: ["/reports", "/reports/vehicle"],
-    redirects: ["/fleet", "/fuel", "/maintenance", "/complaints", "/scheduling"],
+    // «/fuel/audit», а не «/fuel»: сам /fuel перенаправляет на «Аудит» КАЖДОГО, и проверка
+    // на нём проходила бы и при открытом без права экране.
+    redirects: ["/fleet", "/fuel/audit", "/maintenance", "/complaints", "/scheduling"],
     before: (org) => {
       saved.petruReports = psql(`select module_access from organization_members where organization_id = '${org}' and user_id = ${PETRU}`);
       psql(`update organization_members set module_access = '{"reports":"view"}' where organization_id = '${org}' and user_id = ${PETRU}`);
