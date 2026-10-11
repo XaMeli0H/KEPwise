@@ -72,6 +72,58 @@ export interface MapFocus {
   zoom?: number;
 }
 
+/**
+ * Фото водителей, которые уже показывались: путь → ссылка, с которой картинка загрузилась.
+ * Метка едущей машины пересоздаётся при смене курса, а подписанная ссылка того же фото от
+ * запроса к запросу другая — без этой памяти лицо мигало бы на каждом повороте.
+ */
+const loadedPhotos = new globalThis.Map<string, string>();
+
+/**
+ * Номер на метке превращается в фото 40 px с номером-плашкой снизу; стрелка курса остаётся.
+ * Ссылка подписана на час: если она успела протухнуть, метка возвращается к номеру и
+ * пробует свежую ссылку из последних данных.
+ */
+function showPhoto(el: HTMLElement, path: string, url: string, freshUrl: string, label: string) {
+  const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+  text?.remove();
+  el.classList.add("kg-marker-photo");
+  const img = document.createElement("img");
+  img.alt = "";
+  img.draggable = false;
+  const badge = document.createElement("b");
+  badge.textContent = label;
+  img.onerror = () => {
+    img.remove();
+    badge.remove();
+    el.classList.remove("kg-marker-photo");
+    el.prepend(label);
+    if (loadedPhotos.get(path) === url) loadedPhotos.delete(path);
+    if (url !== freshUrl) attachPhoto(el, path, freshUrl, label);
+  };
+  img.src = url;
+  el.prepend(img);
+  el.appendChild(badge);
+}
+
+/**
+ * Фото закреплённого водителя вместо номера (254). Пока картинка не загрузилась и когда
+ * загрузиться не смогла — метка прежняя, с номером: пустого кружка на карте не бывает.
+ */
+function attachPhoto(el: HTMLElement, path: string, freshUrl: string, label: string) {
+  const known = loadedPhotos.get(path);
+  if (known) {
+    showPhoto(el, path, known, freshUrl, label);
+    return;
+  }
+  const probe = new Image();
+  probe.onload = () => {
+    loadedPhotos.set(path, freshUrl);
+    showPhoto(el, path, freshUrl, freshUrl, label);
+  };
+  probe.src = freshUrl;
+}
+
 function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
@@ -82,7 +134,8 @@ function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   if (picked) el.dataset.on = "1";
   el.style.setProperty("--kg", color);
   // Подпись — номер парка, у чужой точки — госномер провайдера.
-  el.textContent = p.fleetNumber ?? p.plate;
+  const label = p.fleetNumber ?? p.plate;
+  el.textContent = label;
   el.setAttribute("aria-label", p.plate);
   // Едущая машина смотрит по курсу; у стоящей курс — с последней поездки,
   // поэтому стрелка только у едущих.
@@ -92,6 +145,7 @@ function markerElement(p: MapPoint, picked: boolean): HTMLElement {
     arrow.style.transform = `rotate(${p.courseDeg}deg)`;
     el.appendChild(arrow);
   }
+  if (!p.unmatched && p.driverPhotoPath && p.driverPhotoUrl) attachPhoto(el, p.driverPhotoPath, p.driverPhotoUrl, label);
   return el;
 }
 

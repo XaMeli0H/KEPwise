@@ -4,13 +4,14 @@
 //  - точки — обычный клиент под RLS (право «KEPgeo»);
 //  - парк с водителями — функция `kepgeo_fleet` (проверяет право сама): право
 //    на карту не открывает vehicles/employees, а employees открывать целиком
-//    нельзя — там Steuer-ID и IBAN;
+//    нельзя — там Steuer-ID и IBAN; из сотрудника берём только имя и фото (254);
 //  - статус подключения — сервисный ключ после гарда, узкий набор полей:
 //    политика подключения — «Телематика: изменять», и держатель одной карты
 //    иначе видел бы «не подключено» при работающей связи (урок 15.09).
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { denyReasonFromMessage, type KepgeoDenyReason } from "./kepgeo";
 import { hasKepgeoKey } from "./kepgeo-key";
 import { buildMapData, type MapData, type MapVehicle, type StoredPosition } from "./map";
@@ -85,10 +86,19 @@ export async function kepgeoKeyOrgs(): Promise<Set<string>> {
   return new Set((data ?? []).filter((r) => hasKepgeoKey(r.value as string)).map((r) => r.organization_id as string));
 }
 
-/** Точки и парк активной организации — под правами человека. */
-export async function readKepgeoMap(orgId: string, now = new Date()): Promise<MapData> {
+/** Строка `kepgeo_fleet`: `driver_id` нужен только серверу — сверить папку фото. */
+type FleetRow = MapVehicle & { driver_id?: string | null };
+
+/**
+ * Точки и парк активной организации — под правами человека.
+ *
+ * Организация нужна целиком (с `parent_id`): фото водителя, переехавшего между
+ * локациями, лежит под папкой старой, и без компании путь молча не пройдёт сверку.
+ */
+export async function readKepgeoMap(org: { id: string; parent_id?: string | null }, now = new Date()): Promise<MapData> {
+  const orgId = org.id;
   const supabase = await createClient();
-  const [{ data: rows }, { data: fleet }] = await Promise.all([
+  const [{ data: rows }, { data: fleetData }] = await Promise.all([
     supabase
       .from("vehicle_positions")
       .select(
@@ -98,11 +108,20 @@ export async function readKepgeoMap(orgId: string, now = new Date()): Promise<Ma
       .order("external_id"),
     supabase.rpc("kepgeo_fleet", { p_org: orgId }),
   ]);
-  return buildMapData((rows ?? []) as StoredPosition[], ((fleet ?? []) as MapVehicle[]).map((v) => ({
+  const fleet = (fleetData ?? []) as FleetRow[];
+  // Фото закреплённых водителей (254). Без фото в парке функция выходит сразу, без запросов;
+  // до миграции в облаке колонок нет — `?? null`, и метки остаются с номером.
+  const photoUrls = await employeePhotoSignedUrls(
+    org,
+    fleet.flatMap((v) => (v.driver_id && v.driver_photo_path ? [{ id: v.driver_id, photo_path: v.driver_photo_path }] : [])),
+  );
+  return buildMapData((rows ?? []) as StoredPosition[], fleet.map((v) => ({
     id: v.id,
     plate_number: v.plate_number,
     fleet_number: v.fleet_number,
     driver_name: v.driver_name,
+    driver_photo_path: v.driver_photo_path ?? null,
+    driver_photo_url: (v.driver_photo_path && photoUrls.get(v.driver_photo_path)) || null,
     is_archived: Boolean(v.is_archived),
   })), now);
 }

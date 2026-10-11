@@ -50,7 +50,7 @@ export default async function KepgeoPage() {
   // Поле зрения (фильтр событий, привязка к зонам) — сервисным ключом после
   // гарда страницы: у компании это машины и её депо, RLS точек пускает только
   // в свою организацию. Одна волна с картой — без лишней ступени.
-  const [status, map, scope] = await Promise.all([readKepgeoStatus(connOrgId, isEditor), readKepgeoMap(orgId), scopePositions(orgId, connOrgId)]);
+  const [status, map, scope] = await Promise.all([readKepgeoStatus(connOrgId, isEditor), readKepgeoMap(session.organization), scopePositions(orgId, connOrgId)]);
   const canRead = canQueryProvider(session);
   const depot = isDepotScope(orgId, connOrgId);
 
