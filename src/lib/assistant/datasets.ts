@@ -152,7 +152,9 @@ export const DATASETS: Dataset[] = [
       "is_external bool (делал сторонний сервис), service_name text, under_warranty bool, work_warranty_until date, " +
       "labor_cost numeric, parts_cost numeric (детали: количество × цена, только не убранные из ремонта), " +
       "parts_without_price int (сколько деталей без известной цены — в parts_cost они нулём, сумма занижена), " +
-      "total_cost numeric (работа + детали)",
+      "total_cost numeric (работа + детали). Расходы на ремонт машины = сумма total_cost по всем ремонтам, " +
+      "кроме cancelled: завершённые и открытые (new, in_progress) вместе — так же считают список ремонтов и " +
+      "досье машины; долю открытых называй отдельно, сумму parts_without_price — тоже",
   },
   {
     name: "ai.stock",

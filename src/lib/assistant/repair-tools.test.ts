@@ -401,16 +401,21 @@ describe("I2: набор инструментов ремонта по ролям
 });
 
 describe("M6: vehicle_costs_summary", () => {
-  it("цена неизвестна — не в сумме, а в unknownPriceParts; считаются завершённые; суммы до центов", async () => {
+  // B4 (фикс-волна 11.10): определение изменено. Было «только завершённые» (repairsCount 1,
+  // unknownPriceParts 1, repairsCost 120.21) — список ремонтов и досье машины считали все
+  // неотменённые, и ассистент называл по той же машине другую сумму.
+  it("расходы на ремонт = все НЕ отменённые (завершённые + открытые); цена неизвестна — не в сумме, а в unknownPriceParts; суммы до центов", async () => {
     tables = {
       repairs: [
         { id: "a", vehicle_id: "veh-1", labor_cost: 100, status: "done" },
         { id: "b", vehicle_id: "veh-1", labor_cost: 50, status: "in_progress" },
+        { id: "n", vehicle_id: "veh-1", labor_cost: 0, status: "new" },
       ],
       repair_parts: [
         { repair_id: "a", quantity: 2, unit_price: 10.105, price_known: true },
         { repair_id: "a", quantity: 1, unit_price: 0, price_known: false },
         { repair_id: "b", quantity: 1, unit_price: 0, price_known: false },
+        { repair_id: "b", quantity: 3, unit_price: 4.5, price_known: true },
         { repair_id: "zzz", quantity: 9, unit_price: 9, price_known: true },
       ],
       fuel_entries: [],
@@ -419,13 +424,59 @@ describe("M6: vehicle_costs_summary", () => {
     const r = await executeReadTool("vehicle_costs_summary", {}, ORG);
     expect(r.ok).toBe(true);
     const row = (r as { json: Record<string, unknown>[] }).json[0];
-    expect(row).toMatchObject({ repairsCount: 1, openRepairs: 1, unknownPriceParts: 1 });
-    expect(row.repairsCost).toBe(120.21);
+    // a: 100 + 2 × 10,105 → 20,21 (копейки по строке запчасти); b: 50 + 13,50; n: 0.
+    expect(row).toMatchObject({ repairsCount: 3, openRepairs: 2, unknownPriceParts: 2 });
+    expect(row.repairsCost).toBe(183.71);
+    // Доля открытых ремонтов — отдельно: их суммы ещё не окончательные.
+    expect(row.openRepairsCost).toBe(63.5);
   });
-  it("описание говорит, что сумма без позиций с неизвестной ценой", () => {
+  it("та же сумма, что считает досье машины (repairSums) на тех же строках", async () => {
+    const { repairSums } = await import("@/lib/reports/vehicle/repair-sums");
+    const repairs = [
+      { id: "a", vehicle_id: "veh-1", labor_cost: 100, status: "done" },
+      { id: "b", vehicle_id: "veh-1", labor_cost: 50, status: "in_progress" },
+      { id: "c", vehicle_id: "veh-1", labor_cost: 999, status: "cancelled" },
+    ];
+    const parts = [
+      { repair_id: "a", quantity: 3, unit_price: 0.335, price_known: true },
+      { repair_id: "b", quantity: 1, unit_price: 7.005, price_known: true },
+      { repair_id: "b", quantity: 1, unit_price: 0, price_known: false },
+      { repair_id: "c", quantity: 1, unit_price: 500, price_known: true },
+    ];
+    // Подставная база фильтров не применяет: отменённый ремонт убирает сам запрос (.neq) — здесь его нет,
+    // а его запчасть остаётся в выборке и должна быть отброшена кодом.
+    tables = {
+      repairs: repairs.filter((r) => r.status !== "cancelled"),
+      repair_parts: parts,
+      fuel_entries: [],
+      vehicle_odometer_entries: [],
+    };
+    const r = await executeReadTool("vehicle_costs_summary", {}, ORG);
+    const row = (r as { json: Record<string, unknown>[] }).json[0];
+    const sums = repairSums(repairs as never, parts as never);
+    expect(row.repairsCost).toBe(Math.round((sums.labor + sums.parts) * 100) / 100);
+    expect(row.unknownPriceParts).toBe(sums.unknownPrice);
+    expect(row.repairsCount).toBe(sums.counted.length);
+  });
+  it("описание называет определение: все неотменённые, открытые отдельно, без позиций с неизвестной ценой", () => {
     const d = TOOLS.find((t) => t.name === "vehicle_costs_summary")!.description;
     expect(d).toContain("unknownPriceParts");
     expect(d).toContain("openRepairs");
+    expect(d).toContain("openRepairsCost");
+    expect(d).toContain("НЕ отменённые");
+    expect(d).not.toContain("ЗАВЕРШЁННЫЕ");
+  });
+  it("подсказка витрины ai.repairs даёт то же определение расходов на ремонт", async () => {
+    const { DATASETS } = await import("./datasets");
+    const cols = DATASETS.find((x) => x.name === "ai.repairs")!.columns;
+    expect(cols).toContain("кроме cancelled");
+    expect(cols).toContain("parts_without_price");
+  });
+  it("в описаниях витрин нет ни двойных кавычек, ни знака $ — модель повторила бы их в запросе", async () => {
+    const { DATASETS } = await import("./datasets");
+    for (const d of DATASETS) {
+      expect(`${d.purpose} ${d.columns}`, d.name).not.toMatch(/["$]/);
+    }
   });
 });
 
@@ -455,6 +506,102 @@ describe("Security: ошибки запроса не несут значений
     });
     expect(JSON.stringify(r)).not.toContain("ЧУЖОЕ");
     expect(JSON.stringify(r)).toContain("22P02");
+  });
+});
+
+describe("B7: итоговый пробег не ниже пробега ремонта — отказ на этапе предложения", () => {
+  const inWork = (odometer: number | null) => [
+    { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02", odometer },
+  ];
+  it("ниже пробега ремонта — invalid_payload с обоими числами, карточки нет", async () => {
+    repairsRows = inWork(84300);
+    const r = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84000 });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(/^invalid_payload: finishedOdometer/);
+    expect(!r.ok && r.error).toContain("84300");
+    expect(!r.ok && r.error).toContain("84000");
+  });
+  it("равный пробегу ремонта и больший — проходят", async () => {
+    repairsRows = inWork(84300);
+    const same = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84300 });
+    expect(same.ok).toBe(true);
+    const more = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84301 });
+    expect(more.ok && (more.proposal.payload as { completion: unknown }).completion).toEqual({ finishedOdometer: 84301 });
+  });
+  it("итоговый пробег не назван или у ремонта пробега нет — проверки нет", async () => {
+    repairsRows = inWork(84300);
+    expect((await build("propose_complete_repair", { vehicle: "KEP-12" })).ok).toBe(true);
+    repairsRows = inWork(null);
+    expect((await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 5 })).ok).toBe(true);
+  });
+  it("ремонт сначала находится: при неоднозначности отвечаем списком, а не пробегом чужого ремонта", async () => {
+    repairsRows = [
+      { id: "r1", description: "Тормоза", status: "in_progress", occurred_on: "2026-10-01", odometer: 90000 },
+      { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02", odometer: 100 },
+    ];
+    const r = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 500 });
+    expect(!r.ok && r.error).toMatch(/^repair_ambiguous/);
+  });
+});
+
+describe("A14: двойные кавычки и знак $ в запросе ассистента", () => {
+  const ctx = { access: { fleet: "view" } as ModuleAccess, adminBypass: true, userId: "u" };
+  it("run_query: отказ до базы, с текстом, по которому модель перепишет запрос", async () => {
+    // Дойди запрос до базы — подставной rpc вернул бы строки, и ответом был бы не отказ.
+    rpcResult = { data: [{ n: 1 }], error: null };
+    const r = await executeReadTool("run_query", { sql: 'select count(*) as "Anzahl" from ai.vehicles' }, ORG, ctx);
+    expect(r).toMatchObject({ ok: true, json: { error: "forbidden_character" } });
+    const message = (r as unknown as { json: { message: string } }).json.message;
+    expect(message).toContain("двойные кавычки");
+    expect(message).toContain("$");
+    expect(message).toContain("snake_case");
+  });
+  it("отказ базы forbidden_keyword — не голое слово, а подсказка; код остаётся в тексте", () => {
+    const m = sqlErrorForModel({ message: "forbidden_keyword", code: "42501" }, "select 1");
+    expect(m).toMatch(/^forbidden_keyword/);
+    expect(m).toContain("двойные кавычки");
+    expect(m).toContain("$");
+  });
+  it("подсказка — постоянный текст: значение из сообщения базы в неё не попадает", () => {
+    // Только точное слово шлюза; всё прочее с этим началом идёт общим текстом (закрыто по умолчанию).
+    const m = sqlErrorForModel({ message: "forbidden_keyword: СЕКРЕТ", code: "42501" }, "select 1");
+    expect(m).not.toContain("СЕКРЕТ");
+    expect(m).not.toContain("forbidden_keyword");
+  });
+  it("остальные отказы шлюза идут дословно, как раньше", () => {
+    for (const g of ["not_select", "multiple_statements", "too_long", "unknown_relation", "not_a_member"]) {
+      expect(sqlErrorForModel({ message: g, code: "42501" })).toBe(g);
+    }
+  });
+  it("промпт называет правило модели", () => {
+    const p = systemPrompt({ locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
+    expect(p).toContain("двойные кавычки");
+    expect(p).toContain("snake_case");
+  });
+});
+
+describe("A15: длинное сообщение класса 42 не разбирается семействами (ReDoS)", () => {
+  it("враждебная строка на тысячи знаков — общий текст и быстро", () => {
+    // Кубический перебор у `(.+) types (.+) and (.+) cannot be matched`: много « types » и « and »,
+    // а хвоста «cannot be matched» нет. Замер без порога: 4 200 знаков — 0,2 с, 8 400 — 1,8 с,
+    // 56 000 — минуты (процесс не отвечает). Размер здесь такой, чтобы тест падал, а не висел.
+    const evil = "x" + " types y and z".repeat(600);
+    const started = performance.now();
+    const m = sqlErrorForModel({ message: evil, code: "42804" }, "select x, y, z from ai.vehicles");
+    const ms = performance.now() - started;
+    expect(m).toBe("Запрос не выполнен (SQLSTATE 42804). Упрости запрос или проверь типы.");
+    expect(ms).toBeLessThan(200);
+  });
+  it("порог — 300 знаков: короткое сообщение семейства по-прежнему идёт дословно", () => {
+    const ok = "UNION types integer and text cannot be matched";
+    expect(sqlErrorForModel({ message: ok, code: "42804" }, "select 1 union select 'a'")).toBe(ok);
+    const long = `function ${"f".repeat(300)}(integer) does not exist`;
+    expect(sqlErrorForModel({ message: long, code: "42883" }, `select ${"f".repeat(300)}(1)`)).toMatch(/^Запрос не выполнен/);
+  });
+  it("сообщение с кавычками порогом не затронуто: длинное имя из запроса остаётся подсказкой", () => {
+    const name = "c".repeat(320);
+    const m = `column "${name}" does not exist`;
+    expect(sqlErrorForModel({ message: m, code: "42703" }, `select ${name} from ai.vehicles`)).toBe(m);
   });
 });
 

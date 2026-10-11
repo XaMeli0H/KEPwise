@@ -28,7 +28,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { MODULE_KEYS, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
-import { checkQuery, redactSqlLiterals } from "./sql-guard";
+import { checkQuery, FORBIDDEN_CHARACTER_HINT, redactSqlLiterals } from "./sql-guard";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
@@ -107,7 +107,7 @@ async function openRepairsOf(vehicleId: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("repairs")
-    .select("id, description, status, occurred_on")
+    .select("id, description, status, occurred_on, odometer")
     .eq("vehicle_id", vehicleId)
     .in("status", ["new", "in_progress"])
     .order("occurred_on", { ascending: false })
@@ -219,6 +219,10 @@ export async function executeReadTool(
           await logQuery(orgId, ctx.userId, sql, null, 0, e.kind);
           if (e.kind === "module_forbidden") {
             return { ok: true, json: { error: "module_forbidden", module: e.module } };
+          }
+          if (e.kind === "forbidden_character") {
+            // Причина и способ переписать — текстом: по одному слову модель запрос не исправит.
+            return { ok: true, json: { error: e.kind, message: FORBIDDEN_CHARACTER_HINT } };
           }
           return { ok: true, json: { error: e.kind, detail: "detail" in e ? e : undefined } };
         }
@@ -565,7 +569,8 @@ export async function executeReadTool(
             .select("id, fleet_number, plate_number, current_odometer, year")
             .eq("organization_id", orgId)
             .eq("is_archived", false),
-          // Отменённые ремонты в затраты не входят; ремонтов и позиций бывает больше 1000.
+          // Расходы на ремонт машины — ОДНО определение на список ремонтов, досье и ассистента:
+          // все НЕ отменённые ремонты (завершённые + открытые). Ремонтов и позиций бывает больше 1000.
           readAll((from, to) =>
             supabase
               .from("repairs")
@@ -599,7 +604,9 @@ export async function executeReadTool(
           ),
         ]);
         // Цена неизвестна (price_known = false) — не ноль, а отсутствие числа: в сумму такие позиции не входят,
-        // их число отдаём отдельно. Считаются только завершённые ремонты; незавершённые — отдельным счётчиком.
+        // их число отдаём отдельно. В сумме все неотменённые ремонты — как в статистике списка
+        // (`getVehicleRepairStats`) и в досье (`repairSums`); доля открытых — отдельным полем, потому что
+        // их суммы ещё меняются. Копейки — по строке запчасти, как на экране и в досье.
         const repairRows = repairs ?? [];
         const stageOf = new Map(repairRows.map((r) => [r.id, r.status as string]));
         const partsByRepair = new Map<string, number>();
@@ -610,22 +617,22 @@ export async function executeReadTool(
             unknownByRepair.set(p.repair_id, (unknownByRepair.get(p.repair_id) ?? 0) + 1);
             continue;
           }
-          partsByRepair.set(
-            p.repair_id,
-            (partsByRepair.get(p.repair_id) ?? 0) + (Number(p.quantity) || 0) * (Number(p.unit_price) || 0),
-          );
+          const line = Math.round((Number(p.quantity) || 0) * (Number(p.unit_price) || 0) * 100) / 100;
+          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + line);
         }
+        const costOf = (list: { id: string; labor_cost: unknown }[]) =>
+          Math.round(
+            list.reduce((sum, r) => sum + (Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0) * 100,
+          ) / 100;
         return {
           ok: true,
           json: (vehicles ?? [])
             .map((v) => {
-              const vr = repairRows.filter((r) => r.vehicle_id === v.id);
-              const done = vr.filter((r) => r.status === "done");
-              const repairsCost =
-                Math.round(
-                  done.reduce((sum, r) => sum + (Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0) * 100,
-                ) / 100;
-              const unknownPriceParts = done.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
+              // Запрос уже без отменённых; фильтр здесь — чтобы определение не зависело от запроса.
+              const vr = repairRows.filter((r) => r.vehicle_id === v.id && r.status !== "cancelled");
+              const open = vr.filter((r) => r.status === "new" || r.status === "in_progress");
+              const repairsCost = costOf(vr);
+              const unknownPriceParts = vr.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
               const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
               const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
               // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
@@ -645,9 +652,10 @@ export async function executeReadTool(
                 year: v.year,
                 odometer: v.current_odometer,
                 kmTracked,
-                repairsCount: done.length,
-                openRepairs: vr.filter((r) => r.status === "new" || r.status === "in_progress").length,
+                repairsCount: vr.length,
+                openRepairs: open.length,
                 repairsCost,
+                openRepairsCost: costOf(open),
                 unknownPriceParts,
                 fuelLiters,
                 costPerKm:
@@ -871,6 +879,17 @@ const GATE_MESSAGES = new Set([
   "ai_org_not_set",
 ]);
 
+/**
+ * Подсказка к отказу базы `forbidden_keyword`: шлюз 249 отвечает этим словом и на запретное слово,
+ * и на любую двойную кавычку или знак $ в тексте запроса. Свою проверку символов (`checkQuery`)
+ * запрос проходит раньше, так что сюда он попадает редко — но голое слово модели ничего не говорит.
+ * Текст постоянный и начинается с кода отказа: в журнале `ai_query_log` его по-прежнему видно.
+ */
+const FORBIDDEN_KEYWORD_HINT =
+  "forbidden_keyword: база отклонила запрос — в тексте запрещённое слово или символ. Только чтение " +
+  "(select / with) по витринам ai.*; не используй двойные кавычки и знак $ — псевдонимы латиницей в " +
+  "snake_case без кавычек, строки в одинарных кавычках.";
+
 /** Ключи прав: модули приложения и спец-ключи `ModuleAccess`. Закрытый список. */
 const GATE_MODULES = new Set<string>([...MODULE_KEYS, "admin", "ai", "ai_usage"]);
 
@@ -937,6 +956,9 @@ const TYPE_WORDS = new Set(
   ).split(" "),
 );
 
+/** Длиннее — семействами не разбираем (см. `class42IsFromQuery`). */
+const MAX_FAMILY_MESSAGE = 300;
+
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
 
 /**
@@ -974,6 +996,10 @@ function class42IsFromQuery(message: string, sql: string): boolean {
     const last = message.lastIndexOf('"');
     return last > first && occursInQuery(haystack, message.slice(first + 1, last).toLowerCase());
   }
+  // Семейства с несколькими `(.+)` на несовпавшей строке перебираются за кубическое время:
+  // 4 200 знаков — 0,2 с, 8 400 — 1,8 с, дальше минуты. Сообщение планировщика о типах и функциях
+  // длиннее пары строк не бывает; длинное — не подсказка, а чужой текст. Отказ → общий текст.
+  if (message.length > MAX_FAMILY_MESSAGE) return false;
   for (const family of UNQUOTED_PLANNING_FAMILIES) {
     const m = family.exec(message);
     if (!m) continue;
@@ -1023,7 +1049,9 @@ export function sqlErrorForModel(error: { message: string; code?: string | null 
   const generic = `Запрос не выполнен${state}. Упрости запрос или проверь типы.`;
   const wrapped = RUNTIME_WRAPPERS.has(error.message);
 
-  // 2. Отказы шлюза — постоянные строки.
+  // 2. Отказы шлюза — постоянные строки. У `forbidden_keyword` к слову добавлена постоянная же
+  //    подсказка; сравнение — точное, сообщение с хвостом идёт дальше общим порядком.
+  if (!wrapped && error.message === "forbidden_keyword") return FORBIDDEN_KEYWORD_HINT;
   if (!wrapped && (forbiddenModule(error.message) !== null || GATE_MESSAGES.has(error.message))) {
     return error.message;
   }
@@ -1462,6 +1490,17 @@ export async function buildProposal(
         return { ok: false, error: `repair_ambiguous: ${hits.map((h) => h.description).join(" | ")}` };
       }
       const hit = hits[0];
+      // Итоговый пробег ниже пробега самого ремонта база отвергает общим `repair_invalid_payload`
+      // (248, repair_set_stage) — уже после того, как человек нажал кнопку на карточке. Говорим
+      // сразу и с числами: модель переспросит пробег, а не покажет карточку, которая не запишется.
+      const repairOdometer = hit.odometer == null ? null : Number(hit.odometer);
+      if (finishedOdometer != null && repairOdometer != null && finishedOdometer < repairOdometer) {
+        return invalidField(
+          "finishedOdometer",
+          `итоговый пробег ${finishedOdometer} км ниже пробега ремонта при заведении (${repairOdometer} км); ` +
+            "он не может быть меньше — уточни пробег у человека",
+        );
+      }
       if (!completing) {
         return {
           ok: true,

@@ -91,8 +91,8 @@ describe("checkQuery: литералы и комментарии не дают �
     expect(relationsOf("select /* delete всё лишнее */ liters from ai.fuel")).toEqual(["ai.fuel"]);
   });
 
-  it("долларовые кавычки тоже прячут слово от проверки", () => {
-    expect(relationsOf("select $$drop table x$$ as t from ai.fuel")).toEqual(["ai.fuel"]);
+  it("долларовые кавычки больше не проходят вовсе: знак $ база отвергает в любом месте текста (249)", () => {
+    expect(errorOf("select $$drop table x$$ as t from ai.fuel")).toEqual({ kind: "forbidden_character", char: "$" });
   });
 
   it("удвоенная кавычка внутри литерала не обрывает разбор", () => {
@@ -324,11 +324,8 @@ describe("checkQuery: длина", () => {
 });
 
 describe("checkQuery: обходные пути", () => {
-  it("кавычки вокруг имени не прячут чужую таблицу", () => {
-    expect(errorOf('select * from "public"."employees"')).toEqual({
-      kind: "unknown_relation",
-      relation: "public.employees",
-    });
+  it("кавычки вокруг имени не прячут чужую таблицу: двойная кавычка — отказ ещё до разбора", () => {
+    expect(errorOf('select * from "public"."employees"')).toEqual({ kind: "forbidden_character", char: '"' });
   });
 
   it("пробелы вокруг точки не превращают запрос в «без таблиц»", () => {
@@ -378,5 +375,51 @@ describe("redactSqlLiterals — журнал не помнит, про кого 
 
   it("экранированная кавычка не рвёт литерал", () => {
     expect(redactSqlLiterals("select 1 where x = 'O''Brien' and y = 2")).toBe("select 1 where x = '…' and y = 2");
+  });
+});
+
+// Шлюз базы (миграция 249) отвергает ЛЮБУЮ двойную кавычку и ЛЮБОЙ знак $ в тексте запроса
+// голым `forbidden_keyword`. Модель привыкла к псевдонимам в кавычках (`as "Kosten gesamt"`) —
+// без своего отказа с понятной причиной она три раза подряд получила бы одно слово и сдалась.
+describe("checkQuery: двойные кавычки и знак $ — отказ до базы, с отдельным видом ошибки", () => {
+  it("псевдоним в двойных кавычках", () => {
+    expect(errorOf('select sum(liters) as "Liter gesamt" from ai.fuel')).toEqual({
+      kind: "forbidden_character",
+      char: '"',
+    });
+  });
+
+  it("имя колонки в двойных кавычках", () => {
+    expect(errorOf('select "liters" from ai.fuel')).toEqual({ kind: "forbidden_character", char: '"' });
+  });
+
+  it("плейсхолдер $1 и долларовые кавычки с меткой", () => {
+    expect(errorOf("select liters from ai.fuel where liters > $1")).toEqual({ kind: "forbidden_character", char: "$" });
+    expect(errorOf("select $q$x$q$ from ai.fuel")).toEqual({ kind: "forbidden_character", char: "$" });
+  });
+
+  it("внутри строки в одинарных кавычках и внутри комментария — тоже отказ: база смотрит на весь текст", () => {
+    expect(errorOf("select liters from ai.fuel where station = 'Shell \"Nord\"'")).toEqual({
+      kind: "forbidden_character",
+      char: '"',
+    });
+    expect(errorOf("select liters from ai.fuel where station like '%$%'")).toEqual({
+      kind: "forbidden_character",
+      char: "$",
+    });
+    expect(errorOf('select liters from ai.fuel -- "хвост"')).toEqual({ kind: "forbidden_character", char: '"' });
+  });
+
+  it("причина по символу важнее закрытого раздела: модель сначала должна переписать запрос", () => {
+    expect(errorOf('select * from "ai"."policies"')).toEqual({ kind: "forbidden_character", char: '"' });
+  });
+
+  it("псевдоним латиницей без кавычек проходит, одинарные кавычки — обычный литерал", () => {
+    expect(relationsOf("select sum(liters) as liter_gesamt from ai.fuel where station = 'Shell'")).toEqual(["ai.fuel"]);
+  });
+
+  it("слишком длинный запрос остаётся too_long, обратный слэш — прежним отказом", () => {
+    expect(errorOf(`select "${"a".repeat(4000)}" from ai.fuel`)).toEqual({ kind: "too_long" });
+    expect(errorOf('select \'a\\\\b\' as "x" from ai.fuel')).toEqual({ kind: "forbidden_keyword", word: "\\" });
   });
 });
