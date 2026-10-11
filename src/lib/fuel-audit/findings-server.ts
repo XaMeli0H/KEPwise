@@ -23,7 +23,7 @@
 //     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
-import { verdictStillHolds } from "./verdict-snapshot";
+import { planVerdictLapses } from "./verdict-snapshot";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { fuelHeadOf } from "./fuel-org-server";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
@@ -394,6 +394,7 @@ export type StoredFinding = { dedupe_key: string; period_from: string | null; re
 export type StoredFindingVerdict = StoredFinding & {
   id: string;
   status: string;
+  status_at: string | null;
   decided_details: Record<string, string | number> | null;
   details: Record<string, string | number | Record<string, string | number>> | null;
 };
@@ -729,9 +730,9 @@ export async function recomputeFindings(
     ),
     readAll<StoredFindingVerdict>((from, to) =>
       scopedWindow
-        ? db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, decided_details, details").eq("organization_id", head)
+        ? db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, status_at, decided_details, details").eq("organization_id", head)
             .gte("period_from", scopedWindow.from).lte("period_from", scopedWindow.to).order("id").range(from, to)
-        : db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, decided_details, details").eq("organization_id", head)
+        : db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, status_at, decided_details, details").eq("organization_id", head)
             .order("id").range(from, to),
     ),
     // Строки настроек может не быть вовсе — она появляется при первом сохранении
@@ -1015,28 +1016,12 @@ export async function recomputeFindings(
   // решения (prev_*) переносим в строку для открытой находки, пока человек не решил заново;
   // у решённой находки details остаются чистыми от rules — след сбрасывается сам.
   const storedByKey = new Map(stored.data.map((r) => [r.dedupe_key, r]));
-  const lapsed: { id: string; details: FindingRow["details"] }[] = [];
+  const plan = planVerdictLapses(rows, storedByKey);
   for (const row of rows) {
-    const prev = storedByKey.get(row.dedupe_key);
-    if (!prev) continue;
-    if (prev.status === "open") {
-      const pd = prev.details?.prev_decided;
-      const ps = prev.details?.prev_status;
-      if (pd && typeof pd === "object" && typeof ps === "string") {
-        row.details = { ...row.details, prev_decided: pd, prev_status: ps };
-      }
-    } else if (!verdictStillHolds(row.rule, prev.decided_details, row.details as Record<string, string | number>)) {
-      // Триггер очистит decided_details при возврате в open — прежний снимок кладём в details.
-      lapsed.push({
-        id: prev.id,
-        details: {
-          ...row.details,
-          ...(prev.decided_details ? { prev_decided: prev.decided_details } : {}),
-          prev_status: prev.status,
-        },
-      });
-    }
+    const c = plan.carry.get(row.dedupe_key);
+    if (c) row.details = { ...row.details, ...c };
   }
+  const lapsed = plan.lapses;
   let written = 0;
   let failedRows = 0;
   for (const part of chunk(rows, WRITE_CHUNK)) {
@@ -1054,16 +1039,18 @@ export async function recomputeFindings(
     }
   }
 
-  // Решение погасло: находка снова «открыта». Примечание (`note`) не трогаем. Условие
-  // status != open — страховка от гонки: человек мог решить заново между чтением и записью.
+  // Решение погасло: находка снова «открыта». Примечание (`note`) не трогаем. UPDATE —
+  // compare-and-set по прочитанным status/status_at: решение, вынесенное человеком между
+  // чтением и записью, не переоткрываем. Ноль строк = «изменилось», не сбой: следующий
+  // пересчёт оценит находку заново; сбоем считается только ошибка.
   const lapseAt = new Date().toISOString();
   for (const l of lapsed) {
     try {
-      const { data, error } = await db.from("fuel_audit_findings")
+      const q = db.from("fuel_audit_findings")
         .update({ status: "open", status_by: null, status_at: lapseAt, details: l.details })
-        .eq("id", l.id).eq("organization_id", head).neq("status", "open").select("id");
+        .eq("id", l.id).eq("organization_id", head).eq("status", l.expectedStatus);
+      const { error } = await (l.expectedStatusAt === null ? q.is("status_at", null) : q.eq("status_at", l.expectedStatusAt)).select("id");
       if (error) throw error;
-      if ((data?.length ?? 0) < 1) failedRows += 1;
     } catch (e) {
       console.error("[fuel-audit] findings verdict lapse", e);
       failedRows += 1;
