@@ -24,7 +24,15 @@
 --       пишут функции security definer из 248.
 --
 -- Принцип (спек §4): ремонт принадлежит машине (organization_id, переезжает с ней —
--- 132/187) и виден всей фирме (company_id; поддерживается триггером).
+-- 132/187) и виден всей фирме (company_id; поддерживается триггером). Организация
+-- ремонта при создании обязана совпадать с организацией машины (тот же триггер).
+--
+-- Правило удаления: ремонт, по которому хоть раз прошло движение склада, физически не
+-- удаляется никогда — 248 его отменяет. Это держат внешние ключи: repair_parts.repair_id
+-- каскадный, а workshop_movements.repair_part_id — restrict.
+--
+-- Движение склада со ссылкой на запчасть пишут только функции 248: клиентская вставка
+-- обязана идти с repair_part_id is null, а триггер сверяет фирму и позицию запчасти.
 --
 -- Что удалено до 249 (пересоздаёт она): вью ai.repairs — читает severity, is_service,
 -- старый status и repair_parts.cost.
@@ -195,6 +203,11 @@ create index workshop_movements_repair_part_idx
 -- security definer: мастер из депо строку головной в organizations под своей ролью не
 -- прочтёт. Триггер стоит и на company_id: записать туда своё значение нельзя никому —
 -- оно будет заменено вычисленным.
+--
+-- Ремонт привязан к машине: при вставке и при смене vehicle_id организация ремонта
+-- обязана быть организацией машины. Смена одной organization_id не сверяется намеренно:
+-- move_vehicle_to_location (187) сначала переносит машину, потом её ремонты, а передача в
+-- связанную фирму (237) оставляет ремонты у прежней — оба пути должны проходить.
 create or replace function public.repair_company_sync()
 returns trigger
 language plpgsql
@@ -202,6 +215,19 @@ security definer
 set search_path = public
 as $$
 begin
+  -- Вложенные if, а не одно условие: у repair_parts колонки vehicle_id нет, и
+  -- plpgsql разбирает выражение целиком до того, как проверит имя таблицы.
+  if tg_table_name = 'repairs' then
+    if tg_op = 'INSERT' or new.vehicle_id is distinct from old.vehicle_id then
+      if not exists (
+        select 1 from public.vehicles v
+         where v.id = new.vehicle_id and v.organization_id = new.organization_id
+      ) then
+        raise exception 'repair_vehicle_org_mismatch' using errcode = '23514',
+          detail = 'repairs.organization_id: ремонт заводится в организации своей машины';
+      end if;
+    end if;
+  end if;
   select coalesce(o.parent_id, o.id) into new.company_id
     from public.organizations o
    where o.id = new.organization_id;
@@ -210,13 +236,13 @@ end;
 $$;
 
 comment on function public.repair_company_sync() is
-  'Ремонт и его запчасти (247): company_id = головная организации строки. Срабатывает при вставке и при переезде машины между локациями.';
+  'Ремонт и его запчасти (247): company_id = головная организации строки (вставка и переезд машины между локациями); у ремонта при вставке и смене машины organization_id обязана совпадать с организацией машины.';
 
 revoke all on function public.repair_company_sync() from public, anon, authenticated;
 
 drop trigger if exists repairs_company_sync on public.repairs;
 create trigger repairs_company_sync
-before insert or update of organization_id, company_id on public.repairs
+before insert or update of organization_id, company_id, vehicle_id on public.repairs
 for each row execute function public.repair_company_sync();
 
 drop trigger if exists repair_parts_company_sync on public.repair_parts;
@@ -229,6 +255,49 @@ drop trigger if exists zzz_org_change_guard on public.repair_parts;
 create trigger zzz_org_change_guard before update on public.repair_parts
   for each row when (old.organization_id is distinct from new.organization_id)
   execute function public.guard_org_change();
+
+-- ── 5а. Движение склада ↔ запчасть ремонта ───────────────────────────────────
+-- Ссылка на запчасть сдвигает остаток «от имени ремонта», поэтому она обязана быть
+-- честной: запчасть — со склада, той же фирмы и той же позиции, что и движение.
+-- Несуществующую запчасть отклоняет внешний ключ (сообщение у него понятнее).
+create or replace function public.workshop_movement_part_integrity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_part record;
+begin
+  if new.repair_part_id is null then
+    return new;
+  end if;
+  select p.company_id, p.item_id, p.source into v_part
+    from public.repair_parts p
+   where p.id = new.repair_part_id;
+  if not found then
+    return new;
+  end if;
+  if v_part.company_id is distinct from new.company_id then
+    raise exception 'workshop_part_other_company' using errcode = '42501';
+  end if;
+  if v_part.source <> 'stock' or v_part.item_id is distinct from new.item_id then
+    raise exception 'workshop_part_item_mismatch' using errcode = '23514',
+      detail = 'workshop_movements.repair_part_id: запчасть должна быть со склада и той же позиции, что и движение';
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.workshop_movement_part_integrity() is
+  'Страж движения склада (247): repair_part_id указывает на запчасть со склада той же фирмы и той же позиции.';
+
+revoke all on function public.workshop_movement_part_integrity() from public, anon, authenticated;
+
+drop trigger if exists workshop_movement_part_integrity on public.workshop_movements;
+create trigger workshop_movement_part_integrity
+before insert or update of company_id, item_id, repair_part_id on public.workshop_movements
+for each row execute function public.workshop_movement_part_integrity();
 
 -- ── 6. Журнал этапов (append-only) ───────────────────────────────────────────
 create table public.repair_stage_events (
@@ -311,6 +380,19 @@ drop policy if exists "repair service resets select" on public.repair_service_re
 create policy "repair service resets select"
   on public.repair_service_resets for select to authenticated
   using (company_id in (select public.module_company_ids('maintenance')));
+
+-- Движения склада (политика 246): клиент пишет только приход и расход без записи о
+-- работе. Движение по запчасти ремонта — только из функций 248 (они идут от владельца
+-- функции, мимо политики): иначе мастер списал бы или «вернул» запчасть чужого ремонта
+-- одним запросом к PostgREST, в обход этапов.
+drop policy if exists "maintenance can insert workshop movements" on public.workshop_movements;
+create policy "maintenance can insert workshop movements"
+  on public.workshop_movements for insert to authenticated
+  with check (
+    company_id in (select public.edit_company_ids('maintenance'))
+    and recorded_by = public.verified_uid()
+    and repair_part_id is null
+  );
 
 -- ── 9. Права ─────────────────────────────────────────────────────────────────
 -- Клиенту — только select (образец 232/236). Отказ записи — «permission denied», а не

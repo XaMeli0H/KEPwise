@@ -18,13 +18,16 @@
 --   N — Nora Niemand: участник головной без «Мастерской» и без «Автопарка»;
 --   X — Xaver Fremd: «Мастерская: изменять» в WS Fremd;
 --   V — Vera Viewer: «Мастерская: только просмотр» в Nord.
---   Машина WS-SM 247 стоит в Nord; пункт регламента «Ölwechsel» — на головной.
+--   Машина WS-SM 247 стоит в Nord, WS-FR 1 — в чужой фирме; пункт регламента
+--   «Ölwechsel» — на головной.
 --
 -- Секции 246: stock_is_company_wide, stock_head_only, movement_author_enforced,
 -- free_out_needs_reason, no_rights_sees_nothing, journals_append_only,
 -- company_immutable, other_company, view_only_cannot_write (ревью 246).
 -- Секции 247: repairs_client_write_closed, repair_company_follows_vehicle,
--- resets_unique_live, repair_parts_shape, repair_journal, odometer_source_repair, schema_247.
+-- resets_unique_live, repair_parts_shape, movement_part_other_company,
+-- movement_part_item_mismatch, repair_journal, odometer_source_repair,
+-- client_cannot_link_movement_to_part, schema_247.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -101,6 +104,10 @@ select smoke.put('M',  'a2460000-0000-4000-8000-000000000001'),
        smoke.put('P1',  'a2470000-0000-4000-8000-000000000005'),
        smoke.put('RS1', 'a2470000-0000-4000-8000-000000000006'),
        smoke.put('MV2', 'a2470000-0000-4000-8000-000000000007'),
+       smoke.put('VX',  'a2470000-0000-4000-8000-000000000008'),
+       smoke.put('PX',  'a2470000-0000-4000-8000-000000000009'),
+       smoke.put('P2',  'a2470000-0000-4000-8000-00000000000a'),
+       smoke.put('I2',  'a2470000-0000-4000-8000-00000000000b'),
        smoke.put('H',  'b2460000-0000-4000-8000-000000000001'),
        smoke.put('HN', 'b2460000-0000-4000-8000-000000000002'),
        smoke.put('HS', 'b2460000-0000-4000-8000-000000000003'),
@@ -137,7 +144,8 @@ begin
     (smoke.id('HN'), smoke.id('V'), false, '{"maintenance":"view"}');
 
   insert into public.vehicles (id, organization_id, fleet_number, plate_number)
-  values (smoke.id('VEH'), smoke.id('HN'), 'WS-247', 'WS-SM 247');
+  values (smoke.id('VEH'), smoke.id('HN'), 'WS-247', 'WS-SM 247'),
+         (smoke.id('VX'),  smoke.id('FR'), 'WS-FR1', 'WS-FR 1');
   insert into public.service_plan_items (id, company_id, make, model, make_key, model_key, title, title_key, interval_km)
   values (smoke.id('SP1'), smoke.id('H'), 'MERCEDES-BENZ', 'Sprinter', 'mercedes-benz', 'sprinter', 'Ölwechsel', 'olwechsel', 30000);
 end $$;
@@ -360,8 +368,9 @@ begin
 end $$;
 
 -- ═══ 247. repair_company_follows_vehicle (postgres — так пишут функции 248) ═══
--- Ремонт принадлежит машине (organization_id), а company_id — головная её фирмы:
--- его ставит триггер, подменить нельзя, переезд между депо фирму не меняет.
+-- Ремонт принадлежит машине: его организация при создании — организация машины
+-- (иначе отказ), а company_id — головная её фирмы: его ставит триггер, подменить
+-- нельзя, переезд между депо фирму не меняет.
 do $$
 declare v_company uuid;
 begin
@@ -374,9 +383,19 @@ begin
     (select status = 'new' and kind = 'repair' and cause = 'breakdown' and cancel_reason = ''
        from public.repairs where id = smoke.id('R1')));
 
+  -- Ремонт заводится только в организации своей машины.
+  perform smoke.expect('repair_company_follows_vehicle: ремонт машины из Nord в чужой фирме', 'repair_vehicle_org_mismatch',
+    $q$insert into public.repairs (organization_id, vehicle_id, occurred_on, description, recorded_by)
+       values (smoke.id('FR'), smoke.id('VEH'), current_date, 'x', smoke.id('X'))$q$);
+  perform smoke.expect('repair_company_follows_vehicle: ремонт машины из Nord в соседнем депо Süd', 'repair_vehicle_org_mismatch',
+    $q$insert into public.repairs (organization_id, vehicle_id, occurred_on, description, recorded_by)
+       values (smoke.id('HS'), smoke.id('VEH'), current_date, 'x', smoke.id('M'))$q$);
+  perform smoke.expect('repair_company_follows_vehicle: ремонт не переложить на машину другой организации', 'repair_vehicle_org_mismatch',
+    $q$update public.repairs set vehicle_id = smoke.id('VX') where id = smoke.id('R1')$q$);
+
   -- Чужой company_id во вставке и в правке заменяется вычисленным.
   insert into public.repairs (id, organization_id, company_id, vehicle_id, occurred_on, description, recorded_by)
-  values (smoke.id('RX'), smoke.id('FR'), smoke.id('H'), smoke.id('VEH'), current_date, 'WS Fremd Reparatur', smoke.id('X'));
+  values (smoke.id('RX'), smoke.id('FR'), smoke.id('H'), smoke.id('VX'), current_date, 'WS Fremd Reparatur', smoke.id('X'));
   perform smoke.ok('repair_company_follows_vehicle: подложенный company_id заменён фирмой организации',
     (select company_id from public.repairs where id = smoke.id('RX')) = smoke.id('FR'));
   update public.repairs set company_id = smoke.id('FR') where id = smoke.id('R1');
@@ -389,7 +408,8 @@ begin
   perform smoke.ok('repair_company_follows_vehicle: запчасть получает company_id головной',
     (select company_id from public.repair_parts where id = smoke.id('P1')) = smoke.id('H'));
 
-  -- Переезд машины в Süd (132/187 двигают organization_id ремонта и запчастей).
+  -- Переезд машины в Süd (132/187 двигают organization_id ремонта и запчастей; машина
+  -- к этому моменту уже перенесена, одна смена организации ремонта не сверяется).
   update public.repairs set organization_id = smoke.id('HS') where id = smoke.id('R1');
   update public.repair_parts set organization_id = smoke.id('HS') where id = smoke.id('P1');
   perform smoke.ok('repair_company_follows_vehicle: после переезда в Süd фирма прежняя',
@@ -461,14 +481,41 @@ begin
     $q$delete from public.workshop_items where id = smoke.id('I1')$q$);
 end $$;
 
+-- ═══ 247. movement_part_other_company / movement_part_item_mismatch ═════════
+-- Ссылка движения на запчасть честная и для служебной роли: та же фирма, запчасть со
+-- склада, та же позиция.
+do $$
+begin
+  insert into public.repair_parts (id, organization_id, repair_id, source, item_id, name, quantity, created_by)
+  values (smoke.id('PX'), smoke.id('FR'), smoke.id('RX'), 'stock', smoke.id('IX'), 'WS Fremd Filter', 1, smoke.id('X'));
+  insert into public.repair_parts (id, organization_id, repair_id, source, name, quantity, created_by)
+  values (smoke.id('P2'), smoke.id('HN'), smoke.id('R1'), 'one_off', 'WS Smoke Dichtung', 1, smoke.id('M'));
+  insert into public.workshop_items (id, company_id, name) values (smoke.id('I2'), smoke.id('H'), 'WS Smoke Ölfilter');
+
+  perform smoke.expect('movement_part_other_company: движение WS Smoke по запчасти WS Fremd', 'workshop_part_other_company',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I1'), 'out', 1, current_date, smoke.id('M'), smoke.id('PX'))$q$);
+  perform smoke.expect('movement_part_item_mismatch: движение по другой позиции, чем у запчасти', 'workshop_part_item_mismatch',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I2'), 'out', 1, current_date, smoke.id('M'), smoke.id('P1'))$q$);
+  perform smoke.expect('movement_part_item_mismatch: движение по разовой покупке', 'workshop_part_item_mismatch',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I1'), 'out', 1, current_date, smoke.id('M'), smoke.id('P2'))$q$);
+  perform smoke.expect('movement_part_other_company: готовое движение не переложить на чужую запчасть', 'workshop_part_other_company',
+    $q$update public.workshop_movements set repair_part_id = smoke.id('PX') where id = smoke.id('MV2')$q$);
+  perform smoke.ok('movement_part_item_mismatch: возврат по своей запчасти и своей позиции проходит',
+    smoke.affected($q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I1'), 'in', 1, current_date, smoke.id('M'), smoke.id('P1'))$q$) = 1);
+end $$;
+
 -- ═══ 247. repair_journal ════════════════════════════════════════════════════
 -- Журнал этапов: строка «deleted» переживает ремонт (repair_id обнуляется, машина остаётся).
 do $$
 begin
   insert into public.repair_stage_events (company_id, vehicle_id, repair_id, from_stage, to_stage, actor_id)
   values (smoke.id('H'), smoke.id('VEH'), smoke.id('R1'), null, 'new', smoke.id('F')),
-         (smoke.id('FR'), smoke.id('VEH'), smoke.id('RX'), null, 'new', smoke.id('X')),
-         (smoke.id('FR'), smoke.id('VEH'), smoke.id('RX'), 'new', 'deleted', smoke.id('X'));
+         (smoke.id('FR'), smoke.id('VX'), smoke.id('RX'), null, 'new', smoke.id('X')),
+         (smoke.id('FR'), smoke.id('VX'), smoke.id('RX'), 'new', 'deleted', smoke.id('X'));
   perform smoke.expect('repair_journal: неизвестный этап',
     'new row for relation "repair_stage_events" violates check constraint "repair_stage_events_to_stage_check"',
     $q$insert into public.repair_stage_events (company_id, vehicle_id, repair_id, to_stage, actor_id)
@@ -476,7 +523,7 @@ begin
   delete from public.repairs where id = smoke.id('RX');
   perform smoke.ok('repair_journal: после удаления ремонта строки журнала остались без repair_id',
     (select count(*) from public.repair_stage_events
-      where company_id = smoke.id('FR') and vehicle_id = smoke.id('VEH') and repair_id is null) = 2);
+      where company_id = smoke.id('FR') and vehicle_id = smoke.id('VX') and repair_id is null) = 2);
 end $$;
 
 -- ═══ 247. odometer_source_repair ════════════════════════════════════════════
@@ -527,17 +574,34 @@ begin
        values (smoke.id('H'), smoke.id('R1'), smoke.id('SP1'), smoke.id('VEH'), '{}')$q$);
   perform smoke.expect('repairs_client_write_closed: M не откатывает сброс пункта', 'permission denied for table repair_service_resets',
     $q$update public.repair_service_resets set reverted_at = now()$q$);
+  perform smoke.expect('repairs_client_write_closed: M не удаляет строки журнала этапов', 'permission denied for table repair_stage_events',
+    $q$delete from public.repair_stage_events where repair_id = smoke.id('R1')$q$);
+  perform smoke.expect('repairs_client_write_closed: M не удаляет сброс пункта', 'permission denied for table repair_service_resets',
+    $q$delete from public.repair_service_resets where repair_id = smoke.id('R1')$q$);
+
+  -- client_cannot_link_movement_to_part: движение по запчасти ремонта — только из функций 248.
+  perform smoke.expect('client_cannot_link_movement_to_part: M не списывает со ссылкой на запчасть своей фирмы',
+    'new row violates row-level security policy for table "workshop_movements"',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I1'), 'out', 1, current_date, smoke.id('M'), smoke.id('P1'))$q$);
+  perform smoke.expect('client_cannot_link_movement_to_part: M не «возвращает» на склад по запчасти',
+    'new row violates row-level security policy for table "workshop_movements"',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, repair_part_id)
+       values (smoke.id('H'), smoke.id('I1'), 'in', 1, current_date, smoke.id('M'), smoke.id('P1'))$q$);
+  perform smoke.ok('client_cannot_link_movement_to_part: расход без запчасти, с причиной — по-прежнему проходит',
+    smoke.affected($q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, reason)
+       values (smoke.id('H'), smoke.id('I1'), 'out', 1, current_date, smoke.id('M'), 'Verloren')$q$) = 1);
 
   -- Чтение: мастер из Süd видит ремонт машины из Nord (право в любой организации фирмы).
   perform smoke.ok('repairs_client_write_closed: M (право только в Süd) читает ремонт машины из Nord, запчасти, журнал и сбросы',
     (select count(*) from public.repairs where id = smoke.id('R1')) = 1
-    and (select count(*) from public.repair_parts where repair_id = smoke.id('R1')) = 2
+    and (select count(*) from public.repair_parts where repair_id = smoke.id('R1')) = 3
     and (select count(*) from public.repair_stage_events where repair_id = smoke.id('R1')) = 1
     and (select count(*) from public.repair_service_resets where repair_id = smoke.id('R1')) = 2);
   perform smoke.as_user('V');
   perform smoke.ok('repairs_client_write_closed: V (только просмотр) читает то же',
     (select count(*) from public.repairs) = 1
-    and (select count(*) from public.repair_parts) = 2
+    and (select count(*) from public.repair_parts) = 3
     and (select count(*) from public.repair_stage_events) = 1
     and (select count(*) from public.repair_service_resets) = 2);
   foreach t in array array['X', 'N', 'F'] loop
@@ -594,9 +658,11 @@ begin
       where tgname = 'zzz_org_change_guard' and tgrelid in ('public.repairs'::regclass, 'public.repair_parts'::regclass)) = 2
     and (select count(*) from pg_trigger
           where tgname in ('repairs_company_sync', 'repair_parts_company_sync')) = 2);
-  perform smoke.ok('schema_247: repair_company_sync не исполняется клиентом',
+  perform smoke.ok('schema_247: repair_company_sync и workshop_movement_part_integrity не исполняются клиентом',
     not has_function_privilege('authenticated', 'public.repair_company_sync()', 'execute')
-    and not has_function_privilege('anon', 'public.repair_company_sync()', 'execute'));
+    and not has_function_privilege('anon', 'public.repair_company_sync()', 'execute')
+    and not has_function_privilege('authenticated', 'public.workshop_movement_part_integrity()', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_movement_part_integrity()', 'execute'));
 end $$;
 
 rollback;
