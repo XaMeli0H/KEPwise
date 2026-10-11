@@ -29,7 +29,18 @@
 --     definer и читает employees / tours / organizations мимо RLS, поэтому
 --     первым делом спрашивает право «изменять», а все дальнейшие отказы звучат
 --     одинаково — по тексту ошибки нельзя узнать, в какой фирме сотрудник или
---     тур и одна ли компания у двух локаций.
+--     тур и одна ли компания у двух локаций;
+--   • аккаунт платформы (провайдер) план курьеров ЧИТАЕТ, но никогда не пишет:
+--     ни вставка, ни отмена, ни замена. План ведёт сама фирма, а заметки дня
+--     от провайдера скрыты на каждом экране и в каждом файле (в заметке может
+--     оказаться здоровье, а больничные ему закрыты) — любая его запись
+--     затёрла бы или сняла заметку, которой он не видит. Гард в действиях это
+--     уже держит; здесь то же в базе, иначе PostgREST и set_courier_days
+--     остались бы открыты: в сессии поддержки current_user_can_edit_module для
+--     него истинна. Форма отказа — как у больничных (116): not
+--     is_platform_admin() перед условием политики. Переезд сотрудника
+--     (move_employee_to_location) под запрет не попадает: это действие админа
+--     компании, строки он меняет от имени владельца функции.
 -- Модуль доступа: 'scheduling'.
 --
 -- Проверка после применения (облако):
@@ -176,7 +187,10 @@ create trigger courier_day_entries_only_remove
 -- срабатывает РАНЬШЕ политики insert. Поэтому:
 --   • первым делом — право «изменять» scheduling в организации строки: без него
 --     до чтения чужих таблиц дело не доходит (сервисный ключ — сид, кроны —
---     сессии не имеет и проходит, как раньше);
+--     сессии не имеет и проходит, как раньше). Аккаунт платформы получает тот
+--     же отказ тем же текстом: план он не пишет (см. шапку). is_platform_admin
+--     узнаёт вызывающего по JWT (verified_uid, 197), а не по current_user,
+--     поэтому внутри definer-функции отвечает про человека, а не про владельца;
 --   • все дальнейшие отказы — один текст и один код: даже человек с правом не
 --     отличит «сотрудник не этой локации» от «тур чужой» и «локация другой
 --     компании»;
@@ -196,7 +210,8 @@ declare
   v_place_company uuid;
 begin
   if auth.uid() is not null
-     and not public.current_user_can_edit_module(new.organization_id, 'scheduling') then
+     and (public.is_platform_admin()
+          or not public.current_user_can_edit_module(new.organization_id, 'scheduling')) then
     raise exception 'courier_day_entries: no right' using errcode = '42501';
   end if;
 
@@ -283,16 +298,27 @@ create policy "scheduling can read courier_day_entries"
       or organization_id in (select public.module_org_ids('scheduling')))
   );
 
+-- Запись — право «изменять» scheduling, и не аккаунт платформы (см. шапку):
+-- та же форма, что у политик больничных в 116.
 drop policy if exists "scheduling can insert courier_day_entries" on public.courier_day_entries;
 create policy "scheduling can insert courier_day_entries"
   on public.courier_day_entries for insert to authenticated
-  with check (public.current_user_can_edit_module(organization_id, 'scheduling'));
+  with check (
+    (not (select public.is_platform_admin()))
+    and public.current_user_can_edit_module(organization_id, 'scheduling')
+  );
 
 drop policy if exists "scheduling can remove courier_day_entries" on public.courier_day_entries;
 create policy "scheduling can remove courier_day_entries"
   on public.courier_day_entries for update to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'scheduling'))
-  with check (public.current_user_can_edit_module(organization_id, 'scheduling'));
+  using (
+    (not (select public.is_platform_admin()))
+    and public.current_user_can_edit_module(organization_id, 'scheduling')
+  )
+  with check (
+    (not (select public.is_platform_admin()))
+    and public.current_user_can_edit_module(organization_id, 'scheduling')
+  );
 
 -- delete-политики нет намеренно: история. Право тоже отзываем (образец
 -- 106/107, запись как в 217): иначе будущая политика for all откроет
@@ -307,8 +333,8 @@ grant select, insert, update on public.courier_day_entries to authenticated;
 -- проверяют политики таблицы, триггеры ставят автора и сверяют ссылки.
 -- Право спрашиваем явно и до всего остального: без него снятие (p_kind is
 -- null) возвращало бы 0 — политика update молча даёт ноль строк, и «не дали»
--- было бы не отличить от «снимать нечего». Сервисный ключ сессии не имеет и
--- проходит.
+-- было бы не отличить от «снимать нечего». Аккаунт платформы — тот же отказ:
+-- план он не пишет (см. шапку). Сервисный ключ сессии не имеет и проходит.
 -- Блокировка на курьера — чтобы два диспетчера, сохранившие один день разом,
 -- не получили 23505 от уникального индекса: второй ждёт первого и заменяет его
 -- строку («Сохранить заменяет прежнее назначение», спек § 4.1). Тот же ключ
@@ -344,7 +370,8 @@ begin
   end if;
 
   if auth.uid() is not null
-     and not public.current_user_can_edit_module(p_org, 'scheduling') then
+     and (public.is_platform_admin()
+          or not public.current_user_can_edit_module(p_org, 'scheduling')) then
     raise exception 'no_right' using errcode = '42501';
   end if;
 
