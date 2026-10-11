@@ -36,6 +36,16 @@ describe("константы", () => {
 });
 
 describe("canGoBackFrom", () => {
+  // Спек 2026-10-11, § 4.1: /fuel и /cards только перенаправляют на «Аудит», корень раздела —
+  // вкладки. Пока /fuel/audit не был корнем, «назад» поднимался на /fuel и возвращал туда же.
+  it("вкладки «Топлива» — корни: «назад» не ведёт на перенаправление", () => {
+    for (const tab of ["/fuel/audit", "/fuel/transactions", "/fuel/analytics", "/cards/registry"]) {
+      expect(canGoBackFrom(tab, true)).toBe(false);
+      expect(upwardPath(tab)).toBeNull();
+    }
+    expect(upwardPath("/fuel/audit/2026-09")).toBe("/fuel/audit");
+    expect(upwardPath("/cards/registry/c1")).toBe("/cards/registry");
+  });
   it("корневой раздел — без «назад», вложенная страница — с ним", () => {
     expect(canGoBackFrom("/employees", true)).toBe(false);
     expect(canGoBackFrom("/employees/abc", true)).toBe(true);

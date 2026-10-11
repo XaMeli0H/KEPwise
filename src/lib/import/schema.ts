@@ -21,7 +21,6 @@ export const IMPORT_SECTIONS = [
   "vehicles",
   "employees",
   "cards",
-  "fuel",
   "leaves",
   "damages",
   "inventory",
@@ -29,7 +28,7 @@ export const IMPORT_SECTIONS = [
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
 /** Разделы, которые человек может назначить файлу («что в файле»); карты идут только шаблоном. */
-export const IMPORT_HINTS = ["vehicles", "employees", "fuel", "leaves", "damages"] as const;
+export const IMPORT_HINTS = ["vehicles", "employees", "leaves", "damages"] as const;
 export type ImportHint = (typeof IMPORT_HINTS)[number];
 
 /**
@@ -174,13 +173,6 @@ export type FuelCardCandidate = Dup & {
   note?: string;
 };
 
-export type FuelCandidate = Dup & {
-  vehicle_ref?: string; // plate or fleet number used to match an existing vehicle
-  period_month?: string; // normalized to YYYY-MM (из дат отдельных заправок)
-  odometer?: number;
-  liters?: number;
-};
-
 export type LeaveCandidate = Dup & {
   employee_ref?: string; // имя/код сотрудника
   starts_on?: string; // YYYY-MM-DD
@@ -246,7 +238,6 @@ export type AnalyzeResult = {
   vehicles: VehicleCandidate[];
   employees: EmployeeCandidate[];
   cards: FuelCardCandidate[];
-  fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
   inventory: InventoryCandidate[];
@@ -292,7 +283,6 @@ export type ImportPayload = {
   vehicles: VehicleCandidate[];
   employees: EmployeeCandidate[];
   cards: FuelCardCandidate[];
-  fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
   inventory: InventoryCandidate[];

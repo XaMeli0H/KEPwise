@@ -15,9 +15,6 @@ import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import { isOverdue, isResolved } from "@/lib/complaints/calc";
-import { getFuelOverview } from "@/lib/fuel/query";
-import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
-import { fuelUnitKeys } from "@/lib/fuel/units";
 import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
@@ -599,9 +596,6 @@ export const getReminders = cache(
         .range(from, to),
     ),
   );
-  // Окно 13 месяцев: колокольчик считается на каждой странице, вся история
-  // ему не нужна (последний месяц и предыдущий для тренда).
-  const fuelP = early(getFuelOverview(orgId, { sinceIso: fuelWindowStart(today, FUEL_OVERVIEW_MONTHS) }));
   const tasksP = early(getOpenVehicleTasks(orgId));
   const vDocsP = early(
     readAll((from, to) =>
@@ -1180,26 +1174,8 @@ export const getReminders = cache(
     });
   }
 
-  // 4. Fuel over-consumption (latest month flagged).
-  // Окно 13 месяцев — см. fuelP в первой волне.
-  const fuel = await fuelP;
-  for (const f of fuel) {
-    if (f.latest?.anomaly) {
-      out.push({
-        key: `fuel-${f.vehicleId}`,
-        category: "fuel",
-        title: vehicleTitle(f.plateNumber, f.make, f.model),
-        detail: "",
-        detailNumber: f.latest.lPer100 ?? undefined,
-        detailDigits: 1,
-        // Единица («л/100 км», «кВт·ч/100 км») зависит от топлива — ключ, а не текст.
-        detailUnitKey: f.latest.lPer100 != null ? fuelUnitKeys(f.fuelType).per100 : undefined,
-        href: `/fuel/${f.vehicleId}`,
-        severity: "yellow",
-        actionRequired: false,
-      });
-    }
-  }
+  // 4. Перерасход по месячным записям топлива убран вместе со старым учётом по машинам
+  // (спек 2026-10-11, решение 8); про топливо теперь одна строка — блок 21 ниже.
 
   // 5. Открытые задачи на авто (просроченные — красные).
   const tasks = await tasksP;

@@ -19,7 +19,6 @@ const ALLOWED = new Set([
   // Окна «за последние N месяцев» для выборок, не сроки: сдвиг начала окна на
   // день-два ничего не решает. Долг.
   "src/lib/assistant/execute.ts",
-  "src/lib/platform/weekly-report.ts",
 ]);
 
 const RAW = /\.set(?:UTC)?Month\(/;

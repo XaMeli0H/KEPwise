@@ -153,7 +153,6 @@ function emptyResult(): AnalyzeResult {
     vehicles: [],
     employees: [],
     cards: [],
-    fuel: [],
     leaves: [],
     damages: [],
     inventory: [],

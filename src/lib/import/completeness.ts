@@ -58,9 +58,5 @@ export function markMissing(result: AnalyzeResult): AnalyzeResult {
         ["nationality", unreadableCountry(r.nationality) ? "" : "ok"],
       ]),
     })),
-    fuel: result.fuel.map((r) => ({
-      ...r,
-      missing: missingOf([["odometer", r.odometer]]),
-    })),
   };
 }

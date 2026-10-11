@@ -8,9 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
-import { computeRows, monthEndPoints, EMPTY_MONTH_END, type OdometerPointRow } from "@/lib/fuel/query";
 import { DEFAULT_TIMEZONE } from "@/lib/i18n/datetime";
-import { complaintsBreakdown, fuelTrend } from "@/lib/assistant/aggregates";
+import { complaintsBreakdown } from "@/lib/assistant/aggregates";
 import { prevMonth, type VehicleDay, type VehicleDayEvent } from "@/lib/billing/vehicle-days";
 import { billingOverview, showPrevious, type MonthBillState, type MonthView } from "@/lib/billing/month-bill";
 import type { Subscription } from "@/types/database";
@@ -35,7 +34,6 @@ export interface OrgWeekSummary {
   locations: { name: string; vehicles: number }[];
   complaintsWeek: number;
   complaintTop: { key: string; count: number; sharePct: number }[];
-  fuelRisers: { vehicle: string; lastDelta: number; streak: number }[];
   leavesNow: number;
   newRepairs: number;
   /** Счёт по факту автопарка (01.10): прошлый месяц — итог, текущий — пока. */
@@ -126,13 +124,6 @@ export function buildReportInput(orgs: OrgWeekSummary[]): string {
             : `Подписка: ${current.month} пока — ${billText(current)}.`,
         );
       }
-      if (o.fuelRisers.length) {
-        lines.push(
-          `Расход растёт: ${o.fuelRisers
-            .map((f) => `${f.vehicle} +${f.lastDelta}% (${f.streak} мес. подряд)`)
-            .join(", ")}`,
-        );
-      }
       return lines.join("\n");
     })
     .join("\n\n");
@@ -164,27 +155,16 @@ async function collectOrgWeek(
   end: string,
   month: string,
 ): Promise<OrgWeekSummary> {
-  // Топливо помесячное: 5 месяцев назад — первый месяц уходит под baseline
-  // (км считаются от предыдущего одометра), остаются 3 дельты для серий роста.
-  const fuelSince = new Date(`${start}T00:00:00Z`);
-  fuelSince.setUTCDate(1);
-  fuelSince.setUTCMonth(fuelSince.getUTCMonth() - 5);
-  // Точки журнала — на месяц раньше: километры первого месяца считаются от последней
-  // точки месяца перед ним.
-  const pointsSince = new Date(fuelSince);
-  pointsSince.setUTCMonth(pointsSince.getUTCMonth() - 1);
   const [
     { data: vehicles },
     { data: complaints },
     { data: tours },
     { data: leaves },
     { data: repairs },
-    { data: fuel },
-    points,
   ] = await Promise.all([
     admin
       .from("vehicles")
-      .select("id, fleet_number, status, fuel_type, avg_fuel_consumption, avg_kwh_consumption, organization_id")
+      .select("id, status, organization_id")
       .in("organization_id", org.orgIds)
       .eq("is_archived", false),
     admin
@@ -209,27 +189,6 @@ async function collectOrgWeek(
       .in("organization_id", org.orgIds)
       .gte("occurred_on", start)
       .lte("occurred_on", end),
-    admin
-      .from("fuel_entries")
-      .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
-      .in("organization_id", org.orgIds)
-      .gte("period_month", fuelSince.toISOString().slice(0, 10))
-      .order("period_month", { ascending: true }),
-    // Километры месяца — из журнала одометра, как и на самом экране «Учёт по машинам»
-    // (решение 32). Окно на месяц шире топливного: первому месяцу нужна база.
-    // Аннулированные точки не читаем вовсе; таблица растущая — только страницами.
-    readAll<OdometerPointRow>((from, to) =>
-      admin
-        .from("vehicle_odometer_entries")
-        .select("vehicle_id, odometer, recorded_at")
-        .in("organization_id", org.orgIds)
-        .is("voided_at", null)
-        .gte("recorded_at", pointsSince.toISOString())
-        .order("vehicle_id")
-        .order("recorded_at")
-        .order("id")
-        .range(from, to),
-    ),
   ]);
 
   const tourOfDriver = new Map(
@@ -244,51 +203,6 @@ async function collectOrgWeek(
     if (key !== "—" && !key.toLowerCase().startsWith("tour")) key = `Tour ${key}`;
     return { key, month: "w" }; // динамика внутри недели не нужна
   });
-
-  // Неполный журнал занизил бы километры и раздул расход — молчать нельзя.
-  if (points.error) console.error("[weekly-report] odometer points:", points.error.message);
-  // Пояс: платформенный отчёт идёт по немецким фирмам, и месяц журнала режется по
-  // Берлину — тот же календарь, что у самих экранов.
-  const monthEnd = monthEndPoints(points.data, DEFAULT_TIMEZONE);
-
-  const byVehicle = new Map<string, NonNullable<typeof fuel>>();
-  for (const e of fuel ?? []) {
-    const list = byVehicle.get(e.vehicle_id) ?? [];
-    list.push(e);
-    byVehicle.set(e.vehicle_id, list);
-  }
-  const fuelRisers = [...byVehicle.entries()]
-    .map(([vid, list]) => {
-      const v = (vehicles ?? []).find((x) => x.id === vid);
-      const rows = computeRows(
-        {
-          avg_fuel_consumption: v?.avg_fuel_consumption ?? null,
-          avg_kwh_consumption: v?.avg_kwh_consumption ?? null,
-          fuel_type: v?.fuel_type ?? null,
-        },
-        list,
-        monthEnd.get(vid) ?? EMPTY_MONTH_END,
-      );
-      const t = fuelTrend(
-        v?.fleet_number ?? "?",
-        rows
-          .filter((r) => !r.isBaseline)
-          .map((r) => ({
-            periodMonth: r.periodMonth.slice(0, 7),
-            liters: r.liters,
-            km: r.km,
-            lPer100: r.lPer100,
-          })),
-      );
-      const lastDelta = t.months.at(-1)?.deltaPct ?? null;
-      return { vehicle: t.vehicle, lastDelta, streak: t.risingStreak };
-    })
-    .filter(
-      (f): f is { vehicle: string; lastDelta: number; streak: number } =>
-        f.lastDelta != null && f.streak >= 2,
-    )
-    .sort((a, b) => b.streak - a.streak)
-    .slice(0, 5);
 
   // Счёт по факту (01.10). Fail-soft: отчёт из-за подписки не должен падать.
   // «Сегодня» для счёта — день после конца недели: строка замера описывает
@@ -359,7 +273,6 @@ async function collectOrgWeek(
     complaintTop: complaintsBreakdown(complaintRows)
       .slice(0, 3)
       .map(({ key, count, sharePct }) => ({ key, count, sharePct })),
-    fuelRisers,
     leavesNow: (leaves ?? []).length,
     newRepairs: (repairs ?? []).length,
   };

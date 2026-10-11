@@ -55,8 +55,6 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   setFuelFindingStatus: "actSetFuelFindingStatus",
   saveFuelAuditSettings: "actSaveFuelAuditSettings",
   recomputeFuelAudit: "actRecomputeFuelAudit",
-  addFuelEntry: "actAddFuelEntry",
-  deleteFuelEntry: "actDeleteFuelEntry",
   saveRepair: "actSaveRepair",
   completeRepair: "actCompleteRepair",
   addInspection: "actAddInspection",

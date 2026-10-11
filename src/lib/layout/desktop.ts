@@ -20,6 +20,13 @@ export const ROOT_PATHS: ReadonlySet<string> = new Set([
   "/fleet",
   "/fuel",
   "/cards",
+  // «Топливо» — четыре вкладки (спек 2026-10-11, § 4.1): /fuel и /cards теперь только
+  // перенаправляют на «Аудит», а корень раздела — сами вкладки. Без них «назад» с
+  // /fuel/audit поднимался на /fuel и возвращал человека на ту же страницу.
+  "/fuel/audit",
+  "/fuel/transactions",
+  "/fuel/analytics",
+  "/cards/registry",
   "/workshop",
   "/tools",
   "/employees",

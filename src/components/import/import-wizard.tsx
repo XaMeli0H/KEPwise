@@ -58,7 +58,6 @@ const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   vehicles: "importSecVehicles",
   employees: "importSecEmployees",
   cards: "importSecCards",
-  fuel: "importSecFuel",
   leaves: "importSecLeaves",
   damages: "importSecDamages",
   inventory: "invImportSection",
@@ -76,7 +75,6 @@ const SECTION_ICON: Record<ImportSection, AppIconName> = {
   vehicles: "truck",
   employees: "users",
   cards: "card",
-  fuel: "fuel",
   leaves: "calendar",
   damages: "wrench",
   inventory: "package",
@@ -118,15 +116,6 @@ function rowText(
         p(row.valid_until),
         p(row.holder_ref),
         p(row.monthly_limit_liters) && `${p(row.monthly_limit_liters)} L`,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    case "fuel":
-      return [
-        p(row.vehicle_ref),
-        p(row.period_month),
-        p(row.liters) && `${p(row.liters)} L`,
-        p(row.odometer) && `${p(row.odometer)} km`,
       ]
         .filter(Boolean)
         .join(" · ");

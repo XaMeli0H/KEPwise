@@ -11,6 +11,7 @@ import {
   deleteOrgSecret,
   deleteOrganization,
   fuelResetPreview,
+  recomputeAuditIncludingClosed,
   resetFuelData,
   setOwnerEmail,
   resendOwnerInvite,
@@ -131,6 +132,7 @@ export function OrgRow({
   // Обнуление топлива: галочка про счета и строка отчёта под кнопкой.
   const [wipeInvoices, setWipeInvoices] = useState(false);
   const [resetMsg, setResetMsg] = useState<string | null>(null);
+  const [recomputeMsg, setRecomputeMsg] = useState<string | null>(null);
   /** Подстановка в строку словаря: в клиенте tFormat не берём, локаль тут не знаем. */
   const fill = (s: string, vals: Record<string, string | number>) =>
     Object.entries(vals).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), s);
@@ -713,6 +715,39 @@ export function OrgRow({
 
         {/* Опасная зона */}
         <Category icon="trash" label={t("catDangerZone")} danger>
+          {/* Полный пересчёт аудита топлива «включая закрытые месяцы» (спек 2026-10-11,
+              § 3.7) — единственный путь догнать закрытый месяц после тихо упавшего фонового
+              прохода. В опасной зоне, потому что считает по НЫНЕШНИМ порогам и может открыть
+              закрытые месяцы: это говорится до нажатия, а не после. Данные не удаляет —
+              кнопка не красная. */}
+          <div className="mb-3 flex flex-col gap-2 border-b border-border pb-3">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={async () => {
+                if (!(await confirm(fill(t("platFuelRecomputeConfirm"), { org: org.name })))) return;
+                setRecomputeMsg(null);
+                start(async () => {
+                  // Результат читаем: проход мог записать часть находок и упасть на остальных —
+                  // «готово» без чисел скрыло бы недосчитанный месяц.
+                  const r = await recomputeAuditIncludingClosed(org.id);
+                  if (r.written === undefined) {
+                    alert(tError(r.error ?? "error"));
+                    return;
+                  }
+                  setRecomputeMsg(
+                    fill(t(r.ok ? "platFuelRecomputeDone" : "platFuelRecomputePartial"), {
+                      written: r.written, gone: r.gone ?? 0, failed: r.failed ?? 0,
+                    }),
+                  );
+                });
+              }}
+              className="min-h-9 self-start rounded-lg border border-border px-3 text-xs hover:bg-muted disabled:opacity-50"
+            >
+              <AppIcon name="fuel" className="inline size-3.5 -translate-y-px" /> {t("platFuelRecomputeBtn")}
+            </button>
+            {recomputeMsg && <p className="text-xs text-muted-foreground">{recomputeMsg}</p>}
+          </div>
           {/* Обнулить данные по топливу — чистый лист для теста «считаем иначе».
               Числа тянем ПЕРЕД подтверждением: чужую фирму человек узнаёт именно
               по ним, а название он спишет глазами из той же строки, по которой и

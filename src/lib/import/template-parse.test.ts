@@ -321,7 +321,6 @@ describe("parseTemplateWorkbook", () => {
     );
     expect(parsed?.result.confidence).toBe(1);
     expect(parsed?.result.cards).toEqual([]);
-    expect(parsed?.result.fuel).toEqual([]);
   });
 
   it("does not let one driver end up on two vehicles", async () => {

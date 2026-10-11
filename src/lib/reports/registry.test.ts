@@ -50,7 +50,6 @@ describe("реестр отчётов", () => {
   });
   it("право одного модуля — только его выгрузка, без досье", () => {
     expect(visibleReports(s({ fuel: "view" })).map((r) => r.id)).toEqual([
-      "fuel_export",
       "fuel_transactions_export",
       "fuel_audit_export",
       "fuel_groups_export",
@@ -121,7 +120,7 @@ describe("доступность строки хаба (rowAvailability)", () =>
   });
   it("обычный член с правом модуля видит свою выгрузку открытой", () => {
     const fuelMember = s({ fuel: "view" });
-    const fuelRow = REPORTS.find((r) => r.id === "fuel_export")!;
+    const fuelRow = REPORTS.find((r) => r.id === "fuel_cards_export")!;
     expect(rowAvailability(fuelMember, fuelRow)).toBe("open");
   });
 });
@@ -158,11 +157,9 @@ describe("хаб в «Все локации»", () => {
       ].sort(),
     );
   });
-  it("топливо по месяцам и передачи карт читают одну локацию — «Выбери локацию» (07.10)", () => {
-    expect(rowAvailability(all, row("fuel_export"))).toBe("pick_location");
+  it("передачи карт читают одну локацию — «Выбери локацию» (07.10)", () => {
     expect(rowAvailability(all, row("fuel_cards_export"))).toBe("pick_location");
     expect(pickTarget(row("fuel_cards_export"))).toBe("/locations/pick?next=%2Freports%2Ffuel%3Freport%3Dcards");
-    expect(pickTarget(row("fuel_export"))).toBe("/locations/pick?next=%2Freports");
   });
   it("экран топлива в общем виде: открыты только общие отчёты", () => {
     expect(["transactions", "audit", "groups", "cards"].filter(fuelScreenReportAllScope)).toEqual(["transactions", "audit", "groups"]);

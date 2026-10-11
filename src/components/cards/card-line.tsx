@@ -23,10 +23,16 @@ export function CardLine({
   card,
   locale,
   today,
+  consumptionNote = null,
 }: {
   card: CardRow;
   locale: Locale;
   today: string;
+  /**
+   * «за сентябрь 2026» — когда расход посчитан НЕ за выбранный месяц: у текущего месяца
+   * он берётся за последний завершённый (`getCards`). null — месяцы совпадают, подписи нет.
+   */
+  consumptionNote?: string | null;
 }) {
   const dim = card.status === "blocked" || card.status === "lost" || card.status === "archived";
   // Вердикт посчитан слоем данных тем же порогом, что `/fuel` и аудит (решение 32):
@@ -111,16 +117,19 @@ export function CardLine({
       )}
 
       {/* Норма против факта — отношение, а не прогресс: число с бейджем.
-          Месяц не дублируем: он один на весь список, в переключателе сверху. */}
+          Месяц повторяем только когда он НЕ тот, что в переключателе сверху: расход
+          незаконченного месяца считается за прошлый, и без подписи бейдж «+12 %»
+          читался бы как расход текущего. С подписью строка переносится, а не режется. */}
       {!dim && card.metricsApply && (
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <span className="truncate text-xs text-muted-foreground">
+          <span className={`${consumptionNote ? "min-w-0" : "truncate"} text-xs text-muted-foreground`}>
             {card.norm != null && card.actualConsumption != null
               ? tFormat(locale, card.normSource === "vehicle" ? "fcNormVehicle" : "fcNormOnly", {
                   norm: formatNumber(card.norm, locale, 1),
                   unit: t(locale, card.unit.per100),
                 })
               : t(locale, "fcNoNormData")}
+            {consumptionNote && ` · ${consumptionNote}`}
           </span>
           {pct != null && (
             <span

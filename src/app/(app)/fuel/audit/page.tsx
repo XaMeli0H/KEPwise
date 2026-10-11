@@ -21,6 +21,7 @@ import { monthTitle, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-t
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
+import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 
 /** Сколько месяцев показываем за раз; «Раньше» подгружает следующие. */
 const WINDOW = 12;
@@ -125,7 +126,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           <p className="font-medium">{t(locale, "fuelListGapsTitle")}</p>
           <p>{tFormat(locale, "fuelListGapsTanks", { n: String(noTank) })}</p>
           {canOpenFleet && (
-            <Link href="/fleet" className="mt-1 inline-block font-medium text-accent underline underline-offset-2">
+            <Link href="/fleet" className={actionChipClasses("mt-2")}>
               {t(locale, "fuelListGapsLink")}
             </Link>
           )}
@@ -151,17 +152,17 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
       )}
 
       {reopenedOld.length > 0 && (
-        <p className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm">
-          <span className="font-medium">{t(locale, "fuelListReopenedEarlier")}</span>{" "}
-          {reopenedOld.map((m, i) => (
-            <span key={m}>
-              {i > 0 && ", "}
-              <Link href={`/fuel/audit/${m}`} prefetch={false} className="font-medium capitalize text-accent underline underline-offset-2">
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="font-medium">{t(locale, "fuelListReopenedEarlier")}</p>
+          {/* Месяцы — таблетками, а не синим подчёркнутым текстом (сторож no-underline-links). */}
+          <div className={ACTION_ROW}>
+            {reopenedOld.map((m) => (
+              <Link key={m} href={`/fuel/audit/${m}`} prefetch={false} className={actionChipClasses("capitalize")}>
                 {monthTitle(locale, m)}
               </Link>
-            </span>
-          ))}
-        </p>
+            ))}
+          </div>
+        </div>
       )}
 
       {views.length > 0 && <MonthList views={views} locale={locale} tz={tz} today={today} />}

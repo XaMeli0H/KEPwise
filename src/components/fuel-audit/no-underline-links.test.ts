@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const ROOTS = ["src/app/(app)/fuel", "src/components/fuel-audit", "src/components/fuel"];
+const ROOTS = ["src/app/(app)/fuel", "src/components/fuel-audit"];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

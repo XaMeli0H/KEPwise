@@ -17,6 +17,7 @@ import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { MonthSwitcher } from "@/components/cards/month-switcher";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
+import { monthTitle } from "@/lib/fuel-audit/month-text";
 
 type Filter = "all" | "overspend" | "expiring" | "blocked" | "archived";
 
@@ -45,7 +46,9 @@ export default async function CardsRegistryPage({
   // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
   const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
 
-  const { cards, months, month } = await getCards(session.organization.id, today, requested, session.organization.timezone ?? undefined);
+  const { cards, months, month, consumptionMonth } = await getCards(session.organization.id, today, requested, session.organization.timezone);
+  // Расход текущего месяца считается за прошлый (завершённый): подписываем его в строке карты.
+  const consumptionNote = consumptionMonth !== month ? tFormat(locale, "fcConsumptionFor", { month: monthTitle(locale, consumptionMonth) }) : null;
   const attention = cards.filter((c) => needsAttention(c.health)).length;
   // Счётчик в шапке — без архивных: «Все» их не показывает, и число расходилось со списком.
   const liveCount = cards.filter((c) => c.status !== "archived").length;
@@ -182,7 +185,7 @@ export default async function CardsRegistryPage({
           ]
             .join(" ")
             .toLowerCase(),
-          node: <CardLine card={c} locale={locale} today={today} />,
+          node: <CardLine card={c} locale={locale} today={today} consumptionNote={consumptionNote} />,
         }))}
         placeholder={t(locale, "search")}
         // «Карт пока нет» — только без фильтра: под чипом список пуст по другой

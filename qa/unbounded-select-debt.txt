@@ -16,7 +16,6 @@ src/lib/fleet/history.ts:repairs#1
 src/lib/fleet/history.ts:vehicle_handovers#1
 src/lib/import/export-rows.ts:insurance_premiums#1
 src/lib/platform/weekly-report.ts:complaints#1
-src/lib/platform/weekly-report.ts:fuel_entries#1
 src/lib/platform/weekly-report.ts:leaves#1
 src/lib/platform/weekly-report.ts:repairs#1
 src/lib/reminders/query.ts:repairs#1

@@ -20,7 +20,7 @@ export function allowedImportSections(session: SessionContext): ImportSection[] 
   return [
     ...(canEditModule(session, "fleet") ? (["vehicles"] as const) : []),
     ...(canEditModule(session, "hr") ? (["employees"] as const) : []),
-    ...(canEditModule(session, "fuel") ? (["cards", "fuel"] as const) : []),
+    ...(canEditModule(session, "fuel") ? (["cards"] as const) : []),
     ...(canEditModule(session, "scheduling") ? (["leaves"] as const) : []),
     ...(canEditModule(session, "inspection") || canEditModule(session, "fleet") ? (["damages"] as const) : []),
     // «Инвентарь» (225): лист шаблона — по праву правки раздела.

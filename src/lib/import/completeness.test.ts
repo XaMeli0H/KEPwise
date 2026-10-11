@@ -5,7 +5,6 @@ import type { AnalyzeResult } from "./schema";
 const empty: AnalyzeResult = {
   vehicles: [],
   employees: [],
-  fuel: [],
   leaves: [],
   damages: [],
   cards: [],

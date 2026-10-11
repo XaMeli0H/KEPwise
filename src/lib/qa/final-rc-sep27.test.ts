@@ -66,15 +66,8 @@ describe("F-R2: доступ сотрудника при read-only подпис�
   });
 });
 
-describe("T1: правка месячной строки не переносит показание на «сейчас»", () => {
-  it("updateFuelEntry ставит новую точку на момент прежней (editPointMoment)", () => {
-    const src = read("src/lib/actions/fuel.ts");
-    const upd = src.slice(src.indexOf("export async function updateFuelEntry"), src.indexOf("export async function deleteFuelEntry"));
-    expect(upd).toContain("editPointMoment(");
-    expect(upd).toContain("recorded_at");
-    expect(upd).toMatch(/journalMonthlyOdometer\([^)]*recordedAt/s);
-  });
-});
+// T1 (правка месячной строки не переносит показание на «сейчас») жил в `src/lib/actions/fuel.ts`.
+// Месячные строки больше не пишутся и не правятся (спек 2026-10-11, решение 17) — сторожить нечего.
 
 describe("T2/T3: миграция 196", () => {
   const sql = read("supabase/migrations/20260928010000_196_fuel_point_moment_and_nightly_health.sql");

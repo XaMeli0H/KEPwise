@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:24:18.085Z",
+  "generatedAt": "2026-10-11T13:39:08.302Z",
   "routes": [
     {
       "route": "/cards",
@@ -351,21 +351,14 @@
       "route": "/fuel",
       "file": "src/app/(app)/fuel/page.tsx",
       "params": [],
-      "modules": [
-        "fuel"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/fuel/[vehicleId]",
       "file": "src/app/(app)/fuel/[vehicleId]/page.tsx",
-      "params": [
-        "tab"
-      ],
-      "modules": [
-        "fuel",
-        "fleet"
-      ],
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1352,18 +1345,6 @@
         "insert"
       ],
       "guard": "requireIncidentsEdit",
-      "helper": false
-    },
-    {
-      "name": "addFuelEntry",
-      "file": "fuel.ts",
-      "tables": [
-        "fuel_entries"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireFuelAccess",
       "helper": false
     },
     {
@@ -2387,18 +2368,6 @@
         "delete"
       ],
       "guard": "requireIncidentsEdit",
-      "helper": false
-    },
-    {
-      "name": "deleteFuelEntry",
-      "file": "fuel.ts",
-      "tables": [
-        "fuel_entries"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireFuelAccess",
       "helper": false
     },
     {
@@ -5723,18 +5692,6 @@
       "helper": false
     },
     {
-      "name": "updateFuelEntry",
-      "file": "fuel.ts",
-      "tables": [
-        "fuel_entries"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireFuelAccess",
-      "helper": false
-    },
-    {
       "name": "updateInsurancePolicy",
       "file": "insurance.ts",
       "tables": [
@@ -7928,7 +7885,7 @@
     },
     {
       "file": "src/lib/fuel/query.ts",
-      "tested": true
+      "tested": false
     },
     {
       "file": "src/lib/fuel/reset-notice.ts",
@@ -7948,10 +7905,6 @@
     },
     {
       "file": "src/lib/fuel/vehicle-link.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/fuel/window.ts",
       "tested": true
     },
     {
@@ -8000,10 +7953,6 @@
     },
     {
       "file": "src/lib/i18n/note-translations.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/import/aggregate.ts",
       "tested": true
     },
     {
@@ -9692,6 +9641,7 @@
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
       "src/lib/fuel-audit/vehicle-drivers-server.ts",
+      "src/lib/fuel/query.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",

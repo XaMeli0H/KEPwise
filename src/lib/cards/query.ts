@@ -83,11 +83,14 @@ function prevMonth(ym: string): string {
 export async function getCards(
   orgId: string,
   today: string,
-  /** Месяц «YYYY-MM», за который показываем цифры. По умолчанию текущий. */
-  month?: string,
-  /** Пояс фирмы: границы месяца для расхода считаются в нём. */
-  tz = "Europe/Berlin",
-): Promise<{ cards: CardRow[]; months: string[]; month: string }> {
+  /** Месяц «YYYY-MM», за который показываем цифры; undefined — текущий. */
+  month: string | undefined,
+  /**
+   * Пояс фирмы: границы месяца для расхода считаются в нём. Обязателен: с умолчанием
+   * «Берлин» забытый аргумент молча резал бы месяц чужим поясом.
+   */
+  tz: string,
+): Promise<{ cards: CardRow[]; months: string[]; month: string; consumptionMonth: string }> {
   const supabase = await createClient();
   const selected = month ?? today.slice(0, 7);
   const isCurrent = selected === today.slice(0, 7);
@@ -255,6 +258,9 @@ export async function getCards(
     }),
     months,
     month: selected,
+    // Месяц, за который посчитан расход: у текущего (незаконченного) месяца он другой —
+    // строка карты подписывает это, иначе «+12 %» читается как расход выбранного месяца.
+    consumptionMonth: factMonth,
   };
 }
 

@@ -10,14 +10,12 @@ import { findByName, nameRefKeys } from "@/lib/import/name-keys";
 export interface ExistingData {
   /** norm(fleet_number) и norm(plate_number) существующих машин. */
   vehicleRefs: Set<string>;
-  /** norm(plate/fleet) → vehicle id (для топлива и повреждений). */
+  /** norm(plate/fleet) → vehicle id (для повреждений). */
   vehicleIdByRef: Map<string, string>;
   /** norm(full_name) и norm(employee_code) существующих сотрудников. */
   employeeRefs: Set<string>;
   /** norm(имя/код) → employee id (для отпусков). */
   employeeIdByRef: Map<string, string>;
-  /** `${vehicleId}:${YYYY-MM-01}` существующих записей топлива. */
-  fuelMonths: Set<string>;
   /** `${employeeId}:${starts_on}` существующих отпусков. */
   leaveKeys: Set<string>;
   /** `${vehicleId}:${norm(описание)}` открытых меток повреждений. */
@@ -78,14 +76,6 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
     return dup ? { ...r, duplicate: true } : r;
   });
 
-  const fuel = result.fuel.map((r) => {
-    const vid = r.vehicle_ref ? existing.vehicleIdByRef.get(normRef(r.vehicle_ref)) : undefined;
-    const dup = Boolean(
-      vid && r.period_month && existing.fuelMonths.has(`${vid}:${r.period_month.slice(0, 7)}-01`),
-    );
-    return dup ? { ...r, duplicate: true } : r;
-  });
-
   const leaves = result.leaves.map((r) => {
     const eid = findByName(existing.employeeIdByRef, r.employee_ref);
     const dup = Boolean(eid && r.starts_on && existing.leaveKeys.has(`${eid}:${r.starts_on}`));
@@ -100,7 +90,7 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
     return dup ? { ...r, duplicate: true } : r;
   });
 
-  return { ...result, vehicles, employees, cards, fuel, leaves, damages };
+  return { ...result, vehicles, employees, cards, leaves, damages };
 }
 
 /**

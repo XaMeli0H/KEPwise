@@ -65,6 +65,6 @@ describe("templateSheetsFor — гард шаблона импорта (спек
   });
 
   it("мастер и маршрут — одно правило", () => {
-    expect(allowedImportSections(session({ access: { fuel: "edit", scheduling: "edit" } }))).toEqual(["cards", "fuel", "leaves"]);
+    expect(allowedImportSections(session({ access: { fuel: "edit", scheduling: "edit" } }))).toEqual(["cards", "leaves"]);
   });
 });
