@@ -53,7 +53,11 @@ function fakeDb() {
 const recompute = vi.fn(async () => {});
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+const revalidated: string[] = [];
+vi.mock("next/cache", () => ({
+  revalidatePath: (path: string, type?: string) => revalidated.push(type ? `${path}|${type}` : path),
+  revalidateTag: () => {},
+}));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
@@ -109,6 +113,7 @@ beforeEach(() => {
   guardError = null;
   guardCalls.length = 0;
   recompute.mockClear();
+  revalidated.length = 0;
   rpcResult = { data: NEW_ID, error: null };
   session = sessionWith({ maintenance: "edit" });
 });
@@ -576,5 +581,22 @@ describe("addMovement: расход — только свободный, с пр
   it("право на мастерскую обязательно", async () => {
     session = sessionWith({ fleet: "edit" });
     expect(await codeOf(workshop.addMovement({ ...base, reason: "x" }))).toBe("forbidden");
+  });
+});
+
+describe("карточка машины обновляется после любого действия, меняющего её статус", () => {
+  // Этап, отмена, возврат и удаление id машины не знают — обновляется дерево автопарка:
+  // иначе карточка показывала «Сломана» и блок «Открытый ремонт» по закрытому ремонту.
+  it.each([
+    ["setRepairStage", () => repairs.setRepairStage({ id: REPAIR, stage: "in_progress" })],
+    ["cancelRepair", () => repairs.cancelRepair({ id: REPAIR, reason: "ошибка" })],
+    ["restoreRepair", () => repairs.restoreRepair(REPAIR)],
+    ["deleteRepair", () => repairs.deleteRepair(REPAIR)],
+    ["updateRepair", () => repairs.updateRepair({ id: REPAIR, odometer: 120500 })],
+  ])("%s — дерево /fleet и дерево мастерской", async (_n, run) => {
+    rpcResult = { data: { not_reverted: [] }, error: null };
+    await run();
+    expect(revalidated).toContain("/fleet|layout");
+    expect(revalidated).toContain("/workshop|layout");
   });
 });

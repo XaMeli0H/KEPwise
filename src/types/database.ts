@@ -636,11 +636,6 @@ export interface FuelEntry {
   updated_at: string;
 }
 
-/** @deprecated Колонка repairs.severity удалена в 247; тип живёт до замены старых экранов «Ремонтов». */
-export type RepairSeverity = "minor" | "major";
-/** @deprecated Enum repair_status удалён в 247 — этапы теперь RepairStage. */
-export type RepairStatus = "open" | "in_progress" | "done";
-
 /** Этап ремонта (247, enum repair_stage). */
 export type RepairStage = "new" | "in_progress" | "done" | "cancelled";
 /** repair — настоящий ремонт; recorded — «записать выполненную работу» (сразу завершён). */
@@ -678,6 +673,12 @@ export interface Repair {
   vehicle_status_before: VehicleStatus | null;
   /** Точка пробега, записанная ремонтом (source = "repair"). */
   odometer_entry_id: string | null;
+  /** «Пол» пробега машины до точки создания (248); null — точку ремонт не писал. */
+  odometer_before: number | null;
+  /** Точка пробега завершения (итоговый пробег выше текущего); шаг назад её аннулирует (248). */
+  finished_odometer_entry_id: string | null;
+  /** «Пол» пробега машины до точки завершения (248). */
+  finished_odometer_before: number | null;
   /** vehicles.last_service_odometer до «Общего ТО» этого ремонта; null — счётчик не трогали. */
   counter_before: number | null;
   recorded_by: string;
@@ -1595,9 +1596,10 @@ export interface VehicleOdometerEntry {
   comment: string;
   /**
    * monthly_round — месячный обход одометра (157); transfer — стартовая точка машины,
-   * пришедшей из связанной фирмы (237), её пишет только функция передачи.
+   * пришедшей из связанной фирмы (237), её пишет только функция передачи; repair — точка
+   * ремонта мастерской (248), её пишут только функции repair_*.
    */
-  source: "manual" | "telematics" | "handover" | "monthly_round" | "transfer";
+  source: "manual" | "telematics" | "handover" | "monthly_round" | "transfer" | "repair";
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string;

@@ -192,9 +192,14 @@ function newId(data: unknown): string {
   return data;
 }
 
+/**
+ * Дерево мастерской и дерево автопарка. Этап, отмена, возврат и удаление id машины не знают,
+ * а статус машины, блок «Открытый ремонт» и строка истории в её карточке (`/fleet/[id]`)
+ * меняются — обновляется всё дерево `/fleet`, а не только список.
+ */
 function refresh() {
   revalidatePath("/workshop", "layout");
-  revalidatePath("/fleet");
+  revalidatePath("/fleet", "layout");
 }
 
 /**

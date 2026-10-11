@@ -21,49 +21,6 @@ export function isUnderWarranty(
   return warrantyExpiresAt >= today;
 }
 
-/** Закрытое плановое ТО в том виде, в каком его знает счётчик «до ТО». */
-export type DoneServiceRepair = {
-  /** Дата, когда ТО СДЕЛАЛИ (не когда завели запись). */
-  occurred_on: string;
-  /** Пробег в день ТО; null — не вписали. */
-  odometer: number | null;
-};
-
-/**
- * Пробег, от которого считается следующее ТО: пробег ПОСЛЕДНЕГО закрытого ТО.
- *
- * До 22.09 счётчик обнулялся текущим пробегом машины в момент закрытия записи, и
- * ТО, занесённое задним числом, ломало расчёт: замену сделали на 25 000, запись
- * завели, когда на одометре 40 000, — и программа считала следующее ТО от 40 000,
- * то есть «подарила» машине 15 000 км пробега. Занести историю было нельзя вовсе.
- *
- * Решает ДАТА ТО, а не дата записи: старое ТО, занесённое позже нового, счётчик
- * назад не тянет. Равные даты — побеждает больший пробег (тот же день, но позже).
- * Пробег в записи пуст — берём текущий: «ТО сделали сейчас», это прежнее поведение.
- *
- * Пусто (закрытых ТО нет) — null: счётчик не трогаем, там значение из карточки
- * машины или из импорта, и перебивать его нечем.
- */
-export function lastServiceOdometer(
-  rows: DoneServiceRepair[],
-  currentOdometer: number,
-): number | null {
-  let best: DoneServiceRepair | null = null;
-  for (const row of rows) {
-    if (!row.occurred_on) continue;
-    if (
-      !best ||
-      row.occurred_on > best.occurred_on ||
-      (row.occurred_on === best.occurred_on &&
-        (row.odometer ?? currentOdometer) > (best.odometer ?? currentOdometer))
-    ) {
-      best = row;
-    }
-  }
-  if (!best) return null;
-  return best.odometer ?? currentOdometer;
-}
-
 /**
  * Показывать ли счётчик «до ТО».
  *
