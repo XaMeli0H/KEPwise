@@ -14,6 +14,7 @@
 // Чистые функции: без базы и без времени (`today` и генератор id приходят снаружи) —
 // форму строк проверяет тест против миграций 246–247.
 import { addDaysIso } from "../marktzugang/dates";
+import type { CompatibleModel } from "../../types/database";
 
 type Row = Record<string, unknown>;
 
@@ -24,11 +25,27 @@ export interface DemoRepairVehicle {
   odometer: number;
 }
 
+/**
+ * Кому какой демо-ремонт и какая складская запчасть: номера машин демо (`B-DT 2001` + индекс в
+ * VANS) и артикулы из DEMO_WORKSHOP_CATALOG. Запчасть обязана подходить машине по правилу
+ * приложения (`itemFitsVehicle`) — это проверяет тест, а не глаз.
+ * 2001 — Sprinter, 2003 — Crafter, 2004 — Ducato (его засев держит в in_maintenance),
+ * 2006 — eSprinter.
+ */
+export const DEMO_REPAIR_PLAN = {
+  open: { plate: "B-DT 2004", part: "KS-DUC" },
+  done: { plate: "B-DT 2001", part: "BB-SPR-V" },
+  recorded: { plate: "B-DT 2006" },
+  cancelled: { plate: "B-DT 2003" },
+} as const;
+
 export interface DemoStockItem {
   id: string;
   name: string;
   part_number: string;
   unit: string;
+  /** Совместимость позиции (пусто — подходит всем): нужна тесту на «деталь подходит машине». */
+  compatible_models: CompatibleModel[];
   /** Цена последнего прихода с ценой (в демо у позиции она одна на все приходы). */
   price: number;
 }
@@ -177,12 +194,14 @@ export function buildDemoRepairRows(i: DemoRepairInput): DemoRepairRows {
   repair({
     id: openId, v: i.open, status: "in_progress", kind: "repair",
     description: "Kupplung prüfen, Geräusch beim Anfahren", occurredOn: d(2),
-    recordedAt: at(d(2), "08:15"), startedAt: at(d(1), "10:30"),
+    // Засев топлива ставит событие «в мастерской» на d(2) в 07:30 по Берлину (= самая ранняя
+    // дата ремонта машины): ремонт заведён и начат в тот же день, но позже события.
+    recordedAt: at(d(2), "08:15"), startedAt: at(d(2), "09:00"),
     odometer: i.open.odometer, labor: 0, service: "Werkstatt Berlin-Nord", statusBefore: "at_base",
   });
   event(openId, i.open, null, "new", at(d(2), "08:15"));
-  event(openId, i.open, "new", "in_progress", at(d(1), "10:30"));
-  stockPart(openId, i.open, i.stockOpen, 1, d(1), "11:05");
+  event(openId, i.open, "new", "in_progress", at(d(2), "09:00"));
+  stockPart(openId, i.open, i.stockOpen, 1, d(2), "09:30");
 
   // 2. «Завершён» (настоящий ремонт): шаги за три дня, работа, гарантия на работу, запчасти.
   const doneId = i.newId();

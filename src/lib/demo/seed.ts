@@ -40,7 +40,7 @@ import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
 import { readAll } from "@/lib/supabase/paged";
-import { buildDemoRepairRows } from "@/lib/workshop/demo-repair-rows";
+import { buildDemoRepairRows, DEMO_REPAIR_PLAN } from "@/lib/workshop/demo-repair-rows";
 import { compatModel } from "@/lib/workshop/seed-shapes";
 import { uploadSignatures } from "./signatures";
 import { seedDemoAccidentCase } from "./seed-accident-case";
@@ -65,6 +65,8 @@ export interface SeedDemoSummary {
   openTourDays: number;
   /** Топливо по выписке и счёту Hoyer: объёмы и итог аудита (открытых находок — 0). */
   fuel: SeedDemoFuelSummary;
+  /** false — ремонты демо не легли (сбой проглочен, чтобы не ронять ночной сброс). */
+  repairsSeeded: boolean;
 }
 
 /**
@@ -153,7 +155,7 @@ const KASSEN = ["AOK Nordost", "TK", "Barmer"];
 const LICENCE = ["RO", "RO", "RO", "TR", "TR", "TR", "PL", "PL", "PL", "DE", "DE", "DE", "RO", "PL", "RO", "RO", "DE", "DE", "UA"];
 
 // kmLeft > 2000 у всех: ТО «скоро» (≤ 2000 км) на демо не показываем — жёлтое уже есть.
-const VANS: Array<{
+export const VANS: Array<{
   make: string;
   model: string;
   year: number;
@@ -185,6 +187,35 @@ const DEPOT_VANS = [
 // ── Подписи — src/lib/demo/signatures.ts (общие с витринным ДТП) ──────────────
 
 // ── Главная функция ──────────────────────────────────────────────────────────
+
+/**
+ * Склад демо-мастерской. Вынесен на уровень модуля, чтобы тест мог проверить, что запчасти
+ * демо-ремонтов подходят своим машинам по правилу приложения (`itemFitsVehicle`).
+ */
+const SPRINTER = compatModel("Mercedes-Benz", "Sprinter");
+const CRAFTER = compatModel("Volkswagen", "Crafter");
+const TRANSIT = compatModel("Ford", "Transit");
+const DUCATO = compatModel("Fiat", "Ducato");
+export const DEMO_WORKSHOP_CATALOG = [
+  { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [SPRINTER, CRAFTER], part: "SR-23565", stock: 14, price: 118.5 },
+  { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [SPRINTER, CRAFTER], part: "WR-23565", stock: 12, price: 132 },
+  { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min: 4, models: [TRANSIT], part: "SR-21575", stock: 8, price: 104 },
+  { name: "Bremsbeläge vorn (Sprinter)", category: "brakes", unit: "set", min: 3, models: [SPRINTER], part: "BB-SPR-V", stock: 5, price: 58.9 },
+  { name: "Bremsbeläge hinten (Sprinter)", category: "brakes", unit: "set", min: 2, models: [SPRINTER], part: "BB-SPR-H", stock: 4, price: 52.4 },
+  { name: "Bremsscheiben vorn", category: "brakes", unit: "set", min: 2, models: [SPRINTER, CRAFTER], part: "BS-SPR-V", stock: 3, price: 96 },
+  { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min: 20, models: [], part: "OIL-5W30", stock: 32, price: 6.8 },
+  { name: "AdBlue", category: "fluids", unit: "liter", min: 30, models: [], part: "ADBLUE", stock: 45, price: 0.9 },
+  { name: "Kühlflüssigkeit G12", category: "fluids", unit: "liter", min: 10, models: [], part: "COOL-G12", stock: 14, price: 4.2 },
+  { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min: 5, models: [SPRINTER, CRAFTER], part: "OF-100", stock: 9, price: 9.5 },
+  { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min: 3, models: [SPRINTER], part: "LF-310", stock: 5, price: 14.3 },
+  { name: "Innenraumfilter", category: "filters", unit: "pcs", min: 4, models: [SPRINTER, CRAFTER], part: "IF-450", stock: 7, price: 11.2 },
+  { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min: 6, models: [], part: "SW-60", stock: 10, price: 7.2 },
+  { name: "Glühlampen H7", category: "consumables", unit: "pcs", min: 10, models: [], part: "H7-12V", stock: 16, price: 3.1 },
+  { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min: 6, models: [], part: "BR-500", stock: 9, price: 3.6 },
+  { name: "Keilrippenriemen", category: "other", unit: "pcs", min: 2, models: [SPRINTER, CRAFTER], part: "KRR-6PK", stock: 3, price: 28.5 },
+  // Под ремонт Ducato в мастерской: без позиции по этой модели пришлось бы ставить чужую деталь.
+  { name: "Kupplungssatz (Ducato)", category: "other", unit: "set", min: 1, models: [DUCATO], part: "KS-DUC", stock: 2, price: 312 },
+];
 
 export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Promise<SeedDemoSummary> {
   const { companyId, depotId, hiddenDepotId, visitorUserId, ownerUserId, now } = opts;
@@ -958,28 +989,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   }
 
   // ── Мастерская: склад выше минимума, оборудование с UVV в порядке ──
+  let repairsSeeded = false;
   {
-    const sprinter = compatModel("Mercedes-Benz", "Sprinter");
-    const crafter = compatModel("Volkswagen", "Crafter");
-    const transit = compatModel("Ford", "Transit");
-    const CATALOG = [
-      { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "SR-23565", stock: 14, price: 118.5 },
-      { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "WR-23565", stock: 12, price: 132 },
-      { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min: 4, models: [transit], part: "SR-21575", stock: 8, price: 104 },
-      { name: "Bremsbeläge vorn (Sprinter)", category: "brakes", unit: "set", min: 3, models: [sprinter], part: "BB-SPR-V", stock: 5, price: 58.9 },
-      { name: "Bremsbeläge hinten (Sprinter)", category: "brakes", unit: "set", min: 2, models: [sprinter], part: "BB-SPR-H", stock: 4, price: 52.4 },
-      { name: "Bremsscheiben vorn", category: "brakes", unit: "set", min: 2, models: [sprinter, crafter], part: "BS-SPR-V", stock: 3, price: 96 },
-      { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min: 20, models: [], part: "OIL-5W30", stock: 32, price: 6.8 },
-      { name: "AdBlue", category: "fluids", unit: "liter", min: 30, models: [], part: "ADBLUE", stock: 45, price: 0.9 },
-      { name: "Kühlflüssigkeit G12", category: "fluids", unit: "liter", min: 10, models: [], part: "COOL-G12", stock: 14, price: 4.2 },
-      { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min: 5, models: [sprinter, crafter], part: "OF-100", stock: 9, price: 9.5 },
-      { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min: 3, models: [sprinter], part: "LF-310", stock: 5, price: 14.3 },
-      { name: "Innenraumfilter", category: "filters", unit: "pcs", min: 4, models: [sprinter, crafter], part: "IF-450", stock: 7, price: 11.2 },
-      { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min: 6, models: [], part: "SW-60", stock: 10, price: 7.2 },
-      { name: "Glühlampen H7", category: "consumables", unit: "pcs", min: 10, models: [], part: "H7-12V", stock: 16, price: 3.1 },
-      { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min: 6, models: [], part: "BR-500", stock: 9, price: 3.6 },
-      { name: "Keilrippenriemen", category: "other", unit: "pcs", min: 2, models: [sprinter, crafter], part: "KRR-6PK", stock: 3, price: 28.5 },
-    ].map((c) => ({ ...c, id: randomUUID() }));
+    const CATALOG = DEMO_WORKSHOP_CATALOG.map((c) => ({ ...c, id: randomUUID() }));
     await insert(
       admin,
       "workshop_items",
@@ -1080,7 +1092,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       const stockOf = (part: string) => {
         const c = CATALOG.find((x) => x.part === part);
         if (!c) throw new SeedError(`demo repairs: stock item ${part} missing`);
-        return { id: c.id, name: c.name, part_number: c.part, unit: c.unit, price: c.price };
+        return { id: c.id, name: c.name, part_number: c.part, unit: c.unit, price: c.price, compatible_models: c.models };
       };
       const asVan = (plate: string) => {
         const v = van(plate);
@@ -1091,26 +1103,31 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         userId: ownerUserId,
         today,
         newId: randomUUID,
-        open: asVan("B-DT 2004"), // Ducato: засев уже держит его в in_maintenance
-        done: asVan("B-DT 2002"),
-        recorded: asVan("B-DT 2006"),
-        cancelled: asVan("B-DT 2003"),
-        stockOpen: stockOf("IF-450"),
-        stockDone: stockOf("BB-SPR-V"),
+        open: asVan(DEMO_REPAIR_PLAN.open.plate), // Ducato: засев уже держит его в in_maintenance
+        done: asVan(DEMO_REPAIR_PLAN.done.plate),
+        recorded: asVan(DEMO_REPAIR_PLAN.recorded.plate),
+        cancelled: asVan(DEMO_REPAIR_PLAN.cancelled.plate),
+        stockOpen: stockOf(DEMO_REPAIR_PLAN.open.part),
+        stockDone: stockOf(DEMO_REPAIR_PLAN.done.part),
       });
       // Порядок важен: движение ссылается на запчасть, запчасть и событие — на ремонт.
       await must(admin.from("repairs").insert(rows.repairs), "demo repairs insert");
       await must(admin.from("repair_parts").insert(rows.repair_parts), "demo repair parts insert");
       await must(admin.from("workshop_movements").insert(rows.workshop_movements), "demo repair movements insert");
       await must(admin.from("repair_stage_events").insert(rows.repair_stage_events), "demo repair stage events insert");
+      repairsSeeded = true;
     } catch (e) {
       console.error("demo seed: repairs skipped —", e instanceof Error ? e.message : e);
       // Недописанный набор хуже пустого: убираем всё, что успело лечь (ремонты этой фирмы
-      // в демо только наши). Порядок обратный вставке; ошибки очистки не важны.
-      await admin.from("repair_stage_events").delete().eq("company_id", companyId).select("id");
-      await admin.from("workshop_movements").delete().eq("company_id", companyId).not("repair_part_id", "is", null).select("id");
-      await admin.from("repair_parts").delete().eq("company_id", companyId).select("id");
-      await admin.from("repairs").delete().eq("company_id", companyId).select("id");
+      // в демо только наши). Порядок обратный вставке; сбой очистки не должен вылететь наружу.
+      try {
+        await admin.from("repair_stage_events").delete().eq("company_id", companyId).select("id");
+        await admin.from("workshop_movements").delete().eq("company_id", companyId).not("repair_part_id", "is", null).select("id");
+        await admin.from("repair_parts").delete().eq("company_id", companyId).select("id");
+        await admin.from("repairs").delete().eq("company_id", companyId).select("id");
+      } catch (cleanupError) {
+        console.error("demo seed: repairs cleanup failed —", cleanupError instanceof Error ? cleanupError.message : cleanupError);
+      }
     }
   }
 
@@ -2149,5 +2166,5 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
-  return { yellowPlanned, openTourDays, fuel };
+  return { yellowPlanned, openTourDays, fuel, repairsSeeded };
 }

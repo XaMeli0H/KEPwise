@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildDemoRepairRows } from "./demo-repair-rows";
+import { buildDemoRepairRows, DEMO_REPAIR_PLAN } from "./demo-repair-rows";
+import { itemFitsVehicle } from "./logic";
+import { DEMO_WORKSHOP_CATALOG, VANS } from "../demo/seed";
 
 const MIGRATIONS = [
   "20260618140000_016_maintenance.sql",
@@ -56,8 +58,8 @@ const rows = buildDemoRepairRows({
   done: { id: "v-done", orgId: "org-a", odometer: 50000 },
   recorded: { id: "v-rec", orgId: "org-b", odometer: 40000 },
   cancelled: { id: "v-can", orgId: "org-a", odometer: 30000 },
-  stockOpen: { id: "item-1", name: "Innenraumfilter", part_number: "IF-450", unit: "pcs", price: 11.2 },
-  stockDone: { id: "item-2", name: "Bremsbeläge", part_number: "BB", unit: "set", price: 58.9 },
+  stockOpen: { id: "item-1", name: "Innenraumfilter", part_number: "IF-450", unit: "pcs", price: 11.2, compatible_models: [] },
+  stockDone: { id: "item-2", name: "Bremsbeläge", part_number: "BB", unit: "set", price: 58.9, compatible_models: [] },
 });
 
 describe("demo repair rows against migrations 246–247", () => {
@@ -164,5 +166,37 @@ describe("demo repair rows against migrations 246–247", () => {
     for (const e of rows.repair_stage_events) expect(String(e.created_at).slice(0, 10) <= "2026-10-11").toBe(true);
     // fuel-seed берёт самую раннюю дату ремонта машины, стоящей в in_maintenance
     expect(rows.repairs.find((r) => r.status === "in_progress")?.occurred_on).toBe("2026-10-09");
+  });
+});
+
+describe("demo repair parts fit their vehicles by the app's own rule", () => {
+  // Номера демо-машин: B-DT 2001 + индекс в VANS (см. seedDemoCompany).
+  const vanOf = (plate: string) => {
+    const v = VANS[Number(plate.slice(-4)) - 2001];
+    expect(v, plate).toBeDefined();
+    return v;
+  };
+  const vehicleOf = (plate: string) => {
+    const v = vanOf(plate);
+    return { id: plate, make: v.make, model: v.model, year: v.year, current_odometer: 0 };
+  };
+  const itemOf = (part: string) => {
+    const c = DEMO_WORKSHOP_CATALOG.find((x) => x.part === part);
+    expect(c, part).toBeDefined();
+    return { compatible_models: c!.models };
+  };
+
+  it("every stock part of every demo repair fits the vehicle", () => {
+    for (const key of ["open", "done"] as const) {
+      const plan = DEMO_REPAIR_PLAN[key];
+      expect(itemFitsVehicle(itemOf(plan.part), vehicleOf(plan.plate)), `${plan.part} on ${plan.plate}`).toBe(true);
+    }
+  });
+
+  it("the open repair stands on the van the seed already keeps in maintenance", () => {
+    expect(vanOf(DEMO_REPAIR_PLAN.open.plate).status).toBe("in_maintenance");
+    for (const key of ["done", "recorded", "cancelled"] as const) {
+      expect(vanOf(DEMO_REPAIR_PLAN[key].plate).status).not.toBe("in_maintenance");
+    }
   });
 });

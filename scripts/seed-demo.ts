@@ -1309,6 +1309,8 @@ async function main() {
         { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V", stock: 12, used: 8, price: 3.1 },
         { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "BR-500", stock: 9, used: 5, price: 3.6 },
         { name: "Keilrippenriemen", category: "other", unit: "pcs", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "KRR-6PK", stock: 3, used: 1, price: 28.5 },
+        // Под ремонт Ducato (repair_add_stock_part ниже): деталь должна подходить машине.
+        { name: "Kupplungssatz (Ducato)", category: "other", unit: "set", min_quantity: 1, compatible_models: [compatModel("Fiat", "Ducato")], part_number: "KS-DUC", stock: 2, used: 0, price: 312 },
       ];
       const { data: items, error: itemsErr } = await supabase
         .from("workshop_items")
@@ -1465,7 +1467,7 @@ async function main() {
       });
       if (createErr) throw new Error(`repairs: repair_create failed: ${createErr.message}`);
       await call("repair_set_stage", { p_repair: repairId, p_stage: "in_progress", p_payload: {} });
-      await call("repair_add_stock_part", { p_repair: repairId, p_item: stockItem("IF-450"), p_quantity: 1 });
+      await call("repair_add_stock_part", { p_repair: repairId, p_item: stockItem("KS-DUC"), p_quantity: 1 });
 
       await mechanic.auth.signOut();
       console.log("Seeded", RECORDED.length, "recorded works and 1 repair in progress (via repair_* functions)");

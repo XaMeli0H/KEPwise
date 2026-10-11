@@ -262,7 +262,7 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
     const parts = expectParts ? await partsOf(r.id) : 0;
     if (r.status !== target || parts < expectParts) {
       interrupted.push(
-        `repair ${r.id} «${marker}»: stage ${r.status} (expected ${target}), parts ${parts}/${expectParts} — прогон оборван; доведите вручную в приложении, сид его не трогает`,
+        `ремонт ${r.id} «${marker}» уже существует в этапе ${r.status} (сид ждал ${target}), запчастей ${parts} из ${expectParts} — не трогаю`,
       );
     }
     return false;
@@ -359,9 +359,10 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
     }
   } finally {
     await master.client.auth.signOut();
+    // Сводка печатается и при сбое: что успело лечь до исключения.
+    console.log(`Workshop repairs: created [${created.join(", ") || "nothing"}]`);
+    for (const line of interrupted) console.error(`Workshop repairs WARNING: ${line}`);
   }
-  console.log(`Workshop repairs: created [${created.join(", ") || "nothing"}]`);
-  for (const line of interrupted) console.error(`Workshop repairs WARNING: ${line}`);
 }
 
 async function main() {
@@ -1726,7 +1727,10 @@ async function main() {
     );
     if (haveMovesError) throw new Error(`workshop seed: movements read failed: ${haveMovesError.message}`);
     const itemsWithMoves = new Set(haveMoves.map((m) => m.item_id));
-    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    // «Сегодня» организации (не UTC): ночью по Берлину UTC-дата — это вчера.
+    const { data: wsOrg } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+    const wsToday = todayIn((wsOrg?.timezone as string | undefined) ?? "Europe/Berlin");
+    const daysAgo = (n: number) => addDaysIso(wsToday, -n);
     type WsMove = {
       item: string | undefined; kind: "in" | "out"; quantity: number;
       unit_price: number | null; occurred_on: string; reason: string;
