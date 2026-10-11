@@ -702,15 +702,24 @@ export type WorkshopMovementKind = "in" | "out";
 export type WorkshopEquipmentStatus = "active" | "retired";
 export type WorkshopCheckResult = "passed" | "issues";
 
-/** Совместимость позиции склада: модель из парка орги; пустой список = подходит всем. */
+/**
+ * Совместимость позиции склада: модель из парка фирмы; пустой список = подходит всем.
+ * `make_key` / `model_key` — нормализованные марка и модель для сверки с машиной,
+ * годы необязательны (246).
+ */
 export interface CompatibleModel {
   make: string;
   model: string;
+  make_key: string;
+  model_key: string;
+  year_from?: number;
+  year_to?: number;
 }
 
 export interface WorkshopItem {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   name: string;
   category: WorkshopItemCategory;
   part_number: string;
@@ -725,12 +734,16 @@ export interface WorkshopItem {
 
 export interface WorkshopMovement {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   item_id: string;
   kind: WorkshopMovementKind;
   quantity: number;
   unit_price: number | null;
-  vehicle_id: string | null;
+  /** Запчасть ремонта, по которой прошло движение; null — приход или расход без записи о работе. */
+  repair_part_id: string | null;
+  /** Причина расхода без записи о работе — обязательна при `out` без `repair_part_id`. */
+  reason: string;
   note: string;
   occurred_on: string;
   recorded_by: string;
@@ -739,7 +752,8 @@ export interface WorkshopMovement {
 
 export interface WorkshopEquipment {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   name: string;
   description: string;
   purchased_on: string | null;
@@ -755,7 +769,8 @@ export interface WorkshopEquipment {
 
 export interface WorkshopEquipmentCheck {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   equipment_id: string;
   checked_on: string;
   result: WorkshopCheckResult;

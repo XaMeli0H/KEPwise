@@ -51,6 +51,14 @@ function scan(): State {
       (m) => orgTables.add(m[1].toLowerCase()),
     ],
     [
+      // 246: колонка ушла (мастерская переехала на company_id) — стеречь больше нечего.
+      new RegExp(String.raw`alter table (?:if exists )?(?:only )?${ident}[^;]*?drop column (?:if exists )?"?organization_id"?\b`, "gi"),
+      (m) => {
+        orgTables.delete(m[1].toLowerCase());
+        guarded.delete(m[1].toLowerCase());
+      },
+    ],
+    [
       new RegExp(String.raw`alter table (?:if exists )?(?:only )?${ident}\s+rename to "?(\w+)"?`, "gi"),
       (m) => {
         const [from, to] = [m[1].toLowerCase(), m[2].toLowerCase()];
