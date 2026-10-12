@@ -730,7 +730,6 @@ export function KepgeoScreen({
                 time={time}
                 t={t}
                 tf={tf}
-                now={now}
                 canOpenVehicle={canOpenVehicle}
                 canCommand={canCommand}
                 canUnblock={canUnblock}
@@ -860,7 +859,6 @@ function PointRow({
   time,
   t,
   tf,
-  now,
   canOpenVehicle,
   canCommand,
   canUnblock,
@@ -876,7 +874,6 @@ function PointRow({
   time: (iso: string | null) => string;
   t: (k: string) => string;
   tf: (k: string, params: Record<string, string | number>) => string;
-  now: number;
   canOpenVehicle: boolean;
   canCommand: boolean;
   canUnblock: boolean;
@@ -929,7 +926,6 @@ function PointRow({
       {picked && (
         <VehicleSheet
           p={p}
-          now={now}
           time={time}
           canCommand={canCommand}
           canUnblock={canUnblock}

@@ -2,22 +2,21 @@
 //  T3 — фирма в read_only: крон её не тянет, сохранённое реле устарело. Раньше лист
 //       утверждал «не заблокирована» и прятал «Разблокировать», хотя ночью график
 //       снова запер машину. Теперь кнопка есть всегда, реле — «не обновляется».
-//  U3 — в read_only доступны «убирающие» действия: «Разблокировать», «Убрать
-//       график»; «Блокировать» и «Изменить» график — нет.
-//  R1 — наблюдатель платформы без сессии поддержки: ни «Обновить», ни «Графика
-//       блокировки» (это запросы от имени фирмы) — строка, почему.
+//  U3 — в read_only доступно «убирающее» действие «Разблокировать»; «Блокировать» — нет.
+//  R1 — наблюдатель платформы без сессии поддержки: «Обновить» нет (это запрос
+//       от имени фирмы) — строка, почему.
 //  30.09 (владелец) — команды и переходы живут в меню ⋯ справа вверху, «обновить» —
 //       значком рядом; адреса, «как далеко» и ссылки клиенту в листе больше нет.
+//  12.10 (владелец) — «Ночного графика» в листе нет: он задаётся только во вкладке
+//       «Блокировки». Лист график не читает; что машина заперта по графику, говорит
+//       строка реле по пометке трекера.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { MapPoint } from "@/lib/telematics/map";
 
-const getSchedule = vi.fn(async () => ({
-  schedule: { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] },
-  running: true,
-}));
+const getSchedule = vi.fn();
 vi.mock("@/lib/actions/kepgeo", () => ({
   blockVehicle: vi.fn(),
   refreshVehicle: vi.fn(),
@@ -32,23 +31,22 @@ vi.mock("@/lib/actions/kepgeo-events", () => ({
 const { VehicleSheet } = await import("./vehicle-sheet");
 const ru = messagesFor("ru");
 
-const point = (relay: boolean | null): MapPoint => ({
+const point = (relay: boolean | null, blockedByScheduleAt: string | null = null): MapPoint => ({
   vehicleId: "v1", externalId: "veh_1", plate: "B-KW 1", fleetNumber: null, driverName: null,
   lat: 52.5, lon: 13.4, courseDeg: null, speedKmh: 0, state: "parked", silentLong: false,
   at: "2026-09-26T09:00:00Z", ageMin: 60, unmatched: null, ignition: false,
-  telemetry: { relay, powerV: null, fuelPercent: null, chargePercent: null, charging: null, online: true, lastUpdateAt: null, odometerKm: null, blockedByScheduleAt: null, can: null },
+  telemetry: { relay, powerV: null, fuelPercent: null, chargePercent: null, charging: null, online: true, lastUpdateAt: null, odometerKm: null, blockedByScheduleAt, can: null },
 });
 
 const onOpenEvents = vi.fn();
 const onOpenHistory = vi.fn();
 const onOpenActions = vi.fn();
 
-function show(props: { relay?: boolean | null; canCommand: boolean; canUnblock: boolean; readOnly: boolean; canQuery?: boolean }) {
+function show(props: { relay?: boolean | null; scheduledAt?: string; canCommand: boolean; canUnblock: boolean; readOnly: boolean; canQuery?: boolean }) {
   return render(
     <I18nProvider locale="ru" messages={ru}>
       <VehicleSheet
-        p={point(props.relay === undefined ? false : props.relay)}
-        now={Date.parse("2026-09-26T10:00:00Z")}
+        p={point(props.relay === undefined ? false : props.relay, props.scheduledAt ?? null)}
         time={(iso) => iso ?? "—"}
         canCommand={props.canCommand}
         canUnblock={props.canUnblock}
@@ -134,35 +132,49 @@ describe("повтор команды — интервал по одним ча�
 });
 
 describe("U3: read_only — убирающие действия доступны, добавляющие нет", () => {
-  it("график блокировки из меню читается сразу: «Убрать график» есть, «Изменить» нет", async () => {
-    show({ relay: false, canCommand: false, canUnblock: true, readOnly: true });
-    openMenu();
-    fireEvent.click(menuItem(ru.kgPlanTitle)!);
-    expect(await screen.findByRole("button", { name: ru.kgPlanClear })).toBeInTheDocument();
-    expect(getSchedule).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: ru.edit })).toBeNull();
-  });
-
-  it("без права «изменять» — ни команд, ни снятия графика; «обновить» не показан", async () => {
+  it("без права «изменять» — команд нет; «обновить» не показан", () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: true });
     expect(screen.queryByRole("button", { name: ru.kgRefreshPosition })).toBeNull();
     expect(screen.getByText(ru.kgCommandsNoRight)).toBeInTheDocument();
     openMenu();
     expect(menuItem(ru.kgBlock)).toBeNull();
     expect(menuItem(ru.kgUnblock)).toBeNull();
-    fireEvent.click(menuItem(ru.kgPlanTitle)!);
-    await waitFor(() => expect(getSchedule).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: ru.kgPlanClear })).toBeNull();
   });
 });
 
 describe("R1: наблюдатель без сессии поддержки", () => {
-  it("нет «Обновить» и «Графика блокировки» — строка «открой режим поддержки»", () => {
+  it("нет «Обновить» — строка «открой режим поддержки»", () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: false, canQuery: false });
     expect(screen.queryByRole("button", { name: ru.kgRefreshPosition })).toBeNull();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
+  });
+});
+
+describe("12.10 (владелец): ночной график — только во вкладке «Блокировки»", () => {
+  it("пункта «Ночной график» в меню нет ни у кого, провайдера о графике лист не спрашивает", () => {
+    for (const props of [
+      { canCommand: true, canUnblock: true, readOnly: false },
+      { canCommand: false, canUnblock: true, readOnly: true },
+      { canCommand: false, canUnblock: false, readOnly: false },
+    ]) {
+      show({ relay: false, ...props });
+      openMenu();
+      expect(menuItem(ru.kgPlanTitle)).toBeNull();
+      expect(screen.queryByRole("button", { name: ru.kgPlanTitle })).toBeNull();
+      cleanup();
+    }
+    expect(getSchedule).not.toHaveBeenCalled();
+  });
+
+  it("запертая по графику машина по-прежнему названа строкой реле; после разблокировки — «ночью запрёт снова»", async () => {
+    const { unblockVehicle } = await import("@/lib/actions/kepgeo");
+    vi.mocked(unblockVehicle).mockResolvedValue({ outcome: "ok", relay: false, confirmedAt: null });
+    show({ relay: true, scheduledAt: "2026-09-25T20:00:00Z", canCommand: true, canUnblock: true, readOnly: false });
+    expect(screen.getByText(ru.kgRelayScheduled.replace("{time}", "2026-09-25T20:00:00Z"))).toBeInTheDocument();
     openMenu();
-    expect(menuItem(ru.kgPlanTitle)).toBeNull();
+    fireEvent.click(menuItem(ru.kgUnblock)!);
+    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    expect(await screen.findByText(ru.kgUnblockedNight)).toBeInTheDocument();
   });
 });
 

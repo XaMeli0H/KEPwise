@@ -3,23 +3,26 @@
 // Лист машины на карте KEPgeo (спек 2026-09-26, § 7, этап 2; переделка владельца
 // 30.09): телеметрия и реле на виду, «обновить» — значком справа вверху, всё
 // остальное — в меню ⋯ там же: блокировка, маршрут (Apple · Google · Waze),
-// события и история этой машины, график блокировки, карточка машины.
+// события и история этой машины, карточка машины. Ночного графика в листе нет
+// (владелец 12.10): он задаётся только во вкладке «Блокировки»; лист лишь
+// говорит строкой реле, что машина заперта по графику.
 // Адрес, «как далеко до меня», ссылка клиенту и «последний замер» убраны
 // (владелец 30.09: адрес не работал, остальное лишнее для диспетчера).
 //
 // Правила, которые здесь держатся:
 //  - без права «KEPgeo: изменять» команд нет, есть подпись, кто их ставит; при
 //    read_only остаются только «убирающие» действия (уровень `undo`):
-//    «Разблокировать», «Убрать график» (решение 9 и его расширение владельцем
-//    26.09). «Разблокировать» при read_only видна ВСЕГДА: крон такую фирму не
+//    «Разблокировать» (решение 9 и его расширение владельцем 26.09; «Убрать
+//    график» — во вкладке «Блокировки»). «Разблокировать» при read_only видна ВСЕГДА: крон такую фирму не
 //    тянет, сохранённое реле устарело, и «не заблокирована» было бы
 //    утверждением без данных (T3);
 //  - наблюдатель платформы без сессии поддержки не спрашивает провайдера от
-//    имени фирмы (обновление, ночной график) — строка «открой режим поддержки» (R1);
+//    имени фирмы (обновление) — строка «открой режим поддержки» (R1);
 //  - блокировка — с подтверждением словами и ожиданием до 45 с; исход —
 //    словами: заблокировано / в очереди / отказ: едет / не подтверждено;
 //  - повтор команды раньше минуты — предупреждение, не вторая команда молча;
-//  - никакого Date.now() в рендере: «сейчас» приходит от экрана (react-hooks/purity).
+//  - никакого Date.now() в рендере (react-hooks/purity): часы читаются только в
+//    обработчике нажатия.
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -27,12 +30,10 @@ import { blockVehicle, refreshVehicle, unblockVehicle } from "@/lib/actions/kepg
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { KepgeoBlockResult } from "@/lib/telematics/kepgeo";
-import { canFuelText, canRows, cardOdometer, isRepeatTooSoon, refusalKey, refusalTone, relayOpensAt, relayState, routeLinks, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
-import { weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
+import { canFuelText, canRows, cardOdometer, isRepeatTooSoon, refusalKey, refusalTone, relayState, routeLinks, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
 import { lastCommandAt } from "@/lib/telematics/command-memory";
-import { NightPlanBlock } from "./night-plan";
 
 
 type Busy = "refresh" | "block" | "unblock" | null;
@@ -41,7 +42,6 @@ type Note = { tone: "ok" | "info" | "warn" | "err"; text: string } | null;
 
 export function VehicleSheet({
   p,
-  now,
   time,
   canCommand,
   canUnblock,
@@ -53,8 +53,6 @@ export function VehicleSheet({
   onOpenHistory,
 }: {
   p: MapPoint;
-  /** «Сейчас» по часам сервера — от экрана, не Date.now(). */
-  now: number;
   time: (iso: string | null) => string;
   /** Право «изменять» + подписка пишет + не наблюдатель: все команды. */
   canCommand: boolean;
@@ -78,20 +76,12 @@ export function VehicleSheet({
   const [forceRepeat, setForceRepeat] = useState(false);
   const [copied, setCopied] = useState(false);
   const [menu, setMenu] = useState<"closed" | "open" | "route">("closed");
-  // График блокировки открывается из меню и дальше живёт в листе.
-  const [planOpen, setPlanOpen] = useState(false);
   // Блок CAN: сначала главное, остальное — по «Mehr» (на телефоне лист и так длинный).
   const [canMore, setCanMore] = useState(false);
   const [, startTransition] = useTransition();
 
   const tm = p.telemetry;
   const relay = relayState(tm);
-  // Ночной график известен, когда блок графика его прочитал: с ним «по
-  // графику» говорит время открытия (§ 7 «откроется в HH:MM»).
-  const [plan, setPlan] = useState<NightSchedule | null>(null);
-  // Открытие — начало ближайшей смены в поясе графика: в выходные машина
-  // заперта весь день, поэтому «пт вечером» → «откроется в пн в 06:00».
-  const opensAt = relayOpensAt(relay.key, plan, new Date(now));
   const nf = new Intl.NumberFormat(locale);
   const dash = "—";
   const canRefresh = canCommand;
@@ -290,19 +280,6 @@ export function VehicleSheet({
                       >
                         <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("kgHistTitle")}
                       </button>
-                      {canQuery && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className={item}
-                          onClick={() => {
-                            close();
-                            setPlanOpen(true);
-                          }}
-                        >
-                          <AppIcon name="calendar" className="size-4.5 shrink-0" /> {t("kgPlanTitle")}
-                        </button>
-                      )}
                       {/* Без права на автопарк ссылка вела бы на редирект обратно сюда. */}
                       {showVehicle && (
                         <Link role="menuitem" href={`/fleet/${p.vehicleId}`} prefetch={false} className={`${item} border-t border-border`} onClick={close}>
@@ -381,12 +358,10 @@ export function VehicleSheet({
         <AppIcon name="lock" className="mt-0.5 size-4 shrink-0" />
         <span>
           <span className="text-muted-foreground">{t("kgRowRelay")}: </span>
+          {/* Сам график лист не читает (12.10): «с какого времени» — из пометки трекера,
+              окно и дни — во вкладке «Блокировки». */}
           {relay.key === "kgRelayScheduled"
-            ? opensAt
-              ? opensAt.weekday
-                ? tf("kgRelayOpensOn", { day: weekdayLabels(locale, plan?.tz)[opensAt.weekday], time: opensAt.time })
-                : tf("kgRelayOpensAt", { time: opensAt.time })
-              : tf("kgRelayScheduled", { time: time(relay.since) })
+            ? tf("kgRelayScheduled", { time: time(relay.since) })
             : relayStale
               ? t("kgRelayReadOnlyStale")
               : t(relay.key)}
@@ -423,9 +398,6 @@ export function VehicleSheet({
         <p className="text-xs text-muted-foreground">{t("kgCommandsNoRight")}</p>
       ) : null}
       {readOnly && canUnblock && <p className="text-xs text-muted-foreground">{t("kgCommandsReadOnly")}</p>}
-
-      {/* Ночной график — из меню ⋯: чтение — всем с правом на карту, запись — как команды. */}
-      {planOpen && <NightPlanBlock externalId={p.externalId} canRead={canQuery} canEdit={canCommand} canClear={canUnblock} onSchedule={setPlan} autoLoad />}
     </div>
   );
 }

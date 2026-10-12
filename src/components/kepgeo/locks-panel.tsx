@@ -368,6 +368,9 @@ export function LocksPanel({
                     {s && timezone && s.tz !== timezone && <span className="ml-1 font-mono text-[10.5px] text-muted-foreground">{tf("kgLocksTz", { tz: s.tz })}</span>}
                   </p>
                   )}
+                  {/* График, выключенный в вебе KEPgeo, не действует — раньше это говорил лист
+                      машины; с 12.10 график виден только здесь, и молчать нельзя. */}
+                  {s && !s.enabled && <p className="text-xs text-warning">{t("kgPlanDisabled")}</p>}
                   <p className={`text-xs ${relay.blocked ? "text-danger" : "text-muted-foreground"}`}>{readOnly && !relay.blocked ? t("kgRelayReadOnlyStale") : t(relay.key === "kgRelayScheduled" ? "kgRelayScheduledShort" : relay.key)}</p>
                 </div>
                 {canUnblockRow && !rn?.confirm && (
