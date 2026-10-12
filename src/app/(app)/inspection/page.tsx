@@ -121,9 +121,9 @@ export default async function InspectionPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h1 className="page-title">{t(locale, "walkaround")}</h1>
-        <span className="rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-sm">
+        <span className="ml-auto rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-sm">
           {t(locale, "inspectionDue")}: <span className={dueCount ? "font-semibold text-danger" : ""}>{dueCount}</span>
         </span>
       </div>

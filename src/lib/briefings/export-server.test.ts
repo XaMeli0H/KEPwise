@@ -482,7 +482,7 @@ describe("buildBriefingDocument", () => {
     expect(date).toContain("09:00");
     expect(date).not.toContain("nachgeholt");
     const notes = rosterNotes(doc).join(" | ");
-    expect(notes).toContain("Servicevermerk");
+    expect(notes).toContain("Interner Vermerk");
     expect(notes).toContain("28.09.2026");
     // Подпись проводившего — картинкой, а не пустой линией; и время подписи.
     const roster = doc.sections.find((s) => s.id === "roster")!.blocks;
@@ -518,7 +518,7 @@ describe("buildBriefingDocument", () => {
     expect(date).toContain("17.09.2026");
     expect(date).not.toContain("25.09.2026");
     // Служебная пометка о дне загрузки — только про общий лист.
-    expect(rosterNotes(doc).join(" ")).not.toContain("Servicevermerk");
+    expect(rosterNotes(doc).join(" ")).not.toContain("Interner Vermerk");
   });
 
   it("§ 16: id выгрузки и отпечаток печатаются; совпадение — подтверждение, расхождение — плашка на первом листе", () => {

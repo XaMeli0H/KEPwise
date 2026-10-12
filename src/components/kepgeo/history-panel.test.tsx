@@ -85,7 +85,7 @@ describe("история машины: лента «По порядку»", () =
     const rows = await screen.findAllByRole("button", { name: /Поездка|Стоянка/ });
     expect(rows.map((r) => r.textContent?.slice(0, 11))).toEqual(["07:24–08:47", "08:47–09:17", "09:17–10:14"]);
     expect(rows[1]).toHaveTextContent("Musterstr. 5");
-    expect(screen.getByText(/2 поезд.*44,5/i)).toBeInTheDocument();
+    expect(screen.getByText(/Поездок: 2.*44,5/i)).toBeInTheDocument();
   });
 
   it("нажал на поездку — на карту уходит только её отрезок; «Показать весь трек» возвращает всё", async () => {
