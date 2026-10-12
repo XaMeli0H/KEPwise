@@ -15,7 +15,6 @@
 // Каждый продукт считается отдельно (решение 1): дизель в 06:00 и AdBlue в 06:05 — не
 // «две заправки подряд», ёмкость и норма берутся ЭТОГО продукта.
 import { consumptionForPeriod, type Interval } from "./consumption";
-import { expectedKm, packDriverShares, type DriverDay } from "./expected-km";
 import { buildGroups, groupKeyOf, lastYearBound, LAST_YEAR_FACTOR, type GroupMember } from "./groups";
 import { invoiceHalfKey, invoicePeriodFor } from "./period";
 import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
@@ -165,14 +164,6 @@ export type RuleContext = {
   /** Интервалы расхода по машинам из `buildIntervals`; ключ — `vehicleId`. */
   intervals: Record<string, Interval[]>;
   /**
-   * Дни плана по машинам: кто вёл тур и с какими числами (§ 5.7, правило K).
-   * Ключ — `vehicleId`, источник — `loadTourDays` из tourenplanung/period.ts.
-   * Ключа нет — K молчит: «плана не знаем» это не «перепробега не было».
-   * Дни вне периода правило отбрасывает само — контекст живёт дольше одной
-   * половины счёта, и подать окно шире границ законно.
-   */
-  driverDays?: Record<string, DriverDay[]>;
-  /**
    * Расход того же периода ПРОШЛОГО года, л/100 км или кВт·ч/100 км:
    * `vehicleId` → продукт → число. Запасная граница A11, когда группа не
    * набралась (решение 53). Нет числа — правило молчит.
@@ -247,28 +238,6 @@ function normOf(v: RuleVehicle, product: FuelProduct): number | null {
     default:
       return null;
   }
-}
-
-/**
- * Факт километров за период. Берём его у `consumptionForPeriod` не ради литров, а
- * ради флага `estimated`: он и есть ответ на вопрос решения 52 — закрыты ли обе
- * границы половины реальными точками одометра. Километры у всех продуктов одни и
- * те же (это пробег машины, а не расход), поэтому годится любой продукт, который
- * в периоде встретился; начинаем с основного.
- *
- * Машина, которая в периоде ни разу не заправлялась, отсюда выходит с `null` —
- * расход по ней не считается ни одним продуктом. Для K это молчание: такая
- * машина попадает в блок «почему сравнивать не с чем», а не в находки.
- */
-function actualKm(veh: RuleVehicle, intervals: Interval[], period: RulePeriod): { km: number; estimated: boolean } | null {
-  const seen = new Set<FuelProduct>(intervals.flatMap((iv) => iv.byProduct.map((p) => p.product)));
-  const main: FuelProduct = veh.fuelType === "electric" ? "electric" : veh.fuelType === "petrol" ? "petrol" : "diesel";
-  for (const product of [main, ...seen]) {
-    if (!seen.has(product)) continue;
-    const per = consumptionForPeriod(intervals, product, period.fromAt, period.toAt);
-    if (per) return { km: per.km, estimated: per.estimated };
-  }
-  return null;
 }
 
 /** ISO-день недели: 1 — понедельник, 7 — воскресенье (как в настройках и в Postgres). */
@@ -787,51 +756,8 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     });
   }
 
-  // ——— K: километров больше, чем по плану ————————————————————————————————
-  // Находка на МАШИНУ (решение 43): километры считаны по одометру машины, и
-  // разделить их между Stammfahrer, заменой и FLEX можно только догадкой.
-  // «С кем разговаривать» отвечает раскладка по водителям в `details`.
-  for (const veh of ctx.vehicles) {
-    // Мусор в показаниях объясняет любой «перепробег»: сначала чинят одометр.
-    if (brokenOdometer.has(veh.id)) continue;
-    // Контекст может быть шире одной половины счёта — период режем сами.
-    const days = (ctx.driverDays?.[veh.id] ?? []).filter((d) => d.day >= ctx.period.from && d.day <= ctx.period.to);
-    if (days.length === 0) continue;
-    // Праздники вычитает `expectedKm`: `planDays` их не знает, а развозки в них
-    // нет — лишний день в ожидании СПРЯТАЛ бы перепробег (правило K смотрит вверх).
-    const expected = expectedKm(days, holidaysFor(ctx, veh.id));
-    if (!expected || expected.km <= 0) continue;
-
-    const actual = actualKm(veh, ctx.intervals[veh.id] ?? [], ctx.period);
-    // Решение 52: только там, где обе границы половины закрыты реальными точками.
-    // Пропорция дала бы «проехал 1 240 км» из воздуха — а это обвинение.
-    if (!actual || actual.estimated) continue;
-
-    const limit = expected.km * (1 + s.kmTolerancePercent / 100);
-    if (round(actual.km - limit, 2) <= 0) continue;
-    out.push({
-      rule: "K",
-      severity: "soft",
-      subjectKind: "vehicle_period",
-      vehicleId: veh.id,
-      ...period,
-      details: {
-        km: round(actual.km),
-        expectedKm: round(expected.km),
-        percent: Math.round((actual.km / expected.km - 1) * 100),
-        tolerancePercent: s.kmTolerancePercent,
-        limit: round(limit),
-        days: expected.days,
-        skipped: expected.skipped,
-        holidays: expected.holidays,
-        drivers: expected.byDriver.length,
-        // «emp:дни:км» через точку с запятой — имён в находке нет намеренно
-        // (`packDriverShares`): находка живёт годами, а человек увольняется.
-        byDriver: packDriverShares(expected.byDriver),
-      },
-      dedupeKey: `K:veh:${veh.id}:${ctx.period.half}`,
-    });
-  }
+  // K (километров больше, чем по плану) с 12.10 считается за КАЛЕНДАРНЫЙ МЕСЯЦ отдельно
+  // от половин счёта — `month-km.ts`, вызывает пересчёт (`recomputeFindings`).
 
   return out;
 }

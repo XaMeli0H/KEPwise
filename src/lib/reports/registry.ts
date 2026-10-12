@@ -42,8 +42,8 @@ export const REPORTS: ReportEntry[] = [
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx", allScope: true },
-  // «Численность по месяцам» (спек 03.10, A): экран выбора годов/языка/формата, а не файл
-  // молча — бумажный лист клиента идёт блоками по годам (2023–2026).
+  // «Численность персонала» (спек 03.10, A; с 12.10 — отчёт на экране по годам, выбор
+  // файла там же блоком «Скачать файл»): бумажный лист клиента идёт блоками по годам.
   { id: "headcount_export", group: "exports", titleKey: "rptHeadcountExport", descKey: "rptHeadcountExportDesc", href: "/reports/headcount", module: "hr", format: "xlsx", allScope: true },
   // «Использование машин» (спек 03.10, B): экран месяца с E/W/S и правкой — выгрузка там же.
   { id: "fleet_usage_export", group: "exports", titleKey: "fuTitle", descKey: "rptFleetUsageDesc", href: "/fleet/usage", module: "fleet", format: "xlsx" },

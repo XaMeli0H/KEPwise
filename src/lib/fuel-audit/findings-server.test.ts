@@ -8,8 +8,8 @@
 import { describe, it, expect } from "vitest";
 import {
   a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings, driverDaysForVehicle,
-  driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, idsBackFromGone, keysToMarkGone, kHalvesOf,
-  lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, planWindowFor, splitHalfTransactions,
+  driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, idsBackFromGone, keysToMarkGone, kMonthsOf, kPlanWindow, kWindowMonths,
+  lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, splitHalfTransactions,
   tourDayIndex, vehicleHolidayMaps, type AssignmentSpan, type CompanyLocation,
 } from "./findings-server";
 import type { Finding } from "./rules";
@@ -292,82 +292,104 @@ describe("keysToMarkGone — что пересчёт помечает ушедш
     expect(keysToMarkGone([stored({ period_from: null })], new Set(), halves)).toEqual([]);
   });
 
-  it("находка K чужого окна переживает пересчёт своей половины", () => {
-    // K считается только за текущую и предыдущую половины (решение 45), поэтому в мае
-    // движок его не выдаёт НИКОГДА. Без оговорки загрузка майской выписки молча гасила
-    // бы весь майский перепробег: «мы это смотрели и это ушло» — про находку, которую
-    // прогон даже не пытался посчитать.
-    const may = [{ dedupe_key: "K:veh:v1:2026-05-H1", period_from: "2026-05-01", resolved_gone: false }];
-    expect(keysToMarkGone(may, new Set(), new Set(["2026-05-H1"]), new Set())).toEqual([]);
+  it("K гаснет только там, где месячный расчёт дал ответ: и месячный ключ, и оба прежних половинных", () => {
+    const rows = [
+      { dedupe_key: "K:veh:v1:2026-09", period_from: "2026-09-01", resolved_gone: false },
+      { dedupe_key: "K:veh:v1:2026-09-H1", period_from: "2026-09-01", resolved_gone: false },
+      { dedupe_key: "K:veh:v1:2026-09-H2", period_from: "2026-09-16", resolved_gone: false },
+    ];
+    // В прогоне одна половина H2 — половинный ключ H1 гаснет всё равно: K считается за месяц.
+    expect(keysToMarkGone(rows, new Set(), new Set(["2026-09-H2"]), new Set(["2026-09|v1"])))
+      .toEqual(["K:veh:v1:2026-09", "K:veh:v1:2026-09-H1", "K:veh:v1:2026-09-H2"]);
+    // Месячную находку прогон выдал снова — гаснут только прежние половинные.
+    expect(keysToMarkGone(rows, new Set(["K:veh:v1:2026-09"]), halves, new Set(["2026-09|v1"])))
+      .toEqual(["K:veh:v1:2026-09-H1", "K:veh:v1:2026-09-H2"]);
   });
 
-  it("K своей половины — как все: движок не выдал, значит ушла", () => {
-    const now = [{ dedupe_key: "K:veh:v1:2026-09-H2", period_from: "2026-09-16", resolved_gone: false }];
-    expect(keysToMarkGone(now, new Set(), halves, halves)).toEqual(["K:veh:v1:2026-09-H2"]);
+  it("расчёт по машине промолчал (нет показаний, месяц закрыт или вне окна) — её K остаётся", () => {
+    // «Мы это смотрели и это ушло» нельзя говорить про то, что прогон не смог посчитать:
+    // загрузка майской выписки не гасит майский перепробег, пробел в нормах — сентябрьский.
+    const rows = [
+      { dedupe_key: "K:veh:v1:2026-05-H1", period_from: "2026-05-01", resolved_gone: false },
+      { dedupe_key: "K:veh:v1:2026-09-H2", period_from: "2026-09-16", resolved_gone: false },
+    ];
+    expect(keysToMarkGone(rows, new Set(), new Set(["2026-05-H1", "2026-09-H2"]), new Set(["2026-09|v2"]))).toEqual([]);
+    expect(keysToMarkGone(rows, new Set(), new Set(["2026-05-H1", "2026-09-H2"]))).toEqual([]);
+  });
+
+  it("у расчёта пропала опора (нет двух показаний): МЕСЯЧНАЯ находка гаснет, половинные — нет", () => {
+    // Аннулировал показание-опечатку: новое пишется сегодняшним днём и в прошлый месяц
+    // не попадёт. Находка этого же расчёта не должна висеть с километрами аннулированного.
+    const rows = [
+      { dedupe_key: "K:veh:v1:2026-09", period_from: "2026-09-01", resolved_gone: false },
+      { dedupe_key: "K:veh:v1:2026-09-H2", period_from: "2026-09-16", resolved_gone: false },
+    ];
+    expect(keysToMarkGone(rows, new Set(), halves, new Set(), new Set(["2026-09|v1"]))).toEqual(["K:veh:v1:2026-09"]);
+    expect(keysToMarkGone(rows, new Set(), halves, new Set(), new Set(["2026-09|v2"]))).toEqual([]);
   });
 
   it("остальные правила той же старой половины помечаются по-прежнему", () => {
     const may = [{ dedupe_key: "N:veh:v1:2026-05-H1", period_from: "2026-05-01", resolved_gone: false }];
-    expect(keysToMarkGone(may, new Set(), new Set(["2026-05-H1"]), new Set())).toEqual(["N:veh:v1:2026-05-H1"]);
+    expect(keysToMarkGone(may, new Set(), new Set(["2026-05-H1"]))).toEqual(["N:veh:v1:2026-05-H1"]);
   });
 });
 
-describe("окно правила K: текущая и предыдущая половины счёта (решение 45)", () => {
-  it("вторая половина месяца — она и первая", () => {
-    expect(currentAndPreviousHalves("2026-09-20")).toEqual(["2026-09-H1", "2026-09-H2"]);
-  });
-
-  it("первая половина: предыдущая живёт в прошлом месяце", () => {
-    expect(currentAndPreviousHalves("2026-09-05")).toEqual(["2026-08-H2", "2026-09-H1"]);
+describe("окно правила K: текущий и предыдущий месяц (решение 45; с 12.10 K считается за месяц)", () => {
+  it("окно — обе половины предыдущего и текущего месяца, в любой день месяца", () => {
+    expect(currentAndPreviousHalves("2026-09-20")).toEqual(["2026-08-H1", "2026-08-H2", "2026-09-H1", "2026-09-H2"]);
+    expect(currentAndPreviousHalves("2026-09-05")).toEqual(["2026-08-H1", "2026-08-H2", "2026-09-H1", "2026-09-H2"]);
+    expect(kWindowMonths("2026-10-20")).toEqual(["2026-09", "2026-10"]);
   });
 
   it("январь смотрит в прошлый год", () => {
-    expect(currentAndPreviousHalves("2026-01-03")).toEqual(["2025-12-H2", "2026-01-H1"]);
+    expect(kWindowMonths("2026-01-03")).toEqual(["2025-12", "2026-01"]);
   });
 
   it("испорченная дата — пустое окно, а не выдуманные половины", () => {
     expect(currentAndPreviousHalves("вчера")).toEqual([]);
+    expect(kWindowMonths("вчера")).toEqual([]);
   });
 
-  it("за старую половину K не считается, даже когда её просят", () => {
+  it("месяц считается, когда в прогон попала любая его половина", () => {
+    expect(kMonthsOf(["2026-09-H1"], "2026-10-12")).toEqual(["2026-09"]);
+    expect(kMonthsOf(["2026-09-H1", "2026-10-H1"], "2026-10-12")).toEqual(["2026-09", "2026-10"]);
+  });
+
+  it("примыкающая половина соседнего месяца тоже трогает месяц: показание стоит до 7 дней за границей", () => {
+    // Правка плана на 2–3 октября меняет норму СЕНТЯБРЯ (его закрывающее показание — 5.10).
+    expect(kMonthsOf(["2026-10-H1"], "2026-10-12")).toEqual(["2026-09", "2026-10"]);
+    // Вторая половина октября сентябрь не задевает.
+    expect(kMonthsOf(["2026-10-H2"], "2026-10-20")).toEqual(["2026-10"]);
+    // Конец сентября задевает октябрь (его открывающее показание может стоять 24–30.09).
+    expect(kMonthsOf(["2026-09-H2"], "2026-10-12")).toEqual(["2026-09", "2026-10"]);
+    // Сосед вне окна или закрыт — по-прежнему не считается.
+    expect(kMonthsOf(["2026-09-H1"], "2026-10-12")).toEqual(["2026-09"]);
+    expect(kMonthsOf(["2026-10-H1"], "2026-10-12", new Set(["2026-09"]))).toEqual(["2026-10"]);
+  });
+
+  it("за старый месяц K не считается, даже когда его просят", () => {
     // Норма тура хранится без истории: пересчёт мая переписал бы проценты под уже
-    // закрытым разбором («объяснено: был объезд по стройке»), а снижение нормы родило бы
-    // находки в периоде, где срок возражения Hoyer давно вышел.
-    expect(kHalvesOf(["2026-05-H1", "2026-09-H1", "2026-09-H2"], "2026-09-20"))
-      .toEqual(["2026-09-H1", "2026-09-H2"]);
+    // закрытым разбором, а снижение нормы родило бы находки там, где срок возражения вышел.
+    expect(kMonthsOf(["2026-05-H1", "2026-09-H1"], "2026-10-12")).toEqual(["2026-09"]);
+    expect(kMonthsOf(["2026-05-H1", "2025-12-H2"], "2026-10-12")).toEqual([]);
   });
 
-  it("просят только старое — считать K нечего вовсе", () => {
-    expect(kHalvesOf(["2026-05-H1", "2025-12-H2"], "2026-09-20")).toEqual([]);
+  it("закрытый месяц K не пересчитывает: норма и процент под подписью не меняются", () => {
+    expect(kMonthsOf(["2026-09-H1", "2026-10-H1"], "2026-10-12", new Set(["2026-09"]))).toEqual(["2026-10"]);
   });
 });
 
-describe("planWindowFor — доска планирования читается только ради половин окна K", () => {
-  const period = (half: string) => periodForHalf(half, TZ)!;
-
-  it("старые половины окно НЕ растягивают", () => {
-    // Дни плана подаются только половинам окна решения 45, поэтому доска за май —
-    // десятки запросов (план, отпуска, больничные, каждый buildBoard своей волной)
-    // ради чисел, которых правило даже не спросит.
-    expect(planWindowFor(
-      [period("2026-05-H1"), period("2026-09-H1"), period("2026-09-H2")],
-      new Set(["2026-09-H1", "2026-09-H2"]),
-    )).toEqual({ from: "2026-09-01", to: "2026-09-30" });
+describe("kPlanWindow — доска планирования читается только ради месяцев K", () => {
+  it("месяц с запасом 7 дней наружу: показание может стоять за границей месяца", () => {
+    expect(kPlanWindow(["2026-09"], "2026-11-20")).toEqual({ from: "2026-08-25", to: "2026-10-07" });
   });
 
-  it("половинам окна K границы остаются прежними", () => {
-    expect(planWindowFor([period("2026-09-H2")], new Set(["2026-09-H2"])))
-      .toEqual({ from: "2026-09-16", to: "2026-09-30" });
+  it("не дальше сегодня: будущие дни плана ни в чей пробег не входят", () => {
+    expect(kPlanWindow(["2026-09", "2026-10"], "2026-10-12")).toEqual({ from: "2026-08-25", to: "2026-10-12" });
   });
 
-  it("все половины прогона вне окна K — доску не читаем вовсе", () => {
-    // Загрузка майской выписки: K по ней не считается НИКОГДА, и полный проход по
-    // доске за эти месяцы — чистый расход. `null` — сигнал пропустить чтение.
-    expect(planWindowFor([period("2026-05-H1"), period("2025-12-H2")], new Set())).toBeNull();
-  });
-
-  it("периодов нет вовсе — тоже null, а не выдуманное окно", () => {
-    expect(planWindowFor([], new Set(["2026-09-H2"]))).toBeNull();
+  it("месяцев K нет — доску не читаем вовсе", () => {
+    expect(kPlanWindow([], "2026-10-12")).toBeNull();
   });
 });
 

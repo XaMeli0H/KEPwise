@@ -1,6 +1,7 @@
 "use client";
 
-// Экран выбора «Численности по месяцам»: с года → по год → язык документа → формат.
+// Выбор файла «Численности персонала»: с года → по год → язык документа → формат.
+// С 12.10 стоит блоком «Скачать файл» под таблицей на экране отчёта.
 // messages.ts сюда не импортируем (тянет шесть словарей в браузер): названия языков
 // приходят со страницы готовыми, остальное — useI18n.
 //
@@ -23,12 +24,18 @@ export function HeadcountExportForm({
   initialFrom,
   initialTo,
   languages,
+  inline = false,
 }: {
   /** Годы по возрастанию: с первого приёма фирмы до текущего. */
   years: number[];
   initialFrom: number;
   initialTo: number;
   languages: { value: string; label: string }[];
+  /**
+   * Форма стоит блоком на экране отчёта, а не занимает экран целиком: кнопка
+   * обычная, без липкого низа (он свёрстан под отдельный экран и вылез бы за блок).
+   */
+  inline?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [from, setFrom] = useState(initialFrom);
@@ -114,7 +121,13 @@ export function HeadcountExportForm({
       </fieldset>
 
       {/* Липкий низ: кнопка и строка словами — что именно уйдёт в файл. */}
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]">
+      <div
+        className={
+          inline
+            ? undefined
+            : "sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]"
+        }
+      >
         <DownloadLink
           href={href}
           className="flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"

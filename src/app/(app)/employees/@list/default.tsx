@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import Link from "next/link";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canOpenHeadcount } from "@/lib/auth/report-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { isAllScope } from "@/lib/auth/scope";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,13 @@ async function RosterColumn({ session }: { session: SessionContext }) {
                 <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
               </h2>
               {/* `listLoc`: выбран чип локации колонки — файл только по ней (U5). */}
-              <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download", listLoc: all }]} />
+              <SectionMenu
+                items={[
+                  // «Численность персонала» (12.10) — по праву экрана, не страницы.
+                  ...(canOpenHeadcount(session) ? [{ label: t(locale, "rptHeadcountExport"), href: "/reports/headcount", icon: "chart" as const }] : []),
+                  { label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download", listLoc: all },
+                ]}
+              />
             </div>
             {/* «Все локации»: депо без права на список — названы, а не тихо пропущены. */}
             {roster.gaps.map((name) => (

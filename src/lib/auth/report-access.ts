@@ -31,6 +31,17 @@ export function canExportReports(session: SessionContext): boolean {
 }
 
 /**
+ * Показывать ли вход на экран «Численность персонала» (/reports/headcount) — то же
+ * условие, что у гарда экрана: «Кадры» (хватает просмотра) или «Отчёты». Страница
+ * «Сотрудники» открывается и по «Автопарку», а такому человеку пункт вёл бы в
+ * молчаливый редирект. Наблюдателю провайдера пункт не прячем: экран отвечает
+ * плашкой «только в сессии поддержки» (решение 02.10).
+ */
+export function canOpenHeadcount(session: SessionContext): boolean {
+  return hasModuleAccess(session, "hr") || canExportReports(session);
+}
+
+/**
  * Граница выгрузок МОДУЛЕЙ (активная локация). Для досье машины, которое читает
  * все локации человека, — reportOrgIdsForUser (report-access-server.ts): там права
  * проверяются в каждой локации, здесь — нет.
