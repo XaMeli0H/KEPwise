@@ -23,8 +23,6 @@ import {
   connectRoom,
   findOrgRoom,
   ownRoomOrThrow,
-  parseRenamedFrom,
-  restoreNameOnUnlink,
   roomLogReason,
   roomNamePatch,
   rotateKey,
@@ -254,121 +252,6 @@ export async function connectOrgKepgeo(
       roomLogReason(result.room.id, result.keyIssued ? ", key issued" : "", result.renamedFrom),
     );
     return { ok: true, info: result.roomCreated ? "kgHostRoomCreated" : result.keyIssued ? "kgHostKeyIssued" : "kgHostConnected" };
-  });
-}
-
-/**
- * «Привязать к…»: существующая комната (без организации) ← фирма. Ключ НЕ
- * перевыпускается — у пилота он выдан руками; если ключа в секрете нет,
- * «Подключить» выпустит его следующим шагом.
- */
-export async function linkOrgRoom(orgId: string, roomId: number): Promise<KepgeoHostResult> {
-  // `await` здесь — для карты QA: гард `requirePlatform()` внутри `run`, и
-  // разбор `qa:map` видит делегирование только по `await run(`.
-  return await run(async ({ session, admin, host }) => {
-    const org = await companyOrThrow(admin, orgId);
-    const room = (await host.listRooms()).find((r) => r.id === roomId);
-    if (!room) return { ok: false, error: "kgHostNotFound" };
-    if (room.kepwiseOrgId && room.kepwiseOrgId !== orgId) return { ok: false, error: "kgHostOrgTaken" };
-    // Своя прежняя комната у фирмы — не теряем молча: сначала связка в базе
-    // (уникальный индекс 183 откажет, если комната чужая), потом атрибут в KEPgeo.
-    if (org.kepgeo_room_id !== roomId) await saveRoomId(admin, orgId, roomId);
-    // Атрибут фирмы и имя комнаты = имя фирмы (28.09) — одним PUT.
-    const name = roomNamePatch(room, org.name);
-    if (room.kepwiseOrgId !== orgId || name) {
-      await host.updateRoom(roomId, {
-        ...(room.kepwiseOrgId !== orgId ? { kepwiseOrgId: orgId } : {}),
-        ...(name ? { name } : {}),
-      });
-    }
-    // Прежнее имя — в журнал: «Отвязать» вернёт его (U2, /qa 28.09).
-    await logAction(admin, session, orgId, "kepgeo_room_link", roomLogReason(roomId, "", name ? room.name : null));
-    const hasKey = hasKepgeoKey(await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS"));
-    return { ok: true, info: hasKey ? "kgHostLinked" : "kgHostLinkedNoKey" };
-  });
-}
-
-/**
- * Прежнее имя комнаты из журнала платформы: последняя привязка / подключение этой
- * комнаты к этой фирме, переименовавшие её (`roomLogReason`). Сбой чтения — null:
- * имя не вернём, но отвязка важнее имени и не падает.
- */
-async function renamedFromLog(admin: Admin, orgId: string, roomId: number): Promise<string | null> {
-  const { data, error } = await admin
-    .from("platform_access_log")
-    .select("reason")
-    .eq("organization_id", orgId)
-    .in("action", ["kepgeo_room_link", "kepgeo_enable", "kepgeo_replace"])
-    .like("reason", `room ${roomId}%`)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.error("[kepgeo] renamed-from read:", error.message);
-    return null;
-  }
-  return parseRenamedFrom((data as { reason?: string | null } | null)?.reason);
-}
-
-/** Ключ KEPgeo фирмы из её секрета — стереть (логин Reveal/Geotab не трогаем). */
-async function dropOrgKepgeoKey(admin: Admin, orgId: string): Promise<boolean> {
-  if (!hasKepgeoKey(await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS"))) return false;
-  const { data, error } = await admin
-    .from("organization_secrets")
-    .delete()
-    .eq("organization_id", orgId)
-    .eq("name", "TELEMATICS_CREDENTIALS")
-    .select("id");
-  if (error) throw new Error(error.message);
-  invalidateOrgSecretCache();
-  return (data?.length ?? 0) > 0;
-}
-
-/**
- * «Отвязать» (/qa 26.09, U1): комната, привязанная не к той фирме, иначе
- * оставалась бы у неё навсегда — правильная фирма получала `kgHostOrgTaken`, а
- * «Подключить» у ошибочной выдало бы ей ключ `/v1` к чужим машинам.
- *
- * Порядок — сначала отнять доступ у фирмы, потом рвать связь: подключение
- * гасится, точки стираются, флаг снимается, ключ KEPgeo стирается из секрета
- * (всё — как «Отключить», плюс ключ); затем атрибут комнаты в KEPgeo
- * (`kepwiseOrgId: ""` — Telematic читает пустую строку как «связи нет»; `null`
- * он пропустил бы как «поле не меняли») и последним `kepgeo_room_id`. Упал
- * шаг посередине — связь в базе ещё видна, кнопка остаётся, повтор доделывает.
- *
- * Ключ в KEPgeo не отзываем: у комнаты может быть и ручной ключ пилота, а какой
- * из ключей получила ошибочная фирма, KEPgeo не говорит. Экран советует
- * привязать комнату к нужной фирме и «Ротировать ключ» — ротация отзывает все
- * старые ключи комнаты.
- */
-export async function unlinkOrgRoom(orgId: string): Promise<KepgeoHostResult> {
-  // `await` здесь — для карты QA: гард `requirePlatform()` внутри `run`, и
-  // разбор `qa:map` видит делегирование только по `await run(`.
-  return await run(async ({ session, admin, host }) => {
-    const org = await companyOrThrow(admin, orgId);
-    const room = findOrgRoom(await host.listRooms(), orgId, org.kepgeo_room_id);
-    if (!room && !org.kepgeo_room_id) return { ok: false, error: "kgHostNoRoom" };
-    await disableLocally(admin, orgId);
-    const keyDropped = await dropOrgKepgeoKey(admin, orgId);
-    // Имя, которое комната носила до привязки к этой фирме (U2): привязка
-    // переименовала её в имя фирмы, отвязка возвращает прежнее — если комнату с
-    // тех пор не переименовали руками.
-    const restoreName =
-      room && room.kepwiseOrgId === orgId
-        ? restoreNameOnUnlink(room, org.name, await renamedFromLog(admin, orgId, room.id))
-        : null;
-    if (room && room.kepwiseOrgId === orgId) {
-      await host.updateRoom(room.id, { kepwiseOrgId: "", ...(restoreName ? { name: restoreName } : {}) });
-    }
-    if (org.kepgeo_room_id !== null) await saveRoomId(admin, orgId, null);
-    await logAction(
-      admin,
-      session,
-      orgId,
-      "kepgeo_room_unlink",
-      `room ${room?.id ?? org.kepgeo_room_id}${keyDropped ? ", key dropped" : ""}${restoreName ? ", name restored" : ""}`,
-    );
-    return { ok: true, info: restoreName ? "kgHostUnlinkedNameRestored" : "kgHostUnlinked" };
   });
 }
 

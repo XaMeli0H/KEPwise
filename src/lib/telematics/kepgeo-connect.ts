@@ -68,7 +68,8 @@ export function findOrgRoom(rooms: HostRoom[], orgId: string, storedRoomId: numb
  * Комната, которой можно выдать ключ этой фирмы (защита от чужой комнаты, /qa
  * 26.09, U1): найдена `findOrgRoom`, но если в базе у фирмы записана ДРУГАЯ
  * существующая комната — связи расходятся, ключ не выдаём ни в одну
- * (`kgHostRoomMismatch`): какая из двух верная, решает человек «Отвязать».
+ * (`kgHostRoomMismatch`): какая из двух верная, из кабинета не решить — «Привязать»
+ * и «Отвязать» убраны 12.10, связь правят в самом KEPgeo.
  * Устаревший `kepgeo_room_id` (комнаты больше нет) расхождением не считается.
  * Атрибут комнаты другой фирмы — `kgHostOrgTaken`.
  */
@@ -106,37 +107,13 @@ export function roomNamePatch(room: Pick<HostRoom, "name">, orgName: string): st
 }
 
 /**
- * Прежнее имя комнаты — в строке журнала платформы (U2, /qa 28.09). Привязка к не
- * той фирме переименовывала комнату, и «Отвязать» имя не возвращал: комната пилота
- * оставалась подписанной чужой фирмой. Журнал хранит имя независимо от фирмы и
- * переживает отвязку; формат — `room <id> · was <JSON>`, чтобы имя с любыми
- * символами читалось обратно без догадок.
+ * Прежнее имя комнаты — в строке журнала платформы (U2, /qa 28.09): «Подключить»
+ * переименовывает комнату пилота в имя фирмы, и журнал остаётся единственным
+ * местом, где прежнее имя можно прочитать. Формат — `room <id> · was <JSON>`.
+ * «Привязать к…» и «Отвязать», которые читали его обратно, убраны 12.10.
  */
 export function roomLogReason(roomId: number, extra: string, renamedFrom: string | null): string {
   return `room ${roomId}${extra}${renamedFrom !== null ? ` · was ${JSON.stringify(renamedFrom)}` : ""}`;
-}
-
-/** Прежнее имя из строки журнала (`roomLogReason`); нет пометки или она битая — null. */
-export function parseRenamedFrom(reason: string | null | undefined): string | null {
-  const m = /· was ("(?:[^"\\]|\\.)*")$/.exec(reason ?? "");
-  if (!m) return null;
-  try {
-    const v = JSON.parse(m[1]);
-    return typeof v === "string" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Какое имя вернуть комнате при «Отвязать»: прежнее, если комната всё ещё
- * называется именем фирмы (её не переименовали руками после привязки) и прежнее
- * имя непустое и другое. Иначе — ничего не трогаем.
- */
-export function restoreNameOnUnlink(room: Pick<HostRoom, "name">, orgName: string, renamedFrom: string | null): string | null {
-  if (!renamedFrom || !renamedFrom.trim()) return null;
-  if (room.name.trim() !== orgName.trim()) return null;
-  return renamedFrom === room.name ? null : renamedFrom;
 }
 
 /** Имя ключа в KEPgeo — видно в списке ключей комнаты, чтобы отличать ротации. */

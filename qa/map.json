@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T01:37:15.793Z",
+  "generatedAt": "2026-10-12T13:13:42.387Z",
   "routes": [
     {
       "route": "/cards",
@@ -3175,19 +3175,6 @@
       "helper": false
     },
     {
-      "name": "linkOrgRoom",
-      "file": "platform-kepgeo.ts",
-      "tables": [
-        "platform_access_log",
-        "organization_secrets"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "делегирует:run",
-      "helper": false
-    },
-    {
       "name": "linkSameItem",
       "file": "inventory-counts.ts",
       "tables": [
@@ -5616,14 +5603,6 @@
         "update"
       ],
       "guard": "requireAdminOrRefusal",
-      "helper": false
-    },
-    {
-      "name": "unlinkOrgRoom",
-      "file": "platform-kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "делегирует:run",
       "helper": false
     },
     {
