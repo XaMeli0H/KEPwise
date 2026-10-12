@@ -25,8 +25,9 @@ export function DashButton({
   rights,
   desktop = false,
 }: {
-  /** `icon` — значок в шапке телефона; `row` — строка бокового меню. */
-  variant: "icon" | "row";
+  /** `icon` — значок в шапке телефона; `row` — строка бокового меню; `title` — значок у
+   *  заголовка страницы на компьютере (с lg, где шапки телефона нет). */
+  variant: "icon" | "row" | "title";
   rights: DashRights;
   /** Не мобильное устройство по подсказке сервера: с xl дашборд стоит на странице. */
   desktop?: boolean;
@@ -37,11 +38,12 @@ export function DashButton({
   const state = dashButtonFor(pathname, search, rights);
   if (!state) return null;
   const label = t("dashButton");
-  // У мастерской дашборда на странице нет нигде — обзор открывается только кнопкой, и на
-  // компьютере тоже (решение владельца 12.10), поэтому её строка остаётся на любой ширине.
-  const hideAtXl = desktop && state.section !== "workshop" ? " xl:hidden" : "";
+  const hideAtXl = desktop ? " xl:hidden" : "";
 
   if (variant === "row") {
+    // У мастерской строки в меню нет: на компьютере её обзор открывает и закрывает значок
+    // справа от заголовка «Мастерская» (решение владельца 12.10; `variant="title"`).
+    if (state.section === "workshop") return null;
     // Классы повторяют SidebarLink и BellRow — строка меню должна совпадать с соседними.
     return (
       <Link
@@ -67,8 +69,9 @@ export function DashButton({
       replace={state.pressed}
       aria-label={label}
       aria-pressed={state.pressed}
-      data-dash-button="icon"
-      className={`relative shrink-0 rounded-lg p-2 ${
+      data-dash-button={variant}
+      title={variant === "title" ? label : undefined}
+      className={`relative shrink-0 rounded-lg p-2 ${variant === "title" ? "hidden lg:inline-flex " : ""}${
         state.pressed ? "bg-accent/15 text-accent dark:text-blue-400" : "text-muted-foreground hover:bg-muted"
       }`}
     >

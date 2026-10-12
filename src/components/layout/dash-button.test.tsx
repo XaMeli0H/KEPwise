@@ -118,12 +118,21 @@ describe("DashButton — строка бокового меню", () => {
     expect(a).toHaveClass("xl:hidden", "rounded-xl", "px-3");
   });
 
-  it("мастерская: строка остаётся и на компьютере от xl — обзор открывается только кнопкой", () => {
+  it("мастерская: строки в меню нет — обзор открывает значок у заголовка", () => {
     pathname = "/workshop";
     button({ variant: "row", desktop: true });
+    expect(screen.queryByRole("link", { name: ru.dashButton })).toBeNull();
+    cleanup();
+    button({ variant: "title" });
     const a = screen.getByRole("link", { name: ru.dashButton });
     expect(a).toHaveAttribute("href", "/workshop/overview");
-    expect(a).not.toHaveClass("xl:hidden");
+    expect(a).toHaveClass("hidden", "lg:inline-flex");
+    cleanup();
+    pathname = "/workshop/overview";
+    button({ variant: "title" });
+    const b = screen.getByRole("link", { name: ru.dashButton });
+    expect(b).toHaveAttribute("href", "/workshop");
+    expect(b).toHaveAttribute("aria-pressed", "true");
   });
 
   it("«мобильный» планшет шире xl: строка остаётся", () => {
