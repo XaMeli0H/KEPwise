@@ -119,7 +119,7 @@ describe("MovementForm — списание без ремонта", () => {
     vi.setSystemTime(new Date("2026-10-12T00:30:00"));
     try {
       render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
-      const date = screen.getByLabelText(ru.repairDate) as HTMLInputElement;
+      const date = screen.getByLabelText(ru.repairDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
       expect(date.value).toBe("2026-10-11");
       expect(date.max).toBe("2026-10-11");
     } finally {

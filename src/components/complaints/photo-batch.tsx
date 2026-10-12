@@ -18,6 +18,7 @@ import {
 } from "@/lib/complaints/batch";
 import type { ComplaintType } from "@/types/database";
 import { AppIcon } from "@/components/ui/app-icon";
+import { DateField } from "@/components/ui/date-field";
 
 type CardStatus = "processing" | "ready" | "fail" | "saving" | "saved";
 type Card = {
@@ -370,8 +371,7 @@ function CardFields({
         className={cls("parcelNumber")}
         disabled={disabled}
       />
-      <input
-        type="date"
+      <DateField
         value={d.occurredOn}
         onChange={(e) => onChange(card, "occurredOn", e.target.value)}
         className={cls("occurredOn")}

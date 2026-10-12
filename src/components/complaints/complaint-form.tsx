@@ -17,6 +17,7 @@ import type {
   Tour,
 } from "@/types/database";
 import type { DriverOption } from "@/lib/complaints/query";
+import { DateField } from "@/components/ui/date-field";
 
 function todayISO() {
   return localToday();
@@ -115,7 +116,7 @@ export function ComplaintForm({
         </label>
         <label className={label}>
           {t("repairDate")}
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} required />
+          <DateField value={date} onChange={(e) => setDate(e.target.value)} className={field} required />
         </label>
       </div>
       <div className="grid grid-cols-2 gap-3">

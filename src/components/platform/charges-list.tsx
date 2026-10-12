@@ -7,6 +7,7 @@ import { addSubscriptionCharge, deleteSubscriptionCharge, setSubscriptionChargeS
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { ChargeStatus, SubscriptionCharge } from "@/types/database";
 import { intlLocale } from "@/lib/i18n/datetime";
+import { DateField } from "@/components/ui/date-field";
 
 const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
 const STATUSES: ChargeStatus[] = ["paid", "pending", "refunded", "failed"];
@@ -60,7 +61,7 @@ export function ChargesList({
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t("chargeDate")}
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            <DateField value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t("subStatus")}

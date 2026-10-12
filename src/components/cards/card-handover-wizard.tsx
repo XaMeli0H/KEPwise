@@ -18,6 +18,7 @@ import { addCardHandover, replaceFuelCard } from "@/lib/actions/cards";
 import { SignaturePad } from "@/components/fleet/signature-pad";
 import { Spinner } from "@/components/ui/spinner";
 import type { DriverOption } from "@/lib/cards/query";
+import { DateField } from "@/components/ui/date-field";
 
 export type HandoverCardOption = {
   id: string;
@@ -186,7 +187,7 @@ export function CardHandoverWizard({
 
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("repairDate")}
-        <input type="date" value={occurredOn} min={minDate} max={localToday()} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
+        <DateField value={occurredOn} min={minDate} max={localToday()} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
       </label>
 
       <div className="space-y-1">

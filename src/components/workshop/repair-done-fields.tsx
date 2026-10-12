@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { olderThanAYear } from "@/lib/workshop/logic";
 import { dueDescriptor, type DueKey, type PlanState, type ResetChoiceRow } from "@/lib/workshop/repair-ui";
+import { DateField } from "@/components/ui/date-field";
 
 export const fieldCls = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm";
 export const labelCls = "block space-y-1 text-xs text-muted-foreground";
@@ -42,8 +43,7 @@ export function DoneFields({
         {!hideDate && (
           <label className={labelCls}>
             {t("repairWorkDate")}
-            <input
-              type="date"
+            <DateField
               value={value.occurredOn}
               max={maxDate}
               onChange={(e) => set("occurredOn", e.target.value)}
@@ -110,8 +110,7 @@ export function DoneFields({
       </label>
       <label className={labelCls}>
         {t("repairWorkWarrantyUntil")}
-        <input
-          type="date"
+        <DateField
           value={value.workWarrantyUntil}
           onChange={(e) => set("workWarrantyUntil", e.target.value)}
           className={fieldCls}

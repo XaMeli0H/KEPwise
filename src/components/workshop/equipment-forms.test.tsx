@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("EquipmentCheckForm — дата проверки", () => {
-  const date = () => screen.getByLabelText(ru.repairDate) as HTMLInputElement;
+  const date = () => screen.getByLabelText(ru.repairDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
 
   it("по умолчанию — «сегодня» фирмы, позже него выбрать нельзя", () => {
     render(wrap(<EquipmentCheckForm equipmentId="e1" orgToday="2026-10-11" />));

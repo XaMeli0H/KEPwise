@@ -24,6 +24,7 @@ import {
   type HistoryRange,
 } from "@/lib/telematics/kepgeo-history";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-field";
 
 // «Этот месяц» — то же слово, что в «Отчётах»; «Сегодня» — общее слово приложения.
 const PRESET_LABEL: Record<HistoryPreset, string> = {
@@ -109,11 +110,11 @@ export function PeriodPicker({
         >
           <label className="min-w-32 flex-1 space-y-1">
             <span className="text-xs text-muted-foreground">{t("kgRepFrom")}</span>
-            <input type="date" name="since" value={dates.since} max={dates.until || today} onChange={(e) => setDates((d) => ({ ...d, since: e.target.value }))} className={dateField} required />
+            <DateField name="since" value={dates.since} max={dates.until || today} onChange={(e) => setDates((d) => ({ ...d, since: e.target.value }))} className={dateField} required />
           </label>
           <label className="min-w-32 flex-1 space-y-1">
             <span className="text-xs text-muted-foreground">{t("kgRepTo")}</span>
-            <input type="date" name="until" value={dates.until} min={dates.since || undefined} max={today} onChange={(e) => setDates((d) => ({ ...d, until: e.target.value }))} className={dateField} required />
+            <DateField name="until" value={dates.until} min={dates.since || undefined} max={today} onChange={(e) => setDates((d) => ({ ...d, until: e.target.value }))} className={dateField} required />
           </label>
           <Button type="submit">{t("kgRepShow")}</Button>
           {error && (

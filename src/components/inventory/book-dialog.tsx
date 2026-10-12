@@ -14,6 +14,7 @@ import { qtyWithUnit } from "@/lib/inventory/labels";
 import { bookingCheck } from "@/lib/inventory/logic";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import type { ItemUnit } from "@/types/inventory";
+import { DateField } from "@/components/ui/date-field";
 
 export type BookKind = "in" | "out" | "correct";
 
@@ -104,7 +105,7 @@ export function BookDialog({
         </label>
         <label className={sheetLabel}>
           {t("invOccurredOn")}
-          <input type="date" value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
+          <DateField value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
         </label>
       </div>
       {after != null && (

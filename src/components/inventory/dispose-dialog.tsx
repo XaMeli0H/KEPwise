@@ -13,6 +13,7 @@ import { disposeItem } from "@/lib/actions/inventory";
 import { INV_DISPOSAL_KEY } from "@/lib/inventory/labels";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import { MANUAL_DISPOSAL_REASONS, type ManualDisposalReason } from "@/types/inventory";
+import { DateField } from "@/components/ui/date-field";
 
 export function DisposeDialog({ itemId, basePath }: { itemId: string; basePath: string }) {
   const { t, tError } = useI18n();
@@ -70,7 +71,7 @@ export function DisposeDialog({ itemId, basePath }: { itemId: string; basePath: 
       <div className="grid grid-cols-2 gap-2">
         <label className={sheetLabel}>
           {t("invDisposedOn")}
-          <input type="date" value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
+          <DateField value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
         </label>
         <label className={sheetLabel}>
           {t("invProceeds")}

@@ -11,6 +11,7 @@ import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { setMissing } from "@/lib/actions/inventory";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
+import { DateField } from "@/components/ui/date-field";
 
 export function MissingDialog({
   itemId,
@@ -48,7 +49,7 @@ export function MissingDialog({
       <p className="text-sm text-muted-foreground">{t(missing ? "invMissingHint" : "invFoundHint")}</p>
       <label className={sheetLabel}>
         {t("invOccurredOn")}
-        <input type="date" value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
+        <DateField value={day} max={localToday()} onChange={(e) => setDay(e.target.value)} className={sheetField} />
       </label>
       <label className={sheetLabel}>
         {t("note")}

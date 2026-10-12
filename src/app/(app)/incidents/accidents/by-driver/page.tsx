@@ -17,6 +17,7 @@ import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { accidentCostLine, accidentStatsByDriver, type AccidentForStats } from "@/lib/incidents/accidents-by-driver";
 import { finePeriodFromSearch, shiftDay, type FinePeriodPreset } from "@/lib/incidents/period";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { DateField } from "@/components/ui/date-field";
 
 const PERIOD_KEY: Record<FinePeriodPreset, string> = {
   months12: "finePeriodMonths12",
@@ -202,8 +203,7 @@ export default async function AccidentsByDriverPage({
             <input type="hidden" name="period" value="custom" />
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               {t(locale, "rptDateFrom")}
-              <input
-                type="date"
+              <DateField
                 name="from"
                 defaultValue={period.from}
                 className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground"
@@ -211,8 +211,7 @@ export default async function AccidentsByDriverPage({
             </label>
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               {t(locale, "rptDateTo")}
-              <input
-                type="date"
+              <DateField
                 name="to"
                 defaultValue={period.to}
                 className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground"

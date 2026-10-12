@@ -241,7 +241,7 @@ describe("дата работы — по часам фирмы, а не устр
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 9, 12, 1, 0, 0)); // на устройстве уже 12.10
     render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
-    const date = screen.getByLabelText(ru.repairWorkDate) as HTMLInputElement;
+    const date = screen.getByLabelText(ru.repairWorkDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
     expect(date.value).toBe("2026-10-11");
     expect(date.max).toBe("2026-10-11");
     fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });

@@ -9,6 +9,7 @@ import { addCard, updateCard } from "@/lib/actions/cards";
 import { Spinner } from "@/components/ui/spinner";
 import type { FuelCard, FuelCardFuelType } from "@/types/database";
 import { CARD_FUEL_KEY, CARD_FUEL_TYPES, cardUnitKeys } from "@/lib/cards/units";
+import { DateField } from "@/components/ui/date-field";
 
 export function CardForm({
   card,
@@ -106,8 +107,7 @@ export function CardForm({
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("fcValidUntil")}
-          <input
-            type="date"
+          <DateField
             value={validUntil}
             onChange={(e) => setValidUntil(e.target.value)}
             className={field}

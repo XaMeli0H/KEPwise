@@ -47,6 +47,7 @@ import {
   type ItemKind,
   type ItemUnit,
 } from "@/types/inventory";
+import { DateField } from "@/components/ui/date-field";
 
 /** Строка вещи для правки: количество может быть скрыто слепым счётом. */
 export type EditableItem = Omit<InventoryItem, "quantity"> & { quantity: number | null };
@@ -466,7 +467,7 @@ export function ItemForm({
               <div className="grid grid-cols-2 gap-2">
                 <label className={labelCls}>
                   {t("invPurchasedOn")}
-                  <input type="date" value={text.purchased_on} onChange={set("purchased_on")} className={field} />
+                  <DateField value={text.purchased_on} onChange={set("purchased_on")} className={field} />
                   {errAt("purchased_on")}
                 </label>
                 <label className={labelCls}>
@@ -504,7 +505,7 @@ export function ItemForm({
               </div>
               <label className={labelCls}>
                 {t("invWarrantyUntil")}
-                <input type="date" value={text.warranty_until} onChange={set("warranty_until")} className={field} />
+                <DateField value={text.warranty_until} onChange={set("warranty_until")} className={field} />
                 {errAt("warranty_until")}
               </label>
               {!editing && <p className="text-xs text-muted-foreground">{t("invReceiptLaterHint")}</p>}
