@@ -5084,6 +5084,9 @@ async function main() {
       // (у того, кто может чинить, лист скажет «CAN-Daten kommen nicht»).
       // № 1 — щиток читается, № 2 — электро без оборотов и литров, № 6 — щиток
       // молчит, пробег насчитан трекером с установки (подпись «gezählt ab Einbau»).
+      // № 3 и № 4 — машины, чья шина отдаёт только проценты (Sprinter, Transit):
+      // у № 3 KEPgeo знает объём бака и прислал расчётные литры («≈ 43 l»), у
+      // № 4 не знает — лист говорит «Литры не считаем: не указан объём бака».
       const CAN_SAMPLES: Record<number, Record<string, unknown>> = {
         0: {
           fuelLiters: 43.1, fuelPercent: 57, odometerKm: 184235, odometerSource: "can", rpm: 1450,
@@ -5092,6 +5095,8 @@ async function main() {
           securityFlags: "0x0000000000000005",
         },
         1: { odometerKm: 23871, odometerSource: "can", canSpeedKmh: 37, vin: "WV1ZZZSYZN9012345", doors: 0 },
+        2: { fuelPercent: 60, fuelLitersEstimated: 43, odometerKm: 96412, odometerSource: "can", rpm: 1320, fuelUsedLiters: 2104.6 },
+        3: { fuelPercent: 38, odometerKm: 61207, odometerSource: "can", rpm: 1180, fuelUsedLiters: 987.3 },
         5: { fuelLiters: 61, fuelPercent: 81, odometerKm: 2841, odometerSource: "counted", fuelUsedLiters: 318.2, vin: "WF0XXXTTGXNA12345" },
       };
       const rows = plates.slice(0, 12).map((plate, i) => {

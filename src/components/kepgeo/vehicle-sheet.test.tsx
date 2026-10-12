@@ -204,3 +204,57 @@ describe("30.09 (владелец): лист — «обновить» значк
     expect(onOpenHistory).toHaveBeenCalledWith("veh_1");
   });
 });
+
+// 12.10 — объём бака: литры по проценту считает KEPgeo; не знает объём — лист
+// говорит причину, а в правку карточки зовёт только того, кто править может.
+describe("топливо: расчётные литры и «не указан объём бака»", () => {
+  function showFuel(can: MapPoint["telemetry"]["can"], rights: { canOpenVehicle: boolean; canEditVehicle?: boolean }, unmatched: MapPoint["unmatched"] = null) {
+    const base = point(false);
+    return render(
+      <I18nProvider locale="ru" messages={ru}>
+        <VehicleSheet
+          p={{ ...base, unmatched, telemetry: { ...base.telemetry, fuelPercent: can?.fuelPercent ?? null, can } }}
+          time={(iso) => iso ?? "—"}
+          canCommand={false}
+          canUnblock={false}
+          readOnly={false}
+          canOpenVehicle={rights.canOpenVehicle}
+          canEditVehicle={rights.canEditVehicle}
+          onOpenEvents={onOpenEvents}
+          onOpenActions={onOpenActions}
+          onOpenHistory={onOpenHistory}
+        />
+      </I18nProvider>,
+    );
+  }
+  const fix = () => screen.queryByRole("link", { name: ru.kgFuelNoTankFix });
+
+  it("расчётные литры идут со знаком «≈», пояснения про бак нет", () => {
+    showFuel({ fuelPercent: 60, fuelLitersEstimated: 43 }, { canOpenVehicle: true, canEditVehicle: true });
+    expect(screen.getByText("≈ 43 л · 60 %")).toBeInTheDocument();
+    expect(screen.queryByText(ru.kgFuelNoTank)).toBeNull();
+  });
+
+  it("процент есть, литров нет — причина сказана; кто правит машину, получает ссылку сразу в правку", () => {
+    showFuel({ fuelPercent: 60 }, { canOpenVehicle: true, canEditVehicle: true });
+    expect(screen.getByText(ru.kgFuelNoTank)).toBeInTheDocument();
+    expect(fix()).toHaveAttribute("href", "/fleet/v1?edit=1");
+  });
+
+  it("кто машину только видит — причину читает, но в тупик правки его не зовут", () => {
+    showFuel({ fuelPercent: 60 }, { canOpenVehicle: true, canEditVehicle: false });
+    expect(screen.getByText(ru.kgFuelNoTank)).toBeInTheDocument();
+    expect(fix()).toBeNull();
+  });
+
+  it("точка не сшита с машиной автопарка — ссылаться некуда", () => {
+    showFuel({ fuelPercent: 60 }, { canOpenVehicle: true, canEditVehicle: true }, "none" as MapPoint["unmatched"]);
+    expect(fix()).toBeNull();
+  });
+
+  it("литры пришли с шины — пояснения нет", () => {
+    showFuel({ fuelPercent: 60, fuelLiters: 42 }, { canOpenVehicle: true, canEditVehicle: true });
+    expect(screen.queryByText(ru.kgFuelNoTank)).toBeNull();
+  });
+});
+

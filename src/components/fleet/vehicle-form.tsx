@@ -421,14 +421,17 @@ export function VehicleForm({
         {fuel !== "electric" && (
           <div>
             <Label htmlFor="tank_liters">{t("tankLiters")}</Label>
+            {/* Без min/max/step: границы проверяет handleSubmit и сервер — и только
+                когда число меняют. Атрибуты браузер проверял бы сам, до нашего
+                кода: машина с импортным значением вне границ не дала бы сохранить
+                НИКАКУЮ правку, а отказ был бы пузырём на языке браузера. */}
             <Input
               id="tank_liters"
               name="tank_liters"
               type="number"
               inputMode="numeric"
-              step={1}
-              min={TANK_MIN_LITERS}
-              max={tankMax(vehicleClass)}
+              step="any"
+              placeholder={`${TANK_MIN_LITERS}–${tankMax(vehicleClass)}`}
               defaultValue={vehicle?.tank_liters ?? ""}
             />
             <p className="mt-1 text-xs text-muted-foreground">{t("tankLitersHint")}</p>

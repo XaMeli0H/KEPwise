@@ -92,6 +92,7 @@ export function KepgeoScreen({
   canCommand,
   canUnblock,
   canOpenVehicle,
+  canEditVehicle = false,
   hasZoneEditRight,
   canEditZones,
   isDepot,
@@ -122,6 +123,8 @@ export function KepgeoScreen({
   canUnblock: boolean;
   /** Есть право открыть карточку машины (автопарк или мастерская) — иначе ссылку не рисуем. */
   canOpenVehicle: boolean;
+  /** Может править машины автопарка — для ссылки «Указать объём бака» в листе. */
+  canEditVehicle?: boolean;
   /** «KEPgeo: изменять» без биллинга — какая подпись под зонами. */
   hasZoneEditRight: boolean;
   /** Право + подписка пишет + компания (не депо) + не наблюдатель: запись зон. */
@@ -731,6 +734,7 @@ export function KepgeoScreen({
                 t={t}
                 tf={tf}
                 canOpenVehicle={canOpenVehicle}
+                canEditVehicle={canEditVehicle}
                 canCommand={canCommand}
                 canUnblock={canUnblock}
                 readOnly={readOnly}
@@ -860,6 +864,7 @@ function PointRow({
   t,
   tf,
   canOpenVehicle,
+  canEditVehicle = false,
   canCommand,
   canUnblock,
   readOnly,
@@ -875,6 +880,8 @@ function PointRow({
   t: (k: string) => string;
   tf: (k: string, params: Record<string, string | number>) => string;
   canOpenVehicle: boolean;
+  /** Может править машины автопарка — для ссылки «Указать объём бака» в листе. */
+  canEditVehicle?: boolean;
   canCommand: boolean;
   canUnblock: boolean;
   readOnly: boolean;
@@ -932,6 +939,7 @@ function PointRow({
           readOnly={readOnly}
           canQuery={canQuery}
           canOpenVehicle={canOpenVehicle}
+          canEditVehicle={canEditVehicle}
           onOpenEvents={onOpenEvents}
           onOpenActions={onOpenActions}
           onOpenHistory={onOpenHistory}

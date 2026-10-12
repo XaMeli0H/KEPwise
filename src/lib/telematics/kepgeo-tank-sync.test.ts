@@ -9,8 +9,12 @@ const db = vi.hoisted(() => ({
   conn: null as { provider: string; enabled: boolean; config: { baseUrl: string } } | null,
   flag: true,
   positions: [] as { vehicle_id: string | null; external_id: string; organization_id: string }[],
-  vehicles: [] as { id: string; tank_liters: number | null; fuel_type: string; is_archived: boolean }[],
+  vehicles: [] as { id: string; tank_liters: number | null; fuel_type: string; is_archived: boolean; organization_id: string }[],
   positionSyncs: 0,
+  /** Синк точек не смог сходить в KEPgeo: он не бросает, а отвечает `ok: false`. */
+  positionSyncFails: false,
+  /** Таблица, чтение которой база отказала. */
+  failTable: null as string | null,
   /** Что синк точек «сошьёт», когда его позовут. */
   stitchOnSync: null as { vehicle_id: string; external_id: string; organization_id: string } | null,
 }));
@@ -38,9 +42,15 @@ vi.mock("@/lib/supabase/admin", () => {
       eq: (key: string, value: unknown) => (filters.push({ op: "eq", key, value }), q),
       in: (key: string, value: unknown) => (filters.push({ op: "in", key, value }), q),
       not: (key: string) => (filters.push({ op: "notNull", key, value: null }), q),
+      order: () => q,
+      range: () => q,
       maybeSingle: async () => ({ data: rowsOf(table).find((r) => pass(r, filters)) ?? null, error: null }),
-      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-        resolve({ data: rowsOf(table).filter((r) => pass(r, filters)), error: null }),
+      then: (resolve: (v: { data: unknown[] | null; error: { message: string } | null }) => unknown) =>
+        resolve(
+          db.failTable === table
+            ? { data: null, error: { message: "boom" } }
+            : { data: rowsOf(table).filter((r) => pass(r, filters)), error: null },
+        ),
     };
     return q;
   };
@@ -51,6 +61,7 @@ vi.mock("./positions-query", () => ({ kepgeoEnabledFor: async () => db.flag }));
 vi.mock("./positions-sync", () => ({
   syncOrgPositions: async () => {
     db.positionSyncs += 1;
+    if (db.positionSyncFails) return { ok: false, written: 0, message: "KEPgeo: keine Antwort (Timeout)" };
     if (db.stitchOnSync) db.positions.push(db.stitchOnSync);
     return { ok: true, written: 0, message: "" };
   },
@@ -84,8 +95,10 @@ beforeEach(() => {
   db.conn = { provider: "kepgeo", enabled: true, config: { baseUrl: "https://api.kepgeo.test" } };
   db.flag = true;
   db.positions = [{ vehicle_id: "v1", external_id: "veh_1", organization_id: "depot" }];
-  db.vehicles = [{ id: "v1", tank_liters: 71, fuel_type: "diesel", is_archived: false }];
+  db.vehicles = [{ id: "v1", tank_liters: 71, fuel_type: "diesel", is_archived: false, organization_id: "depot" }];
   db.positionSyncs = 0;
+  db.positionSyncFails = false;
+  db.failTable = null;
   db.stitchOnSync = null;
 });
 
@@ -148,6 +161,33 @@ describe("сверка", () => {
     expect(outcome).toEqual({ state: "untracked" });
     expect(tankSyncLanded(outcome)).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+  it("сшить не удалось, потому что KEPgeo не ответил, — это «не дошло», а не «нет трекера»", async () => {
+    db.positions = [];
+    db.positionSyncFails = true;
+    stubKepgeo([]);
+    const outcome = await syncTankLiters("company", { vehicleId: "v1" });
+    expect(outcome.state).toBe("error");
+    expect(tankSyncLanded(outcome)).toBe(false);
+  });
+  it("база не отдала машины — это ошибка сверки, а не «нечего слать»", async () => {
+    db.failTable = "vehicles";
+    const calls = stubKepgeo([{ id: "veh_1", tankLiters: 71, tankLitersFrom: "link" }]);
+    const outcome = await syncTankLiters("company");
+    expect(outcome.state).toBe("error");
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  });
+  it("база не отдала сшивку — тоже ошибка", async () => {
+    db.failTable = "vehicle_positions";
+    stubKepgeo([]);
+    expect((await syncTankLiters("company")).state).toBe("error");
+  });
+  it("машины читаются в пределах организаций компании, а не по одному только номеру", async () => {
+    // Сшивка на миг может указывать на машину, уже переданную другой фирме.
+    db.vehicles = [{ id: "v1", tank_liters: 71, fuel_type: "diesel", is_archived: false, organization_id: "stranger" } as never];
+    const calls = stubKepgeo([{ id: "veh_1" }]);
+    expect(await syncTankLiters("company")).toEqual({ state: "done", pushed: 0, refused: 0, failed: 0 });
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
   });
   it("машина в архиве в сверку не попадает", async () => {
     db.vehicles[0].is_archived = true;

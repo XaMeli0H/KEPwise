@@ -9,6 +9,7 @@
 
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
 import { createKepgeoCall, KEPGEO_TIMEOUT_MS, type KepgeoActor } from "./kepgeo";
 import { runTankSync, type TankLocal } from "./kepgeo-tank";
 import { kepgeoEnabledFor } from "./positions-query";
@@ -21,6 +22,9 @@ import type { TelematicsConfig } from "./types";
  * отличать сверку от правки паспорта человеком.
  */
 const SYSTEM_ACTOR: KepgeoActor = { userId: "kepwise-tank-sync", email: "system@kepwise.de" };
+
+/** Сколько ждём KEPgeo, когда за действием стоит человек с открытой формой. */
+const FORM_TIMEOUT_MS = 6_000;
 
 export type TankSyncOutcome =
   /** KEPgeo у компании не подключён, выключен платформой или это демо. */
@@ -70,53 +74,78 @@ export async function syncTankLiters(
 
     const { data: orgRows } = await admin.rpc("company_org_ids", { p_company: companyId });
     const orgIds = [...new Set([companyId, ...((orgRows ?? []) as string[])])];
+    // Ошибку чтения не глотаем: пустой список из-за отказа базы выглядел бы как
+    // «нечего слать», и объём молча не уезжал бы ни днём, ни ночью.
     const readStitch = async () => {
-      const { data } = await admin
-        .from("vehicle_positions")
-        .select("vehicle_id, external_id")
-        .in("organization_id", orgIds)
-        .not("vehicle_id", "is", null);
-      return (data ?? []).map((m) => ({ vehicleId: m.vehicle_id as string, externalId: m.external_id as string }));
+      const { data, error } = await readAll<{ vehicle_id: string | null; external_id: string }>((from, to) =>
+        admin
+          .from("vehicle_positions")
+          .select("vehicle_id, external_id")
+          .in("organization_id", orgIds)
+          .not("vehicle_id", "is", null)
+          .order("external_id")
+          .range(from, to),
+      );
+      if (error) throw new Error(`vehicle_positions: ${error.message}`);
+      return data.map((m) => ({ vehicleId: m.vehicle_id as string, externalId: m.external_id }));
+    };
+    // Синк точек не бросает, а отвечает `ok: false`. Не смог — запоминаем: машина,
+    // оставшаяся несшитой после неудачного синка, — это «не дошло», а не «нет трекера».
+    let stitchFailure: string | null = null;
+    const stitchNow = async () => {
+      try {
+        const synced = await syncOrgPositions(companyId);
+        if (!synced.ok) stitchFailure = synced.message || "positions sync failed";
+      } catch (e) {
+        stitchFailure = trimMessage(e);
+      }
+      if (stitchFailure) console.error("[kepgeo tank] stitch", stitchFailure);
     };
 
-    if (opts.stitchFirst) {
-      try {
-        await syncOrgPositions(companyId);
-      } catch (e) {
-        console.error("[kepgeo tank] stitch first", trimMessage(e));
-      }
-    }
+    if (opts.stitchFirst) await stitchNow();
     let stitch = await readStitch();
     if (opts.vehicleId && !stitch.some((m) => m.vehicleId === opts.vehicleId)) {
       // Сшивку ставит только синк точек. У только что заведённой машины её ещё
       // нет — без него объём ждал бы ночи, а человек считал бы, что он ушёл.
-      try {
-        await syncOrgPositions(companyId);
-      } catch (e) {
-        console.error("[kepgeo tank] stitch before push", trimMessage(e));
+      if (!opts.stitchFirst) {
+        await stitchNow();
+        stitch = await readStitch();
       }
-      stitch = await readStitch();
-      if (!stitch.some((m) => m.vehicleId === opts.vehicleId)) return { state: "untracked" };
+      if (!stitch.some((m) => m.vehicleId === opts.vehicleId)) {
+        return stitchFailure ? { state: "error", message: stitchFailure } : { state: "untracked" };
+      }
     }
     if (stitch.length === 0) return { state: "done", pushed: 0, refused: 0, failed: 0 };
 
-    // Парк компании — десятки, редко сотни машин; сшитых не больше, чем трекеров.
-    const { data: vehicles } = await admin
-      .from("vehicles")
-      .select("id, tank_liters, fuel_type")
-      .in("id", [...new Set(stitch.map((m) => m.vehicleId))])
-      .eq("is_archived", false);
-    const local: TankLocal[] = (vehicles ?? []).map((v) => ({
-      vehicleId: v.id as string,
-      tankLiters: (v.tank_liters as number | null) ?? null,
-      fuelType: (v.fuel_type as string | null) ?? null,
+    // Машины — в пределах организаций компании, а не по одному только номеру:
+    // сшивка на миг может указывать на машину, уже переданную другой фирме.
+    const { data: vehicles, error: vehiclesError } = await readAll<{
+      id: string;
+      tank_liters: number | null;
+      fuel_type: string | null;
+    }>((from, to) =>
+      admin
+        .from("vehicles")
+        .select("id, tank_liters, fuel_type")
+        .in("organization_id", orgIds)
+        .eq("is_archived", false)
+        .order("id")
+        .range(from, to),
+    );
+    if (vehiclesError) throw new Error(`vehicles: ${vehiclesError.message}`);
+    const local: TankLocal[] = vehicles.map((v) => ({
+      vehicleId: v.id,
+      tankLiters: v.tank_liters ?? null,
+      fuelType: v.fuel_type ?? null,
     }));
 
     const call = createKepgeoCall(
       (conn.config ?? {}) as TelematicsConfig,
       await parseCreds(companyId),
       opts.actor ?? SYSTEM_ACTOR,
-      KEPGEO_TIMEOUT_MS,
+      // Правка одной машины идёт внутри действия формы: человек ждёт ответа,
+      // и висящий KEPgeo не должен держать его четверть минуты.
+      opts.vehicleId ? FORM_TIMEOUT_MS : KEPGEO_TIMEOUT_MS,
     );
     const counts = await runTankSync({ local, stitch, call, onlyVehicleId: opts.vehicleId });
     if (counts.failed || counts.refused) {

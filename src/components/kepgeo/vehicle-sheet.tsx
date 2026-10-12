@@ -48,6 +48,7 @@ export function VehicleSheet({
   readOnly,
   canQuery = true,
   canOpenVehicle,
+  canEditVehicle = false,
   onOpenEvents,
   onOpenActions,
   onOpenHistory,
@@ -62,6 +63,8 @@ export function VehicleSheet({
   /** Можно спрашивать провайдера от имени фирмы: не наблюдатель без сессии поддержки. */
   canQuery?: boolean;
   canOpenVehicle: boolean;
+  /** Может править машины автопарка: только ему ссылка в правку карточки (объём бака). */
+  canEditVehicle?: boolean;
   /** Лента событий этой машины — в той же шторке, без перехода. */
   onOpenEvents: (externalId: string) => void;
   /** «Действия» — журнал команд этой машины (30.09: вместо вкладки «Журнал»). */
@@ -309,12 +312,13 @@ export function VehicleSheet({
         )}
         {/* Процент есть, а литров нет: KEPgeo не знает объём бака и литры не
             считает. Говорим причину, а не оставляем человека гадать, почему у
-            MAN литры есть, а у Sprinter нет; кто может открыть машину — сразу
-            в правку карточки, где объём и вписывают. */}
+            MAN литры есть, а у Sprinter нет; кто может править машину — сразу
+            в правку карточки, где объём и вписывают. Тому, кто машину только
+            видит, ссылку не даём: правки для него там нет, это был бы тупик. */}
         {fuelNeedsTank(tm.can) && (
           <p className="col-span-2 text-xs text-muted-foreground">
             {t("kgFuelNoTank")}
-            {showVehicle && (
+            {showVehicle && canEditVehicle && (
               <>
                 {" "}
                 <Link href={`/fleet/${p.vehicleId}?edit=1`} prefetch={false} className="underline underline-offset-2">

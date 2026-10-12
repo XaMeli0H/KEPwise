@@ -71,6 +71,8 @@ export default async function KepgeoPage() {
       canCommand={canEditModule(session, "kepgeo")}
       canUnblock={hasModuleEditRight(session, "kepgeo")}
       canOpenVehicle={hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance")}
+      // Ссылка «Указать объём бака» ведёт в правку карточки: только с правом записи в автопарк.
+      canEditVehicle={canEditModule(session, "fleet")}
       // Зоны: смотреть — любой с правом; писать — «изменять» + подписка + компания (не депо) + не наблюдатель.
       hasZoneEditRight={hasModuleEditRight(session, "kepgeo")}
       canEditZones={canEditModule(session, "kepgeo") && canRead && !depot}

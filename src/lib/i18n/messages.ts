@@ -7,7 +7,7 @@ import type { Locale } from "./locales";
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
     kgTrkTankManual: "in KEPgeo eingetragen",
-    kgTrkTankV: "Tank: {v} l",
+    kgTrkTankV: "Tankvolumen: {v} l",
     tankLitersHint: "Damit zeigt KEPgeo Liter auch bei Fahrzeugen, die nur Prozent melden.",
     tankKepgeoPending: "Gespeichert. Das Tankvolumen ist noch nicht in KEPgeo angekommen — wir versuchen es in der Nacht erneut.",
     tankRangeHeavy: "Tankvolumen: 20 bis 2000 Liter. Bitte die Zahl prüfen.",
@@ -6836,7 +6836,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   },
   ru: {
     kgTrkTankManual: "вписан в KEPgeo",
-    kgTrkTankV: "Бак: {v} л",
+    kgTrkTankV: "Объём бака: {v} л",
     tankLitersHint: "По нему KEPgeo показывает литры у машин, которые передают только проценты.",
     tankKepgeoPending: "Сохранено. До KEPgeo объём бака пока не дошёл — повторим ночью.",
     tankRangeHeavy: "Объём бака — от 20 до 2000 литров. Проверьте число.",
@@ -13665,7 +13665,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   },
   ro: {
     kgTrkTankManual: "introdus în KEPgeo",
-    kgTrkTankV: "Rezervor: {v} l",
+    kgTrkTankV: "Volum rezervor: {v} l",
     tankLitersHint: "Cu el KEPgeo afișează litrii și la vehiculele care transmit doar procente.",
     tankKepgeoPending: "Salvat. Volumul rezervorului nu a ajuns încă în KEPgeo — reîncercăm la noapte.",
     tankRangeHeavy: "Volumul rezervorului: între 20 și 2000 de litri. Verificați numărul.",
@@ -20494,7 +20494,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   },
   en: {
     kgTrkTankManual: "entered in KEPgeo",
-    kgTrkTankV: "Tank: {v} l",
+    kgTrkTankV: "Tank capacity: {v} l",
     tankLitersHint: "KEPgeo uses it to show litres for vehicles that report only a percentage.",
     tankKepgeoPending: "Saved. The tank capacity has not reached KEPgeo yet — we will retry tonight.",
     tankRangeHeavy: "Tank capacity is 20 to 2000 litres. Please check the number.",
@@ -27323,7 +27323,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   },
   tr: {
     kgTrkTankManual: "KEPgeo'da girildi",
-    kgTrkTankV: "Depo: {v} l",
+    kgTrkTankV: "Depo hacmi: {v} l",
     tankLitersHint: "KEPgeo, yalnızca yüzde bildiren araçlarda litreyi bununla gösterir.",
     tankKepgeoPending: "Kaydedildi. Depo hacmi henüz KEPgeo'ya ulaşmadı — gece yeniden deneyeceğiz.",
     tankRangeHeavy: "Depo hacmi 20–2000 litre olmalı. Lütfen sayıyı kontrol edin.",
@@ -34152,7 +34152,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   },
   pl: {
     kgTrkTankManual: "wpisany w KEPgeo",
-    kgTrkTankV: "Bak: {v} l",
+    kgTrkTankV: "Pojemność baku: {v} l",
     tankLitersHint: "Dzięki niej KEPgeo pokazuje litry w pojazdach, które podają tylko procent.",
     tankKepgeoPending: "Zapisano. Pojemność baku nie dotarła jeszcze do KEPgeo — ponowimy w nocy.",
     tankRangeHeavy: "Pojemność baku: od 20 do 2000 litrów. Sprawdź liczbę.",
