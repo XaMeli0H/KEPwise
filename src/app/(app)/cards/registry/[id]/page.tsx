@@ -3,6 +3,7 @@
 // статус — из меню «⋯» панелями (?edit=1, ?pin=1, ?status=1).
 import { lineNet } from "@/lib/fuel-audit/line-net";
 import { redirect, notFound } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, hasModuleEditRight, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
@@ -35,7 +36,10 @@ export default async function FuelCardPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/cards");
+  // Без права на топливо — сразу домой (`homePath`), как у списка и у истории карты. Раньше
+  // вело на `/cards` → `/fuel/audit` → домой: четыре перехода подряд вместо одного, обход
+  // страниц считал их петлёй (/qa 12.10).
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
   const menu = cardMenuMode(canEdit, hasModuleEditRight(session, "fuel"));
