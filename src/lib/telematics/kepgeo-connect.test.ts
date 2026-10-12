@@ -5,8 +5,6 @@ import {
   assertLinkedBothWays,
   connectRoom,
   ownRoomOrThrow,
-  parseRenamedFrom,
-  restoreNameOnUnlink,
   roomLogReason,
   roomNamePatch,
   rotateKey,
@@ -223,33 +221,20 @@ describe("имя комнаты = имя фирмы", () => {
     expect(host.createRoom).toHaveBeenCalledWith(expect.objectContaining({ name: "GLS Pilot" }));
   });
 
-  it("platform-kepgeo: привязка и кнопка ставят имя фирмы через updateRoom", async () => {
+  it("platform-kepgeo: кнопка ставит имя фирмы через updateRoom", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("src/lib/actions/platform-kepgeo.ts", "utf8");
-    const link = src.slice(src.indexOf("export async function linkOrgRoom"), src.indexOf("async function dropOrgKepgeoKey"));
-    expect(link).toMatch(/roomNamePatch\(room, org\.name\)/);
     const sync = src.slice(src.indexOf("export async function syncOrgRoomName"));
     expect(sync).toMatch(/ownRoomOrThrow\(/);
     expect(sync).toMatch(/host\.updateRoom\(room\.id, \{ name \}\)/);
   });
 });
 
-describe("U2 (/qa 28.09): прежнее имя комнаты в журнале и возврат при отвязке", () => {
-  it("имя с кавычками и «ёлочками» читается обратно из строки журнала", () => {
+describe("U2 (/qa 28.09): прежнее имя комнаты в журнале", () => {
+  it("имя с кавычками и «ёлочками» ложится в строку журнала целиком", () => {
     const reason = roomLogReason(67, ", key issued", 'GLS "Nord" «Pilot»');
-    expect(reason.startsWith("room 67, key issued")).toBe(true);
-    expect(parseRenamedFrom(reason)).toBe('GLS "Nord" «Pilot»');
-  });
-  it("без переименования пометки нет; старые строки журнала — null", () => {
-    expect(parseRenamedFrom(roomLogReason(67, "", null))).toBeNull();
-    expect(parseRenamedFrom("room 67, key issued")).toBeNull();
-    expect(parseRenamedFrom(null)).toBeNull();
-  });
-  it("возвращаем имя, только если комната всё ещё зовётся именем фирмы", () => {
-    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", "GLS Pilot")).toBe("GLS Pilot");
-    expect(restoreNameOnUnlink(room({ name: "Handname" }), "Falsche GmbH", "GLS Pilot")).toBeNull();
-    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", "  ")).toBeNull();
-    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", null)).toBeNull();
+    expect(reason).toBe('room 67, key issued · was "GLS \\"Nord\\" «Pilot»"');
+    expect(roomLogReason(67, "", null)).toBe("room 67");
   });
   it("«Подключить» переименовывает комнату пилота и сообщает прежнее имя", async () => {
     const host: ConnectHost = {

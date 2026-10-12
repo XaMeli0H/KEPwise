@@ -26,7 +26,6 @@ import {
   assignTracker,
   connectOrgKepgeo,
   deleteTracker,
-  linkOrgRoom,
   registerTracker,
   rotateOrgKepgeoKey,
   setRoomEnabled,
@@ -35,7 +34,6 @@ import {
   setTrackerPlate,
   unassignTracker,
   unblockTracker,
-  unlinkOrgRoom,
   type KepgeoHostResult,
 } from "@/lib/actions/platform-kepgeo";
 import type { HostDevice, HostJournalEntry, HostPassport, HostRoom, HostUnknownDevice } from "@/lib/telematics/kepgeo-host";
@@ -241,19 +239,12 @@ function RoomsBlock({
   explain: (r: KepgeoHostResult) => string | null;
   ago: (iso: string | null) => string;
 }) {
-  const { t, tf } = useI18n();
+  const { t } = useI18n();
   const roomsLoaded = loadedRooms !== null;
   const rooms = loadedRooms ?? [];
   const roomById = new Map(rooms.map((r) => [r.id, r]));
   const roomByOrg = new Map<string, HostRoom>();
   for (const r of rooms) if (r.kepwiseOrgId) roomByOrg.set(r.kepwiseOrgId, r);
-  const boundRoomIds = new Set<number>();
-  for (const o of orgs) {
-    const r = roomByOrg.get(o.id) ?? (o.roomId ? roomById.get(o.roomId) : undefined);
-    if (r) boundRoomIds.add(r.id);
-  }
-  const orphanRooms = rooms.filter((r) => !boundRoomIds.has(r.id));
-  const orgsWithoutRoom = orgs.filter((o) => !roomByOrg.has(o.id) && !(o.roomId && roomById.has(o.roomId)));
 
   return (
     <div className="space-y-3">
@@ -272,20 +263,6 @@ function RoomsBlock({
           ago={ago}
         />
       ))}
-
-      {/* Комнаты без организации: «Привязать к…» (ключ при привязке не перевыпускается). */}
-      {orphanRooms.length > 0 && (
-        <section className={`${card} space-y-2`}>
-          <p className="text-sm font-medium">{t("kgHostOrphanRooms")} · {orphanRooms.length}</p>
-          <p className="text-xs text-muted-foreground">{t("kgHostOrphanHint")}</p>
-          <ul className="divide-y divide-border">
-            {orphanRooms.map((r) => (
-              <OrphanRoomRow key={r.id} room={r} candidates={orgsWithoutRoom} hostOk={hostOk} explain={explain} ago={ago} />
-            ))}
-          </ul>
-          {orgsWithoutRoom.length === 0 && <p className="text-xs text-muted-foreground">{tf("kgHostNoFreeFirms", { n: 0 })}</p>}
-        </section>
-      )}
     </div>
   );
 }
@@ -464,20 +441,6 @@ function OrgCard({
             >
               <AppIcon name="key" className="inline size-3.5 -translate-y-px" /> {t("kgHostRotateKey")}
             </button>
-            {/* Обратный путь «привязал не той фирме» (U1): связь рвётся с обеих
-                сторон, доступ фирмы гасится, ключ стирается. Подтверждение
-                называет и комнату, и фирму. */}
-            <button
-              type="button"
-              disabled={pending || !hostOk}
-              onClick={async () => {
-                if (!(await confirm(tf("kgHostUnlinkConfirm", { room: `#${room.id} ${room.name}`, org: org.name })))) return;
-                act(() => unlinkOrgRoom(org.id));
-              }}
-              className={btnDanger}
-            >
-              {t("kgHostUnlink")}
-            </button>
             {/* Имя комнаты = имя фирмы (28.09). Кнопка видна, только пока они расходятся. */}
             {room.name.trim() !== org.name.trim() && (
               <button type="button" disabled={pending || !hostOk} onClick={() => act(() => syncOrgRoomName(org.id))} className={btn}>
@@ -517,73 +480,6 @@ function OrgCard({
       </div>
       {dialog}
     </details>
-  );
-}
-
-function OrphanRoomRow({
-  room,
-  candidates,
-  hostOk,
-  explain,
-  ago,
-}: {
-  room: HostRoom;
-  candidates: HostOrgRow[];
-  hostOk: boolean;
-  explain: (r: KepgeoHostResult) => string | null;
-  ago: (iso: string | null) => string;
-}) {
-  const { t, tf } = useI18n();
-  const { confirm, dialog } = useConfirm();
-  const [pending, start] = useTransition();
-  const [orgId, setOrgId] = useState("");
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
-  return (
-    <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">#{room.id} {room.name}</span>
-        <span className="ml-2 text-xs text-muted-foreground">
-          {t("kgHostTrackersN")}: {room.devices ?? "—"}{room.deviceLimit != null ? ` / ${room.deviceLimit}` : ""}
-          {room.lastSeen ? ` · ${ago(room.lastSeen)}` : ""}
-          {room.disabled ? ` · ${t("kgHostStateRoomDisabled")}` : ""}
-        </span>
-      </span>
-      <select value={orgId} onChange={(e) => setOrgId(e.target.value)} className={`${input} max-w-[200px]`}>
-        <option value="">{t("kgHostLinkTo")}</option>
-        {candidates.map((o) => (
-          <option key={o.id} value={o.id}>{o.name}</option>
-        ))}
-      </select>
-      <button
-        type="button"
-        disabled={pending || !orgId || !hostOk}
-        onClick={async () => {
-          // Привязка открывает фирме трекеры комнаты — подтверждение называет обе стороны (U1).
-          const target = candidates.find((o) => o.id === orgId);
-          if (!target) return;
-          // Привязка переименовывает комнату в имя фирмы (28.09) — говорим заранее
-          // и что «Отвязать» вернёт прежнее имя (U2, /qa 28.09).
-          const renames = target.name.trim() !== "" && room.name.trim() !== target.name.trim();
-          const text = [
-            tf("kgHostLinkConfirm", { room: `#${room.id} ${room.name}`, org: target.name }),
-            renames ? tf("kgHostLinkRenameWarn", { name: room.name, org: target.name }) : "",
-          ].filter(Boolean).join(" ");
-          if (!(await confirm(text))) return;
-          setMsg(null);
-          start(async () => {
-            const r = await linkOrgRoom(orgId, room.id);
-            const err = explain(r);
-            if (err) setMsg({ tone: "err", text: err });
-            else if (r.ok && r.info) setMsg({ tone: "ok", text: t(r.info) });
-          });
-        }}
-        className={btn}
-      >
-        {t("kgHostLink")}
-      </button>
-      {msg && <p className={`w-full text-xs ${msg.tone === "ok" ? "text-success" : "text-danger"}`}>{msg.text}</p>}
-      {dialog}
-    </li>
   );
 }
 
@@ -734,9 +630,13 @@ function DevicesBlock({
           className={`${input} min-h-8 py-0 text-xs`}
         >
           <option value="">{t("kgHostFilterFirm")}</option>
-          {rooms.map((r) => (
-            <option key={r.id} value={`room:${r.id}`}>{roomOptionLabel(tf, r, orgByRoomId.get(r.id))}</option>
-          ))}
+          {/* Комнаты фирм; комната без фирмы — только если в ней застрял трекер:
+              её нужно уметь найти, чтобы вернуть трекер фирме (12.10). */}
+          {rooms
+            .filter((r) => orgByRoomId.has(r.id) || devices.some((d) => d.roomId === r.id))
+            .map((r) => (
+              <option key={r.id} value={`room:${r.id}`}>{roomOptionLabel(tf, r, orgByRoomId.get(r.id))}</option>
+            ))}
         </select>
       </div>}
 
@@ -893,7 +793,9 @@ function DeviceCard({
             {t("kgHostFirm")}
             <select value={roomId} onChange={(e) => setRoomId(e.target.value)} className="min-h-11 w-full max-w-full rounded-lg border border-border bg-card px-2 text-sm sm:w-auto sm:max-w-[260px]">
               <option value="">—</option>
-              {rooms.filter((r) => r.id !== d.roomId).map((r) => (
+              {/* Только комнаты фирм: трекер, назначенный в комнату без фирмы,
+                  из KEPwise пропадал — так в сентябре исчезли машины (12.10). */}
+              {rooms.filter((r) => r.id !== d.roomId && orgByRoomId.has(r.id)).map((r) => (
                 <option key={r.id} value={String(r.id)}>{roomOptionLabel(tf, r, orgByRoomId.get(r.id))}{r.disabled ? ` (${t("kgHostStateRoomDisabled")})` : ""}</option>
               ))}
             </select>

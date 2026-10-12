@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T12:49:10.463Z",
+  "generatedAt": "2026-10-12T16:53:35.698Z",
   "routes": [
     {
       "route": "/cards",
@@ -273,7 +273,8 @@
         "repair",
         "transfer",
         "move",
-        "held"
+        "held",
+        "tank"
       ],
       "modules": [
         "fleet",
@@ -3175,19 +3176,6 @@
       "helper": false
     },
     {
-      "name": "linkOrgRoom",
-      "file": "platform-kepgeo.ts",
-      "tables": [
-        "platform_access_log",
-        "organization_secrets"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "делегирует:run",
-      "helper": false
-    },
-    {
       "name": "linkSameItem",
       "file": "inventory-counts.ts",
       "tables": [
@@ -5616,14 +5604,6 @@
         "update"
       ],
       "guard": "requireAdminOrRefusal",
-      "helper": false
-    },
-    {
-      "name": "unlinkOrgRoom",
-      "file": "platform-kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -9454,6 +9434,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-tank-sync.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-tank.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo-trackers.ts",
       "tested": true
     },
@@ -9507,6 +9495,10 @@
     },
     {
       "file": "src/lib/telematics/sync-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/tank-range.ts",
       "tested": false
     },
     {
@@ -10028,6 +10020,7 @@
       "src/lib/telematics/positions-query.ts",
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
+      "src/lib/telematics/tank-range.ts",
       "src/lib/telematics/types.ts",
       "src/lib/tourenplanung/require-server.ts",
       "src/lib/tourenplanung/segments.ts",

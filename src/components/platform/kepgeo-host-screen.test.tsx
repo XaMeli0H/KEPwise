@@ -7,17 +7,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
-import { messagesFor, tFormat } from "@/lib/i18n/messages";
+import { messagesFor } from "@/lib/i18n/messages";
 import type { HostDevice, HostRoom } from "@/lib/telematics/kepgeo-host";
 
-const unlinkOrgRoom = vi.fn(async () => ({ ok: true as const, info: "kgHostUnlinked" }));
-const linkOrgRoom = vi.fn(async () => ({ ok: true as const, info: "kgHostLinked" }));
 const assignTracker = vi.fn(async () => ({ ok: true as const }));
 vi.mock("@/lib/actions/platform-kepgeo", () => ({
   assignTracker: (...a: unknown[]) => assignTracker(...(a as [])),
   connectOrgKepgeo: vi.fn(),
   deleteTracker: vi.fn(),
-  linkOrgRoom: (...a: unknown[]) => linkOrgRoom(...(a as [])),
   registerTracker: vi.fn(),
   rotateOrgKepgeoKey: vi.fn(),
   setRoomEnabled: vi.fn(),
@@ -26,7 +23,6 @@ vi.mock("@/lib/actions/platform-kepgeo", () => ({
   setTrackerPlate: vi.fn(),
   unassignTracker: vi.fn(),
   unblockTracker: vi.fn(),
-  unlinkOrgRoom: (...a: unknown[]) => unlinkOrgRoom(...(a as [])),
 }));
 
 const { KepgeoHostScreen } = await import("./kepgeo-host-screen");
@@ -98,41 +94,27 @@ describe("E1: не загрузилось ≠ пусто", () => {
 
   it("упал только паспорт — действия с фирмами не заперты (кнопки гаснут по своему вызову)", () => {
     show({ host: down });
-    expect(screen.getByRole("button", { name: ru.kgHostUnlink })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: new RegExp(ru.kgHostRotateKey) })).not.toBeDisabled();
   });
 });
 
-describe("U1: обратный путь привязки", () => {
-  it("«Отвязать» спрашивает, называя комнату и фирму, и зовёт действие только после «да»", async () => {
-    show({});
-    fireEvent.click(screen.getByRole("button", { name: ru.kgHostUnlink }));
-    const text = tFormat("ru", "kgHostUnlinkConfirm", { room: "#67 GLS Pilot", org: "Falsche GmbH" });
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(unlinkOrgRoom).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: ru.confirm }));
-    await waitFor(() => expect(unlinkOrgRoom).toHaveBeenCalledWith("org-1"));
-  });
-
-  it("«Привязать» комнату без фирмы — подтверждение с комнатой, фирмой и переименованием (U2)", async () => {
+// 12.10 (владелец): «Привязать к…» и «Отвязать» убраны вместе с блоком «Комнаты без
+// фирмы». У фирмы одна своя комната: её создаёт «Подключить», выключает «Отключить».
+// Оставь одно без другого — «Отвязать» уводило бы комнату с трекерами туда, где её
+// больше не видно, а следующее «Подключить» завело бы фирме пустую.
+describe("комната без фирмы на экране не живёт (12.10)", () => {
+  it("непривязанная комната KEPgeo не показывается, и привязать её нечем", () => {
     show({ orgs: [org({ id: "org-2", name: "Richtige GmbH", roomId: null })], rooms: [room({ id: 70, name: "Pilot-Raum", kepwiseOrgId: null })] });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "org-2" } });
-    fireEvent.click(screen.getByRole("button", { name: ru.kgHostLink }));
-    // Привязка переименует комнату в имя фирмы — подтверждение говорит это заранее
-    // и обещает, что «Отвязать» вернёт прежнее имя.
-    const text = [
-      tFormat("ru", "kgHostLinkConfirm", { room: "#70 Pilot-Raum", org: "Richtige GmbH" }),
-      tFormat("ru", "kgHostLinkRenameWarn", { name: "Pilot-Raum", org: "Richtige GmbH" }),
-    ].join(" ");
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(linkOrgRoom).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Pilot-Raum/)).toBeNull();
+    expect(screen.queryByText(/Комнаты без фирмы/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Привязать/ })).toBeNull();
   });
 
-  it("«Привязать» комнату, которая уже зовётся как фирма, — без обещания переименовать", async () => {
-    show({ orgs: [org({ id: "org-2", name: "Richtige GmbH", roomId: null })], rooms: [room({ id: 70, name: "Richtige GmbH", kepwiseOrgId: null })] });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "org-2" } });
-    fireEvent.click(screen.getByRole("button", { name: ru.kgHostLink }));
-    const text = tFormat("ru", "kgHostLinkConfirm", { room: "#70 Richtige GmbH", org: "Richtige GmbH" });
-    expect(await screen.findByText(text)).toBeInTheDocument();
+  it("у подключённой фирмы нет «Отвязать»: отвязанную комнату было бы некуда вернуть", () => {
+    show({});
+    expect(screen.queryByRole("button", { name: /Отвязать/ })).toBeNull();
+    // Остальные действия с комнатой на месте.
+    expect(screen.getByRole("button", { name: new RegExp(ru.kgHostRotateKey) })).toBeInTheDocument();
   });
 });
 
@@ -170,6 +152,32 @@ describe("Номер трекера: подсказки из автопарка 
 
     fireEvent.click(screen.getByRole("button", { name: ru.kgHostAssign }));
     await waitFor(() => expect(assignTracker).toHaveBeenCalledWith(5, 70, "B-BB 9"));
+  });
+
+  // 12.10: трекер, назначенный в комнату без фирмы, пропадал из KEPwise — так в
+  // сентябре у BRO LOGISTIK исчезли машины. Назначить можно только фирме.
+  it("«Назначить»: комната без фирмы в списке не предлагается", () => {
+    show({ ...twoFirms, rooms: [...twoFirms.rooms, room({ id: 5, name: "Дубль", kepwiseOrgId: null })], devices: [device()] });
+    openDevices();
+    fireEvent.click(screen.getByRole("button", { name: ru.kgHostAssignTo }));
+    const options = [...(screen.getByLabelText(ru.kgHostFirm) as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(["", "67", "70"]);
+  });
+
+  it("фильтр по фирме: пустая комната без фирмы не показывается, а с застрявшим трекером — видна", () => {
+    const orphan = room({ id: 5, name: "Дубль", kepwiseOrgId: null });
+    const filterValues = () =>
+      [...(screen.getAllByRole("combobox")[0] as HTMLSelectElement).options].map((o) => o.value);
+
+    show({ ...twoFirms, rooms: [...twoFirms.rooms, orphan], devices: [device()] });
+    openDevices();
+    expect(filterValues()).toEqual(["", "room:67", "room:70"]);
+    cleanup();
+
+    // Трекер уже сидит в комнате без фирмы — её нужно уметь найти, чтобы вернуть трекер фирме.
+    show({ ...twoFirms, rooms: [...twoFirms.rooms, orphan], devices: [device({ roomId: 5, roomName: "Дубль", plate: "B-XX 1" })] });
+    openDevices();
+    expect(filterValues()).toEqual(["", "room:67", "room:70", "room:5"]);
   });
 
   it("номер не из автопарка целевой фирмы — мягкая пометка, отправить всё равно можно", () => {
