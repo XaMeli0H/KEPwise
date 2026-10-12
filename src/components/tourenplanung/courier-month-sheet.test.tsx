@@ -236,7 +236,7 @@ describe("таблица", () => {
     expect(text("2026-10-05")).toContain("07");
     expect(text("2026-10-06")).toContain("12+");
     expect(text("2026-10-07")).toContain("07*");
-    expect(text("2026-10-08")).toContain("DEP");
+    expect(text("2026-10-08")).toContain("HD");
     expect(screen.getAllByRole("columnheader")).toHaveLength(31 + 1);
   });
 
@@ -612,7 +612,7 @@ describe("легенда и заметки", () => {
       expect(legend).toHaveTextContent(ru[k]);
     }
     const codes = within(legend).getAllByRole("listitem").map((li) => li.firstElementChild?.textContent);
-    for (const code of ["DEP", "U", "UU", "FR", "K", "A", "—"]) expect(codes).toContain(code);
+    for (const code of ["HD", "U", "UU", "FR", "K", "A", "—"]) expect(codes).toContain(code);
   });
 
   it("у платформенного аккаунта в легенде нет кода больничного: в таблице его не бывает", () => {

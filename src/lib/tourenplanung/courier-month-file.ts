@@ -17,13 +17,13 @@ export function whereDe(s: CourierState): string {
     case "drives":
       return `Tour ${s.tours.map((t) => t.tour_number).join(" + ")} (fährt)`;
     case "tour_help":
-      return `Tour ${s.tour_number} (hilft)`;
+      return `Tour ${s.tour_number} (Unterstützung)`;
     case "rides_with":
       return s.tours.length
         ? `Tour ${s.tours.map((t) => t.tour_number).join(" + ")} (fährt mit ${s.driver_name})`
         : `fährt mit ${s.driver_name}`;
     case "own_depot":
-      return "Eigenes Depot";
+      return "Heimdepot";
     case "other_place":
       return s.label;
     case "frei":
@@ -91,9 +91,9 @@ export function monthTitleDe(month: string): string {
 /** Знаки листа для файла. «K» нет: больничный наружу идёт как «A». Места месяца дописывает `sheet.legend`. */
 export const LEGEND_DE: { code: string; label: string }[] = [
   { code: "1234", label: "fährt die Tour (Tournummer)" },
-  { code: "1234+", label: "hilft auf der Tour / fährt mit dem Fahrer der Tour" },
+  { code: "1234+", label: "Unterstützung / fährt mit dem Fahrer der Tour" },
   { code: "1234*", label: "mehrere Touren an einem Tag" },
-  { code: "DEP", label: "Eigenes Depot" },
+  { code: "HD", label: "Heimdepot" },
   { code: "U", label: "Urlaub" },
   { code: "UU", label: "unbezahlter Urlaub" },
   { code: "FR", label: "Frei" },

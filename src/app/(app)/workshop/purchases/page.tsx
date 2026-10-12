@@ -123,13 +123,15 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
           <h1 className="page-title">{t(locale, "wsPurchases")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "wsPurchasesSubtitle")}</p>
         </div>
+        {/* Склад пуст — закупать нечего: кнопка сразу ведёт заводить позицию, а не на
+            промежуточный экран «сначала заведи позицию» (12.10: лишний переход). */}
         {canEdit && sp.add !== "1" && (
           <Link
-            href={href({ year, add: true })}
+            href={activeItems.length === 0 ? "/workshop/stock?add=1" : href({ year, add: true })}
             prefetch={false}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"
           >
-            ＋ {t(locale, "wsPurchaseAdd")}
+            ＋ {t(locale, activeItems.length === 0 ? "wsAddItem" : "wsPurchaseAdd")}
           </Link>
         )}
       </div>
@@ -159,7 +161,11 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
       {purchases.length === 0 ? (
         <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm text-muted-foreground">{t(locale, "wsPurchasesEmpty")}</p>
-          {canEdit && <p className="text-xs text-muted-foreground">{t(locale, "wsPurchasesEmptyHint")}</p>}
+          {canEdit && (
+            <p className="text-xs text-muted-foreground">
+              {t(locale, activeItems.length === 0 ? "wsPurchaseNoItems" : "wsPurchasesEmptyHint")}
+            </p>
+          )}
         </div>
       ) : (
         <>
