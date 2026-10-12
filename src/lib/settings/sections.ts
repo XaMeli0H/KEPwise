@@ -2,6 +2,7 @@
 // по шести разделам). Один список — и для хаба /settings, и для колонки разделов на ПК,
 // и для гарда каждой страницы раздела: раздел есть, только если человеку в нём
 // доступен хотя бы один пункт. Условия пунктов — те же, что были у блоков ленты.
+import { isPickScope } from "@/lib/auth/scope";
 import { canSeeAiUsage, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 import type { AppIconName } from "@/components/ui/app-icon";
@@ -25,7 +26,7 @@ export function settingsAccess(session: SessionContext) {
   const headAdmin = !inDepot && admin;
   return {
     // «Все локации» (07.10): только личное; блоки фирмы — про скрытую активную локацию.
-    personalOnly: Boolean(session.scope.all),
+    personalOnly: isPickScope(session),
     inDepot,
     admin,
     headAdmin,

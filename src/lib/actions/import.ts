@@ -17,7 +17,7 @@ import { syncTankLitersLater } from "@/lib/telematics/kepgeo-tank-sync";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
-import { isAllScope } from "@/lib/auth/scope";
+import { isPickScope } from "@/lib/auth/scope";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
@@ -1621,7 +1621,7 @@ export async function importAll(
   // «Все локации» — только смотреть: отказ целиком и сразу, кодом ActionError, до
   // архива и до базы. Строкой в `errors` секции мастер показал бы буквальное
   // «allLocPickToEdit» (ревью Batch A, 08.10); брошенный код клиент переводит.
-  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
+  if (isPickScope(session)) throw new ActionError("allLocPickToEdit");
   const supabase = await createClient();
   const orgId = session.organization.id;
   const summary: ImportSummary = {};

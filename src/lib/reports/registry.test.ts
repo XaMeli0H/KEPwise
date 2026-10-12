@@ -179,6 +179,12 @@ describe("хаб в «Все локации»", () => {
     expect(rowAvailability(all, row("headcount_export"))).toBe("open");
     for (const r of REPORTS) expect(rowAvailability(all, r), r.id).toBe(r.allScope ? "open" : "pick_location");
   });
+  it("«Hauptstandort» = вся фирма (12.10): отчёт по одной локации открыт и помечен «только головная»", () => {
+    const viaHead = { ...all, scope: { ...(all.scope as object), viaHead: true, pick: false } } as typeof all;
+    expect(rowAvailability(viaHead, row("maintenance_export"))).toBe("head_only");
+    expect(rowAvailability(viaHead, row("headcount_export"))).toBe("open");
+    for (const r of REPORTS) expect(rowAvailability(viaHead, r), r.id).toBe(r.allScope ? "open" : "head_only");
+  });
   it("в обычном режиме pick_location не бывает", () => {
     const owner1 = s({}, { membership: owner as never });
     for (const r of REPORTS) expect(rowAvailability(owner1, r)).toBe("open");

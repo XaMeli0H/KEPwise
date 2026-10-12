@@ -21,7 +21,7 @@ import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { isAllScope, pickHref, resolveLocationsOpen, scopeTarget, SCOPE_COOKIE } from "@/lib/auth/scope";
+import { isPickScope, pickHref, resolveLocationsOpen, scopeTarget, SCOPE_COOKIE } from "@/lib/auth/scope";
 import { setActiveOrgCookie } from "@/lib/auth/active-org-cookie";
 import { seeOther } from "@/lib/auth/see-other";
 
@@ -45,11 +45,11 @@ export async function GET(request: NextRequest) {
   // правам. Куки не трогаем: переключать некуда.
   if (!decision.ok) {
     const home = homePath(session);
-    return seeOther(isAllScope(session) ? pickHref(scopeTarget(params.get("to"), home)) : home);
+    return seeOther(isPickScope(session) ? pickHref(scopeTarget(params.get("to"), home)) : home);
   }
 
   if (request.headers.get("sec-fetch-site") === "cross-site") {
-    return seeOther(isAllScope(session) ? pickHref(decision.to) : decision.to);
+    return seeOther(isPickScope(session) ? pickHref(decision.to) : decision.to);
   }
 
   const response = seeOther(decision.to);

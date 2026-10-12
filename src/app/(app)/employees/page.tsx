@@ -16,7 +16,7 @@ import { AttentionNames } from "@/components/personnel/attention-names";
 import { Button } from "@/components/ui/button";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { backToAllShown, isAllScope, listStayOn } from "@/lib/auth/scope";
+import { backToAllShown, companyViewLabel, isAllScope, listStayOn } from "@/lib/auth/scope";
 import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import { listPdfHref } from "@/lib/export/list-href";
@@ -103,7 +103,7 @@ export default async function EmployeesPage({
       {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
           в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
       {backToAllShown(session, sp.loc) && (
-        <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} label={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))} />
       )}
       {/* flex-wrap: на телефоне крупный заголовок и кнопка в одну строку не входят —
           кнопки уходят строкой ниже, а слово не рвётся дефисом («Сотрудни-ки», 12.10). */}

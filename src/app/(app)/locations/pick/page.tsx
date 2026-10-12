@@ -33,7 +33,9 @@ export default async function LocationsPickPage({
   const { next } = await searchParams;
   // Чужой адрес или служебный `/locations/*` — как будто `next` не было: домой по правам.
   const to = scopeTarget(typeof next === "string" ? next : null, homePath(session));
-  if (!session.scope?.eligible) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
+  // «Выбери локацию» — только для отдельного пункта (без членства в головной): у остальных
+  // активная локация настоящая, а кука, приведшая сюда, протухла — снимаем и идём дальше.
+  if (!session.scope?.eligible || session.staleScope) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
 
   const locale = resolveLocale(session.profile?.locale);
   const head = t(locale, "depotHead");

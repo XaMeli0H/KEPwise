@@ -39,6 +39,7 @@ export function PlaceSheet({
   pathname,
   unreadCompanies = {},
   allActive = false,
+  headIsCompany = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -55,6 +56,8 @@ export function PlaceSheet({
   unreadCompanies?: Record<string, number>;
   /** Открыт общий вид «Все локации» — отмечен он, а не активная локация. */
   allActive?: boolean;
+  /** Головная у этого человека показывает всю фирму — подписываем это под её названием. */
+  headIsCompany?: boolean;
 }) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
@@ -158,6 +161,7 @@ export function PlaceSheet({
                 <PlaceRow
                   key={d.id}
                   label={depotLabel(d, t("depotHead"))}
+                  hint={d.isHead && headIsCompany ? t("depotHeadWholeCompany") : undefined}
                   icon="grid"
                   current={!allActive && d.id === activeId}
                   busy={pending && target === d.id}
@@ -192,6 +196,7 @@ export function PlaceSheet({
 
 function PlaceRow({
   label,
+  hint,
   icon,
   current,
   busy,
@@ -202,6 +207,8 @@ function PlaceRow({
 }: {
   unread?: boolean;
   label: string;
+  /** Мелкая строка под названием («вся фирма» у головной). */
+  hint?: string;
   icon: "globe" | "grid";
   current: boolean;
   busy: boolean;
@@ -233,7 +240,10 @@ function PlaceRow({
       ) : (
         <AppIcon name={current ? "ok" : icon} className="size-4 shrink-0 text-muted-foreground" />
       )}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{label}</span>
+        {hint && <span className="block truncate text-xs font-normal text-muted-foreground">{hint}</span>}
+      </span>
       {unread && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-red-600" />}
       {current && <span className="shrink-0 text-xs text-muted-foreground">{currentLabel}</span>}
     </button>

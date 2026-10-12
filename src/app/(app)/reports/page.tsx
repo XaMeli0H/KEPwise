@@ -2,7 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { companyViewLabel } from "@/lib/auth/scope";
 import { AppIcon } from "@/components/ui/app-icon";
 import { pickTarget, rowAvailability, showReportsHub, visibleReports, type ReportGroup } from "@/lib/reports/registry";
 import { DownloadLink } from "@/components/download/download-link";
@@ -19,6 +20,7 @@ export default async function ReportsPage() {
   if (!showReportsHub(session)) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const rows = visibleReports(session);
+  const headName = companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"));
   // Наблюдатель провайдера без открытой сессии поддержки: хаб виден целиком,
   // но каждая строка (не только досье) закрыта — rowAvailability считает то же
   // самое условие per-row, здесь только для баннера сверху.
@@ -47,15 +49,18 @@ export default async function ReportsPage() {
                       : availability === "pick_location"
                         ? "allLocReportPick"
                         : null;
+                // «Hauptstandort» = вся фирма, а отчёт по одной локации: открыт, считает головную.
+                const badgeText =
+                  availability === "head_only" ? tFormat(locale, "rptOnlyLocationBadge", { name: headName }) : badgeKey ? t(locale, badgeKey) : null;
                 const body = (
                   <>
                     <AppIcon name={r.group === "dossier" ? "file" : r.format === "xlsx" ? "download" : "list"} className="size-5 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">
                         {t(locale, r.titleKey)}
-                        {badgeKey && (
+                        {badgeText && (
                           <span className="ml-2 rounded-full border border-border px-1.5 text-[10px] text-muted-foreground">
-                            {t(locale, badgeKey)}
+                            {badgeText}
                           </span>
                         )}
                       </span>
@@ -72,7 +77,7 @@ export default async function ReportsPage() {
                     </Link>
                   );
                 }
-                if (availability !== "open") {
+                if (availability !== "open" && availability !== "head_only") {
                   return <div key={r.id} className="flex items-center gap-3 rounded-xl px-3 py-3 opacity-60">{body}</div>;
                 }
                 const rowClass = "flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-muted";

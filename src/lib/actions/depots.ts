@@ -529,7 +529,15 @@ export async function switchToAllLocations(stayOn?: string) {
   const session = await getSessionContext();
   if (!session?.organization || !session.scope?.eligible) throw new ActionError("Forbidden");
   const store = await cookies();
-  setAllScopeCookie(store);
+  // С 12.10 вид «вся фирма» у человека с членством в головной — сама головная локация:
+  // «← назад в общий вид» со списка депо делает её активной, отдельной куки ему не нужно.
+  const head = session.depots.find((d) => d.isHead);
+  if (head) {
+    setActiveOrgCookie(store, head.id, session.observerMode);
+    store.delete(SCOPE_COOKIE);
+  } else {
+    setAllScopeCookie(store);
+  }
   revalidatePath("/", "layout");
   redirect(allScopeLanding(stayOn, (module) => hasModuleAccess(session, module)));
 }

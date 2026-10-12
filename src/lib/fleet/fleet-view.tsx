@@ -258,7 +258,9 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   const headLabel = t(locale, "depotHead");
   const depotNames = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
   const locationOf = (id: string) => (all ? depotNames.get(id) ?? "" : "");
-  const hrefOf = (org: string, id: string) => (all ? locationsOpenHref(org, `/fleet/${id}`) : `/fleet/${id}`);
+  // Строка активной локации (в «Hauptstandort» — головной) открывается на месте; чужая
+  // локация пока через вход в неё (этап 1 спека 2026-10-12, карточка на месте — этап 2).
+  const hrefOf = (org: string, id: string) => (all && org !== orgId ? locationsOpenHref(org, `/fleet/${id}`) : `/fleet/${id}`);
 
   const vehiclesQuery = supabase
     .from("vehicles")

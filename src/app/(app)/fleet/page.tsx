@@ -15,7 +15,7 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { backToAllShown, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
+import { backToAllShown, companyViewLabel, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
 import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import { listPdfHref } from "@/lib/export/list-href";
@@ -124,7 +124,7 @@ export default async function FleetPage({
       {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
           в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
       {backToAllShown(session, sp.loc) && (
-        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", sp)} className="mb-1" />
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", sp)} label={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))} className="mb-1" />
       )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
       {/* На телефоне (оболочка до lg) «⋯» нет — решение владельца 12.10: экран

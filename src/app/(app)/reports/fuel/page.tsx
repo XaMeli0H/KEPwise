@@ -15,7 +15,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
 import { FUEL_REPORTS, parseFuelReport } from "@/lib/fuel-audit/export-params";
 import { FuelExportForm } from "@/components/reports/fuel-export-form";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { isPickScope, pickHref } from "@/lib/auth/scope";
 import { fuelScreenReportAllScope } from "@/lib/reports/registry";
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -52,7 +52,9 @@ export default async function FuelExportsPage({
   // «Все локации» (07.10): отчёты по одной локации («Передачи карт») в выборе не
   // показываем, а прямой адрес на такой отчёт ведём на «Выбери локацию» — иначе файл
   // молча ушёл бы по скрытой активной локации.
-  const all = isAllScope(session);
+  // Только отдельный пункт «только смотреть»: в «Hauptstandort» (12.10) активная локация
+  // настоящая — головная, и отчёт по одной локации считает её.
+  const all = isPickScope(session);
   const initialReport = parseFuelReport(first(sp.report));
   if (all && !fuelScreenReportAllScope(initialReport)) {
     redirect(pickHref(`/reports/fuel?report=${initialReport}`));

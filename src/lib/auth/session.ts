@@ -7,7 +7,7 @@ import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access
 import { notifyBillingReadError } from "@/lib/billing/alert-server";
 import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
-import { isAllScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
+import { isPickScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
 import { ActionError } from "@/lib/actions/action-error";
 
 // Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
@@ -447,7 +447,7 @@ export class SubscriptionReadOnlyError extends Error {
 // «Все локации» — только чтение: правка требует одной выбранной локации, поэтому
 // режим проверяется ПЕРВЫМ, до подписки (код отказа объясняет, что сделать).
 export function assertCanWrite(session: SessionContext): void {
-  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
+  if (isPickScope(session)) throw new ActionError("allLocPickToEdit");
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
 }
 
@@ -459,7 +459,7 @@ export function assertCanWrite(session: SessionContext): void {
  * (`allLocPickToEdit`), в обычном — код гарда как был.
  */
 export function editRefusalCode(session: SessionContext | null | undefined, code = "Forbidden"): string {
-  return session && isAllScope(session) ? "allLocPickToEdit" : code;
+  return session && isPickScope(session) ? "allLocPickToEdit" : code;
 }
 
 /** То же для `throw`: `throw refuseEdit(session)` вместо `throw new ActionError("Forbidden")`. */
@@ -483,7 +483,7 @@ export function canEditModule(session: SessionContext, module: string): boolean 
 export function hasModuleEditRight(session: SessionContext, module: string): boolean {
   // «Все локации» — только чтение для всех, включая владельца и платформу:
   // правка идёт в одной выбранной локации. Режим — первой строкой, до байпасов.
-  if (isAllScope(session)) return false;
+  if (isPickScope(session)) return false;
   return moduleEditRightIgnoringScope(session, module);
 }
 

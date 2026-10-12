@@ -3,7 +3,7 @@
 import type { SessionContext } from "@/types/database";
 import { companyModuleLevel, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { canExportReports } from "@/lib/auth/report-access";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { isAllScope, isPickScope, pickHref } from "@/lib/auth/scope";
 
 export type ReportGroup = "dossier" | "exports" | "documents";
 export type ReportEntry = {
@@ -76,7 +76,7 @@ export function showReportsHub(session: SessionContext): boolean {
   return visibleReports(session).length > 0;
 }
 
-export type ReportAvailability = "open" | "soon" | "support_only" | "pick_location";
+export type ReportAvailability = "open" | "soon" | "support_only" | "pick_location" | "head_only";
 
 /**
  * Доступность СТРОКИ хаба, а не всего списка (round 1 ревью): раньше только
@@ -96,12 +96,18 @@ export type ReportAvailability = "open" | "soon" | "support_only" | "pick_locati
  *   (нет `allScope`): серая строка «Выбери локацию» со ссылкой (pickTarget). Слабее
  *   «скоро» (экрана нет ни в одной локации) и «в сессии поддержки» (выбор депо не
  *   откроет выгрузку наблюдателю; в общий режим он и не попадает).
+ * - "head_only" — «Hauptstandort» как вид фирмы (12.10), а отчёт по одной локации: открыт,
+ *   считает головную, строка подписана «только <локация>».
  * - "open" — обычная ссылка.
  */
 export function rowAvailability(session: SessionContext, row: ReportEntry): ReportAvailability {
   if (row.soon || !row.href) return "soon";
   if (session.isPlatformAdmin && session.observerMode && !session.supportMode) return "support_only";
-  if (isAllScope(session) && !row.allScope) return "pick_location";
+  if (isPickScope(session) && !row.allScope) return "pick_location";
+  // «Hauptstandort» = вся фирма (12.10), а этот отчёт считает одну локацию: он открыт и
+  // считает головную — и строка говорит это прямо, иначе файл по одной локации приняли бы
+  // за итог фирмы.
+  if (isAllScope(session) && !row.allScope) return "head_only";
   return "open";
 }
 
