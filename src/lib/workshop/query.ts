@@ -2,6 +2,7 @@
 // Склад и оборудование общие на фирму (246): всё читается по `company_id` (головная
 // организация), активная локация на выборки не влияет. Объёмы пилота малы
 // (20–30 позиций) — остатки считаем в памяти из журнала.
+import { equipmentFileRows, type EquipmentFileRow } from "./equipment-files";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
@@ -13,6 +14,7 @@ import type {
   CompatibleModel,
   WorkshopEquipment,
   WorkshopEquipmentCheck,
+  WorkshopEquipmentFile,
   WorkshopItem,
   WorkshopMovement,
 } from "@/types/database";
@@ -395,6 +397,8 @@ export type EquipmentRow = WorkshopEquipment & {
   checks: (WorkshopEquipmentCheck & { authorName: string; voided: CheckVoid | null })[];
   /** Сколько проверок в расчёте (без отменённых). */
   liveCount: number;
+  /** Документы покупки (256): по порядку загрузки, отменённые — с `voided`. */
+  files: EquipmentFileRow[];
 };
 
 /** Отмена ошибочной проверки (255): когда, почему и кто. */
@@ -403,7 +407,7 @@ export type CheckVoid = { on: string; reason: string; authorName: string };
 export async function getEquipmentList(companyId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
   const today = todayIn(tz);
-  const [equipmentRes, checksRes] = await Promise.all([
+  const [equipmentRes, checksRes, filesRes] = await Promise.all([
     supabase
       .from("workshop_equipment")
       .select("*")
@@ -423,11 +427,22 @@ export async function getEquipmentList(companyId: string, tz?: string | null): P
         .order("id")
         .range(from, to),
     ),
+    // Журнал файлов тоже только растёт — страницами, как проверки.
+    readAll((from, to) =>
+      supabase
+        .from("workshop_equipment_files")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   const equipment = must("equipment", equipmentRes).data;
   const checks = must("equipment checks", checksRes).data;
   const allChecks = (checks ?? []) as WorkshopEquipmentCheck[];
-  const authors = await authorNames(supabase, allChecks.map((c) => c.recorded_by));
+  const allFiles = (must("equipment files", filesRes).data ?? []) as WorkshopEquipmentFile[];
+  const authors = await authorNames(supabase, [...allChecks, ...allFiles].map((c) => c.recorded_by));
   return ((equipment ?? []) as WorkshopEquipment[]).map((eq) => {
     const own = allChecks.filter((c) => c.equipment_id === eq.id);
     // В расчёт идут только живые проверки (255): ни отмена, ни отменённая срок не двигают.
@@ -455,6 +470,11 @@ export async function getEquipmentList(companyId: string, tz?: string | null): P
       uvv,
       checks: shown,
       liveCount: live.length,
+      files: equipmentFileRows(
+        allFiles.filter((f) => f.equipment_id === eq.id),
+        (ts) => dateIn(ts, tz),
+        (id) => authors.get(id) ?? "",
+      ),
     };
   });
 }

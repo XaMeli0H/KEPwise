@@ -870,6 +870,19 @@ export interface WorkshopEquipmentCheck {
   voids_id: string | null;
 }
 
+/** Документ покупки оборудования (256): журнал только дописывается. */
+export interface WorkshopEquipmentFile {
+  id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
+  equipment_id: string;
+  /** Путь в бакете documents. */
+  file_path: string;
+  file_name: string;
+  recorded_by: string;
+  created_at: string;
+}
+
 export type FuelCardStatus = "active" | "blocked" | "lost" | "archived";
 export const FUEL_CARD_STATUSES: FuelCardStatus[] = ["active", "blocked", "lost", "archived"];
 export type FuelCardHandoverAction = "issued" | "returned";

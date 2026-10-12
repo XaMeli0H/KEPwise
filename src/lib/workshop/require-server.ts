@@ -91,6 +91,16 @@ export async function workshopPageRights(
   return { companyId, view: true, edit: edit && canWrite(session) };
 }
 
+/**
+ * Право изменять мастерскую БЕЗ платёжного барьера — только для уборки своей несохранённой
+ * загрузки: подписку могли перевести в «только чтение» между загрузкой и записью, и убрать
+ * объект, не закреплённый ни за одной строкой, надо и тогда (тот же принцип, что в `uploads.ts`).
+ */
+export async function hasWorkshopEditRight(session: OrgSessionContext): Promise<boolean> {
+  if (moduleEditRightIgnoringScope(session, "maintenance")) return true;
+  return !session.isPlatformAdmin && (await companyHasMaintenance(session, "edit_company_ids"));
+}
+
 /** Правка склада, оборудования и ведение ремонта: право «Мастерская» (maintenance: edit) в фирме. */
 export function requireWorkshopEdit(): Promise<OrgSessionContext> {
   return requireEdit(false);

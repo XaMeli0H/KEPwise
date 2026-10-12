@@ -8,6 +8,7 @@ import { daysUntil } from "@/lib/workshop/logic";
 import type { EquipmentRow } from "@/lib/workshop/query";
 import { EquipmentForm } from "@/components/workshop/equipment-form";
 import { VoidCheckButton } from "@/components/workshop/void-check-button";
+import { EquipmentFiles } from "@/components/workshop/equipment-files";
 import {
   EquipmentCheckForm,
   RetireEquipmentButton,
@@ -190,6 +191,10 @@ export function EquipmentSection({
               </div>
             </details>
           )}
+
+          {/* Документы покупки — вне «Управления»: открыть инвойс может и тот, кто только смотрит.
+              Прикладывать можно и к списанному: счёт на проданный подъёмник приходит позже. */}
+          <EquipmentFiles equipmentId={eq.id} companyId={eq.company_id} files={eq.files} canEdit={canEdit} />
 
           {canEdit && (
             <details className="group mt-2">
