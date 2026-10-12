@@ -156,53 +156,56 @@ export function TrendChart({
           {emptyText}
         </p>
       ) : (
-        <TrendHover columns={hover} top={(TOP / H) * 100} height={(PLOT_H / H) * 100}>
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            role="img"
-            aria-label={nowText ? `${title}: ${nowText}` : title}
-            data-plot-h={PLOT_H}
-            className="mt-2 block w-full"
-          >
-            {ticks.map((t, i) => (
-              <g key={t}>
-                <line
-                  x1={LEFT}
-                  x2={W - 4}
-                  y1={yOf(t)}
-                  y2={yOf(t)}
-                  className="stroke-border"
-                  strokeWidth={i === 0 ? 1.5 : 1}
-                  strokeDasharray={i === 0 ? undefined : "4 6"}
-                />
-                <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-                  {formatNumber(t, locale, 0)}
-                </text>
+        // Дашборд по кнопке на телефоне: прокрутка внутри рамки графика (см. DailyChart).
+        <div className="dash-scroll">
+          <TrendHover columns={hover} top={(TOP / H) * 100} height={(PLOT_H / H) * 100}>
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              role="img"
+              aria-label={nowText ? `${title}: ${nowText}` : title}
+              data-plot-h={PLOT_H}
+              className="mt-2 block w-full"
+            >
+              {ticks.map((t, i) => (
+                <g key={t}>
+                  <line
+                    x1={LEFT}
+                    x2={W - 4}
+                    y1={yOf(t)}
+                    y2={yOf(t)}
+                    className="stroke-border"
+                    strokeWidth={i === 0 ? 1.5 : 1}
+                    strokeDasharray={i === 0 ? undefined : "4 6"}
+                  />
+                  <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+                    {formatNumber(t, locale, 0)}
+                  </text>
+                </g>
+              ))}
+              {/* Столбики вырастают от оси при первом появлении (.dash-bars, globals.css). */}
+              <g className="dash-bars" style={{ transformOrigin: `0 ${TOP + PLOT_H}px` }}>
+                {bars}
               </g>
-            ))}
-            {/* Столбики вырастают от оси при первом появлении (.dash-bars, globals.css). */}
-            <g className="dash-bars" style={{ transformOrigin: `0 ${TOP + PLOT_H}px` }}>
-              {bars}
-            </g>
-            {/* Без JS — та же подсказка нативным <title>. */}
-            {hover.map((c) => (
-              <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">
-                <title>{c.text}</title>
-              </rect>
-            ))}
-            {nowText && (
-              <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
-                {nowText}
+              {/* Без JS — та же подсказка нативным <title>. */}
+              {hover.map((c) => (
+                <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">
+                  <title>{c.text}</title>
+                </rect>
+              ))}
+              {nowText && (
+                <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
+                  {nowText}
+                </text>
+              )}
+              <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
+                {monthLabel(months[0].month, locale)}
               </text>
-            )}
-            <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
-              {monthLabel(months[0].month, locale)}
-            </text>
-            <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-              {currentLabel ?? monthLabel(months[last].month, locale)}
-            </text>
-          </svg>
-        </TrendHover>
+              <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+                {currentLabel ?? monthLabel(months[last].month, locale)}
+              </text>
+            </svg>
+          </TrendHover>
+        </div>
       )}
       {footnote && <p className="mt-1 text-xs text-muted-foreground">{footnote}</p>}
     </section>

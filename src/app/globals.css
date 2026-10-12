@@ -649,6 +649,18 @@ html:has(.app-root) .chat-text {
   .dash-rise, .dash-in > section > :not(:first-child), .dash-in .dash-bars { animation: none; }
 }
 
+/* Дашборд по кнопке на телефоне и планшете (`?dash=1`, спек 2026-10-12, § 3.3): блоки
+   идут одной колонкой, а график в 300 px колонки сжался бы до подписей в 6 px. Поэтому
+   ниже xl график держит наименьшую ширину и прокручивается ВНУТРИ своей рамки
+   (.dash-scroll в DailyChart / TrendChart), страница вбок не едет. Карточке в сетке
+   DashSlot нужен min-width: 0 — иначе наименьшая ширина графика распёрла бы колонку.
+   Только у `[data-dash="always"]`: дашборд на компьютере этих правил не видит. */
+[data-dash="always"] .dash-in > * { min-width: 0; }
+@media (max-width: 1279.98px) {
+  [data-dash="always"] .dash-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+  [data-dash="always"] .dash-scroll > * { min-width: 26rem; }
+}
+
 /* ── Логотип KEPwise (kepwise-logo/NEW, 13.09) ─────────────────────────────
    Порт веб-компонента <kepwise-logo>: знак + надпись, анимации once/loop.
    font-size элемента = высота надписи; знак 1.4em. */

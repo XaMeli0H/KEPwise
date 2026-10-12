@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashButton: "Übersicht",
     wsOvSections: "Bereiche der Werkstatt",
     wsOvEqNone: "Keine Geräte angelegt",
     wsOvEqEmpty: "Prüfungen in Ordnung",
@@ -6827,6 +6828,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    dashButton: "Дашборд",
     wsOvSections: "Разделы мастерской",
     wsOvEqNone: "Оборудование не заведено",
     wsOvEqEmpty: "Проверки в порядке",
@@ -13648,6 +13650,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    dashButton: "Prezentare generală",
     wsOvSections: "Secțiunile atelierului",
     wsOvEqNone: "Niciun echipament înregistrat",
     wsOvEqEmpty: "Verificările sunt în regulă",
@@ -20469,6 +20472,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    dashButton: "Overview",
     wsOvSections: "Workshop sections",
     wsOvEqNone: "No equipment set up",
     wsOvEqEmpty: "Checks are in order",
@@ -27290,6 +27294,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    dashButton: "Genel bakış",
     wsOvSections: "Atölye bölümleri",
     wsOvEqNone: "Ekipman eklenmemiş",
     wsOvEqEmpty: "Kontroller yolunda",
@@ -34111,6 +34116,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    dashButton: "Przegląd",
     wsOvSections: "Działy warsztatu",
     wsOvEqNone: "Sprzęt nie jest założony",
     wsOvEqEmpty: "Kontrole w porządku",

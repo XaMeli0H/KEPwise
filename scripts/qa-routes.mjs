@@ -210,6 +210,11 @@ if (ADMIN_BASE) {
   });
 }
 
+// Экраны, которые открывает параметр адреса, а не маршрут (карта знает их как `params`).
+const DASH_ROUTES = map.routes
+  .filter((r) => r.params.includes("dash"))
+  .map((r) => `${r.route}?dash=1`);
+
 const problems = [];
 const browser = await chromium.launch();
 
@@ -239,6 +244,11 @@ for (const pass of PASSES) {
     const targets = pass.only ?? [
       ...map.routes.flatMap((r) => expand(r.route, ids)),
       ...(ids.bare ? [`/employees/${ids.bare}`] : []),
+      // Дашборд по кнопке (спек 2026-10-12): тот же адрес раздела с `?dash=1` рисует
+      // дашборд вместо списка — отдельный экран, и на телефонной ширине обхода (430 px)
+      // без параметра он не отрисовывается ни в одном проходе. Обзор мастерской —
+      // свой маршрут (/workshop/overview) и уже есть в карте.
+      ...DASH_ROUTES,
     ];
 
     for (const route of targets) {
@@ -267,11 +277,14 @@ for (const pass of PASSES) {
       // Ожидания прохода: страница с правом должна отрисоваться на своём адресе,
       // без права — увести в другое место (а не отдать экран или 500).
       const landed = new URL(page.url()).pathname;
-      if (pass.renders?.includes(route) && landed !== route) {
+      // Ожидания прохода заданы адресами без параметров: `/fleet?dash=1` у роли без
+      // автопарка должен увести так же, как `/fleet`.
+      const routePath = route.split("?")[0];
+      if (pass.renders?.includes(routePath) && landed !== routePath) {
         problems.push({ account: pass.label, route, kind: "не открылась под правом", detail: `увело на ${landed}` });
         continue;
       }
-      if (pass.redirects?.includes(route) && landed === route) {
+      if (pass.redirects?.includes(routePath) && landed === routePath) {
         problems.push({ account: pass.label, route, kind: "открылась без права", detail: `HTTP ${status}` });
         continue;
       }

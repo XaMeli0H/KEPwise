@@ -21,13 +21,24 @@ export type DashTile = {
   icon?: ReactNode;
 };
 
-export function DashTiles({ tiles }: { tiles: DashTile[] }) {
+export function DashTiles({
+  tiles,
+  push = false,
+}: {
+  tiles: DashTile[];
+  /**
+   * Дашборд открыт кнопкой (`?dash=1`, спек 2026-10-12, § 8.5): плитка уводит с дашборда
+   * в список с фильтром — переходом с историей, чтобы «назад» вернул на дашборд. На
+   * компьютере плитка фильтрует ту же страницу и остаётся `replace`.
+   */
+  push?: boolean;
+}) {
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
       {tiles.map((t) => (
         <Link
           key={t.href + t.label}
-          replace={!t.nav}
+          replace={!t.nav && !push}
           prefetch={false}
           href={t.href}
           aria-pressed={t.nav ? undefined : t.pressed}

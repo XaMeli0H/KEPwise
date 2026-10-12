@@ -61,6 +61,7 @@ export function DesktopSidebar({
   modules,
   tools,
   companyButton,
+  dashRow = null,
   bellRow,
 }: {
   modules: SidebarModule[];
@@ -68,6 +69,8 @@ export function DesktopSidebar({
   tools: SidebarTools | null;
   /** Кнопка фирмы/локации из оболочки (открывает ту же PlaceSheet) или просто название. */
   companyButton: React.ReactNode;
+  /** «Дашборд» раздела строкой над «Уведомлениями» (спек 2026-10-12, § 8.1); вне разделов с дашбордом — пусто. */
+  dashRow?: React.ReactNode;
   /** «Уведомления» строкой меню — элемент из layout с тем же счётчиком, что у колокольчика в шапке. */
   bellRow: React.ReactNode;
 }) {
@@ -100,7 +103,10 @@ export function DesktopSidebar({
       </nav>
       {/* «Уведомления» — вся строка ссылка, как остальные пункты (замечание
           владельца 04.10: текст не кликался, ссылкой была только иконка). */}
-      <div className="border-t border-border px-3 pt-2">{bellRow}</div>
+      <div className="border-t border-border px-3 pt-2">
+        {dashRow}
+        {bellRow}
+      </div>
       {/* В кабинете платформы (tools: null) настроек фирмы нет — как и «Инструментов». */}
       {tools && (
         <div className="px-3 pb-3">

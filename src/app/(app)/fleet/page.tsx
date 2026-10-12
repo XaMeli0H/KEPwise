@@ -40,14 +40,14 @@ import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ stage?: string; fuel?: string; loc?: string }>;
+  searchParams: Promise<{ stage?: string; fuel?: string; loc?: string; dash?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   // Не на /login: вошедшего /login шлёт обратно сюда — петля (прогон 11.09).
   if (!hasModuleAccess(session, "fleet")) redirect(homePath(session));
 
-  const params = await searchParams;
+  const sp = await searchParams;
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fleet");
   const tz = session.organization.timezone;
@@ -61,10 +61,17 @@ export default async function FleetPage({
   // с «Вернуть в парк»/«Удалить» остаются справа (решение № 4). На телефоне — как прежде.
   const column = listColumnShown(session, await headers());
   const hideAtXl = column ? " xl:hidden" : "";
+  // Кнопка дашборда на телефоне и планшете (спек 2026-10-12, § 8.2): `?dash=1` показывает
+  // дашборд ВМЕСТО списка на любой ширине. Ниже xl список страницы скрыт этим флагом, с xl
+  // при колонке — прежним правилом (итого скрыт везде); у «мобильного» планшета шире xl
+  // колонки нет, и список скрыт тоже. На компьютере с колонкой параметр ничего не меняет.
+  const dash = sp.dash === "1";
+  const listHide = dash ? " hidden" : hideAtXl;
+  const withDash = column || dash;
   // Дашборд ПК: его загрузчики (cache) стартуют до ожидания списка — одной волной
   // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
   // стать «необработанным».
-  if (column) {
+  if (withDash) {
     // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
     // прогрева стартовала бы только после списка (ревью стыков 05.10).
     // «Свободные машины по дням» своих запросов не делает — считает из списка парка.
@@ -75,17 +82,17 @@ export default async function FleetPage({
   // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
   // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
   // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
-  const emptyCall = column && roster.cards.length === 0;
+  const emptyCall = withDash && roster.cards.length === 0;
 
   const stageFilter = VEHICLE_STAGE_FILTERS.includes(
-    params.stage as VehicleStageFilter,
+    sp.stage as VehicleStageFilter,
   )
-    ? (params.stage as VehicleStageFilter)
+    ? (sp.stage as VehicleStageFilter)
     : null;
   // Ортогональный фильтр по топливу — пока только «электро» (тумблер).
-  const electricOnly = params.fuel === "electric";
+  const electricOnly = sp.fuel === "electric";
   // Общий режим: локация — третья ось (`?loc=`); чужое или пустое значение — без фильтра.
-  const locFilter = all && roster.locChips.some((c) => c.id === params.loc) ? params.loc! : null;
+  const locFilter = all && roster.locChips.some((c) => c.id === sp.loc) ? sp.loc! : null;
   // Срез локации — основа и для чисел плиток: они совпадают с тем, что в списке.
   const locCards = locFilter ? roster.cards.filter((c) => c.tags.includes(locTag(locFilter))) : roster.cards;
   const electricCount = locFilter
@@ -110,17 +117,17 @@ export default async function FleetPage({
   return (
     // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
     // ширина как у карточки в SplitView (max-w-6xl), по центру (как у сотрудников).
-    <div className={column ? "xl:mx-auto xl:w-full xl:max-w-6xl" : undefined}>
+    <div className={withDash ? "xl:mx-auto xl:w-full xl:max-w-6xl" : undefined}>
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
       {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
           в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
-      {backToAllShown(session, params.loc) && (
-        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", params)} className="mb-1" />
+      {backToAllShown(session, sp.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", sp)} className="mb-1" />
       )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
-      <div className={`mb-2 flex justify-end${hideAtXl}`}>
+      <div className={`mb-2 flex justify-end${listHide}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
             доходит только тот, кто видит автопарк, а лист открыт и планированию туров. */}
         {/* В общем режиме ведомость работает по одному депо — «Выбери локацию». */}
@@ -161,7 +168,7 @@ export default async function FleetPage({
         </div>
       )}
       {canEdit && (
-        <div className={`mb-3 grid grid-cols-2 gap-2${hideAtXl}`}>
+        <div className={`mb-3 grid grid-cols-2 gap-2${listHide}`}>
           <HandoverMenu />
           <Link
             href="/fleet/new"
@@ -173,7 +180,8 @@ export default async function FleetPage({
       )}
 
       {emptyCall && (
-        <div className="mb-4 hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
+        // С `?dash=1` призыв стоит вместо дашборда на любой ширине (спек 2026-10-12, § 5).
+        <div className={`mb-4 ${dash ? "flex" : "hidden xl:flex"} flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm`}>
           <p className="text-sm text-muted-foreground">{t(locale, "noVehicles")}</p>
           {canEdit && (
             <Link
@@ -188,17 +196,18 @@ export default async function FleetPage({
 
       {/* ПК с колонкой: дашборд раздела вместо плиток ниже (они с xl спрятаны).
           Пустой парк — только призыв выше, без дашборда. */}
-      {column && !emptyCall && (
-        <div className="xl:mb-4">
-          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} locFilter={locFilter} />
+      {withDash && !emptyCall && (
+        <div className={dash ? "mb-4" : "xl:mb-4"}>
+          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} locFilter={locFilter} always={dash} />
         </div>
       )}
 
       {/* Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у него
           не наступает — сказать, а не показывать неполный парк как полный (QA 05.10, R1).
-          С дашбордом на ПК та же строка стоит в нём — не дублируем. */}
+          С дашбордом на ПК та же строка стоит в нём — не дублируем; с `?dash=1` дашборд
+          виден на любой ширине, и строка страницы скрыта целиком (спек 2026-10-12, § 8.9). */}
       {session.isPlatformAdmin && (
-        <p className={`mb-3 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground${column && !emptyCall ? " xl:hidden" : ""}`}>
+        <p className={`mb-3 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground${emptyCall ? "" : dash ? " hidden" : column ? " xl:hidden" : ""}`}>
           {t(locale, "fleetSickHiddenProvider")}
         </p>
       )}
@@ -208,7 +217,7 @@ export default async function FleetPage({
           Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален
           стадиям (фуел-фильтр) и комбинируется с ними. На ПК плитки — обзор
           справа от колонки: клик меняет адрес, колонка на корне идёт за ним. */}
-      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs${column ? " xl:hidden" : ""}`}>
+      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs${listHide}`}>
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
@@ -249,8 +258,8 @@ export default async function FleetPage({
       </div>
 
       <FleetSearchList
-        className={column ? "xl:hidden" : undefined}
-        dialogClassName={column ? "xl:hidden" : undefined}
+        className={listHide.trim() || undefined}
+        dialogClassName={listHide.trim() || undefined}
         cards={cards}
         bulk={roster.bulk}
         placeholder={t(locale, "search")}
@@ -265,7 +274,7 @@ export default async function FleetPage({
       {/* На ПК при колонке архив живёт внизу колонки (@list/default.tsx): под дашбордом
           он читался как часть обзора (владелец 05.10). Действия — в карточке машины из архива. */}
       {archived.length > 0 && (
-        <details className={`group mt-4${hideAtXl}`}>
+        <details className={`group mt-4${listHide}`}>
           <summary className="cursor-pointer list-none rounded-2xl bg-card px-4 py-3 text-sm font-semibold shadow-sm">
             <AppIcon name="archive" className="inline size-4 -translate-y-px" /> {t(locale, "fleetArchive")} ({archived.length})
             <span className="ml-1 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>

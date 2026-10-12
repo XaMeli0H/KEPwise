@@ -29,6 +29,7 @@ import { NavProgress } from "@/components/layout/nav-progress";
 import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
 import { AppearanceSync } from "@/components/layout/appearance-sync";
 import { isDemoEmail } from "@/lib/demo/constants";
+import { isMobileDevice } from "@/lib/layout/desktop";
 import {
   LEGACY_STYLE_COOKIE,
   LEGACY_THEME_COOKIE,
@@ -78,6 +79,7 @@ export default async function AppLayout({
     peopleRes,
     assistantOn,
     kepgeoOn,
+    requestHeaders,
   ] = await Promise.all([
     session.isPlatformAdmin
       ? supabase.from("feedback_messages").select("id", { count: "exact", head: true }).eq("handled", false)
@@ -119,6 +121,9 @@ export default async function AppLayout({
     session.organization && (isAdmin(session) || hasModuleAccess(session, "kepgeo"))
       ? kepgeoEnabledFor(session.company?.id ?? session.organization.id)
       : Promise.resolve(false),
+    // Подсказка устройства для кнопки дашборда (спек 2026-10-12, § 8.1): заголовки
+    // запроса, не база — в той же волне, без новой ступени.
+    headers(),
   ]);
 
   // 2FA-гейт живёт в getSessionContext (28.09): сессия на aal1 при включённом
@@ -138,6 +143,12 @@ export default async function AppLayout({
   // Решение владельца: у фирмы с KEPgeo вкладка карты встаёт вместо «Мастерской»,
   // а мастерская переезжает в «Инструменты» (спек 2026-09-25, решение 8).
   const canKepgeo = Boolean(kepgeoOn);
+  // Кнопка дашборда: на компьютере (не мобильное по подсказке, ширина от xl) дашборд стоит
+  // на странице — то же правило, что у колонки списка (listColumnShown) и обзора мастерской.
+  const desktopHint = !isMobileDevice({
+    chUaMobile: requestHeaders.get("sec-ch-ua-mobile"),
+    userAgent: requestHeaders.get("user-agent"),
+  });
 
   // Права на РЕДАКТИРОВАНИЕ по модулям (для скрытия кнопок при «Просмотре»).
   const editMap = {
@@ -223,6 +234,9 @@ export default async function AppLayout({
         canFuel={canFuel}
         canWorkshop={canWorkshop && !canKepgeo}
         canKepgeo={canKepgeo}
+        // Чистое право, без «&& !canKepgeo»: фирма с KEPgeo тоже видит обзор мастерской (§ 8.3).
+        canWorkshopDash={canWorkshop}
+        desktopHint={desktopHint}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         observerMode={session.observerMode}

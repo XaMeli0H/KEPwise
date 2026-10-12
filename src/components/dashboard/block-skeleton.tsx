@@ -79,6 +79,14 @@ export function DashSlot({
   );
 }
 
+/**
+ * Сетки дашборда, открытого кнопкой (`always`, спек 2026-10-12): ниже xl — одна колонка,
+ * с xl — как на компьютере. `minmax(0,1fr)`, а не `1fr`: график держит свою наименьшую
+ * ширину и прокручивается внутри рамки (`.dash-scroll`), а не распирает колонку и страницу.
+ */
+export const ONE_COL_5 = "grid-cols-[minmax(0,1fr)] xl:grid-cols-5";
+export const ONE_COL_2 = "grid-cols-[minmax(0,1fr)] xl:grid-cols-2";
+
 /** Ряд дашборда в каскаде первого показа: 0 / 60 / 120 мс сверху вниз (`.dash-rise`). */
 export function riseStyle(i: number): CSSProperties {
   return { "--dash-i": i } as CSSProperties;

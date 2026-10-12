@@ -37,7 +37,7 @@ import { loadHeadcountTrend } from "@/lib/dashboard/headcount-server";
 export default async function EmployeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; loc?: string }>;
+  searchParams: Promise<{ status?: string; loc?: string; dash?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -61,20 +61,27 @@ export default async function EmployeesPage({
   // «Внимание», конфетти) остаётся справа. На телефоне — как прежде.
   const column = listColumnShown(session, await headers());
   const hideAtXl = column ? " xl:hidden" : "";
+  // Кнопка дашборда на телефоне и планшете (спек 2026-10-12, § 8.2): `?dash=1` показывает
+  // дашборд ВМЕСТО списка на любой ширине. Ниже xl список страницы скрыт этим флагом, с xl
+  // при колонке — прежним правилом (итого скрыт везде); у «мобильного» планшета шире xl
+  // колонки нет, и список скрыт тоже. На компьютере с колонкой параметр ничего не меняет.
+  const dash = sp.dash === "1";
+  const listHide = dash ? " hidden" : hideAtXl;
+  const withDash = column || dash;
   // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
   // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
   // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
   // Дашборд ПК: его загрузчики (cache) стартуют до ожидания списка — одной волной
   // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
   // стать «необработанным».
-  if (column) {
+  if (withDash) {
     // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
     // прогрева стартовала бы только после списка (ревью стыков 05.10).
     for (const p of [loadHeadcountTrend(session), loadAbsenceDaily(session), loadUpcomingEvents(session), warmAttention(session, "employees")]) p.catch(() => {});
   }
   const roster = await loadEmployeeRoster(session);
   const { archivedCards } = roster;
-  const emptyCall = column && roster.cards.length === 0;
+  const emptyCall = withDash && roster.cards.length === 0;
   // Общий режим: локация — вторая ось (`?loc=`); чужое или пустое значение — без фильтра.
   const locFilter = all && roster.locChips.some((c) => c.id === sp.loc) ? sp.loc! : null;
   // Срез локации — основа и для чисел плиток и «Внимания»: они совпадают со списком.
@@ -90,14 +97,14 @@ export default async function EmployeesPage({
   return (
     // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
     // ширина как у карточки в SplitView (max-w-6xl), по центру.
-    <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-6xl" : ""}`}>
+    <div className={`space-y-4${withDash ? " xl:mx-auto xl:w-full xl:max-w-6xl" : ""}`}>
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
       {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
           в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
       {backToAllShown(session, sp.loc) && (
         <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
       )}
-      <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
+      <div className={`flex items-center justify-between gap-3${listHide}`}>
         <h1 className="page-title">{t(locale, "employees")}</h1>
         <div className="flex items-center gap-1">
           {canEdit && (
@@ -141,7 +148,8 @@ export default async function EmployeesPage({
       )}
 
       {emptyCall && (
-        <div className="hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
+        // С `?dash=1` призыв стоит вместо дашборда на любой ширине (спек 2026-10-12, § 5).
+        <div className={`${dash ? "flex" : "hidden xl:flex"} flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm`}>
           <p className="text-sm text-muted-foreground">{t(locale, "noEmployees")}</p>
           {canEdit && (
             <Link href="/employees/new">
@@ -153,12 +161,12 @@ export default async function EmployeesPage({
 
       {/* ПК с колонкой: дашборд раздела вместо плиток и «Внимания» ниже (они
           с xl спрятаны). Пустая фирма — только призыв выше, без дашборда. */}
-      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} locFilter={locFilter} />}
+      {withDash && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} locFilter={locFilter} always={dash} />}
 
       {/* Today's availability — tap to filter the roster, tap again to clear.
           С колонкой на ПК эти плитки спрятаны: те же счётчики-фильтры стоят
           плитками дашборда (05.10). */}
-      <div className={`grid grid-cols-3 gap-2${column ? " xl:hidden" : ""}`}>
+      <div className={`grid grid-cols-3 gap-2${listHide}`}>
         {/* С колонкой то же пояснение стоит в ней — на ПК не дублируем. */}
         {session.isPlatformAdmin && (
           <p className={`w-full text-xs text-muted-foreground${column ? " xl:hidden" : ""}`}>{t(locale, "sickProviderBlocked")}</p>
@@ -183,7 +191,7 @@ export default async function EmployeesPage({
 
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (
-        <section className={`space-y-2 rounded-2xl bg-card p-4 shadow-sm${hideAtXl}`}>
+        <section className={`space-y-2 rounded-2xl bg-card p-4 shadow-sm${listHide}`}>
           <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">
@@ -202,8 +210,8 @@ export default async function EmployeesPage({
           машине и туру — то есть по тому, что человек видит в самой строке и с
           чем приходит («кто на B-12?», «где Иванов?»). */}
       <EmployeeSearchList
-        className={column ? "xl:hidden" : undefined}
-        dialogClassName={column ? "xl:hidden" : undefined}
+        className={listHide.trim() || undefined}
+        dialogClassName={listHide.trim() || undefined}
         bulk={roster.bulk}
         cards={shown}
         placeholder={t(locale, "search")}
@@ -214,7 +222,7 @@ export default async function EmployeesPage({
       />
 
       {archivedCards.length > 0 && (
-        <details className={`mt-2${hideAtXl}`}>
+        <details className={`mt-2${listHide}`}>
           <summary className="cursor-pointer text-sm text-muted-foreground">
             {t(locale, "showArchived")} ({archivedCards.length})
           </summary>

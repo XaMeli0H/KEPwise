@@ -27,7 +27,7 @@ describe("BackToAllLocations", () => {
   it("списки автопарка и сотрудников рисуют её по backToAllShown", () => {
     const fleet = readFileSync("src/app/(app)/fleet/page.tsx", "utf8");
     const emp = readFileSync("src/app/(app)/employees/page.tsx", "utf8");
-    expect(fleet).toMatch(/backToAllShown\(session, params\.loc\) && \(\s*<BackToAllLocations[^>]*stayOn=\{listStayOn\("\/fleet", params\)\}/);
+    expect(fleet).toMatch(/backToAllShown\(session, sp\.loc\) && \(\s*<BackToAllLocations[^>]*stayOn=\{listStayOn\("\/fleet", sp\)\}/);
     expect(emp).toMatch(/backToAllShown\(session, sp\.loc\) && \(\s*<BackToAllLocations[^>]*stayOn=\{listStayOn\("\/employees", sp\)\}/);
   });
 });

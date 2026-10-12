@@ -1,6 +1,7 @@
 // Дашборд «Сотрудники» на ПК (спек 2026-10-05, вариант B): справа от колонки
-// списка, пока никто не выбран. Только при колонке и только с xl — телефон не
-// меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
+// списка, пока никто не выбран. Без `always` — только при колонке и только с xl,
+// телефон не меняется. С `always` (кнопка дашборда, `?dash=1`, спек 2026-10-12) — тот
+// же дашборд виден на любой ширине: ниже xl блоки идут одной колонкой. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь, а блоки только ждут свои обещания.
 //
 // «Все локации» (07.10): всё — по депо списка (загрузчики читают scopeOrgIds):
@@ -22,7 +23,7 @@ import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { employeesDashTiles, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
 import type { SessionContext } from "@/types/database";
-import { DashSlot, riseStyle, upTo } from "./block-skeleton";
+import { DashSlot, ONE_COL_2, ONE_COL_5, riseStyle, upTo } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
@@ -37,9 +38,15 @@ export async function EmployeesDashboard({
   session,
   statusFilter,
   locFilter = null,
+  always = false,
 }: {
   session: SessionContext;
   statusFilter: EmployeeStatus | null;
+  /**
+   * Открыт кнопкой дашборда (`?dash=1`): виден на любой ширине, ниже xl — одной колонкой,
+   * плитки ведут в список переходом с историей («назад» возвращает на дашборд).
+   */
+  always?: boolean;
   /** «Все локации»: выбранное депо (`?loc=`) — срез плиток и вторая ось их адресов. */
   locFilter?: string | null;
 }) {
@@ -78,10 +85,10 @@ export async function EmployeesDashboard({
   );
 
   return (
-    <div data-dash className="hidden space-y-4 xl:block">
+    <div data-dash={always ? "always" : true} className={always ? "space-y-4" : "hidden space-y-4 xl:block"}>
       {/* Рамки и заголовки — сразу, без ожидания данных; каскад 0/60/120 мс сверху вниз
           только при первом показе (.dash-rise). Плитки — из уже загруженного списка. */}
-      <div className="dash-rise flex items-baseline justify-between gap-3" style={riseStyle(0)}>
+      <div className={`dash-rise flex items-baseline justify-between ${always ? "flex-wrap gap-x-3 gap-y-1" : "gap-3"}`} style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashEmpTitle")}</h2>
         <p className="text-sm text-muted-foreground">
           {dateText} · {all ? t(locale, "allLocTitle") : session.organization?.name}
@@ -95,17 +102,17 @@ export async function EmployeesDashboard({
         </p>
       )}
       <div className="dash-rise" style={riseStyle(0)}>
-        <DashTiles tiles={tiles} />
+        <DashTiles tiles={tiles} push={always} />
       </div>
       <LocChipHint all={all} loc={locFilter} section="employees" locale={locale} style={riseStyle(0)} />
 
-      <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
-        <div className="col-span-3">
+      <div className={`dash-rise grid gap-4 ${always ? ONE_COL_5 : "grid-cols-5"}`} style={riseStyle(1)}>
+        <div className={always ? "xl:col-span-3" : "col-span-3"}>
           <DashSlot kind="list" title={t(locale, "attention")} icon="warn">
             <AttentionBlock groups={attention} hidden={hiddenAttention(session, "employees")} locale={locale} />
           </DashSlot>
         </div>
-        <div className="col-span-2">
+        <div className={always ? "xl:col-span-2" : "col-span-2"}>
           <DashSlot kind="list" title={t(locale, "dashUpcomingTitle")}>
             <UpcomingBlock upcoming={upcoming} all={all} depotName={depotName} locale={locale} />
           </DashSlot>
@@ -115,7 +122,7 @@ export async function EmployeesDashboard({
       <p className="dash-rise pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase" style={riseStyle(2)}>
         {t(locale, "dashCharts")}
       </p>
-      <div className="dash-rise grid grid-cols-2 gap-4" style={riseStyle(2)}>
+      <div className={`dash-rise grid gap-4 ${always ? ONE_COL_2 : "grid-cols-2"}`} style={riseStyle(2)}>
         <DashSlot kind="chart" title={t(locale, "dashHeadcountTitle")}>
           <HeadcountBlock headcount={headcount} after={row1} locale={locale} />
         </DashSlot>

@@ -17,6 +17,7 @@ import { useChatUnread } from "@/components/chat/use-chat-unread";
 import { canGoBackFrom, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
 import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-origin";
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
+import { DashButton } from "@/components/layout/dash-button";
 import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
@@ -42,6 +43,8 @@ export function AppShell({
   canFuel = false,
   canWorkshop = false,
   canKepgeo = false,
+  canWorkshopDash = false,
+  desktopHint = false,
   isPlatformAdmin = false,
   activeOrgName = null,
   observerMode = false,
@@ -68,6 +71,14 @@ export function AppShell({
   canWorkshop?: boolean;
   /** Карта KEPgeo вместо «Мастерской» (та уезжает в «Инструменты»). */
   canKepgeo?: boolean;
+  /**
+   * Чистое право на «Мастерскую» — для кнопки дашборда (спек 2026-10-12, § 8.3). Не
+   * `canWorkshop`: тот у фирмы с KEPgeo ложен (вкладка уезжает в «Инструменты»), а обзор
+   * мастерской у неё есть.
+   */
+  canWorkshopDash?: boolean;
+  /** Не мобильное устройство по подсказке сервера: с xl дашборд стоит на странице, кнопки нет. */
+  desktopHint?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   observerMode?: boolean;
@@ -271,6 +282,15 @@ export function AppShell({
   const sidebarModules = cabinetOnly
     ? cabinetTabs.map((c) => ({ href: c.href, label: c.label, icon: c.icon, active: c.active, badge: c.href === "/platform" ? feedbackCount : 0 }))
     : modules.map((m) => ({ href: m.href, label: m.label, icon: m.icon, active: m.match.some((p) => pathname.startsWith(p)) }));
+  // Кнопка дашборда раздела (спек 2026-10-12, § 8.1): в шапке телефона слева от
+  // колокольчика и строкой меню над «Уведомлениями». Право на дашборд — право на раздел.
+  // Своя граница Suspense: кнопка читает параметры адреса (useSearchParams).
+  const dashRights = { employees: canEmployees, fleet: canFleet, workshop: canWorkshopDash };
+  const dashRow = cabinetOnly ? null : (
+    <Suspense fallback={null}>
+      <DashButton variant="row" rights={dashRights} desktop={desktopHint} />
+    </Suspense>
+  );
   const sidebarTools = cabinetOnly ? null : { label: t("toolsNav"), active: toolsActive, badge: feedbackCount };
   const sidebarCompany = headerCompany ? (
     canSwitchPlace ? (
@@ -309,7 +329,7 @@ export function AppShell({
     // целиком лежит в обёртке справа, а до lg обёртка — единственный ребёнок,
     // и телефон не меняется ни на пиксель.
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background lg:max-w-none lg:flex-row">
-      <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} bellRow={bellRow} />
+      <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} dashRow={dashRow} bellRow={bellRow} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* На карте KEPgeo шапки нет: весь экран под карту (просьба владельца 27.09).
           Фирма/локация и колокольчик доступны на любой другой вкладке.
@@ -388,7 +408,16 @@ export function AppShell({
           )}
           {/* Колокольчик приходит из layout готовым серверным элементом под
               Suspense: число на нём считается ПОСЛЕ отдачи страницы, а не до. */}
-          <div className={headerCompany ? "flex justify-end" : "contents"}>{bell}</div>
+          <div className={headerCompany ? "flex justify-end" : "contents"}>
+            {/* Кнопка дашборда — слева от колокольчика (решение владельца 12.10). Без
+                компании (кабинет платформы) разделов нет — и кнопки нет. */}
+            {headerCompany && (
+              <Suspense fallback={null}>
+                <DashButton variant="icon" rights={dashRights} desktop={desktopHint} />
+              </Suspense>
+            )}
+            {bell}
+          </div>
         </div>
       </header>
       )}
