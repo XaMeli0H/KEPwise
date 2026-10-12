@@ -30,6 +30,7 @@
     "qa:rls-counts": "node scripts/qa-rls-counts.mjs",
     "prepare": "git config core.hooksPath .githooks",
     "qa:cloud": "node scripts/qa-cloud.mjs",
+    "deploy:wait": "node scripts/deploy-wait.mjs",
     "qa:demo": "tsx scripts/qa-demo.ts",
     "qa:mobile": "node scripts/qa-mobile.mjs"
   },

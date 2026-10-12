@@ -13,8 +13,12 @@ description: Проверить прод после деплоя или раз �
 gh api repos/XaMeli0H/KEPwise/commits/$(git rev-parse origin/main)/status --jq '{state, url: .statuses[0].target_url}'
 ```
 
-`success` — деплой прошёл. `pending` дольше 5 минут или `failure` — открыть
-`target_url` пользователю и остановиться. Если локальный `HEAD` впереди
+`success` — деплой прошёл. `failure` — открыть `target_url` пользователю и
+остановиться. `pending` дольше 10 минут — `npm run deploy:wait`: команда сама
+прочитает страницы статуса Vercel и GitHub. Идёт инцидент — это и есть причина
+(12.10.2026: сбой GitHub, Vercel не запускал сборки два часа); в проекте не
+искать, пустой коммит не пушить, обход — «Redeploy» в Vercel. Инцидентов нет —
+попросить пользователя назвать статус строки коммита в Vercel → Deployments. Если локальный `HEAD` впереди
 `origin/main` — сказать, что на проде не то, что в дереве.
 
 ## 2. Отклик
