@@ -127,7 +127,9 @@ export default async function FleetPage({
         <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", sp)} className="mb-1" />
       )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
-      <div className={`mb-2 flex justify-end${listHide}`}>
+      {/* На телефоне (оболочка до lg) «⋯» нет — решение владельца 12.10: экран
+          компактнее; меню остаётся на ПК, здесь и в колонке списка. */}
+      <div className={`mb-2 justify-end ${dash ? "hidden" : `hidden lg:flex${hideAtXl}`}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
             доходит только тот, кто видит автопарк, а лист открыт и планированию туров. */}
         {/* В общем режиме ведомость работает по одному депо — «Выбери локацию». */}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessNoteKey, closeHint, listWindow, markNoteKey, monthProgress } from "./month-screen";
+import { accessNoteKey, closeHint, listWindow, markNoteKey, monthProgress, kmNoteKey } from "./month-screen";
 import { t } from "@/lib/i18n/messages";
 
 describe("listWindow — какие месяцы показывает список", () => {
@@ -112,5 +112,21 @@ describe("closeHint — подпись у «Закрыть месяц»", () => 
   });
   it("осталось 0, но ждём счёт", () => {
     expect(closeHint({ left: 0, waitingInvoice: true })).toEqual({ closable: false, key: "fuelMonthCloseInvoice", withCount: false });
+  });
+});
+
+describe("kmNoteKey — строка шага 4 про пробег к норме", () => {
+  it("текущий и предыдущий месяц, пока не закрыт, — как считается", () => {
+    expect(kmNoteKey({ month: "2026-09", today: "2026-10-12", status: "in_work" })).toBe("fuelMonthKmNote");
+    expect(kmNoteKey({ month: "2026-10", today: "2026-10-12", status: "running" })).toBe("fuelMonthKmNote");
+    expect(kmNoteKey({ month: "2026-09", today: "2026-10-12", status: "reopened" })).toBe("fuelMonthKmNote");
+  });
+  it("месяц закрыт или старше окна — «больше не пересчитывается»", () => {
+    expect(kmNoteKey({ month: "2026-09", today: "2026-10-12", status: "closed" })).toBe("fuelMonthKmFrozen");
+    expect(kmNoteKey({ month: "2026-09", today: "2026-11-02", status: "in_work" })).toBe("fuelMonthKmFrozen");
+    expect(kmNoteKey({ month: "2025-12", today: "2026-01-03", status: "ready" })).toBe("fuelMonthKmNote");
+  });
+  it("до начала аудита — без строки", () => {
+    expect(kmNoteKey({ month: "2026-08", today: "2026-10-12", status: "before_start" })).toBeNull();
   });
 });

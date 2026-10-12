@@ -30,11 +30,12 @@ import { readMonthJournal, reopenClosedMonths } from "./month-reopen-server";
 import { closedMonthsOf, frozenMonths, halvesOfMonths, passHalves, type JournalEvent, type ReopenHint } from "./month-reopen";
 import { auditStartMonth } from "./month-server";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
-import { todayIn } from "@/lib/i18n/datetime";
+import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
 import { effectiveDriverId } from "./groups";
 import type { DriverDay } from "./expected-km";
+import { KM_EDGE_DAYS, monthBounds, monthKmPass, parseKmKey, type KmReading } from "./month-km";
 import { halfKeyFor, runRules, type Finding, type RuleHandoverAct, type RulePeriod, type RuleTransaction, type RuleVehicle } from "./rules";
 import { addDays, daysInMonth, invoicePeriodFor, sameLastYear } from "./period";
 import { localToUtcIso } from "./normalize";
@@ -217,56 +218,60 @@ export function splitHalfTransactions<T extends { occurred_local: string }>(
 }
 
 /**
- * Текущая и предыдущая половины счёта — окно, в котором пересчитывается K
- * (решение 45). Норма тура хранится БЕЗ истории: пересчёт старых периодов
- * переписал бы числа под уже закрытым разбором («объяснено: был объезд по
- * стройке» объясняло бы процент, которого больше нет), а снижение нормы рождало
- * бы новые находки там, где срок возражения Hoyer давно вышел. Окно совпадает с
- * этим сроком. Испорченная дата — пустой список, а не выдуманные половины.
+ * Половины ТЕКУЩЕГО и ПРЕДЫДУЩЕГО календарного месяца — окно, в котором пересчитывается
+ * K (решение 45; с 12.10 единица K — месяц, поэтому окно тоже в месяцах). Норма тура
+ * хранится БЕЗ истории: пересчёт старых периодов переписал бы числа под уже закрытым
+ * разбором, а снижение нормы рождало бы новые находки там, где срок возражения Hoyer
+ * давно вышел. Это же окно получают действия, меняющие норму, километры водителя,
+ * закрепление или план (сотрудники, туры, автопарк, импорт): заполнил норму 20 октября
+ * ради сентября — сентябрь пересчитается. Испорченная дата — пустой список.
  */
 export function currentAndPreviousHalves(today: string): string[] {
   if (!ISO_DATE_RE.test(today)) return [];
-  const current = halfKeyFor(today);
-  // Предыдущая половина — день перед началом текущей: у 16–31 это 1–15 того же
-  // месяца, у 1–15 — вторая половина предыдущего, и февраль считается сам.
-  const previous = halfKeyFor(addDays(invoicePeriodFor(today).from, -1));
-  return [...new Set([previous, current])].sort();
+  return kWindowMonths(today).flatMap((m) => [`${m}-H1`, `${m}-H2`]);
+}
+
+/** Месяцы окна K: предыдущий и текущий, по возрастанию. */
+export function kWindowMonths(today: string): string[] {
+  if (!ISO_DATE_RE.test(today)) return [];
+  const current = today.slice(0, 7);
+  const previous = addDays(`${current}-01`, -1).slice(0, 7);
+  return [previous, current];
 }
 
 /**
- * Из половин прогона — те, где K считается. Вызывающий волен просить любые
- * (загрузили выписку за май), но правило по перепробегу трогает только окно
- * решения 45. Остальные правила ограничения не знают.
+ * Месяцы, за которые этот прогон считает K: месяц в окне (`kWindowMonths`), в прогон
+ * попала ХОТЯ БЫ ОДНА его половина (K считается за месяц целиком, какую половину ни
+ * тронули) либо примыкающая половина соседнего месяца, и месяц НЕ ЗАКРЫТ. Закрытый месяц K не пересчитывает: норма без истории
+ * переписала бы норму и процент под уже подписанным решением (прогулка 12.10, п. 6);
+ * открытый снова месяц считается заново.
  */
-export function kHalvesOf(halves: readonly string[], today: string): string[] {
-  const allowed = new Set(currentAndPreviousHalves(today));
-  return halves.filter((h) => allowed.has(h));
+export function kMonthsOf(halves: readonly string[], today: string, closed: ReadonlySet<string> = new Set()): string[] {
+  const touched = new Set<string>();
+  for (const h of halves) {
+    const month = h.slice(0, 7);
+    touched.add(month);
+    // Норма месяца считается по дням плана между двумя показаниями, а показание может
+    // стоять до `KM_EDGE_DAYS` за границей месяца. Правка плана на 2–3-е число меняет норму
+    // ПРОШЛОГО месяца, на 28–30-е — следующего: сосед считается тронутым (/qa 12.10).
+    touched.add(addDays(`${month}-01`, h.endsWith("-H1") ? -1 : 32).slice(0, 7));
+  }
+  return kWindowMonths(today).filter((m) => touched.has(m) && !closed.has(m));
 }
 
 /**
- * Окно чтения доски планирования — по половинам, где K ВООБЩЕ считается, а не по всем
- * половинам прогона.
- *
- * Дни плана нужны одному правилу K, и подаются они только для половин окна решения 45
- * (`driverDays: kHalves.has(half) ? … : undefined`). Считать окно по всем периодам значит
- * читать доску, отпуска и больничные за годы истории ради чисел, которые никто не
- * спросит: полный проход по фирме с двухлетней выпиской — это десятки кусков по триста
- * дней, каждый со своей волной запросов, и всё в мусор.
- *
- * `null` — «доску не читаем вовсе»: ни одна половина прогона в окно K не попала
- * (загрузили майскую выписку). Поведение половин, которым план НУЖЕН, при этом ровно
- * прежнее — границы те же, просто старые половины их больше не растягивают.
+ * Окно чтения доски планирования — по месяцам, где K ВООБЩЕ считается, с запасом
+ * `KM_EDGE_DAYS` наружу (показание может стоять за границей месяца, и дни плана до него
+ * входят в норму) и не дальше сегодня: будущие дни плана ни в чей пробег не входят.
+ * `null` — «доску не читаем вовсе»: читать её, отпуска и больничные ради чисел,
+ * которые никто не спросит, — десятки кусков по триста дней в мусор.
  */
-export function planWindowFor(
-  periods: readonly RulePeriod[],
-  kHalves: ReadonlySet<string>,
-): { from: string; to: string } | null {
-  const kept = periods.filter((p) => kHalves.has(p.half));
-  if (kept.length === 0) return null;
-  return {
-    from: kept.reduce((a, p) => (p.from < a ? p.from : a), kept[0].from),
-    to: kept.reduce((a, p) => (p.to > a ? p.to : a), kept[0].to),
-  };
+export function kPlanWindow(months: readonly string[], today: string): { from: string; to: string } | null {
+  if (months.length === 0) return null;
+  const sorted = [...months].sort();
+  const from = addDays(monthBounds(sorted[0]).from, -KM_EDGE_DAYS);
+  const end = addDays(monthBounds(sorted[sorted.length - 1]).to, KM_EDGE_DAYS);
+  return { from, to: end < today ? end : today };
 }
 
 /**
@@ -408,25 +413,39 @@ export type StoredFindingVerdict = StoredFinding & {
  * прогон ничего не знает, и пометка означала бы закрытый разбор, которого не было. Находку
  * без периода отнести не к чему, поэтому она тоже остаётся как есть.
  *
- * ОТДЕЛЬНО — K. Оно считается только в окне решения 45 (`kHalves`), поэтому в старой
- * половине движок его не выдаёт НИКОГДА. Без этой оговорки загрузка майской выписки молча
- * гасила бы весь майский перепробег: «мы это смотрели и это ушло» про находку, которую
- * прогон даже не пытался посчитать.
+ * ОТДЕЛЬНО — K. Оно считается за месяц и только там, где расчёт ДАЛ ОТВЕТ: `kAnswered` —
+ * пары «месяц|машина», по которым этот прогон получил факт и норму (исход «выше» либо «в
+ * норме»). Только у них гаснут ключи K месяца, которых прогон не выдал, — и месячный, и
+ * оба прежних половинных (`…-H1`, `…-H2`), какая бы половина ни была в прогоне. Машина,
+ * по которой расчёт промолчал (нет показаний, пробелы в нормах, месяц закрыт или вне
+ * окна), свои находки сохраняет: «мы это смотрели и это ушло» нельзя говорить про то,
+ * что прогон даже не смог посчитать. Одно исключение — МЕСЯЧНАЯ находка, у которой
+ * пропала опора (`kUnsupported`: двух показаний за месяц больше нет): её выдал этот же
+ * расчёт, и висеть с километрами аннулированного показания она не должна.
  */
 export function keysToMarkGone(
   stored: readonly StoredFinding[],
   produced: ReadonlySet<string>,
   halves: ReadonlySet<string>,
-  kHalves: ReadonlySet<string> = halves,
+  kAnswered: ReadonlySet<string> = new Set(),
+  kUnsupported: ReadonlySet<string> = new Set(),
 ): string[] {
   const out: string[] = [];
   for (const row of stored) {
     if (row.resolved_gone) continue; // уже помечена — второй раз не пишем
-    if (!row.period_from || !ISO_DATE_RE.test(row.period_from)) continue;
-    const half = halfKeyFor(row.period_from);
-    if (!halves.has(half)) continue;
-    if (row.dedupe_key.startsWith("K:") && !kHalves.has(half)) continue;
     if (produced.has(row.dedupe_key)) continue;
+    if (row.dedupe_key.startsWith("K:")) {
+      const k = parseKmKey(row.dedupe_key);
+      if (!k) continue;
+      const pair = `${k.month}|${k.vehicleId}`;
+      // Месячный ключ («…:2026-09») гаснет и когда у расчёта пропала опора — см.
+      // `monthKmPass.unsupported`; половинный («…-H1/-H2») — только при ответе.
+      const monthly = row.dedupe_key.endsWith(`:${k.month}`);
+      if (kAnswered.has(pair) || (monthly && kUnsupported.has(pair))) out.push(row.dedupe_key);
+      continue;
+    }
+    if (!row.period_from || !ISO_DATE_RE.test(row.period_from)) continue;
+    if (!halves.has(halfKeyFor(row.period_from))) continue;
     out.push(row.dedupe_key);
   }
   return out;
@@ -904,15 +923,14 @@ export async function recomputeFindings(
   if (periods.length === 0) return nothing();
 
   // «Сегодня» — в поясе фирмы: в ночь на шестнадцатое по UTC ещё пятнадцатое, и окно
-  // решения 45 съехало бы на половину назад вместе со всем правилом K.
+  // решения 45 съехало бы вместе со всем правилом K (в ночь на первое — на месяц назад).
   const today = todayIn(zone);
-  const kHalves = new Set(kHalvesOf(halves, today));
+  // K — за месяц: окно «предыдущий и текущий», месяц не закрыт (`kMonthsOf`). Журнал читан
+  // выше; у полного прохода «включая закрытые» (`includeFrozen`) его нет — там считается всё.
+  const kMonths = kMonthsOf(halves, today, closedMonthsOf(journal ?? []));
 
-  // Дни плана берём ровно по половинам ОКНА K, без запаса окна: норма тура — это день,
-  // а не интервал одометра, и соседний месяц в ожидание попадать не должен. Половины вне
-  // окна решения 45 дней плана не получают вовсе (`driverDays` ниже), поэтому читать
-  // доску ради них — чистый расход: `null` значит «не читаем».
-  const planWindow = planWindowFor(periods, kHalves);
+  // Дни плана — по месяцам K с запасом наружу (см. `kPlanWindow`); `null` — не читаем.
+  const planWindow = kPlanWindow(kMonths, today);
   // Прошлый год — своё окно: запасная граница A11 (решение 53) отстоит от основного на
   // год, и точки одометра того периода в основное чтение не попадают никогда.
   const lastYearHalves = [...new Set(
@@ -970,7 +988,11 @@ export async function recomputeFindings(
 
   // Праздники — по земле локации машины; заправка без машины — по земле головной
   // (прогулка п. 7). Пустая карта законна: земля не задана — A5 молчит (решение 37).
-  const years = halves.map((h) => Number(h.slice(0, 4))).filter(Number.isFinite);
+  // Годы — половин прогона и окна плана: запас K у декабря заходит в январь.
+  const years = [...new Set([
+    ...halves.map((h) => Number(h.slice(0, 4))),
+    ...(planWindow ? [Number(planWindow.from.slice(0, 4)), Number(planWindow.to.slice(0, 4))] : []),
+  ])].filter(Number.isFinite);
   const byLocation = locationHolidays(locations, head, years);
   const holidays: ReadonlyMap<string, string> = byLocation.get(head) ?? new Map<string, string>();
   const vehicleHolidays = vehicleHolidayMaps(vehicles.data, byLocation, holidays);
@@ -1103,15 +1125,44 @@ export async function recomputeFindings(
         holidays,
         vehicleHolidays,
         intervals,
-        // K — только текущая и предыдущая половины (решение 45). Вне окна дни НЕ
-        // подаются вовсе, и правило молчит: у нормы тура нет истории, а пересчёт старого
-        // периода переписал бы числа под уже закрытым разбором.
-        driverDays: kHalves.has(half) ? driverDays : undefined,
         lastYearConsumption: lastYearFor(half),
         tz: zone,
       },
       settings,
     ));
+  }
+
+  // K — пробег к норме за месяц (`month-km.ts`): один расчёт на месяц окна, какую бы его
+  // половину ни тронул прогон. Показания — те же точки одометра, что у интервалов расхода,
+  // но сам расход этот блок не читает и не меняет.
+  const kAnswered = new Set<string>();
+  const kUnsupported = new Set<string>();
+  if (kMonths.length > 0) {
+    const kFrom = addDays(monthBounds(kMonths[0]).from, -KM_EDGE_DAYS - 1);
+    const kTo = addDays(monthBounds(kMonths[kMonths.length - 1]).to, KM_EDGE_DAYS + 2);
+    const readingsByVehicle: Record<string, KmReading[]> = {};
+    for (const p of odometer.data) {
+      // Грубый отсев по UTC-дате с запасом в сутки — пояс разбираем только у нужных точек.
+      const utcDay = p.recorded_at.slice(0, 10);
+      if (utcDay < kFrom || utcDay > kTo) continue;
+      (readingsByVehicle[p.vehicle_id] ??= []).push({ day: dateIn(p.recorded_at, zone), odometer: toNum(p.odometer) });
+    }
+    // P другой половины месяца берётся из сохранённых находок — см. `monthKmPass`.
+    const pass = monthKmPass({
+      months: kMonths,
+      computedHalves: new Set(halves),
+      produced,
+      stored: stored.data,
+      vehicleIds: vehicles.data.map((v) => v.id),
+      readings: readingsByVehicle,
+      driverDays,
+      holidaysOf: (id) => vehicleHolidays[id] ?? holidays,
+      tolerancePercent: settings.kmTolerancePercent,
+      halfOf: halfKeyFor,
+    });
+    produced.push(...pass.findings);
+    for (const key of pass.answered) kAnswered.add(key);
+    for (const key of pass.unsupported) kUnsupported.add(key);
   }
 
   // Находки пишутся только в голову — туда же, где их читает экран аудита любой локации.
@@ -1180,7 +1231,7 @@ export async function recomputeFindings(
   // «мы это смотрели и это ушло» тоже результат проверки. Сохранённые находки и новые —
   // обе стороны в голове и по всем машинам компании, поэтому «ушло» значит именно «ушло»,
   // а не «эту машину считала другая локация».
-  const goneKeys = keysToMarkGone(stored.data, new Set(rows.map((r) => r.dedupe_key)), new Set(halves), kHalves);
+  const goneKeys = keysToMarkGone(stored.data, new Set(rows.map((r) => r.dedupe_key)), new Set(halves), kAnswered, kUnsupported);
   let gone = 0;
   for (const part of chunk(goneKeys, KEYS_PER_QUERY)) {
     try {

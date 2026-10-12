@@ -24,6 +24,11 @@ type Props = {
   stacked?: boolean;
   /** Слово перед числом: «сейчас». Число считает сам график. */
   nowLabel: string;
+  /**
+   * Столбик, чьё число стоит справа. Без него — последний (окно «13 месяцев до
+   * сегодня»). Календарный год кончается декабрём, а «сейчас» — посреди него.
+   */
+  nowIndex?: number;
   footnote?: string;
   locale: Locale;
   /** Единица в подсказке столбика: «раб. дн.», «чел.». */
@@ -70,6 +75,7 @@ export function TrendChart({
   series,
   stacked = false,
   nowLabel,
+  nowIndex,
   footnote,
   locale,
   unit,
@@ -96,7 +102,7 @@ export function TrendChart({
   const barW = stacked ? groupW : groupW / series.length;
 
   const last = n - 1;
-  const nowValue = totals[last];
+  const nowValue = totals[nowIndex ?? last] ?? null;
   const nowText = nowValue === null ? null : `${nowLabel} ${formatNumber(nowValue, locale, digits)}`;
 
   const bars: React.ReactNode[] = [];

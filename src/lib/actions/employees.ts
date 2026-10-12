@@ -404,7 +404,7 @@ export async function setEmployeeDetails(input: {
   ) {
     // Служебным ключом и ПОСЛЕ гарда: карточка открыта правам `fleet` и `hr`, а `fuel` у
     // кадровика может не быть вовсе — его сессией пересчёт обновил бы ноль строк без
-    // единой ошибки. Половины — текущая и предыдущая: дальше K не считается (решение 45).
+    // единой ошибки. Половины текущего и предыдущего месяца: дальше K не считается (решение 45, с 12.10 — в месяцах).
     const tz = session.organization!.timezone;
     await recomputeFindingsQuietly(session.organization!.id, tz, "employees: route", {
       halves: currentAndPreviousHalves(todayIn(tz)),

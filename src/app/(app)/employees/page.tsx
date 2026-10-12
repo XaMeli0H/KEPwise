@@ -9,8 +9,10 @@ import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canOpenHeadcount } from "@/lib/auth/report-access";
+import { AppIcon } from "@/components/ui/app-icon";
+import { AttentionNames } from "@/components/personnel/attention-names";
 import { Button } from "@/components/ui/button";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -18,7 +20,6 @@ import { backToAllShown, isAllScope, listStayOn } from "@/lib/auth/scope";
 import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import { listPdfHref } from "@/lib/export/list-href";
-import { AttentionNames } from "@/components/personnel/attention-names";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
 import {
@@ -26,8 +27,8 @@ import {
   employeesListRight,
   listColumnShown,
   loadEmployeeRoster,
-  summaryForLoc,
   type RosterPerson,
+  summaryForLoc,
 } from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
 import { loadAbsenceDaily, loadUpcomingEvents } from "@/lib/dashboard/absences-server";
@@ -84,7 +85,7 @@ export default async function EmployeesPage({
   const emptyCall = withDash && roster.cards.length === 0;
   // Общий режим: локация — вторая ось (`?loc=`); чужое или пустое значение — без фильтра.
   const locFilter = all && roster.locChips.some((c) => c.id === sp.loc) ? sp.loc! : null;
-  // Срез локации — основа и для чисел плиток и «Внимания»: они совпадают со списком.
+  // Срез локации — основа и для чисел плиток и «Внимания» (на ПК): они совпадают со списком.
   const locCards = locFilter ? roster.cards.filter((c) => c.tags.includes(locTag(locFilter))) : roster.cards;
   const inLoc = (e: RosterPerson) => !locFilter || e.orgId === locFilter;
   const docList = roster.docList.filter(inLoc);
@@ -116,7 +117,17 @@ export default async function EmployeesPage({
           )}
           {/* Список в PDF (02.10) — для чтения и печати, без реквизитов. */}
           {/* Выбран чип локации — файл только по ней (/qa 08.10, U5). */}
-          <SectionMenu items={[{ label: t(locale, "listPdf"), href: listPdfHref("/api/lists/employees", locFilter), icon: "download" }]} />
+          {/* На телефоне (оболочка до lg) «⋯» нет — решение владельца 12.10: шапка
+              компактнее; меню остаётся на ПК, здесь и в колонке списка. */}
+          <div className="hidden lg:block">
+            <SectionMenu
+              items={[
+                // «Численность персонала» (12.10) — по праву экрана, не страницы.
+                ...(canOpenHeadcount(session) ? [{ label: t(locale, "rptHeadcountExport"), href: "/reports/headcount", icon: "chart" as const }] : []),
+                { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/employees", locFilter), icon: "download" },
+              ]}
+            />
+          </div>
         </div>
       </div>
 
@@ -191,9 +202,13 @@ export default async function EmployeesPage({
         })}
       </div>
 
-      {/* Attention */}
+      {/* «Требует внимания» — только на ПК (решение владельца 12.10): на телефоне
+          (оболочка до lg) блока нет — незавершённый приём виден в самом списке
+          (такие люди закреплены вверху с процентом онбординга), сроки документов —
+          в «Уведомлениях». С колонкой списка (xl) блок прячется: там та же группа
+          стоит на дашборде раздела. */}
       {(docList.length > 0 || obList.length > 0) && (
-        <section className={`space-y-2 rounded-2xl bg-card p-4 shadow-sm${listHide}`}>
+        <section className={`space-y-2 rounded-2xl bg-card p-4 shadow-sm ${dash ? "hidden" : `hidden lg:block${hideAtXl}`}`}>
           <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">

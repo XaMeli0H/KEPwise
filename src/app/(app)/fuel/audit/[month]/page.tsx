@@ -28,7 +28,7 @@ import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
-import { accessNoteKey, closeHint, markNoteKey, monthProgress } from "@/lib/fuel-audit/month-screen";
+import { accessNoteKey, closeHint, kmNoteKey, markNoteKey, monthProgress } from "@/lib/fuel-audit/month-screen";
 import { monthLabel, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { getTransactions, type InvoiceRow } from "@/lib/fuel-audit/query";
@@ -229,6 +229,9 @@ export default async function FuelAuditMonthPage({
   // Почему в шагах 1 и 3 нет пометок, хотя право есть.
   const markKey = markNoteKey({ canEdit, beforeStart, status });
   const markNote = markKey ? t(locale, markKey) : null;
+  // Шаг 4: как считается пробег к норме — или что за этот месяц он больше не считается.
+  const kmKey = kmNoteKey({ month, today: input.today, status });
+  const kmNote = kmKey ? t(locale, kmKey) : null;
 
   // ── Находки месяца: ровно те, что считает загрузчик ──────────────────────────
   const ofMonth = new Set(input.findings.map((f) => f.id));
@@ -507,7 +510,7 @@ export default async function FuelAuditMonthPage({
         assigned={reassignedGone}
         canFixPrices={canDecide}
         plain={beforeStart}
-        note={null}
+        note={kmNote}
         shared={shared}
       />
 

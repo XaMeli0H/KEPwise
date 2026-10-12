@@ -1,0 +1,251 @@
+// src/lib/fuel-audit/month-km.ts — пробег машины за месяц против нормы (правило K).
+//
+// С 12.10 (решение владельца: «прикинуть, ювелирной точности не надо», дополнение к
+// шагу 4 аудита месяца) K считается за КАЛЕНДАРНЫЙ МЕСЯЦ, а не за половину счёта.
+// Прежний расчёт требовал показаний одометра на границе половины (15–16-е число) и
+// на практике молчал. Здесь факт и норма берутся ЗА ОДИН И ТОТ ЖЕ ОТРЕЗОК:
+//
+//   факт  — разница двух НАСТОЯЩИХ показаний: первого и последнего за месяц. Показание
+//           может стоять и снаружи, до 7 дней за границей месяца (обход 1-го числа
+//           закрывает прошлый месяц); между ними — не меньше 14 дней. Внутрь месяца
+//           ограничения нет: показания 3-го и 24-го дают расчёт за 3–24-е;
+//   норма — `expectedKm` по дням плана МЕЖДУ этими двумя показаниями (оба дня
+//           включены — ошибка в пользу водителя).
+//
+// Пропорций по времени нет: число «проехал 1 240 км» всегда можно проверить двумя
+// показаниями и их датами — они лежат в `details` находки. Расчёт РАСХОДА топлива
+// (интервалы, правила N, P, A11) этот файл не трогает и не читает.
+//
+// Правило смотрит вверх, поэтому сомнение решается МОЛЧАНИЕМ, и у молчания есть
+// причина (`MonthKmSilence`): «не посчитано» не должно выглядеть как «в норме».
+// Без I/O: показания, дни плана и праздники приносит пересчёт.
+import { isUsableReading } from "@/lib/fuel/calc";
+import { expectedKm, packDriverShares, type DriverDay, type ExpectedKm } from "./expected-km";
+import { addDays, daysInMonth } from "./period";
+import type { Finding } from "./rules";
+
+/** На сколько дней показание может отстоять от границы месяца наружу. */
+export const KM_EDGE_DAYS = 7;
+/** Короче этого отрезка между показаниями сравнивать нечего: один выезд решал бы всё. */
+export const KM_MIN_SPAN_DAYS = 14;
+
+/** Показание одометра: дата в поясе фирмы и число. По времени, без аннулированных. */
+export type KmReading = { day: string; odometer: number };
+
+/**
+ * Почему K по машине молчит:
+ *   no_readings  — в месяце (±7 дней) нет двух показаний;
+ *   short_span   — между показаниями меньше 14 дней;
+ *   bad_odometer — показание меньше предыдущего либо по машине есть находка «мусор
+ *                  в одометре» (P): сначала чинят одометр;
+ *   no_plan      — на отрезке машина по плану не ездила (или норму сложить не из чего);
+ *   norm_gaps    — на отрезке есть дни без нормы тура или без километров водителя:
+ *                  факт их включает, норма нет — сравнение стало бы обвинением.
+ */
+export type MonthKmSilence = "no_readings" | "short_span" | "bad_odometer" | "no_plan" | "norm_gaps";
+
+export type MonthKmRow =
+  | { vehicleId: string; outcome: "silent"; reason: MonthKmSilence }
+  | {
+      vehicleId: string;
+      outcome: "over" | "within";
+      /** Факт: разница показаний, км. */
+      km: number;
+      expected: ExpectedKm;
+      /** Норма с допуском, км. */
+      limit: number;
+      /** Дни первого и последнего показания — отрезок, за который считали. */
+      fromDay: string;
+      toDay: string;
+      /** Сами показания, км: число в находке проверяется по журналу пробега. */
+      fromKm: number;
+      toKm: number;
+    };
+
+const round = (n: number, digits = 2) => Math.round(n * 10 ** digits) / 10 ** digits;
+
+/** «2026-09» → первый и последний день месяца. */
+export function monthBounds(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  return { from: `${month}-01`, to: `${month}-${String(daysInMonth(y, m)).padStart(2, "0")}` };
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Два показания, между которыми лежит месяц: последнее не позже 1-го числа (но не
+ * раньше чем за 7 дней до него), иначе первое в месяце; первое не раньше последнего
+ * дня (но не позже чем через 7 дней), иначе последнее в месяце.
+ */
+export function monthReadings(
+  readings: readonly KmReading[],
+  month: string,
+): { first: KmReading; last: KmReading } | MonthKmSilence {
+  const { from, to } = monthBounds(month);
+  const lo = addDays(from, -KM_EDGE_DAYS);
+  const hi = addDays(to, KM_EDGE_DAYS);
+  const pool = readings.filter((r) => isUsableReading(r.odometer) && r.day >= lo && r.day <= hi);
+  if (pool.length < 2) return "no_readings";
+  let firstAt = 0;
+  for (let i = 0; i < pool.length; i++) if (pool[i].day <= from) firstAt = i;
+  let lastAt = pool.length - 1;
+  for (let i = pool.length - 1; i >= 0; i--) if (pool[i].day >= to) lastAt = i;
+  if (lastAt <= firstAt) return "no_readings";
+  const first = pool[firstAt];
+  const last = pool[lastAt];
+  if (daysBetween(first.day, last.day) < KM_MIN_SPAN_DAYS) return "short_span";
+  for (let i = firstAt + 1; i <= lastAt; i++) {
+    if (pool[i].odometer < pool[i - 1].odometer) return "bad_odometer";
+  }
+  return { first, last };
+}
+
+/**
+ * Исход месяца по одной машине. `broken` — по машине есть живая находка P в этом
+ * месяце (опечатка ВВЕРХ даёт положительный «пробег» и здесь не видна).
+ */
+export function monthKm(p: {
+  vehicleId: string;
+  month: string;
+  readings: readonly KmReading[];
+  driverDays: readonly DriverDay[];
+  holidays: ReadonlyMap<string, string>;
+  tolerancePercent: number;
+  broken?: boolean;
+}): MonthKmRow {
+  const silent = (reason: MonthKmSilence): MonthKmRow => ({ vehicleId: p.vehicleId, outcome: "silent", reason });
+  if (p.broken) return silent("bad_odometer");
+  const span = monthReadings(p.readings, p.month);
+  if (typeof span === "string") return silent(span);
+  const fromDay = span.first.day;
+  const toDay = span.last.day;
+  const days = p.driverDays.filter((d) => d.day >= fromDay && d.day <= toDay);
+  if (days.length === 0) return silent("no_plan");
+  const expected = expectedKm(days, p.holidays);
+  if (!expected || expected.km <= 0) return silent(expected === null && days.length > 0 ? "norm_gaps" : "no_plan");
+  if (expected.skipped > 0) return silent("norm_gaps");
+  const km = span.last.odometer - span.first.odometer;
+  const limit = expected.km * (1 + p.tolerancePercent / 100);
+  // Строгое «>» с округлением до сотых: пробег РОВНО по границе — не находка.
+  const outcome = round(km - limit, 2) > 0 ? "over" : "within";
+  return { vehicleId: p.vehicleId, outcome, km, expected, limit, fromDay, toDay, fromKm: span.first.odometer, toKm: span.last.odometer };
+}
+
+/** Ключ находки K месяца. Прежние ключи кончались половиной: «…:2026-09-H2». */
+export function monthKmKey(vehicleId: string, month: string): string {
+  return `K:veh:${vehicleId}:${month}`;
+}
+
+/** Машина и месяц из ключа K любого вида (месячного и прежнего половинного). */
+export function parseKmKey(key: string): { vehicleId: string; month: string } | null {
+  const m = /^K:veh:(.+):(\d{4}-\d{2})(-H[12])?$/.exec(key);
+  return m ? { vehicleId: m[1], month: m[2] } : null;
+}
+
+/** Сохранённая находка глазами прохода K. */
+export type StoredKmRow = { dedupe_key: string; period_from: string | null; resolved_gone: boolean };
+
+/**
+ * Проход K по месяцам окна — то, что пересчёт делает после цикла по половинам. Чистая
+ * функция: показания уже разложены по машинам и приведены к датам пояса фирмы.
+ *
+ * `broken` — машины с «мусором в одометре» (P) в этом месяце. P считается по половинам:
+ * у половины из прогона (`computedHalves`) верим находкам ЭТОГО прогона (`produced`), у
+ * другой — сохранённой живой находке; ушедшая (`resolved_gone`) не в счёт.
+ *
+ * `answered` — пары «месяц|машина», по которым расчёт ДАЛ ответ (выше нормы или в норме):
+ * у них `keysToMarkGone` гасит невыданные находки K, и месячные, и прежние половинные.
+ *
+ * `unsupported` — пары, где у расчёта ПРОПАЛА ОПОРА: в месяце больше нет двух показаний
+ * либо отрезок стал короче 14 дней. Так кончается исправление опечатки: человек
+ * аннулировал показание, из которого родилась находка, а новое пишется сегодняшним днём и
+ * в прошлый месяц уже не попадёт. Месячная находка этого же расчёта тогда гаснет — иначе
+ * она висела бы с километрами аннулированного показания и держала «осталось N» (/qa
+ * 12.10). Другие причины молчания (`bad_odometer`, `no_plan`, `norm_gaps`) её не гасят:
+ * одометр чинят, план мог не прочитаться, норма — пробел настройки. Прежние половинные
+ * находки по `unsupported` не гаснут никогда — о чужом расчёте молчание ничего не говорит.
+ */
+export function monthKmPass(p: {
+  months: readonly string[];
+  computedHalves: ReadonlySet<string>;
+  produced: readonly Pick<Finding, "rule" | "vehicleId" | "periodFrom">[];
+  stored: readonly StoredKmRow[];
+  vehicleIds: readonly string[];
+  readings: Readonly<Record<string, readonly KmReading[]>>;
+  driverDays: Readonly<Record<string, readonly DriverDay[]>>;
+  holidaysOf: (vehicleId: string) => ReadonlyMap<string, string>;
+  tolerancePercent: number;
+  /** Половина счёта даты — `halfKeyFor` из rules.ts (параметром: без цикла импортов). */
+  halfOf: (date: string) => string;
+}): { findings: Finding[]; answered: Set<string>; unsupported: Set<string>; rows: Map<string, MonthKmRow[]> } {
+  const findings: Finding[] = [];
+  const answered = new Set<string>();
+  const unsupported = new Set<string>();
+  const rows = new Map<string, MonthKmRow[]>();
+  for (const month of p.months) {
+    const broken = new Set<string>();
+    for (const f of p.produced) {
+      if (f.rule === "P" && f.vehicleId && f.periodFrom?.slice(0, 7) === month) broken.add(f.vehicleId);
+    }
+    for (const row of p.stored) {
+      if (row.resolved_gone || !row.period_from || row.period_from.slice(0, 7) !== month) continue;
+      const m = /^P:veh:(.+):\d{4}-\d{2}-H[12]$/.exec(row.dedupe_key);
+      if (m && !p.computedHalves.has(p.halfOf(row.period_from))) broken.add(m[1]);
+    }
+    const monthRows: MonthKmRow[] = [];
+    for (const vehicleId of p.vehicleIds) {
+      const row = monthKm({
+        vehicleId,
+        month,
+        readings: p.readings[vehicleId] ?? [],
+        driverDays: p.driverDays[vehicleId] ?? [],
+        holidays: p.holidaysOf(vehicleId),
+        tolerancePercent: p.tolerancePercent,
+        broken: broken.has(vehicleId),
+      });
+      monthRows.push(row);
+      if (row.outcome === "silent") {
+        if (row.reason === "no_readings" || row.reason === "short_span") unsupported.add(`${month}|${vehicleId}`);
+        continue;
+      }
+      answered.add(`${month}|${vehicleId}`);
+      if (row.outcome === "over") findings.push(monthKmFinding(row, month, p.tolerancePercent));
+    }
+    rows.set(month, monthRows);
+  }
+  return { findings, answered, unsupported, rows };
+}
+
+/** Находка по строке «выше нормы»; период находки — календарный месяц. */
+export function monthKmFinding(row: Extract<MonthKmRow, { outcome: "over" | "within" }>, month: string, tolerancePercent: number): Finding {
+  const { from, to } = monthBounds(month);
+  return {
+    rule: "K",
+    severity: "soft",
+    subjectKind: "vehicle_period",
+    vehicleId: row.vehicleId,
+    periodFrom: from,
+    periodTo: to,
+    details: {
+      km: round(row.km),
+      expectedKm: round(row.expected.km),
+      percent: Math.round((row.km / row.expected.km - 1) * 100),
+      tolerancePercent,
+      limit: round(row.limit),
+      days: row.expected.days,
+      skipped: row.expected.skipped,
+      holidays: row.expected.holidays,
+      drivers: row.expected.byDriver.length,
+      // «emp:дни:км» — имён в находке нет намеренно (`packDriverShares`).
+      byDriver: packDriverShares(row.expected.byDriver),
+      // Между какими показаниями считали: число проверяется глазами по журналу пробега.
+      fromDay: row.fromDay,
+      toDay: row.toDay,
+      fromKm: round(row.fromKm),
+      toKm: round(row.toKm),
+    },
+    dedupeKey: monthKmKey(row.vehicleId, month),
+  };
+}
