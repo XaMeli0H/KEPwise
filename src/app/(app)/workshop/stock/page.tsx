@@ -145,6 +145,15 @@ export default async function WorkshopStockPage({
         </details>
       )}
 
+      {/* Пришли с плитки «Закупить» (`?low=1`), а списка нет: без строки человек видит обычный
+          склад и не понимает, сработала ли ссылка. Минимум не задан ни у одной позиции —
+          «ничего нет» соврало бы, что закупать нечего. */}
+      {openLow && lowCount === 0 && !showArchived && (
+        <p id={LOW_ID} className="scroll-mt-20 rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {t(locale, items.some((i) => i.min_quantity > 0) ? "wsStockNothingLow" : "wsStockNoMinimums")}
+        </p>
+      )}
+
       <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
 
       {/* Под фильтром по модели пустой список — это не «склад пуст». */}

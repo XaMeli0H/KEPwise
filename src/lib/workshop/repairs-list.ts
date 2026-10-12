@@ -1,12 +1,25 @@
 // src/lib/workshop/repairs-list.ts — чистые правила списка ремонтов (/workshop/repairs).
+import { dateIn } from "@/lib/i18n/datetime";
 import type { RepairStage } from "./repair-stage";
 
 /** С какого дня открытый ремонт считается «давно висит». */
 export const STALE_OPEN_DAYS = 14;
 
-/** Сколько полных дней ремонт открыт: от дня записи до «сегодня» фирмы (обе даты — календарные). */
-export function openDays(recordedAt: string, today: string): number {
-  const from = Date.parse(`${recordedAt.slice(0, 10)}T00:00:00Z`);
+/**
+ * День записи ремонта в поясе фирмы. `recorded_at` — timestamptz: его первые десять знаков —
+ * дата по UTC, и ремонт, записанный в 00:30 по Берлину, числился бы вчерашним.
+ */
+function recordedDay(recordedAt: string, tz: string | null | undefined): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(recordedAt)) return recordedAt;
+  return Number.isFinite(Date.parse(recordedAt)) ? dateIn(recordedAt, tz) : "";
+}
+
+/**
+ * Сколько полных дней ремонт открыт: от дня записи до «сегодня» фирмы. Обе даты —
+ * календарные и обе в поясе фирмы (`tz`), иначе ночью счёт уходит на день.
+ */
+export function openDays(recordedAt: string, today: string, tz: string | null | undefined): number {
+  const from = Date.parse(`${recordedDay(recordedAt, tz)}T00:00:00Z`);
   const to = Date.parse(`${today}T00:00:00Z`);
   if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
   return Math.max(0, Math.round((to - from) / 86_400_000));

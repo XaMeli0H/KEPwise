@@ -24,7 +24,7 @@ export function WhatsNewDialog({ locale }: { locale: Locale }) {
           <form action={dismissWhatsNew}>
             <button
               type="submit"
-              aria-label={t(locale, "cancel")}
+              aria-label={t(locale, "dlClose")}
               className="min-h-11 px-2 text-muted-foreground hover:text-foreground"
             >
               ✕

@@ -34,6 +34,20 @@ describe("DashTiles: плитка-переход", () => {
     expect(a).toHaveAttribute("href", "/workshop/stock?low=1");
     expect(a).not.toHaveAttribute("aria-pressed");
   });
+
+  it("плитка без href — не ссылка: число есть, вести некуда (ноль «Сломана, ремонта нет»)", () => {
+    render(
+      <DashTiles
+        tiles={[
+          { label: "Сломана, ремонта нет", n: 0, pressed: false, nav: true },
+          { label: "Закупить", n: 3, href: "/workshop/stock?low=1", pressed: false, nav: true },
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByText("Сломана, ремонта нет").parentElement).toHaveTextContent("0 Сломана, ремонта нет");
+    expect(screen.getByText("Сломана, ремонта нет").closest("a")).toBeNull();
+  });
 });
 
 describe("ListCard", () => {

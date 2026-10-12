@@ -81,58 +81,65 @@ export function DeadlineStrip({
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <h3 className="text-sm font-semibold">{title}</h3>
-      <svg viewBox={`0 0 ${W} 44`} role="img" aria-label={title} className="mt-2 block w-full">
-        <line x1={PAD} x2={W - PAD} y1={22} y2={22} strokeWidth={4} strokeLinecap="round" className="stroke-border" />
-        {[1, 2].map((i) => (
-          <line key={i} x1={PAD + SEG * i} x2={PAD + SEG * i} y1={6} y2={38} strokeWidth={2} className="stroke-muted-foreground" />
-        ))}
-        {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={22} r={R} className={d.red ? "fill-danger-vivid" : "fill-accent"} />
-        ))}
-      </svg>
-      {total === 0 && emptyText && <p className="mt-2 text-sm text-muted-foreground">{emptyText}</p>}
-      {/* Строки переносятся, а не обрезаются: «Расторжение · B-KEP 1016 · 08.10» в треть карточки не влезает. */}
-      <div className="mt-2 grid grid-cols-3 gap-3 text-xs">
-        {grouped.map((m) => (
-          <div key={m.month} className="min-w-0 space-y-0.5">
-            <p className="font-semibold text-muted-foreground">{monthNameOf(m.month, locale)}</p>
-            {m.groups.map((g) => {
-              const kind = kindLabels[g.kind];
-              const red = g.items.some(isRed);
-              if (g.items.length > 1) {
-                const overdueNote = g.overdue > 0 && overdueLabel ? `${g.overdue} ${overdueLabel}` : undefined;
-                return (
-                  <DeadlineGroup
-                    key={g.kind}
-                    kind={kind}
-                    overdueNote={overdueNote}
-                    title={[`${kind} — ${g.items.length}`, overdueNote].filter(Boolean).join(" · ")}
-                    red={red}
-                    entries={g.items.map(entryOf)}
-                  />
-                );
-              }
-              const e = entryOf(g.items[0]);
-              const text = `${kind} · ${entryTitle(e)}`;
-              // «HU/TÜV ·» — точка приклеена к виду: перенос только после неё.
-              const body = (
-                <>
-                  {`${kind}${NB}·`} <DeadlineUnit {...e} />
-                </>
-              );
-              const cls = `block break-words ${red ? "text-danger" : ""}`;
-              return e.href ? (
-                <DashLink key={g.kind} href={e.href} title={text} className={`${cls} hover:underline`}>
-                  {body}
-                </DashLink>
-              ) : (
-                <p key={g.kind} title={text} className={cls}>
-                  {body}
-                </p>
-              );
-            })}
+      {/* Дашборд по кнопке на узком телефоне (320 px): шкала и три месяца держат наименьшую
+          ширину и прокручиваются внутри рамки (`.dash-strip`, globals.css) — в колонке 70 px
+          слова рвались посреди («Расторжени-е»). На компьютере обёртка ничего не меняет. */}
+      <div className="dash-strip">
+        <div>
+          <svg viewBox={`0 0 ${W} 44`} role="img" aria-label={title} className="mt-2 block w-full">
+            <line x1={PAD} x2={W - PAD} y1={22} y2={22} strokeWidth={4} strokeLinecap="round" className="stroke-border" />
+            {[1, 2].map((i) => (
+              <line key={i} x1={PAD + SEG * i} x2={PAD + SEG * i} y1={6} y2={38} strokeWidth={2} className="stroke-muted-foreground" />
+            ))}
+            {dots.map((d, i) => (
+              <circle key={i} cx={d.x} cy={22} r={R} className={d.red ? "fill-danger-vivid" : "fill-accent"} />
+            ))}
+          </svg>
+          {total === 0 && emptyText && <p className="mt-2 text-sm text-muted-foreground">{emptyText}</p>}
+          {/* Строки переносятся, а не обрезаются: «Расторжение · B-KEP 1016 · 08.10» в треть карточки не влезает. */}
+          <div className="mt-2 grid grid-cols-3 gap-3 text-xs">
+            {grouped.map((m) => (
+              <div key={m.month} className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-muted-foreground">{monthNameOf(m.month, locale)}</p>
+                {m.groups.map((g) => {
+                  const kind = kindLabels[g.kind];
+                  const red = g.items.some(isRed);
+                  if (g.items.length > 1) {
+                    const overdueNote = g.overdue > 0 && overdueLabel ? `${g.overdue} ${overdueLabel}` : undefined;
+                    return (
+                      <DeadlineGroup
+                        key={g.kind}
+                        kind={kind}
+                        overdueNote={overdueNote}
+                        title={[`${kind} — ${g.items.length}`, overdueNote].filter(Boolean).join(" · ")}
+                        red={red}
+                        entries={g.items.map(entryOf)}
+                      />
+                    );
+                  }
+                  const e = entryOf(g.items[0]);
+                  const text = `${kind} · ${entryTitle(e)}`;
+                  // «HU/TÜV ·» — точка приклеена к виду: перенос только после неё.
+                  const body = (
+                    <>
+                      {`${kind}${NB}·`} <DeadlineUnit {...e} />
+                    </>
+                  );
+                  const cls = `block break-words ${red ? "text-danger" : ""}`;
+                  return e.href ? (
+                    <DashLink key={g.kind} href={e.href} title={text} className={`${cls} hover:underline`}>
+                      {body}
+                    </DashLink>
+                  ) : (
+                    <p key={g.kind} title={text} className={cls}>
+                      {body}
+                    </p>
+                  );
+                })}
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
       {hiddenNote && <p className="mt-2 text-xs text-muted-foreground">{hiddenNote}</p>}
     </section>

@@ -126,8 +126,9 @@ describe("итог месяца не зависит от обрезки спис
 describe("давно открытый ремонт", () => {
   it("openDays считает календарные дни до «сегодня» фирмы", async () => {
     const { openDays, STALE_OPEN_DAYS } = await import("./repairs-board");
-    expect(openDays("2026-09-20T22:30:00Z", "2026-10-12")).toBe(22);
-    expect(openDays("2026-10-12T05:00:00Z", "2026-10-12")).toBe(0);
+    // 20.09 22:30 UTC — это уже 21.09 00:30 по Берлину: день записи считается в поясе фирмы.
+    expect(openDays("2026-09-20T22:30:00Z", "2026-10-12", "Europe/Berlin")).toBe(21);
+    expect(openDays("2026-10-12T05:00:00Z", "2026-10-12", "Europe/Berlin")).toBe(0);
     expect(STALE_OPEN_DAYS).toBe(14);
   });
 });

@@ -211,9 +211,12 @@ if (ADMIN_BASE) {
 }
 
 // Экраны, которые открывает параметр адреса, а не маршрут (карта знает их как `params`).
-const DASH_ROUTES = map.routes
-  .filter((r) => r.params.includes("dash"))
-  .map((r) => `${r.route}?dash=1`);
+// `/workshop/stock?low=1` — вход с плитки «Закупить» обзора мастерской: тот же склад с
+// раскрытым списком «ниже минимума» (или строкой «ниже минимума ничего нет»).
+const DASH_ROUTES = [
+  ...map.routes.filter((r) => r.params.includes("dash")).map((r) => `${r.route}?dash=1`),
+  "/workshop/stock?low=1",
+];
 
 const problems = [];
 const browser = await chromium.launch();

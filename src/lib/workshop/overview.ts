@@ -45,9 +45,12 @@ export type OvRepair = {
   recorded_at: string;
 };
 
-/** Локаций у машин фирмы больше одной — тогда подпись машины несёт локацию. */
-export function manyLocations(vehicles: Pick<OvVehicle, "organizationId">[]): boolean {
-  return new Set(vehicles.map((v) => v.organizationId)).size > 1;
+/**
+ * Локаций у машин фирмы больше одной — тогда подпись машины несёт локацию. Архивные машины
+ * не считаются: локация, где осталась одна списанная машина, подписи не нужна.
+ */
+export function manyLocations(vehicles: Pick<OvVehicle, "organizationId" | "is_archived">[]): boolean {
+  return new Set(vehicles.filter((v) => !v.is_archived).map((v) => v.organizationId)).size > 1;
 }
 
 /**
@@ -71,7 +74,13 @@ export type RepairRow = {
 };
 
 /** «В ремонте сейчас»: открытые ремонты; «В работе» выше «Новых», внутри — давно открытые сверху. */
-export function repairRows(repairs: OvRepair[], vehicles: OvVehicle[], today: string): RepairRow[] {
+export function repairRows(
+  repairs: OvRepair[],
+  vehicles: OvVehicle[],
+  today: string,
+  /** Пояс фирмы: день записи ремонта считается в нём, как и `today`. */
+  tz: string | null | undefined,
+): RepairRow[] {
   const many = manyLocations(vehicles);
   const byId = new Map(vehicles.map((v) => [v.vehicleId, v]));
   return repairs
@@ -84,7 +93,7 @@ export function repairRows(repairs: OvRepair[], vehicles: OvVehicle[], today: st
     )
     .map((r) => {
       const v = byId.get(r.vehicle_id);
-      const days = openDays(r.recorded_at, today);
+      const days = openDays(r.recorded_at, today, tz);
       return {
         id: r.id,
         plate: v?.plateNumber ?? "",
@@ -219,6 +228,9 @@ function closeness(kmLeft: number | null, daysLeft: number | null): number {
  * года при пункте с диапазоном лет), в строки не идут — они считаются числом МАШИН для
  * сноски. `anyComputed` — срок посчитан хотя бы у одной пары: без этого «ТО нет» было бы
  * неправдой. Отключённый для машины пункт («не применяется») не считается никуда.
+ *
+ * `noPairs` — регламент есть, но ни одной пары не образовалось (пункты под другие модели,
+ * машин нет, всё отключено): это не «ТО нет», а «регламент не подходит ни одной машине».
  */
 export function serviceBlock(o: {
   items: ServicePlanItem[];
@@ -226,22 +238,24 @@ export function serviceBlock(o: {
   points: VehicleServicePoint[];
   repairs: Pick<OvRepair, "vehicle_id" | "status">[];
   today: string;
-}): { rows: ServiceRow[]; uncomputableVehicles: number; anyComputed: boolean; hasPlan: boolean } {
+}): { rows: ServiceRow[]; uncomputableVehicles: number; anyComputed: boolean; hasPlan: boolean; noPairs: boolean } {
   const items = o.items.filter((i) => !i.archived_at);
   const vehicles = o.vehicles.filter((v) => !v.is_archived);
-  const many = manyLocations(o.vehicles);
+  const many = manyLocations(vehicles);
   const inRepair = new Set(o.repairs.filter((r) => isOpenStage(r.status)).map((r) => r.vehicle_id));
   const pointOf = new Map(o.points.map((p) => [`${p.vehicle_id}|${p.item_id}`, p]));
 
   const rows: ServiceRow[] = [];
   const uncomputable = new Set<string>();
   let anyComputed = false;
+  let anyPair = false;
   for (const v of vehicles) {
     const lite = { id: v.vehicleId, make: v.make, model: v.model, year: v.year, current_odometer: v.currentOdometer };
     if (rangedItemsWithoutYear(items, lite) > 0) uncomputable.add(v.vehicleId);
     for (const item of items) {
       if (!itemAppliesTo(item, lite)) continue;
       const due = dueFor(item, pointOf.get(`${v.vehicleId}|${item.id}`) ?? null, v.currentOdometer, o.today);
+      if (due.state !== "skipped") anyPair = true;
       if (due.state === "not_set" || due.state === "ahead") uncomputable.add(v.vehicleId);
       if (due.state !== "due") continue;
       anyComputed = true;
@@ -266,7 +280,43 @@ export function serviceBlock(o: {
       a.plate.localeCompare(b.plate) ||
       a.title.localeCompare(b.title),
   );
-  return { rows, uncomputableVehicles: uncomputable.size, anyComputed, hasPlan: items.length > 0 };
+  const hasPlan = items.length > 0;
+  return {
+    rows,
+    uncomputableVehicles: uncomputable.size,
+    anyComputed,
+    hasPlan,
+    noPairs: hasPlan && !anyPair && uncomputable.size === 0,
+  };
+}
+
+/** Часть текста срока ТО: ключ словаря и числа для него (всегда положительные). */
+export type DuePart =
+  | { key: "wsOvOverBoth" | "wsOvDueInBoth"; km: number; days: number }
+  | { key: "wsOvOverKm" | "wsOvDueInKm" | "wsOvOverDays" | "wsOvDueInDays"; n: number }
+  | { key: "wsOvKmDue" | "wsOvDueToday" };
+
+/**
+ * Текст срока ТО по частям (§ 9.6). Если хотя бы один остаток просрочен или равен нулю —
+ * только эти части: «через 1 500 км · просрочено на 35 дн.» читалось как два разных срока,
+ * а «через 0 км» — как опечатка. Остатки «через …» — только когда не просрочено ничего.
+ */
+export function dueParts(kmLeft: number | null, daysLeft: number | null): DuePart[] {
+  const kmOver = kmLeft != null && kmLeft <= 0;
+  const daysOver = daysLeft != null && daysLeft <= 0;
+  if (!kmOver && !daysOver) {
+    if (kmLeft != null && daysLeft != null) return [{ key: "wsOvDueInBoth", km: kmLeft, days: daysLeft }];
+    if (kmLeft != null) return [{ key: "wsOvDueInKm", n: kmLeft }];
+    if (daysLeft != null) return [{ key: "wsOvDueInDays", n: daysLeft }];
+    return [];
+  }
+  if (kmLeft != null && daysLeft != null && kmLeft < 0 && daysLeft < 0) {
+    return [{ key: "wsOvOverBoth", km: -kmLeft, days: -daysLeft }];
+  }
+  const parts: DuePart[] = [];
+  if (kmOver) parts.push(kmLeft < 0 ? { key: "wsOvOverKm", n: -kmLeft } : { key: "wsOvKmDue" });
+  if (daysOver) parts.push(daysLeft < 0 ? { key: "wsOvOverDays", n: -daysLeft } : { key: "wsOvDueToday" });
+  return parts;
 }
 
 /** Оборудование в том виде, как его отдаёт `getEquipmentList` (нужная часть `EquipmentRow`). */
@@ -289,12 +339,17 @@ export type EquipmentAlertRow = {
  * «Оборудование»: несписанное, у которого состояние UVV требует внимания. Состояние уже
  * посчитано (`uvv` из `getEquipmentList`) — здесь только отбор и порядок: просрочена →
  * дефект → первая проверка → скоро. Гарантий в обзоре нет.
+ *
+ * `tracked` — у скольких несписанных единиц задан интервал проверки (`uvv.kind !== "none"`),
+ * `untracked` — у скольких нет. Без интервала срок не считается вовсе, поэтому «проверки в
+ * порядке» честно только про `tracked`: при нуле блок говорит, что интервал не задан.
  */
 export function equipmentBlock(
   equipment: OvEquipment[],
   today: string,
-): { rows: EquipmentAlertRow[]; hasEquipment: boolean } {
+): { rows: EquipmentAlertRow[]; hasEquipment: boolean; tracked: number; untracked: number } {
   const active = equipment.filter((e) => e.status === "active");
+  const tracked = active.filter((e) => e.uvv.kind !== "none").length;
   const rows = active
     .flatMap((e) => {
       const kind = EQUIPMENT_ORDER.find((k) => k === e.uvv.kind);
@@ -316,7 +371,7 @@ export function equipmentBlock(
         (a.nextCheckOn ?? "9999").localeCompare(b.nextCheckOn ?? "9999") ||
         a.name.localeCompare(b.name),
     );
-  return { rows, hasEquipment: active.length > 0 };
+  return { rows, hasEquipment: active.length > 0, tracked, untracked: active.length - tracked };
 }
 
 /** Лимит строк блока: `limit = null` — показать все (телефон). */

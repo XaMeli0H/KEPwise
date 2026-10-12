@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T01:06:40.626Z",
+  "generatedAt": "2026-10-12T01:37:15.793Z",
   "routes": [
     {
       "route": "/cards",
@@ -1992,16 +1992,6 @@
       "helper": false
     },
     {
-      "name": "clearSchedule",
-      "file": "kepgeo-events.ts",
-      "tables": [
-        "vehicle_positions"
-      ],
-      "ops": [],
-      "guard": "делегирует:scheduleContext",
-      "helper": false
-    },
-    {
       "name": "closeBriefing",
       "file": "briefings.ts",
       "tables": [
@@ -3029,14 +3019,6 @@
       "tables": [],
       "ops": [],
       "guard": "requireBriefingRead",
-      "helper": false
-    },
-    {
-      "name": "getSchedule",
-      "file": "kepgeo-events.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "firmContext",
       "helper": false
     },
     {
@@ -4393,14 +4375,6 @@
       "tables": [],
       "ops": [],
       "guard": "requireUser",
-      "helper": false
-    },
-    {
-      "name": "saveSchedule",
-      "file": "kepgeo-events.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "делегирует:scheduleContext",
       "helper": false
     },
     {

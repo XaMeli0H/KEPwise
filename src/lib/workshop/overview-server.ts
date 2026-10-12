@@ -24,6 +24,8 @@ import { workshopCompanyId } from "./require-server";
 export type WorkshopOverviewLoad = {
   /** «Сегодня» фирмы (её часовой пояс) — одно на все блоки. */
   today: string;
+  /** Пояс фирмы — день записи ремонта считается в нём же. */
+  timezone: string | null;
   repairs: Promise<OpenRepairRow[]>;
   vehicles: Promise<RepairVehicle[]>;
   /** Неархивные позиции склада с остатком, последней ценой и поставщиком. */
@@ -64,6 +66,7 @@ export function loadWorkshopOverview(session: OrgSessionContext): WorkshopOvervi
   const tz = session.organization.timezone;
   const load: WorkshopOverviewLoad = {
     today: todayIn(tz),
+    timezone: tz ?? null,
     repairs: getCompanyOpenRepairs(companyId),
     vehicles: getRepairVehicles(companyId),
     stock: getStockOverview(companyId).then((o) => o.items),

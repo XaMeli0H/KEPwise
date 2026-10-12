@@ -113,10 +113,8 @@ describe("каждое действие — на своём уровне", () =>
 
   it.each([
     ["kepgeo.ts", "unblockVehicle", "undo"],
-    ["kepgeo-events.ts", "clearSchedule", "undo"],
     ["kepgeo.ts", "blockVehicle", "edit"],
     ["kepgeo.ts", "refreshVehicle", "edit"],
-    ["kepgeo-events.ts", "saveSchedule", "edit"],
   ])("%s %s → %s", (file, fn, level) => {
     expect(levelOf(file, fn)).toBe(level);
   });

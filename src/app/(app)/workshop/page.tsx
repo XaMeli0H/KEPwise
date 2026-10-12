@@ -26,6 +26,10 @@ export default async function WorkshopPage() {
   const desktop = !isMobileDevice({ chUaMobile: h.get("sec-ch-ua-mobile"), userAgent: h.get("user-agent") });
   // Описание раздела в узкой строке — в одну строку: четыре карточки одной высоты.
   const desc = desktop ? "xl:truncate" : undefined;
+  // Название в той же строке переносится на вторую строку, стрелки нет: в карточке шириной
+  // около 200 px «Склад запчастей» и «Оборудование и инвестиции» резались до «Склад за…».
+  const title = desktop ? "xl:whitespace-normal xl:hyphens-auto xl:[overflow-wrap:anywhere]" : undefined;
+  const chevron = desktop ? "xl:hidden" : undefined;
 
   return (
     <div className="flex flex-col gap-3">
@@ -47,6 +51,8 @@ export default async function WorkshopPage() {
           title={t(locale, "workshopRepairs")}
           desc={t(locale, "repairHubDesc")}
           descClassName={desc}
+          titleClassName={title}
+          chevronClassName={chevron}
         />
         <HubLink
           href="/workshop/stock"
@@ -54,6 +60,8 @@ export default async function WorkshopPage() {
           title={t(locale, "workshopStock")}
           desc={t(locale, "workshopStockDesc")}
           descClassName={desc}
+          titleClassName={title}
+          chevronClassName={chevron}
         />
         <HubLink
           href="/workshop/purchases"
@@ -61,6 +69,8 @@ export default async function WorkshopPage() {
           title={t(locale, "wsPurchases")}
           desc={t(locale, "wsPurchasesDesc")}
           descClassName={desc}
+          titleClassName={title}
+          chevronClassName={chevron}
         />
         <HubLink
           href="/workshop/equipment"
@@ -68,6 +78,8 @@ export default async function WorkshopPage() {
           title={t(locale, "workshopEquipment")}
           desc={t(locale, "workshopEquipmentDesc")}
           descClassName={desc}
+          titleClassName={title}
+          chevronClassName={chevron}
         />
       </nav>
       {desktop && (

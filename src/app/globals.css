@@ -659,6 +659,9 @@ html:has(.app-root) .chat-text {
 @media (max-width: 1279.98px) {
   [data-dash="always"] .dash-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
   [data-dash="always"] .dash-scroll > * { min-width: 26rem; }
+  /* Шкала «Сроки на 90 дней»: три месяца в 18rem читаются, уже — прокрутка внутри рамки. */
+  [data-dash="always"] .dash-strip { overflow-x: auto; overscroll-behavior-x: contain; }
+  [data-dash="always"] .dash-strip > * { min-width: 18rem; }
 }
 
 /* ── Логотип KEPwise (kepwise-logo/NEW, 13.09) ─────────────────────────────

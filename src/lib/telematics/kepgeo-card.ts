@@ -2,7 +2,6 @@
 // реле, какие сроки у ссылки клиенту, куда ведёт «Маршрут». Без I/O — всё, что
 // здесь решается, проверяется тестами, а не глазами.
 
-import type { NightSchedule } from "./kepgeo-events";
 import type { VehicleCan } from "./can";
 import type { PointTelemetry } from "./map";
 
@@ -45,73 +44,6 @@ export function relayState(t: Pick<PointTelemetry, "relay" | "blockedByScheduleA
  */
 export function unblockVisible(relay: { key: RelayStateKey; blocked: boolean }, readOnly: boolean): boolean {
   return relay.blocked || readOnly || relay.key === "kgRelayUnknown";
-}
-
-/**
- * С известным ночным графиком (этап 4) «по графику» получает момент открытия
- * (спек § 7: «заблокирована по графику, откроется в HH:MM»). Правило — как у
- * планировщика Telematic (`schedule.py`, `should_be_blocked`): машина свободна
- * только в рабочие часы РАБОЧЕГО дня, а весь нерабочий день — заперта. Значит
- * откроет её начало ближайшей смены: сегодня, если смена сегодня ещё не
- * началась, иначе — первый рабочий день после (пятница вечером → понедельник
- * 06:00). Часы после полуночи у ночной смены (22:00 → 06:00) принадлежат дню,
- * в который смена началась, — как у Telematic.
- *
- * Считается в поясе графика (`tz`), а не телефона. `weekday` — ISO-день
- * (1 = пн) открытия, `null` — открытие сегодня, тогда лист говорит только время.
- * Без графика, при выключенном и при ручной блокировке — `null`. Сейчас рабочие
- * часы, а реле ещё поднято по графику — тоже `null`: планировщик откроет в
- * ближайшую минуту, назвать «в 06:00» было бы враньём про прошлое; лист
- * говорит общее «к началу работы откроет сам».
- */
-export interface RelayOpening {
-  time: string;
-  weekday: number | null;
-}
-
-const WEEKDAY_ISO: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
-
-function minutesOf(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-/** ISO-день недели и минуты от полуночи момента в поясе; негодный пояс — Берлин. */
-export function localClock(now: Date, tz: string | null | undefined): { day: number; minutes: number } {
-  const fmt = (zone: string) =>
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = fmt(tz || "Europe/Berlin");
-  } catch {
-    parts = fmt("Europe/Berlin");
-  }
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return { day: WEEKDAY_ISO[get("weekday")] ?? 1, minutes: Number(get("hour")) * 60 + Number(get("minute")) };
-}
-
-export function relayOpensAt(
-  key: RelayStateKey,
-  schedule: Pick<NightSchedule, "enabled" | "tz" | "workFrom" | "workUntil" | "workDays"> | null | undefined,
-  now: Date,
-): RelayOpening | null {
-  if (key !== "kgRelayScheduled" || !schedule || !schedule.enabled || schedule.workDays.length === 0) return null;
-  const { day, minutes } = localClock(now, schedule.tz);
-  const from = minutesOf(schedule.workFrom);
-  const until = minutesOf(schedule.workUntil);
-  const works = (d: number) => schedule.workDays.includes(d);
-  const prev = day === 1 ? 7 : day - 1;
-  const inHours =
-    from < until
-      ? works(day) && minutes >= from && minutes < until
-      : (works(day) && minutes >= from) || (works(prev) && minutes < until);
-  if (inHours) return null;
-  for (let k = 0; k <= 7; k++) {
-    const d = ((day - 1 + k) % 7) + 1;
-    if (!works(d) || (k === 0 && minutes >= from)) continue;
-    return { time: schedule.workFrom, weekday: k === 0 ? null : d };
-  }
-  return null;
 }
 
 /** Сроки ссылки клиенту (спек § 7): 30 мин / 1 ч / 4 ч / сутки. */

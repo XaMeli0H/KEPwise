@@ -16,7 +16,6 @@ import {
   isShareHours,
   refusalKey,
   refusalTone,
-  relayOpensAt,
   relayState,
   routeLinks,
   SHARE_HOUR_OPTIONS,
@@ -105,58 +104,6 @@ describe("причина отказа → ключ словаря", () => {
     expect(refusalKey("cooldown")).toBe("kgRefuseCooldown");
     expect(refusalKey("daily-limit")).toBe("kgRefuseDailyLimit");
     expect(refusalKey("something-new")).toBe("kgRefuseOther");
-  });
-});
-
-describe("время открытия по графику (этап 4)", () => {
-  // Правило Telematic (schedule.py): свободна только в рабочие часы рабочего
-  // дня, нерабочий день заперт целиком — открывает начало ближайшей смены.
-  const weekdays = { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] };
-  // 2026-09-25 — пятница; летнее время Берлина = UTC+2.
-  const at = (iso: string) => new Date(iso);
-
-  it("ночью перед рабочим днём — сегодня/завтра по дню: утром того же дня — только время", () => {
-    // Чт 03:00 Берлина — смена сегодня в 06:00.
-    expect(relayOpensAt("kgRelayScheduled", weekdays, at("2026-09-24T01:00:00Z"))).toEqual({ time: "06:00", weekday: null });
-    // Чт 21:00 — смена завтра, в пятницу.
-    expect(relayOpensAt("kgRelayScheduled", weekdays, at("2026-09-24T19:00:00Z"))).toEqual({ time: "06:00", weekday: 5 });
-  });
-
-  it("пятница вечером → понедельник: выходные машина заперта весь день", () => {
-    expect(relayOpensAt("kgRelayScheduled", weekdays, at("2026-09-25T19:00:00Z"))).toEqual({ time: "06:00", weekday: 1 });
-    // Суббота днём — тоже понедельник, а не «в 06:00».
-    expect(relayOpensAt("kgRelayScheduled", weekdays, at("2026-09-26T10:00:00Z"))).toEqual({ time: "06:00", weekday: 1 });
-  });
-
-  it("ночная смена через полночь: хвост после полуночи — рабочие часы вчерашнего дня", () => {
-    const night = { enabled: true, tz: "Europe/Berlin", workFrom: "22:00", workUntil: "06:00", workDays: [1, 2, 3, 4, 5] };
-    // Сб 03:00 — хвост пятничной смены: рабочие часы, график откроет в ближайшую минуту.
-    expect(relayOpensAt("kgRelayScheduled", night, at("2026-09-26T01:00:00Z"))).toBeNull();
-    // Сб 10:00 — следующая смена в понедельник 22:00.
-    expect(relayOpensAt("kgRelayScheduled", night, at("2026-09-26T08:00:00Z"))).toEqual({ time: "22:00", weekday: 1 });
-    // Пт 12:00 — смена сегодня в 22:00.
-    expect(relayOpensAt("kgRelayScheduled", night, at("2026-09-25T10:00:00Z"))).toEqual({ time: "22:00", weekday: null });
-  });
-
-  it("день считается в поясе графика, а не по UTC", () => {
-    // Пт 23:30 UTC = сб 01:30 в Берлине: по Берлину — выходной, по UTC был бы ещё пятничный вечер.
-    expect(relayOpensAt("kgRelayScheduled", weekdays, at("2026-09-25T23:30:00Z"))).toEqual({ time: "06:00", weekday: 1 });
-    // Тот же момент в Нью-Йорке — пт 19:30, смена ещё идёт (до 20:00): рабочие часы.
-    expect(relayOpensAt("kgRelayScheduled", { ...weekdays, tz: "America/New_York" }, at("2026-09-25T23:30:00Z"))).toBeNull();
-  });
-
-  it("единственный рабочий день уже прошёл — через неделю, тот же день", () => {
-    const monday = { ...weekdays, workDays: [1] };
-    // Пн 2026-09-21 21:00 Берлина.
-    expect(relayOpensAt("kgRelayScheduled", monday, at("2026-09-21T19:00:00Z"))).toEqual({ time: "06:00", weekday: 1 });
-  });
-
-  it("без графика, при выключенном или при ручной блокировке — времени нет", () => {
-    const now = at("2026-09-24T01:00:00Z");
-    expect(relayOpensAt("kgRelayScheduled", null, now)).toBeNull();
-    expect(relayOpensAt("kgRelayScheduled", { ...weekdays, enabled: false }, now)).toBeNull();
-    expect(relayOpensAt("kgRelayManual", weekdays, now)).toBeNull();
-    expect(relayOpensAt("kgRelayOpen", weekdays, now)).toBeNull();
   });
 });
 

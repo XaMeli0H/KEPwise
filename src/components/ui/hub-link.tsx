@@ -8,6 +8,8 @@ export function HubLink({
   title,
   desc,
   descClassName,
+  titleClassName,
+  chevronClassName,
 }: {
   href: string;
   icon: AppIconName;
@@ -15,6 +17,10 @@ export function HubLink({
   desc?: string;
   /** Доп. классы описания: в узкой строке разделов («Мастерская» на ПК) оно в одну строку. */
   descClassName?: string;
+  /** Доп. классы названия: в той же узкой строке оно переносится, а не режется до «Оборудо…». */
+  titleClassName?: string;
+  /** Доп. классы стрелки: в узкой строке её нет — ширина нужна названию. */
+  chevronClassName?: string;
 }) {
   return (
     <Link
@@ -25,10 +31,10 @@ export function HubLink({
         <AppIcon name={icon} className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+        <span className={`block truncate text-sm font-medium text-foreground ${titleClassName ?? ""}`}>{title}</span>
         {desc && <span className={`mt-0.5 block text-xs text-muted-foreground ${descClassName ?? ""}`}>{desc}</span>}
       </span>
-      <AppIcon name="chevron" className="size-4 -rotate-90 text-muted-foreground" />
+      <AppIcon name="chevron" className={`size-4 -rotate-90 text-muted-foreground ${chevronClassName ?? ""}`} />
     </Link>
   );
 }

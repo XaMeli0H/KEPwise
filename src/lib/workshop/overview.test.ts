@@ -4,7 +4,9 @@ import type { UvvState } from "./logic";
 import {
   brokenWithoutRepair,
   capRows,
+  dueParts,
   equipmentBlock,
+  manyLocations,
   overviewCounts,
   repairRows,
   restockBlock,
@@ -15,6 +17,7 @@ import {
 } from "./overview";
 
 const TODAY = "2026-10-12";
+const TZ = "Europe/Berlin";
 
 function vehicle(id: string, over: Partial<OvVehicle> = {}): OvVehicle {
   return {
@@ -98,6 +101,7 @@ describe("repairRows", () => {
       ],
       vehicles,
       TODAY,
+      TZ,
     );
     expect(rows.map((r) => r.id)).toEqual(["work-old", "work-fresh", "new-old", "new-fresh"]);
   });
@@ -111,6 +115,7 @@ describe("repairRows", () => {
       ],
       vehicles,
       TODAY,
+      TZ,
     );
     expect(rows.map((r) => [r.id, r.days, r.stale])).toEqual([
       ["a", 14, true],
@@ -124,9 +129,39 @@ describe("repairRows", () => {
       [repair("a", { vehicle_id: "v2" }), repair("b", { vehicle_id: "gone" })],
       [...vehicles, vehicle("gone", { is_archived: true, plateNumber: "B-OLD 1" })],
       TODAY,
+      TZ,
     );
     expect(rows[0]).toMatchObject({ plate: "B-KW v2", sub: "№ 7 · Süd", stage: "new", description: "Bremsen" });
     expect(rows[1].plate).toBe("B-OLD 1");
+  });
+});
+
+describe("repairRows: день записи в поясе фирмы", () => {
+  it("ремонт, записанный в 00:30 по Берлину, в тот же день — «сегодня», а не «вчера»", () => {
+    const rows = repairRows([repair("night", { recorded_at: "2026-10-11T22:30:00Z" })], [vehicle("v1")], TODAY, TZ);
+    expect(rows[0].days).toBe(0);
+  });
+});
+
+describe("manyLocations", () => {
+  it("архивная машина в другой локации локацию в подписи не включает", () => {
+    const one = [vehicle("a"), vehicle("old", { organizationId: "org-2", is_archived: true })];
+    expect(manyLocations(one)).toBe(false);
+    expect(manyLocations([...one, vehicle("b", { organizationId: "org-2" })])).toBe(true);
+  });
+
+  it("«Ближайшие ТО»: подпись без локации, если вторая локация — только у архивной машины", () => {
+    const b = serviceBlock({
+      items: [planItem("oil")],
+      vehicles: [
+        vehicle("a", { currentOdometer: 110_800, fleetNumber: "3" }),
+        vehicle("old", { organizationId: "org-2", is_archived: true }),
+      ],
+      points: [point("a", "oil")],
+      repairs: [],
+      today: TODAY,
+    });
+    expect(b.rows[0].sub).toBe("№ 3");
   });
 });
 
@@ -293,7 +328,22 @@ describe("serviceBlock", () => {
 
   it("срок не посчитан ни у одной пары — «ТО нет» писать нельзя", () => {
     const b = serviceBlock({ items: [planItem("oil")], vehicles: [vehicle("a")], points: [], repairs: [], today: TODAY });
-    expect(b).toMatchObject({ rows: [], anyComputed: false, uncomputableVehicles: 1, hasPlan: true });
+    expect(b).toMatchObject({ rows: [], anyComputed: false, uncomputableVehicles: 1, hasPlan: true, noPairs: false });
+  });
+
+  it("регламент есть, а пар «машина + пункт» нет — это не «ТО нет», а «регламент не подходит»", () => {
+    // Пункт под другую модель: ни одной машине он не подходит.
+    const other = planItem("oil", { make: "Ford", model: "Transit", make_key: "ford", model_key: "transit" });
+    const b = serviceBlock({ items: [other], vehicles: [vehicle("a")], points: [], repairs: [], today: TODAY });
+    expect(b).toMatchObject({ rows: [], hasPlan: true, anyComputed: false, uncomputableVehicles: 0, noPairs: true });
+    // Машин нет вовсе (или все в архиве) — то же самое.
+    expect(serviceBlock({ items: [planItem("oil")], vehicles: [vehicle("x", { is_archived: true })], points: [], repairs: [], today: TODAY }).noPairs).toBe(true);
+    // Пара есть и срок посчитан — «не подходит» писать нельзя.
+    expect(
+      serviceBlock({ items: [planItem("oil")], vehicles: [vehicle("a")], points: [point("a", "oil")], repairs: [], today: TODAY }),
+    ).toMatchObject({ noPairs: false, anyComputed: true });
+    // Регламента нет — у блока своя строка «не заведён».
+    expect(serviceBlock({ items: [], vehicles: [vehicle("a")], points: [], repairs: [], today: TODAY }).noPairs).toBe(false);
   });
 
   it("регламента нет вовсе (или весь в архиве)", () => {
@@ -335,11 +385,56 @@ describe("equipmentBlock", () => {
     ]);
     expect(b.rows[1].defectOn).toBe("2026-10-03");
     expect(b.hasEquipment).toBe(true);
+    // Шесть активных, у одной («none») интервал не задан.
+    expect(b).toMatchObject({ tracked: 5, untracked: 1 });
+  });
+
+  it("оборудование есть, но интервал проверки не задан ни у одной единицы — «в порядке» писать нельзя", () => {
+    const b = equipmentBlock([eq("a", uvv("none")), eq("b", uvv("none")), eq("r", uvv("ok"), "retired")], TODAY);
+    expect(b).toMatchObject({ rows: [], hasEquipment: true, tracked: 0, untracked: 2 });
+  });
+
+  it("интервал задан у всех — сноски нет", () => {
+    expect(equipmentBlock([eq("a", uvv("ok", { nextCheckOn: "2027-05-01" }))], TODAY)).toMatchObject({ tracked: 1, untracked: 0 });
   });
 
   it("оборудования нет — и списанное за «есть» не считается", () => {
     expect(equipmentBlock([], TODAY).hasEquipment).toBe(false);
     expect(equipmentBlock([eq("r", uvv("none"), "retired")], TODAY).hasEquipment).toBe(false);
+  });
+});
+
+describe("dueParts", () => {
+  const keys = (km: number | null, days: number | null) => dueParts(km, days).map((p) => p.key);
+
+  it("ничего не просрочено — остатки «через …», оба одной строкой", () => {
+    expect(dueParts(1400, 12)).toEqual([{ key: "wsOvDueInBoth", km: 1400, days: 12 }]);
+    expect(dueParts(1400, null)).toEqual([{ key: "wsOvDueInKm", n: 1400 }]);
+    expect(dueParts(null, 12)).toEqual([{ key: "wsOvDueInDays", n: 12 }]);
+  });
+
+  it("просрочен хотя бы один остаток — только просроченные части, без «через …»", () => {
+    // Было «через 1 500 км · просрочено на 35 дн.».
+    expect(dueParts(1500, -35)).toEqual([{ key: "wsOvOverDays", n: 35 }]);
+    expect(dueParts(-800, 12)).toEqual([{ key: "wsOvOverKm", n: 800 }]);
+    expect(dueParts(-800, -5)).toEqual([{ key: "wsOvOverBoth", km: 800, days: 5 }]);
+    expect(dueParts(-800, null)).toEqual([{ key: "wsOvOverKm", n: 800 }]);
+    expect(dueParts(null, -5)).toEqual([{ key: "wsOvOverDays", n: 5 }]);
+  });
+
+  it("ноль — срок наступил: «через 0 км» не пишем", () => {
+    // Было «через 0 км · просрочено на 35 дн.».
+    expect(dueParts(0, -35)).toEqual([{ key: "wsOvKmDue" }, { key: "wsOvOverDays", n: 35 }]);
+    expect(keys(0, 12)).toEqual(["wsOvKmDue"]);
+    expect(keys(0, null)).toEqual(["wsOvKmDue"]);
+    expect(keys(300, 0)).toEqual(["wsOvDueToday"]);
+    expect(keys(null, 0)).toEqual(["wsOvDueToday"]);
+    expect(keys(-800, 0)).toEqual(["wsOvOverKm", "wsOvDueToday"]);
+    expect(keys(0, 0)).toEqual(["wsOvKmDue", "wsOvDueToday"]);
+  });
+
+  it("срока нет совсем — пусто", () => {
+    expect(dueParts(null, null)).toEqual([]);
   });
 });
 

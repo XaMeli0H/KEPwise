@@ -101,9 +101,9 @@ export function RepairsBoard({
               {r.authorName ? ` · ${r.authorName}` : ""}
             </p>
             {/* Открытый ремонт сам о себе не напоминает: давно висящий помечаем в списке. */}
-            {(r.status === "new" || r.status === "in_progress") && openDays(r.recorded_at, today) >= STALE_OPEN_DAYS && (
+            {(r.status === "new" || r.status === "in_progress") && openDays(r.recorded_at, today, tz) >= STALE_OPEN_DAYS && (
               <p className="mt-0.5 text-xs text-warning">
-                {tFormat(locale, "repairOpenDays", { n: openDays(r.recorded_at, today) })}
+                {tFormat(locale, "repairOpenDays", { n: openDays(r.recorded_at, today, tz) })}
               </p>
             )}
             {/* Два независимых факта: работу не оплачивали («по гарантии») и срок гарантии на работу. */}

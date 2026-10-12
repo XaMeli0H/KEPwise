@@ -13,6 +13,7 @@ import { REPAIR_STAGE_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import {
   brokenWithoutRepair,
   capRows,
+  dueParts,
   equipmentBlock,
   manyLocations,
   OVERVIEW_ROW_LIMIT,
@@ -179,7 +180,9 @@ async function TilesBlock({ load, locale }: { load: WorkshopOverviewLoad; locale
       tiles.push({
         label: t(locale, "wsOvTileBroken"),
         n: counts.broken,
-        href: `#${BROKEN_ID}`,
+        // При нуле блока «Сломаны, ремонт не заведён» на странице нет — вести некуда,
+        // плитка остаётся числом, а не ссылкой на несуществующий якорь.
+        href: counts.broken > 0 ? `#${BROKEN_ID}` : undefined,
         pressed: false,
         nav: true,
         tone: counts.broken > 0 ? "text-danger" : undefined,
@@ -204,7 +207,9 @@ async function TilesBlock({ load, locale }: { load: WorkshopOverviewLoad; locale
 /** Карточка блока: та же рамка и заголовок, что у заглушки (`BlockSkeleton`), — подмена без рывка. */
 function Card({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-20 space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+    // min-w-0: карточка — элемент сетки `.dash-in grid`; без него длинная строка без переноса
+    // (truncate) распирала карточку шире колонки — «Стоит закупить» уезжала за край страницы.
+    <section id={id} className="min-w-0 scroll-mt-20 space-y-2 rounded-2xl bg-card p-4 shadow-sm">
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </section>
@@ -282,12 +287,13 @@ async function BrokenBlock({ load, locale, canEdit }: { load: WorkshopOverviewLo
               <span className="min-w-0 truncate">
                 <Vehicle plate={v.plateNumber} sub={vehicleSubLabel(v, many)} />
               </span>
+              {/* Ниже xl — двумя строками: одной строкой подпись съедала госномер до «B-DEF 00…». */}
               <span className="shrink-0 text-right text-xs text-muted-foreground">
-                <span className="text-danger">
+                <span className="block text-danger xl:inline">
                   {v.status === "in_maintenance" ? t(locale, "inMaintenance") : t(locale, "outOfService")}
                 </span>
-                {" · "}
-                {t(locale, "wsOvNoRepair")}
+                <span className="hidden xl:inline">{" · "}</span>
+                <span className="block xl:inline">{t(locale, "wsOvNoRepair")}</span>
               </span>
             </Row>
           ))}
@@ -303,7 +309,7 @@ async function RepairsBlock({ load, locale, limit }: { load: WorkshopOverviewLoa
   const [repairs, vehicles] = await Promise.all([settle(load.repairs), settle(load.vehicles)]);
   if (!repairs.ok) return <Failed locale={locale} where="repairs" title={title} error={repairs.error} />;
   if (!vehicles.ok) return <Failed locale={locale} where="vehicles" title={title} error={vehicles.error} />;
-  const { shown, more } = capRows(repairRows(repairs.value, vehicles.value, load.today), limit);
+  const { shown, more } = capRows(repairRows(repairs.value, vehicles.value, load.today, load.timezone), limit);
   return (
     <Card title={title}>
       {shown.length === 0 ? (
@@ -415,22 +421,18 @@ async function RestockBlock({
   );
 }
 
-/** Оба остатка, если заданы оба (§ 9.6): «через 1 400 км · 12 дн.», без выбора «что ближе». */
+/**
+ * Срок ТО словами (§ 9.6). Что показывать, решает `dueParts`: просрочено хоть что-то —
+ * только просроченное; иначе остатки, оба, если заданы оба («через 1 400 км · 12 дн.»).
+ */
 function dueText(r: Pick<ServiceRow, "kmLeft" | "daysLeft">, locale: Locale): string {
-  const n = (x: number) => formatNumber(Math.abs(x), locale);
-  const { kmLeft: km, daysLeft: days } = r;
-  if (km != null && days != null) {
-    if (km < 0 && days < 0) return tFormat(locale, "wsOvOverBoth", { km: n(km), days: n(days) });
-    if (km >= 0 && days > 0) return tFormat(locale, "wsOvDueInBoth", { km: n(km), days: n(days) });
-  }
-  const parts: string[] = [];
-  if (km != null) parts.push(tFormat(locale, km < 0 ? "wsOvOverKm" : "wsOvDueInKm", { n: n(km) }));
-  if (days != null) {
-    parts.push(
-      days === 0 ? t(locale, "wsOvDueToday") : tFormat(locale, days < 0 ? "wsOvOverDays" : "wsOvDueInDays", { n: n(days) }),
-    );
-  }
-  return parts.join(" · ");
+  return dueParts(r.kmLeft, r.daysLeft)
+    .map((p) => {
+      if ("km" in p) return tFormat(locale, p.key, { km: formatNumber(p.km, locale), days: formatNumber(p.days, locale) });
+      if ("n" in p) return tFormat(locale, p.key, { n: formatNumber(p.n, locale) });
+      return t(locale, p.key);
+    })
+    .join(" · ");
 }
 
 async function ServiceBlock({
@@ -465,12 +467,17 @@ async function ServiceBlock({
           {canEdit && <SectionLink href={PLAN_HREF}>{t(locale, "servicePlan")} ›</SectionLink>}
         </>
       )}
-      {/* «ТО нет» — только если срок посчитан хотя бы у одной пары; не посчитан ни у одной —
-          говорит одна сноска ниже. Регламент, который не подходит ни одной машине (нет ни
-          пар, ни сноски), тоже «ТО нет»: пустая карточка без слов читалась бы как сбой. */}
-      {block.hasPlan && shown.length === 0 && (block.anyComputed || block.uncomputableVehicles === 0) && (
-        <Empty>{t(locale, "wsOvServiceEmpty")}</Empty>
+      {/* Регламент есть, а пар «машина + пункт» нет (пункты под другие модели): «ТО нет»
+          соврало бы, что всё обслужено. Факт — всем, ссылка в «Регламент» — кто может править. */}
+      {block.noPairs && (
+        <>
+          <Empty>{t(locale, "wsOvServiceNoMatch")}</Empty>
+          {canEdit && <SectionLink href={PLAN_HREF}>{t(locale, "servicePlan")} ›</SectionLink>}
+        </>
       )}
+      {/* «ТО нет» — только если срок посчитан хотя бы у одной пары; не посчитан ни у одной —
+          говорит одна сноска ниже. */}
+      {block.hasPlan && shown.length === 0 && block.anyComputed && <Empty>{t(locale, "wsOvServiceEmpty")}</Empty>}
       {shown.length > 0 && (
         <Rows>
           {shown.map((r) => (
@@ -484,8 +491,17 @@ async function ServiceBlock({
                   {r.inRepair && ` · ${t(locale, "wsOvInRepair")}`}
                 </span>
               </span>
+              {/* Ниже xl два остатка стоят двумя строками (в словаре их делит « · »): одной строкой
+                  «через 1 500 км · просрочено на 35 дн.» оставляла от госномера «B…». */}
               <span className={`shrink-0 text-right text-xs ${r.severity === "red" ? "text-danger" : "text-warning"}`}>
-                {dueText(r, locale)}
+                {dueText(r, locale)
+                  .split(" · ")
+                  .map((part, i) => (
+                    <span key={i} className="block xl:inline">
+                      {i > 0 && <span className="hidden xl:inline">{" · "}</span>}
+                      {part}
+                    </span>
+                  ))}
               </span>
             </Row>
           ))}
@@ -494,7 +510,9 @@ async function ServiceBlock({
       <More n={more} href={PLAN_HREF} locale={locale} />
       {block.hasPlan && block.uncomputableVehicles > 0 && (
         <DashLink href={PLAN_HREF} className="block text-xs text-muted-foreground underline">
-          {tFormat(locale, "wsOvServiceNoCalc", { n: block.uncomputableVehicles })}
+          {block.uncomputableVehicles === 1
+            ? t(locale, "wsOvServiceNoCalcOne")
+            : tFormat(locale, "wsOvServiceNoCalc", { n: block.uncomputableVehicles })}
         </DashLink>
       )}
     </Card>
@@ -534,7 +552,15 @@ async function EquipmentBlock({
           {canEdit && <SectionLink href="/workshop/equipment">{t(locale, "workshopEquipment")} ›</SectionLink>}
         </>
       )}
-      {block.hasEquipment && shown.length === 0 && <Empty>{t(locale, "wsOvEqEmpty")}</Empty>}
+      {/* Интервал проверки не задан ни у одной единицы: срок не считается, и «проверки в
+          порядке» было бы неправдой. Факт — всем, ссылка в раздел — кто может править. */}
+      {block.hasEquipment && block.tracked === 0 && (
+        <>
+          <Empty>{t(locale, "wsOvEqNoInterval")}</Empty>
+          {canEdit && <SectionLink href="/workshop/equipment">{t(locale, "workshopEquipment")} ›</SectionLink>}
+        </>
+      )}
+      {block.tracked > 0 && shown.length === 0 && <Empty>{t(locale, "wsOvEqEmpty")}</Empty>}
       {shown.length > 0 && (
         <Rows>
           {shown.map((r) => (
@@ -548,6 +574,14 @@ async function EquipmentBlock({
         </Rows>
       )}
       <More n={more} href="/workshop/equipment" locale={locale} />
+      {/* «В порядке» и строки выше — только про единицы с интервалом; про остальные — сноска. */}
+      {block.tracked > 0 && block.untracked > 0 && (
+        <DashLink href="/workshop/equipment" className="block text-xs text-muted-foreground underline">
+          {block.untracked === 1
+            ? t(locale, "wsOvEqUntrackedOne")
+            : tFormat(locale, "wsOvEqUntracked", { n: block.untracked })}
+        </DashLink>
+      )}
     </Card>
   );
 }

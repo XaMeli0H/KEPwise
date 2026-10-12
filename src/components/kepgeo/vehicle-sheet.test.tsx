@@ -16,16 +16,10 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { MapPoint } from "@/lib/telematics/map";
 
-const getSchedule = vi.fn();
 vi.mock("@/lib/actions/kepgeo", () => ({
   blockVehicle: vi.fn(),
   refreshVehicle: vi.fn(),
   unblockVehicle: vi.fn(),
-}));
-vi.mock("@/lib/actions/kepgeo-events", () => ({
-  clearSchedule: vi.fn(),
-  getSchedule: (...a: unknown[]) => getSchedule(...(a as [])),
-  saveSchedule: vi.fn(),
 }));
 
 const { VehicleSheet } = await import("./vehicle-sheet");
@@ -163,7 +157,6 @@ describe("12.10 (владелец): ночной график — только �
       expect(screen.queryByRole("button", { name: ru.kgPlanTitle })).toBeNull();
       cleanup();
     }
-    expect(getSchedule).not.toHaveBeenCalled();
   });
 
   it("запертая по графику машина по-прежнему названа строкой реле; после разблокировки — «ночью запрёт снова»", async () => {

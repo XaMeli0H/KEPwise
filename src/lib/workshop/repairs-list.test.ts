@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capDone, closeFormHref, repairsHref, repairsListView } from "./repairs-list";
+import { capDone, closeFormHref, openDays, repairsHref, repairsListView } from "./repairs-list";
 
 const rows = (n: number) => [
   { status: "new" as const },
@@ -105,5 +105,25 @@ describe("closeFormHref — «Отмена» в форме списка", () => 
   it("без фильтров — чистый адрес списка", () => {
     expect(closeFormHref("/workshop/repairs", "new=1")).toBe("/workshop/repairs");
     expect(closeFormHref("/workshop/repairs", "")).toBe("/workshop/repairs");
+  });
+});
+
+describe("openDays", () => {
+  const TZ = "Europe/Berlin";
+
+  it("день записи — в поясе фирмы, а не по UTC: 00:30 по Берлину в тот же день — «сегодня»", () => {
+    // 12.10 00:30 по Берлину (летнее время, UTC+2) — это ещё 11.10 22:30 по UTC.
+    expect(openDays("2026-10-11T22:30:00Z", "2026-10-12", TZ)).toBe(0);
+    expect(openDays("2026-10-11T22:30:00+00:00", "2026-10-13", TZ)).toBe(1);
+    // Тот же момент для фирмы в Лиссабоне — ещё 11.10.
+    expect(openDays("2026-10-11T22:30:00Z", "2026-10-12", "Europe/Lisbon")).toBe(1);
+  });
+
+  it("обычный случай, голая дата и мусор", () => {
+    expect(openDays("2026-09-28T08:00:00Z", "2026-10-12", TZ)).toBe(14);
+    expect(openDays("2026-10-01", "2026-10-12", TZ)).toBe(11);
+    expect(openDays("2026-10-20T08:00:00Z", "2026-10-12", TZ)).toBe(0);
+    expect(openDays("", "2026-10-12", TZ)).toBe(0);
+    expect(openDays("not-a-date", "2026-10-12", TZ)).toBe(0);
   });
 });
