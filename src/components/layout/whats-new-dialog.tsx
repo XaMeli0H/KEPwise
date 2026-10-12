@@ -9,17 +9,11 @@
 import { dismissWhatsNew } from "@/lib/actions/whats-new";
 import { WHATS_NEW_ITEMS } from "@/lib/whats-new";
 import { t, type Locale } from "@/lib/i18n/messages";
-import { ModalInert } from "./modal-inert";
+import { WhatsNewFrame } from "./whats-new-frame";
 
 export function WhatsNewDialog({ locale }: { locale: Locale }) {
   return (
-    <div
-      className="whats-new-dialog fixed inset-0 z-[80] flex h-[100dvh] items-center justify-center bg-black/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="whats-new-title"
-    >
-      <ModalInert />
+    <WhatsNewFrame>
       {/* Фон окна непрозрачный: в стеклянных стилях `bg-card` просвечивает, и текст страницы читался бы сквозь заметку. */}
       <section className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-3xl border border-blue-400/40 bg-[var(--card)] shadow-2xl">
         <div className="flex items-start justify-between gap-2 px-5 pt-4">
@@ -57,6 +51,6 @@ export function WhatsNewDialog({ locale }: { locale: Locale }) {
           </button>
         </form>
       </section>
-    </div>
+    </WhatsNewFrame>
   );
 }
