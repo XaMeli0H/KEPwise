@@ -7,7 +7,7 @@
 import { switchToAllLocations } from "@/lib/actions/depots";
 import { t, type Locale } from "@/lib/i18n/messages";
 
-export function BackToAllLocations({ locale, stayOn, className = "" }: { locale: Locale; stayOn: string; className?: string }) {
+export function BackToAllLocations({ locale, stayOn, label, className = "" }: { locale: Locale; stayOn: string; /** Название общего вида: головная локация или «Meine Standorte». */ label?: string; className?: string }) {
   return (
     <form action={switchToAllLocations.bind(null, stayOn)} className={className}>
       <button
@@ -15,7 +15,7 @@ export function BackToAllLocations({ locale, stayOn, className = "" }: { locale:
         className="inline-flex min-h-9 items-center gap-1 rounded-lg px-1 text-sm font-medium text-accent hover:underline"
       >
         <span aria-hidden="true">←</span>
-        {t(locale, "allLocTitle")}
+        {label ?? t(locale, "allLocTitle")}
       </button>
     </form>
   );

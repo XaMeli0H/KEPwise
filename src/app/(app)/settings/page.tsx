@@ -1,6 +1,7 @@
 // src/app/(app)/settings/page.tsx — «Настройки»: список разделов (11.10; до этого — одна
 // лента из 19 блоков). Сами блоки живут на страницах разделов; раздел показан, только
 // если человеку в нём доступен хотя бы один пункт (`settingsSections`).
+import { isPickScope } from "@/lib/auth/scope";
 import { redirect } from "next/navigation";
 import { HubLink } from "@/components/ui/hub-link";
 import { AllScopeSettingsHint } from "@/components/settings/all-scope-settings-hint";
@@ -13,7 +14,7 @@ export default async function SettingsPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   // «Все локации» (07.10): только личное — остальные разделы про скрытую активную локацию.
-  const personalOnly = session.scope.all;
+  const personalOnly = isPickScope(session);
   return (
     <div className="space-y-4">
       <h1 className="page-title">{t(locale, "settings")}</h1>

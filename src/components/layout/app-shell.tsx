@@ -63,6 +63,7 @@ export function AppShell({
   userId = "",
   allEligible = false,
   allActive = false,
+  headIsCompany = false,
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -106,6 +107,8 @@ export function AppShell({
   allEligible?: boolean;
   /** Открыт общий вид «Все локации» (`session.scope.all`). */
   allActive?: boolean;
+  /** «Hauptstandort» у этого человека — вид «вся фирма» (локаций больше одной, 12.10). */
+  headIsCompany?: boolean;
 }) {
   const pathname = usePathname();
   const goBack = useGoBack();
@@ -434,6 +437,7 @@ export function AppShell({
         pathname={pathname}
         unreadCompanies={chatUnread}
         allActive={allActive}
+        headIsCompany={headIsCompany}
       />
 
       {/* Локацию меняют по названию компании в шапке (27.09). Прежний выпадающий

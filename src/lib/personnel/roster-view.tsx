@@ -494,7 +494,8 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     );
     // Общий режим: вход в депо сотрудника обычной `<a>` — GET с побочным эффектом
     // (меняет локацию) не должен попасть под предзагрузку `<Link>`.
-    if (all) {
+    // Сотрудник активной локации (в «Hauptstandort» — головной) открывается на месте.
+    if (all && e.organization_id !== orgId) {
       return (
         <a key={e.id} href={locationsOpenHref(e.organization_id, `/employees/${e.id}`)} className={cardClass}>
           {body}

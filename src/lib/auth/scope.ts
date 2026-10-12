@@ -12,6 +12,7 @@
 //
 // Без I/O: те же правила нужны сессии, прокси и тестам.
 
+import { depotLabel } from "./active-org";
 import type { ScopeAccess, SessionContext, SessionScope } from "@/types/database";
 import type { DepotInfo } from "./active-org";
 import { safeNextPath } from "./safe-next";
@@ -53,8 +54,17 @@ export function resolveScope(i: {
     Boolean(i.activeOrgId) &&
     orgIds.length > 1 &&
     orgIds.some((id) => ENTRY_MODULES.some((mod) => grants(access[id], mod)));
-  if (!eligible || i.cookie !== "all") return { all: false, eligible };
-  return { all: true, eligible: true, orgIds, access };
+  if (!eligible) return { all: false, eligible };
+  // «Hauptstandort» = вся фирма (решение владельца 12.10): у кого есть членство в головной,
+  // тому общий вид включает она сама, без куки; отдельного пункта у него нет, кука — мусор
+  // (isStaleScope её снимет). Без членства в головной — прежний пункт по куке (`pick`).
+  const head = i.depots.find((d) => d.isHead);
+  if (head) {
+    if (head.id !== i.activeOrgId) return { all: false, eligible, pick: false };
+    return { all: true, eligible: true, viaHead: true, pick: false, orgIds, access };
+  }
+  if (i.cookie !== "all") return { all: false, eligible, pick: true };
+  return { all: true, eligible: true, viaHead: false, pick: true, orgIds, access };
 }
 
 /**
@@ -64,7 +74,9 @@ export function resolveScope(i: {
  * выбора человека. Оболочка по этому флагу один раз тихо снимает куку.
  */
 export function isStaleScope(cookie: string | null | undefined, scope: SessionScope): boolean {
-  return cookie === "all" && !scope.all;
+  // У человека с членством в головной кука ничего не решает (вид включает сама головная),
+  // а proxy по ней увёл бы разделы на «Выбери локацию» — снимаем и её.
+  return cookie === "all" && (!scope.all || scope.viaHead === true);
 }
 
 /**
@@ -92,6 +104,20 @@ export function scopeGaps(session: SessionContext, module: string): DepotInfo[] 
 export function isAllScope(session: SessionContext): boolean {
   // `?.`: многие тесты строят частичные сессии без scope — это обычный режим, не TypeError.
   return session.scope?.all === true;
+}
+
+/**
+ * Общий вид «только смотреть» — отдельный пункт по куке у человека без членства в головной.
+ * Активная локация там скрыта, поэтому правка закрыта и разделы по одной локации ведут на
+ * «Выбери локацию». В «Hauptstandort» (`viaHead`) этого нет: активная — головная, пишем в неё.
+ */
+export function isPickScope(session: Pick<SessionContext, "scope">): boolean {
+  return session.scope?.all === true && session.scope.viaHead !== true;
+}
+
+/** Отдельный пункт общего вида человеку доступен (членства в головной нет, локаций больше одной). */
+export function scopePickable(session: Pick<SessionContext, "scope">): boolean {
+  return Boolean(session.scope?.eligible && session.scope.pick !== false);
 }
 
 // ── Проход в общем режиме (первый слой защиты, src/proxy.ts) ─────────────────
@@ -227,9 +253,20 @@ export function backToAllShown(session: Pick<SessionContext, "scope" | "depots">
   return (
     session.scope?.all === false &&
     session.scope.eligible &&
+    // Вернуться есть куда: отдельный пункт или головная в списке локаций человека.
+    (session.scope.pick !== false || session.depots.some((d) => d.isHead)) &&
     typeof loc === "string" &&
     session.depots.some((d) => d.id === loc)
   );
+}
+
+/**
+ * Как называется общий вид у этого человека: головная локация («Hauptstandort» или её своё
+ * название), а без членства в головной — отдельный пункт (`pickLabel`, «Meine Standorte»).
+ */
+export function companyViewLabel(session: Pick<SessionContext, "depots">, headLabel: string, pickLabel: string): string {
+  const head = session.depots.find((d) => d.isHead);
+  return head ? depotLabel(head, headLabel) : pickLabel;
 }
 
 /** Адрес списка с его query — для возврата в общий вид (сервер оставит только фильтры). */

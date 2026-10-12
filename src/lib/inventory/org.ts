@@ -4,7 +4,7 @@
 // Инвентарь общий на фирму (240): все строки лежат на головной организации, а не на
 // активной локации. Поэтому и чтение, и запись берут `inventoryOrgId`, а не `organization.id`.
 import { companyIdOf } from "@/lib/auth/active-org";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { pickHref, isPickScope } from "@/lib/auth/scope";
 import { canWrite, moduleEditRightIgnoringScope, type OrgSessionContext } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 
@@ -44,7 +44,7 @@ export function inventoryImportEntry(session: SessionContext): {
   href: string;
   hintKey: "invImportFromLocation" | null;
 } {
-  return isAllScope(session)
+  return isPickScope(session)
     ? { href: pickHref("/import"), hintKey: "invImportFromLocation" }
     : { href: "/import", hintKey: null };
 }

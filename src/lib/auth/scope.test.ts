@@ -5,7 +5,10 @@ import {
   isStaleScope,
   listStayOn,
   allScopePathAllowed,
+  companyViewLabel,
   isAllScope,
+  isPickScope,
+  scopePickable,
   locationsOpenHref,
   pickHref,
   resolveLocationsOpen,
@@ -20,6 +23,11 @@ import type { SessionContext, SessionScope } from "@/types/database";
 
 const depots: DepotInfo[] = [
   { id: "H", name: "", isHead: true, federal_state: null },
+  { id: "S", name: "Depot Süd", isHead: false, federal_state: "BY" },
+];
+/** Человек без членства в головной: два депо, головной в списке нет. */
+const twoDepots: DepotInfo[] = [
+  { id: "N", name: "Depot Nord", isHead: false, federal_state: null },
   { id: "S", name: "Depot Süd", isHead: false, federal_state: "BY" },
 ];
 const m = (id: string, access: Record<string, unknown>, is_owner = false) => ({
@@ -58,7 +66,8 @@ describe("resolveScope", () => {
       activeOrgId: "H",
       memberships: [m("H", { fleet: "view" }), m("S", { fleet: "view" })],
     });
-    expect(s).toEqual({ all: true, eligible: true, orgIds: ["H", "S"], access: expect.any(Object) });
+    // 12.10: головная сама включает вид фирмы; кука тут ничего не решает.
+    expect(s).toEqual({ all: true, eligible: true, viaHead: true, pick: false, orgIds: ["H", "S"], access: expect.any(Object) });
   });
 
   it("access — только по депо из списка, с флагом владельца и правами", () => {
@@ -75,16 +84,52 @@ describe("resolveScope", () => {
     });
   });
 
-  it("not 'all' cookie, but two depots and fleet right → eligible", () => {
-    expect(
-      resolveScope({
-        cookie: null,
-        depots,
-        observerMode: false,
-        activeOrgId: "H",
-        memberships: [m("H", { fleet: "view" }), m("S", { fleet: "view" })],
-      }),
-    ).toEqual({ all: false, eligible: true });
+  it("в депо у человека с головной вида фирмы нет — ни с кукой, ни без; отдельного пункта тоже", () => {
+    for (const cookie of [null, "all"]) {
+      expect(
+        resolveScope({
+          cookie,
+          depots,
+          observerMode: false,
+          activeOrgId: "S",
+          memberships: [m("H", { fleet: "view" }), m("S", { fleet: "view" })],
+        }),
+      ).toEqual({ all: false, eligible: true, pick: false });
+    }
+  });
+
+  it("головная активна — вид фирмы без куки (viaHead)", () => {
+    const s = resolveScope({
+      cookie: null,
+      depots,
+      observerMode: false,
+      activeOrgId: "H",
+      memberships: [m("H", { fleet: "view" }), m("S", { fleet: "view" })],
+    });
+    expect(s).toMatchObject({ all: true, viaHead: true, pick: false, orgIds: ["H", "S"] });
+  });
+
+  it("без членства в головной — отдельный пункт по куке, вид «только смотреть»", () => {
+    const base = { depots: twoDepots, observerMode: false, activeOrgId: "S", memberships: [m("S", { fleet: "view" }), m("N", { fleet: "view" })] };
+    expect(resolveScope({ ...base, cookie: null })).toEqual({ all: false, eligible: true, pick: true });
+    expect(resolveScope({ ...base, cookie: "x" })).toEqual({ all: false, eligible: true, pick: true });
+    const s = resolveScope({ ...base, cookie: "all" });
+    expect(s).toEqual({ all: true, eligible: true, viaHead: false, pick: true, orgIds: ["N", "S"], access: expect.any(Object) });
+    expect(isPickScope({ scope: s })).toBe(true);
+    expect(scopePickable({ scope: s })).toBe(true);
+  });
+
+  it("isPickScope / scopePickable: в «Hauptstandort» правка не закрыта и отдельного пункта нет", () => {
+    const s = resolveScope({ cookie: "all", depots, observerMode: false, activeOrgId: "H", memberships: [m("H", { fleet: "edit" }), m("S", { fleet: "edit" })] });
+    expect(isAllScope(sessionWith(s, "H"))).toBe(true);
+    expect(isPickScope({ scope: s })).toBe(false);
+    expect(scopePickable({ scope: s })).toBe(false);
+  });
+
+  it("companyViewLabel: головная (своё название или «Hauptstandort»), без неё — подпись пункта", () => {
+    expect(companyViewLabel({ depots }, "Hauptstandort", "Meine Standorte")).toBe("Hauptstandort");
+    expect(companyViewLabel({ depots: [{ ...depots[0], name: "Zentrale" }, depots[1]] }, "Hauptstandort", "Meine Standorte")).toBe("Zentrale");
+    expect(companyViewLabel({ depots: twoDepots }, "Hauptstandort", "Meine Standorte")).toBe("Meine Standorte");
   });
 
   it("ignored: one depot", () => {
@@ -136,8 +181,8 @@ describe("resolveScope", () => {
     expect(s.all).toBe(true);
     expect(scopeOrgIds(sessionWith(s, "H"), "reports")).toEqual(["H", "S"]);
     expect(
-      resolveScope({ cookie: null, depots, observerMode: false, activeOrgId: "H", memberships: [m("H", { reports: "view" }), m("S", {})] }),
-    ).toEqual({ all: false, eligible: true });
+      resolveScope({ cookie: null, depots, observerMode: false, activeOrgId: "S", memberships: [m("H", { reports: "view" }), m("S", {})] }),
+    ).toEqual({ all: false, eligible: true, pick: false });
   });
 
   it("ignored: no fleet, no hr and no reports anywhere", () => {
@@ -173,13 +218,13 @@ describe("resolveScope", () => {
     expect(s).toEqual({ all: false, eligible: false });
   });
 
-  it("ignored: cookie other than 'all'", () => {
+  it("ignored: cookie other than 'all' — у человека без головной вид по куке не включается", () => {
     const s = resolveScope({
       cookie: "x",
-      depots,
+      depots: twoDepots,
       observerMode: false,
-      activeOrgId: "H",
-      memberships: [m("H", { fleet: "view" }), m("S", { fleet: "view" })],
+      activeOrgId: "S",
+      memberships: [m("N", { fleet: "view" }), m("S", { fleet: "view" })],
     });
     expect(s.all).toBe(false);
   });
@@ -433,5 +478,9 @@ describe("isStaleScope — протухшая метка (/qa 08.10, T2)", () =>
     expect(isStaleScope("all", { all: true, eligible: true, orgIds: [], access: {} })).toBe(false);
     expect(isStaleScope(undefined, { all: false, eligible: false })).toBe(false);
     expect(isStaleScope("x", { all: false, eligible: true })).toBe(false);
+  });
+  it("вид фирмы включила головная, а кука осталась — снимаем: proxy по ней увёл бы разделы на «Выбери локацию»", () => {
+    expect(isStaleScope("all", { all: true, eligible: true, viaHead: true, pick: false, orgIds: [], access: {} })).toBe(true);
+    expect(isStaleScope(undefined, { all: true, eligible: true, viaHead: true, pick: false, orgIds: [], access: {} })).toBe(false);
   });
 });

@@ -17,7 +17,7 @@ import { notFound, redirect } from "next/navigation";
 import {
   canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin, moduleEditRightIgnoringScope,
 } from "@/lib/auth/session";
-import { isAllScope } from "@/lib/auth/scope";
+import { isPickScope } from "@/lib/auth/scope";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
@@ -223,7 +223,7 @@ export default async function FuelAuditMonthPage({
   // Сначала — есть ли у человека право записи вообще: тому, кто только смотрит, «выбери
   // локацию» ничего бы не дало. Затем — что мешает праву: «Все локации» или подписка.
   const accessKey = accessNoteKey({
-    canEdit, beforeStart, hasEditRight: moduleEditRightIgnoringScope(session, "fuel"), allScope: isAllScope(session), canWrite: canWrite(session),
+    canEdit, beforeStart, hasEditRight: moduleEditRightIgnoringScope(session, "fuel"), allScope: isPickScope(session), canWrite: canWrite(session),
   });
   const accessNote = accessKey ? t(locale, accessKey) : null;
   // Почему в шагах 1 и 3 нет пометок, хотя право есть.

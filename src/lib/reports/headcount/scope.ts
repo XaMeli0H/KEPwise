@@ -17,7 +17,10 @@ export function headcountScope(
   // `?.`: частичные сессии без scope — обычный режим.
   if (isAllScope(session as SessionContext)) return { depotNote: false, hintKey: "allLocHeadcountHint" };
   if (!firmHasManyLocations) return { depotNote: false, hintKey: "rptHeadcountHintCompany" };
-  return { depotNote: true, hintKey: session.scope?.eligible ? "allLocHeadcountHintOne" : "rptHcNoteDepot" };
+  // Общий вид человеку доступен: отдельным пунктом (без членства в головной) или самой
+  // головной локацией (12.10) — подсказка называет тот путь, который у него есть.
+  if (!session.scope?.eligible) return { depotNote: true, hintKey: "rptHcNoteDepot" };
+  return { depotNote: true, hintKey: session.scope.pick === false ? "rptHcNoteDepotHead" : "allLocHeadcountHintOne" };
 }
 
 /**

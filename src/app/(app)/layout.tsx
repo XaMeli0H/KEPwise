@@ -1,3 +1,6 @@
+import { HeadOnlyNote } from "@/components/locations/head-only-note";
+import { isPickScope, scopePickable, companyViewLabel } from "@/lib/auth/scope";
+import { depotLabel } from "@/lib/auth/active-org";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
@@ -198,7 +201,7 @@ export default async function AppLayout({
 
   // «Все локации» (07.10): колокольчик и ассистент всё ещё работают по скрытой
   // активной локации — называем её. Только из уже собранной сессии, без ожиданий.
-  const hiddenDepot = hiddenDepotLabel(session.scope.all, session.depots, session.organization?.id, t(locale, "depotHead"));
+  const hiddenDepot = hiddenDepotLabel(isPickScope(session), session.depots, session.organization?.id, t(locale, "depotHead"));
   const bellScopeNote = hiddenDepot ? tFormat(locale, "allLocByLocation", { name: hiddenDepot }) : null;
   const assistantScopeNote = hiddenDepot ? tFormat(locale, "allLocAssistantNote", { name: hiddenDepot }) : null;
 
@@ -250,8 +253,9 @@ export default async function AppLayout({
         companyId={session.company?.id ?? null}
         companies={session.companies}
         userId={session.userId}
-        allEligible={session.scope.eligible}
-        allActive={session.scope.all}
+        allEligible={scopePickable(session)}
+        allActive={isPickScope(session)}
+        headIsCompany={session.scope.eligible && session.depots.some((d) => d.isHead)}
         feedbackCount={feedbackCount}
         bellRow={
           // Тот же значок строкой меню на ПК (04.10): цифру оба берут из одного
@@ -290,11 +294,19 @@ export default async function AppLayout({
             requestId={supportRequest.id}
             reason={supportRequest.reason}
             createdAt={supportRequest.created_at}
-            allScope={session.scope.all}
+            allScope={isPickScope(session)}
           />
         )}
         {session.billing && !session.isPlatformAdmin && (
           <BillingBanner billing={session.billing} canSeeBilling={isAdmin(session) || hasModuleAccess(session, "billing")} />
+        )}
+        {/* «Hauptstandort» = вся фирма (12.10): раздел по одной локации честно говорит, что
+            показывает только головную, и ведёт в другие локации. Из уже собранной сессии. */}
+        {session.scope.all && session.scope.viaHead && session.organization && (
+          <HeadOnlyNote
+            headName={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))}
+            others={session.depots.filter((d) => !d.isHead).map((d) => ({ id: d.id, label: depotLabel(d, t(locale, "depotHead")) }))}
+          />
         )}
         {children}
       </AppShell>

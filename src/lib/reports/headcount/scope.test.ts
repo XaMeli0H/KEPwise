@@ -32,6 +32,10 @@ describe("headcountScope", () => {
       hintKey: "allLocHeadcountHintOne",
     });
   });
+  it("депо человека с головной: всю фирму считает головная — подсказка зовёт туда, а не в отдельный пункт", () => {
+    const inDepot = s({ organization: { id: "S", parent_id: "H" } as never, scope: { all: false, eligible: true, pick: false } });
+    expect(headcountScope(inDepot, true)).toEqual({ depotNote: true, hintKey: "rptHcNoteDepotHead" });
+  });
   it("«Все локации» человеку не доступны — подсказка не зовёт туда", () => {
     expect(headcountScope(s({ scope: { all: false, eligible: false } }), true)).toEqual({ depotNote: true, hintKey: "rptHcNoteDepot" });
   });
@@ -48,13 +52,13 @@ describe("headcountScope", () => {
   // R3 (/qa 08.10): «Все локации» — локации человека, не вся фирма; подсказка не
   // обещает «всю фирму» ни на одном языке.
   it("подсказка одной локации зовёт в «Все локации» как «все твои локации», не «вся фирма»", () => {
-    expect(messages.ru.allLocHeadcountHintOne).toBe("Только эта локация — все твои локации вместе: вверху «Все локации»");
+    expect(messages.ru.allLocHeadcountHintOne).toBe("Только эта локация — все твои локации вместе: вверху «Мои локации»");
     expect(messages.ru.allLocHeadcountHintOne).not.toMatch(/фирм/);
     expect(messages.de.allLocHeadcountHintOne).not.toMatch(/Firma/);
     expect(messages.en.allLocHeadcountHintOne).not.toMatch(/company/);
   });
   it("ключи подсказок есть в словаре", () => {
-    for (const k of ["allLocHeadcountHintOne", "allLocHeadcountHint", "rptHcNoteDepot", "rptHeadcountHintCompany"]) {
+    for (const k of ["allLocHeadcountHintOne", "allLocHeadcountHint", "rptHcNoteDepot", "rptHcNoteDepotHead", "rptHeadcountHintCompany"]) {
       expect(messages.de).toHaveProperty(k);
     }
   });

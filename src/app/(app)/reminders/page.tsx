@@ -1,3 +1,4 @@
+import { isPickScope } from "@/lib/auth/scope";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, isDemoSession } from "@/lib/auth/session";
@@ -140,9 +141,9 @@ export default async function RemindersPage() {
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const orgTimezone = session.organization.timezone;
-  const hiddenDepot = hiddenDepotLabel(session.scope.all, session.depots, orgId, t(locale, "depotHead"));
+  const hiddenDepot = hiddenDepotLabel(isPickScope(session), session.depots, orgId, t(locale, "depotHead"));
   // Лента — по активной локации, значит и строки ведут в неё (обычный режим — как есть).
-  const hrefOf = (href: string) => reminderScopeHref(href, session.scope.all, orgId);
+  const hrefOf = (href: string) => reminderScopeHref(href, isPickScope(session), orgId);
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
   const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([

@@ -198,4 +198,18 @@ describe("«Все локации»: общий режим — только чт
     expect(hasModuleEditRight(member({}, true), "fleet")).toBe(true);
     expect(() => assertCanWrite(member({}, true))).not.toThrow();
   });
+
+  // 12.10: «Hauptstandort» = вся фирма. Активная локация там настоящая (головная), поэтому
+  // запрет общего режима на неё не распространяется — иначе своих людей головной было бы
+  // негде править.
+  it("вид фирмы из головной (viaHead): правка открыта по обычным правам", () => {
+    const viaHead = (x: SessionContext): SessionContext => {
+      const base = all(x);
+      return { ...base, scope: { all: true, eligible: true, viaHead: true, pick: false, orgIds: ["org1", "org2"], access: {} } };
+    };
+    expect(hasModuleEditRight(viaHead(member({}, true)), "fleet")).toBe(true);
+    expect(canEditModule(viaHead(member({ fleet: "edit" })), "fleet")).toBe(true);
+    expect(canEditModule(viaHead(member({ fleet: "view" })), "fleet")).toBe(false);
+    expect(() => assertCanWrite(viaHead(member({}, true)))).not.toThrow();
+  });
 });

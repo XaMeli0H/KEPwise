@@ -2061,9 +2061,15 @@ export interface SessionContext {
 /** Права человека в одном депо — для отбора локаций по модулю в общем режиме. */
 export type ScopeAccess = { is_owner: boolean; module_access: Record<string, unknown> | null };
 
+/**
+ * Вид «вся фирма». С 12.10 его включает сама головная локация («Hauptstandort» = вся фирма,
+ * `viaHead`): правка открыта, разделы по одной локации работают по головной. `pick` —
+ * человеку без членства в головной доступен отдельный пункт («Meine Standorte», кука
+ * `kepwise-scope`); открытый так вид (`viaHead` нет) — прежний режим «только смотреть».
+ */
 export type SessionScope =
-  | { all: false; eligible: boolean }
-  | { all: true; eligible: true; orgIds: string[]; access: Record<string, ScopeAccess> };
+  | { all: false; eligible: boolean; pick?: boolean }
+  | { all: true; eligible: true; viaHead?: boolean; pick?: boolean; orgIds: string[]; access: Record<string, ScopeAccess> };
 
 // ===== Marktzugang v2 (ТЗ Victorin 28.09; миграции 207–210) =====
 // Реестр — у КОМПАНИИ (головной организации): документы выдаются юрлицу, не депо.

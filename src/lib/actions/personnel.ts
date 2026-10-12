@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { canEditModule, canWrite, getSessionContext, hasOrgContext, isAdmin, refuseEdit } from "@/lib/auth/session";
-import { isAllScope } from "@/lib/auth/scope";
+import { isPickScope } from "@/lib/auth/scope";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
@@ -746,7 +746,7 @@ export async function discardUploadedEmployeeFile(path: string): Promise<{ ok: b
   if (!hasOrgContext(session) || !canWrite(session)) return { ok: false };
   // «Все локации» — только чтение (08.10): удаление служебным ключом не идёт из
   // общего вида явно, а не только потому, что canEditModule там закрыт.
-  if (isAllScope(session)) return { ok: false };
+  if (isPickScope(session)) return { ok: false };
   const orgId = session.organization!.id;
   // Право — то же, что на ЗАГРУЗКУ в эту папку (ночной аудит 27.09, LM6): скан
   // Krankenschein пишут hr|scheduling (не провайдер), документы — hr|fleet, как
