@@ -9,6 +9,7 @@ import {
   normalizeBrand,
   normalizeImei,
   normalizePlate,
+  parseFirmTracker,
   parseFirmVehicles,
   plateHintKey,
   plateTakenBy,
@@ -58,13 +59,28 @@ describe("parseFirmVehicles", () => {
       problems: [{ name: "E2E", trackerId: "356307049900001", reason: "no-plate" }, {}],
     });
     expect(r.trackers).toEqual([
-      { id: "veh_1", plate: "B-KEP 1011", name: "SIM-01", imei: "356307040000001", trackerModel: "FMC150", brand: "man", vehicleModel: "TGE" },
+      { id: "veh_1", plate: "B-KEP 1011", name: "SIM-01", imei: "356307040000001", trackerModel: "FMC150", brand: "man", vehicleModel: "TGE", tankLiters: null, tankFrom: null },
     ]);
     expect(r.problems).toEqual([{ name: "E2E", imei: "356307049900001", reason: "no-plate" }]);
   });
   it("пустое или не-объектное тело — пустые списки", () => {
     expect(parseFirmVehicles(null)).toEqual({ trackers: [], problems: [] });
     expect(parseFirmVehicles("x")).toEqual({ trackers: [], problems: [] });
+  });
+});
+
+describe("parseFirmTracker — объём бака, который знает KEPgeo", () => {
+  const base = { id: "veh_1", plate: "B-KEP 1", name: "Bus 1", trackerId: "356307040000001" };
+  it("объём из паспорта и чьё это число", () => {
+    expect(parseFirmTracker({ ...base, tankLiters: 71, tankLitersFrom: "link" })).toMatchObject({ tankLiters: 71, tankFrom: "link" });
+    expect(parseFirmTracker({ ...base, tankLiters: 93, tankLitersFrom: "manual" })).toMatchObject({ tankLiters: 93, tankFrom: "manual" });
+  });
+  it("выведенный из показаний объём паспортом не считается — в строке его нет", () => {
+    expect(parseFirmTracker({ ...base, tankLiters: 75, tankLitersDerived: true })).toMatchObject({ tankLiters: null, tankFrom: null });
+  });
+  it("объёма нет — так и говорим", () => {
+    expect(parseFirmTracker(base)).toMatchObject({ tankLiters: null, tankFrom: null });
+    expect(parseFirmTracker({ ...base, tankLiters: "71" })).toMatchObject({ tankLiters: null, tankFrom: null });
   });
 });
 
@@ -105,8 +121,8 @@ describe("freePlateSuggestions", () => {
 
 describe("plateTakenBy", () => {
   const list = [
-    { id: "veh_1", plate: "B-KEP 1011", name: "", imei: "1", trackerModel: null, brand: null, vehicleModel: null },
-    { id: "veh_2", plate: "B-KEP 1014", name: "", imei: "2", trackerModel: null, brand: null, vehicleModel: null },
+    { id: "veh_1", plate: "B-KEP 1011", name: "", imei: "1", trackerModel: null, brand: null, vehicleModel: null, tankLiters: null, tankFrom: null },
+    { id: "veh_2", plate: "B-KEP 1014", name: "", imei: "2", trackerModel: null, brand: null, vehicleModel: null, tankLiters: null, tankFrom: null },
   ];
   it("находит другой трекер с тем же номером в любом написании", () => {
     expect(plateTakenBy(list, "bkep 1014")?.id).toBe("veh_2");

@@ -12,6 +12,7 @@ import {
   COMMAND_REPEAT_WARN_MS,
   doorsRow,
   etaParts,
+  fuelNeedsTank,
   isRepeatTooSoon,
   isShareHours,
   refusalKey,
@@ -128,6 +129,26 @@ describe("canFuelText", () => {
     expect(canFuelText({ fuelLiters: 17.6 }, nf, l)).toBe("18 l");
     expect(canFuelText({ fuelPercent: 23 }, nf, l)).toBe("23 %");
     expect(canFuelText({ rpm: 800 }, nf, l)).toBeNull();
+  });
+  it("расчётные литры — со знаком «≈», чтобы их не сверяли с чеком", () => {
+    expect(canFuelText({ fuelPercent: 60, fuelLitersEstimated: 43 }, nf, l)).toBe("≈ 43 l · 60 %");
+  });
+  it("измеренные литры главнее расчётных", () => {
+    expect(canFuelText({ fuelLiters: 42.2, fuelPercent: 60, fuelLitersEstimated: 43 }, nf, l)).toBe("42 l · 60 %");
+  });
+});
+
+describe("fuelNeedsTank", () => {
+  it("процент есть, а литров нет никаких — не хватает объёма бака", () => {
+    expect(fuelNeedsTank({ fuelPercent: 60 })).toBe(true);
+  });
+  it("литры есть — измеренные или расчётные — просить нечего", () => {
+    expect(fuelNeedsTank({ fuelPercent: 60, fuelLiters: 42 })).toBe(false);
+    expect(fuelNeedsTank({ fuelPercent: 60, fuelLitersEstimated: 43 })).toBe(false);
+  });
+  it("без процента объём бака ничего бы не дал", () => {
+    expect(fuelNeedsTank({ rpm: 800 })).toBe(false);
+    expect(fuelNeedsTank(null)).toBe(false);
   });
 });
 

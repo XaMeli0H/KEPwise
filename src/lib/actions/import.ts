@@ -13,6 +13,7 @@ import { trackAction } from "@/lib/activity/track-server";
 // существующие записи не трогаем.
 
 import { revalidatePath } from "next/cache";
+import { syncTankLitersLater } from "@/lib/telematics/kepgeo-tank-sync";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
@@ -1781,6 +1782,12 @@ export async function importAll(
   // Журнал активности: «частично» — хоть одна секция с ошибками или без права.
   const partial = Object.values(summary).some((sec) => sec?.errors?.length);
   await trackAction(session, "importAll", partial ? "error:partial" : "ok");
+
+  // Объёмы баков из файла — в KEPgeo (спек 2026-10-12): после ответа, импорт
+  // их не ждёт. Не дошло — долечит ночной обход.
+  if (payload.vehicles.length && canEditModule(session, "fleet")) {
+    syncTankLitersLater(orgId, { userId: session.userId, email: session.email ?? "" });
+  }
 
   revalidatePath("/", "layout");
   return summary;

@@ -20,6 +20,12 @@ export interface VehicleCan {
   fuelLiters?: number;
   /** Топливо в баке, % (AVL 89). */
   fuelPercent?: number;
+  /**
+   * Топливо в баке, л — расчётное: KEPgeo считает его по проценту и объёму
+   * бака из паспорта, когда литров шина не даёт. Отдельное поле, а не
+   * `fuelLiters`: измеренное сравнимо с заправочным чеком, расчётное — нет.
+   */
+  fuelLitersEstimated?: number;
   /** Пробег, км. */
   odometerKm?: number;
   odometerSource?: CanOdometerSource;
@@ -54,6 +60,7 @@ export interface VehicleCan {
 /** Числовые поля и их физические пределы — всё, что вне них, отбрасываем. */
 const RANGES = {
   fuelLiters: [0, 2000],
+  fuelLitersEstimated: [0, 2000],
   fuelPercent: [0, 100],
   // Потолок пробега — общий с формами и импортом (odometer-point.ts).
   odometerKm: [0, MAX_ODOMETER],

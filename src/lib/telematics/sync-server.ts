@@ -191,6 +191,14 @@ export async function runTelematicsSweep(opts: { deadline?: Deadline } = {}): Pr
     const result = await syncOrgTelematics(c.organization_id as string, { deadline: opts.deadline });
     if (result.ok) updated += result.updated;
     else if (result.message !== "disabled") errors += 1;
+    // Объёмы баков → KEPgeo (спек 2026-10-12): ночь долечивает то, что не
+    // долетело днём — KEPgeo лежал, трекер привязали позже. Сверка ничего не
+    // бросает и на счёт пробегов не влияет. Импорт — на месте: модуль сам
+    // читает `parseCreds` отсюда, статический импорт замкнул бы круг.
+    if (c.provider === "kepgeo" && !opts.deadline?.expired()) {
+      const { syncTankLiters } = await import("./kepgeo-tank-sync");
+      await syncTankLiters(c.organization_id as string);
+    }
   }
   return { orgs: (connections ?? []).length, updated, errors, skipped };
 }

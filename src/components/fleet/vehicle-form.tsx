@@ -24,6 +24,7 @@ import {
 } from "@/lib/fleet/vehicle-catalog";
 import type { Vehicle, VehicleFuelType } from "@/types/database";
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { TANK_MIN_LITERS, tankMax, tankRefusal } from "@/lib/telematics/tank-range";
 
 const OTHER = "__other__";
 const MAKES = listMakes();
@@ -67,6 +68,8 @@ export function VehicleForm({
   // руками можно поправить или вписать своё (L2H2, Facelift).
   const [trim, setTrim] = useState(vehicle?.trim ?? "");
   const [fuel, setFuel] = useState<VehicleFuelType>(vehicle?.fuel_type ?? "diesel");
+  // Класс нужен полю «Объём бака»: у фургона потолок 200 л, у грузовика — 2000.
+  const [vehicleClass, setVehicleClass] = useState<string>(vehicle?.vehicle_class ?? "N1");
 
   const models = manual ? [] : modelsForMake(make);
   const gens = manual ? [] : generationsFor(make, model);
@@ -125,15 +128,20 @@ export function VehicleForm({
       avg_fuel_consumption: formData.get("avg_fuel_consumption")
         ? Number(formData.get("avg_fuel_consumption"))
         : null,
+      // Объём бака: у электро поля нет, и ключ не шлём — выбор модели сам
+      // переключает топливо, скрытое поле не должно стирать объём. У остальных
+      // пустое поле — честное «стёрли».
+      ...(String(formData.get("fuel_type") || "diesel") === "electric"
+        ? {}
+        : { tank_liters: formData.get("tank_liters") ? Number(formData.get("tank_liters")) : null }),
       // Поля видны только своему топливу (см. разметку ниже), поэтому у чужого
       // типа они просто отсутствуют в formData — и корректно уходят в null.
       battery_kwh: formData.get("battery_kwh") ? Number(formData.get("battery_kwh")) : null,
       avg_kwh_consumption: formData.get("avg_kwh_consumption")
         ? Number(formData.get("avg_kwh_consumption"))
         : null,
-      adblue_tank_liters: formData.get("adblue_tank_liters")
-        ? Number(formData.get("adblue_tank_liters"))
-        : null,
+      // Бак AdBlue из формы убран (решение владельца 12.10): ключ не шлём вовсе,
+      // чтобы сохранение не обнуляло уже введённое — оно ещё нужно аудиту.
       avg_adblue_consumption: formData.get("avg_adblue_consumption")
         ? Number(formData.get("avg_adblue_consumption"))
         : null,
@@ -157,12 +165,23 @@ export function VehicleForm({
       return;
     }
 
+    // Границы объёма бака — против опечаток; сервер проверяет то же. Старое
+    // значение из импорта вне границ не трогаем, пока его не меняют.
+    if (input.tank_liters !== undefined && input.tank_liters !== (vehicle?.tank_liters ?? null)) {
+      const tankError = tankRefusal(input.tank_liters, input.vehicle_class);
+      if (tankError) {
+        setError(tError(tankError));
+        return;
+      }
+    }
+
     setError(null);
     setErrorHref(null);
     startTransition(async () => {
       const res = vehicle ? await updateVehicle(vehicle.id, input) : await createVehicle(input);
       if (res.ok) {
-        router.push(`/fleet/${res.id ?? vehicle?.id}`);
+        // Объём сохранён, но до KEPgeo не дошёл — карточка скажет об этом прямо.
+        router.push(`/fleet/${res.id ?? vehicle?.id}${res.tankPending ? "?tank=pending" : ""}`);
         return;
       }
       const msg = res.error ?? "";
@@ -311,7 +330,7 @@ export function VehicleForm({
         </div>
         <div>
           <Label htmlFor="vehicle_class">{t("vehicleClass")}</Label>
-          <Select id="vehicle_class" name="vehicle_class" defaultValue={vehicle?.vehicle_class ?? "N1"}>
+          <Select id="vehicle_class" name="vehicle_class" value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
             <option value="N1">N1 (≤ 3.5 t)</option>
             <option value="N2">N2 (3.5–12 t)</option>
             <option value="N3">N3 (&gt; 12 t)</option>
@@ -396,9 +415,28 @@ export function VehicleForm({
           </Label>
           <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
         </div>
+        {/* Объём бака: по нему KEPgeo считает литры у машин, которые отдают по шине
+            только проценты (Sprinter, Transit, Citan). Вводится один раз — здесь;
+            в KEPgeo приезжает сам. У электро «бак» — батарея, поля ниже. */}
+        {fuel !== "electric" && (
+          <div>
+            <Label htmlFor="tank_liters">{t("tankLiters")}</Label>
+            <Input
+              id="tank_liters"
+              name="tank_liters"
+              type="number"
+              inputMode="numeric"
+              step={1}
+              min={TANK_MIN_LITERS}
+              max={tankMax(vehicleClass)}
+              defaultValue={vehicle?.tank_liters ?? ""}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">{t("tankLitersHint")}</p>
+          </div>
+        )}
         {/* Ёмкость и норма по продукту (157): у электро свой бак — батарея, у
-            дизеля рядом с топливным есть ещё бак AdBlue. Петролю ни то, ни
-            другое не положено. */}
+            дизеля рядом с топливом идёт ещё норма AdBlue. Бак AdBlue из формы
+            убран 12.10: колонка и её значения живут дальше (импорт, аудит). */}
         {fuel === "electric" && (
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -412,15 +450,9 @@ export function VehicleForm({
           </div>
         )}
         {fuel === "diesel" && (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="adblue_tank_liters">{t("adblueTankLiters")}</Label>
-              <Input id="adblue_tank_liters" name="adblue_tank_liters" type="number" min={0} defaultValue={vehicle?.adblue_tank_liters ?? ""} />
-            </div>
-            <div>
-              <Label htmlFor="avg_adblue_consumption">{t("avgAdblueConsumption")}</Label>
-              <Input id="avg_adblue_consumption" name="avg_adblue_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_adblue_consumption ?? ""} />
-            </div>
+          <div>
+            <Label htmlFor="avg_adblue_consumption">{t("avgAdblueConsumption")}</Label>
+            <Input id="avg_adblue_consumption" name="avg_adblue_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_adblue_consumption ?? ""} />
           </div>
         )}
         <div>

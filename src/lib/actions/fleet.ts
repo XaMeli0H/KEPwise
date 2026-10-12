@@ -18,6 +18,8 @@ import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { syncTankLiters, tankSyncLanded } from "@/lib/telematics/kepgeo-tank-sync";
+import { tankRefusal } from "@/lib/telematics/tank-range";
 import type {
   VehicleStatus,
   VehicleType,
@@ -54,6 +56,12 @@ export type VehicleFormInput = {
   status: VehicleStatus;
   fuel_type: VehicleFuelType;
   avg_fuel_consumption?: number | null;
+  /**
+   * Объём топливного бака, л. `undefined` — «не трогать» (у электро форма ключ не
+   * шлёт: «бак» у него — батарея, и скрытое поле не должно стирать объём);
+   * `null` — стёрли. Уезжает в KEPgeo (`syncTankLiters`).
+   */
+  tank_liters?: number | null;
   /** Ёмкости и нормы по продуктам (157) — электро и AdBlue меряются не дизелем. */
   adblue_tank_liters?: number | null;
   battery_kwh?: number | null;
@@ -208,9 +216,30 @@ export async function releaseVehicleFromEmployee(
   return { ok: true };
 }
 
+/**
+ * После того как объём бака или топливо машины изменились: дослать объём в
+ * KEPgeo и пересчитать открытые периоды аудита топлива (A2 и A8 читают объём).
+ * Оба шага — «выстрелил и забыл»: машина уже сохранена, и их провал её не
+ * отменяет. Возвращает, дошёл ли объём до KEPgeo, — форма скажет, если нет.
+ */
+async function afterTankChange(
+  session: { userId: string; email?: string | null; organization: { id: string; timezone: string } | null },
+  vehicleId: string,
+): Promise<boolean> {
+  const org = session.organization!;
+  const outcome = await syncTankLiters(org.id, {
+    vehicleId,
+    actor: { userId: session.userId, email: session.email ?? "" },
+  });
+  await recomputeFindingsQuietly(org.id, org.timezone, "fleet: tank", {
+    halves: currentAndPreviousHalves(todayIn(org.timezone)),
+  });
+  return tankSyncLanded(outcome);
+}
+
 export async function createVehicle(
   input: VehicleFormInput,
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{ ok: boolean; id?: string; error?: string; tankPending?: boolean }> {
   let session;
   try {
     session = await requireFleetAccess();
@@ -229,6 +258,9 @@ export async function createVehicle(
     const refusal = odometerRefusal(input.current_odometer, null);
     if (refusal) return { ok: false, error: refusal };
   }
+  // Границы объёма бака — против опечаток («7» вместо «70»): отказ до вставки.
+  const tankError = tankRefusal(input.tank_liters, input.vehicle_class);
+  if (tankError) return { ok: false, error: tankError };
 
   let geoZone = input.geo_zone ?? null;
   if (input.postal_code && !geoZone) {
@@ -298,13 +330,15 @@ export async function createVehicle(
   }
   await trackAction(session, "createVehicle", "ok");
   revalidatePath("/fleet");
-  return { ok: true, id: data.id };
+  // У новой машины трекера обычно ещё нет — тогда слать некуда, и это не «не дошло».
+  const tankPending = input.tank_liters != null && !(await afterTankChange(session, data.id));
+  return { ok: true, id: data.id, tankPending };
 }
 
 export async function updateVehicle(
   id: string,
   input: VehicleFormInput,
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{ ok: boolean; id?: string; error?: string; tankPending?: boolean }> {
   let session;
   try {
     session = await requireFleetAccess();
@@ -351,11 +385,21 @@ export async function updateVehicle(
   // сохранённой — человек повторит отправку формы целиком.
   const { data: before } = await supabase
     .from("vehicles")
-    .select("current_odometer")
+    .select("current_odometer, tank_liters, fuel_type, vehicle_class")
     .eq("id", id)
     .eq("organization_id", session.organization!.id)
     .maybeSingle();
   if (!before) return { ok: false, error: "notFound" };
+  // Объём бака проверяем, только когда его меняют: старое значение из импорта
+  // вне границ не должно мешать сохранить другую правку этой машины.
+  const tankBefore = (before.tank_liters as number | null) ?? null;
+  const tankChanged = input.tank_liters !== undefined && input.tank_liters !== tankBefore;
+  if (tankChanged) {
+    const tankError = tankRefusal(input.tank_liters, input.vehicle_class ?? (before.vehicle_class as string | null));
+    if (tankError) return { ok: false, error: tankError };
+  }
+  // Смена топлива тоже меняет то, что знает KEPgeo: электромобилю объём не шлём.
+  const fuelChanged = input.fuel_type !== undefined && input.fuel_type !== before.fuel_type;
   if (needsOdometerPoint(input.current_odometer, (before?.current_odometer as number | undefined) ?? null)) {
     // Правка вниз — не новая точка (триггер счётчик не опустит), а аннулирование
     // ошибочной на карточке обхода; форма покажет туда ссылку.
@@ -389,7 +433,8 @@ export async function updateVehicle(
   if (!saved?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${id}`);
-  return { ok: true, id };
+  const tankPending = (tankChanged || fuelChanged) && !(await afterTankChange(session, id));
+  return { ok: true, id, tankPending };
 }
 
 export async function recordOdometer(

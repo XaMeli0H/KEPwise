@@ -50,4 +50,11 @@ describe("parseCan", () => {
     expect(parseCan({ securityFlags: "zz" })).toBeNull();
     expect(parseCan({ securityFlags: "0xAB" })).toEqual({ securityFlags: "0xab" });
   });
+
+  it("расчётные литры — отдельным полем, а не под видом измеренных", () => {
+    // KEPgeo считает их по проценту и объёму бака из паспорта (docs/v1-api.md).
+    expect(parseCan({ fuelPercent: 60, fuelLitersEstimated: 43 })).toEqual({ fuelPercent: 60, fuelLitersEstimated: 43 });
+    expect(parseCan({ fuelPercent: 60, fuelLitersEstimated: -1 })).toEqual({ fuelPercent: 60 });
+    expect(parseCan({ fuelPercent: 60, fuelLitersEstimated: "43" })).toEqual({ fuelPercent: 60 });
+  });
 });

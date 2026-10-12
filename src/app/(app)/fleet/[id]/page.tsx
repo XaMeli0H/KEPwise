@@ -72,7 +72,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string }>;
+  searchParams: Promise<{ tank?: string; held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -730,6 +730,14 @@ export default async function VehicleDetailPage({
           {sp.held === "1" && (
             <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
               {t(locale, "repairHandoverHeld")}
+            </p>
+          )}
+          {/* Машина сохранена, а объём бака до KEPgeo не дошёл (форма, ?tank=pending):
+              говорим прямо — иначе в карточке «71 l», а на карте литров нет, и
+              причину искать негде. Ночной обход дошлёт сам. */}
+          {sp.tank === "pending" && (
+            <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
+              {t(locale, "tankKepgeoPending")}
             </p>
           )}
 

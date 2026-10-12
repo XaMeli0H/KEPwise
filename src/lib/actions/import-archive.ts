@@ -8,6 +8,7 @@
 // откат унесёт вместе с собой.
 
 import { revalidatePath } from "next/cache";
+import { syncTankLitersLater } from "@/lib/telematics/kepgeo-tank-sync";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -780,6 +781,10 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     // стоит, и падение здесь только запутает человека.
     console.error("[import rollback] audit failed:", e);
   }
+
+  // Откат мог вернуть машинам прежний объём бака или пустоту — KEPgeo должен
+  // узнать об этом так же, как узнал об импорте (спек 2026-10-12).
+  syncTankLitersLater(session.organization.id, { userId: session.userId, email: session.email ?? "" });
 
   revalidatePath("/", "layout");
   return { restored, archived, errors, kept, inCount, statusKept };

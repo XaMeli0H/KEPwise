@@ -30,7 +30,7 @@ import { blockVehicle, refreshVehicle, unblockVehicle } from "@/lib/actions/kepg
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { KepgeoBlockResult } from "@/lib/telematics/kepgeo";
-import { canFuelText, canRows, cardOdometer, isRepeatTooSoon, refusalKey, refusalTone, relayState, routeLinks, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
+import { canFuelText, canRows, cardOdometer, fuelNeedsTank, isRepeatTooSoon, refusalKey, refusalTone, relayState, routeLinks, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
 import { lastCommandAt } from "@/lib/telematics/command-memory";
@@ -306,6 +306,23 @@ export function VehicleSheet({
           <Row label={t("kgRowCharge")} value={`${tm.chargePercent != null ? `${nf.format(tm.chargePercent)} %` : dash}${tm.charging ? ` · ${t("kgCharging")}` : ""}`} />
         ) : (
           <Row label={t("kgRowFuel")} value={canFuel ?? (tm.fuelPercent != null ? `${nf.format(tm.fuelPercent)} %` : dash)} />
+        )}
+        {/* Процент есть, а литров нет: KEPgeo не знает объём бака и литры не
+            считает. Говорим причину, а не оставляем человека гадать, почему у
+            MAN литры есть, а у Sprinter нет; кто может открыть машину — сразу
+            в правку карточки, где объём и вписывают. */}
+        {fuelNeedsTank(tm.can) && (
+          <p className="col-span-2 text-xs text-muted-foreground">
+            {t("kgFuelNoTank")}
+            {showVehicle && (
+              <>
+                {" "}
+                <Link href={`/fleet/${p.vehicleId}?edit=1`} prefetch={false} className="underline underline-offset-2">
+                  {t("kgFuelNoTankFix")}
+                </Link>
+              </>
+            )}
+          </p>
         )}
         <Row label={t("kgRowPower")} value={tm.powerV != null ? `${nf.format(tm.powerV)} V` : dash} />
         <Row label={t("kgRowIgnition")} value={p.ignition === null ? dash : t(p.ignition ? "kgIgnitionOn" : "kgIgnitionOff")} />

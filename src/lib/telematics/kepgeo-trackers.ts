@@ -73,6 +73,14 @@ export interface FirmTracker {
   trackerModel: string | null;
   brand: string | null;
   vehicleModel: string | null;
+  /**
+   * Объём бака, который знает KEPgeo (из паспорта; выведенный из показаний
+   * сюда не идёт), и чьё это число: `link` — приехало из карточки машины
+   * KEPwise, `manual` — вписано в паспорте KEPgeo руками. Видно в строке
+   * трекера: расхождение с карточкой машины находят глазами, а не в логе.
+   */
+  tankLiters: number | null;
+  tankFrom: "link" | "manual" | null;
 }
 
 /** Устройство комнаты, которое в `/v1` не существует (без госномера и т.п.). */
@@ -96,6 +104,10 @@ export function parseFirmTracker(raw: unknown): FirmTracker | null {
   const r = raw as Record<string, unknown>;
   const id = str(r.id);
   if (!id) return null;
+  const tank =
+    typeof r.tankLiters === "number" && Number.isFinite(r.tankLiters) && r.tankLitersDerived !== true
+      ? r.tankLiters
+      : null;
   return {
     id,
     plate: str(r.plate),
@@ -104,6 +116,8 @@ export function parseFirmTracker(raw: unknown): FirmTracker | null {
     trackerModel: strOrNull(r.trackerModel),
     brand: strOrNull(r.brand),
     vehicleModel: strOrNull(r.vehicleModel),
+    tankLiters: tank,
+    tankFrom: tank === null ? null : r.tankLitersFrom === "link" ? "link" : "manual",
   };
 }
 

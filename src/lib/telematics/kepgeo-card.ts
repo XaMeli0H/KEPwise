@@ -161,12 +161,28 @@ function liters(nf: Intl.NumberFormat, v: number): string {
   return nf.format(Math.round(v));
 }
 
-/** Топливо: «30 l · 40 %», только литры или только проценты. */
+/**
+ * Топливо: «30 l · 40 %», только литры или только проценты. Литров с шины нет,
+ * а KEPgeo прислал расчётные (процент × объём бака) — они идут со знаком «≈»:
+ * сверять такое число с заправочным чеком до литра нельзя.
+ */
 export function canFuelText(can: VehicleCan, nf: Intl.NumberFormat, litersUnit: (v: string) => string): string | null {
-  const l = can.fuelLiters != null ? litersUnit(liters(nf, can.fuelLiters)) : null;
+  const measured = can.fuelLiters != null ? litersUnit(liters(nf, can.fuelLiters)) : null;
+  const estimated = can.fuelLitersEstimated != null ? `≈ ${litersUnit(liters(nf, can.fuelLitersEstimated))}` : null;
+  const l = measured ?? estimated;
   const p = can.fuelPercent != null ? `${nf.format(Math.round(can.fuelPercent))} %` : null;
   if (l && p) return `${l} · ${p}`;
   return l ?? p;
+}
+
+/**
+ * Не хватает ли объёма бака, чтобы показать литры: процент с шины есть, а
+ * литров нет ни измеренных, ни расчётных. Расчётные KEPgeo присылает сам, как
+ * только знает объём, — значит, раз их нет, объём ему неизвестен.
+ */
+export function fuelNeedsTank(can: VehicleCan | null | undefined): boolean {
+  if (!can) return false;
+  return can.fuelPercent != null && can.fuelLiters == null && can.fuelLitersEstimated == null;
 }
 
 /** Двери: 0 — «всё закрыто», иначе код маски как есть (раскладка бит — от машины). */

@@ -408,6 +408,15 @@ function TrackerCard({
         <span className="font-mono">{v.imei}</span>
         {v.trackerModel && <span>{v.trackerModel}</span>}
         <span>{v.id}</span>
+        {/* Объём бака, который знает KEPgeo: по нему он считает литры. Приезжает
+            из карточки машины; вписанный в KEPgeo руками помечен — его заменит
+            значение из карточки, как только оно там появится. */}
+        {v.tankLiters != null && (
+          <span>
+            {tf("kgTrkTankV", { v: v.tankLiters })}
+            {v.tankFrom === "manual" ? ` · ${t("kgTrkTankManual")}` : ""}
+          </span>
+        )}
       </p>
       {relayUp && <p className="text-xs text-warning">{t("kgTrkRelayUpNote")}</p>}
 

@@ -43,6 +43,7 @@ import {
 } from "@/lib/telematics/kepgeo-trackers";
 import { plateKey } from "@/lib/telematics/map";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
+import { syncTankLiters } from "@/lib/telematics/kepgeo-tank-sync";
 import { syncOrgPositions } from "@/lib/telematics/positions-sync";
 import { parseCreds, trimMessage } from "@/lib/telematics/sync-server";
 import type { TelematicsConfig } from "@/lib/telematics/types";
@@ -248,6 +249,10 @@ async function afterWrite(ctx: TrackerContext): Promise<FirmTrackerList | null> 
   } catch (e) {
     console.error("[kepgeo trackers] sync after write", e);
   }
+  // Трекер встал на машину или сменил номер — объём бака из её карточки едет
+  // в KEPgeo сразу (спек 2026-10-12); сшивка после синка точек уже свежая.
+  // Сверка сама ничего не бросает: её провал запись трекера не отменяет.
+  await syncTankLiters(ctx.connOrgId, { actor: { userId: ctx.session.userId, email: ctx.session.email ?? "" } });
   revalidatePath("/settings/telematics");
   revalidatePath("/kepgeo");
   return listAfterWrite(() => buildList(ctx));
