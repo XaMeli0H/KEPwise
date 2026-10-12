@@ -16,11 +16,15 @@ import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { ModelFilter } from "@/components/workshop/model-filter";
+import { ScrollIntoView } from "@/components/workshop/scroll-into-view";
+
+/** Якорь списка «ниже минимума»: к нему прокручивает `?low=1`. */
+const LOW_ID = "ws-stock-low";
 
 export default async function WorkshopStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ model?: string; archived?: string; add?: string }>;
+  searchParams: Promise<{ model?: string; archived?: string; add?: string; low?: string }>;
 }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
@@ -39,6 +43,9 @@ export default async function WorkshopStockPage({
   const readOnly = !canWrite(session);
 
   const showArchived = sp.archived === "1";
+  // `?low=1` — вход с плитки «Закупить» обзора мастерской: список «ниже минимума» раскрыт,
+  // страница прокручена к нему. Больше параметр ничего не меняет.
+  const openLow = sp.low === "1";
 
   const { items, archivedItems, models, suppliers } = overview;
   // Список для фильтра — модели самих позиций склада (а не видимого парка): позицию под модель
@@ -109,7 +116,8 @@ export default async function WorkshopStockPage({
       </div>
 
       {lowCount > 0 && !showArchived && (
-        <details className="group overflow-hidden rounded-2xl bg-danger/5 shadow-sm">
+        <details id={LOW_ID} open={openLow} className="group scroll-mt-20 overflow-hidden rounded-2xl bg-danger/5 shadow-sm">
+          {openLow && <ScrollIntoView targetId={LOW_ID} />}
           <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-danger [&::-webkit-details-marker]:hidden">
             {t(locale, "wsBuyTitle")} · {lowCount}
             <span className="ml-auto text-xs transition group-open:rotate-90">›</span>

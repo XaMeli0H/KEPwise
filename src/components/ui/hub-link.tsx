@@ -7,11 +7,14 @@ export function HubLink({
   icon,
   title,
   desc,
+  descClassName,
 }: {
   href: string;
   icon: AppIconName;
   title: string;
   desc?: string;
+  /** Доп. классы описания: в узкой строке разделов («Мастерская» на ПК) оно в одну строку. */
+  descClassName?: string;
 }) {
   return (
     <Link
@@ -23,7 +26,7 @@ export function HubLink({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">{title}</span>
-        {desc && <span className="mt-0.5 block text-xs text-muted-foreground">{desc}</span>}
+        {desc && <span className={`mt-0.5 block text-xs text-muted-foreground ${descClassName ?? ""}`}>{desc}</span>}
       </span>
       <AppIcon name="chevron" className="size-4 -rotate-90 text-muted-foreground" />
     </Link>

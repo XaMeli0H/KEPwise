@@ -379,6 +379,33 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
       created.push("recorded work");
     }
 
+    // 5a. «Сломана», а ремонт не заведён («Обзор» мастерской, блок «Сломаны, ремонт не
+    //     заведён»): статус поставили в «Автопарке» вручную. Своя машина, а не одна из парка:
+    //     остальные разобраны под ремонты, заправки и передачи, и чужой статус увёл бы их
+    //     состояния. Без водителя, тура и заправок. Повторный запуск её не дублирует.
+    const BROKEN_PLATE = "B-DEF 0042";
+    const { data: brokenHave, error: brokenReadError } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("organization_id", headId)
+      .eq("plate_number", BROKEN_PLATE)
+      .limit(1);
+    if (brokenReadError) throw new Error(`workshop seed: broken van read failed: ${brokenReadError.message}`);
+    if (!brokenHave?.length) {
+      const { error: brokenError } = await supabase.from("vehicles").insert({
+        organization_id: headId,
+        plate_number: BROKEN_PLATE,
+        make: "Ford",
+        model: "Transit",
+        year: 2018,
+        fuel_type: "diesel",
+        vehicle_type: "van",
+        status: "out_of_service",
+      });
+      if (brokenError) throw new Error(`workshop seed: broken van insert failed: ${brokenError.message}`);
+      created.push("broken van without a repair");
+    }
+
     // Пробег «задним числом»: ниже нынешнего и не ниже нуля — точка в журнал не идёт.
     const odometerBack = async (vehicleId: string, km: number) => Math.max(0, (await odometerOf(vehicleId)) - km);
 
@@ -1816,7 +1843,7 @@ async function main() {
       title_key: key(r.title),
     }));
     // Разнородных строк нет — ключи у всех одинаковые, можно пачкой.
-    const { data: planItems } = await supabase.from("service_plan_items").insert(planRows).select("id, model_key, title_key, year_from, year_to");
+    const { data: planItems } = await supabase.from("service_plan_items").insert(planRows).select("id, model_key, title_key, year_from, year_to, interval_km");
 
     const { data: planVehicles } = await supabase
       .from("vehicles")
@@ -1834,7 +1861,23 @@ async function main() {
         if (item.year_to != null && v.year > item.year_to) return false;
         return true;
       });
+      // «Обзор» мастерской (спек 2026-10-12): кроме просроченных (Ölwechsel — по дате) нужен
+      // пункт «скоро» — жёлтый, не красный. Luftfilter у первого Crafter с достаточным
+      // пробегом: до срока 1900 км (жёлтое — до 2000, красное — с 500; запас на пробег, который
+      // добавят блоки ниже), срока по времени нет.
+      const soonVan =
+        item.title_key === "luftfilter" ? mine.find((v) => (v.current_odometer ?? 0) >= item.interval_km) : undefined;
       mine.forEach((v, i) => {
+        if (v === soonVan) {
+          points.push({
+            company_id: orgId,
+            vehicle_id: v.id,
+            item_id: item.id,
+            last_done_odometer: (v.current_odometer ?? 0) - item.interval_km + 1900,
+            last_done_on: new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10),
+          });
+          return;
+        }
         // Каждая четвёртая машина остаётся «не заданной», каждая седьмая —
         // «не применяется»: оба состояния должны быть видны на экране.
         if (i % 4 === 3) return;

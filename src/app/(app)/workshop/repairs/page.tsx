@@ -21,6 +21,7 @@ import {
   type RepairFilters,
 } from "@/lib/maintenance/query";
 import { workshopPageRights } from "@/lib/workshop/require-server";
+import { manyLocations, vehicleSubLabel } from "@/lib/workshop/overview";
 import { capDone, repairsHref, repairsListView } from "@/lib/workshop/repairs-list";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
@@ -357,14 +358,12 @@ async function PlanTab({
   // строки — госномер: номер парка уникален в депо, а не в фирме, и один список на фирму
   // показал бы две «четвёрки». Номер парка и депо идут рядом (255), чтобы машину узнали
   // так же, как её зовут в «Автопарке».
-  const manyLocations = new Set(fleet.map((v) => v.organizationId)).size > 1;
+  const many = manyLocations(fleet);
   const vehicles: PlanVehicle[] = repairPickerVehicles(fleet)
     .map((v) => ({
       id: v.vehicleId,
       fleet_number: v.plateNumber,
-      sub_label: [v.fleetNumber ? `№ ${v.fleetNumber}` : "", manyLocations ? v.locationLabel : ""]
-        .filter(Boolean)
-        .join(" · "),
+      sub_label: vehicleSubLabel(v, many),
       make: v.make,
       model: v.model,
       year: v.year,

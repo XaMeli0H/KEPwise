@@ -5,6 +5,7 @@ import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
 import type { RepairListItem } from "@/lib/maintenance/query";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
+import { STALE_OPEN_DAYS, openDays } from "@/lib/workshop/repairs-list";
 
 const STAGE_ORDER: RepairStage[] = ["new", "in_progress", "done", "cancelled"];
 
@@ -15,16 +16,8 @@ function stageClass(s: RepairStage): string {
   return "text-muted-foreground";
 }
 
-/** С какого дня открытый ремонт считается «давно висит». */
-export const STALE_OPEN_DAYS = 14;
-
-/** Сколько полных дней ремонт открыт: от дня записи до «сегодня» фирмы (обе даты — календарные). */
-export function openDays(recordedAt: string, today: string): number {
-  const from = Date.parse(`${recordedAt.slice(0, 10)}T00:00:00Z`);
-  const to = Date.parse(`${today}T00:00:00Z`);
-  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
-  return Math.max(0, Math.round((to - from) / 86_400_000));
-}
+// Правило «давно висит» — в чистой логике списка: его же читает «Обзор» мастерской.
+export { STALE_OPEN_DAYS, openDays };
 
 /** «Октябрь 2026» по ключу `YYYY-MM` — без «г.» и с заглавной, как заголовок раздела. */
 export function monthTitle(ym: string, locale: Locale): string {

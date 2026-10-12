@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T23:28:21.167Z",
+  "generatedAt": "2026-10-12T00:54:02.433Z",
   "routes": [
     {
       "route": "/cards",
@@ -1168,6 +1168,15 @@
       "redirects": true
     },
     {
+      "route": "/workshop/overview",
+      "file": "src/app/(app)/workshop/overview/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/workshop/purchases",
       "file": "src/app/(app)/workshop/purchases/page.tsx",
       "params": [
@@ -1218,7 +1227,8 @@
       "route": "/workshop/stock",
       "file": "src/app/(app)/workshop/stock/page.tsx",
       "params": [
-        "archived"
+        "archived",
+        "low"
       ],
       "modules": [
         "maintenance"
@@ -9630,6 +9640,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/workshop/overview-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/workshop/overview.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/plan-query.ts",
       "tested": false
     },
@@ -10029,6 +10047,7 @@
       "src/lib/vehicle-tasks/query.ts",
       "src/lib/vehicle-tasks/visible.ts",
       "src/lib/workshop/labels.ts",
+      "src/lib/workshop/overview-server.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"

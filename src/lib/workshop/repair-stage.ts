@@ -9,6 +9,13 @@ export type RepairStage = "new" | "in_progress" | "done" | "cancelled";
 /** repair — настоящий ремонт; recorded — «записать выполненную работу» (сразу завершён). */
 export type RepairKind = "repair" | "recorded";
 
+/** Открытые этапы: ремонт ещё не завершён и не отменён. Один список для запросов и «Обзора». */
+export const OPEN_STAGES = ["new", "in_progress"] as const satisfies readonly RepairStage[];
+
+export function isOpenStage(stage: RepairStage): boolean {
+  return (OPEN_STAGES as readonly RepairStage[]).includes(stage);
+}
+
 export function nextStage(stage: RepairStage): RepairStage | null {
   if (stage === "new") return "in_progress";
   if (stage === "in_progress") return "done";

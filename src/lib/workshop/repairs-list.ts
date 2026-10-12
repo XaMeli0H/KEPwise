@@ -1,6 +1,17 @@
 // src/lib/workshop/repairs-list.ts — чистые правила списка ремонтов (/workshop/repairs).
 import type { RepairStage } from "./repair-stage";
 
+/** С какого дня открытый ремонт считается «давно висит». */
+export const STALE_OPEN_DAYS = 14;
+
+/** Сколько полных дней ремонт открыт: от дня записи до «сегодня» фирмы (обе даты — календарные). */
+export function openDays(recordedAt: string, today: string): number {
+  const from = Date.parse(`${recordedAt.slice(0, 10)}T00:00:00Z`);
+  const to = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.max(0, Math.round((to - from) / 86_400_000));
+}
+
 /** Завершённых ремонтов в списке по умолчанию: таблица растёт без предела. */
 export const DONE_LIMIT = 50;
 

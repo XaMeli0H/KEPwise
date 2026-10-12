@@ -12,6 +12,11 @@ export type DashTile = {
   tone?: string;
   /** Мелкая плитка (второй ряд). */
   small?: boolean;
+  /**
+   * Плитка-переход, а не фильтр этой же страницы («Обзор» мастерской ведёт в разделы):
+   * без `replace` — «назад» возвращает на обзор — и без `aria-pressed`.
+   */
+  nav?: boolean;
   /** Значок перед подписью (⚡ у «Электро»); aria-hidden — имя плитки то же, что на телефоне. */
   icon?: ReactNode;
 };
@@ -22,10 +27,10 @@ export function DashTiles({ tiles }: { tiles: DashTile[] }) {
       {tiles.map((t) => (
         <Link
           key={t.href + t.label}
-          replace
+          replace={!t.nav}
           prefetch={false}
           href={t.href}
-          aria-pressed={t.pressed}
+          aria-pressed={t.nav ? undefined : t.pressed}
           className={`rounded-2xl p-3 shadow-sm ${t.pressed ? "bg-accent/10 ring-1 ring-accent" : "bg-card"}`}
         >
           <p className={`font-semibold tabular-nums ${t.small ? "text-xl" : "text-3xl"} ${t.tone ?? ""}`}>{t.n}</p>

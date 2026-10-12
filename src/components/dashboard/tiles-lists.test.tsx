@@ -27,6 +27,15 @@ describe("DashTiles", () => {
   });
 });
 
+describe("DashTiles: плитка-переход", () => {
+  it("nav — без aria-pressed: это ссылка в раздел, а не фильтр страницы", () => {
+    render(<DashTiles tiles={[{ label: "Закупить", n: 3, href: "/workshop/stock?low=1", pressed: false, nav: true }]} />);
+    const a = screen.getByRole("link", { name: /3/ });
+    expect(a).toHaveAttribute("href", "/workshop/stock?low=1");
+    expect(a).not.toHaveAttribute("aria-pressed");
+  });
+});
+
 describe("ListCard", () => {
   const lines = Array.from({ length: 8 }, (_, i) => ({ text: `Строка ${i + 1}`, href: i === 0 ? "/x" : undefined }));
   it("лимит 6, «Ещё 2» раскрывает", () => {

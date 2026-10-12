@@ -188,7 +188,7 @@ const PASSES = [
     renders: ["/reports", "/reports/vehicle"],
     // «/fuel/audit», а не «/fuel»: сам /fuel перенаправляет на «Аудит» КАЖДОГО, и проверка
     // на нём проходила бы и при открытом без права экране.
-    redirects: ["/fleet", "/fuel/audit", "/maintenance", "/workshop/repairs", "/complaints", "/scheduling"],
+    redirects: ["/fleet", "/fuel/audit", "/maintenance", "/workshop/repairs", "/workshop/overview", "/complaints", "/scheduling"],
     before: (org) => {
       saved.petruReports = psql(`select module_access from organization_members where organization_id = '${org}' and user_id = ${PETRU}`);
       psql(`update organization_members set module_access = '{"reports":"view"}' where organization_id = '${org}' and user_id = ${PETRU}`);

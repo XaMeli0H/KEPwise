@@ -16,7 +16,7 @@ import type {
   RepairStageEvent,
   VehicleStatus,
 } from "@/types/database";
-import type { RepairStage } from "@/lib/workshop/repair-stage";
+import { OPEN_STAGES, type RepairStage } from "@/lib/workshop/repair-stage";
 import { repairStatsByYear, repairsOfYear, unknownPriceCount, type VehicleRepairStats } from "@/lib/workshop/repair-stats";
 import { cents, partLineCost, repairTotal } from "./calc";
 
@@ -206,6 +206,29 @@ export async function getCompanyRepairs(
       authorName: authors.get(r.recorded_by) ?? "",
     };
   });
+}
+
+/** Открытый ремонт для «Обзора» мастерской: без денег, запчастей и авторов. */
+export type OpenRepairRow = Pick<Repair, "id" | "vehicle_id" | "status" | "description" | "recorded_at">;
+
+/**
+ * Открытые ремонты фирмы («Новый» и «В работе») — узкое чтение для «Обзора»: завершённые
+ * (растущая часть таблицы) и запчасти не нужны, в отличие от `getCompanyRepairs`.
+ * Давно открытые сверху.
+ */
+export async function getCompanyOpenRepairs(companyId: string): Promise<OpenRepairRow[]> {
+  const supabase = await createClient();
+  const { data } = must("open", await readAll((from, to) =>
+    supabase
+      .from("repairs")
+      .select("id, vehicle_id, status, description, recorded_at")
+      .eq("company_id", companyId)
+      .in("status", [...OPEN_STAGES])
+      .order("recorded_at")
+      .order("id")
+      .range(from, to),
+  ));
+  return (data ?? []) as OpenRepairRow[];
 }
 
 /**
