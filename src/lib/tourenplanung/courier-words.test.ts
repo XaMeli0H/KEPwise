@@ -29,7 +29,7 @@ describe("courierStateWords", () => {
   });
 
   it("помогает на туре, своё депо, другое место, Frei", () => {
-    expect(words({ kind: "tour_help", tour_id: "t12", tour_number: "12", no_driver: false })).toBe("тур 12, помогает");
+    expect(words({ kind: "tour_help", tour_id: "t12", tour_number: "12", no_driver: false })).toBe("тур 12, поддержка");
     expect(words({ kind: "own_depot" })).toBe(ru.cdOwnDepot);
     expect(words({ kind: "other_place", label: "Depot Köln", custom: false })).toBe("Depot Köln");
     expect(words({ kind: "frei" })).toBe(ru.cdFrei);

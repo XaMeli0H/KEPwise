@@ -193,6 +193,27 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Tankkarten",
     why: "Ревизия 08.10: в разделе «Топливо» карта — это Tankkarte. Голое «Karte» читается как любая карта (банковская, карта местности).",
   },
+  // Решения владельца 12.10 (записка от руки): три вида дня курьера в турплане.
+  {
+    key: "cdKindHelp",
+    de: "Unterstützung",
+    why: "Решение владельца 12.10: помощь на туре — «Unterstützung», а не «Hilft auf Tour». Остальные языки переводят с немецкого по смыслу.",
+  },
+  {
+    key: "cdOwnDepot",
+    de: "Heimdepot",
+    why: "Решение владельца 12.10: своё депо — «Heimdepot» (код в листе HD), а не «Eigenes Depot».",
+  },
+  {
+    key: "cdOtherPlace",
+    de: "Fremddepot",
+    why: "Решение владельца 12.10: чужое депо — «Fremddepot», без «/ Ort».",
+  },
+  {
+    key: "setRules",
+    de: "Vorgaben",
+    why: "Решение владельца 12.10: раздел настроек с интервалом осмотров, счётом дней отпуска и онбордингом — не «Arbeitsregeln» (это не правила работы).",
+  },
   {
     key: "fcHoTitle",
     de: "Verlauf",

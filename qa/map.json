@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T19:23:32.661Z",
+  "generatedAt": "2026-10-12T19:56:24.600Z",
   "routes": [
     {
       "route": "/cards",
@@ -8089,6 +8089,10 @@
     },
     {
       "file": "src/lib/i18n/action-errors.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/date-text.ts",
       "tested": true
     },
     {

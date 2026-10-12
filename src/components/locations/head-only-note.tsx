@@ -23,6 +23,8 @@ const ONE_LOCATION_SECTIONS = [
   "/kepgeo",
   "/import",
   "/fleet/usage",
+  // Реестр карт и передачи читают одну локацию (заправки и аудит рядом — на фирму).
+  "/cards",
 ];
 
 export function isOneLocationSection(pathname: string): boolean {

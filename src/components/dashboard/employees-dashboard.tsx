@@ -14,7 +14,7 @@ import { loadAbsenceDaily, loadUpcomingEvents, type AbsenceDaily, type UpcomingR
 import { upcomingLineHref, upcomingLineText } from "@/lib/dashboard/upcoming";
 import type { AbsenceDay } from "@/lib/dashboard/absences";
 import { depotLabel } from "@/lib/auth/active-org";
-import { isAllScope } from "@/lib/auth/scope";
+import { isAllScope, companyViewLabel } from "@/lib/auth/scope";
 import { dataSinceNote } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
@@ -91,7 +91,7 @@ export async function EmployeesDashboard({
       <div className={`dash-rise flex items-baseline justify-between ${always ? "flex-wrap gap-x-3 gap-y-1" : "gap-3"}`} style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashEmpTitle")}</h2>
         <p className="text-sm text-muted-foreground">
-          {dateText} · {all ? t(locale, "allLocTitle") : session.organization?.name}
+          {dateText} · {all ? companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle")) : session.organization?.name}
         </p>
       </div>
 

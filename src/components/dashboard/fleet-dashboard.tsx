@@ -16,7 +16,7 @@ import { loadFreeVehiclesDaily } from "@/lib/dashboard/free-vehicles-server";
 import type { FreeVehicleDay } from "@/lib/dashboard/free-vehicles";
 import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { depotLabel } from "@/lib/auth/active-org";
-import { isAllScope, locationsOpenHref } from "@/lib/auth/scope";
+import { isAllScope, locationsOpenHref, companyViewLabel } from "@/lib/auth/scope";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { intlLocale } from "@/lib/i18n/datetime";
@@ -128,7 +128,7 @@ export async function FleetDashboard({
       <div className={`dash-rise flex items-baseline justify-between ${always ? "flex-wrap gap-x-3 gap-y-1" : "gap-3"}`} style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashFleetTitle")}</h2>
         <p className="text-sm text-muted-foreground">
-          {dateText} · {all ? t(locale, "allLocTitle") : organization.name}
+          {dateText} · {all ? companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle")) : organization.name}
         </p>
       </div>
 

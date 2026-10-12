@@ -17,6 +17,11 @@ export type ReportEntry = {
    * серая «Выбери локацию» — отчёт по одной локации.
    */
   allScope?: true;
+  /**
+   * Файл и так на всю фирму при любой активной локации (мастерская общая, 246): в виде
+   * «вся фирма» из головной пометка «только <головная>» была бы неправдой.
+   */
+  companyWide?: true;
 };
 
 export const REPORTS: ReportEntry[] = [
@@ -39,7 +44,7 @@ export const REPORTS: ReportEntry[] = [
   // «Отчёты» (canExportReports) или «Мастерская» в АКТИВНОЙ организации. Ограничение: человек
   // с «Мастерской» только в другом депо пройдёт маршрут, но строки не увидит — company-wide
   // право проверяет асинхронная функция базы, а реестр синхронный и живёт на данных сессии.
-  { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
+  { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx", companyWide: true },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx", allScope: true },
   // «Численность персонала» (спек 03.10, A; с 12.10 — отчёт на экране по годам, выбор
@@ -107,7 +112,7 @@ export function rowAvailability(session: SessionContext, row: ReportEntry): Repo
   // «Hauptstandort» = вся фирма (12.10), а этот отчёт считает одну локацию: он открыт и
   // считает головную — и строка говорит это прямо, иначе файл по одной локации приняли бы
   // за итог фирмы.
-  if (isAllScope(session) && !row.allScope) return "head_only";
+  if (isAllScope(session) && !row.allScope && !row.companyWide) return "head_only";
   return "open";
 }
 
