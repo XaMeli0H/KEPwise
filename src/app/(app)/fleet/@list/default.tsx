@@ -21,7 +21,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { isAllScope, pickHref, isPickScope } from "@/lib/auth/scope";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
@@ -94,7 +94,7 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
               <SectionMenu
                 items={[
                   // В общем режиме ведомость работает по одному депо — «Выбери локацию».
-                  { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
+                  { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
                   // `listLoc`: выбран чип локации колонки — файл только по ней (U5).
                   { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download", listLoc: all },
                 ]}

@@ -15,7 +15,7 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { backToAllShown, companyViewLabel, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
+import { backToAllShown, companyViewLabel, isAllScope, listStayOn, pickHref, isPickScope } from "@/lib/auth/scope";
 import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import { listPdfHref } from "@/lib/export/list-href";
@@ -135,7 +135,7 @@ export default async function FleetPage({
         {/* В общем режиме ведомость работает по одному депо — «Выбери локацию». */}
         <SectionMenu
           items={[
-            { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
+            { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
             // Выбран чип локации — файл только по ней (/qa 08.10, U5).
             { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}

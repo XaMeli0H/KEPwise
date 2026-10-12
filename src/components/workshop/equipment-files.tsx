@@ -42,8 +42,6 @@ export function EquipmentFiles({
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (files.length === 0 && !canEdit) return null;
-
   const open = async (file: EquipmentFileRow) => {
     if (opening) return;
     const startedAt = gestureStart();
@@ -83,6 +81,9 @@ export function EquipmentFiles({
         router.refresh();
       } catch (e) {
         if (path) void discardEquipmentUpload({ equipmentId, path }).catch(() => undefined);
+        // Ответ мог потеряться, а строка — записаться: показываем, что лежит на самом деле,
+        // иначе повтор приложил бы тот же документ второй раз (а убрать файл нечем).
+        router.refresh();
         const key = uploadErrorKey(e);
         setError(key ? t(key) : tError(errorCode(e)));
       }

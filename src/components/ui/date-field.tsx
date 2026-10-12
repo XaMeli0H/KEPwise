@@ -62,22 +62,40 @@ export function DateField({
     : iso && min && iso < min ? tf("errDateTooEarly", { date: isoToDateText(min) })
     : iso && max && iso > max ? tf("errDateTooLate", { date: isoToDateText(max) })
     : "";
-  // Недописанная дата не уходит молча пустой: форма не отправится и скажет почему.
+  // Недописанная дата (пока человек в поле) и дата вне границ: форма не отправится и скажет почему.
   useEffect(() => { textRef.current?.setCustomValidity(problem); }, [problem]);
+  // Дата вне границ — целая, она уже ушла наружу: красная рамка и причина в подсказке (и там,
+  // где форма без браузерной проверки).
+  const rangeProblem = iso === null ? "" : problem;
 
   const onNative = (e: ChangeEvent<HTMLInputElement>) => {
     if (!fromText.current) setText(isoToDateText(e.target.value));
     onChange?.(e);
   };
 
-  const onText = (raw: string) => {
-    const next = maskDateText(raw);
-    setText(next);
+  const emit = (out: string) => {
     const el = native.current;
-    const out = dateTextToIso(next) ?? "";
     if (!el || el.value === out) return;
     fromText.current = true;
     try { setNativeValue(el, out); } finally { fromText.current = false; }
+  };
+
+  // Наружу уходит только целая дата или явная очистка. Недописанный текст значение НЕ
+  // трогает: правка даты проходит через «05.10.202», и «пусто» посреди набора стирало бы
+  // сохранённую дату там, где форма пишет в базу прямо в onChange (статус штрафа, ДТП).
+  const onText = (raw: string) => {
+    const next = maskDateText(raw);
+    setText(next);
+    const out = dateTextToIso(next);
+    if (out !== null) emit(out);
+  };
+
+  // Ушёл из поля с недописанной датой — возвращаем прежнюю: на экране не остаётся текста,
+  // которого нет в значении («20.10.26» выглядело бы сохранённой датой). Дописывать год за
+  // человека здесь нельзя: форма, сохраняющая по уходу из поля, читает значение, каким оно
+  // было ДО ухода, и сохранила бы старое под новым текстом.
+  const onLeave = () => {
+    if (dateTextToIso(text) === null) setText(isoToDateText(native.current?.value ?? ""));
   };
 
   const openPicker = () => {
@@ -88,8 +106,8 @@ export function DateField({
 
   return (
     <span
-      className={`relative inline-block align-middle focus-within:ring-2 ${disabled ? "opacity-60" : ""} ${className}`}
-      title={title}
+      className={`relative inline-block align-middle focus-within:ring-2 ${disabled ? "opacity-60" : ""} ${className} ${rangeProblem ? "border-danger ring-danger/40" : ""}`}
+      title={rangeProblem || title}
     >
       <input
         {...aria}
@@ -106,7 +124,10 @@ export function DateField({
         autoFocus={autoFocus}
         aria-invalid={problem ? true : undefined}
         onChange={(e) => onText(e.target.value)}
-        onBlur={onBlur}
+        onBlur={(e) => {
+          onLeave();
+          onBlur?.(e);
+        }}
         className="block min-h-[inherit] w-full bg-transparent pr-7 tabular-nums outline-none placeholder:text-muted-foreground/70"
       />
       <input

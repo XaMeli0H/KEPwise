@@ -38,14 +38,39 @@ describe("DateField", () => {
     expect(onChange).toHaveBeenLastCalledWith("2026-10-05");
   });
 
-  it("недописанная дата не уходит молча: значение пустое, поле помечено ошибкой", () => {
-    const { container } = wrap(<DateField name="d" defaultValue="2026-10-05" />);
+  it("недописанная дата наружу не уходит: значение остаётся прежним, отправку формы держит причина", () => {
+    const onChange = vi.fn();
+    const { container } = wrap(<DateField name="d" defaultValue="2026-10-05" onChange={(e) => onChange(e.target.value)} />);
     expect(text().value).toBe("05.10.2026");
-    fireEvent.change(text(), { target: { value: "05.10.20" } });
-    expect(text().value).toBe("05.10.20");
-    expect(native(container).value).toBe("");
+    // Правка одной цифры проходит через неполный текст — «пусто» посреди набора стирало бы
+    // сохранённую дату там, где форма пишет в базу прямо в onChange (штраф, ДТП).
+    fireEvent.change(text(), { target: { value: "05.10.202" } });
+    expect(text().value).toBe("05.10.202");
+    expect(native(container).value).toBe("2026-10-05");
+    expect(onChange).not.toHaveBeenCalled();
     expect(text().validity.customError).toBe(true);
     expect(text().validationMessage).toBe(messagesFor("de").errDateInvalid);
+    fireEvent.change(text(), { target: { value: "05.10.2027" } });
+    expect(onChange).toHaveBeenLastCalledWith("2027-10-05");
+  });
+
+  it("ушёл из поля с недописанной датой — возвращается прежняя, а не остаётся текст-огрызок", () => {
+    const { container } = wrap(<DateField name="d" defaultValue="2026-10-05" />);
+    fireEvent.change(text(), { target: { value: "20.10.26" } });
+    fireEvent.blur(text());
+    expect(text().value).toBe("05.10.2026");
+    expect(native(container).value).toBe("2026-10-05");
+    expect(text().validity.valid).toBe(true);
+  });
+
+  it("стёр дату целиком — это явная очистка: наружу уходит пусто", () => {
+    const onChange = vi.fn();
+    const { container } = wrap(<DateField name="d" defaultValue="2026-10-05" onChange={(e) => onChange(e.target.value)} />);
+    fireEvent.change(text(), { target: { value: "" } });
+    expect(native(container).value).toBe("");
+    expect(onChange).toHaveBeenLastCalledWith("");
+    fireEvent.blur(text());
+    expect(text().value).toBe("");
   });
 
   it("раньше min и позже max — отказ со своей причиной на языке приложения", () => {

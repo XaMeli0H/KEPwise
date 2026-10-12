@@ -2,8 +2,8 @@
 
 // Месяц двумя списками вместо `<input type="month">`: тот подписывает себя на языке
 // браузера («-------- ---- г.»), а в Safari и Firefox на компьютере выбора у него нет вовсе.
-// Значение — «ГГГГ-ММ»; выбран только месяц или только год — пусто, и незаполненный
-// список подсвечен, чтобы пустое не выглядело сохранённым выбором.
+// Значение — «ГГГГ-ММ»; выбран только месяц или только год — значение остаётся прежним, а
+// незаполненный список подсвечен; пусто — когда оба списка «—».
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
@@ -23,8 +23,7 @@ export function MonthField({ id, value, onChange, disabled, "aria-label": label 
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
-    // Пустое снаружи при наполовину выбранном — это наше же «пусто», выбор не стираем.
-    if (value !== "" || (draft.y && draft.m)) setDraft(parts(value));
+    setDraft(parts(value));
   }
 
   const thisYear = Number(localToday().slice(0, 4));
@@ -34,7 +33,10 @@ export function MonthField({ id, value, onChange, disabled, "aria-label": label 
 
   const pick = (next: { y: string; m: string }) => {
     setDraft(next);
-    onChange(next.y && next.m ? `${next.y}-${next.m}` : "");
+    // Наполовину выбранное наружу не уходит: «год есть, месяца нет» сохранилось бы как
+    // «пусто» и, например, обнулило бы начало аудита топлива. Пусто — только оба «—».
+    if (next.y && next.m) onChange(`${next.y}-${next.m}`);
+    else if (!next.y && !next.m) onChange("");
   };
   const half = Boolean(draft.y) !== Boolean(draft.m);
   const border = (filled: string) => (half && !filled ? "border-danger" : "border-border/70");

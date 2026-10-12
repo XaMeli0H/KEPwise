@@ -19,7 +19,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { depotLabel } from "@/lib/auth/active-org";
-import { locationsOpenHref, scopeTarget } from "@/lib/auth/scope";
+import { locationsOpenHref, scopeTarget, isPickScope, scopePickable } from "@/lib/auth/scope";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -35,7 +35,7 @@ export default async function LocationsPickPage({
   const to = scopeTarget(typeof next === "string" ? next : null, homePath(session));
   // «Выбери локацию» — только для отдельного пункта (без членства в головной): у остальных
   // активная локация настоящая, а кука, приведшая сюда, протухла — снимаем и идём дальше.
-  if (!session.scope?.eligible || session.staleScope) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
+  if (!session.scope?.eligible || session.staleScope || !scopePickable(session)) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
 
   const locale = resolveLocale(session.profile?.locale);
   const head = t(locale, "depotHead");
@@ -43,7 +43,7 @@ export default async function LocationsPickPage({
     <div className="space-y-3">
       <div>
         {/* Подпись «Все локации» — только в общем виде; после «Назад» человек уже в одной локации. */}
-        {session.scope.all && (
+        {isPickScope(session) && (
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(locale, "allLocTitle")}</p>
         )}
         <h1 className="page-title">{t(locale, "allLocPickTitle")}</h1>
