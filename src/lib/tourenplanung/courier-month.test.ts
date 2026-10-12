@@ -58,12 +58,12 @@ describe("placeCodes", () => {
     expect(a.get("Kölner Hof")).toBe("KÖ3");
   });
 
-  it("«Depot» без названия не даёт DEP", () => {
-    expect(placeCodes(["Depot"]).get("Depot")).not.toBe("DEP");
+  it("«Depot» без названия берётся как есть", () => {
+    expect(placeCodes(["Depot"]).get("Depot")).toBe("DEP");
   });
 
-  it("чужое место, похожее на DEP, не занимает код своего депо", () => {
-    expect(placeCodes(["Deppe"]).get("Deppe")).not.toBe("DEP");
+  it("чужое место с названием «HD» не занимает код своего депо", () => {
+    expect(placeCodes(["HD"]).get("HD")).toBe("HD2");
   });
 
   it("Депо и Standort тоже отбрасываются, регистр не важен", () => {
@@ -101,8 +101,8 @@ describe("коды клеток", () => {
     expect(ride.kind).toBe("help");
   });
 
-  it("DEP, U, UU, FR", () => {
-    expect(code({ kind: "own_depot" })).toBe("DEP");
+  it("HD, U, UU, FR", () => {
+    expect(code({ kind: "own_depot" })).toBe("HD");
     expect(code({ kind: "absent", absence: absence("vacation") })).toBe("U");
     expect(code({ kind: "absent", absence: absence("unpaid") })).toBe("UU");
     expect(code({ kind: "frei" })).toBe("FR");
@@ -180,13 +180,13 @@ describe("не заполнено", () => {
 });
 
 describe("суббота при пятидневке", () => {
-  it("с записью own_depot — DEP, без записи — blank", () => {
+  it("с записью own_depot — HD, без записи — blank", () => {
     const m = build([
       day({ kind: "own_depot" }, { date: "2026-10-10" }),
       day({ kind: "unassigned" }, { employee_id: "e2", name: "Popescu", date: "2026-10-10" }),
     ]);
     const sat = (name: string) => m.rows.find((r) => r.name === name)!.cells.find((c) => c.date === "2026-10-10")!;
-    expect(sat("Ivanov").code).toBe("DEP");
+    expect(sat("Ivanov").code).toBe("HD");
     expect(sat("Popescu").kind).toBe("blank");
     expect(m.days.find((d) => d.date === "2026-10-10")!.workday).toBe(false);
     expect(m.days.find((d) => d.date === "2026-10-05")!.workday).toBe(true);
@@ -448,7 +448,7 @@ describe("кто в месяце не работал — в листе не ст
       );
       expect(m.rows).toHaveLength(1);
       expect(m.rows[0].leftoverOnly).toBeUndefined();
-      expect(m.rows[0].cells.map((c) => c.code)).toEqual(["DEP", "—", "", "", "", ""]);
+      expect(m.rows[0].cells.map((c) => c.code)).toEqual(["HD", "—", "", "", "", ""]);
       expect(m.rows[0].cells.some((c) => c.leftover)).toBe(false);
     }
   });

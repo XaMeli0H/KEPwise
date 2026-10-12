@@ -43,7 +43,7 @@ export interface CourierMonth {
 /** Знак «не заполнено» в клетке. */
 const UNFILLED = "—";
 /** Свои коды листа: сокращение места не должно с ними совпасть. */
-const RESERVED = ["DEP", "U", "UU", "FR", "K", "A"];
+const RESERVED = ["HD", "U", "UU", "FR", "K", "A"];
 /** Ведущее слово, которое сокращению не помогает: «Depot Köln» — это «Köln». */
 const LEADING_WORD = /^(?:depot|депо|standort)(?:[\s\-–:,.]+|$)/iu;
 
@@ -51,7 +51,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Сокращения мест: первые 3 буквы-цифры названия без ведущего «Depot» / «Депо» /
- * «Standort», в верхнем регистре. Занятый код (в том числе `DEP` своего депо) —
+ * «Standort», в верхнем регистре. Занятый код (в том числе `HD` своего депо) —
  * первые 2 знака и цифра 2, 3, … Названия берутся по алфавиту, поэтому
  * результат не зависит от порядка на входе.
  */
@@ -67,7 +67,7 @@ export function placeCodes(labels: string[]): Map<string, string> {
 /** Сокращение одного названия, не занятое в `taken`; занимает его. */
 function freeCode(label: string, taken: Set<string>): string {
   const rest = label.trim().replace(LEADING_WORD, "");
-  // От названия остались одни слова-пустышки («Depot») — берём его как есть, цифра разведёт с DEP.
+  // От названия остались одни слова-пустышки («Depot») — берём его как есть.
   const chars = Array.from(rest || label.trim()).filter((c) => /[\p{L}\p{N}]/u.test(c));
   let base = Array.from((chars.join("") || "ORT").toUpperCase()).slice(0, 3).join("");
   // Одни цифры в файле не отличить от номера тура: «Depot 12» → «O12» (Ort).
@@ -95,7 +95,7 @@ function cellOf(
     case "rides_with":
       return { kind: "help", code: `${firstTour(state.tours)}+` };
     case "own_depot":
-      return { kind: "own", code: "DEP" };
+      return { kind: "own", code: "HD" };
     case "other_place":
       return { kind: "place", code: codes.get(state.label) ?? "" };
     case "frei":

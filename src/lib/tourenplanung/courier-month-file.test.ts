@@ -28,7 +28,7 @@ describe("whereDe", () => {
     ).toBe("Tour 6405 + 6406 (fährt)");
   });
   it("помогает", () => {
-    expect(whereDe({ kind: "tour_help", tour_id: "a", tour_number: "6405", no_driver: false })).toBe("Tour 6405 (hilft)");
+    expect(whereDe({ kind: "tour_help", tour_id: "a", tour_number: "6405", no_driver: false })).toBe("Tour 6405 (Unterstützung)");
   });
   it("едет с водителем — с туром и без", () => {
     expect(whereDe({ kind: "rides_with", driver_name: "Meyer", tours: [{ tour_id: "a", tour_number: "6405" }] })).toBe(
@@ -37,7 +37,7 @@ describe("whereDe", () => {
     expect(whereDe({ kind: "rides_with", driver_name: "Meyer", tours: [] })).toBe("fährt mit Meyer");
   });
   it("место, депо, свободный день", () => {
-    expect(whereDe({ kind: "own_depot" })).toBe("Eigenes Depot");
+    expect(whereDe({ kind: "own_depot" })).toBe("Heimdepot");
     expect(whereDe({ kind: "other_place", label: "Depot Köln", custom: false })).toBe("Depot Köln");
     expect(whereDe({ kind: "frei" })).toBe("Frei");
   });
@@ -103,7 +103,7 @@ describe("monthMatrix", () => {
 describe("LEGEND_DE", () => {
   it("знаки листа есть, больничного «K» в файле нет", () => {
     const codes = LEGEND_DE.map((l) => l.code);
-    for (const c of ["DEP", "U", "UU", "FR", "A", "—"]) expect(codes).toContain(c);
+    for (const c of ["HD", "U", "UU", "FR", "A", "—"]) expect(codes).toContain(c);
     expect(codes).not.toContain("K");
     expect(LEGEND_DE.map((l) => l.label).join(" ")).not.toMatch(/krank/i);
   });

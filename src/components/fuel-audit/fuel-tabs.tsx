@@ -1,6 +1,7 @@
 "use client";
 
-// Четыре вкладки раздела «Топливо» (спек § 4.1): Аудит · Заправки · Карты · Аналитика.
+// Четыре вкладки раздела «Топливо» (спек § 4.1): Карты · Заправки · Аудит · Аналитика
+// (порядок — решение владельца 12.10: «Карты» и «Аудит» поменяны местами).
 // Это ссылки, а не кнопки: каждая вкладка — свой адрес, «назад» и открытие в новой вкладке
 // работают. Активную определяет адрес; рамка «Карт» (`cards/layout.tsx`) передаёт `active`
 // сама — по адресу /cards/* раздел не угадать. Вид — дорожка и ячейка-«таблетка», как у
@@ -14,9 +15,9 @@ import { useI18n } from "@/lib/i18n/context";
 export type FuelTab = "audit" | "transactions" | "cards" | "analytics";
 
 const TABS: { id: FuelTab; href: string; label: string }[] = [
-  { id: "audit", href: "/fuel/audit", label: "fuelTabAudit" },
-  { id: "transactions", href: "/fuel/transactions", label: "fuelTransactionsTitle" },
   { id: "cards", href: "/cards/registry", label: "fcTitle" },
+  { id: "transactions", href: "/fuel/transactions", label: "fuelTransactionsTitle" },
+  { id: "audit", href: "/fuel/audit", label: "fuelTabAudit" },
   { id: "analytics", href: "/fuel/analytics", label: "fuelAnalyticsTitle" },
 ];
 

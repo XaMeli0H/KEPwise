@@ -96,7 +96,7 @@ export function CourierMonthSheet({
     { code: "07", label: t(locale, "cmLegendDrives") },
     { code: "12+", label: t(locale, "cmLegendHelp") },
     { code: "07*", label: t(locale, "cmLegendMulti") },
-    { code: "DEP", label: t(locale, "cmLegendOwn") },
+    { code: "HD", label: t(locale, "cmLegendOwn") },
     { code: "U", label: t(locale, "tpAbsVacation") },
     { code: "UU", label: t(locale, "tpAbsUnpaid") },
     { code: "FR", label: t(locale, "cdFrei") },
