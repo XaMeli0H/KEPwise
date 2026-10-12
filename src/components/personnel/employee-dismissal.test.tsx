@@ -67,7 +67,9 @@ describe("EmployeeDismissal", () => {
     vi.setSystemTime(new Date(2026, 8, 28, 0, 30));
     wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate={null} />);
     open();
-    expect(screen.getByLabelText(ru.employedUntil)).toHaveValue("2026-09-28");
+    // Видимое поле — текст на языке приложения; в форму уходит ISO из поля даты под ним.
+    expect(screen.getByLabelText(ru.employedUntil)).toHaveValue("28.09.2026");
+    expect(screen.getByLabelText(ru.employedUntil).parentElement!.querySelector('input[type="date"]')).toHaveValue("2026-09-28");
   });
 
   it("отказ сервера — скан, загруженный в форме, убирается", async () => {

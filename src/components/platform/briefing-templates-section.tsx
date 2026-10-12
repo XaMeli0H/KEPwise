@@ -21,6 +21,7 @@ import { LIBRARY_TOPICS, TEMPLATE_LOCALES } from "@/lib/briefings/template-libra
 import { createClient } from "@/lib/supabase/client";
 import type { BriefingTemplateListRow } from "@/lib/actions/platform";
 import { FileField } from "@/components/ui/file-field";
+import { DateField } from "@/components/ui/date-field";
 
 /** Ключ строки реестра: тема + вариант + язык. Редакции внутри — по дате. */
 function key(category: string, variant: string, locale: string): string {
@@ -201,8 +202,7 @@ export function BriefingTemplatesSection({ templates }: { templates: BriefingTem
               </option>
             ))}
           </select>
-          <input
-            type="date"
+          <DateField
             name="edition_date"
             required
             className="min-h-9 rounded-lg border border-border bg-card px-2 text-xs"

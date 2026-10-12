@@ -9,6 +9,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { addEquipmentCheck, setEquipmentStatus } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopCheckResult } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 /** `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты. */
 export function EquipmentCheckForm({ equipmentId, orgToday }: { equipmentId: string; orgToday: string }) {
@@ -51,8 +52,7 @@ export function EquipmentCheckForm({ equipmentId, orgToday }: { equipmentId: str
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("repairDate")}
-          <input
-            type="date"
+          <DateField
             value={checkedOn}
             max={orgToday}
             onChange={(e) => setCheckedOn(e.target.value)}

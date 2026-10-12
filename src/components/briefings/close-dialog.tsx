@@ -15,6 +15,7 @@ import { SignaturePad } from "@/components/fleet/signature-pad";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { BriefingCategory, BriefingDeliveryMode } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 export interface CloseDialogLabels {
   title: string;
@@ -209,8 +210,7 @@ export function CloseDialog({
         <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
             <span className="text-xs text-muted-foreground">{labels.heldDate}</span>
-            <input
-              type="date"
+            <DateField
               value={heldDate}
               max={today}
               onChange={(e) => setHeldDate(e.target.value)}

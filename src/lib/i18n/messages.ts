@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errDateTooLate: "Spätestens {date}.",
+    errDateTooEarly: "Frühestens {date}.",
+    dateOpenCalendar: "Kalender öffnen",
+    dateFormatHint: "TT.MM.JJJJ",
     kgTrkTankManual: "in KEPgeo eingetragen",
     kgTrkTankV: "Tankvolumen: {v} l",
     tankLitersHint: "Damit zeigt KEPgeo Liter auch bei Fahrzeugen, die nur Prozent melden.",
@@ -6830,6 +6834,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    errDateTooLate: "Не позже {date}.",
+    errDateTooEarly: "Не раньше {date}.",
+    dateOpenCalendar: "Открыть календарь",
+    dateFormatHint: "ДД.ММ.ГГГГ",
     kgTrkTankManual: "вписан в KEPgeo",
     kgTrkTankV: "Объём бака: {v} л",
     tankLitersHint: "По нему KEPgeo показывает литры у машин, которые передают только проценты.",
@@ -13654,6 +13662,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    errDateTooLate: "Cel mai târziu {date}.",
+    errDateTooEarly: "Cel mai devreme {date}.",
+    dateOpenCalendar: "Deschide calendarul",
+    dateFormatHint: "ZZ.LL.AAAA",
     kgTrkTankManual: "introdus în KEPgeo",
     kgTrkTankV: "Volum rezervor: {v} l",
     tankLitersHint: "Cu el KEPgeo afișează litrii și la vehiculele care transmit doar procente.",
@@ -20478,6 +20490,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    errDateTooLate: "No later than {date}.",
+    errDateTooEarly: "No earlier than {date}.",
+    dateOpenCalendar: "Open calendar",
+    dateFormatHint: "DD.MM.YYYY",
     kgTrkTankManual: "entered in KEPgeo",
     kgTrkTankV: "Tank capacity: {v} l",
     tankLitersHint: "KEPgeo uses it to show litres for vehicles that report only a percentage.",
@@ -27302,6 +27318,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    errDateTooLate: "En geç {date}.",
+    errDateTooEarly: "En erken {date}.",
+    dateOpenCalendar: "Takvimi aç",
+    dateFormatHint: "GG.AA.YYYY",
     kgTrkTankManual: "KEPgeo'da girildi",
     kgTrkTankV: "Depo hacmi: {v} l",
     tankLitersHint: "KEPgeo, yalnızca yüzde bildiren araçlarda litreyi bununla gösterir.",
@@ -34126,6 +34146,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    errDateTooLate: "Najpóźniej {date}.",
+    errDateTooEarly: "Najwcześniej {date}.",
+    dateOpenCalendar: "Otwórz kalendarz",
+    dateFormatHint: "DD.MM.RRRR",
     kgTrkTankManual: "wpisany w KEPgeo",
     kgTrkTankV: "Pojemność baku: {v} l",
     tankLitersHint: "Dzięki niej KEPgeo pokazuje litry w pojazdach, które podają tylko procent.",

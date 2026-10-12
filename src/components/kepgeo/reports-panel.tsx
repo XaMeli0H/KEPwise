@@ -38,6 +38,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { downloadBlob } from "@/lib/download/client";
+import { DateField } from "@/components/ui/date-field";
 
 const PERIOD_LABEL: Record<ReportPeriod, string> = { day: "kgRepDay", week: "kgRepWeek", month: "kgRepMonthShort", custom: "kgHistPeriod" };
 const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -202,11 +203,11 @@ export function ReportsPanel({
         >
           <label className="min-w-32 flex-1 space-y-1">
             <span className="text-xs text-muted-foreground">{t("kgRepFrom")}</span>
-            <input type="date" id="kg-rep-since" value={custom.since} max={custom.until || today} onChange={(e) => setCustom((r) => ({ ...r, since: e.target.value }))} className={field} required />
+            <DateField id="kg-rep-since" value={custom.since} max={custom.until || today} onChange={(e) => setCustom((r) => ({ ...r, since: e.target.value }))} className={field} required />
           </label>
           <label className="min-w-32 flex-1 space-y-1">
             <span className="text-xs text-muted-foreground">{t("kgRepTo")}</span>
-            <input type="date" id="kg-rep-until" value={custom.until} min={custom.since || undefined} max={today} onChange={(e) => setCustom((r) => ({ ...r, until: e.target.value }))} className={field} required />
+            <DateField id="kg-rep-until" value={custom.until} min={custom.since || undefined} max={today} onChange={(e) => setCustom((r) => ({ ...r, until: e.target.value }))} className={field} required />
           </label>
           <Button type="submit" loading={busy}>
             {t("kgRepShow")}

@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
 import { WtModal, modalButton, modalPrimary } from "./modal";
 import type { WriteResult } from "./use-worktime-write";
+import { DateField } from "@/components/ui/date-field";
 
 const fieldClass =
   "mt-0.5 min-h-11 w-full rounded-lg border border-border bg-card px-2 text-base text-foreground outline-none ring-blue-500 focus:ring-2";
@@ -48,8 +49,7 @@ export function PaidOnDialog({
       <p className="mb-3 text-xs text-muted-foreground">{t("wtPdHint")}</p>
       <label className="block text-xs text-muted-foreground">
         {t("wtPdLabel")}
-        <input
-          type="date"
+        <DateField
           autoFocus
           value={value}
           onChange={(e) => setValue(e.target.value)}

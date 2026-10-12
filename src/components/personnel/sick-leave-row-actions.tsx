@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { deleteSickLeave, endSickLeave, setSickLeaveDates } from "@/lib/actions/personnel";
+import { DateField } from "@/components/ui/date-field";
 
 /**
  * «Закрыть» больничный сегодняшним днём. До 27.09 была серверной формой прямо
@@ -116,8 +117,7 @@ export function SickLeaveRowActions({
           save();
         }}
       >
-        <input
-          type="date"
+        <DateField
           value={start}
           disabled={pending}
           aria-label={t("sickFrom")}
@@ -125,8 +125,7 @@ export function SickLeaveRowActions({
           className={input}
         />
         <span aria-hidden>—</span>
-        <input
-          type="date"
+        <DateField
           value={end}
           min={start || undefined}
           disabled={pending}

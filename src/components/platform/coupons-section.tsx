@@ -5,6 +5,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { createCoupon, expireCoupon } from "@/lib/actions/platform";
 import type { Coupon, DiscountKind } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 const inputCls = "min-h-9 w-full rounded-lg border border-border bg-card px-2 text-sm";
 
@@ -63,7 +64,7 @@ export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale:
           <input type="number" min={0} value={maxRed} onChange={(e) => setMaxRed(e.target.value)} placeholder="∞" className={inputCls} />
         </Field>
         <Field label={t("couponExpiry")} hint="∞">
-          <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className={inputCls} />
+          <DateField value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className={inputCls} />
         </Field>
       </div>
 

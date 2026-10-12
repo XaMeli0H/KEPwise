@@ -62,6 +62,7 @@ import type {
 } from "@/types/database";
 import { FileField } from "@/components/ui/file-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { DateField } from "@/components/ui/date-field";
 
 /** Готовая тема из справочника — уже переведённая страницей. */
 export interface PresetOption {
@@ -542,8 +543,7 @@ export function BriefingForm({
 
             <label className="block space-y-1">
               <span className="text-sm font-medium">{labels.date}</span>
-              <input
-                type="date"
+              <DateField
                 value={briefingDate}
                 // Дата ведомости — не позже сегодня (DT7): это день, когда
                 // инструктаж прошёл, а не план.

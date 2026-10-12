@@ -37,7 +37,7 @@ describe("H1: дата передачи не раньше последней з�
     expect(fn).toMatch(/h\.card_id in \(p_old_card, p_new_card\)/);
   });
   it("мастер не даёт выбрать дату раньше последней передачи", () => {
-    expect(wizard).toMatch(/type="date"[^>]*min=\{minDate\}/);
+    expect(wizard).toMatch(/<DateField[^>]*min=\{minDate\}/);
   });
 });
 

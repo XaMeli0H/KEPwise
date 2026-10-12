@@ -9,6 +9,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { addEquipment, updateEquipment } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopEquipment } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 export function EquipmentForm({
   equipment,
@@ -88,7 +89,7 @@ export function EquipmentForm({
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("wsPurchasedOn")}
-          <input type="date" value={purchasedOn} onChange={(e) => setPurchasedOn(e.target.value)} className={field} />
+          <DateField value={purchasedOn} onChange={(e) => setPurchasedOn(e.target.value)} className={field} />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("wsPurchaseCost")}
@@ -116,7 +117,7 @@ export function EquipmentForm({
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("wsWarrantyUntil")}
-          <input type="date" value={warrantyUntil} onChange={(e) => setWarrantyUntil(e.target.value)} className={field} />
+          <DateField value={warrantyUntil} onChange={(e) => setWarrantyUntil(e.target.value)} className={field} />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("wsUvvInterval")}

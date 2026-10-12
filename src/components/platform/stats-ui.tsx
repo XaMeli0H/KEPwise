@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { OnlineRefresh } from "@/components/platform/online-refresh";
+import { DateField } from "@/components/ui/date-field";
 
 export function StatsHeader({
   icon,
@@ -130,8 +131,7 @@ export function DayStepper({
   return (
     <div className="inline-flex items-center gap-0.5 rounded-full bg-muted p-0.5">
       {step(prev, !min || prev >= min, prevLabel, "rotate-90")}
-      <input
-        type="date"
+      <DateField
         name="day"
         aria-label={dayLabel}
         defaultValue={day}

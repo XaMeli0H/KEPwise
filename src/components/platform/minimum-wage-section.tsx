@@ -5,6 +5,7 @@ import { addMinimumWageRate, voidMinimumWageRate } from "@/lib/actions/platform-
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { isFirstOfMonth, isIsoDate, parseEuroCents } from "@/lib/worktime/rate-input";
+import { DateField } from "@/components/ui/date-field";
 
 export interface RateRow {
   id: string;
@@ -87,7 +88,7 @@ export function MinimumWageSection({ rows, nextYear }: { rows: RateRow[]; nextYe
         <h2 className="text-sm font-semibold">{t("minWageAddTitle")}</h2>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t("minWageValidFrom")}>
-            <input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} className={inputCls} />
+            <DateField value={validFrom} onChange={(e) => setValidFrom(e.target.value)} className={inputCls} />
           </Field>
           <Field label={t("minWageWage")}>
             <input inputMode="decimal" value={wage} onChange={(e) => setWage(e.target.value)} placeholder="13,90" className={inputCls} />

@@ -14,6 +14,7 @@
 // Числа держим строками: в немецкой раскладке дробь набирают запятой, а <input
 // type="number"> такое значение в части браузеров молча отбрасывает. Запятую понимает и
 // сервер (тот же разбор в saveAuditSettings).
+import { MonthField } from "@/components/ui/month-field";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -326,11 +327,10 @@ export function AuditSettingsForm({ settings }: { settings: AuditSettings }) {
 
       <div>
         <Label htmlFor={`${uid}-startMonth`}>{t("auditFieldStartMonth")}</Label>
-        <Input
+        <MonthField
           id={`${uid}-startMonth`}
-          type="month"
           value={form.startMonth}
-          onChange={(e) => set("startMonth", e.target.value)}
+          onChange={(v) => set("startMonth", v)}
           disabled={pending}
         />
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldStartMonthHint")}</p>

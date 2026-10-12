@@ -17,6 +17,7 @@ import { olderThanAYear } from "@/lib/workshop/logic";
 import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { WorkshopItemUnit } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
+import { DateField } from "@/components/ui/date-field";
 
 export type PurchaseFormItem = { id: string; name: string; partNumber: string; unit: WorkshopItemUnit; lastSupplier: string };
 
@@ -171,7 +172,7 @@ export function PurchaseForm({
       </div>
       <label className={label}>
         {t("repairDate")}
-        <input type="date" value={occurredOn} max={orgToday} onChange={(e) => setOccurredOn(e.target.value)} className={field} />
+        <DateField value={occurredOn} max={orgToday} onChange={(e) => setOccurredOn(e.target.value)} className={field} />
         {olderThanAYear(occurredOn, orgToday) && <span className="block text-xs text-warning">{t("wsDateOld")}</span>}
       </label>
       <ReceiptExtras

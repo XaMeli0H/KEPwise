@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { monthBounds } from "@/lib/fleet-usage/calendar";
 import { WtModal, modalButton, modalPrimary } from "./modal";
 import type { WriteResult } from "./use-worktime-write";
+import { DateField } from "@/components/ui/date-field";
 
 export interface MoveInput {
   toEmployeeId: string;
@@ -98,11 +99,11 @@ export function MoveDaysDialog({
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-xs text-muted-foreground">
           {t("wtMoveFrom")}
-          <input type="date" value={from} min={first} max={last} onChange={(e) => setFrom(e.target.value)} className={fieldClass} />
+          <DateField value={from} min={first} max={last} onChange={(e) => setFrom(e.target.value)} className={fieldClass} />
         </label>
         <label className="block text-xs text-muted-foreground">
           {t("wtMoveTo")}
-          <input type="date" value={to} min={first} max={last} onChange={(e) => setTo(e.target.value)} className={fieldClass} />
+          <DateField value={to} min={first} max={last} onChange={(e) => setTo(e.target.value)} className={fieldClass} />
         </label>
       </div>
       <label className="mt-2 block text-xs text-muted-foreground">

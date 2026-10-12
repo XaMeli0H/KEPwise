@@ -1,6 +1,34 @@
 import type { InputHTMLAttributes } from "react";
+import { DateField } from "./date-field";
+import { DateTimeField } from "./date-time-field";
 
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  // Дата — своим полем: стандартное пишет подсказку на языке браузера, а не приложения.
+  if (props.type === "date") {
+    const { type: _type, value, defaultValue, min, max, ...rest } = props;
+    return (
+      <DateField
+        className={`min-h-11 w-full rounded-xl border border-border/70 bg-card px-3 text-sm ring-accent/60 ${className}`}
+        value={value as string | null | undefined}
+        defaultValue={defaultValue as string | null | undefined}
+        min={min as string | undefined}
+        max={max as string | undefined}
+        {...rest}
+      />
+    );
+  }
+  if (props.type === "datetime-local") {
+    const { type: _type, value, defaultValue, min: _min, max, ...rest } = props;
+    return (
+      <DateTimeField
+        className={`min-h-11 rounded-xl border border-border/70 bg-card px-3 text-sm ring-accent/60 ${className}`}
+        value={value as string | null | undefined}
+        defaultValue={defaultValue as string | null | undefined}
+        max={max as string | undefined}
+        {...rest}
+      />
+    );
+  }
   return (
     <input
       className={`min-h-11 w-full rounded-xl border border-border/70 bg-card px-3 text-sm outline-none ring-accent/60 focus:ring-2 ${className}`}

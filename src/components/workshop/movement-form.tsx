@@ -14,6 +14,7 @@ import { olderThanAYear } from "@/lib/workshop/logic";
 import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import { ReceiptExtras } from "./receipt-extras";
 import type { WorkshopItemUnit, WorkshopMovementKind } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 /**
  * `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты.
@@ -128,8 +129,7 @@ export function MovementForm({
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("repairDate")}
-          <input
-            type="date"
+          <DateField
             value={occurredOn}
             max={orgToday}
             onChange={(e) => setOccurredOn(e.target.value)}

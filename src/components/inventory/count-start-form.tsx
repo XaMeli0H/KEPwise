@@ -20,6 +20,7 @@ import { expandPlaceIds, type PlaceRow } from "@/lib/inventory/place-tree";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import { INV_METHOD_KEY } from "@/components/inventory/count-labels";
 import { COUNT_METHODS, type CountMethod } from "@/types/inventory";
+import { DateField } from "@/components/ui/date-field";
 
 /** Место в форме: полная подпись и число не списанных вещей (у места-локации — с комнатами). */
 export type StartPlace = { id: string; label: string; items: number };
@@ -213,7 +214,7 @@ export function CountStartForm({
         </label>
         <label className={sheetLabel}>
           {t("invCountReferenceDate")}
-          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={sheetField} />
+          <DateField value={day} onChange={(e) => setDay(e.target.value)} className={sheetField} />
         </label>
       </div>
 

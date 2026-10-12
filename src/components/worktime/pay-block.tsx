@@ -14,6 +14,7 @@ import { parseAmountCents } from "@/lib/worktime/money";
 import { payTermFor } from "@/lib/worktime/rates";
 import type { PayTermView } from "@/lib/worktime/view";
 import type { AskOptions, WriteResult } from "./use-worktime-write";
+import { DateField } from "@/components/ui/date-field";
 
 const fieldClass =
   "mt-0.5 min-h-11 w-full rounded-lg border border-border bg-card px-2 text-base text-foreground outline-none ring-blue-500 focus:ring-2 disabled:opacity-60";
@@ -194,7 +195,7 @@ export function PayBlock({
           <div className="mt-2 grid grid-cols-1 gap-2 rounded-xl border border-border p-2 sm:grid-cols-3">
             <label className="block text-xs text-muted-foreground">
               {t("wtPayValidFrom")}
-              <input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} className={fieldClass} />
+              <DateField value={validFrom} onChange={(e) => setValidFrom(e.target.value)} className={fieldClass} />
             </label>
             <label className="block text-xs text-muted-foreground">
               {t("wtPayKind")}
@@ -253,7 +254,7 @@ export function PayBlock({
         </label>
         <label className="block text-xs text-muted-foreground">
           {t("wtPayPaidOn")}
-          <input type="date" value={paid} disabled={!canEdit} onChange={(e) => setPaid(e.target.value)} className={fieldClass} />
+          <DateField value={paid} disabled={!canEdit} onChange={(e) => setPaid(e.target.value)} className={fieldClass} />
           <span className="block min-h-4 text-[11px]">
             {companyPaidOn ? tf("wtPayCompanyPaidOn", { date: formatIsoDate(companyPaidOn, locale) }) : t("wtPayPaidOnHint")}
           </span>

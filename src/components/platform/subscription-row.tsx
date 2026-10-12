@@ -31,6 +31,7 @@ import { intlLocale } from "@/lib/i18n/datetime";
 import { localToday } from "@/lib/i18n/local-date";
 import { validUntilFromIso } from "@/lib/billing/access";
 import type { DiscountKind, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 // Блок подписки в кабинете (рестайлинг 01.10). Счёт — по факту автопарка: машины
 // месяца берутся из ночного замера (максимум за месяц), ручного числа и годового
@@ -216,10 +217,10 @@ export function SubscriptionRow({
               </select>
             </Field>
             <Field label={<><AppIcon name="clock" className="inline size-3.5 -translate-y-px" /> {t("subPeriodEnd")}</>}>
-              <input type="date" value={form.periodEnd} onChange={(e) => onChange({ periodEnd: e.target.value })} className={inputCls} />
+              <DateField value={form.periodEnd} onChange={(e) => onChange({ periodEnd: e.target.value })} className={inputCls} />
             </Field>
             <Field label={t("subTrialEnds")}>
-              <input type="date" value={form.trialEnds} onChange={(e) => onChange({ trialEnds: e.target.value })} className={inputCls} />
+              <DateField value={form.trialEnds} onChange={(e) => onChange({ trialEnds: e.target.value })} className={inputCls} />
             </Field>
           </div>
           {form.status === "trialing" && <p className="text-xs text-muted-foreground">{t("subTrialFreeHint")}</p>}

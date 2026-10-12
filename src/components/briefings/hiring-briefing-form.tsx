@@ -35,6 +35,7 @@ import {
 import { InstructorField } from "./instructor-field";
 import { TemplateDownload } from "./template-download";
 import type { BriefingCategory, BriefingTemplateVariant } from "@/types/database";
+import { DateField } from "@/components/ui/date-field";
 
 /** Тема, которой у человека ещё нет — с готовым текстом от сервера. */
 export interface HiringTopicOption {
@@ -318,8 +319,7 @@ export function HiringBriefingForm({
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <label className="block space-y-1">
           <span className="text-sm font-medium">{labels.date}</span>
-          <input
-            type="date"
+          <DateField
             value={date}
             // Дата беседы — не позже сегодня (DT7): сервер откажет будущей.
             max={today}
