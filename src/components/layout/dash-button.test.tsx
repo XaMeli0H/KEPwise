@@ -118,6 +118,14 @@ describe("DashButton — строка бокового меню", () => {
     expect(a).toHaveClass("xl:hidden", "rounded-xl", "px-3");
   });
 
+  it("мастерская: строка остаётся и на компьютере от xl — обзор открывается только кнопкой", () => {
+    pathname = "/workshop";
+    button({ variant: "row", desktop: true });
+    const a = screen.getByRole("link", { name: ru.dashButton });
+    expect(a).toHaveAttribute("href", "/workshop/overview");
+    expect(a).not.toHaveClass("xl:hidden");
+  });
+
   it("«мобильный» планшет шире xl: строка остаётся", () => {
     button({ variant: "row", desktop: false });
     expect(screen.getByRole("link", { name: ru.dashButton })).not.toHaveClass("xl:hidden");

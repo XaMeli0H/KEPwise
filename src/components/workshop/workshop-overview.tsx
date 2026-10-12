@@ -121,12 +121,12 @@ export function WorkshopOverview({
         <BrokenBlock load={load} locale={locale} canEdit={canEdit} />
       </Suspense>
       {layout === "desktop" ? (
-        <div className="dash-rise grid grid-cols-5 items-start gap-4" style={riseStyle(1)}>
-          <div className="col-span-3 space-y-4">
+        <div className="dash-rise grid grid-cols-1 items-start gap-4 xl:grid-cols-5" style={riseStyle(1)}>
+          <div className="space-y-4 xl:col-span-3">
             {repairs}
             {service}
           </div>
-          <div className="col-span-2 space-y-4">
+          <div className="space-y-4 xl:col-span-2">
             {restock}
             {equipment}
           </div>

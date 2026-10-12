@@ -37,7 +37,9 @@ export function DashButton({
   const state = dashButtonFor(pathname, search, rights);
   if (!state) return null;
   const label = t("dashButton");
-  const hideAtXl = desktop ? " xl:hidden" : "";
+  // У мастерской дашборда на странице нет нигде — обзор открывается только кнопкой, и на
+  // компьютере тоже (решение владельца 12.10), поэтому её строка остаётся на любой ширине.
+  const hideAtXl = desktop && state.section !== "workshop" ? " xl:hidden" : "";
 
   if (variant === "row") {
     // Классы повторяют SidebarLink и BellRow — строка меню должна совпадать с соседними.
