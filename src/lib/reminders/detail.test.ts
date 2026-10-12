@@ -15,7 +15,7 @@ const base: Reminder = {
 describe("подпись напоминания на языке зрителя", () => {
   it("ключ словаря переводится, дата — в формате локали", () => {
     const r: Reminder = { ...base, detailKey: "fineHearingDue", detailDate: "2026-09-11" };
-    expect(reminderDetail(r, "ru")).toBe("Ответить органу до · 11.09.2026");
+    expect(reminderDetail(r, "ru")).toBe("Ответить ведомству до · 11.09.2026");
     expect(reminderDetail(r, "de")).toBe("Anhörungsbogen zurück bis · 11.09.2026");
   });
 

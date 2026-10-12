@@ -84,7 +84,7 @@ describe("разрыв", () => {
     show([link({ status: "active", myConfirmedAt: "2026-10-08T10:00:00Z", otherConfirmedAt: "2026-10-08T11:00:00Z" })]);
     fireEvent.click(screen.getByRole("button", { name: ru.lnkDissolve }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Новые передачи закроются сразу/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Новые передачи сразу станут недоступны/)).toBeInTheDocument();
     expect(within(dialog).getByText(/журнал останутся/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: ru.lnkDissolve }));
     await waitFor(() => expect(dissolveCompanyLink).toHaveBeenCalledWith("l1"));

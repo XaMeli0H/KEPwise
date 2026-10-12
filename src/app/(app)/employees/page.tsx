@@ -104,9 +104,11 @@ export default async function EmployeesPage({
       {backToAllShown(session, sp.loc) && (
         <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
       )}
-      <div className={`flex items-center justify-between gap-3${listHide}`}>
+      {/* flex-wrap: на телефоне крупный заголовок и кнопка в одну строку не входят —
+          кнопки уходят строкой ниже, а слово не рвётся дефисом («Сотрудни-ки», 12.10). */}
+      <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2${listHide}`}>
         <h1 className="page-title">{t(locale, "employees")}</h1>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           {canEdit && (
             <Link href="/employees/new">
               <Button>{t(locale, "addEmployee")}</Button>

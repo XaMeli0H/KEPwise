@@ -35,7 +35,7 @@ describe("monthSubline", () => {
   });
   it("в работе: остаток и живой срок возражения", () => {
     const s = monthSubline(view({ status: "in_work", left: 7, deadline: "2026-10-30" }), "ru", TZ, TODAY);
-    expect(s).toBe(`осталось 7 · возражение Hoyer до 30.10.2026`);
+    expect(s).toBe(`осталось 7 · возражение в Hoyer до 30.10.2026`);
   });
   it("срок возражения прошёл: другая формулировка", () => {
     const s = monthSubline(view({ status: "in_work", left: 1, deadline: "2026-10-01" }), "ru", TZ, TODAY);
