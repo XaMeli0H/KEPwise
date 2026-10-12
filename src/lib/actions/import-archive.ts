@@ -759,7 +759,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     await recomputeFindingsQuietly(orgId, session.organization!.timezone, "import-archive");
   } else if (routeTouched) {
     // Маршрут, километры вне тура и туры вернулись к прежним — ожидаемый пробег другой.
-    // Только текущая и предыдущая половины: дальше K не считается (решение 45).
+    // Только половины текущего и предыдущего месяца: дальше K не считается (решение 45, с 12.10 — в месяцах).
     await recomputeFindingsQuietly(orgId, session.organization!.timezone, "import-archive: employees", {
       halves: currentAndPreviousHalves(rollbackToday),
     });

@@ -111,3 +111,17 @@ export function closeHint(summary: Pick<MonthSummary, "left" | "waitingInvoice">
   if (summary.left > 0) return { closable, key: summary.waitingInvoice ? "fuelMonthCloseLeftInvoice" : "fuelMonthCloseLeft", withCount: true };
   return { closable, key: "fuelMonthCloseInvoice", withCount: false };
 }
+
+/**
+ * Строка шага 4 про «пробег к норме» (K, с 12.10 считается за месяц). K пересчитывается
+ * только для текущего и предыдущего месяца и только пока месяц не закрыт: вне этого окна
+ * «находок по пробегу нет» значит «не считалось», и экран обязан это сказать, а не выглядеть
+ * зелёным (прогулка 12.10, п. 5). В окне — как считается и почему машины может не быть.
+ * Месяц до начала аудита — без строки.
+ */
+export function kmNoteKey(p: { month: MonthKey; today: string; status: MonthStatusKind }): string | null {
+  if (p.status === "before_start") return null;
+  const current = p.today.slice(0, 7);
+  const inWindow = p.month === current || p.month === shiftMonth(current, -1);
+  return inWindow && p.status !== "closed" ? "fuelMonthKmNote" : "fuelMonthKmFrozen";
+}

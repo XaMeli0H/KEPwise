@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T01:37:15.793Z",
+  "generatedAt": "2026-10-12T12:49:10.463Z",
   "routes": [
     {
       "route": "/cards",
@@ -7882,6 +7882,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fuel-audit/month-km.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/month-label.ts",
       "tested": false
     },
@@ -9075,6 +9079,10 @@
     },
     {
       "file": "src/lib/reports/headcount/scope.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/headcount/screen.ts",
       "tested": true
     },
     {

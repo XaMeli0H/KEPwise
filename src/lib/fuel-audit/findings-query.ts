@@ -356,6 +356,17 @@ export function findingText(
       const days = String(num(d.days));
       const drivers = String(num(d.drivers));
       const skipped = num(d.skipped);
+      // Месячная находка (с 12.10) несёт дни двух показаний, между которыми считали:
+      // число проверяется по журналу пробега. У прежних половинных их нет.
+      const fromDay = str(d.fromDay);
+      const toDay = str(d.toDay);
+      if (fromDay && toDay) {
+        return {
+          key: "auditTextOverKm",
+          values: { km: fmt.num(num(d.km)), expected: fmt.num(num(d.expectedKm)), percent: fmt.num(num(d.percent)) },
+          extra: { key: "auditTextOverKmSpan", values: { from: fmt.date(fromDay), to: fmt.date(toDay), fromKm: fmt.num(num(d.fromKm)), toKm: fmt.num(num(d.toKm)), days, drivers } },
+        };
+      }
       return {
         key: "auditTextOverKm",
         values: {

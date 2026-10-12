@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { allowedReportOrgIds, canExportReports, chooseExportReader } from "./report-access";
+import { allowedReportOrgIds, canExportReports, canOpenHeadcount, chooseExportReader } from "./report-access";
 
 function session(over: Partial<SessionContext> & { access?: Record<string, string>; owner?: boolean }): SessionContext {
   const { access = {}, owner = false, ...rest } = over;
@@ -135,5 +135,20 @@ describe("chooseExportReader", () => {
     // не относится к округу 1, ветка reports тут просто не успевает сработать.
     const s = session({ isPlatformAdmin: true, observerMode: false, supportMode: false, access: { reports: "view" } });
     expect(chooseExportReader(s, "fuel")).toBe("user");
+  });
+});
+
+describe("canOpenHeadcount — пункт «Численность персонала» в «⋯» сотрудников", () => {
+  it("право hr на просмотр — да", () => {
+    expect(canOpenHeadcount(session({ access: { hr: "view" } }))).toBe(true);
+  });
+  it("только «Отчёты» — да", () => {
+    expect(canOpenHeadcount(session({ access: { reports: "view" } }))).toBe(true);
+  });
+  it("только «Автопарк» — нет: страница сотрудников ему открыта, экран отчёта — нет", () => {
+    expect(canOpenHeadcount(session({ access: { fleet: "edit" } }))).toBe(false);
+  });
+  it("владелец — да", () => {
+    expect(canOpenHeadcount(session({ owner: true }))).toBe(true);
   });
 });

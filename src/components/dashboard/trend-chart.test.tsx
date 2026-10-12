@@ -26,6 +26,20 @@ describe("TrendChart", () => {
     expect(container.querySelector("svg[role=img]")?.getAttribute("aria-label")).toContain("сейчас 56");
   });
 
+  it("nowIndex — число справа из указанного столбика, а не из последнего (календарный год)", () => {
+    const values: (number | null)[] = [...Array(10).fill(21), 25, null, null];
+    const { rerender } = render(
+      <TrendChart {...base} nowIndex={10} title="Год" series={[{ key: "h", label: "Люди", values, className: "fill-accent" }]} />,
+    );
+    expect(screen.getByText("сейчас 25")).toBeInTheDocument();
+    // Без nowIndex — как раньше: последний месяц пуст, подписи нет.
+    rerender(<TrendChart {...base} title="Год" series={[{ key: "h", label: "Люди", values, className: "fill-accent" }]} />);
+    expect(screen.queryByText(/^сейчас/)).toBeNull();
+    // nowIndex на пустом месяце — тоже без подписи.
+    rerender(<TrendChart {...base} nowIndex={12} title="Год" series={[{ key: "h", label: "Люди", values, className: "fill-accent" }]} />);
+    expect(screen.queryByText(/^сейчас/)).toBeNull();
+  });
+
   it("подписи месяцев — первый и последний", () => {
     const values = months.map(() => 10);
     render(<TrendChart {...base} title="T" series={[{ key: "a", label: "A", values, className: "fill-accent" }]} />);
