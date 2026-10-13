@@ -98,6 +98,14 @@ describe("addEquipmentFile", () => {
     expect(inserts).toEqual([]);
   });
 
+  it("ответ вставки потерялся, а строка записалась — объект НЕ убирается (журнал не правится)", async () => {
+    insertError = { message: "fetch failed" };
+    usedRows = [{ id: FILE }];
+    const r = await addEquipmentFile({ equipmentId: EQUIP, path: `${FOLDER}a.pdf`, fileName: "a.pdf" });
+    expect(r.ok).toBe(false);
+    expect(removed).toEqual([]);
+  });
+
   it("запись отказала — загруженный объект убирается; занятый путь (23505) не трогается", async () => {
     insertError = { message: "permission denied", code: "42501" };
     const r = await addEquipmentFile({ equipmentId: EQUIP, path: `${FOLDER}a.pdf`, fileName: "a.pdf" });

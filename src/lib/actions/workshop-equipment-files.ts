@@ -39,6 +39,23 @@ function rowId(value: unknown): string {
   return value;
 }
 
+/**
+ * На путь не ссылается ни одна строка журнала — по ответу базы служебным ключом (RLS не
+ * должна прятать чужую строку от этой проверки). Ошибка чтения — «не знаем», то есть false.
+ */
+async function pathIsUnreferenced(path: string): Promise<boolean> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("workshop_equipment_files")
+      .select("id")
+      .eq("file_path", path)
+      .limit(1);
+    return !error && (data ?? []).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Записать уже загруженный файл в журнал предмета. Отказ записи — объект убирается. */
 export async function addEquipmentFile(input: {
   equipmentId: string;
@@ -66,10 +83,22 @@ export async function addEquipmentFile(input: {
     file_name: cleanFileName(input.fileName),
     recorded_by: session.userId,
   });
+  if (!error) {
+    // Объект мог исчезнуть между сверкой и вставкой (уборка той же загрузки из другой вкладки):
+    // строка без файла хуже честного отказа — человек приложит документ заново.
+    const { data: still } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).info(input.path);
+    if (!still) {
+      console.error("[workshop files] строка записана, а объекта уже нет:", input.path);
+      revalidatePath("/workshop", "layout");
+      return { ok: false, error: "errUploadFailed" };
+    }
+  }
   if (error) {
-    // Путь сверен выше и ни одной строкой не занят — иначе вставку остановил бы уникальный индекс
-    // (23505), и тогда объект принадлежит той строке: его не трогаем.
-    if (error.code !== "23505") await removeUploadedObject(input.path);
+    // Убираем объект, только когда база ПОДТВЕРДИЛА, что на путь никто не ссылается. Код
+    // ошибки для этого не годится: ответ вставки мог потеряться (сеть, таймаут), а строка —
+    // записаться; стереть тогда объект значило бы оставить в журнале, который не правится,
+    // строку без файла. Не смогли проверить — не трогаем: лучше сирота, чем потерянный документ.
+    if (error.code !== "23505" && (await pathIsUnreferenced(input.path))) await removeUploadedObject(input.path);
     return { ok: false, error: dbError(error) };
   }
   revalidatePath("/workshop", "layout");
@@ -88,14 +117,14 @@ export async function discardEquipmentUpload(input: { equipmentId: string; path:
   const companyId = workshopCompanyId(session);
   if (!isOwnedObjectPath(input.path, equipmentFileFolder(companyId, input.equipmentId))) return { ok: false };
   try {
-    const admin = createAdminClient();
-    const { data: used, error } = await admin
-      .from("workshop_equipment_files")
-      .select("id")
-      .eq("file_path", input.path)
-      .limit(1);
-    if (error || (used ?? []).length > 0) return { ok: false };
-    const { error: removeError } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([input.path]);
+    if (!(await pathIsUnreferenced(input.path))) return { ok: false };
+    const { error: removeError } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove([input.path]);
+    // Между проверкой и удалением строку могли записать (то же действие во второй вкладке,
+    // повтор после потерянного ответа): окно в один запрос закрыть без блокировки в базе
+    // нельзя. Проверяем ещё раз и хотя бы не молчим — такая строка осталась без файла.
+    if (!removeError && !(await pathIsUnreferenced(input.path))) {
+      console.error("[workshop files] объект убран, а строка журнала на него появилась:", input.path);
+    }
     return { ok: !removeError };
   } catch {
     return { ok: false };

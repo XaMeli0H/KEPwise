@@ -15,6 +15,12 @@ export const SPLIT_QUERY = "(min-width: 1280px)";
 // /complaints, /scheduling, /inspection, /import, /reminders живут внутри
 // хаба /tools (см. HubLink в app/(app)/tools/page.tsx) — они больше не
 // корневые, иначе из них некуда вернуться кнопкой «назад» в хаб.
+/**
+ * Куда ведёт вход в «Топливо» (пункт меню, старые адреса /fuel и /cards, домашняя страница
+ * роли «только топливо»): первая вкладка раздела — «Топливные карты» (решение владельца 13.10).
+ */
+export const FUEL_HOME = "/cards/registry";
+
 export const ROOT_PATHS: ReadonlySet<string> = new Set([
   "/kepgeo",
   "/fleet",

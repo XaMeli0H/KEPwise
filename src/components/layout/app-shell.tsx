@@ -14,7 +14,7 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
-import { canGoBackFrom, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
+import { canGoBackFrom, FUEL_HOME, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
 import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-origin";
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { DashButton } from "@/components/layout/dash-button";
@@ -190,7 +190,7 @@ export function AppShell({
   }[] = [
     { href: "/employees", label: t("employees"), icon: "users", show: canEmployees, match: ["/employees"] },
     { href: "/fleet", label: t("fleet"), icon: "truck", show: canFleet, match: ["/fleet"] },
-    { href: "/fuel/audit", label: t("cardsNav"), icon: "fuel", show: canFuel, match: ["/cards", "/fuel"] },
+    { href: FUEL_HOME, label: t("cardsNav"), icon: "fuel", show: canFuel, match: ["/cards", "/fuel"] },
     { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: canWorkshop, match: ["/workshop", "/maintenance"] },
     { href: "/kepgeo", label: t("kepgeoNav"), icon: "map", show: canKepgeo, match: ["/kepgeo"] },
   ];

@@ -8,13 +8,14 @@
 // Без I/O: порядок — что человек, скорее всего, пришёл делать.
 import { hasModuleAccess } from "@/lib/auth/session";
 import { cabinetHref } from "@/lib/auth/admin-host";
+import { FUEL_HOME } from "@/lib/layout/desktop";
 import type { SessionContext } from "@/types/database";
 
 const HOMES: [module: string, path: string][] = [
   ["fleet", "/fleet"],
   ["kepgeo", "/kepgeo"],
   ["hr", "/employees"],
-  ["fuel", "/fuel/audit"],
+  ["fuel", FUEL_HOME],
   ["maintenance", "/workshop"],
   ["scheduling", "/scheduling"],
   ["claims", "/complaints"],
