@@ -14,6 +14,8 @@ import {
 import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
 import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
+import { CalendarSickLeaves } from "@/components/scheduling/calendar-sick-leaves";
+import { sickLeavesWithoutScan, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { canViewUsage } from "@/lib/fleet-usage/load-server";
@@ -45,6 +47,15 @@ export default async function SchedulingPage({
   const sp = await searchParams;
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
   const showAddLeave = canEdit && sp.add === "1";
+  // Больничный в списке «Вид» (13.10): право то же, что у отпуска (hr|scheduling
+  // edit — так же в `addSickLeave` и в RLS). Провайдеру больничные закрыты базой
+  // (ст. 9 DSGVO) — пункта у него нет, иначе он обещал бы отказ.
+  const canEditSick = canEdit && !session.isPlatformAdmin;
+  const addSick = showAddLeave && canEditSick;
+  // Карточка сотрудника открыта админу, «Персоналу» и «Автопарку» (см.
+  // employees/[id]/page.tsx). Диспетчеру с одним «Планированием» — нет: ссылки
+  // на карточку ему не показываем, больничный он правит под календарём.
+  const cardAccess = isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
   const canSeeCalendar = isAdmin(session) || hasModuleAccess(session, "scheduling");
   // Экран «Добавить отсутствие» открыт и кадровику без планирования (ночной
   // аудит 27.09, S1-M3): запись отпуска ему разрешают и действие (addLeave:
@@ -114,7 +125,15 @@ export default async function SchedulingPage({
     employeesP,
     leavesP,
     readAll((from, to) =>
-      supabase.from("sick_leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
+      supabase
+        .from("sick_leaves")
+        // Сканы вложением (186; без права RLS отдаёт []): по ним экран
+        // добавления говорит «у человека уже есть больничный без скана».
+        .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
+        .eq("organization_id", orgId)
+        .order("starts_on")
+        .order("id")
+        .range(from, to),
     ),
     ledgersP,
   ]);
@@ -221,6 +240,18 @@ export default async function SchedulingPage({
   // Добавление отсутствия — отдельным экраном, а не формой над календарём:
   // «Сохранить» возвращает к календарю, где отпуск уже отрисован.
   if (showAddLeave) {
+    const sickToday = todayIn(tz);
+    const withoutScan: Record<string, { id: string; label: string }[]> = {};
+    if (addSick) {
+      const byEmployee = new Map<string, SickLeaveWithCertificates[]>();
+      for (const s of (sick as SickLeaveWithCertificates[] | null) ?? []) {
+        byEmployee.set(s.employee_id, [...(byEmployee.get(s.employee_id) ?? []), { ...s, certificates: s.certificates ?? [] }]);
+      }
+      for (const [employeeId, list] of byEmployee) {
+        const open = sickLeavesWithoutScan(list, sickToday, tz, locale);
+        if (open.length > 0) withoutScan[employeeId] = open;
+      }
+    }
     return (
       <FocusScreen
         title={t(locale, "addLeave")}
@@ -235,6 +266,7 @@ export default async function SchedulingPage({
           showList={false}
           filterEmployeeId={filterEmp}
           returnTo={returnTo}
+          sick={addSick ? { orgId, withoutScan, cardAccess } : undefined}
         />
       </FocusScreen>
     );
@@ -313,6 +345,15 @@ export default async function SchedulingPage({
         filterEmployeeId={filterEmp}
         canEdit={canEdit}
       />
+      {canEditSick && (
+        <CalendarSickLeaves
+          leaves={(sick as SickLeave[] | null) ?? []}
+          nameById={nameById}
+          today={todayIn(tz)}
+          locale={locale}
+          cardAccess={cardAccess}
+        />
+      )}
     </div>
   );
 }

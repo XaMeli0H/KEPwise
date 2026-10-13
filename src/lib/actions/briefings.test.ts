@@ -90,7 +90,7 @@ describe("отказ без права compliance не трогает данны
         duration_minutes: 30, instructor_name: "i", job_roles: ["driver"],
       }),
       () => signParticipant({ briefingId: "b1", participantId: "p1", dataUrl: "x", locale: "ru" }),
-      () => markParticipantPaper({ briefingId: "b1", participantId: "p1", dataUrl: "x" }),
+      () => markParticipantPaper({ briefingId: "b1", participantId: "p1", dataUrl: "x", sourceDataUrl: "x" }),
       () => markParticipantAbsent({ briefingId: "b1", participantId: "p1" }),
       () => voidParticipantSignature({ briefingId: "b1", participantId: "p1", reason: "ошибка" }),
       () => markRemainingAbsent({ briefingId: "b1", reason: "конец" }),

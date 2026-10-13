@@ -408,11 +408,20 @@ describe("buildBriefingDocument", () => {
     expect(sign.kind === "signline" && sign.name).toContain("Ruslan Chirtoaca");
   });
 
-  it("заголовок — название инструктажа, подзаголовок — темы и «список участников»", () => {
+  it("заголовок — название инструктажа, подзаголовок — «список участников», темы один раз", () => {
     const doc = buildBriefingDocument(data(), "ru");
     expect(doc.title).toBe("Годовой инструктаж 2026");
-    expect(doc.subject).toContain("Осмотр перед выездом, крепление груза");
     expect(doc.subject).toContain("подтверждение подписями");
+    // Темы — только строкой фактов, на всю ширину; в подзаголовке их нет.
+    expect(doc.subject).not.toContain("Осмотр перед выездом");
+    const topics = doc.summary.facts.filter((f) => f.value.includes("Осмотр перед выездом, крепление груза"));
+    expect(topics).toHaveLength(1);
+    expect(topics[0].wide).toBe(true);
+  });
+
+  it("без тем подзаголовок называет вид инструктажа", () => {
+    const doc = buildBriefingDocument(data({ briefing: { ...data().briefing, content_summary: "" } }), "ru");
+    expect(doc.subject).toContain(" — ");
   });
 
   it("без подписей документ говорит это вслух", () => {
@@ -536,4 +545,35 @@ describe("buildBriefingDocument", () => {
     const legacy = buildBriefingDocument(data({ seal: { exportId: "exp-3", current: h, sealed: null } }), "de");
     expect(rosterNotes(legacy).join(" ")).toContain("keine Prüfsumme erfasst");
   });
+
+  // Фото только подписи с бумаги (13.10): в клетке, а не приложением.
+  describe("подпись на бумаге — фото подписи в клетке", () => {
+    const paperSig = (over: Partial<NachweisParticipant> = {}) =>
+      participant({ status: "paper", signatureKey: "sig:p1", paperSignature: true, annex: null, ...over });
+
+    it("картинка в клетке, «бумага» — в колонке даты, приложения нет", () => {
+      const doc = buildBriefingDocument(
+        data({ briefing: { ...data().briefing, held_at: "2026-09-17T08:00:00Z" }, participants: [paperSig()] }),
+        "ru",
+      );
+      expect(signatureCell(doc).image).toEqual({ key: "sig:p1" });
+      // Высокая клетка — только у фото с бумаги: подпись пальцем её не получает.
+      expect(signatureCell(doc).tall).toBe(true);
+      expect(signatureCell(buildBriefingDocument(data(), "ru")).tall).toBeUndefined();
+      const date = String(rosterTable(doc).rows[0][COL.date]);
+      expect(date).toContain("бумага");
+      expect(date).not.toContain("Приложение");
+      expect(JSON.stringify(doc.sections)).not.toContain("Приложени");
+      const notes = doc.sections.find((s) => s.id === "signatures")!.blocks;
+      expect(notes.some((b) => b.kind === "note" && b.text.includes("сфотографированы с бумажного листа"))).toBe(true);
+    });
+
+    it("без момента проведения — «фото подписи загружено», а не «скан»", () => {
+      const doc = buildBriefingDocument(data({ participants: [paperSig()] }), "ru");
+      const date = String(rosterTable(doc).rows[0][COL.date]);
+      expect(date).toContain("фото подписи загружено");
+      expect(date).not.toContain("скан");
+    });
+  });
 });
+

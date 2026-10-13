@@ -10,7 +10,7 @@
 // человек менеджер листает уже подписанных и теряет место. Но только если
 // отмечать есть что и есть кому (`defaultOnlyPending`): у закрытой ведомости
 // и у черновика без права фильтр давал пустой экран без объяснения (QA-8).
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,6 +28,7 @@ import type { Locale } from "@/lib/i18n/messages";
 import type { BriefingParticipantStatus } from "@/types/database";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ConfirmSheet, type ConfirmSheetTexts } from "./confirm-sheet";
+import { SignatureCropDialog } from "./signature-crop-dialog";
 
 export interface RoundRow {
   id: string;
@@ -64,7 +65,7 @@ export interface RoundLabels {
   statusAbsent: string;
   statusPending: string;
   closed: string;
-  /** «Файл слишком большой» — показываем до отправки, см. PAPER_MAX_BYTES. */
+  /** «Фото слишком большое» — показываем до отправки, см. PAPER_SOURCE_MAX_LENGTH. */
   scanTooLarge: string;
   /** Пустой список (QA-8): участников нет — пересобрать состав или удалить черновик. */
   emptyRoster: string;
@@ -74,24 +75,14 @@ export interface RoundLabels {
   showAll: string;
 }
 
-const PAPER_ACCEPT = "image/png,image/jpeg,application/pdf";
+const PAPER_ACCEPT = "image/*";
 
 /**
- * Тот же потолок, что у разбора скана на сервере, но проверяем ДО отправки:
- * тело server action ограничено 2 МБ, и фото с телефона на 10 МБ Next отвергает
- * раньше, чем код доходит до понятного «файл слишком большой» — человек видел
- * бы безликую «Ошибку» ровно в том случае, для которого текст и написан.
+ * Потолок исходного кадра (длина data URL): он едет в теле server action рядом
+ * с вырезкой подписи, а тело ограничено 2 МБ. Снимок с телефона ужимает
+ * браузер; не уложился — человек видит понятный текст, а не безликую «Ошибку».
  */
-const PAPER_MAX_BYTES = 2 * 1024 * 1024;
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
+const PAPER_SOURCE_MAX_LENGTH = 1_300_000;
 
 export function RoundView({
   briefingId,
@@ -100,6 +91,7 @@ export function RoundView({
   instructorName,
   rows,
   editable,
+  closesOnSign = false,
   locales,
   sheetTexts,
   labels,
@@ -109,6 +101,11 @@ export function RoundView({
   briefingDate: string;
   instructorName: string;
   rows: RoundRow[];
+  /**
+   * Подпись закроет ведомость тем же действием (приёмная): рамка бумажной
+   * подписи предупреждает, что отменить её будет нельзя.
+   */
+  closesOnSign?: boolean;
   /** Закрытую ведомость не правят: кнопки не показываем вовсе. */
   editable: boolean;
   locales: Locale[];
@@ -123,6 +120,11 @@ export function RoundView({
   const [search, setSearch] = useState("");
   const [signing, setSigning] = useState<RoundRow | null>(null);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
+  /** Подпись на бумаге: чей снимок сейчас в рамке обрезки. */
+  const [paper, setPaper] = useState<{ row: RoundRow; file: File } | null>(null);
+  /** Отказ сохранить вырезку — показывается в самой рамке, снимок остаётся. */
+  const [paperError, setPaperError] = useState<string | null>(null);
+  const retake = useRef<HTMLInputElement>(null);
   // Причина хранится ПО СТРОКЕ, а не одна на экран: с общим полем начатая
   // отметка отсутствия теряется, стоит тронуть другую фамилию — на планшете в
   // депо это происходит постоянно (проверено живьём 17.09).
@@ -313,44 +315,20 @@ export function RoundView({
                     type="file"
                     accept={PAPER_ACCEPT}
                     className="hidden"
-                    onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        // Фото с телефона — 5–30 МБ, в лимит server action оно не
-                        // влезет никогда. Поэтому снимок ужимаем прямо здесь, а не
-                        // просим человека посреди обхода переснимать лист мельче.
-                        // PDF сжать нельзя — его проверяем по размеру, как раньше.
-                        let dataUrl: string;
-                        if (file.type.startsWith("image/")) {
-                          try {
-                            dataUrl = await shrinkImageToDataUrl(file, PAPER_MAX_BYTES);
-                          } catch {
-                            setError(labels.scanTooLarge);
-                            return;
-                          }
-                        } else {
-                          if (file.size > PAPER_MAX_BYTES) {
-                            setError(labels.scanTooLarge);
-                            return;
-                          }
-                          dataUrl = await readAsDataUrl(file);
-                        }
-                        // Проверяем ещё и готовую строку: base64 больше файла
-                        // примерно на треть, поэтому фото на 1,6 МБ проходит
-                        // проверку по размеру файла, а тело запроса уже не
-                        // влезает в лимит server action — и человек снова видел
-                        // бы безликую «Ошибку» вместо понятного текста.
-                        if (dataUrl.length > PAPER_MAX_BYTES) {
-                          setError(labels.scanTooLarge);
-                          return;
-                        }
-                        // Без afterId: лист подписи открывается только после
-                        // подписи. Иначе после «бумаги» или «отсутствовал» на
-                        // планшете сам собой всплывает чужой лист, и подписать
-                        // его может кто угодно, кто держит устройство.
-                        run(() => markParticipantPaper({ briefingId, participantId: row.id, dataUrl }));
-                      }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      // Дальше — рамка обрезки: в ведомость уходит только подпись.
+                      // Без afterId: лист подписи открывается только после
+                      // подписи. Иначе после «бумаги» или «отсутствовал» на
+                      // планшете сам собой всплывает чужой лист, и подписать
+                      // его может кто угодно, кто держит устройство.
+                      if (file) {
+                        setPaperError(null);
+                        setError(null);
+                        setPaper({ row, file });
+                      }
+                    }}
                   />
                 </label>
                 <button
@@ -435,6 +413,62 @@ export function RoundView({
         ))}
       </div>
 
+      {paper && (
+        <>
+          <SignatureCropDialog
+            // Новый снимок — новый диалог: рамка встаёт заново.
+            key={`${paper.row.id}:${paper.file.name}:${paper.file.lastModified}:${paper.file.size}`}
+            file={paper.file}
+            name={paper.row.employee_name}
+            busy={pending}
+            onCancel={() => {
+              setPaper(null);
+              setPaperError(null);
+            }}
+            onRetake={() => retake.current?.click()}
+            error={paperError}
+            closesOnSave={closesOnSign}
+            onSave={(crop) => {
+              const { row, file } = paper;
+              setPaperError(null);
+              startTransition(async () => {
+                try {
+                  // Исходный кадр хранится рядом с вырезкой: она сама не
+                  // показывает, под чем человек расписался.
+                  let source: string;
+                  try {
+                    source = await shrinkImageToDataUrl(file, PAPER_SOURCE_MAX_LENGTH);
+                  } catch {
+                    setPaperError(labels.scanTooLarge);
+                    return;
+                  }
+                  await markParticipantPaper({ briefingId, participantId: row.id, dataUrl: crop, sourceDataUrl: source });
+                  setPaper(null);
+                  router.refresh();
+                } catch (e) {
+                  // Рамка и снимок остаются: «наведи рамку и сохрани ещё раз»
+                  // должно быть выполнимо (/qa 13.10).
+                  setPaperError(tError(errorCode(e)));
+                }
+              });
+            }}
+          />
+          <input
+            ref={retake}
+            type="file"
+            accept={PAPER_ACCEPT}
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) {
+                setPaperError(null);
+                setPaper({ row: paper.row, file });
+              }
+            }}
+          />
+        </>
+      )}
       {signing && (
         <ConfirmSheet
           employeeName={signing.employee_name}

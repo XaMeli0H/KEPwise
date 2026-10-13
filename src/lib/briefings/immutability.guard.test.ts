@@ -35,7 +35,7 @@ const WRITE_ACTIONS: Record<string, string> = {
   createBriefing: "новая ведомость (черновик) и её строки pending",
   createHiringBriefings: "приёмные ведомости на одного",
   signParticipant: "pending → signed, файл подписи",
-  markParticipantPaper: "pending → paper, скан на одного",
+  markParticipantPaper: "pending → paper, фото только подписи",
   markParticipantAbsent: "pending → absent",
   reopenParticipant: "absent → pending",
   voidParticipantSignature: "signed/paper → voided + новая строка pending",

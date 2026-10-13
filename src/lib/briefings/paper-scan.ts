@@ -101,3 +101,36 @@ export function sniffPaperScan(head: Uint8Array): { ext: string; contentType: st
 export function isSheetScanPath(path: string | null | undefined): boolean {
   return typeof path === "string" && /^[^/]+\/briefing\/[^/]+\/sheet\/[^/]+$/.test(path);
 }
+
+/**
+ * Фото ТОЛЬКО подписи с бумаги (13.10, решение владельца):
+ * `<org>/briefing/<id>/paper-sig-<участник>-<время>.jpg`. В Nachweis оно стоит
+ * картинкой в клетке ведомости, как подпись пальцем, — а не приложением
+ * «Anlage», как скан листа на одного (`paper-<участник>-…`, до 13.10) и общий
+ * лист (`sheet/…`). Со старым сканом не спутать: у него после `paper-` идёт
+ * uuid, а `s` — не hex.
+ */
+export function isPaperSignaturePath(path: string | null | undefined): boolean {
+  return typeof path === "string" && /^[^/]+\/briefing\/[^/]+\/paper-sig-[^/]+$/.test(path);
+}
+
+/**
+ * Исходный кадр, из которого вырезана подпись: лежит рядом под тем же именем с
+ * `paper-src-`. В документ не печатается, но остаётся в системе — вырезка сама
+ * не показывает, под чем человек расписался, а после закрытия ведомости лист
+ * уже не дозагрузить (прогулка 13.10, Б1).
+ */
+export function paperSourcePath(signaturePath: string): string {
+  return signaturePath.replace(/\/paper-sig-([^/]+)\.[a-z]+$/, "/paper-src-$1.jpg");
+}
+
+/**
+ * Пропорции рамки обрезки, ширина к высоте. Стартовая — 3:1, под клетку
+ * ведомости; но рамка свободная: подпись бывает высокой и узкой (настоящие
+ * снимки 13.10 — росчерк вдвое выше своей ширины), и в рамку 3:1 она влезала
+ * только вместе с фамилией, линиями бланка и печатью. Пределы отсекают полоску
+ * и столбик, в которых подписи быть не может.
+ */
+export const PAPER_SIGNATURE_ASPECT = 3;
+export const PAPER_SIGNATURE_ASPECT_MIN = 0.5;
+export const PAPER_SIGNATURE_ASPECT_MAX = 5;

@@ -15,6 +15,7 @@
 // Чистые части (`planAnnexes`, `wrapText`) без базы и хранилища — тестируются
 // на месте; `prepareScanImage` и `appendAnnexes` работают с настоящими
 // буферами sharp/pdf-lib.
+import { isPaperSignaturePath } from "./paper-scan";
 import fs from "node:fs/promises";
 import path from "node:path";
 import * as fontkit from "fontkit";
@@ -72,7 +73,8 @@ export function planAnnexes<R extends AnnexRow>(
   const byKey = new Map<string, AnnexPlanItem<R>>();
   const byParticipant = new Map<string, number>();
   for (const row of ordered) {
-    if (row.status !== "paper" || !row.signature_path) continue;
+    // Фото только подписи (13.10) стоит в клетке ведомости — приложения у него нет.
+    if (row.status !== "paper" || !row.signature_path || isPaperSignaturePath(row.signature_path)) continue;
     const key = keyOf(row.signature_path);
     let item = byKey.get(key);
     if (!item) {

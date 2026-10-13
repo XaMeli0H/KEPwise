@@ -73,6 +73,12 @@ export interface NachweisParticipant {
    */
   onSheet?: boolean;
   /**
+   * Подпись на бумаге снята фото ТОЛЬКО подписи (13.10) и стоит картинкой в
+   * клетке (`signatureKey`), а не приложением. Пометка «Papier» — в колонке
+   * даты: клетка подписи низкая, подпись под картинкой съела бы саму картинку.
+   */
+  paperSignature?: boolean;
+  /**
    * Номер приложения со сканом бумажной подписи (05.10). Есть — в клетке
    * подписи «Auf Papier unterschrieben → Anlage N» вместо картинки: лист A4,
    * ужатый до клетки, был серым пятном. Нет у бумажной строки — файла нет
@@ -274,9 +280,11 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       // Дата И ВРЕМЯ подтверждения: юридически важно, когда именно человек
       // подписал, а не только в какой день.
       held
-        ? `${stamp(held, tz, locale)}${sheet}`
+        ? `${stamp(held, tz, locale)}${sheet}${p.paperSignature ? ` · ${t(locale, "briefingNachweisPaperTag")}` : ""}`
         : paperScan
-          ? tFormat(locale, "briefingNachweisPaperScanDate", { date: stamp(p.signed_at, tz, locale) })
+          ? tFormat(locale, p.paperSignature ? "briefingNachweisPaperPhotoDate" : "briefingNachweisPaperScanDate", {
+              date: stamp(p.signed_at, tz, locale),
+            })
           : p.signed_at
             ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}`
             : "—",
@@ -285,7 +293,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       p.status === "paper" && p.annex
         ? { image: null, text: tFormat(locale, "briefingNachweisPaperAnnex", { n: p.annex }) }
         : p.signatureKey
-        ? { image: { key: p.signatureKey }, text: "" }
+        ? { image: { key: p.signatureKey }, text: "", tall: p.paperSignature || undefined }
         : // Не подписал — в клетке подписи стоит состояние с причиной, серым.
           // Ни пропустить строку (список выглядел бы полным), ни оставить клетку
           // пустой (читается как «забыли приложить подпись») нельзя.
@@ -461,6 +469,11 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       text: tFormat(locale, "briefingNachweisAnnexNote", { range: annexCount === 1 ? "1" : `1–${annexCount}` }),
     });
   }
+  // Фото подписи с бумаги в клетке (13.10): что значит пометка «Papier», почему
+  // картинка светлее листа и где оригинал.
+  if (alive.some((p) => p.paperSignature)) {
+    signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisPaperPhotoNote") });
+  }
   if (signed.length === 0 && missing === 0 && annexCount === 0) {
     signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
   }
@@ -499,11 +512,16 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     locale,
     // Заголовок — НАЗВАНИЕ самого инструктажа («Jährliche Gesamtunterweisung
     // 2026»), как на бланке фирмы: его ищут глазами в папке и называют в
-    // разговоре. Подзаголовок несёт темы и слова «Teilnehmerliste /
-    // Unterschriftennachweis» — что это за лист. Термин «Nachweis der
-    // Unterweisung» остаётся подписью блока фактов на титульной странице.
+    // разговоре. Подзаголовок говорит, что это за лист: «Teilnehmerliste /
+    // Unterschriftennachweis». Темы в нём больше не повторяются (владелец
+    // 13.10): они стоят строкой «Inhalte» в блоке фактов ниже, и восемь тем
+    // дважды на одной странице читались как ошибка вёрстки. Тем нет — их место
+    // занимает вид инструктажа, иначе лист не говорит, о чём он. Термин «Nachweis
+    // der Unterweisung» остаётся подписью блока фактов на титульной странице.
     title: b.title,
-    subject: `${b.content_summary.trim() || t(locale, BRIEFING_CATEGORY_KEY[b.category])} — ${t(locale, "briefingNachweisSubtitle")}`,
+    subject: b.content_summary.trim()
+      ? t(locale, "briefingNachweisSubtitle")
+      : `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} — ${t(locale, "briefingNachweisSubtitle")}`,
     subjectShort: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${plainDate(b.briefing_date, locale)}`,
     period: plainDate(b.briefing_date, locale),
     generatedAt: data.generatedAt,
@@ -535,30 +553,30 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
             ]
           : []),
       ],
+      // Сетка первой страницы: сначала короткие факты парами, затем длинные —
+      // каждый своей строкой (`wide`). Раньше список тем стоял в паре с именем
+      // материала и растягивал строку на десять линий (владелец 13.10).
       facts: [
         { label: t(locale, "briefingFormDate"), value: plainDate(b.briefing_date, locale) },
+        {
+          label: t(locale, "briefingFormInstructor"),
+          value: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
+        },
+        { label: t(locale, "briefingCloseComprehension"), value: yesNo(locale, b.comprehension_checked) },
+        { label: t(locale, "briefingCloseQuestions"), value: yesNo(locale, b.questions_logged) },
+        {
+          label: t(locale, "briefingCloseMode"),
+          value: b.delivery_mode ? t(locale, DELIVERY_MODE_KEY[b.delivery_mode]) : "—",
+        },
         // Продолжительность печатается, только если её кто-то указал. Подставить
         // сюда число за человека — значит вписать в доказательный документ факт,
         // которого никто не подтверждал.
         ...(b.duration_minutes
           ? [{ label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) }]
           : []),
-        { label: t(locale, "briefingFormRoles"), value: roles },
-        {
-          label: t(locale, "briefingFormInstructor"),
-          value: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
-        },
-        {
-          label: t(locale, "briefingCloseMode"),
-          value: b.delivery_mode ? t(locale, DELIVERY_MODE_KEY[b.delivery_mode]) : "—",
-        },
-        { label: t(locale, "briefingCloseComprehension"), value: yesNo(locale, b.comprehension_checked) },
-        { label: t(locale, "briefingCloseQuestions"), value: yesNo(locale, b.questions_logged) },
-        ...(b.comprehension_note
-          ? [{ label: t(locale, "briefingCloseNote"), value: b.comprehension_note }]
-          : []),
+        { label: t(locale, "briefingFormRoles"), value: roles, wide: true },
         ...(b.content_summary
-          ? [{ label: t(locale, "briefingFormTopics"), value: b.content_summary }]
+          ? [{ label: t(locale, "briefingFormTopics"), value: b.content_summary, wide: true }]
           : []),
         ...(b.material_name
           ? [
@@ -576,8 +594,12 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
                   b.material_template_version && !b.material_name.includes("Vorlage KEPwise")
                     ? `${b.material_name} · Vorlage KEPwise, Stand ${b.material_template_version}`
                     : b.material_name,
+                wide: true,
               },
             ]
+          : []),
+        ...(b.comprehension_note
+          ? [{ label: t(locale, "briefingCloseNote"), value: b.comprehension_note, wide: true }]
           : []),
       ],
       factsAsOf: b.closed_at ? stampDate(b.closed_at, tz, locale) : plainDate(b.briefing_date, locale),

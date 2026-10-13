@@ -125,26 +125,34 @@ export function SickLeaveSection({
             employeeId={employeeId}
             returnTo={returnTo}
             showTitle={showList}
-            withoutScan={
-              canSeeSickNotes
-                ? leaves
-                    .filter((l) => {
-                      const state = certState(l, today, timezone);
-                      // Недавние записи без скана — кандидаты на «приложить к ней»
-                      // вместо второго больничного (прогулка 26.09, B1).
-                      return (
-                        (state === "pending" || state === "overdue" || state === "legacy") &&
-                        (!l.ends_on || l.ends_on >= addIsoDays(today, -30))
-                      );
-                    })
-                    .map((l) => ({ id: l.id, label: formatDate(l.starts_on, null, locale) }))
-                : []
-            }
+            withoutScan={canSeeSickNotes ? sickLeavesWithoutScan(leaves, today, timezone, locale) : []}
           />
         </div>
       )}
     </section>
   );
+}
+
+/**
+ * Недавние записи без скана — кандидаты на «приложить к ней» вместо второго
+ * больничного (прогулка 26.09, B1). Общая для формы в карточке и для формы
+ * отсутствия в календаре.
+ */
+export function sickLeavesWithoutScan(
+  leaves: SickLeaveWithCertificates[],
+  today: string,
+  timezone: string | null,
+  locale: Locale,
+): { id: string; label: string }[] {
+  return leaves
+    .filter((l) => {
+      const state = certState(l, today, timezone);
+      return (
+        (state === "pending" || state === "overdue" || state === "legacy") &&
+        (!l.ends_on || l.ends_on >= addIsoDays(today, -30))
+      );
+    })
+    .map((l) => ({ id: l.id, label: formatDate(l.starts_on, null, locale) }));
 }
 
 function certState(leave: SickLeaveWithCertificates, today: string, timezone: string | null) {

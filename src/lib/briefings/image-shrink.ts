@@ -77,3 +77,58 @@ export async function shrinkImageToDataUrl(file: File, maxLength: number): Promi
     if ("close" in source && typeof source.close === "function") source.close();
   }
 }
+
+/** Рамка обрезки в долях кадра: левый верхний угол, ширина и высота. */
+export type CropFrame = { x: number; y: number; w: number; h: number };
+
+/** Пределы пропорции рамки в пикселях (ширина к высоте). */
+export type AspectRange = { min: number; max: number };
+
+/** Пропорция рамки в пикселях: доли считаются от разных сторон кадра. Чистая функция. */
+export function frameAspect(frame: Pick<CropFrame, "w" | "h">, imageAspect: number): number {
+  return (frame.w * imageAspect) / frame.h;
+}
+
+/**
+ * Рамка целиком внутри кадра и в пределах пропорции. `keep` — сторона, которую
+ * человек сейчас двигает: подстраивается ДРУГАЯ, иначе ползунок «не слушается».
+ */
+export function clampFrame(frame: CropFrame, imageAspect: number, range: AspectRange, keep: "w" | "h" = "w"): CropFrame {
+  let w = Math.min(Math.max(frame.w, 0.08), 1);
+  let h = Math.min(Math.max(frame.h, 0.04), 1);
+  const fit = (aspect: number) => Math.min(Math.max(aspect, range.min), range.max);
+  if (keep === "w") {
+    h = (w * imageAspect) / fit((w * imageAspect) / h);
+    if (h > 1) {
+      h = 1;
+      w = (fit((w * imageAspect) / h) * h) / imageAspect;
+    }
+  } else {
+    w = (fit((w * imageAspect) / h) * h) / imageAspect;
+    if (w > 1) {
+      w = 1;
+      h = (w * imageAspect) / fit((w * imageAspect) / h);
+    }
+  }
+  return { w, h, x: Math.min(Math.max(frame.x, 0), 1 - w), y: Math.min(Math.max(frame.y, 0), 1 - h) };
+}
+
+/**
+ * Вырезать рамку из уже показанной картинки в JPEG с длинной стороной `outLong`.
+ * Берём `<img>` с экрана, а не файл: браузер уже повернул его по EXIF, и рамка
+ * на экране совпадает с тем, что вырежется.
+ */
+export function cropImageToDataUrl(img: HTMLImageElement, frame: CropFrame, outLong: number): string {
+  const sw = frame.w * img.naturalWidth;
+  const sh = frame.h * img.naturalHeight;
+  const k = outLong / Math.max(sw, sh);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(sw * k));
+  canvas.height = Math.max(1, Math.round(sh * k));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas_unavailable");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, frame.x * img.naturalWidth, frame.y * img.naturalHeight, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.88);
+}

@@ -3,6 +3,7 @@
 //
 // Кнопки показываются по состоянию записи, а не всегда: закрытую ведомость не
 // правят (стражи 153 откажут), и интерфейс не должен обещать того, чего не даст.
+import { ScanLink } from "@/components/briefings/scan-link";
 import { localizedBriefingTitle, standardBriefingContent } from "@/lib/briefings/title-i18n";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -24,7 +25,7 @@ import { pickTemplate } from "@/lib/briefings/template-library";
 import { BriefingCardActions } from "@/components/briefings/card-actions";
 import { ParticipantRemoveButton } from "@/components/briefings/participant-remove";
 import { PaperSheetUpload } from "@/components/briefings/paper-sheet-upload";
-import { isSheetScanPath } from "@/lib/briefings/paper-scan";
+import { isPaperSignaturePath, isSheetScanPath, paperSourcePath } from "@/lib/briefings/paper-scan";
 import {
   BRIEFING_CATEGORY_KEY as CATEGORY_KEY,
   BRIEFING_PARTICIPANT_STATUS_KEY as PARTICIPANT_STATUS_KEY,
@@ -97,9 +98,14 @@ export default async function BriefingCardPage({
 
   // Скан на одного — ссылкой в его строке; скан ЛИСТА на всю ведомость (200) —
   // одной ссылкой над списком, а не сорок раз одним и тем же файлом.
+  // У фото только подписи (13.10) ссылка ведёт на ИСХОДНЫЙ кадр: вырезку и так
+  // видно в документе, а лист, с которого она снята, больше нигде не показан.
+  const isPdfPath = (p: string) => /\.pdf$/i.test(p);
+  const scanFile = (p: string) => (isPaperSignaturePath(p) ? paperSourcePath(p) : p);
   const scanPaths = alive
     .map((r) => r.signature_path)
-    .filter((p): p is string => Boolean(p?.includes("/paper-")));
+    .filter((p): p is string => Boolean(p?.includes("/paper-")))
+    .map(scanFile);
   const sheetPaths = [
     ...new Set(
       alive
@@ -351,9 +357,9 @@ export default async function BriefingCardPage({
             <span key={path}>
               {i > 0 ? " · " : ""}
               {scanUrls.get(path) ? (
-                <a href={scanUrls.get(path)} target="_blank" rel="noopener noreferrer" className="underline">
+                <ScanLink url={scanUrls.get(path)!} pdf={isPdfPath(path)} name={`scan-${i + 1}.pdf`}>
                   {t(locale, "briefingCardScan")} {sheetPaths.length > 1 ? i + 1 : ""}
-                </a>
+                </ScanLink>
               ) : (
                 <span>{t(locale, "briefingMaterialUnavailable")}</span>
               )}
@@ -405,17 +411,16 @@ export default async function BriefingCardPage({
               {/* Бумажный скан открывается ссылкой: собранная как улика бумага,
                   до которой нет пути, доказательством не является — а пометка в
                   Nachweis прямо велит показать этот файл. */}
-              {row.signature_path && !isSheetScanPath(row.signature_path) && scanUrls.get(row.signature_path) ? (
+              {row.signature_path && !isSheetScanPath(row.signature_path) && scanUrls.get(scanFile(row.signature_path)) ? (
                 <>
                   {" · "}
-                  <a
-                    href={scanUrls.get(row.signature_path)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
+                  <ScanLink
+                    url={scanUrls.get(scanFile(row.signature_path))!}
+                    pdf={isPdfPath(row.signature_path)}
+                    name="scan.pdf"
                   >
-                    {t(locale, "briefingCardScan")}
-                  </a>
+                    {t(locale, isPaperSignaturePath(row.signature_path) ? "briefingCardSignaturePhoto" : "briefingCardScan")}
+                  </ScanLink>
                 </>
               ) : null}
             </span>

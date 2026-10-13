@@ -9,6 +9,7 @@
 // подсказки было бы дороже пользы.
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { SICK_KIND } from "./sick-kind";
 import { formatDate, formatDays } from "@/lib/i18n/datetime";
 import { splitLeaveByYear, splitPaidUnpaidByYear, type VacationWeek } from "@/lib/scheduling/vacation";
 import { splitHintMessage } from "@/lib/scheduling/leave-label";
@@ -72,6 +73,12 @@ export function LeaveSplitHint({
       const value = (name: string) => String(data.get(name) ?? "");
       // Выход за дату ухода считаем ДО проверки вида отпуска: за свой счёт и
       // «прочее» тоже не бывают после последнего рабочего дня.
+      // Больничный — не отпуск: ни остатка, ни «после даты ухода» у него нет.
+      if (value("leave_type") === SICK_KIND) {
+        setPastLeaving(null);
+        setBeforeAnchor(null);
+        return setSplit(null);
+      }
       const until = leavingById?.[value("employee_id")] ?? null;
       const ends = value("ends_on");
       setPastLeaving(until && ends && ends > until ? until : null);

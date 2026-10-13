@@ -17,7 +17,7 @@ import type { Locale } from "@/lib/i18n/messages";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { parsePaperScanDataUrl } from "@/lib/briefings/paper-scan";
-import { isReadablePdf } from "@/lib/briefings/annex-server";
+import { checkPaperSignature } from "@/lib/briefings/paper-signature-server";
 import {
   canClose,
   cycleMonths,
@@ -37,7 +37,7 @@ import {
   signatureReferenced,
   verifySheetScan,
 } from "@/lib/briefings/sheet-scan-server";
-import { isSheetScanPath } from "@/lib/briefings/paper-scan";
+import { isSheetScanPath, paperSourcePath } from "@/lib/briefings/paper-scan";
 import { heldAtIso, heldAtProblem } from "@/lib/briefings/held-at";
 import { recordSeal } from "@/lib/briefings/seal-server";
 import { removeUploadedObject } from "@/lib/storage/uploaded-object-server";
@@ -998,11 +998,22 @@ export async function signParticipant(input: SignParticipantInput) {
 export interface MarkParticipantPaperInput {
   briefingId: string;
   participantId: string;
+  /** Вырезка подписи из фото (рамка 3:1), PNG или JPEG. */
   dataUrl: string;
+  /** Исходный кадр, ужатый браузером: хранится рядом, в документ не печатается. */
+  sourceDataUrl: string;
   locale?: Locale | null;
 }
 
-/** Скан бумажной подписи (PNG/JPEG/PDF) — тот же путь, что цифровая, файл по id строки участника. */
+/**
+ * Подпись на бумаге (с 13.10 — фото ТОЛЬКО подписи, решение владельца): в
+ * Nachweis она стоит картинкой в клетке ведомости, как подпись пальцем, а не
+ * приложением со сканом листа. PDF и лист целиком сюда больше не идут — для них
+ * «скан листа на всю ведомость» (`attachPaperSheet`), можно и на одного.
+ *
+ * Рядом с вырезкой сохраняется исходный кадр: вырезка сама не показывает, под
+ * чем человек расписался, а закрытую ведомость уже не дополнить.
+ */
 export async function markParticipantPaper(input: MarkParticipantPaperInput) {
   const session = await requireBriefingAccess();
   const supabase = await createClient();
@@ -1010,20 +1021,30 @@ export async function markParticipantPaper(input: MarkParticipantPaperInput) {
 
   const scan = parsePaperScanDataUrl(input.dataUrl);
   if (!scan.ok) throw new ActionError(scan.code === "too_large" ? "briefingScanTooLarge" : "briefingSignatureInvalid");
-  // PDF, который не вклеится приложением в Nachweis (зашифрован, битый), —
-  // отказ сейчас, пока лист под рукой: после закрытия ведомости заменить скан
-  // уже нельзя, и он навсегда остался бы «предъявить отдельно».
-  if (scan.ext === "pdf" && !(await isReadablePdf(scan.buf))) throw new ActionError("briefingScanPdfUnreadable");
+  // Не вырезка подписи, а лист или PDF (старый или подделанный клиент): в
+  // клетке ведомости он был бы серым пятном.
+  const check = scan.ext === "pdf" ? "not_signature" : await checkPaperSignature(scan.buf);
+  if (check === "not_signature") throw new ActionError("briefingPaperSignatureOnly");
+  // Рамка мимо подписи: пустой кусок бумаги подписью не засчитываем.
+  if (check === "empty") throw new ActionError("briefingPaperSignatureEmpty");
+  const source = parsePaperScanDataUrl(input.sourceDataUrl);
+  if (!source.ok) throw new ActionError(source.code === "too_large" ? "briefingScanTooLarge" : "briefingSignatureInvalid");
+  if (source.ext === "pdf") throw new ActionError("briefingPaperSignatureOnly");
 
   const { employeeId, signerName } = await loadSigningTarget(supabase, orgId, input.briefingId, input.participantId);
   // Метка времени в имени — как у подписи пальцем: сирота прошлой неудачной
   // попытки не должна навсегда занимать путь под `upsert:false`.
-  const path = `${orgId}/briefing/${input.briefingId}/paper-${input.participantId}-${Date.now()}.${scan.ext}`;
+  const path = `${orgId}/briefing/${input.briefingId}/paper-sig-${input.participantId}-${Date.now()}.${scan.ext}`;
+  const sourcePath = paperSourcePath(path);
 
-  const { error: uploadError } = await supabase.storage
-    .from(STORAGE_BUCKETS.signatures)
-    .upload(path, scan.buf, { contentType: scan.contentType, upsert: false });
+  const bucket = supabase.storage.from(STORAGE_BUCKETS.signatures);
+  const { error: uploadError } = await bucket.upload(path, scan.buf, { contentType: scan.contentType, upsert: false });
   if (uploadError) throw new ActionError(explainDbError(uploadError));
+  const { error: sourceError } = await bucket.upload(sourcePath, source.buf, { contentType: source.contentType, upsert: false });
+  if (sourceError) {
+    await removeSignatureIfUnreferenced(orgId, path);
+    throw new ActionError(explainDbError(sourceError));
+  }
 
   const { data: updated, error } = await supabase
     .from("staff_briefing_participants")
@@ -1039,6 +1060,7 @@ export async function markParticipantPaper(input: MarkParticipantPaperInput) {
     .select("id");
   if (error || !updated?.length) {
     await removeSignatureIfUnreferenced(orgId, path);
+    await removeSignatureIfUnreferenced(orgId, sourcePath);
     throw new ActionError(error ? explainDbError(error, "briefingSignatureImmutable") : "briefingSignatureImmutable");
   }
 

@@ -142,6 +142,8 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
 
       <RoundView
         briefingId={briefing.id}
+        // Приёмная ведомость закрывается сама после подписи (`closeHireBriefingIfSigned`).
+        closesOnSign={Boolean(briefing.hire_employee_id)}
         briefingTitle={briefing.title}
         briefingDate={briefing.briefing_date}
         instructorName={briefing.instructor_name}

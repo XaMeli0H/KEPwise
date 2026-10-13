@@ -5,7 +5,7 @@
 import React from "react";
 import { Document, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import {
-  cellText, isImageCell,
+  cellText, factRows, isImageCell,
   type ImageBlock, type ImageCell, type ImageMap, type ImageRef, type KeyValueBlock, type ReportBlock, type ReportDocument, type ReportSection,
   type SignLineBlock, type TableBlock, type TimelineBlock, type TimelineItem, type TimelineTone,
 } from "@/lib/reports/document";
@@ -23,6 +23,8 @@ const CONTENT_W = PAGE_W - 2 * MARGIN_X;
 const BODY = 9;
 const TILE_GAP = 6;
 const TILE_W = (CONTENT_W - 2 * TILE_GAP) / 3;
+/** Высота к ширине, с которой подпись считается высокой: шире — обычная клетка. */
+const TALL_SIGNATURE_RATIO = 0.6;
 const DATE_W = 52;
 const RAIL_W = 12;
 const BODY_PAD = 6;
@@ -57,6 +59,10 @@ const s = StyleSheet.create({
   factRow: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: C.rowRule, paddingVertical: 3 },
   factLabel: { ...LH, width: "21%", fontSize: 8, color: C.muted, paddingRight: 4 },
   factValue: { ...LH, width: "29%", fontSize: 8.5, paddingRight: 8 },
+  factWide: { ...LH, width: "79%", fontSize: 8.5 },
+  factWideCols: { width: "79%", flexDirection: "row" },
+  factWideCol: { width: "50%", paddingRight: 8 },
+  factWideLine: { ...LH, fontSize: 8.5 },
   factsAsOf: { ...LH, fontSize: 7, color: C.muted, marginTop: 4 },
   tocRow: { flexDirection: "row", alignItems: "center", marginBottom: 4 },
   tocTitle: { ...LH, fontSize: 9, color: C.ink, textDecoration: "none" },
@@ -80,7 +86,9 @@ const s = StyleSheet.create({
   kvLabel: { ...LH, width: "32%", fontSize: 8, color: C.muted, paddingRight: 8 },
   kvValue: { ...LH, width: "68%", fontSize: 8.5 },
   mono: { fontFamily: "Courier", fontSize: 7 },
-  thead: { flexDirection: "row", backgroundColor: C.sketchBg, borderBottomWidth: 0.75, borderBottomColor: C.tileBorder },
+  // minHeight: шапка — fixed, и когда таблица кончается ровно у края страницы,
+  // react-pdf схлопывает её до нуля — заголовки ложатся на первую строку (13.10).
+  thead: { flexDirection: "row", minHeight: 19, backgroundColor: C.sketchBg, borderBottomWidth: 0.75, borderBottomColor: C.tileBorder },
   th: { ...LH, fontSize: 7, fontWeight: 700, color: C.muted, paddingVertical: 4, paddingHorizontal: 3 },
   tr: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: C.rowRule },
   td: { ...LH, fontSize: 8, paddingVertical: 3, paddingHorizontal: 3 },
@@ -182,10 +190,31 @@ function Footer({ doc }: { doc: ReportDocument }) {
   );
 }
 
+/**
+ * Значение на всю строку. Список от четырёх пунктов (темы инструктажа, по
+ * одной на строке) делится на две колонки — читается сверху вниз, слева
+ * направо, и занимает половину высоты.
+ */
+function WideFactValue({ value }: { value: string }) {
+  const lines = value.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 4) return <Text style={s.factWide}>{sym(lines.join("\n"), 8.5)}</Text>;
+  const half = Math.ceil(lines.length / 2);
+  return (
+    <View style={s.factWideCols}>
+      {[lines.slice(0, half), lines.slice(half)].map((col, i) => (
+        <View key={i} style={s.factWideCol}>
+          {col.map((line, j) => (
+            <Text key={j} style={s.factWideLine}>{sym(line, 8.5)}</Text>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function SummaryPage({ ctx }: { ctx: Ctx }) {
   const { doc, pass } = ctx;
-  const factRows: ReportDocument["summary"]["facts"][] = [];
-  for (let i = 0; i < doc.summary.facts.length; i += 2) factRows.push(doc.summary.facts.slice(i, i + 2));
+  const rows = factRows(doc.summary.facts);
   return (
     <Page size="A4" style={s.page} wrap>
       <View style={s.headerRow}>
@@ -218,14 +247,21 @@ function SummaryPage({ ctx }: { ctx: Ctx }) {
       {doc.summary.facts.length > 0 && (
         <View>
           <Label ctx={ctx}>{doc.factsTitle}</Label>
-          {factRows.map((row, i) => (
+          {rows.map((row, i) => (
             <View key={i} style={s.factRow} wrap={false}>
-              {row.map((f, j) => (
-                <React.Fragment key={j}>
-                  <Text style={s.factLabel}>{f.label}</Text>
-                  <Text style={s.factValue}>{sym(f.value, 8.5)}</Text>
-                </React.Fragment>
-              ))}
+              {row.map((f, j) =>
+                f.wide ? (
+                  <React.Fragment key={j}>
+                    <Text style={s.factLabel}>{f.label}</Text>
+                    <WideFactValue value={f.value} />
+                  </React.Fragment>
+                ) : (
+                  <React.Fragment key={j}>
+                    <Text style={s.factLabel}>{f.label}</Text>
+                    <Text style={s.factValue}>{sym(f.value, 8.5)}</Text>
+                  </React.Fragment>
+                ),
+              )}
             </View>
           ))}
           <Text style={s.factsAsOf}>{doc.summary.factsAsOf}</Text>
@@ -555,7 +591,11 @@ function SignatureTd({
   }
   const size = pngSize(img.data);
   const ratio = size ? size.h / size.w : 0.4;
-  let h = height;
+  // Высокая узкая подпись (фото росчерка с бумаги, 13.10) в клетке обычной
+  // высоты — полсантиметра шириной и не читается. Ей даём вдвое больше высоты:
+  // строка этого человека подрастает. Только по признаку клетки (`tall`):
+  // подпись пальцем остаётся в общей высоте строк, какой бы ни был её холст.
+  let h = cell.tall && ratio > TALL_SIGNATURE_RATIO ? height * 2.1 : height;
   let w = h / ratio;
   if (w > maxWidth) {
     w = maxWidth;

@@ -3,7 +3,34 @@
 
 export type EmptyReason = "not_recorded" | "none_in_period" | "not_applicable";
 
-export type KeyValue = { label: string; value: string };
+/**
+ * `wide` — только у фактов первой страницы: значение длинное (список тем,
+ * перечень должностей, имя файла) и занимает строку целиком. В паре с коротким
+ * соседом оно растягивало строку сетки на десять линий, и лист читался хаосом.
+ */
+export type KeyValue = { label: string; value: string; wide?: boolean };
+
+/**
+ * Строки сетки фактов: короткие — по два в строке, `wide` — отдельной строкой.
+ * Короткий без пары (перед широким или в конце) остаётся в строке один.
+ */
+export function factRows(facts: KeyValue[]): KeyValue[][] {
+  const rows: KeyValue[][] = [];
+  let open: KeyValue[] | null = null;
+  for (const f of facts) {
+    if (f.wide) {
+      rows.push([f]);
+      open = null;
+    } else if (open) {
+      open.push(f);
+      open = null;
+    } else {
+      open = [f];
+      rows.push(open);
+    }
+  }
+  return rows;
+}
 /** tone "alert" — пометка-предупреждение красным («1 selbst verschuldet»). */
 export type Tile = { label: string; value: string; note?: string; tone?: "alert" };
 export type ImageRef = { key: string; caption?: string };
@@ -34,6 +61,14 @@ export type ImageCell = {
    * действует. Пустой `text` у такой клетки печатается пустым, а не «—».
    */
   struck?: boolean;
+  /**
+   * Только у клетки с картинкой: высокой узкой картинке дать больше высоты
+   * (фото росчерка с бумаги, 13.10). Явный признак, а не догадка по пропорции:
+   * полноэкранный холст подписи пальцем на планшете тоже «высокий», и строки
+   * таких подписей выросли бы вдвое в каждой ведомости и протоколе пересчёта
+   * (/qa 13.10).
+   */
+  tall?: boolean;
 };
 export type TableCell = string | number | null | NumCell | ImageCell;
 

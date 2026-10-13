@@ -28,7 +28,8 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { LOCALES, resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
-import { isSheetScanPath, sniffPaperScan } from "@/lib/briefings/paper-scan";
+import { isPaperSignaturePath, isSheetScanPath, sniffPaperScan } from "@/lib/briefings/paper-scan";
+import { preparePaperSignature } from "@/lib/briefings/paper-signature-server";
 import {
   MAX_ANNEX_BYTES,
   appendAnnexes,
@@ -218,6 +219,23 @@ export async function GET(request: Request) {
       console.error("[reports/briefing] путь подписи вне папки ведомости", row.id);
       continue;
     }
+    // Фото ТОЛЬКО подписи с бумаги (13.10) — картинкой в клетке ведомости, как
+    // подпись пальцем: бумага приводится к белому, файл в хранилище не меняется.
+    if (row.status === "paper" && isPaperSignaturePath(row.signature_path)) {
+      const file = await admin.storage.from(STORAGE_BUCKETS.signatures).download(row.signature_path);
+      try {
+        if (file.error || !file.data) throw new Error(file.error?.message ?? "no data");
+        images[signatureImageKey(row.id)] = {
+          mime: "image/png",
+          data: await preparePaperSignature(Buffer.from(await file.data.arrayBuffer())),
+        };
+      } catch (e) {
+        // Как у подписи пальцем: человек остаётся в ведомости с плашкой «нет файла».
+        missingSignatures++;
+        console.error("[reports/briefing] фото подписи не приложилось", row.signature_path, e instanceof Error ? e.message : e);
+      }
+      continue;
+    }
     if (row.status === "paper") {
       if (isSheetScanPath(row.signature_path)) onSheet.add(row.id);
       paperFiles.set(row.signature_path, { bytes: null, hash: null, type: null });
@@ -293,7 +311,12 @@ export async function GET(request: Request) {
     // файл не скачался: тогда рендерер печатает плашку «нет файла» под его
     // именем. У бумажной строки картинки в клетке нет — там ссылка на приложение.
     signatureKey:
-      row.signature_path && row.status !== "voided" && row.status !== "paper" ? signatureImageKey(row.id) : null,
+      row.signature_path &&
+      row.status !== "voided" &&
+      (row.status !== "paper" || isPaperSignaturePath(row.signature_path))
+        ? signatureImageKey(row.id)
+        : null,
+    paperSignature: row.status === "paper" && isPaperSignaturePath(row.signature_path),
     onSheet: onSheet.has(row.id),
     annex: annexPlan.byParticipant.get(row.id) ?? null,
   }));

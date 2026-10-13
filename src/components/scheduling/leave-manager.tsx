@@ -2,7 +2,8 @@
 import { redirect } from "next/navigation";
 import { addLeave } from "@/lib/actions/scheduling";
 import { ActionError } from "@/lib/actions/action-error";
-import { LeaveAddForm, type LeaveAddResult } from "./leave-add-form";
+import { LeaveAddForm, type LeaveAddResult, type LeaveAddSick } from "./leave-add-form";
+import { SICK_KIND } from "./sick-kind";
 import { LeaveDeleteButton } from "./leave-delete-button";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
@@ -24,6 +25,7 @@ export function LeaveManager({
   leaves,
   locale,
   returnTo,
+  sick,
   showAddForm = true,
   showList = true,
   filterEmployeeId = "",
@@ -41,6 +43,11 @@ export function LeaveManager({
   locale: Locale;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
   returnTo?: string;
+  /**
+   * Больничный пунктом в списке «Вид» (13.10). Не передан — пункта нет:
+   * провайдеру больничные закрыты (ст. 9 DSGVO), и пункт обещал бы отказ.
+   */
+  sick?: Pick<LeaveAddSick, "orgId" | "withoutScan" | "cardAccess">;
   showAddForm?: boolean;
   showList?: boolean;
   filterEmployeeId?: string;
@@ -80,6 +87,8 @@ export function LeaveManager({
 
   async function add(formData: FormData): Promise<LeaveAddResult> {
     "use server";
+    // Больничный сохраняет сама форма через `addSickLeave`; сюда он не приходит.
+    if (formData.get("leave_type") === SICK_KIND) return { error: "errFieldMissing" };
     try {
       await addLeave({
         employee_id: String(formData.get("employee_id") ?? ""),
@@ -151,6 +160,16 @@ export function LeaveManager({
       <LeaveAddForm
         action={add}
         submitLabel={t(locale, "save")}
+        sick={
+          sick && {
+            ...sick,
+            // В календарь — сразу к списку больничных: там запись, которую
+            // только что завели, с кнопками «закрыть» и «удалить».
+            returnTo: returnTo === "/scheduling" ? "/scheduling#sick-leaves" : returnTo,
+            // Тот же сотрудник, что выбран в списке при открытии формы.
+            initialEmployeeId: filterEmployeeId || employees[0]?.id || "",
+          }
+        }
         className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}
       >
         <div className="flex items-center justify-between">
@@ -181,6 +200,7 @@ export function LeaveManager({
             <option value="vacation">{t(locale, "vacation")}</option>
             <option value="unpaid">{t(locale, "unpaid")}</option>
             <option value="other">{t(locale, "otherLeave")}</option>
+            {sick && <option value={SICK_KIND}>{t(locale, "leaveTypeSick")}</option>}
           </Select>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -190,7 +210,9 @@ export function LeaveManager({
           </div>
           <div>
             <Label htmlFor="ends_on">{t(locale, "leaveUntil")}</Label>
-            <Input id="ends_on" name="ends_on" type="date" required />
+            {/* С больничным в списке «по» бывает пустым («ещё болеет»); у отпуска
+                пустое «по» отбивает сама форма. */}
+            <Input id="ends_on" name="ends_on" type="date" required={!sick} />
           </div>
         </div>
         <LeaveSplitHint
