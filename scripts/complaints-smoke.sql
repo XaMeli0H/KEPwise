@@ -1,4 +1,4 @@
--- Смоук жалоб GLS (миграция 257): бэкфилл старых записей, синхронизация старых колонок
+-- Смоук жалоб GLS (миграции 257–259): бэкфилл старых записей, синхронизация старых колонок
 -- (type / gls_status / internal_status) с новыми (kind / status) триггером, ключ задачи GLS,
 -- номер посылки, пути файлов своей организации, лента комментариев append-only, страж
 -- смены организации у новых таблиц.
@@ -26,6 +26,7 @@
 -- evidence_renamed_tour, evidence_plan_and_current, evidence_absent, audit_complaint_branch,
 -- no_claims_sees_nothing, schema_258, move_keeps_conflicting_task, ai_complaints_258,
 -- foreign_driver_rejected, names_no_foreign_leak, ai_view_no_foreign_leak.
+-- Миграция 259: complaint_files_claims_only, legacy_insert_fills_tour_no.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -809,6 +810,52 @@ begin
   perform set_config('kepwise.ai_org', smoke.id('HN')::text, true);
   perform smoke.ok('ai_view_no_foreign_leak: контроль — водитель и машина соседнего депо отдаются',
     (select driver = 'Sven Süd' and plate_number = 'HS-UD 1' from ai.complaints where parcel_number = 'AI-LEAK-1'));
+end $$;
+reset role;
+
+-- ═══ 259: complaint_files_claims_only ═══════════════════════════════════════
+-- Файл жалобы в Nord и, для контроля, обычный документ Nord вне закрытых папок.
+reset role;
+select set_config('request.jwt.claims', '', true) \g /dev/null
+insert into storage.objects (bucket_id, name) values
+  ('documents', smoke.id('HN') || '/complaints/smoke-259.jpg'),
+  ('documents', smoke.id('HN') || '/vehicle-docs/smoke-259.pdf');
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('O');
+  perform smoke.ok('complaint_files_claims_only: участник без claims файл жалобы не видит',
+    (select count(*) = 0 from storage.objects
+      where bucket_id = 'documents' and name = smoke.id('HN') || '/complaints/smoke-259.jpg'));
+  perform smoke.ok('complaint_files_claims_only: контроль — обычный документ организации ему виден',
+    (select count(*) = 1 from storage.objects
+      where bucket_id = 'documents' and name = smoke.id('HN') || '/vehicle-docs/smoke-259.pdf'));
+  perform smoke.as_user('C');
+  perform smoke.ok('complaint_files_claims_only: участник с claims файл жалобы видит',
+    (select count(*) = 1 from storage.objects
+      where bucket_id = 'documents' and name = smoke.id('HN') || '/complaints/smoke-259.jpg'));
+  perform smoke.as_user('X');
+  perform smoke.ok('complaint_files_claims_only: claims чужой фирмы файл не видит',
+    (select count(*) = 0 from storage.objects
+      where bucket_id = 'documents' and name = smoke.id('HN') || '/complaints/smoke-259.jpg'));
+end $$;
+
+-- ═══ 259: legacy_insert_fills_tour_no ═══════════════════════════════════════
+-- Старый код (до 257) вставляет tour_id без снимка номера — номер подставляет триггер,
+-- хотя сам claims таблицу tours не читает.
+do $$
+declare v_id uuid := 'e2590000-0000-4000-8000-000000000001';
+begin
+  perform smoke.as_user('C');
+  insert into public.complaints (id, organization_id, occurred_on, type, description, recorded_by, tour_id)
+  values (v_id, smoke.id('HN'), current_date, 'damage', 'K259', smoke.id('C'), smoke.id('T1'));
+  perform smoke.ok('legacy_insert_fills_tour_no: gls_tour_no = номер тура',
+    (select gls_tour_no = '207' from public.complaints where id = v_id));
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, tour_id, gls_tour_no)
+  values ('e2590000-0000-4000-8000-000000000002', smoke.id('HN'), current_date, 'damage', 'open', 'K259b',
+          smoke.id('C'), smoke.id('T1'), '207-B');
+  perform smoke.ok('legacy_insert_fills_tour_no: номер с бумаги не перетирается',
+    (select gls_tour_no = '207-B' from public.complaints where id = 'e2590000-0000-4000-8000-000000000002'));
 end $$;
 reset role;
 
