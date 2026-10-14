@@ -137,28 +137,6 @@ export default async function EmployeesPage({
           {tFormat(locale, "allLocNoAccess", { name })}
         </p>
       ))}
-      {/* «Все локации»: чипы «Все · <депо> …» с числом людей; депо с нулём остаётся.
-          С колонкой на ПК те же чипы стоят в ней. */}
-      {all && roster.locChips.length > 0 && (
-        <div className={`no-scrollbar flex flex-nowrap gap-2 overflow-x-auto text-sm${hideAtXl}`}>
-          {[{ id: null as string | null, label: t(locale, "allLocChipAll"), n: roster.cards.length }, ...roster.locChips].map((c) => {
-            const pressed = locFilter === c.id;
-            return (
-              <Link replace
-                key={c.id ?? "all"}
-                href={employeesFilterHref({ status: statusFilter, loc: locFilter }, { loc: c.id })}
-                aria-pressed={pressed}
-                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium ${
-                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground"
-                }`}
-              >
-                <span className="tabular-nums">{c.n}</span>
-                {c.label}
-              </Link>
-            );
-          })}
-        </div>
-      )}
 
       {emptyCall && (
         // С `?dash=1` призыв стоит вместо дашборда на любой ширине (спек 2026-10-12, § 5).

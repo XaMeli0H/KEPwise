@@ -147,28 +147,6 @@ export default async function FleetPage({
           {tFormat(locale, "allLocNoAccess", { name })}
         </p>
       ))}
-      {/* «Все локации»: чипы «Все · <депо> …» с числом машин; депо с нулём остаётся.
-          С колонкой на ПК те же чипы стоят в ней. */}
-      {all && roster.locChips.length > 0 && (
-        <div className={`no-scrollbar mb-3 flex flex-nowrap gap-2 overflow-x-auto text-sm${hideAtXl}`}>
-          {[{ id: null as string | null, label: t(locale, "allLocChipAll"), n: roster.cards.length }, ...roster.locChips].map((c) => {
-            const pressed = locFilter === c.id;
-            return (
-              <Link replace
-                key={c.id ?? "all"}
-                href={buildHref({ loc: c.id })}
-                aria-pressed={pressed}
-                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium ${
-                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground"
-                }`}
-              >
-                <span className="tabular-nums">{c.n}</span>
-                {c.label}
-              </Link>
-            );
-          })}
-        </div>
-      )}
       {canEdit && (
         <div className={`mb-3 grid grid-cols-2 gap-2${listHide}`}>
           <HandoverMenu />
