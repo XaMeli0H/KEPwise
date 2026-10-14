@@ -47,7 +47,8 @@
 --   drop trigger complaints_sync_legacy on public.complaints;
 --   drop trigger complaints_paths_own_org on public.complaints;
 --   drop function public.complaints_sync_legacy(), public.complaints_paths_own_org(),
---     public.complaint_comments_before_insert(), public.complaints_gls_backfill(uuid[]),
+--     public.complaint_comments_before_insert(), public.complaint_comments_only_cancel(),
+--     public.complaints_gls_backfill(uuid[]),
 --     public.complaint_img_type(text), public.complaint_img_internal(text),
 --     public.complaint_kind_from_type(public.complaint_type),
 --     public.complaint_status_from_legacy(public.complaint_gls_status, public.complaint_internal_status),
@@ -217,6 +218,11 @@ begin
          closed_at = case
            when c.status is null and c.internal_status = 'resolved' then coalesce(c.closed_at, c.updated_at)
            else c.closed_at end,
+         -- waiting_gls = «ответ дан в GLS»: итог answered (как ставит триггер ниже).
+         resolution = case
+           when c.status is null
+                and public.complaint_status_from_legacy(c.gls_status, c.internal_status) = 'waiting_gls'
+           then 'answered' else c.resolution end,
          due_legacy = case
            when c.status is null
                 and public.complaint_status_from_legacy(c.gls_status, c.internal_status) in ('open', 'waiting_gls')
@@ -294,12 +300,17 @@ begin
   end if;
 
   -- Дата закрытия и итог следуют за статусом: закрытая получает closed_at (в том числе
-  -- закрытая ассистентом через старые колонки), незакрытая теряет closed_at и итог.
+  -- закрытая ассистентом через старые колонки). «Ответ дан в GLS» — это waiting_gls с
+  -- итогом answered и без closed_at (каждая waiting_gls, в том числе выведенная из старых
+  -- колонок); open теряет и closed_at, и итог.
   if new.status in ('resolved', 'lost', 'no_consequence', 'archived') then
     if new.closed_at is null then
       new.closed_at := now();
     end if;
-  elsif new.status in ('open', 'waiting_gls') then
+  elsif new.status = 'waiting_gls' then
+    new.closed_at := null;
+    new.resolution := 'answered';
+  elsif new.status = 'open' then
     new.closed_at := null;
     new.resolution := null;
   end if;
@@ -442,6 +453,49 @@ revoke all on function public.complaint_comments_before_insert() from public, an
 create trigger complaint_comments_before_insert
 before insert on public.complaint_comments
 for each row execute function public.complaint_comments_before_insert();
+
+-- Append-only держит не только отзыв прав: служебный ключ и владелец права имеют, поэтому
+-- переход проверяет сама таблица. Разрешены ровно три правки, остальные колонки — прежние:
+--   • отмена: removed_at null → не null, removed_by задан, body = '' и file_paths = '{}';
+--   • переезд жалобы: меняется только organization_id (каскад составного FK от
+--     definer-переноса; клиента отсекает страж 194);
+--   • удаление аккаунта: author_id / removed_by → null (on delete set null, грабля 135).
+create function public.complaint_comments_only_cancel()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- Отмена.
+  if old.removed_at is null and new.removed_at is not null
+     and new.removed_by is not null
+     and new.body = '' and new.file_paths = '{}'
+     and new.id = old.id and new.organization_id = old.organization_id
+     and new.complaint_id = old.complaint_id
+     and new.author_id is not distinct from old.author_id
+     and new.created_at = old.created_at then
+    return new;
+  end if;
+  -- Переезд вместе с жалобой и обнуление ссылок на удалённый аккаунт.
+  if new.id = old.id and new.complaint_id = old.complaint_id
+     and new.body = old.body and new.file_paths = old.file_paths
+     and new.created_at = old.created_at
+     and new.removed_at is not distinct from old.removed_at
+     and (new.author_id is not distinct from old.author_id or new.author_id is null)
+     and (new.removed_by is not distinct from old.removed_by or new.removed_by is null) then
+    return new;
+  end if;
+  raise exception 'complaint_comment_append_only'
+    using errcode = '42501',
+          detail = 'complaint_comments: разрешена только отмена (removed_at, removed_by, пустые body и file_paths)';
+end;
+$$;
+
+revoke all on function public.complaint_comments_only_cancel() from public, anon, authenticated;
+
+create trigger complaint_comments_only_cancel
+before update on public.complaint_comments
+for each row execute function public.complaint_comments_only_cancel();
 
 alter table public.complaint_comments enable row level security;
 

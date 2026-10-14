@@ -20,7 +20,8 @@
 -- Секции: backfill_status, backfill_legacy, legacy_insert_keeps_values,
 -- legacy_status_update_keeps_kind, gls_only_update_keeps_status, new_writes_old,
 -- legacy_type_update, task_key_unique_ignores_spaces, parcel_base, photo_path_own_org,
--- comments_append_only, org_change_guard, children_follow_complaint.
+-- comments_append_only, org_change_guard, children_follow_complaint, waiting_gls_answered,
+-- comments_only_cancel.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -29,7 +30,7 @@ begin;
 
 -- ═══ Помощники смоука (схема живёт только в этой транзакции) ════════════════
 create schema smoke;
-grant usage on schema smoke to authenticated;
+grant usage on schema smoke to authenticated, service_role;
 
 create function smoke.put(p_key text, p_val uuid) returns uuid language plpgsql as $$
 begin
@@ -73,7 +74,7 @@ begin
   raise exception 'SMOKE FAIL [%]: ждали %, вызов прошёл', p_label, p_code;
 end $$;
 
-grant execute on all functions in schema smoke to authenticated;
+grant execute on all functions in schema smoke to authenticated, service_role;
 
 -- ═══ Сцена (postgres) ═══════════════════════════════════════════════════════
 select smoke.put('C',  'a2570000-0000-4000-8000-000000000001'),
@@ -148,7 +149,10 @@ begin
        from public.complaints where id = smoke.id('L1')));
   perform smoke.ok('backfill_status: submitted / accepted+open / rejected+in_progress → waiting_gls',
     (select count(*) = 3 from public.complaints
-      where id in (smoke.id('L2'), smoke.id('L3'), smoke.id('L4')) and status = 'waiting_gls' and closed_at is null));
+      where id in (smoke.id('L2'), smoke.id('L3'), smoke.id('L4')) and status = 'waiting_gls' and closed_at is null
+        and resolution = 'answered'));
+  perform smoke.ok('backfill_status: open — без итога',
+    (select resolution is null from public.complaints where id = smoke.id('L5')));
   perform smoke.ok('backfill_status: open+open → open',
     (select status = 'open' from public.complaints where id = smoke.id('L5')));
   perform smoke.ok('backfill_status: gls_status исходных строк не изменился',
@@ -231,20 +235,43 @@ end $$;
 do $$
 begin
   perform smoke.as_user('C');
-  update public.complaints set status = 'waiting_gls', resolution = null where id = smoke.id('K3');
-  perform smoke.ok('new_writes_old: waiting_gls → internal in_progress, gls submitted',
+  -- lost → waiting_gls: итог lost сменяется на answered («ответ дан в GLS»).
+  update public.complaints set status = 'waiting_gls' where id = smoke.id('K3');
+  perform smoke.ok('new_writes_old: waiting_gls → internal in_progress, gls submitted, итог answered, closed_at пуст',
     (select internal_status = 'in_progress' and gls_status = 'submitted'
+       and resolution = 'answered' and closed_at is null
        from public.complaints where id = smoke.id('K3')));
 
-  update public.complaints set status = 'resolved', resolution = 'answered' where id = smoke.id('K3');
+  update public.complaints set status = 'resolved', resolution = 'signature' where id = smoke.id('K3');
   perform smoke.ok('new_writes_old: resolved → internal resolved, closed_at есть',
-    (select internal_status = 'resolved' and closed_at is not null and resolution = 'answered'
+    (select internal_status = 'resolved' and closed_at is not null and resolution = 'signature'
        from public.complaints where id = smoke.id('K3')));
+
+  -- resolved → waiting_gls (с явным answered): closed_at сброшен, итог answered.
+  update public.complaints set status = 'waiting_gls', resolution = 'answered' where id = smoke.id('K3');
+  perform smoke.ok('waiting_gls_answered: resolved → waiting_gls: closed_at пуст, итог answered',
+    (select status = 'waiting_gls' and resolution = 'answered' and closed_at is null
+       from public.complaints where id = smoke.id('K3')));
+  update public.complaints set resolution = null, comment = 'y' where id = smoke.id('K3');
+  perform smoke.ok('waiting_gls_answered: у waiting_gls итог answered держится и при правке других полей',
+    (select resolution = 'answered' from public.complaints where id = smoke.id('K3')));
+  update public.complaints set status = 'resolved', resolution = 'answered' where id = smoke.id('K3');
 
   update public.complaints set status = 'open' where id = smoke.id('K3');
   perform smoke.ok('new_writes_old: open → closed_at и resolution сброшены, internal open',
     (select closed_at is null and resolution is null and internal_status = 'open'
        from public.complaints where id = smoke.id('K3')));
+
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by)
+  values (smoke.id('K5'), smoke.id('HN'), current_date, 'damage', 'waiting_gls', 'K5', smoke.id('C'));
+  perform smoke.ok('waiting_gls_answered: вставка со status = waiting_gls → итог answered',
+    (select resolution = 'answered' and closed_at is null and gls_status = 'submitted'
+       from public.complaints where id = smoke.id('K5')));
+  insert into public.complaints (organization_id, occurred_on, type, description, gls_status, recorded_by)
+  values (smoke.id('HN'), current_date, 'loss', 'K6 legacy', 'submitted', smoke.id('C'));
+  perform smoke.ok('waiting_gls_answered: старый код gls_status = submitted → waiting_gls, итог answered',
+    (select status = 'waiting_gls' and resolution = 'answered' and closed_at is null
+       from public.complaints where description = 'K6 legacy'));
 
   perform smoke.expect('new_writes_old: неизвестный status — отказ CHECK', '23514',
     $q$update public.complaints set status = 'bogus' where id = smoke.id('K3')$q$);
@@ -395,6 +422,33 @@ begin
   update public.complaints set source_photo_paths = array[smoke.id('HS') || '/complaints/y.jpg'] where id = smoke.id('K4');
   perform smoke.ok('photo_path_own_org: у переехавшей жалобы старое фото убирается, своё добавляется',
     (select source_photo_paths = array[smoke.id('HS') || '/complaints/y.jpg'] from public.complaints where id = smoke.id('K4')));
+  -- ═══ comments_only_cancel (postgres и service_role) ═══
+  -- Отзыв прав не держит владельца и служебный ключ — переход проверяет триггер.
+  perform smoke.expect('comments_only_cancel: postgres правит текст живого комментария', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set body = 'переписано' where complaint_id = smoke.id('K4')$q$);
+  perform smoke.expect('comments_only_cancel: отмена без очистки текста', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set removed_at = now(), removed_by = smoke.id('C') where complaint_id = smoke.id('K4')$q$);
+  perform smoke.expect('comments_only_cancel: отмена без removed_by', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set removed_at = now(), body = '', file_paths = '{}' where complaint_id = smoke.id('K4')$q$);
+  set local role service_role;
+  perform smoke.expect('comments_only_cancel: service_role правит текст живого комментария', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set body = 'переписано' where complaint_id = smoke.id('K4')$q$);
+  update public.complaint_comments
+     set removed_at = now(), removed_by = smoke.id('C'), body = '', file_paths = '{}'
+   where complaint_id = smoke.id('K4');
+  perform smoke.ok('comments_only_cancel: отмена служебным ключом проходит',
+    (select bool_and(removed_at is not null and body = '' and file_paths = '{}')
+       from public.complaint_comments where complaint_id = smoke.id('K4')));
+  perform smoke.expect('comments_only_cancel: снять отмену нельзя', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set removed_at = null, removed_by = null where complaint_id = smoke.id('K4')$q$);
+  perform smoke.expect('comments_only_cancel: отменённому вернуть текст нельзя', 'complaint_comment_append_only',
+    $q$update public.complaint_comments set body = 'снова' where complaint_id = smoke.id('K4')$q$);
+  reset role;
+  -- Удаление аккаунта автора (on delete set null) обнуляет ссылки — триггер это пропускает.
+  update public.complaint_comments set author_id = null, removed_by = null where complaint_id = smoke.id('K4');
+  perform smoke.ok('comments_only_cancel: ссылки на удалённый аккаунт обнуляются',
+    (select bool_and(author_id is null and removed_by is null) from public.complaint_comments where complaint_id = smoke.id('K4')));
+
   perform smoke.ok('schema_257: anon ничего не пишет в новые таблицы; update/delete ленты у authenticated отозваны',
     not has_table_privilege('anon', 'public.complaint_comments', 'insert')
     and not has_table_privilege('anon', 'public.complaint_parcels', 'insert')
