@@ -7,8 +7,7 @@ import type { Complaint } from "@/types/database";
 import type { DateRange } from "@/lib/period";
 import { todayIn } from "@/lib/i18n/datetime";
 import { deadlineState } from "./deadline";
-import { getComplaintPeople, getComplaintPeopleNames } from "./people-server";
-import { recentWindowStart } from "./stats";
+import { getComplaintPeople, getComplaintPeopleNames, getEmployeeNamesDirect } from "./people-server";
 
 export type ComplaintListItem = Complaint & {
   /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
@@ -29,7 +28,15 @@ export async function getComplaints(
   orgId: string,
   range?: DateRange | null,
   db?: ReportDb,
-  opts: { strict?: boolean } & DeadlineCtx = {},
+  opts: {
+    strict?: boolean;
+    /**
+     * Выгрузка под служебным ключом: локации компании, где искать имена водителей прямо в
+     * `employees` (функция базы у служебного ключа отдаёт пусто). Только для `db`
+     * служебного читателя из beginReportExport.
+     */
+    serviceNameOrgIds?: readonly string[];
+  } & DeadlineCtx = {},
 ): Promise<ComplaintListItem[]> {
   const supabase = db ?? (await createClient());
   const { data, error } = await readAll((from, to) => {
@@ -49,7 +56,10 @@ export async function getComplaints(
   const rows = (data ?? []) as Complaint[];
   // Имена — функцией базы (claims не читает employees). Сбой вне strict — пустые имена.
   const [drivers, authors] = await Promise.all([
-    getComplaintPeopleNames(orgId, rows.map((c) => c.driver_id ?? ""), supabase).catch((e) => {
+    (opts.serviceNameOrgIds
+      ? getEmployeeNamesDirect(supabase, opts.serviceNameOrgIds, rows.map((c) => c.driver_id ?? ""))
+      : getComplaintPeopleNames(orgId, rows.map((c) => c.driver_id ?? ""), supabase)
+    ).catch((e) => {
       if (opts.strict) throw e;
       return new Map<string, string>();
     }),
@@ -87,31 +97,6 @@ export async function getComplaint(orgId: string, id: string, ctx: DeadlineCtx =
     driverName: c.driver_id ? (names.get(c.driver_id) ?? "") : "",
     deadline: deadlineState(c, new Date(), todayIn(tz), ctx.holidays ?? new Map(), tz),
   };
-}
-
-/**
- * Номера посылок за последние N дней — для предупреждения о дублях.
- * Граница окна — по календарю фирмы (`today` = todayIn(tz)), не по UTC; чтение
- * постранично: за 90 дней у большой фирмы жалоб бывает больше тысячи.
- */
-export async function getRecentParcelNumbers(
-  orgId: string,
-  today: string,
-  days = 90,
-): Promise<Set<string>> {
-  const supabase = await createClient();
-  const since = recentWindowStart(today, days);
-  const { data } = await readAll((from, to) =>
-    supabase
-      .from("complaints")
-      .select("id, parcel_number")
-      .eq("organization_id", orgId)
-      .gte("occurred_on", since)
-      .neq("parcel_number", "")
-      .order("id")
-      .range(from, to),
-  );
-  return new Set((data ?? []).map((r) => r.parcel_number));
 }
 
 /** Доп. посылки жалобы (основная — `complaints.parcel_number`); на жалобу их ≤ 50. */

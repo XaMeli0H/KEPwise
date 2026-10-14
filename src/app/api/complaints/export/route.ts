@@ -9,6 +9,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
 import { beginReportExport } from "@/lib/reports/export-db-server";
+import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 
 // Доступ — право claims или «Отчёты»: читатель и журнал выгрузки выбирает
 // beginReportExport (спек досье § 4, § 9). Не записан журнал — файла нет.
@@ -24,8 +25,11 @@ export async function GET(req: Request) {
   // strict: сбой чтения — ошибка, а не молча неполный файл.
   const { holidays } = await orgHolidays(session);
   const timeZone = session.organization.timezone;
+  // Только «Отчёты» (служебный ключ): функция имён водителей спрашивает право у вошедшего и
+  // служебному ключу отдала бы пусто — имена читаем прямо, в локациях компании.
+  const serviceNameOrgIds = start.reader === "service" ? await companyOrgIdsOf(session.organization) : undefined;
   const [rows, extras] = await Promise.all([
-    getComplaints(start.orgId, null, start.db, { strict: true, holidays, timeZone }),
+    getComplaints(start.orgId, null, start.db, { strict: true, holidays, timeZone, serviceNameOrgIds }),
     getAllExtraParcels(start.orgId, start.db),
   ]);
 

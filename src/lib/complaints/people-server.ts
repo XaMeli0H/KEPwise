@@ -49,6 +49,37 @@ export async function getComplaintPeopleNames(
   return new Map(((data ?? []) as { id: string; full_name: string }[]).map((r) => [r.id, r.full_name]));
 }
 
+/**
+ * Имена водителей для выгрузки под служебным ключом (право «Отчёты» без claims). Функция
+ * `complaint_people_names` спрашивает право у вошедшего (`verified_uid()`), а у служебного
+ * ключа его нет — она молча отдала бы ноль строк, и в файле были бы пустые водители.
+ * Выгрузка уже авторизована гардом `beginReportExport`; здесь читаем `employees` тем же
+ * клиентом, но только в локациях компании (`orgIds` — из сессии, не из запроса) и только
+ * по id, на которые ссылаются жалобы.
+ */
+export async function getEmployeeNamesDirect(
+  db: ReportDb,
+  orgIds: readonly string[],
+  ids: string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out = new Map<string, string>();
+  if (unique.length === 0 || orgIds.length === 0) return out;
+  // Значений в одном `in(...)` не больше сотни: длинный список не влезает в адрес запроса.
+  for (let i = 0; i < unique.length; i += 100) {
+    const { data, error } = await db
+      .from("employees")
+      .select("id, full_name")
+      .in("organization_id", [...orgIds])
+      .in("id", unique.slice(i, i + 100))
+      .order("id")
+      .range(0, 999);
+    if (error) fail("employees names", error.message);
+    for (const r of (data ?? []) as { id: string; full_name: string }[]) out.set(r.id, r.full_name);
+  }
+  return out;
+}
+
 export async function getComplaintTours(orgId: string, db?: ReportDb): Promise<ComplaintTour[]> {
   const supabase = db ?? (await createClient());
   const { data, error } = await supabase.rpc("complaint_tours", { p_org: orgId });
