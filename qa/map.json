@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T08:58:11.791Z",
+  "generatedAt": "2026-10-14T09:10:18.213Z",
   "routes": [
     {
       "route": "/cards",
@@ -2807,6 +2807,17 @@
       ],
       "ops": [],
       "guard": "requireChatAccess",
+      "helper": false
+    },
+    {
+      "name": "discardComplaintUploads",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints",
+        "complaint_comments"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -7511,6 +7522,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/complaints/files-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/complaints/form.ts",
       "tested": true
     },
@@ -10019,6 +10034,7 @@
       "src/lib/chat/feed.ts",
       "src/lib/chat/live-client.ts",
       "src/lib/chat/retention-server.ts",
+      "src/lib/complaints/files-server.ts",
       "src/lib/complaints/people-server.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",

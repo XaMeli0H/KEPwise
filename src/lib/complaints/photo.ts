@@ -20,9 +20,13 @@ export async function uploadComplaintPhoto(orgId: string, blob: Blob): Promise<s
  * Файлы ленты (комментарий, «Ответ дан», «Закрыть»): фото сжимаем, PDF — как есть.
  * Путь тот же `<org>/complaints/…`: иначе триггер в базе отклонит комментарий.
  */
-export async function uploadComplaintFiles(orgId: string, files: readonly File[]): Promise<string[]> {
+export async function uploadComplaintFiles(
+  orgId: string,
+  files: readonly File[],
+  /** Сюда складываются пути по мере загрузки — чтобы при сбое на середине убрать уже загруженные. */
+  paths: string[] = [],
+): Promise<string[]> {
   const { compressImage } = await import('@/lib/fleet/photo-upload')
-  const paths: string[] = []
   for (const file of files) {
     const blob: Blob = file.type.startsWith('image/') ? await compressImage(file) : file
     paths.push(await uploadComplaintPhoto(orgId, blob))

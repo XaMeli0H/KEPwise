@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
-import { closeComplaint, markAnswered, reopenComplaint } from "@/lib/actions/complaints";
+import { closeComplaint, discardComplaintUploads, markAnswered, reopenComplaint } from "@/lib/actions/complaints";
 import { allowedActions, type ComplaintAction } from "@/lib/complaints/status";
 import { uploadComplaintFiles } from "@/lib/complaints/photo";
 import { DateField } from "@/components/ui/date-field";
@@ -48,11 +48,12 @@ export function CloseActions({ id, orgId, status }: { id: string; orgId: string;
     if (open === "close" && !resolution) return;
     setError(null);
     run(async () => {
+      const paths: string[] = [];
       try {
         if (open === "reopen") {
           await reopenComplaint(id, dueOn ? (fromDoc ? { documentDueAt: dueOn } : { dueOn }) : {});
         } else {
-          const paths = files.length ? await uploadComplaintFiles(orgId, files) : [];
+          if (files.length) await uploadComplaintFiles(orgId, files, paths);
           if (open === "answered") await markAnswered(id, note, paths);
           else await closeComplaint(id, resolution as "signature" | "lost", note, paths);
         }
@@ -66,6 +67,8 @@ export function CloseActions({ id, orgId, status }: { id: string; orgId: string;
         router.refresh();
       } catch (e) {
         setError(tError(errorCode(e)));
+        // Действие отказано — загруженные файлы никуда не попали; убираем их (без шума).
+        if (paths.length) void discardComplaintUploads(paths).catch(() => {});
       }
     });
   };

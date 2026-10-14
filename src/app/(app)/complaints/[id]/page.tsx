@@ -12,7 +12,7 @@ import { getComplaint, getComplaintExtraParcels } from "@/lib/complaints/query";
 import { kindLabel, statusLabel, driverSourceLabel } from "@/lib/complaints/labels";
 import { driverNeedsCheck } from "@/lib/complaints/list";
 import { readEntityEvents } from "@/lib/audit/entity-events";
-import { getSignedUrls } from "@/lib/storage/client";
+import { signComplaintFiles } from "@/lib/complaints/files-server";
 import { CloseActions } from "@/components/complaints/close-actions";
 import { CommentFeed, type FeedComment } from "@/components/complaints/comment-feed";
 import { ComplaintHistory, historyDriverIds } from "@/components/complaints/complaint-history";
@@ -40,12 +40,15 @@ export default async function ComplaintDetailPage({
   const orgId = session.organization.id;
   const tz = session.organization.timezone;
   const canEdit = canEditModule(session, "claims");
-  const { holidays, stateMissing } = await orgHolidays(session);
   const supabase = await createClient();
 
   // Первая волна: жалоба, доп. посылки, лента и журнал зависят только от id.
-  const [data, extraParcels, commentsRes, eventsRes] = await Promise.all([
-    getComplaint(orgId, id, { holidays, timeZone: tz }),
+  // Праздники нужны только жалобе — остальные чтения не ждут их.
+  const [{ data, stateMissing }, extraParcels, commentsRes, eventsRes] = await Promise.all([
+    orgHolidays(session).then(async ({ holidays, stateMissing }) => ({
+      data: await getComplaint(orgId, id, { holidays, timeZone: tz }),
+      stateMissing,
+    })),
     getComplaintExtraParcels(orgId, id),
     readAll<CommentRow>((from, to) =>
       supabase
@@ -76,9 +79,9 @@ export default async function ComplaintDetailPage({
       : complaint.tour_id
         ? getComplaintTours(orgId).then((tours) => tours.find((x) => x.id === complaint.tour_id)?.tour_number ?? null)
         : Promise.resolve(null),
-    complaint.source_photo_paths.length || commentPaths.length
-      ? getSignedUrls("documents", [...complaint.source_photo_paths, ...commentPaths], 3600)
-      : Promise.resolve(new Map<string, string>()),
+    // Служебным ключом после гарда и чтения строки своей организации: после переезда
+    // водителя файлы лежат под папкой старого депо (М7), подпись сессией их не видит.
+    signComplaintFiles(session.organization, [...complaint.source_photo_paths, ...commentPaths]),
     // Ответственный — тот, кто завёл жалобу (решение владельца 05.10); авторы ленты.
     authorNames(supabase, [
       complaint.recorded_by,
@@ -89,9 +92,9 @@ export default async function ComplaintDetailPage({
       : Promise.resolve(new Map<string, string>()),
   ]);
 
-  const photos = complaint.source_photo_paths
-    .map((p) => ({ path: p, url: fileUrls.get(p) }))
-    .filter((p): p is { path: string; url: string } => Boolean(p.url));
+  // Не подписалось — показываем «файл недоступен», а не прячем: человек должен знать,
+  // что бумага была.
+  const photos = complaint.source_photo_paths.map((p) => ({ path: p, url: fileUrls.get(p) ?? null }));
 
   const admin = canAdmin(session);
   const feed: FeedComment[] = comments.map((c) => ({
@@ -283,7 +286,11 @@ export default async function ComplaintDetailPage({
           <h2 className="text-sm font-medium text-muted-foreground">{t(locale, "complaintPhoto")}</h2>
           <div className="flex flex-wrap gap-2">
             {photos.map((p) =>
-              p.path.endsWith(".pdf") ? (
+              !p.url ? (
+                <span key={p.path} className="text-sm text-muted-foreground">
+                  {t(locale, "cfeedFileUnavailable")}
+                </span>
+              ) : p.path.endsWith(".pdf") ? (
                 <a key={p.path} href={p.url} target="_blank" rel="noreferrer" className="text-sm underline">
                   <AppIcon name="file" className="inline size-4 -translate-y-px" /> PDF
                 </a>

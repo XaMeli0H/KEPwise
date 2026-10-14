@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cfeedFileUnavailable: "Datei nicht verfügbar",
     locMoveComplaintsKept: "{n} Reklamation(en) bleiben am alten Standort: dieselbe GLS-Task gibt es am Ziel schon.",
     ccardClosedOn: "abgeschlossen am {date}",
     ccardParcelEvents: "Pakethistorie",
@@ -38,7 +39,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Abgeschlossen: Unterschrift erhalten",
     cstatus_waiting_gls: "Antwort gegeben, wartet auf GLS",
     cstatus_open: "In Arbeit",
-    cdueUncomputed: "ohne Frist",
+    cdueUncomputed: "Frist nicht berechnet",
     cdueLegacy: "alt, ohne Frist",
     cdueOverdue: "überfällig seit {n} Tag(en)",
     cdueToday: "heute fällig",
@@ -6978,6 +6979,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    cfeedFileUnavailable: "файл недоступен",
     locMoveComplaintsKept: "Жалоб, оставшихся в прежней локации: {n} — такая же Task GLS уже есть в новой.",
     ccardClosedOn: "закрыта {date}",
     ccardParcelEvents: "История посылки (Pakethistorie)",
@@ -7010,7 +7012,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Закрыта: подпись клиента получена",
     cstatus_waiting_gls: "Ответ дан, ждём GLS",
     cstatus_open: "В работе",
-    cdueUncomputed: "без срока",
+    cdueUncomputed: "срок не посчитан",
     cdueLegacy: "старая, без срока",
     cdueOverdue: "просрочено {n} дн.",
     cdueToday: "срок сегодня",
@@ -13950,6 +13952,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    cfeedFileUnavailable: "fișier indisponibil",
     locMoveComplaintsKept: "Reclamații rămase în locația veche: {n} — același Task GLS există deja în cea nouă.",
     ccardClosedOn: "închisă la {date}",
     ccardParcelEvents: "Istoricul coletului (Pakethistorie)",
@@ -13982,7 +13985,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Închisă: semnătura clientului primită",
     cstatus_waiting_gls: "Răspuns dat, așteptăm GLS",
     cstatus_open: "În lucru",
-    cdueUncomputed: "fără termen",
+    cdueUncomputed: "termen necalculat",
     cdueLegacy: "veche, fără termen",
     cdueOverdue: "depășit cu {n} zile",
     cdueToday: "termen azi",
@@ -20922,6 +20925,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    cfeedFileUnavailable: "file unavailable",
     locMoveComplaintsKept: "{n} complaint(s) stayed at the old location: the same GLS Task already exists at the target.",
     ccardClosedOn: "closed on {date}",
     ccardParcelEvents: "Parcel history (Pakethistorie)",
@@ -20954,7 +20958,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Closed: customer signature received",
     cstatus_waiting_gls: "Answered, waiting for GLS",
     cstatus_open: "In progress",
-    cdueUncomputed: "no deadline",
+    cdueUncomputed: "deadline not calculated",
     cdueLegacy: "old, no deadline",
     cdueOverdue: "overdue by {n} day(s)",
     cdueToday: "due today",
@@ -27894,6 +27898,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    cfeedFileUnavailable: "dosya kullanılamıyor",
     locMoveComplaintsKept: "Eski konumda kalan şikayet: {n} — aynı GLS Task hedefte zaten var.",
     ccardClosedOn: "{date} tarihinde kapatıldı",
     ccardParcelEvents: "Paket geçmişi (Pakethistorie)",
@@ -27926,7 +27931,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Kapatıldı: müşteri imzası alındı",
     cstatus_waiting_gls: "Yanıt verildi, GLS bekleniyor",
     cstatus_open: "İşlemde",
-    cdueUncomputed: "süresiz",
+    cdueUncomputed: "süre hesaplanmadı",
     cdueLegacy: "eski, süresiz",
     cdueOverdue: "{n} gün gecikti",
     cdueToday: "son gün bugün",
@@ -34866,6 +34871,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    cfeedFileUnavailable: "plik niedostępny",
     locMoveComplaintsKept: "Reklamacje pozostawione w starej lokalizacji: {n} — ten sam Task GLS jest już w nowej.",
     ccardClosedOn: "zamknięta {date}",
     ccardParcelEvents: "Historia paczki (Pakethistorie)",
@@ -34898,7 +34904,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     cstatus_resolved: "Zamknięta: podpis klienta otrzymany",
     cstatus_waiting_gls: "Odpowiedź udzielona, czekamy na GLS",
     cstatus_open: "W toku",
-    cdueUncomputed: "bez terminu",
+    cdueUncomputed: "termin nie obliczony",
     cdueLegacy: "stara, bez terminu",
     cdueOverdue: "po terminie {n} dni",
     cdueToday: "termin dziś",

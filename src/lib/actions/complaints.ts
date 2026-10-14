@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canAdmin, canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { canAdmin, canEditModule, getSessionContext, hasModuleEditRight, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { readAll } from "@/lib/supabase/paged";
@@ -786,6 +786,34 @@ export async function cancelComplaintComment(commentId: string) {
   });
   await removeFiles(files);
   revalidatePath("/complaints", "layout");
+}
+
+/**
+ * Уборка файлов, загруженных перед отказанным действием (статус уже сменили в соседней
+ * вкладке, подписка только для чтения): иначе они остались бы сиротами в бакете.
+ * Гард — право правки claims без проверки подписки (убрать своё за собой можно и в
+ * read-only). Удаляются только пути `<своя фирма>/complaints/<имя>`, на которые не
+ * ссылается ни одна жалоба и ни один комментарий. Сбой уборки не показываем.
+ */
+export async function discardComplaintUploads(paths: string[]) {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!hasModuleEditRight(session, "claims")) throw refuseEdit(session);
+  const orgId = session.organization.id;
+  const own = [...new Set(ownComplaintPhotoPaths(Array.isArray(paths) ? paths.slice(0, 20) : [], orgId))];
+  if (!own.length) return;
+  const supabase = await createClient();
+  const [inComplaints, inComments] = await Promise.all([
+    supabase.from("complaints").select("source_photo_paths").eq("organization_id", orgId).overlaps("source_photo_paths", own).limit(50),
+    supabase.from("complaint_comments").select("file_paths").eq("organization_id", orgId).overlaps("file_paths", own).limit(50),
+  ]);
+  // Не смогли проверить ссылки — не удаляем ничего: сирота лучше потерянного файла.
+  if (inComplaints.error || inComments.error) return;
+  const used = new Set<string>([
+    ...((inComplaints.data ?? []) as { source_photo_paths: string[] | null }[]).flatMap((r) => r.source_photo_paths ?? []),
+    ...((inComments.data ?? []) as { file_paths: string[] | null }[]).flatMap((r) => r.file_paths ?? []),
+  ]);
+  await removeFiles(own.filter((p) => !used.has(p)));
 }
 
 async function removeFiles(paths: string[]) {

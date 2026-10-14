@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
-import { addComplaintComment, cancelComplaintComment } from "@/lib/actions/complaints";
+import { addComplaintComment, cancelComplaintComment, discardComplaintUploads } from "@/lib/actions/complaints";
 import { uploadComplaintFiles } from "@/lib/complaints/photo";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FileField } from "@/components/ui/file-field";
@@ -49,8 +49,9 @@ export function CommentFeed({
     if (!body.trim() && !files.length) return;
     setError(null);
     run(async () => {
+      const paths: string[] = [];
       try {
-        const paths = files.length ? await uploadComplaintFiles(orgId, files) : [];
+        if (files.length) await uploadComplaintFiles(orgId, files, paths);
         await addComplaintComment(complaintId, body, paths);
         setBody("");
         setFiles([]);
@@ -58,6 +59,8 @@ export function CommentFeed({
         router.refresh();
       } catch (e) {
         setError(tError(errorCode(e)));
+        // Комментарий не записан — загруженные файлы убираем, чтобы не остались сиротами.
+        if (paths.length) void discardComplaintUploads(paths).catch(() => {});
       }
     });
   };
@@ -109,7 +112,11 @@ export function CommentFeed({
                 {c.files.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {c.files.map((f, i) =>
-                      !f.url ? null : f.pdf ? (
+                      !f.url ? (
+                        <span key={f.path} className="text-sm text-muted-foreground">
+                          {t("cfeedFileUnavailable")}
+                        </span>
+                      ) : f.pdf ? (
                         <a key={f.path} href={f.url} target="_blank" rel="noreferrer" className="text-sm underline">
                           <AppIcon name="file" className="inline size-4 -translate-y-px" /> PDF {i + 1}
                         </a>
