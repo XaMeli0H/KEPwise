@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cbatchNoParcel: "Die Sendungsnummer war nicht lesbar – bitte in die Karte eintragen.",
     assistPhotoNoParcel: "Die Sendungsnummer auf dem Beleg war nicht lesbar – schreibe sie in den Chat oder erfasse die Reklamation über das Formular.",
     cexpClosedOn: "Abschlussdatum",
     complaintOverdueDetail: "Frist überschritten · Tour {tour} · Fahrer {driver}",
@@ -6983,6 +6984,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    cbatchNoParcel: "Номер посылки не прочитался — впишите его в карточку.",
     assistPhotoNoParcel: "Номер посылки на бумаге не прочитался — напишите его в чат или внесите жалобу через форму.",
     cexpClosedOn: "Дата закрытия",
     complaintOverdueDetail: "Срок прошёл · тур {tour} · водитель {driver}",
@@ -13960,6 +13962,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    cbatchNoParcel: "Numărul coletului nu s-a putut citi – introdu-l în card.",
     assistPhotoNoParcel: "Numărul coletului de pe hârtie nu s-a citit – scrie-l în chat sau înregistrează reclamația prin formular.",
     cexpClosedOn: "Data închiderii",
     complaintOverdueDetail: "Termen depășit · tura {tour} · șofer {driver}",
@@ -20937,6 +20940,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    cbatchNoParcel: "The parcel number could not be read – please enter it on the card.",
     assistPhotoNoParcel: "The parcel number on the paper could not be read – type it in the chat or file the complaint via the form.",
     cexpClosedOn: "Closed on",
     complaintOverdueDetail: "Past due · tour {tour} · driver {driver}",
@@ -27914,6 +27918,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    cbatchNoParcel: "Paket numarası okunamadı – lütfen karta girin.",
     assistPhotoNoParcel: "Belgedeki paket numarası okunamadı – sohbete yazın veya şikayeti form üzerinden girin.",
     cexpClosedOn: "Kapanış tarihi",
     complaintOverdueDetail: "Süresi geçti · tur {tour} · sürücü {driver}",
@@ -34891,6 +34896,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    cbatchNoParcel: "Nie udało się odczytać numeru paczki – wpisz go na karcie.",
     assistPhotoNoParcel: "Numer przesyłki na papierze nie został odczytany – wpisz go na czacie lub dodaj reklamację przez formularz.",
     cexpClosedOn: "Data zamknięcia",
     complaintOverdueDetail: "Termin minął · trasa {tour} · kierowca {driver}",

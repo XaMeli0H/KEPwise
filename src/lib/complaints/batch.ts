@@ -47,6 +47,8 @@ export const BATCH_KINDS: ComplaintKind[] = [
 /** Список невалидных полей ([] — карточку можно вносить). */
 export function validateCard(c: BatchCardData): (keyof BatchCardData)[] {
   const bad: (keyof BatchCardData)[] = [];
+  // Без номера посылки жалобу не записать (addComplaint: parcel_required) — человек вписывает его сам.
+  if (!c.parcelNumber.trim()) bad.push("parcelNumber");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.occurredOn)) bad.push("occurredOn");
   if (!BATCH_KINDS.includes(c.kind)) bad.push("kind");
   if (!c.description.trim()) bad.push("description");
@@ -222,13 +224,22 @@ export function mergeExtractions(a: Extraction, b: Extraction): Extraction {
 export type BatchDuplicateKind = "task" | "parcel";
 
 /**
+ * Что не даёт записать карточку: только та же задача GLS. Та же посылка с той же причиной —
+ * предупреждение, записывать можно (спек «Дубли»).
+ */
+export function duplicateBlocksSave(kind: BatchDuplicateKind | undefined): boolean {
+  return kind === "task";
+}
+
+/**
  * Дубли внутри пачки и против базы. Сначала по номеру задачи (`taskKey`, как в базе: любые
- * пробелы и регистр) — такая запись не создаётся; затем по основе посылки (`parcelBase`) —
- * предупреждение. Пустые номера дублями не считаются. `existing` — ключи, которые база
- * уже знает (`tasks` — taskKey, `parcels` — parcelBase).
+ * пробелы и регистр) — такая запись не создаётся; затем по основе посылки (`parcelBase`) И
+ * той же причине перевозчика — предупреждение (спек: посылка + причина). Пустые номера
+ * дублями не считаются. `existing` — ключи, которые база уже знает (`tasks` — taskKey,
+ * `parcels` — parcelBase жалоб с той же причиной: её сверяет findComplaintDuplicates).
  */
 export function batchDuplicates(
-  cards: { id: string; glsTaskNo?: string; parcelNumber: string }[],
+  cards: { id: string; glsTaskNo?: string; parcelNumber: string; carrierReason?: string }[],
   existing: { tasks: Set<string>; parcels: Set<string> },
 ): Map<string, BatchDuplicateKind> {
   const out = new Map<string, BatchDuplicateKind>();
@@ -238,17 +249,22 @@ export function batchDuplicates(
     return m;
   };
   const taskOf = (c: { glsTaskNo?: string }) => (c.glsTaskNo ? taskKey(c.glsTaskNo) || null : null);
-  const parcelOf = (c: { parcelNumber: string }) => parcelBase(c.parcelNumber) || null;
+  const baseOf = (c: { parcelNumber: string }) => parcelBase(c.parcelNumber) || null;
+  const parcelReasonOf = (c: { parcelNumber: string; carrierReason?: string }) => {
+    const b = baseOf(c);
+    return b ? `${b}|${(c.carrierReason ?? "").trim().toLowerCase()}` : null;
+  };
   const tasks = count(cards.map(taskOf));
-  const parcels = count(cards.map(parcelOf));
+  const parcels = count(cards.map(parcelReasonOf));
   for (const c of cards) {
     const t = taskOf(c);
     if (t && ((tasks.get(t) ?? 0) > 1 || existing.tasks.has(t))) {
       out.set(c.id, "task");
       continue;
     }
-    const p = parcelOf(c);
-    if (p && ((parcels.get(p) ?? 0) > 1 || existing.parcels.has(p))) out.set(c.id, "parcel");
+    const pr = parcelReasonOf(c);
+    const b = baseOf(c);
+    if (pr && ((parcels.get(pr) ?? 0) > 1 || (b && existing.parcels.has(b)))) out.set(c.id, "parcel");
   }
   return out;
 }
@@ -271,6 +287,10 @@ export function photoErrorKey(code: unknown): string {
     // «Все локации»: распознаёт и заводит жалобы только одна локация (C8, 08.10).
     case "allLocPickToEdit":
       return "allLocPickToEdit";
+    // Номер посылки не прочитался: обычно карточка строится из остального (см. photo-batch),
+    // сюда — только если распознанного нет вовсе.
+    case "parcel_not_read":
+      return "cbatchNoParcel";
     case "not_configured":
     case "usage_unavailable":
       return "aiUnavailable";

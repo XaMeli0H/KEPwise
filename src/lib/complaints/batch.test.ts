@@ -4,6 +4,7 @@ import {
   photoErrorKey,
   validateCard,
   batchDuplicates,
+  duplicateBlocksSave,
   toComplaintInput,
   cardFromExtraction,
   buildComplaintInput,
@@ -33,6 +34,9 @@ describe("validateCard", () => {
     expect(validateCard({ ...ok, description: "  " })).toContain("description");
     expect(validateCard({ ...ok, occurredOn: "07.07.2026" })).toContain("occurredOn");
     expect(validateCard({ ...ok, value: -1 })).toContain("value");
+  });
+  it("номер посылки обязателен (не прочитался — человек вписывает)", () => {
+    expect(validateCard({ ...ok, parcelNumber: " " })).toContain("parcelNumber");
   });
   it("ловит тип вне enum", () => {
     expect(validateCard({ ...ok, kind: "unknown" as never })).toContain("kind");
@@ -155,6 +159,24 @@ describe("batchDuplicates", () => {
     ];
     expect([...batchDuplicates(cards, none).keys()].sort()).toEqual(["a", "b"]);
   });
+  it("посылка в пачке — дубль только при той же причине перевозчика (спек: посылка + причина)", () => {
+    const d = batchDuplicates(
+      [
+        { id: "a", parcelNumber: "481529158714", carrierReason: "Nicht erhalten" },
+        { id: "b", parcelNumber: "48152915871", carrierReason: "nicht erhalten " },
+        { id: "c", parcelNumber: "481529158714", carrierReason: "Beschädigt" },
+      ],
+      none,
+    );
+    expect(d.get("a")).toBe("parcel");
+    expect(d.get("b")).toBe("parcel");
+    expect(d.has("c")).toBe(false);
+  });
+  it("записать нельзя только ту же задачу; посылка — предупреждение", () => {
+    expect(duplicateBlocksSave("task")).toBe(true);
+    expect(duplicateBlocksSave("parcel")).toBe(false);
+    expect(duplicateBlocksSave(undefined)).toBe(false);
+  });
   it("совпадение с базой по задаче и по посылке", () => {
     const d = batchDuplicates(
       [
@@ -245,6 +267,7 @@ describe("photoErrorKey", () => {
     expect(photoErrorKey("provider_limit")).toBe("aiProviderLimit");
     expect(photoErrorKey("failed")).toBe("cbatchFail");
     expect(photoErrorKey(undefined)).toBe("cbatchFail");
+    expect(photoErrorKey("parcel_not_read")).toBe("cbatchNoParcel");
   });
 });
 

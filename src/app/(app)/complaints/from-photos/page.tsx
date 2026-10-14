@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaintDriverOptions } from "@/lib/complaints/query";
+import { getComplaintPeople } from "@/lib/complaints/query";
 import { BATCH_KINDS } from "@/lib/complaints/batch";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { PhotoBatch } from "@/components/complaints/photo-batch";
@@ -22,7 +22,9 @@ export default async function ComplaintsFromPhotosPage() {
   // (findComplaintDuplicates по номеру задачи и посылки), не список «за 90 дней».
   const [aiKey, drivers] = await Promise.all([
     aiOrgConfigured(orgId),
-    getComplaintDriverOptions(orgId, todayIn(session.organization.timezone)),
+    // Все люди для жалоб, уволенные с пометкой: автоопределение может выбрать уволенного, и
+    // список с одними работающими показал бы «—», сохранив его id молча.
+    getComplaintPeople(orgId, todayIn(session.organization.timezone)),
   ]);
   // Без ИИ-ключа страница не имеет смысла — назад к жалобам.
   if (!aiKey) redirect("/complaints");
@@ -42,6 +44,9 @@ export default async function ComplaintsFromPhotosPage() {
     "cbatchTaskExists",
     "cbatchOpenExisting",
     "cbatchParcelExists",
+    "cbatchNoParcel",
+    "cformDismissed",
+    "cformDriverCheck",
     "complaintParcel",
     "aiLimitReached",
     "aiProviderLimit",

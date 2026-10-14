@@ -16,6 +16,7 @@ import {
   validateCard,
   batchDuplicates,
   buildComplaintInput,
+  duplicateBlocksSave,
   cardFromExtraction,
   findSameComplaint,
   mergeExtractions,
@@ -23,6 +24,7 @@ import {
   type BatchCardData,
 } from "@/lib/complaints/batch";
 import type { ComplaintKind } from "@/types/database";
+import type { ComplaintPerson } from "@/lib/complaints/people-server";
 import { AppIcon } from "@/components/ui/app-icon";
 import { DateField } from "@/components/ui/date-field";
 
@@ -40,6 +42,10 @@ type Card = {
   errorKey?: string; // ключ i18n ошибки
   /** Водителя выбрал человек — автоопределение его не трогает. */
   driverManual?: boolean;
+  /** Автоопределение просит проверить (догадка, по дате поступления, уволенный). */
+  driverCheck?: boolean;
+  /** Имя определённого водителя — если его нет в списке людей (другое депо). */
+  driverName?: string;
   /** Что база уже знает о карточке (по номеру задачи / по посылке). */
   dupDb?: { taskId?: string; parcelId?: string };
 };
@@ -63,7 +69,8 @@ export function PhotoBatch({
   labels,
 }: {
   orgId: string;
-  drivers: { id: string; full_name: string }[];
+  /** Все люди для жалоб (complaint_people): уволенные тоже — автоопределение может выбрать и их. */
+  drivers: ComplaintPerson[];
   labels: Record<string, string>; // серверная страница передаёт готовые переводы
 }) {
   const [cards, setCards] = useState<Card[]>([]);
@@ -93,7 +100,9 @@ export function PhotoBatch({
       fd.append("file", blob, blob.type === "application/pdf" ? file.name : "photo.jpg");
       const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
       const json = await res.json().catch(() => ({ error: "failed" }));
-      if (!res.ok || json.error) {
+      // Номер посылки не прочитался, но остальное — да: карточка строится, номер вписывает человек.
+      const noParcel = json.error === "parcel_not_read" && json.extraction;
+      if (!noParcel && (!res.ok || json.error)) {
         patch(card.id, {
           status: "fail",
           errorKey: photoErrorKey(json.error),
@@ -101,7 +110,7 @@ export function PhotoBatch({
         return;
       }
       const data = cardFromExtraction(json.extraction ?? {}, localToday());
-      const missing = (json.missing ?? []) as string[];
+      const missing = [...new Set([...((json.missing ?? []) as string[]), ...(noParcel ? ["parcelNumber"] : [])])];
       const weightKg = typeof json.weightKg === "number" ? json.weightKg : undefined;
 
       // Функциональный апдейт: две бумаги могут распознаться одновременно.
@@ -219,6 +228,8 @@ export function PhotoBatch({
                   x.id === c.id && driverAsked.current.get(x.id) === dk && !x.driverManual && x.data
                     ? {
                         ...x,
+                        driverCheck: Boolean(r.driverId && (r.needsCheck || !x.data.extra.deliveredAt)),
+                        driverName: r.candidates.find((cand) => cand.employeeId === r.driverId)?.fullName,
                         data: {
                           ...x.data,
                           driverId: r.driverId,
@@ -267,26 +278,35 @@ export function PhotoBatch({
     if (c.dupDb?.parcelId) dbParcels.add(parcelBase(c.data!.parcelNumber));
   }
   const dup = batchDuplicates(
-    ready.map((c) => ({ id: c.id, glsTaskNo: c.data!.extra.glsTaskNo, parcelNumber: c.data!.parcelNumber })),
+    ready.map((c) => ({
+      id: c.id,
+      glsTaskNo: c.data!.extra.glsTaskNo,
+      parcelNumber: c.data!.parcelNumber,
+      carrierReason: c.data!.extra.carrierReason,
+    })),
     { tasks: dbTasks, parcels: dbParcels },
   );
+
+  // Записать нельзя только ту же задачу GLS; та же посылка с той же причиной — предупреждение.
+  const blocked = (c: Card) => duplicateBlocksSave(dup.get(c.id)) || Boolean(c.dupDb?.taskId);
 
   /** «Внести все»: те же одиночные подтверждения, последовательно. */
   async function confirmAll() {
     for (const c of cards) {
-      if (c.status === "ready" && c.data && !validateCard(c.data).length && !dup.has(c.id)) {
+      if (c.status === "ready" && c.data && !validateCard(c.data).length && !blocked(c)) {
         await confirmOne(c);
       }
     }
   }
 
   const savedCount = cards.filter((c) => c.status === "saved").length;
-  const confirmable = ready.filter((c) => !dup.has(c.id) && !validateCard(c.data!).length);
+  const confirmable = ready.filter((c) => !blocked(c) && !validateCard(c.data!).length);
   const setField = (card: Card, field: keyof BatchCardData, v: string | number | null) => {
     if (field === "driverId") {
       // Ручной выбор: источник «вручную», автоопределение больше не перезаписывает.
       patch(card.id, {
         driverManual: true,
+        driverCheck: false,
         data: {
           ...card.data!,
           driverId: (v as string | null) || null,
@@ -443,7 +463,7 @@ function CardFields({
   onConfirm,
 }: {
   card: Card;
-  drivers: { id: string; full_name: string }[];
+  drivers: ComplaintPerson[];
   labels: Record<string, string>;
   disabled: boolean;
   onChange: (card: Card, field: keyof BatchCardData, v: string | number | null) => void;
@@ -457,6 +477,9 @@ function CardFields({
     } ${extra}`;
   return (
     <div className="grid grid-cols-2 gap-2">
+      {card.missing.includes("parcelNumber") && !d.parcelNumber.trim() && (
+        <p className="col-span-2 text-xs text-warning">{labels.cbatchNoParcel}</p>
+      )}
       <input
         value={d.parcelNumber}
         onChange={(e) => onChange(card, "parcelNumber", e.target.value)}
@@ -496,19 +519,30 @@ function CardFields({
           €
         </span>
       </div>
-      <select
-        value={d.driverId ?? ""}
-        onChange={(e) => onChange(card, "driverId", e.target.value || null)}
-        className={cls("driverId")}
-        disabled={disabled}
-      >
-        <option value="">—</option>
-        {drivers.map((dr) => (
-          <option key={dr.id} value={dr.id}>
-            {dr.full_name}
-          </option>
-        ))}
-      </select>
+      <div className="space-y-1">
+        <select
+          value={d.driverId ?? ""}
+          onChange={(e) => onChange(card, "driverId", e.target.value || null)}
+          className={cls("driverId", card.driverCheck ? "border-warning" : "")}
+          disabled={disabled}
+        >
+          <option value="">—</option>
+          {/* Определённый водитель вне списка (другое депо) — всё равно виден, а не «—». */}
+          {d.driverId && !drivers.some((dr) => dr.id === d.driverId) && (
+            <option value={d.driverId}>{card.driverName || d.driverId}</option>
+          )}
+          {drivers.map((dr) => (
+            <option key={dr.id} value={dr.id}>
+              {dr.is_active ? dr.full_name : `${dr.full_name} (${labels.cformDismissed})`}
+            </option>
+          ))}
+        </select>
+        {card.driverCheck && d.driverId && (
+          <span className="inline-block rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+            {labels.cformDriverCheck}
+          </span>
+        )}
+      </div>
       <button
         type="button"
         onClick={onConfirm}
