@@ -47,7 +47,7 @@ function readCanAsk(): boolean {
 
 const canAskOnServer = () => null;
 
-// Карта только в браузере и только когда есть точка: MapLibre тяжёлый.
+// Карта только в браузере и только когда есть точка: MapKit тяжёлый.
 const PointMap = dynamic(() => import("@/components/ui/point-map").then((m) => m.PointMap), { ssr: false });
 
 /**

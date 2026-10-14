@@ -58,7 +58,7 @@ interface ZoneVehicle {
   plate: string;
 }
 
-// MapLibre трогает window: только на клиенте, и не в первом байте страницы.
+// MapKit трогает window: только на клиенте, и не в первом байте страницы.
 const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
   ssr: false,
   loading: () => null,
@@ -523,7 +523,7 @@ export function KepgeoScreen({
       </div>
 
       {/* Свежесть — одна пилюля сверху по центру. */}
-      {/* top-11: под строкой атрибуции OSM в левом верхнем углу карты. */}
+      {/* top-11: прежде под атрибуцией OSM; у Apple логотип внизу — отступ оставлен. */}
       <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4">
         <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-muted-foreground">
           {!status.connected ? (

@@ -831,6 +831,7 @@ html:has(.app-root) .chat-text {
   background: var(--kg); border: 2px solid #0d1220;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--kg) 28%, transparent);
 }
-/* Подложка карты темнее интерфейса, чтобы стекло читалось поверх. */
-.maplibregl-map { background: #05070c; } /* = background стиля kepwise-dark.json (сторож maplibre-style.test.ts) */
-.maplibregl-ctrl-attrib { font-size: 10px; }
+/* Метка MapKit ставится нижней серединой в точку; обёртка нулевого размера
+   (centeredAnnotation в mapkit-client.ts) ставит в точку ЦЕНТР метки. */
+.kg-anchor { position: relative; width: 0; height: 0; overflow: visible; }
+.kg-anchor > * { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }

@@ -1,34 +1,38 @@
 "use client";
 
-// Карта MapLibre с маркерами машин. Только клиент: MapLibre трогает window.
-// Подложка — свой стиль «kepwise-dark» (public/maplibre, основа OpenFreeMap
-// dark, палитра под чёрное стекло; выбор владельца 25.09). Стиль отдаём со
-// своего домена — один хост меньше на старте; тайлы, шрифты и спрайты пока с
-// OpenFreeMap (бесплатно, без ключа, коммерческое ОК). Переезд тайлов на VPS
-// KEPgeo — правка sources в этом JSON, код не меняется.
-// Атрибуция OpenFreeMap/OSM обязательна по лицензии — сидит в самом стиле.
+// Карта KEPgeo с маркерами машин. Только клиент: MapKit трогает window.
+// Подложка — Apple Maps (MapKit JS, с 14.10; до того — MapLibre со своим стилем
+// «kepwise-dark»). Тема — по оформлению KEPwise: светлое — Standard светлая,
+// тёмное — Muted Standard тёмная (выбор владельца 14.10). Загрузка, токен и
+// повторы при сбое — в `@/lib/maps/mapkit-client`; логотип и «Rechtliches»
+// Apple рисует сам, и по условиям Apple они должны быть видны.
 //
 // С 27.09 это ЕДИНСТВЕННАЯ карта раздела: зоны (круги, выбор центра) и трек
-// истории рисуются слоями поверх неё, пока открыта их вкладка шторки, — карта
-// не пересоздаётся при переключении разделов. Шторка закрывает низ карты, но
-// не меняет её размер: `resize()` не нужен, а полёты и «уместить всех»
-// учитывают высоту шторки отступом (`bottomInset`), который меняется только
-// после отпускания шторки, не на каждом кадре.
-import "maplibre-gl/dist/maplibre-gl.css";
-import { AttributionControl, LngLatBounds, Map as MlMap, Marker, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from "maplibre-gl";
+// истории рисуются оверлеями поверх неё, пока открыта их вкладка шторки, —
+// карта не пересоздаётся при переключении разделов. Шторка закрывает низ
+// карты, но не меняет её размер: полёты и «уместить всех» учитывают высоту
+// шторки отступом (`bottomInset`), который меняется только после отпускания
+// шторки, не на каждом кадре. Масштабы («не дальше 15») — в единицах MapLibre,
+// перевод в регионы Apple — `@/lib/maps/camera`.
 import { useEffect, useRef, useState } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
-import { circlePolygon, zonesGeoJson, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
+import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
+import { boundsOf, NO_PAD, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad } from "@/lib/maps/camera";
+import {
+  applyTheme,
+  baseMapOptions,
+  centeredAnnotation,
+  fromMapkitRegion,
+  toMapkitRegion,
+  useDarkTheme,
+  useGeoGranted,
+  useMapkit,
+} from "@/lib/maps/mapkit-client";
+import { MapUnavailable } from "@/components/ui/map-unavailable";
 
-export const STYLE_URL = "/maplibre/kepwise-dark.json";
-// Воркер MapLibre — отдельный ES-модуль пакета; Turbopack при сборке терял его
-// адрес («Worker failed to load»), и карта оставалась пустой без единой ошибки
-// на экране. Поэтому воркер и его общий модуль лежат копией в public/maplibre,
-// а сторож maplibre-worker.test.ts сверяет копию с пакетом при каждом прогоне.
-export const WORKER_URL = "/maplibre/maplibre-gl-worker.mjs";
 // Берлин: пока нет ни одной точки — так карта не пустая серая, а город.
-export const FALLBACK_CENTER: [number, number] = [13.405, 52.52];
+export const FALLBACK_CENTER = { lat: 52.52, lon: 13.405 };
 
 // «Нет свежих данных» — серый, не жёлтый (решение владельца 28.09): молчащий
 // трекер — не тревога.
@@ -38,7 +42,7 @@ const COLOR: Record<PointLook, string> = {
   quiet: "#7b8494",
 };
 
-const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+const M_PER_DEG = 111_320;
 
 export interface ZoneDraft {
   lat: number;
@@ -159,14 +163,25 @@ function dot(color: string, label: string): HTMLElement {
   return el;
 }
 
-/**
- * Отступы «уместить» и сдвиг полёта под шторку: видимая часть карты — над
- * шторкой, туда и ставим центр. Шторка почти во весь экран — отступ не больше
- * 70 % высоты, иначе MapLibre отказывается считать (отступы больше карты).
- */
-function insetFor(m: MlMap, bottomInset: number): number {
-  const h = m.getContainer().clientHeight;
-  return Math.max(0, Math.min(Math.round(bottomInset), Math.round(h * 0.7)));
+function circleStyle(fill: string, fillOpacity: number, stroke: string, dashed = false): mapkit.Style {
+  return new mapkit.Style({ fillColor: fill, fillOpacity, strokeColor: stroke, lineWidth: 2, ...(dashed ? { lineDash: [6, 4] } : {}) });
+}
+
+function circle(lat: number, lon: number, radiusM: number, style: mapkit.Style): mapkit.CircleOverlay {
+  return new mapkit.CircleOverlay(new mapkit.Coordinate(lat, lon), radiusM, { style, enabled: false });
+}
+
+/** Прямоугольник, в котором лежат все круги зон. */
+function zonesBounds(zones: readonly KepgeoZone[]): Bounds | null {
+  const pts = zones.flatMap((z) => {
+    const dLat = z.radiusM / M_PER_DEG;
+    const dLon = z.radiusM / (M_PER_DEG * Math.cos((z.lat * Math.PI) / 180));
+    return [
+      { lat: z.lat - dLat, lon: z.lon - dLon },
+      { lat: z.lat + dLat, lon: z.lon + dLon },
+    ];
+  });
+  return boundsOf(pts);
 }
 
 export function LiveMap({
@@ -193,97 +208,136 @@ export function LiveMap({
   /** Нажатие на пустую карту (выбор центра зоны). */
   onMapClick?: (lat: number, lon: number) => void;
 }) {
+  const kit = useMapkit();
+  const dark = useDarkTheme();
+  const geoGranted = useGeoGranted();
   const box = useRef<HTMLDivElement>(null);
-  const map = useRef<MlMap | null>(null);
-  const markers = useRef<globalThis.Map<string, { marker: Marker; sig: string }>>(new globalThis.Map());
+  const map = useRef<mapkit.Map | null>(null);
+  const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
   const fitted = useRef(false);
   const zonesFitted = useRef(false);
-  const draftMarker = useRef<Marker | null>(null);
-  const trackMarkers = useRef<Marker[]>([]);
-  // Источники и слои можно добавлять только после загрузки стиля.
+  const zoneOverlays = useRef<mapkit.Overlay[]>([]);
+  const draftOverlay = useRef<mapkit.Overlay | null>(null);
+  const draftPin = useRef<mapkit.Annotation | null>(null);
+  const trackOverlays = useRef<mapkit.Overlay[]>([]);
+  const trackDots = useRef<mapkit.Annotation[]>([]);
+  // Оверлеи и метки ставим, когда карта создана.
   const [ready, setReady] = useState(false);
-  // Обработчики и отступ — в ref: слушатели карты вешаются один раз.
+  // Обработчики и тема — в ref: слушатели карты вешаются один раз.
   const clickRef = useRef(onMapClick);
-  const insetRef = useRef(bottomInset);
   const pickRef = useRef(false);
   const onPickRef = useRef(onPick);
+  const darkRef = useRef(dark);
   useEffect(() => {
     onPickRef.current = onPick;
     clickRef.current = onMapClick;
-    insetRef.current = bottomInset;
     pickRef.current = Boolean(zones?.pick);
+    darkRef.current = dark;
   });
 
+  /**
+   * Видимая часть карты (над шторкой) и отступы «уместить» (сверху — под
+   * пилюлю свежести). Шторку MapKit уже вычел сам: `map.padding` (эффект
+   * ниже) — регионы вписываются в часть над ней.
+   */
+  const frame = (m: mapkit.Map, fit: boolean, side = 40): { box: { w: number; h: number }; pad: Pad } => {
+    const el = m.element as HTMLElement;
+    const b = { w: el.clientWidth, h: Math.max(1, el.clientHeight - m.padding.bottom) };
+    return { box: b, pad: fit ? { top: 90, right: side, bottom: 24, left: side } : NO_PAD };
+  };
+
+  const flyTo = (m: mapkit.Map, c: { lat: number; lon: number }, zoom: number) => {
+    const { box: b, pad } = frame(m, false);
+    m.setRegionAnimated(toMapkitRegion(regionAt(c, zoom, b, pad)), true);
+  };
+
+  const fitBounds = (m: mapkit.Map, bounds: Bounds, maxZoom: number, animate: boolean, side = 40) => {
+    const { box: b, pad } = frame(m, true, side);
+    m.setRegionAnimated(toMapkitRegion(regionFit(bounds, b, pad, maxZoom)), animate);
+  };
+
+  const currentZoom = (m: mapkit.Map) => zoomOf(fromMapkitRegion(m.region), frame(m, false).box);
+
+  const kitReady = kit.status === "ready";
   useEffect(() => {
-    if (!box.current || map.current) return;
-    setWorkerUrl(WORKER_URL);
-    const m = new MlMap({
-      container: box.current,
-      style: STYLE_URL,
-      center: FALLBACK_CENTER,
-      zoom: 10,
-      attributionControl: false,
+    if (!kitReady || !box.current || map.current) return;
+    const el = box.current;
+    const m = new mapkit.Map(el, {
+      ...baseMapOptions(darkRef.current),
+      region: toMapkitRegion(regionAt(FALLBACK_CENTER, 10, { w: el.clientWidth, h: el.clientHeight })),
     });
-    // Кнопок ± нет: на телефоне масштаб — щипком, а справа стоят свои круглые
-    // кнопки. Атрибуция OSM обязательна и должна быть видна — слева сверху,
-    // где её не закрывает шторка.
-    m.addControl(new AttributionControl({ compact: true }), "top-left");
-    m.on("load", () => {
-      m.addSource("kg-zones", { type: "geojson", data: EMPTY });
-      m.addSource("kg-draft", { type: "geojson", data: EMPTY });
-      m.addSource("kg-track", { type: "geojson", data: EMPTY });
-      m.addLayer({ id: "kg-zones-fill", type: "fill", source: "kg-zones", paint: { "fill-color": "#2563eb", "fill-opacity": 0.18 } });
-      m.addLayer({ id: "kg-zones-line", type: "line", source: "kg-zones", paint: { "line-color": "#60a5fa", "line-width": 2 } });
-      m.addLayer({ id: "kg-draft-fill", type: "fill", source: "kg-draft", paint: { "fill-color": "#10b981", "fill-opacity": 0.22 } });
-      m.addLayer({ id: "kg-draft-line", type: "line", source: "kg-draft", paint: { "line-color": "#34d399", "line-width": 2, "line-dasharray": [2, 1.5] } });
-      // Тёмная обводка под линией трека: на светлых дорогах зелёная линия без неё теряется.
-      m.addLayer({
-        id: "kg-track-casing",
-        type: "line",
-        source: "kg-track",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#0b1220", "line-width": 6, "line-opacity": 0.7 },
-      });
-      m.addLayer({
-        id: "kg-track-line",
-        type: "line",
-        source: "kg-track",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#10b981", "line-width": 3 },
-      });
-      setReady(true);
-    });
-    m.on("click", (e: MapMouseEvent) => {
+    m.addEventListener("single-tap", (e) => {
       if (!pickRef.current) return;
-      clickRef.current?.(e.lngLat.lat, e.lngLat.lng);
+      // В типах пакета у события нет pointOnPage, хотя MapKit его передаёт.
+      const c = m.convertPointOnPageToCoordinate((e as unknown as { pointOnPage: DOMPoint }).pointOnPage);
+      clickRef.current?.(c.latitude, c.longitude);
     });
     map.current = m;
+    setReady(true);
     const known = markers.current;
     return () => {
-      draftMarker.current?.remove();
-      draftMarker.current = null;
-      for (const mk of trackMarkers.current) mk.remove();
-      trackMarkers.current = [];
-      m.remove();
+      m.destroy();
       map.current = null;
       known.clear();
+      zoneOverlays.current = [];
+      draftOverlay.current = null;
+      draftPin.current = null;
+      trackOverlays.current = [];
+      trackDots.current = [];
       fitted.current = false;
       zonesFitted.current = false;
       setReady(false);
     };
-  }, []);
+  }, [kitReady]);
+
+  // Шторка → `padding` карты: логотип и «Rechtliches» Apple (обязаны быть
+  // видны) поднимаются над ней, регионы вписываются в часть над ней. Сам
+  // `padding` сдвинул бы картинку (MapKit держит регион в новой видимой
+  // части) — поэтому верх карты оставляем на месте: та же точка в той же
+  // строке экрана, тот же масштаб.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const el = m.element as HTMLElement;
+    const h = el.clientHeight;
+    const next = sheetInset(h, bottomInset);
+    const prev = m.padding.bottom;
+    if (next === prev) return;
+    const rect = el.getBoundingClientRect();
+    const center = m.convertPointOnPageToCoordinate(new DOMPoint(rect.left + rect.width / 2, rect.top + (h - next) / 2));
+    const span = m.region.span;
+    m.padding = new mapkit.Padding(0, 0, next, 0);
+    const scale = Math.max(1, h - next) / Math.max(1, h - prev);
+    m.setRegionAnimated(new mapkit.CoordinateRegion(center, new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta)), false);
+  }, [ready, bottomInset]);
+
+  // «Где мы» — синяя точка Apple, только когда человек разрешил геоданные
+  // (или «Где я» уже нашёл его — браузер без Permissions API). Карту за точкой
+  // не таскаем: подлёт — по «Где я».
+  const showMe = geoGranted || locateAt !== null;
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    m.showsUserLocation = showMe;
+    m.tracksUserLocation = false;
+  }, [ready, showMe]);
+
+  // Тема KEPwise сменилась — подложка следом, без пересоздания карты.
+  useEffect(() => {
+    if (map.current) applyTheme(map.current, dark);
+  }, [dark, ready]);
 
   // Маркеры: пересоздаём только изменившиеся (подпись вида), остальные двигаем.
   useEffect(() => {
     const m = map.current;
-    if (!m) return;
+    if (!m || !ready) return;
     const seen = new Set<string>();
     for (const p of points) {
       seen.add(p.externalId);
       const sig = markerSignature(p, picked === p.externalId);
       const prev = markers.current.get(p.externalId);
       if (prev && prev.sig === sig) {
-        prev.marker.setLngLat([p.lon, p.lat]);
+        prev.ann.coordinate = new mapkit.Coordinate(p.lat, p.lon);
         continue;
       }
       const el = markerElement(p, picked === p.externalId);
@@ -295,13 +349,14 @@ export function LiveMap({
         onPickRef.current(id);
       });
       if (pickRef.current) el.style.pointerEvents = "none";
-      prev?.marker.remove();
-      const mk = new Marker({ element: el, anchor: "center" }).setLngLat([p.lon, p.lat]).addTo(m);
-      markers.current.set(id, { marker: mk, sig });
+      if (prev) m.removeAnnotation(prev.ann);
+      const ann = centeredAnnotation(p.lat, p.lon, el);
+      m.addAnnotation(ann);
+      markers.current.set(id, { ann, sig });
     }
-    for (const [id, { marker }] of markers.current) {
+    for (const [id, { ann }] of markers.current) {
       if (!seen.has(id)) {
-        marker.remove();
+        m.removeAnnotation(ann);
         markers.current.delete(id);
       }
     }
@@ -309,21 +364,23 @@ export function LiveMap({
     // её сдвинуть, и прыжок на каждое обновление раздражает.
     if (!fitted.current && points.length > 0) {
       fitted.current = true;
-      const b = new LngLatBounds();
-      for (const p of points) b.extend([p.lon, p.lat]);
       // Шторка закрывает низ карты: парк должен уместиться над ней.
-      m.fitBounds(b, { padding: { top: 90, bottom: insetFor(m, insetRef.current) + 24, left: 40, right: 40 }, maxZoom: 14, duration: 0 });
+      fitBounds(m, boundsOf(points)!, 14, false);
     }
-  }, [points, picked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, points, picked]);
 
   // В режиме выбора центра маркеры «прозрачны» для нажатий, курсор — прицел.
   const pickMode = Boolean(zones?.pick);
   useEffect(() => {
     const m = map.current;
-    if (!m) return;
-    m.getCanvas().style.cursor = pickMode ? "crosshair" : "";
-    for (const { marker } of markers.current.values()) marker.getElement().style.pointerEvents = pickMode ? "none" : "";
-  }, [pickMode, points]);
+    if (!m || !ready) return;
+    (m.element as HTMLElement).style.cursor = pickMode ? "crosshair" : "";
+    for (const { ann } of markers.current.values()) {
+      const el = ann.element.firstElementChild as HTMLElement | null;
+      if (el) el.style.pointerEvents = pickMode ? "none" : "";
+    }
+  }, [ready, pickMode, points]);
 
   // Выбранная машина — наехать (центр — в видимую над шторкой часть).
   useEffect(() => {
@@ -331,7 +388,7 @@ export function LiveMap({
     if (!m || !picked) return;
     const p = points.find((x) => x.externalId === picked);
     if (!p) return;
-    m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 15), offset: [0, -insetFor(m, insetRef.current) / 2], duration: 600 });
+    flyTo(m, p, Math.max(currentZoom(m), 15));
     // Только при смене выбора: новая порция точек не должна снова тащить карту.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked]);
@@ -339,18 +396,15 @@ export function LiveMap({
   useEffect(() => {
     const m = map.current;
     if (!m || !locateAt) return;
-    m.flyTo({ center: [locateAt.lon, locateAt.lat], zoom: 15, offset: [0, -insetFor(m, insetRef.current) / 2], duration: 600 });
+    flyTo(m, locateAt, 15);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locateAt]);
 
   useEffect(() => {
     const m = map.current;
     if (!m || !focus) return;
-    m.flyTo({
-      center: [focus.lon, focus.lat],
-      zoom: focus.zoom ?? Math.max(m.getZoom(), 15),
-      offset: [0, -insetFor(m, insetRef.current) / 2],
-      duration: 600,
-    });
+    flyTo(m, focus, focus.zoom ?? Math.max(currentZoom(m), 15));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
   // ── Зоны ───────────────────────────────────────────────────────────────
@@ -358,7 +412,9 @@ export function LiveMap({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
-    (m.getSource("kg-zones") as GeoJSONSource | undefined)?.setData(zoneList ? zonesGeoJson(zoneList) : EMPTY);
+    m.removeOverlays(zoneOverlays.current);
+    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, circleStyle("#2563eb", 0.18, "#60a5fa")));
+    m.addOverlays(zoneOverlays.current);
     if (!zoneList) {
       zonesFitted.current = false;
       return;
@@ -366,9 +422,8 @@ export function LiveMap({
     // Вкладку открыли — один раз показать все зоны (дальше человек водит сам).
     if (zonesFitted.current || zoneList.length === 0) return;
     zonesFitted.current = true;
-    const b = new LngLatBounds();
-    for (const z of zoneList) for (const c of circlePolygon(z.lat, z.lon, z.radiusM, {}, 16).geometry.coordinates[0]) b.extend(c);
-    m.fitBounds(b, { padding: { top: 90, bottom: insetFor(m, insetRef.current) + 24, left: 40, right: 40 }, maxZoom: 14, duration: 500 });
+    fitBounds(m, zonesBounds(zoneList)!, 14, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, zoneList]);
 
   const draft = zones?.draft ?? null;
@@ -378,20 +433,21 @@ export function LiveMap({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
-    const src = m.getSource("kg-draft") as GeoJSONSource | undefined;
+    if (draftOverlay.current) m.removeOverlay(draftOverlay.current);
+    draftOverlay.current = null;
     const has = draftLat !== undefined && draftLon !== undefined && draftR !== undefined && Number.isFinite(draftLat) && Number.isFinite(draftLon);
-    src?.setData(has ? { type: "FeatureCollection", features: [circlePolygon(draftLat, draftLon, draftR)] } : EMPTY);
     if (has) {
-      if (!draftMarker.current) {
+      draftOverlay.current = m.addOverlay(circle(draftLat, draftLon, draftR, circleStyle("#10b981", 0.22, "#34d399", true)));
+      if (!draftPin.current) {
         const el = document.createElement("i");
         el.className = "kg-zone-pin";
-        draftMarker.current = new Marker({ element: el, anchor: "center" }).setLngLat([draftLon, draftLat]).addTo(m);
+        draftPin.current = m.addAnnotation(centeredAnnotation(draftLat, draftLon, el));
       } else {
-        draftMarker.current.setLngLat([draftLon, draftLat]);
+        draftPin.current.coordinate = new mapkit.Coordinate(draftLat, draftLon);
       }
-    } else if (draftMarker.current) {
-      draftMarker.current.remove();
-      draftMarker.current = null;
+    } else if (draftPin.current) {
+      m.removeAnnotation(draftPin.current);
+      draftPin.current = null;
     }
   }, [ready, draftLat, draftLon, draftR]);
 
@@ -399,7 +455,9 @@ export function LiveMap({
   useEffect(() => {
     const m = map.current;
     if (!m || draftLat === undefined || draftLon === undefined || !Number.isFinite(draftLat) || !Number.isFinite(draftLon)) return;
-    if (!m.getBounds().contains([draftLon, draftLat])) m.flyTo({ center: [draftLon, draftLat], offset: [0, -insetFor(m, insetRef.current) / 2], duration: 400 });
+    const c = { lat: draftLat, lon: draftLon };
+    if (!regionContains(fromMapkitRegion(m.region), c)) flyTo(m, c, currentZoom(m));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftLat, draftLon]);
 
   // ── Трек истории ───────────────────────────────────────────────────────
@@ -415,15 +473,30 @@ export function LiveMap({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
-    for (const mk of trackMarkers.current) mk.remove();
-    trackMarkers.current = [];
-    const coords = (trackPoints ?? []).map((p) => [p.lon, p.lat] as [number, number]);
-    (m.getSource("kg-track") as GeoJSONSource | undefined)?.setData(
-      coords.length > 1 ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] } : EMPTY,
-    );
-    if (!hasTrack || !labels || coords.length === 0) return;
-    trackMarkers.current.push(new Marker({ element: dot("#10b981", labels.start), anchor: "center" }).setLngLat(coords[0]).addTo(m));
-    if (coords.length > 1) trackMarkers.current.push(new Marker({ element: dot("#ef4444", labels.end), anchor: "center" }).setLngLat(coords[coords.length - 1]).addTo(m));
+    m.removeOverlays(trackOverlays.current);
+    m.removeAnnotations(trackDots.current);
+    trackOverlays.current = [];
+    trackDots.current = [];
+    const pts = trackPoints ?? [];
+    if (pts.length > 1) {
+      const coords = pts.map((p) => new mapkit.Coordinate(p.lat, p.lon));
+      // Тёмная обводка под линией трека: на светлых дорогах зелёная линия без неё теряется.
+      const casing = new mapkit.PolylineOverlay(coords, {
+        enabled: false,
+        style: new mapkit.Style({ strokeColor: "#0b1220", strokeOpacity: 0.7, lineWidth: 6, lineJoin: "round", lineCap: "round" }),
+      });
+      const line = new mapkit.PolylineOverlay(coords, {
+        enabled: false,
+        style: new mapkit.Style({ strokeColor: "#10b981", lineWidth: 3, lineJoin: "round", lineCap: "round" }),
+      });
+      trackOverlays.current = [casing, line];
+      m.addOverlays(trackOverlays.current);
+    }
+    if (!hasTrack || !labels || pts.length === 0) return;
+    trackDots.current.push(centeredAnnotation(pts[0].lat, pts[0].lon, dot("#10b981", labels.start)));
+    const last = pts[pts.length - 1];
+    if (pts.length > 1) trackDots.current.push(centeredAnnotation(last.lat, last.lon, dot("#ef4444", labels.end)));
+    m.addAnnotations(trackDots.current);
   }, [ready, hasTrack, trackPoints, labels]);
 
   useEffect(() => {
@@ -439,16 +512,15 @@ export function LiveMap({
       const b = trackBounds(trackPoints ?? []);
       if (!b) return;
       trackCamera.current = trackPoints;
-      const pad = { top: 90, bottom: insetFor(m, insetRef.current) + 24, left: 36, right: 36 };
-      m.fitBounds([[b.minLon, b.minLat], [b.maxLon, b.maxLat]], { padding: pad, maxZoom: 15, duration: 500 });
+      fitBounds(m, b, 15, true, 36);
     } else if (move === "fly" && hasCenter) {
       trackCamera.current = "center";
-      m.flyTo({ center: [trackCenterLon, trackCenterLat], zoom: Math.max(m.getZoom(), 13), offset: [0, -insetFor(m, insetRef.current) / 2], duration: 500 });
+      flyTo(m, { lat: trackCenterLat, lon: trackCenterLon }, Math.max(currentZoom(m), 13));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, hasTrack, trackPoints, trackCenterLat, trackCenterLon]);
 
-  // Не absolute: CSS MapLibre ставит контейнеру position: relative и перебил
-  // бы inset-0 — блок остался бы без высоты (так и было при первом прогоне).
+  if (kit.status === "failed") return <MapUnavailable onRetry={kit.retry} />;
   // Родитель уже absolute inset-0, здесь достаточно заполнить его.
-  return <div ref={box} className="h-full w-full" />;
+  return <div ref={box} className="kg-map h-full w-full" />;
 }

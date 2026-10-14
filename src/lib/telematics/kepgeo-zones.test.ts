@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSummaryCsv,
-  circlePolygon,
   parseSummary,
   parseZones,
   presetRange,
@@ -53,23 +52,6 @@ describe("parseZones", () => {
     expect(parseZones(raw)).toEqual(a);
     expect(parseZones(null)).toEqual([]);
     expect(parseZones({ zones: "no" })).toEqual([]);
-  });
-});
-
-describe("circlePolygon", () => {
-  it("замкнутое кольцо нужного радиуса вокруг центра", () => {
-    const f = circlePolygon(52.52, 13.405, 1000, { id: "z" }, 32);
-    const ring = f.geometry.coordinates[0];
-    expect(ring).toHaveLength(33);
-    expect(ring[0]).toEqual(ring[32]);
-    expect(f.properties).toEqual({ id: "z" });
-    // Восточная точка кольца: долгота больше центра на 1000 м / (111.32 км · cos φ).
-    const [lon, lat] = ring[0];
-    expect(lat).toBeCloseTo(52.52, 6);
-    expect((lon - 13.405) * 111_320 * Math.cos((52.52 * Math.PI) / 180)).toBeCloseTo(1000, 0);
-    // Северная точка: широта больше на 1000 м / 111.32 км.
-    const north = ring[8];
-    expect((north[1] - 52.52) * 111_320).toBeCloseTo(1000, 0);
   });
 });
 

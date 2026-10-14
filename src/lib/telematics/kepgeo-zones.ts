@@ -1,6 +1,6 @@
 // Зоны и отчёты KEPgeo (спек 2026-09-26, этап 5) — чистая логика без сервера:
-// разбор ответов `/v1/zones` и `/v1/summary`, проверка ввода зоны, круг →
-// многоугольник GeoJSON для MapLibre, пресеты периода в поясе фирмы и CSV
+// разбор ответов `/v1/zones` и `/v1/summary`, проверка ввода зоны, пресеты
+// периода в поясе фирмы и CSV
 // сводки по парку. Всё, что здесь, тестируется без базы и без Telematic.
 import { buildCsv } from "@/lib/export/csv";
 import type { Cell } from "@/lib/export/workbook";
@@ -85,37 +85,6 @@ export function parseZones(body: unknown): KepgeoZone[] {
   const list = Array.isArray(body) ? body : body && typeof body === "object" ? (body as { zones?: unknown }).zones : null;
   if (!Array.isArray(list)) return [];
   return list.map(parseZone).filter((z): z is KepgeoZone => z !== null);
-}
-
-export type CirclePolygon = {
-  type: "Feature";
-  properties: Record<string, string | number>;
-  geometry: { type: "Polygon"; coordinates: [number, number][][] };
-};
-
-/**
- * Круг радиуса `radiusM` вокруг точки — многоугольник для MapLibre (у него
- * нет «круга в метрах», только в пикселях). 64 вершин хватает и на 100 км.
- * Долгота растягивается на cos(широты): у полюсов не работаем.
- */
-export function circlePolygon(lat: number, lon: number, radiusM: number, properties: Record<string, string | number> = {}, steps = 64): CirclePolygon {
-  const dLat = radiusM / 111_320;
-  const cos = Math.max(Math.cos((lat * Math.PI) / 180), 1e-6);
-  const dLon = radiusM / (111_320 * cos);
-  const ring: [number, number][] = [];
-  for (let i = 0; i < steps; i++) {
-    const a = (i / steps) * 2 * Math.PI;
-    ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
-  }
-  ring.push(ring[0]);
-  return { type: "Feature", properties, geometry: { type: "Polygon", coordinates: [ring] } };
-}
-
-export function zonesGeoJson(zones: readonly KepgeoZone[]): { type: "FeatureCollection"; features: CirclePolygon[] } {
-  return {
-    type: "FeatureCollection",
-    features: zones.map((z) => circlePolygon(z.lat, z.lon, z.radiusM, { id: z.id, name: z.name })),
-  };
 }
 
 /** Зум, при котором круг заданного радиуса занимает примерно треть экрана карты. */
