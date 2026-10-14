@@ -835,3 +835,7 @@ html:has(.app-root) .chat-text {
    (centeredAnnotation в mapkit-client.ts) ставит в точку ЦЕНТР метки. */
 .kg-anchor { position: relative; width: 0; height: 0; overflow: visible; }
 .kg-anchor > * { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }
+/* Логотип Apple и «Rechtliches» — над шторкой и во время её движения: MapKit
+   ставит блоку inset по padding (после отпускания), --kg-sheet — каждый кадр
+   (live-map.tsx). */
+.kg-map .mk-controls-container { bottom: var(--kg-sheet, 0px) !important; }

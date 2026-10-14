@@ -331,6 +331,18 @@ export function KepgeoScreen({
     [navigate, revealMap],
   );
 
+  // Нажали машину НА КАРТЕ — шторка выезжает на половину, с раскрытой
+  // карточкой машины (владелец 14.10): низко опущенная шторка прятала её.
+  // Выше половины не опускаем лишний раз — это делает `revealMap`.
+  const onMarkerPick = useCallback(
+    (externalId: string) => {
+      onPick(externalId);
+      const { height, area } = sheetState.current;
+      if (area && height !== null && height < area * 0.45) animateToFraction(0.5);
+    },
+    [onPick, animateToFraction],
+  );
+
   // Строка события, отчёта, журнала: машину — на карте, вкладка остаётся.
   const onShowVehicle = useCallback(
     (externalId: string) => {
@@ -511,13 +523,14 @@ export function KepgeoScreen({
           <LiveMap
             points={points}
             picked={picked}
-            onPick={onPick}
+            onPick={onMarkerPick}
             locateAt={locateAt}
             bottomInset={sheet.height ?? 0}
             zones={zonesOnMap}
             track={trackOnMap}
             focus={focus}
             onMapClick={onZoneMapClick}
+            sheetRef={sheetRef}
           />
         )}
       </div>

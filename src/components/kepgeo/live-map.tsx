@@ -14,7 +14,7 @@
 // шторки отступом (`bottomInset`), который меняется только после отпускания
 // шторки, не на каждом кадре. Масштабы («не дальше 15») — в единицах MapLibre,
 // перевод в регионы Apple — `@/lib/maps/camera`.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
@@ -194,6 +194,7 @@ export function LiveMap({
   track,
   focus,
   onMapClick,
+  sheetRef,
 }: {
   points: MapPoint[];
   picked: string | null;
@@ -207,6 +208,8 @@ export function LiveMap({
   focus: MapFocus | null;
   /** Нажатие на пустую карту (выбор центра зоны). */
   onMapClick?: (lat: number, lon: number) => void;
+  /** Шторка: логотип Apple едет за её верхним краем каждый кадр, не после отпускания. */
+  sheetRef?: RefObject<HTMLElement | null>;
 }) {
   const kit = useMapkit();
   const dark = useDarkTheme();
@@ -290,8 +293,8 @@ export function LiveMap({
     };
   }, [kitReady]);
 
-  // Шторка → `padding` карты: логотип и «Rechtliches» Apple (обязаны быть
-  // видны) поднимаются над ней, регионы вписываются в часть над ней. Сам
+  // Шторка → `padding` карты: регионы вписываются в часть над ней (логотип
+  // за шторкой ведёт эффект ниже, каждый кадр). Сам
   // `padding` сдвинул бы картинку (MapKit держит регион в новой видимой
   // части) — поэтому верх карты оставляем на месте: та же точка в той же
   // строке экрана, тот же масштаб.
@@ -321,6 +324,35 @@ export function LiveMap({
     m.showsUserLocation = showMe;
     m.tracksUserLocation = false;
   }, [ready, showMe]);
+
+  // Логотип Apple и «Rechtliches» — над шторкой и во время её движения: шторка
+  // едет `transform`/`height` в своём style (use-sheet-drag), здесь — та же
+  // правка стиля, раз в кадр, в CSS-переменную `--kg-sheet` (её читает
+  // правило `.kg-map .mk-controls-container` в globals.css). `padding` карты
+  // меняется только после отпускания — им логотип отставал бы (владелец 14.10).
+  useEffect(() => {
+    const sheetEl = sheetRef?.current;
+    const el = box.current;
+    if (!sheetEl || !el || !ready) return;
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const covered = el.getBoundingClientRect().bottom - sheetEl.getBoundingClientRect().top;
+      el.style.setProperty("--kg-sheet", `${Math.max(0, Math.round(covered))}px`);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(sync);
+    };
+    sync();
+    const mo = new MutationObserver(schedule);
+    mo.observe(sheetEl, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", schedule);
+    return () => {
+      mo.disconnect();
+      window.removeEventListener("resize", schedule);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [ready, sheetRef]);
 
   // Тема KEPwise сменилась — подложка следом, без пересоздания карты.
   useEffect(() => {
