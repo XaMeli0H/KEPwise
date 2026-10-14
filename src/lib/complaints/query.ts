@@ -21,7 +21,7 @@ export type ComplaintListItem = Complaint & {
 };
 
 /** Контекст срока: праздники и пояс фирмы. Без него — Берлин и без праздников. */
-export type DeadlineCtx = { holidays?: ReadonlyMap<string, unknown>; timeZone?: string | null };
+export type DeadlineCtx = { holidays?: Parameters<typeof deadlineState>[3]; timeZone?: string | null };
 
 export type DriverOption = { id: string; full_name: string };
 

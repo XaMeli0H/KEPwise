@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { orgHolidays } from "@/lib/complaints/people-server";
+import { orgHolidays, getComplaintTours } from "@/lib/complaints/people-server";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -35,16 +35,14 @@ export default async function ComplaintDetailPage({
   // Номер тура (Vision предзаполняет из Tour-Nr на бумаге) и ссылки на фото
   // бумаг независимы — одной волной. Битые ключи фото не роняют страницу.
   const [tourNumber, photoUrls, authors] = await Promise.all([
-    complaint.tour_id
-      ? createClient().then(async (supabase) => {
-          const { data: tour } = await supabase
-            .from("tours")
-            .select("tour_number")
-            .eq("id", complaint.tour_id!)
-            .maybeSingle();
-          return (tour?.tour_number as string | undefined) ?? null;
-        })
-      : Promise.resolve(null),
+    // Снимок Tour-Nr с бумаги — истина; по ссылке на тур ищем, только если снимка нет.
+    complaint.gls_tour_no
+      ? Promise.resolve(complaint.gls_tour_no)
+      : complaint.tour_id
+        ? getComplaintTours(session.organization.id).then(
+            (tours) => tours.find((x) => x.id === complaint.tour_id)?.tour_number ?? null,
+          )
+        : Promise.resolve(null),
     complaint.source_photo_paths.length
       ? getSignedUrls("documents", complaint.source_photo_paths, 3600)
       : Promise.resolve(new Map<string, string>()),
