@@ -425,9 +425,13 @@ const DEFINER_READERS = [
       }),
     );
     if (out) {
-      for (const k of ["owner_driver", "owner_tour", "user_driver", "user_tour"]) {
+      // Отказ засчитывается только от стража 258 — иначе любая посторонняя ошибка
+      // (NOT NULL, check) выдала бы себя за защиту.
+      const expected = { owner_driver: "complaint_driver_foreign", owner_tour: "complaint_tour_foreign",
+        user_driver: "complaint_driver_foreign", user_tour: "complaint_tour_foreign" };
+      for (const [k, code] of Object.entries(expected)) {
         const v = got.get(k) ?? "нет ответа";
-        if (!v.startsWith("rejected")) problems.push(`жалобы: запись со ссылкой на чужую фирму (${k}) — ${v}, ждали отказ`);
+        if (v !== `rejected: ${code}`) problems.push(`жалобы: запись со ссылкой на чужую фирму (${k}) — ${v}, ждали отказ ${code}`);
       }
       for (const { fn } of DEFINER_READERS) {
         const n = Number(got.get(`call:${fn}`) ?? NaN);

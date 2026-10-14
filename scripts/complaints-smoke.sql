@@ -713,12 +713,14 @@ end $$;
 select smoke.put('FE', 'c2580000-0000-4000-8000-000000000021'),
        smoke.put('FT', 'c2580000-0000-4000-8000-000000000022'),
        smoke.put('FV', 'c2580000-0000-4000-8000-000000000023'),
-       smoke.put('SE', 'c2580000-0000-4000-8000-000000000024') \g /dev/null
+       smoke.put('SE', 'c2580000-0000-4000-8000-000000000024'),
+       smoke.put('SO', 'c2580000-0000-4000-8000-000000000025') \g /dev/null
 do $$
 begin
   insert into public.employees (id, organization_id, full_name, job_role) values
     (smoke.id('FE'), smoke.id('FR'), 'Fiona Fremd', 'driver'),
-    (smoke.id('SE'), smoke.id('HS'), 'Sven Süd',    'driver');
+    (smoke.id('SE'), smoke.id('HS'), 'Sven Süd',    'driver'),
+    (smoke.id('SO'), smoke.id('HS'), 'Sabine Büro', 'office');
   insert into public.tours (id, organization_id, tour_number, assigned_employee_id)
     values (smoke.id('FT'), smoke.id('FR'), '9900', smoke.id('FE'));
   insert into public.vehicles (id, organization_id, plate_number, assigned_employee_id)
@@ -740,6 +742,8 @@ begin
     $q$update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7')$q$);
   perform smoke.expect('foreign_driver_rejected: смена тура на чужой', 'complaint_tour_foreign',
     $q$update public.complaints set tour_id = smoke.id('FT') where id = smoke.id('K7')$q$);
+  perform smoke.expect('foreign_driver_rejected: офисный сотрудник соседнего депо — нельзя', 'complaint_driver_foreign',
+    $q$update public.complaints set driver_id = smoke.id('SO') where id = smoke.id('K7')$q$);
   update public.complaints set driver_id = smoke.id('SE') where id = smoke.id('K7');
   perform smoke.ok('foreign_driver_rejected: водитель соседнего депо — можно (после перевода так и бывает)',
     (select driver_id = smoke.id('SE') from public.complaints where id = smoke.id('K7')));
@@ -754,9 +758,10 @@ do $$
 begin
   perform smoke.expect('foreign_driver_rejected: страж держит и владельца (postgres)', 'complaint_driver_foreign',
     $q$update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7')$q$);
-  -- Строка «до стража»: ссылку на чужую фирму сажаем в обход триггеров.
+  -- Строки «до стража»: ссылки на чужую фирму и на офис соседнего депо — в обход триггеров.
   set local session_replication_role = replica;
   update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7');
+  update public.complaints set driver_id = smoke.id('SO') where id = smoke.id('K6');
   set local session_replication_role = origin;
 end $$;
 
@@ -767,6 +772,8 @@ begin
   perform smoke.as_user('C');
   perform smoke.ok('names_no_foreign_leak: сотрудник чужой фирмы по ссылке жалобы — не отдаётся',
     (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('FE')])));
+  perform smoke.ok('names_no_foreign_leak: офисный сотрудник соседнего депо по ссылке жалобы — не отдаётся',
+    (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('SO')])));
 end $$;
 reset role;
 

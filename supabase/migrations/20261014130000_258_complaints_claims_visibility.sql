@@ -57,8 +57,8 @@
 --   машина присоединяются только из организаций компании жалобы.
 -- • Страж ссылок complaints_refs_same_company (ревью 14.10): driver_id / tour_id — простые
 --   FK, и claims: edit мог вписать uuid сотрудника чужой фирмы, а затем прочитать его имя.
---   Теперь водитель и тур жалобы — только своей компании (соседнее депо можно: так бывает
---   после перевода водителя). complaint_people_names и ai.complaints дополнительно
+--   Теперь водитель и тур жалобы — только своей компании; человек соседнего депо — только
+--   водитель (так бывает после перевода водителя; офис соседа не раскрываем). complaint_people_names и ai.complaints дополнительно
 --   ограничены компанией на чтении — на случай строк, записанных до стража.
 -- • Туры, заведённые после даты доставки, НЕ отсекаются: при подключении фирмы туры
 --   заводят/импортируют сегодня, а жалобы приходят за прошлые недели — фильтр по
@@ -147,6 +147,8 @@ begin
             or (e.organization_id in (
                   select public.company_org_ids(coalesce(o.parent_id, o.id))
                     from public.organizations o where o.id = p_org)
+                -- человек соседнего депо — только водитель (офис соседа не раскрываем)
+                and (e.organization_id = p_org or e.is_driver)
                 and exists (select 1 from public.complaints c
                              where c.organization_id = p_org and c.driver_id = e.id)))
      order by e.full_name, e.id;
@@ -344,7 +346,9 @@ begin
      and not exists (
        select 1 from public.employees e
         where e.id = new.driver_id
-          and e.organization_id in (select public.company_org_ids(v_company))) then
+          and e.organization_id in (select public.company_org_ids(v_company))
+          -- соседнее депо — только водитель; своя организация — как раньше, любой
+          and (e.organization_id = new.organization_id or e.is_driver)) then
     raise exception 'complaint_driver_foreign'
       using errcode = '42501', detail = 'driver_id: сотрудник другой компании';
   end if;
