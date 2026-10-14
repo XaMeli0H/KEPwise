@@ -184,7 +184,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
   const tourList = tours ?? [];
   const flexList = flexRows ?? [];
   if (driverList.length < 2) {
-    console.log("complaint scenes skipped: нужны ≥2 водителя");
+    console.warn("WARNING: complaint scenes NOT created — нужны ≥2 водителя (все сцены жалоб пропущены)");
     return;
   }
 
@@ -211,10 +211,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
   };
   const add = async (label: string, row: Record<string, unknown>): Promise<string | null> => {
     const { data, error } = await supabase.from("complaints").insert(row).select("id").single();
-    if (error || !data) {
-      console.log(`complaint scene «${label}» skipped:`, error?.message);
-      return null;
-    }
+    if (error || !data) throw new Error(`complaint scene «${label}» failed: ${error?.message ?? "no row"}`);
     return data.id as string;
   };
 
@@ -261,7 +258,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
       { organization_id: orgId, complaint_id: twoId, parcel_number: "007120999111" },
       { organization_id: orgId, complaint_id: twoId, parcel_number: "007120999222" },
     ]);
-    if (error) console.log("complaint parcels skipped:", error.message);
+    if (error) throw new Error(`complaint scene «two parcels» failed: ${error.message}`);
   }
 
   // Два кандидата на тур-день: замена по плану + помощь FLEX на том же туре и в тот же день.
@@ -285,10 +282,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
         organization_id: orgId, plan_date: d, employee_id: flexList[0].id, kind: "tour_help",
         tour_id: flexTour.id, label: flexTour.tour_number,
       });
-      if (pe || ce) {
-        console.log("complaint candidates skipped:", pe?.message ?? ce?.message);
-        break;
-      }
+      if (pe || ce) throw new Error(`complaint scene «two candidates» failed: ${(pe ?? ce)?.message}`);
       placed = true;
       await add("two candidates", base({
         kind: "not_received", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
@@ -296,6 +290,11 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
         description: "Sendung vom Kunden als nicht erhalten gemeldet — mehrere Fahrer am Tag im Einsatz",
       }));
     }
+    if (!placed) throw new Error("complaint scene «two candidates» failed: нет свободного будня для записей плана");
+  }
+
+  if (!flexTour || flexList.length < 2) {
+    console.warn("WARNING: complaint scene «two candidates» NOT created — нужны ≥2 FLEX и хотя бы один тур");
   }
 
   // Тур переименован и водитель сменён ПОСЛЕ даты жалобы: в жалобе остаётся снимок номера.
@@ -313,12 +312,16 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
       { organization_id: orgId, entity_type: "tour", entity_id: renamed.id, action: "assigned", actor_id: recordedBy,
         payload: { employee_id: renamed.assigned_employee_id }, created_at: at(day(-15)) },
     ]);
-    if (error) console.log("complaint renamed-tour audit skipped:", error.message);
+    if (error) throw new Error(`complaint scene «renamed tour» audit failed: ${error.message}`);
     await add("renamed tour", base({
       kind: "wrong_delivery", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
       due_at: due(1), gls_task_no: "T-SEED-1010", tour_id: renamed.id, gls_tour_no: oldNo,
       description: "Tour in der Jahresübersicht noch unter alter Nummer — Fahrer inzwischen gewechselt",
     }));
+  }
+
+  if (!renamed || !renamed.assigned_employee_id) {
+    console.warn("WARNING: complaint scene «renamed tour» NOT created — нет тура с закреплённым водителем");
   }
 
   // Лента: живой комментарий и отменённый (отмена — только служебным ключом).
@@ -327,14 +330,14 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
       { organization_id: orgId, complaint_id: okId, author_id: recordedBy, body: "Kunde telefonisch erreicht, Foto des Ablageorts angefordert." },
       { organization_id: orgId, complaint_id: okId, author_id: recordedBy, body: "Falscher Eintrag, bitte ignorieren." },
     ]).select("id, body");
-    if (error) console.log("complaint comments skipped:", error.message);
-    else {
+    if (error) throw new Error(`complaint scene «comments» failed: ${error.message}`);
+    {
       const wrong = cm?.find((c) => c.body.startsWith("Falscher"));
       if (wrong) {
         const { error: ue } = await supabase.from("complaint_comments")
           .update({ removed_at: new Date().toISOString(), removed_by: recordedBy, body: "", file_paths: [] })
           .eq("id", wrong.id);
-        if (ue) console.log("complaint comment cancel skipped:", ue.message);
+        if (ue) throw new Error(`complaint scene «cancelled comment» failed: ${ue.message}`);
       }
     }
   }
