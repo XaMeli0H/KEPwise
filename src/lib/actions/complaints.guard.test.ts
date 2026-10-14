@@ -37,10 +37,15 @@ const OWN = `${ORG}/complaints/a.jpg`;
 const SIBLING_FILE = `${SIBLING}/complaints/s.jpg`;
 const FOREIGN = "org-2/complaints/b.jpg";
 
+/** Ссылки на файлы, которые видит проверка перед уборкой (`&&` по путям, служебный ключ). */
+let refRows: Record<string, Record<string, unknown>[]> = {};
+
 function fakeDb(client: "user" | "admin") {
   return {
     rpc: async (name: string) => {
       calls.push({ table: `rpc:${name}`, op: "rpc", client, filters: [] });
+      // Локации компании для проверки ссылок перед уборкой файлов.
+      if (name === "company_org_ids") return { data: [ORG, SIBLING], error: null };
       return { data: [], error: null };
     },
     from(table: string) {
@@ -71,6 +76,7 @@ function fakeDb(client: "user" | "admin") {
         is: filter("is"),
         gte: filter("gte"),
         or: filter("or"),
+        overlaps: filter("ov"),
         order: () => builder,
         range: () => builder,
         limit: () => builder,
@@ -85,6 +91,9 @@ function fakeDb(client: "user" | "admin") {
           if (op === "insert") {
             if (insertError[table]) return resolve({ data: null, error: insertError[table] });
             return resolve({ data: one ? { id: "new" } : [{ id: "new" }], error: null });
+          }
+          if (call?.filters.some((f) => f.startsWith("ov:"))) {
+            return resolve({ data: refRows[table] ?? [], error: null });
           }
           const list = rows[table];
           const many = typeof list === "function" ? list(call?.filters ?? []) : (list ?? []);
@@ -196,6 +205,7 @@ const COMPLAINT_ROW = {
 beforeEach(() => {
   calls.length = 0;
   removed.length = 0;
+  refRows = {};
   audit.length = 0;
   canEdit = true;
   admin = false;
@@ -605,6 +615,20 @@ describe("лента", () => {
       action: "complaint_comment_removed",
       payload: { comment_id: "m1", files: 2 },
     });
+  });
+
+  it("путь в комментарии, на который ссылается другая жалоба, — файл не удаляется (п. 12)", async () => {
+    refRows.complaints = [{ source_photo_paths: [OWN] }];
+    await cancelComplaintComment("m1");
+    expect(removed).toEqual([[SIBLING_FILE]]);
+  });
+
+  it("проверка ссылок упала — не удаляем ничего", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    refRows = new Proxy({}, { get: () => { throw new Error("db down"); } });
+    await cancelComplaintComment("m1");
+    expect(removed).toEqual([]);
+    log.mockRestore();
   });
 
   it("бакет упал исключением — отмена всё равно успешна и в журнале", async () => {
