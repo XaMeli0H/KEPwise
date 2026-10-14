@@ -10,7 +10,7 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { readAll } from "@/lib/supabase/paged";
 import { deletableComplaintPaths, ownComplaintPhotoPaths } from "@/lib/complaints/photo-paths";
-import { unreferencedComplaintPaths } from "@/lib/complaints/file-refs-server";
+import { strictCompanyOrgIds, unreferencedComplaintPaths } from "@/lib/complaints/file-refs-server";
 import { computeDueAt, endOfDayIn, COMPLAINT_WORKING_DAYS } from "@/lib/complaints/deadline";
 import { allowedActions, type ComplaintAction } from "@/lib/complaints/status";
 import { normalizeTaskNo, parcelBase, taskKey } from "@/lib/complaints/task-keys";
@@ -749,7 +749,7 @@ export async function cancelComplaintComment(commentId: string) {
     action: "complaint_comment_removed",
     payload: { comment_id: comment.id, files: files.length },
   });
-  await removeFiles(files, companyOrgIds);
+  await removeFiles(files, session.organization);
   revalidatePath("/complaints", "layout");
 }
 
@@ -758,14 +758,20 @@ export async function cancelComplaintComment(commentId: string) {
  * комментарии человек пишет сам, и отмена комментария с путём фото ДРУГОЙ жалобы стёрла бы
  * чужое фото. Проверка не удалась — не удаляем ничего (file-refs-server.ts).
  */
-async function removeFiles(paths: string[], companyOrgIds: readonly string[]) {
+async function removeFiles(paths: string[], org: Session["organization"]) {
   if (!paths.length) return;
   // Строка уже записана и в журнале — повторить нечего. Файлы-сироты не видны никому,
   // кроме админа бакета; пишем в лог, а не пугаем человека (и не роняем действие,
   // если служебного ключа нет).
   try {
     const admin = createAdminClient();
-    const free = await unreferencedComplaintPaths(admin, companyOrgIds, paths);
+    // Список локаций — строго: при сбое не смотреть в соседние депо значило бы стереть их файл.
+    const scope = await strictCompanyOrgIds(admin, org);
+    if (!scope) {
+      console.error("[complaints] company scope unknown, nothing removed");
+      return;
+    }
+    const free = await unreferencedComplaintPaths(admin, scope, paths);
     if (!free.length) return;
     const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove(free);
     if (error) console.error("[complaints] file cleanup failed:", error.message);
@@ -962,5 +968,5 @@ export async function deleteComplaint(id: string) {
   });
 
   revalidatePath("/complaints", "layout");
-  await removeFiles([...new Set([...photoPaths, ...commentPaths])], companyOrgIds);
+  await removeFiles([...new Set([...photoPaths, ...commentPaths])], session.organization);
 }
