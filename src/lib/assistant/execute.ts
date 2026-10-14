@@ -27,6 +27,11 @@ import { getComplaints } from "@/lib/complaints/query";
 import { complaintStatsByKind } from "@/lib/complaints/stats";
 import { isClosed, statusIntent, STATUS_TARGETS, type StatusTarget } from "@/lib/complaints/status";
 import { COMPLAINT_KINDS, kindLabel, statusLabel } from "@/lib/complaints/labels";
+import { parcelBase, taskKey } from "@/lib/complaints/task-keys";
+import { getComplaintPeople, getComplaintPeopleNames, resolveDriverServer } from "@/lib/complaints/people-server";
+import { toComplaintInput } from "@/lib/complaints/batch";
+import type { ComplaintExtraction } from "@/lib/assistant/complaint-photo";
+import type { ComplaintInput } from "@/lib/actions/complaints";
 import { routedReminders, type ReminderViewer } from "@/lib/reminders/personal";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import { getMaState, instanceLabel } from "@/lib/marktzugang/query";
@@ -157,20 +162,50 @@ async function resolveVehicleTask(
   return { ambiguous: hits.map((h) => h.title) };
 }
 
-/** Жалоба по номеру посылки (точное совпадение без пробелов/регистра). */
-async function resolveComplaint(orgId: string, parcelRef: string) {
+type ComplaintRef = { id: string; parcel_number: string; occurred_on: string; status: string; gls_task_no: string | null };
+
+/**
+ * Жалоба по номеру посылки — по `parcel_base`, как дубли (контрольная цифра и пробелы не
+ * мешают), среди основных И дополнительных посылок. Из нескольких берём незакрытые; осталось
+ * больше одной — неоднозначно (модель переспросит по номеру задачи), а не первая попавшаяся.
+ */
+async function resolveComplaint(orgId: string, parcelRef: string): Promise<ComplaintRef | { ambiguous: string[] } | null> {
   const supabase = await createClient();
-  const needle = parcelRef.trim().toLowerCase().replace(/\s/g, "");
-  if (!needle) return null;
-  const { data } = await readAll((from, to) =>
-      supabase.from("complaints")
-    .select("id, parcel_number, occurred_on, status")
-    .eq("organization_id", orgId).order("id").range(from, to),
-    );
-  return (
-    (data ?? []).find((c) => (c.parcel_number ?? "").toLowerCase().replace(/\s/g, "") === needle) ??
-    null
+  const base = parcelBase(parcelRef.trim());
+  if (!base) return null;
+  const cols = "id, parcel_number, occurred_on, status, gls_task_no";
+  const [main, extra] = await Promise.all([
+    supabase.from("complaints").select(cols).eq("organization_id", orgId).eq("parcel_base", base).order("id").range(0, 199),
+    supabase
+      .from("complaint_parcels")
+      .select("complaint_id")
+      .eq("organization_id", orgId)
+      .eq("parcel_base", base)
+      .order("complaint_id")
+      .range(0, 199),
+  ]);
+  const rows = new Map<string, ComplaintRef>(((main.data ?? []) as ComplaintRef[]).map((c) => [c.id, c]));
+  const extraIds = [...new Set(((extra.data ?? []) as { complaint_id: string }[]).map((r) => r.complaint_id))].filter(
+    (id) => !rows.has(id),
   );
+  if (extraIds.length) {
+    const { data } = await supabase
+      .from("complaints")
+      .select(cols)
+      .eq("organization_id", orgId)
+      .in("id", extraIds.slice(0, IDS_PER_QUERY))
+      .order("id")
+      .range(0, 199);
+    for (const c of (data ?? []) as ComplaintRef[]) rows.set(c.id, c);
+  }
+  const all = [...rows.values()];
+  if (all.length <= 1) return all[0] ?? null;
+  const open = all.filter((c) => !isClosed(c.status as ComplaintStatus));
+  const pool = open.length ? open : all;
+  if (pool.length === 1) return pool[0];
+  return {
+    ambiguous: pool.map((c) => [c.parcel_number, c.gls_task_no, c.occurred_on, c.status].filter(Boolean).join(" · ")),
+  };
 }
 
 /** Тур по номеру (без регистра/пробелов). */
@@ -1280,6 +1315,143 @@ type ProposalResult =
   | { ok: true; proposal: Omit<AssistantProposal, "id"> }
   | { ok: false; error: string };
 
+type ComplaintCtx = {
+  orgId: string;
+  locale: Locale;
+  timeZone: string;
+  /** Имя водителя, которое назвал человек в чате; только тогда источник «вручную». */
+  namedDriver?: string | null;
+};
+
+/**
+ * Карточка «внести жалобу» — общая для чата и фото бумаги. Всё через функции базы для
+ * claims (258), а не таблицы employees/tours: у сотрудника только с «Рекламациями» прямое
+ * чтение даёт пусто. Тур — снимок номера с бумаги: запись свяжет его с существующим туром
+ * сама (addComplaint), новых туров жалоба не заводит — поэтому без «(новый)». Водитель —
+ * названный человеком (источник «вручную») или определённый как в форме (resolveDriverServer:
+ * день доставки, иначе поступления; оба номера GLS) с его источником и «проверить».
+ * Та же задача GLS уже заведена — предупреждение и ссылка ещё до записи.
+ */
+async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintCtx): Promise<ProposalResult> {
+  const L = (k: string) => t(ctx.locale, k);
+  const parcelNumber = (input.parcelNumber ?? "").replace(/\s/g, "");
+  const occurredOn = input.occurredOn ?? "";
+  const kind = input.kind ?? "";
+  const description = (input.description ?? "").trim();
+  const value = typeof input.value === "number" && Number.isFinite(input.value) ? input.value : -1;
+  if (
+    !parcelNumber ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(occurredOn) ||
+    !(COMPLAINT_KINDS as readonly string[]).includes(kind) ||
+    !description ||
+    value < 0
+  ) {
+    return { ok: false, error: "invalid_payload" };
+  }
+
+  const deliveredLocal = typeof input.deliveredAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input.deliveredAt)
+    ? input.deliveredAt
+    : null;
+  const deliveredIso = deliveredLocal ? localToUtcIso(deliveredLocal, ctx.timeZone) : null;
+  const on = deliveredIso ? dateIn(deliveredIso, ctx.timeZone) : occurredOn;
+  const tourNumbers = [input.glsTourNo, input.glsVehicleNo].filter((n): n is string => Boolean(n && n.trim()));
+
+  let driver: { id: string; name: string; source: string; check: boolean; byReceived: boolean } | null = null;
+  if (ctx.namedDriver) {
+    // Названное имя — среди людей для жалоб на дату (уволенные тоже); неоднозначное не гадаем.
+    const needle = ctx.namedDriver.trim().toLowerCase();
+    const hits = (await getComplaintPeople(ctx.orgId, on).catch(() => [])).filter((p) =>
+      p.full_name.toLowerCase().includes(needle),
+    );
+    if (hits.length === 1) {
+      driver = { id: hits[0].id, name: hits[0].full_name, source: "manual", check: false, byReceived: false };
+    }
+  } else if (tourNumbers.length || input.glsDriverName) {
+    const r = await resolveDriverServer(
+      ctx.orgId,
+      { deliveredAt: deliveredIso, receivedOn: occurredOn, tourNumbers, glsName: input.glsDriverName },
+      ctx.timeZone,
+    ).catch(() => null);
+    if (r?.driverId && r.source) {
+      const name =
+        r.candidates.find((c) => c.employeeId === r.driverId)?.fullName ??
+        (await getComplaintPeopleNames(ctx.orgId, [r.driverId]).catch(() => new Map<string, string>())).get(r.driverId) ??
+        "";
+      driver = { id: r.driverId, name, source: r.source, check: r.needsCheck || !deliveredIso, byReceived: !deliveredIso };
+    }
+  }
+
+  let existingTask: string | null = null;
+  const key = input.glsTaskNo ? taskKey(input.glsTaskNo) : "";
+  if (key) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("complaints")
+      .select("id")
+      .eq("organization_id", ctx.orgId)
+      .eq("gls_task_key", key)
+      .limit(1)
+      .maybeSingle();
+    existingTask = (data as { id: string } | null)?.id ?? null;
+  }
+
+  const comment = input.comment ?? "";
+  const driverText = driver
+    ? [driver.name || "—", L(`cdrvsrc_${driver.source}`), driver.check ? L("cformDriverCheck") : ""].filter(Boolean).join(" · ")
+    : null;
+  return {
+    ok: true,
+    proposal: {
+      action: "add_complaint",
+      fields: [
+        { label: L("assistParcel"), value: parcelNumber },
+        ...(input.glsTaskNo ? [{ label: L("cformTaskNo"), value: input.glsTaskNo }] : []),
+        ...(existingTask ? [{ label: L("assistAttention"), value: L("cbatchTaskExists") }] : []),
+        { label: L("assistDate"), value: occurredOn },
+        { label: L("assistType"), value: kindLabel(kind as ComplaintKind, ctx.locale) },
+        ...(input.carrierReason ? [{ label: L("cformReason"), value: input.carrierReason }] : []),
+        { label: L("assistWork"), value: description },
+        { label: L("assistCost"), value: `${value} €` },
+        ...(input.documentDueAt ? [{ label: L("cformDueDoc"), value: input.documentDueAt.replace("T", " ") }] : []),
+        ...(deliveredLocal ? [{ label: L("cformDeliveredAt"), value: deliveredLocal.replace("T", " ") }] : []),
+        ...(input.glsTourNo ? [{ label: L("tour"), value: input.glsTourNo }] : []),
+        ...(input.glsVehicleNo && input.glsVehicleNo !== input.glsTourNo
+          ? [{ label: L("cformVehicleNo"), value: input.glsVehicleNo }]
+          : []),
+        ...(driverText ? [{ label: L("assistEmployee"), value: driverText }] : []),
+        ...(comment ? [{ label: L("notes"), value: comment }] : []),
+      ],
+      payload: {
+        ...input,
+        parcelNumber,
+        occurredOn,
+        kind,
+        description,
+        value,
+        comment,
+        driverId: driver?.id ?? null,
+        ...(driver ? { driverSource: driver.source, driverByReceivedDate: driver.byReceived } : {}),
+      },
+      ...(existingTask ? { link: { href: `/complaints/${existingTask}`, label: L("cbatchOpenExisting") } } : {}),
+    },
+  };
+}
+
+/**
+ * Фото/скан бумаги GLS → карточка. Поля — тем же `toComplaintInput`, что у пакетного экрана
+ * (тип по таблице причин, Fälligkeit, Zugestellt, номера GLS, флаги, события): чат и пакет
+ * пишут одно и то же. Водителя с бумаги (это имя у GLS, не наш человек) не считаем
+ * «названным»: он идёт в определение как glsName.
+ */
+export async function buildComplaintPhotoProposal(
+  extraction: ComplaintExtraction,
+  orgId: string,
+  locale: Locale,
+  timeZone: string,
+): Promise<ProposalResult> {
+  return complaintProposal(toComplaintInput(extraction, todayIn(timeZone)), { orgId, locale, timeZone });
+}
+
 /** propose_*: валидация сущностей + локализованная карточка. Ничего не пишет. */
 export async function buildProposal(
   name: string,
@@ -1288,6 +1460,8 @@ export async function buildProposal(
   locale: Locale,
   /** «Сегодня» организации (YYYY-MM-DD): без него дату работы «не из будущего» проверит только действие. */
   today?: string,
+  /** Пояс организации: день доставки и событий журнала тура при определении водителя жалобы. */
+  timeZone?: string,
 ): Promise<ProposalResult> {
   const L = (k: string) => t(locale, k);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -1486,63 +1660,20 @@ export async function buildProposal(
       };
     }
     case "propose_add_complaint": {
-      const occurredOn = day(input.occurredOn);
-      const kind = str(input.kind);
-      const description = str(input.description);
-      const value = num(input.value);
-      const parcelNumber = str(input.parcelNumber);
-      if (
-        !occurredOn ||
-        !kind ||
-        !(COMPLAINT_KINDS as readonly string[]).includes(kind) ||
-        !parcelNumber ||
-        !description ||
-        value == null ||
-        value < 0
-      ) {
-        return { ok: false, error: "invalid_payload" };
-      }
-      // Водитель (с бумаги/из фразы) — опционально; неоднозначное имя не гадаем.
-      let driver: { id: string; full_name: string } | null = null;
-      const driverRef = str(input.driver);
-      if (driverRef) {
-        const emp = await resolveEmployee(orgId, driverRef);
-        if (emp && !("ambiguous" in emp)) driver = emp;
-      }
-      // Тур с бумаги (Tour-Nr): в карточке виден до записи; несуществующий
-      // помечаем «(новый)» — создастся при подтверждении, тихого мусора нет.
-      const complaintTour = str(input.tourNumber);
-      const knownTour = complaintTour ? await resolveTour(orgId, complaintTour) : null;
-      return {
-        ok: true,
-        proposal: {
-          action: "add_complaint",
-          fields: [
-            { label: L("assistParcel"), value: parcelNumber },
-            { label: L("assistDate"), value: occurredOn },
-            { label: L("assistType"), value: kindLabel(kind as ComplaintKind, locale) },
-            { label: L("assistWork"), value: description },
-            { label: L("assistCost"), value: `${value} €` },
-            ...(complaintTour
-              ? [{ label: L("tour"), value: knownTour ? complaintTour : `${complaintTour} (${L("tourNew")})` }]
-              : []),
-            ...(driver ? [{ label: L("assistEmployee"), value: driver.full_name }] : []),
-            ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
-          ],
-          payload: {
-            parcelNumber,
-            driverId: driver?.id ?? null,
-            // Водителя назвал человек в чате: источник — «выбран вручную».
-            ...(driver ? { driverSource: "manual" } : {}),
-            occurredOn,
-            kind,
-            description,
-            value,
-            ...(complaintTour ? { glsTourNo: complaintTour } : {}),
-            comment: str(input.comment) ?? "",
-          },
+      // Чат: человек называет поля сам. Тот же сборщик, что у фото (buildComplaintPhotoProposal).
+      const tourNumber = str(input.tourNumber);
+      return complaintProposal(
+        {
+          parcelNumber: str(input.parcelNumber) ?? "",
+          occurredOn: day(input.occurredOn) ?? "",
+          kind: (str(input.kind) ?? "") as ComplaintKind,
+          description: str(input.description) ?? "",
+          value: num(input.value) ?? -1,
+          comment: str(input.comment) ?? "",
+          ...(tourNumber ? { glsTourNo: tourNumber } : {}),
         },
-      };
+        { orgId, locale, timeZone: timeZone ?? DEFAULT_TIMEZONE, namedDriver: str(input.driver) },
+      );
     }
     case "propose_add_vehicle": {
       const plateNumber = str(input.plateNumber);
@@ -1780,6 +1911,9 @@ export async function buildProposal(
       }
       const complaint = await resolveComplaint(orgId, parcel);
       if (!complaint) return { ok: false, error: "complaint_not_found" };
+      if ("ambiguous" in complaint) {
+        return { ok: false, error: `complaint_ambiguous: ${complaint.ambiguous.join("; ")}` };
+      }
       // Переход решает таблица допустимых действий (status.ts), как на экране жалобы.
       const intent = statusIntent(complaint.status as ComplaintStatus, target as StatusTarget);
       if (!intent) return { ok: false, error: "complaint_bad_transition" };
@@ -1789,6 +1923,7 @@ export async function buildProposal(
           action: "update_complaint_status",
           fields: [
             { label: L("assistParcel"), value: complaint.parcel_number || "—" },
+            ...(complaint.gls_task_no ? [{ label: L("cformTaskNo"), value: complaint.gls_task_no }] : []),
             { label: L("status"), value: statusLabel(target as ComplaintStatus, locale) },
           ],
           payload: { id: complaint.id, ...intent },

@@ -158,8 +158,6 @@ export function AssistantWidget({
               ? "aiDisabledByOrg"
               : data.error === "provider_limit"
               ? "aiProviderLimit"
-              : data.error === "parcel_not_read"
-              ? "assistPhotoNoParcel"
               : "assistError";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
         return;
@@ -236,6 +234,8 @@ export function AssistantWidget({
               ? "aiDisabledByOrg"
               : data.error === "provider_limit"
               ? "aiProviderLimit"
+              : data.error === "parcel_not_read"
+              ? "assistPhotoNoParcel"
               : "assistPhotoFail";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
         return;

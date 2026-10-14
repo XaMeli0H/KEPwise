@@ -36,6 +36,8 @@ export type AssistantProposal = {
   fields: { label: string; value: string }[];
   /** Аргументы для server action (уже с uuid вместо номеров/имён). */
   payload: Record<string, unknown>;
+  /** Ссылка рядом с полями — например, на уже заведённую жалобу с той же задачей GLS. */
+  link?: { href: string; label: string };
 };
 
 export type AssistantApiError =

@@ -124,3 +124,34 @@ describe("ошибки и notReverted", () => {
     expect(notRevertedOf({ notReverted: [{ why: "x", title: "t" }] })).toHaveLength(1);
   });
 });
+
+// Финальное ревью 14.10, п. 10 и п. 5: статус жалобы — только названными действиями;
+// «задача уже есть» — ссылка на ту жалобу.
+describe("карточки жалоб", () => {
+  it("reopen вызывает reopenComplaint только явным действием", async () => {
+    const { reopenComplaint } = await import("@/lib/actions/complaints");
+    const onDone = card("update_complaint_status", { id: "c1", action: "reopen" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(reopenComplaint).toHaveBeenCalledWith("c1", {});
+  });
+
+  it("старый payload без известного действия — отказ, а не «вернуть в работу»", async () => {
+    const actions = await import("@/lib/actions/complaints");
+    const onDone = card("update_complaint_status", { id: "c1", status: "open" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("failed"));
+    expect(actions.reopenComplaint).not.toHaveBeenCalled();
+    expect(actions.markAnswered).not.toHaveBeenCalled();
+    expect(actions.closeComplaint).not.toHaveBeenCalled();
+  });
+
+  it("запись отказала «задача уже есть» — ссылка на существующую жалобу", async () => {
+    const { addComplaint } = await import("@/lib/actions/complaints");
+    vi.mocked(addComplaint).mockRejectedValue(new ActionError("complaint_task_exists:c-old"));
+    const onDone = card("add_complaint", { parcelNumber: "1" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("failed"));
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/complaints/c-old");
+  });
+});

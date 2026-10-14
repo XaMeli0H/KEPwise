@@ -3,7 +3,9 @@
 // Клик «Записать» вызывает существующий server action — гарды прав,
 // авторство и revalidate работают как при ручном вводе.
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { ActionError } from "@/lib/actions/action-error";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
@@ -44,12 +46,14 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   set_task_status: (p) =>
     p.status === "done" ? completeVehicleTask(p.id, p.vehicleId) : reopenVehicleTask(p.id, p.vehicleId),
   // Тот же набор действий, что на экране жалобы: ответ дан / закрыть с итогом / вернуть в работу.
-  update_complaint_status: (p) =>
-    p.action === "answered"
-      ? markAnswered(p.id)
-      : p.action === "close"
-        ? closeComplaint(p.id, p.resolution)
-        : reopenComplaint(p.id, {}),
+  // Каждое действие названо явно: старая карточка из sessionStorage с другим payload
+  // не должна молча «вернуть в работу».
+  update_complaint_status: async (p) => {
+    if (p.action === "answered") return markAnswered(p.id);
+    if (p.action === "close") return closeComplaint(p.id, p.resolution);
+    if (p.action === "reopen") return reopenComplaint(p.id, {});
+    throw new ActionError("invalid_payload");
+  },
   add_employee: (p) => createEmployee(p),
   add_sick_leave: (p) => addSickLeave(p),
   end_sick_leave: (p) => endSickLeave(p),
@@ -84,6 +88,8 @@ export function ProposalCard({
   const [pending, start] = useTransition();
   const [state, setState] = useState<"idle" | ProposalOutcome>("idle");
   const [reason, setReason] = useState<string | null>(null);
+  /** Запись отказала «задача уже есть» — ссылка на ту жалобу. */
+  const [existingHref, setExistingHref] = useState<string | null>(null);
   const [notReverted, setNotReverted] = useState<NotRevertedLine[]>([]);
 
   function save() {
@@ -96,7 +102,9 @@ export function ProposalCard({
       } catch (e) {
         // Объект ошибки раньше выбрасывался целиком, и переведённое объяснение
         // (например, про ст. 9 DSGVO у провайдера) превращалось в «Ошибка».
-        setReason(tError(errorCode(e)));
+        const code = errorCode(e) ?? "";
+        if (code.startsWith("complaint_task_exists:")) setExistingHref(`/complaints/${code.split(":")[1]}`);
+        setReason(tError(code));
         setState("failed");
         onDone("failed");
       }
@@ -114,6 +122,13 @@ export function ProposalCard({
           </div>
         ))}
       </dl>
+      {(proposal.link || existingHref) && (
+        <p className="mb-3 text-xs">
+          <Link prefetch={false} href={existingHref ?? proposal.link!.href} className="font-medium text-accent underline">
+            {proposal.link?.label ?? t("cbatchOpenExisting")}
+          </Link>
+        </p>
+      )}
       {state === "idle" ? (
         <div className="flex gap-2">
           <button

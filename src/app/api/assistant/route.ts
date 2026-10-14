@@ -199,7 +199,7 @@ export async function POST(req: Request) {
       for (const tu of toolUses) {
         const input = (tu.input ?? {}) as Record<string, unknown>;
         if (tu.name.startsWith("propose_")) {
-          const built = await buildProposal(tu.name, input, orgId, locale, todayIn(session.organization.timezone));
+          const built = await buildProposal(tu.name, input, orgId, locale, todayIn(session.organization.timezone), session.organization.timezone);
           if (built.ok) {
             proposals.push({ ...built.proposal, id: tu.id });
             results.push({

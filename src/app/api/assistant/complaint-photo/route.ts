@@ -10,7 +10,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { extractComplaintFromFile } from "@/lib/assistant/complaint-photo";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
-import { buildProposal } from "@/lib/assistant/execute";
+import { buildComplaintPhotoProposal } from "@/lib/assistant/execute";
 
 export const maxDuration = 60;
 
@@ -72,55 +72,16 @@ export async function POST(req: Request) {
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
-    // Водителя на бумаге нет — определяем через Tour-Nr (реальные Task Report
-    // несут только номер тура): сначала ПОСТОЯННОЕ закрепление водителя на туре
-    // (tours.assigned_employee_id — водитель якорь), затем легаси-фолбэк через
-    // авто. Предложение всё равно уходит в карточку на подтверждение.
-    let driverName = extraction.driver;
-    const supabase2 = await createClient();
-    if (!driverName && extraction.tourNumber) {
-      let employeeId: string | null = null;
-      const { data: tour } = await supabase2
-        .from("tours")
-        .select("assigned_employee_id")
-        .eq("organization_id", orgId)
-        .eq("tour_number", extraction.tourNumber)
-        .maybeSingle();
-      employeeId = tour?.assigned_employee_id ?? null;
-      if (!employeeId) {
-        const { data: v } = await supabase2
-          .from("vehicles")
-          .select("assigned_employee_id")
-          .eq("organization_id", orgId)
-          .eq("gls_tour_number", extraction.tourNumber)
-          .eq("is_archived", false)
-          .maybeSingle();
-        employeeId = v?.assigned_employee_id ?? null;
-      }
-      if (employeeId) {
-        const { data: emp } = await supabase2
-          .from("employees")
-          .select("full_name")
-          .eq("id", employeeId)
-          .maybeSingle();
-        driverName = emp?.full_name ?? undefined;
-      }
-    }
-
-    // Дата не прочиталась — подставляем сегодня (в карточке видно, можно отменить).
-    const input: Record<string, unknown> = {
-      ...extraction,
-      driver: driverName,
-      occurredOn: extraction.occurredOn ?? todayIn(session.organization.timezone),
-      kind: extraction.kindSuggestion ?? "other",
-      description: extraction.description ?? "—",
-      value: extraction.value ?? 0,
-    };
-    // Без номера посылки жалобу не записать: говорим об этом отдельным кодом, а не общим «не вышло».
+    // Что не прочиталось — честно сообщаем (ассистентский текст и подсветку соберёт клиент).
+    const missing = ["parcelNumber", "occurredOn", "description", "value"].filter((k) => !(k in extraction));
+    const weightKg = extraction.weightKg ?? null;
+    // Без номера посылки жалобу не записать. Отдельный код (чат пишет assistPhotoNoParcel), но
+    // распознанное — вместе с ним: пакетный экран строит карточку, номер человек впишет сам.
     if (!extraction.parcelNumber) {
-      return Response.json({ error: "parcel_not_read" }, { status: 422 });
+      return Response.json({ error: "parcel_not_read", extraction, missing, weightKg }, { status: 422 });
     }
-    const built = await buildProposal("propose_add_complaint", input, orgId, locale);
+    // Водитель, тур и все поля бумаги — общим сборщиком (функции базы для claims, 258).
+    const built = await buildComplaintPhotoProposal(extraction, orgId, locale, session.organization.timezone);
     if (!built.ok) {
       return Response.json({ error: "extraction_failed", detail: built.error }, { status: 422 });
     }
@@ -128,12 +89,9 @@ export async function POST(req: Request) {
       // Пакетный экран (photo-batch) строит карточку из extraction сам; proposal — для чата ассистента.
       extraction,
       proposal: { ...built.proposal, id: crypto.randomUUID() },
-      // что не прочиталось — честно сообщаем, ассистентский текст соберёт клиент
-      missing: ["occurredOn", "description", "value"].filter(
-        (k) => !(k in extraction),
-      ),
+      missing,
       // вес с бумаги — клиент сопоставляет по нему две бумаги одной жалобы
-      weightKg: extraction.weightKg ?? null,
+      weightKg,
     });
   } catch (e) {
     console.error("[api/assistant/complaint-photo] failed:", e);
