@@ -397,7 +397,15 @@ export async function addComplaint(input: ComplaintInput | LegacyComplaintInput)
   } catch (e) {
     // Полжалобы без посылок хуже, чем ничего: человек нажмёт «Сохранить» ещё раз и
     // получит дубль задачи. Откатываем строку (каскад) и отдаём ошибку.
-    await supabase.from("complaints").delete().eq("id", id).eq("organization_id", orgId).select("id");
+    const { data: undone, error: undoError } = await supabase
+      .from("complaints")
+      .delete()
+      .eq("id", id)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (undoError || !undone?.length) {
+      console.error(`[complaints] rollback of ${id} failed:`, undoError?.message ?? "0 rows");
+    }
     throw e;
   }
 
@@ -470,6 +478,11 @@ export async function updateComplaint(input: ComplaintPatch) {
   }
 
   if (input.driverId !== undefined) patch.driver_id = input.driverId || null;
+  const nextDriver = input.driverId === undefined ? current.driver_id : input.driverId || null;
+  const driverChanged = nextDriver !== current.driver_id;
+  // Сменили водителя, не сказав откуда, — это ручной выбор (спек «Определение водителя»):
+  // иначе остался бы прежний источник («по плану») у другого человека.
+  if (driverChanged && input.driverSource === undefined) patch.driver_source = "manual";
   if (occurredOn !== undefined) patch.occurred_on = occurredOn;
   if (kind !== undefined) patch.kind = kind;
   if (input.description !== undefined) patch.description = text(input.description);
@@ -498,18 +511,26 @@ export async function updateComplaint(input: ComplaintPatch) {
   if (input.glsStatus !== undefined) patch.gls_status = input.glsStatus;
   if (input.internalStatus !== undefined) patch.internal_status = input.internalStatus;
 
-  // Срок. Fälligkeit с бумаги — как есть; снята — считаем заново. Иначе пересчёт, если
-  // срок не с бумаги и поменялись тип или дата поступления, либо срока нет вовсе у
-  // не-старой записи («срок не посчитан», Н5: следующее сохранение формой считает срок).
+  // Срок.
+  // - Fälligkeit с бумаги — как есть; у старой записи она снимает «старая, без срока».
+  // - `documentDueAt: null` значит «срок с бумаги убран» ТОЛЬКО если он был с бумаги:
+  //   форма шлёт null и при обычной правке, и срок, заданный при «Вернуть в работу»,
+  //   не должен откатываться к дате поступления + 3 р.д. (уже прошедшей).
+  // - Иначе пересчёт, если срок не с бумаги и поменялись тип или дата поступления, либо
+  //   срока нет вовсе («срок не посчитан», Н5).
+  // - Старую запись (`due_legacy`) сами не считаем никогда (М4): она остаётся «старая,
+  //   без срока», пока её не вернут в работу или не впишут Fälligkeit.
   const nextKind = kind ?? current.kind;
   const nextOn = occurredOn ?? current.occurred_on;
   const changed = (kind !== undefined && kind !== current.kind) || (occurredOn !== undefined && occurredOn !== current.occurred_on);
+  const documentRemoved = documentDue === null && current.due_from_document;
   if (documentDue) {
     patch.due_at = documentDue;
     patch.due_from_document = true;
+    if (current.due_legacy) patch.due_legacy = false;
   } else if (
-    documentDue === null ||
-    (!current.due_from_document && (changed || (current.due_at === null && !current.due_legacy)))
+    !current.due_legacy &&
+    (documentRemoved || (!current.due_from_document && (changed || current.due_at === null)))
   ) {
     const { holidays } = await orgHolidays(session);
     const due = computeDueAt({ receivedOn: nextOn, kind: nextKind }, holidays, tzOf(session));
@@ -525,11 +546,16 @@ export async function updateComplaint(input: ComplaintPatch) {
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .select("id");
-  if (error) throw dbError(error);
+  if (error) {
+    if (taskNo && isTaskKeyConflict(error)) {
+      const dup = await findByTaskKey(supabase, orgId, taskKey(taskNo), input.id);
+      if (dup) throw new ActionError(`complaint_task_exists:${dup.id}`);
+    }
+    throw dbError(error);
+  }
   if (!data?.length) throw new ActionError("complaint_not_found");
 
-  const nextDriver = input.driverId === undefined ? current.driver_id : input.driverId || null;
-  if (nextDriver !== current.driver_id) {
+  if (driverChanged) {
     await recordAuditEvent({
       organizationId: orgId,
       actorId: session.userId,
@@ -742,8 +768,8 @@ export async function cancelComplaintComment(commentId: string) {
   if (!done?.length) throw new ActionError("comment_cancel_denied");
 
   const files = deletableComplaintPaths(comment.file_paths ?? [], await companyOrgIdsOf(session.organization));
-  await removeFiles(files);
-
+  // Отмена уже записана: сначала журнал, потом файлы — сбой уборки не должен ни
+  // потерять событие, ни показать ошибку на сделанном действии.
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
@@ -752,15 +778,21 @@ export async function cancelComplaintComment(commentId: string) {
     action: "complaint_comment_removed",
     payload: { comment_id: comment.id, files: files.length },
   });
+  await removeFiles(files);
   revalidatePath("/complaints", "layout");
 }
 
 async function removeFiles(paths: string[]) {
   if (!paths.length) return;
-  const { error } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove(paths);
-  // Строка уже записана — повторить нечего. Файлы-сироты не видны никому, кроме
-  // админа бакета; пишем в лог, а не пугаем человека.
-  if (error) console.error("[complaints] file cleanup failed:", error.message);
+  // Строка уже записана и в журнале — повторить нечего. Файлы-сироты не видны никому,
+  // кроме админа бакета; пишем в лог, а не пугаем человека (и не роняем действие,
+  // если служебного ключа нет).
+  try {
+    const { error } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove(paths);
+    if (error) console.error("[complaints] file cleanup failed:", error.message);
+  } catch (e) {
+    console.error("[complaints] file cleanup failed:", e instanceof Error ? e.message : e);
+  }
 }
 
 // ─── Дубли и подсказки формы ─────────────────────────────────────────────────

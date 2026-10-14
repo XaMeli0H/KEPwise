@@ -28,6 +28,8 @@ let mutated: Record<string, unknown[]> = {};
 let insertError: Record<string, { message: string; code?: string } | undefined> = {};
 /** Ошибка правки по таблице. */
 let updateError: Record<string, { message: string; code?: string } | undefined> = {};
+/** Служебный ключ бакета падает исключением (нет ключа, сеть). */
+let removeThrows = false;
 
 const ORG = "org-1";
 const SIBLING = "org-depot-2";
@@ -94,6 +96,7 @@ function fakeDb(client: "user" | "admin") {
     storage: {
       from: () => ({
         remove: async (paths: string[]) => {
+          if (removeThrows) throw new Error("storage down");
           removed.push(paths);
           calls.push({ table: "storage", op: "remove", client, filters: [] });
           return { error: null };
@@ -198,6 +201,7 @@ beforeEach(() => {
   mutated = {};
   insertError = {};
   updateError = {};
+  removeThrows = false;
   rows = {};
   single = {
     complaints: { ...COMPLAINT_ROW },
@@ -327,6 +331,17 @@ describe("добавление жалобы", () => {
     await expect(addComplaint({ ...input, driverId: "e-foreign" })).rejects.toMatchObject({ digest: "driver_not_found" });
   });
 
+  it("доп. посылки не записались, откат строки не прошёл — в лог, человеку исходная ошибка", async () => {
+    single.complaints = null;
+    insertError.complaint_parcels = { message: "boom" };
+    mutated.complaints = [];
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(addComplaint({ ...input, extraParcels: ["555"] })).rejects.toThrow("boom");
+    expect(calls.some((c) => c.table === "complaints" && c.op === "delete")).toBe(true);
+    expect(log.mock.calls.some((a) => String(a[0]).includes("rollback"))).toBe(true);
+    log.mockRestore();
+  });
+
   it("доп. посылки: без пустых, без дублей и без основной", async () => {
     single.complaints = null;
     await addComplaint({ ...input, extraParcels: ["12345678901", " ", "2222 2222 2222", "222222222222", "333"] });
@@ -365,6 +380,26 @@ describe("правка жалобы", () => {
     });
   });
 
+  it("смена водителя без источника — источник «manual», он же в журнале", async () => {
+    await updateComplaint({ id: "c1", driverId: "e2" });
+    expect(updated("complaints")[0]).toMatchObject({ driver_id: "e2", driver_source: "manual" });
+    expect(audit[0]).toMatchObject({ payload: { from: "e1", to: "e2", source: "manual" } });
+  });
+
+  it("гонка за задачу при правке (23505) — complaint_task_exists:<id> соседа", async () => {
+    updateError.complaints = { message: "duplicate key value violates unique constraint \"complaints_org_task_key\"", code: "23505" };
+    let n = 0;
+    Object.defineProperty(single, "complaints", {
+      configurable: true,
+      // 1 — текущая строка, 2 — предпроверка (пусто), 3 — повторный поиск после 23505
+      get: () => [{ ...COMPLAINT_ROW }, null, { id: "c8", status: "open" }][n++] ?? null,
+    });
+    await expect(updateComplaint({ id: "c1", glsTaskNo: "TSK 2" })).rejects.toMatchObject({
+      digest: "complaint_task_exists:c8",
+    });
+    expect(audit).toEqual([]);
+  });
+
   it("тот же водитель — без записи в журнал", async () => {
     await updateComplaint({ id: "c1", driverId: "e1" });
     expect(audit).toEqual([]);
@@ -379,6 +414,45 @@ describe("правка жалобы", () => {
   it("смена типа пересчитывает срок, если он не с бумаги", async () => {
     await updateComplaint({ id: "c1", kind: "information" });
     expect(updated("complaints")[0]).toMatchObject({ kind: "information", due_at: null, due_from_document: false });
+  });
+
+  it("срок из «Вернуть в работу» не откатывается при обычной правке (форма шлёт documentDueAt: null)", async () => {
+    single.complaints = { ...COMPLAINT_ROW, due_at: "2026-11-30T22:59:59.000Z", due_from_document: false };
+    await updateComplaint({ id: "c1", description: "nachgetragen", documentDueAt: null });
+    expect(updated("complaints")[0]).not.toHaveProperty("due_at");
+    expect(updated("complaints")[0]).not.toHaveProperty("due_from_document");
+  });
+
+  it("старая запись без срока (due_legacy) срок сама не получает — ни при правке, ни при смене типа", async () => {
+    single.complaints = { ...COMPLAINT_ROW, due_at: null, due_legacy: true };
+    await updateComplaint({ id: "c1", description: "x", documentDueAt: null });
+    await updateComplaint({ id: "c1", kind: "damage", occurredOn: "2026-10-12" });
+    for (const row of updated("complaints")) expect(row).not.toHaveProperty("due_at");
+  });
+
+  it("старой записи вписали Fälligkeit — срок с бумаги, пометка «старая» снята", async () => {
+    single.complaints = { ...COMPLAINT_ROW, due_at: null, due_legacy: true };
+    await updateComplaint({ id: "c1", documentDueAt: "2026-10-20T12:00:00Z" });
+    expect(updated("complaints")[0]).toMatchObject({
+      due_at: "2026-10-20T12:00:00.000Z",
+      due_from_document: true,
+      due_legacy: false,
+    });
+  });
+
+  it("срок с бумаги убрали — считается заново от даты поступления", async () => {
+    single.complaints = { ...COMPLAINT_ROW, due_at: "2026-10-20T10:00:00.000Z", due_from_document: true };
+    await updateComplaint({ id: "c1", documentDueAt: null });
+    expect(updated("complaints")[0]).toMatchObject({
+      due_at: endOfDayIn("2026-10-14", "Europe/Berlin").toISOString(),
+      due_from_document: false,
+    });
+  });
+
+  it("срока нет у новой записи (записана в обход формы) — сохранение формой его считает (Н5)", async () => {
+    single.complaints = { ...COMPLAINT_ROW, due_at: null };
+    await updateComplaint({ id: "c1", description: "x" });
+    expect(updated("complaints")[0]).toMatchObject({ due_at: endOfDayIn("2026-10-14", "Europe/Berlin").toISOString() });
   });
 
   it("срок с бумаги при смене даты поступления не трогается", async () => {
@@ -529,6 +603,21 @@ describe("лента", () => {
       action: "complaint_comment_removed",
       payload: { comment_id: "m1", files: 2 },
     });
+  });
+
+  it("бакет упал исключением — отмена всё равно успешна и в журнале", async () => {
+    removeThrows = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(cancelComplaintComment("m1")).resolves.toBeUndefined();
+    expect(audit[0]).toMatchObject({ action: "complaint_comment_removed" });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("журнал отмены пишется до уборки файлов", async () => {
+    await cancelComplaintComment("m1");
+    const order = calls.map((c) => `${c.client}:${c.table}:${c.op}`);
+    expect(order.indexOf("user:audit_log:insert")).toBeLessThan(order.indexOf("admin:storage:remove"));
   });
 
   it("админ отменяет чужой комментарий", async () => {
