@@ -15,3 +15,14 @@ export function ownComplaintPhotoPaths(paths: readonly string[], orgId: string):
   const prefix = complaintPhotoPrefix(orgId);
   return paths.filter((p) => typeof p === "string" && isOwnedObjectPath(p, prefix));
 }
+
+/**
+ * Пути, которые служебный ключ вправе удалить при удалении жалобы или отмене
+ * комментария. Жалоба уезжает с водителем в другое депо, а файл остаётся под
+ * старым (М7): принимается папка жалоб любой локации компании (`company_org_ids`),
+ * но не чужой фирмы. Запись по-прежнему только в свою организацию (триггер 257).
+ */
+export function deletableComplaintPaths(paths: readonly string[], companyOrgIds: readonly string[]): string[] {
+  const prefixes = companyOrgIds.map(complaintPhotoPrefix);
+  return paths.filter((p) => typeof p === "string" && prefixes.some((prefix) => isOwnedObjectPath(p, prefix)));
+}

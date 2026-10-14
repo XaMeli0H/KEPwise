@@ -298,6 +298,14 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   driver_not_found: "errEmployeeNotFound",
   tour_not_found: "errRecordGone",
   invalid_photo_path: "errValueUnsupported",
+  // Ядро GLS (14.10): номер посылки обязателен; задача уже есть (`complaint_task_exists:<id>` —
+  // форма берёт id для ссылки, в тексте его нет); статус сменили в соседней вкладке или
+  // переход не разрешён; отмена комментария — автор или админ; пустой комментарий.
+  parcel_required: "complaintErrParcelRequired",
+  complaint_task_exists: "complaintErrTaskExists",
+  complaint_bad_transition: "complaintErrBadTransition",
+  comment_cancel_denied: "complaintErrCommentCancelDenied",
+  comment_empty: "complaintErrCommentEmpty",
   document_link_denied: "errNoRightsHere",
   file_delete_denied: "errNoRightsHere",
   profile_save_denied: "errNoRightsHere",

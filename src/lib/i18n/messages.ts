@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    complaintErrCommentEmpty: "Kommentar ist leer — Text oder Datei hinzufügen.",
+    complaintErrCommentCancelDenied: "Zurücknehmen kann nur der Verfasser oder ein Admin — oder der Kommentar ist schon zurückgenommen.",
+    complaintErrBadTransition: "Der Status wurde inzwischen geändert — Seite neu laden und erneut versuchen.",
+    complaintErrTaskExists: "Diese GLS-Task ist bereits erfasst.",
+    complaintErrParcelRequired: "Paketnummer fehlt — ohne sie lässt sich die Reklamation nicht speichern.",
     calendarSickWhere: "Nach dem Speichern steht die Krankmeldung unter dem Kalender – dort kannst du sie beenden, ändern oder löschen.",
     calendarSickHintCard: "Krankenscheine und ältere Einträge findest du in der Mitarbeiterkarte.",
     calendarSickHint: "Offene und in den letzten 30 Tagen beendete Krankmeldungen – hier beenden, Daten ändern oder löschen.",
@@ -6861,6 +6866,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    complaintErrCommentEmpty: "Комментарий пуст — добавьте текст или файл.",
+    complaintErrCommentCancelDenied: "Отменить комментарий может только автор или админ компании — либо он уже отменён.",
+    complaintErrBadTransition: "Статус жалобы уже изменился — обновите страницу и попробуйте снова.",
+    complaintErrTaskExists: "Эта Task GLS уже заведена.",
+    complaintErrParcelRequired: "Не указан номер посылки — без него жалобу не сохранить.",
     calendarSickWhere: "После сохранения больничный появится под календарём — там его можно закрыть, исправить или удалить.",
     calendarSickHintCard: "Сканы больничных листов и более старые записи — в карточке сотрудника.",
     calendarSickHint: "Открытые и закончившиеся за последние 30 дней больничные — здесь их закрывают, правят даты или удаляют.",
@@ -13716,6 +13726,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    complaintErrCommentEmpty: "Comentariul este gol — adăugați text sau un fișier.",
+    complaintErrCommentCancelDenied: "Comentariul poate fi anulat doar de autor sau de un administrator — sau a fost deja anulat.",
+    complaintErrBadTransition: "Starea reclamației s-a schimbat între timp — reîncărcați pagina și încercați din nou.",
+    complaintErrTaskExists: "Acest Task GLS este deja înregistrat.",
+    complaintErrParcelRequired: "Lipsește numărul coletului — fără el reclamația nu poate fi salvată.",
     calendarSickWhere: "După salvare, concediul medical apare sub calendar – acolo îl poți închide, modifica sau șterge.",
     calendarSickHintCard: "Certificatele medicale și înregistrările mai vechi sunt în fișa angajatului.",
     calendarSickHint: "Concediile medicale deschise și cele încheiate în ultimele 30 de zile – aici le închizi, modifici datele sau le ștergi.",
@@ -20571,6 +20586,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    complaintErrCommentEmpty: "The comment is empty — add text or a file.",
+    complaintErrCommentCancelDenied: "Only the author or an admin can cancel this comment — or it is already cancelled.",
+    complaintErrBadTransition: "The complaint status has changed meanwhile — reload the page and try again.",
+    complaintErrTaskExists: "This GLS Task is already recorded.",
+    complaintErrParcelRequired: "Parcel number is missing — the complaint can't be saved without it.",
     calendarSickWhere: "After saving, the sick leave appears below the calendar – you can close, change or delete it there.",
     calendarSickHintCard: "Sick notes and older entries are in the employee card.",
     calendarSickHint: "Open sick leaves and those ended in the last 30 days – close them, change the dates or delete them here.",
@@ -27426,6 +27446,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    complaintErrCommentEmpty: "Yorum boş — metin veya dosya ekleyin.",
+    complaintErrCommentCancelDenied: "Bu yorumu yalnızca yazarı veya bir yönetici iptal edebilir — ya da zaten iptal edildi.",
+    complaintErrBadTransition: "Şikayetin durumu bu arada değişti — sayfayı yenileyip tekrar deneyin.",
+    complaintErrTaskExists: "Bu GLS Task zaten kayıtlı.",
+    complaintErrParcelRequired: "Paket numarası eksik — o olmadan şikayet kaydedilemez.",
     calendarSickWhere: "Kaydettikten sonra hastalık kaydı takvimin altında görünür – orada kapatabilir, değiştirebilir veya silebilirsin.",
     calendarSickHintCard: "Raporlar ve daha eski kayıtlar çalışan kartında.",
     calendarSickHint: "Açık ve son 30 günde biten hastalık kayıtları – burada kapat, tarihleri değiştir veya sil.",
@@ -34281,6 +34306,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    complaintErrCommentEmpty: "Komentarz jest pusty — dodaj tekst lub plik.",
+    complaintErrCommentCancelDenied: "Komentarz może wycofać tylko autor lub administrator — albo został już wycofany.",
+    complaintErrBadTransition: "Status reklamacji w międzyczasie się zmienił — odśwież stronę i spróbuj ponownie.",
+    complaintErrTaskExists: "Ten Task GLS jest już zapisany.",
+    complaintErrParcelRequired: "Brak numeru paczki — bez niego reklamacji nie można zapisać.",
     calendarSickWhere: "Po zapisaniu zwolnienie pojawi się pod kalendarzem – tam je zamkniesz, zmienisz lub usuniesz.",
     calendarSickHintCard: "Zaświadczenia i starsze wpisy znajdziesz w karcie pracownika.",
     calendarSickHint: "Otwarte zwolnienia i te zakończone w ostatnich 30 dniach – tutaj je zamkniesz, zmienisz daty lub usuniesz.",
