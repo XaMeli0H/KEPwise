@@ -14,7 +14,9 @@ import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onbo
 import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
-import { isOverdue, isResolved } from "@/lib/complaints/calc";
+import { deadlineState, endOfDayIn } from "@/lib/complaints/deadline";
+import { getComplaintPeopleNames } from "@/lib/complaints/people-server";
+import type { ComplaintKind, ComplaintStatus } from "@/types/database";
 import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
@@ -596,28 +598,31 @@ export const getReminders = cache(
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
     ]),
   );
-  // Рекламации: в ленту идут только нерешённые, которые не трогали дольше трёх
-  // дней (isOverdue: целых дней > 3, то есть от четырёх). Решённые и свежие
-  // отсекаем в запросе — раньше движок читал ВСЮ историю рекламаций со всеми
-  // колонками и авторами ради пары строк. Окончательную проверку делает тот
-  // же isOverdue, что у списка, так что граница не расходится со страницей.
-  const complaintCutoff = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  // Рекламации (срок ответа GLS): в ленту идут открытые, у которых срок уже
+  // наступил — до конца сегодняшнего дня организации. «Сегодня» — жёлтая, раньше —
+  // красная. Ждущие GLS, закрытые, информационные, без срока и старые с пометкой
+  // due_legacy молчат (последние отсекает deadlineState ниже).
   const complaintsP = early(
     readAll<{
       id: string;
       parcel_number: string | null;
+      gls_task_no: string | null;
+      gls_tour_no: string | null;
       driver_id: string | null;
       occurred_on: string;
-      updated_at: string;
-      internal_status: string;
+      status: ComplaintStatus;
+      kind: ComplaintKind;
+      due_at: string | null;
+      due_legacy: boolean;
     }>((from, to) =>
       supabase
         .from("complaints")
-        .select("id, parcel_number, driver_id, occurred_on, updated_at, internal_status")
+        .select("id, parcel_number, gls_task_no, gls_tour_no, driver_id, occurred_on, status, kind, due_at, due_legacy")
         .eq("organization_id", orgId)
-        .neq("internal_status", "resolved")
-        .lte("updated_at", complaintCutoff)
-        .order("occurred_on", { ascending: false })
+        .eq("status", "open")
+        .not("due_at", "is", null)
+        .lte("due_at", endOfDayIn(today, orgTimezone ?? DEFAULT_TIMEZONE).toISOString())
+        .order("due_at", { ascending: true })
         .order("id")
         .range(from, to),
     ),
@@ -1120,10 +1125,11 @@ export const getReminders = cache(
       ...accidentRowsEarly.data.map((a) => a.vehicle_id),
     ]),
   ].filter((id) => !liveIds.has(id));
-  const nowIsoForComplaints = new Date().toISOString();
-  const overdueComplaints = complaintRowsEarly.data.filter((c) =>
-    isOverdue(c.updated_at, nowIsoForComplaints, isResolved(c.internal_status)),
-  );
+  // Срок-«сегодня»/просрочка — по одной и той же функции, что у списка рекламаций.
+  const dueComplaints = complaintRowsEarly.data
+    .map((c) => ({ c, tone: deadlineState(c, new Date(), today, new Map(), orgTimezone ?? DEFAULT_TIMEZONE).tone }))
+    .filter((x) => x.tone === "today" || x.tone === "overdue");
+  const overdueComplaints = dueComplaints.map((x) => x.c);
   const driverIds = [...new Set(overdueComplaints.map((c) => c.driver_id).filter(Boolean) as string[])];
   if (wsItemsEarly.error) console.error("[reminders] позиции склада не прочитаны", wsItemsEarly.error.message);
   type Rows<T> = { data: T[] | null; error: { message: string } | null };
@@ -1132,10 +1138,14 @@ export const getReminders = cache(
       ? supabase.from("vehicles").select("id, plate_number").eq("organization_id", orgId).in("id", archivedIds)
       : Promise.resolve({ data: [], error: null }),
   );
-  const driversP = early<Rows<{ id: string; full_name: string }>>(
+  // Роль claims не читает employees: имена — функцией базы, она сама проверяет право.
+  const driversP = early<Map<string, string>>(
     driverIds.length
-      ? supabase.from("employees").select("id, full_name").eq("organization_id", orgId).in("id", driverIds)
-      : Promise.resolve({ data: [], error: null }),
+      ? getComplaintPeopleNames(orgId, driverIds, supabase as never).catch((e) => {
+          console.error("[reminders] имена водителей рекламаций не прочитаны", e);
+          return new Map<string, string>();
+        })
+      : Promise.resolve(new Map<string, string>()),
   );
   // Журнал движений растёт бесконечно; остаток — сумма по нему. Без страниц
   // лента и карточка позиции считали три разных числа для одного остатка. Читается
@@ -1226,18 +1236,21 @@ export const getReminders = cache(
 
   // 2. (KEP-Ausweis как документ убран 12.09, миграция 126.)
 
-  // 3. Complaints overdue (>3 days without update, not resolved).
-  const { data: driverRows } = await driversP;
-  const driverName = new Map((driverRows ?? []).map((d) => [d.id as string, d.full_name as string]));
-  for (const c of overdueComplaints) {
+  // 3. Рекламации по сроку ответа GLS: сегодня — жёлтые, просроченные — красные.
+  const driverName = await driversP;
+  for (const { c, tone } of dueComplaints) {
     out.push({
       key: `complaint-${c.id}`,
       category: "complaint",
-      title: c.parcel_number || (c.driver_id ? (driverName.get(c.driver_id) ?? "") : ""),
+      title: c.gls_task_no || c.parcel_number || "",
       detail: "",
-      detailDate: c.occurred_on,
+      detailKey: tone === "today" ? "complaintDueTodayDetail" : "complaintOverdueDetail",
+      detailParams: {
+        tour: c.gls_tour_no || "—",
+        driver: (c.driver_id && driverName.get(c.driver_id)) || "—",
+      },
       href: `/complaints/${c.id}`,
-      severity: "red",
+      severity: tone === "today" ? "yellow" : "red",
       actionRequired: true,
     });
   }

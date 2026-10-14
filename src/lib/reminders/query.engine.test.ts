@@ -66,6 +66,10 @@ function fakeClient() {
     // Руководитель пересчёта (`inventory_count_leader`) — ответ задаёт тест.
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
+      if (fn === "complaint_people_names") {
+        const ids = args.p_ids as string[];
+        return { data: ids.filter((i) => i === "e3").map((id) => ({ id, full_name: "Carl" })), error: null };
+      }
       return { data: fn === "inventory_count_leader" ? leaderAnswer : null, error: null };
     },
   };
@@ -164,11 +168,21 @@ function fixtures(): Record<string, Row[]> {
         vehicle_class: "N1", is_archived: true, organization_id: "org",
       },
     ],
+    // Срок ответа GLS (258): конец дня по Берлину = 21:59:59Z летом.
     complaints: [
-      { id: "c1", parcel_number: "P-1", driver_id: "e3", occurred_on: "2026-09-10", updated_at: "2026-09-20T08:00:00Z", internal_status: "open", recorded_by: null, value: 10, organization_id: "org" },
-      { id: "c2", parcel_number: "P-2", driver_id: "e2", occurred_on: "2026-09-01", updated_at: "2026-09-02T08:00:00Z", internal_status: "resolved", recorded_by: null, value: 5, organization_id: "org" },
-      { id: "c3", parcel_number: "P-3", driver_id: "e2", occurred_on: "2026-09-25", updated_at: "2026-09-26T08:00:00Z", internal_status: "in_progress", recorded_by: null, value: 5, organization_id: "org" },
-      { id: "c4", parcel_number: "", driver_id: "e3", occurred_on: "2026-08-25", updated_at: "2026-09-01T08:00:00Z", internal_status: "in_progress", recorded_by: null, value: 5, organization_id: "org" },
+      // Срок сегодня (27.09) — жёлтая.
+      { id: "c1", parcel_number: "P-1", gls_task_no: "TSK100", gls_tour_no: "T-7", driver_id: "e3", occurred_on: "2026-09-10", status: "open", kind: "not_received", due_at: "2026-09-27T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      // Закрыта и ждёт GLS — напоминаний нет.
+      { id: "c2", parcel_number: "P-2", gls_task_no: null, gls_tour_no: "", driver_id: "e2", occurred_on: "2026-09-01", status: "resolved", kind: "not_received", due_at: "2026-09-02T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c3", parcel_number: "P-3", gls_task_no: null, gls_tour_no: "", driver_id: "e2", occurred_on: "2026-09-25", status: "waiting_gls", kind: "not_received", due_at: "2026-09-26T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      // Просрочена — красная; без номера задания в заголовке посылка, без тура — пусто.
+      { id: "c4", parcel_number: "P-4", gls_task_no: null, gls_tour_no: "", driver_id: "e3", occurred_on: "2026-08-25", status: "open", kind: "damaged", due_at: "2026-09-24T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      // Старая запись без пересчёта срока, информационная и без срока — молчат.
+      { id: "c5", parcel_number: "P-5", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-01-05", status: "open", kind: "not_received", due_at: "2026-01-08T22:59:59.000Z", due_legacy: true, organization_id: "org" },
+      { id: "c6", parcel_number: "P-6", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "information", due_at: null, due_legacy: false, organization_id: "org" },
+      { id: "c7", parcel_number: "P-7", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "not_received", due_at: null, due_legacy: false, organization_id: "org" },
+      // Срок завтра — ещё рано.
+      { id: "c8", parcel_number: "P-8", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-24", status: "open", kind: "not_received", due_at: "2026-09-28T21:59:59.000Z", due_legacy: false, organization_id: "org" },
     ],
     vehicle_documents: [
       { id: "d1", vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-10-10", organization_id: "org" },
@@ -229,8 +243,7 @@ function fixtures(): Record<string, Row[]> {
 // ключ, заголовок, подпись, цвет, день в подписи.
 const EXPECTED: [string, string, string, string, string | null][] = [
   ["service-v1", "B-1 · Ford Transit", "300 km", "red", null],
-  ["complaint-c1", "P-1", "", "red", "2026-09-10"],
-  ["complaint-c4", "Carl", "", "red", "2026-08-25"],
+  ["complaint-c4", "P-4", "", "red", null],
   ["task-t1", "B-1 · Ford Transit", "Reifen", "red", null],
   ["vdoc-missing-reg", "Zulassung", "1", "red", null],
   ["inspection-v1", "B-1 · Ford Transit", "", "red", null],
@@ -243,6 +256,7 @@ const EXPECTED: [string, string, string, string, string | null][] = [
   ["briefing-gleichbehandlung-never", "", "2", "red", null],
   ["briefing-ausweispflicht-never", "", "2", "red", null],
   ["briefing-fahrer_uvv-never", "", "1", "red", null],
+  ["complaint-c1", "TSK100", "", "yellow", null],
   ["vdoc-d1", "B-1 · Ford Transit", "", "yellow", "2026-10-10"],
   ["vdoc-d3", "B-2 · VW Crafter", "", "yellow", "2026-10-15"],
   ["fine-hearing-f1", "B-3", "", "yellow", "2026-09-30"],
@@ -273,6 +287,7 @@ describe("getReminders — движок целиком", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-27T10:00:00Z"));
     calls.length = 0;
+    rpcCalls.length = 0;
     inspectionSpy.mockClear();
     tables = fixtures();
   });
@@ -293,6 +308,24 @@ describe("getReminders — движок целиком", () => {
     expect(Array.isArray(out)).toBe(true);
   });
 
+  it("рекламации по сроку GLS: сегодня — жёлтая с TSK, туром и водителем; просроченная — красная; остальные молчат", async () => {
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const ids = out.filter((r) => r.category === "complaint").map((r) => r.key).sort();
+    expect(ids).toEqual(["complaint-c1", "complaint-c4"]);
+    expect(out.find((r) => r.key === "complaint-c1")).toMatchObject({
+      title: "TSK100",
+      severity: "yellow",
+      detailKey: "complaintDueTodayDetail",
+      detailParams: { tour: "T-7", driver: "Carl" },
+      href: "/complaints/c1",
+    });
+    expect(out.find((r) => r.key === "complaint-c4")).toMatchObject({
+      severity: "red",
+      detailKey: "complaintOverdueDetail",
+      detailParams: { tour: "—", driver: "Carl" },
+    });
+  });
+
   it("пояс и компания из сессии: организацию не перечитывает, пояс доходит до обходов", async () => {
     await getReminders("org", "Europe/Bucharest", "company-1");
     expect(opsOf("organizations")).toHaveLength(0);
@@ -308,11 +341,11 @@ describe("getReminders — движок целиком", () => {
   it("не тащит лишнее: решённые рекламации, чужие движения склада, незасчитанные подписи", async () => {
     await getReminders("org", "Europe/Berlin", "org");
     const complaints = opsOf("complaints")[0];
-    expect(hasOp(complaints, "neq", "internal_status", "resolved")).toBe(true);
-    expect(complaints.ops.some(([n, a]) => n === "lte" && a[0] === "updated_at")).toBe(true);
-    // Имена водителей — только по просроченным рекламациям.
-    const drivers = opsOf("employees").find((c) => c.ops.some(([n]) => n === "in"))!;
-    expect(hasOp(drivers, "in", "id", ["e3"])).toBe(true);
+    expect(hasOp(complaints, "eq", "status", "open")).toBe(true);
+    expect(complaints.ops.some(([n, a]) => n === "lte" && a[0] === "due_at")).toBe(true);
+    expect(complaints.ops.some(([n]) => n === "range")).toBe(true);
+    // Имена водителей — функцией базы (claims не читает employees), только по рекламациям с напоминанием.
+    expect(rpcCalls.find((c) => c.fn === "complaint_people_names")?.args).toMatchObject({ p_org: "org", p_ids: ["e3"] });
     // Склад — на фирме (246): по company_id, весь журнал страницами, без списка id позиций.
     expect(hasOp(opsOf("workshop_movements")[0], "eq", "company_id", "org")).toBe(true);
     expect(opsOf("workshop_movements")[0].ops.some(([n]) => n === "range")).toBe(true);

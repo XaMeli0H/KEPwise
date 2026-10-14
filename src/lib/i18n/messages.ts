@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    complaintOverdueDetail: "Frist überschritten · Tour {tour} · Fahrer {driver}",
+    complaintDueTodayDetail: "Heute fällig · Tour {tour} · Fahrer {driver}",
     cfeedFileUnavailable: "Datei nicht verfügbar",
     locMoveComplaintsKept: "{n} Reklamation(en) bleiben am alten Standort: dieselbe GLS-Task gibt es am Ziel schon.",
     ccardClosedOn: "abgeschlossen am {date}",
@@ -6979,6 +6981,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    complaintOverdueDetail: "Срок прошёл · тур {tour} · водитель {driver}",
+    complaintDueTodayDetail: "Сегодня срок · тур {tour} · водитель {driver}",
     cfeedFileUnavailable: "файл недоступен",
     locMoveComplaintsKept: "Жалоб, оставшихся в прежней локации: {n} — такая же Task GLS уже есть в новой.",
     ccardClosedOn: "закрыта {date}",
@@ -13952,6 +13956,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    complaintOverdueDetail: "Termen depășit · tura {tour} · șofer {driver}",
+    complaintDueTodayDetail: "Termen azi · tura {tour} · șofer {driver}",
     cfeedFileUnavailable: "fișier indisponibil",
     locMoveComplaintsKept: "Reclamații rămase în locația veche: {n} — același Task GLS există deja în cea nouă.",
     ccardClosedOn: "închisă la {date}",
@@ -20925,6 +20931,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    complaintOverdueDetail: "Past due · tour {tour} · driver {driver}",
+    complaintDueTodayDetail: "Due today · tour {tour} · driver {driver}",
     cfeedFileUnavailable: "file unavailable",
     locMoveComplaintsKept: "{n} complaint(s) stayed at the old location: the same GLS Task already exists at the target.",
     ccardClosedOn: "closed on {date}",
@@ -27898,6 +27906,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    complaintOverdueDetail: "Süresi geçti · tur {tour} · sürücü {driver}",
+    complaintDueTodayDetail: "Bugün son gün · tur {tour} · sürücü {driver}",
     cfeedFileUnavailable: "dosya kullanılamıyor",
     locMoveComplaintsKept: "Eski konumda kalan şikayet: {n} — aynı GLS Task hedefte zaten var.",
     ccardClosedOn: "{date} tarihinde kapatıldı",
@@ -34871,6 +34881,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    complaintOverdueDetail: "Termin minął · trasa {tour} · kierowca {driver}",
+    complaintDueTodayDetail: "Termin dziś · trasa {tour} · kierowca {driver}",
     cfeedFileUnavailable: "plik niedostępny",
     locMoveComplaintsKept: "Reklamacje pozostawione w starej lokalizacji: {n} — ten sam Task GLS jest już w nowej.",
     ccardClosedOn: "zamknięta {date}",
