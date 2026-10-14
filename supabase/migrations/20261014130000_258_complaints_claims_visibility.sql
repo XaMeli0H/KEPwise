@@ -53,11 +53,24 @@
 --   Посылки и лента едут каскадом составного FK (257) — функция их не трогает.
 -- • ai.complaints пересоздана: имя водителя — по ai.can('claims') (решение владельца 14.10:
 --   claims видит имена водителей; решение 111 пересмотрено, см. qa/decisions.md), плюс
---   kind, status, due_at, gls_task_no, gls_tour_no. Прежние колонки на месте.
+--   kind, status, due_at, gls_task_no, gls_tour_no. Прежние колонки на месте. Водитель и
+--   машина присоединяются только из организаций компании жалобы.
+-- • Страж ссылок complaints_refs_same_company (ревью 14.10): driver_id / tour_id — простые
+--   FK, и claims: edit мог вписать uuid сотрудника чужой фирмы, а затем прочитать его имя.
+--   Теперь водитель и тур жалобы — только своей компании (соседнее депо можно: так бывает
+--   после перевода водителя). complaint_people_names и ai.complaints дополнительно
+--   ограничены компанией на чтении — на случай строк, записанных до стража.
+-- • Туры, заведённые после даты доставки, НЕ отсекаются: при подключении фирмы туры
+--   заводят/импортируют сегодня, а жалобы приходят за прошлые недели — фильтр по
+--   tours.created_at оставил бы их без доводов. Номер не переиспользуется (unique с
+--   архивом), переименования учтены; тур «новее даты» даёт в худшем случае
+--   regular_current — а это и так «предполагает, проверить».
 --
 -- Откат: drop function public.complaint_people(uuid, date),
 --   public.complaint_people_names(uuid, uuid[]), public.complaint_tours(uuid),
---   public.complaint_driver_evidence(uuid, date, text[]); audit_entity_events — тело из 197,
+--   public.complaint_driver_evidence(uuid, date, text[]);
+--   drop trigger complaints_refs_same_company on public.complaints;
+--   drop function public.complaints_refs_same_company(); audit_entity_events — тело из 197,
 --   move_employee_to_location — тело из 245, ai.complaints — из 112.
 
 begin;
@@ -122,19 +135,26 @@ begin
     return;
   end if;
 
+  -- Ветка «ссылается жалоба» — только в пределах компании p_org: жалоба, оставшаяся в
+  -- старом депо после перевода водителя, ссылается на человека соседнего депо, и это
+  -- законно; сотрудник чужой фирмы — никогда (страж ссылок ниже держит запись, это —
+  -- чтение, на случай строк, записанных до него).
   return query
     select e.id, e.full_name
       from public.employees e
      where e.id = any (p_ids)
        and ((e.organization_id = p_org and e.is_driver)
-            or exists (select 1 from public.complaints c
-                        where c.organization_id = p_org and c.driver_id = e.id))
+            or (e.organization_id in (
+                  select public.company_org_ids(coalesce(o.parent_id, o.id))
+                    from public.organizations o where o.id = p_org)
+                and exists (select 1 from public.complaints c
+                             where c.organization_id = p_org and c.driver_id = e.id)))
      order by e.full_name, e.id;
 end;
 $$;
 
 comment on function public.complaint_people_names(uuid, uuid[]) is
-  'Жалобы (258): имена — только водители организации или те, на кого ссылается её жалоба. Право claims.';
+  'Жалобы (258): имена — только водители организации или люди её компании, на которых ссылается её жалоба. Право claims.';
 
 -- ═══ 3. Туры ════════════════════════════════════════════════════════════════
 
@@ -251,7 +271,7 @@ begin
          and a.action in ('assigned', 'unassigned')
          and a.entity_id in (select m.id from matched m)
     ),
-    found as (
+    hits as (
       select p.employee_id as emp, 'plan'::text as src, m.n, null::timestamptz as at, null::text as ev
         from matched m
         join public.tour_plan_entries p on p.tour_id = m.id
@@ -279,7 +299,7 @@ begin
                           where s.employee_id = f.emp and s.starts_on <= p_on
                             and (s.ends_on is null or s.ends_on >= p_on)))),
            f.ev
-      from found f
+      from hits f
       left join public.employees e on e.id = f.emp and e.organization_id = any (v_scope)
      -- Сотрудник вне компании не отдаётся; null — у «снять закрепление» (unassigned).
      where f.emp is null or e.id is not null
@@ -298,6 +318,57 @@ grant execute on function public.complaint_people(uuid, date) to authenticated, 
 grant execute on function public.complaint_people_names(uuid, uuid[]) to authenticated, service_role;
 grant execute on function public.complaint_tours(uuid) to authenticated, service_role;
 grant execute on function public.complaint_driver_evidence(uuid, date, text[]) to authenticated, service_role;
+
+-- ═══ 4а. Страж ссылок жалобы: водитель и тур — только своей компании ════════
+-- complaints.driver_id / tour_id — простые FK: до 258 пользователь с claims: edit мог
+-- вписать uuid сотрудника чужой фирмы и прочитать его имя через complaint_people_names
+-- или ai.complaints. Проверка — по компании, а не по организации: после перевода
+-- водителя жалоба с занятой задачей GLS остаётся в старом депо и ссылается на человека
+-- соседнего (move_employee_to_location меняет только organization_id, страж не будит).
+-- Definer: под claims RLS не показал бы employees/tours, и страж отверг бы всё.
+-- На UPDATE проверяется только изменённая ссылка: старые строки не должны падать на
+-- посторонней правке.
+create or replace function public.complaints_refs_same_company()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v_company uuid;
+begin
+  select coalesce(o.parent_id, o.id) into v_company
+    from public.organizations o where o.id = new.organization_id;
+
+  if new.driver_id is not null
+     and (tg_op = 'INSERT' or new.driver_id is distinct from old.driver_id)
+     and not exists (
+       select 1 from public.employees e
+        where e.id = new.driver_id
+          and e.organization_id in (select public.company_org_ids(v_company))) then
+    raise exception 'complaint_driver_foreign'
+      using errcode = '42501', detail = 'driver_id: сотрудник другой компании';
+  end if;
+
+  if new.tour_id is not null
+     and (tg_op = 'INSERT' or new.tour_id is distinct from old.tour_id)
+     and not exists (
+       select 1 from public.tours t
+        where t.id = new.tour_id
+          and t.organization_id in (select public.company_org_ids(v_company))) then
+    raise exception 'complaint_tour_foreign'
+      using errcode = '42501', detail = 'tour_id: тур другой компании';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.complaints_refs_same_company() from public, anon, authenticated;
+
+drop trigger if exists complaints_refs_same_company on public.complaints;
+create trigger complaints_refs_same_company
+before insert or update of driver_id, tour_id on public.complaints
+for each row execute function public.complaints_refs_same_company();
 
 -- ═══ 5. История: ветка 'complaint' в audit_entity_events (от 197) ═══════════
 -- Узкое чтение событий ОДНОГО объекта для экранов не-админов (197). С 258 —
@@ -614,8 +685,21 @@ select
   c.gls_task_no,
   c.gls_tour_no
 from public.complaints c
-left join public.employees e on e.id = c.driver_id
-left join public.vehicles v on v.assigned_employee_id = c.driver_id and not v.is_archived
+-- Водитель и машина — только организаций компании жалобы: driver_id — простой FK, и
+-- строка, записанная до стража ссылок, не должна показать имя или номер чужой фирмы.
+-- Набор организаций — соединением с organizations, без вызова company_org_ids: функцию
+-- в витрине проверяют правом вызывающего (ai_reader), а таблицу — правом владельца.
+join public.organizations co on co.id = c.organization_id
+left join public.employees e
+  on e.id = c.driver_id
+ and e.organization_id in (
+       select o.id from public.organizations o
+        where o.id = coalesce(co.parent_id, co.id) or o.parent_id = coalesce(co.parent_id, co.id))
+left join public.vehicles v
+  on v.assigned_employee_id = c.driver_id and not v.is_archived
+ and v.organization_id in (
+       select o.id from public.organizations o
+        where o.id = coalesce(co.parent_id, co.id) or o.parent_id = coalesce(co.parent_id, co.id))
 where c.organization_id = ai.require_org('claims');
 
 grant select on ai.complaints to ai_reader;

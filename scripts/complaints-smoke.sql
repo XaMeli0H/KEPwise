@@ -24,7 +24,8 @@
 -- comments_only_cancel.
 -- Миграция 258: claims_only_sees_drivers, names_only_drivers_or_referenced, evidence_window,
 -- evidence_renamed_tour, evidence_plan_and_current, evidence_absent, audit_complaint_branch,
--- no_claims_sees_nothing, schema_258, move_keeps_conflicting_task, ai_complaints_258.
+-- no_claims_sees_nothing, schema_258, move_keeps_conflicting_task, ai_complaints_258,
+-- foreign_driver_rejected, names_no_foreign_leak, ai_view_no_foreign_leak.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -706,6 +707,103 @@ begin
       where table_schema = 'ai' and table_name = 'complaints'
         and column_name in ('kind', 'status', 'due_at', 'gls_task_no', 'gls_tour_no')));
 end $$;
+
+-- ═══ foreign_driver_rejected ════════════════════════════════════════════════
+-- Fiona (FE), тур 9900 (FT) и машина FV — чужой фирмы CS Fremd; Sven (SE) — соседнего депо Süd.
+select smoke.put('FE', 'c2580000-0000-4000-8000-000000000021'),
+       smoke.put('FT', 'c2580000-0000-4000-8000-000000000022'),
+       smoke.put('FV', 'c2580000-0000-4000-8000-000000000023'),
+       smoke.put('SE', 'c2580000-0000-4000-8000-000000000024') \g /dev/null
+do $$
+begin
+  insert into public.employees (id, organization_id, full_name, job_role) values
+    (smoke.id('FE'), smoke.id('FR'), 'Fiona Fremd', 'driver'),
+    (smoke.id('SE'), smoke.id('HS'), 'Sven Süd',    'driver');
+  insert into public.tours (id, organization_id, tour_number, assigned_employee_id)
+    values (smoke.id('FT'), smoke.id('FR'), '9900', smoke.id('FE'));
+  insert into public.vehicles (id, organization_id, plate_number, assigned_employee_id)
+    values (smoke.id('FV'), smoke.id('FR'), 'FR-EM 1', smoke.id('FE'));
+  update public.complaints set parcel_number = 'AI-LEAK-1' where id = smoke.id('K7');
+end $$;
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.expect('foreign_driver_rejected: новая жалоба с водителем чужой фирмы', 'complaint_driver_foreign',
+    $q$insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, driver_id)
+       values (smoke.id('HN'), current_date, 'damage', 'open', 'leak', smoke.id('C'), smoke.id('FE'))$q$);
+  perform smoke.expect('foreign_driver_rejected: новая жалоба с туром чужой фирмы', 'complaint_tour_foreign',
+    $q$insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, tour_id)
+       values (smoke.id('HN'), current_date, 'damage', 'open', 'leak', smoke.id('C'), smoke.id('FT'))$q$);
+  perform smoke.expect('foreign_driver_rejected: смена водителя на чужого', 'complaint_driver_foreign',
+    $q$update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7')$q$);
+  perform smoke.expect('foreign_driver_rejected: смена тура на чужой', 'complaint_tour_foreign',
+    $q$update public.complaints set tour_id = smoke.id('FT') where id = smoke.id('K7')$q$);
+  update public.complaints set driver_id = smoke.id('SE') where id = smoke.id('K7');
+  perform smoke.ok('foreign_driver_rejected: водитель соседнего депо — можно (после перевода так и бывает)',
+    (select driver_id = smoke.id('SE') from public.complaints where id = smoke.id('K7')));
+
+  -- ═══ names_no_foreign_leak (часть 1: сосед по компании) ═══
+  perform smoke.ok('names_no_foreign_leak: человек соседнего депо, на которого ссылается жалоба, — отдаётся',
+    (select full_name = 'Sven Süd' from public.complaint_people_names(smoke.id('HN'), array[smoke.id('SE')])));
+end $$;
+reset role;
+
+do $$
+begin
+  perform smoke.expect('foreign_driver_rejected: страж держит и владельца (postgres)', 'complaint_driver_foreign',
+    $q$update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7')$q$);
+  -- Строка «до стража»: ссылку на чужую фирму сажаем в обход триггеров.
+  set local session_replication_role = replica;
+  update public.complaints set driver_id = smoke.id('FE') where id = smoke.id('K7');
+  set local session_replication_role = origin;
+end $$;
+
+-- ═══ names_no_foreign_leak ══════════════════════════════════════════════════
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.ok('names_no_foreign_leak: сотрудник чужой фирмы по ссылке жалобы — не отдаётся',
+    (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('FE')])));
+end $$;
+reset role;
+
+-- ═══ ai_view_no_foreign_leak ════════════════════════════════════════════════
+-- Clara получает «Автопарк: смотреть» в Nord: иначе номер машины скрыт правом, и
+-- проверка номера чужой фирмы была бы пустой.
+grant usage on schema smoke to ai_reader;
+grant execute on all functions in schema smoke to ai_reader;
+update public.organization_members set module_access = '{"claims":"edit","fleet":"view"}'
+ where organization_id = smoke.id('HN') and user_id = smoke.id('C');
+set local role ai_reader;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform set_config('kepwise.ai_org', smoke.id('HN')::text, true);
+  perform smoke.ok('ai_view_no_foreign_leak: строка жалобы видна',
+    (select count(*) = 1 from ai.complaints where parcel_number = 'AI-LEAK-1'));
+  perform smoke.ok('ai_view_no_foreign_leak: имя и машина чужой фирмы не отдаются',
+    (select driver is null and plate_number is null from ai.complaints where parcel_number = 'AI-LEAK-1'));
+end $$;
+reset role;
+do $$
+begin
+  -- Контроль: свой водитель с машиной своей фирмы — имя и номер есть.
+  update public.complaints set driver_id = smoke.id('SE') where id = smoke.id('K7');
+  insert into public.vehicles (organization_id, plate_number, assigned_employee_id)
+    values (smoke.id('HS'), 'HS-UD 1', smoke.id('SE'));
+end $$;
+set local role ai_reader;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform set_config('kepwise.ai_org', smoke.id('HN')::text, true);
+  perform smoke.ok('ai_view_no_foreign_leak: контроль — водитель и машина соседнего депо отдаются',
+    (select driver = 'Sven Süd' and plate_number = 'HS-UD 1' from ai.complaints where parcel_number = 'AI-LEAK-1'));
+end $$;
+reset role;
 
 rollback;
 
