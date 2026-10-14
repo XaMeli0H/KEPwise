@@ -22,6 +22,9 @@
 -- legacy_type_update, task_key_unique_ignores_spaces, parcel_base, photo_path_own_org,
 -- comments_append_only, org_change_guard, children_follow_complaint, waiting_gls_answered,
 -- comments_only_cancel.
+-- Миграция 258: claims_only_sees_drivers, names_only_drivers_or_referenced, evidence_window,
+-- evidence_renamed_tour, evidence_plan_and_current, evidence_absent, audit_complaint_branch,
+-- no_claims_sees_nothing, schema_258, move_keeps_conflicting_task, ai_complaints_258.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -456,6 +459,252 @@ begin
     and not has_table_privilege('authenticated', 'public.complaint_comments', 'delete')
     and has_table_privilege('authenticated', 'public.complaint_parcels', 'delete')
     and not has_function_privilege('authenticated', 'public.complaints_gls_backfill(uuid[])', 'execute'));
+end $$;
+
+-- ═══ 258: сцена видимости водителей и туров для claims (postgres) ═══════════
+-- O — Otto Ohne: участник Nord без claims (только «Автопарк: смотреть»).
+-- A — Anna Admin: владелец головной CS Smoke (перевод сотрудника — админ компании).
+-- В Nord: водители Dora (D1, период занятости на дату), Emil (D2, без периодов), уволенный
+-- Fritz (D3) и офисная Olga (OF). Туры: 6500 (T2, был 6400 до переименования после даты,
+-- закреплён за Dora, событие assigned до даты), 7100 (T3, событий нет, закреплён за Emil),
+-- 8800 (T4, в архиве). Дата доставки — 10 дней назад по Берлину.
+select set_config('request.jwt.claims', '', true) \g /dev/null
+select smoke.put('O',  'a2580000-0000-4000-8000-000000000001'),
+       smoke.put('A',  'a2580000-0000-4000-8000-000000000002'),
+       smoke.put('D1', 'c2580000-0000-4000-8000-000000000001'),
+       smoke.put('D2', 'c2580000-0000-4000-8000-000000000002'),
+       smoke.put('D3', 'c2580000-0000-4000-8000-000000000003'),
+       smoke.put('OF', 'c2580000-0000-4000-8000-000000000004'),
+       smoke.put('T2', 'c2580000-0000-4000-8000-000000000011'),
+       smoke.put('T3', 'c2580000-0000-4000-8000-000000000012'),
+       smoke.put('T4', 'c2580000-0000-4000-8000-000000000013'),
+       smoke.put('K6', 'e2580000-0000-4000-8000-000000000001'),
+       smoke.put('K7', 'e2580000-0000-4000-8000-000000000002'),
+       smoke.put('KM1', 'e2580000-0000-4000-8000-000000000003'),
+       smoke.put('KM2', 'e2580000-0000-4000-8000-000000000004'),
+       smoke.put('KH', 'e2580000-0000-4000-8000-000000000005'),
+       smoke.put('PM2', 'f2580000-0000-4000-8000-000000000001') \g /dev/null
+
+create function smoke.on_date() returns date language sql stable as $$
+  select (now() at time zone 'Europe/Berlin')::date - 10;
+$$;
+create function smoke.berlin_today() returns date language sql stable as $$
+  select (now() at time zone 'Europe/Berlin')::date;
+$$;
+grant execute on function smoke.on_date(), smoke.berlin_today() to authenticated;
+
+do $$
+begin
+  insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values
+    (smoke.id('O'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-o@complaints.test', '{"full_name":"Otto Ohne"}', now(), now()),
+    (smoke.id('A'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-a@complaints.test', '{"full_name":"Anna Admin"}', now(), now());
+  insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
+    (smoke.id('HN'), smoke.id('O'), false, '{"fleet":"view"}'),
+    (smoke.id('H'),  smoke.id('A'), true,  '{}');
+
+  insert into public.employees (id, organization_id, full_name, job_role, is_active) values
+    (smoke.id('D1'), smoke.id('HN'), 'Dora Driver',  'driver', true),
+    (smoke.id('D2'), smoke.id('HN'), 'Emil Ersatz',  'driver', true),
+    (smoke.id('D3'), smoke.id('HN'), 'Fritz Früher', 'driver', false),
+    (smoke.id('OF'), smoke.id('HN'), 'Olga Office',  'office', true);
+  insert into public.employment_periods (organization_id, employee_id, kind, starts_on)
+    values (smoke.id('HN'), smoke.id('D1'), 'contract', smoke.on_date() - 400);
+
+  insert into public.tours (id, organization_id, tour_number, assigned_employee_id, is_active) values
+    (smoke.id('T2'), smoke.id('HN'), '6500', smoke.id('D1'), true),
+    (smoke.id('T3'), smoke.id('HN'), '7100', smoke.id('D2'), true),
+    (smoke.id('T4'), smoke.id('HN'), '8800', null, false);
+
+  insert into public.audit_log (organization_id, entity_type, entity_id, action, payload, created_at) values
+    (smoke.id('HN'), 'tour', smoke.id('T2'), 'assigned',
+       jsonb_build_object('employee_id', smoke.id('D1')), (smoke.on_date() - 30)::timestamp at time zone 'Europe/Berlin' + interval '12 hours'),
+    (smoke.id('HN'), 'tour', smoke.id('T2'), 'updated',
+       '{"from":{"tour_number":"6400","zone":null},"to":{"tour_number":"6500","zone":null}}',
+       (smoke.on_date() + 5)::timestamp at time zone 'Europe/Berlin' + interval '12 hours');
+
+  -- План: Dora — замена на 7100 в день доставки; FLEX-помощь: Emil на 6400/6500.
+  insert into public.tour_plan_entries (organization_id, plan_date, tour_id, employee_id, kind)
+    values (smoke.id('HN'), smoke.on_date(), smoke.id('T3'), smoke.id('D1'), 'replacement');
+  insert into public.courier_day_entries (organization_id, plan_date, employee_id, kind, tour_id, label)
+    values (smoke.id('HN'), smoke.on_date(), smoke.id('D2'), 'tour_help', smoke.id('T2'), '6400');
+  -- Dora в день доставки в отпуске.
+  insert into public.leaves (organization_id, employee_id, leave_type, starts_on, ends_on)
+    values (smoke.id('HN'), smoke.id('D1'), 'vacation', smoke.on_date(), smoke.on_date());
+
+  -- Жалобы: K6 — для истории; K7 ссылается на офисную Olga (имя должно отдаваться).
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id) values
+    (smoke.id('K6'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'K6', smoke.id('C'), smoke.id('D2')),
+    (smoke.id('K7'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'K7', smoke.id('C'), smoke.id('OF'));
+  -- История K6: одно событие в Nord, одно — в Süd (жалоба там была до переезда).
+  insert into public.audit_log (organization_id, entity_type, entity_id, action, payload) values
+    (smoke.id('HN'), 'complaint', smoke.id('K6'), 'complaint_status_changed', '{"from":"open","to":"waiting_gls"}'),
+    (smoke.id('HS'), 'complaint', smoke.id('K6'), 'complaint_driver_changed', '{"from":null,"to":null,"source":"manual"}');
+end $$;
+
+-- ═══ claims_only_sees_drivers ═══════════════════════════════════════════════
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.ok('claims_only_sees_drivers: прямой select employees / tours — 0 строк',
+    (select count(*) = 0 from public.employees where organization_id = smoke.id('HN'))
+    and (select count(*) = 0 from public.tours where organization_id = smoke.id('HN')));
+  perform smoke.ok('claims_only_sees_drivers: complaint_people — водители, включая уволенного, без офиса',
+    (select array_agg(full_name order by full_name) = array['Dora Driver', 'Emil Ersatz', 'Fritz Früher']
+       from public.complaint_people(smoke.id('HN'), smoke.on_date())));
+  perform smoke.ok('claims_only_sees_drivers: worked_on_date — по периодам; без периодов — без пометки',
+    (select worked_on_date from public.complaint_people(smoke.id('HN'), smoke.on_date()) where id = smoke.id('D1'))
+    and (select worked_on_date is null from public.complaint_people(smoke.id('HN'), smoke.on_date()) where id = smoke.id('D2'))
+    and (select not is_active from public.complaint_people(smoke.id('HN'), smoke.on_date()) where id = smoke.id('D3')));
+  perform smoke.ok('claims_only_sees_drivers: сверху работавшие на дату',
+    (select id = smoke.id('D1') from public.complaint_people(smoke.id('HN'), smoke.on_date()) limit 1));
+  perform smoke.ok('claims_only_sees_drivers: complaint_tours — включая архивный',
+    (select count(*) = 4 from public.complaint_tours(smoke.id('HN')))  -- 207 (T1), 6500, 7100, 8800
+    and (select is_archived from public.complaint_tours(smoke.id('HN')) where id = smoke.id('T4'))
+    and (select not is_archived from public.complaint_tours(smoke.id('HN')) where id = smoke.id('T2')));
+
+  -- ═══ names_only_drivers_or_referenced ═══
+  perform smoke.ok('names_only_drivers_or_referenced: водитель отдаётся, в том числе уволенный',
+    (select array_agg(full_name order by full_name) = array['Dora Driver', 'Fritz Früher']
+       from public.complaint_people_names(smoke.id('HN'), array[smoke.id('D1'), smoke.id('D3')])));
+end $$;
+reset role;
+-- Olga без жалобы: убираем ссылку K7 и проверяем, что без неё имени нет; затем возвращаем.
+update public.complaints set driver_id = null where id = smoke.id('K7');
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.ok('names_only_drivers_or_referenced: офисный без жалобы не отдаётся',
+    (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('OF')])));
+end $$;
+reset role;
+update public.complaints set driver_id = smoke.id('OF') where id = smoke.id('K7');
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.ok('names_only_drivers_or_referenced: офисный, на которого ссылается жалоба, — отдаётся',
+    (select full_name = 'Olga Office' from public.complaint_people_names(smoke.id('HN'), array[smoke.id('OF')])));
+  perform smoke.ok('names_only_drivers_or_referenced: id чужой фирмы не отдаётся',
+    (select count(*) = 0 from public.complaint_people_names(smoke.id('FR'), array[smoke.id('D1')])));
+
+  -- ═══ evidence_window ═══
+  perform smoke.ok('evidence_window: 181 день назад — пусто',
+    (select count(*) = 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.berlin_today() - 181, array['6400', '7100'])));
+  perform smoke.ok('evidence_window: завтра — пусто',
+    (select count(*) = 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.berlin_today() + 1, array['6400', '7100'])));
+  perform smoke.ok('evidence_window: 180 дней назад — тур находится',
+    (select count(*) > 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.berlin_today() - 180, array['6400'])));
+
+  -- ═══ evidence_renamed_tour ═══
+  perform smoke.ok('evidence_renamed_tour: «6400» на дату — это тур 6500 (журнал assigned Dora + помощь Emil)',
+    (select count(*) = 1 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400'])
+      where source = 'regular_logged' and employee_id = smoke.id('D1') and event = 'assigned'
+        and tour_number = '6400' and logged_at is not null and full_name = 'Dora Driver')
+    and (select count(*) = 1 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400'])
+      where source = 'flex_help' and employee_id = smoke.id('D2') and event is null and logged_at is null));
+  perform smoke.ok('evidence_renamed_tour: «6500» на дату ещё не существовал',
+    (select count(*) = 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6500'])));
+  perform smoke.ok('evidence_renamed_tour: «6500» после переименования — тот же тур',
+    (select count(*) > 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date() + 6, array['6500'])
+      where source = 'regular_logged'));
+  perform smoke.ok('evidence_plan_and_current: 7100 — замена Dora по плану и текущий Emil (событий нет)',
+    (select array_agg(source || ':' || full_name order by source) = array['plan:Dora Driver', 'regular_current:Emil Ersatz']
+       from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['7100'])));
+
+  -- ═══ evidence_absent ═══
+  perform smoke.ok('evidence_absent: Dora в день доставки отсутствовала, Emil — нет',
+    (select bool_and(absent) from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400', '7100'])
+      where employee_id = smoke.id('D1'))
+    and (select bool_and(not absent) from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400', '7100'])
+      where employee_id = smoke.id('D2')));
+  perform smoke.ok('evidence_absent: соседний день — не отсутствовала',
+    (select bool_and(not absent) from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date() - 1, array['6400'])
+      where employee_id = smoke.id('D1')));
+
+  -- ═══ audit_complaint_branch ═══
+  perform smoke.ok('audit_complaint_branch: claims без админа читает историю жалобы, в том числе из другого депо',
+    (select count(*) = 2 from public.audit_entity_events(smoke.id('HN'), 'complaint', smoke.id('K6'))));
+  perform smoke.expect('audit_complaint_branch: жалоба не этой организации — forbidden', 'forbidden',
+    $q$select * from public.audit_entity_events(smoke.id('HS'), 'complaint', smoke.id('K6'))$q$);
+
+  -- ═══ no_claims_sees_nothing (чужая фирма с claims) ═══
+  perform smoke.as_user('X');
+  perform smoke.ok('no_claims_sees_nothing: claims чужой фирмы — 0 строк во всех четырёх',
+    (select count(*) = 0 from public.complaint_people(smoke.id('HN'), smoke.on_date()))
+    and (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('D1')]))
+    and (select count(*) = 0 from public.complaint_tours(smoke.id('HN')))
+    and (select count(*) = 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400', '7100'])));
+
+  -- ═══ no_claims_sees_nothing ═══
+  perform smoke.as_user('O');
+  perform smoke.ok('no_claims_sees_nothing: участник без claims — 0 строк во всех четырёх',
+    (select count(*) = 0 from public.complaint_people(smoke.id('HN'), smoke.on_date()))
+    and (select count(*) = 0 from public.complaint_people_names(smoke.id('HN'), array[smoke.id('D1')]))
+    and (select count(*) = 0 from public.complaint_tours(smoke.id('HN')))
+    and (select count(*) = 0 from public.complaint_driver_evidence(smoke.id('HN'), smoke.on_date(), array['6400', '7100'])));
+  perform smoke.expect('audit_complaint_branch: без claims — forbidden', 'forbidden',
+    $q$select * from public.audit_entity_events(smoke.id('HN'), 'complaint', smoke.id('K6'))$q$);
+end $$;
+reset role;
+
+do $$
+begin
+  perform smoke.ok('schema_258: четыре функции — definer, anon без execute, authenticated с execute',
+    (select count(*) = 4 from pg_proc
+      where pronamespace = 'public'::regnamespace and prosecdef
+        and proname in ('complaint_people', 'complaint_people_names', 'complaint_tours', 'complaint_driver_evidence')
+        and not has_function_privilege('anon', oid, 'execute')
+        and has_function_privilege('authenticated', oid, 'execute')
+        and proconfig @> array['search_path=public']));
+end $$;
+
+-- ═══ move_keeps_conflicting_task ════════════════════════════════════════════
+-- Dora переводится Nord → Süd. KM1 (задача «GLS 100») в Süd уже есть как «gls100» —
+-- остаётся в Nord; KM2 едет с посылкой и лентой.
+select set_config('request.jwt.claims', '', true) \g /dev/null
+do $$
+begin
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, gls_task_no) values
+    (smoke.id('KM1'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM1', smoke.id('C'), smoke.id('D1'), 'GLS 100'),
+    (smoke.id('KM2'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM2', smoke.id('C'), smoke.id('D1'), 'GLS200'),
+    (smoke.id('KH'),  smoke.id('HS'), smoke.on_date(), 'damage', 'open', 'KH',  smoke.id('C'), null,           'gls100');
+  insert into public.complaint_parcels (id, organization_id, complaint_id, parcel_number)
+    values (smoke.id('PM2'), smoke.id('HN'), smoke.id('KM2'), '123456789012');
+  insert into public.complaint_comments (organization_id, complaint_id, author_id, body)
+    values (smoke.id('HN'), smoke.id('KM2'), smoke.id('C'), 'Ход разбирательства');
+end $$;
+set local role authenticated;
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('A');
+  v := public.move_employee_to_location(smoke.id('D1'), smoke.id('HS'));
+  perform smoke.ok('move_keeps_conflicting_task: complaints_kept = 1, complaints_moved = 1',
+    (v ->> 'complaints_kept')::int = 1 and (v ->> 'complaints_moved')::int = 1);
+end $$;
+reset role;
+do $$
+begin
+  perform smoke.ok('move_keeps_conflicting_task: конфликтная жалоба осталась в Nord, вторая переехала',
+    (select organization_id = smoke.id('HN') from public.complaints where id = smoke.id('KM1'))
+    and (select organization_id = smoke.id('HS') from public.complaints where id = smoke.id('KM2')));
+  perform smoke.ok('move_keeps_conflicting_task: посылка и лента переехавшей — в Süd',
+    (select organization_id = smoke.id('HS') from public.complaint_parcels where id = smoke.id('PM2'))
+    and (select bool_and(organization_id = smoke.id('HS')) from public.complaint_comments where complaint_id = smoke.id('KM2')));
+  perform smoke.ok('move_keeps_conflicting_task: сотрудник переехал',
+    (select organization_id = smoke.id('HS') from public.employees where id = smoke.id('D1')));
+end $$;
+
+-- ═══ ai_complaints_258 ══════════════════════════════════════════════════════
+do $$
+begin
+  perform smoke.ok('ai_complaints_258: витрина отдаёт kind, status, due_at, gls_task_no, gls_tour_no',
+    (select count(*) = 5 from information_schema.columns
+      where table_schema = 'ai' and table_name = 'complaints'
+        and column_name in ('kind', 'status', 'due_at', 'gls_task_no', 'gls_tour_no')));
 end $$;
 
 rollback;

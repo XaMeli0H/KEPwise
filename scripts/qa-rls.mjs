@@ -320,6 +320,84 @@ if (host && hostForeign) {
   console.log(`Push-подписки: своих видно ${seenAll}, чужие не видны и не удаляются, запись напрямую закрыта, чужие адреса не принимаются, закрытый доступ снимает подписки`);
 }
 
+// 7. Узкие определители (security definer) — реестр. RLS их не держит: функция сама
+// решает, кому отдать строки, и проверка 1 их не видит. Утверждения: сотрудник,
+// спрашивающий ЧУЖУЮ организацию, получает ноль строк (или отказ), а у anon и public
+// права execute нет. Новая функция-определитель узкого чтения — строка сюда.
+// `$ORG` — организация, `$D` — дата внутри окна функций, `$IDS` / `$TOURS` — её сотрудники и
+// номера туров (берутся суперпользователем: под сотрудником RLS отдал бы пустой список,
+// и проверка стала бы пустой).
+const DEFINER_READERS = [
+  // Жалобы (258): водители и туры для модуля claims.
+  { fn: "complaint_people(uuid,date)", call: "public.complaint_people('$ORG', $D)" },
+  { fn: "complaint_people_names(uuid,uuid[])", call: "public.complaint_people_names('$ORG', $IDS)" },
+  { fn: "complaint_tours(uuid)", call: "public.complaint_tours('$ORG')" },
+  { fn: "complaint_driver_evidence(uuid,date,text[])", call: "public.complaint_driver_evidence('$ORG', $D, $TOURS)" },
+];
+{
+  // Спрашивает сотрудник С правом claims в своей организации — иначе ноль у чужой был бы
+  // ответом «нет права вообще», и утечку между организациями проверка бы не увидела.
+  const [claimsMember] = rows(`
+    select m.user_id, m.organization_id from public.organization_members m
+    left join public.platform_admins p on p.user_id = m.user_id
+    where m.is_active and not m.is_owner and p.user_id is null
+      and m.module_access ->> 'claims' in ('view', 'edit')
+      and exists (select 1 from public.employees e where e.organization_id = m.organization_id and e.is_driver)
+    limit 1`);
+  if (!claimsMember) problems.push("определители: в сиде нет сотрудника с claims — проверке не на чем стоять");
+  const probeUser = claimsMember ? claimsMember[0] : userId;
+  // Чужая — организация другой компании, где он не состоит, с водителями и турами.
+  const foreignOrg = psql(`select o.id from public.organizations o
+    where coalesce(o.parent_id, o.id) <> (select coalesce(x.parent_id, x.id) from public.organizations x
+            where x.id = '${claimsMember ? claimsMember[1] : ownOrg}')
+      and not exists (select 1 from public.organization_members m
+                       where m.organization_id = o.id and m.user_id = '${probeUser}')
+      and exists (select 1 from public.employees e where e.organization_id = o.id and e.is_driver)
+    order by (select count(*) from public.tours t where t.organization_id = o.id) desc
+    limit 1`);
+  const asMember = (sql) => {
+    try {
+      return Number(
+        psql(`begin;
+          set local role authenticated;
+          set local request.jwt.claims to '{"sub":"${probeUser}","role":"authenticated"}';
+          ${sql};
+          rollback;`).split("\n").filter((l) => /^\d+$/.test(l)).pop(),
+      );
+    } catch {
+      return 0; // отказ — строже нуля
+    }
+  };
+  for (const { fn, call } of DEFINER_READERS) {
+    const sig = `public.${fn}`;
+    const [anon, pub, auth, definer] = psql(`select has_function_privilege('anon', '${sig}', 'execute'),
+        exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 where p.oid = '${sig}'::regprocedure and a.grantee = 0 and a.privilege_type = 'EXECUTE'),
+        has_function_privilege('authenticated', '${sig}', 'execute'),
+        (select prosecdef from pg_proc where oid = '${sig}'::regprocedure)`).split("|");
+    if (anon === "t") problems.push(`${fn}: у anon есть execute`);
+    if (pub === "t") problems.push(`${fn}: execute выдан public`);
+    if (auth !== "t") problems.push(`${fn}: у authenticated нет execute — экран получит отказ`);
+    if (definer !== "t") problems.push(`${fn}: не security definer — реестр устарел`);
+    if (foreignOrg) {
+      const ids = psql(`select coalesce(array_agg(id)::text, '{}') from public.employees where organization_id = '${foreignOrg}'`);
+      const tours = psql(`select coalesce(array_agg(tour_number)::text, '{}') from public.tours where organization_id = '${foreignOrg}'`);
+      const sql = `select count(*) from ${call
+        .replaceAll("$ORG", foreignOrg)
+        .replaceAll("$D", "current_date - 1")
+        .replaceAll("$IDS", `'${ids}'::uuid[]`)
+        .replaceAll("$TOURS", `'${tours.replaceAll("'", "''")}'::text[]`)}`;
+      const n = asMember(sql);
+      if (n > 0) problems.push(`${fn}: сотруднику видно ${n} строк чужой организации`);
+    }
+  }
+  // Контроль: свою организацию он видит — иначе «чужая пуста» ничего не доказывает.
+  if (claimsMember && !(asMember(`select count(*) from public.complaint_people('${claimsMember[1]}', current_date - 1)`) > 0)) {
+    problems.push("определители: сотрудник с claims не видит водителей СВОЕЙ организации — проверка пустая");
+  }
+  console.log(`Определители узкого чтения: ${DEFINER_READERS.length} — чужая организация пуста, anon без execute`);
+}
+
 const byCompany = checked.filter((t) => tenantColumns.get(t) === "company_id").length;
 console.log(`Проверено таблиц с привязкой к арендатору: ${checked.length} (из них только к компании: ${byCompany})`);
 if (problems.length) {
