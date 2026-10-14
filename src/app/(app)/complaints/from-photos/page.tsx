@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaintDrivers, getRecentParcelNumbers } from "@/lib/complaints/query";
+import { getComplaintDriverOptions, getRecentParcelNumbers } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { PhotoBatch } from "@/components/complaints/photo-batch";
@@ -22,7 +22,7 @@ export default async function ComplaintsFromPhotosPage() {
   // Ключ, водители и номера посылок независимы — одной волной.
   const [aiKey, drivers, parcels] = await Promise.all([
     aiOrgConfigured(orgId),
-    getComplaintDrivers(orgId),
+    getComplaintDriverOptions(orgId, todayIn(session.organization.timezone)),
     getRecentParcelNumbers(orgId, todayIn(session.organization.timezone)),
   ]);
   // Без ИИ-ключа страница не имеет смысла — назад к жалобам.

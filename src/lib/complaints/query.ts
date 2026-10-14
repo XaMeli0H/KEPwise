@@ -5,68 +5,71 @@ import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import type { Complaint } from "@/types/database";
 import type { DateRange } from "@/lib/period";
-import { isResolved, isOverdue } from "./calc";
+import { todayIn } from "@/lib/i18n/datetime";
+import { deadlineState } from "./deadline";
+import { getComplaintPeople, getComplaintPeopleNames } from "./people-server";
 import { recentWindowStart } from "./stats";
 
 export type ComplaintListItem = Complaint & {
   /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
   driverName: string;
-  overdue: boolean;
+  /** Состояние срока ответа GLS (3 рабочих дня). */
+  deadline: ReturnType<typeof deadlineState>;
+  /** Тур с бумаги (`gls_tour_no`). */
+  tourNumber: string;
   authorName: string;
 };
 
+/** Контекст срока: праздники и пояс фирмы. Без него — Берлин и без праздников. */
+export type DeadlineCtx = { holidays?: ReadonlyMap<string, unknown>; timeZone?: string | null };
+
 export type DriverOption = { id: string; full_name: string };
-
-function nowIso() {
-  return new Date().toISOString();
-}
-
-async function loadDrivers(orgId: string, db?: ReportDb): Promise<Map<string, string>> {
-  const supabase = db ?? (await createClient());
-  const { data } = await supabase
-    .from("employees")
-    .select("id, full_name")
-    .eq("organization_id", orgId);
-  return new Map((data ?? []).map((d) => [d.id, d.full_name]));
-}
 
 export async function getComplaints(
   orgId: string,
   range?: DateRange | null,
   db?: ReportDb,
-  opts: { strict?: boolean } = {},
+  opts: { strict?: boolean } & DeadlineCtx = {},
 ): Promise<ComplaintListItem[]> {
   const supabase = db ?? (await createClient());
-  // Жалобы и имена водителей независимы — одной волной, не ступенями.
-  const [{ data, error }, drivers] = await Promise.all([
-    readAll((from, to) => {
-      let query = supabase
-        .from("complaints")
-        .select("*")
-        .eq("organization_id", orgId)
-        .order("occurred_on", { ascending: false })
-        .order("id")
-        .range(from, to);
-      if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
-      return query;
-    }),
-    loadDrivers(orgId, db),
-  ]);
+  const { data, error } = await readAll((from, to) => {
+    let query = supabase
+      .from("complaints")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("occurred_on", { ascending: false })
+      .order("id")
+      .range(from, to);
+    if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
+    return query;
+  });
   // strict: экран списка и выгрузка. Сбой чтения там не должен выглядеть как
   // «Нет жалоб» или как неполный файл — пусть сработает граница ошибок.
   if (error && opts.strict) throw new Error(`complaints read failed: ${error.message}`);
-  const authors = await authorNames(supabase, (data ?? []).map((c) => c.recorded_by));
-  const now = nowIso();
-  return ((data ?? []) as Complaint[]).map((c) => ({
+  const rows = (data ?? []) as Complaint[];
+  // Имена — функцией базы (claims не читает employees). Сбой вне strict — пустые имена.
+  const [drivers, authors] = await Promise.all([
+    getComplaintPeopleNames(orgId, rows.map((c) => c.driver_id ?? ""), supabase).catch((e) => {
+      if (opts.strict) throw e;
+      return new Map<string, string>();
+    }),
+    authorNames(supabase, rows.map((c) => c.recorded_by)),
+  ]);
+  const tz = opts.timeZone ?? "Europe/Berlin";
+  const today = todayIn(tz);
+  const now = new Date();
+  const holidays = opts.holidays ?? new Map();
+  return rows.map((c) => ({
     ...c,
     value: Number(c.value),
     driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "") : "",
-    overdue: isOverdue(c.updated_at, now, isResolved(c.internal_status)),
+    deadline: deadlineState(c, now, today, holidays, tz),
+    tourNumber: c.gls_tour_no ?? "",
     authorName: authors.get(c.recorded_by) ?? "",
   }));
 }
 
-export async function getComplaint(orgId: string, id: string) {
+export async function getComplaint(orgId: string, id: string, ctx: DeadlineCtx = {}) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("complaints")
@@ -76,19 +79,13 @@ export async function getComplaint(orgId: string, id: string) {
     .maybeSingle();
   if (!data) return null;
   const c = data as Complaint;
-  // Одно имя — одна строка, а не весь список сотрудников фирмы.
-  const { data: driver } = c.driver_id
-    ? await supabase
-        .from("employees")
-        .select("full_name")
-        .eq("organization_id", orgId)
-        .eq("id", c.driver_id)
-        .maybeSingle()
-    : { data: null };
+  // Одно имя — через функцию базы, а не весь список сотрудников фирмы.
+  const names = c.driver_id ? await getComplaintPeopleNames(orgId, [c.driver_id], supabase) : new Map<string, string>();
+  const tz = ctx.timeZone ?? "Europe/Berlin";
   return {
     complaint: { ...c, value: Number(c.value) },
-    driverName: driver?.full_name ?? "",
-    overdue: isOverdue(c.updated_at, nowIso(), isResolved(c.internal_status)),
+    driverName: c.driver_id ? (names.get(c.driver_id) ?? "") : "",
+    deadline: deadlineState(c, new Date(), todayIn(tz), ctx.holidays ?? new Map(), tz),
   };
 }
 
@@ -117,14 +114,10 @@ export async function getRecentParcelNumbers(
   return new Set((data ?? []).map((r) => r.parcel_number));
 }
 
-export async function getComplaintDrivers(orgId: string): Promise<DriverOption[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("employees")
-    .select("id, full_name")
-    .eq("organization_id", orgId)
-    .eq("is_driver", true)
-    .eq("is_active", true)
-    .order("full_name");
-  return (data ?? []) as DriverOption[];
+/** Водители для ручного выбора на дату `on` — в прежнем виде {id, full_name} для форм. */
+export async function getComplaintDriverOptions(orgId: string, on: string): Promise<DriverOption[]> {
+  const people = await getComplaintPeople(orgId, on);
+  return people.filter((p) => p.is_active).map((p) => ({ id: p.id, full_name: p.full_name }));
 }
+
+export { getComplaintPeople };

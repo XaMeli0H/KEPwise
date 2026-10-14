@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaintDrivers } from "@/lib/complaints/query";
+import { getComplaintDriverOptions } from "@/lib/complaints/query";
+import { todayIn } from "@/lib/i18n/datetime";
 import { getOrgTours } from "@/lib/tours/query";
 import { ComplaintForm } from "@/components/complaints/complaint-form";
 
@@ -12,7 +13,7 @@ export default async function NewComplaintPage() {
   if (!canEditModule(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const [drivers, tours] = await Promise.all([
-    getComplaintDrivers(session.organization.id),
+    getComplaintDriverOptions(session.organization.id, todayIn(session.organization.timezone)),
     getOrgTours(session.organization.id),
   ]);
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { orgHolidays } from "@/lib/complaints/people-server";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -23,10 +24,12 @@ export default async function ComplaintDetailPage({
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const data = await getComplaint(session.organization.id, id);
+  const { holidays } = await orgHolidays(session);
+  const data = await getComplaint(session.organization.id, id, { holidays, timeZone: session.organization.timezone });
   if (!data) notFound();
 
-  const { complaint, driverName, overdue } = data;
+  const { complaint, driverName, deadline } = data;
+  const overdue = deadline.tone === "overdue";
   const canEdit = canEditModule(session, "claims");
 
   // Номер тура (Vision предзаполняет из Tour-Nr на бумаге) и ссылки на фото

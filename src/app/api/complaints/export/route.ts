@@ -1,4 +1,5 @@
 import { getSessionContext } from "@/lib/auth/session";
+import { orgHolidays } from "@/lib/complaints/people-server";
 import { getComplaints } from "@/lib/complaints/query";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
@@ -21,7 +22,12 @@ export async function GET(req: Request) {
 
   const locale = resolveLocale(session.profile?.locale);
   // strict: сбой чтения — ошибка, а не молча неполный файл.
-  const rows = await getComplaints(start.orgId, null, start.db, { strict: true });
+  const { holidays } = await orgHolidays(session);
+  const rows = await getComplaints(start.orgId, null, start.db, {
+    strict: true,
+    holidays,
+    timeZone: session.organization.timezone,
+  });
 
   const headers = [
     t(locale, "repairDate"),
@@ -51,7 +57,7 @@ export async function GET(req: Request) {
     glsLabel(c.gls_status, locale),
     internalLabel(c.internal_status, locale),
     Number(c.value.toFixed(2)),
-    c.overdue ? t(locale, "yes") : t(locale, "no"),
+    c.deadline.tone === "overdue" ? t(locale, "yes") : t(locale, "no"),
   ]);
 
   return sendSheets({

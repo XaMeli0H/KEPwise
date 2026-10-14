@@ -2,7 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaint, getComplaintDrivers } from "@/lib/complaints/query";
+import { getComplaint, getComplaintDriverOptions } from "@/lib/complaints/query";
+import { todayIn } from "@/lib/i18n/datetime";
 import { getOrgTours } from "@/lib/tours/query";
 import { ComplaintForm } from "@/components/complaints/complaint-form";
 
@@ -18,7 +19,7 @@ export default async function EditComplaintPage({
   const locale = resolveLocale(session.profile?.locale);
   const [data, drivers, tours] = await Promise.all([
     getComplaint(session.organization.id, id),
-    getComplaintDrivers(session.organization.id),
+    getComplaintDriverOptions(session.organization.id, todayIn(session.organization.timezone)),
     getOrgTours(session.organization.id),
   ]);
   if (!data) notFound();

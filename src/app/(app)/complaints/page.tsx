@@ -6,7 +6,8 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { aiOrgConfigured } from "@/lib/ai/client";
-import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
+import { getComplaints, getComplaintDriverOptions } from "@/lib/complaints/query";
+import { orgHolidays } from "@/lib/complaints/people-server";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { SectionMenu } from "@/components/ui/section-menu";
@@ -49,8 +50,10 @@ export default async function ComplaintsPage({
   // Независимые чтения — одной волной. strict: сбой чтения — граница ошибок,
   // а не «Нет жалоб».
   const [all, drivers, aiKey] = await Promise.all([
-    getComplaints(orgId, null, undefined, { strict: true }),
-    tab === "stats" ? getComplaintDrivers(orgId) : Promise.resolve([]),
+    orgHolidays(session).then(({ holidays }) =>
+      getComplaints(orgId, null, undefined, { strict: true, holidays, timeZone: session.organization!.timezone }),
+    ),
+    tab === "stats" ? getComplaintDriverOptions(orgId, today) : Promise.resolve([]),
     aiPossible ? aiOrgConfigured(orgId) : Promise.resolve(false),
   ]);
 
@@ -142,7 +145,7 @@ function LogTab({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {glsLabel(c.gls_status, locale)} · {internalLabel(c.internal_status, locale)}
-                    {c.overdue ? (
+                    {c.deadline.tone === "overdue" ? (
                       <span className="text-danger"> · <AppIcon name="warn" className="inline size-3 -translate-y-px" /> {t(locale, "complaintOverdue")}</span>
                     ) : null}
                     {c.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {c.authorName}</> : ""}
@@ -168,7 +171,7 @@ function StatsTab({
   locale,
 }: {
   all: Awaited<ReturnType<typeof getComplaints>>;
-  drivers: Awaited<ReturnType<typeof getComplaintDrivers>>;
+  drivers: Awaited<ReturnType<typeof getComplaintDriverOptions>>;
   period: Period;
   driver: string;
   reqYear: number;

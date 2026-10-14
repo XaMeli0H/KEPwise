@@ -16,14 +16,14 @@ export type EntityEvent = { id: string; action: string; created_at: string; payl
 
 /**
  * Какие объекты открыты не-админу — зеркало CASE в функции базы (197):
- * штраф и ДТП — `incidents`, объект обязан лежать в текущей локации, а события
+ * жалоба — `claims`; штраф и ДТП — `incidents`, объект обязан лежать в текущей локации, а события
  * ищутся по всей компании (после переезда машины они в журнале старой локации);
  * переезд машины — `fleet` или `maintenance`; переезд сотрудника — `hr` или
  * `fleet`; назначенное увольнение — `hr`; обнуление топлива — `fuel`.
  * Провайдер проходит только с активной сессией поддержки.
  */
 export type EntityEventScope =
-  | { entityType: "fine" | "accident"; entityId: string; action?: string }
+  | { entityType: "fine" | "accident" | "complaint"; entityId: string; action?: string }
   | { entityType: "vehicle"; entityId: string; action: "moved_location" }
   | { entityType: "employee"; entityId: string; action: "moved_location" | "dismissal_scheduled" }
   | { entityType: "fuel"; entityId?: null; action: "fuel_reset" };

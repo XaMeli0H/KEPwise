@@ -664,7 +664,7 @@ export async function executeReadTool(
             driver: c.driverName,
             occurred: c.occurred_on,
             type: c.type,
-            overdue: c.overdue,
+            overdue: c.deadline.tone === "overdue",
             gls: c.gls_status,
             internal: c.internal_status,
             value: c.value,
