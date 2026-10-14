@@ -14,6 +14,24 @@ import { buildProposal } from "@/lib/assistant/execute";
 
 export const maxDuration = 60;
 
+/** Чат ассистента пока пишет по старой паре типов; пакетный экран использует kind. */
+function legacyType(e: { kindSuggestion?: string }): "damage" | "loss" | "delay" | "other" {
+  switch (e.kindSuggestion) {
+    case "damage":
+      return "damage";
+    case "not_received":
+    case "wrong_delivery":
+    case "ase_place":
+    case "parcelshop":
+      return "loss";
+    case "not_delivered":
+    case "redirect_ignored":
+      return "delay";
+    default:
+      return "other";
+  }
+}
+
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -112,7 +130,7 @@ export async function POST(req: Request) {
       ...extraction,
       driver: driverName,
       occurredOn: extraction.occurredOn ?? todayIn(session.organization.timezone),
-      type: extraction.type ?? "other",
+      type: legacyType(extraction),
       description: extraction.description ?? "—",
       value: extraction.value ?? 0,
       comment: extraction.tourNumber ? `Tour ${extraction.tourNumber}` : undefined,
@@ -122,6 +140,8 @@ export async function POST(req: Request) {
       return Response.json({ error: "extraction_failed", detail: built.error }, { status: 422 });
     }
     return Response.json({
+      // Пакетный экран (photo-batch) строит карточку из extraction сам; proposal — для чата ассистента.
+      extraction,
       proposal: { ...built.proposal, id: crypto.randomUUID() },
       // что не прочиталось — честно сообщаем, ассистентский текст соберёт клиент
       missing: ["parcelNumber", "occurredOn", "description", "value"].filter(

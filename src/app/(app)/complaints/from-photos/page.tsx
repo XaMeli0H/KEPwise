@@ -2,11 +2,10 @@ import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaintDriverOptions, getRecentParcelNumbers } from "@/lib/complaints/query";
-import { typeLabel } from "@/lib/complaints/labels";
+import { getComplaintDriverOptions } from "@/lib/complaints/query";
+import { BATCH_KINDS } from "@/lib/complaints/batch";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { PhotoBatch } from "@/components/complaints/photo-batch";
-import type { ComplaintType } from "@/types/database";
 
 export default async function ComplaintsFromPhotosPage() {
   const session = await getSessionContext();
@@ -19,11 +18,11 @@ export default async function ComplaintsFromPhotosPage() {
   // маршрута распознавания — назад к жалобам, где пункта «С фото» и нет.
   if (!hasAiAccess(session)) redirect("/complaints");
 
-  // Ключ, водители и номера посылок независимы — одной волной.
-  const [aiKey, drivers, parcels] = await Promise.all([
+  // Ключ и водители независимы — одной волной. Дубли против базы проверяет сам пакет
+  // (findComplaintDuplicates по номеру задачи и посылки), не список «за 90 дней».
+  const [aiKey, drivers] = await Promise.all([
     aiOrgConfigured(orgId),
     getComplaintDriverOptions(orgId, todayIn(session.organization.timezone)),
-    getRecentParcelNumbers(orgId, todayIn(session.organization.timezone)),
   ]);
   // Без ИИ-ключа страница не имеет смысла — назад к жалобам.
   if (!aiKey) redirect("/complaints");
@@ -40,6 +39,9 @@ export default async function ComplaintsFromPhotosPage() {
     "cbatchSaved",
     "cbatchPhotoFail",
     "cbatchPapers",
+    "cbatchTaskExists",
+    "cbatchOpenExisting",
+    "cbatchParcelExists",
     "complaintParcel",
     "aiLimitReached",
     "aiProviderLimit",
@@ -52,9 +54,7 @@ export default async function ComplaintsFromPhotosPage() {
   ] as const;
   const labels: Record<string, string> = {};
   for (const k of keys) labels[k] = t(locale, k);
-  for (const tp of ["damage", "loss", "delay", "other"] as ComplaintType[]) {
-    labels[`ctype_${tp}`] = typeLabel(tp, locale);
-  }
+  for (const k of BATCH_KINDS) labels[`ckind_${k}`] = t(locale, `ckind_${k}`);
 
   return (
     <div className="space-y-4">
@@ -62,7 +62,6 @@ export default async function ComplaintsFromPhotosPage() {
       <PhotoBatch
         orgId={orgId}
         drivers={drivers}
-        existingParcels={[...parcels]}
         labels={labels}
       />
     </div>

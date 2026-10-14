@@ -3,20 +3,26 @@
 // Пакетная загрузка жалоб по фото: очередь файлов → распознавание по одному
 // (/api/assistant/complaint-photo, ≤3 параллельно) → редактируемые карточки →
 // подтверждение КАЖДОЙ отдельно (фото в Storage + addComplaint).
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import { uploadComplaintPhoto } from "@/lib/complaints/photo";
-import { addComplaint } from "@/lib/actions/complaints";
+import { addComplaint, findComplaintDuplicates, previewDriver } from "@/lib/actions/complaints";
+import { localToday } from "@/lib/i18n/local-date";
+import { parcelBase, taskKey } from "@/lib/complaints/task-keys";
 import {
+  BATCH_KINDS,
   validateCard,
-  duplicateParcels,
+  batchDuplicates,
+  buildComplaintInput,
+  cardFromExtraction,
   findSameComplaint,
   mergeExtractions,
   photoErrorKey,
   type BatchCardData,
 } from "@/lib/complaints/batch";
-import type { ComplaintType } from "@/types/database";
+import type { ComplaintKind } from "@/types/database";
 import { AppIcon } from "@/components/ui/app-icon";
 import { DateField } from "@/components/ui/date-field";
 
@@ -32,9 +38,16 @@ type Card = {
   data?: BatchCardData;
   missing: string[]; // не распознанные поля (подсветка)
   errorKey?: string; // ключ i18n ошибки
+  /** Водителя выбрал человек — автоопределение его не трогает. */
+  driverManual?: boolean;
+  /** Что база уже знает о карточке (по номеру задачи / по посылке). */
+  dupDb?: { taskId?: string; parcelId?: string };
 };
 
-const TYPES: ComplaintType[] = ["damage", "loss", "delay", "other"];
+const driverKeyOf = (d: BatchCardData) =>
+  [d.tourNumber, d.extra.glsVehicleNo ?? "", d.extra.deliveredAt ?? "", d.extra.glsDriverName ?? "", d.occurredOn].join("|");
+const dupKeyOf = (d: BatchCardData) =>
+  [d.extra.glsTaskNo ?? "", d.parcelNumber, d.extra.carrierReason ?? ""].join("|");
 const PARALLEL = 3;
 
 /** Подгоняет высоту textarea под содержимое (ref-callback + onChange). */
@@ -47,17 +60,18 @@ function autoGrow(el: HTMLTextAreaElement | null) {
 export function PhotoBatch({
   orgId,
   drivers,
-  existingParcels,
   labels,
 }: {
   orgId: string;
   drivers: { id: string; full_name: string }[];
-  existingParcels: string[];
   labels: Record<string, string>; // серверная страница передаёт готовые переводы
 }) {
   const [cards, setCards] = useState<Card[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
-  const existing = new Set(existingParcels);
+  // Для каких входных данных уже спрошены водитель и дубли (по id карточки) — не state:
+  // эффект не должен перерисовывать сам себя.
+  const driverAsked = useRef(new Map<string, string>());
+  const dupAsked = useRef(new Map<string, string>());
 
   const patch = (id: string, p: Partial<Card>) =>
     setCards((cur) => cur.map((c) => (c.id === id ? { ...c, ...p } : c)));
@@ -86,17 +100,7 @@ export function PhotoBatch({
         });
         return;
       }
-      const p = json.proposal.payload as Record<string, unknown>;
-      const data: BatchCardData = {
-        parcelNumber: String(p.parcelNumber ?? ""),
-        occurredOn: String(p.occurredOn ?? ""),
-        type: (TYPES.includes(p.type as ComplaintType) ? p.type : "other") as ComplaintType,
-        description: String(p.description ?? ""),
-        value: typeof p.value === "number" ? p.value : 0,
-        driverId: (p.driverId as string | null) ?? null,
-        tourNumber: String(p.tourNumber ?? ""),
-        comment: String(p.comment ?? ""),
-      };
+      const data = cardFromExtraction(json.extraction ?? {}, localToday());
       const missing = (json.missing ?? []) as string[];
       const weightKg = typeof json.weightKg === "number" ? json.weightKg : undefined;
 
@@ -175,34 +179,96 @@ export function PhotoBatch({
       for (const blob of card.blobs) {
         paths.push(await uploadComplaintPhoto(orgId, blob));
       }
-      await addComplaint({
-        parcelNumber: card.data.parcelNumber,
-        driverId: card.data.driverId,
-        occurredOn: card.data.occurredOn,
-        type: card.data.type,
-        description: card.data.description,
-        glsStatus: "open",
-        internalStatus: "open",
-        value: card.data.value,
-        tourNumber: card.data.tourNumber || null,
-        comment: card.data.comment,
-        sourcePhotoPaths: paths,
-      });
+      await addComplaint(buildComplaintInput(card.data, paths));
       patch(card.id, { status: "saved" });
     } catch (e) {
       // фото не загрузилось или insert упал — жалобу НЕ записали
+      const code = errorCode(e) ?? "";
+      // Задачу успел завести кто-то другой — покажем ссылку на неё, а не общую ошибку.
+      const taskId = code.startsWith("complaint_task_exists:") ? code.split(":")[1] : undefined;
       patch(card.id, {
         status: "ready",
-        errorKey:
-          (errorCode(e) ?? "").startsWith("storage") ? "cbatchPhotoFail" : "error",
+        ...(taskId ? { dupDb: { ...card.dupDb, taskId }, errorKey: undefined } : {}),
+        ...(taskId ? {} : { errorKey: code.startsWith("storage") ? "cbatchPhotoFail" : "error" }),
       });
     }
   }
 
   const ready = cards.filter((c) => c.status === "ready" && c.data);
-  const dup = duplicateParcels(
-    ready.map((c) => ({ id: c.id, parcelNumber: c.data!.parcelNumber })),
-    existing,
+
+  // Водитель (по Tour-Nr/Fahrzeug-Nr и дню доставки) и дубли против базы — по готовым
+  // карточкам, заново при смене входных данных (слияние двух бумаг, правка даты).
+  useEffect(() => {
+    for (const c of cards) {
+      if (c.status !== "ready" || !c.data) continue;
+      const d = c.data;
+      const dk = driverKeyOf(d);
+      if (!c.driverManual && driverAsked.current.get(c.id) !== dk) {
+        driverAsked.current.set(c.id, dk);
+        const tours = [d.tourNumber, d.extra.glsVehicleNo ?? ""].filter(Boolean);
+        if ((tours.length || d.extra.glsDriverName) && /^\d{4}-\d{2}-\d{2}$/.test(d.occurredOn)) {
+          previewDriver({
+            deliveredAt: d.extra.deliveredAt,
+            receivedOn: d.occurredOn,
+            tourNumbers: tours,
+            glsName: d.extra.glsDriverName,
+          })
+            .then((r) =>
+              setCards((cur) =>
+                cur.map((x) =>
+                  x.id === c.id && driverAsked.current.get(x.id) === dk && !x.driverManual && x.data
+                    ? {
+                        ...x,
+                        data: {
+                          ...x.data,
+                          driverId: r.driverId,
+                          extra: {
+                            ...x.data.extra,
+                            driverSource: r.source,
+                            driverByReceivedDate: !x.data.extra.deliveredAt,
+                          },
+                        },
+                      }
+                    : x,
+                ),
+              ),
+            )
+            .catch(() => {});
+        }
+      }
+      const uk = dupKeyOf(d);
+      if (dupAsked.current.get(c.id) !== uk) {
+        dupAsked.current.set(c.id, uk);
+        if (d.extra.glsTaskNo || d.parcelNumber) {
+          findComplaintDuplicates({
+            glsTaskNo: d.extra.glsTaskNo,
+            parcelNumbers: [d.parcelNumber].filter(Boolean),
+            carrierReason: d.extra.carrierReason,
+          })
+            .then((r) =>
+              setCards((cur) =>
+                cur.map((x) =>
+                  x.id === c.id && dupAsked.current.get(x.id) === uk
+                    ? { ...x, dupDb: { taskId: r.byTask?.id, parcelId: r.byParcel[0]?.id } }
+                    : x,
+                ),
+              ),
+            )
+            .catch(() => {});
+        }
+      }
+    }
+  }, [cards]);
+
+  const dbTasks = new Set<string>();
+  const dbParcels = new Set<string>();
+  for (const c of ready) {
+    if (c.dupDb?.taskId && c.data!.extra.glsTaskNo) dbTasks.add(taskKey(c.data!.extra.glsTaskNo));
+    if (c.dupDb?.parcelId) dbParcels.add(parcelBase(c.data!.parcelNumber));
+  }
+  const dup = batchDuplicates(
+    ready.map((c) => ({ id: c.id, glsTaskNo: c.data!.extra.glsTaskNo, parcelNumber: c.data!.parcelNumber })),
+    { tasks: dbTasks, parcels: dbParcels },
   );
 
   /** «Внести все»: те же одиночные подтверждения, последовательно. */
@@ -216,8 +282,21 @@ export function PhotoBatch({
 
   const savedCount = cards.filter((c) => c.status === "saved").length;
   const confirmable = ready.filter((c) => !dup.has(c.id) && !validateCard(c.data!).length);
-  const setField = (card: Card, field: keyof BatchCardData, v: string | number | null) =>
+  const setField = (card: Card, field: keyof BatchCardData, v: string | number | null) => {
+    if (field === "driverId") {
+      // Ручной выбор: источник «вручную», автоопределение больше не перезаписывает.
+      patch(card.id, {
+        driverManual: true,
+        data: {
+          ...card.data!,
+          driverId: (v as string | null) || null,
+          extra: { ...card.data!.extra, driverSource: v ? "manual" : null, driverByReceivedDate: false },
+        },
+      });
+      return;
+    }
     patch(card.id, { data: { ...card.data!, [field]: v } as BatchCardData });
+  };
 
   return (
     <div className="space-y-4">
@@ -313,9 +392,23 @@ export function PhotoBatch({
                     )}
                   </div>
                 )}
-                {dup.has(card.id) && card.status === "ready" && (
-                  <p className="flex items-center gap-1.5 rounded-lg bg-warning/10 px-2 py-1 text-xs text-warning">
-                    <AppIcon name="warn" className="size-3.5 shrink-0" /> {labels.cbatchDuplicate}
+                {card.status === "ready" && (card.dupDb?.taskId || dup.has(card.id)) && (
+                  <p className="flex flex-wrap items-center gap-1.5 rounded-lg bg-warning/10 px-2 py-1 text-xs text-warning">
+                    <AppIcon name="warn" className="size-3.5 shrink-0" />
+                    {card.dupDb?.taskId
+                      ? labels.cbatchTaskExists
+                      : card.dupDb?.parcelId && dup.get(card.id) === "parcel"
+                        ? labels.cbatchParcelExists
+                        : labels.cbatchDuplicate}
+                    {(card.dupDb?.taskId ?? card.dupDb?.parcelId) && (
+                      <Link
+                        prefetch={false}
+                        href={`/complaints/${card.dupDb?.taskId ?? card.dupDb?.parcelId}`}
+                        className="font-medium underline"
+                      >
+                        {labels.cbatchOpenExisting}
+                      </Link>
+                    )}
                   </p>
                 )}
                 {card.errorKey && card.status === "ready" && (
@@ -378,14 +471,14 @@ function CardFields({
         disabled={disabled}
       />
       <select
-        value={d.type}
-        onChange={(e) => onChange(card, "type", e.target.value)}
-        className={cls("type")}
+        value={d.kind}
+        onChange={(e) => onChange(card, "kind", e.target.value)}
+        className={cls("kind")}
         disabled={disabled}
       >
-        {TYPES.map((tp) => (
-          <option key={tp} value={tp}>
-            {labels[`ctype_${tp}`]}
+        {BATCH_KINDS.map((k: ComplaintKind) => (
+          <option key={k} value={k}>
+            {labels[`ckind_${k}`]}
           </option>
         ))}
       </select>

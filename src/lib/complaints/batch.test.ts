@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   photoErrorKey,
   validateCard,
-  duplicateParcels,
+  batchDuplicates,
+  toComplaintInput,
+  cardFromExtraction,
+  buildComplaintInput,
   findSameComplaint,
   mergeExtractions,
   sameParcel,
@@ -13,12 +16,13 @@ import {
 const ok: BatchCardData = {
   parcelNumber: "123456789",
   occurredOn: "2026-07-07",
-  type: "loss",
+  kind: "not_received",
   description: "Empfänger reklamiert",
   value: 25,
   driverId: null,
   tourNumber: "6402",
   comment: "",
+  extra: {},
 };
 
 describe("validateCard", () => {
@@ -31,7 +35,7 @@ describe("validateCard", () => {
     expect(validateCard({ ...ok, value: -1 })).toContain("value");
   });
   it("ловит тип вне enum", () => {
-    expect(validateCard({ ...ok, type: "unknown" as never })).toContain("type");
+    expect(validateCard({ ...ok, kind: "unknown" as never })).toContain("kind");
   });
 });
 
@@ -76,11 +80,13 @@ describe("mergeExtractions", () => {
     data: {
       parcelNumber: "43015589868",
       occurredOn: "2026-07-02",
-      type: "loss",
+      kind: "not_received",
       description: "Empfänger reklamiert, Paket nicht erhalten — GEO prüfen",
       value: 0,
       driverId: null,
+      tourNumber: "6402",
       comment: "Tour 6402",
+      extra: { glsTaskNo: "TSK DE2000 0204344", glsFlags: { interview: true }, taskEvents: [{ code: "POD" }] },
     } as BatchCardData,
     missing: [] as string[],
   };
@@ -88,11 +94,13 @@ describe("mergeExtractions", () => {
     data: {
       parcelNumber: "43015589868",
       occurredOn: "2026-07-09", // подставленное «сегодня» — даты на бумаге не было
-      type: "other",
+      kind: "other",
       description: "BusinessParcel, Zugestellt 25.06, BRO LOGISTIK",
       value: 120,
       driverId: "drv-1",
+      tourNumber: "",
       comment: "Tour 6402",
+      extra: { deliveredAt: "2026-07-31T10:41", deliveredInfo: "Braun", glsFlags: { geo_match: true }, taskEvents: [] },
     } as BatchCardData,
     missing: ["occurredOn", "value"],
   };
@@ -100,12 +108,21 @@ describe("mergeExtractions", () => {
   it("недостающее берёт у партнёра: дата с Task Report, водитель и сумма с Paketdaten", () => {
     const m = mergeExtractions(paketdaten, taskReport);
     expect(m.data.occurredOn).toBe("2026-07-02"); // не подставленное «сегодня»
-    expect(m.data.type).toBe("loss"); // конкретный тип побеждает other
+    expect(m.data.kind).toBe("not_received"); // конкретный тип побеждает other
     expect(m.data.driverId).toBe("drv-1");
     expect(m.data.value).toBe(120);
     expect(m.data.description).toContain("Empfänger reklamiert");
     expect(m.data.description).toContain("BusinessParcel");
     expect(m.data.comment).toBe("Tour 6402"); // дубль не задваивается
+  });
+  it("слияние: данные обеих бумаг в extra, флаги складываются, пустые таблицы не затирают", () => {
+    const m = mergeExtractions(paketdaten, taskReport);
+    expect(m.data.tourNumber).toBe("6402");
+    expect(m.data.extra.glsTaskNo).toBe("TSK DE2000 0204344");
+    expect(m.data.extra.deliveredAt).toBe("2026-07-31T10:41");
+    expect(m.data.extra.deliveredInfo).toBe("Braun");
+    expect(m.data.extra.glsFlags).toEqual({ interview: true, geo_match: true });
+    expect(m.data.extra.taskEvents).toEqual([{ code: "POD" }]);
   });
   it("missing остаётся только если поле не прочиталось с ОБЕИХ бумаг", () => {
     const m = mergeExtractions(paketdaten, taskReport);
@@ -116,17 +133,105 @@ describe("mergeExtractions", () => {
   });
 });
 
-describe("duplicateParcels", () => {
-  it("помечает совпадения внутри пачки и с базой, пустые номера не считает", () => {
+describe("batchDuplicates", () => {
+  const none = { tasks: new Set<string>(), parcels: new Set<string>() };
+  it("дубль по номеру задачи (любые пробелы/регистр) важнее дубля по посылке", () => {
     const cards = [
-      { id: "a", parcelNumber: "111" },
-      { id: "b", parcelNumber: "111" },
-      { id: "c", parcelNumber: "222" },
+      { id: "a", glsTaskNo: "TSK DE2000 0204344", parcelNumber: "481529158714" },
+      { id: "b", glsTaskNo: "tskde2000 0204344", parcelNumber: "999" },
+      { id: "c", glsTaskNo: "TSK DE2000 1", parcelNumber: "481529158710" }, // та же база посылки, что у a
+    ];
+    const d = batchDuplicates(cards, none);
+    expect(d.get("a")).toBe("task");
+    expect(d.get("b")).toBe("task");
+    expect(d.get("c")).toBe("parcel");
+  });
+  it("посылка: контрольная цифра не мешает; пустые номера дублями не считаются", () => {
+    const cards = [
+      { id: "a", parcelNumber: "481529158714" },
+      { id: "b", parcelNumber: "48152915871" },
       { id: "d", parcelNumber: "" },
       { id: "e", parcelNumber: "" },
     ];
-    const dup = duplicateParcels(cards, new Set(["222"]));
-    expect(dup).toEqual(new Set(["a", "b", "c"]));
+    expect([...batchDuplicates(cards, none).keys()].sort()).toEqual(["a", "b"]);
+  });
+  it("совпадение с базой по задаче и по посылке", () => {
+    const d = batchDuplicates(
+      [
+        { id: "a", glsTaskNo: "TSK X 1", parcelNumber: "1" },
+        { id: "b", parcelNumber: "481529158714" },
+        { id: "c", parcelNumber: "222" },
+      ],
+      { tasks: new Set(["TSKX1"]), parcels: new Set(["48152915871"]) },
+    );
+    expect(d.get("a")).toBe("task");
+    expect(d.get("b")).toBe("parcel");
+    expect(d.has("c")).toBe(false);
+  });
+});
+
+describe("toComplaintInput", () => {
+  it("Task Report целиком: поля 1:1, тур и машина раздельно, тип по таблице причин", () => {
+    const i = toComplaintInput(
+      {
+        parcelNumber: "481529158714",
+        glsTaskNo: "TSK DE2000 0204344",
+        glsTaskStatus: "in Bearbeitung",
+        carrierCategory: "Service Qualität – Kundenbeschwerde",
+        carrierReason: "Empfänger:in hat Paket nicht entgegengenommen, unklar wie es zur Zustellung kam",
+        dueAt: "2026-09-10T08:53",
+        tourNumber: "6472",
+        glsVehicleNo: "6474",
+        glsFlags: { interview: true },
+        infoRaw: "Y (Befragung)",
+        handwrittenNote: "Wo ist das PK?",
+        taskEvents: [{ code: "POD Unstimmigkeit" }],
+        deliveredAt: "2026-07-31T10:41",
+        deliveredInfo: "Braun",
+        deliveryAddress: "Max Muster, Hauptstr. 1, 12345 Berlin",
+        driver: "Ion Popescu",
+      },
+      "2026-10-14",
+    );
+    expect(i).toMatchObject({
+      parcelNumber: "481529158714",
+      occurredOn: "2026-10-14",
+      kind: "not_received",
+      glsTaskNo: "TSK DE2000 0204344",
+      documentDueAt: "2026-09-10T08:53",
+      glsTourNo: "6472",
+      glsVehicleNo: "6474",
+      glsFlags: { interview: true },
+      handwrittenNote: "Wo ist das PK?",
+      deliveredAt: "2026-07-31T10:41",
+      deliveredInfo: "Braun",
+      glsDriverName: "Ion Popescu",
+    });
+  });
+  it("kindSuggestion модели — только если таблица причин молчит; иначе other", () => {
+    expect(toComplaintInput({ kindSuggestion: "damage" }, "2026-10-14").kind).toBe("damage");
+    expect(toComplaintInput({}, "2026-10-14").kind).toBe("other");
+  });
+});
+
+describe("cardFromExtraction + buildComplaintInput", () => {
+  it("карточка хранит остальное в extra, запись собирается обратно без потерь", () => {
+    const card = cardFromExtraction(
+      { parcelNumber: "481529158714", glsTaskNo: "TSK A 1", tourNumber: "6472", glsVehicleNo: "6474", taskEvents: [{ code: "x" }] },
+      "2026-10-14",
+    );
+    expect(card.tourNumber).toBe("6472");
+    expect(card.extra.glsVehicleNo).toBe("6474");
+    const input = buildComplaintInput({ ...card, driverId: "d1" }, ["p1.jpg"]);
+    expect(input).toMatchObject({
+      parcelNumber: "481529158714",
+      glsTaskNo: "TSK A 1",
+      glsTourNo: "6472",
+      glsVehicleNo: "6474",
+      driverId: "d1",
+      sourcePhotoPaths: ["p1.jpg"],
+      taskEvents: [{ code: "x" }],
+    });
   });
 });
 
