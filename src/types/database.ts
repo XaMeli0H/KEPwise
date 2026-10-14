@@ -1234,18 +1234,105 @@ export type ComplaintType = "damage" | "loss" | "delay" | "other";
 export type ComplaintGlsStatus = "open" | "submitted" | "accepted" | "rejected";
 export type ComplaintInternalStatus = "open" | "in_progress" | "resolved";
 
+/** Тип KEPwise (257). Старый `type` — его образ, синхронизирует триггер в БД. */
+export type ComplaintKind =
+  | "information"
+  | "not_received"
+  | "wrong_delivery"
+  | "ase_place"
+  | "parcelshop"
+  | "not_delivered"
+  | "redirect_ignored"
+  | "pickup"
+  | "damage"
+  | "other";
+/** Статус (257). Старые `gls_status` / `internal_status` синхронизирует триггер в БД. */
+export type ComplaintStatus = "open" | "waiting_gls" | "resolved" | "lost" | "no_consequence" | "archived";
+/** Итог закрытия. */
+export type ComplaintResolution = "signature" | "lost" | "answered";
+/** Откуда взят водитель жалобы. */
+export type ComplaintDriverSource =
+  | "gls_name"
+  | "plan"
+  | "flex_help"
+  | "regular_logged"
+  | "regular_current"
+  | "manual";
+/** Ermahnung / Befragung / «Geodaten stimmen überein» с бумаги GLS. */
+export type GlsFlags = { warning?: boolean; interview?: boolean; geo_match?: boolean };
+
+/** Строка таблицы событий задачи с Task Report (снимок бумаги). */
+export interface ComplaintTaskEvent {
+  at?: string;
+  location?: string;
+  event_no?: string;
+  code?: string;
+  cause?: string;
+  info?: string;
+  type?: string;
+}
+
+/** Строка Pakethistorie (снимок бумаги). */
+export interface ComplaintParcelEvent {
+  at?: string;
+  location?: string;
+  event_no?: string;
+  event?: string;
+  cause?: string;
+  info?: string;
+}
+
 export interface Complaint {
   id: string;
   organization_id: string;
   parcel_number: string;
+  /** Номер посылки без пробелов: 12 цифр → первые 11 (generated). */
+  parcel_base: string;
   driver_id: string | null;
+  /** «Дата поступления» (колонку не переименовываем). */
   occurred_on: string;
+  /** @deprecated образ `kind`, пишет триггер; снос — отдельной миграцией. */
   type: ComplaintType;
+  kind: ComplaintKind;
   description: string;
+  /** @deprecated образ `status`, пишет триггер. */
   gls_status: ComplaintGlsStatus;
+  /** @deprecated образ `status`, пишет триггер. */
   internal_status: ComplaintInternalStatus;
+  status: ComplaintStatus;
+  resolution: ComplaintResolution | null;
+  closed_at: string | null;
+  /** Срок ответа; null — срока нет (Information и старые записи). */
+  due_at: string | null;
+  /** Срок взят из Fälligkeits-Datum и при правке не пересчитывается. */
+  due_from_document: boolean;
+  /** Старая незакрытая запись до 257 — «старая, без срока». */
+  due_legacy: boolean;
   /** Тур, к которому относится рекламация (Vision предзаполняет по Tour-Nr). */
   tour_id: string | null;
+  /** Снимок Tour-Nr. с бумаги; по нему определяется водитель. */
+  gls_tour_no: string;
+  /** Fahrzeug-Nr. с бумаги — тоже номер тура GLS. */
+  gls_vehicle_no: string;
+  delivered_at: string | null;
+  delivered_info: string;
+  delivery_address: string;
+  carrier: string;
+  carrier_category: string;
+  carrier_reason: string;
+  gls_task_no: string | null;
+  /** upper(без пробелов) от gls_task_no; unique в организации (generated). */
+  gls_task_key: string | null;
+  gls_task_status: string;
+  gls_driver_name: string;
+  gls_flags: GlsFlags;
+  info_raw: string;
+  handwritten_note: string;
+  task_events: ComplaintTaskEvent[];
+  parcel_events: ComplaintParcelEvent[];
+  driver_source: ComplaintDriverSource | null;
+  /** Даты доставки не было — водитель найден по дате поступления, «проверить». */
+  driver_by_received_date: boolean;
   value: number;
   comment: string;
   /** Ключи фото бумаг-первоисточников в бакете documents ([] — внесена вручную). */
@@ -1253,6 +1340,31 @@ export interface Complaint {
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
+}
+
+/** Дополнительная посылка жалобы (основная — `complaints.parcel_number`). */
+export interface ComplaintParcel {
+  id: string;
+  organization_id: string;
+  complaint_id: string;
+  parcel_number: string;
+  parcel_base: string;
+  created_at: string;
+}
+
+/** Комментарий ленты жалобы: append-only, ошибочный отменяется (removed_at). */
+export interface ComplaintComment {
+  id: string;
+  organization_id: string;
+  complaint_id: string;
+  author_id: string | null;
+  /** У отменённого — пустой. */
+  body: string;
+  /** Ключи в бакете documents под `<org>/complaints/`; у отменённого — []. */
+  file_paths: string[];
+  created_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
 }
 
 export interface OrganizationMember {
