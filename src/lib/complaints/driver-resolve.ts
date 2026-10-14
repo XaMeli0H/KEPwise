@@ -116,10 +116,9 @@ function judgeTour(rows: EvidenceRow[], on: string, timeZone: string): TourVerdi
         ...(holder ? [candidateOf(holder, "same_day_change")] : []),
         ...sameDay.filter((e) => e.r.event === "assigned").map((e) => candidateOf(e.r, "same_day_change")),
       ];
+      // Любое событие в сам день — только кандидаты, даже если человек один: снятие или
+      // повторное назначение в этот день не говорит, кто реально вёз тур.
       const people = uniqueByEmployee(list);
-      if (people.length === 1) {
-        return { kind: "known", source: "regular_logged", candidates: [{ ...people[0], reason: "regular_logged" }] };
-      }
       return people.length === 0 ? { kind: "none" } : { kind: "same_day", candidates: people };
     }
     // События только после даты: прежний водитель неизвестен — не определён, а не текущий.
@@ -164,10 +163,12 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
   const glsCandidates: DriverCandidate[] = glsIds.map((id) => {
     const person = input.people.get(id);
     const ev = evidenceOf(id);
+    const onTour = tourCandidates.find((c) => c.employeeId === id);
     return {
       employeeId: id,
       fullName: person?.fullName ?? ev?.full_name ?? "",
       reason: "gls_name",
+      ...(onTour?.tourNumber !== undefined ? { tourNumber: onTour.tourNumber } : {}),
       absent: ev?.absent ?? false,
       inactive: person ? !person.isActive : ev ? !ev.is_active : false,
     };
@@ -180,11 +181,17 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
       return { driverId: null, source: null, needsCheck: true, candidates, together };
     }
     const g = glsCandidates[0];
-    // Туры называют кого-то другого — водитель по имени, но с пометкой «проверить».
+    const gOnTour = tourCandidates.some((c) => c.employeeId === g.employeeId);
+    // Туры называют другого, а человека GLS среди них нет — противоречие: только кандидаты.
+    if (tourCandidates.length > 0 && !gOnTour) {
+      return { driverId: null, source: null, needsCheck: true, candidates, together };
+    }
+    // Имя GLS выбирает одного из нескольких на тур-дне — подставляем, но «проверить».
+    const pickedAmongSeveral = gOnTour && tourCandidates.length > 1;
     return {
       driverId: g.employeeId,
       source: "gls_name",
-      needsCheck: input.byReceivedDate || others.length > 0 || g.absent,
+      needsCheck: input.byReceivedDate || pickedAmongSeveral || g.absent,
       candidates,
       together,
     };

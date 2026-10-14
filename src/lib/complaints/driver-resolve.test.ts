@@ -240,19 +240,94 @@ describe("resolveComplaintDriver", () => {
     expect(r.needsCheck).toBe(true);
   });
 
-  it("gls name contradicting the tour evidence needs a check", () => {
+  it("gls name contradicting the tour evidence → candidates only", () => {
     const r = run({
       glsName: "Peter Braun",
       ...index({ e1: "Peter Braun" }),
       evidence: [row({ employee_id: "sub", source: "plan" })],
     });
-    expect(r.driverId).toBe("e1");
-    expect(r.source).toBe("gls_name");
+    expect(r.driverId).toBeNull();
+    expect(r.source).toBeNull();
     expect(r.needsCheck).toBe(true);
     expect(r.candidates.map((c) => [c.employeeId, c.reason])).toEqual([
       ["e1", "gls_name"],
       ["sub", "plan"],
     ]);
+  });
+
+  it("gls name agreeing with the tour → gls_name, carries tourNumber", () => {
+    const r = run({
+      glsName: "Peter Braun",
+      ...index({ sub: "Peter Braun" }),
+      evidence: [row({ employee_id: "sub", source: "plan", tour_number: "303" })],
+    });
+    expect(r.driverId).toBe("sub");
+    expect(r.source).toBe("gls_name");
+    expect(r.needsCheck).toBe(false);
+    expect(r.candidates).toEqual([
+      { employeeId: "sub", fullName: "Peter Braun", reason: "gls_name", tourNumber: "303", absent: false, inactive: false },
+    ]);
+  });
+
+  it("gls name picks one of two on the tour-day (plan + flex_help)", () => {
+    const evidence = [
+      row({ employee_id: "sub", source: "plan" }),
+      row({ employee_id: "flex", source: "flex_help" }),
+    ];
+    const r = run({ glsName: "Peter Braun", ...index({ sub: "Peter Braun" }), evidence });
+    expect(r.driverId).toBe("sub");
+    expect(r.source).toBe("gls_name");
+    expect(r.needsCheck).toBe(true);
+    expect(r.together).toBe(true);
+    expect(r.candidates.map((c) => [c.employeeId, c.reason, c.tourNumber])).toEqual([
+      ["sub", "gls_name", "101"],
+      ["flex", "flex_help", "101"],
+    ]);
+
+    const other = run({ glsName: "Anna Kurz", ...index({ e9: "Anna Kurz" }), evidence });
+    expect(other.driverId).toBeNull();
+    expect(other.source).toBeNull();
+    expect(other.needsCheck).toBe(true);
+    expect(other.candidates.map((c) => c.employeeId)).toEqual(["e9", "sub", "flex"]);
+  });
+
+  it("gls name picks one of the same-day change candidates", () => {
+    const r = run({
+      glsName: "Peter Braun",
+      ...index({ b: "Peter Braun" }),
+      evidence: [
+        row({ employee_id: "a", source: "regular_logged", event: "assigned", logged_at: "2026-09-01T08:00:00Z" }),
+        row({ employee_id: "b", source: "regular_logged", event: "assigned", logged_at: "2026-10-06T14:00:00Z" }),
+      ],
+    });
+    expect(r.driverId).toBe("b");
+    expect(r.source).toBe("gls_name");
+    expect(r.needsCheck).toBe(true);
+  });
+
+  it("unassigned-only on the delivery day", () => {
+    const r = run({
+      evidence: [
+        row({ employee_id: "a", source: "regular_logged", event: "assigned", logged_at: "2026-09-01T08:00:00Z" }),
+        row({ employee_id: "a", source: "regular_logged", event: "unassigned", logged_at: "2026-10-06T15:00:00Z" }),
+      ],
+    });
+    expect(r.driverId).toBeNull();
+    expect(r.source).toBeNull();
+    expect(r.needsCheck).toBe(true);
+    expect(r.candidates.map((c) => [c.employeeId, c.reason])).toEqual([["a", "same_day_change"]]);
+  });
+
+  it("single person re-assigned on the day", () => {
+    const r = run({
+      evidence: [
+        row({ employee_id: "a", source: "regular_logged", event: "assigned", logged_at: "2026-09-01T08:00:00Z" }),
+        row({ employee_id: "a", source: "regular_logged", event: "assigned", logged_at: "2026-10-06T09:00:00Z" }),
+      ],
+    });
+    expect(r.driverId).toBeNull();
+    expect(r.needsCheck).toBe(true);
+    expect(r.candidates.map((c) => [c.employeeId, c.reason])).toEqual([["a", "same_day_change"]]);
   });
 
   it("nothing at all", () => {
