@@ -1,18 +1,29 @@
 import Link from "next/link";
-import { orgHolidays, getComplaintTours } from "@/lib/complaints/people-server";
+import { orgHolidays, getComplaintTours, getComplaintPeopleNames } from "@/lib/complaints/people-server";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate, formatNumber } from "@/lib/i18n/datetime";
-import { getComplaint } from "@/lib/complaints/query";
-import { typeLabel } from "@/lib/complaints/labels";
+import { readAll } from "@/lib/supabase/paged";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canAdmin } from "@/lib/auth/session";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { getComplaint, getComplaintExtraParcels } from "@/lib/complaints/query";
+import { kindLabel, statusLabel, driverSourceLabel } from "@/lib/complaints/labels";
+import { driverNeedsCheck } from "@/lib/complaints/list";
+import { readEntityEvents } from "@/lib/audit/entity-events";
 import { getSignedUrls } from "@/lib/storage/client";
-import { StatusForm } from "@/components/complaints/status-form";
+import { CloseActions } from "@/components/complaints/close-actions";
+import { CommentFeed, type FeedComment } from "@/components/complaints/comment-feed";
+import { ComplaintHistory, historyDriverIds } from "@/components/complaints/complaint-history";
+import { DeadlineBadge } from "@/components/complaints/deadline-badge";
 import { AuthorLine } from "@/components/ui/author-line";
 import { authorNames } from "@/lib/auth/authors";
+import type { ComplaintComment } from "@/types/database";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type CommentRow = Pick<ComplaintComment, "id" | "author_id" | "body" | "file_paths" | "created_at" | "removed_at" | "removed_by">;
 
 export default async function ComplaintDetailPage({
   params,
@@ -20,48 +31,115 @@ export default async function ComplaintDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // Не-uuid в адресе — «не найдено», а не падение запросов первой волны.
+  if (!UUID.test(id)) notFound();
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const { holidays } = await orgHolidays(session);
-  const data = await getComplaint(session.organization.id, id, { holidays, timeZone: session.organization.timezone });
+  const orgId = session.organization.id;
+  const tz = session.organization.timezone;
+  const canEdit = canEditModule(session, "claims");
+  const { holidays, stateMissing } = await orgHolidays(session);
+  const supabase = await createClient();
+
+  // Первая волна: жалоба, доп. посылки, лента и журнал зависят только от id.
+  const [data, extraParcels, commentsRes, eventsRes] = await Promise.all([
+    getComplaint(orgId, id, { holidays, timeZone: tz }),
+    getComplaintExtraParcels(orgId, id),
+    readAll<CommentRow>((from, to) =>
+      supabase
+        .from("complaint_comments")
+        .select("id, author_id, body, file_paths, created_at, removed_at, removed_by")
+        .eq("organization_id", orgId)
+        .eq("complaint_id", id)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
+    // Без strict: отказ функции базы прячет блок «История», а не роняет карточку.
+    readEntityEvents(supabase, orgId, { entityType: "complaint", entityId: id }, 50),
+  ]);
   if (!data) notFound();
+  if (commentsRes.error) throw new Error(`complaint_comments read failed: ${commentsRes.error.message}`);
 
   const { complaint, driverName, deadline } = data;
-  const overdue = deadline.tone === "overdue";
-  const canEdit = canEditModule(session, "claims");
+  const comments = commentsRes.data;
+  const events = eventsRes.error ? null : eventsRes.data;
+  const commentPaths = comments.flatMap((c) => c.file_paths ?? []);
 
-  // Номер тура (Vision предзаполняет из Tour-Nr на бумаге) и ссылки на фото
-  // бумаг независимы — одной волной. Битые ключи фото не роняют страницу.
-  const [tourNumber, photoUrls, authors] = await Promise.all([
+  // Вторая волна: имена, ссылки на файлы, номер тура — всё по данным первой.
+  const [tourNumber, fileUrls, authors, eventDrivers] = await Promise.all([
     // Снимок Tour-Nr с бумаги — истина; по ссылке на тур ищем, только если снимка нет.
     complaint.gls_tour_no
       ? Promise.resolve(complaint.gls_tour_no)
       : complaint.tour_id
-        ? getComplaintTours(session.organization.id).then(
-            (tours) => tours.find((x) => x.id === complaint.tour_id)?.tour_number ?? null,
-          )
+        ? getComplaintTours(orgId).then((tours) => tours.find((x) => x.id === complaint.tour_id)?.tour_number ?? null)
         : Promise.resolve(null),
-    complaint.source_photo_paths.length
-      ? getSignedUrls("documents", complaint.source_photo_paths, 3600)
+    complaint.source_photo_paths.length || commentPaths.length
+      ? getSignedUrls("documents", [...complaint.source_photo_paths, ...commentPaths], 3600)
       : Promise.resolve(new Map<string, string>()),
-    // Ответственный — тот, кто завёл жалобу (решение владельца 05.10).
-    createClient().then((supabase) => authorNames(supabase, [complaint.recorded_by])),
+    // Ответственный — тот, кто завёл жалобу (решение владельца 05.10); авторы ленты.
+    authorNames(supabase, [
+      complaint.recorded_by,
+      ...comments.flatMap((c) => [c.author_id, c.removed_by]),
+    ]),
+    events?.length
+      ? getComplaintPeopleNames(orgId, historyDriverIds(events)).catch(() => new Map<string, string>())
+      : Promise.resolve(new Map<string, string>()),
   ]);
+
   const photos = complaint.source_photo_paths
-    .map((p) => ({ path: p, url: photoUrls.get(p) }))
+    .map((p) => ({ path: p, url: fileUrls.get(p) }))
     .filter((p): p is { path: string; url: string } => Boolean(p.url));
+
+  const admin = canAdmin(session);
+  const feed: FeedComment[] = comments.map((c) => ({
+    id: c.id,
+    authorName: c.author_id ? (authors.get(c.author_id) ?? "") : "",
+    at: formatDateTime(c.created_at, tz, locale),
+    body: c.body,
+    files: (c.file_paths ?? []).map((p) => ({ path: p, url: fileUrls.get(p) ?? null, pdf: p.endsWith(".pdf") })),
+    mayCancel: !c.removed_at && (c.author_id === session.userId || admin),
+    removed: c.removed_at
+      ? { by: c.removed_by ? (authors.get(c.removed_by) ?? "") : "", at: formatDateTime(c.removed_at, tz, locale) }
+      : null,
+  }));
+
+  const title = complaint.gls_task_no || complaint.parcel_number || kindLabel(complaint.kind, locale);
+  const isOpen = complaint.status === "open";
+  const flags = complaint.gls_flags ?? {};
+  const flagTexts = [
+    flags.warning ? t(locale, "cformFlagWarning") : "",
+    flags.interview ? t(locale, "cformFlagInterview") : "",
+    flags.geo_match ? t(locale, "cformFlagGeo") : "",
+  ].filter(Boolean);
+  const hasDoc = Boolean(
+    complaint.gls_task_status ||
+      complaint.carrier_category ||
+      complaint.carrier_reason ||
+      complaint.delivery_address ||
+      complaint.delivered_at ||
+      complaint.delivered_info ||
+      complaint.info_raw ||
+      complaint.handwritten_note ||
+      flagTexts.length,
+  );
+  const needsCheck = driverNeedsCheck(complaint);
+  const row = (k: string, v: string | null | undefined) =>
+    v ? (
+      <p>
+        <span className="text-muted-foreground">{t(locale, k)}:</span> {v}
+      </p>
+    ) : null;
 
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h1 className="page-title">
-            {complaint.parcel_number || typeLabel(complaint.type, locale)}
-          </h1>
+        <div className="min-w-0">
+          <h1 className="page-title break-words">{title}</h1>
           <p className="text-xs text-muted-foreground">
-            {formatDate(complaint.occurred_on, null, locale)} · {driverName || t(locale, "noDriver")} · {typeLabel(complaint.type, locale)}
+            {kindLabel(complaint.kind, locale)} · {t(locale, "cformReceivedOn")} {formatDate(complaint.occurred_on, null, locale)}
           </p>
           <AuthorLine
             label={t(locale, "authorResponsible")}
@@ -80,25 +158,125 @@ export default async function ComplaintDetailPage({
         )}
       </div>
 
-      {overdue && (
-        <p className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-danger">
-          <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "complaintOverdue")}
-        </p>
-      )}
-
-      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm text-sm">
-        <p className="text-foreground">{complaint.description}</p>
-        {tourNumber && (
+      {/* Таймер (открытая) или итог (ждёт GLS / закрыта). */}
+      <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{statusLabel(complaint.status, locale)}</span>
+          <DeadlineBadge deadline={deadline} locale={locale} />
+        </div>
+        {isOpen && complaint.due_at && complaint.kind !== "information" && (
           <p className="text-muted-foreground">
-            {t(locale, "tour")}: {tourNumber}
+            {t(locale, "cformDue")}: {formatDate(complaint.due_at, tz, locale)}
+            {complaint.due_from_document ? ` · ${t(locale, "cformDueFromDoc")}` : ""}
           </p>
         )}
+        {isOpen && complaint.kind === "information" && <p className="text-muted-foreground">{t(locale, "cformDueNone")}</p>}
+        {isOpen && complaint.due_legacy && <p className="text-muted-foreground">{t(locale, "cformDueLegacy")}</p>}
+        {isOpen && stateMissing && complaint.due_at && !complaint.due_from_document && (
+          <p className="text-xs text-warning">
+            {t(locale, "wtTemplateNoteNoState")}{" "}
+            {canEditModule(session, "depots") && session.company ? (
+              <Link prefetch={false} href="/settings/depots" className="font-medium underline">
+                {t(locale, "holidaysNoStateSet")}
+              </Link>
+            ) : null}
+          </p>
+        )}
+        {complaint.closed_at && (
+          <p className="text-muted-foreground">
+            {tFormat(locale, "ccardClosedOn", { date: formatDate(complaint.closed_at, tz, locale) })}
+          </p>
+        )}
+      </section>
+
+      {/* Водитель: источник и пометка «проверить» (текущее закрепление, дата поступления). */}
+      <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+        <p className="text-sm font-semibold">{t(locale, "complaintDriver")}</p>
+        <p>
+          {driverName || <span className="text-warning">{t(locale, "cdrvUnknown")}</span>}
+          {needsCheck && (
+            <span className="ml-2 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+              {t(locale, "cformDriverCheck")}
+            </span>
+          )}
+        </p>
+        {complaint.driver_id && complaint.driver_source && (
+          <p className="text-xs text-muted-foreground">{driverSourceLabel(complaint.driver_source, locale)}</p>
+        )}
+        {complaint.driver_id && complaint.driver_by_received_date && complaint.driver_source !== "manual" && (
+          <p className="text-xs text-warning">{t(locale, "cformDriverByReceived")}</p>
+        )}
+        {tourNumber && row("cformTourNo", tourNumber)}
+        {row("cformVehicleNo", complaint.gls_vehicle_no)}
+        {row("cformGlsDriver", complaint.gls_driver_name)}
+      </section>
+
+      <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+        <p className="text-sm font-semibold">{t(locale, "ccardParcels")}</p>
+        <ul className="space-y-0.5 font-mono text-sm">
+          {[complaint.parcel_number, ...extraParcels].filter(Boolean).map((p) => (
+            <li key={p} className="break-all">{p}</li>
+          ))}
+        </ul>
+        {complaint.description && <p className="whitespace-pre-wrap pt-2">{complaint.description}</p>}
         {complaint.value > 0 && (
           <p className="text-muted-foreground">
             {t(locale, "complaintValue")}: {formatNumber(complaint.value, locale, 2)} €
           </p>
         )}
       </section>
+
+      {hasDoc && (
+        <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <p className="text-sm font-semibold">{t(locale, "cformGlsDoc")}</p>
+          {row("cformGlsStatus", complaint.gls_task_status)}
+          {row("cformCategory", complaint.carrier_category)}
+          {row("cformReason", complaint.carrier_reason)}
+          {row("cformDeliveryAddress", complaint.delivery_address)}
+          {row("cformDeliveredAt", complaint.delivered_at ? formatDateTime(complaint.delivered_at, tz, locale) : "")}
+          {row("cformDeliveredInfo", complaint.delivered_info)}
+          {flagTexts.length > 0 && <p>{flagTexts.join(" · ")}</p>}
+          {complaint.info_raw && <p className="whitespace-pre-wrap text-muted-foreground">{complaint.info_raw}</p>}
+          {complaint.handwritten_note && (
+            <p>
+              <span className="text-muted-foreground">{t(locale, "cformHandwritten")}:</span> {complaint.handwritten_note}{" "}
+              <span className="text-xs text-warning">({t(locale, "cformHandwrittenHint")})</span>
+            </p>
+          )}
+        </section>
+      )}
+
+      {complaint.task_events.length > 0 && (
+        <details className="rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <summary className="cursor-pointer font-semibold">
+            {t(locale, "ccardTaskEvents")} ({complaint.task_events.length})
+          </summary>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {complaint.task_events.map((e, i) => (
+              <li key={i} className="break-words">
+                <span className="text-muted-foreground">{[e.at, e.location].filter(Boolean).join(" · ")}</span>{" "}
+                {[e.event_no, e.code, e.type, e.cause, e.info].filter(Boolean).join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {complaint.parcel_events.length > 0 && (
+        <details className="rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <summary className="cursor-pointer font-semibold">
+            {t(locale, "ccardParcelEvents")} ({complaint.parcel_events.length})
+          </summary>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {complaint.parcel_events.map((e, i) => (
+              <li key={i} className="break-words">
+                <span className="text-muted-foreground">{[e.at, e.location].filter(Boolean).join(" · ")}</span>{" "}
+                {[e.event_no, e.event, e.cause, e.info].filter(Boolean).join(" · ")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {photos.length > 0 && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
@@ -120,9 +298,11 @@ export default async function ComplaintDetailPage({
         </section>
       )}
 
-      {canEdit && (
-        <StatusForm id={complaint.id} gls={complaint.gls_status} internal={complaint.internal_status} />
-      )}
+      {canEdit && <CloseActions id={complaint.id} orgId={orgId} status={complaint.status} />}
+
+      <CommentFeed complaintId={complaint.id} orgId={orgId} canEdit={canEdit} comments={feed} />
+
+      {events && <ComplaintHistory events={events} locale={locale} timeZone={tz} driverNames={eventDrivers} />}
     </div>
   );
 }

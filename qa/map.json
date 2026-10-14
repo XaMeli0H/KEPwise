@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T20:29:46.517Z",
+  "generatedAt": "2026-10-14T08:58:11.791Z",
   "routes": [
     {
       "route": "/cards",
@@ -86,7 +86,8 @@
       "file": "src/app/(app)/complaints/[id]/page.tsx",
       "params": [],
       "modules": [
-        "claims"
+        "claims",
+        "depots"
       ],
       "redirects": true
     },
@@ -95,7 +96,8 @@
       "file": "src/app/(app)/complaints/[id]/edit/page.tsx",
       "params": [],
       "modules": [
-        "claims"
+        "claims",
+        "depots"
       ],
       "redirects": true
     },
@@ -113,7 +115,8 @@
       "file": "src/app/(app)/complaints/new/page.tsx",
       "params": [],
       "modules": [
-        "claims"
+        "claims",
+        "depots"
       ],
       "redirects": true
     },
@@ -1355,8 +1358,19 @@
         "complaints"
       ],
       "ops": [
-        "insert"
+        "insert",
+        "delete"
       ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "addComplaintComment",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints"
+      ],
+      "ops": [],
       "guard": "requireClaimsAccess",
       "helper": false
     },
@@ -1895,6 +1909,18 @@
       "helper": false
     },
     {
+      "name": "cancelComplaintComment",
+      "file": "complaints.ts",
+      "tables": [
+        "complaint_comments"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "cancelMaBatch",
       "file": "marktzugang.ts",
       "tables": [
@@ -2017,6 +2043,14 @@
         "update"
       ],
       "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "closeComplaint",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -2374,7 +2408,8 @@
       "name": "deleteComplaint",
       "file": "complaints.ts",
       "tables": [
-        "complaints"
+        "complaints",
+        "complaint_comments"
       ],
       "ops": [
         "delete"
@@ -2985,6 +3020,17 @@
       "helper": false
     },
     {
+      "name": "findComplaintDuplicates",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints",
+        "complaint_parcels"
+      ],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "fleetDaily",
       "file": "kepgeo-reports.ts",
       "tables": [
@@ -3339,6 +3385,14 @@
       "helper": false
     },
     {
+      "name": "markAnswered",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transition",
+      "helper": false
+    },
+    {
       "name": "markFeedbackHandled",
       "file": "platform.ts",
       "tables": [
@@ -3609,11 +3663,35 @@
       "helper": false
     },
     {
+      "name": "previewDriver",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "previewDueAt",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "previewInvoice",
       "file": "fuel-invoices.ts",
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "previewPeople",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -3941,6 +4019,14 @@
         "update"
       ],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "reopenComplaint",
+      "file": "complaints.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transition",
       "helper": false
     },
     {
@@ -5710,10 +5796,14 @@
       "name": "updateComplaint",
       "file": "complaints.ts",
       "tables": [
-        "complaints"
+        "complaints",
+        "complaint_parcels",
+        "complaint_comments"
       ],
       "ops": [
-        "update"
+        "insert",
+        "update",
+        "delete"
       ],
       "guard": "requireClaimsAccess",
       "helper": false
@@ -6219,6 +6309,16 @@
     {
       "name": "company_transfers",
       "migration": "20261007121000_237_company_transfers_vehicle.sql",
+      "rls": true
+    },
+    {
+      "name": "complaint_comments",
+      "migration": "20261014120000_257_complaints_gls_core.sql",
+      "rls": true
+    },
+    {
+      "name": "complaint_parcels",
+      "migration": "20261014120000_257_complaints_gls_core.sql",
       "rls": true
     },
     {
@@ -7403,7 +7503,27 @@
       "tested": true
     },
     {
+      "file": "src/lib/complaints/deadline.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/driver-resolve.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/form.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/complaints/labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/list.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/people-server.ts",
       "tested": false
     },
     {
@@ -7419,7 +7539,19 @@
       "tested": false
     },
     {
+      "file": "src/lib/complaints/reason-map.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/complaints/stats.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/task-keys.ts",
       "tested": true
     },
     {
@@ -9343,6 +9475,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/scheduling/working-days.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/scheduling/year-plan.ts",
       "tested": true
     },
@@ -9883,7 +10019,7 @@
       "src/lib/chat/feed.ts",
       "src/lib/chat/live-client.ts",
       "src/lib/chat/retention-server.ts",
-      "src/lib/complaints/labels.ts",
+      "src/lib/complaints/people-server.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
       "src/lib/dashboard/attention-server.ts",

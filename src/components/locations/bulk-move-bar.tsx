@@ -65,6 +65,7 @@ export function BulkMoveBar({
   const [done, setDone] = useState<number | null>(null);
   const [failed, setFailed] = useState<Row[]>([]);
   const [moved, setMoved] = useState<number | null>(null);
+  const [complaintsKept, setComplaintsKept] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const others = locations.filter((l) => l.id !== currentId);
@@ -89,16 +90,20 @@ export function BulkMoveBar({
   const run = () => {
     setError(null);
     setDone(0);
+    setComplaintsKept(0);
     start(async () => {
       const bad: Row[] = [];
       let ok = 0;
+      let kept = 0;
       for (let i = 0; i < ids.length; i += CHUNK) {
         const part = ids.slice(i, i + CHUNK);
         try {
           const res = await moveManyToLocation(kind, part, target);
           for (const r of res) {
-            if (r.ok) ok += 1;
-            else bad.push({ id: r.id, error: r.error });
+            if (r.ok) {
+              ok += 1;
+              kept += Number(r.result?.complaints_kept ?? 0);
+            } else bad.push({ id: r.id, error: r.error });
           }
         } catch (e) {
           // Пачка целиком не дошла (связь, права): остальные не пробуем —
@@ -109,6 +114,7 @@ export function BulkMoveBar({
         setDone(Math.min(i + CHUNK, ids.length));
       }
       setMoved(ok);
+      setComplaintsKept(kept);
       setFailed(bad);
       router.refresh();
     });
@@ -220,6 +226,9 @@ export function BulkMoveBar({
               {finished && (
                 <div className="mb-3 space-y-2 text-sm">
                   <p>{fill(t("bulkResultOk"), { n: moved ?? 0 })}</p>
+                  {complaintsKept > 0 && (
+                    <p className="text-warning">{fill(t("locMoveComplaintsKept"), { n: complaintsKept })}</p>
+                  )}
                   {failed.length > 0 && (
                     <>
                       <p className="text-danger">{fill(t("bulkResultFail"), { n: failed.length })}</p>

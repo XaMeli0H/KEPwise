@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
-import { AppIcon } from "@/components/ui/app-icon";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { dateIn, formatDate, todayIn } from "@/lib/i18n/datetime";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { getComplaints, getComplaintDriverOptions } from "@/lib/complaints/query";
 import { orgHolidays } from "@/lib/complaints/people-server";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
-import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
+import { kindLabel, statusLabel } from "@/lib/complaints/labels";
+import { COMPLAINT_VIEWS, complaintView, driverNeedsCheck, parseComplaintView, sortForView, type ComplaintView } from "@/lib/complaints/list";
+import { DeadlineBadge } from "@/components/complaints/deadline-badge";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { BarChart } from "@/components/ui/bar-chart";
 import { StatTable } from "@/components/ui/stat-table";
@@ -26,7 +27,7 @@ const PERIOD_LABEL: Record<Period, string> = {
 export default async function ComplaintsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; period?: string; driver?: string; year?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; period?: string; driver?: string; year?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -35,6 +36,7 @@ export default async function ComplaintsPage({
 
   const sp = await searchParams;
   const tab = sp.tab === "stats" ? "stats" : "log";
+  const view = parseComplaintView(sp.view);
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
   const driver = sp.driver ?? "";
   // «Сегодня» — по календарю фирмы: с полуночи до двух по Берлину UTC ещё вчера.
@@ -90,7 +92,7 @@ export default async function ComplaintsPage({
       </div>
 
       {tab === "log" ? (
-        <LogTab all={all} period={period} today={today} locale={locale} />
+        <LogTab all={all} view={view} period={period} today={today} timeZone={session.organization.timezone} locale={locale} />
       ) : (
         <StatsTab
           all={all}
@@ -112,52 +114,114 @@ function inRange(date: string, range: { from: string; to: string } | null) {
 
 function LogTab({
   all,
+  view,
   period,
   today,
+  timeZone,
   locale,
 }: {
   all: Awaited<ReturnType<typeof getComplaints>>;
+  view: ComplaintView;
+  timeZone: string;
   period: Period;
   today: string;
   locale: ReturnType<typeof resolveLocale>;
 }) {
-  const range = period === "all" ? null : periodRange(period, today);
-  const complaints = all.filter((c) => inRange(c.occurred_on, range));
+  // Активные и ждущие — рабочая очередь: показываем все, без периода (старая открытая
+  // жалоба не должна пропасть из вида из-за фильтра). Период — только у закрытых.
+  const range = view === "closed" && period !== "all" ? periodRange(period, today) : null;
+  const byView = (v: ComplaintView) => all.filter((c) => complaintView(c.status) === v);
+  const counts = { active: byView("active").length, waiting: byView("waiting").length };
+  const complaints = sortForView(
+    byView(view).filter((c) => inRange(dateIn(c.closed_at ?? c.updated_at, timeZone), range)),
+    view,
+  );
+  const viewHref = (v: ComplaintView) => (v === "active" ? "/complaints" : `/complaints?view=${v}`);
+  const VIEW_LABEL: Record<ComplaintView, string> = {
+    active: "cviewActive",
+    waiting: "cviewWaiting",
+    closed: "cviewClosed",
+  };
+  const EMPTY: Record<ComplaintView, string> = {
+    active: "cemptyActive",
+    waiting: "cemptyWaiting",
+    closed: "cemptyClosed",
+  };
 
   return (
     <>
-      <PeriodPills basePath="/complaints" period={period} locale={locale} />
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+        {COMPLAINT_VIEWS.map((v) => {
+          const n = v === "closed" ? null : counts[v];
+          return (
+            <Link replace
+              key={v}
+              href={viewHref(v)}
+              scroll={false}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium ${
+                view === v
+                  ? "border-accent bg-accent text-accent-foreground"
+                  : "border-border bg-card text-muted-foreground"
+              }`}
+            >
+              {t(locale, VIEW_LABEL[v])}
+              {n ? <span className="ml-1 tabular-nums opacity-80">{n}</span> : null}
+            </Link>
+          );
+        })}
+      </div>
+
+      {view === "closed" && <PeriodPills basePath="/complaints?view=closed" period={period} locale={locale} />}
 
       {complaints.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t(locale, "complaintNone")}</p>
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, EMPTY[view])}</p>
       ) : (
         <div className="stagger space-y-2">
           {complaints.map((c) => (
-            <Link prefetch={false} key={c.id} href={`/complaints/${c.id}`} className="block rounded-2xl bg-card p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-semibold">
-                    {c.parcel_number || typeLabel(c.type, locale)}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">· {formatDate(c.occurred_on, null, locale)}</span>
-                  </p>
-                  <p className="truncate text-sm text-muted-foreground">
-                    {c.driverName || t(locale, "noDriver")} · {typeLabel(c.type, locale)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {glsLabel(c.gls_status, locale)} · {internalLabel(c.internal_status, locale)}
-                    {c.deadline.tone === "overdue" ? (
-                      <span className="text-danger"> · <AppIcon name="warn" className="inline size-3 -translate-y-px" /> {t(locale, "complaintOverdue")}</span>
-                    ) : null}
-                    {c.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {c.authorName}</> : ""}
-                  </p>
-                </div>
-                {c.value > 0 && <p className="shrink-0 pl-2 text-right font-semibold">{c.value.toFixed(0)} €</p>}
-              </div>
-            </Link>
+            <ComplaintRow key={c.id} c={c} timeZone={timeZone} locale={locale} />
           ))}
         </div>
       )}
     </>
+  );
+}
+
+function ComplaintRow({
+  c,
+  timeZone,
+  locale,
+}: {
+  c: Awaited<ReturnType<typeof getComplaints>>[number];
+  timeZone: string;
+  locale: ReturnType<typeof resolveLocale>;
+}) {
+  const title = c.gls_task_no || c.parcel_number || kindLabel(c.kind, locale);
+  const driver = c.driverName || t(locale, "cdrvUnknown");
+  const check = driverNeedsCheck(c);
+  return (
+    <Link prefetch={false} href={`/complaints/${c.id}`} className="block rounded-2xl bg-card p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 truncate font-semibold">{title}</p>
+        <DeadlineBadge deadline={c.deadline} locale={locale} />
+      </div>
+      <p className="truncate text-sm text-muted-foreground">
+        {kindLabel(c.kind, locale)}
+        {c.gls_task_no && c.parcel_number ? ` · ${c.parcel_number}` : ""}
+      </p>
+      <p className="truncate text-xs text-muted-foreground">
+        {c.tourNumber ? `${t(locale, "tour")} ${c.tourNumber} · ` : ""}
+        <span className={c.driverName ? "" : "text-warning"}>{driver}</span>
+        {check && <span className="text-warning"> · {t(locale, "cformDriverCheck")}</span>}
+        {" · "}
+        {formatDate(c.occurred_on, null, locale)}
+      </p>
+      {c.status !== "open" && (
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {statusLabel(c.status, locale)}
+          {c.closed_at ? ` · ${formatDate(c.closed_at, timeZone, locale)}` : ""}
+        </p>
+      )}
+    </Link>
   );
 }
 
@@ -310,7 +374,7 @@ function StatsTab({
   );
 }
 
-// Пилюли периода для вкладки «Жалобы» (лог).
+// Пилюли периода для вкладки «Закрытые».
 function PeriodPills({
   basePath,
   period,
@@ -323,7 +387,8 @@ function PeriodPills({
   return (
     <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
       {PERIODS.map((p) => {
-        const href = p === DEFAULT_PERIOD ? basePath : `${basePath}?period=${p}`;
+        const sep = basePath.includes("?") ? "&" : "?";
+        const href = p === DEFAULT_PERIOD ? basePath : `${basePath}${sep}period=${p}`;
         const active = period === p;
         return (
           <Link replace

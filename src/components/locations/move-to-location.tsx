@@ -135,12 +135,20 @@ export function MoveToLocation({
                   // Переезд состоялся; карты сняты, а записи о возврате нет — говорим об
                   // этом и оставляем панель открытой (сам переезд уже не отменить).
                   setMoved(true);
-                  if (res?.cards_journal_unread || res?.cards_journal_missing) {
+                  // Жалобы, чья Task GLS уже есть в новой локации, остались в старой
+                  // (иначе unique уронил бы весь перевод) — человек должен это знать.
+                  const kept = Number(res?.complaints_kept ?? 0);
+                  const warnings = [
+                    res?.cards_journal_unread || res?.cards_journal_missing ? t("locMoveCardsJournalWarn") : "",
+                    kept > 0 ? tf("locMoveComplaintsKept", { n: kept }) : "",
+                  ].filter(Boolean);
+                  if (warnings.length) {
                     // Панель держим открытой: человек обязан прочитать про дыру
-                    // в журнале карты. Страницу под ней НЕ обновляем — карточки
-                    // переехавшего в этой локации уже нет, и refresh увёл бы с
-                    // предупреждения на «не найдено». Закроет — уйдёт в список.
-                    setWarning(t("locMoveCardsJournalWarn"));
+                    // в журнале карты и про оставшиеся жалобы. Страницу под ней НЕ
+                    // обновляем — карточки переехавшего в этой локации уже нет, и
+                    // refresh увёл бы с предупреждения на «не найдено». Закроет —
+                    // уйдёт в список.
+                    setWarning(warnings.join(" "));
                     return;
                   }
                   router.replace(listPath);
