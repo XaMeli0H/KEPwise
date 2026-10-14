@@ -24,6 +24,7 @@ import { compatModel, finishPayload, recordedPayload } from "../src/lib/workshop
 import { planKey } from "../src/lib/workshop/service-plan";
 import { readAll } from "../src/lib/supabase/paged";
 import { todayIn } from "../src/lib/i18n/datetime";
+import { endOfDayIn } from "../src/lib/complaints/deadline";
 import { addDaysIso } from "../src/lib/marktzugang/dates";
 import type { FederalState } from "../src/types/database";
 import { seedFuelMonths } from "./seed-fuel-months";
@@ -86,6 +87,11 @@ const USERS = [
   // который только смотрит (кнопок записи и ставок с правкой у него нет).
   { email: "wt-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Wanda Office", modules: { worktime: "edit" } },
   { email: "wt-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Walter View", modules: { worktime: "view" } },
+  // Reklamationen GLS: ТОЛЬКО claims: edit — ни hr, ни scheduling, ни fleet. Ради него:
+  // водителей и туры для формы жалобы такой человек читает функциями базы
+  // (complaint_people / complaint_tours), а не таблицами. Под админом и Eval Bot'ом
+  // это не видно: у них права на всё.
+  { email: "claims@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Carla Claims", modules: { claims: "edit" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -136,6 +142,203 @@ async function ensureUser(
   });
   if (error) throw error;
   return data.user.id;
+}
+
+/**
+ * Жалобы GLS всех состояний (257/258). Даты и сроки считаются от «сегодня» в поясе
+ * организации, поэтому сцены верны, когда бы ни запустили сид. Строки вставляются по
+ * одной с явными kind/status (PostgREST в пакете подставил бы NULL вместо умолчания).
+ * Сцены: в сроке, срок сегодня, просрочена, information без срока, due_legacy,
+ * waiting_gls, закрытые signature и lost, две посылки, два кандидата на тур-день,
+ * переименованный тур со сменой водителя после даты, отменённый комментарий.
+ */
+async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<void> {
+  const { data: org } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+  const tz = (org?.timezone as string | undefined) ?? "Europe/Berlin";
+  const today = todayIn(tz);
+  const day = (n: number) => addDaysIso(today, n);
+  const due = (n: number) => endOfDayIn(day(n), tz).toISOString();
+
+  const { data: drivers } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("organization_id", orgId)
+    .eq("job_role", "driver")
+    .is("archived_at", null)
+    .neq("employee_code", "IMP01")
+    .order("employee_code");
+  const { data: tours } = await supabase
+    .from("tours")
+    .select("id, tour_number, assigned_employee_id")
+    .eq("organization_id", orgId)
+    .eq("is_active", true)
+    .order("tour_number");
+  const { data: flexRows } = await supabase
+    .from("employees")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("is_flex", true)
+    .is("archived_at", null)
+    .order("employee_code");
+  const driverList = drivers ?? [];
+  const tourList = tours ?? [];
+  const flexList = flexRows ?? [];
+  if (driverList.length < 2) {
+    console.log("complaint scenes skipped: нужны ≥2 водителя");
+    return;
+  }
+
+  let n = 0;
+  const base = (over: Record<string, unknown>) => {
+    n += 1;
+    return {
+      organization_id: orgId,
+      parcel_number: `0071${String(2_000_000 + n * 7919).padStart(8, "0")}`,
+      driver_id: null,
+      occurred_on: today,
+      description: "",
+      value: 0,
+      comment: "",
+      recorded_by: recordedBy,
+      gls_tour_no: "",
+      gls_task_no: null,
+      due_at: null,
+      due_legacy: false,
+      resolution: null,
+      driver_source: null,
+      ...over,
+    };
+  };
+  const add = async (label: string, row: Record<string, unknown>): Promise<string | null> => {
+    const { data, error } = await supabase.from("complaints").insert(row).select("id").single();
+    if (error || !data) {
+      console.log(`complaint scene «${label}» skipped:`, error?.message);
+      return null;
+    }
+    return data.id as string;
+  };
+
+  const okId = await add("in deadline", base({
+    kind: "not_received", status: "open", occurred_on: day(-1), due_at: due(2), gls_task_no: "T-SEED-1001",
+    description: "Sendung laut Scan zugestellt, Kunde hat nichts erhalten", driver_id: driverList[0].id, driver_source: "manual",
+    delivery_address: "Musterstraße 12, 10115 Berlin",
+  }));
+  await add("due today", base({
+    kind: "wrong_delivery", status: "open", occurred_on: day(-3), due_at: due(0), gls_task_no: "T-SEED-1002",
+    description: "Zustellung beim falschen Nachbarn", driver_id: driverList[1].id, driver_source: "manual",
+  }));
+  await add("overdue", base({
+    kind: "damage", status: "open", occurred_on: day(-6), due_at: due(-2), gls_task_no: "T-SEED-1003",
+    description: "Karton eingedrückt, Kunde sendet Fotos", driver_id: driverList[0].id, driver_source: "manual", value: 38,
+  }));
+  await add("information", base({
+    kind: "information", status: "open", occurred_on: day(-2), gls_task_no: "T-SEED-1004",
+    description: "Information von GLS ohne Frist", info_raw: "Hinweis des Depots: Kunde wünscht Abstellgenehmigung",
+  }));
+  await add("due_legacy", base({
+    kind: "other", status: "open", occurred_on: day(-40), due_legacy: true,
+    description: "Alte Reklamation aus der Zeit vor der Fristberechnung",
+  }));
+  await add("waiting_gls", base({
+    kind: "not_delivered", status: "waiting_gls", occurred_on: day(-8), gls_task_no: "T-SEED-1005",
+    description: "Antwort an GLS gesendet, wir warten auf Rückmeldung", driver_id: driverList[1].id, driver_source: "manual",
+  }));
+  await add("closed signature", base({
+    kind: "not_received", status: "resolved", resolution: "signature", occurred_on: day(-20), closed_at: new Date().toISOString(),
+    gls_task_no: "T-SEED-1006", description: "Unterschrift des Empfängers vorgelegt, GLS hat geschlossen", driver_id: driverList[0].id, driver_source: "manual",
+  }));
+  await add("closed lost", base({
+    kind: "not_received", status: "lost", resolution: "lost", occurred_on: day(-25), closed_at: new Date().toISOString(),
+    gls_task_no: "T-SEED-1007", description: "Sendung nicht auffindbar — als Verlust abgeschlossen", value: 120,
+  }));
+
+  const twoId = await add("two parcels", base({
+    kind: "parcelshop", status: "open", occurred_on: day(-1), due_at: due(2), gls_task_no: "T-SEED-1008",
+    description: "Zwei Pakete im Paketshop nicht angekommen",
+  }));
+  if (twoId) {
+    const { error } = await supabase.from("complaint_parcels").insert([
+      { organization_id: orgId, complaint_id: twoId, parcel_number: "007120999111" },
+      { organization_id: orgId, complaint_id: twoId, parcel_number: "007120999222" },
+    ]);
+    if (error) console.log("complaint parcels skipped:", error.message);
+  }
+
+  // Два кандидата на тур-день: замена по плану + помощь FLEX на том же туре и в тот же день.
+  const flexTour = tourList[tourList.length - 1];
+  if (flexTour && flexList.length >= 2) {
+    let back = 30;
+    let placed = false;
+    for (; back < 45 && !placed; back++) {
+      const d = day(-back);
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const { count: c1 } = await supabase.from("courier_day_entries").select("*", { count: "exact", head: true })
+        .eq("organization_id", orgId).eq("employee_id", flexList[0].id).eq("plan_date", d).is("removed_at", null);
+      const { count: c2 } = await supabase.from("tour_plan_entries").select("*", { count: "exact", head: true })
+        .eq("organization_id", orgId).eq("employee_id", flexList[1].id).eq("plan_date", d).is("removed_at", null);
+      if (c1 || c2) continue;
+      const { error: pe } = await supabase.from("tour_plan_entries").insert({
+        organization_id: orgId, plan_date: d, tour_id: flexTour.id, employee_id: flexList[1].id, kind: "replacement",
+      });
+      const { error: ce } = await supabase.from("courier_day_entries").insert({
+        organization_id: orgId, plan_date: d, employee_id: flexList[0].id, kind: "tour_help",
+        tour_id: flexTour.id, label: flexTour.tour_number,
+      });
+      if (pe || ce) {
+        console.log("complaint candidates skipped:", pe?.message ?? ce?.message);
+        break;
+      }
+      placed = true;
+      await add("two candidates", base({
+        kind: "not_received", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
+        due_at: due(1), gls_task_no: "T-SEED-1009", tour_id: flexTour.id, gls_tour_no: flexTour.tour_number,
+        description: "Sendung vom Kunden als nicht erhalten gemeldet — mehrere Fahrer am Tag im Einsatz",
+      }));
+    }
+  }
+
+  // Тур переименован и водитель сменён ПОСЛЕ даты жалобы: в жалобе остаётся снимок номера.
+  const renamed = tourList.find((t) => t.assigned_employee_id && t.id !== flexTour?.id);
+  if (renamed && renamed.assigned_employee_id) {
+    const d = day(-25);
+    const oldNo = `9${renamed.tour_number}`;
+    const prev = driverList.find((x) => x.id !== renamed.assigned_employee_id) ?? driverList[0];
+    const at = (date: string) => `${date}T10:00:00Z`;
+    const { error } = await supabase.from("audit_log").insert([
+      { organization_id: orgId, entity_type: "tour", entity_id: renamed.id, action: "assigned", actor_id: recordedBy,
+        payload: { employee_id: prev.id }, created_at: at(day(-70)) },
+      { organization_id: orgId, entity_type: "tour", entity_id: renamed.id, action: "updated", actor_id: recordedBy,
+        payload: { from: { tour_number: oldNo, zone: null }, to: { tour_number: renamed.tour_number, zone: null } }, created_at: at(day(-15)) },
+      { organization_id: orgId, entity_type: "tour", entity_id: renamed.id, action: "assigned", actor_id: recordedBy,
+        payload: { employee_id: renamed.assigned_employee_id }, created_at: at(day(-15)) },
+    ]);
+    if (error) console.log("complaint renamed-tour audit skipped:", error.message);
+    await add("renamed tour", base({
+      kind: "wrong_delivery", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
+      due_at: due(1), gls_task_no: "T-SEED-1010", tour_id: renamed.id, gls_tour_no: oldNo,
+      description: "Tour in der Jahresübersicht noch unter alter Nummer — Fahrer inzwischen gewechselt",
+    }));
+  }
+
+  // Лента: живой комментарий и отменённый (отмена — только служебным ключом).
+  if (okId) {
+    const { data: cm, error } = await supabase.from("complaint_comments").insert([
+      { organization_id: orgId, complaint_id: okId, author_id: recordedBy, body: "Kunde telefonisch erreicht, Foto des Ablageorts angefordert." },
+      { organization_id: orgId, complaint_id: okId, author_id: recordedBy, body: "Falscher Eintrag, bitte ignorieren." },
+    ]).select("id, body");
+    if (error) console.log("complaint comments skipped:", error.message);
+    else {
+      const wrong = cm?.find((c) => c.body.startsWith("Falscher"));
+      if (wrong) {
+        const { error: ue } = await supabase.from("complaint_comments")
+          .update({ removed_at: new Date().toISOString(), removed_by: recordedBy, body: "", file_paths: [] })
+          .eq("id", wrong.id);
+        if (ue) console.log("complaint comment cancel skipped:", ue.message);
+      }
+    }
+  }
+  console.log("Inserted complaint scenes — claims@kepwise.local / kepwise-demo");
 }
 
 /**
@@ -3232,17 +3435,7 @@ async function main() {
     if (anyVehicle && recordedBy && !complaintCount) {
       const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
-      const { error: compErr } = await supabase.from("complaints").insert({
-        organization_id: orgId,
-        parcel_number: "GLS-4711-0099",
-        occurred_on: day(-5),
-        type: "damage",
-        description: "Повреждение упаковки при доставке",
-        value: 45,
-        recorded_by: recordedBy,
-      });
-      if (compErr) console.log("complaint skipped:", compErr.message);
-      else console.log("Inserted 1 complaint");
+      await seedComplaintScenes(orgId, recordedBy);
 
       const { error: inspErr } = await supabase.from("vehicle_inspections").insert({
         organization_id: orgId,
@@ -5148,6 +5341,7 @@ async function main() {
 
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
+  console.log("Login (только Reklamationen, claims: edit): claims@kepwise.local / kepwise-demo");
   // Материалы инструктажей — не данные фирмы, а общий справочник образцов
   // (миграция 166), поэтому они наливаются отдельной командой. Подсказка
   // здесь, чтобы после db:reset о ней не забывали: без неё библиотека пуста.

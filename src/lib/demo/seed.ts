@@ -36,6 +36,8 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { addDaysIso, addMonthsClamped, daysBetween } from "@/lib/marktzugang/dates";
 import { germanTitle, variantForJobRole } from "@/lib/briefings/template-library";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
+import { addWorkingDays } from "@/lib/scheduling/working-days";
+import { COMPLAINT_WORKING_DAYS, endOfDayIn } from "@/lib/complaints/deadline";
 import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
@@ -851,6 +853,13 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       parcel_number: `GLS-${83_900_000 + i * 104_729}`,
       driver_id: emp(c.code).id,
       occurred_on: D(-c.back),
+      // 257: новые поля пишем явно — триггер синхронизации выводит старые из них.
+      kind: c.type === "loss" ? "not_received" : c.type === "delay" ? "not_delivered" : c.type,
+      status: c.internal === "resolved" ? "resolved" : c.gls === "open" ? "open" : "waiting_gls",
+      due_at:
+        c.internal !== "resolved" && c.gls === "open"
+          ? endOfDayIn(addWorkingDays(D(-c.back), COMPLAINT_WORKING_DAYS, new Map()), DEMO_TIMEZONE).toISOString()
+          : null,
       type: c.type,
       description: c.text,
       gls_status: c.gls,
