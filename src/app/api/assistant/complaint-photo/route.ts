@@ -116,6 +116,10 @@ export async function POST(req: Request) {
       description: extraction.description ?? "—",
       value: extraction.value ?? 0,
     };
+    // Без номера посылки жалобу не записать: говорим об этом отдельным кодом, а не общим «не вышло».
+    if (!extraction.parcelNumber) {
+      return Response.json({ error: "parcel_not_read" }, { status: 422 });
+    }
     const built = await buildProposal("propose_add_complaint", input, orgId, locale);
     if (!built.ok) {
       return Response.json({ error: "extraction_failed", detail: built.error }, { status: 422 });
@@ -125,7 +129,7 @@ export async function POST(req: Request) {
       extraction,
       proposal: { ...built.proposal, id: crypto.randomUUID() },
       // что не прочиталось — честно сообщаем, ассистентский текст соберёт клиент
-      missing: ["parcelNumber", "occurredOn", "description", "value"].filter(
+      missing: ["occurredOn", "description", "value"].filter(
         (k) => !(k in extraction),
       ),
       // вес с бумаги — клиент сопоставляет по нему две бумаги одной жалобы

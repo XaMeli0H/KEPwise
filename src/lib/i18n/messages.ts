@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    assistPhotoNoParcel: "Die Sendungsnummer auf dem Beleg war nicht lesbar – schreibe sie in den Chat oder erfasse die Reklamation über das Formular.",
     cexpClosedOn: "Abschlussdatum",
     complaintOverdueDetail: "Frist überschritten · Tour {tour} · Fahrer {driver}",
     complaintDueTodayDetail: "Heute fällig · Tour {tour} · Fahrer {driver}",
@@ -6982,6 +6983,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    assistPhotoNoParcel: "Номер посылки на бумаге не прочитался — напишите его в чат или внесите жалобу через форму.",
     cexpClosedOn: "Дата закрытия",
     complaintOverdueDetail: "Срок прошёл · тур {tour} · водитель {driver}",
     complaintDueTodayDetail: "Сегодня срок · тур {tour} · водитель {driver}",
@@ -13958,6 +13960,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    assistPhotoNoParcel: "Numărul coletului de pe hârtie nu s-a citit – scrie-l în chat sau înregistrează reclamația prin formular.",
     cexpClosedOn: "Data închiderii",
     complaintOverdueDetail: "Termen depășit · tura {tour} · șofer {driver}",
     complaintDueTodayDetail: "Termen azi · tura {tour} · șofer {driver}",
@@ -20934,6 +20937,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    assistPhotoNoParcel: "The parcel number on the paper could not be read – type it in the chat or file the complaint via the form.",
     cexpClosedOn: "Closed on",
     complaintOverdueDetail: "Past due · tour {tour} · driver {driver}",
     complaintDueTodayDetail: "Due today · tour {tour} · driver {driver}",
@@ -27910,6 +27914,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    assistPhotoNoParcel: "Belgedeki paket numarası okunamadı – sohbete yazın veya şikayeti form üzerinden girin.",
     cexpClosedOn: "Kapanış tarihi",
     complaintOverdueDetail: "Süresi geçti · tur {tour} · sürücü {driver}",
     complaintDueTodayDetail: "Bugün son gün · tur {tour} · sürücü {driver}",
@@ -34886,6 +34891,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    assistPhotoNoParcel: "Numer przesyłki na papierze nie został odczytany – wpisz go na czacie lub dodaj reklamację przez formularz.",
     cexpClosedOn: "Data zamknięcia",
     complaintOverdueDetail: "Termin minął · trasa {tour} · kierowca {driver}",
     complaintDueTodayDetail: "Termin dziś · trasa {tour} · kierowca {driver}",

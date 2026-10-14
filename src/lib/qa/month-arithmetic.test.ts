@@ -18,7 +18,6 @@ import { join } from "node:path";
 const ALLOWED = new Set([
   // Окна «за последние N месяцев» для выборок, не сроки: сдвиг начала окна на
   // день-два ничего не решает. Долг.
-  "src/lib/assistant/execute.ts",
 ]);
 
 const RAW = /\.set(?:UTC)?Month\(/;

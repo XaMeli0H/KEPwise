@@ -696,10 +696,9 @@ export async function executeReadTool(
         // получает разрез по турам — модель объяснит это по правилу промпта.
         const by = input.by === "type" || input.by === "kind" ? "kind" : "tour";
         const months = Math.min(Math.max(Number(input.months) || 3, 1), 6);
-        const since = new Date();
-        since.setUTCDate(1);
-        since.setUTCMonth(since.getUTCMonth() - (months - 1));
-        const sinceIso = since.toISOString().slice(0, 10);
+        // Начало окна — по календарю фирмы (ночью по Берлину UTC-дата была бы вчерашней).
+        const tzBreak = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
+        const sinceIso = `${shiftMonth(todayIn(tzBreak).slice(0, 7), -(months - 1))}-01`;
 
         const [{ data: complaints }, { data: tours }] =
           await Promise.all([
