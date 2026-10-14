@@ -441,6 +441,19 @@ export async function setTourActive(input: {
     action: input.is_active ? "restored" : "archived",
     payload: removedEmployeeId ? { removed_employee_id: removedEmployeeId } : {},
   });
+  // Архив снял закрепление — ещё и обычное «снято» в журнал тура: жалобы определяют
+  // водителя по последнему событию assigned/unassigned (258, driver-resolve), событие
+  // `archived` они не читают и считали бы снятого водителя всё ещё ведущим тур.
+  if (removedEmployeeId) {
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "tour",
+      entityId: input.tour_id,
+      action: "unassigned",
+      payload: { employee_id: null, removed_employee_id: removedEmployeeId, reason: "archived" },
+    });
+  }
   // Архив тура снимает закрепление, а значит и ожидание по этой машине; возврат в
   // работу — наоборот. Прошедшие дни архивный тур из ожидания НЕ убирает (решение 51).
   await recomputeExpectedKm(session, input.is_active ? "tour restored" : "tour archived");

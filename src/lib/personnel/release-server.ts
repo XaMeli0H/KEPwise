@@ -40,6 +40,7 @@
 //   • меняются ровно три поля и одна отметка истории, без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { releasedAtFor } from "@/lib/fleet/assignment-server";
+import { buildAuditEvent } from "@/lib/audit/event";
 import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { localMidnightUtc } from "@/lib/telematics/kepgeo-history";
 import { recomputeQuietly, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
@@ -212,7 +213,29 @@ export async function releaseEmployeeHoldings(
     .eq("assigned_employee_id", employeeId)
     .select("id");
   if (toursError) fail("tours");
-  else released.tours = tours?.length ?? 0;
+  else {
+    released.tours = tours?.length ?? 0;
+    // Снятие тура — в журнал тура, как «снять закрепление» на экране (scheduling.ts):
+    // по последнему событию assigned/unassigned жалобы определяют, кто вёз тур (258,
+    // driver-resolve). Без события уволенный выглядел бы водителем тура «знает», без
+    // «проверить». Пишем этим же служебным клиентом: у ночной задачи сессии нет.
+    if (tours?.length) {
+      const { error: auditError } = await db.from("audit_log").insert(
+        tours.map((tr) =>
+          buildAuditEvent({
+            organizationId: orgId,
+            actorId,
+            entityType: "tour",
+            entityId: tr.id as string,
+            action: "unassigned",
+            payload: { employee_id: null, removed_employee_id: employeeId, reason: "employee_released" },
+          }),
+        ),
+      );
+      // Тур уже снят, увольнение стоит — откатывать нечего; сбой журнала — в лог.
+      if (auditError) console.error("[release] tour unassign audit failed:", auditError.message);
+    }
+  }
 
   // ── Топливные карты ─────────────────────────────────────────────────────
   const { data: cards, error: cardsReadError } = await db

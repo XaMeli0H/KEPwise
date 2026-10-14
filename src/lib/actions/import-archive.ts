@@ -286,6 +286,36 @@ async function hiddenSnapshotsCheck(supabase: Db, run: ImportRun): Promise<"none
   return typeof data === "number" && data > 0 ? "hidden" : "none";
 }
 
+/**
+ * Смена водителя тура откатом — в журнал тура тем же форматом, что экран (scheduling.ts):
+ * `assigned { employee_id }` / `unassigned { employee_id: null, removed_employee_id }`.
+ * Жалобы верят последнему такому событию (258, driver-resolve): без него откат молча менял
+ * бы водителя, а жалоба называла бы прежнего уверенно. Журнал не роняет уже применённый
+ * откат — сбой в лог, как у общего события отката ниже.
+ */
+async function logTourHolderChange(
+  orgId: string,
+  actorId: string,
+  tourId: string,
+  from: string | null,
+  to: string | null,
+): Promise<void> {
+  try {
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId,
+      entityType: "tour",
+      entityId: tourId,
+      action: to ? "assigned" : "unassigned",
+      payload: to
+        ? { employee_id: to, source: "import_rollback" }
+        : { employee_id: null, removed_employee_id: from, source: "import_rollback" },
+    });
+  } catch (e) {
+    console.error("[import rollback] tour audit failed:", e);
+  }
+}
+
 export async function previewRollback(runId: string): Promise<RollbackPreview> {
   const { session, supabase, orgs, run } = await loadRun(runId);
   const [{ snapshots, byTable, updatedAt, editedUnknown }, hidden] = await Promise.all([
@@ -414,6 +444,20 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .maybeSingle();
       currentDriver = (current?.assigned_employee_id as string | null) ?? null;
     }
+    // Тур: снимок может вернуть прежнего водителя или снять импортного — читаем текущего
+    // ДО апдейта, чтобы после записать смену в журнал тура (по нему жалобы определяют
+    // водителя, 258).
+    let currentTourHolder: string | null = null;
+    const touchesTourHolder = row.table === "tours" && "assigned_employee_id" in patch;
+    if (touchesTourHolder) {
+      const { data: current } = await supabase
+        .from("tours")
+        .select("assigned_employee_id")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      currentTourHolder = (current?.assigned_employee_id as string | null) ?? null;
+    }
     // То же для держателя карты и её НОМЕРА: читаем ДО апдейта, чтобы после отметить
     // смену в журнале передач и собрать область пересчёта заправок.
     let currentHolder: string | null = null;
@@ -483,6 +527,10 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       );
     } else {
       restored += 1;
+      if (touchesTourHolder) {
+        const next = (patch.assigned_employee_id as string | null | undefined) ?? null;
+        if (next !== currentTourHolder) await logTourHolderChange(orgId, session.userId, row.record_id, currentTourHolder, next);
+      }
       // День в должности (200) ставит триггер при смене `job_role` — «сегодня».
       // Снимок новее 200 несёт `job_role_since`, и триггер переданную дату не
       // перетирает. Снимок старше 200 колонки не знает: тогда дня смены не было
@@ -634,6 +682,14 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     } else if (row.table === "tours") {
       // Тур не удаляем, а гасим: за ним могли появиться отметки. Закрепление
       // снимаем — сотрудник, за которым он числился, уходит в архив тем же откатом.
+      // Кого снимаем — читаем ДО записи: снятие уходит в журнал тура.
+      const { data: tourBefore } = await supabase
+        .from("tours")
+        .select("assigned_employee_id")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      const tourHolder = (tourBefore?.assigned_employee_id as string | null) ?? null;
       ({ data: archivedData, error } = await supabase
         .from("tours")
         .update({ is_active: false, assigned_employee_id: null })
@@ -644,6 +700,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         errors.push(ROW_MISSING_KEY);
         continue;
       }
+      if (!error && tourHolder) await logTourHolderChange(orgId, session.userId, row.record_id, tourHolder, null);
     } else if (row.table === "inventory_places") {
       inventoryPlaces.push(row.record_id);
       continue;

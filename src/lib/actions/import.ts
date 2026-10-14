@@ -49,6 +49,7 @@ import { loadCompanyCards, type CompanyCard } from "@/lib/fuel-audit/query";
 import { cardNumberElsewhere } from "@/lib/fuel-audit/company-check";
 import { explainDbError } from "./explain-error";
 import { seqCounter, snapshotBefore, snapshotCreated } from "@/lib/import/archive-writer";
+import { buildAuditEvent } from "@/lib/audit/event";
 import {
   inventoryErrorKey,
   insertValues,
@@ -633,7 +634,12 @@ async function attachTours(
         .select("id");
       if (error) errors.push(`Tour ${number}: ${why(session, error)}`);
       else if (!taken?.length) errors.push(`${label}: ${t(locale, "importTourTakenByOther").replace("{n}", number)}`);
-      else byNumber.set(norm(number), { ...tour, assigned_employee_id: employeeId, is_active: true });
+      else {
+        byNumber.set(norm(number), { ...tour, assigned_employee_id: employeeId, is_active: true });
+        if (tour.assigned_employee_id !== employeeId) {
+          await logTourAssigned(supabase, session, orgId, tour.id, employeeId, number, errors);
+        }
+      }
       continue;
     }
     const { data: created, error } = await supabase
@@ -646,11 +652,40 @@ async function attachTours(
       continue;
     }
     byNumber.set(norm(number), { id: created.id, tour_number: number, assigned_employee_id: employeeId, is_active: true });
+    await logTourAssigned(supabase, session, orgId, created.id, employeeId, number, errors);
     // Созданный импортом тур — под откат: иначе после отката сотрудник уходил
     // в архив, а его тур оставался активным и закреплённым за архивным.
     const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "tours", created.id, archive.seq());
     if (snapErr) errors.push(`Tour ${number}: ${snapErr}`);
   }
+}
+
+/**
+ * Закрепление тура импортом — в журнал тура, как закрепление на экране (scheduling.ts:
+ * `assigned`, `{ employee_id }`). По последнему событию assigned/unassigned жалобы
+ * определяют, кто вёз тур (258, driver-resolve): без события импорт молча менял бы
+ * водителя тура, а жалоба называла бы прежнего уверенно, без «проверить».
+ */
+async function logTourAssigned(
+  supabase: Db,
+  session: SessionContext,
+  orgId: string,
+  tourId: string,
+  employeeId: string,
+  number: string,
+  errors: string[],
+): Promise<void> {
+  const { error } = await supabase.from("audit_log").insert(
+    buildAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "tour",
+      entityId: tourId,
+      action: "assigned",
+      payload: { employee_id: employeeId, source: "import" },
+    }),
+  );
+  if (error) errors.push(`Tour ${number}: ${why(session, error)}`);
 }
 
 async function ensureTours(

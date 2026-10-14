@@ -102,7 +102,12 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb(true) }));
 vi.mock("@/lib/storage/client", () => ({ getSignedUrl: async () => "" }));
-vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: async () => {} }));
+const audits = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock("@/lib/audit/log", () => ({
+  recordAuditEvent: async (e: Record<string, unknown>) => {
+    audits.push(e);
+  },
+}));
 vi.mock("@/lib/personnel/release-server", () => ({ releaseEmployeeHoldings: async () => ({ failed: [] }) }));
 vi.mock("@/lib/fleet/assignment-server", () => ({ syncVehicleAssignment: async () => false }));
 vi.mock("@/lib/cards/journal-date", () => ({ systemHandoverDate: async () => "2026-10-08" }));
@@ -143,6 +148,7 @@ beforeEach(() => {
   rpcs.length = 0;
   writes.length = 0;
   removed.length = 0;
+  audits.length = 0;
   const now = new Date().toISOString();
   tables = {
     // Загрузка до 240 — в депо; снимки там же.
@@ -296,5 +302,46 @@ describe("rollbackImport — статус машины не возвращает
     snapshotWith("at_base");
     const res = await rollbackImport(RUN);
     expect(res.statusKept).toBe(0);
+  });
+});
+
+// Финальное ревью 14.10, п. 6: смена водителя тура откатом — в журнал тура. Жалобы верят
+// последнему событию assigned/unassigned (258, driver-resolve).
+describe("rollbackImport — водитель тура в журнале тура", () => {
+  const TOUR = "88888888-8888-4888-8888-888888888888";
+  const EMP = "99999999-9999-4999-8999-999999999999";
+  const tourEvents = () => audits.filter((a) => a.entityType === "tour");
+
+  it("тур, заведённый загрузкой, гасится — «снято» с прежним водителем", async () => {
+    tables.import_runs[0].sheet = "employees";
+    tables.import_row_snapshots = [{ run_id: RUN, table_name: "tours", record_id: TOUR, before: null, seq: 0 }];
+    tables.tours = [{ id: TOUR, organization_id: DEPOT, tour_number: "6500", is_active: true, assigned_employee_id: EMP }];
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toEqual([]);
+    expect(tables.tours[0]).toMatchObject({ is_active: false, assigned_employee_id: null });
+    expect(tourEvents()).toEqual([
+      expect.objectContaining({
+        entityId: TOUR,
+        action: "unassigned",
+        payload: { employee_id: null, removed_employee_id: EMP, source: "import_rollback" },
+      }),
+    ]);
+  });
+
+  it("снимок возвращает тур свободным — «снято»; тур уже был свободен — события нет", async () => {
+    tables.import_runs[0].sheet = "employees";
+    tables.import_row_snapshots = [
+      {
+        run_id: RUN,
+        table_name: "tours",
+        record_id: TOUR,
+        before: { id: TOUR, organization_id: DEPOT, tour_number: "6500", is_active: true, assigned_employee_id: null },
+        seq: 0,
+      },
+    ];
+    tables.tours = [{ id: TOUR, organization_id: DEPOT, tour_number: "6500", is_active: true, assigned_employee_id: EMP }];
+    await rollbackImport(RUN);
+    expect(tables.tours[0].assigned_employee_id).toBeNull();
+    expect(tourEvents()).toEqual([expect.objectContaining({ action: "unassigned", entityId: TOUR })]);
   });
 });

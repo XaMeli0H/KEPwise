@@ -135,6 +135,28 @@ const runAsSystem = (db: never) =>
   releaseEmployeeHoldings(db, ORG, EMP, null, "2026-09-14", "Сотрудник в архиве", TZ);
 
 describe("releaseEmployeeHoldings", () => {
+  it("снятый тур — событие unassigned в журнале тура (по нему жалобы определяют водителя)", async () => {
+    const { db, calls } = fakeDb(world({ tours: ["t1", "t2"] }));
+    await runAsSystem(db);
+    const audit = calls.find((c) => c.table === "audit_log" && c.op === "insert");
+    expect(audit?.body).toEqual(
+      ["t1", "t2"].map((id) => ({
+        organization_id: ORG,
+        actor_id: null,
+        entity_type: "tour",
+        entity_id: id,
+        action: "unassigned",
+        payload: { employee_id: null, removed_employee_id: EMP, reason: "employee_released" },
+      })),
+    );
+  });
+
+  it("туров не было — журнал тура не пишется", async () => {
+    const { db, calls } = fakeDb(world({ tours: [] }));
+    await run(db);
+    expect(calls.some((c) => c.table === "audit_log")).toBe(false);
+  });
+
   it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
     const { db, calls } = fakeDb(world({ vehicles: ["v1", "v2"], tours: ["t1"], cards: ["c1"] }));
     expect(await run(db)).toEqual({ vehicles: 2, tours: 1, cards: 1, failed: [] });
@@ -267,6 +289,14 @@ describe("releaseEmployeeHoldings", () => {
     await run(db);
     expect(calls.length).toBeGreaterThan(0);
     for (const c of calls) {
+      // Журнал тура — пачкой строк: каждая про эту организацию и снятого сотрудника.
+      if (c.table === "audit_log") {
+        for (const row of c.body as unknown as Record<string, unknown>[]) {
+          expect(row.organization_id, "audit_log insert").toBe(ORG);
+          expect((row.payload as Record<string, unknown>).removed_employee_id, "audit_log insert").toBe(EMP);
+        }
+        continue;
+      }
       const scope = { ...c.filters, ...(c.body ?? {}) };
       expect(scope.organization_id, `${c.table} ${c.op}`).toBe(ORG);
       // Чтение даты последней записи журнала — по карте, найденной поиском по держателю.
