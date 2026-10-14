@@ -27,13 +27,10 @@ import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { todayIn } from "@/lib/i18n/datetime";
 import type {
   ComplaintDriverSource,
-  ComplaintGlsStatus,
-  ComplaintInternalStatus,
   ComplaintKind,
   ComplaintParcelEvent,
   ComplaintStatus,
   ComplaintTaskEvent,
-  ComplaintType,
   GlsFlags,
 } from "@/types/database";
 
@@ -88,21 +85,6 @@ export type ComplaintInput = {
   sourcePhotoPaths?: string[];
 };
 
-/**
- * @deprecated Поля старых вызывателей: прежняя форма и пакет (Task 7/8), форма статуса
- * (Task 9) и ассистент (Task 11). Пары `type ↔ kind` и старые статусы ↔ `status` ведёт
- * триггер базы (257), поэтому их просто передаём. Убрать вместе с вызывателями.
- */
-type LegacyFields = {
-  type?: ComplaintType;
-  glsStatus?: ComplaintGlsStatus;
-  internalStatus?: ComplaintInternalStatus;
-  /** Номер тура с бумаги — то же, что `glsTourNo`. */
-  tourNumber?: string | null;
-};
-type LegacyComplaintInput = Omit<ComplaintInput, "kind" | "parcelNumber"> &
-  LegacyFields & { kind?: undefined; type: ComplaintType; parcelNumber?: string };
-
 const KINDS: readonly ComplaintKind[] = [
   "information",
   "not_received",
@@ -124,12 +106,6 @@ const DRIVER_SOURCES: readonly ComplaintDriverSource[] = [
   "manual",
 ];
 /** Как бэкфилл 257: старый тип → kind (для срока, пока старый вызыватель шлёт `type`). */
-const LEGACY_KIND: Record<ComplaintType, ComplaintKind> = {
-  damage: "damage",
-  loss: "not_received",
-  delay: "not_delivered",
-  other: "other",
-};
 const MAX_EVENTS = 200;
 const MAX_EXTRA_PARCELS = 50;
 
@@ -312,15 +288,14 @@ async function insertExtraParcels(db: Db, orgId: string, complaintId: string, pa
 
 // ─── Создание и правка ───────────────────────────────────────────────────────
 
-export async function addComplaint(input: ComplaintInput | LegacyComplaintInput): Promise<string> {
+export async function addComplaint(input: ComplaintInput): Promise<string> {
   const session = await requireClaimsAccess();
   const orgId = session.organization.id;
   const tz = tzOf(session);
 
   const parcel = requireParcel(input.parcelNumber);
   const occurredOn = requireDate(input.occurredOn);
-  const legacy = input.kind === undefined ? (input as LegacyComplaintInput) : null;
-  const kind = legacy ? LEGACY_KIND[legacy.type] : requireKind(input.kind);
+  const kind = requireKind(input.kind);
   const paths = assertOwnPaths(input.sourcePhotoPaths, orgId);
   const documentDue = parseDocumentDue(input.documentDueAt, tz);
   const deliveredAt = parseDeliveredAt(input.deliveredAt, tz);
@@ -336,7 +311,7 @@ export async function addComplaint(input: ComplaintInput | LegacyComplaintInput)
   }
   const tour = await resolveTour(orgId, {
     tourId: input.tourId,
-    tourNumber: input.glsTourNo ?? legacy?.tourNumber ?? undefined,
+    tourNumber: input.glsTourNo,
   });
   const { holidays } = await orgHolidays(session);
   const due = computeDueAt({ receivedOn: occurredOn, kind, documentDueAt: documentDue }, holidays, tz);
@@ -361,16 +336,8 @@ export async function addComplaint(input: ComplaintInput | LegacyComplaintInput)
     task_events: eventsOf(input.taskEvents),
     parcel_events: eventsOf(input.parcelEvents),
   };
-  if (legacy) {
-    // kind и status не пишем: NULL значит «старый код», их выведет триггер 257.
-    row.type = legacy.type;
-    if (legacy.glsStatus) row.gls_status = legacy.glsStatus;
-    if (legacy.internalStatus) row.internal_status = legacy.internalStatus;
-    if (!legacy.glsStatus && !legacy.internalStatus) row.status = "open";
-  } else {
-    row.kind = kind;
-    row.status = "open";
-  }
+  row.kind = kind;
+  row.status = "open";
   if (tour?.tourNumber !== undefined) row.gls_tour_no = tour.tourNumber;
   if (taskNo) row.gls_task_no = taskNo;
   const textCols: [keyof ComplaintInput, string][] = [
@@ -419,7 +386,7 @@ export async function addComplaint(input: ComplaintInput | LegacyComplaintInput)
   return id;
 }
 
-type ComplaintPatch = { id: string } & Partial<Omit<ComplaintInput, "sourcePhotoPaths">> & LegacyFields;
+type ComplaintPatch = { id: string } & Partial<Omit<ComplaintInput, "sourcePhotoPaths">>;
 
 type CurrentRow = {
   id: string;
@@ -476,7 +443,7 @@ export async function updateComplaint(input: ComplaintPatch) {
 
   const tour = await resolveTour(orgId, {
     tourId: input.tourId,
-    tourNumber: input.glsTourNo ?? input.tourNumber ?? undefined,
+    tourNumber: input.glsTourNo,
   });
   if (tour) {
     patch.tour_id = tour.tourId;
@@ -512,10 +479,6 @@ export async function updateComplaint(input: ComplaintPatch) {
   for (const [from, to] of textCols) {
     if (typeof input[from] === "string") patch[to] = text(input[from]);
   }
-  // @deprecated: старые поля — пару с новыми колонками синхронизирует триггер 257.
-  if (input.type !== undefined) patch.type = input.type;
-  if (input.glsStatus !== undefined) patch.gls_status = input.glsStatus;
-  if (input.internalStatus !== undefined) patch.internal_status = input.internalStatus;
 
   // Срок.
   // - Fälligkeit с бумаги — как есть; у старой записи она снимает «старая, без срока».

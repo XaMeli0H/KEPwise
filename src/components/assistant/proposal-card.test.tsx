@@ -20,7 +20,7 @@ vi.mock("@/lib/actions/vehicle-tasks", () => ({
   completeVehicleTask: vi.fn(),
   reopenVehicleTask: vi.fn(),
 }));
-vi.mock("@/lib/actions/complaints", () => ({ addComplaint: vi.fn(), updateComplaint: vi.fn() }));
+vi.mock("@/lib/actions/complaints", () => ({ addComplaint: vi.fn(), markAnswered: vi.fn(), closeComplaint: vi.fn(), reopenComplaint: vi.fn() }));
 vi.mock("@/lib/actions/scheduling", () => ({ addLeave: vi.fn(), setLeaveStatus: vi.fn(), createTour: vi.fn() }));
 vi.mock("@/lib/actions/employees", () => ({ createEmployee: vi.fn() }));
 vi.mock("@/lib/actions/personnel", () => ({

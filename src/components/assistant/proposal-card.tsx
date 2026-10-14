@@ -14,7 +14,7 @@ import {
   reopenVehicleTask,
 } from "@/lib/actions/vehicle-tasks";
 import { createRepair, recordDoneWork, setRepairStage } from "@/lib/actions/repairs";
-import { addComplaint, updateComplaint } from "@/lib/actions/complaints";
+import { addComplaint, closeComplaint, markAnswered, reopenComplaint } from "@/lib/actions/complaints";
 import { addLeave, setLeaveStatus, createTour } from "@/lib/actions/scheduling";
 import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
@@ -43,7 +43,13 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   complete_repair: (p) => setRepairStage({ id: p.id, stage: "done", completion: p.completion }),
   set_task_status: (p) =>
     p.status === "done" ? completeVehicleTask(p.id, p.vehicleId) : reopenVehicleTask(p.id, p.vehicleId),
-  update_complaint_status: (p) => updateComplaint(p),
+  // Тот же набор действий, что на экране жалобы: ответ дан / закрыть с итогом / вернуть в работу.
+  update_complaint_status: (p) =>
+    p.action === "answered"
+      ? markAnswered(p.id)
+      : p.action === "close"
+        ? closeComplaint(p.id, p.resolution)
+        : reopenComplaint(p.id, {}),
   add_employee: (p) => createEmployee(p),
   add_sick_leave: (p) => addSickLeave(p),
   end_sick_leave: (p) => endSickLeave(p),

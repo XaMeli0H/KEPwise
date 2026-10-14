@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cexpClosedOn: "Abschlussdatum",
     complaintOverdueDetail: "Frist überschritten · Tour {tour} · Fahrer {driver}",
     complaintDueTodayDetail: "Heute fällig · Tour {tour} · Fahrer {driver}",
     cfeedFileUnavailable: "Datei nicht verfügbar",
@@ -6981,6 +6982,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    cexpClosedOn: "Дата закрытия",
     complaintOverdueDetail: "Срок прошёл · тур {tour} · водитель {driver}",
     complaintDueTodayDetail: "Сегодня срок · тур {tour} · водитель {driver}",
     cfeedFileUnavailable: "файл недоступен",
@@ -13956,6 +13958,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    cexpClosedOn: "Data închiderii",
     complaintOverdueDetail: "Termen depășit · tura {tour} · șofer {driver}",
     complaintDueTodayDetail: "Termen azi · tura {tour} · șofer {driver}",
     cfeedFileUnavailable: "fișier indisponibil",
@@ -20931,6 +20934,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    cexpClosedOn: "Closed on",
     complaintOverdueDetail: "Past due · tour {tour} · driver {driver}",
     complaintDueTodayDetail: "Due today · tour {tour} · driver {driver}",
     cfeedFileUnavailable: "file unavailable",
@@ -27906,6 +27910,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    cexpClosedOn: "Kapanış tarihi",
     complaintOverdueDetail: "Süresi geçti · tur {tour} · sürücü {driver}",
     complaintDueTodayDetail: "Bugün son gün · tur {tour} · sürücü {driver}",
     cfeedFileUnavailable: "dosya kullanılamıyor",
@@ -34881,6 +34886,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    cexpClosedOn: "Data zamknięcia",
     complaintOverdueDetail: "Termin minął · trasa {tour} · kierowca {driver}",
     complaintDueTodayDetail: "Termin dziś · trasa {tour} · kierowca {driver}",
     cfeedFileUnavailable: "plik niedostępny",

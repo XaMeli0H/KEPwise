@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { complaintStatsByDriver, monthlyComplaintStats, monthsBetween, recentWindowStart } from "./stats";
+import { complaintStatsByKind, complaintStatsByDriver, monthlyComplaintStats, monthsBetween, recentWindowStart } from "./stats";
 
 const c = (driver_id: string | null, driverName: string, value: number) => ({
   driver_id,
@@ -89,5 +89,27 @@ describe("recentWindowStart", () => {
   it("counts days back from the company's calendar date", () => {
     expect(recentWindowStart("2026-03-01", 90)).toBe("2025-12-01");
     expect(recentWindowStart("2026-09-27", 0)).toBe("2026-09-27");
+  });
+});
+
+describe("complaintStatsByKind", () => {
+  const k = (kind: string, status: string, value: number) => ({ kind, status, value }) as never;
+  it("splits by kind; closed = isClosed(status)", () => {
+    const out = complaintStatsByKind([
+      k("damage", "open", 100),
+      k("damage", "resolved", 50),
+      k("damage", "waiting_gls", 10),
+      k("not_received", "lost", 200),
+      k("not_received", "archived", 0),
+      k("information", "no_consequence", 0),
+    ]);
+    expect(out).toEqual([
+      { kind: "damage", count: 3, closed: 1, value: 160 },
+      { kind: "not_received", count: 2, closed: 2, value: 200 },
+      { kind: "information", count: 1, closed: 1, value: 0 },
+    ]);
+  });
+  it("empty input gives empty list", () => {
+    expect(complaintStatsByKind([])).toEqual([]);
   });
 });

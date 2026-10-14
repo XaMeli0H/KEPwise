@@ -107,7 +107,7 @@ export const TOOLS: AssistantTool[] = [
     name: "list_complaints",
     module: "claims",
     mode: "read",
-    description: "Жалобы/рекламации: статус, просроченные, суммы.",
+    description: "Жалобы/рекламации: тип (kind), статус, просроченные, суммы.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -115,7 +115,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "read",
     description:
-      "Сводка жалоб: всего, сумма ущерба и разрез по типам. Разреза по водителям нет: людей не сравниваем (AI Act).",
+      "Сводка жалоб: всего, сумма ущерба и разрез по типам (kind) и число незакрытых. Разреза по водителям нет: людей не сравниваем (AI Act).",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -123,7 +123,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "read",
     description:
-      "Жалобы сгруппированно по туру или типу: количество, доля в %, динамика по месяцам. " +
+      "Жалобы сгруппированно по туру или типу (kind): количество, доля в %, динамика по месяцам. " +
       "Call this when the user asks which tour generates complaints, shares in percent, or complaint trends over months. " +
       "No per-driver grouping: employees are never ranked (EU AI Act, Annex III).",
     input_schema: {
@@ -131,7 +131,7 @@ export const TOOLS: AssistantTool[] = [
       properties: {
         by: {
           type: "string",
-          enum: ["tour", "type"],
+          enum: ["tour", "kind"],
           description: "Группировка",
         },
         months: {
@@ -284,19 +284,36 @@ export const TOOLS: AssistantTool[] = [
     name: "propose_add_complaint",
     module: "claims",
     mode: "write",
-    description: "Предложить регистрацию жалобы/рекламации (посылка, дата, тип, описание, сумма).",
+    description:
+      "Предложить регистрацию жалобы/рекламации GLS: номер посылки, дата поступления, тип (kind), описание, сумма. Номер посылки обязателен.",
     input_schema: {
       type: "object",
       properties: {
         parcelNumber: { type: "string" },
         occurredOn: { type: "string", description: "YYYY-MM-DD" },
-        type: { type: "string", enum: ["damage", "loss", "delay", "other"] },
+        kind: {
+          type: "string",
+          enum: [
+            "information",
+            "not_received",
+            "wrong_delivery",
+            "ase_place",
+            "parcelshop",
+            "not_delivered",
+            "redirect_ignored",
+            "pickup",
+            "damage",
+            "other",
+          ],
+          description:
+            "Тип KEPwise: information — запрос информации, not_received — клиент не получил, wrong_delivery — доставлена не туда, ase_place — место ASE, parcelshop — PaketShop, not_delivered — не доставлена, redirect_ignored — перенаправление не учтено, pickup — забор, damage — повреждение",
+        },
         description: { type: "string" },
         value: { type: "number", description: "Сумма ущерба, EUR" },
         driver: { type: "string", description: "Имя водителя, если назван (необязательно)" },
         tourNumber: { type: "string", description: "Номер тура (Tour-Nr, обычно 4 цифры), если назван" },
       },
-      required: ["occurredOn", "type", "description", "value"],
+      required: ["parcelNumber", "occurredOn", "kind", "description", "value"],
     },
   },
   {
@@ -428,23 +445,18 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. Статус перевозчика и/или внутренний, хотя бы один.",
+      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. open — вернуть в работу, waiting_gls — ответ GLS дан, resolved — закрыть (подпись клиента получена), lost — закрыть (посылка потеряна). Допустимость перехода проверяет инструмент.",
     input_schema: {
       type: "object",
       properties: {
         parcelNumber: { type: "string", description: "Номер посылки жалобы" },
-        glsStatus: {
+        status: {
           type: "string",
-          enum: ["open", "submitted", "accepted", "rejected"],
-          description: "Статус перевозчика (если меняем)",
-        },
-        internalStatus: {
-          type: "string",
-          enum: ["open", "in_progress", "resolved"],
-          description: "Внутренний статус (если меняем)",
+          enum: ["open", "waiting_gls", "resolved", "lost"],
+          description: "Желаемый статус жалобы",
         },
       },
-      required: ["parcelNumber"],
+      required: ["parcelNumber", "status"],
     },
   },
   {

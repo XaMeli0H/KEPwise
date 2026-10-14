@@ -128,6 +128,26 @@ export async function getComplaintExtraParcels(orgId: string, complaintId: strin
   return ((data ?? []) as { parcel_number: string }[]).map((r) => r.parcel_number);
 }
 
+/** Доп. посылки всех жалоб организации одним проходом (выгрузка): complaint_id → номера. */
+export async function getAllExtraParcels(orgId: string, db?: ReportDb): Promise<Map<string, string[]>> {
+  const supabase = db ?? (await createClient());
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("complaint_parcels")
+      .select("complaint_id, parcel_number")
+      .eq("organization_id", orgId)
+      .order("created_at")
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`complaint_parcels read failed: ${error.message}`);
+  const out = new Map<string, string[]>();
+  for (const r of (data ?? []) as { complaint_id: string; parcel_number: string }[]) {
+    out.set(r.complaint_id, [...(out.get(r.complaint_id) ?? []), r.parcel_number]);
+  }
+  return out;
+}
+
 /** Водители для ручного выбора на дату `on` — в прежнем виде {id, full_name} для форм. */
 export async function getComplaintDriverOptions(orgId: string, on: string): Promise<DriverOption[]> {
   const people = await getComplaintPeople(orgId, on);

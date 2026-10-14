@@ -1,6 +1,26 @@
 // src/lib/complaints/stats.ts
 // Агрегация жалоб по водителю за период. Чистая логика, без I/O.
 
+import type { ComplaintKind, ComplaintStatus } from "@/types/database";
+import { isClosed } from "./status";
+
+export type KindComplaintStat = { kind: ComplaintKind; count: number; closed: number; value: number };
+
+/** Разбивка по типу KEPwise (`kind`); «закрыто» — `isClosed(status)`, а не прежний internal_status. */
+export function complaintStatsByKind(
+  items: { kind: ComplaintKind; status: ComplaintStatus; value: number }[],
+): KindComplaintStat[] {
+  const map = new Map<ComplaintKind, KindComplaintStat>();
+  for (const c of items) {
+    const cur = map.get(c.kind) ?? { kind: c.kind, count: 0, closed: 0, value: 0 };
+    cur.count += 1;
+    if (isClosed(c.status)) cur.closed += 1;
+    cur.value += Number(c.value) || 0;
+    map.set(c.kind, cur);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.value - a.value);
+}
+
 export type DriverComplaintStat = {
   driverId: string | null;
   driverName: string;

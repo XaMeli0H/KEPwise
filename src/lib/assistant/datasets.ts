@@ -212,11 +212,10 @@ export const DATASETS: Dataset[] = [
     module: "claims",
     purpose: "Жалобы и рекламации: тип, статусы, сумма ущерба, водитель и машина.",
     columns:
-      "parcel_number text, driver text, occurred_on date, type text (damage|loss|delay|other), " +
-      "gls_status text (open|submitted|accepted|rejected), internal_status text (open|in_progress|resolved), " +
-      "value numeric, plate_number text, " +
-      "kind text (information|not_received|wrong_delivery|ase_place|parcelshop|not_delivered|redirect_ignored|pickup|damage|other — тип GLS, точнее type), " +
-      "status text (open|waiting_gls — ответ дан, ждём GLS|resolved|lost|no_consequence|archived — точнее gls_status/internal_status), " +
+      "parcel_number text, driver text, occurred_on date, value numeric, plate_number text, " +
+      "kind text (information|not_received|wrong_delivery|ase_place|parcelshop|not_delivered|redirect_ignored|pickup|damage|other — тип KEPwise), " +
+      "status text (open — в работе|waiting_gls — ответ дан, ждём GLS|resolved — закрыта, подпись получена|lost — закрыта, посылка потеряна|no_consequence|archived; закрыты: resolved, lost, no_consequence, archived), " +
+      "type text, gls_status text, internal_status text (устаревшие образы kind/status — не использовать, фильтруй по kind и status), " +
       "due_at timestamptz (срок ответа GLS), gls_task_no text (номер задачи GLS), gls_tour_no text (номер тура GLS по бумаге)",
   },
   // ── Сотрудники ────────────────────────────────────────────────────────

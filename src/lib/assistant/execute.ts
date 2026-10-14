@@ -24,6 +24,9 @@ import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
+import { complaintStatsByKind } from "@/lib/complaints/stats";
+import { isClosed, statusIntent, STATUS_TARGETS, type StatusTarget } from "@/lib/complaints/status";
+import { COMPLAINT_KINDS, kindLabel, statusLabel } from "@/lib/complaints/labels";
 import { routedReminders, type ReminderViewer } from "@/lib/reminders/personal";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import { getMaState, instanceLabel } from "@/lib/marktzugang/query";
@@ -31,7 +34,7 @@ import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import { MODULE_KEYS, type FuelProduct, type ModuleAccess } from "@/types/database";
+import { MODULE_KEYS, type ComplaintKind, type ComplaintStatus, type FuelProduct, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery, FORBIDDEN_CHARACTER_HINT, redactSqlLiterals } from "./sql-guard";
@@ -161,7 +164,7 @@ async function resolveComplaint(orgId: string, parcelRef: string) {
   if (!needle) return null;
   const { data } = await readAll((from, to) =>
       supabase.from("complaints")
-    .select("id, parcel_number, occurred_on, gls_status, internal_status")
+    .select("id, parcel_number, occurred_on, status")
     .eq("organization_id", orgId).order("id").range(from, to),
     );
   return (
@@ -656,17 +659,18 @@ export async function executeReadTool(
         return { ok: true, json: data ?? [] };
       }
       case "list_complaints": {
-        const rows = await getComplaints(orgId);
+        // Праздники не нужны: ассистент читает только «просрочено» (due_at против сегодня в поясе фирмы);
+        // праздники влияют лишь на «осталось р.д.», которого в выдаче нет.
+        const rows = await getComplaints(orgId, null, undefined, { timeZone: ctx?.viewer?.organization?.timezone });
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((c) => ({
             parcel: c.parcel_number,
             driver: c.driverName,
             occurred: c.occurred_on,
-            type: c.type,
+            kind: c.kind,
+            status: c.status,
             overdue: c.deadline.tone === "overdue",
-            gls: c.gls_status,
-            internal: c.internal_status,
             value: c.value,
           })),
         };
@@ -674,27 +678,23 @@ export async function executeReadTool(
       case "complaints_stats": {
         // Разреза по водителям нет намеренно (02.10): рейтинг людей ИИ — высокий
         // риск по AI Act, Anhang III п. 4(b). Сравнение по турам — complaints_breakdown.
-        const rows = await getComplaints(orgId);
-        const byType = new Map<string, { count: number; value: number }>();
-        for (const c of rows) {
-          const d = byType.get(c.type) ?? { count: 0, value: 0 };
-          d.count += 1;
-          d.value += c.value ?? 0;
-          byType.set(c.type, d);
-        }
+        // Праздники не нужны: ассистент читает только «просрочено» (due_at против сегодня в поясе фирмы);
+        // праздники влияют лишь на «осталось р.д.», которого в выдаче нет.
+        const rows = await getComplaints(orgId, null, undefined, { timeZone: ctx?.viewer?.organization?.timezone });
         return {
           ok: true,
           json: {
             total: rows.length,
             totalValue: rows.reduce((sum, c) => sum + (c.value ?? 0), 0),
-            byType: [...byType].map(([type, v]) => ({ type, ...v })),
+            byKind: complaintStatsByKind(rows),
+            open: rows.filter((c) => !isClosed(c.status)).length,
           },
         };
       }
       case "complaints_breakdown": {
         // «driver» больше не принимается (02.10, AI Act): просьба о водителях
         // получает разрез по турам — модель объяснит это по правилу промпта.
-        const by = input.by === "type" ? "type" : "tour";
+        const by = input.by === "type" || input.by === "kind" ? "kind" : "tour";
         const months = Math.min(Math.max(Number(input.months) || 3, 1), 6);
         const since = new Date();
         since.setUTCDate(1);
@@ -705,7 +705,7 @@ export async function executeReadTool(
           await Promise.all([
             supabase
               .from("complaints")
-              .select("driver_id, type, occurred_on, comment")
+              .select("driver_id, kind, occurred_on, gls_tour_no")
               .eq("organization_id", orgId)
               .gte("occurred_on", sinceIso),
             supabase
@@ -720,11 +720,10 @@ export async function executeReadTool(
         );
         const rows = (complaints ?? []).map((c) => {
           let key = "—";
-          if (by === "type") key = c.type;
+          if (by === "kind") key = c.kind;
           else {
             const viaDriver = c.driver_id ? tourOfDriver.get(c.driver_id) : undefined;
-            const viaComment = /tour\s+(\S+)/i.exec(c.comment ?? "")?.[1];
-            key = viaDriver ?? viaComment ?? "—";
+            key = c.gls_tour_no || viaDriver || "—";
             if (key !== "—" && !key.toLowerCase().startsWith("tour")) key = `Tour ${key}`;
           }
           return { key, month: String(c.occurred_on).slice(0, 7) };
@@ -1489,11 +1488,19 @@ export async function buildProposal(
     }
     case "propose_add_complaint": {
       const occurredOn = day(input.occurredOn);
-      const type = str(input.type);
+      const kind = str(input.kind);
       const description = str(input.description);
       const value = num(input.value);
-      const allowed = ["damage", "loss", "delay", "other"];
-      if (!occurredOn || !type || !allowed.includes(type) || !description || value == null || value < 0) {
+      const parcelNumber = str(input.parcelNumber);
+      if (
+        !occurredOn ||
+        !kind ||
+        !(COMPLAINT_KINDS as readonly string[]).includes(kind) ||
+        !parcelNumber ||
+        !description ||
+        value == null ||
+        value < 0
+      ) {
         return { ok: false, error: "invalid_payload" };
       }
       // Водитель (с бумаги/из фразы) — опционально; неоднозначное имя не гадаем.
@@ -1512,11 +1519,9 @@ export async function buildProposal(
         proposal: {
           action: "add_complaint",
           fields: [
-            ...(str(input.parcelNumber)
-              ? [{ label: L("assistParcel"), value: String(input.parcelNumber) }]
-              : []),
+            { label: L("assistParcel"), value: parcelNumber },
             { label: L("assistDate"), value: occurredOn },
-            { label: L("assistType"), value: type },
+            { label: L("assistType"), value: kindLabel(kind as ComplaintKind, locale) },
             { label: L("assistWork"), value: description },
             { label: L("assistCost"), value: `${value} €` },
             ...(complaintTour
@@ -1526,15 +1531,15 @@ export async function buildProposal(
             ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
           ],
           payload: {
-            parcelNumber: str(input.parcelNumber) ?? "",
+            parcelNumber,
             driverId: driver?.id ?? null,
+            // Водителя назвал человек в чате: источник — «выбран вручную».
+            ...(driver ? { driverSource: "manual" } : {}),
             occurredOn,
-            type,
+            kind,
             description,
             value,
-            glsStatus: "open",
-            internalStatus: "open",
-            ...(complaintTour ? { tourNumber: complaintTour } : {}),
+            ...(complaintTour ? { glsTourNo: complaintTour } : {}),
             comment: str(input.comment) ?? "",
           },
         },
@@ -1770,41 +1775,24 @@ export async function buildProposal(
     }
     case "propose_update_complaint_status": {
       const parcel = str(input.parcelNumber);
-      if (!parcel) return { ok: false, error: "invalid_payload" };
-      const gls = ["open", "submitted", "accepted", "rejected"].includes(String(input.glsStatus))
-        ? String(input.glsStatus)
-        : null;
-      const internal = ["open", "in_progress", "resolved"].includes(String(input.internalStatus))
-        ? String(input.internalStatus)
-        : null;
-      if (!gls && !internal) return { ok: false, error: "invalid_payload" };
+      const target = str(input.status);
+      if (!parcel || !target || !(STATUS_TARGETS as readonly string[]).includes(target)) {
+        return { ok: false, error: "invalid_payload" };
+      }
       const complaint = await resolveComplaint(orgId, parcel);
       if (!complaint) return { ok: false, error: "complaint_not_found" };
-      const GLS_KEY = {
-        open: "glsOpen",
-        submitted: "glsSubmitted",
-        accepted: "glsAccepted",
-        rejected: "glsRejected",
-      } as const;
-      const INT_KEY = { open: "repairOpen", in_progress: "repairInProgress", resolved: "repairDone" } as const;
+      // Переход решает таблица допустимых действий (status.ts), как на экране жалобы.
+      const intent = statusIntent(complaint.status as ComplaintStatus, target as StatusTarget);
+      if (!intent) return { ok: false, error: "complaint_bad_transition" };
       return {
         ok: true,
         proposal: {
           action: "update_complaint_status",
           fields: [
             { label: L("assistParcel"), value: complaint.parcel_number || "—" },
-            ...(gls
-              ? [{ label: L("complaintGls"), value: L(GLS_KEY[gls as keyof typeof GLS_KEY]) }]
-              : []),
-            ...(internal
-              ? [{ label: L("complaintInternal"), value: L(INT_KEY[internal as keyof typeof INT_KEY]) }]
-              : []),
+            { label: L("status"), value: statusLabel(target as ComplaintStatus, locale) },
           ],
-          payload: {
-            id: complaint.id,
-            ...(gls ? { glsStatus: gls } : {}),
-            ...(internal ? { internalStatus: internal } : {}),
-          },
+          payload: { id: complaint.id, ...intent },
         },
       };
     }
