@@ -160,6 +160,7 @@ const {
   findComplaintDuplicates,
   previewDriver,
   previewDueAt,
+  previewPeople,
 } = await import("./complaints");
 
 const input = {
@@ -230,6 +231,7 @@ describe("без права «Жалобы» действие не трогае�
       () => findComplaintDuplicates({ parcelNumbers: ["1"] }),
       () => previewDriver({ receivedOn: "2026-10-09", tourNumbers: ["6402"] }),
       () => previewDueAt({ occurredOn: "2026-10-09", kind: "damage" }),
+      () => previewPeople("2026-10-09"),
     ]) {
       await expect(call()).rejects.toMatchObject({ digest: "Forbidden" });
     }

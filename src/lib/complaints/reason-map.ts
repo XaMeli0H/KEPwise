@@ -11,7 +11,8 @@ function norm(s: string): string {
     .trim();
 }
 
-const REASONS: [string, ComplaintKind][] = [
+/** Причины GLS как в письмах (ТЗ 5.3) — и для подсказки типа, и для подсказок поля формы. */
+const RAW_REASONS: [string, ComplaintKind][] = [
   ["Beschwerde Zusteller:in", "information"],
   ["Beschwerde Servicemitarbeiter:in", "information"],
   ["Empfänger:in hat Paket nicht entgegengenommen, unklar wie es zur Zustellung kam", "not_received"],
@@ -28,7 +29,15 @@ const REASONS: [string, ComplaintKind][] = [
   ["Umverfügung (online) nicht beachtet", "redirect_ignored"],
   ["Keine Abholung", "pickup"],
   ["P&S/P&R-Service", "pickup"],
-].map(([r, k]) => [norm(r), k as ComplaintKind]);
+];
+
+const REASONS: [string, ComplaintKind][] = RAW_REASONS.map(([r, k]) => [norm(r), k]);
+
+/** Подсказки поля «Ursache» в форме — тексты GLS как есть. */
+export const GLS_REASON_SUGGESTIONS: readonly string[] = RAW_REASONS.map(([r]) => r);
+
+/** Подсказки поля «Kategorie» — категории, встречающиеся в Task Report. */
+export const GLS_CATEGORY_SUGGESTIONS: readonly string[] = ["POD Unstimmigkeit", "Service Qualität – Info", "Zustellung", "Abholung"];
 
 const INFO_CATEGORY = norm("Service Qualität – Info");
 

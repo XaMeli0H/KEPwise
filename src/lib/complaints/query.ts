@@ -114,6 +114,20 @@ export async function getRecentParcelNumbers(
   return new Set((data ?? []).map((r) => r.parcel_number));
 }
 
+/** Доп. посылки жалобы (основная — `complaints.parcel_number`); на жалобу их ≤ 50. */
+export async function getComplaintExtraParcels(orgId: string, complaintId: string): Promise<string[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("complaint_parcels")
+    .select("parcel_number")
+    .eq("organization_id", orgId)
+    .eq("complaint_id", complaintId)
+    .order("created_at")
+    .limit(200);
+  if (error) throw new Error(`complaint_parcels read failed: ${error.message}`);
+  return ((data ?? []) as { parcel_number: string }[]).map((r) => r.parcel_number);
+}
+
 /** Водители для ручного выбора на дату `on` — в прежнем виде {id, full_name} для форм. */
 export async function getComplaintDriverOptions(orgId: string, on: string): Promise<DriverOption[]> {
   const people = await getComplaintPeople(orgId, on);

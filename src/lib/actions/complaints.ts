@@ -13,7 +13,13 @@ import { deletableComplaintPaths, ownComplaintPhotoPaths } from "@/lib/complaint
 import { computeDueAt, endOfDayIn, COMPLAINT_WORKING_DAYS } from "@/lib/complaints/deadline";
 import { allowedActions, type ComplaintAction } from "@/lib/complaints/status";
 import { normalizeTaskNo, parcelBase, taskKey } from "@/lib/complaints/task-keys";
-import { getComplaintTours, orgHolidays, resolveDriverServer } from "@/lib/complaints/people-server";
+import {
+  getComplaintPeople,
+  getComplaintTours,
+  orgHolidays,
+  resolveDriverServer,
+  type ComplaintPerson,
+} from "@/lib/complaints/people-server";
 import type { DriverResolution } from "@/lib/complaints/driver-resolve";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { addWorkingDays } from "@/lib/scheduling/working-days";
@@ -882,6 +888,15 @@ export async function previewDriver(input: {
     },
     tz,
   );
+}
+
+/**
+ * Люди для ручного выбора водителя на дату доставки (U3): весь список с уволенными и
+ * признаком «работал в этот день». Форма спрашивает заново, когда дата меняется.
+ */
+export async function previewPeople(on: string): Promise<ComplaintPerson[]> {
+  const session = await requireClaimsAccess();
+  return getComplaintPeople(session.organization.id, requireDate(on));
 }
 
 /** Срок до сохранения — тем же расчётом, что и при записи. */
