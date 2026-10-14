@@ -29,7 +29,14 @@ import {
   type ComplaintInput,
 } from "@/lib/actions/complaints";
 import { suggestKind } from "@/lib/complaints/reason-map";
-import { isClosedStatus, isoToLocalMinute, sortComplaintPeople, tourSuggestions } from "@/lib/complaints/form";
+import {
+  decideDriver,
+  isClosedStatus,
+  isoToLocalMinute,
+  sortComplaintPeople,
+  tourSuggestions,
+  type DriverPick,
+} from "@/lib/complaints/form";
 import type { ComplaintPerson, ComplaintTour } from "@/lib/complaints/people-server";
 import type { DriverResolution } from "@/lib/complaints/driver-resolve";
 import type { Complaint, ComplaintDriverSource, ComplaintKind, ComplaintStatus } from "@/types/database";
@@ -141,6 +148,13 @@ export function ComplaintForm({
   // Выбор человека не перезаписывается автоопределением. Сохранённый «вручную» — тоже.
   const [manual, setManual] = useState(complaint?.driver_source === "manual");
   const [resolution, setResolution] = useState<DriverResolution | null>(null);
+  /** При правке: определён другой водитель — предлагаем «Подставить», не меняя молча. */
+  const [suggestion, setSuggestion] = useState<DriverPick | null>(null);
+  const applyPick = (p: DriverPick) => {
+    setDriverId(p.driverId);
+    setDriverSource(p.source);
+    setByReceivedDate(p.byReceivedDate);
+  };
   /** Для каких входных данных пришёл последний ответ определения. */
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
 
@@ -198,10 +212,13 @@ export function ComplaintForm({
     (r) => {
       setResolvedKey(driverKey);
       setResolution(r);
-      if (!r || manual) return;
-      setDriverId(r.driverId ?? "");
-      setDriverSource(r.source);
-      setByReceivedDate(Boolean(r.driverId) && !deliveredAt);
+      const d = decideDriver({ editing, manual, currentDriverId: driverId, resolution: r, hasDeliveredAt: Boolean(deliveredAt) });
+      if (d.action === "suggest") {
+        setSuggestion(d);
+        return;
+      }
+      setSuggestion(null);
+      if (d.action === "apply") applyPick(d);
     },
   );
 
@@ -243,7 +260,9 @@ export function ComplaintForm({
   const taskDup = dups?.byTask;
 
   const pickDriver = (id: string) => {
-    setManual(true);
+    // «—» снимает ручной выбор: автоопределение снова может подставить водителя.
+    setManual(Boolean(id));
+    setSuggestion(null);
     setDriverId(id);
     setDriverSource(id ? "manual" : null);
     setByReceivedDate(false);
@@ -251,7 +270,7 @@ export function ComplaintForm({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!receivedOn || !kind || !parcel.trim() || !description.trim() || taskDup) return;
+    if (!receivedOn || !kind || !parcel.trim() || !description.trim() || taskDup || resolving) return;
     setError(null);
     start(async () => {
       try {
@@ -438,6 +457,13 @@ export function ComplaintForm({
           driverSource={driverSource}
           byReceivedDate={byReceivedDate}
           onPick={pickDriver}
+          suggestion={suggestion}
+          onApplySuggestion={() => {
+            if (!suggestion) return;
+            setManual(false);
+            applyPick(suggestion);
+            setSuggestion(null);
+          }}
           selectedName={driverId && driverId === complaint?.driver_id ? driverName : ""}
           field={field}
           label={label}
@@ -515,7 +541,7 @@ export function ComplaintForm({
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <button
         type="submit"
-        disabled={pending || Boolean(taskDup)}
+        disabled={pending || Boolean(taskDup) || resolving}
         className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cformDriverApply: "Übernehmen",
+    cformDriverSuggest: "Ermittelt: {name}",
     cformReopenDue: "Neue Frist (leer = heute + 3 Arbeitstage)",
     cformReopen: "Wieder in Arbeit",
     cformTaskClosed: "Sie ist abgeschlossen. Kam die Aufgabe von GLS erneut, nimm sie wieder in Arbeit.",
@@ -6933,6 +6935,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    cformDriverApply: "Подставить",
+    cformDriverSuggest: "Определён: {name}",
     cformReopenDue: "Новый срок (пусто — сегодня + 3 р.д.)",
     cformReopen: "Вернуть в работу",
     cformTaskClosed: "Она закрыта. Если GLS прислал задачу повторно — верните её в работу.",
@@ -13860,6 +13864,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    cformDriverApply: "Preia",
+    cformDriverSuggest: "Determinat: {name}",
     cformReopenDue: "Termen nou (gol = azi + 3 zile lucrătoare)",
     cformReopen: "Readu în lucru",
     cformTaskClosed: "Este închisă. Dacă GLS a trimis sarcina din nou, readuceți-o în lucru.",
@@ -20787,6 +20793,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    cformDriverApply: "Use this driver",
+    cformDriverSuggest: "Found: {name}",
     cformReopenDue: "New deadline (empty = today + 3 working days)",
     cformReopen: "Reopen",
     cformTaskClosed: "It is closed. If GLS sent the task again, reopen it.",
@@ -27714,6 +27722,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    cformDriverApply: "Bunu kullan",
+    cformDriverSuggest: "Belirlendi: {name}",
     cformReopenDue: "Yeni süre (boş = bugün + 3 iş günü)",
     cformReopen: "Yeniden işleme al",
     cformTaskClosed: "Kapatılmış. GLS görevi yeniden gönderdiyse tekrar işleme alın.",
@@ -34641,6 +34651,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    cformDriverApply: "Wstaw",
+    cformDriverSuggest: "Ustalono: {name}",
     cformReopenDue: "Nowy termin (puste = dziś + 3 dni robocze)",
     cformReopen: "Przywróć do pracy",
     cformTaskClosed: "Jest zamknięta. Jeśli GLS przysłał zadanie ponownie — przywróć ją do pracy.",

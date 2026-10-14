@@ -22,6 +22,8 @@ export function DriverBlock({
   byReceivedDate,
   onPick,
   selectedName = "",
+  suggestion = null,
+  onApplySuggestion,
   field,
   label,
 }: {
@@ -42,6 +44,9 @@ export function DriverBlock({
   onPick: (id: string) => void;
   /** Имя сохранённого водителя — если его нет в списке на дату. */
   selectedName?: string;
+  /** При правке: определён другой водитель — предложение, а не замена. */
+  suggestion?: { driverId: string; source: ComplaintDriverSource | null } | null;
+  onApplySuggestion?: () => void;
   field: string;
   label: string;
 }) {
@@ -89,6 +94,22 @@ export function DriverBlock({
       )}
       {!resolving && driverId && byReceivedDate && driverSource !== "manual" && (
         <p className="text-xs text-muted-foreground">{t("cformDriverByReceived")}</p>
+      )}
+
+      {!resolving && suggestion && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-accent/10 px-2 py-1.5 text-sm">
+          <span>
+            {tf("cformDriverSuggest", { name: nameOf(suggestion.driverId) })}
+            {suggestion.source ? <span className="text-xs text-muted-foreground"> · {t(`cdrvsrc_${suggestion.source}`)}</span> : null}
+          </span>
+          <button
+            type="button"
+            onClick={onApplySuggestion}
+            className="min-h-9 rounded-full bg-accent px-3 text-xs font-medium text-accent-foreground"
+          >
+            {t("cformDriverApply")}
+          </button>
+        </div>
       )}
 
       {!resolving && resolution?.together && (

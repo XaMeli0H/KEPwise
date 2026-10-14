@@ -1,5 +1,6 @@
 // Чистые помощники формы жалобы: значения полей из записи и порядок людей в ручном выборе.
-import type { ComplaintStatus } from "@/types/database";
+import type { ComplaintDriverSource, ComplaintStatus } from "@/types/database";
+import type { DriverResolution } from "./driver-resolve";
 import type { ComplaintPerson, ComplaintTour } from "./people-server";
 
 /**
@@ -57,4 +58,33 @@ export function matchSuggestions(all: readonly string[], query: string, max = 8)
   const q = query.trim().toLowerCase();
   const list = q ? all.filter((s) => s.toLowerCase().includes(q) && s.toLowerCase() !== q) : [...all];
   return list.slice(0, max);
+}
+
+export type DriverPick = { driverId: string; source: ComplaintDriverSource | null; byReceivedDate: boolean };
+export type DriverDecision = { action: "keep" } | ({ action: "apply" } & DriverPick) | ({ action: "suggest" } & DriverPick);
+
+/**
+ * Что делать с ответом определения водителя.
+ * - Новая жалоба: подставляем (и снимаем, если не определён), пока человек не выбрал сам.
+ * - Правка: сохранённого водителя молча не меняем и не стираем. Другой определённый
+ *   водитель — только предложение «Подставить»; «не определён» и кандидаты — подсказка.
+ */
+export function decideDriver(input: {
+  editing: boolean;
+  manual: boolean;
+  currentDriverId: string;
+  resolution: Pick<DriverResolution, "driverId" | "source"> | null;
+  hasDeliveredAt: boolean;
+}): DriverDecision {
+  const r = input.resolution;
+  if (!r) return { action: "keep" };
+  const pick: DriverPick = {
+    driverId: r.driverId ?? "",
+    source: r.driverId ? r.source : null,
+    byReceivedDate: Boolean(r.driverId) && !input.hasDeliveredAt,
+  };
+  if (input.editing) {
+    return r.driverId && r.driverId !== input.currentDriverId ? { action: "suggest", ...pick } : { action: "keep" };
+  }
+  return input.manual ? { action: "keep" } : { action: "apply", ...pick };
 }
