@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T09:10:18.213Z",
+  "generatedAt": "2026-10-14T09:17:35.760Z",
   "routes": [
     {
       "route": "/cards",
@@ -2807,17 +2807,6 @@
       ],
       "ops": [],
       "guard": "requireChatAccess",
-      "helper": false
-    },
-    {
-      "name": "discardComplaintUploads",
-      "file": "complaints.ts",
-      "tables": [
-        "complaints",
-        "complaint_comments"
-      ],
-      "ops": [],
-      "guard": "getSessionContext",
       "helper": false
     },
     {

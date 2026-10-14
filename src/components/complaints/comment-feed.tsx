@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
-import { addComplaintComment, cancelComplaintComment, discardComplaintUploads } from "@/lib/actions/complaints";
+import { addComplaintComment, cancelComplaintComment } from "@/lib/actions/complaints";
 import { uploadComplaintFiles } from "@/lib/complaints/photo";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FileField } from "@/components/ui/file-field";
@@ -49,9 +49,8 @@ export function CommentFeed({
     if (!body.trim() && !files.length) return;
     setError(null);
     run(async () => {
-      const paths: string[] = [];
       try {
-        if (files.length) await uploadComplaintFiles(orgId, files, paths);
+        const paths = files.length ? await uploadComplaintFiles(orgId, files) : [];
         await addComplaintComment(complaintId, body, paths);
         setBody("");
         setFiles([]);
@@ -59,8 +58,6 @@ export function CommentFeed({
         router.refresh();
       } catch (e) {
         setError(tError(errorCode(e)));
-        // Комментарий не записан — загруженные файлы убираем, чтобы не остались сиротами.
-        if (paths.length) void discardComplaintUploads(paths).catch(() => {});
       }
     });
   };
