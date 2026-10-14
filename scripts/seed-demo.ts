@@ -18,6 +18,8 @@ import { defaultWeek } from "../src/lib/tourenplanung/week";
 import { todayIn } from "../src/lib/i18n/datetime";
 import { compatModel, recordedPayload } from "../src/lib/workshop/seed-shapes";
 import { courierDemoRows, demoWorkDays } from "../src/lib/demo/courier-days";
+import { COMPLAINT_WORKING_DAYS, endOfDayIn } from "../src/lib/complaints/deadline";
+import { addWorkingDays } from "../src/lib/scheduling/working-days";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -1032,6 +1034,15 @@ async function main() {
         parcel_number: c.parcel,
         driver_id: emp(c.code)?.id ?? null,
         occurred_on: plusDays(-c.daysAgo),
+        // 257: новые поля пишем явно (как src/lib/demo/seed.ts) — иначе на скриншотах
+        // «срок не посчитан» и пустой тур. Старые колонки выводит триггер, но пишем и их.
+        kind: c.type === "loss" ? "not_received" : c.type === "delay" ? "not_delivered" : c.type,
+        status: c.internal === "resolved" ? "resolved" : c.gls === "open" ? "open" : "waiting_gls",
+        due_at:
+          c.internal !== "resolved" && c.gls === "open"
+            ? endOfDayIn(addWorkingDays(plusDays(-c.daysAgo), COMPLAINT_WORKING_DAYS, new Map()), "Europe/Berlin").toISOString()
+            : null,
+        gls_tour_no: tourRows?.find((t) => t.tour_number === c.tourN)?.tour_number ?? "",
         type: c.type,
         description: c.description,
         gls_status: c.gls,
