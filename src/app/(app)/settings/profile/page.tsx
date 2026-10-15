@@ -16,6 +16,7 @@ import { getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { isDemoEmail } from "@/lib/demo/constants";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
+import { apnsConfig } from "@/lib/push/apns-server";
 import { pushPublicKey } from "@/lib/push/vapid-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -40,17 +41,19 @@ export default async function SettingsProfilePage() {
   // пароль, 2FA и push здесь не показываем (сервер их всё равно отклонит).
   const demo = isDemoSession(session);
   const pushKey = demo ? null : pushPublicKey();
+  const nativeEnabled = !demo && apnsConfig() !== null;
+  const pushAvailable = Boolean(pushKey) || nativeEnabled;
   const supabase = await createClient();
   const [{ data: factors }, pushDevicesRes, chatMutesRes] = await Promise.all([
     demo ? Promise.resolve({ data: null }) : supabase.auth.mfa.listFactors(),
-    pushKey
+    pushAvailable
       ? supabase
           .from("push_subscriptions")
-          .select("id, user_agent, created_at")
+          .select("id, user_agent, created_at, kind")
           .order("created_at", { ascending: false })
           .limit(20)
       : Promise.resolve({ data: null }),
-    pushKey && session.companies.length
+    pushAvailable && session.companies.length
       ? supabase
           .from("company_chat_reads")
           .select("organization_id, muted")
@@ -59,7 +62,7 @@ export default async function SettingsProfilePage() {
           .limit(session.companies.length)
       : Promise.resolve({ data: null }),
   ]);
-  const pushDevices = (pushDevicesRes.data ?? []) as { id: string; user_agent: string; created_at: string }[];
+  const pushDevices = (pushDevicesRes.data ?? []) as { id: string; user_agent: string; created_at: string; kind: string }[];
   const mutedCompanies = new Set(
     ((chatMutesRes.data ?? []) as { organization_id: string; muted: boolean }[])
       .filter((r) => r.muted)
@@ -87,11 +90,12 @@ export default async function SettingsProfilePage() {
           </section>
         </>
       )}
-      {pushKey && (
+      {pushAvailable && (
         <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>
           <PushSettingsSection
-            pushKey={pushKey}
+            pushKey={pushKey ?? ""}
+            nativeEnabled={nativeEnabled}
             devices={pushDevices}
             thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
             companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}

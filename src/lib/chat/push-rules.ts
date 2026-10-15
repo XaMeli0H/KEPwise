@@ -152,6 +152,8 @@ export function pushTopic(companyId: string): string {
 /** Коротко об устройстве для списка в «Настройках»: «iPhone · Safari». */
 export function shortUserAgent(ua: string | null | undefined): string {
   const s = ua ?? "";
+  // Оболочка iOS-приложения (Capacitor) дописывает в UA `KEPwiseApp`.
+  if (/KEPwiseApp/.test(s)) return /iPad/.test(s) ? "KEPwise App · iPad" : "KEPwise App · iPhone";
   const device = /iPhone/.test(s)
     ? "iPhone"
     : /iPad/.test(s) || (/Macintosh/.test(s) && /Mobile/.test(s))

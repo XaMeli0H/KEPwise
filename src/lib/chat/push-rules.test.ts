@@ -148,6 +148,11 @@ describe("подписки", () => {
     );
     expect(shortUserAgent(null)).toBe("");
   });
+  it("оболочка приложения KEPwiseApp", () => {
+    const wk = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KEPwiseApp/1.0";
+    expect(shortUserAgent(wk)).toBe("KEPwise App · iPhone");
+    expect(shortUserAgent(wk.replace("iPhone;", "iPad;"))).toBe("KEPwise App · iPad");
+  });
 });
 
 describe("адрес подписки — только push-сервис браузера (SSRF)", () => {

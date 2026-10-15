@@ -13,11 +13,13 @@
 // `PUSH_DEVICE_COOKIE`; `signOut` удаляет строку по нему — на общем планшете
 // следующий вошедший не получит чужих уведомлений.
 import { cookies, headers } from "next/headers";
-import { assertNotDemo, getSessionContext } from "@/lib/auth/session";
+import { assertNotDemo, getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { isPushServiceEndpoint, shortUserAgent } from "@/lib/chat/push-rules";
 import { pushPublicKey } from "@/lib/push/vapid-server";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
+import { apnsConfig } from "@/lib/push/apns-server";
+import { isApnsToken } from "@/lib/push/apns-rules";
 import { ActionError } from "./action-error";
 
 async function requireUser() {
@@ -76,6 +78,41 @@ export async function savePushSubscription(input: {
   }
   await rememberDevice(String(data));
   return { ok: true };
+}
+
+/** Сохранить токен APNs iOS-приложения за вошедшим (тот же токен у другого — переходит). */
+export async function saveNativePushToken(token: string): Promise<{ id: string }> {
+  const session = await requireUser();
+  assertNotDemo(session);
+  if (!apnsConfig()) throw new ActionError("pushNotConfigured");
+  if (!isApnsToken(token)) throw new ActionError("errValueUnsupported");
+  const ua = shortUserAgent((await headers()).get("user-agent"));
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("push_subscribe_apns", { p_token: token, p_user_agent: ua });
+  if (error || !data) {
+    if (error?.message?.includes("push_invalid")) throw new ActionError("errValueUnsupported");
+    throw new ActionError("error");
+  }
+  await rememberDevice(String(data));
+  return { id: String(data) };
+}
+
+/**
+ * Токен устройства сменился (iOS выдаёт новый): обновить строку по id.
+ * База вернёт null, если строки уже нет (убрана с другого экрана) — тогда
+ * cookie устройства сбрасываем. В демо тихо ничего не делаем.
+ */
+export async function refreshNativePushToken(id: string, token: string): Promise<{ id: string | null }> {
+  const session = await requireUser();
+  if (isDemoSession(session)) return { id: null };
+  if (!apnsConfig()) throw new ActionError("pushNotConfigured");
+  if (typeof id !== "string" || !isApnsToken(token)) throw new ActionError("errValueUnsupported");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("push_refresh_apns", { p_id: id, p_token: token });
+  if (error) throw new ActionError("error");
+  const next = data ? String(data) : null;
+  await rememberDevice(next);
+  return { id: next };
 }
 
 /** Выключить push на этом устройстве: браузер отдаёт свой endpoint. */

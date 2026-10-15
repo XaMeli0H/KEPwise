@@ -23,6 +23,7 @@ export function PushSettingsSection({
   companies,
 }: {
   pushKey: string;
+  nativeEnabled: boolean;
   devices: { id: string; user_agent: string; created_at: string }[];
   thisDeviceId: string | null;
   companies: { id: string; name: string; muted: boolean }[];
