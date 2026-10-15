@@ -16,7 +16,7 @@
 --   A — Anna: в обеих; B — Bernd: только в NP Eins; W — Wilma (пишет в чат): в обеих.
 --
 -- Метки: web после 262, apns новая, apns переход, apns плохой токен, refresh удалённой,
--- refresh чужой, refresh смена токена, уволен, значок без muted, unread_counts прежний.
+-- refresh чужой, refresh смена токена, уволен, sweep apns, значок без muted, unread_counts прежний.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -279,6 +279,25 @@ set local role authenticated;
 select smoke.as_user('B') \g /dev/null
 select smoke.expect('уволен: заново «Включить» без членства — forbidden', 'forbidden',
   format($q$select public.push_subscribe_apns(%L, '')$q$, smoke.v('T1'))) \g /dev/null
+
+-- ═══ sweep apns ═════════════════════════════════════════════════════════════
+-- Ночная уборка 203 и для apns: 5 отказов подряд и человек без членства — прочь,
+-- здоровая строка остаётся. Строки кладём мимо функций (служебная сцена).
+reset role;
+insert into public.push_subscriptions (id, user_id, kind, device_token, token_env, failure_count) values
+  ('e2620000-0000-4000-8000-000000000001', smoke.id('A'), 'apns', repeat('e5', 32), 'production', 5),
+  ('e2620000-0000-4000-8000-000000000002', smoke.id('B'), 'apns', repeat('f6', 32), 'production', 0),
+  ('e2620000-0000-4000-8000-000000000003', smoke.id('A'), 'apns', repeat('07', 32), 'sandbox', 4);
+set local role service_role;
+select public.push_sweep() \g /dev/null
+reset role;
+select smoke.ok('sweep apns: 5 отказов — удалена',
+  not exists (select 1 from public.push_subscriptions where id = 'e2620000-0000-4000-8000-000000000001')) \g /dev/null
+select smoke.ok('sweep apns: человек без действующего членства — удалена',
+  not exists (select 1 from public.push_subscriptions where id = 'e2620000-0000-4000-8000-000000000002')) \g /dev/null
+select smoke.ok('sweep apns: здоровая строка (4 отказа, есть членство) осталась',
+  exists (select 1 from public.push_subscriptions where id = 'e2620000-0000-4000-8000-000000000003')) \g /dev/null
+set local role authenticated;
 
 -- ═══ значок без muted ═══════════════════════════════════════════════════════
 do $$

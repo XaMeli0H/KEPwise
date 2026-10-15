@@ -50,26 +50,35 @@
 --
 -- Модуль доступа: нет — чат для всех участников (решение 2, 202).
 --
--- Проверка после применения (SQL Editor):
---   select exists (select 1 from information_schema.columns where table_name = 'push_subscriptions'
---                   and column_name = 'device_token') as device_token,
---          exists (select 1 from information_schema.columns where table_name = 'push_subscriptions'
---                   and column_name = 'token_env' and column_default is null) as token_env_no_default,
---          (select is_nullable = 'YES' from information_schema.columns where table_name = 'push_subscriptions'
---                   and column_name = 'endpoint') as endpoint_nullable,
---          exists (select 1 from pg_constraint where conname = 'push_subscriptions_kind_shape') as kind_shape,
---          not exists (select 1 from pg_constraint where conname in ('push_subscriptions_endpoint_check',
---                   'push_subscriptions_p256dh_check', 'push_subscriptions_auth_check')) as old_checks_gone,
---          to_regclass('public.push_subscriptions_device_token_key') is not null as token_idx,
---          to_regprocedure('public.push_subscribe_apns(text,text)') is not null as subscribe_apns,
---          to_regprocedure('public.push_refresh_apns(uuid,text)') is not null as refresh_apns,
---          to_regprocedure('public.chat_unread_counts_for(uuid)') is not null as counts_for,
---          to_regprocedure('public.chat_unread_badge_for(uuid)') is not null as badge_for,
---          to_regprocedure('public.chat_unread_badge()') is not null as badge,
---          has_function_privilege('authenticated', 'public.chat_unread_badge_for(uuid)', 'execute') as auth_badge_for, -- false
---          has_function_privilege('authenticated', 'public.chat_unread_counts()', 'execute') as auth_counts,          -- true
---          has_table_privilege('authenticated', 'public.push_subscriptions', 'insert') as auth_can_insert,          -- false
---          (select count(*) from public.push_subscriptions where kind <> 'web') as non_web_rows;                     -- 0
+-- Проверка после применения (SQL Editor). Одна строка; ожидаемое — в комментариях.
+-- Если функции нет, has_function_privilege падает ошибкой — это тоже «не применено».
+--   with c as (select column_name, is_nullable, column_default from information_schema.columns
+--               where table_schema = 'public' and table_name = 'push_subscriptions')
+--   select (select column_default from c where column_name = 'kind') as kind_default,                       -- 'web'::text
+--          exists (select 1 from c where column_name = 'device_token') as device_token,                        -- true
+--          exists (select 1 from c where column_name = 'token_env' and column_default is null) as env_no_default, -- true
+--          (select is_nullable = 'YES' from c where column_name = 'endpoint') as endpoint_nullable,           -- true
+--          (select count(*) from pg_constraint where conrelid = 'public.push_subscriptions'::regclass
+--            and conname in ('push_subscriptions_kind_check', 'push_subscriptions_device_token_check',
+--                            'push_subscriptions_token_env_check', 'push_subscriptions_kind_shape')) as new_checks, -- 4
+--          not exists (select 1 from pg_constraint where conrelid = 'public.push_subscriptions'::regclass
+--            and conname in ('push_subscriptions_endpoint_check', 'push_subscriptions_p256dh_check',
+--                            'push_subscriptions_auth_check')) as old_checks_gone,                            -- true
+--          coalesce((select i.indisunique and i.indpred is not null from pg_index i
+--                     where i.indexrelid = to_regclass('public.push_subscriptions_device_token_key')), false)
+--            as token_idx_unique_partial,                                                                      -- true
+--          has_function_privilege('authenticated', 'public.push_subscribe_apns(text,text)', 'execute') as auth_subscribe, -- true
+--          has_function_privilege('authenticated', 'public.push_refresh_apns(uuid,text)', 'execute') as auth_refresh,     -- true
+--          has_function_privilege('authenticated', 'public.chat_unread_badge()', 'execute') as auth_badge,               -- true
+--          has_function_privilege('authenticated', 'public.chat_unread_counts()', 'execute') as auth_counts,             -- true
+--          has_function_privilege('anon', 'public.push_subscribe_apns(text,text)', 'execute') as anon_subscribe,         -- false
+--          has_function_privilege('anon', 'public.push_refresh_apns(uuid,text)', 'execute') as anon_refresh,             -- false
+--          has_function_privilege('anon', 'public.chat_unread_badge()', 'execute') as anon_badge,                        -- false
+--          has_function_privilege('authenticated', 'public.chat_unread_badge_for(uuid)', 'execute') as auth_badge_for,   -- false
+--          has_function_privilege('authenticated', 'public.chat_unread_counts_for(uuid)', 'execute') as auth_counts_for, -- false
+--          has_function_privilege('service_role', 'public.chat_unread_badge_for(uuid)', 'execute') as svc_badge_for,     -- true
+--          has_table_privilege('authenticated', 'public.push_subscriptions', 'insert') as auth_can_insert,                -- false
+--          (select count(*) from public.push_subscriptions where kind <> 'web') as non_web_rows;                          -- 0
 
 begin;
 set local lock_timeout = '5s';
@@ -196,12 +205,17 @@ begin
   delete from public.push_subscriptions
    where kind = 'apns' and device_token = v_token and id <> p_id;
 
-  update public.push_subscriptions
-     set device_token = v_token,
-         token_env = 'production',
-         last_success_at = null,
-         failure_count = 0
-   where id = p_id;
+  begin
+    update public.push_subscriptions
+       set device_token = v_token,
+           token_env = 'production',
+           last_success_at = null,
+           failure_count = 0
+     where id = p_id;
+  exception when unique_violation then
+    -- Гонка с push_subscribe_apns того же токена: строка осталась прежней, следующий запуск обновит.
+    return p_id;
+  end;
   return p_id;
 end;
 $$;
