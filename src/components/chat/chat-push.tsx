@@ -6,7 +6,9 @@
 //    инструкция «Добавь KEPwise на экран „Домой“», отказ в системе — где
 //    включить. «Не сейчас» прячет карточку на 14 дней (память устройства).
 //    В приложении KEPwise на iPhone — то же по-нативному (APNs): системное окно
-//    iOS, отказ — путь в настройках iPhone.
+//    iOS, отказ — путь в настройках iPhone; «Не сейчас» — у каждого человека
+//    своё (общий планшет, § 3.7), и карточка перечитывает состояние, когда
+//    меняется отметка «включено здесь» (`kw:native-push`).
 //  * Выключатель «Уведомления чата» по фирме — НЕ здесь, а только в
 //    «Настройках» (решение владельца 28.09: в чате никаких колокольчиков,
 //    колокольчик в приложении один — напоминания).
@@ -22,7 +24,14 @@ import { currentBrowserSubscription, enablePush, readPushMode } from "@/lib/push
 import { switchCompany } from "@/lib/actions/depots";
 import { AppIcon } from "@/components/ui/app-icon";
 import { isDismissed } from "@/lib/pwa/install";
-import { enableNativePush, nativePushEnabledHere, nativePushPermission } from "@/lib/push/native-client";
+import {
+  dismissNativeCard,
+  enableNativePush,
+  nativeCardDismissed,
+  nativePushEnabledHere,
+  nativePushPermission,
+  onNativePushChange,
+} from "@/lib/push/native-client";
 
 const CARD_DISMISS_KEY = "kw-push-card-dismissed";
 const SWITCHED_KEY = "kw-chat-switched";
@@ -70,15 +79,20 @@ export function ChatPushCard({
   useEffect(() => {
     if ((!pushKey && !nativeOn) || disabled) return;
     let alive = true;
-    void (async () => {
-      const mode = readPushMode();
+    const mode = readPushMode();
+    const check = async () => {
       let next: CardState = "hidden";
       if (mode === "native") {
-        if (nativeOn && !nativePushEnabledHere(userId)) {
+        if (nativeOn && !nativePushEnabledHere(userId) && !nativeCardDismissed(userId)) {
           next = (await nativePushPermission()) === "denied" ? "native-denied" : "offer";
         }
-        if (alive) setNative(true);
-      } else if (!pushKey) {
+        if (!alive) return;
+        setNative(true);
+        // Только что включили здесь — «Уведомления включены» дослушиваем до конца.
+        setState((s) => (next === "hidden" && s === "enabled" ? s : next === "offer" && s === "failed" ? s : next));
+        return;
+      }
+      if (!pushKey) {
         next = "hidden";
       } else if (mode === "supported") {
         const sub = await currentBrowserSubscription();
@@ -89,19 +103,26 @@ export function ChatPushCard({
       else if (mode === "denied") next = "denied";
       if (next !== "hidden" && cardDismissed()) next = "hidden";
       if (alive) setState(next);
-    })();
+    };
+    void check();
+    const offChange = mode === "native" ? onNativePushChange(() => void check()) : () => {};
     return () => {
       alive = false;
+      offChange();
     };
   }, [pushKey, nativeOn, userId, disabled]);
 
   if (state === "hidden") return null;
 
   const later = () => {
-    try {
-      localStorage.setItem(CARD_DISMISS_KEY, String(Date.now()));
-    } catch {
-      /* память устройства недоступна — просто прячем до перезагрузки */
+    if (native) {
+      dismissNativeCard(userId);
+    } else {
+      try {
+        localStorage.setItem(CARD_DISMISS_KEY, String(Date.now()));
+      } catch {
+        /* память устройства недоступна — просто прячем до перезагрузки */
+      }
     }
     setState("hidden");
   };

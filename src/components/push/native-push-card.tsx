@@ -3,28 +3,28 @@
 // «Включить уведомления о сообщениях?» на первом экране после входа в
 // приложении KEPwise (203, спек § 3.1): до чата водитель может не дойти.
 // Видна только в приложении с плагином push, не в демо, пока push здесь не
-// включён и пока не нажато «Не сейчас» (тот же ключ и 14 дней, что у карточки
-// в чате). В чате не показывается — там своя карточка. Отказ в системном окне
+// включён и пока ЭТОТ человек не нажал «Не сейчас» (14 дней; ключ общий с
+// карточкой приложения в чате и свой у каждого — общий планшет, § 3.7).
+// В чате не показывается — там своя карточка. Отказ в системном окне
 // iOS второй раз не спросит — тогда текст, где включить в настройках iPhone.
+// Состояние перечитывается, когда меняется отметка «включено здесь»
+// (`kw:native-push`) и когда человек возвращается в приложение (мог включить
+// уведомления в настройках iPhone).
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
-import { isDismissed } from "@/lib/pwa/install";
 import { readPushMode } from "@/lib/push/client";
-import { enableNativePush, nativePushEnabledHere, nativePushPermission } from "@/lib/push/native-client";
-
-const CARD_DISMISS_KEY = "kw-push-card-dismissed";
+import {
+  dismissNativeCard,
+  enableNativePush,
+  nativeCardDismissed,
+  nativePushEnabledHere,
+  nativePushPermission,
+  onNativePushChange,
+} from "@/lib/push/native-client";
 
 type State = "hidden" | "offer" | "denied" | "enabled" | "failed";
-
-function cardDismissed(): boolean {
-  try {
-    return isDismissed(localStorage.getItem(CARD_DISMISS_KEY), Date.now());
-  } catch {
-    return false;
-  }
-}
 
 export function NativePushCard({ userId, available }: { userId: string; available: boolean }) {
   const { t } = useI18n();
@@ -34,26 +34,35 @@ export function NativePushCard({ userId, available }: { userId: string; availabl
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!available || inChat) return;
+    if (!available || inChat || readPushMode() !== "native") return;
     let alive = true;
-    void (async () => {
-      if (readPushMode() !== "native" || nativePushEnabledHere(userId) || cardDismissed()) return;
+    const check = async () => {
+      // Только что включили здесь — «Уведомления включены» дослушиваем до конца.
+      const keep = (s: State) => (s === "enabled" ? s : "hidden");
+      if (nativePushEnabledHere(userId) || nativeCardDismissed(userId)) {
+        setState(keep);
+        return;
+      }
       const permission = await nativePushPermission();
-      if (alive) setState(permission === "denied" ? "denied" : "offer");
-    })();
+      if (alive) setState(permission === "denied" ? "denied" : (s) => (s === "failed" ? s : "offer"));
+    };
+    void check();
+    const offChange = onNativePushChange(() => void check());
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      offChange();
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [available, inChat, userId]);
 
   if (state === "hidden" || inChat) return null;
 
   const later = () => {
-    try {
-      localStorage.setItem(CARD_DISMISS_KEY, String(Date.now()));
-    } catch {
-      /* память устройства недоступна — прячем до перезапуска */
-    }
+    dismissNativeCard(userId);
     setState("hidden");
   };
 

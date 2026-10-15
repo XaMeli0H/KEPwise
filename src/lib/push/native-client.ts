@@ -11,17 +11,64 @@
 // получает уведомления, только когда человек сам нажмёт «Включить»).
 import { refreshNativePushToken, removePushDevice, saveNativePushToken } from "@/lib/actions/push";
 import { callNative, hasNativePlugin, onNative } from "@/lib/native/bridge";
+import { isDismissed } from "@/lib/pwa/install";
 import { sameOriginPath } from "./paths";
 
 export const PUSH_PLUGIN = "PushNotifications";
 export const BADGE_PLUGIN = "Badge";
-/** Подпись строки приложения в «Мои устройства с уведомлениями» (имя продукта — без перевода). */
+/** Запасная подпись строки приложения в «Мои устройства с уведомлениями» (имя продукта — без перевода). */
 export const NATIVE_DEVICE_LABEL = "KEPwise App · iPhone";
 
+/**
+ * Событие окна: отметка «включено здесь» поставлена или стёрта (в том числе
+ * тихим обновлением при запуске) — карточки и «Настройки» перечитывают состояние.
+ */
+export const NATIVE_PUSH_EVENT = "kw:native-push";
+
 const MARK_PREFIX = "kw-native-push:";
+/** «Не сейчас» в приложении — у каждого человека своё (общий планшет, спек § 3.7). */
+const CARD_DISMISS_PREFIX = "kw-push-card-dismissed:";
 const REGISTER_TIMEOUT_MS = 15_000;
 
 const markKey = (userId: string) => `${MARK_PREFIX}${userId}`;
+
+function announce() {
+  try {
+    window.dispatchEvent(new Event(NATIVE_PUSH_EVENT));
+  } catch {
+    /* вне браузера слушать некому */
+  }
+}
+
+/** Подписка на смену отметки «включено здесь»; возвращает отписку. */
+export function onNativePushChange(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(NATIVE_PUSH_EVENT, cb);
+  return () => window.removeEventListener(NATIVE_PUSH_EVENT, cb);
+}
+
+/** Этот человек нажал «Не сейчас» на карточке приложения меньше 14 дней назад. */
+export function nativeCardDismissed(userId: string): boolean {
+  try {
+    return isDismissed(localStorage.getItem(`${CARD_DISMISS_PREFIX}${userId}`), Date.now());
+  } catch {
+    return false;
+  }
+}
+
+/** «Не сейчас» на карточке приложения — для этого человека. */
+export function dismissNativeCard(userId: string): void {
+  try {
+    localStorage.setItem(`${CARD_DISMISS_PREFIX}${userId}`, String(Date.now()));
+  } catch {
+    /* память устройства недоступна — прячем до перезапуска */
+  }
+}
+
+/** Подпись строки приложения в списке устройств: сохранённый user agent, иначе общее имя. */
+export function nativeDeviceLabel(userAgent: string | null | undefined): string {
+  return userAgent?.trim() || NATIVE_DEVICE_LABEL;
+}
 
 function readMark(userId: string): string | null {
   try {
@@ -37,6 +84,7 @@ function writeMark(userId: string, id: string) {
   } catch {
     /* память устройства недоступна — включено до перезапуска */
   }
+  announce();
 }
 
 function clearMark(userId: string) {
@@ -45,6 +93,7 @@ function clearMark(userId: string) {
   } catch {
     /* нечего стирать */
   }
+  announce();
 }
 
 /** Id строки устройства, если push включён здесь этим человеком. */

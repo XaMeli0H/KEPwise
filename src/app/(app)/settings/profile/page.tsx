@@ -97,6 +97,7 @@ export default async function SettingsProfilePage() {
             userId={session.userId}
             pushKey={pushKey ?? ""}
             nativeEnabled={nativeEnabled}
+            nativeCanEnable={Boolean(session.membership)}
             devices={pushDevices}
             thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
             companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}

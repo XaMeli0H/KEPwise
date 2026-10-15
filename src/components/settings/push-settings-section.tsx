@@ -8,6 +8,9 @@
 // своих устройств с «Убрать».
 // В приложении KEPwise на iPhone (режим «native», APNs) — то же по-нативному:
 // включить (системное окно iOS), выключить здесь, отказ — путь в настройках iPhone.
+// Без действующего членства (платформенный аккаунт) «Включить» не предлагаем:
+// база ответит отказом. Состояние перечитывается, когда меняется отметка
+// «включено здесь» (`kw:native-push`) и при возврате в приложение.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -16,11 +19,12 @@ import { currentBrowserSubscription, disablePushHere, enablePush, readPushMode }
 import { removePushDevice, setChatMuted } from "@/lib/actions/push";
 import type { PushDeviceMode } from "@/lib/push/device";
 import {
-  NATIVE_DEVICE_LABEL,
   disableNativePush,
   enableNativePush,
+  nativeDeviceLabel,
   nativePushDeviceId,
   nativePushPermission,
+  onNativePushChange,
 } from "@/lib/push/native-client";
 
 type HereState =
@@ -36,6 +40,7 @@ export function PushSettingsSection({
   userId,
   pushKey,
   nativeEnabled,
+  nativeCanEnable,
   devices,
   thisDeviceId,
   companies,
@@ -45,6 +50,8 @@ export function PushSettingsSection({
   pushKey: string;
   /** APNs на сервере включён. */
   nativeEnabled: boolean;
+  /** Есть действующее членство — без него база не запишет устройство приложения. */
+  nativeCanEnable: boolean;
   devices: { id: string; user_agent: string; created_at: string; kind: string }[];
   thisDeviceId: string | null;
   companies: { id: string; name: string; muted: boolean }[];
@@ -57,8 +64,8 @@ export function PushSettingsSection({
 
   useEffect(() => {
     let alive = true;
-    void (async () => {
-      const mode = readPushMode();
+    const mode = readPushMode();
+    const check = async () => {
       let next: HereState;
       if (mode === "native") {
         if (!nativeEnabled) next = "unsupported";
@@ -73,6 +80,8 @@ export function PushSettingsSection({
               : id && permission === "granted" && devices.some((d) => d.id === id)
                 ? "native-on"
                 : "native-off";
+          // Без членства включить нельзя; уже включённое — можно выключить.
+          if (!nativeCanEnable && next !== "native-on") next = "unsupported";
         }
       } else if (!pushKey) {
         // Сервер только с APNs: в браузере ни Web Push, ни совета «на экран Домой».
@@ -91,11 +100,24 @@ export function PushSettingsSection({
         }
       }
       if (alive) setHere(next);
-    })();
+    };
+    void check();
+    if (mode !== "native") {
+      return () => {
+        alive = false;
+      };
+    }
+    const offChange = onNativePushChange(() => void check());
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      offChange();
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [devices, thisDeviceId, nativeEnabled, pushKey, userId]);
+  }, [devices, thisDeviceId, nativeEnabled, nativeCanEnable, pushKey, userId]);
 
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -199,7 +221,7 @@ export function PushSettingsSection({
             {devices.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">
-                  {d.kind === "apns" ? NATIVE_DEVICE_LABEL : d.user_agent || t("pushDeviceUnknown")}
+                  {d.kind === "apns" ? nativeDeviceLabel(d.user_agent) : d.user_agent || t("pushDeviceUnknown")}
                   {(d.id === thisDeviceId || d.id === nativeId) && <span className="ml-1 text-xs text-muted-foreground">· {t("pushDeviceThis")}</span>}
                 </span>
                 <button

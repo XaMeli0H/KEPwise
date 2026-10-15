@@ -2,7 +2,9 @@
 
 // Нативный push в приложении KEPwise (203, iOS) — фоновая часть без экрана.
 //  * `NativePushBoot` (оболочка (app)): при запуске тихо обновляет токен APNs,
-//    слушает тап по уведомлению (→ свой путь из `url`), держит значок на иконке
+//    слушает тап по уведомлению (→ свой путь из `url` полной загрузкой, как
+//    `sw.js`: адреса напоминаний идут через `/locations/open`, который ставит
+//    cookie локации, — переход роутером её бы не увидел), держит значок на иконке
 //    равным `chat_unread_badge()` — при старте, при возврате в приложение и когда
 //    меняется счётчик непрочитанного чата. Вне приложения — ничего.
 //  * `NativePushSignedOut` (/login): значок убрать. Отметки «включено здесь»
@@ -11,7 +13,6 @@
 //    (`refreshNativePush` → null) сотрёт её сам. Тап по уведомлению без сессии —
 //    вход с `next` на адрес уведомления.
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { chatClient, subscribeUnread } from "@/lib/chat/live-client";
 import { isNativeApp } from "@/lib/native/bridge";
 import { readPushMode } from "@/lib/push/client";
@@ -25,8 +26,6 @@ import {
 const BADGE_DEBOUNCE_MS = 800;
 
 export function NativePushBoot({ userId }: { userId: string }) {
-  const router = useRouter();
-
   useEffect(() => {
     if (readPushMode() !== "native") return;
     let alive = true;
@@ -34,7 +33,7 @@ export function NativePushBoot({ userId }: { userId: string }) {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     void refreshNativePush(userId);
-    void startNativePushListeners((path) => router.push(path))
+    void startNativePushListeners((path) => location.assign(path))
       .then((off) => {
         if (alive) offTap = off;
         else off();
@@ -69,7 +68,7 @@ export function NativePushBoot({ userId }: { userId: string }) {
       offUnread();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [userId, router]);
+  }, [userId]);
 
   return null;
 }

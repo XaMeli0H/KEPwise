@@ -14,8 +14,10 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/lib/actions/push", () => actions);
 
 import {
+  NATIVE_PUSH_EVENT,
   disableNativePush,
   enableNativePush,
+  nativeDeviceLabel,
   nativePushEnabledHere,
   refreshNativePush,
   setAppBadge,
@@ -199,5 +201,27 @@ describe("startNativePushListeners — тап по уведомлению", () =
     const navigate = vi.fn();
     const off = await startNativePushListeners(navigate);
     expect(() => off()).not.toThrow();
+  });
+});
+
+describe("событие kw:native-push", () => {
+  it("ставится при включении и при стирании отметки тихим обновлением", async () => {
+    shell();
+    const seen = vi.fn();
+    window.addEventListener(NATIVE_PUSH_EVENT, seen);
+    await enableNativePush(USER);
+    expect(seen).toHaveBeenCalledTimes(1);
+    actions.refreshNativePushToken.mockResolvedValueOnce({ id: null });
+    await refreshNativePush(USER);
+    expect(seen).toHaveBeenCalledTimes(2);
+    window.removeEventListener(NATIVE_PUSH_EVENT, seen);
+  });
+});
+
+describe("nativeDeviceLabel", () => {
+  it("сохранённый user agent, пустой — запасное имя", () => {
+    expect(nativeDeviceLabel("KEPwise App · iPad")).toBe("KEPwise App · iPad");
+    expect(nativeDeviceLabel("  ")).toBe("KEPwise App · iPhone");
+    expect(nativeDeviceLabel(null)).toBe("KEPwise App · iPhone");
   });
 });
