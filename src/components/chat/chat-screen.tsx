@@ -126,6 +126,8 @@ export function ChatScreen(props: {
   muted?: boolean;
   /** Публичный ключ VAPID; null — push на сервере не настроен, кнопок нет. */
   pushKey?: string | null;
+  /** APNs на сервере включён — push в приложении KEPwise на iPhone. */
+  nativePush?: boolean;
 }) {
   const { companyId, userId, timezone, directory } = props;
   const router = useRouter();
@@ -134,7 +136,7 @@ export function ChatScreen(props: {
 
   const [messages, setMessages] = useState<ChatFeedMessage[]>(props.initial);
   // Push (203): пульс «читает сейчас» — поддержке KEPwise не нужен (push ей не шлём).
-  const pushOn = Boolean(props.pushKey) && !props.isSupport;
+  const pushOn = (Boolean(props.pushKey) || Boolean(props.nativePush)) && !props.isSupport;
   useChatViewingPulse(companyId, pushOn);
   const [hasMore, setHasMore] = useState(props.hasMore);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -680,7 +682,12 @@ export function ChatScreen(props: {
         </div>
       </div>
       <ChatSwitchedBanner companyName={props.companyName} />
-      <ChatPushCard pushKey={pushOn ? (props.pushKey ?? null) : null} disabled={Boolean(props.muted)} />
+      <ChatPushCard
+        pushKey={pushOn ? (props.pushKey ?? null) : null}
+        nativeOn={pushOn && Boolean(props.nativePush)}
+        userId={userId}
+        disabled={Boolean(props.muted)}
+      />
       {!connected && (
         <p className="mx-auto mt-2 w-fit shrink-0 rounded-full bg-muted px-3 py-1 text-center text-[11px] text-muted-foreground">{t("chatOffline")}</p>
       )}

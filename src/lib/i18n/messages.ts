@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pushNativeOff: "In dieser App ausgeschaltet",
+    pushNativeOn: "In dieser App eingeschaltet",
+    pushNativeDenied: "Mitteilungen sind in den iPhone-Einstellungen ausgeschaltet. Einschalten: Einstellungen → KEPwise → Mitteilungen.",
+    pushNativeCardBody: "Neue Nachrichten im Firmen-Chat kommen auf den Sperrbildschirm – auch wenn die App geschlossen ist.",
+    pushNativeCardTitle: "Mitteilungen über neue Nachrichten einschalten?",
     whatsNew6: "Kraftstoff → Audit: Die Toleranz bei den Kilometern gegen die Norm ist jetzt standardmäßig 7 % statt 15 %. Wo noch 15 % stand, gilt jetzt 7 %; eine eigene Zahl bleibt. Bereits abgeschlossene Monate bleiben unverändert.",
     whatsNew5: "Kraftstoff → Analyse: Die Registerkarte nach der Rückfahrt gibt es nicht mehr. Fahrzeuge werden jetzt nach Modell, Fahrzeugtyp und Standort verglichen – die Kilometer zusätzlich zur Tour stecken schon in der Norm.",
     whatsNew4: "Mitarbeiterkarte: Das Feld heißt jetzt „Sammelpunkt → Depot → Sammelpunkt“ – trag ein, wie viele Kilometer am Tag zusätzlich zur Tour gefahren werden. Die Auswahl „Über das Depot / Direkt nach Hause“ gibt es nicht mehr, weder in der Karte noch beim neuen Mitarbeiter noch in der Excel-Vorlage.",
@@ -6984,6 +6989,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    pushNativeOff: "Выключены в этом приложении",
+    pushNativeOn: "Включены в этом приложении",
+    pushNativeDenied: "Уведомления выключены в настройках iPhone. Включи: Настройки → KEPwise → Уведомления.",
+    pushNativeCardBody: "Новые сообщения в чате фирмы придут на экран блокировки — даже когда приложение закрыто.",
+    pushNativeCardTitle: "Включить уведомления о сообщениях?",
     whatsNew6: "Топливо → Аудит: допуск пробега к норме теперь по умолчанию 7 % вместо 15 %. Где стояло 15 %, теперь 7 %; своё число сохраняется. Уже закрытые месяцы не меняются.",
     whatsNew5: "Топливо → Аналитика: вкладки по дороге домой больше нет. Машины сравниваются по модели, типу и локации — километры помимо тура уже сидят в норме.",
     whatsNew4: "Карточка сотрудника: поле теперь называется «Sammelpunkt → Depot → Sammelpunkt» — впиши, сколько километров в день проезжается помимо тура. Выбора «Через депо / Сразу домой» больше нет — ни в карточке, ни при добавлении сотрудника, ни в шаблоне Excel.",
@@ -13962,6 +13972,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    pushNativeOff: "Dezactivate în această aplicație",
+    pushNativeOn: "Activate în această aplicație",
+    pushNativeDenied: "Notificările sunt dezactivate în configurările iPhone. Activează: Configurări → KEPwise → Notificări.",
+    pushNativeCardBody: "Mesajele noi din chatul firmei apar pe ecranul de blocare – chiar și când aplicația e închisă.",
+    pushNativeCardTitle: "Activezi notificările pentru mesaje noi?",
     whatsNew6: "Combustibil → Audit: toleranța kilometrilor față de normă este acum implicit 7 % în loc de 15 %. Unde era 15 %, acum e 7 %; un număr propriu rămâne. Lunile deja închise nu se schimbă.",
     whatsNew5: "Combustibil → Analiză: fila după drumul spre casă nu mai există. Mașinile se compară după model, tip și locație – kilometrii în plus față de tură sunt deja în normă.",
     whatsNew4: "Fișa angajatului: câmpul se numește acum „Sammelpunkt → Depot → Sammelpunkt” – trece câți kilometri pe zi se fac în plus față de tură. Alegerea „Prin depozit / Direct acasă” nu mai există – nici în fișă, nici la angajatul nou, nici în șablonul Excel.",
@@ -20940,6 +20955,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    pushNativeOff: "Off in this app",
+    pushNativeOn: "On in this app",
+    pushNativeDenied: "Notifications are turned off in the iPhone settings. Turn on: Settings → KEPwise → Notifications.",
+    pushNativeCardBody: "New messages in the company chat appear on the lock screen – even when the app is closed.",
+    pushNativeCardTitle: "Turn on notifications for new messages?",
     whatsNew6: "Fuel → Audit: the tolerance on kilometres against the norm is now 7 % by default instead of 15 %. Where it was 15 %, it is now 7 %; your own number stays. Months already closed don’t change.",
     whatsNew5: "Fuel → Analytics: the tab by the way home is gone. Vehicles are now compared by model, vehicle type and location – the kilometres on top of the tour are already in the norm.",
     whatsNew4: "Employee card: the field is now called “Sammelpunkt → Depot → Sammelpunkt” – enter how many kilometres a day are driven on top of the tour. The “Via the depot / Straight home” choice is gone – from the card, from adding an employee and from the Excel template.",
@@ -27918,6 +27938,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    pushNativeOff: "Bu uygulamada kapalı",
+    pushNativeOn: "Bu uygulamada açık",
+    pushNativeDenied: "Bildirimler iPhone ayarlarında kapalı. Açmak için: Ayarlar → KEPwise → Bildirimler.",
+    pushNativeCardBody: "Firma sohbetindeki yeni mesajlar kilit ekranında görünür – uygulama kapalıyken bile.",
+    pushNativeCardTitle: "Yeni mesaj bildirimleri açılsın mı?",
     whatsNew6: "Yakıt → Denetim: Kilometrenin norma karşı toleransı artık varsayılan olarak %15 yerine %7. %15 olan yerlerde artık %7; kendi girdiğin sayı kalır. Kapatılmış aylar değişmez.",
     whatsNew5: "Yakıt → Analiz: eve dönüş sekmesi artık yok. Araçlar artık model, araç tipi ve lokasyona göre karşılaştırılıyor – tura ek kilometreler zaten normda.",
     whatsNew4: "Çalışan kartı: alanın adı artık “Sammelpunkt → Depot → Sammelpunkt” – tura ek olarak günde kaç kilometre yapıldığını gir. “Depo üzerinden / Doğrudan eve” seçimi artık yok – ne kartta, ne yeni çalışan eklerken, ne de Excel şablonunda.",
@@ -34896,6 +34921,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    pushNativeOff: "Wyłączone w tej aplikacji",
+    pushNativeOn: "Włączone w tej aplikacji",
+    pushNativeDenied: "Powiadomienia są wyłączone w ustawieniach iPhone'a. Włącz: Ustawienia → KEPwise → Powiadomienia.",
+    pushNativeCardBody: "Nowe wiadomości z czatu firmy pojawią się na ekranie blokady – nawet gdy aplikacja jest zamknięta.",
+    pushNativeCardTitle: "Włączyć powiadomienia o nowych wiadomościach?",
     whatsNew6: "Paliwo → Audyt: tolerancja przebiegu względem normy wynosi teraz domyślnie 7 % zamiast 15 %. Tam, gdzie było 15 %, jest teraz 7 %; własna liczba zostaje. Zamknięte już miesiące się nie zmieniają.",
     whatsNew5: "Paliwo → Analiza: zakładki według drogi do domu już nie ma. Pojazdy są teraz porównywane według modelu, typu i lokalizacji – kilometry poza trasą są już w normie.",
     whatsNew4: "Karta pracownika: pole nazywa się teraz „Sammelpunkt → Depot → Sammelpunkt” – wpisz, ile kilometrów dziennie jest przejeżdżanych poza trasą. Wyboru „Przez oddział / Prosto do domu” już nie ma – ani w karcie, ani przy dodawaniu pracownika, ani w szablonie Excel.",

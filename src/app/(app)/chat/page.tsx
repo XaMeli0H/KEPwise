@@ -9,6 +9,7 @@ import { ChatScreen } from "@/components/chat/chat-screen";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ChatCompanySwitch } from "@/components/chat/chat-push";
 import { pushPublicKey } from "@/lib/push/vapid-server";
+import { apnsConfig } from "@/lib/push/apns-server";
 
 // Чат фирмы (202; спек docs/superpowers/specs/2026-09-28-company-chat-design.md).
 // Один чат на компанию: все локации вместе, все с действующим аккаунтом. Права
@@ -150,6 +151,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       isSupport={Boolean(isSupport)}
       muted={Boolean((readRes.data as { muted?: boolean } | null)?.muted)}
       pushKey={isDemoSession(session) ? null : pushPublicKey()}
+      nativePush={!isDemoSession(session) && apnsConfig() !== null}
     />
   );
 }

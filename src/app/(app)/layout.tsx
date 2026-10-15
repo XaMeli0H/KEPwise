@@ -4,7 +4,7 @@ import { depotLabel } from "@/lib/auth/active-org";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, isSecondFactorPending } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, isSecondFactorPending, isDemoSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { AppShell } from "@/components/layout/app-shell";
@@ -22,6 +22,9 @@ import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
+import { NativePushBoot } from "@/components/push/native-push-boot";
+import { NativePushCard } from "@/components/push/native-push-card";
+import { apnsConfig } from "@/lib/push/apns-server";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { ReminderBell } from "@/components/layout/reminder-bell";
 import { DownloadHost } from "@/components/download/download-host";
@@ -287,6 +290,13 @@ export default async function AppLayout({
             {t(locale, "demoBanner")}
           </p>
         )}
+        {/* Push в приложении KEPwise на iPhone (203): карточка первого экрана. Только
+            участник фирмы, не демо, APNs на сервере включён — всё из уже собранной
+            сессии и env, без ожиданий; остальное карточка проверяет сама на устройстве. */}
+        <NativePushCard
+          userId={session.userId}
+          available={Boolean(session.membership) && !isDemoSession(session) && apnsConfig() !== null}
+        />
         <BirthdayBanner names={birthdayNames} locale={locale} />
         <AnniversaryBanner people={anniversaries} today={orgToday} />
         {supportRequest && (
@@ -319,6 +329,9 @@ export default async function AppLayout({
       {/* Скачивание файлов (02.10): на iPhone с экрана «Домой» файл уходит в меню
           «Поделиться», а не в просмотрщик без «назад». Клиентский, без ожиданий. */}
       <DownloadHost />
+      {/* Нативный push (203): тихое обновление токена, тап по уведомлению, значок на
+          иконке. Клиентский, без ожиданий; вне приложения ничего не делает. */}
+      {session.organization && <NativePushBoot userId={session.userId} />}
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
       {/* Сторож зависшей загрузки (10.10): логотип висит 8 с — повтор, ещё 8 с —

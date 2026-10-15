@@ -94,6 +94,7 @@ export default async function SettingsProfilePage() {
         <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>
           <PushSettingsSection
+            userId={session.userId}
             pushKey={pushKey ?? ""}
             nativeEnabled={nativeEnabled}
             devices={pushDevices}

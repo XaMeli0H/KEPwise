@@ -5,6 +5,8 @@
 //    запрос разрешения — только по этому нажатию), на iPhone в Safari —
 //    инструкция «Добавь KEPwise на экран „Домой“», отказ в системе — где
 //    включить. «Не сейчас» прячет карточку на 14 дней (память устройства).
+//    В приложении KEPwise на iPhone — то же по-нативному (APNs): системное окно
+//    iOS, отказ — путь в настройках iPhone.
 //  * Выключатель «Уведомления чата» по фирме — НЕ здесь, а только в
 //    «Настройках» (решение владельца 28.09: в чате никаких колокольчиков,
 //    колокольчик в приложении один — напоминания).
@@ -20,12 +22,13 @@ import { currentBrowserSubscription, enablePush, readPushMode } from "@/lib/push
 import { switchCompany } from "@/lib/actions/depots";
 import { AppIcon } from "@/components/ui/app-icon";
 import { isDismissed } from "@/lib/pwa/install";
+import { enableNativePush, nativePushEnabledHere, nativePushPermission } from "@/lib/push/native-client";
 
 const CARD_DISMISS_KEY = "kw-push-card-dismissed";
 const SWITCHED_KEY = "kw-chat-switched";
 const PULSE_MS = 30_000;
 
-type CardState = "hidden" | "offer" | "ios" | "ios-old" | "denied" | "enabled" | "failed";
+type CardState = "hidden" | "offer" | "ios" | "ios-old" | "denied" | "native-denied" | "enabled" | "failed";
 
 function cardDismissed(): boolean {
   try {
@@ -46,18 +49,38 @@ async function savedForMe(endpoint: string): Promise<boolean> {
   }
 }
 
-export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; disabled?: boolean }) {
+export function ChatPushCard({
+  pushKey,
+  nativeOn,
+  userId,
+  disabled,
+}: {
+  /** Ключ VAPID; null — Web Push на этом сервере выключен. */
+  pushKey: string | null;
+  /** APNs на сервере включён (push в приложении KEPwise на iPhone). */
+  nativeOn?: boolean;
+  userId: string;
+  disabled?: boolean;
+}) {
   const { t } = useI18n();
   const [state, setState] = useState<CardState>("hidden");
   const [busy, setBusy] = useState(false);
+  const [native, setNative] = useState(false);
 
   useEffect(() => {
-    if (!pushKey || disabled) return;
+    if ((!pushKey && !nativeOn) || disabled) return;
     let alive = true;
     void (async () => {
       const mode = readPushMode();
       let next: CardState = "hidden";
-      if (mode === "supported") {
+      if (mode === "native") {
+        if (nativeOn && !nativePushEnabledHere(userId)) {
+          next = (await nativePushPermission()) === "denied" ? "native-denied" : "offer";
+        }
+        if (alive) setNative(true);
+      } else if (!pushKey) {
+        next = "hidden";
+      } else if (mode === "supported") {
         const sub = await currentBrowserSubscription();
         const on = Boolean(sub && Notification.permission === "granted" && (await savedForMe(sub.endpoint)));
         next = on ? "hidden" : "offer";
@@ -70,7 +93,7 @@ export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; di
     return () => {
       alive = false;
     };
-  }, [pushKey, disabled]);
+  }, [pushKey, nativeOn, userId, disabled]);
 
   if (state === "hidden") return null;
 
@@ -84,13 +107,14 @@ export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; di
   };
 
   const enable = () => {
-    if (!pushKey || busy) return;
+    if (busy || (!native && !pushKey)) return;
     setBusy(true);
-    // enablePush сам первым делом зовёт Notification.requestPermission —
+    // enablePush / enableNativePush сами первым делом спрашивают разрешение —
     // синхронно из этого нажатия (iOS без жеста не спросит).
-    void enablePush(pushKey).then((r) => {
+    const run = native ? enableNativePush(userId) : enablePush(pushKey!);
+    void run.then((r) => {
       setBusy(false);
-      setState(r === "ok" ? "enabled" : r === "denied" ? "denied" : "failed");
+      setState(r === "ok" ? "enabled" : r === "denied" ? (native ? "native-denied" : "denied") : "failed");
       if (r === "ok") setTimeout(() => setState("hidden"), 4000);
     });
   };
@@ -100,15 +124,19 @@ export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; di
       ? t("pushIosHomeScreen")
       : state === "ios-old"
         ? t("pushIosTooOld")
-        : state === "denied"
+        : state === "native-denied"
+          ? t("pushNativeDenied")
+          : state === "denied"
           ? /iPhone|iPad/.test(typeof navigator === "undefined" ? "" : navigator.userAgent)
             ? t("pushDeniedIos")
             : t("pushDeniedOther")
           : state === "enabled"
-            ? t("pushEnabled")
+            ? native ? t("pushNativeOn") : t("pushEnabled")
             : state === "failed"
               ? t("pushEnableFailed")
-              : t("pushCardTitle");
+              : native
+                ? t("pushNativeCardTitle")
+                : t("pushCardTitle");
 
   return (
     <div className="mx-2 mt-2 flex shrink-0 items-start gap-3 rounded-3xl border border-accent/30 bg-accent/10 px-4 py-3" data-testid="chat-push-card">

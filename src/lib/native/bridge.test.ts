@@ -45,4 +45,17 @@ describe("мост к оболочке", () => {
     off();
     expect(remove).toHaveBeenCalled();
   });
+
+  it("onNative: прокси в Plugins нет — берём registerPlugin оболочки", async () => {
+    const remove = vi.fn();
+    const addListener = vi.fn(() => ({ remove }));
+    const registerPlugin = vi.fn(() => ({ addListener }));
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true, Plugins: {}, registerPlugin });
+    const cb = vi.fn();
+    const off = await onNative("PushNotifications", "registration", cb);
+    expect(registerPlugin).toHaveBeenCalledWith("PushNotifications");
+    expect(addListener).toHaveBeenCalledWith("registration", cb);
+    off();
+    expect(remove).toHaveBeenCalled();
+  });
 });

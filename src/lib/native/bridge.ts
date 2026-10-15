@@ -11,6 +11,8 @@ type CapacitorBridge = {
   isPluginAvailable?: (name: string) => boolean;
   nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown>;
   Plugins?: Record<string, CapacitorPlugin | undefined>;
+  /** Есть, только если страница несёт @capacitor/core; оболочка его не обещает. */
+  registerPlugin?: (name: string) => CapacitorPlugin | undefined;
 };
 
 function capacitor(): CapacitorBridge | null {
@@ -40,7 +42,10 @@ export async function callNative<T>(plugin: string, method: string, options?: ob
 
 /** Подписка на событие плагина; возвращает функцию отписки. */
 export async function onNative(plugin: string, event: string, cb: (data: unknown) => void): Promise<() => void> {
-  const target = capacitor()?.Plugins?.[plugin];
+  const cap = capacitor();
+  // Оболочка iOS кладёт прокси плагина в `Capacitor.Plugins`; если его там нет —
+  // пробуем `registerPlugin` (он же отдаёт прокси, когда core в странице есть).
+  const target = cap?.Plugins?.[plugin] ?? cap?.registerPlugin?.(plugin);
   if (!target || typeof target.addListener !== "function") return () => {};
   const handle = await target.addListener(event, cb);
   return () => {

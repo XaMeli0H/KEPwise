@@ -10,6 +10,7 @@ import { DemoSubmit, LoginSubmit } from "@/components/auth/login-submit";
 import { demoSignIn } from "@/lib/actions/demo-auth";
 import { demoReady } from "@/lib/demo/login-server";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
+import { NativePushSignedOut } from "@/components/push/native-push-boot";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
 import { t, tFormat, resolveLocale, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -110,6 +111,8 @@ export default async function LoginPage({
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
+      {/* В приложении на iPhone (203): вышел — значок и отметки push убрать; тап по уведомлению — вход с next. */}
+      <NativePushSignedOut />
       <div className="rounded-3xl bg-card p-6 shadow-sm">
         <h1 className="sr-only">{t(locale, "appName")}</h1>
         {/* Логотип проигрывает анимацию один раз при открытии формы (поставка 13.09). */}

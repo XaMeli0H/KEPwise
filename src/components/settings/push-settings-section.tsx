@@ -6,6 +6,8 @@
 // чата: вкл/выкл» по каждой фирме человека (`muted`, на все его устройства —
 // решение владельца 28.09: выключатель только здесь, в чате его нет); список
 // своих устройств с «Убрать».
+// В приложении KEPwise на iPhone (режим «native», APNs) — то же по-нативному:
+// включить (системное окно iOS), выключить здесь, отказ — путь в настройках iPhone.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -13,18 +15,37 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { currentBrowserSubscription, disablePushHere, enablePush, readPushMode } from "@/lib/push/client";
 import { removePushDevice, setChatMuted } from "@/lib/actions/push";
 import type { PushDeviceMode } from "@/lib/push/device";
+import {
+  NATIVE_DEVICE_LABEL,
+  disableNativePush,
+  enableNativePush,
+  nativePushDeviceId,
+  nativePushPermission,
+} from "@/lib/push/native-client";
 
-type HereState = "loading" | "on" | "off" | Exclude<PushDeviceMode, "supported" | "native">;
+type HereState =
+  | "loading"
+  | "on"
+  | "off"
+  | "native-on"
+  | "native-off"
+  | "native-denied"
+  | Exclude<PushDeviceMode, "supported" | "native">;
 
 export function PushSettingsSection({
+  userId,
   pushKey,
+  nativeEnabled,
   devices,
   thisDeviceId,
   companies,
 }: {
+  userId: string;
+  /** Ключ VAPID; "" — Web Push на этом сервере выключен (только APNs). */
   pushKey: string;
+  /** APNs на сервере включён. */
   nativeEnabled: boolean;
-  devices: { id: string; user_agent: string; created_at: string }[];
+  devices: { id: string; user_agent: string; created_at: string; kind: string }[];
   thisDeviceId: string | null;
   companies: { id: string; name: string; muted: boolean }[];
 }) {
@@ -38,9 +59,27 @@ export function PushSettingsSection({
     let alive = true;
     void (async () => {
       const mode = readPushMode();
-      // «native» — временно как «не поддерживается»: нативный экран делает Task 6.
-      let next: HereState = mode === "supported" ? "off" : mode === "native" ? "unsupported" : mode;
-      if (mode === "supported") {
+      let next: HereState;
+      if (mode === "native") {
+        if (!nativeEnabled) next = "unsupported";
+        else {
+          const permission = await nativePushPermission();
+          const id = nativePushDeviceId(userId);
+          // «Включено» — отметка этого приложения есть, строка ещё в списке
+          // (не убрана с другого устройства) и iOS не отозвал разрешение.
+          next =
+            permission === "denied"
+              ? "native-denied"
+              : id && permission === "granted" && devices.some((d) => d.id === id)
+                ? "native-on"
+                : "native-off";
+        }
+      } else if (mode === "supported") {
+        next = pushKey ? "off" : "unsupported";
+      } else {
+        next = mode;
+      }
+      if (mode === "supported" && pushKey) {
         const sub = await currentBrowserSubscription();
         // «Включено» — подписка браузера есть и записана за этим человеком
         // (cookie устройства ставит сохранение подписки).
@@ -53,7 +92,7 @@ export function PushSettingsSection({
     return () => {
       alive = false;
     };
-  }, [devices, thisDeviceId]);
+  }, [devices, thisDeviceId, nativeEnabled, pushKey, userId]);
 
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -77,32 +116,37 @@ export function PushSettingsSection({
       ? t("pushDeniedIos")
       : t("pushDeniedOther"),
     unsupported: t("pushStateUnsupported"),
+    "native-on": t("pushNativeOn"),
+    "native-off": t("pushNativeOff"),
+    "native-denied": t("pushNativeDenied"),
   };
+  const nativeId = here === "native-on" ? nativePushDeviceId(userId) : null;
 
   return (
     <div className="space-y-3" data-testid="push-settings">
       <p className="text-xs text-muted-foreground">{t("pushSettingsHint")}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm" data-testid="push-state">{stateText[here]}</p>
-        {here === "on" && (
+        {(here === "on" || here === "native-on") && (
           <button
             type="button"
             disabled={busy}
-            onClick={() => run(() => disablePushHere())}
+            onClick={() => run(() => (here === "native-on" ? disableNativePush(userId) : disablePushHere()))}
             className="rounded-full border border-border px-3 py-1 text-xs hover:bg-muted disabled:opacity-60"
           >
             {t("pushSettingsOff")}
           </button>
         )}
-        {here === "off" && (
+        {(here === "off" || here === "native-off") && (
           <button
             type="button"
             disabled={busy}
             onClick={() =>
               run(async () => {
-                // Системный запрос — из этого нажатия (enablePush спрашивает первым делом).
-                const r = await enablePush(pushKey);
-                if (r === "denied") setHere("denied");
+                // Системный запрос — из этого нажатия (enable* спрашивают первым делом).
+                const native = here === "native-off";
+                const r = native ? await enableNativePush(userId) : await enablePush(pushKey);
+                if (r === "denied") setHere(native ? "native-denied" : "denied");
                 else if (r !== "ok") setError(t("pushEnableFailed"));
               })
             }
@@ -152,16 +196,18 @@ export function PushSettingsSection({
             {devices.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">
-                  {d.user_agent || t("pushDeviceUnknown")}
-                  {d.id === thisDeviceId && <span className="ml-1 text-xs text-muted-foreground">· {t("pushDeviceThis")}</span>}
+                  {d.kind === "apns" ? NATIVE_DEVICE_LABEL : d.user_agent || t("pushDeviceUnknown")}
+                  {(d.id === thisDeviceId || d.id === nativeId) && <span className="ml-1 text-xs text-muted-foreground">· {t("pushDeviceThis")}</span>}
                 </span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
-                      // Это устройство — снимаем и подписку браузера, иначе «Включить» потом не спросит заново.
-                      if (d.id === thisDeviceId) await disablePushHere();
+                      // Это приложение — выключаем здесь целиком (строка, отметка, APNs).
+                      if (d.id === nativeId) return disableNativePush(userId);
+                      // Этот браузер — снимаем и подписку, иначе «Включить» потом не спросит заново.
+                      if (d.id === thisDeviceId && d.kind !== "apns") await disablePushHere();
                       await removePushDevice(d.id);
                     })
                   }
