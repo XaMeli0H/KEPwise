@@ -52,9 +52,34 @@ npx cap open ios      # открывает ios/App/App.xcodeproj
 Перед каждой новой загрузкой увеличить **Build** (`CURRENT_PROJECT_VERSION`) в
 настройках цели; **Version** (`MARKETING_VERSION`) — когда меняется оболочка заметно.
 
+## Уведомления (APNs)
+
+Плагины: `@capacitor/push-notifications` (регистрация, токен) и
+`@capawesome/capacitor-badge` (число на иконке; в JS это `Badge` — `set({count})`,
+`clear()`, `checkPermissions()`, `requestPermissions()`). Права на push прописаны в
+`ios/App/App/App.entitlements` (`aps-environment` = `development`; при архиве для
+App Store Xcode сам ставит `production`). Свайп «назад» и отступы делает
+`MainViewController`.
+
+Сервер шлёт в APNs, когда заданы все четыре переменные Vercel (иначе APNs выключен,
+в лог пишется одно предупреждение):
+
+| Переменная | Значение |
+|---|---|
+| `APNS_KEY_ID` | `SQ59844S66` |
+| `APNS_TEAM_ID` | `JL5G3GQ6ZB` |
+| `APNS_PRIVATE_KEY` | содержимое ключа `.p8` целиком (файл в репозиторий не кладём, `*.p8` в `.gitignore`) |
+| `APNS_BUNDLE_ID` | `de.kepwise.app` |
+
+Сборка из Xcode на телефон и TestFlight получают токен для **sandbox**-хоста
+(`api.sandbox.push.apple.com`), App Store — для боевого (`api.push.apple.com`). Сервер
+шлёт на боевой хост и при ответе `BadDeviceToken` повторяет один раз на sandbox.
+
+Проверка: открыть сборку (build 2) на iPhone, войти, дать разрешение на уведомления,
+свернуть приложение и отправить сообщение в чат другим аккаунтом — на экране блокировки
+должно прийти уведомление, на иконке — число; тап открывает нужный чат.
+
 ## Дальше (не сделано)
 
-- Нативные уведомления (APNs): ключ `.p8`, плагин `@capacitor/push-notifications`,
-  миграция рядом с `203_push_subscriptions` и отправка в `src/lib/push/send-server.ts`.
 - Проверить в приложении скачивание PDF/Excel-выгрузок.
 - Android — та же оболочка, `npx cap add android`.

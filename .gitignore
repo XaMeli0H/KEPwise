@@ -74,3 +74,6 @@ qa/**/evidence/*.png
 
 # qa:mobile — сохранённая сессия демо-входа (scripts/qa-mobile.mjs)
 /.qa-mobile-state.json
+
+# Ключи APNs (Apple Developer) — никогда в репозиторий
+*.p8
