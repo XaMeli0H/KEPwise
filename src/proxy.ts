@@ -81,7 +81,10 @@ export async function proxy(request: NextRequest) {
   if (!userId && !authError) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
+    // Query остаётся в `next`, а не на /login: тап по пуш-уведомлению с протухшей
+    // сессией должен после входа вернуть в /chat?company=… целиком.
+    loginUrl.search = "";
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 

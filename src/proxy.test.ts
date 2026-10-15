@@ -22,6 +22,12 @@ describe("proxy", () => {
     expect(res.headers.get("location")).toBe("http://localhost/login?next=%2Ffleet");
   });
 
+  it("без сессии query не теряется: уходит внутрь next, а у /login своих параметров нет", async () => {
+    updateSession.mockResolvedValue({ response: NextResponse.next(), userId: null, authError: false });
+    const res = await proxy(req("/chat?company=abc"));
+    expect(res.headers.get("location")).toBe("http://localhost/login?next=%2Fchat%3Fcompany%3Dabc");
+  });
+
   it("с пользователем пропускает и зовёт Auth один раз", async () => {
     updateSession.mockResolvedValue({ response: NextResponse.next(), userId: "u1", authError: false });
     const res = await proxy(req("/fleet"));

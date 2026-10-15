@@ -4,6 +4,7 @@ import { safeNextPath } from "./safe-next";
 describe("safeNextPath", () => {
   it("пропускает обычные внутренние пути", () => {
     expect(safeNextPath("/fleet")).toBe("/fleet");
+    expect(safeNextPath("/chat?company=abc")).toBe("/chat?company=abc");
     expect(safeNextPath("/fleet/123?tab=x#h")).toBe("/fleet/123?tab=x#h");
     expect(safeNextPath("/settings/team")).toBe("/settings/team");
   });
