@@ -37,6 +37,9 @@
         "banner",
         "list"
       ]
+    },
+    "Badge": {
+      "persist": false
     }
   }
 }
