@@ -23,7 +23,7 @@ describe("DEFAULT_AUDIT_SETTINGS", () => {
       normTolerancePercent: 15,
       pMinDays: 7,
       pMinKm: 200,
-      kmTolerancePercent: 15,
+      kmTolerancePercent: 7,
       // Шесть: на 4–5 машинах граница выброса по Тьюки совпадает с самой прожорливой,
       // и порог «4» означал бы молча выключенное сравнение с группой.
       groupMinSize: 6,
@@ -192,7 +192,7 @@ describe("thresholdsChanged — менялись ли пороги правил"
   const row = (extra: Record<string, unknown> = {}) => ({
     a1_hours: 6, a2_tank_percent: 100, a3_min_liters: 15, a6_from: "05:00:00", a6_to: "19:00:00",
     work_days: [1, 2, 3, 4, 5, 6], plausible_min: 5, plausible_max: 35, norm_tolerance_percent: 15,
-    p_min_days: 7, p_min_km: 200, km_tolerance_percent: 15, group_min_size: 6,
+    p_min_days: 7, p_min_km: 200, km_tolerance_percent: 7, group_min_size: 6,
     rule_weights: { hard: 3, soft: 1, info: 0 }, audit_start_month: "2026-09-01", reconcile_invoices: true,
     ...extra,
   });

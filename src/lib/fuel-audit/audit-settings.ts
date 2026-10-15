@@ -52,7 +52,7 @@ export const DEFAULT_AUDIT_SETTINGS: AuditSettings = {
   normTolerancePercent: 15,
   pMinDays: 7,
   pMinKm: 200,
-  kmTolerancePercent: 15,
+  kmTolerancePercent: 7,
   // Шесть — наименьшая группа, где сравнение вообще что-то ловит: по Тьюки на 4–5
   // машинах верхний квартиль совпадает с самой прожорливой, и граница ей не по зубам.
   groupMinSize: 6,
