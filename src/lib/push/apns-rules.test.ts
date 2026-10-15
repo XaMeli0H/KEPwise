@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildApnsBody, classifyApnsResponse, isApnsToken } from "./apns-rules";
+import { buildApnsBody, classifyApnsResponse, isApnsToken, normalizeApnsToken } from "./apns-rules";
 
 describe("classifyApnsResponse", () => {
   const rows: [number | null, string | null, "production" | "sandbox", string][] = [
@@ -41,5 +41,17 @@ describe("isApnsToken", () => {
   it("принимает 64 hex", () => expect(isApnsToken("a".repeat(64))).toBe(true));
   it.each(["A".repeat(64), `${"a".repeat(63)} `, "a".repeat(63), 5, null])("отвергает %s", (t) => {
     expect(isApnsToken(t)).toBe(false);
+  });
+});
+
+describe("normalizeApnsToken", () => {
+  it("заглавные и пробелы оболочки — к виду базы", () => {
+    const t = normalizeApnsToken(` ${"AB".repeat(32)}\n`);
+    expect(t).toBe("ab".repeat(32));
+    expect(isApnsToken(t)).toBe(true);
+  });
+  it("не строка — как есть (дальше отвергнет isApnsToken)", () => {
+    expect(normalizeApnsToken(5)).toBe(5);
+    expect(isApnsToken(normalizeApnsToken(null))).toBe(false);
   });
 });

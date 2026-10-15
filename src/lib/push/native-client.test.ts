@@ -92,6 +92,12 @@ describe("enableNativePush", () => {
     expect(s.listeners.registration ?? []).toHaveLength(0);
   });
 
+  it("токен из registration заглавными (%02X оболочки) — уходит в нижнем регистре", async () => {
+    shell({ token: "AB".repeat(32) });
+    await expect(enableNativePush(USER)).resolves.toBe("ok");
+    expect(actions.saveNativePushToken).toHaveBeenCalledWith("ab".repeat(32));
+  });
+
   it("сервер отказал — error, отметки нет", async () => {
     shell();
     actions.saveNativePushToken.mockRejectedValueOnce(new Error("pushNotConfigured"));

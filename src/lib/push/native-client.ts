@@ -84,7 +84,8 @@ async function registerToken(): Promise<string> {
         offs.push(
           await onNative(PUSH_PLUGIN, "registration", (d) => {
             const token = (d as { value?: unknown } | null)?.value;
-            if (typeof token === "string" && token) resolve(token);
+            // Оболочка отдаёт hex заглавными ("%02X"); база хранит нижний регистр.
+            if (typeof token === "string" && token.trim()) resolve(token.trim().toLowerCase());
             else reject(new Error("registration without token"));
           }),
         );

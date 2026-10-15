@@ -37,6 +37,7 @@ beforeEach(() => {
   rpc.mockReset();
   cookieStore.set.mockReset();
   cookieStore.delete.mockReset();
+  cookieStore.get.mockReset();
   session = normal;
   apns = { keyId: "k" };
 });
@@ -55,6 +56,11 @@ describe("saveNativePushToken", () => {
     expect(await codeOf(saveNativePushToken("не токен"))).toBe("errValueUnsupported");
     expect(rpc).not.toHaveBeenCalled();
   });
+  it("токен заглавными (оболочка, %02X) — принят и записан в нижнем регистре", async () => {
+    rpc.mockResolvedValue({ data: "dev-1", error: null });
+    expect(await saveNativePushToken(`  ${"AB".repeat(32)} `)).toEqual({ id: "dev-1" });
+    expect(rpc).toHaveBeenCalledWith("push_subscribe_apns", { p_token: "ab".repeat(32), p_user_agent: "KEPwise App · iPhone" });
+  });
   it("успех — rpc, cookie, id", async () => {
     rpc.mockResolvedValue({ data: "dev-1", error: null });
     expect(await saveNativePushToken(TOKEN)).toEqual({ id: "dev-1" });
@@ -65,15 +71,35 @@ describe("saveNativePushToken", () => {
 
 describe("refreshNativePushToken", () => {
   it("строки нет (rpc null) — cookie удалена, id null", async () => {
+    cookieStore.get.mockReturnValue({ value: "dev-1" });
     rpc.mockResolvedValue({ data: null, error: null });
     expect(await refreshNativePushToken("dev-1", TOKEN)).toEqual({ id: null });
     expect(rpc).toHaveBeenCalledWith("push_refresh_apns", { p_id: "dev-1", p_token: TOKEN });
     expect(cookieStore.delete).toHaveBeenCalled();
   });
-  it("строка есть — cookie обновлена", async () => {
+  it("строка есть, cookie другая — cookie обновлена", async () => {
+    cookieStore.get.mockReturnValue({ value: "old" });
     rpc.mockResolvedValue({ data: "dev-1", error: null });
     expect(await refreshNativePushToken("dev-1", TOKEN)).toEqual({ id: "dev-1" });
     expect(cookieStore.set).toHaveBeenCalled();
+  });
+  it("id не изменился — cookie не трогаем (иначе Next перерисует страницу на каждом запуске)", async () => {
+    cookieStore.get.mockReturnValue({ value: "dev-1" });
+    rpc.mockResolvedValue({ data: "dev-1", error: null });
+    expect(await refreshNativePushToken("dev-1", TOKEN)).toEqual({ id: "dev-1" });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+  it("строки нет и cookie нет — delete не зовём", async () => {
+    cookieStore.get.mockReturnValue(undefined);
+    rpc.mockResolvedValue({ data: null, error: null });
+    expect(await refreshNativePushToken("dev-1", TOKEN)).toEqual({ id: null });
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+  it("токен заглавными — принят, на сервер уходит нижний регистр", async () => {
+    rpc.mockResolvedValue({ data: "dev-1", error: null });
+    await refreshNativePushToken("dev-1", "CD".repeat(32));
+    expect(rpc).toHaveBeenCalledWith("push_refresh_apns", { p_id: "dev-1", p_token: "cd".repeat(32) });
   });
   it("демо — тихо id null, без rpc", async () => {
     session = { email: "x@y.de", organization: { is_demo: true } };

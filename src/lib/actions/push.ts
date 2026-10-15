@@ -19,7 +19,7 @@ import { isPushServiceEndpoint, shortUserAgent } from "@/lib/chat/push-rules";
 import { pushPublicKey } from "@/lib/push/vapid-server";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { apnsConfig } from "@/lib/push/apns-server";
-import { isApnsToken } from "@/lib/push/apns-rules";
+import { isApnsToken, normalizeApnsToken } from "@/lib/push/apns-rules";
 import { ActionError } from "./action-error";
 
 async function requireUser() {
@@ -28,12 +28,17 @@ async function requireUser() {
   return session;
 }
 
+// Cookie трогаем, только когда значение и правда меняется: любой set/delete в
+// server action заставляет Next перерисовать страницу и оболочку, а тихое
+// обновление токена идёт на каждом запуске приложения.
 async function rememberDevice(id: string | null) {
   const store = await cookies();
+  const current = store.get(PUSH_DEVICE_COOKIE)?.value;
   if (!id) {
-    store.delete(PUSH_DEVICE_COOKIE);
+    if (current !== undefined) store.delete(PUSH_DEVICE_COOKIE);
     return;
   }
+  if (current === id) return;
   store.set(PUSH_DEVICE_COOKIE, id, {
     httpOnly: true,
     sameSite: "lax",
@@ -81,10 +86,11 @@ export async function savePushSubscription(input: {
 }
 
 /** Сохранить токен APNs iOS-приложения за вошедшим (тот же токен у другого — переходит). */
-export async function saveNativePushToken(token: string): Promise<{ id: string }> {
+export async function saveNativePushToken(rawToken: string): Promise<{ id: string }> {
   const session = await requireUser();
   assertNotDemo(session);
   if (!apnsConfig()) throw new ActionError("pushNotConfigured");
+  const token = normalizeApnsToken(rawToken);
   if (!isApnsToken(token)) throw new ActionError("errValueUnsupported");
   const ua = shortUserAgent((await headers()).get("user-agent"));
   const supabase = await createClient();
@@ -102,10 +108,11 @@ export async function saveNativePushToken(token: string): Promise<{ id: string }
  * База вернёт null, если строки уже нет (убрана с другого экрана) — тогда
  * cookie устройства сбрасываем. В демо тихо ничего не делаем.
  */
-export async function refreshNativePushToken(id: string, token: string): Promise<{ id: string | null }> {
+export async function refreshNativePushToken(id: string, rawToken: string): Promise<{ id: string | null }> {
   const session = await requireUser();
   if (isDemoSession(session)) return { id: null };
   if (!apnsConfig()) throw new ActionError("pushNotConfigured");
+  const token = normalizeApnsToken(rawToken);
   if (typeof id !== "string" || !isApnsToken(token)) throw new ActionError("errValueUnsupported");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("push_refresh_apns", { p_id: id, p_token: token });

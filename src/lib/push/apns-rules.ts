@@ -34,7 +34,15 @@ export function buildApnsBody(p: PushPayload, badge: number | null): object {
 
 const TOKEN_RE = /^[0-9a-f]{64,200}$/;
 
-/** Токен устройства APNs — hex в нижнем регистре. */
-export function isApnsToken(t: unknown): boolean {
+/**
+ * Токен из оболочки — к виду, который хранит база: без пробелов, нижний регистр.
+ * Плагин push оболочки собирает hex через "%02X" — заглавными буквами.
+ */
+export function normalizeApnsToken(t: unknown): unknown {
+  return typeof t === "string" ? t.trim().toLowerCase() : t;
+}
+
+/** Токен устройства APNs — hex в нижнем регистре (уже нормализованный). */
+export function isApnsToken(t: unknown): t is string {
   return typeof t === "string" && TOKEN_RE.test(t);
 }
