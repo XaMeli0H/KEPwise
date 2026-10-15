@@ -118,4 +118,14 @@ describe("shouldShowPrompt", () => {
       shouldShowPrompt({ standalone: false, installed: false, dismissed: true }),
     ).toBe(false);
   });
+  it("hidden inside the KEPwise app (WKWebView не standalone, но «на экран Домой» там не нужен)", () => {
+    expect(
+      shouldShowPrompt({ standalone: false, installed: false, dismissed: false, nativeApp: true }),
+    ).toBe(false);
+  });
+  it("Safari на iPhone вне приложения — подсказка как прежде", () => {
+    expect(
+      shouldShowPrompt({ standalone: false, installed: false, dismissed: false, nativeApp: false }),
+    ).toBe(true);
+  });
 });

@@ -5,16 +5,17 @@
 //    слушает тап по уведомлению (→ свой путь из `url`), держит значок на иконке
 //    равным `chat_unread_badge()` — при старте, при возврате в приложение и когда
 //    меняется счётчик непрочитанного чата. Вне приложения — ничего.
-//  * `NativePushSignedOut` (/login): человек вышел — значок убрать, отметки
-//    «включено здесь» стереть (строку на сервере убрал выход); тап по
-//    уведомлению без сессии — вход с `next` на адрес уведомления.
+//  * `NativePushSignedOut` (/login): значок убрать. Отметки «включено здесь»
+//    НЕ трогаем: на /login попадают и по истёкшей сессии, когда push продолжает
+//    приходить; строку, убранную выходом, отметка переживёт, и следующий запуск
+//    (`refreshNativePush` → null) сотрёт её сам. Тап по уведомлению без сессии —
+//    вход с `next` на адрес уведомления.
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { chatClient, subscribeUnread } from "@/lib/chat/live-client";
 import { isNativeApp } from "@/lib/native/bridge";
 import { readPushMode } from "@/lib/push/client";
 import {
-  clearAllNativePushMarks,
   nativePushEnabledHere,
   refreshNativePush,
   setAppBadge,
@@ -33,10 +34,12 @@ export function NativePushBoot({ userId }: { userId: string }) {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     void refreshNativePush(userId);
-    void startNativePushListeners((path) => router.push(path)).then((off) => {
-      if (alive) offTap = off;
-      else off();
-    });
+    void startNativePushListeners((path) => router.push(path))
+      .then((off) => {
+        if (alive) offTap = off;
+        else off();
+      })
+      .catch(() => undefined);
 
     // Значок — только у того, кто включил push здесь: без разрешения iOS его
     // всё равно не покажет, а с чужой отметкой (общий планшет) — врал бы.
@@ -74,17 +77,18 @@ export function NativePushBoot({ userId }: { userId: string }) {
 export function NativePushSignedOut() {
   useEffect(() => {
     if (!isNativeApp()) return;
-    clearAllNativePushMarks();
     void setAppBadge(0);
     let alive = true;
     let off: () => void = () => {};
     void startNativePushListeners((path) => {
       const next = `/login?next=${encodeURIComponent(path)}`;
       if (`${location.pathname}${location.search}` !== next) location.replace(next);
-    }).then((o) => {
-      if (alive) off = o;
-      else o();
-    });
+    })
+      .then((o) => {
+        if (alive) off = o;
+        else o();
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
       off();

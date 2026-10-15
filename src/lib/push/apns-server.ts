@@ -26,12 +26,22 @@ const SESSION_IDLE_MS = 3 * 60 * 1000;
 const JWT_TTL_MS = 50 * 60 * 1000;
 
 let warned = false;
+// Разбор ключа — один раз на набор env (оболочка зовёт apnsConfig на каждой странице).
+let memo: { raw: string; cfg: ApnsConfig | null } | null = null;
 
 export function apnsConfig(): ApnsConfig | null {
   const keyId = process.env.APNS_KEY_ID?.trim() ?? "";
   const teamId = process.env.APNS_TEAM_ID?.trim() ?? "";
   const rawKey = process.env.APNS_PRIVATE_KEY?.trim() ?? "";
   const bundleId = process.env.APNS_BUNDLE_ID?.trim() ?? "";
+  const raw = JSON.stringify([keyId, teamId, rawKey, bundleId]);
+  if (memo && memo.raw === raw) return memo.cfg;
+  const cfg = readApnsConfig(keyId, teamId, rawKey, bundleId);
+  memo = { raw, cfg };
+  return cfg;
+}
+
+function readApnsConfig(keyId: string, teamId: string, rawKey: string, bundleId: string): ApnsConfig | null {
   if (!keyId || !teamId || !rawKey || !bundleId) {
     if (!warned) {
       warned = true;
@@ -81,6 +91,7 @@ export function setApnsTransportForTests(t: { authority: string; timeoutMs: numb
 export function resetApnsCachesForTests(): void {
   jwtCache = null;
   warned = false;
+  memo = null;
   for (const e of sessions.values()) e.session.destroy();
   sessions.clear();
   testTransport = null;

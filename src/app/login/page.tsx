@@ -111,7 +111,7 @@ export default async function LoginPage({
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
-      {/* В приложении на iPhone (203): вышел — значок и отметки push убрать; тап по уведомлению — вход с next. */}
+      {/* В приложении на iPhone (203): значок убрать; тап по уведомлению — вход с next. */}
       <NativePushSignedOut />
       <div className="rounded-3xl bg-card p-6 shadow-sm">
         <h1 className="sr-only">{t(locale, "appName")}</h1>

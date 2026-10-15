@@ -4,14 +4,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
-  saveNativePushToken: vi.fn(async (_t: string) => ({ id: "row-1" })),
-  refreshNativePushToken: vi.fn(async (_id: string, _t: string): Promise<{ id: string | null }> => ({ id: "row-1" })),
-  removePushDevice: vi.fn(async (_id: string) => ({ ok: true as const })),
+  saveNativePushToken: vi.fn(async (token: string) => ({ id: token ? "row-1" : "" })),
+  refreshNativePushToken: vi.fn(async (id: string, token: string): Promise<{ id: string | null }> => ({ id: token ? id : null })),
+  removePushDevice: vi.fn(async (id: string) => {
+    void id;
+    return { ok: true as const };
+  }),
 }));
 vi.mock("@/lib/actions/push", () => actions);
 
 import {
-  clearAllNativePushMarks,
   disableNativePush,
   enableNativePush,
   nativePushEnabledHere,
@@ -158,7 +160,7 @@ describe("disableNativePush", () => {
   });
 });
 
-describe("значок и выход", () => {
+describe("значок", () => {
   it("setAppBadge: число — set, ноль — clear; без плагина — тихо ничего", async () => {
     const s = shell();
     await setAppBadge(3);
@@ -172,15 +174,6 @@ describe("значок и выход", () => {
     expect(old.calls).toHaveLength(0);
   });
 
-  it("clearAllNativePushMarks стирает отметки всех людей, чужие ключи не трогает", () => {
-    localStorage.setItem("kw-native-push:a", "1");
-    localStorage.setItem("kw-native-push:b", "2");
-    localStorage.setItem("kw-push-card-dismissed", "5");
-    clearAllNativePushMarks();
-    expect(localStorage.getItem("kw-native-push:a")).toBeNull();
-    expect(localStorage.getItem("kw-native-push:b")).toBeNull();
-    expect(localStorage.getItem("kw-push-card-dismissed")).toBe("5");
-  });
 });
 
 describe("startNativePushListeners — тап по уведомлению", () => {

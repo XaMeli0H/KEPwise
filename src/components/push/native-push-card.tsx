@@ -85,7 +85,7 @@ export function NativePushCard({ userId, available }: { userId: string; availabl
                 disabled={busy}
                 className="min-h-9 rounded-full bg-accent px-4 text-xs font-medium text-accent-foreground disabled:opacity-60"
               >
-                {busy ? "…" : t("pushCardEnable")}
+                {busy ? "…" : t("pushNativeEnable")}
               </button>
               <button type="button" onClick={later} className="min-h-9 rounded-full px-3 text-xs text-muted-foreground hover:bg-muted">
                 {t("pushCardLater")}

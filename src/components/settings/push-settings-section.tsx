@@ -74,8 +74,11 @@ export function PushSettingsSection({
                 ? "native-on"
                 : "native-off";
         }
+      } else if (!pushKey) {
+        // Сервер только с APNs: в браузере ни Web Push, ни совета «на экран Домой».
+        next = "unsupported";
       } else if (mode === "supported") {
-        next = pushKey ? "off" : "unsupported";
+        next = "off";
       } else {
         next = mode;
       }
@@ -152,7 +155,7 @@ export function PushSettingsSection({
             }
             className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60"
           >
-            {t("pushCardEnable")}
+            {here === "native-off" ? t("pushNativeEnable") : t("pushCardEnable")}
           </button>
         )}
       </div>

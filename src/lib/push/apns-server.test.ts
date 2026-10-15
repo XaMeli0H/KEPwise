@@ -107,3 +107,21 @@ describe("sendApns (локальный h2c-сервер)", () => {
     expect(await sendApns("a".repeat(64), "production", {}, opts)).toEqual({ status: 410, reason: "Unregistered" });
   });
 });
+
+describe("apnsConfig — память", () => {
+  it("два вызова с теми же env — ключ разобран один раз (тот же объект)", () => {
+    setEnv();
+    const a = apnsConfig();
+    const b = apnsConfig();
+    expect(a).not.toBeNull();
+    expect(b).toBe(a);
+  });
+  it("env сменился — конфиг перечитан", () => {
+    setEnv();
+    const a = apnsConfig();
+    process.env.APNS_BUNDLE_ID = "de.kepwise.other";
+    const b = apnsConfig();
+    expect(b).not.toBe(a);
+    expect(b?.bundleId).toBe("de.kepwise.other");
+  });
+});

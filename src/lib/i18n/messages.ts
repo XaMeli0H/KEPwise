@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pushNativeEnable: "Mitteilungen einschalten",
     pushNativeOff: "In dieser App ausgeschaltet",
     pushNativeOn: "In dieser App eingeschaltet",
     pushNativeDenied: "Mitteilungen sind in den iPhone-Einstellungen ausgeschaltet. Einschalten: Einstellungen → KEPwise → Mitteilungen.",
@@ -6989,6 +6990,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    pushNativeEnable: "Включить уведомления",
     pushNativeOff: "Выключены в этом приложении",
     pushNativeOn: "Включены в этом приложении",
     pushNativeDenied: "Уведомления выключены в настройках iPhone. Включи: Настройки → KEPwise → Уведомления.",
@@ -13972,6 +13974,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    pushNativeEnable: "Activează notificările",
     pushNativeOff: "Dezactivate în această aplicație",
     pushNativeOn: "Activate în această aplicație",
     pushNativeDenied: "Notificările sunt dezactivate în configurările iPhone. Activează: Configurări → KEPwise → Notificări.",
@@ -20955,6 +20958,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    pushNativeEnable: "Turn on notifications",
     pushNativeOff: "Off in this app",
     pushNativeOn: "On in this app",
     pushNativeDenied: "Notifications are turned off in the iPhone settings. Turn on: Settings → KEPwise → Notifications.",
@@ -27938,6 +27942,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    pushNativeEnable: "Bildirimleri aç",
     pushNativeOff: "Bu uygulamada kapalı",
     pushNativeOn: "Bu uygulamada açık",
     pushNativeDenied: "Bildirimler iPhone ayarlarında kapalı. Açmak için: Ayarlar → KEPwise → Bildirimler.",
@@ -34921,6 +34926,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    pushNativeEnable: "Włącz powiadomienia",
     pushNativeOff: "Wyłączone w tej aplikacji",
     pushNativeOn: "Włączone w tej aplikacji",
     pushNativeDenied: "Powiadomienia są wyłączone w ustawieniach iPhone'a. Włącz: Ustawienia → KEPwise → Powiadomienia.",

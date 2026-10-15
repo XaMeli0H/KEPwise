@@ -41,6 +41,8 @@ export function shouldShowPrompt(opts: {
   standalone: boolean;
   installed: boolean;
   dismissed: boolean;
+  /** Открыто внутри приложения KEPwise (оболочка Capacitor): «на экран Домой» не нужен. */
+  nativeApp?: boolean;
 }): boolean {
-  return !opts.standalone && !opts.installed && !opts.dismissed;
+  return !opts.nativeApp && !opts.standalone && !opts.installed && !opts.dismissed;
 }

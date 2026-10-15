@@ -151,7 +151,7 @@ export function ChatPushCard({
               disabled={busy}
               className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60"
             >
-              {busy ? "…" : t("pushCardEnable")}
+              {busy ? "…" : native ? t("pushNativeEnable") : t("pushCardEnable")}
             </button>
             <button type="button" onClick={later} className="rounded-full px-3 py-1 text-xs text-muted-foreground hover:bg-muted">
               {t("pushCardLater")}

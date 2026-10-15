@@ -57,20 +57,6 @@ export function nativePushEnabledHere(userId: string): boolean {
   return Boolean(readMark(userId));
 }
 
-/** Выход из аккаунта: отметки всех, кто входил на этом телефоне, стираются. */
-export function clearAllNativePushMarks() {
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k?.startsWith(MARK_PREFIX)) keys.push(k);
-    }
-    for (const k of keys) localStorage.removeItem(k);
-  } catch {
-    /* память устройства недоступна */
-  }
-}
-
 export type NativePermission = "granted" | "denied" | "prompt";
 
 function toPermission(v: unknown): NativePermission {
