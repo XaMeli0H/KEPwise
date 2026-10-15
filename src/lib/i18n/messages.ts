@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew8: "iPhone-App: Auf dem App-Symbol steht die Zahl ungelesener Chat-Nachrichten – ohne Firmen, deren Chat-Mitteilungen du ausgeschaltet hast. „Ausschalten“ in den Einstellungen und „Entfernen“ von einem anderen Gerät bleiben bestehen, bis du wieder „Mitteilungen einschalten“ tippst. Beim Abmelden wird das iPhone abgemeldet; am gemeinsamen Tablet schaltet die nächste Person mit einem Tipp ein. Das Gerät steht als „KEPwise App · iPhone“ in der Liste. Die alte App-Version (1.0 (1)) zeigt keine Karte – bitte über TestFlight aktualisieren. Wischen vom linken Rand geht zurück.",
+    whatsNew7: "iPhone-App: Neue Nachrichten im Firmen-Chat und Erinnerungen (Marktzugang, Feuerlöscher) kommen jetzt als Mitteilung aufs iPhone – auch bei geschlossener App. Auf dem ersten Bildschirm nach der Anmeldung zeigt eine Karte „Mitteilungen einschalten“, danach bestätigst du die Frage des iPhones. Ein Tipp auf die Mitteilung öffnet genau diesen Chat oder Bildschirm – ist die Anmeldung abgelaufen, nach dem Einloggen dieselbe Seite. Hast du abgelehnt: Einstellungen → KEPwise → Mitteilungen.",
     pushNativeEnable: "Mitteilungen einschalten",
     pushNativeOff: "In dieser App ausgeschaltet",
     pushNativeOn: "In dieser App eingeschaltet",
@@ -6990,6 +6992,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew8: "Приложение для iPhone: на значке приложения — число непрочитанных сообщений чата, без фирм, где ты выключил уведомления чата. «Выключить» в настройках и «Убрать» с другого устройства остаются в силе, пока ты снова не нажмёшь «Включить уведомления». При выходе iPhone отвязывается; на общем планшете следующий человек включает одним нажатием. В списке устройство называется «KEPwise App · iPhone». Старая версия приложения (1.0 (1)) карточку не показывает — обнови её через TestFlight. Свайп от левого края — назад.",
+    whatsNew7: "Приложение для iPhone: новые сообщения в чате фирмы и напоминания (Marktzugang, огнетушитель) теперь приходят уведомлением на iPhone — даже когда приложение закрыто. На первом экране после входа появляется карточка «Включить уведомления», потом подтверждаешь вопрос iPhone. Нажатие на уведомление открывает именно этот чат или экран — если вход истёк, после входа откроется тот же адрес. Если отказал: Настройки → KEPwise → Уведомления.",
     pushNativeEnable: "Включить уведомления",
     pushNativeOff: "Выключены в этом приложении",
     pushNativeOn: "Включены в этом приложении",
@@ -13974,6 +13978,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew8: "Aplicația pentru iPhone: pe pictograma aplicației apare numărul mesajelor necitite din chat, fără firmele la care ai dezactivat notificările de chat. „Dezactivează” din configurări și „Elimină” de pe alt dispozitiv rămân în vigoare până apeși din nou „Activează notificările”. La deconectare iPhone-ul se dezleagă; pe o tabletă comună, următoarea persoană activează cu o atingere. În listă dispozitivul apare ca „KEPwise App · iPhone”. Versiunea veche a aplicației (1.0 (1)) nu arată cardul – actualizeaz-o prin TestFlight. Glisarea de la marginea stângă înseamnă înapoi.",
+    whatsNew7: "Aplicația pentru iPhone: mesajele noi din chatul firmei și memento-urile (Marktzugang, stingător) vin acum ca notificare pe iPhone – chiar și când aplicația e închisă. Pe primul ecran după autentificare apare un card „Activează notificările”, apoi confirmi întrebarea iPhone-ului. O atingere pe notificare deschide exact acel chat sau ecran – dacă autentificarea a expirat, după logare se deschide aceeași adresă. Dacă ai refuzat: Configurări → KEPwise → Notificări.",
     pushNativeEnable: "Activează notificările",
     pushNativeOff: "Dezactivate în această aplicație",
     pushNativeOn: "Activate în această aplicație",
@@ -20958,6 +20964,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew8: "iPhone app: the app icon shows the number of unread chat messages – without companies where you turned chat notifications off. “Turn off” in Settings and “Remove” from another device stay in effect until you tap “Turn on notifications” again. Logging out unlinks the iPhone; on a shared tablet the next person turns it on with one tap. The device is listed as “KEPwise App · iPhone”. The old app version (1.0 (1)) shows no card – update it via TestFlight. Swipe from the left edge goes back.",
+    whatsNew7: "iPhone app: new messages in the company chat and reminders (Marktzugang, fire extinguisher) now arrive as a notification on your iPhone – even when the app is closed. On the first screen after login a card “Turn on notifications” appears, then you confirm the iPhone’s question. Tapping the notification opens exactly that chat or screen – if your login has expired, the same address opens after you sign in. If you declined: Settings → KEPwise → Notifications.",
     pushNativeEnable: "Turn on notifications",
     pushNativeOff: "Off in this app",
     pushNativeOn: "On in this app",
@@ -27942,6 +27950,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew8: "iPhone uygulaması: uygulama simgesinde okunmamış sohbet mesajlarının sayısı görünür – sohbet bildirimlerini kapattığın şirketler hariç. Ayarlardaki “Kapat” ve başka cihazdan “Kaldır” işlemi, yeniden “Bildirimleri aç”a dokunana kadar geçerli kalır. Çıkış yapınca iPhone bağlantısı kesilir; ortak tablette sıradaki kişi tek dokunuşla açar. Cihaz listede “KEPwise App · iPhone” olarak görünür. Eski uygulama sürümü (1.0 (1)) kartı göstermez – TestFlight üzerinden güncelle. Sol kenardan kaydırmak geri götürür.",
+    whatsNew7: "iPhone uygulaması: şirket sohbetindeki yeni mesajlar ve hatırlatmalar (Marktzugang, yangın söndürücü) artık iPhone’a bildirim olarak geliyor – uygulama kapalıyken bile. Girişten sonraki ilk ekranda “Bildirimleri aç” kartı çıkar, ardından iPhone’un sorusunu onaylarsın. Bildirime dokununca tam o sohbet ya da ekran açılır – oturum bitmişse girişten sonra aynı adres açılır. Reddettiysen: Ayarlar → KEPwise → Bildirimler.",
     pushNativeEnable: "Bildirimleri aç",
     pushNativeOff: "Bu uygulamada kapalı",
     pushNativeOn: "Bu uygulamada açık",
@@ -34926,6 +34936,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew8: "Aplikacja na iPhone’a: na ikonie aplikacji widać liczbę nieprzeczytanych wiadomości czatu – bez firm, w których wyłączyłeś powiadomienia czatu. „Wyłącz” w ustawieniach i „Usuń” z innego urządzenia obowiązują, dopóki znów nie dotkniesz „Włącz powiadomienia”. Wylogowanie odłącza iPhone’a; na wspólnym tablecie następna osoba włącza jednym dotknięciem. Urządzenie jest na liście jako „KEPwise App · iPhone”. Stara wersja aplikacji (1.0 (1)) nie pokazuje karty – zaktualizuj ją przez TestFlight. Przesunięcie od lewej krawędzi cofa.",
+    whatsNew7: "Aplikacja na iPhone’a: nowe wiadomości na czacie firmy i przypomnienia (Marktzugang, gaśnica) przychodzą teraz jako powiadomienie na iPhone’a – także przy zamkniętej aplikacji. Na pierwszym ekranie po zalogowaniu pojawia się karta „Włącz powiadomienia”, potem potwierdzasz pytanie iPhone’a. Dotknięcie powiadomienia otwiera dokładnie ten czat lub ekran – jeśli logowanie wygasło, po zalogowaniu otworzy się ten sam adres. Jeśli odmówiłeś: Ustawienia → KEPwise → Powiadomienia.",
     pushNativeEnable: "Włącz powiadomienia",
     pushNativeOff: "Wyłączone w tej aplikacji",
     pushNativeOn: "Włączone w tej aplikacji",

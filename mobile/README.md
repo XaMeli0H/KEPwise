@@ -58,8 +58,7 @@ npx cap open ios      # открывает ios/App/App.xcodeproj
 `@capawesome/capacitor-badge` (число на иконке; в JS это `Badge` — `set({count})`,
 `clear()`, `checkPermissions()`, `requestPermissions()`). Права на push прописаны в
 `ios/App/App/App.entitlements` (`aps-environment` = `development`; при архиве для
-App Store Xcode сам ставит `production`). Свайп «назад» и отступы делает
-`MainViewController`.
+App Store Xcode сам ставит `production`). Свайп «назад» делает `MainViewController`; отступы от «чёлки» делает сам сайт.
 
 Сервер шлёт в APNs, когда заданы все четыре переменные Vercel (иначе APNs выключен,
 в лог пишется одно предупреждение):
