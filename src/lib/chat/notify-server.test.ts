@@ -342,8 +342,12 @@ describe("notifyChatMessage — iPhone (APNs)", () => {
     apns.reply = () => ({ status: 403, reason: "InvalidProviderToken" });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await notify();
+    const apnsIds = new Set(["a-maria", "a-petr"]);
     const touchingApns = state.calls.filter(
-      (c) => c.table === "push_subscriptions" && c.op !== "select" && c.filters.some((f) => String(f[2]).includes("a-")),
+      (c) =>
+        c.table === "push_subscriptions" &&
+        c.op !== "select" &&
+        c.filters.some((f) => f[1] === "id" && ([] as unknown[]).concat(f[2]).some((id) => apnsIds.has(String(id)))),
     );
     expect(touchingApns).toEqual([]);
     expect(err).toHaveBeenCalled();

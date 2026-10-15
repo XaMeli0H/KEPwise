@@ -89,9 +89,14 @@ export async function deliverPush(
   const badges = new Map<string, number | null>();
   await Promise.all(
     [...new Set(apnsLive.map((s) => s.user_id))].map(async (userId) => {
-      const { data, error } = await admin.rpc("chat_unread_badge_for", { p_user: userId });
-      if (error) console.error("[push] badge failed:", error.message);
-      badges.set(userId, !error && typeof data === "number" ? data : null);
+      try {
+        const { data, error } = await admin.rpc("chat_unread_badge_for", { p_user: userId });
+        if (error) console.error("[push] badge failed:", error.message);
+        badges.set(userId, !error && typeof data === "number" ? data : null);
+      } catch (e) {
+        console.error("[push] badge failed:", e instanceof Error ? e.message : e);
+        badges.set(userId, null);
+      }
     }),
   );
 
@@ -129,11 +134,8 @@ export async function deliverPush(
         delivered.add(s.user_id);
         return;
       }
-      // Сеть или ключ на втором шаге — не повод стирать устройство: попробуем в следующий раз.
-      if (verdict !== "provider") {
-        dead.push(s.id);
-        return;
-      }
+      // Остальное решает общий разбор: стираем только `dead` (отказ на обоих),
+      // сеть или ключ на втором шаге — лог, прочий отказ — `failure_count+1`.
     }
     switch (verdict) {
       case "ok":

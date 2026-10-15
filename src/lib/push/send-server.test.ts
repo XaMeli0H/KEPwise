@@ -15,6 +15,7 @@ const state = {
   calls: [] as Call[],
   rpc: [] as { name: string; args: Row }[],
   badge: {} as Record<string, number>,
+  rpcThrows: false,
 };
 
 function builder(table: string) {
@@ -43,6 +44,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (t: string) => builder(t),
     rpc: (name: string, args: Row) => {
       state.rpc.push({ name, args });
+      if (state.rpcThrows) return Promise.reject(new Error("connection reset"));
       return Promise.resolve({ data: state.badge[String(args.p_user)] ?? 0, error: null });
     },
   }),
@@ -89,6 +91,7 @@ beforeEach(() => {
   state.calls = [];
   state.rpc = [];
   state.badge = {};
+  state.rpcThrows = false;
   sent.length = 0;
   apns.on = true;
   apns.calls = [];
@@ -177,5 +180,36 @@ describe("deliverPush — ответы Apple", () => {
     await run();
     expect(apns.calls.map((c) => c.env)).toEqual(["sandbox"]);
     expect(state.calls.find((c) => c.op === "delete")?.filters).toContainEqual(["in", "id", ["a-anna"]]);
+  });
+
+  it("BadDeviceToken на production, на sandbox 413 — не стираем, failure_count + 1", async () => {
+    apns.reply = (_t, env) => (env === "production" ? { status: 400, reason: "BadDeviceToken" } : { status: 413, reason: "PayloadTooLarge" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await run();
+    err.mockRestore();
+    expect(apns.calls.map((c) => c.env)).toEqual(["production", "sandbox"]);
+    expect(state.calls.some((c) => c.op === "delete")).toBe(false);
+    const inc = state.calls.find((c) => c.op === "update" && c.filters.some((f) => f[2] === "a-anna"));
+    expect(inc?.values).toEqual({ failure_count: 3 });
+  });
+
+  it("BadDeviceToken на production, на sandbox сеть (null) — строку не трогаем", async () => {
+    apns.reply = (_t, env) => (env === "production" ? { status: 400, reason: "BadDeviceToken" } : { status: null, reason: null });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await run();
+    err.mockRestore();
+    expect(apns.calls.map((c) => c.env)).toEqual(["production", "sandbox"]);
+    const touching = state.calls.filter((c) => c.op !== "select" && JSON.stringify(c.filters).includes("a-anna"));
+    expect(touching).toEqual([]);
+  });
+
+  it("значок не узнали (rpc бросил) — push уходит без значка", async () => {
+    state.rpcThrows = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const delivered = await run();
+    err.mockRestore();
+    expect(apns.calls).toHaveLength(1);
+    expect(apns.calls[0].body.aps).not.toHaveProperty("badge");
+    expect(delivered.has("anna")).toBe(true);
   });
 });
