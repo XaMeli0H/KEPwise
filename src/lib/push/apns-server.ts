@@ -51,17 +51,44 @@ function readApnsConfig(keyId: string, teamId: string, rawKey: string): ApnsConf
     }
     return null;
   }
-  try {
-    // Vercel нередко отдаёт многострочный ключ с буквальными «\n».
-    const key = createPrivateKey(rawKey.replace(/\\n/g, "\n"));
-    return { keyId, teamId, key };
-  } catch {
+  const key = parseApnsKey(rawKey);
+  if (!key) {
     if (!warned) {
       warned = true;
-      console.warn("[push] APNS_PRIVATE_KEY не читается как ключ — APNs выключен");
+      console.warn(`[push] APNS_PRIVATE_KEY не читается как ключ — APNs выключен (${describeKeyShape(rawKey)})`);
     }
     return null;
   }
+  return { keyId, teamId, key };
+}
+
+/**
+ * Ключ .p8 в любом виде, в каком его вставляют в Vercel: многострочный PEM,
+ * PEM с буквальными «\n», одной строкой без переносов, в кавычках, только
+ * base64-тело без строк BEGIN/END. Тело PKCS#8 собирается заново по 64 знака.
+ */
+export function parseApnsKey(raw: string): KeyObject | null {
+  const body = raw
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .replace(/\\n/g, "\n")
+    .replace(/-----(BEGIN|END)[A-Z ]*-----/g, "")
+    .replace(/[^A-Za-z0-9+/=]/g, "");
+  if (body.length < 40) return null;
+  const pem = `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----\n`;
+  try {
+    const key = createPrivateKey(pem);
+    return key.asymmetricKeyType === "ec" ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Что не так с ключом — без самого ключа: длина и есть ли строки BEGIN/END. */
+function describeKeyShape(raw: string): string {
+  const hasBegin = /-----BEGIN/.test(raw);
+  const hasEnd = /-----END/.test(raw);
+  return `длина ${raw.length}, BEGIN ${hasBegin ? "есть" : "нет"}, END ${hasEnd ? "есть" : "нет"}, переносов ${(raw.match(/\n/g) ?? []).length}`;
 }
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");

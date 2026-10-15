@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer, type Http2Server } from "node:http2";
 import type { AddressInfo } from "node:net";
-import { apnsConfig, apnsProviderToken, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
+import { apnsConfig, apnsProviderToken, parseApnsKey, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
 
 const ENV = ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"] as const;
 // APNS_BUNDLE_ID в списке — чтобы убедиться, что он больше ни на что не влияет.
@@ -159,5 +159,37 @@ describe("apnsConfig — память", () => {
     const b = apnsConfig();
     expect(b).not.toBe(a);
     expect(b?.teamId).toBe("OTHER12345");
+  });
+});
+
+describe("parseApnsKey — ключ в любом виде вставки", () => {
+  const body = pem.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
+  const cases: [string, string][] = [
+    ["многострочный PEM", pem],
+    ["буквальные \\n", pem.trim().replace(/\n/g, "\\n")],
+    ["одной строкой через пробелы", pem.trim().replace(/\n/g, " ")],
+    ["без переносов вовсе", pem.trim().replace(/\n/g, "")],
+    ["в двойных кавычках", `"${pem.trim()}"`],
+    ["только base64-тело", body],
+    ["тело с переносами CRLF", pem.replace(/\n/g, "\r\n")],
+  ];
+  it.each(cases)("%s → ключ EC", (_name, raw) => {
+    expect(parseApnsKey(raw)?.asymmetricKeyType).toBe("ec");
+  });
+  it("мусор → null", () => {
+    expect(parseApnsKey("не ключ")).toBeNull();
+    expect(parseApnsKey("A".repeat(200))).toBeNull();
+  });
+  it("RSA вместо ключа Apple → null", () => {
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    expect(parseApnsKey(rsa)).toBeNull();
+  });
+  it("предупреждение подсказывает форму, но не содержит ключа", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    setEnv("-----BEGIN PRIVATE KEY----- обрезано");
+    expect(apnsConfig()).toBeNull();
+    const msg = String(warn.mock.calls[0][0]);
+    expect(msg).toMatch(/BEGIN есть, END нет/);
+    expect(msg).not.toContain("обрезано");
   });
 });
