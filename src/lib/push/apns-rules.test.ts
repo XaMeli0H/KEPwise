@@ -13,7 +13,22 @@ describe("classifyApnsResponse", () => {
     [429, "TooManyProviderTokenUpdates", "production", "provider"],
     [503, null, "production", "provider"],
     [null, null, "production", "provider"],
-    [400, "PayloadTooLarge", "production", "device-failure"],
+    [400, "ExpiredToken", "production", "dead"],
+    [400, "Unregistered", "sandbox", "dead"],
+    [410, null, "production", "dead"],
+    // Наши ошибки и неизвестное — только лог, подписку не трогаем.
+    [400, "TopicDisallowed", "production", "provider"],
+    [400, "BadTopic", "production", "provider"],
+    [400, "MissingTopic", "production", "provider"],
+    [413, "PayloadTooLarge", "production", "provider"],
+    [400, "BadCollapseId", "production", "provider"],
+    [400, "BadExpirationDate", "production", "provider"],
+    [400, "BadPriority", "production", "provider"],
+    [400, "InvalidPushType", "production", "provider"],
+    [404, "BadPath", "production", "provider"],
+    [405, "MethodNotAllowed", "production", "provider"],
+    [400, "SomethingNew", "production", "provider"],
+    [400, null, "sandbox", "provider"],
   ];
   it.each(rows)("%s %s %s -> %s", (status, reason, env, verdict) => {
     expect(classifyApnsResponse(status, reason, env)).toBe(verdict);

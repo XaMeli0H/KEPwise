@@ -196,15 +196,19 @@
   `apns-expiration` = прежний TTL (6 ч чат, 24 ч напоминания),
   `apns-collapse-id` = `tag`. Тело: `aps.alert{title,body}` (открытым, В1),
   `aps.sound="default"`, `aps.badge`, `aps.thread-id=tag`, `url`, `companyId`.
-- **Ответы Apple — два класса** (*решение Claude*):
-  - отказ **устройства** → удалить строку: `410 Unregistered`,
-    `400 DeviceTokenNotForTopic`, `400 BadDeviceToken` (после повтора на
-    sandbox, см. ниже);
-  - ошибка **провайдера или Apple** → `failure_count` **не** трогать, только
-    лог: `403` (`InvalidProviderToken`, `ExpiredProviderToken`), `429`
-    (`TooManyProviderTokenUpdates`), `5xx`, сетевые ошибки и таймауты. Иначе
-    опечатка в env за пять рассылок, а ночная уборка — за ночь, сотрёт всех.
-  - прочие `4xx` — `failure_count+1` (как web-push).
+- **Ответы Apple — список разрешённых** (*решение Claude*; финальное ревью
+  15.10): подписку стирает только то, что точно говорит «устройства больше нет».
+  - **мёртвое устройство** → удалить строку: `410`, `Unregistered`,
+    `ExpiredToken`, `DeviceTokenNotForTopic`, `BadDeviceToken` на sandbox
+    (после повтора, см. ниже);
+  - **всё остальное** → строку не трогать (`failure_count` APNs не меняет),
+    только лог: `403` (`InvalidProviderToken`, `ExpiredProviderToken` — заодно
+    сбросить кеш JWT), `429`, `5xx`, сеть и таймаут, а также ошибки нашего
+    запроса (`TopicDisallowed`, `BadTopic`, `MissingTopic`, `PayloadTooLarge`,
+    `BadCollapseId`, `BadExpirationDate`, `BadPriority`, `InvalidPushType`,
+    `BadPath`, `MethodNotAllowed`) и неизвестные коды. Наша ошибка не должна
+    стирать подписки: иначе опечатка в env за ночь сотрёт всех.
+  - Тема `apns-topic` — константа `de.kepwise.app` в коде, не env.
 - **Sandbox без настройки** (*решение Claude*): `BadDeviceToken` на production
   → один повтор на sandbox; успех → `token_env='sandbox'`; отказ на обоих →
   удалить. Так работают и сборка из Xcode, и TestFlight.
@@ -219,7 +223,7 @@
 - Значок: `chat_unread_badge_for` один раз на получателя, только если у него
   есть `apns` подписки.
 - Env (Vercel Production, ключ — Sensitive): `APNS_KEY_ID`, `APNS_TEAM_ID`,
-  `APNS_PRIVATE_KEY` (содержимое `.p8`), `APNS_BUNDLE_ID`. Нет ключа → APNs
+  `APNS_PRIVATE_KEY` (содержимое `.p8`). Нет ключа → APNs
   молча выключен с одним предупреждением в лог (как `vapidConfig`).
 - `.gitignore`: `*.p8`.
 

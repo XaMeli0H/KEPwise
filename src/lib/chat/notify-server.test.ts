@@ -94,7 +94,7 @@ const apns = {
   reply: ((): ApnsReply => ({ status: 200, reason: null })) as (token: string, env: string) => ApnsReply,
 };
 vi.mock("@/lib/push/apns-server", () => ({
-  apnsConfig: () => (apns.on ? { keyId: "K", teamId: "T", key: {}, bundleId: "de.kepwise.app" } : null),
+  apnsConfig: () => (apns.on ? { keyId: "K", teamId: "T", key: {} } : null),
   sendApns: (token: string, env: string, body: Record<string, unknown>, opts: Row) => {
     apns.calls.push({ token, env, body, opts });
     return Promise.resolve(apns.reply(token, env));

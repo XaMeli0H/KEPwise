@@ -67,7 +67,7 @@ const apns = {
   reply: ((): ApnsReply => ({ status: 200, reason: null })) as (token: string, env: string) => ApnsReply,
 };
 vi.mock("./apns-server", () => ({
-  apnsConfig: () => (apns.on ? { keyId: "K", teamId: "T", key: {}, bundleId: "de.kepwise.app" } : null),
+  apnsConfig: () => (apns.on ? { keyId: "K", teamId: "T", key: {} } : null),
   sendApns: (token: string, env: string, body: Record<string, unknown>, opts: Row) => {
     apns.calls.push({ token, env, body, opts });
     return Promise.resolve(apns.reply(token, env));
@@ -155,13 +155,28 @@ describe("deliverPush — ответы Apple", () => {
     expect(delivered.has("anna")).toBe(true);
   });
 
-  it("прочий отказ устройства (400 BadExpirationDate) — failure_count + 1", async () => {
-    apns.reply = () => ({ status: 400, reason: "BadExpirationDate" });
+  it.each([
+    [400, "BadExpirationDate"],
+    [400, "TopicDisallowed"],
+    [400, "BadTopic"],
+    [413, "PayloadTooLarge"],
+    [403, "InvalidProviderToken"],
+    [404, "BadPath"],
+    [400, "НовыйКодApple"],
+  ])("наша ошибка или неизвестный ответ (%s %s) — строку не трогаем, только лог", async (status, reason) => {
+    apns.reply = () => ({ status, reason });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await run();
+    expect(err).toHaveBeenCalled();
     err.mockRestore();
-    const inc = state.calls.find((c) => c.op === "update" && c.filters.some((f) => f[2] === "a-anna"));
-    expect(inc?.values).toEqual({ failure_count: 3 });
+    const touching = state.calls.filter((c) => c.op !== "select" && JSON.stringify(c.filters).includes("a-anna"));
+    expect(touching).toEqual([]);
+  });
+
+  it("ExpiredToken — устройство мертво, строка удаляется", async () => {
+    apns.reply = () => ({ status: 400, reason: "ExpiredToken" });
+    await run();
+    expect(state.calls.find((c) => c.op === "delete")?.filters).toContainEqual(["in", "id", ["a-anna"]]);
   });
 
   it("сеть / таймаут (status null) — строку не трогаем", async () => {
@@ -182,15 +197,15 @@ describe("deliverPush — ответы Apple", () => {
     expect(state.calls.find((c) => c.op === "delete")?.filters).toContainEqual(["in", "id", ["a-anna"]]);
   });
 
-  it("BadDeviceToken на production, на sandbox 413 — не стираем, failure_count + 1", async () => {
+  it("BadDeviceToken на production, на sandbox 413 — не стираем и не засчитываем отказ", async () => {
     apns.reply = (_t, env) => (env === "production" ? { status: 400, reason: "BadDeviceToken" } : { status: 413, reason: "PayloadTooLarge" });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await run();
     err.mockRestore();
     expect(apns.calls.map((c) => c.env)).toEqual(["production", "sandbox"]);
     expect(state.calls.some((c) => c.op === "delete")).toBe(false);
-    const inc = state.calls.find((c) => c.op === "update" && c.filters.some((f) => f[2] === "a-anna"));
-    expect(inc?.values).toEqual({ failure_count: 3 });
+    const touching = state.calls.filter((c) => c.op !== "select" && JSON.stringify(c.filters).includes("a-anna"));
+    expect(touching).toEqual([]);
   });
 
   it("BadDeviceToken на production, на sandbox сеть (null) — строку не трогаем", async () => {

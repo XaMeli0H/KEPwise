@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { apnsConfig, apnsProviderToken, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
 
 const ENV = ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"] as const;
+// APNS_BUNDLE_ID в списке — чтобы убедиться, что он больше ни на что не влияет.
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
@@ -13,7 +14,6 @@ function setEnv(key = pem) {
   process.env.APNS_KEY_ID = "KEY1234567";
   process.env.APNS_TEAM_ID = "TEAM123456";
   process.env.APNS_PRIVATE_KEY = key;
-  process.env.APNS_BUNDLE_ID = "de.kepwise.app";
 }
 
 beforeEach(() => {
@@ -26,6 +26,11 @@ afterEach(() => {
 });
 
 describe("apnsConfig", () => {
+  it("хватает трёх переменных (тема — константа)", () => {
+    setEnv();
+    expect(process.env.APNS_BUNDLE_ID).toBeUndefined();
+    expect(apnsConfig()).not.toBeNull();
+  });
   it("без env — null и одно предупреждение", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(apnsConfig()).toBeNull();
@@ -35,7 +40,6 @@ describe("apnsConfig", () => {
   it("читает ключ, в том числе с буквальными \\n", () => {
     setEnv(pem.trim().replace(/\n/g, "\\n"));
     const cfg = apnsConfig();
-    expect(cfg?.bundleId).toBe("de.kepwise.app");
     expect(cfg?.key.asymmetricKeyType).toBe("ec");
   });
   it("битый ключ — null", () => {
@@ -69,15 +73,24 @@ describe("apnsProviderToken", () => {
 describe("sendApns (локальный h2c-сервер)", () => {
   let server: Http2Server;
   let sessionsSeen = 0;
-  let mode: "silent" | "gone" = "silent";
+  let mode: "silent" | "gone" | "ok" | "expired" = "silent";
+  let seen: Record<string, unknown>[] = [];
 
   beforeEach(async () => {
     sessionsSeen = 0;
+    seen = [];
     server = createServer((req, res) => {
       req.resume();
+      seen.push({ ...req.headers });
       if (mode === "gone") {
         res.writeHead(410, { "content-type": "application/json" });
         res.end(JSON.stringify({ reason: "Unregistered" }));
+      } else if (mode === "ok") {
+        res.writeHead(200);
+        res.end();
+      } else if (mode === "expired") {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ reason: "ExpiredProviderToken" }));
       }
     });
     server.on("session", () => sessionsSeen++);
@@ -102,6 +115,29 @@ describe("sendApns (локальный h2c-сервер)", () => {
     expect(sessionsSeen).toBe(2);
   });
 
+  it("тема — константа de.kepwise.app, без APNS_BUNDLE_ID", async () => {
+    mode = "ok";
+    process.env.APNS_BUNDLE_ID = "de.kepwise.typo";
+    expect(await sendApns("a".repeat(64), "production", {}, opts)).toEqual({ status: 200, reason: null });
+    expect(seen[0]["apns-topic"]).toBe("de.kepwise.app");
+  });
+
+  it("403 ExpiredProviderToken — кеш JWT сброшен, следующий запрос с новым токеном", async () => {
+    mode = "expired";
+    await sendApns("a".repeat(64), "production", {}, opts);
+    mode = "ok";
+    await sendApns("a".repeat(64), "production", {}, opts);
+    expect(seen).toHaveLength(2);
+    expect(seen[1].authorization).not.toBe(seen[0].authorization);
+  });
+
+  it("обычный ответ кеш JWT не сбрасывает", async () => {
+    mode = "ok";
+    await sendApns("a".repeat(64), "production", {}, opts);
+    await sendApns("a".repeat(64), "production", {}, opts);
+    expect(seen[1].authorization).toBe(seen[0].authorization);
+  });
+
   it("410 Unregistered разбирается", async () => {
     mode = "gone";
     expect(await sendApns("a".repeat(64), "production", {}, opts)).toEqual({ status: 410, reason: "Unregistered" });
@@ -119,9 +155,9 @@ describe("apnsConfig — память", () => {
   it("env сменился — конфиг перечитан", () => {
     setEnv();
     const a = apnsConfig();
-    process.env.APNS_BUNDLE_ID = "de.kepwise.other";
+    process.env.APNS_TEAM_ID = "OTHER12345";
     const b = apnsConfig();
     expect(b).not.toBe(a);
-    expect(b?.bundleId).toBe("de.kepwise.other");
+    expect(b?.teamId).toBe("OTHER12345");
   });
 });

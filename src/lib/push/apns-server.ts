@@ -4,7 +4,8 @@ import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import type { ApnsEnv } from "./apns-rules";
 
 // Отправитель APNs (нативный push iOS). Ключ .p8 и идентификаторы заводит владелец
-// в Vercel (APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY — Sensitive, APNS_BUNDLE_ID).
+// в Vercel (APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY — Sensitive). Тема
+// (`apns-topic`) — константа: опечатка в env дала бы отказ Apple на каждое устройство.
 // Нет хотя бы одного — APNs выключен целиком и тихо (одно предупреждение на процесс).
 // Ключ и токены устройств в лог не попадают.
 
@@ -12,8 +13,10 @@ export interface ApnsConfig {
   keyId: string;
   teamId: string;
   key: KeyObject;
-  bundleId: string;
 }
+
+/** Bundle ID приложения KEPwise — тема всех уведомлений APNs. */
+export const APNS_TOPIC = "de.kepwise.app";
 
 const HOSTS: Record<ApnsEnv, string> = {
   production: "api.push.apple.com",
@@ -33,26 +36,25 @@ export function apnsConfig(): ApnsConfig | null {
   const keyId = process.env.APNS_KEY_ID?.trim() ?? "";
   const teamId = process.env.APNS_TEAM_ID?.trim() ?? "";
   const rawKey = process.env.APNS_PRIVATE_KEY?.trim() ?? "";
-  const bundleId = process.env.APNS_BUNDLE_ID?.trim() ?? "";
-  const raw = JSON.stringify([keyId, teamId, rawKey, bundleId]);
+  const raw = JSON.stringify([keyId, teamId, rawKey]);
   if (memo && memo.raw === raw) return memo.cfg;
-  const cfg = readApnsConfig(keyId, teamId, rawKey, bundleId);
+  const cfg = readApnsConfig(keyId, teamId, rawKey);
   memo = { raw, cfg };
   return cfg;
 }
 
-function readApnsConfig(keyId: string, teamId: string, rawKey: string, bundleId: string): ApnsConfig | null {
-  if (!keyId || !teamId || !rawKey || !bundleId) {
+function readApnsConfig(keyId: string, teamId: string, rawKey: string): ApnsConfig | null {
+  if (!keyId || !teamId || !rawKey) {
     if (!warned) {
       warned = true;
-      console.warn("[push] APNS_KEY_ID / APNS_TEAM_ID / APNS_PRIVATE_KEY / APNS_BUNDLE_ID не заданы — APNs выключен");
+      console.warn("[push] APNS_KEY_ID / APNS_TEAM_ID / APNS_PRIVATE_KEY не заданы — APNs выключен");
     }
     return null;
   }
   try {
     // Vercel нередко отдаёт многострочный ключ с буквальными «\n».
     const key = createPrivateKey(rawKey.replace(/\\n/g, "\n"));
-    return { keyId, teamId, key, bundleId };
+    return { keyId, teamId, key };
   } catch {
     if (!warned) {
       warned = true;
@@ -78,6 +80,9 @@ export function apnsProviderToken(cfg: Pick<ApnsConfig, "keyId" | "teamId" | "ke
   jwtCache = { id, token, at: now };
   return token;
 }
+
+/** Apple отверг наш токен провайдера (истёк, отозван, часы) — следующий запрос подпишет новый. */
+const PROVIDER_TOKEN_REASONS = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 
 // Подмена адреса и таймаута — только для тестов (локальный h2c-сервер).
 let testTransport: { authority: string; timeoutMs: number } | null = null;
@@ -153,7 +158,7 @@ export function sendApns(
         [constants.HTTP2_HEADER_METHOD]: "POST",
         [constants.HTTP2_HEADER_PATH]: `/3/device/${token}`,
         authorization: `bearer ${apnsProviderToken(cfg)}`,
-        "apns-topic": cfg.bundleId,
+        "apns-topic": APNS_TOPIC,
         "apns-push-type": "alert",
         "apns-priority": String(opts.priority),
         "apns-expiration": String(Math.floor(Date.now() / 1000) + opts.ttlSeconds),
@@ -179,6 +184,8 @@ export function sendApns(
         } catch {
           // 200 приходит с пустым телом
         }
+        // Иначе кешированный токен отвергался бы все оставшиеся до 50 минут.
+        if (status === 403 && reason !== null && PROVIDER_TOKEN_REASONS.has(reason)) jwtCache = null;
         done({ status, reason });
       });
       req.on("error", () => done({ status: null, reason: null }));

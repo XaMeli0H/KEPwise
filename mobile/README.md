@@ -60,19 +60,20 @@ npx cap open ios      # открывает ios/App/App.xcodeproj
 `ios/App/App/App.entitlements` (`aps-environment` = `development`; при архиве для
 App Store Xcode сам ставит `production`). Свайп «назад» делает `MainViewController`; отступы от «чёлки» делает сам сайт.
 
-Сервер шлёт в APNs, когда заданы все четыре переменные Vercel (иначе APNs выключен,
-в лог пишется одно предупреждение):
+Сервер шлёт в APNs, когда заданы все три переменные Vercel (иначе APNs выключен,
+в лог пишется одно предупреждение). Тема `apns-topic` = `de.kepwise.app` зашита в
+коде (`APNS_TOPIC` в `src/lib/push/apns-server.ts`):
 
 | Переменная | Значение |
 |---|---|
 | `APNS_KEY_ID` | `SQ59844S66` |
 | `APNS_TEAM_ID` | `JL5G3GQ6ZB` |
 | `APNS_PRIVATE_KEY` | содержимое ключа `.p8` целиком (файл в репозиторий не кладём, `*.p8` в `.gitignore`) |
-| `APNS_BUNDLE_ID` | `de.kepwise.app` |
 
-Сборка из Xcode на телефон и TestFlight получают токен для **sandbox**-хоста
-(`api.sandbox.push.apple.com`), App Store — для боевого (`api.push.apple.com`). Сервер
-шлёт на боевой хост и при ответе `BadDeviceToken` повторяет один раз на sandbox.
+Сборка из Xcode на телефон получает токен для **sandbox**-хоста
+(`api.sandbox.push.apple.com`); TestFlight и App Store — для боевого
+(`api.push.apple.com`). Сервер шлёт сначала на боевой хост и при ответе
+`BadDeviceToken` один раз повторяет на sandbox (успех — строка запоминает `sandbox`).
 
 Проверка: открыть сборку (build 2) на iPhone, войти, дать разрешение на уведомления,
 свернуть приложение и отправить сообщение в чат другим аккаунтом — на экране блокировки

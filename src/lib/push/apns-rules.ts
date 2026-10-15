@@ -3,22 +3,28 @@
 import type { PushPayload } from "./send-server";
 
 export type ApnsEnv = "production" | "sandbox";
-export type ApnsVerdict = "ok" | "dead" | "retry-sandbox" | "provider" | "device-failure";
+export type ApnsVerdict = "ok" | "dead" | "retry-sandbox" | "provider";
+
+/** Причины, по которым Apple говорит именно про устройство: оно больше не получит. */
+const DEAD_REASONS = new Set(["Unregistered", "ExpiredToken", "DeviceTokenNotForTopic"]);
 
 /**
- * Что значит ответ Apple. `dead` — токен больше не годится, строку удаляем;
- * `retry-sandbox` — токен, вероятно, от dev-сборки: пробуем песочницу;
- * `provider` — беда на нашей стороне или у Apple (ключ, лимит, сеть): токен не трогаем
- * и отказ ему не засчитываем; `device-failure` — прочий отказ именно по этому устройству.
+ * Что значит ответ Apple — список разрешённых, а не запрещённых: подписку
+ * стирает только то, что точно говорит «этого устройства больше нет».
+ *  * `dead` — 410, `Unregistered`, `ExpiredToken`, `DeviceTokenNotForTopic`,
+ *    `BadDeviceToken` на sandbox: строку удаляем;
+ *  * `retry-sandbox` — `BadDeviceToken` на production: токен, вероятно, от
+ *    сборки из Xcode — пробуем песочницу;
+ *  * `provider` — всё остальное (наш ключ, тема, тело, лимит, сеть, 5xx,
+ *    неизвестная причина): только лог. Наша ошибка не должна стирать подписки
+ *    (спек, анти-цель): опечатка в env за ночь иначе сняла бы всех.
  */
 export function classifyApnsResponse(status: number | null, reason: string | null, env: ApnsEnv): ApnsVerdict {
-  if (status === null) return "provider";
   if (status === 200) return "ok";
-  if (status === 410 || reason === "Unregistered") return "dead";
-  if (status === 400 && reason === "DeviceTokenNotForTopic") return "dead";
-  if (status === 400 && reason === "BadDeviceToken") return env === "production" ? "retry-sandbox" : "dead";
-  if (status === 403 || status === 429 || status >= 500) return "provider";
-  return "device-failure";
+  if (status === 410) return "dead";
+  if (reason !== null && DEAD_REASONS.has(reason)) return "dead";
+  if (reason === "BadDeviceToken") return env === "production" ? "retry-sandbox" : "dead";
+  return "provider";
 }
 
 /** Тело уведомления открытым текстом: alert, звук, бейдж (если известен), thread по теме. */

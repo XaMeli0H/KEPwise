@@ -3,8 +3,9 @@
 // (чат — `notifyChatMessage`, напоминания — `sendPushToUsers`); здесь — только
 // доставка и что делать с подпиской по ответу:
 //  * web: только адреса push-сервисов; 404/410 — удалить, прочий отказ — `failure_count+1`;
-//  * apns: вердикт `classifyApnsResponse`. `provider` (ключ, лимит, сеть, 5xx) —
-//    только лог: подписка ни при чём, а ночная уборка иначе стёрла бы всех;
+//  * apns: вердикт `classifyApnsResponse`. Стираем только явно мёртвое устройство;
+//    всё прочее (`provider`: ключ, тема, тело, лимит, сеть, 5xx) — только лог,
+//    `failure_count` APNs не трогает: наша ошибка не должна стирать подписки;
 //    `BadDeviceToken` на production — один повтор на sandbox (сборка из Xcode).
 // Канал без ключей выключен тихо (одна строка в лог на процесс). Токены в лог не пишем.
 import "server-only";
@@ -135,7 +136,7 @@ export async function deliverPush(
         return;
       }
       // Остальное решает общий разбор: стираем только `dead` (отказ на обоих),
-      // сеть или ключ на втором шаге — лог, прочий отказ — `failure_count+1`.
+      // прочее на втором шаге — только лог.
     }
     switch (verdict) {
       case "ok":
@@ -145,12 +146,8 @@ export async function deliverPush(
       case "dead":
         dead.push(s.id);
         return;
-      case "provider":
-        console.error("[push] apns provider error:", r.status ?? "network", r.reason ?? "");
-        return;
       default:
-        failed.push(s);
-        console.error("[push] apns send failed:", r.status, r.reason ?? "");
+        console.error("[push] apns provider error:", r.status ?? "network", r.reason ?? "");
     }
   };
 
