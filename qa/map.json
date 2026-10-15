@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T10:24:16.732Z",
+  "generatedAt": "2026-10-15T20:18:24.303Z",
   "routes": [
     {
       "route": "/cards",
@@ -3806,6 +3806,14 @@
       "helper": false
     },
     {
+      "name": "refreshNativePushToken",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
+      "helper": false
+    },
+    {
       "name": "refreshPositionsNow",
       "file": "kepgeo.ts",
       "tables": [
@@ -4447,6 +4455,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireWorktimeEdit",
+      "helper": false
+    },
+    {
+      "name": "saveNativePushToken",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
       "helper": false
     },
     {
@@ -8235,6 +8251,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/i18n/calendar-grid.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/i18n/date-text.ts",
       "tested": true
     },
@@ -8751,6 +8771,18 @@
       "tested": false
     },
     {
+      "file": "src/lib/maps/camera.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maps/mapkit-client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/maps/mapkit-token.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/marktzugang/dates.ts",
       "tested": true
     },
@@ -8817,6 +8849,10 @@
     {
       "file": "src/lib/members/query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/native/bridge.ts",
+      "tested": true
     },
     {
       "file": "src/lib/org/carriers.ts",
@@ -9011,6 +9047,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/push/apns-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/push/apns-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/push/client.ts",
       "tested": false
     },
@@ -9023,8 +9067,16 @@
       "tested": true
     },
     {
+      "file": "src/lib/push/native-client.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/push/paths.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/push/send-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/push/vapid-server.ts",
@@ -10125,6 +10177,7 @@
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
       "src/lib/maintenance/query.ts",
+      "src/lib/maps/mapkit-client.ts",
       "src/lib/marktzugang/export-server.ts",
       "src/lib/marktzugang/file-facts-server.ts",
       "src/lib/marktzugang/finding-view.ts",
@@ -10148,7 +10201,6 @@
       "src/lib/platform/support-session.ts",
       "src/lib/push/client.ts",
       "src/lib/push/cookie.ts",
-      "src/lib/push/send-server.ts",
       "src/lib/push/vapid-server.ts",
       "src/lib/pwa/install-prompt-store.ts",
       "src/lib/reminders/personal.ts",
