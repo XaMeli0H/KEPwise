@@ -20,6 +20,8 @@ const HOSTS: Record<ApnsEnv, string> = {
   sandbox: "api.sandbox.push.apple.com",
 };
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Соединение, простоявшее дольше, мог молча убить NAT или заморозка инстанса — открываем новое. */
+const SESSION_IDLE_MS = 3 * 60 * 1000;
 /** Apple велит обновлять токен не чаще раза в 20 минут и не реже раза в час. */
 const JWT_TTL_MS = 50 * 60 * 1000;
 
@@ -67,26 +69,50 @@ export function apnsProviderToken(cfg: Pick<ApnsConfig, "keyId" | "teamId" | "ke
   return token;
 }
 
+// Подмена адреса и таймаута — только для тестов (локальный h2c-сервер).
+let testTransport: { authority: string; timeoutMs: number } | null = null;
+
+/** Только для тестов. */
+export function setApnsTransportForTests(t: { authority: string; timeoutMs: number } | null): void {
+  testTransport = t;
+}
+
 /** Только для тестов. */
 export function resetApnsCachesForTests(): void {
   jwtCache = null;
   warned = false;
+  for (const e of sessions.values()) e.session.destroy();
+  sessions.clear();
+  testTransport = null;
 }
 
-const sessions = new Map<string, ClientHttp2Session>();
+const sessions = new Map<string, { session: ClientHttp2Session; lastUsed: number }>();
+
+function dropSession(host: string, s?: ClientHttp2Session): void {
+  const e = sessions.get(host);
+  if (!e || (s && e.session !== s)) return;
+  sessions.delete(host);
+  if (!e.session.destroyed) e.session.destroy();
+}
 
 function sessionFor(host: string): ClientHttp2Session {
+  const now = Date.now();
   const existing = sessions.get(host);
-  if (existing && !existing.closed && !existing.destroyed) return existing;
-  const s = connect(`https://${host}`);
+  if (existing && !existing.session.closed && !existing.session.destroyed && now - existing.lastUsed < SESSION_IDLE_MS) {
+    existing.lastUsed = now;
+    return existing.session;
+  }
+  if (existing) dropSession(host);
+  const s = connect(testTransport?.authority ?? `https://${host}`);
   const drop = () => {
-    if (sessions.get(host) === s) sessions.delete(host);
+    const e = sessions.get(host);
+    if (e && e.session === s) sessions.delete(host);
   };
   s.on("error", drop);
   s.on("close", drop);
   s.on("goaway", drop);
   s.unref(); // простаивающее соединение не держит процесс
-  sessions.set(host, s);
+  sessions.set(host, { session: s, lastUsed: now });
   return s;
 }
 
@@ -111,7 +137,8 @@ export function sendApns(
     };
     try {
       const host = HOSTS[env];
-      const req = sessionFor(host).request({
+      const session = sessionFor(host);
+      const req = session.request({
         [constants.HTTP2_HEADER_METHOD]: "POST",
         [constants.HTTP2_HEADER_PATH]: `/3/device/${token}`,
         authorization: `bearer ${apnsProviderToken(cfg)}`,
@@ -122,8 +149,9 @@ export function sendApns(
         "apns-collapse-id": opts.collapseId.slice(0, 64),
         "content-type": "application/json",
       });
-      req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-        req.close(constants.NGHTTP2_CANCEL);
+      req.setTimeout(testTransport?.timeoutMs ?? REQUEST_TIMEOUT_MS, () => {
+        // Молчащее соединение считаем мёртвым: следующая отправка откроет новое.
+        dropSession(host, session);
         done({ status: null, reason: null });
       });
       let status: number | null = null;

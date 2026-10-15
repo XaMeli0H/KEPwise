@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { apnsConfig, apnsProviderToken, resetApnsCachesForTests } from "./apns-server";
+import { createServer, type Http2Server } from "node:http2";
+import type { AddressInfo } from "node:net";
+import { apnsConfig, apnsProviderToken, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
 
 const ENV = ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"] as const;
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -61,5 +63,47 @@ describe("apnsProviderToken", () => {
     expect(apnsProviderToken(cfg)).toBe(token);
     now.mockReturnValue(t0 + 51 * 60_000);
     expect(apnsProviderToken(cfg)).not.toBe(token);
+  });
+});
+
+describe("sendApns (локальный h2c-сервер)", () => {
+  let server: Http2Server;
+  let sessionsSeen = 0;
+  let mode: "silent" | "gone" = "silent";
+
+  beforeEach(async () => {
+    sessionsSeen = 0;
+    server = createServer((req, res) => {
+      req.resume();
+      if (mode === "gone") {
+        res.writeHead(410, { "content-type": "application/json" });
+        res.end(JSON.stringify({ reason: "Unregistered" }));
+      }
+    });
+    server.on("session", () => sessionsSeen++);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    setApnsTransportForTests({ authority: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, timeoutMs: 150 });
+    setEnv();
+  });
+  afterEach(async () => {
+    resetApnsCachesForTests();
+    await new Promise((r) => server.close(r));
+  });
+
+  const opts = { collapseId: "t", priority: 10 as const, ttlSeconds: 60 };
+
+  it("молчащий сервер: status null в срок, следующая отправка — новая сессия", async () => {
+    mode = "silent";
+    const t0 = Date.now();
+    expect(await sendApns("a".repeat(64), "production", {}, opts)).toEqual({ status: null, reason: null });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(sessionsSeen).toBe(1);
+    await sendApns("a".repeat(64), "production", {}, opts);
+    expect(sessionsSeen).toBe(2);
+  });
+
+  it("410 Unregistered разбирается", async () => {
+    mode = "gone";
+    expect(await sendApns("a".repeat(64), "production", {}, opts)).toEqual({ status: 410, reason: "Unregistered" });
   });
 });
