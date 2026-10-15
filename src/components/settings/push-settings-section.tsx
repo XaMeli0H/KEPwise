@@ -14,7 +14,7 @@ import { currentBrowserSubscription, disablePushHere, enablePush, readPushMode }
 import { removePushDevice, setChatMuted } from "@/lib/actions/push";
 import type { PushDeviceMode } from "@/lib/push/device";
 
-type HereState = "loading" | "on" | "off" | Exclude<PushDeviceMode, "supported">;
+type HereState = "loading" | "on" | "off" | Exclude<PushDeviceMode, "supported" | "native">;
 
 export function PushSettingsSection({
   pushKey,
@@ -37,7 +37,8 @@ export function PushSettingsSection({
     let alive = true;
     void (async () => {
       const mode = readPushMode();
-      let next: HereState = mode === "supported" ? "off" : mode;
+      // «native» — временно как «не поддерживается»: нативный экран делает Task 6.
+      let next: HereState = mode === "supported" ? "off" : mode === "native" ? "unsupported" : mode;
       if (mode === "supported") {
         const sub = await currentBrowserSubscription();
         // «Включено» — подписка браузера есть и записана за этим человеком

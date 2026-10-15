@@ -8,6 +8,8 @@
 import { isIos } from "@/lib/pwa/install";
 
 export type PushDeviceMode =
+  /** Приложение KEPwise на iPhone с нативным push (APNs), не Web Push. */
+  | "native"
   /** Можно спросить разрешение (или уже разрешено). */
   | "supported"
   /** iPhone/iPad в браузере, не с экрана «Домой»: сначала добавить на экран. */
@@ -20,6 +22,10 @@ export type PushDeviceMode =
   | "unsupported";
 
 export interface PushDeviceFacts {
+  /** Страница открыта внутри приложения KEPwise (оболочка Capacitor). */
+  nativeApp: boolean;
+  /** В оболочке есть плагин PushNotifications (старые сборки приложения — нет). */
+  nativePush: boolean;
   userAgent: string;
   maxTouchPoints?: number;
   standalone: boolean;
@@ -37,6 +43,7 @@ export function iosVersion(ua: string): number | null {
 }
 
 export function pushDeviceMode(f: PushDeviceFacts): PushDeviceMode {
+  if (f.nativeApp) return f.nativePush ? "native" : "unsupported";
   const ios = isIos(f.userAgent, f.maxTouchPoints ?? 0);
   if (ios) {
     const v = iosVersion(f.userAgent);

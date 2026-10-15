@@ -6,11 +6,14 @@
 // вызываться прямо из onClick, до любого другого await.
 import { isStandalone } from "@/lib/pwa/install";
 import { removeThisDevicePush, savePushSubscription } from "@/lib/actions/push";
+import { hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
 import { pushDeviceMode, sameServerKey, vapidKeyToBytes, type PushDeviceMode } from "./device";
 
 export function readPushMode(): PushDeviceMode {
   if (typeof window === "undefined") return "unsupported";
   return pushDeviceMode({
+    nativeApp: isNativeApp(),
+    nativePush: hasNativePlugin("PushNotifications"),
     userAgent: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints,
     standalone: isStandalone(

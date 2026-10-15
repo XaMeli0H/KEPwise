@@ -13,6 +13,8 @@
 // Состояние (идёт загрузка, «файл готов», ошибка) живёт здесь, рисует его
 // `DownloadHost` в оболочке. Спек: docs/superpowers/specs/2026-10-02-downloads-names-pdf-design.md § 1.
 
+import { callNative, isNativeApp } from "@/lib/native/bridge";
+
 export type DownloadState =
   | { kind: "idle" }
   /** `hidden` — человек скрыл плашку крестиком; запрос при этом идёт дальше. */
@@ -114,21 +116,9 @@ function saveViaAnchor(file: File) {
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
-/**
- * Мост приложения KEPwise (оболочка Capacitor, `mobile/`). Он подставляется в
- * страницу самой оболочкой, сайт библиотеку Capacitor не грузит. Внутри
- * приложения `a[download]` не работает вовсе (WKWebView молча игнорирует), а
- * `display-mode: standalone` не срабатывает — поэтому своя ветка.
- */
-type NativeBridge = {
-  isNativePlatform?: () => boolean;
-  nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown>;
-};
-
-function nativeBridge(): Required<NativeBridge> | null {
-  const cap = (window as Window & { Capacitor?: NativeBridge }).Capacitor;
-  return cap?.isNativePlatform?.() && typeof cap.nativePromise === "function" ? (cap as Required<NativeBridge>) : null;
-}
+// Внутри приложения KEPwise (оболочка Capacitor, мост — `@/lib/native/bridge`)
+// `a[download]` не работает вовсе (WKWebView молча игнорирует), а
+// `display-mode: standalone` не срабатывает — поэтому своя ветка.
 
 /** Base64 без префикса data: — так Filesystem.writeFile принимает двоичные данные. */
 async function toBase64(blob: Blob): Promise<string> {
@@ -143,15 +133,15 @@ async function toBase64(blob: Blob): Promise<string> {
  * WhatsApp, почта). Жест пользователя нативному меню не нужен — плашка «Файл
  * готов» здесь не появляется.
  */
-async function shareNative(cap: Required<NativeBridge>, file: File): Promise<void> {
+async function shareNative(file: File): Promise<void> {
   try {
-    const written = (await cap.nativePromise("Filesystem", "writeFile", {
+    const written = await callNative<{ uri: string }>("Filesystem", "writeFile", {
       path: `downloads/${file.name.replace(/[/\\]/g, "-")}`,
       data: await toBase64(file),
       directory: "CACHE",
       recursive: true,
-    })) as { uri: string };
-    await cap.nativePromise("Share", "share", { files: [written.uri], title: file.name });
+    });
+    await callNative("Share", "share", { files: [written.uri], title: file.name });
     set({ kind: "idle" });
   } catch (e) {
     // Человек закрыл меню — это его выбор, не ошибка.
@@ -167,8 +157,7 @@ async function shareNative(cap: Required<NativeBridge>, file: File): Promise<voi
  * тап по ней даёт свежий жест.
  */
 export async function deliverFile(file: File, opts: { gestureFresh?: boolean } = {}): Promise<void> {
-  const cap = nativeBridge();
-  if (cap) return shareNative(cap, file);
+  if (isNativeApp()) return shareNative(file);
   if (isIos() && isStandalone() && navigator.canShare?.({ files: [file] })) {
     if (opts.gestureFresh === false) {
       set({ kind: "ready", file });

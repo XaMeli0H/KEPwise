@@ -6,6 +6,8 @@ const IPHONE_16_3 = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) Appl
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36";
 
 const facts = (f: Partial<PushDeviceFacts>): PushDeviceFacts => ({
+  nativeApp: false,
+  nativePush: false,
   userAgent: ANDROID,
   standalone: false,
   hasServiceWorker: true,
@@ -35,6 +37,12 @@ describe("режим push на устройстве (§ 12.4)", () => {
   });
   it("браузер без push — не поддерживается", () => {
     expect(pushDeviceMode(facts({ hasPushManager: false }))).toBe("unsupported");
+  });
+  it("приложение KEPwise с плагином push — native, даже на iPhone не с «Домой»", () => {
+    expect(pushDeviceMode(facts({ nativeApp: true, nativePush: true, userAgent: IPHONE_17, standalone: false }))).toBe("native");
+  });
+  it("приложение без плагина push (старая сборка) — unsupported, не инструкция про «Домой»", () => {
+    expect(pushDeviceMode(facts({ nativeApp: true, nativePush: false, userAgent: IPHONE_17 }))).toBe("unsupported");
   });
   it("версия iOS из user agent", () => {
     expect(iosVersion(IPHONE_17)).toBeCloseTo(17.05);
