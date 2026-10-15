@@ -1965,13 +1965,12 @@ async function main() {
     }
   }
 
-  // ── Маршрут водителя и километры вне тура (159) ───────────────────────────
+  // ── Километры вне тура (159): «Sammelpunkt → Depot → Sammelpunkt» ─────────
   //
   // Вторая половина чисел правила K: норма тура знает круг депо→район→депо, а чем
-  // человек до района добирается — нет. `via_depot` — утром в депо за машиной,
-  // `direct_home` — машина ночует у водителя, и километров вне тура у него заметно
-  // больше. Без этих полей ожидание не считается ни по одному дню, а вкладка «Тип
-  // маршрута» в аналитике показывает один столбик «Не задано».
+  // человек до района добирается — нет. Поля «через депо / сразу домой» нет с 15.10:
+  // одно число на день, у части водителей заметно больше. Без него ожидание не
+  // считается ни по одному дню.
   //
   // Заполняем БОЛЬШИНСТВУ, но не всем: трое последних остаются пустыми («ещё не
   // заполнили» — законное состояние, день в расчёт не идёт), а одному ставим
@@ -1982,7 +1981,7 @@ async function main() {
       .from("employees")
       .select("*", { count: "exact", head: true })
       .eq("organization_id", orgId)
-      .not("route_type", "is", null);
+      .not("extra_km", "is", null);
 
     if (!routed) {
       const { data: routeDrivers } = await supabase
@@ -1998,21 +1997,18 @@ async function main() {
       const drivers = routeDrivers ?? [];
       const filled = drivers.slice(0, Math.max(0, drivers.length - 3));
       for (const [i, e] of filled.entries()) {
-        // Каждый третий возит машину домой: у него поправка больше (дорога до
-        // района из дома), у остальных — скромная (заезд в депо и на заправку).
-        const directHome = i % 3 === 2;
+        // У каждого третьего поправка больше (дальний Sammelpunkt), у остальных —
+        // скромная (заезд в депо и на заправку).
+        const far = i % 3 === 2;
         const { error: routeErr } = await supabase
           .from("employees")
-          .update({
-            route_type: directHome ? "direct_home" : "via_depot",
-            extra_km: i === 1 ? 0 : directHome ? 34 + (i % 3) * 8 : 8 + (i % 4) * 4,
-          })
+          .update({ extra_km: i === 1 ? 0 : far ? 34 + (i % 3) * 8 : 8 + (i % 4) * 4 })
           .eq("id", e.id);
         if (routeErr) throw routeErr;
       }
       if (filled.length) {
         console.log(
-          "Route types for", filled.length, "drivers;",
+          "Extra km for", filled.length, "drivers;",
           drivers.length - filled.length, "left empty on purpose (+ IMP01)",
         );
       }

@@ -17,7 +17,7 @@ export function employeeFixture(over: Partial<EmployeeDossierData> = {}): Employ
       id: "emp", organization_id: "org1", full_name: "George Radu", employee_code: "K-12",
       job_role: "driver", employment_type: "full_time", is_driver: true, is_active: true, is_flex: false,
       employed_since: "2025-03-01", internship_started_on: "2025-02-15", employed_until: null,
-      termination_type: null, route_type: "via_depot", extra_km: null,
+      termination_type: null, extra_km: null,
       archived_at: null, archive_reason: null, created_at: "2025-02-15T09:00:00Z",
     },
     rights: { incidents: true, sickLeave: true, personal: true },

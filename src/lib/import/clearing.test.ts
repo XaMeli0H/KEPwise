@@ -135,8 +135,8 @@ describe("имена колонок патча — из базы, а не из �
         "vacation_days_per_year", "notes", "tax_id", "social_security_number",
         "health_insurance", "personengruppe", "iban", "children_count",
         "licence_categories", "licence_country",
-        // Маршрут водителя (159): пустая ячейка стирает, «0» — законный ноль.
-        "route_type", "extra_km",
+        // Километры вне тура (159): пустая ячейка стирает, «0» — законный ноль.
+        "extra_km",
       ],
       vehicles: [
         "make", "model", "year", "vin", "avg_fuel_consumption",

@@ -821,7 +821,7 @@ describe("A11 — расход выше своей группы", () => {
     );
 
   const grouped = (id: string, over: Partial<RuleVehicle> = {}): RuleVehicle =>
-    vehicle({ id, make: "Mercedes", model: "Sprinter", vehicleType: "van", locationId: "org-1", routeType: "via_depot", ...over });
+    vehicle({ id, make: "Mercedes", model: "Sprinter", vehicleType: "van", locationId: "org-1", ...over });
 
   /** Парк с заданными расходами (л/100 км) — по машине на значение. */
   const fleet = (consumptions: number[], over: (i: number) => Partial<RuleVehicle> = () => ({})) => {
@@ -912,7 +912,7 @@ describe("A11 — расход выше своей группы", () => {
 
   it("признаки группы вообще не поданы — правило молчит, а не сравнивает весь парк", () => {
     const base = fleet([10, 10, 10, 11, 11, 25]);
-    const bare = base.vehicles.map((v) => vehicle({ id: v.id, make: undefined, model: undefined, vehicleType: undefined, locationId: undefined, routeType: undefined }));
+    const bare = base.vehicles.map((v) => vehicle({ id: v.id, make: undefined, model: undefined, vehicleType: undefined, locationId: undefined }));
     expect(only(runRules(ctx({ ...base, vehicles: bare }), S), "A11")).toEqual([]);
   });
 });

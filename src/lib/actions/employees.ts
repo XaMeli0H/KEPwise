@@ -33,18 +33,7 @@ import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-a
 const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
 
 /**
- * Маршрут водителя (159): круг через депо или дорога сразу домой. Список
- * закрытый — в базе стоит check, поэтому чужое значение здесь превращаем в
- * «не задано», а не отдаём в запрос: иначе вся карточка не сохранится с сырым
- * текстом ограничения.
- */
-const ROUTE_TYPES = ["via_depot", "direct_home"] as const;
-export type RouteType = (typeof ROUTE_TYPES)[number];
-const routeTypeOrNull = (v: unknown): RouteType | null =>
-  ROUTE_TYPES.includes(v as RouteType) ? (v as RouteType) : null;
-
-/**
- * Километры вне тура: 0..500 (ограничение той же миграции). Ноль — законное
+ * Километры вне тура («Sammelpunkt → Depot → Sammelpunkt», 15.10): 0..500 (ограничение той же миграции). Ноль — законное
  * значение («сверх тура не езжу»), пусто — «ещё не заполнили»: разные вещи, и
  * по первому считается ожидаемый пробег.
  */
@@ -190,9 +179,8 @@ export async function addEmployeeFormAction(
         })
       : null;
   const jobRole = String(formData.get("job_role") ?? "driver") as JobRole;
-  // Маршрут заводят сразу или позже — оба поля необязательные. Пустое поле
-  // километров это «не заполнили», а «0» — ноль километров вне тура.
-  const routeType = routeTypeOrNull(String(formData.get("route_type") ?? "").trim());
+  // Километры заводят сразу или позже. Пустое поле — «не заполнили», а «0» —
+  // ноль километров вне тура.
   const extraKmRaw = String(formData.get("extra_km") ?? "").trim();
   if (!fullName) return { error: "addFailed" };
   // Кадровые номера проверяем и на сервере: браузерная проверка снимается
@@ -215,7 +203,6 @@ export async function addEmployeeFormAction(
     internship_started_on: internshipStartedOn || null,
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
-    route_type: routeType,
     extra_km: extraKmRaw ? extraKmOrNull(parseNumber(extraKmRaw)) : null,
     vacation_prorated: prorated,
     ...personalIds.values,
@@ -269,9 +256,11 @@ export async function setEmployeeDetails(input: {
   personal_ids?: PersonalIds;
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
-  /** Маршрут водителя (159): через депо или сразу домой; null — не задан. */
-  route_type?: RouteType | null;
-  /** Километры вне тура (дом↔депо). Ноль — значение, null — «не заполнено». */
+  /**
+   * Километры вне тура за день («Sammelpunkt → Depot → Sammelpunkt»). Ноль — значение,
+   * null — «не заполнено». Поля «через депо / сразу домой» нет с 15.10: колонка
+   * `route_type` в базе осталась, но код её больше не пишет и не читает.
+   */
   extra_km?: number | null;
   job_role?: JobRole;
   /** Категории прав. Приходят как есть — чистим здесь, см. ниже. */
@@ -313,10 +302,8 @@ export async function setEmployeeDetails(input: {
     Object.assign(patch, ids.values);
   }
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
-  // Действие зовут и мимо формы: значение вне списка — «не задано», а не отказ
-  // всей карточке; километры приводим к разрешённому диапазону тем же образом,
-  // что и число детей.
-  if (input.route_type !== undefined) patch.route_type = routeTypeOrNull(input.route_type);
+  // Действие зовут и мимо формы: километры приводим к разрешённому диапазону тем
+  // же образом, что и число детей.
   if (input.extra_km !== undefined) patch.extra_km = extraKmOrNull(input.extra_km);
   if (input.job_role !== undefined && JOB_ROLES.includes(input.job_role)) {
     patch.job_role = input.job_role;
@@ -342,24 +329,23 @@ export async function setEmployeeDetails(input: {
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
   if (input.vacation_prorated !== undefined) patch.vacation_prorated = input.vacation_prorated;
-  // Маршрут и километры вне тура — числа ожидаемого пробега аудита топлива (§ 5.7,
-  // решение 44). Прежние значения читаем ДО записи: карточку сохраняют по десять раз на
-  // дню, а пересчёт находок перебирает выписку половины — гонять его из-за правки
-  // телефона нельзя. Сравнение идёт по патчу, а не по входу: в базу уезжает уже
-  // приведённое значение (чужой `route_type` становится «не задан»).
-  const touchesRoute = input.route_type !== undefined || input.extra_km !== undefined;
+  // Километры вне тура — число ожидаемого пробега аудита топлива (§ 5.7, решение 44).
+  // Прежнее значение читаем ДО записи: карточку сохраняют по десять раз на дню, а
+  // пересчёт находок перебирает выписку половины — гонять его из-за правки телефона
+  // нельзя. Сравнение идёт по патчу, а не по входу: в базу уезжает уже приведённое
+  // значение (600 становится 500).
+  const touchesExtraKm = input.extra_km !== undefined;
   // Право отпуска — тоже по прежнему значению: смена его требует снимка прошлых лет.
   const touchesEntitlement = input.vacation_days_per_year !== undefined;
   let before: {
-    route_type: string | null;
     extra_km: number | null;
     vacation_days_per_year: number | null;
     created_at: string;
   } | null = null;
-  if (touchesRoute || touchesEntitlement) {
+  if (touchesExtraKm || touchesEntitlement) {
     const { data, error: beforeError } = await supabase
       .from("employees")
-      .select("route_type, extra_km, vacation_days_per_year, created_at")
+      .select("extra_km, vacation_days_per_year, created_at")
       .eq("id", input.employee_id)
       .eq("organization_id", session.organization!.id)
       .maybeSingle();
@@ -399,14 +385,14 @@ export async function setEmployeeDetails(input: {
   if (!saved?.length) throw new ActionError("errNoRightsHere");
   if (
     before &&
-    ((patch.route_type !== undefined && patch.route_type !== before.route_type) ||
-      (patch.extra_km !== undefined && patch.extra_km !== before.extra_km))
+    patch.extra_km !== undefined &&
+    patch.extra_km !== before.extra_km
   ) {
     // Служебным ключом и ПОСЛЕ гарда: карточка открыта правам `fleet` и `hr`, а `fuel` у
     // кадровика может не быть вовсе — его сессией пересчёт обновил бы ноль строк без
     // единой ошибки. Половины текущего и предыдущего месяца: дальше K не считается (решение 45, с 12.10 — в месяцах).
     const tz = session.organization!.timezone;
-    await recomputeFindingsQuietly(session.organization!.id, tz, "employees: route", {
+    await recomputeFindingsQuietly(session.organization!.id, tz, "employees: extra km", {
       halves: currentAndPreviousHalves(todayIn(tz)),
     });
   }
@@ -513,7 +499,6 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     // is_flex форма больше не шлёт (04.10): FLEX ставится в «Закреплённых турах»
     // (setEmployeeFlex). Передать сюда false — значит сбрасывать FLEX каждым
     // сохранением карточки.
-    route_type: routeTypeOrNull(read("route_type")),
     extra_km: extraKmRaw ? (parseFormNumber(extraKmRaw) ?? null) : null,
     personal_ids: personalIds.values,
     job_role: (read("job_role") || current.job_role) as JobRole,

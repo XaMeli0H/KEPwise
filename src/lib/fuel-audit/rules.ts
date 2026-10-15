@@ -81,14 +81,12 @@ export type RuleVehicle = {
    * Признаки группы сравнения (A11, § 5.5). Необязательны намеренно: пока
    * вызывающий их не подаёт, A11 молчит — это честнее, чем сравнивать машину с
    * парком «вообще». `locationId` — организация машины: депо у нас отдельная
-   * организация (решение 46). `routeType` — `route_type` ЭФФЕКТИВНОГО водителя
-   * за период, его считает вызывающий через `effectiveDriverId` из groups.ts.
+   * организация (решение 46).
    */
   make?: string | null;
   model?: string | null;
   vehicleType?: string | null;
   locationId?: string | null;
-  routeType?: string | null;
 };
 
 /** Поданный акт передачи: момент подписи — центр окна правила A7. */
@@ -682,7 +680,6 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
             model: veh.model ?? null,
             vehicleType: veh.vehicleType ?? null,
             locationId: veh.locationId ?? null,
-            routeType: veh.routeType ?? null,
           },
           product,
         ),

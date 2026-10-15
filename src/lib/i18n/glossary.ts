@@ -41,6 +41,11 @@ export interface GlossaryBanned {
 
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
+    key: "empExtraKm",
+    de: "Sammelpunkt → Depot → Sammelpunkt",
+    why: "Км водителя помимо тура (решение владельца 15.10): поле называется «Sammelpunkt → Depot → Sammelpunkt» на всех языках и намеренно не говорит «Wohnort» / «дом» — куда водитель ставит машину на ночь, карточка напрямую не пишет.",
+  },
+  {
     key: "pushIosHomeScreen",
     de: "Home-Bildschirm",
     why: "Push чата на iPhone (203): iOS пишет «Zum Home-Bildschirm» и «Mitteilungen» — по другим словам человек пункт в меню «Teilen» не найдёт.",

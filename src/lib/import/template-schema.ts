@@ -115,14 +115,6 @@ const FUEL_OPTIONS: TemplateOption[] = [
   { value: "electric", labelKey: "fuelElectric" },
 ];
 
-// Маршрут водителя (159): круг через депо или дорога сразу домой. Список
-// закрытый — на него опирается группировка аудита топлива, поэтому чужое
-// значение лучше отбить ячейкой-замечанием, чем записать.
-const ROUTE_TYPE_OPTIONS: TemplateOption[] = [
-  { value: "via_depot", labelKey: "empRouteViaDepot" },
-  { value: "direct_home", labelKey: "empRouteDirectHome" },
-];
-
 // Пол — как в карточке и бланке Personalfragebogen: m / w / d. Разбор принимает
 // и сами буквы, и подписи на любом из 6 языков («weiblich», «женский»).
 const GENDER_OPTIONS: TemplateOption[] = [
@@ -255,17 +247,21 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
   { key: "is_flex", labelKey: "tplFlex", type: "bool", width: 10 },
-  // Маршрут и свои километры (159) ходят через файл, как всё остальное в
-  // карточке: поле, выпавшее из круга «выгрузка → Excel → загрузка», теряется
-  // молча (решение 49).
+  // Свои километры (159) ходят через файл, как всё остальное в карточке: поле,
+  // выпавшее из круга «выгрузка → Excel → загрузка», теряется молча (решение 49).
+  // Колонки «через депо / сразу домой» нет с 15.10 — поле убрано из карточки.
   {
-    key: "route_type",
-    labelKey: "empRouteType",
-    type: "enum",
-    width: 20,
-    options: ROUTE_TYPE_OPTIONS,
+    key: "extra_km",
+    labelKey: "empExtraKm",
+    type: "number",
+    width: 24,
+    // Прежние подписи шапки (до 15.10): файл, выгруженный раньше, без строки
+    // технических ключей узнаётся и по ним.
+    legacyLabels: [
+      "Wohnort-Depot", "Км дом ↔ депо в день", "Kilometri în afara turei",
+      "Km home ↔ depot per day", "Tur dışı kilometre", "Km dom ↔ depot",
+    ],
   },
-  { key: "extra_km", labelKey: "empExtraKm", type: "number", width: 18 },
   { key: "licence_categories", labelKey: "licenceCategories", type: "text", width: 18 },
   { key: "licence_country", labelKey: "licenceCountry", type: "text", width: 12 },
   { key: "vehicle_ref", labelKey: "tplVehicleRef", type: "text", width: 18, suggest: "plates" },

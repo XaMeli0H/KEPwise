@@ -85,16 +85,8 @@ describe("template sheets", () => {
     }
   });
 
-  it("offers exactly the two routes the database allows", () => {
-    // Список закрытый (миграция 159, решение 49): всё, что не эти два значения
-    // и не их подписи, обязано отбиваться замечанием к ячейке, а не уезжать в
-    // базу — там стоит check, и строка упала бы сырым текстом ограничения.
-    const route = templateSheet("employees")!.columns.find((c) => c.key === "route_type")!;
-    expect(route.options).toEqual([
-      { value: "via_depot", labelKey: "empRouteViaDepot" },
-      { value: "direct_home", labelKey: "empRouteDirectHome" },
-    ]);
-    expect(route.accepts).toBeUndefined();
+  it("has no route column: «via depot / straight home» left the employee card on 15.10", () => {
+    expect(templateSheet("employees")!.columns.map((c) => c.key)).not.toContain("route_type");
   });
 
   it("carries the Personalfragebogen fields (215) and never the Schwerbehinderung", () => {
@@ -201,6 +193,7 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     // Eigenerklärung (этап 5), тогда и в карточку, и в файл.
     "private_insured", "agency_name",
     "address", // старый адрес одной строкой: с 215 — три колонки; старая колонка файла принимается разбором (legacyColumnsOf)
+    "route_type", // «через депо / сразу домой» убран 15.10: колонка в базе осталась, код её не пишет
   ],
   Vehicle: [
     "id", "organization_id", "created_at", "updated_at", // служебное

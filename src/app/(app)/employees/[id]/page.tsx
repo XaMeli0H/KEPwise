@@ -143,12 +143,6 @@ function accidentPlate(row: AccidentHistoryRow): string | null {
 /** Пол (215): подписи анкеты. */
 const GENDER_KEY: Record<"m" | "w" | "d", string> = { m: "genderM", w: "genderW", d: "genderD" };
 
-/** Маршрут водителя (159): подписи те же, что в шаблоне импорта. */
-const ROUTE_KEY: Record<"via_depot" | "direct_home", string> = {
-  via_depot: "empRouteViaDepot",
-  direct_home: "empRouteDirectHome",
-};
-
 export default async function EmployeeDetailPage({
   params,
   searchParams,
@@ -729,15 +723,11 @@ export default async function EmployeeDetailPage({
             : formatLicenceCategories(e.licence_categories),
         }]
       : []),
-    // Маршрут (159). У водителя показываем и незаполненным: «нет километров» и
+    // Км вне тура (159). У водителя показываем и незаполненным: «нет километров» и
     // «ещё не спросили» выглядят одинаково только для того, кто заполнял, а по
-    // этим двум полям считается ожидаемый пробег в аудите топлива.
-    ...(e.is_driver || e.route_type || e.extra_km != null
+    // этому полю считается ожидаемый пробег в аудите топлива.
+    ...(e.is_driver || e.extra_km != null
       ? [
-          {
-            label: t(locale, "empRouteType"),
-            value: e.route_type ? t(locale, ROUTE_KEY[e.route_type]) : t(locale, "empRouteNotSet"),
-          },
           {
             label: t(locale, "empExtraKm"),
             value:
@@ -1087,30 +1077,21 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           {/* FLEX — не здесь, а первым вариантом в «Закреплённых турах» (04.10). */}
-          {/* Маршрут (159): тип и километры вне тура. Поле километров пустое, а
-              не предзаполненное нулём — ноль здесь осмысленный ответ. */}
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <Label htmlFor="route_type">{t(locale, "empRouteType")}</Label>
-              <Select id="route_type" name="route_type" defaultValue={e.route_type ?? ""}>
-                <option value="">{t(locale, "empRouteNotSet")}</option>
-                <option value="via_depot">{t(locale, "empRouteViaDepot")}</option>
-                <option value="direct_home">{t(locale, "empRouteDirectHome")}</option>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="extra_km">{t(locale, "empExtraKm")}</Label>
-              <Input
-                id="extra_km"
-                name="extra_km"
-                type="number"
-                min={0}
-                max={500}
-                inputMode="numeric"
-                defaultValue={e.extra_km ?? ""}
-              />
-              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "empExtraKmHint")}</p>
-            </div>
+          {/* Км вне тура (159): «Sammelpunkt → Depot → Sammelpunkt» — одно число на
+              день, без слова «дом» (15.10). Поле пустое, а не предзаполненное
+              нулём — ноль здесь осмысленный ответ. */}
+          <div>
+            <Label htmlFor="extra_km">{t(locale, "empExtraKm")}</Label>
+            <Input
+              id="extra_km"
+              name="extra_km"
+              type="number"
+              min={0}
+              max={500}
+              inputMode="numeric"
+              defaultValue={e.extra_km ?? ""}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "empExtraKmHint")}</p>
           </div>
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>

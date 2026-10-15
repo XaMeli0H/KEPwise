@@ -117,9 +117,8 @@ describe("ноль и «нет» — это данные, а не пустота
   it("ноль километров вне тура — это ноль, а не «не знаю»", () => {
     // Решение 49: «0» и пустая ячейка — разные вещи. Отбросить ноль значило бы
     // оставить поле пустым и не посчитать по водителю ожидаемый пробег.
-    const v = employeeValues("org-1", { extra_km: 0, route_type: "direct_home" }, "Ute Berg");
+    const v = employeeValues("org-1", { extra_km: 0 }, "Ute Berg");
     expect(v.extra_km).toBe(0);
-    expect(v.route_type).toBe("direct_home");
   });
 
   it("строка из одних пробелов считается пустотой", () => {

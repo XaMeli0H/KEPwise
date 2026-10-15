@@ -53,7 +53,6 @@ const PRESETS: { preset: PeriodPreset; key: string }[] = [
 const TAB_KEY: Record<GroupTab, string> = {
   model: "fuelAnalyticsTabModel",
   type: "vehicleType",
-  route: "empRouteType",
 };
 
 const COMPARE_KEY: Record<CompareMode, string> = {
@@ -316,25 +315,11 @@ export default async function FuelAnalyticsPage({
                 min: String(data.gaps.groupMinSize),
               })}
             </li>
-            <li>
-              {tFormat(locale, "fuelAnalyticsWhyNoRoute", {
-                n: String(data.gaps.noRouteType),
-                m: String(data.gaps.vehicles),
-              })}
-            </li>
             <li className={data.gaps.lastYearHasData ? "" : "text-warning"}>
               {t(locale, data.gaps.lastYearHasData ? "fuelAnalyticsWhyLastYearOk" : "fuelAnalyticsWhyNoLastYear")}
             </li>
           </ul>
         )}
-        <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {t(locale, "fuelAnalyticsWhyFixHint")}
-          <span className={ACTION_ROW}>
-            <Link href="/employees" className={actionChipClasses()}>
-              {t(locale, "employees")} ›
-            </Link>
-          </span>
-        </p>
       </section>
       {/* «Назад» с карточки машины возвращает к той же раскрытой группе и тому же месту
           (07.10): сначала раскрыть группы, потом вернуть прокрутку. */}

@@ -21,12 +21,6 @@ export const ABSENCE_KIND_KEY: Record<AbsenceKind, string> = {
   sick: "sickLeave",
 };
 
-/** Маршрут водителя (159): те же подписи, что в карточке и в шаблоне импорта. */
-export const ROUTE_TYPE_KEY: Record<string, string> = {
-  via_depot: "empRouteViaDepot",
-  direct_home: "empRouteDirectHome",
-};
-
 /**
  * Выдача и возврат топливной карты — в ПРОШЕДШЕМ времени: в истории печатается
  * случившееся («Karte ausgegeben»), а не кнопка действия («Ausgeben»), как в реестре карт.

@@ -17,8 +17,6 @@ export type GroupExportVehicle = {
   model: string;
   /** Ключ словаря типа машины — подпись, а не код. */
   vehicleTypeKey: string;
-  /** Ключ словаря типа маршрута эффективного водителя; «не задан» — тоже ключ. */
-  routeKey: string;
   product: FuelProduct;
   /** л/100 км (кВт·ч/100 км у электро); null — считать не из чего. */
   consumption: number | null;
@@ -63,7 +61,7 @@ function per100Key(product: FuelProduct): string {
 }
 
 /**
- * Подпись группы словами: марка с моделью, тип машины, тип маршрута и продукт — ровно
+ * Подпись группы словами: марка с моделью, тип машины и продукт — ровно
  * те признаки, из которых собран её ключ (`groupKeyOf`). Ключ в файл не идёт: это
  * внутренняя строка с идентификатором локации, человеку она ничего не говорит.
  */
@@ -72,7 +70,6 @@ function groupLabel(v: GroupExportVehicle, l: GroupExportLabels): string {
   return [
     name || l.t("fuelExportNoGroup"),
     l.t(v.vehicleTypeKey),
-    l.t(v.routeKey),
     l.t(productLabelKey(v.product)),
   ].join(" · ");
 }
@@ -128,7 +125,7 @@ export function vehicleSheet(
 ): Sheet {
   return {
     headers: [
-      l.t("fuelExportColGroup"), l.t("vehicle"), l.t("fleetNumber"), l.t("vehicleType"), l.t("empRouteType"), l.t("driver"),
+      l.t("fuelExportColGroup"), l.t("vehicle"), l.t("fleetNumber"), l.t("vehicleType"), l.t("driver"),
       l.t("fuelExportColConsumption"), l.t("fuelExportColUnit"), l.t("fuelExportColEstimated"),
       l.t("fuelExportColAboveBound"), l.t("fuelExportColOdoDoubt"),
     ],
@@ -145,7 +142,6 @@ export function vehicleSheet(
           v.plateNumber,
           v.fleetNumber,
           l.t(v.vehicleTypeKey),
-          l.t(v.routeKey),
           v.driver,
           v.consumption,
           l.t(per100Key(v.product)),

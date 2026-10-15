@@ -33,7 +33,6 @@ import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
-import { effectiveDriverId } from "./groups";
 import type { DriverDay } from "./expected-km";
 import { KM_EDGE_DAYS, monthBounds, monthKmPass, parseKmKey, type KmReading } from "./month-km";
 import { halfKeyFor, runRules, type Finding, type RuleHandoverAct, type RulePeriod, type RuleTransaction, type RuleVehicle } from "./rules";
@@ -582,7 +581,7 @@ type OdoRow = { vehicle_id: string; odometer: number | string; recorded_at: stri
 type StatusRow = { vehicle_id: string; previous_status: string | null; new_status: string; created_at: string };
 type HandoverRow = { vehicle_id: string; submitted_at: string };
 type TourRow = { id: string; km_norm: number | string | null };
-type EmpRow = { id: string; route_type: string | null; extra_km: number | string | null };
+type EmpRow = { id: string; extra_km: number | string | null };
 type AssignmentRow = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
 /** Заправка глазами интервалов расхода — и своя, и прошлогодняя. */
 type FuelTxRow = { vehicle_id: string | null; occurred_at: string; liters: number | string; product: FuelProduct };
@@ -873,7 +872,7 @@ export async function recomputeFindings(
       db.from("tours").select("id, km_norm").in("organization_id", companyIds).order("id").range(from, to),
     ),
     readAll<EmpRow>((from, to) =>
-      db.from("employees").select("id, route_type, extra_km").in("organization_id", companyIds).order("id").range(from, to),
+      db.from("employees").select("id, extra_km").in("organization_id", companyIds).order("id").range(from, to),
     ),
     // Кто вёл машину в конкретный день: за полмесяца водитель у машины меняется, и туры
     // прежнего нельзя приписывать новому.
@@ -1030,7 +1029,6 @@ export async function recomputeFindings(
   const tourIndex = tourDayIndex(planDays);
   const tourNorms = new Map(tours.data.map((t) => [t.id, toNumOrNull(t.km_norm)]));
   const extraKm = new Map(employees.data.map((e) => [e.id, toNumOrNull(e.extra_km)]));
-  const routeOf = new Map(employees.data.map((e) => [e.id, e.route_type]));
   const spansByVehicle = groupBy<AssignmentRow, string>(assignments.data, (r) => r.vehicle_id);
   // Границы суток считаем ОДИН раз на день, а не на каждую машину: `localToUtcIso`
   // разбирает пояс через Intl, и полмесяца × парк — это тысячи разборов на ровном месте.
@@ -1104,22 +1102,13 @@ export async function recomputeFindings(
     const split = splitHalfTransactions(txs.data, period, a1LookbackDays(settings.a1Hours));
     const transactions: RuleTransaction[] = split.transactions.map(toRuleTransaction);
     const lookbackTransactions: RuleTransaction[] = split.lookback.map(toRuleTransaction);
-    // Тип маршрута — у водителя, который вёл машину БОЛЬШЕ ДНЕЙ этого периода (§ 5.5):
-    // «через депо» и «сразу домой» дают разный пробег на тех же турах, поэтому группа у
-    // машины своя в каждом периоде, а не одна на всю историю.
-    const vehiclesOfHalf = ruleVehicles.map((v) => {
-      const driver = effectiveDriverId(
-        (vehicleDays[v.id] ?? []).filter((d) => d.day >= period.from && d.day <= period.to),
-      );
-      return { ...v, routeType: driver ? routeOf.get(driver) ?? null : null };
-    });
     produced.push(...runRules(
       {
         period,
         transactions,
         // Видит эти строки ТОЛЬКО A1 (см. `RuleContext.lookbackTransactions`).
         lookbackTransactions,
-        vehicles: vehiclesOfHalf,
+        vehicles: ruleVehicles,
         statusEvents: events,
         handovers: acts,
         holidays,

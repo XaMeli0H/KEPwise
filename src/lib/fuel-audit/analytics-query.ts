@@ -43,18 +43,15 @@ import { toNum, toNumOrNull } from "./recompute-diff";
 import { summarize, type Totals } from "./totals";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
 
-/**
- * Тип маршрута водителя. Повторяем union из `employees.route_type` вместо импорта из
- * `src/lib/actions/employees.ts`: тот модуль — server actions («use server»), и тянуть
- * его в модуль чтения ради одного типа значило бы тянуть за собой все его действия.
- */
-export type RouteType = "via_depot" | "direct_home";
-
 // ── Адрес экрана ─────────────────────────────────────────────────────────────
 
-/** Вкладки групп. Площадки среди них нет: решение 46 (локация уже входит в ключ группы). */
-export type GroupTab = "model" | "type" | "route";
-export const GROUP_TABS: GroupTab[] = ["model", "type", "route"];
+/**
+ * Вкладки групп. Площадки среди них нет: решение 46 (локация уже входит в ключ группы).
+ * Вкладки «маршрут» нет с 15.10: поле «через депо / сразу домой» убрано из карточки
+ * сотрудника; старая ссылка `?tab=route` открывает «Модель».
+ */
+export type GroupTab = "model" | "type";
+export const GROUP_TABS: GroupTab[] = ["model", "type"];
 
 /** С чем сравнивать период: предыдущий или тот же год назад. */
 export type CompareMode = "prev" | "last_year";
@@ -102,8 +99,6 @@ export type AnalyticsVehicle = {
   vehicleType: VehicleType;
   /** Продукт машины: у каждого свой расход и своя медиана (решение 1). */
   product: FuelProduct;
-  /** `route_type` эффективного водителя периода; null — водителя нет или маршрут не задан. */
-  routeType: RouteType | null;
   /** л/100 км (кВт·ч/100 км у электро) за период; null — считать не из чего. */
   consumption: number | null;
   /** Расход посчитан по пропорции или по части периода — на экране «≈». */
@@ -132,7 +127,6 @@ export type AnalyticsGaps = {
   withConsumption: number;
   /** Машин, которым не с кем сравниться: группы нет вовсе или она меньше порога. */
   notComparable: number;
-  noRouteType: number;
   groupMinSize: number;
   /** Есть ли данные за тот же период прошлого года — запасное сравнение (решение 53). */
   lastYearHasData: boolean;
@@ -329,17 +323,17 @@ async function hasTransactions(supabase: Db, head: string, period: Period): Prom
   return (count ?? 0) > 0;
 }
 
-/** Маршруты водителей по локациям компании — кусками: длинный `in(...)` адрес не примет. */
-type DriverRow = { id: string; full_name: string; route_type: RouteType | null };
+/** Имена водителей по локациям компании — кусками: длинный `in(...)` адрес не примет. */
+type DriverRow = { id: string; full_name: string };
 
-async function routeTypes(
+async function driverNames(
   db: ScopeDb,
   orgIds: string[],
   driverIds: string[],
 ): Promise<{ data: DriverRow[]; error: { message: string } | null }> {
   const out: DriverRow[] = [];
   for (let i = 0; i < driverIds.length; i += 150) {
-    const { data, error } = await db.from("employees").select("id, full_name, route_type")
+    const { data, error } = await db.from("employees").select("id, full_name")
       .in("organization_id", orgIds).in("id", driverIds.slice(i, i + 150));
     if (error) return { data: [], error };
     out.push(...((data ?? []) as DriverRow[]));
@@ -439,19 +433,15 @@ export async function getAnalytics(
     consumptionByVehicle(supabase, scope, head, tz, period, vehicleRows),
     consumptionByVehicle(supabase, scope, head, tz, compare, vehicleRows),
     driverIds.length
-      ? routeTypes(scope.db, scope.orgIds, driverIds)
+      ? driverNames(scope.db, scope.orgIds, driverIds)
       : Promise.resolve({ data: [] as DriverRow[], error: null }),
   ]);
   failed("drivers", driversRes.error);
-  const routeByDriver = new Map(
-    ((driversRes.data ?? []) as DriverRow[]).map((e) => [e.id, e.route_type]),
-  );
   const nameByDriver = new Map(((driversRes.data ?? []) as DriverRow[]).map((e) => [e.id, e.full_name]));
 
   const vehicles: AnalyticsVehicle[] = vehicleRows.map((v) => {
     const product = vehicleProduct(v.fuel_type);
     const driverId = driverByVehicle.get(v.id) ?? null;
-    const routeType = driverId ? (routeByDriver.get(driverId) ?? null) : null;
     const c = consumptionCurrent.get(v.id);
     return {
       id: v.id,
@@ -462,14 +452,13 @@ export async function getAnalytics(
       model: v.model,
       vehicleType: v.vehicle_type,
       product,
-      routeType,
       consumption: c?.consumption ?? null,
       estimated: c?.estimated ?? false,
       odoDoubt: doubtCurrent.has(v.id),
       // Локация — организация МАШИНЫ (решение 46, прогулка п. 8): тот же ключ, что у A11,
       // городское депо с загородным в одну группу не попадает.
       groupKey: groupKeyOf(
-        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id, routeType },
+        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id },
         product,
       ),
       locationId: v.organization_id,
@@ -552,7 +541,6 @@ export async function getAnalytics(
       vehicles: vehicles.length,
       withConsumption,
       notComparable,
-      noRouteType: vehicles.filter((v) => !v.routeType).length,
       groupMinSize: settings.groupMinSize,
       lastYearHasData,
     },

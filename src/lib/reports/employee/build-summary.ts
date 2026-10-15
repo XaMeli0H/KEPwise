@@ -11,7 +11,6 @@ import type { EmploymentType, JobRole, TerminationType } from "@/types/database"
 import type { KeyValue, ReportDocument, Tile } from "@/lib/reports/document";
 import { asOfDate } from "@/lib/reports/period";
 import { type BuildContext } from "./context";
-import { ROUTE_TYPE_KEY } from "./labels";
 import { absencesInPeriod } from "./build-absences";
 import { accidentsInPeriod, ownFaultCount } from "./build-accidents";
 import { finesInPeriod, finesTotal } from "./build-fines";
@@ -87,7 +86,7 @@ export function buildSummary(data: EmployeeDossierData, params: EmployeeDossierP
     { label: ctx.tr("locCurrent"), value: data.locationNames.get(e.organization_id) ?? nr },
     { label: ctx.tr("vehicle"), value: vehiclesText(data) ?? nr },
     { label: ctx.tr("tour"), value: toursText(data, ctx) ?? nr },
-    { label: ctx.tr("empRouteType"), value: routeText(data, ctx) ?? nr },
+    { label: ctx.tr("empExtraKm"), value: extraKmText(data, ctx) ?? nr },
   ];
 
   return { tiles, facts, factsAsOf: ctx.tr("rptFactsAsOf", { date: ctx.date(asOf) }) };
@@ -124,10 +123,8 @@ function toursText(data: EmployeeDossierData, ctx: BuildContext): string | null 
   return active.map((t) => [t.tour_number, t.zone].filter(Boolean).join(" · ")).join(", ") + flex;
 }
 
-function routeText(data: EmployeeDossierData, ctx: BuildContext): string | null {
-  const e = data.employee;
-  const route = e.route_type ? ctx.tr(ROUTE_TYPE_KEY[e.route_type] ?? "empRouteNotSet") : null;
-  const km = e.extra_km ? `${ctx.tr("empExtraKm")}: ${ctx.number(e.extra_km)} ${ctx.tr("km")}` : null;
-  const parts = [route, km].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
+/** Км вне тура за день. Ноль — значение («сверх тура не ездит»), пусто — не заполнено. */
+function extraKmText(data: EmployeeDossierData, ctx: BuildContext): string | null {
+  const km = data.employee.extra_km;
+  return km != null ? `${ctx.number(km)} ${ctx.tr("km")}` : null;
 }

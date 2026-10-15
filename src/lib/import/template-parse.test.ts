@@ -93,7 +93,7 @@ describe("parseTemplateWorkbook", () => {
     });
   });
 
-  it("carries the driver's route and a genuine zero of extra kilometres", async () => {
+  it("carries a genuine zero of extra kilometres", async () => {
     // Решение 49: «0» — законный ноль километров вне тура, а не пустая ячейка.
     // Отброшенный ноль оставил бы поле пустым, и ожидаемый пробег по водителю
     // не посчитался бы вовсе.
@@ -103,35 +103,13 @@ describe("parseTemplateWorkbook", () => {
           {
             first_name: "Ilie",
             last_name: "Zastinceanu",
-            route_type: t("de", "empRouteDirectHome"),
             extra_km: 0,
           },
         ],
       }),
     );
-    expect(parsed?.result.employees[0]).toMatchObject({
-      route_type: "direct_home",
-      extra_km: 0,
-    });
+    expect(parsed?.result.employees[0]).toMatchObject({ extra_km: 0 });
     expect(parsed?.issues).toEqual([]);
-  });
-
-  it("reads the route code too, whatever the case and spacing", async () => {
-    const parsed = await parseTemplateWorkbook(
-      await filled({ employees: [{ first_name: "Ute", route_type: "  VIA_DEPOT " }] }),
-    );
-    expect(parsed?.result.employees[0].route_type).toBe("via_depot");
-    expect(parsed?.issues).toEqual([]);
-  });
-
-  it("refuses a route it cannot read instead of writing something else", async () => {
-    const parsed = await parseTemplateWorkbook(
-      await filled({ employees: [{ first_name: "Ute", route_type: "mal so, mal so" }] }),
-    );
-    expect(parsed?.result.employees[0].route_type).toBeUndefined();
-    expect(parsed?.issues).toEqual([
-      { sheet: "employees", row: 3, column: "route_type", reason: "value" },
-    ]);
   });
 
   it("marks a cell the client emptied in a row that came from our export", async () => {
@@ -145,9 +123,8 @@ describe("parseTemplateWorkbook", () => {
       }),
     );
     expect(parsed?.result.employees[0].cleared).toContain("phone");
-    // Маршрут и километры вне тура стираются тем же путём (решение 49):
-    // человек очистил ячейку — значит просит снять значение.
-    expect(parsed?.result.employees[0].cleared).toContain("route_type");
+    // Километры вне тура стираются тем же путём (решение 49): человек очистил
+    // ячейку — значит просит снять значение.
     expect(parsed?.result.employees[0].cleared).toContain("extra_km");
     // Имя и служебные колонки в очистку не попадают никогда.
     expect(parsed?.result.employees[0].cleared).not.toContain("first_name");

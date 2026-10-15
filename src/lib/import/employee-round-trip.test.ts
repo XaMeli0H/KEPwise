@@ -46,7 +46,6 @@ function employee(over: Partial<Employee> = {}): Employee {
     employment_type: "full_time",
     job_role: "driver",
     is_flex: false,
-    route_type: null,
     extra_km: null,
     licence_categories: ["B"],
     licence_country: "RO",

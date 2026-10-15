@@ -8,7 +8,8 @@
 // колонке не из списка, не собирается (`tsc`), а не показывает пустоту.
 //
 // Старой колонки `address` (одной строкой) здесь нет намеренно: с 215 код её не
-// читает — адрес тремя полями.
+// читает — адрес тремя полями. `route_type` («через депо / сразу домой») убран
+// из карточки 15.10 — колонка в базе осталась, экран её не читает.
 import type { Employee } from "@/types/database";
 
 export const EMPLOYEE_CARD_COLUMN_LIST = [
@@ -26,7 +27,6 @@ export const EMPLOYEE_CARD_COLUMN_LIST = [
   "job_role",
   "is_flex",
   "employment_type",
-  "route_type",
   "extra_km",
   "phone",
   "email",

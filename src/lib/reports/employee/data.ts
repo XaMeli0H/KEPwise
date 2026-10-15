@@ -11,7 +11,7 @@ export type EmployeeRow = {
   id: string; organization_id: string; full_name: string; employee_code: string | null;
   job_role: JobRole; employment_type: EmploymentType; is_driver: boolean; is_active: boolean; is_flex: boolean;
   employed_since: string | null; internship_started_on: string | null; employed_until: string | null;
-  termination_type: string | null; route_type: string | null; extra_km: number | null;
+  termination_type: string | null; extra_km: number | null;
   archived_at: string | null; archive_reason: string | null; created_at: string;
 };
 

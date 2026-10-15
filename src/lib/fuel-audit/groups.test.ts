@@ -13,7 +13,6 @@ const veh = (over: Partial<GroupVehicle> = {}): GroupVehicle => ({
   model: "Sprinter",
   vehicleType: "van",
   locationId: "org-1",
-  routeType: "via_depot",
   ...over,
 });
 
@@ -28,17 +27,10 @@ describe("groupKeyOf", () => {
     expect(groupKeyOf(veh(), "diesel")).not.toBe(groupKeyOf(veh(), "electric"));
   });
 
-  it("разный тип машины, депо или маршрут — разные группы", () => {
+  it("разный тип машины или депо — разные группы", () => {
     const base = groupKeyOf(veh(), "diesel");
     expect(groupKeyOf(veh({ vehicleType: "truck_small" }), "diesel")).not.toBe(base);
     expect(groupKeyOf(veh({ locationId: "org-2" }), "diesel")).not.toBe(base);
-    expect(groupKeyOf(veh({ routeType: "direct_home" }), "diesel")).not.toBe(base);
-  });
-
-  it("маршрут не задан — это своя группа, а не отсутствие группы", () => {
-    const key = groupKeyOf(veh({ routeType: null }), "diesel");
-    expect(key).not.toBeNull();
-    expect(key).not.toBe(groupKeyOf(veh(), "diesel"));
   });
 
   it("без марки группы нет: сравнение «всех со всеми» — это не группа", () => {

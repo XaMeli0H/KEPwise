@@ -76,10 +76,8 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     children_count: null,
     licence_categories: [],
     licence_country: null,
-    // Маршрут и километры вне тура (159): пустая ячейка стирает значение, а
-    // «0» — законный ноль километров. Без этой пары возврат файла не мог бы
-    // снять однажды проставленный маршрут (решение 49).
-    route_type: null,
+    // Километры вне тура (159): пустая ячейка стирает значение, а «0» — законный
+    // ноль километров (решение 49).
     extra_km: null,
   },
   vehicles: {

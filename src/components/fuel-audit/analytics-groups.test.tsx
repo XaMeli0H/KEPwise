@@ -20,7 +20,6 @@ function vehicle(
     make?: string;
     model?: string;
     vehicleType?: VehicleType;
-    routeType?: "via_depot" | "direct_home" | null;
     odoDoubt?: boolean;
     driverName?: string | null;
   } = {},
@@ -28,7 +27,6 @@ function vehicle(
   const make = o.make ?? "Mercedes-Benz";
   const model = o.model ?? "Sprinter";
   const vehicleType = o.vehicleType ?? "van";
-  const routeType = o.routeType === undefined ? "via_depot" : o.routeType;
   return {
     id: `v${n}`,
     fleetNumber: `200${n}`,
@@ -38,11 +36,10 @@ function vehicle(
     model,
     vehicleType,
     product: "diesel",
-    routeType,
     consumption,
     estimated: false,
     odoDoubt: o.odoDoubt ?? false,
-    groupKey: groupKeyOf({ id: `v${n}`, make, model, vehicleType, locationId: ORG, routeType }, "diesel"),
+    groupKey: groupKeyOf({ id: `v${n}`, make, model, vehicleType, locationId: ORG }, "diesel"),
     locationId: ORG,
     locationName: null,
   };
@@ -118,8 +115,6 @@ describe("analyticsGroupRows — полоса вкладки", () => {
     const noGroup = rows.find((r) => r.label === t("ru", "fuelExportNoGroup"));
     expect(noGroup).toBeDefined();
     expect(noGroup?.vehicles[0].above).toBe(false);
-    // «Не задано» — слово поля «маршрут»: на вкладке «Модель» оно читалось бы неверно.
-    expect(rows.map((r) => r.label)).not.toContain(t("ru", "empRouteNotSet"));
   });
 
   it("написание марки не рвёт полосу: «MB» и «Mercedes-Benz» — одна", () => {
@@ -140,7 +135,7 @@ describe("экран и выгрузка", () => {
       ...fleet([10, 10, 10, 10, 10, 20]),
       vehicle(7, 18, { vehicleType: "truck_large" }),
       vehicle(8, 19, { vehicleType: "truck_large" }),
-      vehicle(9, 12, { routeType: null }),
+      vehicle(9, 12, { model: "Vito" }),
     ];
     const screen = realGroupStats(vehicles, MIN);
 

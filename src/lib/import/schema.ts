@@ -144,9 +144,8 @@ export type EmployeeCandidate = Dup & {
   birth_date?: string; // YYYY-MM-DD
   is_flex?: boolean;
   tour_number?: string; // тур — свойство водителя, а не машины
-  // Маршрут водителя и его километры вне тура (159). Ноль в extra_km —
-  // законное значение («ничего сверх тура не еду»), а не пустота.
-  route_type?: "via_depot" | "direct_home";
+  // Километры водителя вне тура (159). Ноль — законное значение («ничего
+  // сверх тура не еду»), а не пустота.
   extra_km?: number;
   vacation_days_per_year?: number;
   vacation_prorated?: boolean;

@@ -40,11 +40,6 @@ const VEHICLE_TYPE_KEY: Record<VehicleType, string> = {
   other: "optionOther",
 };
 
-const ROUTE_KEY: Record<"via_depot" | "direct_home", string> = {
-  via_depot: "empRouteViaDepot",
-  direct_home: "empRouteDirectHome",
-};
-
 /** Единица расхода продукта: у электро своя (кВт·ч/100 км). */
 function per100Key(vehicle: AnalyticsVehicle): string {
   return vehicle.product === "electric" ? "fuelKwhPer100" : "fuelPer100";
@@ -61,17 +56,12 @@ function counted(v: AnalyticsVehicle): boolean {
 /** Значение измерения вкладки — по нему режется ПОЛОСА (но не группа сравнения). */
 function dimensionOf(v: AnalyticsVehicle, tab: GroupTab, locale: Locale): { key: string; label: string } {
   if (tab === "type") return { key: v.vehicleType, label: t(locale, VEHICLE_TYPE_KEY[v.vehicleType]) };
-  if (tab === "route") {
-    return v.routeType
-      ? { key: v.routeType, label: t(locale, ROUTE_KEY[v.routeType]) }
-      : { key: "unset", label: t(locale, "empRouteNotSet") };
-  }
   // Марка и модель — в том же принятом виде, что у ключа группы: иначе «MB Sprinter»
   // и «Mercedes-Benz Sprinter» встали бы разными полосами внутри одной группы.
   const { make, model } = normalizeMakeModel(v.make, v.model);
   const name = `${make} ${model}`.trim();
   // Марки нет — группы сравнения у машины нет вовсе (`groupKeyOf` вернул null), и
-  // подпись говорит именно это. «Не задано» здесь — слово поля «маршрут», не модели.
+  // подпись говорит именно это.
   return { key: name.toLowerCase() || "unset", label: name || t(locale, "fuelExportNoGroup") };
 }
 

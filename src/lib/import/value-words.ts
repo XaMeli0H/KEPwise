@@ -14,8 +14,6 @@
 export const VALUE_WORDS: Readonly<Record<string, readonly string[]>> = {
   active: ["Aktiv", "В работе", "Activ", "Active", "Aktif", "Aktywny"],
   atBase: ["Auf dem Betriebshof", "На базе", "La bază", "At base", "Depoda", "Na bazie"],
-  empRouteDirectHome: ["Direkt nach Hause", "Сразу домой", "Direct acasă", "Straight home", "Doğrudan eve", "Prosto do domu"],
-  empRouteViaDepot: ["Über das Depot", "Через депо", "Prin depozit", "Via the depot", "Depo üzerinden", "Przez oddział"],
   fcStActive: ["Aktiv", "Активна", "Activ", "Active", "Aktif", "Aktywna"],
   fcStArchived: ["Archiviert", "В архиве", "Arhivat", "Archived", "Arşivlendi", "Zarchiwizowana"],
   fcStBlocked: ["Gesperrt", "Заблокирована", "Blocat", "Blocked", "Bloke", "Zablokowana"],

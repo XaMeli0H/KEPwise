@@ -37,7 +37,7 @@ const EMPLOYEE_EXPORT_COLUMNS =
   "full_name, first_name, last_name, employee_code, phone, email, " +
   "address_street, address_postal_code, address_city, birth_date, birth_name, birth_place, gender, nationality, " +
   "employed_since, internship_started_on, employment_type, weekly_hours, probation, probation_months, " +
-  "other_employment, other_employment_marginal, job_role, is_flex, route_type, extra_km, licence_categories, " +
+  "other_employment, other_employment_marginal, job_role, is_flex, extra_km, licence_categories, " +
   "licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, " +
   "personengruppe, iban, children_count, notes";
 
@@ -68,7 +68,6 @@ export type ExportedEmployee = Pick<
   | "other_employment_marginal"
   | "job_role"
   | "is_flex"
-  | "route_type"
   | "extra_km"
   | "licence_categories"
   | "licence_country"
@@ -135,9 +134,8 @@ export function employeeExportRow(
     job_role: e.job_role,
     tour_number: extra.tour,
     is_flex: e.is_flex ? "true" : null,
-    // Маршрут и километры вне тура (159). Ноль asRow не выбрасывает — это
-    // значение, а не пустота, и в файл он обязан попасть нулём.
-    route_type: e.route_type,
+    // Километры вне тура (159). Ноль asRow не выбрасывает — это значение, а не
+    // пустота, и в файл он обязан попасть нулём.
     extra_km: e.extra_km,
     licence_categories: formatLicenceCategories(e.licence_categories ?? []),
     licence_country: e.licence_country,

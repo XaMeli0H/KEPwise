@@ -98,7 +98,7 @@ export async function findDossierMembership(
 // из ЛИТЕРАЛЬНОГО типа шаблонной строки — склейка через «+» стирает его до обычного
 // `string`, и весь результат схлопывается в `GenericStringError`.
 const EMPLOYEE_COLUMNS = `id, organization_id, full_name, employee_code, job_role, employment_type, is_driver,
-  is_active, is_flex, employed_since, internship_started_on, employed_until, termination_type, route_type,
+  is_active, is_flex, employed_since, internship_started_on, employed_until, termination_type,
   extra_km, archived_at, archive_reason, created_at`;
 
 export async function collectEmployeeDossier(

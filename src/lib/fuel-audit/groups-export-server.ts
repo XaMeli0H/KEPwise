@@ -41,11 +41,6 @@ const VEHICLE_TYPE_KEY: Record<VehicleType, string> = {
   other: "optionOther",
 };
 
-const ROUTE_KEY: Record<string, string> = {
-  via_depot: "empRouteViaDepot",
-  direct_home: "empRouteDirectHome",
-};
-
 type VehicleRow = {
   id: string;
   organization_id: string;
@@ -225,22 +220,20 @@ export async function loadGroupsExport(
 
   const driverIds = [...new Set([...driverByVehicle.values()].filter((id): id is string => Boolean(id)))];
   // Водители — по тем же локациям, что машины: водитель депо стоит в его же списке.
-  const drivers: (PersonRow & { route_type: string | null })[] = [];
+  const drivers: PersonRow[] = [];
   for (let i = 0; i < driverIds.length; i += 150) {
     const driversRes = await scope.db
       .from("employees")
-      .select("id, full_name, archive_reason, route_type")
+      .select("id, full_name, archive_reason")
       .in("organization_id", scope.orgIds)
       .in("id", driverIds.slice(i, i + 150));
     failed("drivers", driversRes.error);
-    drivers.push(...((driversRes.data ?? []) as (PersonRow & { route_type: string | null })[]));
+    drivers.push(...((driversRes.data ?? []) as PersonRow[]));
   }
-  const routeByDriver = new Map(drivers.map((e) => [e.id, e.route_type]));
 
   const vehicles: GroupsExportVehicle[] = vehiclesRes.data.map((v) => {
     const product = vehicleProduct(v.fuel_type);
     const driverId = driverByVehicle.get(v.id) ?? null;
-    const routeType = driverId ? (routeByDriver.get(driverId) ?? null) : null;
     const points = pointsByVehicle.get(v.id) ?? [];
     // Одна точка расхода не даёт: интервал считается между двумя (consumption.ts).
     const consumption =
@@ -254,14 +247,13 @@ export async function loadGroupsExport(
       make: v.make,
       model: v.model,
       vehicleTypeKey: VEHICLE_TYPE_KEY[v.vehicle_type] ?? "optionOther",
-      routeKey: (routeType && ROUTE_KEY[routeType]) || "empRouteNotSet",
       product,
       consumption: consumption?.consumption ?? null,
       estimated: consumption?.estimated ?? false,
       odoDoubt: doubt.has(v.id),
       // Локация — организация МАШИНЫ (решение 46, прогулка п. 8): тот же ключ, что у A11.
       groupKey: groupKeyOf(
-        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id, routeType },
+        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id },
         product,
       ),
       driverId,

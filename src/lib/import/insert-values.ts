@@ -78,9 +78,8 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   // Должность вне списка — не наша, лучше дефолт схемы, чем чужое значение.
   if (isJobRole(r.job_role)) out.job_role = r.job_role;
   put(out, "is_flex", r.is_flex);
-  // Маршрут и километры вне тура (159). `put` пропускает только undefined и
-  // null, поэтому ноль километров доезжает до базы как ноль.
-  put(out, "route_type", r.route_type);
+  // Километры вне тура (159). `put` пропускает только undefined и null, поэтому
+  // ноль километров доезжает до базы как ноль.
   put(out, "extra_km", r.extra_km);
   put(out, "vacation_days_per_year", r.vacation_days_per_year);
   put(out, "vacation_prorated", r.vacation_prorated);
