@@ -131,7 +131,7 @@
   при запуске: только если строка `p_id` есть, `kind='apns'` и принадлежит
   вызывающему — обновить токен (и `token_env`, если токен сменился); нет строки —
   `null`, **ничего не создаёт**. На этом держатся «Выключить» и «Убрать» (§ 3.6).
-- `chat_unread_total_for(p_user uuid) returns int` — для значка: сумма
+- `chat_unread_badge_for(p_user uuid) returns int` (+ `chat_unread_badge()` для вошедшего) — для значка: сумма
   непрочитанных, **без `muted` фирм**; только `service_role`. Общую часть
   подсчёта с `chat_unread_counts()` вынести, чтобы два подсчёта не разошлись.
 - Триггер `organization_members_push_drop`, `push_sweep`, RLS (select/delete
@@ -216,7 +216,7 @@
   (только для `web`); раздел «Уведомления» на странице профиля (сейчас скрыт при
   `!pushPublicKey()`); `pushNotConfigured` в `savePushSubscription` — только для
   web.
-- Значок: `chat_unread_total_for` один раз на получателя, только если у него
+- Значок: `chat_unread_badge_for` один раз на получателя, только если у него
   есть `apns` подписки.
 - Env (Vercel Production, ключ — Sensitive): `APNS_KEY_ID`, `APNS_TEAM_ID`,
   `APNS_PRIVATE_KEY` (содержимое `.p8`), `APNS_BUNDLE_ID`. Нет ключа → APNs
