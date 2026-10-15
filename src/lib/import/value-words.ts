@@ -62,6 +62,7 @@ export const VALUE_WORDS: Readonly<Record<string, readonly string[]>> = {
   jobRoleMechanic: ["Werkstatt", "Механик / мастерская", "Mecanic", "Mechanic", "Tamirci", "Mechanik"],
   jobRoleOffice: ["Büroverwaltung", "Администрация офиса", "Administrare birou", "Office administration", "Büro yönetimi", "Administracja biurowa"],
   jobRoleOther: ["Sonstiges", "Другое", "Altele", "Other", "Diğer", "Inne"],
+  jobRoleSupervisor: ["Supervisor", "Супервайзер", "Supervizor", "Supervisor", "Süpervizör", "Supervisor"],
   jobRoleTransportManager: ["Verkehrsleiter", "Руководитель перевозок (Verkehrsleiter)", "Manager de transport (Verkehrsleiter)", "Transport manager (Verkehrsleiter)", "Taşımacılık yöneticisi (Verkehrsleiter)", "Zarządzający transportem (Verkehrsleiter)"],
   jobRoleWarehouse: ["Lager", "Склад / сортировка", "Depozit", "Warehouse", "Depo", "Magazyn"],
   maBorrowed: ["Überlassen/entliehen", "Überlassen", "Überlassen", "Überlassen", "Überlassen", "Überlassen"],

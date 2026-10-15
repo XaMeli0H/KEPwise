@@ -101,7 +101,7 @@ export interface LibraryTopic {
 }
 
 const EVERYONE: JobRole[] = [
-  "driver", "foreman", "dispatcher", "fleet_manager", "transport_manager", "mechanic", "warehouse",
+  "driver", "foreman", "supervisor", "dispatcher", "fleet_manager", "transport_manager", "mechanic", "warehouse",
   "accountant", "hr", "office", "management", "other",
 ];
 

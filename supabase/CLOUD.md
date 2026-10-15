@@ -5,8 +5,8 @@
 `supabase_migrations.schema_migrations`: туда пишет только CLI, а миграции в
 облако применяются через SQL Editor.
 
-- **Применено по:** `20261014140000_259_complaint_files_claims_only.sql`
-- **Сверено:** 2026-10-14 — объектом подтверждено 234 из 249, последняя подтверждённая `20261014140000_259_complaint_files_claims_only.sql`.
+- **Применено по:** `20261015090000_260_job_role_supervisor.sql`
+- **Сверено:** 2026-10-15 — объектом подтверждено 234 из 250, последняя подтверждённая `20261014140000_259_complaint_files_claims_only.sql`.
 - **Без проверяемого объекта** (заменена или откачена позже, сид, чистые `update`) — по слову человека:
   - `20260619160000_020_ui_style_black.sql`
   - `20260619170000_021_ui_style_default_black.sql`
@@ -23,6 +23,7 @@
   - `20260923140000_175_account_in_two_companies.sql`
   - `20260927040000_190_direct_upload_policies.sql`
   - `20261003130000_218_ai_briefings_latest.sql`
+  - `20261015090000_260_job_role_supervisor.sql`
 - **Как сверить:** `npm run qa:cloud` (запрос ложится в буфер) → SQL Editor → Run →
   Export → Copy as Markdown → `pbpaste | npm run qa:cloud`. Скрипт перепишет этот файл сам
   (кроме раздела «После выкладки кода» — его ведёт человек).

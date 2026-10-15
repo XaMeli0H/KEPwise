@@ -31,6 +31,7 @@ export type EmploymentType =
 export type JobRole =
   | "driver"
   | "foreman"
+  | "supervisor"
   | "dispatcher"
   | "fleet_manager"
   | "transport_manager"
@@ -45,6 +46,8 @@ export type JobRole =
 export const JOB_ROLES: JobRole[] = [
   "driver",
   "foreman",
+  // Supervisor (260): «просто название», правил своих нет — ведёт себя как other.
+  "supervisor",
   "dispatcher",
   "fleet_manager",
   "transport_manager",

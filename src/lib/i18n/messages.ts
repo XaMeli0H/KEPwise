@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    jobRoleSupervisor: "Supervisor",
     dateNextYears: "Spätere Jahre",
     datePrevYears: "Frühere Jahre",
     datePickMonthYear: "Monat und Jahr wählen",
@@ -5872,7 +5873,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "Das geht nicht",
     whatsNew1: "Neuer Kalender in allen Datumsfeldern: Tippe auf das Kalender-Symbol rechts im Feld – auf dem Handy fährt er von unten hoch, am PC öffnet er sich unter dem Feld. Monate und Wochentage in der Sprache von KEPwise, die Woche beginnt am Montag, heute ist umrandet, ein Tipp auf den Tag übernimmt das Datum. Tippe auf den Monat, um Jahr und Monat direkt zu wählen – praktisch beim Geburtsdatum. Auf dem iPhone ließ sich der Kalender bisher gar nicht öffnen.",
     whatsNew2: "Bei „Von – Bis“ (Urlaub, Krankmeldung, Zeiträume in Berichten) zeigt der Kalender das andere Datum mit an und färbt den Zeitraum dazwischen. Beim Urlaub sind die Feiertage deines Bundeslands orange.",
-    whatsNew3: "Mitarbeiter: Auf kleineren iPhones steht „Mitarbeiter hinzufügen“ jetzt links unter dem Titel statt am rechten Rand. In der Mitarbeiterkarte heißen die Felder jetzt „Wohnort-Depot“ und „Rückfahrt zum Wohnort“.",
+    whatsNew3: "Mitarbeiter: Auf kleineren iPhones steht „Mitarbeiter hinzufügen“ jetzt links unter dem Titel statt am rechten Rand. In der Mitarbeiterkarte heißen die Felder jetzt „Wohnort-Depot“ und „Rückfahrt zum Wohnort“. Neu in der Liste der Positionen: „Supervisor“.",
     whatsNewTitle: "Was ist neu",
     sickLeave: "Krank",
     absenceDays: "{days} Tg.",
@@ -6985,6 +6986,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    jobRoleSupervisor: "Супервайзер",
     dateNextYears: "Следующие годы",
     datePrevYears: "Предыдущие годы",
     datePickMonthYear: "Выбрать месяц и год",
@@ -12851,7 +12853,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "Так нельзя",
     whatsNew1: "Новый календарь во всех полях даты: нажми значок календаря справа в поле — на телефоне он выезжает снизу, на компьютере открывается под полем. Месяцы и дни недели на языке KEPwise, неделя с понедельника, сегодня обведено рамкой, касание дня сразу ставит дату. Нажми на месяц — и выбери год и месяц сразу, удобно для даты рождения. На iPhone календарь раньше не открывался вовсе.",
     whatsNew2: "В парах «с – по» (отпуск, больничный, периоды в отчётах) календарь показывает вторую дату и закрашивает период между ними. В отпуске праздники твоей земли — оранжевым.",
-    whatsNew3: "Сотрудники: на iPhone поменьше кнопка «Добавить сотрудника» теперь стоит слева под заголовком, а не у правого края.",
+    whatsNew3: "Сотрудники: на iPhone поменьше кнопка «Добавить сотрудника» теперь стоит слева под заголовком, а не у правого края. В списке позиций появился «Супервайзер».",
     whatsNewTitle: "Что нового",
     sickLeave: "Больничный",
     absenceDays: "{days} дн.",
@@ -13964,6 +13966,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    jobRoleSupervisor: "Supervizor",
     dateNextYears: "Anii următori",
     datePrevYears: "Anii anteriori",
     datePickMonthYear: "Alege luna și anul",
@@ -19830,7 +19833,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "Nu se poate",
     whatsNew1: "Calendar nou în toate câmpurile de dată: atinge simbolul calendarului din dreapta câmpului – pe telefon urcă de jos, pe PC se deschide sub câmp. Lunile și zilele săptămânii sunt în limba KEPwise, săptămâna începe luni, ziua de azi e încadrată, o atingere pe zi preia data. Atinge luna ca să alegi direct anul și luna – util la data nașterii. Pe iPhone calendarul nu se deschidea deloc până acum.",
     whatsNew2: "La „De la – Până la” (concediu, concediu medical, perioade în rapoarte) calendarul arată și cealaltă dată și colorează perioada dintre ele. La concediu, sărbătorile landului tău sunt portocalii.",
-    whatsNew3: "Angajați: pe iPhone-urile mai mici, „Adaugă angajat” stă acum în stânga, sub titlu, nu la marginea din dreapta.",
+    whatsNew3: "Angajați: pe iPhone-urile mai mici, „Adaugă angajat” stă acum în stânga, sub titlu, nu la marginea din dreapta. Nou în lista de poziții: „Supervizor”.",
     whatsNewTitle: "Ce e nou",
     sickLeave: "Concediu medical",
     absenceDays: "{days} zile",
@@ -20943,6 +20946,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    jobRoleSupervisor: "Supervisor",
     dateNextYears: "Later years",
     datePrevYears: "Earlier years",
     datePickMonthYear: "Choose month and year",
@@ -26809,7 +26813,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "This is not possible",
     whatsNew1: "New calendar in every date field: tap the calendar icon on the right of the field – on the phone it slides up from the bottom, on the PC it opens below the field. Months and weekdays are in KEPwise’s language, the week starts on Monday, today is outlined, and one tap on a day sets the date. Tap the month to pick the year and month directly – handy for a date of birth. On the iPhone the calendar didn’t open at all until now.",
     whatsNew2: "For “From – To” (leave, sick leave, report periods) the calendar shows the other date too and shades the period in between. For leave, your state’s public holidays are orange.",
-    whatsNew3: "Employees: on smaller iPhones, “Add employee” now sits on the left under the title instead of at the right edge.",
+    whatsNew3: "Employees: on smaller iPhones, “Add employee” now sits on the left under the title instead of at the right edge. New in the list of positions: “Supervisor”.",
     whatsNewTitle: "What's new",
     sickLeave: "Sick leave",
     absenceDays: "{days} d.",
@@ -27922,6 +27926,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    jobRoleSupervisor: "Süpervizör",
     dateNextYears: "Sonraki yıllar",
     datePrevYears: "Önceki yıllar",
     datePickMonthYear: "Ay ve yıl seç",
@@ -33788,7 +33793,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "Bu mümkün değil",
     whatsNew1: "Tüm tarih alanlarında yeni takvim: alanın sağındaki takvim simgesine dokun – telefonda alttan açılır, bilgisayarda alanın altında açılır. Aylar ve günler KEPwise’ın dilinde, hafta pazartesi başlar, bugün çerçeveli, bir güne dokunmak tarihi seçer. Yılı ve ayı doğrudan seçmek için aya dokun – doğum tarihinde pratik. iPhone’da takvim şimdiye kadar hiç açılmıyordu.",
     whatsNew2: "„Başlangıç – Bitiş“ çiftlerinde (izin, hastalık kaydı, rapor dönemleri) takvim diğer tarihi de gösterir ve aradaki dönemi boyar. İzinde eyaletinin resmî tatilleri turuncudur.",
-    whatsNew3: "Çalışanlar: küçük iPhone’larda „Çalışan Ekle“ artık sağ kenarda değil, başlığın altında solda duruyor.",
+    whatsNew3: "Çalışanlar: küçük iPhone’larda „Çalışan Ekle“ artık sağ kenarda değil, başlığın altında solda duruyor. Pozisyon listesinde yeni: „Süpervizör“.",
     whatsNewTitle: "Neler yeni",
     sickLeave: "İstirahat raporu",
     absenceDays: "{days} gün",
@@ -34901,6 +34906,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    jobRoleSupervisor: "Supervisor",
     dateNextYears: "Późniejsze lata",
     datePrevYears: "Wcześniejsze lata",
     datePickMonthYear: "Wybierz miesiąc i rok",
@@ -40767,7 +40773,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reasonCannot: "Tak się nie da",
     whatsNew1: "Nowy kalendarz we wszystkich polach daty: dotknij ikony kalendarza po prawej stronie pola – na telefonie wysuwa się od dołu, na komputerze otwiera się pod polem. Miesiące i dni tygodnia są w języku KEPwise, tydzień zaczyna się od poniedziałku, dzisiaj jest w ramce, dotknięcie dnia od razu ustawia datę. Dotknij miesiąca, aby wybrać od razu rok i miesiąc – przydatne przy dacie urodzenia. Na iPhonie kalendarz do tej pory w ogóle się nie otwierał.",
     whatsNew2: "W parach „od – do” (urlop, zwolnienie lekarskie, okresy w raportach) kalendarz pokazuje też drugą datę i zaznacza okres między nimi. Przy urlopie święta twojego kraju związkowego są pomarańczowe.",
-    whatsNew3: "Pracownicy: na mniejszych iPhone’ach „Dodaj pracownika” stoi teraz po lewej pod tytułem, a nie przy prawej krawędzi.",
+    whatsNew3: "Pracownicy: na mniejszych iPhone’ach „Dodaj pracownika” stoi teraz po lewej pod tytułem, a nie przy prawej krawędzi. Nowość na liście stanowisk: „Supervisor”.",
     whatsNewTitle: "Co nowego",
     sickLeave: "Zwolnienie lekarskie",
     absenceDays: "{days} dni",

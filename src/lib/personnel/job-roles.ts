@@ -8,6 +8,7 @@ import { JOB_ROLES, type JobRole } from "@/types/database";
 export const JOB_ROLE_KEY: Record<JobRole, string> = {
   driver: "jobRoleDriver",
   foreman: "jobRoleForeman",
+  supervisor: "jobRoleSupervisor",
   dispatcher: "jobRoleDispatcher",
   fleet_manager: "jobRoleFleetManager",
   transport_manager: "jobRoleTransportManager",
