@@ -15,6 +15,7 @@ const state = {
   calls: [] as Call[],
   rpc: [] as { name: string; args: Row }[],
   claimResult: (() => true) as (args: Row) => boolean,
+  badge: {} as Record<string, number>,
 };
 
 function matches(row: Row, filters: Call["filters"]): boolean {
@@ -67,6 +68,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (t: string) => builder(t),
     rpc: (name: string, args: Row) => {
       state.rpc.push({ name, args });
+      if (name === "chat_unread_badge_for") return Promise.resolve({ data: state.badge[String(args.p_user)] ?? 0, error: null });
       return Promise.resolve({ data: name === "chat_push_claim" ? state.claimResult(args) : null, error: null });
     },
   }),
@@ -82,6 +84,20 @@ vi.mock("web-push", () => ({
       sent.push({ endpoint: sub.endpoint, payload, options });
       return Promise.resolve({ statusCode: 201 });
     },
+  },
+}));
+
+type ApnsReply = { status: number | null; reason: string | null };
+const apns = {
+  on: false,
+  calls: [] as { token: string; env: string; body: Record<string, unknown>; opts: Row }[],
+  reply: ((): ApnsReply => ({ status: 200, reason: null })) as (token: string, env: string) => ApnsReply,
+};
+vi.mock("@/lib/push/apns-server", () => ({
+  apnsConfig: () => (apns.on ? { keyId: "K", teamId: "T", key: {}, bundleId: "de.kepwise.app" } : null),
+  sendApns: (token: string, env: string, body: Record<string, unknown>, opts: Row) => {
+    apns.calls.push({ token, env, body, opts });
+    return Promise.resolve(apns.reply(token, env));
   },
 }));
 
@@ -146,6 +162,10 @@ beforeEach(() => {
   state.calls = [];
   state.rpc = [];
   state.claimResult = () => true;
+  state.badge = {};
+  apns.on = false;
+  apns.calls = [];
+  apns.reply = () => ({ status: 200, reason: null });
   sent.length = 0;
   failures.clear();
   process.env.WEB_PUSH_VAPID_PUBLIC_KEY = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
@@ -261,5 +281,91 @@ describe("notifyChatMessage", () => {
     expect(sent).toHaveLength(0);
     expect(state.calls).toHaveLength(0);
     warn.mockRestore();
+  });
+});
+
+const TOKEN_MARIA = "a".repeat(64);
+const TOKEN_PETR = "b".repeat(64);
+
+function apnsRow(id: string, user: string, token: string, env = "production"): Row {
+  return { id, user_id: user, kind: "apns", endpoint: null, p256dh: null, auth: null, device_token: token, token_env: env, failure_count: 0 };
+}
+
+describe("notifyChatMessage — iPhone (APNs)", () => {
+  beforeEach(() => {
+    apns.on = true;
+    state.tables.push_subscriptions.push(apnsRow("a-maria", "maria", TOKEN_MARIA), apnsRow("a-petr", "petr", TOKEN_PETR));
+  });
+
+  it("только ключи APNs: web-строки не трогаются, iPhone получает приоритет 10, collapse по фирме и значок", async () => {
+    delete process.env.WEB_PUSH_VAPID_PRIVATE_KEY;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    state.badge = { maria: 3, petr: 1 };
+    await notify();
+    warn.mockRestore();
+    expect(sent).toHaveLength(0);
+    const maria = apns.calls.find((c) => c.token === TOKEN_MARIA)!;
+    expect(maria.env).toBe("production");
+    expect(maria.opts).toEqual({ collapseId: `chat:${COMPANY}`, priority: 10, ttlSeconds: 6 * 60 * 60 });
+    const aps = maria.body.aps as Record<string, unknown>;
+    expect(aps.badge).toBe(3);
+    expect(aps["thread-id"]).toBe(`chat:${COMPANY}`);
+    expect((aps.alert as { body: string }).body.startsWith("Иван: Завтра склад")).toBe(true);
+    expect(maria.body.url).toBe(`/chat?company=${COMPANY}`);
+    expect(apns.calls.find((c) => c.token === TOKEN_PETR)!.body.aps).toMatchObject({ badge: 1 });
+    // значок — один раз на человека с iPhone
+    expect(state.rpc.filter((r) => r.name === "chat_unread_badge_for").map((r) => r.args.p_user).sort()).toEqual(["maria", "petr"]);
+    // web-строки без VAPID — ни отправки, ни записи
+    const touched = state.calls.filter((c) => c.table === "push_subscriptions" && c.op !== "select");
+    for (const c of touched) {
+      const ids = c.filters.flatMap((f) => (f[1] === "id" ? ([] as unknown[]).concat(f[2]) : []));
+      expect(ids.every((id) => String(id).startsWith("a-"))).toBe(true);
+    }
+    const ok = touched.find((c) => c.op === "update" && c.values?.failure_count === 0);
+    expect(ok?.filters).toContainEqual(["in", "id", ["a-maria", "a-petr"]]);
+  });
+
+  it("и web, и iPhone: оба канала уходят", async () => {
+    await notify();
+    expect(sent.some((s) => s.endpoint.endsWith("/maria"))).toBe(true);
+    expect(apns.calls.some((c) => c.token === TOKEN_MARIA)).toBe(true);
+  });
+
+  it("410 — строка iPhone удаляется", async () => {
+    apns.reply = (token) => (token === TOKEN_MARIA ? { status: 410, reason: "Unregistered" } : { status: 200, reason: null });
+    await notify();
+    const del = state.calls.find((c) => c.table === "push_subscriptions" && c.op === "delete");
+    expect(del?.filters).toContainEqual(["in", "id", ["a-maria"]]);
+  });
+
+  it("403 (беда ключа) — ни удаления, ни счёта отказов; токен в лог не попадает", async () => {
+    apns.reply = () => ({ status: 403, reason: "InvalidProviderToken" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await notify();
+    const touchingApns = state.calls.filter(
+      (c) => c.table === "push_subscriptions" && c.op !== "select" && c.filters.some((f) => String(f[2]).includes("a-")),
+    );
+    expect(touchingApns).toEqual([]);
+    expect(err).toHaveBeenCalled();
+    expect(JSON.stringify(err.mock.calls)).not.toContain(TOKEN_MARIA);
+    err.mockRestore();
+  });
+
+  it("BadDeviceToken на production — повтор на sandbox, успех запоминает token_env", async () => {
+    apns.reply = (token, env) =>
+      token === TOKEN_MARIA && env === "production" ? { status: 400, reason: "BadDeviceToken" } : { status: 200, reason: null };
+    await notify();
+    expect(apns.calls.filter((c) => c.token === TOKEN_MARIA).map((c) => c.env)).toEqual(["production", "sandbox"]);
+    const upd = state.calls.find((c) => c.op === "update" && c.values?.token_env === "sandbox");
+    expect(upd?.filters).toContainEqual(["eq", "id", "a-maria"]);
+    expect(state.calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("испорченный токен в строке — Apple не спрашиваем, строку удаляем", async () => {
+    state.tables.push_subscriptions.push(apnsRow("a-bad", "maria", "NOT-A-TOKEN"));
+    await notify();
+    expect(apns.calls.some((c) => c.token === "NOT-A-TOKEN")).toBe(false);
+    const del = state.calls.find((c) => c.table === "push_subscriptions" && c.op === "delete");
+    expect(del?.filters).toContainEqual(["in", "id", ["a-bad"]]);
   });
 });

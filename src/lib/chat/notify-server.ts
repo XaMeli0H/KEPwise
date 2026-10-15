@@ -13,21 +13,13 @@
 //  * Текст (В5): «Имя: первые 40 знаков…» на языке получателя, заголовок —
 //    «KEPwise · фирма»; вложение без текста — «📷 фото» / «📎 файл»; хост, не
 //    член фирмы, — «Поддержка KEPwise». Больше в payload ничего нет.
-//  * Мёртвая подписка (404/410) удаляется сразу; прочий отказ считается
-//    (`failure_count`), ночная уборка убирает отказавшие 5 раз подряд.
-//  * Ключей VAPID нет — выходим молча (одна строка в лог на процесс).
-import webpush from "web-push";
+//  * Доставка — общая с напоминаниями (`deliverPush`): web-push и iPhone (APNs),
+//    что делать с мёртвой или отказавшей подпиской, решает она.
+//  * Нет ни ключей VAPID, ни APNs — выходим молча (одна строка в лог на процесс).
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { vapidConfig } from "@/lib/push/vapid-server";
-import {
-  buildChatPushPayload,
-  isDeadSubscription,
-  isPushServiceEndpoint,
-  pickPushRecipients,
-  pushTopic,
-  type PushReadState,
-} from "./push-rules";
+import { deliverPush, isDeliverable, pushChannels, SUB_COLUMNS, type PushPayload, type SubRow } from "@/lib/push/send-server";
+import { buildChatPushPayload, pickPushRecipients, pushTopic, type PushReadState } from "./push-rules";
 
 export interface ChatNotifyInput {
   companyId: string;
@@ -35,25 +27,14 @@ export interface ChatNotifyInput {
   authorId: string;
 }
 
-/** Сколько ждём ответа push-сервиса на одну подписку. */
-const SEND_TIMEOUT_MS = 10_000;
 /** Сколько push-сервис держит недоставленное (телефон без сети): 6 часов. */
 const PUSH_TTL_S = 6 * 60 * 60;
 /** Потолок выборок: компания больше не бывает, а PostgREST молча режет на 1000. */
 const MAX_ROWS = 1000;
 
-interface SubRow {
-  id: string;
-  user_id: string;
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-  failure_count: number;
-}
-
 export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
-  const vapid = vapidConfig();
-  if (!vapid) return;
+  const channels = pushChannels();
+  if (!channels.vapid && !channels.apns) return;
   const admin = createAdminClient();
   const { companyId, messageId } = input;
 
@@ -103,14 +84,15 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
 
   const subsRes = await admin
     .from("push_subscriptions")
-    .select("id, user_id, endpoint, p256dh, auth, failure_count")
+    .select(SUB_COLUMNS)
     .in("user_id", candidates)
     .limit(MAX_ROWS);
   if (subsRes.error) throw new Error(`push_subscriptions: ${subsRes.error.message}`);
-  // Второй замок к push_endpoint_allowed: по чужому адресу сервер запрос не шлёт.
-  const subs = ((subsRes.data ?? []) as SubRow[]).filter((s) => isPushServiceEndpoint(s.endpoint));
-  if (!subs.length) return;
-  const withDevice = [...new Set(subs.map((s) => s.user_id))];
+  const subs = (subsRes.data ?? []) as SubRow[];
+  // Устройство, по которому при нынешних ключах можно отправить: web — только на
+  // адрес push-сервиса, iPhone — только при ключе APNs.
+  const withDevice = [...new Set(subs.filter((s) => isDeliverable(s, channels)).map((s) => s.user_id))];
+  if (!withDevice.length) return;
 
   const [readsRes, profilesRes] = await Promise.all([
     admin
@@ -157,62 +139,26 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
   const senderName = ((authorRes.data as { full_name: string | null } | null)?.full_name ?? "").trim();
   const kinds = (msg.company_chat_attachments ?? []).map((a) => a.kind);
   const claimedSet = new Set(claimed);
-  const dead: string[] = [];
-  const ok: string[] = [];
-  const failed: SubRow[] = [];
-
-  await Promise.all(
-    subs
-      .filter((s) => claimedSet.has(s.user_id))
-      .map(async (s) => {
-        const locale = resolveLocale(localeOf.get(s.user_id));
-        const payload = buildChatPushPayload({
-          companyId,
-          companyName: company.name,
-          senderName,
-          isSupport,
-          body: msg.body,
-          attachmentKinds: kinds,
-          labels: {
-            support: t(locale, "chatSupportBadge"),
-            photo: t(locale, "chatPushPhoto"),
-            file: t(locale, "chatPushFile"),
-            someone: t(locale, "chatPushSomeone"),
-          },
-        });
-        try {
-          await webpush.sendNotification(
-            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            JSON.stringify(payload),
-            {
-              vapidDetails: vapid,
-              TTL: PUSH_TTL_S,
-              urgency: "high",
-              topic: pushTopic(companyId),
-              timeout: SEND_TIMEOUT_MS,
-            },
-          );
-          ok.push(s.id);
-        } catch (e) {
-          const status = (e as { statusCode?: number }).statusCode ?? null;
-          if (isDeadSubscription(status)) dead.push(s.id);
-          else {
-            failed.push(s);
-            console.error("[push] send failed:", status ?? (e instanceof Error ? e.message : e));
-          }
-        }
-      }),
+  const payloadFor = (userId: string): PushPayload => {
+    const locale = resolveLocale(localeOf.get(userId));
+    return buildChatPushPayload({
+      companyId,
+      companyName: company.name,
+      senderName,
+      isSupport,
+      body: msg.body,
+      attachmentKinds: kinds,
+      labels: {
+        support: t(locale, "chatSupportBadge"),
+        photo: t(locale, "chatPushPhoto"),
+        file: t(locale, "chatPushFile"),
+        someone: t(locale, "chatPushSomeone"),
+      },
+    });
+  };
+  await deliverPush(
+    subs.filter((s) => claimedSet.has(s.user_id)),
+    payloadFor,
+    { topic: pushTopic(companyId), urgency: "high", ttlSeconds: PUSH_TTL_S, priority: 10 },
   );
-
-  const writes: PromiseLike<unknown>[] = [];
-  if (dead.length) writes.push(admin.from("push_subscriptions").delete().in("id", dead).select("id"));
-  if (ok.length) {
-    writes.push(
-      admin.from("push_subscriptions").update({ last_success_at: new Date().toISOString(), failure_count: 0 }).in("id", ok),
-    );
-  }
-  for (const s of failed) {
-    writes.push(admin.from("push_subscriptions").update({ failure_count: s.failure_count + 1 }).eq("id", s.id));
-  }
-  await Promise.all(writes);
 }
