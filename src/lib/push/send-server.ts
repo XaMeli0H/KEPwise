@@ -174,7 +174,7 @@ export async function deliverPush(
 export async function sendPushToUsers(
   userIds: readonly string[],
   payloadFor: (userId: string) => PushPayload,
-  opts: { topic: string; urgency?: "normal" | "high" },
+  opts: { topic: string; urgency?: "normal" | "high"; priority?: 5 | 10; ttlSeconds?: number },
 ): Promise<Set<string>> {
   const ch = pushChannels();
   if ((!ch.vapid && !ch.apns) || userIds.length === 0) return new Set();
@@ -188,7 +188,7 @@ export async function sendPushToUsers(
   return deliverPush((data ?? []) as SubRow[], payloadFor, {
     topic: opts.topic,
     urgency: opts.urgency ?? "normal",
-    ttlSeconds: REMINDER_TTL_S,
-    priority: 5,
+    ttlSeconds: opts.ttlSeconds ?? REMINDER_TTL_S,
+    priority: opts.priority ?? 5,
   });
 }

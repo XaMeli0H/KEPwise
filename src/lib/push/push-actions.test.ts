@@ -17,12 +17,14 @@ vi.mock("@/lib/auth/session", async () => {
 });
 vi.mock("@/lib/push/apns-server", () => ({ apnsConfig: () => apns }));
 vi.mock("@/lib/push/vapid-server", () => ({ pushPublicKey: () => null }));
+const sendPushToUsers = vi.fn();
+vi.mock("@/lib/push/send-server", () => ({ sendPushToUsers: (...a: unknown[]) => sendPushToUsers(...a) }));
 
-import { refreshNativePushToken, saveNativePushToken } from "@/lib/actions/push";
+import { refreshNativePushToken, saveNativePushToken, sendTestPush } from "@/lib/actions/push";
 import { errorCode } from "@/lib/i18n/action-errors";
 
 const TOKEN = "a".repeat(64);
-const normal = { email: "u@firma.de", organization: { is_demo: false } };
+const normal = { userId: "u1", email: "u@firma.de", profile: { locale: "ru" }, organization: { is_demo: false } };
 
 async function codeOf(p: Promise<unknown>) {
   try {
@@ -40,6 +42,7 @@ beforeEach(() => {
   cookieStore.get.mockReset();
   session = normal;
   apns = { keyId: "k" };
+  sendPushToUsers.mockReset();
 });
 
 describe("saveNativePushToken", () => {
@@ -105,5 +108,30 @@ describe("refreshNativePushToken", () => {
     session = { email: "x@y.de", organization: { is_demo: true } };
     expect(await refreshNativePushToken("dev-1", TOKEN)).toEqual({ id: null });
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendTestPush", () => {
+  it("демо — отказ, ничего не шлём", async () => {
+    session = { ...normal, organization: { is_demo: true } };
+    expect(await codeOf(sendTestPush())).toBe("errDemoRestricted");
+    expect(sendPushToUsers).not.toHaveBeenCalled();
+  });
+  it("нет ни VAPID, ни APNs — pushNotConfigured", async () => {
+    apns = null;
+    expect(await codeOf(sendTestPush())).toBe("pushNotConfigured");
+  });
+  it("только себе, срочно, тап ведёт в «Настройки»; текст на языке человека", async () => {
+    sendPushToUsers.mockResolvedValue(new Set(["u1"]));
+    expect(await sendTestPush()).toEqual({ delivered: true });
+    const [ids, payloadFor, opts] = sendPushToUsers.mock.calls[0];
+    expect(ids).toEqual(["u1"]);
+    expect(payloadFor("u1")).toMatchObject({ url: "/settings/profile#push", tag: "push-test", companyId: null });
+    expect(payloadFor("u1").body).toContain("Проверка");
+    expect(opts).toMatchObject({ priority: 10, urgency: "high" });
+  });
+  it("ни одно устройство не приняло — delivered: false", async () => {
+    sendPushToUsers.mockResolvedValue(new Set());
+    expect(await sendTestPush()).toEqual({ delivered: false });
   });
 });

@@ -16,7 +16,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { currentBrowserSubscription, disablePushHere, enablePush, readPushMode } from "@/lib/push/client";
-import { removePushDevice, setChatMuted } from "@/lib/actions/push";
+import { removePushDevice, sendTestPush, setChatMuted } from "@/lib/actions/push";
 import type { PushDeviceMode } from "@/lib/push/device";
 import {
   disableNativePush,
@@ -61,6 +61,7 @@ export function PushSettingsSection({
   const [here, setHere] = useState<HereState>("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -147,6 +148,19 @@ export function PushSettingsSection({
   };
   const nativeId = here === "native-on" ? nativePushDeviceId(userId) : null;
 
+  const sendTest = () => {
+    setBusy(true);
+    setError(null);
+    setTestResult(null);
+    sendTestPush()
+      .then((r) => setTestResult(r.delivered ? t("pushTestSent") : t("pushTestNotDelivered")))
+      .catch((e) => {
+        const code = errorCode(e);
+        setError(code ? tError(code) : t("error"));
+      })
+      .finally(() => setBusy(false));
+  };
+
   return (
     <div className="space-y-3" data-testid="push-settings">
       <p className="text-xs text-muted-foreground">{t("pushSettingsHint")}</p>
@@ -216,7 +230,23 @@ export function PushSettingsSection({
       )}
       {devices.length > 0 && (
         <div>
-          <p className="mb-1 text-xs font-medium text-muted-foreground">{t("pushDevices")}</p>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground">{t("pushDevices")}</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={sendTest}
+              data-testid="push-test"
+              className="rounded-full border border-border px-3 py-1 text-xs hover:bg-muted disabled:opacity-60"
+            >
+              {t("pushTestSend")}
+            </button>
+          </div>
+          {testResult && (
+            <p className="mb-2 text-xs text-muted-foreground" role="status">
+              {testResult}
+            </p>
+          )}
           <ul className="divide-y divide-border rounded-xl border border-border">
             {devices.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">

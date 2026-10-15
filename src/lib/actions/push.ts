@@ -20,6 +20,8 @@ import { pushPublicKey } from "@/lib/push/vapid-server";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { apnsConfig } from "@/lib/push/apns-server";
 import { isApnsToken, normalizeApnsToken } from "@/lib/push/apns-rules";
+import { sendPushToUsers } from "@/lib/push/send-server";
+import { resolveLocale, t } from "@/lib/i18n/messages";
 import { ActionError } from "./action-error";
 
 async function requireUser() {
@@ -161,4 +163,29 @@ export async function setChatMuted(companyId: string, muted: boolean): Promise<{
   const { error } = await supabase.rpc("chat_set_muted", { p_company: companyId, p_muted: Boolean(muted) });
   if (error) throw new ActionError(error.message?.includes("forbidden") ? "errNoRightsHere" : "error");
   return { muted: Boolean(muted) };
+}
+
+/**
+ * Проверочное уведомление на СВОИ устройства (браузеры и приложение) — ничего
+ * не пишет в чат, чужим не уходит. «Мне не приходят уведомления» проверяется
+ * одним нажатием: дошло — дело в правилах чата (выключено, читает сейчас), не
+ * дошло — в телефоне или подписке. Тап открывает этот же раздел «Настроек».
+ */
+export async function sendTestPush(): Promise<{ delivered: boolean }> {
+  const session = await requireUser();
+  assertNotDemo(session);
+  if (!pushPublicKey() && !apnsConfig()) throw new ActionError("pushNotConfigured");
+  const locale = resolveLocale(session.profile?.locale);
+  const delivered = await sendPushToUsers(
+    [session.userId],
+    () => ({
+      title: "KEPwise",
+      body: t(locale, "pushTestBody"),
+      tag: "push-test",
+      url: "/settings/profile#push",
+      companyId: null,
+    }),
+    { topic: "push-test", urgency: "high", priority: 10, ttlSeconds: 10 * 60 },
+  );
+  return { delivered: delivered.has(session.userId) };
 }
