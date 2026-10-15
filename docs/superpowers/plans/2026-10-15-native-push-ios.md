@@ -1,5 +1,7 @@
 # Нативные уведомления iOS — план работ
 
+> **После выполнения (15.10):** `APNS_BUNDLE_ID` и класс `device-failure` отменены финальным ревью — тема APNs зашита константой `de.kepwise.app`, ответы Apple — список «мёртвых» (остальное только в лог). Актуально — спек § 6.3 и `qa/decisions.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** приложение KEPwise для iPhone получает уведомления чата и напоминаний через APNs, тап открывает нужный экран, на иконке значок непрочитанных; браузерный web-push работает как раньше.
@@ -199,7 +201,7 @@
 ### Task 10: Выпуск (с владельцем)
 
 - [ ] **Step 1:** агент `integration-seams` по ветке; поправить находки.
-- [ ] **Step 2:** Vercel Production env: `APNS_KEY_ID=SQ59844S66`, `APNS_TEAM_ID=JL5G3GQ6ZB`, `APNS_BUNDLE_ID=de.kepwise.app`, `APNS_PRIVATE_KEY` — содержимое `~/Projects/kepwise/AuthKey_SQ59844S66.p8`, Sensitive (владелец сам или Vercel MCP `create_project_env` без вывода значения); проверить наличие ключей списком имён; **удалить** `~/Projects/kepwise/AuthKey_SQ59844S66.p8` и строку `*.p8` из `.git/info/exclude` той копии не трогать.
+- [ ] **Step 2:** Vercel Production env: `APNS_KEY_ID=SQ59844S66`, `APNS_TEAM_ID=JL5G3GQ6ZB`, `APNS_PRIVATE_KEY` — содержимое `~/Projects/kepwise/AuthKey_SQ59844S66.p8`, Sensitive (владелец сам или Vercel MCP `create_project_env` без вывода значения); проверить наличие ключей списком имён; **удалить** `~/Projects/kepwise/AuthKey_SQ59844S66.p8` и строку `*.p8` из `.git/info/exclude` той копии не трогать.
 - [ ] **Step 3:** CLOUD.md показывает 262 → `/ship` (pre-push, CI, деплой, `/prod-check`).
 - [ ] **Step 4:** владелец: Xcode → Archive 1.0 (2) → TestFlight.
 - [ ] **Step 5: Живая проверка** (спек § 7): чат при свёрнутом и выгруженном приложении, тап, значок, напоминание, выход/вход другого, «Выключить» после перезапуска, свайп «назад»; браузерный push на ПК не изменился.
