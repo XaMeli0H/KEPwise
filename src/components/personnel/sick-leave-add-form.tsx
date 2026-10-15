@@ -109,11 +109,11 @@ export function SickLeaveAddForm({
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="starts_on">{t("sickFrom")}</Label>
-          <Input id="starts_on" name="starts_on" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} required />
+          <Input id="starts_on" name="starts_on" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} required range={{ with: "ends_on", role: "start" }} />
         </div>
         <div>
           <Label htmlFor="ends_on">{t("sickUntil")}</Label>
-          <Input id="ends_on" name="ends_on" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} />
+          <Input id="ends_on" name="ends_on" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} range={{ with: "starts_on", role: "end" }} />
         </div>
       </div>
       <div>

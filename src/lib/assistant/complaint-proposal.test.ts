@@ -123,7 +123,11 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
   };
 
   it("в запись уходят все поля бумаги — те же, что у пакетного экрана", async () => {
-    const r = await buildComplaintPhotoProposal(extraction, ORG, "ru", TZ);
+    // «Получено» — сегодня по часам фирмы; без закреплённых часов тест краснел с полуночи
+    // следующего дня после написания (15.10).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    const r = await buildComplaintPhotoProposal(extraction, ORG, "ru", TZ).finally(() => vi.useRealTimers());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.payload).toMatchObject({

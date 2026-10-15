@@ -106,10 +106,12 @@ export default async function EmployeesPage({
         <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} label={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))} />
       )}
       {/* flex-wrap: на телефоне крупный заголовок и кнопка в одну строку не входят —
-          кнопки уходят строкой ниже, а слово не рвётся дефисом («Сотрудни-ки», 12.10). */}
+          кнопки уходят строкой ниже, а слово не рвётся дефисом («Сотрудни-ки», 12.10).
+          Без ml-auto: ушедшая строкой ниже кнопка встаёт под заголовок слева, а не
+          висит справа над пустотой (немецкий на iPhone поменьше, 15.10). */}
       <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2${listHide}`}>
         <h1 className="page-title">{t(locale, "employees")}</h1>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-1">
           {canEdit && (
             <Link href="/employees/new">
               <Button>{t(locale, "addEmployee")}</Button>

@@ -1,8 +1,14 @@
 import type { InputHTMLAttributes } from "react";
-import { DateField } from "./date-field";
+import { DateField, type DateRange } from "./date-field";
 import { DateTimeField } from "./date-time-field";
 
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+type DateExtras = {
+  /** Только для `type="date"`: праздники в календаре и пара «с–по» (см. DateField). */
+  holidays?: readonly string[];
+  range?: DateRange;
+};
+
+export function Input({ className = "", holidays, range, ...props }: InputHTMLAttributes<HTMLInputElement> & DateExtras) {
   // Дата — своим полем: стандартное пишет подсказку на языке браузера, а не приложения.
   if (props.type === "date") {
     const { type: _type, value, defaultValue, min, max, ...rest } = props;
@@ -13,6 +19,8 @@ export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInpu
         defaultValue={defaultValue as string | null | undefined}
         min={min as string | undefined}
         max={max as string | undefined}
+        holidays={holidays}
+        range={range}
         {...rest}
       />
     );

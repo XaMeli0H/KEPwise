@@ -206,13 +206,13 @@ export function LeaveManager({
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="starts_on">{t(locale, "leaveFrom")}</Label>
-            <Input id="starts_on" name="starts_on" type="date" required />
+            <Input id="starts_on" name="starts_on" type="date" required holidays={holidays} range={{ with: "ends_on", role: "start" }} />
           </div>
           <div>
             <Label htmlFor="ends_on">{t(locale, "leaveUntil")}</Label>
             {/* С больничным в списке «по» бывает пустым («ещё болеет»); у отпуска
                 пустое «по» отбивает сама форма. */}
-            <Input id="ends_on" name="ends_on" type="date" required={!sick} />
+            <Input id="ends_on" name="ends_on" type="date" required={!sick} holidays={holidays} range={{ with: "starts_on", role: "end" }} />
           </div>
         </div>
         <LeaveSplitHint

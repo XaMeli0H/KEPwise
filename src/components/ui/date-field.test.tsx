@@ -103,6 +103,50 @@ describe("DateField", () => {
     await vi.waitFor(() => expect(text().value).toBe("05.10.2026"));
   });
 
+  it("иконка открывает свой календарь (15.10): день касанием — ISO в форму, календарь закрыт", () => {
+    const onChange = vi.fn();
+    const { container } = wrap(<form><DateField name="d" defaultValue="2026-10-05" onChange={(e) => onChange(e.target.value)} /></form>);
+    fireEvent.click(screen.getByRole("button", { name: "Kalender öffnen" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Oktober 2026");
+    fireEvent.click(screen.getByRole("button", { name: "20.10.2026" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(text().value).toBe("20.10.2026");
+    expect(native(container).value).toBe("2026-10-20");
+    expect(onChange).toHaveBeenLastCalledWith("2026-10-20");
+  });
+
+  it("пара «с–по»: календарь «по» видит дату «с» — ищет строго по name, не по id видимого поля", () => {
+    wrap(
+      <form>
+        <Input id="starts_on" name="starts_on" type="date" defaultValue="2026-10-20" range={{ with: "ends_on", role: "start" }} />
+        <Input id="ends_on" name="ends_on" type="date" range={{ with: "starts_on", role: "end" }} />
+      </form>,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Kalender öffnen" })[1]);
+    expect(screen.getByRole("button", { name: "20.10.2026" }).className).toContain("bg-accent");
+  });
+
+  it("дни вне min/max недоступны; «Löschen» только у необязательного поля", () => {
+    wrap(<DateField name="d" defaultValue="2026-10-10" min="2026-10-05" max="2026-10-25" />);
+    fireEvent.click(screen.getByRole("button", { name: "Kalender öffnen" }));
+    expect((screen.getByRole("button", { name: "04.10.2026" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "26.10.2026" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
+    expect(text().value).toBe("");
+  });
+
+  it("выбор года и месяца: дата рождения без листания по месяцу", () => {
+    wrap(<DateField name="d" defaultValue="2026-10-10" />);
+    fireEvent.click(screen.getByRole("button", { name: "Kalender öffnen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Monat und Jahr wählen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Frühere Jahre" }));
+    fireEvent.click(screen.getByRole("button", { name: "2005" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nov" }));
+    fireEvent.click(screen.getByRole("button", { name: "01.11.2005" }));
+    expect(text().value).toBe("01.11.2005");
+  });
+
   it("общий Input с type=date — то же поле; подпись ведёт к видимому тексту, required на нём", () => {
     const { container } = wrap(<><label htmlFor="x">Gültig bis</label><Input id="x" name="expires_on" type="date" required /></>);
     expect(screen.getByLabelText("Gültig bis")).toBe(text());

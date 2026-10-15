@@ -206,6 +206,7 @@ export default async function AccidentsByDriverPage({
               <DateField
                 name="from"
                 defaultValue={period.from}
+                range={{ with: "to", role: "start" }}
                 className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground"
               />
             </label>
@@ -214,6 +215,7 @@ export default async function AccidentsByDriverPage({
               <DateField
                 name="to"
                 defaultValue={period.to}
+                range={{ with: "from", role: "end" }}
                 className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground"
               />
             </label>

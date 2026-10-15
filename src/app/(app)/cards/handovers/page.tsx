@@ -139,11 +139,11 @@ export default async function CardHandoversPage({
             <input type="hidden" name="p" value="custom" />
             <div className="min-w-0">
               <Label htmlFor="ho-from">{t(locale, "rptDateFrom")}</Label>
-              <Input id="ho-from" name="from" type="date" defaultValue={period.from} required />
+              <Input id="ho-from" name="from" type="date" defaultValue={period.from} required range={{ with: "to", role: "start" }} />
             </div>
             <div className="min-w-0">
               <Label htmlFor="ho-to">{t(locale, "rptDateTo")}</Label>
-              <Input id="ho-to" name="to" type="date" defaultValue={period.to} required />
+              <Input id="ho-to" name="to" type="date" defaultValue={period.to} required range={{ with: "from", role: "end" }} />
             </div>
             <button type="submit" className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground">
               {t(locale, "fcHoShow")}
