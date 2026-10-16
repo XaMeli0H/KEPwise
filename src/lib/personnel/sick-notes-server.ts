@@ -18,6 +18,7 @@ import { isCompanyEmployeePath, type EmployeeFileFolder } from "@/lib/personnel/
 type OrgLike = { id: string; parent_id?: string | null };
 
 /** Локации компании организации (включая её саму). Сбой — только своя организация. */
+// Запоминается на запрос (React cache): если локации компании меняются посреди запроса, ответ в нём устареет.
 export function companyOrgIdsOf(org: OrgLike): Promise<string[]> {
   return companyOrgIdsCached(org.parent_id ?? org.id, org.id);
 }

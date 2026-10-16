@@ -11,6 +11,10 @@ const orgs: Record<string, { id: string; name: string; parent_id: string | null;
 };
 
 let memberOrg = HEAD;
+/** Несколько членств сразу (иначе — одно, memberOrg). */
+let memberOrgList: string[] | null = null;
+/** RLS не показывает головную: вложение `parent` приходит null. */
+let hideParent = false;
 let log: string[] = [];
 
 /** Цепочка PostgREST-запроса: копит фильтры, отвечает через «сетевую» паузу и пишет в журнал. */
@@ -18,7 +22,7 @@ function query(table: string) {
   const f: { eq: [string, unknown][]; or?: string; in?: unknown[]; single?: boolean } = { eq: [] };
   const answer = () => {
     if (table === "organization_members") {
-      return { data: [{ organization_id: memberOrg, user_id: "u-1", is_active: true, created_at: "2026-01-01", module_access: {} }], error: null };
+      return { data: (memberOrgList ?? [memberOrg]).map((id) => ({ organization_id: id, user_id: "u-1", is_active: true, created_at: "2026-01-01", module_access: {} })), error: null };
     }
     if (table !== "organizations") return { data: f.single ? null : [], error: null };
     if (f.or) {
@@ -30,7 +34,7 @@ function query(table: string) {
       return {
         data: Object.values(orgs)
           .filter((o) => f.in!.includes(o.id))
-          .map((o) => ({ ...o, parent: o.parent_id ? { id: orgs[o.parent_id].id, name: orgs[o.parent_id].name } : null })),
+          .map((o) => ({ ...o, parent: o.parent_id && !hideParent ? { id: orgs[o.parent_id].id, name: orgs[o.parent_id].name } : null })),
         error: null,
       };
     }
@@ -82,6 +86,8 @@ const idx = (s: string) => log.indexOf(s);
 describe("getSessionContext: локации в одной волне с организацией", () => {
   beforeEach(() => {
     log = [];
+    memberOrgList = null;
+    hideParent = false;
   });
 
   it("головная организация: список локаций стартует до ответа об организации", async () => {
@@ -112,5 +118,19 @@ describe("getSessionContext: локации в одной волне с орга
     const s = await getSessionContext();
     expect(s?.companies).toEqual([{ id: HEAD, name: "Firma" }]);
     expect(log.filter((l) => l === "start companies")).toHaveLength(1);
+  });
+
+  it("членства в головной и её депо — одна фирма", async () => {
+    memberOrg = HEAD;
+    memberOrgList = [HEAD, DEPOT];
+    const s = await getSessionContext();
+    expect(s?.companies).toEqual([{ id: HEAD, name: "Firma" }]);
+  });
+
+  it("головная депо скрыта RLS (вложение null) — фирмы нет в списке", async () => {
+    memberOrg = DEPOT;
+    hideParent = true;
+    const s = await getSessionContext();
+    expect(s?.companies).toEqual([]);
   });
 });

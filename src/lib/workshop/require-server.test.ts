@@ -149,3 +149,35 @@ describe("workshopDbError", () => {
     expect(workshopDbError({ message: "" }).digest).toBe("explained");
   });
 });
+
+// Оба хелпера одной волной (перф 16.10): правка спрашивается заранее, но её ответ решает
+// только при разрешённом просмотре.
+describe("workshopPageRights: просмотр и правка одной волной", () => {
+  const silence = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+  it("просмотр запрещён, хелпер правки упал — отказ без исключения", async () => {
+    const spy = silence();
+    rpcResult = {
+      module_company_ids: { data: [], error: null },
+      edit_company_ids: { data: null, error: { message: "boom" } },
+    };
+    expect(await workshopPageRights(session())).toEqual({ companyId: "co1", view: false, edit: false });
+    spy.mockRestore();
+  });
+
+  it("просмотр разрешён, хелпер правки упал — исключение, а не «нет права»", async () => {
+    const spy = silence();
+    rpcResult = {
+      module_company_ids: { data: ["co1"], error: null },
+      edit_company_ids: { data: null, error: { message: "boom" } },
+    };
+    expect(await digestOf(workshopPageRights(session()))).not.toBe("ok");
+    spy.mockRestore();
+  });
+
+  it("платформенный аккаунт — хелпер правки не вызывается", async () => {
+    rpcResult = { module_company_ids: { data: ["co1"], error: null } };
+    expect(await workshopPageRights(session({ isPlatformAdmin: true }))).toEqual({ companyId: "co1", view: true, edit: false });
+    expect(rpc.mock.calls.map((c) => c[0])).not.toContain("edit_company_ids");
+  });
+});
