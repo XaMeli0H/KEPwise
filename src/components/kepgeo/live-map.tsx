@@ -44,6 +44,12 @@ import { MapUnavailable } from "@/components/ui/map-unavailable";
 const REGION_SAVE_MS = 1_000;
 
 /**
+ * Карту освободили (сверка, 401/403), а нового рендера страницы всё нет — не
+ * оставлять пустое поле: «Карта не загрузилась» и «Повторить».
+ */
+export const RELEASED_STUCK_MS = 5_000;
+
+/**
  * Своя метка «я» в приложении — синяя точка как у Apple. MapKit JS рисует свою
  * (`showsUserLocation`) через `navigator.geolocation` WKWebView, а это второй
  * вопрос iOS на каждый запуск, — поэтому в приложении точку ставим сами по
@@ -306,15 +312,28 @@ export function LiveMap({
   const locateRef = useRef(locateAt);
   const ownerRef = useRef(owner);
   const { userId, orgId, scope } = owner;
-  // Карту освободили, пока экран открыт (потеря контекста, сверка, 401/403):
-  // `epoch` строит заново. После 401/403 — только с новым рендером страницы
-  // (другие `fleet`): обычно он уводит с экрана, и строить незачем.
+  // Карту освободили, пока экран открыт: `epoch` строит заново. Потеря
+  // контекста — сразу. Чужой владелец (ответ маршрута из другой фирмы/области)
+  // — только когда рендер принёс нового владельца: строить со старым незачем.
+  // 401/403 — только с новым рендером страницы (другие `fleet`): обычно он
+  // уводит с экрана. Рендера всё нет — «Повторить» (`RELEASED_STUCK_MS`).
+  const ownerKey = `${userId}|${orgId}|${scope}`;
   const [epoch, setEpoch] = useState(0);
-  const [released, setReleased] = useState<{ reason: ReleaseReason; fleet: MapPoint[] } | null>(null);
-  if (released && (released.reason !== "denied" || released.fleet !== fleet)) {
+  const [released, setReleased] = useState<{ reason: ReleaseReason; fleet: MapPoint[]; owner: string } | null>(null);
+  const [stuck, setStuck] = useState(false);
+  if (
+    released &&
+    (released.reason === "owner" ? released.owner !== ownerKey : released.reason === "denied" ? released.fleet !== fleet : true)
+  ) {
     setReleased(null);
+    setStuck(false);
     setEpoch((e) => e + 1);
   }
+  useEffect(() => {
+    if (!released) return;
+    const id = setTimeout(() => setStuck(true), RELEASED_STUCK_MS);
+    return () => clearTimeout(id);
+  }, [released]);
   useEffect(() => {
     onPickRef.current = onPick;
     clickRef.current = onMapClick;
@@ -359,7 +378,8 @@ export function LiveMap({
       map.current = null;
       box.current?.removeAttribute("data-kw-map-ready");
       setReady(false);
-      setReleased({ reason, fleet: fleetRef.current });
+      const o = ownerRef.current;
+      setReleased({ reason, fleet: fleetRef.current, owner: `${o.userId}|${o.orgId}|${o.scope}` });
     },
   });
 
@@ -370,6 +390,7 @@ export function LiveMap({
   useLayoutEffect(() => {
     if (!kitReady || !box.current) return;
     const el = box.current;
+    const screen = handlers.current;
     const claimed = claimMap(el, { userId, orgId, scope }, (container) => {
       // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
       // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
@@ -383,19 +404,20 @@ export function LiveMap({
         ...kepgeoMapOptions(darkRef.current),
         ...(entry.region ? { region: toMapkitRegion(entry.region) } : {}),
       });
-    }, handlers.current);
+    }, screen);
     const h = claimed.held;
     held.current = h;
     map.current = h.map;
     markers.current = h.markers;
     fitted.current = h.fitted;
     // Вернулась живая карта — камера входа не нужна: человек там, где был.
-    entryDone.current = claimed.reused;
+    // Признак — у карты: повторное «забрать» до эффекта камеры входа её не пропустит.
+    entryDone.current = h.entryDone;
     restore.current = claimed.reused && h.region && h.visibleH ? { region: h.region, visibleH: h.visibleH } : null;
     setReady(true);
     return () => {
       h.fitted = fitted.current;
-      returnMap(h);
+      returnMap(h, screen);
       held.current = null;
       map.current = null;
       zoneOverlays.current = [];
@@ -404,7 +426,9 @@ export function LiveMap({
       trackOverlays.current = [];
       trackDots.current = [];
       meDot.current = null;
-      zonesFitted.current = false;
+      // `zonesFitted` не сбрасываем: тот же экран снимает и снова забирает
+      // карту, когда соседняя панель грузится (Suspense прячет страницу и
+      // отключает layout-эффекты), — зоны уже показаны, камеру не дёргать.
       entryKind.current = null;
       restore.current = null;
       el.removeAttribute("data-kw-map-ready");
@@ -490,6 +514,7 @@ export function LiveMap({
     const m = map.current;
     if (!m || !ready || entryDone.current) return;
     entryDone.current = true;
+    if (held.current) held.current.entryDone = true;
     const own = ownerRef.current;
     const entry = entryCamera({
       me: locateRef.current,
@@ -832,6 +857,16 @@ export function LiveMap({
   }, [ready, hasTrack, trackPoints, trackCenterLat, trackCenterLon]);
 
   if (kit.status === "failed") return <MapUnavailable onRetry={kit.retry} />;
+  if (released && stuck)
+    return (
+      <MapUnavailable
+        onRetry={() => {
+          setReleased(null);
+          setStuck(false);
+          setEpoch((e) => e + 1);
+        }}
+      />
+    );
   // Родитель уже absolute inset-0, здесь достаточно заполнить его.
   return <div ref={box} className="kg-map h-full w-full" />;
 }

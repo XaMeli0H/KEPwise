@@ -2,9 +2,9 @@
 // забирает карту из гаража оболочки и отдаёт её туда на уходе. Здесь — LiveMap
 // поверх заглушки MapKit: сколько раз строится `new mapkit.Map`, куда уходит
 // нажатие на метку после возврата, что сбрасывается и когда карта строится заново.
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ComponentProps } from "react";
+import { Suspense, type ComponentProps } from "react";
 import type { MapPoint } from "@/lib/telematics/map";
 import { MapGarage } from "./map-garage";
 import { heldOwner, IDLE_RELEASE_MS, releaseMap } from "@/lib/maps/held-map";
@@ -18,7 +18,7 @@ vi.mock("@/lib/maps/mapkit-client", async (orig) => ({
 }));
 vi.mock("@/lib/maps/my-location", () => ({ useGeoDenied: () => false }));
 
-const { LiveMap } = await import("./live-map");
+const { LiveMap, RELEASED_STUCK_MS } = await import("./live-map");
 
 // ── Заглушка MapKit ────────────────────────────────────────────────────────
 class Coordinate {
@@ -361,6 +361,43 @@ describe("LiveMap: карта живёт между вкладками", () => {
     expect(made[0].region.span.latitudeDelta).toBeCloseTo(0.03, 6);
   });
 
+  it("соседняя панель грузится (Suspense прячет страницу и снимает layout-эффекты) — та же карта, камера и зоны не дёргаются, выбор остаётся", async () => {
+    let wake!: () => void;
+    const pending = new Promise<void>((r) => (wake = r));
+    let sleeping = false;
+    function Panel() {
+      if (sleeping) throw pending;
+      return null;
+    }
+    const zones = { zones: [{ id: "z1", name: "Depot", lat: 52.5, lon: 13.4, radiusM: 200 } as never], draft: null, pick: false };
+    const page = (suspend: boolean) => (
+      <>
+        <MapGarage />
+        <Suspense fallback={<p>loading</p>}>
+          <LiveMap {...props({ picked: "veh_1", zones })} />
+          {suspend && <Panel />}
+        </Suspense>
+      </>
+    );
+    const r = render(page(false));
+    await flush();
+    const left = new CoordinateRegion(new Coordinate(48.1, 11.6), new CoordinateSpan(0.02, 0.03));
+    made[0].region = left;
+    sleeping = true;
+    r.rerender(page(true));
+    await flush();
+    sleeping = false;
+    await act(async () => {
+      wake();
+      await pending;
+    });
+    await flush();
+    expect(made).toHaveLength(1);
+    expect(made[0].region.center).toMatchObject({ latitude: 48.1, longitude: 11.6 });
+    expect(made[0].overlays.length).toBeGreaterThan(0);
+    expect(markerButtons(made[0]).some((b) => b.dataset.on === "1")).toBe(true);
+  });
+
   it("тема сменилась, пока карта в гараже, — на возврате подложка в новой теме", async () => {
     const r = render(<Shell onKepgeo />);
     await flush();
@@ -387,13 +424,36 @@ describe("LiveMap: карта живёт между вкладками", () => {
     expect(document.querySelector(".kg-map")?.contains(made[1].element)).toBe(true);
   });
 
-  it("сверка не прошла (другая фирма/область по ответу маршрута) — освобождена и построена заново", async () => {
-    render(<Shell onKepgeo />);
+  it("сверка не прошла (другая фирма/область по ответу маршрута) — освобождена; новая — только с новым владельцем из рендера", async () => {
+    const r = render(<Shell onKepgeo />);
     await flush();
     act(() => releaseMap("owner"));
     await flush();
     expect(made[0].destroyed).toBe(true);
+    // Со старым владельцем не строим: рендер с новой фирмой ещё в пути.
+    r.rerender(<Shell onKepgeo fleet={[...POINTS]} />);
+    await flush();
+    expect(made).toHaveLength(1);
+    r.rerender(<Shell onKepgeo owner={{ ...OWNER, orgId: "org-2" }} />);
+    await flush();
     expect(made).toHaveLength(2);
+    expect(heldOwner()).toMatchObject({ orgId: "org-2" });
+  });
+
+  it.each(["denied", "owner"] as const)("после «%s» нового рендера нет — «Карта не загрузилась» и «Повторить», а не пустое поле", async (reason) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    render(<Shell onKepgeo />);
+    await flush();
+    act(() => releaseMap(reason));
+    await flush();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(RELEASED_STUCK_MS));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    act(() => screen.getByRole("button", { name: "mapRetry" }).click());
+    await flush();
+    expect(made).toHaveLength(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelector(".kg-map")?.contains(made[1].element)).toBe(true);
   });
 
   it("401/403 — освобождена; заново строится только с новым рендером страницы", async () => {

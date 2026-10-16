@@ -76,7 +76,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
   it("уход и возврат того же человека — та же карта, без нового экземпляра", () => {
     const first = claimMap(slot, OWNER, create, handlers());
     expect(first.reused).toBe(false);
-    returnMap(first.held);
+    returnMap(first.held, first.held.handlers.current!);
     expect(garage.contains(first.held.container)).toBe(true);
     expect(slot.contains(first.held.container)).toBe(false);
 
@@ -98,7 +98,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
     m.annotations = [marker, zonePin];
     m.overlays = [{ id: "zone" }, { id: "track" }];
     held.markers.set("veh_1", { ann: marker as unknown as mapkit.Annotation, sig: "s" });
-    returnMap(held);
+    returnMap(held, held.handlers.current!);
     expect(m.annotations).toEqual([marker]);
     expect(m.overlays).toEqual([]);
     expect(m.showsUserLocation).toBe(false);
@@ -109,7 +109,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
   it("15 минут без возврата — карта освобождена", () => {
     vi.useFakeTimers();
     const { held } = claimMap(slot, OWNER, create, handlers());
-    returnMap(held);
+    returnMap(held, held.handlers.current!);
     vi.advanceTimersByTime(IDLE_RELEASE_MS - 1);
     expect(made[0].destroy).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
@@ -121,7 +121,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
   it("вернулся до 15 минут — таймер снят, карта жива и дальше", () => {
     vi.useFakeTimers();
     const first = claimMap(slot, OWNER, create, handlers());
-    returnMap(first.held);
+    returnMap(first.held, first.held.handlers.current!);
     vi.advanceTimersByTime(IDLE_RELEASE_MS - 1_000);
     claimMap(slot, OWNER, create, handlers());
     vi.advanceTimersByTime(IDLE_RELEASE_MS * 2);
@@ -134,7 +134,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
     ["другой человек", { ...OWNER, userId: "u2" }],
   ])("%s — старая освобождена, построена новая", (_, owner) => {
     const first = claimMap(slot, OWNER, create, handlers());
-    returnMap(first.held);
+    returnMap(first.held, first.held.handlers.current!);
     const next = claimMap(slot, owner, create, handlers());
     expect(next.reused).toBe(false);
     expect(made[0].destroy).toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
   it("гаража нет (KEPgeo выключен) — уход освобождает карту", () => {
     registerGarage(null);
     const { held } = claimMap(slot, OWNER, create, handlers());
-    returnMap(held);
+    returnMap(held, held.handlers.current!);
     expect(made[0].destroy).toHaveBeenCalled();
     expect(heldOwner()).toBeNull();
   });
@@ -158,7 +158,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
     expect(slot.contains(held.container)).toBe(false);
     expect(held.markers.size).toBe(0);
     // Поздний уход освобождённой карты ничего не ломает и в гараж её не везёт.
-    returnMap(held);
+    returnMap(held, h);
     expect(garage.childElementCount).toBe(0);
   });
 
@@ -177,7 +177,7 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
   it("нажатие на карту уходит экрану, который держит её сейчас, а не тому, что её создал", () => {
     const first = handlers({ pickMode: vi.fn(() => true) });
     const { held } = claimMap(slot, OWNER, create, first);
-    returnMap(held);
+    returnMap(held, first);
     // В гараже нажатие никуда не уходит.
     made[0].fire("single-tap", { pointOnPage: { x: 1, y: 1 } });
     const second = handlers({ pickMode: vi.fn(() => true) });
@@ -185,5 +185,20 @@ describe("held-map: карта переживает уход с KEPgeo", () => {
     made[0].fire("single-tap", { pointOnPage: { x: 1, y: 1 } });
     expect(first.onTap).not.toHaveBeenCalled();
     expect(second.onTap).toHaveBeenCalledWith(52.1, 13.1);
+  });
+
+  it("два экрана KEPgeo наложились: поздний уход первого не увозит карту второго", () => {
+    const a = handlers();
+    const { held } = claimMap(slot, OWNER, create, a);
+    const slot2 = document.createElement("div");
+    document.body.append(slot2);
+    const b = handlers();
+    claimMap(slot2, OWNER, create, b);
+    returnMap(held, a);
+    expect(slot2.contains(held.container)).toBe(true);
+    expect(held.handlers.current).toBe(b);
+    expect(garage.childElementCount).toBe(0);
+    returnMap(held, b);
+    expect(garage.contains(held.container)).toBe(true);
   });
 });

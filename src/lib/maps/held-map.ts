@@ -50,6 +50,12 @@ export interface HeldMap {
   markers: Map<string, { ann: mapkit.Annotation; sig: string }>;
   /** «Весь парк уже вписан» — на возврате не повторять. */
   fitted: boolean;
+  /**
+   * Камера входа уже отработала на этой карте. Живёт с картой, а не с экраном:
+   * повторное «забрать» той же карты (перемонтирование экрана) до эффекта
+   * камеры входа не должно её пропустить.
+   */
+  entryDone: boolean;
   handlers: { current: MapHandlers | null };
   /** Камера в момент ухода в гараж — поставить на возврате (поворот в скрытом виде её «взрывает»). */
   region: mapkit.CoordinateRegion | null;
@@ -116,6 +122,7 @@ export function claimMap(
     owner: { userId: owner.userId, orgId: owner.orgId, scope: owner.scope },
     markers: new Map(),
     fitted: false,
+    entryDone: false,
     handlers: { current: handlers },
     region: null,
     visibleH: null,
@@ -144,9 +151,11 @@ export function claimMap(
 /**
  * KEPgeo на выходе: снять всё, что принадлежит экрану, запомнить камеру,
  * увезти контейнер в гараж и завести таймер 15 минут. Гаража нет — освободить.
+ * `handlers` — экран, который отдаёт: если карту уже забрал другой (два экрана
+ * KEPgeo наложились при переходе), поздний уход первого её не трогает.
  */
-export function returnMap(h: HeldMap): void {
-  if (held !== h) return;
+export function returnMap(h: HeldMap, handlers: MapHandlers): void {
+  if (held !== h || h.handlers.current !== handlers) return;
   h.handlers.current = null;
   const m = h.map;
   // Видимую высоту здесь не меряем: на уходе оболочка уже перестраивается
@@ -163,6 +172,7 @@ export function returnMap(h: HeldMap): void {
     return;
   }
   garage.appendChild(h.container);
+  clearIdle();
   idleTimer = setTimeout(() => releaseMap("idle"), IDLE_RELEASE_MS);
 }
 
