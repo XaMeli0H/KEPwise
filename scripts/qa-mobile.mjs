@@ -145,13 +145,24 @@ async function softNav(path) {
   }, path);
   if (!ok) await page.evaluate((href) => window.next?.router?.push(href), path);
   await page.waitForURL((u) => u.pathname === path, { timeout: 60_000 }).catch(() => {});
+  // Карта KEPgeo готова не по сети (тайлы тянутся долго), а по пометке Task 3:
+  // [data-kw-map-ready="1"]. Не появилась за таймаут — «карта не готова», а не зависание.
+  let mapReady = null;
+  let mapMs = 0;
+  if (path === "/kepgeo") {
+    mapReady = await page
+      .waitForSelector('[data-kw-map-ready="1"]', { timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false);
+    mapMs = Date.now() - t0;
+  }
   await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => {});
   // Готовый экран — нет ни одной пометки ожидания (data-kw-loading, с 10.10; тот же
   // признак у сторожа зависаний и у замера перехода в приложении). До 10.10 здесь
   // ждали «.shimmer», которого в приложении нет, — проверка ничего не проверяла.
   // На сборке без пометок условие выполнено сразу: мерь после выпуска.
   await page.waitForFunction(() => !document.querySelector("[data-kw-loading]"), null, { timeout: 30_000 }).catch(() => {});
-  const ms = Date.now() - t0;
+  const ms = mapReady === null ? Date.now() - t0 : mapMs;
   const rsc = log.filter((r) => r.rsc);
   const js = log.filter((r) => r.js);
   // Сервер — самое долгое ожидание первого байта RSC; сеть — докачка самого
@@ -160,6 +171,7 @@ async function softNav(path) {
   const slowest = Math.round(Math.max(0, ...rsc.map((r) => r.end - r.start)));
   return {
     ms,
+    mapReady,
     via: ok ? "ссылка" : "router",
     server,
     net: Math.max(0, slowest - server),
@@ -185,10 +197,25 @@ for (const r of ROUTES) {
     "JS, КБ": first.jsKB,
     "повторно, мс": again.ms,
     как: first.via,
-    "≤1000": first.ms <= 1000 ? "да" : "НЕТ",
+    "≤1000": first.mapReady === false ? "карта не готова" : first.ms <= 1000 ? "да" : "НЕТ",
   });
 }
+// Возврат в KEPgeo: уйти в /employees и вернуться — от тапа до [data-kw-map-ready].
+await softNav("/employees").catch(() => {});
+const back = await softNav("/kepgeo");
+rows.push({
+  раздел: "возврат в KEPgeo",
+  "первый, мс": back.ms,
+  "сервер": back.server,
+  "сеть": back.net,
+  "браузер": back.browser,
+  "RSC, КБ": `${back.rscKB} (${back.rscN})`,
+  "JS, КБ": back.jsKB,
+  "повторно, мс": "—",
+  как: back.via,
+  "≤1000": back.mapReady === false ? "карта не готова" : back.ms <= 1000 ? "да" : "НЕТ",
+});
 console.table(rows);
-const slow = rows.filter((r) => r["первый, мс"] > 1000).length;
+const slow = rows.filter((r) => r["первый, мс"] > 1000 || r["≤1000"] === "карта не готова").length;
 console.log(`Переходов медленнее 1 с: ${slow} из ${rows.length}`);
 await br.close();
