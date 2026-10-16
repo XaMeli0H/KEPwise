@@ -815,7 +815,7 @@ html:has(.app-root) .chat-text {
   font: 600 10px/14px "Geist Mono", ui-monospace, Menlo, monospace;
   white-space: nowrap;
 }
-/* «Нет свежих данных» — фото сереет, как серел номер. */
+/* «Нет свежих данных» — фото сереет; в светлой теме так же приглушается номер. */
 .kg-marker-photo[data-state="quiet"] > img { filter: grayscale(1) opacity(0.75); }
 .kg-marker-photo > .kg-marker-arrow { margin-top: -27px; transform-origin: 6px 27px; }
 /* Светлая тема (16.10, запрос владельца): метки — белое стекло, как шапка и карточки
@@ -823,19 +823,23 @@ html:has(.app-root) .chat-text {
    тёмный (контраст на светлом стекле выше 4.5:1). Тёмная тема не затронута. */
 html:not(.dark) .kg-marker {
   background: color-mix(in srgb, var(--card) 72%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
   color: var(--foreground);
   box-shadow: 0 6px 18px rgba(2, 6, 23, 0.18), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
 }
 html:not(.dark) .kg-marker[data-on="1"] {
   box-shadow: 0 0 0 10px color-mix(in srgb, var(--kg) 22%, transparent), 0 6px 18px rgba(2, 6, 23, 0.22), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
 }
-html:not(.dark) .kg-marker.kg-marker-photo { background: color-mix(in srgb, var(--card) 72%, transparent); }
+html:not(.dark) .kg-marker.kg-marker-photo {
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  -webkit-backdrop-filter: none; backdrop-filter: none; /* фото закрывает кружок целиком */
+}
+html:not(.dark) .kg-marker[data-state="quiet"] { color: color-mix(in srgb, var(--foreground) 60%, transparent); }
 html:not(.dark) .kg-marker-photo > b {
   background: color-mix(in srgb, var(--card) 82%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
   color: var(--foreground);
 }
 /* Центр черновика зоны (этап 5): зелёная точка с кольцом, чтобы отличалась от машин. */
