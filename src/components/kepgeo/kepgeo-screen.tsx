@@ -263,10 +263,10 @@ export function KepgeoScreen({
   useEffect(() => {
     stampRef.current = freshnessStamp(renderedStatus);
   }, [renderedStatus]);
-  const renderRef = useRef({ map: renderedMap, orgId, scope });
+  const renderRef = useRef({ map: renderedMap, status: renderedStatus, orgId, scope });
   useEffect(() => {
-    renderRef.current = { map: renderedMap, orgId, scope };
-  }, [renderedMap, orgId, scope]);
+    renderRef.current = { map: renderedMap, status: renderedStatus, orgId, scope };
+  }, [renderedMap, renderedStatus, orgId, scope]);
   useEffect(() => {
     let stopped = false;
     // Ввод — из общего учёта вкладки (`activity/user-input.ts`), как у чата и
@@ -282,6 +282,9 @@ export function KepgeoScreen({
       lastPollAt = now;
       try {
         const device = deviceOf(navigator.userAgent, window.innerWidth);
+        // Для какого рендера ушёл запрос: пока он летел, мог прийти новый рендер
+        // (router.refresh, «Обновить») — тогда ответ старше экрана и не нужен.
+        const startedFor = renderRef.current.map;
         const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
         if (stopped) return;
         if (r.status === 401 || r.status === 403) {
@@ -292,6 +295,10 @@ export function KepgeoScreen({
         const body = (await r.json()) as Partial<KepgeoLiveResponse>;
         if (stopped || typeof body.stamp !== "string" || typeof body.compositionSig !== "string" || !body.status || !Array.isArray(body.points)) return;
         const rendered = renderRef.current;
+        // Устаревшее как свежее не показываем (анти-цель спека): ответ, ушедший
+        // до текущего рендера или со синком старше его, отбрасываем — следующий
+        // опрос привезёт свежее.
+        if (rendered.map !== startedFor || isOlderSync(body.status.syncedAt, rendered.status.syncedAt)) return;
         if (body.orgId !== rendered.orgId || body.scope !== rendered.scope) {
           router.refresh();
           return;
@@ -895,6 +902,14 @@ export function KepgeoScreen({
       </section>
     </div>
   );
+}
+
+/** Синк ответа раньше синка рендера (оба известны) — ответ устарел. */
+function isOlderSync(next: string | null, rendered: string | null): boolean {
+  if (!next || !rendered) return false;
+  const a = Date.parse(next);
+  const b = Date.parse(rendered);
+  return !Number.isNaN(a) && !Number.isNaN(b) && a < b;
 }
 
 /**

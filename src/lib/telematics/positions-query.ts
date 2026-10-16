@@ -11,6 +11,7 @@
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { isCompanyEmployeePath } from "@/lib/personnel/employee-paths";
 import { companyOrgIdsOf, employeePhotoSignedUrls, photoUrlsExpireAt } from "@/lib/personnel/sick-notes-server";
 import { denyReasonFromMessage, type KepgeoDenyReason } from "./kepgeo";
 import { hasKepgeoKey } from "./kepgeo-key";
@@ -159,14 +160,25 @@ export async function readKepgeoMap(org: { id: string; parent_id?: string | null
  * У точки остаётся путь фото — ссылку экран берёт из последнего рендера страницы
  * (`withRenderedPhotos`); подписывать раз в 30 с — лишняя работа и лишний вес.
  */
-export async function readKepgeoLive(org: { id: string }, now = new Date()): Promise<{ points: MapPoint[]; compositionSig: string }> {
-  const { rows, fleet } = await readMapRows(org.id);
+export async function readKepgeoLive(
+  org: { id: string; parent_id?: string | null },
+  now = new Date(),
+): Promise<{ points: MapPoint[]; compositionSig: string }> {
+  const [{ rows, fleet }, orgIds] = await Promise.all([readMapRows(org.id), companyOrgIdsOf(org)]);
   // Путь вместо ссылки — только чтобы сшивка оставила путь у точки (она держит
-  // путь и ссылку парой); сама ссылка из ответа убирается ниже.
-  const vehicles = fleet.map((v) => mapVehicle(v, v.driver_photo_path ?? null));
+  // путь и ссылку парой); сама ссылка из ответа убирается ниже. Путь — лишь тот,
+  // что прошёл бы сверку папки при подписи на странице (фото именно этого
+  // водителя под локациями компании); иначе точка без фото, как на странице.
+  const vehicles = fleet.map((v) =>
+    mapVehicle(
+      v,
+      v.driver_id && v.driver_photo_path && isCompanyEmployeePath(v.driver_photo_path, orgIds, v.driver_id, "employees") ? v.driver_photo_path : null,
+    ),
+  );
   const { points } = buildMapData(rows, vehicles, now);
   return {
     points: points.map((p) => (p.driverPhotoUrl ? { ...p, driverPhotoUrl: null } : p)),
+    // Отпечаток — по пути из парка (`driver_photo_path`), как у страницы: сверка папки его не меняет.
     compositionSig: compositionSig(points, vehicles),
   };
 }

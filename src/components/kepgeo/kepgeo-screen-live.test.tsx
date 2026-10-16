@@ -107,14 +107,13 @@ function respond(code: number, body: unknown) {
   fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } }));
 }
 
-async function renderScreen(map: KepgeoMap = MAP) {
-  render(
+const screenEl = (map: KepgeoMap, st: KepgeoStatus = status()) => (
     <I18nProvider locale="ru" messages={ru}>
       <KepgeoScreen
         locale="ru"
         timezone="Europe/Berlin"
         today="2026-10-16"
-        status={status()}
+        status={st}
         map={map}
         scopeVehicles={[]}
         isEditor={false}
@@ -130,8 +129,17 @@ async function renderScreen(map: KepgeoMap = MAP) {
         orgId="org-1"
         scope="org"
       />
-    </I18nProvider>,
-  );
+    </I18nProvider>
+);
+
+const flush = () =>
+  act(async () => {
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+async function renderScreen(map: KepgeoMap = MAP, st: KepgeoStatus = status()) {
+  render(screenEl(map, st));
   // Первый опрос уходит при монтировании; ждём его ответ.
   await act(async () => {
     await Promise.resolve();
@@ -196,5 +204,30 @@ describe("KEPgeo: опрос обновляет экран без перерис
     respond(403, { error: "forbidden" });
     await renderScreen();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("гонка: пока опрос летел, пришёл более новый рендер — старый ответ не применяется", async () => {
+    let release!: (r: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));
+    const { rerender } = render(screenEl(MAP));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // router.refresh принёс новый рендер (синк 10:01) до ответа опроса (синк 10:00:30).
+    const newer = { ...MAP, points: [point({ at: "2026-10-16T10:00:50Z", ageMin: 0 })] };
+    rerender(screenEl(newer, status({ syncedAt: "2026-10-16T10:01:00Z", serverNow: "2026-10-16T10:01:05Z" })));
+    await flush();
+    await act(async () => {
+      release(new Response(JSON.stringify(liveBody()), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("ответ с синком старше рендера — не применяется (устаревшее как свежее не показываем)", async () => {
+    respond(200, liveBody());
+    await renderScreen(MAP, status({ syncedAt: "2026-10-16T10:01:00Z", serverNow: "2026-10-16T10:01:05Z" }));
+    expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
