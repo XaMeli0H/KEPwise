@@ -818,6 +818,26 @@ html:has(.app-root) .chat-text {
 /* «Нет свежих данных» — фото сереет, как серел номер. */
 .kg-marker-photo[data-state="quiet"] > img { filter: grayscale(1) opacity(0.75); }
 .kg-marker-photo > .kg-marker-arrow { margin-top: -27px; transform-origin: 6px 27px; }
+/* Светлая тема (16.10, запрос владельца): метки — белое стекло, как шапка и карточки
+   интерфейса. Цвет состояния остаётся в кольце, пунктире и стрелке (--kg); номер —
+   тёмный (контраст на светлом стекле выше 4.5:1). Тёмная тема не затронута. */
+html:not(.dark) .kg-marker {
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  color: var(--foreground);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.18), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+html:not(.dark) .kg-marker[data-on="1"] {
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--kg) 22%, transparent), 0 6px 18px rgba(2, 6, 23, 0.22), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+html:not(.dark) .kg-marker.kg-marker-photo { background: color-mix(in srgb, var(--card) 72%, transparent); }
+html:not(.dark) .kg-marker-photo > b {
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  color: var(--foreground);
+}
 /* Центр черновика зоны (этап 5): зелёная точка с кольцом, чтобы отличалась от машин. */
 .kg-zone-pin {
   display: block; width: 14px; height: 14px; border-radius: 999px;
