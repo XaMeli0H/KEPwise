@@ -413,6 +413,9 @@ export function LiveMap({
     // Вернулась живая карта — камера входа не нужна: человек там, где был.
     // Признак — у карты: повторное «забрать» до эффекта камеры входа её не пропустит.
     entryDone.current = h.entryDone;
+    // Новая карта (первый вход или пересборка с открытой вкладкой «Зоны») —
+    // зоны вписать заново; та же карта после Suspense — камеру не дёргать.
+    if (!claimed.reused) zonesFitted.current = false;
     restore.current = claimed.reused && h.region && h.visibleH ? { region: h.region, visibleH: h.visibleH } : null;
     setReady(true);
     return () => {

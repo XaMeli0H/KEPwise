@@ -3,6 +3,7 @@
 // только при смене состава, истекающих ссылках фото, ответе другой фирмы или
 // области (чужая выборка не показывается никогда) и при 401/403.
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
@@ -44,6 +45,20 @@ vi.mock("@/lib/ui/use-sheet-drag", () => ({
 }));
 // Карта MapKit в тесте не нужна: смотрим список машин и решения опроса.
 vi.mock("./live-map", () => ({ LiveMap: () => null }));
+// В приложении `next/dynamic` — реализация app router (Suspense только при
+// `loading` или ssr:false); vitest без подмены берёт версию pages router.
+vi.mock("next/dynamic", async () => {
+  const m = (await import("next/dist/shared/lib/app-dynamic")) as unknown as { default: unknown };
+  return { default: m.default };
+});
+// Лист машины, чей кусок ещё грузится: пока `sheetPending` — подвешивает рендер.
+let sheetPending: Promise<void> | null = null;
+vi.mock("./vehicle-sheet", () => ({
+  VehicleSheet: () => {
+    if (sheetPending) throw sheetPending;
+    return <p>vehicle-sheet</p>;
+  },
+}));
 // Живая карта между вкладками: что экран освобождает и считает ли вход возвратом.
 const releaseMap = vi.fn();
 let heldForMe = false;
@@ -298,5 +313,32 @@ describe("KEPgeo: возврат к живой карте", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("KEPgeo: панель шторки грузится — страница остаётся", () => {
+  it("первое нажатие на машину с холодным куском листа не подменяет экран заглушкой маршрута", async () => {
+    respond(200, liveBody({ stamp: "2026-10-16T10:00:00Z||ok" }));
+    // jsdom без scrollIntoView, а нажатие на машину прокручивает к её строке.
+    Element.prototype.scrollIntoView = vi.fn();
+    let wake!: () => void;
+    sheetPending = new Promise<void>((r) => (wake = r));
+    render(<Suspense fallback={<p>route-loading</p>}>{screenEl(MAP)}</Suspense>);
+    await flush();
+    await act(async () => {
+      screen.getByRole("button", { name: /B-KP 1/ }).click();
+    });
+    await flush();
+    // Ждёт только место листа: список (и карта над ним) на месте, логотипа маршрута нет.
+    expect(screen.queryByText("route-loading")).not.toBeInTheDocument();
+    expect(screen.getByText("B-KP 1")).toBeVisible();
+    const pending = sheetPending;
+    sheetPending = null;
+    await act(async () => {
+      wake();
+      await pending;
+    });
+    await flush();
+    expect(screen.getByText("vehicle-sheet")).toBeInTheDocument();
   });
 });

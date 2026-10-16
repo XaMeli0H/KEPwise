@@ -398,6 +398,21 @@ describe("LiveMap: карта живёт между вкладками", () => {
     expect(markerButtons(made[0]).some((b) => b.dataset.on === "1")).toBe(true);
   });
 
+  it("карта построена заново с открытой вкладкой «Зоны» — зоны вписываются в новую карту", async () => {
+    const zones = { zones: [{ id: "z1", name: "Depot", lat: 50.1, lon: 8.7, radiusM: 200 } as never], draft: null, pick: false };
+    render(<Shell onKepgeo zones={zones} />);
+    await flush();
+    const canvas = document.createElement("canvas");
+    made[0].element.appendChild(canvas);
+    act(() => {
+      canvas.dispatchEvent(new Event("webglcontextlost"));
+    });
+    await flush();
+    expect(made).toHaveLength(2);
+    expect(made[1].region.center.latitude).toBeCloseTo(50.1, 0);
+    expect(made[1].overlays.length).toBeGreaterThan(0);
+  });
+
   it("тема сменилась, пока карта в гараже, — на возврате подложка в новой теме", async () => {
     const r = render(<Shell onKepgeo />);
     await flush();

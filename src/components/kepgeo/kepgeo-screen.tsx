@@ -57,13 +57,26 @@ import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
 // Панели шторки (спек speed § 5.5) — отдельными кусками: грузятся, когда их
 // открыли, а карта и список машин приходят первыми. SSR остаётся: по прямой
 // ссылке на вкладку панель рисуется сразу.
-const EventsPanel = dynamic(() => import("./events-panel").then((m) => m.EventsPanel));
-const HistoryPanel = dynamic(() => import("./history-panel").then((m) => m.HistoryPanel));
-const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel));
-const LocksPanel = dynamic(() => import("./locks-panel").then((m) => m.LocksPanel));
-const ReportsPanel = dynamic(() => import("./reports-panel").then((m) => m.ReportsPanel));
-const VehicleSheet = dynamic(() => import("./vehicle-sheet").then((m) => m.VehicleSheet));
-const ZonesPanel = dynamic(() => import("./zones-panel").then((m) => m.ZonesPanel));
+//
+// У каждой — своя граница ожидания (`loading`): без неё `next/dynamic` с SSR
+// не ставит Suspense, и первое открытие панели с холодным кэшем подвешивало
+// всю страницу до границы маршрута — вместо карты стоял логотип загрузки
+// (ревью 16.10). Теперь ждёт только место панели в шторке. Лист машины —
+// без подписи: карточка просто раскроется; его кусок ещё и греется заранее.
+const loadVehicleSheet = () => import("./vehicle-sheet");
+const EventsPanel = dynamic(() => import("./events-panel").then((m) => m.EventsPanel), { loading: PanelLoading });
+const HistoryPanel = dynamic(() => import("./history-panel").then((m) => m.HistoryPanel), { loading: PanelLoading });
+const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel), { loading: PanelLoading });
+const LocksPanel = dynamic(() => import("./locks-panel").then((m) => m.LocksPanel), { loading: PanelLoading });
+const ReportsPanel = dynamic(() => import("./reports-panel").then((m) => m.ReportsPanel), { loading: PanelLoading });
+const VehicleSheet = dynamic(() => loadVehicleSheet().then((m) => m.VehicleSheet), { loading: () => null });
+const ZonesPanel = dynamic(() => import("./zones-panel").then((m) => m.ZonesPanel), { loading: PanelLoading });
+
+/** Место панели, пока её кусок грузится: строка в шторке, не логотип на всю страницу. */
+function PanelLoading() {
+  const { t } = useI18n();
+  return <p className="py-6 text-center text-xs text-muted-foreground">{t("kgHistLoading")}</p>;
+}
 
 /** Машина в поле зрения (компания — все её организации, депо — свои): фильтр ленты событий. */
 interface ZoneVehicle {
@@ -345,6 +358,17 @@ export function KepgeoScreen({
       offResume();
     };
   }, [router]);
+
+  // Лист машины открывают первым нажатием на метку: его кусок — заранее, в простое.
+  useEffect(() => {
+    const warm = () => void loadVehicleSheet().catch(() => {});
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 5_000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(warm, 2_000);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const onRefresh = () => {
     startRefresh(async () => {
