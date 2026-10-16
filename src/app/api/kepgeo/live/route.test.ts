@@ -12,9 +12,16 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/auth/session")>();
   return { ...real, getSessionContext: async () => session };
 });
+let livePoints: unknown[] = [];
+const liveCalls: unknown[] = [];
+const statusCalls: boolean[] = [];
 vi.mock("@/lib/telematics/positions-query", () => ({
   kepgeoEnabledFor: async () => true,
-  readKepgeoStatus: async () => ({ syncedAt: "2026-09-28T10:00:00Z", errorAt: null, status: "ok" }),
+  readKepgeoStatus: async (_org: string, withMessage: boolean) => (statusCalls.push(withMessage), { syncedAt: "2026-09-28T10:00:00Z", errorAt: null, status: "ok", serverNow: "2026-09-28T10:00:30Z" }),
+  readKepgeoLive: async (org: unknown) => {
+    liveCalls.push(org);
+    return { points: livePoints, compositionSig: "1.1.abcd" };
+  },
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -69,6 +76,67 @@ describe("/api/kepgeo/live — отметка зрителя только у а�
   it("платформенный аккаунт не зритель даже при active=1", async () => {
     session = member({ isPlatformAdmin: true });
     await call("device=desktop&active=1");
+    expect(upserts).toHaveLength(0);
+  });
+});
+
+describe("/api/kepgeo/live — позиции, статус и состав без перерисовки страницы", () => {
+  beforeEach(() => {
+    upserts.length = 0;
+    liveCalls.length = 0;
+    statusCalls.length = 0;
+    livePoints = [{ externalId: "veh_1", lat: 52.5, lon: 13.4, driverPhotoPath: "org-1/employees/e1/p.jpg", driverPhotoUrl: null }];
+    session = member();
+  });
+
+  it("ответ несёт orgId, область, точки, статус и отпечаток состава", async () => {
+    const r = await call("device=desktop&active=0");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    const body = (await r.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      orgId: "org-1",
+      scope: "org",
+      compositionSig: "1.1.abcd",
+      syncedAt: "2026-09-28T10:00:00Z",
+      status: { status: "ok", serverNow: "2026-09-28T10:00:30Z" },
+      points: [{ externalId: "veh_1", driverPhotoPath: "org-1/employees/e1/p.jpg" }],
+    });
+    expect(typeof body.stamp).toBe("string");
+    // Точки читаются за активную организацию сессии — не за что-то из запроса.
+    expect(liveCalls).toEqual([expect.objectContaining({ id: "org-1" })]);
+  });
+
+  it("подписанных ссылок в ответе нет — их подписывает страница", async () => {
+    const text = await (await call("device=desktop&active=0")).text();
+    expect(text).not.toMatch(/token=|\/object\/sign\//);
+  });
+
+  it("текст провайдера — только держателю «Телематика: изменять», как на странице", async () => {
+    await call("device=desktop&active=0");
+    session = member({ membership: { is_owner: false, module_access: { kepgeo: "view", telematics: "edit" } } as unknown as SessionContext["membership"] });
+    await call("device=desktop&active=0");
+    expect(statusCalls).toEqual([false, true]);
+  });
+
+  it("общий вид «Все локации» — scope=all", async () => {
+    session = member({ scope: { all: true, eligible: true, viaHead: true, pick: false, orgIds: ["org-1", "org-2"], access: {} } as SessionContext["scope"] });
+    const body = (await (await call("device=desktop&active=0")).json()) as { scope: string };
+    expect(body.scope).toBe("all");
+  });
+
+  it("без сессии — 401, точки не читаются", async () => {
+    session = null;
+    const r = await call("device=desktop&active=1");
+    expect(r.status).toBe(401);
+    expect(liveCalls).toHaveLength(0);
+  });
+
+  it("без права KEPgeo — 403, точки не читаются", async () => {
+    session = member({ membership: { is_owner: false, module_access: { fleet: "view" } } as unknown as SessionContext["membership"] });
+    const r = await call("device=desktop&active=1");
+    expect(r.status).toBe(403);
+    expect(liveCalls).toHaveLength(0);
     expect(upserts).toHaveLength(0);
   });
 });

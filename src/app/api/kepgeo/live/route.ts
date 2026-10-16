@@ -8,37 +8,59 @@
 //     `active=1`: экран шлёт его, пока ввод человека моложе 10 минут (решение
 //     владельца 28.09). Без него `presence` не трогаем — иначе забытая на ночь
 //     вкладка держала бы человека «сейчас онлайн» и фирму на шаге 30 с.
-//  2. Отдаёт отпечаток свежести: время последнего синка, ошибки и статус.
-//     Экран перерисовывает карту (`router.refresh()`) только если отпечаток
-//     изменился — полный рендер страницы раз в 30 с без новых точек был бы
-//     пустой работой сервера.
+//  2. Отдаёт позиции, статус и отпечаток состава (спек 2026-10-16 speed, § 5.5).
+//     Экран переставляет метки и пилюлю свежести сам, без `router.refresh()`;
+//     полный рендер страницы — только когда сменился состав (машины, водители,
+//     фото) или подписанным ссылкам фото осталось жить меньше 10 минут
+//     (`needsFullRefresh`). Фото — путём: ссылки подписывает страница.
+//     `orgId` и `scope` — в какой организации и области собраны точки: экран,
+//     собранный в другой (сменили фирму или «Все локации» в соседней вкладке),
+//     ответ не показывает.
 //
 // Гард — как у страницы: право «KEPgeo» и флаг платформы фирмы. Платформенный
 // аккаунт зрителем не считается (presence он не пишет — как `/api/track`), но
 // отпечаток получает. Отметка пишется под сессией человека (RLS: своя строка).
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { KEPGEO_PRESENCE_PATH, freshnessStamp, liveRequestIsActive } from "@/lib/telematics/positions-cadence";
-import { kepgeoEnabledFor, readKepgeoStatus } from "@/lib/telematics/positions-query";
+import { kepgeoEnabledFor, readKepgeoLive, readKepgeoStatus } from "@/lib/telematics/positions-query";
+import type { KepgeoLiveResponse } from "@/lib/telematics/kepgeo-live";
+import { isAllScope } from "@/lib/auth/scope";
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "unauthorized" }, { status: 401 });
   if (!hasModuleAccess(session, "kepgeo")) return Response.json({ error: "forbidden" }, { status: 403 });
   const connOrgId = session.company?.id ?? session.organization.id;
-  if (!(await kepgeoEnabledFor(connOrgId))) return Response.json({ error: "forbidden" }, { status: 403 });
+  const org = session.organization;
+  // Текст провайдера — тому же, кому его показывает страница (держатель
+  // «Телематика: изменять»): статус ответа заменяет на экране статус рендера.
+  const withMessage = canEditModule(session, "telematics");
+  // Флаг платформы, статус и точки — одной волной: точки читаются под RLS
+  // человека, статус — узко; при выключенном флаге ответ всё равно 403, и
+  // прочитанное никуда не уходит. Отметка зрителя — только после флага.
+  const [enabled, status, live] = await Promise.all([
+    kepgeoEnabledFor(connOrgId),
+    readKepgeoStatus(connOrgId, withMessage),
+    readKepgeoLive(org),
+  ]);
+  if (!enabled) return Response.json({ error: "forbidden" }, { status: 403 });
 
   const params = new URL(req.url).searchParams;
   const device = params.get("device") === "phone" ? "phone" : "desktop";
-  const viewer = !session.isPlatformAdmin && liveRequestIsActive(params);
-  const [status] = await Promise.all([
-    readKepgeoStatus(connOrgId, false),
-    viewer ? markViewer(session.userId, session.organization.id, connOrgId, device) : Promise.resolve(),
-  ]);
-  return Response.json(
-    { stamp: freshnessStamp(status), syncedAt: status.syncedAt },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  if (!session.isPlatformAdmin && liveRequestIsActive(params)) {
+    await markViewer(session.userId, org.id, connOrgId, device);
+  }
+  const body: KepgeoLiveResponse = {
+    stamp: freshnessStamp(status),
+    syncedAt: status.syncedAt,
+    orgId: org.id,
+    scope: isAllScope(session) ? "all" : "org",
+    points: live.points,
+    status,
+    compositionSig: live.compositionSig,
+  };
+  return Response.json(body, { headers: { "Cache-Control": "no-store" } });
 }
 
 async function markViewer(userId: string, organizationId: string, companyId: string, device: "phone" | "desktop"): Promise<void> {

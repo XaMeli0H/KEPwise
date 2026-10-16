@@ -11,10 +11,11 @@
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoSignedUrls, photoUrlsExpireAt } from "@/lib/personnel/sick-notes-server";
 import { denyReasonFromMessage, type KepgeoDenyReason } from "./kepgeo";
 import { hasKepgeoKey } from "./kepgeo-key";
-import { buildMapData, type MapData, type MapVehicle, type StoredPosition } from "./map";
+import { compositionSig } from "./kepgeo-live";
+import { buildMapData, type MapData, type MapPoint, type MapVehicle, type StoredPosition } from "./map";
 
 export interface KepgeoStatus {
   /** Подключение есть, провайдер KEPgeo и включено. */
@@ -89,15 +90,19 @@ export async function kepgeoKeyOrgs(): Promise<Set<string>> {
 /** Строка `kepgeo_fleet`: `driver_id` нужен только серверу — сверить папку фото. */
 type FleetRow = MapVehicle & { driver_id?: string | null };
 
-/**
- * Точки и парк активной организации — под правами человека.
- *
- * Организация нужна целиком (с `parent_id`): фото водителя, переехавшего между
- * локациями, лежит под папкой старой, и без компании путь молча не пройдёт сверку.
- */
-export async function readKepgeoMap(org: { id: string; parent_id?: string | null }, now = new Date()): Promise<MapData> {
-  const orgId = org.id;
+/** Карта страницы: данные, отпечаток состава и срок подписанных ссылок фото. */
+export interface KepgeoMap extends MapData {
+  /** Отпечаток состава (`compositionSig`): сменился — опросу мало, нужен рендер страницы. */
+  compositionSig: string;
+  /** Когда истекает самая ранняя ссылка фото, мс эпохи; null — фото нет. */
+  photosExpireAt: number | null;
+}
+
+/** Точки и парк организации под правами человека — одной волной. */
+async function readMapRows(orgId: string): Promise<{ rows: StoredPosition[]; fleet: FleetRow[] }> {
   const supabase = await createClient();
+  // Строк — по одной на машину провайдера (крон держит последнюю точку), то есть
+  // не больше парка: таблица не растёт со временем, `readAll` не нужен.
   const [{ data: rows }, { data: fleetData }] = await Promise.all([
     supabase
       .from("vehicle_positions")
@@ -108,20 +113,60 @@ export async function readKepgeoMap(org: { id: string; parent_id?: string | null
       .order("external_id"),
     supabase.rpc("kepgeo_fleet", { p_org: orgId }),
   ]);
-  const fleet = (fleetData ?? []) as FleetRow[];
+  return { rows: (rows ?? []) as StoredPosition[], fleet: (fleetData ?? []) as FleetRow[] };
+}
+
+/** Строка парка для сшивки; `photoUrl` — ссылка на фото или null. */
+function mapVehicle(v: FleetRow, photoUrl: string | null): MapVehicle {
+  return {
+    id: v.id,
+    plate_number: v.plate_number,
+    fleet_number: v.fleet_number,
+    driver_name: v.driver_name,
+    driver_photo_path: v.driver_photo_path ?? null,
+    driver_photo_url: photoUrl,
+    is_archived: Boolean(v.is_archived),
+  };
+}
+
+/**
+ * Точки и парк активной организации — под правами человека.
+ *
+ * Организация нужна целиком (с `parent_id`): фото водителя, переехавшего между
+ * локациями, лежит под папкой старой, и без компании путь молча не пройдёт сверку.
+ */
+export async function readKepgeoMap(org: { id: string; parent_id?: string | null }, now = new Date()): Promise<KepgeoMap> {
+  // Локации компании (сверка папки фото) — в той же волне, что точки и парк
+  // (React cache): подпись фото после волны берёт готовый ответ, без ступени.
+  const [{ rows, fleet }] = await Promise.all([readMapRows(org.id), companyOrgIdsOf(org)]);
   // Фото закреплённых водителей (254). Без фото в парке функция выходит сразу, без запросов;
   // до миграции в облаке колонок нет — `?? null`, и метки остаются с номером.
   const photoUrls = await employeePhotoSignedUrls(
     org,
     fleet.flatMap((v) => (v.driver_id && v.driver_photo_path ? [{ id: v.driver_id, photo_path: v.driver_photo_path }] : [])),
   );
-  return buildMapData((rows ?? []) as StoredPosition[], fleet.map((v) => ({
-    id: v.id,
-    plate_number: v.plate_number,
-    fleet_number: v.fleet_number,
-    driver_name: v.driver_name,
-    driver_photo_path: v.driver_photo_path ?? null,
-    driver_photo_url: (v.driver_photo_path && photoUrls.get(v.driver_photo_path)) || null,
-    is_archived: Boolean(v.is_archived),
-  })), now);
+  const vehicles = fleet.map((v) => mapVehicle(v, (v.driver_photo_path && photoUrls.get(v.driver_photo_path)) || null));
+  const data = buildMapData(rows, vehicles, now);
+  return {
+    ...data,
+    compositionSig: compositionSig(data.points, vehicles),
+    photosExpireAt: photoUrlsExpireAt(photoUrls.keys()),
+  };
+}
+
+/**
+ * То же для живого опроса (§ 5.5): позиции и отпечаток состава, БЕЗ подписи фото.
+ * У точки остаётся путь фото — ссылку экран берёт из последнего рендера страницы
+ * (`withRenderedPhotos`); подписывать раз в 30 с — лишняя работа и лишний вес.
+ */
+export async function readKepgeoLive(org: { id: string }, now = new Date()): Promise<{ points: MapPoint[]; compositionSig: string }> {
+  const { rows, fleet } = await readMapRows(org.id);
+  // Путь вместо ссылки — только чтобы сшивка оставила путь у точки (она держит
+  // путь и ссылку парой); сама ссылка из ответа убирается ниже.
+  const vehicles = fleet.map((v) => mapVehicle(v, v.driver_photo_path ?? null));
+  const { points } = buildMapData(rows, vehicles, now);
+  return {
+    points: points.map((p) => (p.driverPhotoUrl ? { ...p, driverPhotoUrl: null } : p)),
+    compositionSig: compositionSig(points, vehicles),
+  };
 }

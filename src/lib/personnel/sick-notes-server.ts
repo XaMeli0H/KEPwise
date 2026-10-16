@@ -149,6 +149,21 @@ function rememberPhotoUrl(path: string, url: string, now: number) {
   }
 }
 
+/**
+ * Когда истекает самая ранняя из ссылок на эти пути — по памяти процесса (ссылки
+ * из `employeePhotoSignedUrls` только что туда легли, свежие или прежние). Пути
+ * без записи — с худшим сроком, какой могла отдать память (`PHOTO_URL_REUSE_MS`).
+ * null — путей нет. Нужно экрану, который держит ссылки дольше одного рендера.
+ */
+export function photoUrlsExpireAt(paths: Iterable<string>, now: number = Date.now()): number | null {
+  let min: number | null = null;
+  for (const path of paths) {
+    const exp = photoUrlCache.get(path)?.exp ?? now + PHOTO_URL_REUSE_MS;
+    if (min === null || exp < min) min = exp;
+  }
+  return min;
+}
+
 /** Только для тестов: забыть все запомненные ссылки. */
 export function resetPhotoUrlCacheForTests() {
   photoUrlCache.clear();

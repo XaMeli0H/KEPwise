@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { canEditModule, canWrite, getSessionContext, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { isAllScope } from "@/lib/auth/scope";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { kepgeoEnabledFor, readKepgeoMap, readKepgeoStatus } from "@/lib/telematics/positions-query";
@@ -42,15 +43,24 @@ export default async function KepgeoPage() {
   // Погашенное подключение раздел не прячет: экран объясняет «не подключено»
   // и ведёт держателя «Телематики» в настройки. Домашняя страница по правам
   // может быть этой же — тогда в «Инструменты», иначе петля (урок /fleet ↔ /login).
-  if (!(await kepgeoEnabledFor(connOrgId))) {
+  //
+  // Флаг спрашиваем в ОДНОЙ волне с данными (спек speed § 5.5, «волнами, не
+  // ступенями»): право модуля уже проверено выше, а при выключенном флаге всё
+  // прочитанное выбрасывается редиректом и до экрана не доходит. Поле зрения
+  // (фильтр событий, привязка к зонам) — сервисным ключом: у компании это
+  // машины и её депо, RLS точек пускает только в свою организацию. Его две
+  // ступени (RPC депо → точки) идут внутри волны и короче карты (точки и парк →
+  // подпись фото), так что пути первого байта не удлиняют.
+  const [enabled, status, map, scope] = await Promise.all([
+    kepgeoEnabledFor(connOrgId),
+    readKepgeoStatus(connOrgId, isEditor),
+    readKepgeoMap(session.organization),
+    scopePositions(orgId, connOrgId),
+  ]);
+  if (!enabled) {
     const home = homePath(session);
     redirect(home === "/kepgeo" ? "/tools" : home);
   }
-
-  // Поле зрения (фильтр событий, привязка к зонам) — сервисным ключом после
-  // гарда страницы: у компании это машины и её депо, RLS точек пускает только
-  // в свою организацию. Одна волна с картой — без лишней ступени.
-  const [status, map, scope] = await Promise.all([readKepgeoStatus(connOrgId, isEditor), readKepgeoMap(session.organization), scopePositions(orgId, connOrgId)]);
   const canRead = canQueryProvider(session);
   const depot = isDepotScope(orgId, connOrgId);
 
@@ -79,6 +89,8 @@ export default async function KepgeoPage() {
       isDepot={depot}
       userId={session.userId}
       orgId={orgId}
+      // Область рендера: ответ живого опроса из другой (общий вид в соседней вкладке) не показывается.
+      scope={isAllScope(session) ? "all" : "org"}
     />
   );
 }

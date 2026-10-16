@@ -18,8 +18,10 @@
 // Данные карты приходят с сервера готовыми (`MapData`), экран их только
 // фильтрует и показывает. Обновление (28.09): раз в 30 с лёгкий опрос
 // `GET /api/kepgeo/live`, пока вкладка видима, — он же отмечает зрителя, и
-// крон держит фирму на шаге 30 с (`positions-cadence.ts`); карта
-// перерисовывается `router.refresh()` только когда крон записал новое.
+// крон держит фирму на шаге 30 с (`positions-cadence.ts`). С 16.10 (спек speed
+// § 5.5) опрос сам привозит позиции и статус: метки переезжают без
+// `router.refresh()`, а полный рендер — только при смене состава или когда
+// ссылкам фото жить меньше 10 минут (`needsFullRefresh`).
 // Кнопка — server action с кулдауном 20 с на фирму.
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -37,21 +39,26 @@ import type { EventsRange } from "@/lib/telematics/kepgeo-events";
 import { KEPGEO_SHOWN_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
 import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
-import { pointChip, pointLook, type MapData, type MapPoint, type PointChip } from "@/lib/telematics/map";
-import type { KepgeoStatus } from "@/lib/telematics/positions-query";
+import { pointChip, pointLook, type MapPoint, type PointChip } from "@/lib/telematics/map";
+import { needsFullRefresh, withRenderedPhotos, type KepgeoLiveResponse, type KepgeoLiveScope } from "@/lib/telematics/kepgeo-live";
+import type { KepgeoMap, KepgeoStatus } from "@/lib/telematics/positions-query";
 import { SCREEN_POLL_MS, STALE_AFTER_MS, freshnessStamp, screenPollPlan } from "@/lib/telematics/positions-cadence";
 import { deviceOf } from "@/lib/activity/names";
 import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
-import { EventsPanel } from "./events-panel";
-import { HistoryPanel } from "./history-panel";
-import { JournalPanel } from "./journal-panel";
-import { LocksPanel } from "./locks-panel";
 import { KepgeoTabs } from "./kepgeo-tabs";
 import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
-import { ReportsPanel } from "./reports-panel";
-import { VehicleSheet } from "./vehicle-sheet";
-import { ZonesPanel } from "./zones-panel";
+
+// Панели шторки (спек speed § 5.5) — отдельными кусками: грузятся, когда их
+// открыли, а карта и список машин приходят первыми. SSR остаётся: по прямой
+// ссылке на вкладку панель рисуется сразу.
+const EventsPanel = dynamic(() => import("./events-panel").then((m) => m.EventsPanel));
+const HistoryPanel = dynamic(() => import("./history-panel").then((m) => m.HistoryPanel));
+const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel));
+const LocksPanel = dynamic(() => import("./locks-panel").then((m) => m.LocksPanel));
+const ReportsPanel = dynamic(() => import("./reports-panel").then((m) => m.ReportsPanel));
+const VehicleSheet = dynamic(() => import("./vehicle-sheet").then((m) => m.VehicleSheet));
+const ZonesPanel = dynamic(() => import("./zones-panel").then((m) => m.ZonesPanel));
 
 /** Машина в поле зрения (компания — все её организации, депо — свои): фильтр ленты событий. */
 interface ZoneVehicle {
@@ -93,8 +100,8 @@ export function KepgeoScreen({
   locale,
   timezone,
   today,
-  status,
-  map,
+  status: renderedStatus,
+  map: renderedMap,
   scopeVehicles,
   isEditor,
   readOnly,
@@ -108,13 +115,14 @@ export function KepgeoScreen({
   isDepot,
   userId,
   orgId,
+  scope,
 }: {
   locale: Locale;
   timezone: string | null;
   /** Сегодня по поясу фирмы (пресеты отчётов, имя файла истории) — с сервера. */
   today: string;
   status: KepgeoStatus;
-  map: MapData;
+  map: KepgeoMap;
   /**
    * Машины в поле зрения для фильтра событий и привязки к зонам: компания —
    * все её организации, депо — только свои (одно правило, стыки 26.09).
@@ -146,9 +154,17 @@ export function KepgeoScreen({
   /** Чья карта — ключ последнего региона камеры на устройстве. */
   userId: string;
   orgId: string;
+  /** Область рендера: ответ опроса из другой области (или фирмы) не показываем. */
+  scope: KepgeoLiveScope;
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  // Позиции и статус из опроса — поверх последнего рендера и только для него:
+  // пришёл новый рендер (router.refresh, кнопка «Обновить») — он главнее.
+  const [live, setLive] = useState<{ base: KepgeoMap; points: MapPoint[]; status: KepgeoStatus } | null>(null);
+  const liveFresh = live !== null && live.base === renderedMap;
+  const status = liveFresh ? live.status : renderedStatus;
+  const map = useMemo(() => (liveFresh ? { ...renderedMap, points: live.points } : renderedMap), [liveFresh, live, renderedMap]);
   const searchParams = useSearchParams();
   const view = parseKepgeoView(searchParams);
   const [filter, setFilter] = useState<Filter>("all");
@@ -165,18 +181,7 @@ export function KepgeoScreen({
   const me = watched ?? fix;
   const mapOwner = useMemo(() => ({ userId, orgId }), [userId, orgId]);
   const [focus, setFocus] = useState<MapFocus | null>(null);
-  const [tick, setTick] = useState(() => Date.now());
   const [note, setNote] = useState<string | null>(null);
-  // Свежесть считаем часами сервера: телефон с часами «+4 мин» иначе всегда
-  // видел жёлтую «не обновлялись», а с «−4 мин» — «только что» при мёртвом
-  // кроне. Смещение переякоривается каждым обновлением страницы.
-  // Запоминаем, при каком тике часов пришло серверное «сейчас» (паттерн React
-  // «состояние из пропсов» — без эффекта и без Date.now() в рендере); дальше
-  // идём от него: now = serverNow + (сколько тиков прошло с получения).
-  const [seen, setSeen] = useState({ serverNow: status.serverNow, tick });
-  if (seen.serverNow !== status.serverNow) setSeen({ serverNow: status.serverNow, tick });
-  const serverNow = Date.parse(seen.serverNow);
-  const now = Number.isNaN(serverNow) ? tick : serverNow + (tick - seen.tick);
   const [refreshing, startRefresh] = useTransition();
 
   const areaRef = useRef<HTMLDivElement>(null);
@@ -236,12 +241,6 @@ export function KepgeoScreen({
     if (body) body.scrollTop = scrollByView.current.get(viewKey) ?? 0;
   }, [viewKey]);
 
-  // Часы экрана: давность «обновлено N с назад» тикает без запросов.
-  useEffect(() => {
-    const id = setInterval(() => setTick(Date.now()), 5_000);
-    return () => clearInterval(id);
-  }, []);
-
   // Опрос свежести раз в 30 с, только пока вкладка видима: кто держит
   // приложение открытым в фоне, не стоит серверу ничего и зрителем не
   // считается (крон уводит фирму на шаг 5 минут). Карта перерисовывается,
@@ -254,10 +253,20 @@ export function KepgeoScreen({
   // двигают указатель и колесо — это ввод. Первый ввод после паузы опрашивает
   // сразу: шаг 30 с возвращается, не дожидаясь таймера. Открытие экрана —
   // тоже действие, поэтому отсчёт идёт от монтирования.
-  const stampRef = useRef(freshnessStamp(status));
+  //
+  // Ответ опроса: позиции и статус — на экран сразу; другой состав или
+  // истекающие ссылки фото — один `router.refresh()`. Ответ из другой фирмы
+  // или области (сменили в соседней вкладке) не показываем никогда — только
+  // рендер страницы; 401/403 (вышел, сняли право) — тоже рендер: страница
+  // уведёт с экрана, а не оставит на нём последние метки.
+  const stampRef = useRef(freshnessStamp(renderedStatus));
   useEffect(() => {
-    stampRef.current = freshnessStamp(status);
-  }, [status]);
+    stampRef.current = freshnessStamp(renderedStatus);
+  }, [renderedStatus]);
+  const renderRef = useRef({ map: renderedMap, orgId, scope });
+  useEffect(() => {
+    renderRef.current = { map: renderedMap, orgId, scope };
+  }, [renderedMap, orgId, scope]);
   useEffect(() => {
     let stopped = false;
     // Ввод — из общего учёта вкладки (`activity/user-input.ts`), как у чата и
@@ -274,11 +283,29 @@ export function KepgeoScreen({
       try {
         const device = deviceOf(navigator.userAgent, window.innerWidth);
         const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
+        if (stopped) return;
+        if (r.status === 401 || r.status === 403) {
+          router.refresh();
+          return;
+        }
         if (!r.ok) return;
-        const body = (await r.json()) as { stamp?: unknown };
-        if (stopped || typeof body.stamp !== "string" || body.stamp === stampRef.current) return;
+        const body = (await r.json()) as Partial<KepgeoLiveResponse>;
+        if (stopped || typeof body.stamp !== "string" || typeof body.compositionSig !== "string" || !body.status || !Array.isArray(body.points)) return;
+        const rendered = renderRef.current;
+        if (body.orgId !== rendered.orgId || body.scope !== rendered.scope) {
+          router.refresh();
+          return;
+        }
+        const serverNow = Date.parse(body.status.serverNow);
+        const prev = { compositionSig: rendered.map.compositionSig, photosExpireAt: rendered.map.photosExpireAt };
+        if (needsFullRefresh(prev, { compositionSig: body.compositionSig }, Number.isNaN(serverNow) ? Date.now() : serverNow)) {
+          router.refresh();
+          return;
+        }
+        // Крон ничего не записал — метки на месте, экран не трогаем.
+        if (body.stamp === stampRef.current) return;
         stampRef.current = body.stamp;
-        router.refresh();
+        setLive({ base: rendered.map, points: withRenderedPhotos(body.points, rendered.map.points), status: body.status });
       } catch {
         // Сеть моргнула — следующий опрос через 30 с.
       }
@@ -518,10 +545,14 @@ export function KepgeoScreen({
   };
   const filtered = Boolean(q) || filter !== "all";
 
-  const ago = agoParts(status.syncedAt, new Date(now));
-  const syncStale = status.syncedAt !== null && now - Date.parse(status.syncedAt) > SYNC_STALE_MS;
   // «с 14:20» только сегодня; вчера — «чт 14:20», дальше — дата (прогон 25.09).
-  const time = (iso: string | null) => whenLabel(iso, new Date(now), timezone, locale);
+  // «Сейчас» — часы сервера в момент данных: подписи строк меняются вместе с
+  // данными, а не с тиком часов (тикает только пилюля свежести — `SyncPill`).
+  const dataNow = Date.parse(status.serverNow);
+  const time = useCallback(
+    (iso: string | null) => whenLabel(iso, Number.isNaN(dataNow) ? new Date() : new Date(dataNow), timezone, locale),
+    [dataNow, timezone, locale],
+  );
 
   const chips: { key: Filter; label: string; n: number }[] = [
     { key: "all", label: t("all"), n: counts.all },
@@ -567,39 +598,7 @@ export function KepgeoScreen({
       {/* Свежесть — одна пилюля сверху по центру. */}
       {/* top-11: прежде под атрибуцией OSM; у Apple логотип внизу — отступ оставлен. */}
       <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4">
-        <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-muted-foreground">
-          {!status.connected ? (
-            <span className="truncate">{t("kgNotConnectedTitle")}</span>
-          ) : status.status === "error" ? (
-            <>
-              <i className="size-[7px] shrink-0 rounded-full bg-danger" />
-              {/* Якорь «с …» — последний успех: время последней попытки при кроне
-                  раз в минуту всегда «минуту назад» и врало бы о давности точек. */}
-              {/* Причина отказа провайдера — словами всем (§ 8): «отключён», «срок
-                  истёк», «ключ отозван» — не «не удалось обновить». */}
-              <span className="truncate">
-                {status.denied === "disabled"
-                  ? t("kgRoomDisabled")
-                  : status.denied === "expired"
-                    ? t("kgRoomExpired")
-                    : status.denied === "key"
-                      ? t("kgKeyRevoked")
-                      : status.syncedAt
-                        ? tf("kgSyncFailedSince", { time: time(status.syncedAt) })
-                        : t("kgSyncFirstFailed")}
-              </span>
-            </>
-          ) : status.syncedAt ? (
-            <>
-              <i className={`size-[7px] shrink-0 rounded-full ${syncStale ? "bg-warning" : "bg-success"}`} />
-              <span className="truncate">
-                {syncStale ? tf("kgStaleSync", { time: time(status.syncedAt) }) : tf("kgUpdatedAgo", { ago: ago ? tf(ago.key, { n: ago.n }) : "" })}
-              </span>
-            </>
-          ) : (
-            <span className="truncate">{t("kgWaitingFirst")}</span>
-          )}
-        </span>
+        <SyncPill status={status} timezone={timezone} locale={locale} />
         {/* Режим «укажи центр зоны» — подсказка на самой карте. */}
         {zonesOnMap?.pick && (
           <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-foreground">
@@ -895,6 +894,70 @@ export function KepgeoScreen({
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * Пилюля свежести с собственными часами (спек speed § 5.5): «обновлено N с
+ * назад» тикает раз в 5 с и перерисовывает только себя, а не весь экран с
+ * картой и списком.
+ *
+ * Свежесть считаем часами сервера: телефон с часами «+4 мин» иначе всегда
+ * видел жёлтую «не обновлялись», а с «−4 мин» — «только что» при мёртвом
+ * кроне. Смещение переякоривается каждым новым статусом (рендер или опрос).
+ * Запоминаем, при каком тике часов пришло серверное «сейчас» (паттерн React
+ * «состояние из пропсов» — без эффекта и без Date.now() в рендере); дальше
+ * идём от него: now = serverNow + (сколько тиков прошло с получения).
+ */
+function SyncPill({ status, timezone, locale }: { status: KepgeoStatus; timezone: string | null; locale: Locale }) {
+  const { t, tf } = useI18n();
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setTick(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, []);
+  const [seen, setSeen] = useState({ serverNow: status.serverNow, tick });
+  if (seen.serverNow !== status.serverNow) setSeen({ serverNow: status.serverNow, tick });
+  const serverNow = Date.parse(seen.serverNow);
+  const now = Number.isNaN(serverNow) ? tick : serverNow + (tick - seen.tick);
+  const ago = agoParts(status.syncedAt, new Date(now));
+  const syncStale = status.syncedAt !== null && now - Date.parse(status.syncedAt) > SYNC_STALE_MS;
+  const time = (iso: string | null) => whenLabel(iso, new Date(now), timezone, locale);
+
+  return (
+    <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-muted-foreground">
+      {!status.connected ? (
+        <span className="truncate">{t("kgNotConnectedTitle")}</span>
+      ) : status.status === "error" ? (
+        <>
+          <i className="size-[7px] shrink-0 rounded-full bg-danger" />
+          {/* Якорь «с …» — последний успех: время последней попытки при кроне
+              раз в минуту всегда «минуту назад» и врало бы о давности точек. */}
+          {/* Причина отказа провайдера — словами всем (§ 8): «отключён», «срок
+              истёк», «ключ отозван» — не «не удалось обновить». */}
+          <span className="truncate">
+            {status.denied === "disabled"
+              ? t("kgRoomDisabled")
+              : status.denied === "expired"
+                ? t("kgRoomExpired")
+                : status.denied === "key"
+                  ? t("kgKeyRevoked")
+                  : status.syncedAt
+                    ? tf("kgSyncFailedSince", { time: time(status.syncedAt) })
+                    : t("kgSyncFirstFailed")}
+          </span>
+        </>
+      ) : status.syncedAt ? (
+        <>
+          <i className={`size-[7px] shrink-0 rounded-full ${syncStale ? "bg-warning" : "bg-success"}`} />
+          <span className="truncate">
+            {syncStale ? tf("kgStaleSync", { time: time(status.syncedAt) }) : tf("kgUpdatedAgo", { ago: ago ? tf(ago.key, { n: ago.n }) : "" })}
+          </span>
+        </>
+      ) : (
+        <span className="truncate">{t("kgWaitingFirst")}</span>
+      )}
+    </span>
   );
 }
 
