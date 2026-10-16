@@ -4,6 +4,7 @@
 //         HEADED=1 npm run qa:mobile             (видимое окно — первый запуск, см. ниже)
 //         BASE=http://localhost:3100 npm run qa:mobile
 //         NET=wifi npm run qa:mobile             (без сетевого тормоза)
+//         LOGIN=почта:пароль npm run qa:mobile    (вход формой: тестовый аккаунт; локально — сид)
 //         CHROME=/путь/к/chrome npm run qa:mobile (свой браузер, если версия
 //                                                  Playwright не совпала со скачанной)
 //
@@ -35,7 +36,9 @@ const BASE = process.env.BASE ?? "https://kepwise.de";
 const NET = process.env.NET ?? "4g";
 const HEADED = Boolean(process.env.HEADED);
 const STATE = process.env.STATE ?? ".qa-mobile-state.json";
-const ROUTES = ["/employees", "/fleet", "/fuel/audit", "/workshop", "/tools", "/chat", "/reminders", "/scheduling", "/worktime", "/daily/tours"];
+const ROUTES = ["/employees", "/fleet", "/kepgeo", "/fuel/audit", "/workshop", "/tools", "/chat", "/reminders", "/scheduling", "/worktime", "/daily/tours"];
+// LOGIN=почта:пароль — вход формой вместо демо (демо закрыто капчей, а она не пускает автомат).
+const LOGIN = process.env.LOGIN ?? "";
 
 const br = await chromium.launch({
   headless: !HEADED,
@@ -47,7 +50,15 @@ let page = await ctx.newPage();
 
 // Вход: сохранённая сессия, иначе демо-кнопка — та же, что у посетителя сайта.
 await page.goto(`${BASE}/fleet`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-if (new URL(page.url()).pathname.startsWith("/login")) {
+if (LOGIN && new URL(page.url()).pathname.startsWith("/login")) {
+  const [email, ...rest] = LOGIN.split(":");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.locator('input[name="password"]').fill(rest.join(":"));
+  const avv = page.getByRole("checkbox").first();
+  if (await avv.count()) await avv.check();
+  await page.locator('button[type="submit"]').first().click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 60_000 });
+} else if (new URL(page.url()).pathname.startsWith("/login")) {
   // Кнопка неактивна, пока Turnstile не выдал токен; надпись — «Проверка…».
   const demo = page.getByRole("button", { name: /Demo ansehen|Посмотреть демо|View demo/ }).first();
   try {

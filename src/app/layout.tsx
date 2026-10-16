@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { CookieNotice } from "@/components/layout/cookie-notice";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -151,6 +152,8 @@ export default async function RootLayout({
           detailsLabel={t(locale, "cookieDetails")}
           okLabel={t(locale, "cookieOk")}
         />
+        {/* Скорость у настоящих людей (Vercel Speed Insights): без cookies, без личных данных. */}
+        <SpeedInsights />
       </body>
     </html>
   );

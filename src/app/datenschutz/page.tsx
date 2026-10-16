@@ -48,6 +48,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
         <li>Push-Benachrichtigungen des Firmenchats (optional, je Gerät vom Nutzer eingeschaltet): gespeichert werden die Zustelladresse des Push-Dienstes des Browsers bzw. Betriebssystems (Google FCM, Apple, Mozilla, Microsoft), Gerätebezeichnung und Zeitpunkte; der Inhalt (Name und die ersten 40 Zeichen der Nachricht) wird verschlüsselt übermittelt (Web Push, RFC 8291), der Push-Dienst sieht nur Adresse und Zeitpunkt. Abmeldung jederzeit in den Einstellungen; bei Ende des Zugangs wird die Anmeldung sofort gelöscht — Art. 6 Abs. 1 lit. b/f.</li>
         <li>Protokolldaten (Zugriffs-/Sicherheitsprotokolle): Sicherheit und Nachweisbarkeit — Art. 6 Abs. 1 lit. f, Art. 5 Abs. 2.</li>
         <li>Nutzungsprotokoll (Anwesenheit in der Anwendung, aufgerufene Bereiche, betätigte Schaltflächen, ausgeführte Aktionen — jeweils nur Bezeichnung und Pfad, ohne Inhalte, Feldwerte oder Gesundheitsdaten): Support, Fehlersuche und Weiterentwicklung des Produkts — Art. 6 Abs. 1 lit. f, im Beschäftigungskontext § 26 BDSG. Das Protokoll wird unabhängig vom Support-Zugriff geführt und ist ausschließlich dem Anbieter zugänglich; der Kunde informiert seine Beschäftigten (Anlage zum AVV).</li>
+        <li>Ladezeit-Messung (Vercel Speed Insights): technische Messwerte zur Ladegeschwindigkeit der Seiten (z.&nbsp;B. Zeit bis zur Anzeige, aufgerufener Pfad, Gerätetyp, Land) ohne Cookies, ohne Kennung der Person und ohne Inhalte — Art. 6 Abs. 1 lit. f (stabile und schnelle Anwendung).</li>
       </ul>
     ),
   },
@@ -57,7 +58,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
       <>
         <p className="mb-1.5">
           Eingesetzte Auftragsverarbeiter (mit AVV/DPA): <b>Supabase</b> (Datenbank, Authentifizierung,
-          Datei-Speicher; EU/Frankfurt), <b>Vercel</b> (Hosting der Anwendung; EU/Frankfurt),
+          Datei-Speicher; EU/Frankfurt), <b>Vercel</b> (Hosting der Anwendung und Ladezeit-Messung; EU/Frankfurt),
           <b> DeepL SE</b> (maschinelle Übersetzung von Notizen; EU/Köln) sowie <b>Anthropic</b>
           (optionale KI-Analyse von Schadensfotos; USA — siehe Abschnitt 5).
         </p>
