@@ -131,24 +131,20 @@ export const getSessionContext = cache(
     // странице и КАЖДОМ сохранении.
     const companiesPromise = (async (): Promise<{ id: string; name: string }[]> => {
       if (!memberships.length) return [];
+      // Членство в депо: имя фирмы лежит на родителе — он приезжает вложенным в тот же
+      // запрос (перф 16.10; до того дочитывался второй ступенью, и у человека с членством
+      // в головной и в депо сборка сессии ждала её на каждой странице). Родителя, которого
+      // RLS не показывает, нет и во вложении — как прежде не было во втором запросе.
       const { data: memberOrgs } = await supabase
         .from("organizations")
-        .select("id, name, parent_id")
+        .select("id, name, parent_id, parent:parent_id(id, name)")
         .in("id", memberships.map((m) => m.organization_id));
       const heads = new Map<string, string>();
-      const missing: string[] = [];
-      for (const o of (memberOrgs ?? []) as { id: string; name: string; parent_id: string | null }[]) {
-        if (o.parent_id) missing.push(o.parent_id);
-        else heads.set(o.id, o.name);
-      }
-      // Членство в депо: имя фирмы лежит на родителе, его дочитываем отдельно.
-      if (missing.length) {
-        const { data: parents } = await supabase
-          .from("organizations")
-          .select("id, name")
-          .in("id", [...new Set(missing)]);
-        for (const p of (parents ?? []) as { id: string; name: string }[]) heads.set(p.id, p.name);
-      }
+      type MemberOrg = { id: string; name: string; parent_id: string | null; parent: { id: string; name: string } | null };
+      const rows = (memberOrgs ?? []) as unknown as MemberOrg[];
+      // Порядок как прежде: сначала головные из членств, затем фирмы депо.
+      for (const o of rows) if (!o.parent_id) heads.set(o.id, o.name);
+      for (const o of rows) if (o.parent_id && o.parent) heads.set(o.parent.id, o.parent.name);
       return [...heads.entries()].map(([id, name]) => ({ id, name }));
     })();
 

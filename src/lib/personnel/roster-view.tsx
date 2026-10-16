@@ -39,7 +39,7 @@ import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/p
 import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
 import { addDays } from "@/lib/tourenplanung/week";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
-import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import { isMobileDevice } from "@/lib/layout/desktop";
@@ -192,6 +192,9 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   const fleetScope = new Set(scopeOrgIds(session, "fleet"));
   const plateOrgIds = all ? orgIds.filter((id) => fleetScope.has(id)) : [orgId];
 
+  // Локации компании для подписи фото — в волну (перф 16.10): ответ кэшируется на запрос,
+  // и employeePhotoSignedUrls после волны не ходит за ним отдельной ступенью. Не падает.
+  void companyOrgIdsOf(organization);
   const [
     { data: employees },
     { data: documents },

@@ -42,7 +42,7 @@ function fakeQuery(table: string, admin = false) {
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => fakeQuery(t) }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (t: string) => fakeQuery(t, true) }) }));
-vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: async () => new Map() }));
+vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: async () => new Map(), companyOrgIdsOf: async () => [] }));
 
 import { employeesDashTiles, employeesFilterHref, employeesListRight, loadEmployeeRoster, rosterTags, summaryForLoc } from "./roster-view";
 import { resolveLocale, t } from "@/lib/i18n/messages";

@@ -10,6 +10,7 @@
 // ТОЛЬКО для путей формы `<локация этой компании>/<папка>/<этот сотрудник>/<одно имя>`
 // (см. employee-paths.ts).
 import "server-only";
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isCompanyEmployeePath, type EmployeeFileFolder } from "@/lib/personnel/employee-paths";
@@ -17,17 +18,24 @@ import { isCompanyEmployeePath, type EmployeeFileFolder } from "@/lib/personnel/
 type OrgLike = { id: string; parent_id?: string | null };
 
 /** Локации компании организации (включая её саму). Сбой — только своя организация. */
-export async function companyOrgIdsOf(org: OrgLike): Promise<string[]> {
-  const companyId = org.parent_id ?? org.id;
+export function companyOrgIdsOf(org: OrgLike): Promise<string[]> {
+  return companyOrgIdsCached(org.parent_id ?? org.id, org.id);
+}
+
+// Один запрос на запрос страницы (React cache): списки сотрудников и автопарка
+// запускают его в своей волне, а подпись фото после волны берёт готовый ответ —
+// без лишней ступени к базе (перф 16.10). Ключ — компания и своя организация:
+// от второй зависит запасной ответ при сбое.
+const companyOrgIdsCached = cache(async (companyId: string, orgId: string): Promise<string[]> => {
   try {
     const { data, error } = await createAdminClient().rpc("company_org_ids", { p_company: companyId });
     const ids = (data ?? []) as string[];
-    if (error || !ids.length) return [org.id];
+    if (error || !ids.length) return [orgId];
     return ids;
   } catch {
-    return [org.id];
+    return [orgId];
   }
-}
+});
 
 /** Путь — скан ЭТОГО сотрудника под одной из локаций компании. */
 export function isCompanySickNotePath(path: string, companyOrgIds: string[], employeeId: string): boolean {

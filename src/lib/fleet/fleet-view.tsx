@@ -41,7 +41,7 @@ import {
   VEHICLE_STAGE_FILTERS,
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
-import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { loadDriversAway } from "@/lib/fleet/driver-away-server";
 import { driverOnDuty } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
@@ -269,6 +269,9 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     .eq("is_archived", false)
     .order("fleet_number");
 
+  // Локации компании для подписи фото — в волну (перф 16.10): ответ кэшируется на запрос,
+  // и employeePhotoSignedUrls после волны не ходит за ним отдельной ступенью. Не падает.
+  void companyOrgIdsOf(organization);
   // «Сегодня» — в поясе фирмы до волны: от него зависят отсутствия ответственных.
   const today = todayIn(organization.timezone);
   const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues, away] =

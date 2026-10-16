@@ -25,7 +25,15 @@ function query(table: string) {
       const id = /id\.eq\.([^,]+)/.exec(f.or)![1];
       return { data: Object.values(orgs).filter((o) => o.id === id || o.parent_id === id), error: null };
     }
-    if (f.in) return { data: Object.values(orgs).filter((o) => f.in!.includes(o.id)), error: null };
+    // Фирмы человека: строка организации со вложенной головной (`parent:parent_id(id, name)`).
+    if (f.in) {
+      return {
+        data: Object.values(orgs)
+          .filter((o) => f.in!.includes(o.id))
+          .map((o) => ({ ...o, parent: o.parent_id ? { id: orgs[o.parent_id].id, name: orgs[o.parent_id].name } : null })),
+        error: null,
+      };
+    }
     const id = f.eq.find(([k]) => k === "id")?.[1] as string;
     return { data: orgs[id] ? { ...orgs[id], subscriptions: null } : null, error: null };
   };
@@ -97,5 +105,12 @@ describe("getSessionContext: локации в одной волне с орга
     expect(idx(`start rows:${HEAD}`)).toBeGreaterThan(-1);
     expect(idx(`start rows:${HEAD}`)).toBeLessThan(idx(`end org:${HEAD}`));
     expect(idx(`start org:${HEAD}`)).toBeLessThan(idx(`end rows:${HEAD}`));
+  });
+
+  it("фирмы человека из членства в депо — один запрос, без второй ступени за именем головной", async () => {
+    memberOrg = DEPOT;
+    const s = await getSessionContext();
+    expect(s?.companies).toEqual([{ id: HEAD, name: "Firma" }]);
+    expect(log.filter((l) => l === "start companies")).toHaveLength(1);
   });
 });
