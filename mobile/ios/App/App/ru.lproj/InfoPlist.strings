@@ -1,4 +1,4 @@
 /* Тексты системных запросов разрешений. Источник — mobile/ios/App/App/*.lproj. */
 "NSCameraUsageDescription" = "KEPwise использует камеру, чтобы фотографировать повреждения машин, документы и снимки для чата.";
-"NSLocationWhenInUseUsageDescription" = "KEPwise использует твоё местоположение, чтобы указать место ДТП и показать его на карте.";
+"NSLocationWhenInUseUsageDescription" = "KEPwise использует твоё местоположение, чтобы показать тебя на карте KEPgeo и записать место ДТП.";
 "NSPhotoLibraryUsageDescription" = "KEPwise прикрепляет фото из твоей медиатеки к машинам, заявлениям о повреждениях и сообщениям в чате.";

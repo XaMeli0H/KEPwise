@@ -79,6 +79,15 @@ App Store Xcode сам ставит `production`). Свайп «назад» д�
 свернуть приложение и отправить сообщение в чат другим аккаунтом — на экране блокировки
 должно прийти уведомление, на иконке — число; тап открывает нужный чат.
 
+## Геоданные
+
+Плагин `@capacitor/geolocation` (в JS — `window.Capacitor.Plugins.Geolocation`:
+`checkPermissions`, `requestPermissions`, `getCurrentPosition`, `watchPosition`,
+`clearWatch`). Запрос разрешения показывает системный диалог с текстом
+`NSLocationWhenInUseUsageDescription` (оболочка 1.0 (3)): показать тебя на карте
+KEPgeo и записать место аварии. Для старых сборок (до 1.0 (3)) плагина нет —
+сайт обязан откатываться на `navigator.geolocation`.
+
 ## Дальше (не сделано)
 
 - Проверить в приложении скачивание PDF/Excel-выгрузок.
