@@ -14,11 +14,17 @@
 // шторки отступом (`bottomInset`), который меняется только после отпускания
 // шторки, не на каждом кадре. Масштабы («не дальше 15») — в единицах MapLibre,
 // перевод в регионы Apple — `@/lib/maps/camera`.
-import { useEffect, useRef, useState, type RefObject } from "react";
+//
+// С 16.10 (спек speed § 5.4) карта живёт между вкладками: экран «забирает» её
+// из гаража оболочки (`@/lib/maps/held-map`) и «отдаёт» на уходе — камера и
+// метки машин те же, Apple на возврате не спрашивается. Состояние экрана
+// (выбранная машина, зоны, черновик, трек) не переносится. Слушатели меток и
+// карты читают экран, который держит карту СЕЙЧАС (`held.handlers.current`).
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
-import { boundsOf, NO_PAD, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
+import { boundsOf, NO_PAD, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
   centeredAnnotation,
   fromMapkitRegion,
@@ -30,6 +36,7 @@ import {
 import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, regionAroundMe } from "@/lib/maps/kepgeo-map";
 import { readLastRegion, writeLastRegion } from "@/lib/maps/last-region";
 import { useGeoDenied, type MyPosition } from "@/lib/maps/my-location";
+import { claimMap, returnMap, type HeldMap, type MapHandlers, type ReleaseReason } from "@/lib/maps/held-map";
 import { lastUserInputAt } from "@/lib/activity/user-input";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 
@@ -248,8 +255,11 @@ export function LiveMap({
   onMapClick?: (lat: number, lon: number) => void;
   /** Шторка: логотип Apple едет за её верхним краем каждый кадр, не после отпускания. */
   sheetRef?: RefObject<HTMLElement | null>;
-  /** Чья карта: ключ последнего региона (заглушка камеры до своей позиции). */
-  owner: { userId: string; orgId: string };
+  /**
+   * Чья карта: ключ последнего региона (заглушка камеры до своей позиции) и
+   * владелец живой карты — другая фирма или область получает другую карту.
+   */
+  owner: { userId: string; orgId: string; scope: string };
   /** «Весь автопарк»: меняется — вписать весь парк. */
   fitAllAt: number | null;
   /** Весь парк без фильтров шторки — для «Весь автопарк» и камеры входа. */
@@ -267,7 +277,11 @@ export function LiveMap({
   const geoDenied = useGeoDenied(nativeGeo);
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<mapkit.Map | null>(null);
+  // Живая карта из гаража: метки и «парк вписан» — её, а не этого экрана.
+  const held = useRef<HeldMap | null>(null);
   const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
+  // Возврат: поставить камеру, с которой карта ушла в гараж (под новую высоту).
+  const restore = useRef<{ region: mapkit.CoordinateRegion; visibleH: number } | null>(null);
   const fitted = useRef(false);
   const entryDone = useRef(false);
   const zonesFitted = useRef(false);
@@ -291,7 +305,16 @@ export function LiveMap({
   const entryKind = useRef<{ kind: string; at: number } | null>(null);
   const locateRef = useRef(locateAt);
   const ownerRef = useRef(owner);
-  const { userId, orgId } = owner;
+  const { userId, orgId, scope } = owner;
+  // Карту освободили, пока экран открыт (потеря контекста, сверка, 401/403):
+  // `epoch` строит заново. После 401/403 — только с новым рендером страницы
+  // (другие `fleet`): обычно он уводит с экрана, и строить незачем.
+  const [epoch, setEpoch] = useState(0);
+  const [released, setReleased] = useState<{ reason: ReleaseReason; fleet: MapPoint[] } | null>(null);
+  if (released && (released.reason !== "denied" || released.fleet !== fleet)) {
+    setReleased(null);
+    setEpoch((e) => e + 1);
+  }
   useEffect(() => {
     onPickRef.current = onPick;
     clickRef.current = onMapClick;
@@ -326,70 +349,138 @@ export function LiveMap({
 
   const currentZoom = (m: mapkit.Map) => zoomOf(fromMapkitRegion(m.region), frame(m, false).box);
 
-  const kitReady = kit.status === "ready";
-  useEffect(() => {
-    if (!kitReady || !box.current || map.current) return;
-    const el = box.current;
-    // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
-    // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
-    const entry = entryCamera({
-      me: locateRef.current,
-      lastRegion: readLastRegion(ownerRef.current.userId, ownerRef.current.orgId),
-      fleet: boundsOf(fleetRef.current),
-      geoDenied: geoDeniedRef.current,
-    });
-    const m = new mapkit.Map(el, {
-      ...kepgeoMapOptions(darkRef.current),
-      ...(entry.region ? { region: toMapkitRegion(entry.region) } : {}),
-    });
-    m.addEventListener("single-tap", (e) => {
-      if (!pickRef.current) return;
-      // В типах пакета у события нет pointOnPage, хотя MapKit его передаёт.
-      const c = m.convertPointOnPageToCoordinate((e as unknown as { pointOnPage: DOMPoint }).pointOnPage);
-      clickRef.current?.(c.latitude, c.longitude);
-    });
-    map.current = m;
-    setReady(true);
-    const known = markers.current;
-    return () => {
-      m.destroy();
+  // Экран для слушателей живой карты: читают ref-ы этого экземпляра.
+  const handlers = useRef<MapHandlers>({
+    onPick: (id) => onPickRef.current(id),
+    onTap: (lat, lon) => clickRef.current?.(lat, lon),
+    pickMode: () => pickRef.current,
+    onReleased: (reason) => {
+      held.current = null;
       map.current = null;
-      known.clear();
+      box.current?.removeAttribute("data-kw-map-ready");
+      setReady(false);
+      setReleased({ reason, fleet: fleetRef.current });
+    },
+  });
+
+  // Слой эффекта — layout: на уходе React снимает его ДО того, как вынет
+  // страницу из документа, — карта уезжает в гараж из живого слота, с камерой
+  // последнего кадра; на возврате встаёт в слот до первого кадра (без пустого).
+  const kitReady = kit.status === "ready";
+  useLayoutEffect(() => {
+    if (!kitReady || !box.current) return;
+    const el = box.current;
+    const claimed = claimMap(el, { userId, orgId, scope }, (container) => {
+      // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
+      // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
+      const entry = entryCamera({
+        me: locateRef.current,
+        lastRegion: readLastRegion(userId, orgId),
+        fleet: boundsOf(fleetRef.current),
+        geoDenied: geoDeniedRef.current,
+      });
+      return new mapkit.Map(container, {
+        ...kepgeoMapOptions(darkRef.current),
+        ...(entry.region ? { region: toMapkitRegion(entry.region) } : {}),
+      });
+    }, handlers.current);
+    const h = claimed.held;
+    held.current = h;
+    map.current = h.map;
+    markers.current = h.markers;
+    fitted.current = h.fitted;
+    // Вернулась живая карта — камера входа не нужна: человек там, где был.
+    entryDone.current = claimed.reused;
+    restore.current = claimed.reused && h.region && h.visibleH ? { region: h.region, visibleH: h.visibleH } : null;
+    setReady(true);
+    return () => {
+      h.fitted = fitted.current;
+      returnMap(h);
+      held.current = null;
+      map.current = null;
       zoneOverlays.current = [];
       draftOverlay.current = null;
       draftPin.current = null;
       trackOverlays.current = [];
       trackDots.current = [];
       meDot.current = null;
-      fitted.current = false;
       zonesFitted.current = false;
-      entryDone.current = false;
       entryKind.current = null;
+      restore.current = null;
       el.removeAttribute("data-kw-map-ready");
       setReady(false);
     };
-  }, [kitReady]);
+  }, [kitReady, userId, orgId, scope, epoch]);
 
   // Шторка → `padding` карты: регионы вписываются в часть над ней (логотип
   // за шторкой ведёт эффект ниже, каждый кадр). Сам
   // `padding` сдвинул бы картинку (MapKit держит регион в новой видимой
   // части) — поэтому верх карты оставляем на месте: та же точка в той же
   // строке экрана, тот же масштаб.
+  //
+  // Масштаб держим от ВИДИМОЙ высоты, для которой посчитан текущий размах
+  // (`held.visibleH`), а не «новая высота минус старый отступ»: после поворота
+  // экрана старый отступ больше новой высоты, и масштаб «взрывался» (спайк, ловушка 3).
+  // На возврате из гаража — сначала камера, с которой карта ушла, потом отступ.
   useEffect(() => {
     const m = map.current;
-    if (!m || !ready) return;
+    const h = held.current;
+    if (!m || !h || !ready) return;
     const el = m.element as HTMLElement;
-    const h = el.clientHeight;
-    const next = sheetInset(h, bottomInset);
+    const boxH = el.clientHeight;
+    const next = sheetInset(boxH, bottomInset);
+    const visible = Math.max(1, boxH - next);
+    const back = restore.current;
+    restore.current = null;
+    if (back) {
+      m.padding = new mapkit.Padding(0, 0, next, 0);
+      const scale = paddedSpanScale(visible, back.visibleH);
+      const { center, span } = back.region;
+      m.setRegionAnimated(
+        new mapkit.CoordinateRegion(
+          new mapkit.Coordinate(center.latitude, center.longitude),
+          new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta),
+        ),
+        false,
+      );
+      h.visibleH = visible;
+      return;
+    }
     const prev = m.padding.bottom;
-    if (next === prev) return;
+    if (next === prev) {
+      h.visibleH = visible;
+      return;
+    }
     const rect = el.getBoundingClientRect();
-    const center = m.convertPointOnPageToCoordinate(new DOMPoint(rect.left + rect.width / 2, rect.top + (h - next) / 2));
+    const center = m.convertPointOnPageToCoordinate(new DOMPoint(rect.left + rect.width / 2, rect.top + (boxH - next) / 2));
     const span = m.region.span;
     m.padding = new mapkit.Padding(0, 0, next, 0);
-    const scale = Math.max(1, h - next) / Math.max(1, h - prev);
+    const scale = paddedSpanScale(visible, h.visibleH ?? boxH - prev);
+    h.visibleH = visible;
     m.setRegionAnimated(new mapkit.CoordinateRegion(center, new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta)), false);
   }, [ready, bottomInset]);
+
+  // Видимая высота — вместе с камерой: камеру MapKit держит под текущий размер,
+  // значит и высоту, под которую посчитан размах, надо знать текущую (карта
+  // выросла без движения шторки — ушла плашка сверху). На уходе её не измерить:
+  // оболочка уже перестраивается, и прод-сборка мерила 494 px вместо 586 —
+  // возврат увеличивал размах в 1,5 раза. Поэтому ведём её здесь, пока карта на
+  // виду; не трогаем, пока она скрыта (0×0) или шторка выше карты (поворот,
+  // отступ ещё старый): там размаха нет вовсе.
+  useEffect(() => {
+    const m = map.current;
+    const h = held.current;
+    const el = box.current;
+    if (!m || !h || !el || !ready || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      // Карта уже в гараже (размер пришёл после ухода, оболочка перестраивалась) — не наша высота.
+      if (!el.contains(h.container)) return;
+      const visible = el.clientHeight - m.padding.bottom;
+      if (el.clientHeight > 0 && visible >= 1) h.visibleH = visible;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
 
   // Камера входа — один раз на карту, после `padding` (эффект выше): своя
   // позиция → район вокруг меня, иначе последний регион. Весь парк (нет ни того,
@@ -544,11 +635,15 @@ export function LiveMap({
       }
       const el = markerElement(p, picked === p.externalId);
       const id = p.externalId;
+      const owner = held.current;
       el.addEventListener("click", (ev) => {
+        // Нажатие — экрану, который держит карту сейчас: метка с прежней
+        // подписью переживает уход и возврат (ловушка 1 спайка).
+        const screen = owner?.handlers.current;
         // В режиме «укажи центр зоны» маркер не перехватывает нажатие.
-        if (pickRef.current) return;
+        if (!screen || screen.pickMode()) return;
         ev.stopPropagation();
-        onPickRef.current(id);
+        screen.onPick(id);
       });
       if (pickRef.current) el.style.pointerEvents = "none";
       if (prev) m.removeAnnotation(prev.ann);

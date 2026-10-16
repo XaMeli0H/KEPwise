@@ -18,8 +18,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/actions/kepgeo", () => ({ refreshPositionsNow: vi.fn(), unblockVehicle: vi.fn() }));
+const useMyPosition = vi.fn((enabled: boolean, opts?: { cameraOnEntry?: boolean }) => {
+  void enabled;
+  void opts;
+  return { fix: null, cameraAt: null, locate: async () => "none" };
+});
 vi.mock("@/lib/maps/my-location", () => ({
-  useMyPosition: () => ({ fix: null, cameraAt: null, locate: async () => "none" }),
+  useMyPosition: (enabled: boolean, opts?: { cameraOnEntry?: boolean }) => useMyPosition(enabled, opts),
   useMyLocation: () => null,
   usesNativeGeo: () => false,
 }));
@@ -39,6 +44,13 @@ vi.mock("@/lib/ui/use-sheet-drag", () => ({
 }));
 // Карта MapKit в тесте не нужна: смотрим список машин и решения опроса.
 vi.mock("./live-map", () => ({ LiveMap: () => null }));
+// Живая карта между вкладками: что экран освобождает и считает ли вход возвратом.
+const releaseMap = vi.fn();
+let heldForMe = false;
+vi.mock("@/lib/maps/held-map", () => ({
+  releaseMap: (reason: string) => releaseMap(reason),
+  isHeldFor: () => heldForMe,
+}));
 
 const { KepgeoScreen } = await import("./kepgeo-screen");
 const ru = messagesFor("ru");
@@ -148,6 +160,7 @@ async function renderScreen(map: KepgeoMap = MAP, st: KepgeoStatus = status()) {
 }
 
 beforeEach(() => {
+  heldForMe = false;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -190,6 +203,8 @@ describe("KEPgeo: опрос обновляет экран без перерис
     respond(200, liveBody({ orgId: "org-2" }));
     await renderScreen();
     expect(refresh).toHaveBeenCalledTimes(1);
+    // Карта чужая — освобождена (рендер построит новую для новой фирмы).
+    expect(releaseMap).toHaveBeenCalledWith("owner");
     expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
   });
 
@@ -197,13 +212,21 @@ describe("KEPgeo: опрос обновляет экран без перерис
     respond(200, liveBody({ scope: "all" }));
     await renderScreen();
     expect(refresh).toHaveBeenCalledTimes(1);
+    expect(releaseMap).toHaveBeenCalledWith("owner");
     expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
   });
 
-  it("401/403 (вышел, сняли право) — рендер страницы, она уведёт с экрана", async () => {
-    respond(403, { error: "forbidden" });
+  it.each([401, 403])("%s (вышел, сняли право) — карта освобождена, рендер страницы уведёт с экрана", async (code) => {
+    respond(code, { error: "forbidden" });
     await renderScreen();
+    expect(releaseMap).toHaveBeenCalledWith("denied");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("обычный ответ карту не освобождает", async () => {
+    respond(200, liveBody());
+    await renderScreen();
+    expect(releaseMap).not.toHaveBeenCalled();
   });
 
   it("гонка: пока опрос летел, пришёл более новый рендер — старый ответ не применяется", async () => {
@@ -229,5 +252,51 @@ describe("KEPgeo: опрос обновляет экран без перерис
     await renderScreen(MAP, status({ syncedAt: "2026-10-16T10:01:00Z", serverNow: "2026-10-16T10:01:05Z" }));
     expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("KEPgeo: возврат к живой карте", () => {
+  it("вернулся — старые метки сразу, «обновляется» до ответа одного запроса; камера входа не двигает карту", async () => {
+    heldForMe = true;
+    let release!: (r: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));
+    render(screenEl(MAP));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ru.kgUpdating)).toBeInTheDocument();
+    // Метки прошлого визита на экране сразу.
+    expect(screen.getByText("B-KP 1")).toBeInTheDocument();
+    expect(useMyPosition).toHaveBeenLastCalledWith(true, { cameraOnEntry: false });
+    await act(async () => {
+      release(new Response(JSON.stringify(liveBody()), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText(ru.kgUpdating)).not.toBeInTheDocument();
+    expect(screen.getByText(new RegExp(ru.kgStateMoving))).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("первый вход — без пометки «обновляется», камера входа как раньше", async () => {
+    respond(200, liveBody());
+    render(screenEl(MAP));
+    expect(screen.queryByText(ru.kgUpdating)).not.toBeInTheDocument();
+    expect(useMyPosition).toHaveBeenLastCalledWith(true, { cameraOnEntry: true });
+    await flush();
+  });
+
+  it("ушёл с экрана — ни опроса, ни часов: таймеров не остаётся", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      respond(200, liveBody());
+      const r = render(screenEl(MAP));
+      await flush();
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      r.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

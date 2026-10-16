@@ -22,6 +22,10 @@
 // § 5.5) опрос сам привозит позиции и статус: метки переезжают без
 // `router.refresh()`, а полный рендер — только при смене состава или когда
 // ссылкам фото жить меньше 10 минут (`needsFullRefresh`).
+//
+// Карта живёт между вкладками (§ 5.4, `held-map.ts`): вернулся — старые метки
+// сразу, в пилюле «обновляется», и один запрос живого маршрута. Ответ другой
+// фирмы/области или 401/403 освобождает карту.
 // Кнопка — server action с кулдауном 20 с на фирму.
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -31,6 +35,7 @@ import { refreshPositionsNow } from "@/lib/actions/kepgeo";
 import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/user-input";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useMyLocation, useMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
+import { isHeldFor, releaseMap } from "@/lib/maps/held-map";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
@@ -174,12 +179,17 @@ export function KepgeoScreen({
   // Своя позиция (§ 5.3): спрашиваем при входе в карту, дальше — следим, пока
   // экран видим. Только в памяти: на сервер не уходит и не хранится.
   // Камера встаёт на точку входа, только если карту ещё не трогали; «Где я» — всегда.
-  const { fix, cameraAt: locateAt, locate } = useMyPosition(status.connected);
+  // Карта вернулась живой из гаража — она там, где человек её оставил: точка
+  // входа камеру не двигает, а пилюля говорит «обновляется» до первого ответа
+  // опроса (метки до него — с прошлого визита).
+  const [returning] = useState(() => isHeldFor({ userId, orgId, scope }));
+  const [updating, setUpdating] = useState(returning);
+  const { fix, cameraAt: locateAt, locate } = useMyPosition(status.connected, { cameraOnEntry: !returning });
   const nativeGeo = useSyncExternalStore(noSubscribe, usesNativeGeo, onServerFalse);
   const visible = useSyncExternalStore(subscribeVisibility, pageVisible, onServerFalse);
   const watched = useMyLocation(nativeGeo && fix !== null && visible);
   const me = watched ?? fix;
-  const mapOwner = useMemo(() => ({ userId, orgId }), [userId, orgId]);
+  const mapOwner = useMemo(() => ({ userId, orgId, scope }), [userId, orgId, scope]);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refreshing, startRefresh] = useTransition();
@@ -288,6 +298,8 @@ export function KepgeoScreen({
         const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
         if (stopped) return;
         if (r.status === 401 || r.status === 403) {
+          // Сняли право или вышли — карту в гараже до следующего входа не держим.
+          releaseMap("denied");
           router.refresh();
           return;
         }
@@ -300,6 +312,8 @@ export function KepgeoScreen({
         // опрос привезёт свежее.
         if (rendered.map !== startedFor || isOlderSync(body.status.syncedAt, rendered.status.syncedAt)) return;
         if (body.orgId !== rendered.orgId || body.scope !== rendered.scope) {
+          // Фирму/область сменили (в т.ч. в соседней вкладке): карта чужая.
+          releaseMap("owner");
           router.refresh();
           return;
         }
@@ -317,7 +331,11 @@ export function KepgeoScreen({
         // Сеть моргнула — следующий опрос через 30 с.
       }
     };
-    void poll();
+    // Первый опрос — он же «один запрос» на возврате: пометка «обновляется»
+    // снимается его ответом (или сбоем — тогда честнее прежняя свежесть).
+    void poll().finally(() => {
+      if (!stopped) setUpdating(false);
+    });
     const id = setInterval(() => void poll(), SCREEN_POLL_MS);
     // Человек вернулся (ввод после простоя или возврат во вкладку) — сразу быстрый опрос.
     const offResume = onUserResume(() => void poll(true));
@@ -605,7 +623,7 @@ export function KepgeoScreen({
       {/* Свежесть — одна пилюля сверху по центру. */}
       {/* top-11: прежде под атрибуцией OSM; у Apple логотип внизу — отступ оставлен. */}
       <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4">
-        <SyncPill status={status} timezone={timezone} locale={locale} />
+        <SyncPill status={status} timezone={timezone} locale={locale} updating={updating} />
         {/* Режим «укажи центр зоны» — подсказка на самой карте. */}
         {zonesOnMap?.pick && (
           <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-foreground">
@@ -924,7 +942,18 @@ function isOlderSync(next: string | null, rendered: string | null): boolean {
  * «состояние из пропсов» — без эффекта и без Date.now() в рендере); дальше
  * идём от него: now = serverNow + (сколько тиков прошло с получения).
  */
-function SyncPill({ status, timezone, locale }: { status: KepgeoStatus; timezone: string | null; locale: Locale }) {
+function SyncPill({
+  status,
+  timezone,
+  locale,
+  updating = false,
+}: {
+  status: KepgeoStatus;
+  timezone: string | null;
+  locale: Locale;
+  /** Возврат к живой карте: метки с прошлого визита, свежие уже запрошены. */
+  updating?: boolean;
+}) {
   const { t, tf } = useI18n();
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
@@ -943,6 +972,11 @@ function SyncPill({ status, timezone, locale }: { status: KepgeoStatus; timezone
     <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-muted-foreground">
       {!status.connected ? (
         <span className="truncate">{t("kgNotConnectedTitle")}</span>
+      ) : updating ? (
+        <>
+          <i className="size-[7px] shrink-0 animate-pulse rounded-full bg-muted-foreground" />
+          <span className="truncate">{t("kgUpdating")}</span>
+        </>
       ) : status.status === "error" ? (
         <>
           <i className="size-[7px] shrink-0 rounded-full bg-danger" />

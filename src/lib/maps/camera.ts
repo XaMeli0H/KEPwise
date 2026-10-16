@@ -101,3 +101,16 @@ export function regionContains(r: Region, p: { lat: number; lon: number }): bool
 export function sheetInset(boxH: number, bottomInset: number): number {
   return Math.max(0, Math.min(Math.round(bottomInset), Math.round(boxH * 0.7)));
 }
+
+/**
+ * Во сколько раз изменить размах по широте, чтобы масштаб (градусов на
+ * пиксель) остался прежним, когда видимая часть карты над шторкой стала
+ * `visibleNow` px вместо `visibleBefore`. Обе высоты — видимые (высота карты
+ * минус отступ шторки), и `visibleBefore` — та, для которой посчитан текущий
+ * размах. Прежде вместо неё брали «новую высоту минус старый отступ»: после
+ * поворота экрана старый отступ больше новой высоты, знаменатель падал до 1 px
+ * и масштаб «взрывался» (спайк 16.10: размах 0.227 → 9.32 → 22.9).
+ */
+export function paddedSpanScale(visibleNow: number, visibleBefore: number): number {
+  return Math.max(1, visibleNow) / Math.max(1, visibleBefore);
+}

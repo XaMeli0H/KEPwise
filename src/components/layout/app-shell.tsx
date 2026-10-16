@@ -19,6 +19,7 @@ import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { DashButton } from "@/components/layout/dash-button";
 import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
+import { MapGarage } from "@/components/kepgeo/map-garage";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
@@ -583,6 +584,8 @@ export function AppShell({
           {children}
         </div>
       </main>
+      {/* Гараж живой карты KEPgeo: вне блока с ключом вкладки, чтобы пережить смену раздела. */}
+      {canKepgeo && <MapGarage />}
 
       {cabinetOnly ? (
         // Вкладки кабинета: «Платформа» и «Активность». Клиентских вкладок

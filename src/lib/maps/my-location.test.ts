@@ -269,6 +269,14 @@ describe("useMyPosition — камера по точке входа", () => {
     expect(result.current.cameraAt).toMatchObject({ lat: 48.1, lon: 11.6 });
   });
 
+  it("возврат к живой карте — камера стоит, где её оставили; точка есть", async () => {
+    stubBrowser({ perm: "granted", fix: { lat: 48.1, lon: 11.6 } });
+    const { result } = renderHook(() => useMyPosition(true, { cameraOnEntry: false }));
+    await act(async () => {});
+    expect(result.current.fix).toEqual({ lat: 48.1, lon: 11.6, accuracy: 12 });
+    expect(result.current.cameraAt).toBeNull();
+  });
+
   it("отметка «открыл экран» при монтировании — не ввод: камера встаёт", async () => {
     stubBrowser({ perm: "granted", fix: { lat: 48.1, lon: 11.6 } });
     const { result } = renderHook(() => {

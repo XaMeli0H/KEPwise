@@ -194,8 +194,15 @@ export function useGeoDenied(nativeGeo: boolean): boolean {
  * раздражает; точка всё равно появляется. Ответ на вопрос iOS/браузера вводом
  * страницы не считается — системный диалог в DOM событий не шлёт. «Где я»
  * двигает камеру всегда.
+ *
+ * `cameraOnEntry: false` — карта вернулась живой из гаража (`held-map.ts`):
+ * камера там, где человек её оставил, и точка входа её не двигает (сама точка
+ * «я» появляется как обычно).
  */
-export function useMyPosition(enabled: boolean): {
+export function useMyPosition(
+  enabled: boolean,
+  { cameraOnEntry = true }: { cameraOnEntry?: boolean } = {},
+): {
   fix: MyPosition | null;
   cameraAt: { lat: number; lon: number; at: number } | null;
   locate: () => Promise<"ok" | "denied" | "none">;
@@ -215,11 +222,13 @@ export function useMyPosition(enabled: boolean): {
     void getMyPosition().then((p) => {
       if (!alive || !p) return;
       setFix(p);
-      if (lastUserInputAt() <= baseline) setCameraAt({ lat: p.lat, lon: p.lon, at: Date.now() });
+      if (cameraOnEntry && lastUserInputAt() <= baseline) setCameraAt({ lat: p.lat, lon: p.lon, at: Date.now() });
     });
     return () => {
       alive = false;
     };
+    // Вход — один на монтирование: признак возврата читается в его начале.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   const locate = useCallback(async () => {
     const p = await getMyPosition({ explicit: true, maximumAge: 10_000 });

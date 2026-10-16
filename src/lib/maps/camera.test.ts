@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundsOf, regionAt, regionContains, regionFit, sheetInset, zoomOf } from "./camera";
+import { boundsOf, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf } from "./camera";
 
 const box = { w: 400, h: 800 };
 const berlin = { lat: 52.52, lon: 13.405 };
@@ -45,5 +45,22 @@ describe("camera", () => {
   it("шторка во весь экран — отступ не больше 70 %", () => {
     expect(sheetInset(800, 790)).toBe(560);
     expect(sheetInset(800, -5)).toBe(0);
+  });
+
+  it("поворот экрана со шторкой: масштаб сохраняется, а не «взрывается»", () => {
+    // Портрет: карта 844, шторка 422 — видно 422 px. Альбомная: карта 390,
+    // та же шторка упирается в 70 % — отступ 273, видно 117 px.
+    const before = 844 - sheetInset(844, 422);
+    const next = sheetInset(390, 422);
+    expect(next).toBe(273);
+    const scale = paddedSpanScale(390 - next, before);
+    expect(scale).toBeCloseTo(117 / 422, 6);
+    // Прежняя формула (h − next) / (h − prev) давала 117 / max(1, 390 − 422) = 117.
+    expect(scale).toBeLessThan(1);
+  });
+
+  it("высоты 0 и меньше — без деления на ноль", () => {
+    expect(paddedSpanScale(0, 0)).toBe(1);
+    expect(paddedSpanScale(200, -10)).toBe(200);
   });
 });
