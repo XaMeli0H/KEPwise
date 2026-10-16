@@ -315,7 +315,6 @@ export function KepgeoScreen({
         const startedFor = renderRef.current.map;
         const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
         if (stopped || seq < handledSeq) return;
-        handledSeq = seq;
         if (r.status === 401 || r.status === 403) {
           // Сняли право или вышли — карту в гараже до следующего входа не держим.
           releaseMap("denied");
@@ -324,6 +323,10 @@ export function KepgeoScreen({
         }
         if (!r.ok) return;
         const body = (await r.json()) as Partial<KepgeoLiveResponse>;
+        // Тело читается отдельно от заголовков: пока оно шло, более поздний
+        // опрос мог уже примениться — тогда этот ответ старше экрана.
+        if (stopped || seq < handledSeq) return;
+        handledSeq = seq;
         if (stopped || typeof body.stamp !== "string" || typeof body.compositionSig !== "string" || !body.status || !Array.isArray(body.points)) return;
         const rendered = renderRef.current;
         // Ответ, ушедший до текущего рендера, старше экрана — отбрасываем.

@@ -316,6 +316,44 @@ describe("KEPgeo: порядок проверок и перекрытие опр
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("заголовки раннего опроса пришли первыми, а тело — после применённого позднего: ранний не применяется", async () => {
+    const pending: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => pending.push(r)));
+    render(screenEl(MAP));
+    await flush();
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Первый: заголовки уже здесь, тело ещё идёт.
+    let finishBody!: (b: unknown) => void;
+    const slow = { status: 200, ok: true, json: () => new Promise((r) => (finishBody = r)) } as unknown as Response;
+    await act(async () => {
+      pending[0](slow);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // Второй приходит целиком и применяется — машина в движении.
+    await act(async () => {
+      pending[1](json(liveBody({ stamp: "2026-10-16T10:00:40Z||ok", status: status({ syncedAt: "2026-10-16T10:00:40Z", serverNow: "2026-10-16T10:00:45Z" }) })));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByText(new RegExp(ru.kgStateMoving))).toBeInTheDocument();
+    // Тело первого дошло — стоянка; не применяется.
+    await act(async () => {
+      finishBody(
+        liveBody({
+          stamp: "2026-10-16T10:00:20Z||ok",
+          points: [point({ state: "parked", at: "2026-10-16T10:00:15Z" })],
+          status: status({ syncedAt: "2026-10-16T10:00:20Z", serverNow: "2026-10-16T10:00:25Z" }),
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByText(new RegExp(ru.kgStateMoving))).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("«Где я» не нашёл позицию — короткая пометка вместо тишины", async () => {
     respond(200, liveBody({ stamp: "2026-10-16T10:00:00Z||ok" }));
     await renderScreen();
