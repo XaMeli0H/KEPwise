@@ -32,9 +32,14 @@ let warned = false;
 // Разбор ключа — один раз на набор env (оболочка зовёт apnsConfig на каждой странице).
 let memo: { raw: string; cfg: ApnsConfig | null } | null = null;
 
+/** Key ID и Team ID — 10 знаков; кавычки, пробелы и переносы при вставке в Vercel срезаются. */
+export function cleanAppleId(raw: string | undefined): string {
+  return (raw ?? "").replace(/["'\s]/g, "").toUpperCase();
+}
+
 export function apnsConfig(): ApnsConfig | null {
-  const keyId = process.env.APNS_KEY_ID?.trim() ?? "";
-  const teamId = process.env.APNS_TEAM_ID?.trim() ?? "";
+  const keyId = cleanAppleId(process.env.APNS_KEY_ID);
+  const teamId = cleanAppleId(process.env.APNS_TEAM_ID);
   const rawKey = process.env.APNS_PRIVATE_KEY?.trim() ?? "";
   const raw = JSON.stringify([keyId, teamId, rawKey]);
   if (memo && memo.raw === raw) return memo.cfg;
@@ -212,7 +217,13 @@ export function sendApns(
           // 200 приходит с пустым телом
         }
         // Иначе кешированный токен отвергался бы все оставшиеся до 50 минут.
-        if (status === 403 && reason !== null && PROVIDER_TOKEN_REASONS.has(reason)) jwtCache = null;
+        if (status === 403 && reason !== null && PROVIDER_TOKEN_REASONS.has(reason)) {
+          jwtCache = null;
+          // Идентификаторы, не секреты: по ним видно, тот ли ключ и та ли команда в Vercel.
+          console.error(
+            `[push] apns ${reason}: kid=${cfg.keyId} iss=${cfg.teamId} host=${host} — проверь в Apple Developer → Keys: ключ ${cfg.keyId} существует, не отозван, у него включён APNs и окружение Production (или Sandbox & Production)`,
+          );
+        }
         done({ status, reason });
       });
       req.on("error", () => done({ status: null, reason: null }));

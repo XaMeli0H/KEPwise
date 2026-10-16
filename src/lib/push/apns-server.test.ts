@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer, type Http2Server } from "node:http2";
 import type { AddressInfo } from "node:net";
-import { apnsConfig, apnsProviderToken, parseApnsKey, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
+import { apnsConfig, apnsProviderToken, cleanAppleId, parseApnsKey, resetApnsCachesForTests, sendApns, setApnsTransportForTests } from "./apns-server";
 
 const ENV = ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"] as const;
 // APNS_BUNDLE_ID в списке — чтобы убедиться, что он больше ни на что не влияет.
@@ -191,5 +191,13 @@ describe("parseApnsKey — ключ в любом виде вставки", () =
     const msg = String(warn.mock.calls[0][0]);
     expect(msg).toMatch(/BEGIN есть, END нет/);
     expect(msg).not.toContain("обрезано");
+  });
+});
+
+describe("cleanAppleId", () => {
+  it("срезает кавычки, пробелы и переносы, приводит к верхнему регистру", () => {
+    expect(cleanAppleId(' "sq59844s66"\n ')).toBe("SQ59844S66");
+    expect(cleanAppleId("JL5G3GQ6ZB")).toBe("JL5G3GQ6ZB");
+    expect(cleanAppleId(undefined)).toBe("");
   });
 });
