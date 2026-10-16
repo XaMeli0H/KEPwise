@@ -2,14 +2,20 @@
 // подставляет `window.Capacitor` в страницу; сайт библиотеку не грузит и не
 // бандлит. Вне приложения всё здесь — «нет», а не ошибка.
 
+type NativeCallback = (data: unknown, err?: unknown) => void;
+
 type CapacitorPlugin = {
   addListener?: (event: string, cb: (data: unknown) => void) => Promise<{ remove: () => unknown }> | { remove: () => unknown };
+  /** Методы плагина: промис-методы и колбэк-методы (`(options, cb)` → id подписки). */
+  [method: string]: unknown;
 };
 
 type CapacitorBridge = {
   isNativePlatform?: () => boolean;
   isPluginAvailable?: (name: string) => boolean;
   nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown>;
+  /** Колбэк-вызов моста: возвращает id вызова (он же id подписки у watch-методов). */
+  nativeCallback?: (plugin: string, method: string, options: object, cb: NativeCallback) => unknown;
   Plugins?: Record<string, CapacitorPlugin | undefined>;
   /** Есть, только если страница несёт @capacitor/core; оболочка его не обещает. */
   registerPlugin?: (name: string) => CapacitorPlugin | undefined;
@@ -50,5 +56,30 @@ export async function onNative(plugin: string, event: string, cb: (data: unknown
   const handle = await target.addListener(event, cb);
   return () => {
     void handle?.remove?.();
+  };
+}
+
+/**
+ * Колбэк-метод плагина (например, `Geolocation.watchPosition`): нативная сторона
+ * зовёт `cb(data)` на каждое значение и `cb(null, err)` при ошибке. Возвращает
+ * отписку — `clearWatch({ id })`, по соглашению Capacitor для watch-методов.
+ *
+ * Оболочка iOS кладёт в `Capacitor.Plugins[plugin][method]` прокси, который сразу
+ * отдаёт строку-id вызова (`nativeCallback`); прокси из @capacitor/core отдаёт её
+ * промисом — `await` принимает оба. Прокси нет — зовём `nativeCallback` моста сами.
+ */
+export async function watchNative(plugin: string, method: string, options: object, cb: NativeCallback): Promise<() => void> {
+  const cap = capacitor();
+  const proxy = cap?.Plugins?.[plugin];
+  const fn = proxy?.[method];
+  let id: unknown;
+  if (typeof fn === "function") id = await (fn as (o: object, c: NativeCallback) => unknown).call(proxy, options, cb);
+  else if (typeof cap?.nativeCallback === "function") id = cap.nativeCallback(plugin, method, options, cb);
+  if (id === null || id === undefined) return () => {};
+  let cleared = false;
+  return () => {
+    if (cleared) return;
+    cleared = true;
+    callNative(plugin, "clearWatch", { id: String(id) }).catch(() => {});
   };
 }

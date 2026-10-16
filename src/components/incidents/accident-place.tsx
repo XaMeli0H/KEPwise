@@ -18,6 +18,7 @@ import { streetAfterClear, streetAfterPoint } from "@/lib/incidents/tracker-plac
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDateTime } from "@/lib/i18n/datetime";
+import { getMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
@@ -42,7 +43,7 @@ const emptySubscribe = () => () => {};
  * человеку, и отказ был бы неотличим от «человек не разрешил».
  */
 function readCanAsk(): boolean {
-  return window.isSecureContext && "geolocation" in navigator;
+  return usesNativeGeo() || (window.isSecureContext && "geolocation" in navigator);
 }
 
 const canAskOnServer = () => null;
@@ -99,21 +100,23 @@ export function AccidentPlace({
 
   const ask = () => {
     setState("asking");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setState("done");
-        // Точка теперь с телефона: строка «по трекеру …» и улица той точки к ней
-        // больше не относятся.
-        setFromTracker(null);
-        setLocationText((cur) => streetAfterClear(cur, autoStreet));
-        setAutoStreet(null);
-      },
-      () => setState("denied"),
-      // Десять секунд — предел терпения на обочине; `maximumAge: 0`, потому что
-      // вчерашняя точка из кэша браузера укажет на депо, а не на место ДТП.
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-    );
+    // Тот же путь, что у карты KEPgeo (`my-location.ts`): в приложении — через
+    // плагин, и вопрос iOS один раз на всё приложение (спек 16.10, § 5.3).
+    // Десять секунд — предел терпения на обочине; `maximumAge: 0`, потому что
+    // вчерашняя точка из кэша укажет на депо, а не на место ДТП.
+    void getMyPosition({ explicit: true, timeout: 10_000, maximumAge: 0 }).then((pos) => {
+      if (!pos) {
+        setState("denied");
+        return;
+      }
+      setCoords({ lat: pos.lat, lng: pos.lon });
+      setState("done");
+      // Точка теперь с телефона: строка «по трекеру …» и улица той точки к ней
+      // больше не относятся.
+      setFromTracker(null);
+      setLocationText((cur) => streetAfterClear(cur, autoStreet));
+      setAutoStreet(null);
+    });
   };
 
   const takeFromTracker = () => {

@@ -1,0 +1,180 @@
+"use client";
+
+// Своя позиция для карт (спек 2026-10-16, § 5.3). Два пути:
+//
+// - Приложение с плагином `Geolocation` (сборка 1.0 (3)+): разрешение iOS
+//   «При использовании» спрашивает плагин — один раз на всё приложение, iOS его
+//   помнит. `navigator.geolocation` в WKWebView спрашивал бы заново каждый запуск.
+// - Браузер и старые сборки приложения без плагина: `navigator.geolocation`.
+//   Сам, без нажатия, спрашиваем только когда Permissions API отвечает `prompt`
+//   (или его нет) и в этой вкладке ещё не спрашивали; `denied` — молчим.
+//   Нажатие человека («Где я», «Место по GPS») спрашивает всегда — решает браузер.
+//
+// Позиция живёт только в памяти страницы: на сервер не уходит и нигде не
+// хранится (последний регион карты — отдельная история, `last-region.ts`).
+import { useEffect, useState } from "react";
+import { callNative, hasNativePlugin, isNativeApp, watchNative } from "@/lib/native/bridge";
+
+export type MyPosition = { lat: number; lon: number; accuracy: number };
+export type GeoPermission = "granted" | "denied" | "prompt" | "unknown";
+
+const PLUGIN = "Geolocation";
+/** В этой вкладке уже спрашивали сами (без нажатия) — второй раз не спрашиваем. */
+const ASKED_KEY = "kw-geo-asked";
+
+type NativePosition = { coords?: { latitude?: number; longitude?: number; accuracy?: number } };
+
+/** Позиция идёт через нативный плагин (приложение новой сборки). */
+export function usesNativeGeo(): boolean {
+  return isNativeApp() && hasNativePlugin(PLUGIN);
+}
+
+function fromCoords(c: { latitude?: number; longitude?: number; accuracy?: number } | undefined): MyPosition | null {
+  if (!c || typeof c.latitude !== "number" || typeof c.longitude !== "number") return null;
+  if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return null;
+  return { lat: c.latitude, lon: c.longitude, accuracy: typeof c.accuracy === "number" ? c.accuracy : 0 };
+}
+
+function normalize(state: unknown): GeoPermission {
+  if (state === "granted" || state === "denied") return state;
+  if (state === "prompt" || state === "prompt-with-rationale") return "prompt";
+  return "unknown";
+}
+
+async function nativePermission(): Promise<GeoPermission> {
+  try {
+    const r = await callNative<{ location?: string }>(PLUGIN, "checkPermissions");
+    return normalize(r?.location);
+  } catch {
+    // Службы геолокации выключены целиком — плагин отказывает уже на проверке.
+    return "denied";
+  }
+}
+
+async function browserPermission(): Promise<GeoPermission> {
+  try {
+    const s = await navigator.permissions?.query({ name: "geolocation" });
+    return s ? normalize(s.state) : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Разрешение на геоданные: в приложении — у плагина, в браузере — Permissions API. */
+export function geoPermission(): Promise<GeoPermission> {
+  return usesNativeGeo() ? nativePermission() : browserPermission();
+}
+
+function askedInTab(): boolean {
+  try {
+    return sessionStorage.getItem(ASKED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markAsked(): void {
+  try {
+    sessionStorage.setItem(ASKED_KEY, "1");
+  } catch {
+    // Хранилище закрыто — спросим ещё раз при следующем входе, не страшно.
+  }
+}
+
+export type MyPositionOptions = {
+  /** Человек нажал кнопку сам — спрашиваем, даже если во вкладке уже спрашивали. */
+  explicit?: boolean;
+  timeout?: number;
+  /** Насколько старую точку можно взять из кэша, мс. */
+  maximumAge?: number;
+};
+
+async function nativePosition(o: Required<Omit<MyPositionOptions, "explicit">>): Promise<MyPosition | null> {
+  let perm = await nativePermission();
+  if (perm === "prompt" || perm === "unknown") {
+    try {
+      const r = await callNative<{ location?: string }>(PLUGIN, "requestPermissions");
+      perm = normalize(r?.location);
+    } catch {
+      return null;
+    }
+  }
+  if (perm !== "granted") return null;
+  try {
+    const r = await callNative<NativePosition>(PLUGIN, "getCurrentPosition", {
+      enableHighAccuracy: true,
+      timeout: o.timeout,
+      maximumAge: o.maximumAge,
+    });
+    return fromCoords(r?.coords);
+  } catch {
+    return null;
+  }
+}
+
+async function browserPosition(o: Required<MyPositionOptions>): Promise<MyPosition | null> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+  if (!o.explicit) {
+    const perm = await browserPermission();
+    if (perm === "denied") return null;
+    if (perm !== "granted") {
+      if (askedInTab()) return null;
+      markAsked();
+    }
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(fromCoords(p.coords)),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: o.timeout, maximumAge: o.maximumAge },
+    );
+  });
+}
+
+/**
+ * Где я сейчас. null — нет разрешения, нет сигнала или не дождались; причину
+ * не различаем (кнопкам хватает «не получилось», а запрет видно `geoPermission`).
+ */
+export function getMyPosition(opts: MyPositionOptions = {}): Promise<MyPosition | null> {
+  const o = { explicit: opts.explicit ?? false, timeout: opts.timeout ?? 8_000, maximumAge: opts.maximumAge ?? 60_000 };
+  return usesNativeGeo() ? nativePosition(o) : browserPosition(o);
+}
+
+const WATCH = { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 };
+
+/**
+ * Следить за своей позицией, пока `active` (экран видим). Не спрашивает сам:
+ * включать после того, как `getMyPosition` вернул точку, — иначе watch-метод
+ * задал бы вопрос iOS/браузера в обход правила «один раз при входе».
+ */
+export function useMyLocation(active: boolean): MyPosition | null {
+  const [pos, setPos] = useState<MyPosition | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    let stop: (() => void) | null = null;
+    const take = (p: MyPosition | null) => {
+      if (alive && p) setPos(p);
+    };
+    if (usesNativeGeo()) {
+      void watchNative(PLUGIN, "watchPosition", WATCH, (data, err) => {
+        if (!err && data) take(fromCoords((data as NativePosition).coords));
+      }).then((off) => {
+        if (alive) stop = off;
+        else off();
+      });
+    } else if (typeof navigator !== "undefined" && navigator.geolocation) {
+      const id = navigator.geolocation.watchPosition(
+        (p) => take(fromCoords(p.coords)),
+        () => {},
+        WATCH,
+      );
+      stop = () => navigator.geolocation.clearWatch(id);
+    }
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [active]);
+  return pos;
+}

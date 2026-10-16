@@ -24,10 +24,11 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { refreshPositionsNow } from "@/lib/actions/kepgeo";
 import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/user-input";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { geoPermission, getMyPosition, useMyLocation, usesNativeGeo, type MyPosition } from "@/lib/maps/my-location";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
@@ -59,6 +60,15 @@ interface ZoneVehicle {
 }
 
 // MapKit трогает window: только на клиенте, и не в первом байте страницы.
+// Вкладка видима — своя позиция обновляется только тогда (§ 5.3: в фоне не следим).
+function subscribeVisibility(cb: () => void) {
+  document.addEventListener("visibilitychange", cb);
+  return () => document.removeEventListener("visibilitychange", cb);
+}
+const pageVisible = () => document.visibilityState === "visible";
+const noSubscribe = () => () => {};
+const onServerFalse = () => false;
+
 const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
   ssr: false,
   loading: () => null,
@@ -146,6 +156,13 @@ export function KepgeoScreen({
   const [picked, setPicked] = useState<string | null>(null);
   const [locateAt, setLocateAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
   const [fitAllAt, setFitAllAt] = useState<number | null>(null);
+  // Своя позиция (§ 5.3): спрашиваем при входе в карту, дальше — следим, пока
+  // экран видим. Только в памяти: на сервер не уходит и не хранится.
+  const [fix, setFix] = useState<MyPosition | null>(null);
+  const nativeGeo = useSyncExternalStore(noSubscribe, usesNativeGeo, onServerFalse);
+  const visible = useSyncExternalStore(subscribeVisibility, pageVisible, onServerFalse);
+  const watched = useMyLocation(nativeGeo && fix !== null && visible);
+  const me = watched ?? fix;
   const mapOwner = useMemo(() => ({ userId, orgId }), [userId, orgId]);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [tick, setTick] = useState(() => Date.now());
@@ -291,13 +308,36 @@ export function KepgeoScreen({
     });
   };
 
+  const takeFix = useCallback((p: MyPosition) => {
+    setFix(p);
+    setLocateAt({ lat: p.lat, lon: p.lon, at: Date.now() });
+  }, []);
+
+  // Вход в карту — сразу спросить, где я (В1: открываемся на мне). Браузер
+  // спрашивает один раз во вкладке, приложение — один раз навсегда (iOS);
+  // запрет — молчим, камера уходит на весь парк.
+  const connected = status.connected;
+  useEffect(() => {
+    if (!connected) return;
+    let alive = true;
+    void getMyPosition().then((p) => {
+      if (alive && p) takeFix(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [connected, takeFix]);
+
+  // «Где я» — тот же путь, но по нажатию: спрашиваем всегда; запрет — объясняем.
   const onLocate = () => {
-    if (!("geolocation" in navigator)) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setLocateAt({ lat: pos.coords.latitude, lon: pos.coords.longitude, at: Date.now() }),
-      () => {},
-      { enableHighAccuracy: true, timeout: 8_000 },
-    );
+    void getMyPosition({ explicit: true, maximumAge: 10_000 }).then(async (p) => {
+      if (p) {
+        takeFix(p);
+        setNote(null);
+      } else if ((await geoPermission()) === "denied") {
+        setNote(t("kgLocateDenied"));
+      }
+    });
   };
 
   /**
@@ -541,6 +581,9 @@ export function KepgeoScreen({
             owner={mapOwner}
             fitAllAt={fitAllAt}
             fleet={map.points}
+            nativeGeo={nativeGeo}
+            me={me}
+            meLabel={t("kgMeHere")}
           />
         )}
       </div>

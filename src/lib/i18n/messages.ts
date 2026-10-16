@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kgMeHere: "Du bist hier",
+    kgLocateDenied: "Ortung ist für KEPwise aus. Erlaube sie in den Einstellungen deines Handys oder Browsers – dann zeigt „Wo bin ich“ dich auf der Karte.",
     kepgeoFitAll: "Gesamte Flotte",
     pushTestBody: "Test: Benachrichtigungen auf diesem Gerät funktionieren.",
     pushTestNotDelivered: "Kein Gerät hat die Benachrichtigung angenommen. Benachrichtigungen auf diesem Gerät aus- und wieder einschalten.",
@@ -6997,6 +6999,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    kgMeHere: "Ты здесь",
+    kgLocateDenied: "Геолокация для KEPwise выключена. Разреши её в настройках телефона или браузера — тогда «Где я» покажет тебя на карте.",
     kepgeoFitAll: "Весь автопарк",
     pushTestBody: "Проверка: уведомления на этом устройстве работают.",
     pushTestNotDelivered: "Ни одно устройство не приняло уведомление. Выключите и снова включите уведомления на этом устройстве.",
@@ -13988,6 +13992,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    kgMeHere: "Ești aici",
+    kgLocateDenied: "Localizarea pentru KEPwise este oprită. Permite-o în setările telefonului sau ale browserului – apoi „Unde sunt” te arată pe hartă.",
     kepgeoFitAll: "Toată flota",
     pushTestBody: "Test: notificările pe acest dispozitiv funcționează.",
     pushTestNotDelivered: "Niciun dispozitiv nu a primit notificarea. Dezactivați și reactivați notificările pe acest dispozitiv.",
@@ -20979,6 +20985,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    kgMeHere: "You are here",
+    kgLocateDenied: "Location is off for KEPwise. Allow it in your phone or browser settings – then “Where am I” shows you on the map.",
     kepgeoFitAll: "Whole fleet",
     pushTestBody: "Test: notifications work on this device.",
     pushTestNotDelivered: "No device accepted the notification. Turn notifications off and on again on this device.",
@@ -27970,6 +27978,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    kgMeHere: "Buradasın",
+    kgLocateDenied: "KEPwise için konum kapalı. Telefonunun veya tarayıcının ayarlarından izin ver – sonra „Neredeyim“ seni haritada gösterir.",
     kepgeoFitAll: "Tüm filo",
     pushTestBody: "Test: bu cihazda bildirimler çalışıyor.",
     pushTestNotDelivered: "Hiçbir cihaz bildirimi almadı. Bu cihazda bildirimleri kapatıp yeniden açın.",
@@ -34961,6 +34971,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    kgMeHere: "Jesteś tutaj",
+    kgLocateDenied: "Lokalizacja dla KEPwise jest wyłączona. Zezwól na nią w ustawieniach telefonu lub przeglądarki – wtedy „Gdzie jestem” pokaże cię na mapie.",
     kepgeoFitAll: "Cała flota",
     pushTestBody: "Test: powiadomienia na tym urządzeniu działają.",
     pushTestNotDelivered: "Żadne urządzenie nie przyjęło powiadomienia. Wyłącz i ponownie włącz powiadomienia na tym urządzeniu.",

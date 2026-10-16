@@ -29,6 +29,7 @@ import {
 } from "@/lib/maps/mapkit-client";
 import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, regionAroundMe } from "@/lib/maps/kepgeo-map";
 import { readLastRegion, writeLastRegion } from "@/lib/maps/last-region";
+import { geoPermission, type MyPosition } from "@/lib/maps/my-location";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
@@ -37,14 +38,21 @@ const REGION_SAVE_MS = 1_000;
 const ENTRY_WINDOW_MS = 2_000;
 
 /**
- * Запретил ли человек этому сайту геоданные (Permissions API). Нет API или
+ * Запретил ли человек геоданные: в приложении с плагином — разрешение iOS у
+ * плагина (один раз на вход), иначе — Permissions API сайта. Нет API или
  * ответа — false: тогда заглушка «последний регион» ждёт позицию, как раньше.
  */
-function useGeoDenied(): boolean {
+function useGeoDenied(nativeGeo: boolean): boolean {
   const [denied, setDenied] = useState(false);
   useEffect(() => {
     let status: PermissionStatus | null = null;
     let alive = true;
+    if (nativeGeo) {
+      void geoPermission().then((p) => alive && setDenied(p === "denied"));
+      return () => {
+        alive = false;
+      };
+    }
     const sync = () => alive && status && setDenied(status.state === "denied");
     navigator.permissions
       ?.query({ name: "geolocation" })
@@ -58,9 +66,36 @@ function useGeoDenied(): boolean {
       alive = false;
       status?.removeEventListener("change", sync);
     };
-  }, []);
+  }, [nativeGeo]);
   return denied;
 }
+
+/**
+ * Своя метка «я» в приложении — синяя точка как у Apple. MapKit JS рисует свою
+ * (`showsUserLocation`) через `navigator.geolocation` WKWebView, а это второй
+ * вопрос iOS на каждый запуск, — поэтому в приложении точку ставим сами по
+ * позиции плагина. Стили — здесь, а не в globals.css: метка одна и только тут.
+ */
+function meElement(label: string): HTMLElement {
+  const el = document.createElement("i");
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", label);
+  el.dataset.kwMe = "1";
+  Object.assign(el.style, {
+    display: "block",
+    width: "18px",
+    height: "18px",
+    borderRadius: "999px",
+    background: "#0a84ff",
+    border: "3px solid #fff",
+    boxShadow: "0 1px 4px rgba(0,0,0,.35)",
+    pointerEvents: "none",
+  } satisfies Partial<CSSStyleDeclaration>);
+  return el;
+}
+
+/** Круг точности вокруг меня — только пока он осмысленный (до 2 км). */
+const ME_ACCURACY_MAX_M = 2_000;
 
 // «Нет свежих данных» — серый, не жёлтый (решение владельца 28.09): молчащий
 // трекер — не тревога.
@@ -226,6 +261,9 @@ export function LiveMap({
   owner,
   fitAllAt,
   fleet,
+  nativeGeo = false,
+  me = null,
+  meLabel = "",
 }: {
   points: MapPoint[];
   picked: string | null;
@@ -250,11 +288,17 @@ export function LiveMap({
   fitAllAt: number | null;
   /** Весь парк без фильтров шторки — для «Весь автопарк» и камеры входа. */
   fleet: MapPoint[];
+  /** Позиция — от плагина приложения: своя метка «я» вместо точки MapKit. */
+  nativeGeo?: boolean;
+  /** Своя позиция для метки «я» (только при `nativeGeo`); только в памяти. */
+  me?: MyPosition | null;
+  /** Подпись метки «я» для экранного диктора. */
+  meLabel?: string;
 }) {
   const kit = useMapkit();
   const dark = useDarkTheme();
   const geoGranted = useGeoGranted();
-  const geoDenied = useGeoDenied();
+  const geoDenied = useGeoDenied(nativeGeo);
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<mapkit.Map | null>(null);
   const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
@@ -266,6 +310,7 @@ export function LiveMap({
   const draftPin = useRef<mapkit.Annotation | null>(null);
   const trackOverlays = useRef<mapkit.Overlay[]>([]);
   const trackDots = useRef<mapkit.Annotation[]>([]);
+  const meDot = useRef<{ ann: mapkit.Annotation; ring: mapkit.CircleOverlay | null } | null>(null);
   // Оверлеи и метки ставим, когда карта создана.
   const [ready, setReady] = useState(false);
   // Обработчики и тема — в ref: слушатели карты вешаются один раз.
@@ -349,6 +394,7 @@ export function LiveMap({
       draftPin.current = null;
       trackOverlays.current = [];
       trackDots.current = [];
+      meDot.current = null;
       fitted.current = false;
       zonesFitted.current = false;
       entryDone.current = false;
@@ -441,14 +487,46 @@ export function LiveMap({
 
   // «Где мы» — синяя точка Apple, только когда человек разрешил геоданные
   // (или «Где я» уже нашёл его — браузер без Permissions API). Карту за точкой
-  // не таскаем: подлёт — по «Где я».
-  const showMe = geoGranted || locateAt !== null;
+  // не таскаем: подлёт — по «Где я». В приложении с плагином точку MapKit не
+  // включаем вовсе — её рисует эффект ниже по позиции плагина.
+  const showMe = !nativeGeo && (geoGranted || locateAt !== null);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     m.showsUserLocation = showMe;
     m.tracksUserLocation = false;
   }, [ready, showMe]);
+
+  // Своя метка «я» в приложении: двигаем, а не пересоздаём; круг точности — заново.
+  const meLat = nativeGeo ? me?.lat : undefined;
+  const meLon = nativeGeo ? me?.lon : undefined;
+  const meAcc = nativeGeo ? me?.accuracy : undefined;
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const cur = meDot.current;
+    if (cur?.ring) m.removeOverlay(cur.ring);
+    if (meLat === undefined || meLon === undefined) {
+      if (cur) m.removeAnnotation(cur.ann);
+      meDot.current = null;
+      return;
+    }
+    const ring =
+      meAcc && meAcc > 0 && meAcc <= ME_ACCURACY_MAX_M
+        ? circle(meLat, meLon, meAcc, new mapkit.Style({ fillColor: "#0a84ff", fillOpacity: 0.12, strokeColor: "#0a84ff", strokeOpacity: 0.3, lineWidth: 1 }))
+        : null;
+    if (ring) m.addOverlay(ring);
+    if (cur) {
+      cur.ann.coordinate = new mapkit.Coordinate(meLat, meLon);
+      meDot.current = { ann: cur.ann, ring };
+    } else {
+      const ann = centeredAnnotation(meLat, meLon, meElement(meLabel));
+      m.addAnnotation(ann);
+      meDot.current = { ann, ring };
+    }
+    // Подпись меняется только со сменой языка — метку ради неё не пересоздаём.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, meLat, meLon, meAcc]);
 
   // Логотип Apple и «Rechtliches» — над шторкой и во время её движения: шторка
   // едет `transform`/`height` в своём style (use-sheet-drag), здесь — та же
