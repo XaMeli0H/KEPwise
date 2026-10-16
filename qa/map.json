@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T20:18:24.303Z",
+  "generatedAt": "2026-10-16T12:10:45.197Z",
   "routes": [
     {
       "route": "/cards",
@@ -4563,6 +4563,14 @@
       "helper": false
     },
     {
+      "name": "sendTestPush",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
+      "helper": false
+    },
+    {
       "name": "setAccidentDates",
       "file": "accidents.ts",
       "tables": [
@@ -8775,11 +8783,31 @@
       "tested": true
     },
     {
+      "file": "src/lib/maps/held-map.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maps/kepgeo-map.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maps/last-region.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/maps/mapkit-client.ts",
       "tested": false
     },
     {
+      "file": "src/lib/maps/mapkit-token-cache.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/maps/mapkit-token.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maps/my-location.ts",
       "tested": true
     },
     {
@@ -9667,6 +9695,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-live.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo-locks.ts",
       "tested": true
     },
@@ -9720,7 +9752,7 @@
     },
     {
       "file": "src/lib/telematics/positions-query.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/telematics/positions-sync.ts",
@@ -10264,7 +10296,6 @@
       "src/lib/telematics/fleet-match-query.ts",
       "src/lib/telematics/kepgeo-guard.ts",
       "src/lib/telematics/positions-cron.ts",
-      "src/lib/telematics/positions-query.ts",
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
       "src/lib/telematics/tank-range.ts",
