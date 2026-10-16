@@ -7,7 +7,9 @@
 //   помнит. `navigator.geolocation` в WKWebView спрашивал бы заново каждый запуск.
 // - Браузер и старые сборки приложения без плагина: `navigator.geolocation`.
 //   Сам, без нажатия, спрашиваем только когда Permissions API отвечает `prompt`
-//   (или его нет) и в этой вкладке ещё не спрашивали; `denied` — молчим.
+//   (или его нет) и в этой вкладке ещё не спрашивали; `denied` — молчим. В
+//   старой сборке приложения сами — только при `granted` (WKWebView без
+//   плагина спрашивал бы каждый запуск).
 //   Нажатие человека («Где я», «Место по GPS») спрашивает всегда — решает браузер.
 //
 // Позиция живёт только в памяти страницы: на сервер не уходит и нигде не
@@ -118,6 +120,10 @@ async function browserPosition(o: Required<MyPositionOptions>): Promise<MyPositi
   if (!o.explicit) {
     const perm = await browserPermission();
     if (perm === "denied") return null;
+    // Старая сборка приложения без плагина: WKWebView не помнит ответ между
+    // запусками, и вопрос «при входе» вылезал бы каждый запуск. Сами — только
+    // при уже данном разрешении; спросить может лишь нажатие «Где я».
+    if (isNativeApp() && perm !== "granted") return null;
     if (perm !== "granted") {
       if (askedInTab()) return null;
       markAsked();
@@ -243,6 +249,8 @@ export function useMyPosition(
 }
 
 const WATCH = { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 };
+const WATCH_RETRY_MIN_MS = 5_000;
+const WATCH_RETRY_MAX_MS = 30_000;
 
 /**
  * Таймаут слежения у плагина: он при этом снимает ВСЕ подписки
@@ -267,21 +275,27 @@ export function useMyLocation(active: boolean): MyPosition | null {
     const take = (p: MyPosition | null) => {
       if (alive && p) setPos(p);
     };
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     if (usesNativeGeo()) {
-      // Таймаут — переподписаться один раз; следующий — только после новой точки.
-      let retried = false;
+      // Таймаут — переподписаться всегда, но с паузой: 5 с, дальше вдвое, не
+      // больше 30 с (в подвале или тоннеле не долбим GPS). Новая точка
+      // сбрасывает паузу к 5 с.
+      let delay = WATCH_RETRY_MIN_MS;
       const subscribe = () => {
         void watchNative(PLUGIN, "watchPosition", WATCH, (data, err) => {
           if (err) {
-            if (!alive || retried || !isWatchTimeout(err)) return;
-            retried = true;
+            if (!alive || retryTimer !== null || !isWatchTimeout(err)) return;
             stop?.();
             stop = null;
-            subscribe();
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              if (alive) subscribe();
+            }, delay);
+            delay = Math.min(WATCH_RETRY_MAX_MS, delay * 2);
             return;
           }
           if (data) {
-            retried = false;
+            delay = WATCH_RETRY_MIN_MS;
             take(fromCoords((data as NativePosition).coords));
           }
         }).then((off) => {
@@ -300,6 +314,7 @@ export function useMyLocation(active: boolean): MyPosition | null {
     }
     return () => {
       alive = false;
+      if (retryTimer !== null) clearTimeout(retryTimer);
       stop?.();
     };
   }, [active]);

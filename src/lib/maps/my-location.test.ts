@@ -153,6 +153,23 @@ describe("getMyPosition — браузер", () => {
     expect(n.nativePromise).not.toHaveBeenCalled();
   });
 
+  it("старая сборка приложения без плагина: при входе без разрешения — не спрашиваем (WebKit спросил бы каждый запуск)", async () => {
+    for (const perm of ["prompt", null] as const) {
+      sessionStorage.clear();
+      const b = stubBrowser({ perm, fix: { lat: 3, lon: 4 } });
+      stubNative("granted", { plugin: false });
+      await expect(getMyPosition()).resolves.toBeNull();
+      expect(b.getCurrentPosition).not.toHaveBeenCalled();
+    }
+  });
+
+  it("старая сборка приложения без плагина: «Где я» спросить может", async () => {
+    const b = stubBrowser({ perm: "prompt", fix: { lat: 3, lon: 4 } });
+    stubNative("granted", { plugin: false });
+    await expect(getMyPosition({ explicit: true })).resolves.toEqual({ lat: 3, lon: 4, accuracy: 12 });
+    expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
   it("sessionStorage бросает — не падаем", async () => {
     stubBrowser({ perm: "prompt", fix: { lat: 1, lon: 2 } });
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -225,29 +242,51 @@ describe("useMyLocation", () => {
 });
 
 describe("useMyLocation — таймаут слежения у плагина", () => {
-  it("таймаут — одна переподписка; второй подряд — уже нет", async () => {
+  const timeout = { code: "OS-PLUG-GLOC-0010", message: "Could not obtain location in time. Try with a higher timeout." };
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => vi.useRealTimers());
+
+  it("таймаут — переподписка всегда, пауза растёт 5 → 10 → 20 → 30 с и не больше", async () => {
     stubBrowser({ perm: "prompt" });
     const n = stubNative("granted");
     renderHook(() => useMyLocation(true));
     await act(async () => {});
     expect(n.watchPosition).toHaveBeenCalledTimes(1);
-    const timeout = { code: "OS-PLUG-GLOC-0010", message: "Could not obtain location in time. Try with a higher timeout." };
-    await act(async () => n.watchPosition.mock.calls[0][1](null, timeout));
-    expect(n.watchPosition).toHaveBeenCalledTimes(2);
-    await act(async () => n.watchPosition.mock.calls[1][1](null, timeout));
-    expect(n.watchPosition).toHaveBeenCalledTimes(2);
+    const delays = [5_000, 10_000, 20_000, 30_000, 30_000];
+    for (const [i, d] of delays.entries()) {
+      await act(async () => n.watchPosition.mock.calls[i][1](null, timeout));
+      await act(async () => vi.advanceTimersByTime(d - 1));
+      expect(n.watchPosition).toHaveBeenCalledTimes(i + 1);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(n.watchPosition).toHaveBeenCalledTimes(i + 2);
+    }
   });
 
-  it("после новой точки следующий таймаут снова переподписывает", async () => {
+  it("новая точка сбрасывает паузу к 5 с", async () => {
     stubBrowser({ perm: "prompt" });
     const n = stubNative("granted");
     renderHook(() => useMyLocation(true));
     await act(async () => {});
-    const timeout = { code: "OS-PLUG-GLOC-0010" };
     await act(async () => n.watchPosition.mock.calls[0][1](null, timeout));
-    await act(async () => n.watchPosition.mock.calls[1][1]({ coords: { latitude: 1, longitude: 2, accuracy: 3 } }));
+    await act(async () => vi.advanceTimersByTime(5_000));
     await act(async () => n.watchPosition.mock.calls[1][1](null, timeout));
+    await act(async () => vi.advanceTimersByTime(10_000));
     expect(n.watchPosition).toHaveBeenCalledTimes(3);
+    await act(async () => n.watchPosition.mock.calls[2][1]({ coords: { latitude: 1, longitude: 2, accuracy: 3 } }));
+    await act(async () => n.watchPosition.mock.calls[2][1](null, timeout));
+    await act(async () => vi.advanceTimersByTime(5_000));
+    expect(n.watchPosition).toHaveBeenCalledTimes(4);
+  });
+
+  it("ушёл с экрана во время паузы — переподписки нет", async () => {
+    stubBrowser({ perm: "prompt" });
+    const n = stubNative("granted");
+    const { unmount } = renderHook(() => useMyLocation(true));
+    await act(async () => {});
+    await act(async () => n.watchPosition.mock.calls[0][1](null, timeout));
+    unmount();
+    await act(async () => vi.advanceTimersByTime(60_000));
+    expect(n.watchPosition).toHaveBeenCalledTimes(1);
   });
 
   it("другая ошибка (запрет) — без переподписки", async () => {
@@ -256,6 +295,7 @@ describe("useMyLocation — таймаут слежения у плагина", 
     renderHook(() => useMyLocation(true));
     await act(async () => {});
     await act(async () => n.watchPosition.mock.calls[0][1](null, { code: "OS-PLUG-GLOC-0003" }));
+    await act(async () => vi.advanceTimersByTime(60_000));
     expect(n.watchPosition).toHaveBeenCalledTimes(1);
   });
 });
