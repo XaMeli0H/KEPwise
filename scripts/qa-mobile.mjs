@@ -147,6 +147,8 @@ async function softNav(path) {
   await page.waitForURL((u) => u.pathname === path, { timeout: 60_000 }).catch(() => {});
   // Карта KEPgeo готова не по сети (тайлы тянутся долго), а по пометке Task 3:
   // [data-kw-map-ready="1"]. Не появилась за таймаут — «карта не готова», а не зависание.
+  // Принятое определение (финальное ревью 16.10): «готова» = метки машин стоят
+  // на карте, а не «подложка дорисована» — тайлы Apple в замер не входят.
   let mapReady = null;
   let mapMs = 0;
   if (path === "/kepgeo") {
