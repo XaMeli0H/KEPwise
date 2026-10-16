@@ -15,10 +15,10 @@
 // Тёмная»): светлое — Standard светлая, тёмное — Muted Standard тёмная (выбор
 // владельца 14.10 по образцам всех восьми вариантов).
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { getMapkitToken } from "./mapkit-token-cache";
 
 const SCRIPT_URL = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js";
 const SCRIPT_RETRIES = 3;
-const TOKEN_URL = "/api/maps/token";
 
 type MapkitState = { status: "loading" } | { status: "ready" } | { status: "failed" };
 
@@ -28,21 +28,6 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Токен со своего сервера; сеть моргнула — пробуем снова, пауза растёт до 30 с. */
-async function fetchToken(): Promise<string> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const res = await fetch(TOKEN_URL, { cache: "no-store", credentials: "same-origin" });
-      if (res.ok) return await res.text();
-      // Не вошёл или ключ не настроен — повтор не поможет.
-      if (res.status === 401 || res.status === 503) throw new Error(`token ${res.status}`);
-    } catch (e) {
-      if (e instanceof Error && e.message.startsWith("token ")) throw e;
-    }
-    await sleep(Math.min(30_000, 1_000 * 2 ** attempt));
-  }
-}
 
 function loadScriptOnce(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -79,7 +64,7 @@ async function load(): Promise<void> {
   }
   mapkit.init({
     authorizationCallback: (done) => {
-      fetchToken().then(done, () => {
+      getMapkitToken().then(done, () => {
         authFailed = true;
         notify();
       });
@@ -90,6 +75,16 @@ async function load(): Promise<void> {
     authFailed = true;
     notify();
   });
+}
+
+/** Скрипт + init + токен; одно обещание на вкладку (общее с useMapkit). */
+export function preloadMapkit(): Promise<void> {
+  loading ??= load();
+  const p = loading;
+  p.catch(() => {
+    if (loading === p) loading = null;
+  });
+  return p.then(() => getMapkitToken()).then(() => {});
 }
 
 /** MapKit готов к созданию карт. `retry` — снова после «не загрузилась». */

@@ -1,0 +1,106 @@
+// Токен Apple MapKit JS у клиента: в памяти и в sessionStorage вкладки до
+// «exp − 60 с». Так карта аварии, КЕПгео и предзагрузка берут один токен,
+// а не по запросу на каждую; повторный заход на карту не ждёт сеть.
+const TOKEN_URL = "/api/maps/token";
+const STORAGE_KEY = "kw-mapkit-token";
+const SKEW_MS = 60_000;
+/** Токен без читаемого exp считаем годным недолго. */
+const UNKNOWN_EXP_TTL_MS = 5 * 60_000;
+
+/** 401/403: не вошёл или нет доступа — повтор не поможет. */
+export class MapkitAuthError extends Error {
+  constructor(public status: number) {
+    super(`token ${status}`);
+    this.name = "MapkitAuthError";
+  }
+}
+
+type Cached = { token: string; exp: number };
+
+let memory: Cached | null = null;
+let inflight: Promise<string> | null = null;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Момент истечения (мс) из поля exp JWT; нет — через UNKNOWN_EXP_TTL_MS. */
+function expiryOf(token: string): number {
+  try {
+    const part = token.split(".")[1] ?? "";
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+    const exp = Number((JSON.parse(json) as { exp?: unknown }).exp);
+    if (Number.isFinite(exp) && exp > 0) return exp * 1000;
+  } catch {
+    // не JWT — ниже запасной срок
+  }
+  return Date.now() + UNKNOWN_EXP_TTL_MS;
+}
+
+const fresh = (c: Cached | null): c is Cached => !!c && c.exp - SKEW_MS > Date.now();
+
+function readStored(): Cached | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const c = JSON.parse(raw) as Partial<Cached>;
+    if (typeof c.token === "string" && typeof c.exp === "number") return { token: c.token, exp: c.exp };
+  } catch {
+    // хранилище недоступно — работаем из памяти
+  }
+  return null;
+}
+
+function store(c: Cached): void {
+  memory = c;
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(c));
+  } catch {
+    // не страшно: память остаётся
+  }
+}
+
+/** Токен со своего сервера; сеть моргнула — пробуем снова, пауза растёт до 30 с. */
+async function fetchToken(): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(TOKEN_URL, { cache: "no-store", credentials: "same-origin" });
+      if (res.ok) return await res.text();
+      if (res.status === 401 || res.status === 403) throw new MapkitAuthError(res.status);
+      // Ключ не настроен — повтор не поможет.
+      if (res.status === 503) throw new Error(`token ${res.status}`);
+    } catch (e) {
+      if (e instanceof MapkitAuthError) throw e;
+      if (e instanceof Error && e.message.startsWith("token ")) throw e;
+    }
+    await sleep(Math.min(30_000, 1_000 * 2 ** attempt));
+  }
+}
+
+/** Токен MapKit: из кеша, пока не истёк (с запасом минута), иначе с сервера. */
+export function getMapkitToken(): Promise<string> {
+  if (fresh(memory)) return Promise.resolve(memory.token);
+  const stored = readStored();
+  if (fresh(stored)) {
+    memory = stored;
+    return Promise.resolve(stored.token);
+  }
+  inflight ??= fetchToken()
+    .then((token) => {
+      store({ token, exp: expiryOf(token) });
+      return token;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
+}
+
+/** Только для тестов. */
+export function resetMapkitTokenCache(): void {
+  memory = null;
+  inflight = null;
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // нечего сбрасывать
+  }
+}

@@ -7,6 +7,7 @@ import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, isSecondFactorPending, isDemoSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { supportRequestOrgIds } from "@/lib/auth/support-request";
+import { MapkitPreload } from "@/components/maps/mapkit-preload";
 import { AppShell } from "@/components/layout/app-shell";
 import { BirthdayBanner } from "@/components/personnel/birthday-banner";
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
@@ -234,6 +235,7 @@ export default async function AppLayout({
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
+      <MapkitPreload enabled={canKepgeo} />
       <AppShell
         canEmployees={canEmployees}
         canFleet={canFleet}
