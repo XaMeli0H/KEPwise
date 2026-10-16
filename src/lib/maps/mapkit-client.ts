@@ -15,7 +15,7 @@
 // Тёмная»): светлое — Standard светлая, тёмное — Muted Standard тёмная (выбор
 // владельца 14.10 по образцам всех восьми вариантов).
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { getMapkitToken } from "./mapkit-token-cache";
+import { getMapkitToken, invalidateMapkitToken } from "./mapkit-token-cache";
 
 const SCRIPT_URL = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js";
 const SCRIPT_RETRIES = 3;
@@ -72,19 +72,25 @@ async function load(): Promise<void> {
     language: document.documentElement.lang || "de",
   });
   mapkit.addEventListener("error", () => {
+    invalidateMapkitToken();
     authFailed = true;
     notify();
   });
 }
 
-/** Скрипт + init + токен; одно обещание на вкладку (общее с useMapkit). */
-export function preloadMapkit(): Promise<void> {
+/** Общее обещание загрузки; сорвалось — сбрасываем, чтобы можно было повторить. */
+function ensureLoading(): Promise<void> {
   loading ??= load();
   const p = loading;
   p.catch(() => {
     if (loading === p) loading = null;
   });
-  return p.then(() => getMapkitToken()).then(() => {});
+  return p;
+}
+
+/** Скрипт + init + токен; одно обещание на вкладку (общее с useMapkit). */
+export function preloadMapkit(): Promise<void> {
+  return ensureLoading().then(() => getMapkitToken()).then(() => {});
 }
 
 /** MapKit готов к созданию карт. `retry` — снова после «не загрузилась». */
@@ -95,11 +101,9 @@ export function useMapkit(): MapkitState & { retry: () => void } {
     let alive = true;
     const sync = () => alive && authFailed && setState({ status: "failed" });
     listeners.add(sync);
-    loading ??= load();
-    loading.then(
+    ensureLoading().then(
       () => alive && setState(authFailed ? { status: "failed" } : { status: "ready" }),
       () => {
-        loading = null;
         if (alive) setState({ status: "failed" });
       },
     );
@@ -113,6 +117,7 @@ export function useMapkit(): MapkitState & { retry: () => void } {
     retry: () => {
       // Ошибку Apple повтор в этой вкладке не исправит — MapKit уже инициализирован.
       if (authFailed) {
+        invalidateMapkitToken();
         window.location.reload();
         return;
       }

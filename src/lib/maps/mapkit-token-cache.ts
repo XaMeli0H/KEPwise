@@ -94,7 +94,12 @@ export function getMapkitToken(): Promise<string> {
   return inflight;
 }
 
-/** Только для тестов. */
+/** Apple отвергла токен — забываем его везде, чтобы следующий запрос был свежим. */
+export function invalidateMapkitToken(): void {
+  resetMapkitTokenCache();
+}
+
+/** Сброс кеша (тесты и invalidateMapkitToken). */
 export function resetMapkitTokenCache(): void {
   memory = null;
   inflight = null;

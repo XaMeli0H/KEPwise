@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MapkitAuthError, getMapkitToken, resetMapkitTokenCache } from "./mapkit-token-cache";
+import { MapkitAuthError, getMapkitToken, invalidateMapkitToken, resetMapkitTokenCache } from "./mapkit-token-cache";
 
 const jwt = (expMs: number) =>
   `h.${Buffer.from(JSON.stringify({ exp: Math.floor(expMs / 1000) })).toString("base64url")}.s`;
@@ -92,5 +92,15 @@ describe("getMapkitToken", () => {
     sessionStorage.setItem("kw-mapkit-token", stored!);
     expect(await getMapkitToken()).toBe(t);
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidateMapkitToken: следующий вызов снова идёт в сеть", async () => {
+    const f = okFetch(jwt(Date.now() + 30 * 60_000));
+    vi.stubGlobal("fetch", f);
+    await getMapkitToken();
+    invalidateMapkitToken();
+    expect(sessionStorage.getItem("kw-mapkit-token")).toBeNull();
+    await getMapkitToken();
+    expect(f).toHaveBeenCalledTimes(2);
   });
 });
