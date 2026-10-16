@@ -135,11 +135,28 @@ export const getSessionContext = cache(
       // запрос (перф 16.10; до того дочитывался второй ступенью, и у человека с членством
       // в головной и в депо сборка сессии ждала её на каждой странице). Родителя, которого
       // RLS не показывает, нет и во вложении — как прежде не было во втором запросе.
-      const { data: memberOrgs } = await supabase
+      const memberIds = memberships.map((m) => m.organization_id);
+      const { data: memberOrgs, error: embedError } = await supabase
         .from("organizations")
         .select("id, name, parent_id, parent:parent_id(id, name)")
-        .in("id", memberships.map((m) => m.organization_id));
+        .in("id", memberIds);
       const heads = new Map<string, string>();
+      if (embedError) {
+        // Вложение не прочиталось (схема, кеш PostgREST) — без него переключатель
+        // фирм молча опустел бы. Прежний путь: строки членств, потом родители.
+        console.error("[session] companies embed failed, falling back:", embedError.message);
+        const { data: plain } = await supabase.from("organizations").select("id, name, parent_id").in("id", memberIds);
+        const missing: string[] = [];
+        for (const o of (plain ?? []) as { id: string; name: string; parent_id: string | null }[]) {
+          if (o.parent_id) missing.push(o.parent_id);
+          else heads.set(o.id, o.name);
+        }
+        if (missing.length) {
+          const { data: parents } = await supabase.from("organizations").select("id, name").in("id", [...new Set(missing)]);
+          for (const p of (parents ?? []) as { id: string; name: string }[]) heads.set(p.id, p.name);
+        }
+        return [...heads.entries()].map(([id, name]) => ({ id, name }));
+      }
       type MemberOrg = { id: string; name: string; parent_id: string | null; parent: { id: string; name: string } | null };
       const rows = (memberOrgs ?? []) as unknown as MemberOrg[];
       // Порядок как прежде: сначала головные из членств, затем фирмы депо.

@@ -15,11 +15,13 @@ let memberOrg = HEAD;
 let memberOrgList: string[] | null = null;
 /** RLS не показывает головную: вложение `parent` приходит null. */
 let hideParent = false;
+/** Вложение `parent:parent_id(...)` не читается (ошибка PostgREST). */
+let embedFails = false;
 let log: string[] = [];
 
 /** Цепочка PostgREST-запроса: копит фильтры, отвечает через «сетевую» паузу и пишет в журнал. */
 function query(table: string) {
-  const f: { eq: [string, unknown][]; or?: string; in?: unknown[]; single?: boolean } = { eq: [] };
+  const f: { eq: [string, unknown][]; or?: string; in?: unknown[]; single?: boolean; sel?: string } = { eq: [] };
   const answer = () => {
     if (table === "organization_members") {
       return { data: (memberOrgList ?? [memberOrg]).map((id) => ({ organization_id: id, user_id: "u-1", is_active: true, created_at: "2026-01-01", module_access: {} })), error: null };
@@ -31,6 +33,8 @@ function query(table: string) {
     }
     // Фирмы человека: строка организации со вложенной головной (`parent:parent_id(id, name)`).
     if (f.in) {
+      if (embedFails && f.sel?.includes("parent:")) return { data: null, error: { message: "Could not find a relationship" } };
+      if (!f.sel?.includes("parent:")) return { data: Object.values(orgs).filter((o) => f.in!.includes(o.id)), error: null };
       return {
         data: Object.values(orgs)
           .filter((o) => f.in!.includes(o.id))
@@ -43,7 +47,7 @@ function query(table: string) {
   };
   const label = () => (f.or ? `rows:${/id\.eq\.([^,]+)/.exec(f.or)![1]}` : f.in ? "companies" : `org:${f.eq.find(([k]) => k === "id")?.[1]}`);
   const builder: Record<string, unknown> = {
-    select: () => builder,
+    select: (sel?: string) => ((f.sel = sel), builder),
     eq: (k: string, v: unknown) => (f.eq.push([k, v]), builder),
     or: (s: string) => ((f.or = s), builder),
     in: (_k: string, v: unknown[]) => ((f.in = v), builder),
@@ -88,6 +92,7 @@ describe("getSessionContext: локации в одной волне с орга
     log = [];
     memberOrgList = null;
     hideParent = false;
+    embedFails = false;
   });
 
   it("головная организация: список локаций стартует до ответа об организации", async () => {
@@ -132,5 +137,20 @@ describe("getSessionContext: локации в одной волне с орга
     hideParent = true;
     const s = await getSessionContext();
     expect(s?.companies).toEqual([]);
+  });
+
+  it("вложение не прочиталось — запасной путь двумя запросами, фирмы на месте", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    memberOrg = HEAD;
+    memberOrgList = [HEAD, DEPOT];
+    embedFails = true;
+    const s = await getSessionContext();
+    expect(s?.companies).toEqual([{ id: HEAD, name: "Firma" }]);
+    memberOrgList = null;
+    memberOrg = DEPOT;
+    const d = await getSessionContext();
+    expect(d?.companies).toEqual([{ id: HEAD, name: "Firma" }]);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });
