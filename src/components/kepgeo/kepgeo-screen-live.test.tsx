@@ -270,6 +270,63 @@ describe("KEPgeo: опрос обновляет экран без перерис
   });
 });
 
+describe("KEPgeo: порядок проверок и перекрытие опросов (финальное ревью)", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  it("ответ другой фирмы с синком старше рендера — всё равно освобождает карту и рендерит страницу", async () => {
+    respond(200, liveBody({ orgId: "org-2", status: status({ syncedAt: "2026-10-16T09:00:00Z", serverNow: "2026-10-16T10:00:40Z" }) }));
+    await renderScreen();
+    expect(releaseMap).toHaveBeenCalledWith("owner");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(new RegExp(ru.kgStateMoving))).not.toBeInTheDocument();
+  });
+
+  it("два опроса перекрылись: более ранний ответ, пришедший последним, не затирает свежий", async () => {
+    const pending: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => pending.push(r)));
+    render(screenEl(MAP));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Возврат во вкладку — второй опрос сразу, пока первый ещё летит.
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Второй отвечает первым — машина в движении.
+    await act(async () => {
+      pending[1](json(liveBody({ stamp: "2026-10-16T10:00:40Z||ok", status: status({ syncedAt: "2026-10-16T10:00:40Z", serverNow: "2026-10-16T10:00:45Z" }) })));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByText(new RegExp(ru.kgStateMoving))).toBeInTheDocument();
+    // Первый, более ранний, приходит последним — со стоянкой: не применяется.
+    await act(async () => {
+      pending[0](
+        json(
+          liveBody({
+            stamp: "2026-10-16T10:00:20Z||ok",
+            points: [point({ state: "parked", at: "2026-10-16T10:00:15Z" })],
+            status: status({ syncedAt: "2026-10-16T10:00:20Z", serverNow: "2026-10-16T10:00:25Z" }),
+          }),
+        ),
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByText(new RegExp(ru.kgStateMoving))).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("«Где я» не нашёл позицию — короткая пометка вместо тишины", async () => {
+    respond(200, liveBody({ stamp: "2026-10-16T10:00:00Z||ok" }));
+    await renderScreen();
+    await act(async () => {
+      screen.getByRole("button", { name: ru.kgLocate }).click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByText(ru.kgLocateNone)).toBeInTheDocument();
+  });
+});
+
 describe("KEPgeo: возврат к живой карте", () => {
   it("вернулся — старые метки сразу, «обновляется» до ответа одного запроса; камера входа не двигает карту", async () => {
     heldForMe = true;

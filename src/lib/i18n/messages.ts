@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kgLocateNone: "Position konnte nicht bestimmt werden.",
     kgUpdating: "Wird aktualisiert…",
     kgMeHere: "Du bist hier",
     kgLocateDenied: "Ortung ist für KEPwise aus. Erlaube sie in den Einstellungen deines Handys oder Browsers – dann zeigt „Wo bin ich“ dich auf der Karte.",
@@ -7000,6 +7001,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    kgLocateNone: "Не удалось определить местоположение.",
     kgUpdating: "Обновляется…",
     kgMeHere: "Ты здесь",
     kgLocateDenied: "Геолокация для KEPwise выключена. Разреши её в настройках телефона или браузера — тогда «Где я» покажет тебя на карте.",
@@ -13994,6 +13996,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    kgLocateNone: "Nu am putut determina locația.",
     kgUpdating: "Se actualizează…",
     kgMeHere: "Ești aici",
     kgLocateDenied: "Localizarea pentru KEPwise este oprită. Permite-o în setările telefonului sau ale browserului – apoi „Unde sunt” te arată pe hartă.",
@@ -20988,6 +20991,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    kgLocateNone: "Couldn't determine your location.",
     kgUpdating: "Updating…",
     kgMeHere: "You are here",
     kgLocateDenied: "Location is off for KEPwise. Allow it in your phone or browser settings – then “Where am I” shows you on the map.",
@@ -27982,6 +27986,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    kgLocateNone: "Konum belirlenemedi.",
     kgUpdating: "Güncelleniyor…",
     kgMeHere: "Buradasın",
     kgLocateDenied: "KEPwise için konum kapalı. Telefonunun veya tarayıcının ayarlarından izin ver – sonra „Neredeyim“ seni haritada gösterir.",
@@ -34976,6 +34981,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    kgLocateNone: "Nie udało się ustalić lokalizacji.",
     kgUpdating: "Aktualizowanie…",
     kgMeHere: "Jesteś tutaj",
     kgLocateDenied: "Lokalizacja dla KEPwise jest wyłączona. Zezwól na nią w ustawieniach telefonu lub przeglądarki – wtedy „Gdzie jestem” pokaże cię na mapie.",

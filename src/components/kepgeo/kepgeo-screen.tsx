@@ -297,19 +297,25 @@ export function KepgeoScreen({
     // Открытие экрана — действие человека.
     markUserInput();
     let lastPollAt = 0;
+    // Опросы могут перекрыться (таймер и возврат человека): ответ запроса,
+    // ушедшего раньше уже разобранного, старше экрана — его не применяем.
+    let sentSeq = 0;
+    let handledSeq = 0;
     const poll = async (force = false) => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
       const plan = screenPollPlan(lastUserInputAt(), lastPollAt, now);
       if (!plan.poll && !force) return;
       lastPollAt = now;
+      const seq = ++sentSeq;
       try {
         const device = deviceOf(navigator.userAgent, window.innerWidth);
         // Для какого рендера ушёл запрос: пока он летел, мог прийти новый рендер
         // (router.refresh, «Обновить») — тогда ответ старше экрана и не нужен.
         const startedFor = renderRef.current.map;
         const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
-        if (stopped) return;
+        if (stopped || seq < handledSeq) return;
+        handledSeq = seq;
         if (r.status === 401 || r.status === 403) {
           // Сняли право или вышли — карту в гараже до следующего входа не держим.
           releaseMap("denied");
@@ -320,16 +326,19 @@ export function KepgeoScreen({
         const body = (await r.json()) as Partial<KepgeoLiveResponse>;
         if (stopped || typeof body.stamp !== "string" || typeof body.compositionSig !== "string" || !body.status || !Array.isArray(body.points)) return;
         const rendered = renderRef.current;
-        // Устаревшее как свежее не показываем (анти-цель спека): ответ, ушедший
-        // до текущего рендера или со синком старше его, отбрасываем — следующий
-        // опрос привезёт свежее.
-        if (rendered.map !== startedFor || isOlderSync(body.status.syncedAt, rendered.status.syncedAt)) return;
+        // Ответ, ушедший до текущего рендера, старше экрана — отбрасываем.
+        if (rendered.map !== startedFor) return;
+        // Фирму/область сменили (в т.ч. в соседней вкладке): карта чужая. Это
+        // проверяется ДО сверки синка: у новой фирмы синк бывает старше
+        // нашего, и отброс «устаревшего» оставил бы экран на чужой карте.
         if (body.orgId !== rendered.orgId || body.scope !== rendered.scope) {
-          // Фирму/область сменили (в т.ч. в соседней вкладке): карта чужая.
           releaseMap("owner");
           router.refresh();
           return;
         }
+        // Устаревшее как свежее не показываем (анти-цель спека): синк старше
+        // рендера отбрасываем — следующий опрос привезёт свежее.
+        if (isOlderSync(body.status.syncedAt, rendered.status.syncedAt)) return;
         const serverNow = Date.parse(body.status.serverNow);
         const prev = { compositionSig: rendered.map.compositionSig, photosExpireAt: rendered.map.photosExpireAt };
         if (needsFullRefresh(prev, { compositionSig: body.compositionSig }, Number.isNaN(serverNow) ? Date.now() : serverNow)) {
@@ -389,6 +398,7 @@ export function KepgeoScreen({
     void locate().then((r) => {
       if (r === "ok") setNote(null);
       else if (r === "denied") setNote(t("kgLocateDenied"));
+      else if (r === "none") setNote(t("kgLocateNone"));
     });
   };
 
