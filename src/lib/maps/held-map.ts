@@ -184,6 +184,15 @@ export function releaseMap(reason: ReleaseReason): void {
   held = null;
   const hs = h.handlers.current;
   h.handlers.current = null;
+  // Контекст потерян на открытом экране — камера последнего кадра нужна
+  // пересборке (экран встанет туда же, а не на камеру входа).
+  if (reason === "context-lost") {
+    try {
+      h.region = h.map.region ?? h.region;
+    } catch {
+      // Регион не прочитать — останется тот, что был.
+    }
+  }
   try {
     h.map.destroy();
   } catch {

@@ -6,8 +6,8 @@
 // Камера входа (решение владельца В1, 16.10): своя позиция известна — всегда
 // открываемся на мне, район ~5 км, парк поверх не вписываем (он — кнопкой
 // «Весь автопарк»). Позиции ещё нет — заглушка: последний регион этого человека
-// в этой фирме (`last-region.ts`), иначе весь парк. Берлина «на всякий случай»
-// больше нет.
+// в этой фирме (`last-region.ts`), иначе весь парк; нет и парка — вся Германия.
+// Берлина «на всякий случай» больше нет.
 import { applyTheme, baseMapOptions } from "./mapkit-client";
 import type { Bounds, Region } from "./camera";
 
@@ -59,7 +59,13 @@ export function regionAroundMe(me: { lat: number; lon: number }): Region {
   return { lat: me.lat, lon: me.lon, latDelta: ME_SPAN_DEG, lonDelta: ME_SPAN_DEG / Math.cos((me.lat * Math.PI) / 180) };
 }
 
-export type EntryCamera = { kind: "me" | "last" | "fleet"; region: Region } | { kind: "none"; region?: undefined };
+/**
+ * Ни позиции, ни последнего региона, ни машин: вся Германия (рынок KEPwise), а
+ * не мировая карта MapKit. Это не «выдуманный Берлин» — масштаб страны, не точки.
+ */
+export const GERMANY_REGION: Region = { lat: 51.16, lon: 10.45, latDelta: 8.2, lonDelta: 10.5 };
+
+export type EntryCamera = { kind: "me" | "last" | "fleet" | "none"; region: Region };
 
 /**
  * Куда смотрит карта при входе. Для `fleet` регион — границы парка, не уже
@@ -87,5 +93,5 @@ export function entryCamera(input: {
       region: { ...c, latDelta: Math.max(min.latDelta, b.maxLat - b.minLat), lonDelta: Math.max(min.lonDelta, b.maxLon - b.minLon) },
     };
   }
-  return { kind: "none" };
+  return { kind: "none", region: GERMANY_REGION };
 }

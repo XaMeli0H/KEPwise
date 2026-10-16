@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { baseMapOptions } from "./mapkit-client";
-import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, ME_SPAN_DEG } from "./kepgeo-map";
+import { applyKepgeoTheme, entryCamera, GERMANY_REGION, kepgeoMapOptions, ME_SPAN_DEG } from "./kepgeo-map";
 
 // MapKit в тестах нет — минимальная подмена тех констант, что читают опции.
 // Имя фильтра — как у настоящего MapKit 5.x (`excludingAllCategories`), не как в типах.
@@ -108,7 +108,7 @@ describe("entryCamera", () => {
 
   it("геоданные запрещены — последний регион не держим, сразу весь парк", () => {
     expect(entryCamera({ me: null, lastRegion, fleet, geoDenied: true }).kind).toBe("fleet");
-    expect(entryCamera({ me: null, lastRegion, fleet: null, geoDenied: true })).toEqual({ kind: "none" });
+    expect(entryCamera({ me: null, lastRegion, fleet: null, geoDenied: true })).toEqual({ kind: "none", region: GERMANY_REGION });
     // Позиция всё же есть (пришла раньше ответа) — она главнее.
     expect(entryCamera({ me, lastRegion, fleet, geoDenied: true }).kind).toBe("me");
   });
@@ -122,7 +122,14 @@ describe("entryCamera", () => {
     expect(c.region!.lonDelta).toBeGreaterThan(ME_SPAN_DEG);
   });
 
-  it("пусто — none, без выдуманного Берлина", () => {
-    expect(entryCamera({ me: null, lastRegion: null, fleet: null })).toEqual({ kind: "none" });
+  it("пусто — none: вся Германия, а не мировая карта и не выдуманный Берлин", () => {
+    const e = entryCamera({ me: null, lastRegion: null, fleet: null });
+    expect(e).toEqual({ kind: "none", region: GERMANY_REGION });
+    // Германия целиком: от Зюльта (55.0) до Альп (47.3), от Ахена (6.0) до Гёрлица (15.0).
+    const r = e.region;
+    expect(r.lat - r.latDelta / 2).toBeLessThan(47.3);
+    expect(r.lat + r.latDelta / 2).toBeGreaterThan(55.0);
+    expect(r.lon - r.lonDelta / 2).toBeLessThan(6.0);
+    expect(r.lon + r.lonDelta / 2).toBeGreaterThan(15.0);
   });
 });

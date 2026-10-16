@@ -288,6 +288,11 @@ export function LiveMap({
   const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
   // Возврат: поставить камеру, с которой карта ушла в гараж (под новую высоту).
   const restore = useRef<{ region: mapkit.CoordinateRegion; visibleH: number } | null>(null);
+  // Пересборка после потери контекста: камера, где карта была, — не камера входа.
+  const rebuildAt = useRef<{ region: mapkit.CoordinateRegion; visibleH: number | null } | null>(null);
+  // «Где я»/точка входа уже поставили камеру — повторное включение `ready`
+  // (пересборка, Suspense соседней панели) не тащит её туда снова.
+  const appliedLocateAt = useRef<number | null>(null);
   const fitted = useRef(false);
   const entryDone = useRef(false);
   const zonesFitted = useRef(false);
@@ -374,6 +379,8 @@ export function LiveMap({
     onTap: (lat, lon) => clickRef.current?.(lat, lon),
     pickMode: () => pickRef.current,
     onReleased: (reason) => {
+      const was = held.current;
+      rebuildAt.current = reason === "context-lost" && was?.region ? { region: was.region, visibleH: was.visibleH } : null;
       held.current = null;
       map.current = null;
       box.current?.removeAttribute("data-kw-map-ready");
@@ -391,7 +398,10 @@ export function LiveMap({
     if (!kitReady || !box.current) return;
     const el = box.current;
     const screen = handlers.current;
+    const rebuild = rebuildAt.current;
+    rebuildAt.current = null;
     const claimed = claimMap(el, { userId, orgId, scope }, (container) => {
+      if (rebuild) return new mapkit.Map(container, { ...kepgeoMapOptions(darkRef.current), region: rebuild.region });
       // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
       // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
       const entry = entryCamera({
@@ -402,7 +412,7 @@ export function LiveMap({
       });
       return new mapkit.Map(container, {
         ...kepgeoMapOptions(darkRef.current),
-        ...(entry.region ? { region: toMapkitRegion(entry.region) } : {}),
+        region: toMapkitRegion(entry.region),
       });
     }, screen);
     const h = claimed.held;
@@ -417,6 +427,12 @@ export function LiveMap({
     // зоны вписать заново; та же карта после Suspense — камеру не дёргать.
     if (!claimed.reused) zonesFitted.current = false;
     restore.current = claimed.reused && h.region && h.visibleH ? { region: h.region, visibleH: h.visibleH } : null;
+    if (!claimed.reused && rebuild) {
+      // Пересобрали после потери контекста: камера — где была, парк не вписывать.
+      h.entryDone = entryDone.current = true;
+      h.fitted = fitted.current = true;
+      if (rebuild.visibleH) restore.current = { region: rebuild.region, visibleH: rebuild.visibleH };
+    }
     setReady(true);
     return () => {
       h.fitted = fitted.current;
@@ -526,6 +542,8 @@ export function LiveMap({
       geoDenied: geoDeniedRef.current,
     });
     entryKind.current = { kind: entry.kind, at: Date.now() };
+    // Точку входа камера уже взяла — эффект «Где я» её второй раз не применит.
+    if (entry.kind === "me" && locateRef.current) appliedLocateAt.current = locateRef.current.at;
     if (entry.kind === "none") return;
     fitted.current = true;
     m.setRegionAnimated(toMapkitRegion(entry.region), false);
@@ -725,7 +743,8 @@ export function LiveMap({
   // сам уже не вписывается. До готовности карты позицию подхватит камера входа.
   useEffect(() => {
     const m = map.current;
-    if (!m || !ready || !locateAt) return;
+    if (!m || !ready || !locateAt || appliedLocateAt.current === locateAt.at) return;
+    appliedLocateAt.current = locateAt.at;
     fitted.current = true;
     m.setRegionAnimated(toMapkitRegion(regionAroundMe(locateAt)), true);
   }, [locateAt, ready]);

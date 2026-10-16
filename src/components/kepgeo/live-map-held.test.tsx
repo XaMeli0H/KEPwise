@@ -439,6 +439,73 @@ describe("LiveMap: карта живёт между вкладками", () => {
     expect(document.querySelector(".kg-map")?.contains(made[1].element)).toBe(true);
   });
 
+  it("«Где я» уже отработал — повторное включение карты (Suspense соседней панели) не тащит камеру к старой точке", async () => {
+    let wake!: () => void;
+    const pending = new Promise<void>((r) => (wake = r));
+    let sleeping = false;
+    function Panel() {
+      if (sleeping) throw pending;
+      return null;
+    }
+    const locateAt = { lat: 50.0, lon: 8.0, at: 1 };
+    const page = (suspend: boolean) => (
+      <>
+        <MapGarage />
+        <Suspense fallback={<p>loading</p>}>
+          <LiveMap {...props({ locateAt })} />
+          {suspend && <Panel />}
+        </Suspense>
+      </>
+    );
+    const r = render(page(false));
+    await flush();
+    expect(made[0].region.center).toMatchObject({ latitude: 50.0, longitude: 8.0 });
+    // Человек повёл карту в Гамбург.
+    made[0].region = new CoordinateRegion(new Coordinate(53.55, 10.0), new CoordinateSpan(0.02, 0.03));
+    sleeping = true;
+    r.rerender(page(true));
+    await flush();
+    sleeping = false;
+    await act(async () => {
+      wake();
+      await pending;
+    });
+    await flush();
+    expect(made).toHaveLength(1);
+    expect(made[0].region.center).toMatchObject({ latitude: 53.55, longitude: 10.0 });
+  });
+
+  it("«Где я» с новой точкой — камера двигается", async () => {
+    const r = render(<Shell onKepgeo locateAt={{ lat: 50.0, lon: 8.0, at: 1 }} />);
+    await flush();
+    made[0].region = new CoordinateRegion(new Coordinate(53.55, 10.0), new CoordinateSpan(0.02, 0.03));
+    r.rerender(<Shell onKepgeo locateAt={{ lat: 48.1, lon: 11.6, at: 2 }} />);
+    await flush();
+    expect(made[0].region.center).toMatchObject({ latitude: 48.1, longitude: 11.6 });
+  });
+
+  it("потеря контекста — новая карта там, где была старая, а не на камере входа", async () => {
+    render(<Shell onKepgeo locateAt={{ lat: 50.0, lon: 8.0, at: 1 }} />);
+    await flush();
+    made[0].region = new CoordinateRegion(new Coordinate(53.55, 10.0), new CoordinateSpan(0.02, 0.03));
+    const canvas = document.createElement("canvas");
+    made[0].element.appendChild(canvas);
+    act(() => {
+      canvas.dispatchEvent(new Event("webglcontextlost"));
+    });
+    await flush();
+    expect(made).toHaveLength(2);
+    expect(made[1].region.center).toMatchObject({ latitude: 53.55, longitude: 10.0 });
+    expect(made[1].region.span.latitudeDelta).toBeCloseTo(0.02, 6);
+  });
+
+  it("ни позиции, ни региона, ни машин — вся Германия, а не мировая карта", async () => {
+    render(<Shell onKepgeo points={[]} fleet={[]} />);
+    await flush();
+    expect(made[0].region.center.latitude).toBeCloseTo(51.16, 1);
+    expect(made[0].region.center.longitude).toBeCloseTo(10.45, 1);
+  });
+
   it("сверка не прошла (другая фирма/область по ответу маршрута) — освобождена; новая — только с новым владельцем из рендера", async () => {
     const r = render(<Shell onKepgeo />);
     await flush();
