@@ -1,7 +1,7 @@
 "use client";
 
-// Экран KEPgeo: карта во весь экран, поверх — пометка свежести и две круглые
-// кнопки, снизу — шторка. В шторке все разделы (просьба владельца 27.09 —
+// Экран KEPgeo: карта во весь экран, поверх — пометка свежести и круглые
+// кнопки («Обновить», «Весь автопарк», «Где я»), снизу — шторка. В шторке все разделы (просьба владельца 27.09 —
 // «не выкидывать на другие страницы»): вкладки Машины · События · Зоны ·
 // Отчёты · Журнал и история машины. Карта одна и не пересоздаётся: зоны и
 // трек истории рисуются её слоями, строки вкладок ведут к машине на ней.
@@ -96,6 +96,8 @@ export function KepgeoScreen({
   hasZoneEditRight,
   canEditZones,
   isDepot,
+  userId,
+  orgId,
 }: {
   locale: Locale;
   timezone: string | null;
@@ -131,6 +133,9 @@ export function KepgeoScreen({
   canEditZones: boolean;
   /** Активная организация — депо: пустая карта объясняется локацией, зоны — только смотреть. */
   isDepot: boolean;
+  /** Чья карта — ключ последнего региона камеры на устройстве. */
+  userId: string;
+  orgId: string;
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
@@ -140,6 +145,8 @@ export function KepgeoScreen({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [locateAt, setLocateAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
+  const [fitAllAt, setFitAllAt] = useState<number | null>(null);
+  const mapOwner = useMemo(() => ({ userId, orgId }), [userId, orgId]);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [tick, setTick] = useState(() => Date.now());
   const [note, setNote] = useState<string | null>(null);
@@ -531,6 +538,8 @@ export function KepgeoScreen({
             focus={focus}
             onMapClick={onZoneMapClick}
             sheetRef={sheetRef}
+            owner={mapOwner}
+            fitAllAt={fitAllAt}
           />
         )}
       </div>
@@ -599,6 +608,16 @@ export function KepgeoScreen({
               className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95 disabled:opacity-60"
             >
               <AppIcon name="refresh" className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+          )}
+          {status.connected && (
+            <button
+              type="button"
+              onClick={() => setFitAllAt(Date.now())}
+              aria-label={t("kepgeoFitAll")}
+              className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95"
+            >
+              <AppIcon name="truck" className="size-5" />
             </button>
           )}
           <button type="button" onClick={onLocate} aria-label={t("kgLocate")} className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95">

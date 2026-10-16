@@ -2,10 +2,10 @@
 
 // Карта KEPgeo с маркерами машин. Только клиент: MapKit трогает window.
 // Подложка — Apple Maps (MapKit JS, с 14.10; до того — MapLibre со своим стилем
-// «kepwise-dark»). Тема — по оформлению KEPwise: светлое — Standard светлая,
-// тёмное — Muted Standard тёмная (выбор владельца 14.10). Загрузка, токен и
-// повторы при сбое — в `@/lib/maps/mapkit-client`; логотип и «Rechtliches»
-// Apple рисует сам, и по условиям Apple они должны быть видны.
+// «kepwise-dark»). С 16.10 «как у почты»: приглушённая (Muted Standard) в обеих
+// темах и без чужих точек интереса, камера входа — на мне (`@/lib/maps/kepgeo-map`).
+// Загрузка, токен и повторы при сбое — в `@/lib/maps/mapkit-client`; логотип и
+// «Rechtliches» Apple рисует сам, и по условиям Apple они должны быть видны.
 //
 // С 27.09 это ЕДИНСТВЕННАЯ карта раздела: зоны (круги, выбор центра) и трек
 // истории рисуются оверлеями поверх неё, пока открыта их вкладка шторки, —
@@ -18,10 +18,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
-import { boundsOf, NO_PAD, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad } from "@/lib/maps/camera";
+import { boundsOf, NO_PAD, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
-  applyTheme,
-  baseMapOptions,
   centeredAnnotation,
   fromMapkitRegion,
   toMapkitRegion,
@@ -29,10 +27,12 @@ import {
   useGeoGranted,
   useMapkit,
 } from "@/lib/maps/mapkit-client";
+import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, regionAroundMe } from "@/lib/maps/kepgeo-map";
+import { readLastRegion, writeLastRegion } from "@/lib/maps/last-region";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 
-// Берлин: пока нет ни одной точки — так карта не пустая серая, а город.
-export const FALLBACK_CENTER = { lat: 52.52, lon: 13.405 };
+/** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
+const REGION_SAVE_MS = 1_000;
 
 // «Нет свежих данных» — серый, не жёлтый (решение владельца 28.09): молчащий
 // трекер — не тревога.
@@ -195,11 +195,16 @@ export function LiveMap({
   focus,
   onMapClick,
   sheetRef,
+  owner,
+  fitAllAt,
 }: {
   points: MapPoint[];
   picked: string | null;
   onPick: (externalId: string) => void;
-  /** Координаты «Где я» — карта туда летит, когда меняются. */
+  /**
+   * Своя позиция («Где я», позже — сама при входе): меняется — карта встаёт на
+   * мне районом ~5 км, и весь парк поверх уже не вписывается (В1, 16.10).
+   */
   locateAt: { lat: number; lon: number; at: number } | null;
   /** Высота шторки в px — закрытая ею часть карты (обновляется после отпускания). */
   bottomInset: number;
@@ -210,6 +215,10 @@ export function LiveMap({
   onMapClick?: (lat: number, lon: number) => void;
   /** Шторка: логотип Apple едет за её верхним краем каждый кадр, не после отпускания. */
   sheetRef?: RefObject<HTMLElement | null>;
+  /** Чья карта: ключ последнего региона (заглушка камеры до своей позиции). */
+  owner: { userId: string; orgId: string };
+  /** «Весь автопарк»: меняется — вписать все метки. */
+  fitAllAt: number | null;
 }) {
   const kit = useMapkit();
   const dark = useDarkTheme();
@@ -218,6 +227,7 @@ export function LiveMap({
   const map = useRef<mapkit.Map | null>(null);
   const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
   const fitted = useRef(false);
+  const entryDone = useRef(false);
   const zonesFitted = useRef(false);
   const zoneOverlays = useRef<mapkit.Overlay[]>([]);
   const draftOverlay = useRef<mapkit.Overlay | null>(null);
@@ -231,11 +241,19 @@ export function LiveMap({
   const pickRef = useRef(false);
   const onPickRef = useRef(onPick);
   const darkRef = useRef(dark);
+  // Камере входа нужны данные первого кадра — без пересоздания карты по ним.
+  const pointsRef = useRef(points);
+  const locateRef = useRef(locateAt);
+  const ownerRef = useRef(owner);
+  const { userId, orgId } = owner;
   useEffect(() => {
     onPickRef.current = onPick;
     clickRef.current = onMapClick;
     pickRef.current = Boolean(zones?.pick);
     darkRef.current = dark;
+    pointsRef.current = points;
+    locateRef.current = locateAt;
+    ownerRef.current = owner;
   });
 
   /**
@@ -265,9 +283,16 @@ export function LiveMap({
   useEffect(() => {
     if (!kitReady || !box.current || map.current) return;
     const el = box.current;
+    // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
+    // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
+    const entry = entryCamera({
+      me: locateRef.current,
+      lastRegion: readLastRegion(ownerRef.current.userId, ownerRef.current.orgId),
+      fleet: boundsOf(pointsRef.current),
+    });
     const m = new mapkit.Map(el, {
-      ...baseMapOptions(darkRef.current),
-      region: toMapkitRegion(regionAt(FALLBACK_CENTER, 10, { w: el.clientWidth, h: el.clientHeight })),
+      ...kepgeoMapOptions(darkRef.current),
+      ...(entry.region ? { region: toMapkitRegion(entry.region) } : {}),
     });
     m.addEventListener("single-tap", (e) => {
       if (!pickRef.current) return;
@@ -289,6 +314,8 @@ export function LiveMap({
       trackDots.current = [];
       fitted.current = false;
       zonesFitted.current = false;
+      entryDone.current = false;
+      el.removeAttribute("data-kw-map-ready");
       setReady(false);
     };
   }, [kitReady]);
@@ -313,6 +340,45 @@ export function LiveMap({
     const scale = Math.max(1, h - next) / Math.max(1, h - prev);
     m.setRegionAnimated(new mapkit.CoordinateRegion(center, new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta)), false);
   }, [ready, bottomInset]);
+
+  // Камера входа — один раз на карту, после `padding` (эффект выше): своя
+  // позиция → район вокруг меня, иначе последний регион. Весь парк (нет ни того,
+  // ни другого) вписывает эффект меток, как раньше, — когда придут точки.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || entryDone.current) return;
+    entryDone.current = true;
+    const own = ownerRef.current;
+    const entry = entryCamera({ me: locateRef.current, lastRegion: readLastRegion(own.userId, own.orgId), fleet: null });
+    if (entry.kind === "none") return;
+    fitted.current = true;
+    m.setRegionAnimated(toMapkitRegion(entry.region), false);
+  }, [ready]);
+
+  // Где смотрит карта — заглушка камеры для следующего входа (24 ч, только на
+  // этом устройстве). Пишем по окончании движения и не чаще раза в секунду.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    // Регион снимаем сразу (на уходе карта может быть уже разрушена), пишем следом.
+    let pending: Region | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const save = () => {
+      timer = null;
+      if (pending) writeLastRegion(userId, orgId, pending);
+      pending = null;
+    };
+    const onEnd = () => {
+      pending = fromMapkitRegion(m.region);
+      timer ??= setTimeout(save, REGION_SAVE_MS);
+    };
+    m.addEventListener("region-change-end", onEnd);
+    return () => {
+      m.removeEventListener("region-change-end", onEnd);
+      if (timer) clearTimeout(timer);
+      save();
+    };
+  }, [ready, userId, orgId]);
 
   // «Где мы» — синяя точка Apple, только когда человек разрешил геоданные
   // (или «Где я» уже нашёл его — браузер без Permissions API). Карту за точкой
@@ -356,7 +422,7 @@ export function LiveMap({
 
   // Тема KEPwise сменилась — подложка следом, без пересоздания карты.
   useEffect(() => {
-    if (map.current) applyTheme(map.current, dark);
+    if (map.current) applyKepgeoTheme(map.current, dark);
   }, [dark, ready]);
 
   // Маркеры: пересоздаём только изменившиеся (подпись вида), остальные двигаем.
@@ -392,13 +458,16 @@ export function LiveMap({
         markers.current.delete(id);
       }
     }
-    // Первый раз — показать весь парк; дальше карту не дёргаем: человек мог
-    // её сдвинуть, и прыжок на каждое обновление раздражает.
+    // Первый раз — показать весь парк, если камера входа не встала на мне или
+    // на последнем регионе; дальше карту не дёргаем: человек мог её сдвинуть,
+    // и прыжок на каждое обновление раздражает.
     if (!fitted.current && points.length > 0) {
       fitted.current = true;
       // Шторка закрывает низ карты: парк должен уместиться над ней.
       fitBounds(m, boundsOf(points)!, 14, false);
     }
+    // Метки первой порции стоят — пометка для замера скорости (Task 9).
+    box.current?.setAttribute("data-kw-map-ready", "1");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, points, picked]);
 
@@ -425,12 +494,23 @@ export function LiveMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked]);
 
+  // Своя позиция пришла — встать на мне (район ~5 км); весь парк после этого
+  // сам уже не вписывается. До готовности карты позицию подхватит камера входа.
   useEffect(() => {
     const m = map.current;
-    if (!m || !locateAt) return;
-    flyTo(m, locateAt, 15);
+    if (!m || !ready || !locateAt) return;
+    fitted.current = true;
+    m.setRegionAnimated(toMapkitRegion(regionAroundMe(locateAt)), true);
+  }, [locateAt, ready]);
+
+  // «Весь автопарк» — вписать все метки, что сейчас на карте.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || fitAllAt === null) return;
+    const b = boundsOf(pointsRef.current);
+    if (b) fitBounds(m, b, 14, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locateAt]);
+  }, [fitAllAt]);
 
   useEffect(() => {
     const m = map.current;

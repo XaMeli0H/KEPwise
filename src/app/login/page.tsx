@@ -11,6 +11,7 @@ import { demoSignIn } from "@/lib/actions/demo-auth";
 import { demoReady } from "@/lib/demo/login-server";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { NativePushSignedOut } from "@/components/push/native-push-boot";
+import { ForgetMapRegions } from "@/components/kepgeo/forget-map-regions";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
 import { t, tFormat, resolveLocale, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -113,6 +114,8 @@ export default async function LoginPage({
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       {/* В приложении на iPhone (203): значок убрать; тап по уведомлению — вход с next. */}
       <NativePushSignedOut />
+      {/* Последний регион карты KEPgeo не переживает выход (спек 16.10, § 5.2). */}
+      <ForgetMapRegions />
       <div className="rounded-3xl bg-card p-6 shadow-sm">
         <h1 className="sr-only">{t(locale, "appName")}</h1>
         {/* Логотип проигрывает анимацию один раз при открытии формы (поставка 13.09). */}

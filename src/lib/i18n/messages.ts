@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kepgeoFitAll: "Gesamte Flotte",
     pushTestBody: "Test: Benachrichtigungen auf diesem Gerät funktionieren.",
     pushTestNotDelivered: "Kein Gerät hat die Benachrichtigung angenommen. Benachrichtigungen auf diesem Gerät aus- und wieder einschalten.",
     pushTestSent: "Gesendet – die Benachrichtigung sollte in wenigen Sekunden erscheinen.",
@@ -6996,6 +6997,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    kepgeoFitAll: "Весь автопарк",
     pushTestBody: "Проверка: уведомления на этом устройстве работают.",
     pushTestNotDelivered: "Ни одно устройство не приняло уведомление. Выключите и снова включите уведомления на этом устройстве.",
     pushTestSent: "Отправлено — уведомление должно прийти через несколько секунд.",
@@ -13986,6 +13988,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    kepgeoFitAll: "Toată flota",
     pushTestBody: "Test: notificările pe acest dispozitiv funcționează.",
     pushTestNotDelivered: "Niciun dispozitiv nu a primit notificarea. Dezactivați și reactivați notificările pe acest dispozitiv.",
     pushTestSent: "Trimisă – notificarea ar trebui să apară în câteva secunde.",
@@ -20976,6 +20979,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    kepgeoFitAll: "Whole fleet",
     pushTestBody: "Test: notifications work on this device.",
     pushTestNotDelivered: "No device accepted the notification. Turn notifications off and on again on this device.",
     pushTestSent: "Sent – the notification should appear within a few seconds.",
@@ -27966,6 +27970,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    kepgeoFitAll: "Tüm filo",
     pushTestBody: "Test: bu cihazda bildirimler çalışıyor.",
     pushTestNotDelivered: "Hiçbir cihaz bildirimi almadı. Bu cihazda bildirimleri kapatıp yeniden açın.",
     pushTestSent: "Gönderildi – bildirim birkaç saniye içinde gelmeli.",
@@ -34956,6 +34961,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    kepgeoFitAll: "Cała flota",
     pushTestBody: "Test: powiadomienia na tym urządzeniu działają.",
     pushTestNotDelivered: "Żadne urządzenie nie przyjęło powiadomienia. Wyłącz i ponownie włącz powiadomienia na tym urządzeniu.",
     pushTestSent: "Wysłano – powiadomienie powinno pojawić się w ciągu kilku sekund.",

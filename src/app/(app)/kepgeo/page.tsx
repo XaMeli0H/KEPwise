@@ -77,6 +77,8 @@ export default async function KepgeoPage() {
       hasZoneEditRight={hasModuleEditRight(session, "kepgeo")}
       canEditZones={canEditModule(session, "kepgeo") && canRead && !depot}
       isDepot={depot}
+      userId={session.userId}
+      orgId={orgId}
     />
   );
 }
