@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { baseMapOptions } from "./mapkit-client";
-import { entryCamera, kepgeoMapOptions, ME_SPAN_DEG } from "./kepgeo-map";
+import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, ME_SPAN_DEG } from "./kepgeo-map";
 
 // MapKit в тестах нет — минимальная подмена тех констант, что читают опции.
 // Имя фильтра — как у настоящего MapKit 5.x (`excludingAllCategories`), не как в типах.
 const EXCLUDE_ALL = { kind: "exclude-all" };
 const excluding = vi.fn((list: string[]) => ({ kind: "excluding", list }));
+const mk = () => (globalThis as unknown as { mapkit: { PointOfInterestFilter: Record<string, unknown> } }).mapkit;
 beforeEach(() => {
   (globalThis as unknown as { mapkit: unknown }).mapkit = {
     Map: {
@@ -18,6 +19,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  excluding.mockClear();
   delete (globalThis as unknown as { mapkit?: unknown }).mapkit;
 });
 
@@ -31,9 +33,44 @@ describe("kepgeoMapOptions", () => {
   });
 
   it("MapKit без готового фильтра — исключаем все категории списком", () => {
-    const P = (globalThis as unknown as { mapkit: { PointOfInterestFilter: Record<string, unknown> } }).mapkit.PointOfInterestFilter;
-    delete P.excludingAllCategories;
+    delete mk().PointOfInterestFilter.excludingAllCategories;
     expect(kepgeoMapOptions(false).pointOfInterestFilter).toEqual({ kind: "excluding", list: ["Restaurant", "Hotel"] });
+  });
+
+  it("MapKit со старым именем из типов — берём filterExcludingAllCategories", () => {
+    const P = mk().PointOfInterestFilter;
+    const TYPED = { kind: "typed-name" };
+    delete P.excludingAllCategories;
+    P.filterExcludingAllCategories = TYPED;
+    expect(kepgeoMapOptions(true).pointOfInterestFilter).toBe(TYPED);
+    expect(excluding).not.toHaveBeenCalled();
+  });
+
+  it("нет ни фильтра, ни списка категорий — опцию не ставим и не падаем", () => {
+    delete mk().PointOfInterestFilter.excludingAllCategories;
+    delete (mk() as Record<string, unknown>).PointOfInterestCategory;
+    let o: ReturnType<typeof kepgeoMapOptions> | undefined;
+    expect(() => (o = kepgeoMapOptions(false))).not.toThrow();
+    expect(o!.mapType).toBe("mutedStandard");
+    expect("pointOfInterestFilter" in o!).toBe(false);
+  });
+
+  it("сборка фильтра бросает — опцию не ставим и не падаем", () => {
+    delete mk().PointOfInterestFilter.excludingAllCategories;
+    excluding.mockImplementationOnce(() => {
+      throw new Error("bad category");
+    });
+    expect("pointOfInterestFilter" in kepgeoMapOptions(false)).toBe(false);
+  });
+
+  it("смена темы на светлую оставляет приглушённую подложку", () => {
+    const m = { colorScheme: "dark", mapType: "mutedStandard" } as unknown as mapkit.Map;
+    applyKepgeoTheme(m, false);
+    expect(m.colorScheme).toBe("light");
+    expect(m.mapType).toBe("mutedStandard");
+    applyKepgeoTheme(m, true);
+    expect(m.colorScheme).toBe("dark");
+    expect(m.mapType).toBe("mutedStandard");
   });
 
   it("карта аварии не меняется: светлая — Standard, точки интереса — как у Apple", () => {
@@ -67,6 +104,22 @@ describe("entryCamera", () => {
     const c = entryCamera({ me: null, lastRegion: null, fleet });
     expect(c.kind).toBe("fleet");
     expect(c.region).toEqual({ lat: 52.5, lon: 13.5, latDelta: 1, lonDelta: 1 });
+  });
+
+  it("геоданные запрещены — последний регион не держим, сразу весь парк", () => {
+    expect(entryCamera({ me: null, lastRegion, fleet, geoDenied: true }).kind).toBe("fleet");
+    expect(entryCamera({ me: null, lastRegion, fleet: null, geoDenied: true })).toEqual({ kind: "none" });
+    // Позиция всё же есть (пришла раньше ответа) — она главнее.
+    expect(entryCamera({ me, lastRegion, fleet, geoDenied: true }).kind).toBe("me");
+  });
+
+  it("одна машина — не точка во весь экран: размах не меньше района", () => {
+    const one = { minLat: 52.5, maxLat: 52.5, minLon: 13.4, maxLon: 13.4 };
+    const c = entryCamera({ me: null, lastRegion: null, fleet: one });
+    expect(c.kind).toBe("fleet");
+    expect(c.region!.lat).toBe(52.5);
+    expect(c.region!.latDelta).toBe(ME_SPAN_DEG);
+    expect(c.region!.lonDelta).toBeGreaterThan(ME_SPAN_DEG);
   });
 
   it("пусто — none, без выдуманного Берлина", () => {

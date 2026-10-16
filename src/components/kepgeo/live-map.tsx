@@ -33,6 +33,34 @@ import { MapUnavailable } from "@/components/ui/map-unavailable";
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
 const REGION_SAVE_MS = 1_000;
+/** Ответ «геоданные запрещены» позже этого после входа камеру уже не трогает. */
+const ENTRY_WINDOW_MS = 2_000;
+
+/**
+ * Запретил ли человек этому сайту геоданные (Permissions API). Нет API или
+ * ответа — false: тогда заглушка «последний регион» ждёт позицию, как раньше.
+ */
+function useGeoDenied(): boolean {
+  const [denied, setDenied] = useState(false);
+  useEffect(() => {
+    let status: PermissionStatus | null = null;
+    let alive = true;
+    const sync = () => alive && status && setDenied(status.state === "denied");
+    navigator.permissions
+      ?.query({ name: "geolocation" })
+      .then((s) => {
+        status = s;
+        sync();
+        s.addEventListener("change", sync);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      status?.removeEventListener("change", sync);
+    };
+  }, []);
+  return denied;
+}
 
 // «Нет свежих данных» — серый, не жёлтый (решение владельца 28.09): молчащий
 // трекер — не тревога.
@@ -197,6 +225,7 @@ export function LiveMap({
   sheetRef,
   owner,
   fitAllAt,
+  fleet,
 }: {
   points: MapPoint[];
   picked: string | null;
@@ -217,12 +246,15 @@ export function LiveMap({
   sheetRef?: RefObject<HTMLElement | null>;
   /** Чья карта: ключ последнего региона (заглушка камеры до своей позиции). */
   owner: { userId: string; orgId: string };
-  /** «Весь автопарк»: меняется — вписать все метки. */
+  /** «Весь автопарк»: меняется — вписать весь парк. */
   fitAllAt: number | null;
+  /** Весь парк без фильтров шторки — для «Весь автопарк» и камеры входа. */
+  fleet: MapPoint[];
 }) {
   const kit = useMapkit();
   const dark = useDarkTheme();
   const geoGranted = useGeoGranted();
+  const geoDenied = useGeoDenied();
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<mapkit.Map | null>(null);
   const markers = useRef<globalThis.Map<string, { ann: mapkit.Annotation; sig: string }>>(new globalThis.Map());
@@ -241,8 +273,11 @@ export function LiveMap({
   const pickRef = useRef(false);
   const onPickRef = useRef(onPick);
   const darkRef = useRef(dark);
-  // Камере входа нужны данные первого кадра — без пересоздания карты по ним.
-  const pointsRef = useRef(points);
+  // Камере входа и «Весь автопарк» нужны свежие данные — без пересоздания карты по ним.
+  const fleetRef = useRef(fleet);
+  const geoDeniedRef = useRef(geoDenied);
+  // Чем закончилась камера входа и когда — для позднего ответа «запрещено».
+  const entryKind = useRef<{ kind: string; at: number } | null>(null);
   const locateRef = useRef(locateAt);
   const ownerRef = useRef(owner);
   const { userId, orgId } = owner;
@@ -251,7 +286,8 @@ export function LiveMap({
     clickRef.current = onMapClick;
     pickRef.current = Boolean(zones?.pick);
     darkRef.current = dark;
-    pointsRef.current = points;
+    fleetRef.current = fleet;
+    geoDeniedRef.current = geoDenied;
     locateRef.current = locateAt;
     ownerRef.current = owner;
   });
@@ -288,7 +324,8 @@ export function LiveMap({
     const entry = entryCamera({
       me: locateRef.current,
       lastRegion: readLastRegion(ownerRef.current.userId, ownerRef.current.orgId),
-      fleet: boundsOf(pointsRef.current),
+      fleet: boundsOf(fleetRef.current),
+      geoDenied: geoDeniedRef.current,
     });
     const m = new mapkit.Map(el, {
       ...kepgeoMapOptions(darkRef.current),
@@ -315,6 +352,7 @@ export function LiveMap({
       fitted.current = false;
       zonesFitted.current = false;
       entryDone.current = false;
+      entryKind.current = null;
       el.removeAttribute("data-kw-map-ready");
       setReady(false);
     };
@@ -343,17 +381,38 @@ export function LiveMap({
 
   // Камера входа — один раз на карту, после `padding` (эффект выше): своя
   // позиция → район вокруг меня, иначе последний регион. Весь парк (нет ни того,
-  // ни другого) вписывает эффект меток, как раньше, — когда придут точки.
+  // ни другого или геоданные запрещены) вписывает эффект меток, как раньше, —
+  // когда придут точки.
   useEffect(() => {
     const m = map.current;
     if (!m || !ready || entryDone.current) return;
     entryDone.current = true;
     const own = ownerRef.current;
-    const entry = entryCamera({ me: locateRef.current, lastRegion: readLastRegion(own.userId, own.orgId), fleet: null });
+    const entry = entryCamera({
+      me: locateRef.current,
+      lastRegion: readLastRegion(own.userId, own.orgId),
+      fleet: null,
+      geoDenied: geoDeniedRef.current,
+    });
+    entryKind.current = { kind: entry.kind, at: Date.now() };
     if (entry.kind === "none") return;
     fitted.current = true;
     m.setRegionAnimated(toMapkitRegion(entry.region), false);
   }, [ready]);
+
+  // Ответ Permissions API пришёл уже после входа и он «запрещено»: позиции не
+  // будет — заглушка «последний регион» уступает весь парк (§ 5.2). Только в
+  // первые секунды: потом человек уже сам водит карту.
+  useEffect(() => {
+    const m = map.current;
+    const e = entryKind.current;
+    if (!m || !ready || !geoDenied || e?.kind !== "last" || Date.now() - e.at > ENTRY_WINDOW_MS) return;
+    entryKind.current = { kind: "fleet", at: e.at };
+    const b = boundsOf(fleetRef.current);
+    if (b) fitBounds(m, b, 14, false);
+    else fitted.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, geoDenied]);
 
   // Где смотрит карта — заглушка камеры для следующего входа (24 ч, только на
   // этом устройстве). Пишем по окончании движения и не чаще раза в секунду.
@@ -503,11 +562,11 @@ export function LiveMap({
     m.setRegionAnimated(toMapkitRegion(regionAroundMe(locateAt)), true);
   }, [locateAt, ready]);
 
-  // «Весь автопарк» — вписать все метки, что сейчас на карте.
+  // «Весь автопарк» — вписать весь парк, без фильтров шторки (машин нет — ничего).
   useEffect(() => {
     const m = map.current;
     if (!m || !ready || fitAllAt === null) return;
-    const b = boundsOf(pointsRef.current);
+    const b = boundsOf(fleetRef.current);
     if (b) fitBounds(m, b, 14, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitAllAt]);

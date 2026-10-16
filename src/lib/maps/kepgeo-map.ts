@@ -21,16 +21,30 @@ export const ME_SPAN_DEG = 0.045;
  * молча показывает всё (проверено на 5.81, 16.10). Берём настоящее имя,
  * запасные — имя из типов и явный список категорий.
  */
-function excludeAllPoi(): mapkit.PointOfInterestFilter {
-  const P = mapkit.PointOfInterestFilter as typeof mapkit.PointOfInterestFilter & { excludingAllCategories?: mapkit.PointOfInterestFilter };
-  return P.excludingAllCategories ?? P.filterExcludingAllCategories ?? P.excluding(Object.values(mapkit.PointOfInterestCategory) as mapkit.PointOfInterestCategory[]);
+function excludeAllPoi(): mapkit.PointOfInterestFilter | undefined {
+  const P = mapkit.PointOfInterestFilter as
+    | (typeof mapkit.PointOfInterestFilter & { excludingAllCategories?: mapkit.PointOfInterestFilter })
+    | undefined;
+  if (!P) return undefined;
+  const ready = P.excludingAllCategories ?? P.filterExcludingAllCategories;
+  if (ready) return ready;
+  // Последний запасной путь не должен ронять карту: нет списка категорий или
+  // фильтр не собрался — карта с точками интереса лучше, чем без карты.
+  const categories = mapkit.PointOfInterestCategory as unknown as Record<string, mapkit.PointOfInterestCategory> | undefined;
+  if (!categories || typeof P.excluding !== "function") return undefined;
+  try {
+    return P.excluding(Object.values(categories));
+  } catch {
+    return undefined;
+  }
 }
 
 export function kepgeoMapOptions(dark: boolean): mapkit.MapConstructorOptions {
+  const poi = excludeAllPoi();
   return {
     ...baseMapOptions(dark),
     mapType: mapkit.Map.MapTypes.MutedStandard,
-    pointOfInterestFilter: excludeAllPoi(),
+    ...(poi ? { pointOfInterestFilter: poi } : {}),
   };
 }
 
@@ -48,17 +62,29 @@ export function regionAroundMe(me: { lat: number; lon: number }): Region {
 export type EntryCamera = { kind: "me" | "last" | "fleet"; region: Region } | { kind: "none"; region?: undefined };
 
 /**
- * Куда смотрит карта при входе. Для `fleet` регион — сырые границы парка
- * (первый кадр); точное «уместить с отступами под шторку» делает карта.
+ * Куда смотрит карта при входе. Для `fleet` регион — границы парка, не уже
+ * «района» (одна машина — не точка во весь экран); это первый кадр, точное
+ * «уместить с отступами под шторку» делает карта.
+ *
+ * `geoDenied` — человек запретил геоданные: своей позиции не будет, и
+ * последний регион перестаёт быть заглушкой «до позиции» — сразу весь парк
+ * (спек § 5.2: «Нет геоданных → весь автопарк»).
  */
-export function entryCamera(input: { me: { lat: number; lon: number } | null; lastRegion: Region | null; fleet: Bounds | null }): EntryCamera {
+export function entryCamera(input: {
+  me: { lat: number; lon: number } | null;
+  lastRegion: Region | null;
+  fleet: Bounds | null;
+  geoDenied?: boolean;
+}): EntryCamera {
   if (input.me) return { kind: "me", region: regionAroundMe(input.me) };
-  if (input.lastRegion) return { kind: "last", region: input.lastRegion };
+  if (input.lastRegion && !input.geoDenied) return { kind: "last", region: input.lastRegion };
   const b = input.fleet;
   if (b) {
+    const c = { lat: (b.minLat + b.maxLat) / 2, lon: (b.minLon + b.maxLon) / 2 };
+    const min = regionAroundMe(c);
     return {
       kind: "fleet",
-      region: { lat: (b.minLat + b.maxLat) / 2, lon: (b.minLon + b.maxLon) / 2, latDelta: b.maxLat - b.minLat, lonDelta: b.maxLon - b.minLon },
+      region: { ...c, latDelta: Math.max(min.latDelta, b.maxLat - b.minLat), lonDelta: Math.max(min.lonDelta, b.maxLon - b.minLon) },
     };
   }
   return { kind: "none" };

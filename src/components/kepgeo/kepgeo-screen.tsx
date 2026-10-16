@@ -540,6 +540,7 @@ export function KepgeoScreen({
             sheetRef={sheetRef}
             owner={mapOwner}
             fitAllAt={fitAllAt}
+            fleet={map.points}
           />
         )}
       </div>
