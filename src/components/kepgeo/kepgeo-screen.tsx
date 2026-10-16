@@ -28,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { refreshPositionsNow } from "@/lib/actions/kepgeo";
 import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/user-input";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { geoPermission, getMyPosition, useMyLocation, usesNativeGeo, type MyPosition } from "@/lib/maps/my-location";
+import { useMyLocation, useMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
@@ -154,11 +154,11 @@ export function KepgeoScreen({
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const [locateAt, setLocateAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
   const [fitAllAt, setFitAllAt] = useState<number | null>(null);
   // Своя позиция (§ 5.3): спрашиваем при входе в карту, дальше — следим, пока
   // экран видим. Только в памяти: на сервер не уходит и не хранится.
-  const [fix, setFix] = useState<MyPosition | null>(null);
+  // Камера встаёт на точку входа, только если карту ещё не трогали; «Где я» — всегда.
+  const { fix, cameraAt: locateAt, locate } = useMyPosition(status.connected);
   const nativeGeo = useSyncExternalStore(noSubscribe, usesNativeGeo, onServerFalse);
   const visible = useSyncExternalStore(subscribeVisibility, pageVisible, onServerFalse);
   const watched = useMyLocation(nativeGeo && fix !== null && visible);
@@ -308,35 +308,11 @@ export function KepgeoScreen({
     });
   };
 
-  const takeFix = useCallback((p: MyPosition) => {
-    setFix(p);
-    setLocateAt({ lat: p.lat, lon: p.lon, at: Date.now() });
-  }, []);
-
-  // Вход в карту — сразу спросить, где я (В1: открываемся на мне). Браузер
-  // спрашивает один раз во вкладке, приложение — один раз навсегда (iOS);
-  // запрет — молчим, камера уходит на весь парк.
-  const connected = status.connected;
-  useEffect(() => {
-    if (!connected) return;
-    let alive = true;
-    void getMyPosition().then((p) => {
-      if (alive && p) takeFix(p);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [connected, takeFix]);
-
   // «Где я» — тот же путь, но по нажатию: спрашиваем всегда; запрет — объясняем.
   const onLocate = () => {
-    void getMyPosition({ explicit: true, maximumAge: 10_000 }).then(async (p) => {
-      if (p) {
-        takeFix(p);
-        setNote(null);
-      } else if ((await geoPermission()) === "denied") {
-        setNote(t("kgLocateDenied"));
-      }
+    void locate().then((r) => {
+      if (r === "ok") setNote(null);
+      else if (r === "denied") setNote(t("kgLocateDenied"));
     });
   };
 

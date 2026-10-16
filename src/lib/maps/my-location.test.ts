@@ -1,6 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { geoPermission, getMyPosition, useMyLocation } from "./my-location";
+import { geoPermission, getMyPosition, useGeoDenied, useMyLocation, useMyPosition } from "./my-location";
+
+// Ввод человека — подставной: тесты сами двигают «последний ввод».
+let inputAt = 0;
+vi.mock("@/lib/activity/user-input", () => ({ lastUserInputAt: () => inputAt }));
 
 type PermState = "granted" | "denied" | "prompt";
 
@@ -47,7 +52,10 @@ function stubNative(location: string, opts: { plugin?: boolean } = {}) {
   return { calls, nativePromise, watchPosition };
 }
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  inputAt = 0;
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -215,3 +223,130 @@ describe("useMyLocation", () => {
     expect(n.calls).toContainEqual({ plugin: "Geolocation", method: "clearWatch", options: { id: "cb-42" } });
   });
 });
+
+describe("useMyLocation — таймаут слежения у плагина", () => {
+  it("таймаут — одна переподписка; второй подряд — уже нет", async () => {
+    stubBrowser({ perm: "prompt" });
+    const n = stubNative("granted");
+    renderHook(() => useMyLocation(true));
+    await act(async () => {});
+    expect(n.watchPosition).toHaveBeenCalledTimes(1);
+    const timeout = { code: "OS-PLUG-GLOC-0010", message: "Could not obtain location in time. Try with a higher timeout." };
+    await act(async () => n.watchPosition.mock.calls[0][1](null, timeout));
+    expect(n.watchPosition).toHaveBeenCalledTimes(2);
+    await act(async () => n.watchPosition.mock.calls[1][1](null, timeout));
+    expect(n.watchPosition).toHaveBeenCalledTimes(2);
+  });
+
+  it("после новой точки следующий таймаут снова переподписывает", async () => {
+    stubBrowser({ perm: "prompt" });
+    const n = stubNative("granted");
+    renderHook(() => useMyLocation(true));
+    await act(async () => {});
+    const timeout = { code: "OS-PLUG-GLOC-0010" };
+    await act(async () => n.watchPosition.mock.calls[0][1](null, timeout));
+    await act(async () => n.watchPosition.mock.calls[1][1]({ coords: { latitude: 1, longitude: 2, accuracy: 3 } }));
+    await act(async () => n.watchPosition.mock.calls[1][1](null, timeout));
+    expect(n.watchPosition).toHaveBeenCalledTimes(3);
+  });
+
+  it("другая ошибка (запрет) — без переподписки", async () => {
+    stubBrowser({ perm: "prompt" });
+    const n = stubNative("granted");
+    renderHook(() => useMyLocation(true));
+    await act(async () => {});
+    await act(async () => n.watchPosition.mock.calls[0][1](null, { code: "OS-PLUG-GLOC-0003" }));
+    expect(n.watchPosition).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useMyPosition — камера по точке входа", () => {
+  it("карту не трогали — камера встаёт на мне, точка есть", async () => {
+    stubBrowser({ perm: "granted", fix: { lat: 48.1, lon: 11.6 } });
+    const { result } = renderHook(() => useMyPosition(true));
+    await act(async () => {});
+    expect(result.current.fix).toEqual({ lat: 48.1, lon: 11.6, accuracy: 12 });
+    expect(result.current.cameraAt).toMatchObject({ lat: 48.1, lon: 11.6 });
+  });
+
+  it("отметка «открыл экран» при монтировании — не ввод: камера встаёт", async () => {
+    stubBrowser({ perm: "granted", fix: { lat: 48.1, lon: 11.6 } });
+    const { result } = renderHook(() => {
+      const r = useMyPosition(true);
+      // Экран KEPgeo отмечает открытие эффектом того же входа.
+      useEffectOnce(() => {
+        inputAt = 5_000;
+      });
+      return r;
+    });
+    await act(async () => {});
+    expect(result.current.cameraAt).not.toBeNull();
+  });
+
+  it("человек повёл карту, пока ждали точку, — камера стоит, точка есть; «Где я» двигает", async () => {
+    let answer: PositionCallback | null = null;
+    const b = stubBrowser({ perm: "granted" });
+    b.getCurrentPosition.mockImplementation((ok: PositionCallback) => {
+      answer = ok;
+    });
+    const { result } = renderHook(() => useMyPosition(true));
+    await act(async () => {});
+    inputAt = Date.now() + 1;
+    await act(async () => answer!({ coords: { latitude: 50, longitude: 8, accuracy: 9 }, timestamp: 1 } as GeolocationPosition));
+    expect(result.current.fix).toEqual({ lat: 50, lon: 8, accuracy: 9 });
+    expect(result.current.cameraAt).toBeNull();
+
+    b.getCurrentPosition.mockImplementation((ok: PositionCallback) =>
+      ok({ coords: { latitude: 51, longitude: 9, accuracy: 9 }, timestamp: 2 } as GeolocationPosition),
+    );
+    let r: string | undefined;
+    await act(async () => {
+      r = await result.current.locate();
+    });
+    expect(r).toBe("ok");
+    expect(result.current.cameraAt).toMatchObject({ lat: 51, lon: 9 });
+  });
+
+  it("«Где я» при запрете — denied, камера не двигается", async () => {
+    stubBrowser({ perm: "denied" });
+    const { result } = renderHook(() => useMyPosition(false));
+    let r: string | undefined;
+    await act(async () => {
+      r = await result.current.locate();
+    });
+    expect(r).toBe("denied");
+    expect(result.current.cameraAt).toBeNull();
+  });
+});
+
+describe("useGeoDenied — приложение", () => {
+  it("отказ в вопросе iOS — перечитываем разрешение, denied становится true", async () => {
+    stubBrowser({ perm: "prompt" });
+    let state = "prompt";
+    vi.stubGlobal("Capacitor", {
+      isNativePlatform: () => true,
+      isPluginAvailable: (n: string) => n === "Geolocation",
+      nativePromise: vi.fn(async (_p: string, m: string) => {
+        if (m === "checkPermissions") return { location: state };
+        if (m === "requestPermissions") {
+          state = "denied";
+          return { location: state };
+        }
+        throw new Error(m);
+      }),
+    });
+    const { result } = renderHook(() => useGeoDenied(true));
+    await act(async () => {});
+    expect(result.current).toBe(false);
+    await act(async () => {
+      await expect(getMyPosition()).resolves.toBeNull();
+    });
+    expect(result.current).toBe(true);
+  });
+});
+
+function useEffectOnce(fn: () => void) {
+  // Эффект после эффекта хука — как `markUserInput` экрана при монтировании.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(fn, []);
+}

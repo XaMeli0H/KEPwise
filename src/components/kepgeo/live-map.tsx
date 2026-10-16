@@ -29,46 +29,12 @@ import {
 } from "@/lib/maps/mapkit-client";
 import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, regionAroundMe } from "@/lib/maps/kepgeo-map";
 import { readLastRegion, writeLastRegion } from "@/lib/maps/last-region";
-import { geoPermission, type MyPosition } from "@/lib/maps/my-location";
+import { useGeoDenied, type MyPosition } from "@/lib/maps/my-location";
+import { lastUserInputAt } from "@/lib/activity/user-input";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
 const REGION_SAVE_MS = 1_000;
-/** Ответ «геоданные запрещены» позже этого после входа камеру уже не трогает. */
-const ENTRY_WINDOW_MS = 2_000;
-
-/**
- * Запретил ли человек геоданные: в приложении с плагином — разрешение iOS у
- * плагина (один раз на вход), иначе — Permissions API сайта. Нет API или
- * ответа — false: тогда заглушка «последний регион» ждёт позицию, как раньше.
- */
-function useGeoDenied(nativeGeo: boolean): boolean {
-  const [denied, setDenied] = useState(false);
-  useEffect(() => {
-    let status: PermissionStatus | null = null;
-    let alive = true;
-    if (nativeGeo) {
-      void geoPermission().then((p) => alive && setDenied(p === "denied"));
-      return () => {
-        alive = false;
-      };
-    }
-    const sync = () => alive && status && setDenied(status.state === "denied");
-    navigator.permissions
-      ?.query({ name: "geolocation" })
-      .then((s) => {
-        status = s;
-        sync();
-        s.addEventListener("change", sync);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-      status?.removeEventListener("change", sync);
-    };
-  }, [nativeGeo]);
-  return denied;
-}
 
 /**
  * Своя метка «я» в приложении — синяя точка как у Apple. MapKit JS рисует свою
@@ -290,7 +256,7 @@ export function LiveMap({
   fleet: MapPoint[];
   /** Позиция — от плагина приложения: своя метка «я» вместо точки MapKit. */
   nativeGeo?: boolean;
-  /** Своя позиция для метки «я» (только при `nativeGeo`); только в памяти. */
+  /** Своя позиция (метка «я» рисуется сами только при `nativeGeo`); только в памяти. */
   me?: MyPosition | null;
   /** Подпись метки «я» для экранного диктора. */
   meLabel?: string;
@@ -446,13 +412,14 @@ export function LiveMap({
     m.setRegionAnimated(toMapkitRegion(entry.region), false);
   }, [ready]);
 
-  // Ответ Permissions API пришёл уже после входа и он «запрещено»: позиции не
-  // будет — заглушка «последний регион» уступает весь парк (§ 5.2). Только в
-  // первые секунды: потом человек уже сам водит карту.
+  // Ответ «запрещено» пришёл уже после входа (Permissions API или отказ в
+  // вопросе iOS): позиции не будет — заглушка «последний регион» уступает весь
+  // парк (§ 5.2). Только пока человек карту не трогал: потом он водит её сам.
+  // Время на ответ в системном диалоге вводом не считается.
   useEffect(() => {
     const m = map.current;
     const e = entryKind.current;
-    if (!m || !ready || !geoDenied || e?.kind !== "last" || Date.now() - e.at > ENTRY_WINDOW_MS) return;
+    if (!m || !ready || !geoDenied || e?.kind !== "last" || lastUserInputAt() > e.at) return;
     entryKind.current = { kind: "fleet", at: e.at };
     const b = boundsOf(fleetRef.current);
     if (b) fitBounds(m, b, 14, false);
@@ -489,7 +456,7 @@ export function LiveMap({
   // (или «Где я» уже нашёл его — браузер без Permissions API). Карту за точкой
   // не таскаем: подлёт — по «Где я». В приложении с плагином точку MapKit не
   // включаем вовсе — её рисует эффект ниже по позиции плагина.
-  const showMe = !nativeGeo && (geoGranted || locateAt !== null);
+  const showMe = !nativeGeo && (geoGranted || locateAt !== null || me !== null);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
