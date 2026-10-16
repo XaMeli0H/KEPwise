@@ -19,6 +19,11 @@ type Cached = { token: string; exp: number };
 
 let memory: Cached | null = null;
 let inflight: Promise<string> | null = null;
+/**
+ * Поколение кеша: invalidate его меняет. Запрос, ушедший до сброса, свой
+ * ответ в кеш уже не кладёт — иначе отвергнутый Apple токен вернулся бы.
+ */
+let generation = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -83,15 +88,32 @@ export function getMapkitToken(): Promise<string> {
     memory = stored;
     return Promise.resolve(stored.token);
   }
-  inflight ??= fetchToken()
+  if (inflight) return inflight;
+  const gen = generation;
+  const p = fetchToken()
     .then((token) => {
-      store({ token, exp: expiryOf(token) });
+      if (gen === generation) store({ token, exp: expiryOf(token) });
       return token;
     })
     .finally(() => {
-      inflight = null;
+      if (inflight === p) inflight = null;
     });
-  return inflight;
+  inflight = p;
+  return p;
+}
+
+/**
+ * Источник токена для `authorizationCallback` MapKit. Первый вызов после
+ * `mapkit.init` берёт кеш (вход в карту не ждёт сеть). Следующие вызовы MapKit
+ * делает, когда прежний токен ему уже не годится, — тогда кеш забываем и
+ * просим у сервера свежий: иначе MapKit получал бы тот же отвергнутый токен.
+ */
+export function mapkitAuthorizationSource(): () => Promise<string> {
+  let calls = 0;
+  return () => {
+    if (calls++ > 0) invalidateMapkitToken();
+    return getMapkitToken();
+  };
 }
 
 /** Apple отвергла токен — забываем его везде, чтобы следующий запрос был свежим. */
@@ -101,6 +123,7 @@ export function invalidateMapkitToken(): void {
 
 /** Сброс кеша (тесты и invalidateMapkitToken). */
 export function resetMapkitTokenCache(): void {
+  generation++;
   memory = null;
   inflight = null;
   try {

@@ -15,7 +15,7 @@
 // Тёмная»): светлое — Standard светлая, тёмное — Muted Standard тёмная (выбор
 // владельца 14.10 по образцам всех восьми вариантов).
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { getMapkitToken, invalidateMapkitToken } from "./mapkit-token-cache";
+import { getMapkitToken, invalidateMapkitToken, mapkitAuthorizationSource } from "./mapkit-token-cache";
 
 const SCRIPT_URL = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js";
 const SCRIPT_RETRIES = 3;
@@ -62,9 +62,11 @@ async function load(): Promise<void> {
       await sleep(1_500 * (i + 1));
     }
   }
+  // Кеш — только для первого вызова; повторный значит «прежний не годится».
+  const nextToken = mapkitAuthorizationSource();
   mapkit.init({
     authorizationCallback: (done) => {
-      getMapkitToken().then(done, () => {
+      nextToken().then(done, () => {
         authFailed = true;
         notify();
       });
