@@ -20,11 +20,15 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: async () => ({ data: fleet }),
   }),
 }));
+let flagRow: { data: unknown; error: { message: string } | null } = { data: null, error: null };
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: [ORG], error: null }) }),
+  createAdminClient: () => ({
+    rpc: async () => ({ data: [ORG], error: null }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => flagRow }) }) }),
+  }),
 }));
 
-const { readKepgeoLive } = await import("./positions-query");
+const { kepgeoEnabledFor, kepgeoFlagRead, readKepgeoLive } = await import("./positions-query");
 
 describe("readKepgeoLive — путь фото только после сверки папки", () => {
   it("свой путь — остаётся; чужая локация, чужая папка, без водителя — null; ссылок нет", async () => {
@@ -35,5 +39,22 @@ describe("readKepgeoLive — путь фото только после свер�
     expect(byId.get("v3")?.driverPhotoPath).toBeNull();
     expect(byId.get("v4")?.driverPhotoPath).toBeNull();
     expect(points.every((p) => p.driverPhotoUrl === null)).toBe(true);
+  });
+});
+
+describe("kepgeoFlagRead — сбой базы отличим от «выключено»", () => {
+  it("ошибка базы — \"error\"; страницы и гарды (kepgeoEnabledFor) видят «нет», как раньше", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    flagRow = { data: null, error: { message: "timeout" } };
+    await expect(kepgeoFlagRead("org-err")).resolves.toBe("error");
+    await expect(kepgeoEnabledFor("org-err")).resolves.toBe(false);
+  });
+
+  it("флаг есть — true; нет — false", async () => {
+    flagRow = { data: { kepgeo_enabled: true }, error: null };
+    await expect(kepgeoFlagRead("org-on")).resolves.toBe(true);
+    await expect(kepgeoEnabledFor("org-on")).resolves.toBe(true);
+    flagRow = { data: { kepgeo_enabled: false }, error: null };
+    await expect(kepgeoFlagRead("org-off")).resolves.toBe(false);
   });
 });

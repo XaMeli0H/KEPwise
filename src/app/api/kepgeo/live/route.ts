@@ -23,7 +23,7 @@
 import { canEditModule, getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { KEPGEO_PRESENCE_PATH, freshnessStamp, liveRequestIsActive } from "@/lib/telematics/positions-cadence";
-import { kepgeoEnabledFor, readKepgeoLive, readKepgeoStatus } from "@/lib/telematics/positions-query";
+import { kepgeoFlagRead, readKepgeoLive, readKepgeoStatus } from "@/lib/telematics/positions-query";
 import type { KepgeoLiveResponse } from "@/lib/telematics/kepgeo-live";
 import { isAllScope } from "@/lib/auth/scope";
 
@@ -40,10 +40,13 @@ export async function GET(req: Request) {
   // человека, статус — узко; при выключенном флаге ответ всё равно 403, и
   // прочитанное никуда не уходит. Отметка зрителя — только после флага.
   const [enabled, status, live] = await Promise.all([
-    kepgeoEnabledFor(connOrgId),
+    kepgeoFlagRead(connOrgId),
     readKepgeoStatus(connOrgId, withMessage),
     readKepgeoLive(org),
   ]);
+  // Сбой базы — не «выключено»: 403 освободил бы карту и увёл со страницы;
+  // 503 экран просто пропускает до следующего опроса.
+  if (enabled === "error") return Response.json({ error: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   if (!enabled) return Response.json({ error: "forbidden" }, { status: 403 });
 
   const params = new URL(req.url).searchParams;

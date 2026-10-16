@@ -15,8 +15,9 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
 let livePoints: unknown[] = [];
 const liveCalls: unknown[] = [];
 const statusCalls: boolean[] = [];
+let flag: boolean | "error" = true;
 vi.mock("@/lib/telematics/positions-query", () => ({
-  kepgeoEnabledFor: async () => true,
+  kepgeoFlagRead: async () => flag,
   readKepgeoStatus: async (_org: string, withMessage: boolean) => (statusCalls.push(withMessage), { syncedAt: "2026-09-28T10:00:00Z", errorAt: null, status: "ok", serverNow: "2026-09-28T10:00:30Z" }),
   readKepgeoLive: async (org: unknown) => {
     liveCalls.push(org);
@@ -52,6 +53,7 @@ describe("/api/kepgeo/live — отметка зрителя только у а�
   beforeEach(() => {
     upserts.length = 0;
     session = member();
+    flag = true;
   });
 
   it("active=1 — presence освежается путём /kepgeo", async () => {
@@ -138,5 +140,25 @@ describe("/api/kepgeo/live — позиции, статус и состав бе
     expect(r.status).toBe(403);
     expect(liveCalls).toHaveLength(0);
     expect(upserts).toHaveLength(0);
+  });
+});
+
+describe("/api/kepgeo/live — сбой базы при чтении флага платформы", () => {
+  beforeEach(() => {
+    upserts.length = 0;
+    session = member();
+  });
+
+  it("сбой базы — 503 (экран пропускает опрос), а не 403 (освободил бы карту)", async () => {
+    flag = "error";
+    const r = await call("device=desktop&active=1");
+    expect(r.status).toBe(503);
+    expect(upserts).toHaveLength(0);
+  });
+
+  it("флаг выключен — 403, как раньше", async () => {
+    flag = false;
+    const r = await call("device=desktop&active=1");
+    expect(r.status).toBe(403);
   });
 });

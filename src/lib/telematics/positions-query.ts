@@ -71,8 +71,20 @@ export async function readKepgeoStatus(connOrgId: string, withMessage: boolean):
  * (прогон 25.09: ветка объяснения была недостижима). `cache` — оболочка и
  * страница спрашивают это в одном запросе, второй раз в базу не ходим.
  */
-export const kepgeoEnabledFor = cache(async (connOrgId: string): Promise<boolean> => {
-  const { data } = await createAdminClient().from("organizations").select("kepgeo_enabled").eq("id", connOrgId).maybeSingle();
+export const kepgeoEnabledFor = cache(async (connOrgId: string): Promise<boolean> => (await kepgeoFlagRead(connOrgId)) === true);
+
+/**
+ * Флаг платформы с различением сбоя базы: `"error"` — прочитать не удалось.
+ * Живому опросу это важно: «выключено» (403) освобождает карту и уводит со
+ * страницы, а сбой базы — лишь пропущенный опрос (503), карта остаётся.
+ * Страницы и гарды берут `kepgeoEnabledFor` (сбой там — «нет», как раньше).
+ */
+export const kepgeoFlagRead = cache(async (connOrgId: string): Promise<boolean | "error"> => {
+  const { data, error } = await createAdminClient().from("organizations").select("kepgeo_enabled").eq("id", connOrgId).maybeSingle();
+  if (error) {
+    console.error("[kepgeo] platform flag read failed:", error.message);
+    return "error";
+  }
   return Boolean(data?.kepgeo_enabled);
 });
 
