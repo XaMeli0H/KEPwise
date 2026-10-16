@@ -182,6 +182,14 @@ async function softNav(path) {
   };
 }
 
+// Нормы по строкам: первый вход на карту 2500 мс, возврат на уже прогретую — 300 мс, остальное 1000 мс.
+const LIMIT = { "/kepgeo": 2500, "возврат в KEPgeo": 300 };
+const limitOf = (name) => LIMIT[name] ?? 1000;
+function verdict(name, r, valid = true) {
+  if (!valid) return "замер недействителен";
+  if (r.mapReady === false) return "карта не готова";
+  return r.ms <= limitOf(name) ? "да" : "НЕТ";
+}
 const rows = [];
 for (const r of ROUTES) {
   const first = await softNav(r);
@@ -195,13 +203,15 @@ for (const r of ROUTES) {
     "браузер": first.browser,
     "RSC, КБ": `${first.rscKB} (${first.rscN})`,
     "JS, КБ": first.jsKB,
-    "повторно, мс": again.ms,
+    "повторно, мс": r === "/kepgeo" ? "—" : again.ms,
+    "норма, мс": limitOf(r),
     как: first.via,
-    "≤1000": first.mapReady === false ? "карта не готова" : first.ms <= 1000 ? "да" : "НЕТ",
+    "в норме": verdict(r, first),
   });
 }
 // Возврат в KEPgeo: уйти в /employees и вернуться — от тапа до [data-kw-map-ready].
 await softNav("/employees").catch(() => {});
+const backValid = (await page.evaluate(() => location.pathname)) === "/employees";
 const back = await softNav("/kepgeo");
 rows.push({
   раздел: "возврат в KEPgeo",
@@ -212,10 +222,11 @@ rows.push({
   "RSC, КБ": `${back.rscKB} (${back.rscN})`,
   "JS, КБ": back.jsKB,
   "повторно, мс": "—",
+  "норма, мс": limitOf("возврат в KEPgeo"),
   как: back.via,
-  "≤1000": back.mapReady === false ? "карта не готова" : back.ms <= 1000 ? "да" : "НЕТ",
+  "в норме": verdict("возврат в KEPgeo", back, backValid),
 });
 console.table(rows);
-const slow = rows.filter((r) => r["первый, мс"] > 1000 || r["≤1000"] === "карта не готова").length;
-console.log(`Переходов медленнее 1 с: ${slow} из ${rows.length}`);
+const slow = rows.filter((r) => r["в норме"] !== "да").length;
+console.log(`Вне нормы (норма — в колонке «норма, мс»): ${slow} из ${rows.length}`);
 await br.close();
