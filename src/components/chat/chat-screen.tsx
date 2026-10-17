@@ -854,7 +854,8 @@ export function ChatScreen(props: {
       )}
 
       {/* Поле ввода */}
-      <div ref={composerRef} className="mx-2 mb-2 shrink-0 rounded-[1.75rem] border border-border bg-card p-1.5 shadow-sm">
+      {/* cv-visible: меню скрепки выпадает за край панели (globals.css). */}
+      <div ref={composerRef} className="cv-visible mx-2 mb-2 shrink-0 rounded-[1.75rem] border border-border bg-card p-1.5 shadow-sm">
         {props.canWrite ? (
           <Composer
             text={text}
@@ -1280,7 +1281,7 @@ function Composer({
                   className="fixed inset-0 z-10 cursor-default"
                   onClick={() => setMenu(false)}
                 />
-                <div className="absolute bottom-14 left-0 z-20 w-56 overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+                <div className="absolute bottom-14 left-0 z-20 w-56 overflow-hidden rounded-2xl border border-border bg-background shadow-xl">
                   <MenuItem icon="camera" label={t("chatAttachPhoto")} onClick={() => pick(photoRef)} />
                   <MenuItem icon="camera" label={t("chatAttachCamera")} onClick={() => pick(cameraRef)} />
                   <MenuItem icon="file" label={t("chatAttachFile")} onClick={() => pick(fileRef)} />
