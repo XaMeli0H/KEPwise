@@ -23,9 +23,10 @@ export function useGoBack(): () => void {
   const router = useRouter();
   const pathname = usePathname();
   return useCallback(() => {
-    const up = upwardPath(pathname);
-    if (up && !hasHistoryBehind()) router.replace(up);
-    else router.back();
+    // Шаг назад — только если под экраном наша страница, а не /login и не чужой сайт
+    // (`hasHistoryBehind`); иначе вверх, а где «вверх» нет — в «Инструменты».
+    if (hasHistoryBehind()) router.back();
+    else router.replace(upwardPath(pathname) ?? "/tools");
   }, [router, pathname]);
 }
 

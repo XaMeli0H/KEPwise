@@ -4,7 +4,7 @@
 // туда, куда человек ждёт. Правило и причина — в `src/lib/layout/leave.ts`.
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { canStepBack, closeMove, type HistoryProbe } from "@/lib/layout/leave";
+import { canStepBack, closeMove, stepsBackTo, type HistoryProbe } from "@/lib/layout/leave";
 
 type NavEntry = { url?: string | null };
 type NavigationLike = {
@@ -24,6 +24,14 @@ export function readHistoryProbe(): HistoryProbe {
     probe.previousUrl = index > 0 ? (nav.entries()[index - 1]?.url ?? null) : null;
   }
   return probe;
+}
+
+/** Записи истории вкладки и индекс текущей (Navigation API); без него — undefined. */
+function readEntries(): { entries?: (string | null)[]; index?: number } {
+  const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
+  const index = nav?.currentEntry?.index;
+  if (typeof index !== "number" || typeof nav?.entries !== "function") return {};
+  return { entries: nav.entries().map((e) => e?.url ?? null), index };
 }
 
 /** Есть ли куда вернуться шагом назад, не уходя из приложения. */
@@ -72,19 +80,24 @@ export interface Leave {
   backTo(href: string): void;
   /** Сохранение открывает новый экран (созданная запись): форма уходит из истории. */
   to(href: string, opts?: { refresh?: boolean }): void;
+  /** Вернуться к ближайшему экрану с адресом `href` на один-два шага ниже (через
+   *  удалённую карточку — сразу к списку), с отметкой из `href`, если она есть; фильтры
+   *  того экрана остаются. Такого экрана рядом нет — `href` вместо текущего (`to`).
+   *  Браузер не показывает записи — `unknown`: "to" (по умолчанию) или "backTo". */
+  returnTo(href: string, opts?: { unknown?: "to" | "backTo"; maxSteps?: 1 | 2 }): void;
 }
 
 export function useLeave(): Leave {
   const router = useRouter();
-  return useMemo<Leave>(
-    () => ({
+  return useMemo<Leave>(() => {
+    const leave: Leave = {
       back(fallback, opts) {
         if (closeMove(hasHistoryBehind()) === "back") {
           if (opts?.refresh) afterBack(() => settledRefresh(router));
           router.back();
         } else {
           router.replace(fallback, { scroll: false });
-          if (opts?.refresh) router.refresh();
+          if (opts?.refresh) settledRefresh(router);
         }
       },
       backTo(href) {
@@ -96,14 +109,33 @@ export function useLeave(): Leave {
           router.back();
         } else {
           router.replace(href, { scroll: false });
-          router.refresh();
+          settledRefresh(router);
         }
       },
       to(href, opts) {
         router.replace(href);
-        if (opts?.refresh) router.refresh();
+        if (opts?.refresh) settledRefresh(router);
       },
-    }),
-    [router],
-  );
+      returnTo(href, opts) {
+        const origin = window.location.origin;
+        const target = new URL(href, origin);
+        const { entries, index } = readEntries();
+        const steps = stepsBackTo(entries, index, origin, target.pathname, opts?.maxSteps ?? 2);
+        if (typeof steps === "number") {
+          const below = new URL(entries![index! - steps]!, origin);
+          afterBack(() => {
+            // Отметка в адресе (?held=1) — заменить; без неё экран остаётся со своими фильтрами.
+            if (target.search && target.search !== below.search) router.replace(href, { scroll: false });
+            settledRefresh(router);
+          });
+          if (steps === 1) router.back();
+          else window.history.go(-steps);
+          return;
+        }
+        if (steps === undefined && opts?.unknown === "backTo") leave.backTo(href);
+        else leave.to(href, { refresh: true });
+      },
+    };
+    return leave;
+  }, [router]);
 }

@@ -58,3 +58,33 @@ export function canStepBack(p: HistoryProbe): boolean {
 export function closeMove(canBack: boolean): "back" | "replace" {
   return canBack ? "back" : "replace";
 }
+
+/**
+ * На сколько шагов назад лежит ближайшая запись с адресом `targetPath` (1 или 2).
+ * `null` — история известна, такой записи рядом нет (форму открыли из другого места);
+ * `undefined` — браузер не показывает записи (нет Navigation API), решать по-старому.
+ * Нужна, когда под формой может лежать карточка, которой уже нет (удалили), или
+ * экран, который надо вернуть с отметкой в адресе (?held=1), — но только если он там.
+ */
+export function stepsBackTo(
+  entries: readonly (string | null)[] | undefined,
+  index: number | undefined,
+  origin: string,
+  targetPath: string,
+  maxSteps = 2,
+): number | null | undefined {
+  if (!entries || typeof index !== "number") return undefined;
+  for (let d = 1; d <= maxSteps && index - d >= 0; d++) {
+    const url = entries[index - d];
+    if (!url) return null;
+    let u: URL;
+    try {
+      u = new URL(url, origin);
+    } catch {
+      return null;
+    }
+    if (u.origin !== origin || AUTH_PATH.test(u.pathname)) return null;
+    if (u.pathname === targetPath) return d;
+  }
+  return null;
+}

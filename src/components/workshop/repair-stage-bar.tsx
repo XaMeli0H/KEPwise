@@ -120,7 +120,7 @@ export function RepairStageBar({
         // клал в историю второй список подряд, и первое «Назад» стояло на месте (17.10). С
         // хвостами — сразу в список, где их показывает баннер. Удалённый ремонт «назад» не вернёт.
         stashNotReverted(r.notReverted);
-        if (r.notReverted.length > 0) leave.to("/workshop/repairs");
+        if (r.notReverted.length > 0) leave.returnTo("/workshop/repairs", { unknown: "backTo" });
         else leave.back("/workshop/repairs", { refresh: true });
       } catch (e) {
         setError(tError(errorCode(e)));

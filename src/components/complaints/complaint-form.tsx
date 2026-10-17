@@ -351,7 +351,9 @@ export function ComplaintForm({
       try {
         await deleteComplaint(complaint.id);
         // Рекламации больше нет: шаг назад со всего её экрана и список вместо него.
-        leave.backTo("/complaints");
+        // Правка открыта с карточки, а карточки больше нет: через неё — сразу к списку (два шага,
+        // фильтры списка остаются), а не «список, список» и не удалённая карточка в истории.
+        leave.returnTo("/complaints", { unknown: "backTo" });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

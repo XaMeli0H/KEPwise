@@ -82,6 +82,19 @@ describe("useLeave", () => {
     expect(replace).toHaveBeenCalledWith("/fleet/1?tank=pending", { scroll: false });
   });
 
+  it("returnTo без Navigation API — запасной путь: to по умолчанию, backTo по просьбе", () => {
+    const { result } = renderHook(() => useLeave());
+    result.current.returnTo("/fleet/1?held=1");
+    expect(replace).toHaveBeenCalledWith("/fleet/1?held=1");
+    replace.mockClear();
+    Object.defineProperty(window.history, "length", { configurable: true, value: 3 });
+    result.current.returnTo("/complaints", { unknown: "backTo" });
+    expect(back).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new PopStateEvent("popstate")); // снять слушатель шага назад
+    expect(replace).toHaveBeenCalledWith("/complaints", { scroll: false });
+    Object.defineProperty(window.history, "length", { configurable: true, value: 1 });
+  });
+
   it("слушатель после шага назад одноразовый: следующий «назад» ничего не перечитывает", () => {
     withPrevious(`${window.location.origin}/cards/registry`);
     const { result } = renderHook(() => useLeave());

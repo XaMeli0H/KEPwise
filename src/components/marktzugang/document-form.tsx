@@ -139,7 +139,9 @@ export function MaDocumentForm({
           // экрана под карточкой. Иначе — та же карточка без ?edit=1, заменой: push клал её в
           // историю второй раз, и первое «Назад» стояло на месте (17.10).
           if (hidesAfterSave) leave.backTo("/marktzugang/documents");
-          else leave.to(back, { refresh: true });
+          // «Исправить ↓» открывает ?edit=1 заменой адреса — под формой не карточка, а то, откуда
+          // пришли; если всё же карточка (открыли переходом) — шаг назад к ней, без второй копии.
+          else leave.returnTo(back, { maxSteps: 1 });
           return;
         } else if (mode.kind === "batch") {
           const res = await addMaDocumentFromBatch({ ...payload, batch_id: mode.batchId });

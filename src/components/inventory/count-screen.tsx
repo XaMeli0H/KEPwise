@@ -108,6 +108,8 @@ export function CountScreen({
   // действия, экран и очередь остаются. Без связи или с неотправленным — не идём
   // (`force` — сразу после успешного добавления вещи: связь только что была).
   const pulling = useRef(false);
+  // Уход к обзору уже начат (см. pull) — второй раз не уходим.
+  const left = useRef(false);
   const pull = useCallback(
     async (force = false) => {
       if (!isOnline() || pulling.current) return;
@@ -117,8 +119,13 @@ export function CountScreen({
         const next = await refreshCountScreen(countId);
         if (!next || (next.status !== "counting" && next.status !== "review")) {
           // Пересчёт закрыли или аннулировали: счёт окончен — к обзору.
-          // Шаг назад к обзору, откуда открыли счёт: replace клал обзор в историю второй раз (17.10).
-          if (queue.pending().length === 0) leave.back(`/inventory/counts/${countId}`, { refresh: true });
+          // К обзору: шаг назад, только если под счётом он и лежит (replace клал его в историю
+          // второй раз), иначе заменой адреса. Один раз: опрос и событие «online» могут прийти
+          // снова до того, как экран уйдёт, — второй шаг назад увёл бы с обзора.
+          if (queue.pending().length === 0 && !left.current) {
+            left.current = true;
+            leave.returnTo(`/inventory/counts/${countId}`, { maxSteps: 1 });
+          }
           return;
         }
         setData(next);
