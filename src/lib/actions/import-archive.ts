@@ -512,15 +512,45 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     // правка привязана к строке и организации снимка.
     const driverChanges =
       touchesDriver && ((patch.assigned_employee_id as string | null | undefined) ?? null) !== currentDriver;
-    const writer = driverChanges ? createAdminClient() : supabase;
+    // Служебным ключом идёт ТОЛЬКО водитель (ревью безопасности 17.10): снимок пишет
+    // человек с правом импорта, и подделанный снимок не должен протащить мимо проверок
+    // базы другие поля машины. Остальное — сессией пользователя, как раньше. Водитель из
+    // снимка — только сотрудник этой организации.
+    const nextDriverId = driverChanges ? ((patch.assigned_employee_id as string | null | undefined) ?? null) : null;
+    if (driverChanges && nextDriverId) {
+      const { data: owner } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("id", nextDriverId)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      if (!owner) {
+        errors.push("errNoRightsHere");
+        continue;
+      }
+    }
+    const restPatch = driverChanges
+      ? Object.fromEntries(Object.entries(patch).filter(([k]) => k !== "assigned_employee_id"))
+      : patch;
     // `.select("id")` — ради счётчика: ноль строк без ошибки (отказ политики или
     // строку удалили после импорта) раньше считался «возвращено».
-    const { data: written, error } = await writer
-      .from(row.table)
-      .update(patch)
-      .eq("id", row.record_id)
-      .eq("organization_id", rowOrgOf(row.table, orgs))
-      .select("id");
+    let { data: written, error } =
+      Object.keys(restPatch).length > 0 || !driverChanges
+        ? await supabase
+            .from(row.table)
+            .update(restPatch)
+            .eq("id", row.record_id)
+            .eq("organization_id", rowOrgOf(row.table, orgs))
+            .select("id")
+        : { data: [{ id: row.record_id }], error: null };
+    if (!error && written?.length && driverChanges) {
+      ({ data: written, error } = await createAdminClient()
+        .from("vehicles")
+        .update({ assigned_employee_id: nextDriverId })
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .select("id"));
+    }
     const outcome = rowWrite(written, error);
     // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
     if (outcome === "failed") {

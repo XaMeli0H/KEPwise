@@ -310,7 +310,7 @@ describe("S6: номер становится живым не только за�
     const branch = between(src, "const touchesNumber = isCard", "const outcome = rowWrite(");
     const check = branch.indexOf("companyCardNumberTaken(");
     expect(check).toBeGreaterThan(0);
-    expect(check).toBeLessThan(branch.indexOf(".update(patch)"));
+    expect(check).toBeLessThan(branch.indexOf(".update(restPatch)"));
     // В errors — ключ словаря целиком: экран переводит errors[0] через t().
     expect(branch).toContain('errors.push(taken ? "errCardNumberInOtherLocation" : "error")');
   });

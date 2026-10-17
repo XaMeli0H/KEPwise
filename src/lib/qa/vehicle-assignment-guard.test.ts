@@ -33,12 +33,15 @@ const WRITES_HISTORY = /from\("vehicle_assignments"\)[\s\S]{0,120}?\.(update|ins
  *    машины (архив, возврат из архива) — страж 265 это пускает;
  *  — vehicle-handover-actions.ts — замена архивной: снять водителя с архивной;
  *  — import.ts — водитель из файла, сервисным ключом после гарда (решение 17.10);
+ *  — import-archive.ts — откат загрузки возвращает водителя из снимка сервисным ключом,
+ *    ТОЛЬКО это поле и только сотрудника своей организации (ревью безопасности 17.10);
  *  — demo/seed.ts и scripts/* — сиды сервисным ключом.
  */
 const DRIVER_WRITERS = new Set([
   "src/lib/actions/fleet.ts",
   "src/lib/actions/vehicle-handover-actions.ts",
   "src/lib/actions/import.ts",
+  "src/lib/actions/import-archive.ts",
   "src/lib/demo/seed.ts",
   "scripts/seed-pilot.ts",
   "scripts/seed-demo.ts",
@@ -64,6 +67,13 @@ describe("водитель машины — только актом (265)", () =
       offenders,
       `пишут водителя машины мимо акта (rpc vehicle_assign_by_handover / vehicle_revert_handover):\n${offenders.join("\n")}`,
     ).toEqual([]);
+  });
+
+  it("откат импорта пишет сервисным ключом только водителя, а не весь снимок", () => {
+    const src = readFileSync("src/lib/actions/import-archive.ts", "utf8");
+    expect(src).not.toMatch(/driverChanges \? createAdminClient\(\) : supabase/);
+    expect(src).toMatch(/createAdminClient\(\)\s*\.from\("vehicles"\)\s*\.update\(\{ assigned_employee_id: nextDriverId \}\)/);
+    expect(src).toMatch(/from\("employees"\)[\s\S]{0,120}\.eq\("id", nextDriverId\)[\s\S]{0,60}\.eq\("organization_id", orgId\)/);
   });
 
   it("сессия пользователя водителя только снимает — никого не назначает", () => {
