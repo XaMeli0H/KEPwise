@@ -49,7 +49,8 @@
 --      where table_schema='public' and table_name='odometer_reading_traces'
 --        and grantee in ('anon','authenticated')) as client_grants,                    -- 0
 --    (select count(*) from pg_trigger
---      where tgname='odometer_reading_traces_append_only') as guard,                   -- 1
+--      where tgname in ('odometer_reading_traces_append_only','zzz_org_change_guard')
+--        and tgrelid='public.odometer_reading_traces'::regclass) as guard,             -- 2
 --    (select count(*) from pg_indexes
 --      where tablename='odometer_reading_traces'
 --        and indexname in ('odometer_reading_traces_record_idx',
@@ -112,6 +113,12 @@ revoke all on function public.odometer_reading_traces_guard() from public, anon,
 create trigger odometer_reading_traces_append_only
 before update or delete on public.odometer_reading_traces
 for each row execute function public.odometer_reading_traces_guard();
+
+-- Страж 194: новая таблица с organization_id — под общий триггер.
+drop trigger if exists zzz_org_change_guard on public.odometer_reading_traces;
+create trigger zzz_org_change_guard before update on public.odometer_reading_traces
+  for each row when (old.organization_id is distinct from new.organization_id)
+  execute function public.guard_org_change();
 
 -- RLS включён, политик нет: клиентам (authenticated/anon) недоступно ничего.
 alter table public.odometer_reading_traces enable row level security;
