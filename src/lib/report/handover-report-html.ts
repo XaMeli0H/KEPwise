@@ -4,6 +4,8 @@
 // пробег, фото.
 
 import { t, type Locale } from '@/lib/i18n/messages'
+import { interpolate } from '@/lib/i18n/interpolate'
+import type { TraceSource } from '@/lib/telematics/odometer-prefill'
 import {
   baseDoc,
   esc,
@@ -30,6 +32,8 @@ export interface ReplacementReportLeg {
   kind: 'return' | 'receive'
   vehicleLabel: string
   odometerKm: number
+  /** Откуда пробег (след источника); нет следа — без пометки. */
+  odometerTrace?: TraceSource
   note: string | null
   openMarks: DamageMark[]
   photos: ReportPhoto[]
@@ -56,11 +60,18 @@ export interface ReplacementReportFile {
   sessionId: string
 }
 
+function odometerTraceText(locale: Locale, trace: TraceSource | undefined): string {
+  if (!trace) return ''
+  if (trace.source === 'telematics') return ` (${esc(t(locale, 'odoTraceTelematics'))})`
+  if (trace.telematicsKm == null) return ''
+  return ` (${esc(interpolate(t(locale, 'odoTraceManual'), { km: trace.telematicsKm.toLocaleString(locale) }))})`
+}
+
 function legBlock(locale: Locale, leg: ReplacementReportLeg): string {
   const title = t(locale, leg.kind === 'return' ? 'replaceOldVehicleCard' : 'replaceNewVehicleCard')
   return (
     `<h2>${esc(title)} — ${esc(leg.vehicleLabel)}</h2>` +
-    `<div class="kv"><b>${t(locale, 'odometer')}:</b> ${leg.odometerKm} km</div>` +
+    `<div class="kv"><b>${t(locale, 'odometer')}:</b> ${leg.odometerKm} km${odometerTraceText(locale, leg.odometerTrace)}</div>` +
     (leg.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(leg.note)}</div>` : '') +
     `<div class="kv"><b>${t(locale, 'dmgOpenDamages')}:</b> ${leg.openMarks.length}</div>` +
     (leg.openMarks.length ? marksTable(locale, leg.openMarks) + sketchBlocks(locale, leg.openMarks) : '') +

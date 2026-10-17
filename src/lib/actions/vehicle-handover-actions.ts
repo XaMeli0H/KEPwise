@@ -1,6 +1,9 @@
 "use server";
 
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
+import type { OdometerPrefill, TraceSource } from "@/lib/telematics/odometer-prefill";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -198,7 +201,7 @@ interface CreateLegParams {
 async function createHandoverLeg(
   supabase: Supabase,
   p: CreateLegParams,
-): Promise<{ id: string; statusHeld?: boolean } | { error: string }> {
+): Promise<{ id: string; statusHeld?: boolean; trace?: TraceSource } | { error: string }> {
   const role = requiredHandoverSignatureRole(p.toEmployeeId);
   const driverSigns = p.driverSigns !== false;
   // Акт без подписи водителя держится только на подписи фирмы, и осмотра у него нет:
@@ -496,7 +499,20 @@ async function createHandoverLeg(
     return { error: submitError?.message ?? "submit_failed" };
   }
 
-  return { id: handover.id, ...(statusHeld ? { statusHeld: true } : {}) };
+  // След источника пробега — только после того, как акт проведён; сбой записи следа
+  // акт не ломает (writeOdometerTrace не бросает).
+  const trace = await writeOdometerTrace({
+    orgId: p.orgId,
+    vehicleId: p.vehicleId,
+    process: "handover",
+    recordId: handover.id,
+    odometer: p.leg.odometerKm,
+    token: p.leg.trackerToken,
+    filled: p.leg.trackerFilled,
+    recordedBy: p.createdBy,
+  });
+
+  return { id: handover.id, ...(statusHeld ? { statusHeld: true } : {}), ...(trace ? { trace } : {}) };
 }
 
 async function legReportPhotos(supabase: Supabase, photos: HandoverPhotoInput[] | undefined) {
@@ -595,6 +611,7 @@ export async function replaceDriverVehicle(
   const receiveLeg = plan.find((l) => l.kind === "receive")!;
 
   let oldHandoverId: string | undefined;
+  let oldTrace: TraceSource | undefined;
   if (currentVehicle && oldVehicle) {
     const result = await createHandoverLeg(supabase, {
       orgId,
@@ -613,6 +630,7 @@ export async function replaceDriverVehicle(
     });
     if ("error" in result) return { success: false, error: result.error };
     oldHandoverId = result.id;
+    oldTrace = result.trace;
   }
 
   // Прежний водитель сдаёт машину отдельным актом (05.10): с пробегом приёма и подписью
@@ -625,7 +643,14 @@ export async function replaceDriverVehicle(
       vehicleId: donorLeg.vehicleId,
       fromEmployeeId: donorId,
       toEmployeeId: null,
-      leg: { odometerKm: newVehicle.odometerKm, note: null, photos: [], newMarks: [] },
+      leg: {
+        odometerKm: newVehicle.odometerKm,
+        note: null,
+        photos: [],
+        newMarks: [],
+        trackerToken: newVehicle.trackerToken,
+        trackerFilled: newVehicle.trackerFilled,
+      },
       reason,
       reasonNote,
       signerEmployeeId: employeeId,
@@ -723,6 +748,7 @@ export async function replaceDriverVehicle(
         kind: "return" as const,
         vehicleLabel: `${currentVehicle.fleet_number} · ${currentVehicle.plate_number}`,
         odometerKm: Math.round(oldVehicle.odometerKm),
+        odometerTrace: oldTrace,
         note: oldVehicle.note?.trim() || null,
         openMarks,
         photos,
@@ -736,6 +762,7 @@ export async function replaceDriverVehicle(
       kind: "receive" as const,
       vehicleLabel: `${targetVehicle.fleet_number} · ${targetVehicle.plate_number}`,
       odometerKm: Math.round(newVehicle.odometerKm),
+      odometerTrace: newResult.trace,
       note: newVehicle.note?.trim() || null,
       openMarks: openMarksNew,
       photos: photosNew,
@@ -912,6 +939,7 @@ export async function handOverVehicle(
           kind: mode === "issue" ? ("receive" as const) : ("return" as const),
           vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
           odometerKm: Math.round(leg.odometerKm),
+          odometerTrace: result.trace,
           note: leg.note?.trim() || null,
           openMarks,
           photos,
@@ -944,6 +972,7 @@ export async function handOverVehicle(
 
 export interface EmployeeCurrentVehicleInfo {
   vehicle: { id: string; fleet_number: string; plate_number: string; current_odometer: number } | null;
+  prefill?: OdometerPrefill;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
 }
 
@@ -964,13 +993,17 @@ export async function getEmployeeCurrentVehicle(employeeId: string): Promise<Emp
   if (!vehicle) return { vehicle: null, openMarks: [] };
 
   const openMarks = await getOpenVehicleDamageMarks(orgId, vehicle.id);
-  return { vehicle, openMarks };
+  const prefills = await loadOdometerPrefills(session.organization, [
+    { id: vehicle.id, currentOdometer: vehicle.current_odometer },
+  ]);
+  return { vehicle, openMarks, prefill: prefills[vehicle.id] };
 }
 
 export interface VehicleReplaceInfo {
   vehicle: { id: string; fleet_number: string; plate_number: string; current_odometer: number } | null;
   occupantName: string | null;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
+  prefill?: OdometerPrefill;
 }
 
 /** Состояние целевой машины (текущий пробег/занятость/повреждения) — шаг 3. */
@@ -1001,8 +1034,12 @@ export async function getVehicleReplaceInfo(vehicleId: string): Promise<VehicleR
     occupantName = occupant?.full_name ?? null;
   }
 
-  const openMarks = await getOpenVehicleDamageMarks(orgId, vehicle.id);
+  const [openMarks, prefills] = await Promise.all([
+    getOpenVehicleDamageMarks(orgId, vehicle.id),
+    loadOdometerPrefills(session.organization, [{ id: vehicle.id, currentOdometer: vehicle.current_odometer }]),
+  ]);
   return {
+    prefill: prefills[vehicle.id],
     vehicle: {
       id: vehicle.id,
       fleet_number: vehicle.fleet_number,

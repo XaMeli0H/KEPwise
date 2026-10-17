@@ -11,6 +11,7 @@ import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import type { HandoverHistoryRow } from "@/lib/fleet/handover-history";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
 import { ActOdometerFix } from "@/components/fleet/act-odometer-fix";
 
 export function HandoverHistorySection({
@@ -63,6 +64,12 @@ export function HandoverHistorySection({
         ) : (
           <span className="block">
             {r.odometerKm.toLocaleString(locale)} {t(locale, "km")}
+          </span>
+        )}
+        {/* Исправленный пробег уже не «число трекера» — пометку показываем только у акта как есть. */}
+        {!r.odometerFix && (
+          <span className="block">
+            <OdometerTraceBadge trace={r.odometerTrace} />
           </span>
         )}
       </span>

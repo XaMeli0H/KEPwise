@@ -92,7 +92,7 @@ describe("writeOdometerTrace", () => {
   it("ошибка insert не бросает", async () => {
     state.insertError = { message: "nope" };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(writeOdometerTrace({ ...base, odometer: 1 })).resolves.toBeUndefined();
+    await expect(writeOdometerTrace({ ...base, odometer: 1 })).resolves.toBeNull();
     err.mockRestore();
   });
 

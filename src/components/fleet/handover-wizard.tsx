@@ -22,6 +22,10 @@ import { SignaturePad } from "@/components/fleet/signature-pad";
 import { PhotoPicker, type PendingPhoto } from "@/components/fleet/photo-picker";
 import { IssueActBlock } from "@/components/fleet/issue-act-block";
 import { ActOdometerWarning, actOdometerNeedsConfirm } from "@/components/fleet/act-odometer-warning";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
+import { localToday } from "@/lib/i18n/local-date";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import type { HandoverMode, HandoverPhotoInput, HandoverReason } from "@/types/vehicle-handover";
@@ -69,6 +73,8 @@ export function HandoverWizard({
   issueActs = {},
   fixedEmployeeId,
   returnTo,
+  prefills = {},
+  timezone,
 }: {
   mode: HandoverMode;
   orgId: string;
@@ -84,6 +90,10 @@ export function HandoverWizard({
   fixedEmployeeId?: string;
   /** Куда вернуться после акта (уже проверен safeNextPath). */
   returnTo?: string;
+  /** Показание трекера по машине: подставляется в пробег, если свежее и правдоподобное. */
+  prefills?: Record<string, OdometerPrefill>;
+  /** Часовой пояс компании — для времени показания в подписи. */
+  timezone?: string | null;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -122,7 +132,13 @@ export function HandoverWizard({
 
   // Пробег подсказываем последним известным — водителю остаётся поправить
   // последние цифры, а не набирать шесть подряд на телефоне.
-  const odometerKm = odometerEdit ?? (vehicle ? String(vehicle.current_odometer ?? "") : "");
+  const prefill = vehicle ? prefills[vehicle.id] : undefined;
+  // Акт всегда сегодняшний, даты события в форме нет (eventDate: null).
+  const odometerKm =
+    odometerEdit ??
+    (vehicle
+      ? initialOdometerValue(prefill, String(vehicle.current_odometer ?? ""), null, localToday())
+      : "");
 
   // Уже отмеченные повреждения показываем как есть: их не переспрашиваем, а
   // подтверждаем. Обновляем при возврате на вкладку — человек мог отметить
@@ -197,6 +213,8 @@ export function HandoverWizard({
           note: note.trim() || null,
           photos: photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
           newMarks,
+          trackerToken: prefill?.token,
+          trackerFilled: filledFlag(prefill, odometerKm),
         },
         driverSignature: { name: employee.full_name, dataUrl: driverSignature },
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
@@ -394,6 +412,14 @@ export function HandoverWizard({
               {t("odoZeroReading")}
             </p>
           )}
+          <TrackerOdometerNote
+            prefill={prefill}
+            value={odometerKm}
+            currentOdometer={vehicle.current_odometer}
+            eventDate={null}
+            today={localToday()}
+            timezone={timezone}
+          />
           <ActOdometerWarning
             km={odometerKm}
             current={vehicle.current_odometer}

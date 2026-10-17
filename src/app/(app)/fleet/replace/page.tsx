@@ -68,6 +68,7 @@ export default async function ReplaceVehiclePage({
         <VehicleReplaceWizard
           orgId={orgId}
           performerName={session.profile?.full_name || ""}
+          timezone={session.organization.timezone}
           employees={(employees ?? []).map((e) => ({
             id: e.id,
             full_name: e.full_name,

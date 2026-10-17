@@ -54,6 +54,8 @@ function fakeDb() {
   };
 }
 
+vi.mock("@/lib/fleet/odometer-trace-server", () => ({ writeOdometerTrace: vi.fn(async () => null) }));
+vi.mock("@/lib/telematics/odometer-prefill-server", () => ({ loadOdometerPrefills: async () => ({}) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
 vi.mock("@/lib/fleet/assignment-server", () => ({ followVehicleAssignment: vi.fn(async () => true) }));

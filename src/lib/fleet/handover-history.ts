@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/server";
 import { dateIn } from "@/lib/i18n/datetime";
 import { loadActOdometerState } from "@/lib/fleet/act-odometer";
 import { authorNames } from "@/lib/auth/authors";
+import { loadOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import type { TraceSource } from "@/lib/telematics/odometer-prefill";
 
 export interface HandoverHistoryRow {
   id: string;
@@ -27,6 +29,8 @@ export interface HandoverHistoryRow {
   odometerFix: { correctKm: number | null; reason: string } | null;
   /** У акта есть живая точка в журнале пробега — его можно исправить (221). */
   odometerCorrectable: boolean;
+  /** Откуда пробег: «с трекера» или вручную; нет следа (старый акт) — undefined. */
+  odometerTrace?: TraceSource;
   /** Ответственный — тот, кто оформил акт (решение владельца 05.10); пусто — запись удалена. */
   responsibleName: string | null;
   reportUrl: string;
@@ -45,6 +49,8 @@ export async function getHandoverHistory(
   orgId: string | string[],
   scope: Scope,
   limit = 10,
+  /** Организация сессии: по ней читаются следы пробега (в пределах компании). */
+  org?: { id: string; parent_id?: string | null },
 ): Promise<HandoverHistoryRow[]> {
   const supabase = await createClient();
   const orgIds = Array.isArray(orgId) ? orgId : [orgId];
@@ -71,7 +77,7 @@ export async function getHandoverHistory(
   ] as string[];
   const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id))];
 
-  const [{ data: employees }, { data: vehicles }, odo, authors] = await Promise.all([
+  const [{ data: employees }, { data: vehicles }, odo, authors, traces] = await Promise.all([
     employeeIds.length
       ? supabase
           .from("employees")
@@ -86,6 +92,11 @@ export async function getHandoverHistory(
       .in("id", vehicleIds),
     loadActOdometerState(supabase, orgIds, rows.map((r) => r.id)),
     authorNames(supabase, rows.map((r) => r.created_by as string | null)),
+    loadOdometerTraces(
+      org ?? { id: orgIds[0] },
+      "handover",
+      rows.map((r) => r.id),
+    ),
   ]);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
   const labelById = new Map(
@@ -109,6 +120,7 @@ export async function getHandoverHistory(
         return fix ? { correctKm: fix.correctKm, reason: fix.reason } : null;
       })(),
       odometerCorrectable: odo.correctable.has(r.id),
+      odometerTrace: traces.get(`handover:${r.id}`),
       responsibleName: r.created_by ? (authors.get(r.created_by as string) ?? null) : null,
       reportUrl: `/fleet/${r.vehicle_id}/handover-report/${r.id}`,
     };

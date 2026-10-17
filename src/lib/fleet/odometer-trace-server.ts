@@ -34,6 +34,7 @@ async function vehicleInOrgCompany(orgId: string, vehicleId: string): Promise<bo
  * Пишет след источника показания. Сбой — только console.error: процесс уже
  * сохранён, след — дополнение. Организация берётся от вызывающего (сессия), а
  * принадлежность машины ей проверяется здесь: служебный ключ обходит RLS.
+ * Возвращает записанный источник (для пометки в отчёте) или null, если след не записан.
  */
 export async function writeOdometerTrace(p: {
   orgId: string;
@@ -44,11 +45,11 @@ export async function writeOdometerTrace(p: {
   token?: string | null;
   filled?: boolean;
   recordedBy: string | null;
-}): Promise<void> {
+}): Promise<TraceSource | null> {
   try {
     if (!(await vehicleInOrgCompany(p.orgId, p.vehicleId))) {
       console.error("writeOdometerTrace: vehicle outside organization", p.vehicleId);
-      return;
+      return null;
     }
     const verified = verifySnapshot(p.token, p.vehicleId);
     const snapshot = verified && verified.km > 0 ? verified : null;
@@ -65,9 +66,14 @@ export async function writeOdometerTrace(p: {
       telematics_at: src.telematicsAt,
       recorded_by: p.recordedBy,
     });
-    if (error) console.error("writeOdometerTrace failed", error.message);
+    if (error) {
+      console.error("writeOdometerTrace failed", error.message);
+      return null;
+    }
+    return src;
   } catch (e) {
     console.error("writeOdometerTrace failed", e);
+    return null;
   }
 }
 

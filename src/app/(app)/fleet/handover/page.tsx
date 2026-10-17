@@ -6,6 +6,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
 import { HandoverWizard } from "@/components/fleet/handover-wizard";
 import { getIssueActsForPairs } from "@/lib/fleet/last-handover";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import type { HandoverMode } from "@/types/vehicle-handover";
 
@@ -64,15 +65,21 @@ export default async function HandoverPage({
 
   // При возврате показываем акт, которым машину выдавали: принимающий сверяет
   // пробег и повреждения с тем, что было при выдаче.
-  const issueActs =
+  // Показания трекера читаются в той же волне (независимы от актов выдачи).
+  const [issueActs, prefills] = await Promise.all([
     mode === "return"
-      ? await getIssueActsForPairs(
+      ? getIssueActsForPairs(
           orgId,
           listedEmployees
             .map((e) => ({ employeeId: e.id, vehicleId: holderOf.get(e.id) ?? "" }))
             .filter((p) => p.vehicleId),
         )
-      : new Map();
+      : Promise.resolve(new Map()),
+    loadOdometerPrefills(
+      session.organization,
+      listedVehicles.map((v) => ({ id: v.id, currentOdometer: v.current_odometer })),
+    ),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -92,6 +99,8 @@ export default async function HandoverPage({
             vehicleId: holderOf.get(e.id) ?? null,
           }))}
           issueActs={Object.fromEntries(issueActs)}
+          prefills={prefills}
+          timezone={session.organization.timezone}
           fixedEmployeeId={sp.employee || undefined}
           // Возврат из карточки сотрудника (16.10): после акта — обратно в неё.
           returnTo={sp.back ? safeNextPath(sp.back) : undefined}

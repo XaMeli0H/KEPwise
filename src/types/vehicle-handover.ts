@@ -43,6 +43,9 @@ export interface HandoverVehicleLegInput {
    * ремонта. Для таких случаев остаётся отдельная страница /fleet/[id]/damage.
    */
   newMarks?: DamageMark[]
+  /** Подписанный снимок показания трекера и признак «в поле осталось число трекера». */
+  trackerToken?: string | null
+  trackerFilled?: boolean
 }
 
 /** Полный черновик «Замены авто», отправляется одним server action. */
