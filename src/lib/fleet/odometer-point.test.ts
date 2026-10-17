@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertOdometerPoint, needsOdometerPoint } from "./odometer-point";
+import { insertOdometerPoint, insertOdometerPointWithId, needsOdometerPoint } from "./odometer-point";
 
 /**
  * Правило владельца: любой километраж, который человек или прибор ввёл в
@@ -118,5 +118,15 @@ describe("запись точки журнала", () => {
       comment: "GPS",
     });
     expect(calls[0].body).toMatchObject({ source: "telematics", comment: "GPS", recorded_by: null });
+  });
+
+  it("insertOdometerPointWithId возвращает id вставленной строки", async () => {
+    const { client } = fakeDb({ data: [{ id: "p1" }], error: null });
+    expect(await insertOdometerPointWithId(client, point)).toEqual({ error: null, id: "p1" });
+    const refused = fakeDb({ data: [], error: null });
+    expect(await insertOdometerPointWithId(refused.client, point)).toEqual({
+      error: "odometer_point_refused",
+      id: null,
+    });
   });
 });
