@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { traceSource, type TraceSource } from "@/lib/telematics/odometer-prefill";
+import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 
 export type TraceProcess =
@@ -49,14 +50,16 @@ export async function writeOdometerTrace(p: {
       console.error("writeOdometerTrace: vehicle outside organization", p.vehicleId);
       return;
     }
-    const snapshot = verifySnapshot(p.token, p.vehicleId);
-    const src = traceSource(p.odometer, snapshot, p.filled ?? false);
+    const verified = verifySnapshot(p.token, p.vehicleId);
+    const snapshot = verified && verified.km > 0 ? verified : null;
+    const odometer = Math.round(p.odometer);
+    const src = traceSource(odometer, snapshot, p.filled ?? false);
     const { error } = await createAdminClient().from("odometer_reading_traces").insert({
       organization_id: p.orgId,
       vehicle_id: p.vehicleId,
       process: p.process,
       record_id: p.recordId,
-      odometer: p.odometer,
+      odometer,
       source: src.source,
       telematics_km: src.telematicsKm,
       telematics_at: src.telematicsAt,
@@ -70,6 +73,7 @@ export async function writeOdometerTrace(p: {
 
 /** Следы по процессу(ам) и записям; ключ `${process}:${recordId}`. */
 export async function loadOdometerTraces(
+  org: { id: string; parent_id?: string | null },
   process: TraceProcess | TraceProcess[],
   recordIds: string[],
 ): Promise<Map<string, TraceSource>> {
@@ -77,24 +81,32 @@ export async function loadOdometerTraces(
   const processes = Array.isArray(process) ? process : [process];
   if (!recordIds.length || !processes.length) return out;
   try {
+    const orgIds = await companyOrgIdsOf(org);
     const db = createAdminClient();
-    const { data, error } = await readAll<{
+    type TraceRow = {
       process: string;
       record_id: string;
       source: "telematics" | "manual";
       telematics_km: number | null;
       telematics_at: string | null;
-    }>((from, to) =>
-      db
-        .from("odometer_reading_traces")
-        .select("process, record_id, source, telematics_km, telematics_at")
-        .in("process", processes)
-        .in("record_id", recordIds)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-    );
-    if (error) throw new Error(error.message);
+    };
+    const data: TraceRow[] = [];
+    for (let i = 0; i < recordIds.length; i += 200) {
+      const ids = recordIds.slice(i, i + 200);
+      const res = await readAll<TraceRow>((from, to) =>
+        db
+          .from("odometer_reading_traces")
+          .select("process, record_id, source, telematics_km, telematics_at")
+          .in("organization_id", orgIds)
+          .in("process", processes)
+          .in("record_id", ids)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (res.error) throw new Error(res.error.message);
+      data.push(...res.data);
+    }
     for (const r of data) {
       out.set(`${r.process}:${r.record_id}`, {
         source: r.source,

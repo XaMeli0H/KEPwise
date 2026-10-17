@@ -5,6 +5,7 @@ const state = {
   tables: {} as Record<string, Row[]>,
   inserts: [] as Row[],
   insertError: null as { message: string } | null,
+  readError: false,
   from: vi.fn(),
 };
 
@@ -22,13 +23,22 @@ function builder(table: string) {
       state.inserts.push(row);
       return Promise.resolve({ error: state.insertError });
     },
-    range: (from: number) => Promise.resolve({ data: from === 0 ? rows() : [], error: null }),
+    range: (from: number) =>
+      Promise.resolve(
+        state.readError
+          ? { data: null, error: { message: "boom" } }
+          : { data: from === 0 ? rows() : [], error: null },
+      ),
     order: () => b,
     maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
     then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(ok),
   };
   return b;
 }
+
+vi.mock("@/lib/personnel/sick-notes-server", () => ({
+  companyOrgIdsOf: async () => ["o1"],
+}));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -44,6 +54,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
 import { signSnapshot } from "@/lib/telematics/odometer-snapshot";
 import { loadOdometerTraces, writeOdometerTrace } from "./odometer-trace-server";
 
+const ORG = { id: "o1" };
 const base = { orgId: "o1", vehicleId: "v1", process: "handover" as const, recordId: "r1", recordedBy: "u1" };
 
 beforeEach(() => {
@@ -53,6 +64,7 @@ beforeEach(() => {
   };
   state.inserts = [];
   state.insertError = null;
+  state.readError = false;
   state.from.mockClear();
 });
 
@@ -110,16 +122,37 @@ describe("writeOdometerTrace", () => {
 
 describe("loadOdometerTraces", () => {
   it("пусто — без запроса", async () => {
-    expect((await loadOdometerTraces("handover", [])).size).toBe(0);
-    expect((await loadOdometerTraces([], ["r1"])).size).toBe(0);
+    expect((await loadOdometerTraces(ORG, "handover", [])).size).toBe(0);
+    expect((await loadOdometerTraces(ORG, [], ["r1"])).size).toBe(0);
     expect(state.from).not.toHaveBeenCalled();
   });
 
   it("ключ process:recordId", async () => {
     state.tables.odometer_reading_traces = [
-      { process: "repair_open", record_id: "r1", source: "telematics", telematics_km: 10, telematics_at: "t" },
+      { organization_id: "o1", process: "repair_open", record_id: "r1", source: "telematics", telematics_km: 10, telematics_at: "t" },
     ];
-    const m = await loadOdometerTraces(["repair_open", "repair_finish"], ["r1"]);
+    const m = await loadOdometerTraces(ORG, ["repair_open", "repair_finish"], ["r1"]);
     expect(m.get("repair_open:r1")).toEqual({ source: "telematics", telematicsKm: 10, telematicsAt: "t" });
+  });
+
+  it("след чужой компании не возвращается", async () => {
+    state.tables.odometer_reading_traces = [
+      { organization_id: "foreign", process: "handover", record_id: "r1", source: "manual", telematics_km: null, telematics_at: null },
+    ];
+    expect((await loadOdometerTraces(ORG, "handover", ["r1"])).size).toBe(0);
+  });
+
+  it("сбой чтения — пустая Map без исключения", async () => {
+    state.readError = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await loadOdometerTraces(ORG, "handover", ["r1"])).size).toBe(0);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("токен с км 0 не даёт telematics", async () => {
+    const token = signSnapshot("v1", { km: 0, at: "2026-10-17T10:00:00Z" });
+    await writeOdometerTrace({ ...base, odometer: 0, token, filled: true });
+    expect(state.inserts[0]).toMatchObject({ source: "manual", telematics_km: null });
   });
 });
