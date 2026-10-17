@@ -8,7 +8,7 @@
 // перед ним — подтверждение с ценой ошибки. Печать не записалась — обзор
 // предложит «Поставить печать».
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -32,7 +32,7 @@ export function CountCloseBar({
   signatures: SignatureLite[];
 }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const { confirm, dialog } = useConfirm();
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,9 @@ export function CountCloseBar({
       try {
         const { sealed } = await closeCount(countId);
         // Печать не записалась — обзор сразу предупредит и предложит «Поставить печать».
-        router.replace(`/inventory/counts/${countId}?closed=1${sealed ? "" : "&sealed=0"}`);
+        // Экран закрытия — поверх обзора пересчёта: шаг назад и обзор с отметкой вместо него;
+        // replace клал обзор в историю второй раз (17.10).
+        leave.backTo(`/inventory/counts/${countId}?closed=1${sealed ? "" : "&sealed=0"}`);
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -95,7 +97,7 @@ export function CountCloseBar({
 
 function AnnulForm({ countId }: { countId: string }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +112,7 @@ function AnnulForm({ countId }: { countId: string }) {
     start(async () => {
       try {
         await annulCount(countId, reason.trim());
-        router.replace(`/inventory/counts/${countId}`);
+        leave.back(`/inventory/counts/${countId}`, { refresh: true });
       } catch (err) {
         setError(tError(errorCode(err)));
       }

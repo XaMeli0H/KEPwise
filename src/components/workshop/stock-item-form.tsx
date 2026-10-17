@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -59,6 +60,7 @@ export function StockItemForm({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState(item?.name ?? "");
   // Снятая «Расходники» (263) показывается и сохраняется как «Прочее».
@@ -124,7 +126,9 @@ export function StockItemForm({
           return;
         }
         if (returnTo) {
-          router.push(returnTo);
+          // Шаг назад к экрану, откуда открыли форму (склад, закупки), а не push: иначе под
+          // списком оставалась заполненная форма, и «Назад» открывал её снова (17.10).
+          leave.back(returnTo, { refresh: true });
           return;
         }
         router.refresh();

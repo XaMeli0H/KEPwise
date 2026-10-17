@@ -1,5 +1,4 @@
 // src/components/scheduling/leave-manager.tsx
-import { redirect } from "next/navigation";
 import { addLeave } from "@/lib/actions/scheduling";
 import { ActionError } from "@/lib/actions/action-error";
 import { LeaveAddForm, type LeaveAddResult, type LeaveAddSick } from "./leave-add-form";
@@ -103,7 +102,7 @@ export function LeaveManager({
       if (e instanceof ActionError) return { error: e.digest };
       throw e;
     }
-    if (returnTo) redirect(returnTo);
+    if (returnTo) return { back: returnTo };
   }
 
   const row = (l: Leave) => (

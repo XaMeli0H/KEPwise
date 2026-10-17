@@ -6,7 +6,7 @@
 // обратно в карточку, где виден блок «Открытый ремонт» или строка в истории. Машина задана.
 import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
 import { RepairAddForm } from "@/components/workshop/repair-add-form";
@@ -39,15 +39,13 @@ export function VehicleRepairSheet({
   /** Сегодня в поясе фирмы (с сервера): дата работы по умолчанию и верхняя граница формы. */
   orgToday: string;
 }) {
-  const router = useRouter();
+  const leave = useLeave();
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
   // Тап по фону шторку НЕ закрывает: длинная форма с запчастями пропала бы со всем введённым.
   // Закрывает кнопка «Отмена» внутри формы.
-  const close = () => router.replace(basePath);
-  const done = () => {
-    router.replace(basePath);
-    router.refresh();
-  };
+  // Шторка открыта переходом (?repair=1) — закрывает её шаг назад, а не replace (17.10).
+  const close = () => leave.back(basePath);
+  const done = () => leave.back(basePath, { refresh: true });
 
   useEffect(() => {
     const prev = document.body.style.overflow;

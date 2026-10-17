@@ -19,6 +19,8 @@ import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { DashButton } from "@/components/layout/dash-button";
 import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
+import { registerShellRefresh } from "@/components/layout/use-leave";
+import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { MapGarage } from "@/components/kepgeo/map-garage";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
@@ -113,6 +115,10 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const goBack = useGoBack();
+  // Форма закрылась шагом назад и просит перечитать экран под ней — её хук уже
+  // размонтирован, устойчивый refresh держит оболочка (use-leave.ts).
+  const { refresh: shellRefresh } = useSettledRefresh();
+  useEffect(() => registerShellRefresh(() => shellRefresh()), [shellRefresh]);
   const { t, tError } = useI18n();
   const [exiting, startExit] = useTransition();
   // «Мастерская» без своей вкладки живёт в хабе «Инструменты» — из неё нужен «назад».

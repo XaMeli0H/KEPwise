@@ -11,6 +11,7 @@
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { archiveEmployee, discardUploadedEmployeeFile } from "@/lib/actions/personnel";
 import { localToday } from "@/lib/i18n/local-date";
 import { useI18n } from "@/lib/i18n/context";
@@ -157,6 +158,7 @@ function DismissalStep({
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const uid = useId();
   // «Сегодня» — с часов устройства в момент раскрытия шага (T5, /qa 28.09): день
   // сервера, пришедший с карточкой, устаревает, если её открыли до полуночи, и
@@ -204,7 +206,8 @@ function DismissalStep({
         if (result?.notReleased?.length) params.set("notReleased", "1");
         if (upload.path && result && !result.documentSaved) params.set("scanNotSaved", "1");
         if (result?.accessNotClosed) params.set("accessNotClosed", "1");
-        if (params.size) router.push(`/employees/${employeeId}?${params}`);
+        // Та же карточка с отметками — заменой адреса: push клал её в историю второй раз (17.10).
+        if (params.size) leave.to(`/employees/${employeeId}?${params}`, { refresh: true });
         else router.refresh();
         // Дата в будущем — карточка НЕ станет архивной, и форма сама не исчезнет.
         // Не закрыть её значит оставить человека перед той же кнопкой: он нажмёт

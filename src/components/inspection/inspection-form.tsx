@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { localToday } from "@/lib/i18n/local-date";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
@@ -50,7 +50,7 @@ export function InspectionForm({
   nextRound?: string | null;
 }) {
   const { t, tError, locale } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useTransition();
   // Запись прошла — кнопку больше не открываем. Переход на список стоит ВНУТРИ
   // того же ожидания, и на медленном соединении он длится дольше самой записи:
@@ -124,7 +124,9 @@ export function InspectionForm({
         return;
       }
       setSaved(true);
-      router.push("/inspection");
+      // Шаг назад туда, откуда открыли осмотр (список, машина), а не push: «Назад» из списка
+      // иначе снова открывал заполненный осмотр (17.10).
+      leave.back("/inspection", { refresh: true });
     });
   }
 

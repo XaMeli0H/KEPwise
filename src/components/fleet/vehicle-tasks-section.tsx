@@ -2,6 +2,7 @@
 
 import { AppIcon } from "@/components/ui/app-icon";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -45,6 +46,7 @@ export function VehicleTasksSection({
 }) {
   const { t, tError, locale } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, startTransition] = useTransition();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +86,8 @@ export function VehicleTasksSection({
       setTitle("");
       setDueDate("");
       setTaskType("tires");
-      if (returnTo) router.push(returnTo);
+      // Форма — отдельный экран поверх карточки: шаг назад к ней, а не push (17.10).
+      if (returnTo) leave.back(returnTo, { refresh: true });
     });
   }
 

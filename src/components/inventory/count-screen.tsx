@@ -19,7 +19,7 @@
 // Слепой счёт: «должно быть» вещей по количеству сюда не приходит вовсе —
 // страница читает строки с forCounter (столбцов количества нет в данных).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { recordEntry, refreshCountScreen } from "@/lib/actions/inventory-counts";
@@ -67,7 +67,7 @@ export function CountScreen({
   userId: string;
 }) {
   const { locale, t, tf, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
 
   // Сервер прислал новый первый рендер (переход на ту же страницу) — берём его.
   const [data, setData] = useState(initial);
@@ -108,6 +108,8 @@ export function CountScreen({
   // действия, экран и очередь остаются. Без связи или с неотправленным — не идём
   // (`force` — сразу после успешного добавления вещи: связь только что была).
   const pulling = useRef(false);
+  // Уход к обзору уже начат (см. pull) — второй раз не уходим.
+  const left = useRef(false);
   const pull = useCallback(
     async (force = false) => {
       if (!isOnline() || pulling.current) return;
@@ -117,7 +119,13 @@ export function CountScreen({
         const next = await refreshCountScreen(countId);
         if (!next || (next.status !== "counting" && next.status !== "review")) {
           // Пересчёт закрыли или аннулировали: счёт окончен — к обзору.
-          if (queue.pending().length === 0) router.replace(`/inventory/counts/${countId}`);
+          // К обзору: шаг назад, только если под счётом он и лежит (replace клал его в историю
+          // второй раз), иначе заменой адреса. Один раз: опрос и событие «online» могут прийти
+          // снова до того, как экран уйдёт, — второй шаг назад увёл бы с обзора.
+          if (queue.pending().length === 0 && !left.current) {
+            left.current = true;
+            leave.returnTo(`/inventory/counts/${countId}`, { maxSteps: 1 });
+          }
           return;
         }
         setData(next);
@@ -127,7 +135,7 @@ export function CountScreen({
         pulling.current = false;
       }
     },
-    [countId, queue, router],
+    [countId, queue, leave],
   );
 
   useEffect(() => {

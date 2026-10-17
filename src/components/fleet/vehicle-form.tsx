@@ -5,7 +5,7 @@ import { useState } from "react";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { createPortal } from "react-dom";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -49,7 +49,7 @@ export function VehicleForm({
   statusUnknown?: boolean;
 }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, startTransition] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
   const errorBackdrop = useBackdropDismiss(() => setError(null));
@@ -183,7 +183,12 @@ export function VehicleForm({
       const res = vehicle ? await updateVehicle(vehicle.id, input) : await createVehicle(input);
       if (res.ok) {
         // Объём сохранён, но до KEPgeo не дошёл — карточка скажет об этом прямо.
-        router.push(`/fleet/${res.id ?? vehicle?.id}${res.tankPending ? "?tank=pending" : ""}`);
+        // Форма уходит из истории (17.10): с push «Назад» с карточки снова открывал её.
+        // Новая машина — карточка вместо формы; правка — шаг назад к карточке под формой.
+        const card = `/fleet/${res.id ?? vehicle?.id}`;
+        if (!vehicle) leave.to(`${card}${res.tankPending ? "?tank=pending" : ""}`);
+        else if (res.tankPending) leave.backTo(`${card}?tank=pending`);
+        else leave.back(card, { refresh: true });
         return;
       }
       const msg = res.error ?? "";

@@ -5,6 +5,7 @@
 // («отозвать своё», прогулка B3; то же правило у политики 209).
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -23,6 +24,7 @@ export function MaDocActions({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -32,8 +34,10 @@ export function MaDocActions({
     start(async () => {
       try {
         await fn();
-        if (after) router.push(after);
-        router.refresh();
+        // Документ удалён — шаг назад к экрану, откуда его открыли, а не push: «Назад» из
+        // реестра иначе вёл на удалённый документ (17.10).
+        if (after) leave.back(after, { refresh: true });
+        else router.refresh();
       } catch (e) {
         setError(tError(errorCode(e) ?? "error"));
       }

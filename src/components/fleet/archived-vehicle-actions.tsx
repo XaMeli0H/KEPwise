@@ -5,6 +5,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { restoreVehicle, deleteVehiclePermanently } from "@/lib/actions/fleet";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export function ArchivedVehicleActions({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +71,8 @@ export function ArchivedVehicleActions({
               // Сервер отдаёт причину («у машины подписанные акты — архивируй»);
               // голое «Ошибка» заставляло жать кнопку снова.
               if (!r.ok) setError(tError(r.error));
-              else if (afterDeleteHref) router.push(afterDeleteHref);
+              // Карточки больше нет — шаг назад к списку, откуда её открыли (17.10).
+              else if (afterDeleteHref) leave.back(afterDeleteHref, { refresh: true });
               else router.refresh();
             });
           }}

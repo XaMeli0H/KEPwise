@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -57,6 +58,7 @@ export function RepairStageBar({
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +115,13 @@ export function RepairStageBar({
         const r = await deleteRepair(repairId);
         // Карточки удалённого ремонта больше нет (после действия она отвечает 404), поэтому
         // уходим к списку сразу, а «что не откатилось» показывает баннер списка: кладём
-        // список до перехода (пустой — стирает прежний, баннера не будет). `replace`: «назад»
-        // не должно вести на удалённый ремонт.
+        // список до перехода (пустой — стирает прежний, баннера не будет). Без хвостов —
+        // шаг назад туда, откуда открыли карточку (список с фильтрами, склад, машина): replace
+        // клал в историю второй список подряд, и первое «Назад» стояло на месте (17.10). С
+        // хвостами — сразу в список, где их показывает баннер. Удалённый ремонт «назад» не вернёт.
         stashNotReverted(r.notReverted);
-        router.replace("/workshop/repairs");
+        if (r.notReverted.length > 0) leave.returnTo("/workshop/repairs", { unknown: "backTo" });
+        else leave.back("/workshop/repairs", { refresh: true });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

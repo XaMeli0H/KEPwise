@@ -2,7 +2,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
@@ -15,7 +15,7 @@ import { balanceEditable, baseYearOf } from "@/lib/scheduling/vacation-ledger";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
   const { t } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [state, action] = useActionState<AddEmployeeState, FormData>(
     addEmployeeFormAction,
     {},
@@ -43,9 +43,11 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
     if (!state.ok) return;
     // Сотрудник заведён, а остаток не записался: уводить со страницы нельзя —
     // предупреждение пропало бы. Форму очищаем, чтобы не завести его дважды.
-    if (redirectOnSuccess && !state.warning) router.push("/employees");
+    // Шаг назад к списку, откуда открыли форму, а не push: «Назад» из списка иначе снова
+    // открывал форму нового сотрудника (17.10).
+    if (redirectOnSuccess && !state.warning) leave.back("/employees", { refresh: true });
     else formRef.current?.reset();
-  }, [state, redirectOnSuccess, router]);
+  }, [state, redirectOnSuccess, leave]);
 
   return (
     <form

@@ -12,6 +12,7 @@
 // «удалить нельзя, есть файлы; пометь ошибочным», а не «Ошибка».
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { deleteFine, unvoidFine, voidFine } from "@/lib/actions/fines";
@@ -160,7 +161,7 @@ export function UnvoidFineButton({ fineId }: { fineId: string }) {
 
 export function DeleteFineButton({ fineId }: { fineId: string }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [armed, setArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -194,7 +195,9 @@ export function DeleteFineButton({ fineId }: { fineId: string }) {
             startTransition(async () => {
               try {
                 await deleteFine(fineId);
-                router.replace("/incidents/fines");
+                // Штрафа больше нет — шаг назад к списку (с его фильтрами), а не replace: тот
+                // клал список в историю второй раз (17.10).
+                leave.back("/incidents/fines", { refresh: true });
               } catch (e) {
                 setArmed(false);
                 setError(errorCode(e) ?? "error");

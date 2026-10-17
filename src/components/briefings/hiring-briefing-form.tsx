@@ -20,6 +20,7 @@
 // Nachweis, который читает проверяющий.
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { createHiringBriefings, type HiringTopicInput } from "@/lib/actions/briefings";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
@@ -108,6 +109,7 @@ export function HiringBriefingForm({
 }) {
   const { tError, locale } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -183,12 +185,10 @@ export function HiringBriefingForm({
         // параллельно) — возвращаем в карточку, а не в пустой обход.
         const first = result.created[0] ?? result.resumed[0] ?? null;
         // replace: форма приёма (?add=briefing) не остаётся в истории — «назад»
-        // из обхода ведёт в карточку сотрудника.
-        router.replace(
-          first
-            ? `/compliance-management/briefings/${first.briefingId}/round`
-            : `/employees/${employeeId}`,
-        );
+        // из обхода ведёт в карточку сотрудника. Подписывать нечего — шаг назад в
+        // карточку под формой: replace клал её в историю второй раз (17.10).
+        if (first) router.replace(`/compliance-management/briefings/${first.briefingId}/round`);
+        else leave.back(`/employees/${employeeId}`, { refresh: true });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

@@ -7,6 +7,7 @@
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { createPortal } from "react-dom";
 import { moveEmployeeToLocation, moveVehicleToLocation } from "@/lib/actions/depots";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -45,12 +46,15 @@ export function MoveToLocation({
   // упирается в «не найдено» на странице того, кого сам только что перевёл.
   const [moved, setMoved] = useState(false);
   const router = useRouter();
+  const leave = useLeave();
   const others = locations.filter((l) => l.id !== currentId);
   const current = locations.find((l) => l.id === currentId);
   const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
   // Список своей локации: переводят пачкой, и следующий человек — здесь же.
   const listPath = BULK_LIST_PATH[kind];
-  const close = () => router.replace(moved ? listPath : basePath);
+  // Панель открыта переходом из меню «⋯» — закрывает её шаг назад, а не replace: тот клал
+  // карточку в историю второй раз (17.10). Перевели — карточки здесь больше нет, в список.
+  const close = () => (moved ? router.replace(listPath) : leave.back(basePath));
   // Портал в document.body на сервере не отрисовать: без этой защиты страница
   // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);

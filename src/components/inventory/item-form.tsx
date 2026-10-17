@@ -16,6 +16,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -87,6 +88,7 @@ export function ItemForm({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const editing = Boolean(item);
 
@@ -210,8 +212,9 @@ export function ItemForm({
       start(async () => {
         try {
           if (Object.keys(changes).length) await updateItem(item.id, changes);
-          router.replace(`/inventory/${item.id}`);
-          router.refresh();
+          // Правка — отдельный экран поверх карточки: шаг назад к ней. replace клал карточку в
+          // историю второй раз, и первое «Назад» с неё стояло на месте (17.10).
+          leave.back(`/inventory/${item.id}`, { refresh: true });
         } catch (err) {
           setError(tError(errorCode(err)));
         }

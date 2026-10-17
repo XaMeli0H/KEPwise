@@ -14,6 +14,7 @@
 //     (`uploadThenSave` → `discardDirectUpload`), а введённые поля остаются.
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,7 @@ export function DirectUploadForm({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const picker = useDirectFile(accept, fileId);
   const errorText = useUploadErrorText();
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +183,9 @@ export function DirectUploadForm({
         });
         if (resetOnSuccess) form.reset();
         picker.clear();
-        if (successHref) router.push(successHref);
+        // Форма открыта отдельным экраном поверх карточки — шаг назад к ней, а не push:
+        // иначе «Назад» с карточки снова открывал форму (17.10).
+        if (successHref) leave.back(successHref, { refresh: true });
         else router.refresh();
       } catch (e) {
         setError(errorText(e));

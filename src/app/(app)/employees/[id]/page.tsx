@@ -17,6 +17,7 @@ import {
   type DismissalAccessStatus,
 } from "@/lib/personnel/dismissal-access-server";
 import { saveEmployeeCard } from "@/lib/actions/employees";
+import { LeaveForm } from "@/components/layout/leave-form";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { ageYears, tenure } from "@/lib/personnel/internship";
@@ -1062,7 +1063,7 @@ export default async function EmployeeDetailPage({
         <div className="mb-4">
           <EmployeePhotoForm orgId={orgId} employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
         </div>
-        <form action={saveEmployeeCard.bind(null, id)} className="space-y-3">
+        <LeaveForm action={saveEmployeeCard.bind(null, id)} back={`/employees/${id}`} className="space-y-3">
           <div>
             <Label htmlFor="job_role">{t(locale, "jobRole")}</Label>
             <Select id="job_role" name="job_role" defaultValue={e.job_role}>
@@ -1339,7 +1340,7 @@ export default async function EmployeeDetailPage({
           <SubmitButton variant="secondary" className="w-full">
             {t(locale, "save")}
           </SubmitButton>
-        </form>
+        </LeaveForm>
       </section>
         )}
       </FocusScreen>

@@ -9,7 +9,7 @@
 // тот же принцип): выдать можно только свободную активную карту, забрать —
 // только ту, что на руках, заменить — сдаваемую у водителя на свободную.
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { localToday } from "@/lib/i18n/local-date";
 import Link from "next/link";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -56,7 +56,7 @@ export function CardHandoverWizard({
   performerName: string;
 }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const [cardId, setCardId] = useState(preselectedCardId ?? "");
   const [newCardId, setNewCardId] = useState("");
@@ -115,8 +115,9 @@ export function CardHandoverWizard({
         setError(tError(r.error));
         return;
       }
-      router.push("/cards/registry");
-      router.refresh();
+      // Шаг назад туда, откуда открыли мастер (реестр, карточка), а не push: иначе «Назад» из
+      // реестра возвращал в подписанный мастер (17.10).
+      leave.back("/cards/registry", { refresh: true });
     });
   };
 

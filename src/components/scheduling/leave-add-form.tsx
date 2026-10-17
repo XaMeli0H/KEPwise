@@ -21,7 +21,8 @@ import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { SICK_KIND } from "./sick-kind";
 import { SickLeaveExtraFields, type SickExtraHandle } from "./sick-leave-extra-fields";
 
-export type LeaveAddResult = { error?: string } | void;
+/** `back` — форма отдельным экраном: закрыть её (шагом назад к `back`), а не сбросить. */
+export type LeaveAddResult = { error?: string; back?: string } | void;
 
 export type LeaveAddSick = {
   orgId: string;
@@ -132,8 +133,11 @@ export function LeaveAddForm({
         startTransition(async () => {
           const res = await action(data);
           if (res && res.error) setError(tError(res.error));
+          // Форма отдельным экраном — закрыть её шагом назад (не redirect из действия: в
+          // server action он — push, и «Назад» с экрана под формой открывал её снова, 17.10).
+          else if (res && res.back) refresh(res.back);
           // Успех без перехода (форма под списком): поля — к исходным, как было
-          // у серверной формы; с переходом компонент просто размонтируется.
+          // у серверной формы.
           else form.current?.reset();
         });
       }}

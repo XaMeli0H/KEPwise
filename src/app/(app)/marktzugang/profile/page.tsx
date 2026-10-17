@@ -5,7 +5,8 @@
 // списки), Geschäftsführer. Профиль — у компании (209). Регистрация BNetzA —
 // на трекере BNetzA. Площадки (Betriebsstätten) — это локации (П14).
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { LeaveForm } from "@/components/layout/leave-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -33,7 +34,7 @@ const LEGAL_FORMS: [MaLegalForm, string][] = [
   ["other", ""],
 ];
 
-async function save(formData: FormData) {
+async function save(formData: FormData): Promise<null> {
   "use server";
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   const known = formData.getAll("client_known").map(String);
@@ -76,8 +77,11 @@ async function save(formData: FormData) {
   } catch (e) {
     failed = errorCode(e) ?? "error";
   }
-  if (failed) redirect(`/marktzugang/profile?err=${encodeURIComponent(failed)}`);
-  redirect("/marktzugang");
+  // Отказ — тот же экран с причиной, заменой адреса (иначе в истории два экрана профиля).
+  if (failed) redirect(`/marktzugang/profile?err=${encodeURIComponent(failed)}`, RedirectType.replace);
+  // Сохранили — экран закрывает форма шагом назад (`LeaveForm`). redirect здесь был push:
+  // «Назад» из Marktzugang снова открывал профиль (17.10).
+  return null;
 }
 
 function Field({
@@ -123,7 +127,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
           {errText}
         </p>
       )}
-      <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
+      <LeaveForm action={save} back="/marktzugang" className="rounded-2xl bg-card p-4 shadow-sm">
         <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
           <p className="text-xs text-muted-foreground">{t(locale, "maProfileHint")}</p>
           <div>
@@ -233,7 +237,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
             </SubmitButton>
           )}
         </fieldset>
-      </form>
+      </LeaveForm>
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-semibold">{t(locale, "maDirectorsTitle")}</p>

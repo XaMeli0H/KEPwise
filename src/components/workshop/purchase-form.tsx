@@ -6,6 +6,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -37,6 +38,7 @@ export function PurchaseForm({
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const first = items.find((i) => i.id === initialItemId);
   const [itemId, setItemId] = useState(first?.id ?? "");
@@ -52,6 +54,15 @@ export function PurchaseForm({
   // другим годом (в январе экран открыт на прошлом) иначе не появилась бы в нём — человек
   // решил бы, что не записалось, и внёс её второй раз.
   const [savedYear, setSavedYear] = useState<string | null>(null);
+
+  // «Готово» и «Отмена» — шаг назад к списку, из которого открыли форму (17.10). Ссылка с
+  // replace оставляла в истории два списка подряд: первое «Назад» после формы стояло на месте.
+  // Закупка записана другим годом, чем открытый список, — список этого года вместо прежнего.
+  const close = () => {
+    const listYear = new URLSearchParams(closeHref.split("?")[1] ?? "").get("year");
+    if (savedYear && savedYear !== listYear) leave.backTo(`/workshop/purchases?year=${savedYear}`);
+    else leave.back(closeHref, { refresh: saved > 0 });
+  };
 
   const item = items.find((i) => i.id === itemId);
   const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground";
@@ -197,14 +208,13 @@ export function PurchaseForm({
         </p>
       )}
       <div className="flex gap-2">
-        <Link
-          href={savedYear ? `/workshop/purchases?year=${savedYear}` : closeHref}
-          replace
-          prefetch={false}
+        <button
+          type="button"
+          onClick={close}
           className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-medium"
         >
           {t(saved > 0 ? "wsPurchaseDone" : "cancel")}
-        </Link>
+        </button>
         <button
           type="submit"
           disabled={pending}

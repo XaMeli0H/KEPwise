@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { createInsurancePolicy, updateInsurancePolicy } from "@/lib/actions/insurance";
 import { kindsForScope, type InsuranceScope } from "@/lib/insurance/kinds";
@@ -50,6 +51,7 @@ export function PolicyForm({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [scope, setScope] = useState<InsuranceScope>(policy?.scope ?? (defaultVehicleId ? "vehicle" : "company"));
   // Область «машина» предлагается только из карточки машины или при правке
   // такого полиса (12.09: в реестре страховок — фирма и парк).
@@ -81,7 +83,8 @@ export function PolicyForm({
             router.refresh();
           } else {
             await createInsurancePolicy(formData);
-            router.push("/insurance");
+            // Шаг назад к списку под формой, а не push (17.10).
+            leave.back("/insurance", { refresh: true });
           }
         } catch (e) {
           setError(errorCode(e) ?? "error");

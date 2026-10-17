@@ -4,7 +4,7 @@
 // ?status=1) — по образцу VehicleStatusSheet: портал в body, закрытие —
 // возврат на карточку без параметра.
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { createPortal } from "react-dom";
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 
@@ -20,8 +20,10 @@ export function CardSheet({
   basePath: string;
   children: ReactNode;
 }) {
-  const router = useRouter();
-  const close = () => router.replace(basePath, { scroll: false });
+  const leave = useLeave();
+  // Панель открыта переходом из меню «⋯» — закрывает её шаг назад, а не replace: тот клал
+  // карточку в историю второй раз, и первое «Назад» с неё стояло на месте (17.10).
+  const close = () => leave.back(basePath);
   const backdrop = useBackdropDismiss(close);
   // Портал в document.body на сервере не отрисовать (React #419) — ждём клиента.
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);

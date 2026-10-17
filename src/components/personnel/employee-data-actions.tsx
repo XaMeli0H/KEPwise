@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { exportEmployeeData, deleteEmployeeData, employeeErasurePreview } from "@/lib/actions/employee-data";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export function EmployeeDataActions({
   wide?: boolean;
 }) {
   const { t, tf, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [error, setError] = useState<string | null>(null);
   // Чего нет в только что выгруженном файле и почему (нет права — какого; аккаунт провайдера):
   // без этой строки неполная выгрузка ушла бы человеку как полная — в сам JSON сразу никто не заглядывает.
@@ -94,7 +94,8 @@ export function EmployeeDataActions({
         setDone(t("employeeAnonymized"));
         return;
       }
-      router.push("/employees");
+      // Карточки больше нет — шаг назад к списку, а не push (17.10).
+      leave.back("/employees", { refresh: true });
     });
   }
 
@@ -102,7 +103,7 @@ export function EmployeeDataActions({
     return (
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">{done}</p>
-        <Button type="button" variant="secondary" onClick={() => router.push("/employees")} className="min-h-9 px-3">
+        <Button type="button" variant="secondary" onClick={() => leave.back("/employees", { refresh: true })} className="min-h-9 px-3">
           {t("back")}
         </Button>
       </div>

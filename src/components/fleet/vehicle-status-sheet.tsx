@@ -6,7 +6,7 @@
 // потому что там же создаётся запись о ремонте.
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { createPortal } from "react-dom";
 import { setVehicleStatus } from "@/lib/actions/fleet";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -46,8 +46,10 @@ export function VehicleStatusSheet({
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const router = useRouter();
-  const close = () => router.replace(basePath);
+  const leave = useLeave();
+  // Шторку открыли переходом из меню «⋯» — закрывает её шаг назад, а не replace: тот клал
+  // карточку в историю второй раз, и первое «Назад» с неё стояло на месте (17.10).
+  const close = () => leave.back(basePath);
   // Портал в document.body на сервере не отрисовать: без этой защиты страница
   // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
@@ -65,8 +67,7 @@ export function VehicleStatusSheet({
     start(async () => {
       try {
         await setVehicleStatus({ vehicleId, status, comment });
-        router.replace(basePath);
-        router.refresh();
+        leave.back(basePath, { refresh: true });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

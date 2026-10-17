@@ -6,7 +6,7 @@
 // тихо — без осмотра и без подписи с его стороны.
 
 import { useEffect, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+import { useLeave } from '@/components/layout/use-leave'
 import { useI18n } from '@/lib/i18n/context'
 import {
   replaceDriverVehicle,
@@ -90,7 +90,7 @@ export function VehicleReplaceWizard({
   returnTo,
 }: VehicleReplaceWizardProps) {
   const { t, tf, tError } = useI18n()
-  const router = useRouter()
+  const leave = useLeave()
   // fixed* приходят из query-параметров и могут не резолвиться в переданных
   // списках (сотрудник не is_driver/архивирован, машина архивная — реальный
   // путь: BreakdownDialog шлёт driverId = vehicle.assigned_employee_id, который
@@ -265,8 +265,13 @@ export function VehicleReplaceWizard({
       if (result.success) {
         // Открытый ремонт удержал статус — об этом скажет карточка машины, туда и ведём
         // даже из карточки сотрудника; иначе — туда, откуда пришли.
-        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : (returnTo ?? `/fleet/${vehicle.id}`))
-        router.refresh()
+        // Акт подписан — мастер уходит из истории (17.10): с push «Назад» с карточки снова
+        // открывал подписанный акт. Удержанный статус — карточка машины вместо мастера.
+        // Под мастером карточка этой машины — шаг назад и она же с отметкой (с to было бы
+        // «карточка, карточка?held=1», первое «назад» на месте); пришли из карточки
+        // сотрудника — она остаётся в истории, а карточка машины встаёт вместо мастера.
+        if (result.statusHeld) leave.returnTo(`/fleet/${vehicle.id}?held=1`, { maxSteps: 1 })
+        else leave.back(returnTo ?? `/fleet/${vehicle.id}`, { refresh: true })
       } else {
         // Сервер называет причину кодом (пустой одометр, занятая машина, архив) —
         // показываем её, а не общее «не сохранилось»: иначе человек чинит наугад.

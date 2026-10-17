@@ -7,6 +7,7 @@
 // (`/api/marktzugang/analyze`); итог — экран пакета.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
@@ -41,6 +42,7 @@ async function photosToPdf(files: File[]): Promise<Blob> {
 export function MaRecognizeForm({ companyId }: { companyId: string }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [files, setFiles] = useState<File[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -109,14 +111,16 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
       });
       const json = (await res.json().catch(() => ({}))) as { batchId?: string; error?: string; max?: number };
       if (res.ok && json.batchId) {
-        router.push(`/marktzugang/batches/${json.batchId}`);
+        // Пачка вместо экрана загрузки: файл уже разобран, «Назад» из пачки не должен
+        // возвращать к пустой загрузке (17.10).
+        leave.to(`/marktzugang/batches/${json.batchId}`);
         router.refresh();
         return;
       }
       setPhase("idle");
       if (json.error === "maErrDuplicateFile" && json.batchId) setDuplicate(json.batchId);
       if (json.batchId && json.error !== "maErrDuplicateFile") {
-        router.push(`/marktzugang/batches/${json.batchId}`);
+        leave.to(`/marktzugang/batches/${json.batchId}`);
         return;
       }
       setError(json.error === "maAiTooManyPages" ? tf("maAiTooManyPages", { max: json.max ?? 40 }) : tError(json.error ?? "error"));

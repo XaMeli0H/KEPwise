@@ -7,7 +7,7 @@
 // 6. описание и сумма. Водитель, срок и дубли спрашиваются у сервера на лету.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
@@ -110,7 +110,7 @@ export function ComplaintForm({
   driverName?: string;
 }) {
   const { t, tError, locale } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const { confirm, dialog } = useConfirm();
   const editing = Boolean(complaint);
@@ -301,10 +301,12 @@ export function ComplaintForm({
         };
         if (complaint) {
           await updateComplaint({ id: complaint.id, ...payload });
-          router.push(`/complaints/${complaint.id}`);
+          // Правка — отдельный экран поверх карточки: шаг назад к ней, а не push (17.10).
+          leave.back(`/complaints/${complaint.id}`, { refresh: true });
         } else {
           const id = await addComplaint(payload);
-          router.push(`/complaints/${id}`);
+          // Новая рекламация — карточка вместо формы: «Назад» с неё не открывает форму снова.
+          leave.to(`/complaints/${id}`);
         }
       } catch (e) {
         const code = errorCode(e) ?? "";
@@ -332,7 +334,7 @@ export function ComplaintForm({
     start(async () => {
       try {
         await reopenComplaint(taskDup.id, reopenDue ? { dueOn: reopenDue } : {});
-        router.push(`/complaints/${taskDup.id}`);
+        leave.to(`/complaints/${taskDup.id}`);
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -348,7 +350,10 @@ export function ComplaintForm({
     start(async () => {
       try {
         await deleteComplaint(complaint.id);
-        router.push("/complaints");
+        // Рекламации больше нет: шаг назад со всего её экрана и список вместо него.
+        // Правка открыта с карточки, а карточки больше нет: через неё — сразу к списку (два шага,
+        // фильтры списка остаются), а не «список, список» и не удалённая карточка в истории.
+        leave.returnTo("/complaints", { unknown: "backTo" });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

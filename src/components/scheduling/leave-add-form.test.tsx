@@ -13,7 +13,9 @@ vi.mock("@/lib/actions/personnel", () => ({
   discardUploadedEmployeeFile: vi.fn(),
 }));
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+const replace = vi.fn();
+const back = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace, back, refresh: vi.fn() }) }));
 
 const ru = messagesFor("ru");
 
@@ -103,7 +105,10 @@ describe("LeaveAddForm", () => {
       certificate_path: null,
     });
     expect(action).not.toHaveBeenCalled();
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/scheduling"));
+    // Форма закрывается, а не кладёт экран под ней в историю ещё раз (17.10): в jsdom истории
+    // нет (одна запись) — замена адреса; с историей был бы шаг назад.
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/scheduling"));
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("больничный: у другого сотрудника строки «без скана» нет; назад к отпуску — пустое «по» отбито", async () => {
