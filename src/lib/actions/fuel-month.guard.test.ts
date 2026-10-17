@@ -35,7 +35,7 @@ const USE_SERVER = /^"use server";/m;
 /** Всё, что ходит в базу или пишет: до гарда ничего из этого стоять не должно. */
 const DB_CALLS = [
   "createClient(", "createAdminClient(", "loadMonthViews(", "loadView(", "writeMonthEvents(", "isMonthClosedNow(",
-  "recomputeFindings(", "recomputeFindingsQuietly(", "fuelCompanyOrgIds(", "insertOdometerPoint(", "recordAuditEvent(", "passGate(",
+  "recomputeFindings(", "recomputeFindingsQuietly(", "fuelCompanyOrgIds(", "insertOdometerPointWithId(", "recordAuditEvent(", "passGate(",
   "openStaleClosed(", "reopenClosedMonths(", ".from(", ".rpc(",
 ];
 const dict = read("src/lib/i18n/action-errors.ts");
@@ -233,7 +233,7 @@ describe("fuel-month: гарды", () => {
 
   it("addMonthOdometer: служебным ключом — только машине ЭТОГО месяца, не любой машине компании", () => {
     const b = body(src, "addMonthOdometer");
-    expect(b).toMatch(/^export async function addMonthOdometer\(month: string, vehicleId: string, odometer: number\)/);
+    expect(b).toMatch(/^export async function addMonthOdometer\(\s*month: string,\s*vehicleId: string,\s*odometer: number,/);
     const view = b.indexOf("await loadView(orgId, tz, month)");
     const rule = b.indexOf("const refusal = await passGate(session, month, odometerGate(view, vehicleId));");
     const stop = b.indexOf("if (refusal) return { ok: false, error: refusal };");
@@ -241,7 +241,7 @@ describe("fuel-month: гарды", () => {
     expect(rule).toBeGreaterThan(view);
     expect(stop).toBeGreaterThan(rule);
     // Отказ — до служебного клиента и до любой записи.
-    for (const call of ["createAdminClient(", "insertOdometerPoint(", "fuelCompanyOrgIds("]) {
+    for (const call of ["createAdminClient(", "insertOdometerPointWithId(", "fuelCompanyOrgIds("]) {
       expect(b.indexOf(call), call).toBeGreaterThan(stop);
     }
     const rules = read("src/lib/fuel-audit/month-actions.ts");
@@ -256,11 +256,11 @@ describe("fuel-month: гарды", () => {
     const company = b.indexOf("fuelCompanyOrgIds(orgId)");
     expect(b).toContain("const orgId = fuelOrgId(session);");
     const audit = b.indexOf("await recordAuditEvent({");
-    expect(audit).toBeGreaterThan(b.indexOf("insertOdometerPoint("));
+    expect(audit).toBeGreaterThan(b.indexOf("insertOdometerPointWithId("));
     // Журнал — в локации, где человек действует (RLS audit_log), а не в организации машины.
     expect(b.slice(audit, audit + 400)).toContain("organizationId: session.organization.id, actorId: session.userId");
     const vehicle = b.indexOf('.in("organization_id", companyIds)');
-    const insert = b.indexOf("insertOdometerPoint(");
+    const insert = b.indexOf("insertOdometerPointWithId(");
     expect(company).toBeGreaterThan(0);
     expect(vehicle).toBeGreaterThan(company);
     expect(insert).toBeGreaterThan(vehicle);

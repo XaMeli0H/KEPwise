@@ -62,7 +62,10 @@ vi.mock("@/lib/fleet/assignment-server", () => ({
 vi.mock("@/lib/fleet/odometer-point", async (orig) => ({
   ...(await orig<typeof import("@/lib/fleet/odometer-point")>()),
   insertOdometerPoint: vi.fn(async (_db: unknown, p: unknown) => { pointCalls.push(p); return null; }),
+  insertOdometerPointWithId: vi.fn(async (_db: unknown, p: unknown) => { pointCalls.push(p); return { error: null, id: "pt1" }; }),
 }));
+const writeTrace = vi.fn<(...a: unknown[]) => Promise<null>>(async () => null);
+vi.mock("@/lib/fleet/odometer-trace-server", () => ({ writeOdometerTrace: (...a: unknown[]) => writeTrace(...a) }));
 vi.mock("@/lib/import/catalog", () => ({ recordVehicleCatalog: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({
   getSessionContext: async () => ({
@@ -80,6 +83,8 @@ vi.mock("@/lib/auth/session", () => ({
   isAdmin: () => false,
 }));
 
+process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
+const { signSnapshot } = await import("@/lib/telematics/odometer-snapshot");
 const { archiveVehicle, restoreVehicle, updateVehicle, recordOdometer, releaseVehicleFromEmployee } = await import("./fleet");
 
 const updatesOf = (table: string) => calls.filter((c) => c.table === table && c.op === "update");
@@ -88,6 +93,7 @@ beforeEach(() => {
   calls.length = 0;
   syncCalls.length = 0;
   pointCalls.length = 0;
+  writeTrace.mockClear();
   for (const k of Object.keys(rows)) delete rows[k];
   canEdit = true;
 });
@@ -223,5 +229,51 @@ describe("снять машину с сотрудника без акта — з
       expect(upd.payload).not.toHaveProperty("assigned_employee_id");
     }
     expect(syncCalls).toEqual([]);
+  });
+});
+
+// След источника пробега (спек 2026-10-17): «Внести пробег» — серверная форма без клиентского
+// кода, поэтому признак «число с трекера» считает сервер (комментарий у recordOdometer).
+describe("«Внести пробег»: след источника", () => {
+  const snap = (km: number) => signSnapshot("v1", { km, at: "2026-10-18T08:00:00Z" });
+
+  it("число равно снимку и решение fill — filled, процесс manual, id точки", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    await recordOdometer("v1", 120_400, "", { token: snap(120_400) });
+    expect(writeTrace).toHaveBeenCalledTimes(1);
+    expect(writeTrace).toHaveBeenCalledWith(
+      expect.objectContaining({ process: "manual", recordId: "pt1", vehicleId: "v1", odometer: 120_400, filled: true, orgId: "org-1" }),
+    );
+  });
+
+  it("число исправлено руками — filled false (токен всё равно передан)", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    const token = snap(120_400);
+    await recordOdometer("v1", 120_450, "", { token });
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ filled: false, token }));
+  });
+
+  it("скачок (jump) — не filled даже при равенстве числа снимку", async () => {
+    rows.vehicles = { current_odometer: 100_000 };
+    await recordOdometer("v1", 120_400, "", { token: snap(120_400) });
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ filled: false }));
+  });
+
+  it("чужой/битый токен — filled false", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    await recordOdometer("v1", 120_400, "", { token: "garbage" });
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ filled: false }));
+  });
+
+  it("без токена след всё равно пишется как ручной", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    await recordOdometer("v1", 120_400);
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ process: "manual", filled: false }));
+  });
+
+  it("отказ odoBelowCurrent — следа нет", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    await expect(recordOdometer("v1", 100_000, "", { token: snap(100_000) })).rejects.toMatchObject({ digest: "odoBelowCurrent" });
+    expect(writeTrace).not.toHaveBeenCalled();
   });
 });

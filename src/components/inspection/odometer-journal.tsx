@@ -21,6 +21,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { voidOdometerEntry } from "@/lib/actions/fuel-odometer";
 import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
 import { Button } from "@/components/ui/button";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
 import { Input } from "@/components/ui/input";
 import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
 
@@ -81,6 +82,11 @@ function EntryLine({ entry, canVoid, tz, voidAction }: { entry: OdometerJournalE
         <p className="text-[11px] text-muted-foreground">
           {t(sourceLabelKey(entry.source))}
           {entry.authorName ? ` · ${entry.authorName}` : ""}
+          {entry.trace && (
+            <span className="ml-1.5">
+              <OdometerTraceBadge trace={entry.trace} />
+            </span>
+          )}
         </p>
       </div>
 

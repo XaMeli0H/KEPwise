@@ -63,7 +63,7 @@ export default async function InspectionRecordPage({
     getOpenVehicleDamageMarks(orgId, id).catch(() => []),
     // Пробег — одной волной со всем остальным, не ступенькой: показание снимают в том
     // же проходе, что и обход, и ждать его отдельно значит задержать первый байт.
-    getVehicleOdometerState(orgId, id, session.organization.timezone),
+    getVehicleOdometerState(orgId, id, session.organization.timezone, session.organization),
     // Показание трекера — ради подстановки в пробег (нужен счётчик из карточки).
     vehicleQ.then(({ data }) =>
       data
