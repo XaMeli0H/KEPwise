@@ -2,6 +2,7 @@
 // отказ (odoNotGrowing) следа не оставляет.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+let currentOdo = 120_000;
 let lastRow: { odometer: number; recorded_at: string } | null = null;
 const writeTrace = vi.fn<(...a: unknown[]) => Promise<null>>(async () => null);
 const insertPoint = vi.fn<(...a: unknown[]) => Promise<{ error: string | null; id: string | null }>>(async () => ({ error: null, id: "pt9" }));
@@ -11,7 +12,7 @@ function adminDb() {
     from(table: string) {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "is", "order"]) b[m] = () => b;
-      const result = () => ({ data: table === "vehicles" ? { id: "v1", organization_id: "org-v", plate_number: "B-1" } : lastRow ? [lastRow] : [], error: null });
+      const result = () => ({ data: table === "vehicles" ? { id: "v1", organization_id: "org-v", plate_number: "B-1", current_odometer: currentOdo } : lastRow ? [lastRow] : [], error: null });
       b.limit = () => Promise.resolve(result());
       b.maybeSingle = () => Promise.resolve(result());
       return b;
@@ -43,29 +44,33 @@ vi.mock("@/lib/fleet/odometer-point", () => ({
 }));
 vi.mock("@/lib/fleet/odometer-trace-server", () => ({ writeOdometerTrace: (...a: unknown[]) => writeTrace(...a) }));
 
+process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
+const { signSnapshot } = await import("@/lib/telematics/odometer-snapshot");
 const { addMonthOdometer } = await import("./fuel-month");
 
 beforeEach(() => {
   writeTrace.mockClear();
   insertPoint.mockClear();
   lastRow = null;
+  currentOdo = 120_000;
 });
 
 const VID = "11111111-1111-4111-8111-111111111111";
+const snap = (km: number) => signSnapshot(VID, { km, at: "2026-10-18T08:00:00Z" });
 
 describe("addMonthOdometer: след пробега", () => {
   it("после точки пишет след monthly_round по id точки", async () => {
-    const r = await addMonthOdometer("2026-09", VID, 120_400, { token: "tok", filled: true });
+    const r = await addMonthOdometer("2026-09", VID, 120_400, { token: snap(120_400), filled: true });
     expect(r).toEqual({ ok: true });
     expect(writeTrace).toHaveBeenCalledTimes(1);
     expect(writeTrace).toHaveBeenCalledWith(
-      expect.objectContaining({ process: "monthly_round", recordId: "pt9", vehicleId: VID, odometer: 120_400, token: "tok", filled: true, recordedBy: "u1" }),
+      expect.objectContaining({ process: "monthly_round", recordId: "pt9", vehicleId: VID, odometer: 120_400, token: expect.any(String), filled: true, recordedBy: "u1" }),
     );
   });
 
   it("без трекера след всё равно пишется (ручной)", async () => {
     await addMonthOdometer("2026-09", VID, 5000);
-    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ process: "monthly_round", token: undefined, filled: undefined }));
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ process: "monthly_round", token: undefined, filled: false }));
   });
 
   it("odoNotGrowing — ни точки, ни следа", async () => {
@@ -81,5 +86,16 @@ describe("addMonthOdometer: след пробега", () => {
     const r = await addMonthOdometer("2026-09", VID, 120_400, { token: "tok", filled: true });
     expect(r.ok).toBe(false);
     expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("скачок (jump) — filled false, даже если форма прислала true", async () => {
+    currentOdo = 100_000;
+    await addMonthOdometer("2026-09", VID, 120_400, { token: snap(120_400), filled: true });
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ filled: false }));
+  });
+
+  it("токен не подтверждён подписью — filled false", async () => {
+    await addMonthOdometer("2026-09", VID, 120_400, { token: "garbage", filled: true });
+    expect(writeTrace).toHaveBeenCalledWith(expect.objectContaining({ filled: false }));
   });
 });

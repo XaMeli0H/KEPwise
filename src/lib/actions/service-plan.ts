@@ -9,6 +9,7 @@ import { planKey } from "@/lib/workshop/service-plan";
 import { servicePointRecordId } from "@/lib/workshop/service-point-record";
 import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
 import { ACT_ODOMETER_JUMP_WARN_KM } from "@/lib/fleet/odometer-rules";
+import { prefillDecision } from "@/lib/telematics/odometer-prefill";
 import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
@@ -158,6 +159,8 @@ export async function setServicePoint(input: {
     return { ok: false, error: "invalid_amount" };
   }
   if (input.doneOn && !ISO_DATE.test(input.doneOn)) return { ok: false, error: "invalid_date" };
+  // «Число с трекера» годится только при подписанном снимке и решении fill (не скачок).
+  let trackerOk = false;
   if (odometer != null) {
     // Через функцию мастерской, не из `vehicles`: мастер из другого депо таблицу машин
     // не читает (политика 116), и прямое чтение отвечало бы ему «записи нет».
@@ -169,6 +172,7 @@ export async function setServicePoint(input: {
     // отстаёт от трекера, а точка «на трекере» ничего не выдумывает.
     // Потолок поднимает только годный снимок: выброс (скачок от 5 000 км) его не двигает.
     const snap = verifySnapshot(input.trackerToken, input.vehicleId);
+    trackerOk = snap !== null && prefillDecision(snap, v.currentOdometer) === "fill";
     const lift = snap && snap.km - v.currentOdometer < ACT_ODOMETER_JUMP_WARN_KM ? snap.km : 0;
     const ceiling = Math.max(v.currentOdometer, lift);
     if (odometer > ceiling) return { ok: false, error: "errServicePointAhead" };
@@ -202,7 +206,7 @@ export async function setServicePoint(input: {
       recordId: servicePointRecordId(input.vehicleId, input.itemId),
       odometer,
       token: input.trackerToken,
-      filled: input.trackerFilled,
+      filled: input.trackerFilled && trackerOk,
       recordedBy: a.session.userId,
     });
   }

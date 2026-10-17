@@ -133,8 +133,8 @@ export async function getVehicleOdometerState(
   orgId: string,
   vehicleId: string,
   tz: string | null | undefined,
-  /** Организация сессии: нужна, чтобы подписать записи следом источника; без неё следов нет. */
-  org?: { id: string; parent_id?: string | null },
+  /** Организация сессии: нужна, чтобы подписать записи следом источника. */
+  org: { id: string; parent_id?: string | null },
 ): Promise<VehicleOdometerState> {
   const supabase = await createClient();
   const select = "id, odometer, recorded_at, recorded_by, source, voided_at, void_reason, handover_id";
@@ -204,6 +204,6 @@ export async function getVehicleOdometerState(
   return {
     last: lastRow ? { odometer: lastRow.odometer, recordedAt: lastRow.recorded_at } : null,
     thisMonth: (monthRes.data ?? []).length > 0,
-    recent: org ? await withOdometerTraces(org, entries) : entries,
+    recent: await withOdometerTraces(org, entries),
   };
 }

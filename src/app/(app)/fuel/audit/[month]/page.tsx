@@ -288,12 +288,13 @@ export default async function FuelAuditMonthPage({
   const journalId = typeof sp.journal === "string" && isUuid(sp.journal) && monthVehicleIds.includes(sp.journal) ? sp.journal : null;
 
   // Машины, которым шаг просит пробег: только им нужна подсказка трекера (и только тем, кто может внести).
-  const askIds = canEdit
-    ? input.vehicles
-        .filter((v) => !marks.excludedVehicles.has(v.id)
-          && monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1)
-        .map((v) => v.id)
-    : [];
+  // «Нет показания» считаем один раз: тот же набор идёт в строки шага (`missing` ниже).
+  const missingIds = new Set(
+    input.vehicles
+      .filter((v) => monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1)
+      .map((v) => v.id),
+  );
+  const askIds = canEdit ? [...missingIds].filter((id) => !marks.excludedVehicles.has(id)) : [];
 
   // Вторая волна — всё, что зависит только от списков первой: подписи, где числятся машины и
   // карты, пачки «Указать машину», водители месяца, имена, последние показания и журнал
@@ -390,7 +391,7 @@ export default async function FuelAuditMonthPage({
       href: vehicleLinks.get(v.id) ?? null,
       place: place && place.orgId !== here ? (place.place?.name ?? "") : null,
       // То же правило «нет показания к концу месяца», что в счётчике; пометки отброшены.
-      missing: monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1,
+      missing: missingIds.has(v.id),
       // Число и источник — из журнала; не прочитались — остаётся дата, которую знает загрузчик.
       last: reading
         ? { date: formatDate(reading.at, tz, locale), km: reading.km, source: reading.source }

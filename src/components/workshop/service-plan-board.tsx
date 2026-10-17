@@ -36,8 +36,7 @@ import {
 } from "@/lib/workshop/service-plan";
 import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
 import { effectiveCurrent, pointSave, showTrackerButton } from "@/lib/workshop/point-field";
-import { interpolate } from "@/lib/i18n/interpolate";
-import { formatNumber, formatTime } from "@/lib/i18n/datetime";
+import { trackerButtonLabel } from "@/lib/telematics/tracker-button-label";
 import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import type { ServicePlanIcon, ServicePlanItem, VehicleServicePoint } from "@/types/database";
 
@@ -450,10 +449,7 @@ function PointRow({
           }}
           className="min-h-10 rounded-lg border border-border px-2 text-xs text-muted-foreground hover:bg-muted"
         >
-          {interpolate(t("odoTrackerUse"), {
-            km: formatNumber(vehicle.prefill!.km, locale),
-            time: formatTime(vehicle.prefill!.at, timezone, locale),
-          })}
+          {trackerButtonLabel(t, vehicle.prefill!, timezone, locale)}
         </button>
       )}
       {canEdit && (

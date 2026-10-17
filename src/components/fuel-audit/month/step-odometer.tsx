@@ -20,8 +20,9 @@ import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { formatDateTime, formatNumber, formatTime } from "@/lib/i18n/datetime";
-import { interpolate } from "@/lib/i18n/interpolate";
+import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { trackerButtonLabel } from "@/lib/telematics/tracker-button-label";
+import { localToday } from "@/lib/i18n/local-date";
 import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
 import { filledFlag } from "@/lib/telematics/tracker-note";
 import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
@@ -431,7 +432,7 @@ function EnterReading({
           onClick={() => setValue(String(prefill.km))}
           className="min-h-8 w-full px-2.5 py-1 text-xs"
         >
-          {interpolate(t("odoTrackerUse"), { km: formatNumber(prefill.km, locale), time: formatTime(prefill.at, tz, locale) })}
+          {trackerButtonLabel(t, prefill, tz, locale)}
         </Button>
       )}
       <Input
@@ -452,7 +453,7 @@ function EnterReading({
           value={value.trim()}
           currentOdometer={currentOdometer}
           eventDate={null}
-          today=""
+          today={localToday()}
           timezone={tz}
         />
       )}

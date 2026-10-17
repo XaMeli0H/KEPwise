@@ -42,6 +42,8 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/i18n/datetime";
 import { insertOdometerPointWithId, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { prefillDecision } from "@/lib/telematics/odometer-prefill";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
@@ -386,7 +388,7 @@ export async function addMonthOdometer(
   if (companyIds.length === 0) return { ok: false, error: "notFound" };
 
   const admin = createAdminClient();
-  const { data: vehicle, error: vehicleErr } = await admin.from("vehicles").select("id, organization_id, plate_number")
+  const { data: vehicle, error: vehicleErr } = await admin.from("vehicles").select("id, organization_id, plate_number, current_odometer")
     .eq("id", vehicleId).in("organization_id", companyIds).maybeSingle();
   if (vehicleErr) {
     console.error("[fuel-month] odometer: vehicle read", vehicleErr.message);
@@ -423,6 +425,8 @@ export async function addMonthOdometer(
   // След источника (с трекера / вручную) — только после записанной точки; отказы выше до него
   // не доходят. Сбой следа показание не отменяет (writeOdometerTrace не бросает).
   if (pointId) {
+    const snap = verifySnapshot(tracker?.token, vehicleId);
+    const trackerFillable = snap !== null && prefillDecision(snap, Number(vehicle.current_odometer ?? 0)) === "fill";
     await writeOdometerTrace({
       orgId: vehicle.organization_id as string,
       vehicleId,
@@ -430,7 +434,8 @@ export async function addMonthOdometer(
       recordId: pointId,
       odometer: km,
       token: tracker?.token,
-      filled: tracker?.filled,
+      // Только годный снимок и решение fill: скачок (jump) «с трекера» не хранится.
+      filled: tracker?.filled === true && trackerFillable,
       recordedBy: session.userId,
     });
   }
