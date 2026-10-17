@@ -253,15 +253,16 @@ async function repairPointInfo(
   supabase: Supabase,
   repairId: string,
   tz: string,
-): Promise<{ since: string | null; vehicleId: string | null }> {
+): Promise<{ since: string | null; vehicleId: string | null; odometer: number | null }> {
   const { data } = await supabase
     .from("repairs")
-    .select("vehicle_id, recorded_at, finished_at")
+    .select("vehicle_id, odometer, recorded_at, finished_at")
     .eq("id", repairId)
     .maybeSingle();
   const stamps = [data?.recorded_at, data?.finished_at].filter((x): x is string => typeof x === "string" && x !== "");
   const vehicleId = typeof data?.vehicle_id === "string" ? data.vehicle_id : null;
-  return { since: stamps.length === 0 ? null : dateIn(stamps.sort()[0], tz), vehicleId };
+  const odometer = typeof data?.odometer === "number" ? data.odometer : null;
+  return { since: stamps.length === 0 ? null : dateIn(stamps.sort()[0], tz), vehicleId, odometer };
 }
 
 async function repairPointSince(supabase: Supabase, repairId: string, tz: string): Promise<string | null> {
@@ -385,14 +386,15 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
     payload.cause = input.cause;
   }
   const supabase = await createClient();
-  const { vehicleId } =
+  const { vehicleId, odometer: storedOdometer } =
     input.odometer !== undefined
       ? await repairPointInfo(supabase, repairId, session.organization.timezone)
-      : { vehicleId: null };
+      : { vehicleId: null, odometer: null };
   const data = await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
+  // Форма шлёт пробег всегда: правка одного описания след не трогает, только изменённое число.
   // Человек перенабрал пробег — прежний след «с трекера» больше не про это число: новая строка
   // без токена (источник «вручную»), при чтении побеждает поздняя.
-  if (input.odometer !== undefined && vehicleId) {
+  if (input.odometer !== undefined && vehicleId && payload.odometer !== storedOdometer) {
     await writeOdometerTrace({
       orgId: session.organization.id,
       vehicleId,
