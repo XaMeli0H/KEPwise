@@ -30,11 +30,11 @@ export function trackerNoteState(
   now: number = Date.now(),
 ): TrackerNoteState {
   if (!prefill) return { kind: "none" };
+  if (!isToday(eventDate, today)) return { kind: "none" };
   if (prefill.decision === "jump") {
     return { kind: "jump", km: prefill.km, diff: prefill.km - currentOdometer };
   }
   if (prefill.decision === "skip") return { kind: "none" };
-  if (!isToday(eventDate, today)) return { kind: "none" };
   if (value === String(prefill.km)) {
     return { kind: isFresh(prefill.at, now) ? "fresh" : "stale", at: prefill.at };
   }

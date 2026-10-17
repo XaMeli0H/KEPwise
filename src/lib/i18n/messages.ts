@@ -7024,7 +7024,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     odoTraceManual: "вручную (трекер: {km} км)",
     odoTraceTelematics: "с трекера",
     odoTrackerUse: "Подставить {km} км · с трекера, {time}",
-    odoTrackerJump: "Трекер показывает {km} км — это на {diff} больше последнего; проверь по прибору",
+    odoTrackerJump: "Трекер показывает {km} км — это на {diff} км больше последнего; проверь по прибору",
     odoTrackerEdited: "Вписано вручную; трекер показывал {km} км",
     odoTrackerStale: "Последнее с трекера — {when}, сверь с прибором",
     odoTrackerFresh: "С трекера, {time}",

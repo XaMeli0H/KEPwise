@@ -35,6 +35,9 @@ describe("trackerNoteState", () => {
   it("jump", () => {
     expect(trackerNoteState(fresh("jump"), "", 100000, T, T, NOW)).toEqual({ kind: "jump", km: 120500, diff: 20500 });
   });
+  it("jump при событии не сегодня — none", () => {
+    expect(trackerNoteState(fresh("jump"), "", 100000, "2026-10-16", T, NOW)).toEqual({ kind: "none" });
+  });
   it("skip — none", () => {
     expect(trackerNoteState(fresh("skip"), "5", 1, T, T, NOW)).toEqual({ kind: "none" });
   });
