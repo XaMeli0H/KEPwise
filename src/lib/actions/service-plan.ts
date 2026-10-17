@@ -186,7 +186,9 @@ export async function setServicePoint(input: {
         vehicle_id: input.vehicleId,
         item_id: input.itemId,
         last_done_odometer: odometer,
-        last_done_on: input.doneOn || null,
+        // Дату пишем, только когда её передали: плановая строка вводит один километраж, и
+        // `|| null` затирал ранее проставленную дату (при upsert пропущенная колонка не трогается).
+        ...(input.doneOn ? { last_done_on: input.doneOn } : {}),
         // Точку поставил человек руками — ссылка на ремонт больше не актуальна.
         set_by_repair_id: null,
         skipped_at: null,

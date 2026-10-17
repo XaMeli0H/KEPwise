@@ -16,6 +16,8 @@ let editCompanies: string[] = [];
 /** Таблицы, до которых действие дошло. */
 const tables: string[] = [];
 const revalidated: string[] = [];
+/** Что ушло в upsert — чтобы увидеть, какие колонки действие трогает. */
+const upserts: Record<string, unknown>[] = [];
 let fleet: { vehicle_id: string; plate: string; current_odometer: number }[] = [];
 
 function db() {
@@ -28,7 +30,11 @@ function db() {
     from(table: string) {
       tables.push(table);
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "update", "insert", "upsert", "eq"]) b[m] = () => b;
+      for (const m of ["select", "update", "insert", "eq"]) b[m] = () => b;
+      b.upsert = (row: Record<string, unknown>) => {
+        upserts.push(row);
+        return b;
+      };
       b.maybeSingle = async () => ({ data: { id: ITEM }, error: null });
       b.then = (resolve: (v: unknown) => unknown) => resolve({ data: [{ id: ITEM, vehicle_id: VEHICLE }], error: null });
       return b;
@@ -137,6 +143,20 @@ describe("регламент: пробег машины и обновление 
     // Мастер из другого депо `vehicles` не читает: прямое чтение дало бы «записи нет».
     expect(await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 1000 })).toEqual({ ok: true });
     expect(tables).not.toContain("vehicles");
+  });
+
+  it("сохранение одного километража не затирает ранее проставленную дату", async () => {
+    upserts.length = 0;
+    await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 1000 });
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]).not.toHaveProperty("last_done_on");
+    expect(upserts[0].last_done_odometer).toBe(1000);
+  });
+
+  it("переданная дата записывается", async () => {
+    upserts.length = 0;
+    await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 1000, doneOn: "2026-10-01" });
+    expect(upserts[0].last_done_on).toBe("2026-10-01");
   });
 
   it("точка выше текущего пробега — отказ", async () => {
