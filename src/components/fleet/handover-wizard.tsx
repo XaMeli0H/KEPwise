@@ -210,7 +210,7 @@ export function HandoverWizard({
         // Под мастером карточка этой машины — шаг назад и она же с отметкой (с to было бы
         // «карточка, карточка?held=1», первое «назад» на месте); пришли из карточки
         // сотрудника — она остаётся в истории, а карточка машины встаёт вместо мастера.
-        if (result.statusHeld) leave.returnTo(`/fleet/${vehicle.id}?held=1`);
+        if (result.statusHeld) leave.returnTo(`/fleet/${vehicle.id}?held=1`, { maxSteps: 1 });
         else leave.back(returnTo ?? `/fleet/${vehicle.id}`, { refresh: true });
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть

@@ -59,7 +59,7 @@ describe("мастер выдачи машины, статус удержан о
   it("из карточки машины: в истории одна карточка с отметкой, не «карточка, карточка?held=1»", () => {
     open("/fleet", "/fleet/v1", "/fleet/handover?vehicle=v1");
     const { result } = renderHook(() => useLeave());
-    result.current.returnTo("/fleet/v1?held=1");
+    result.current.returnTo("/fleet/v1?held=1", { maxSteps: 1 });
     expect(behind()).toEqual(["/fleet", "/fleet/v1?held=1"]);
   });
 
@@ -73,8 +73,40 @@ describe("мастер выдачи машины, статус удержан о
   it("из карточки сотрудника: она остаётся, карточка машины встаёт вместо мастера", () => {
     open("/employees", "/employees/e1", "/fleet/handover?vehicle=v1&back=%2Femployees%2Fe1");
     const { result } = renderHook(() => useLeave());
-    result.current.returnTo("/fleet/v1?held=1");
+    result.current.returnTo("/fleet/v1?held=1", { maxSteps: 1 });
     expect(behind()).toEqual(["/employees", "/employees/e1", "/fleet/v1?held=1"]);
+  });
+});
+
+describe("мастер с удержанным статусом: промежуточная карточка не теряется (maxSteps 1)", () => {
+  it("машина → сотрудник → мастер: карточка сотрудника остаётся, go(-2) её не съедает", () => {
+    open("/fleet/v1", "/employees/e1", "/fleet/handover?vehicle=v1&back=%2Femployees%2Fe1");
+    const { result } = renderHook(() => useLeave());
+    result.current.returnTo("/fleet/v1?held=1", { maxSteps: 1 });
+    expect(behind()).toEqual(["/fleet/v1", "/employees/e1", "/fleet/v1?held=1"]);
+  });
+});
+
+describe("удалённый ремонт с невыполненными откатами (баннер в списке)", () => {
+  it("из списка с фильтром: шаг назад к нему, без второго списка", () => {
+    open("/workshop", "/workshop/repairs?stage=new", "/workshop/repairs/r1");
+    const { result } = renderHook(() => useLeave());
+    result.current.returnTo("/workshop/repairs", { unknown: "backTo" });
+    expect(behind()).toEqual(["/workshop", "/workshop/repairs?stage=new"]);
+  });
+
+  it("так было: to давал «список, список»", () => {
+    open("/workshop", "/workshop/repairs", "/workshop/repairs/r1");
+    const { result } = renderHook(() => useLeave());
+    result.current.to("/workshop/repairs");
+    expect(behind()).toEqual(["/workshop", "/workshop/repairs", "/workshop/repairs"]);
+  });
+
+  it("открыли из машины (списка рядом нет): список вместо удалённой карточки", () => {
+    open("/fleet", "/fleet/v1", "/workshop/repairs/r1");
+    const { result } = renderHook(() => useLeave());
+    result.current.returnTo("/workshop/repairs", { unknown: "backTo" });
+    expect(behind()).toEqual(["/fleet", "/fleet/v1", "/workshop/repairs"]);
   });
 });
 

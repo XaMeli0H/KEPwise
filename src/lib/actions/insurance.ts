@@ -150,9 +150,11 @@ export async function deleteInsurancePolicy(id: string) {
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new ActionError("policy_not_found");
-  // Без revalidatePath (17.10): с ним ответ действия перерисовывал текущую страницу — карточку
-  // удалённого полиса, — и до шага назад мелькал «не найдено». Список и автопарк перечитывает
-  // форма карточки (`LeaveForm`: шаг назад и refresh, он же сбрасывает кэш роутера).
+  // Кэш роутера держит динамические страницы 30 с (staleTimes): без сброса «назад» показал бы
+  // список с удалённым полисом, а карточка машины — его покрытие. Свою страницу полиса не трогаем.
+  revalidatePath("/insurance");
+  revalidatePath("/fleet");
+  revalidatePath("/fleet/[id]", "page");
 }
 
 /** Ступень взноса. Прошлые строки не трогаем — из них и складывается история. */
