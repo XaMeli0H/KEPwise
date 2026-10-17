@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T12:40:53.583Z",
+  "generatedAt": "2026-10-17T20:34:19.824Z",
   "routes": [
     {
       "route": "/cards",
@@ -3207,14 +3207,6 @@
       "tables": [],
       "ops": [],
       "guard": "requireTransferEdit",
-      "helper": false
-    },
-    {
-      "name": "inviteAccount",
-      "file": "team.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -9627,6 +9619,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/team/access-candidates-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/team/access-candidates.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/team/dismissed-access.ts",
       "tested": true
     },
@@ -10316,6 +10316,7 @@
       "src/lib/signatures/upload-server.ts",
       "src/lib/storage/client.ts",
       "src/lib/storage/direct-upload.ts",
+      "src/lib/team/access-candidates-server.ts",
       "src/lib/team/load-team.ts",
       "src/lib/telematics/command-memory.ts",
       "src/lib/telematics/driver.ts",

@@ -8,6 +8,8 @@
 export const KNOWN_ACTION_ERRORS = new Set([
   "notFound",
   "alreadyLinked",
+  // Доступ архивному сотруднику не выдаётся (17.10): сначала вернуть карточку.
+  "errEmployeeArchived",
   "emailExists",
   "errAlreadyInCompany",
   "depotAtLeastOne",
