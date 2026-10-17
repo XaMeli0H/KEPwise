@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    importRollbackKeptAccount: "Bei {count} Mitarbeiter(n) gibt es schon einen Zugang – ihre Karten bleiben bestehen, der Zugang bleibt unberührt.",
     whatsNew6: "Der Zurück-Pfeil führt in allen Bereichen nicht mehr in das gerade gespeicherte Formular und bleibt nicht mehr hängen. Und die Büroklammer im Chat öffnet wieder „Foto / Kamera / Datei“.",
     whatsNew5: "Import: Gibt es die Person schon unter „Mitarbeiter“, ergänzt der Import nur die leeren Felder ihrer Mitarbeiterkarte aus der Datei – Ausgefülltes bleibt unverändert.",
     whatsNew4: "„Team und Rechte“: Zugang gibt es nur noch per Auswahl eines Mitarbeiters – das Konto ist gleich mit seiner Mitarbeiterkarte verbunden. Steht die Person nicht in der Liste, leg zuerst ihre Karte an.",
@@ -7046,6 +7047,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    importRollbackKeptAccount: "У {count} сотрудник(ов) уже есть аккаунт — их карточки оставлены, доступ не тронут.",
     whatsNew6: "Стрелка «назад» во всех разделах больше не возвращает в только что сохранённую форму и не стоит на месте. А скрепка в чате снова открывает «Фото / Камера / Файл».",
     whatsNew5: "Импорт: если человек уже есть в «Сотрудниках», импорт дописывает в его карточку пустые поля из файла — заполненное не трогает.",
     whatsNew4: "«Команда и права»: доступ выдаётся только выбором сотрудника — аккаунт сразу привязан к его карточке. Нет человека в списке — сначала заведи ему карточку.",
@@ -14086,6 +14088,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    importRollbackKeptAccount: "{count} angajat(i) au deja cont – fișele lor rămân, accesul nu este modificat.",
     whatsNew6: "Săgeata „înapoi” nu te mai duce, în nicio secțiune, în formularul tocmai salvat și nu mai rămâne pe loc. Iar agrafa din chat deschide din nou „Foto / Cameră / Fișier”.",
     whatsNew5: "Import: dacă persoana există deja la „Angajați”, importul completează doar câmpurile goale din fișa ei – ce e completat rămâne neschimbat.",
     whatsNew4: "„Echipă și drepturi”: accesul se dă doar alegând un angajat – contul e legat imediat de fișa lui. Dacă persoana nu e în listă, creează-i întâi fișa.",
@@ -21126,6 +21129,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    importRollbackKeptAccount: "{count} employee(s) already have an account – their cards are kept, access is untouched.",
     whatsNew6: "The back arrow no longer takes you back into the form you just saved or stays in place – in every section. And the paperclip in chat opens “Photo / Camera / File” again.",
     whatsNew5: "Import: if the person already exists under “Employees”, the import only fills the empty fields of their card from the file – filled fields stay as they are.",
     whatsNew4: "“Team and rights”: access is now given only by choosing an employee – the account is linked to their employee card right away. If the person isn’t in the list, create their card first.",
@@ -28166,6 +28170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    importRollbackKeptAccount: "{count} çalışanın zaten hesabı var – kartları bırakıldı, erişime dokunulmadı.",
     whatsNew6: "Geri oku artık hiçbir bölümde az önce kaydettiğin forma döndürmüyor ve yerinde saymıyor. Sohbetteki ataç da yeniden “Fotoğraf / Kamera / Dosya”yı açıyor.",
     whatsNew5: "İçe aktarma: Kişi “Çalışanlar”da zaten varsa, içe aktarma kartındaki yalnızca boş alanları dosyadan doldurur – dolu alanlara dokunmaz.",
     whatsNew4: "“Ekip ve yetkiler”: Erişim artık yalnızca bir çalışan seçilerek veriliyor – hesap hemen çalışan kartına bağlanır. Kişi listede yoksa önce kartını oluştur.",
@@ -35206,6 +35211,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    importRollbackKeptAccount: "{count} pracownik(ów) ma już konto – ich karty zostają, dostęp bez zmian.",
     whatsNew6: "Strzałka „wstecz” w żadnej sekcji nie wraca już do właśnie zapisanego formularza i nie stoi w miejscu. A spinacz w czacie znów otwiera „Zdjęcie / Aparat / Plik”.",
     whatsNew5: "Import: jeśli osoba jest już w „Pracownikach”, import uzupełnia tylko puste pola jej karty z pliku – wypełnione zostają bez zmian.",
     whatsNew4: "„Zespół i uprawnienia”: dostęp nadaje się już tylko przez wybór pracownika – konto od razu łączy się z jego kartą. Jeśli osoby nie ma na liście, najpierw załóż jej kartę.",

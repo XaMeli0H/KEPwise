@@ -384,3 +384,34 @@ describe("rollbackImport — сотрудник с закреплённой ма
     expect(tables.employees[0].archived_at).toBeTruthy();
   });
 });
+
+// Шов «доступ только через карточку» ↔ «импорт дополняет карточку»: аккаунт выдан после
+// импорта — откат карточку не архивирует и вход не трогает.
+describe("rollbackImport — сотрудник с аккаунтом", () => {
+  const EMP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const setup = (userId: string | null) => {
+    tables.import_runs[0].sheet = "employees";
+    tables.import_row_snapshots = [{ run_id: RUN, table_name: "employees", record_id: EMP, before: null, seq: 0 }];
+    tables.employees = [
+      { id: EMP, organization_id: DEPOT, full_name: "Anna", archived_at: null, user_id: userId, updated_at: new Date().toISOString() },
+    ];
+    tables.vehicles = [];
+  };
+
+  it("есть user_id — не в архив, посчитан в отчёте", async () => {
+    setup("u-1");
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toEqual([]);
+    expect(res.keptWithAccount).toBe(1);
+    expect(res.archived).toBe(0);
+    expect(tables.employees[0].archived_at).toBeNull();
+    expect(audits.find((a) => a.entityType === "import_run")?.payload).toMatchObject({ keptWithAccount: 1 });
+  });
+
+  it("user_id нет — в архив, как раньше", async () => {
+    setup(null);
+    const res = await rollbackImport(RUN);
+    expect(res.keptWithAccount).toBe(0);
+    expect(tables.employees[0].archived_at).toBeTruthy();
+  });
+});

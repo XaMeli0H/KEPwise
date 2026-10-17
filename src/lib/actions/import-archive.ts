@@ -171,6 +171,8 @@ export interface RollbackResult {
   statusKept?: number;
   /** Сотрудники, которых откат НЕ увёл в архив: за ними закреплена машина (17.10). */
   keptWithVehicle?: number;
+  /** Сотрудники, которых откат НЕ увёл в архив: после импорта им выдан аккаунт входа. */
+  keptWithAccount?: number;
 }
 
 async function loadRun(runId: string) {
@@ -644,6 +646,9 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   let inCount = 0;
   // Сотрудники, оставленные в штате: за ними закреплена машина (решение 17.10).
   let keptWithVehicle = 0;
+  // Сотрудники, оставленные в штате: после импорта им выдали аккаунт (доступ — только
+  // через карточку). Архив закрыл бы человеку вход, который откат загрузки не выдавал.
+  let keptWithAccount = 0;
   const inventoryPlaces: string[] = [];
   // Машины, заведённые этой же загрузкой, — первыми: их архив снимает их из
   // «закреплённых» (`vehiclesHeldBy` архивные не считает), и сотрудник той же
@@ -661,6 +666,21 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       // оставить машину без акта сдачи. Он остаётся в штате, отчёт отката называет,
       // сколько таких (`keptWithVehicle`): сначала «Возврат машины», потом увольнение
       // в карточке. Сервисным клиентом — кадровик машин под RLS не видит.
+      const { data: acct, error: acctErr } = await createAdminClient()
+        .from("employees")
+        .select("user_id")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      if (acctErr) {
+        console.error("[import rollback] employee account read:", acctErr.message);
+        errors.push("error");
+        continue;
+      }
+      if (acct?.user_id) {
+        keptWithAccount += 1;
+        continue;
+      }
       const held = await vehiclesHeldBy(createAdminClient(), orgId, row.record_id);
       if (held.error) {
         console.error("[import rollback] held vehicles read:", held.error);
@@ -895,7 +915,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       entityType: "import_run",
       entityId: runId,
       action: "rollback",
-      payload: { restored, archived, errors: errors.length, kept, inCount, keptWithVehicle },
+      payload: { restored, archived, errors: errors.length, kept, inCount, keptWithVehicle, keptWithAccount },
     });
   } catch (e) {
     // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
@@ -908,7 +928,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   syncTankLitersLater(session.organization.id, { userId: session.userId, email: session.email ?? "" });
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors, kept, inCount, statusKept, keptWithVehicle };
+  return { restored, archived, errors, kept, inCount, statusKept, keptWithVehicle, keptWithAccount };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */

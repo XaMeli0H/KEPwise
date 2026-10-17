@@ -108,8 +108,8 @@ const ADDRESS = ["address_street", "address_postal_code", "address_city"] as con
  *   из файла рядом с городом из карточки была бы чужим адресом;
  * - месяцы Probezeit и «geringfügig» — только если итоговое «да» у своего
  *   флага, как в карточке;
- * - почта у карточки с учётной записью не дописывается: это почта входа, её
- *   меняют в «Команде и правах», а не файлом.
+ * Почта в карточке — контактная, не почта входа (решение 24.09; вход живёт в
+ * аккаунте), поэтому пустая почта дописывается и у карточки с аккаунтом.
  */
 export function employeeFillPatch(
   card: EmployeeCard,
@@ -129,13 +129,12 @@ export function employeeFillPatch(
   }
   if ((out.probation ?? card.probation) !== true) delete out.probation_months;
   if ((out.other_employment ?? card.other_employment) !== true) delete out.other_employment_marginal;
-  if (card.user_id) delete out.email;
   return out;
 }
 
 /**
  * Какие поля файла карточка НЕ примет, хотя в файле они есть: в карточке уже
- * другое значение, или поле отсеяно правилом группы (адрес частью, почта входа,
+ * другое значение, или поле отсеяно правилом группы (адрес частью,
  * месяцы Probezeit без «да»). Предпросмотр показывает их, чтобы человек
  * поправил карточку руками, если прав файл, — сами они не меняются.
  */

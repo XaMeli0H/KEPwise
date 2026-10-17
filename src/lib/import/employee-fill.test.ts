@@ -88,13 +88,14 @@ describe("employeeFillPatch", () => {
     for (const k of ["id", "organization_id", "user_id", "archived_at", "photo_path", "full_name", "tour_number", "vehicle_ref", "record_id"]) {
       expect(patch).not.toHaveProperty(k);
     }
-    // Почты в карточке нет и аккаунта нет — дописывается.
+    // Почты в карточке нет — дописывается.
     expect(patch.email).toBe("other@firma.de");
   });
 
-  it("does not fill the e-mail of a card that has an account", () => {
+  it("fills the empty contact e-mail of a card that has an account (login e-mail lives on the account)", () => {
     const patch = employeeFillPatch({ ...shortCard, email: null, user_id: "u1" }, fileRow, "Anna Schmidt");
-    expect(patch).not.toHaveProperty("email");
+    expect(patch.email).toBe("other@firma.de");
+    expect(patch).not.toHaveProperty("user_id");
   });
 
   it("takes the address only as a whole, when the card has none of it", () => {
