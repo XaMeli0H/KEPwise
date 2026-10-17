@@ -9,6 +9,9 @@ import { useI18n } from "@/lib/i18n/context";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { formatNumber, formatDate } from "@/lib/i18n/datetime";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { addInspection } from "@/lib/actions/inspection";
 import { INSPECTION_EQUIPMENT, type InspectionEquipmentKey } from "@/types/database";
 import { dueParts, fxDaysLeft, fxTone, monthEnd, FX_MAX_MONTHS_AHEAD } from "@/lib/inspection/extinguisher";
@@ -33,6 +36,9 @@ export function InspectionForm({
   suggestedOdometer,
   fxDue = null,
   nextRound = null,
+  prefill,
+  currentOdometer = 0,
+  timezone,
 }: {
   vehicleId: string;
   /**
@@ -48,6 +54,12 @@ export function InspectionForm({
   fxDue?: string | null;
   /** Следующий плановый обход, если сегодняшний сохранят: «истечёт раньше» — жёлтым. */
   nextRound?: string | null;
+  /** Показание трекера: подставляется в пробег, если свежее и правдоподобное. */
+  prefill?: OdometerPrefill;
+  /** Счётчик из карточки — для сверки скачка в подписи. */
+  currentOdometer?: number;
+  /** Часовой пояс компании — для времени показания в подписи. */
+  timezone?: string | null;
 }) {
   const { t, tError, locale } = useI18n();
   const router = useRouter();
@@ -65,13 +77,20 @@ export function InspectionForm({
   // сохранённый без правки обход заводил в журнал точку, равную прошлой, — «ноль
   // километров за месяц» готовой находкой аудита. Число вписывает человек, глядя на
   // одометр.
-  const [odometer, setOdometer] = useState("");
+  const [odometer, setOdometer] = useState(() => initialOdometerValue(prefill, "", todayISO(), todayISO()));
   const [condition, setCondition] = useState<number | null>(null);
   const [equip, setEquip] = useState<Partial<Record<InspectionEquipmentKey, boolean>>>({});
   const [notes, setNotes] = useState("");
   const initialFx = dueParts(fxDue);
   const [fxMonth, setFxMonth] = useState(initialFx ? String(initialFx.month) : "");
   const [fxYear, setFxYear] = useState(initialFx ? String(initialFx.year) : "");
+
+  // Дата ушла на прошлую, а число всё ещё с трекера (не правленное) — показание
+  // сегодняшнее, к прошлому дню не относится: поле очищаем.
+  function changeDate(next: string) {
+    if (next !== today && filledFlag(prefill, odometer) && date === today) setOdometer("");
+    setDate(next);
+  }
 
   function toggle(k: InspectionEquipmentKey) {
     setEquip((e) => ({ ...e, [k]: !e[k] }));
@@ -116,6 +135,9 @@ export function InspectionForm({
           equipment: equip,
           notes: notes.trim(),
           fireExtinguisherDue: fxValue,
+          trackerToken: prefill?.token,
+          // Число с трекера годится только для сегодняшнего обхода и без правки.
+          trackerFilled: date === today && filledFlag(prefill, odometer),
         });
       } catch (e) {
         // Без этого отказ выглядел точно так же, как долгая запись: кнопка
@@ -136,7 +158,7 @@ export function InspectionForm({
         <div>
           <Label htmlFor="insp_date">{t("inspectionDate")}</Label>
           {/* Будущее — опечатка (M1, 27.09); сервер откажет тем же правилом. */}
-          <Input id="insp_date" type="date" value={date} max={localToday()} onChange={(e) => setDate(e.target.value)} />
+          <Input id="insp_date" type="date" value={date} max={localToday()} onChange={(e) => changeDate(e.target.value)} />
         </div>
         <div>
           <Label htmlFor="insp_odo">{t("odometer")}</Label>
@@ -149,6 +171,15 @@ export function InspectionForm({
           />
         </div>
       </div>
+
+      <TrackerOdometerNote
+        prefill={prefill}
+        value={odometer}
+        currentOdometer={currentOdometer}
+        eventDate={date}
+        today={today}
+        timezone={timezone}
+      />
 
       {/* Подсказка из карточки машины — одним касанием, и только пока поле пустое:
           подпись говорит, ОТКУДА число, чтобы его сверили с одометром, а не приняли

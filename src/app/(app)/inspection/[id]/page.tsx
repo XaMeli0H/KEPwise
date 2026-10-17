@@ -14,6 +14,9 @@ import { currentFxDue, formatDueMonth } from "@/lib/inspection/extinguisher";
 import { isInspectionRound, nextInspectionDue } from "@/lib/inspection/calc";
 import { todayIn } from "@/lib/i18n/datetime";
 import { getVehicleOdometerState } from "@/lib/inspection/odometer";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
+import { loadOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
 import { InspectionVoid } from "@/components/inspection/inspection-void";
 import {
@@ -47,14 +50,29 @@ export default async function InspectionRecordPage({
   const orgId = session.organization.id;
   const supabase = await createClient();
 
-  const [{ data: vehicle }, history, openMarks, odo] = await Promise.all([
-    supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
-    getVehicleInspections(orgId, id, session.organization.timezone),
+  // Запросы, от которых зависят другие, стартуют до волны и ждутся в ней же: ступенек нет.
+  const vehicleQ = supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single();
+  const historyQ = getVehicleInspections(orgId, id, session.organization.timezone);
+  const [{ data: vehicle }, history, openMarks, odo, prefills, traces] = await Promise.all([
+    vehicleQ,
+    historyQ,
     // Открытые повреждения машины — та же схема кузова, что в замене авто.
     getOpenVehicleDamageMarks(orgId, id).catch(() => []),
     // Пробег — одной волной со всем остальным, не ступенькой: показание снимают в том
     // же проходе, что и обход, и ждать его отдельно значит задержать первый байт.
     getVehicleOdometerState(orgId, id, session.organization.timezone),
+    // Показание трекера — ради подстановки в пробег (нужен счётчик из карточки).
+    Promise.resolve(vehicleQ).then(({ data }) =>
+      data
+        ? loadOdometerPrefills(session.organization!, [
+            { id, currentOdometer: (data as Vehicle).current_odometer },
+          ])
+        : ({} as Awaited<ReturnType<typeof loadOdometerPrefills>>),
+    ),
+    // След источника пробега по обходам (ids — из истории).
+    historyQ.then((rows) =>
+      loadOdometerTraces(session.organization!, "inspection", rows.map((r) => r.id)),
+    ),
   ]);
   if (!vehicle) notFound();
   const v = vehicle as Vehicle;
@@ -107,7 +125,15 @@ export default async function InspectionRecordPage({
       </section>
 
       {canEditInspection ? (
-        <InspectionForm vehicleId={id} suggestedOdometer={suggestedOdometer} fxDue={fxDue} nextRound={nextRound} />
+        <InspectionForm
+          vehicleId={id}
+          suggestedOdometer={suggestedOdometer}
+          fxDue={fxDue}
+          nextRound={nextRound}
+          prefill={prefills[id]}
+          currentOdometer={v.current_odometer}
+          timezone={tz}
+        />
       ) : (
         // Сюда ведёт и плашка огнетушителя: без формы человек решал, что функции нет
         // (QA 30.09). Называем причину и показываем текущий срок.
@@ -178,6 +204,7 @@ export default async function InspectionRecordPage({
                         <span className={h.odometer != null ? "font-medium tabular-nums text-foreground" : ""}>
                           {h.odometer != null ? `${h.odometer.toLocaleString(locale)} km` : "— km"}
                         </span>
+                        <OdometerTraceBadge trace={traces.get(`inspection:${h.id}`)} />
                         {h.condition != null && <span>{h.condition}/10</span>}
                         <span>
                           ✓ {present}/{INSPECTION_EQUIPMENT.length}
