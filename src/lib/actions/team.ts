@@ -350,7 +350,7 @@ async function attachExistingAccount(
 // успешного inviteUserByEmail упасть может ещё вставка членства, и тогда молчать
 // нельзя — иначе админ решит, что приглашения не было, и заведёт второй аккаунт.
 //
-// Внутреннее ядро: отдаёт userId, наружу его не показываем (см. inviteAccount).
+// Внутреннее ядро: отдаёт userId, наружу его не показываем (см. grantEmployeeAccess).
 async function inviteToOrg(
   company: { id: string; depotIds: string[] },
   input: { fullName: string; email: string; moduleAccess: ModuleAccess; depotIds?: string[] },
@@ -452,29 +452,10 @@ async function inviteToOrg(
   return { ok: true, invited: true, userId: data.user.id };
 }
 
-export async function inviteAccount(input: {
-  fullName: string;
-  email: string;
-  moduleAccess: ModuleAccess;
-  /** Депо с доступом (127); не передано — текущее депо. */
-  depotIds?: string[];
-}): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
-  const session = await requireAdmin();
-  // userId — внутренняя деталь, клиенту его не сериализуем.
-  const { ok, error, invited, userId } = await inviteToOrg(
-    companyOf(session),
-    { ...input, depotIds: input.depotIds ?? [session.organization!.id] },
-    isOwner(session) || Boolean(session.isPlatformAdmin),
-    granterOf(session),
-  );
-  if (ok && userId) {
-    await auditAccess(session, invited ? "account_invited" : "account_attached", userId, {
-      access: input.moduleAccess,
-      depots: input.depotIds ?? [session.organization!.id],
-    });
-  }
-  return { ok, error, invited };
-}
+// Свободного приглашения «имя + почта» больше нет (решение владельца 17.10):
+// доступ новому человеку выдаётся только выбором сотрудника — `grantEmployeeAccess`.
+// Иначе в фирме копились аккаунты без карточки, и ни табельного номера, ни
+// документов, ни туров за таким аккаунтом не было.
 
 /**
  * «Добавить из фирмы “Б”» (Task 10): человек связанной фирмы получает членство в нашей.
@@ -517,31 +498,81 @@ export async function addLinkedTeamMember(input: {
   return { ok: true };
 }
 
-// Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.
+/**
+ * Откат выдачи, когда карточку привязать не удалось. Новый аккаунт (письмо ушло)
+ * удаляется целиком — членств вне этой выдачи у него нет (см. inviteToOrg).
+ * Прикреплённый существующий — теряет членства в депо этой компании: до выдачи
+ * его в компании не было (`isUserInCompany`), чужие фирмы не трогаем.
+ * true — откат удался.
+ */
+async function rollbackGrant(userId: string, invited: boolean, depotIds: string[]): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    if (invited) {
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      if (error) console.error("[team/grantEmployeeAccess] rollback deleteUser:", error.message);
+      return !error;
+    }
+    const { error } = await admin.from("organization_members").delete().eq("user_id", userId).in("organization_id", depotIds).select("id");
+    if (error) console.error("[team/grantEmployeeAccess] rollback membership:", error.message);
+    return !error;
+  } catch (e) {
+    console.error("[team/grantEmployeeAccess] rollback:", e instanceof Error ? e.message : String(e));
+    return false;
+  }
+}
+
+/**
+ * Выдать доступ сотруднику: приглашение (ядро `inviteToOrg`) + `employees.user_id`.
+ * С 17.10 это ЕДИНСТВЕННЫЙ путь нового доступа — и из карточки сотрудника, и из
+ * «Команды и прав»: аккаунт всегда рождается привязанным к карточке.
+ *
+ * Карточку сервер проверяет заново, браузеру не верим: сотрудник должен жить в
+ * одной из локаций компании, доступных вызывающему (RLS это же и держит), быть не
+ * в архиве и без аккаунта. Имя — из карточки, если форма его не прислала.
+ * Депо доступа: переданные, иначе локация самой карточки.
+ */
 export async function grantEmployeeAccess(input: {
   employeeId: string;
-  fullName: string;
+  /** Имя для приглашения; не передано — из карточки. */
+  fullName?: string;
   email: string;
   moduleAccess: ModuleAccess;
+  /** Депо с доступом (127); не передано — локация карточки. */
+  depotIds?: string[];
 }): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   const gate = await requireAdminOrRefusal();
   if ("refused" in gate) return { ok: false, error: gate.refused };
   const session = gate;
-  const orgId = session.organization!.id;
+  if (!isUuid(input.employeeId)) return { ok: false, error: "notFound" };
+  if (!input.email?.trim()) return { ok: false, error: "accountEmailRequired" };
+  const companyDepotIds = session.depots.map((d) => d.id);
+  // Депо доступа — только локации компании вызывающего: id из браузера не доказывает ничего.
+  if (input.depotIds && (input.depotIds.length === 0 || input.depotIds.some((d) => !companyDepotIds.includes(d)))) {
+    return { ok: false, error: "notFound" };
+  }
   const supabase = await createClient();
 
-  const { data: emp } = await supabase
+  const { data: emp, error: empErr } = await supabase
     .from("employees")
-    .select("id, user_id")
+    .select("id, user_id, organization_id, full_name, archived_at")
     .eq("id", input.employeeId)
-    .eq("organization_id", orgId)
+    .in("organization_id", companyDepotIds)
     .maybeSingle();
+  if (empErr) {
+    console.error("[team/grantEmployeeAccess] employee:", empErr.message);
+    return { ok: false, error: "error" };
+  }
   if (!emp) return { ok: false, error: "notFound" };
   if (emp.user_id) return { ok: false, error: "alreadyLinked" };
+  if (emp.archived_at) return { ok: false, error: "errEmployeeArchived" };
+  const empOrgId = emp.organization_id as string;
+  const fullName = input.fullName?.trim() || (emp.full_name as string);
+  const depotIds = input.depotIds ?? [empOrgId];
 
   const res = await inviteToOrg(
     companyOf(session),
-    { fullName: input.fullName, email: input.email, moduleAccess: input.moduleAccess, depotIds: [orgId] },
+    { fullName, email: input.email, moduleAccess: input.moduleAccess, depotIds },
     isOwner(session) || Boolean(session.isPlatformAdmin),
     granterOf(session),
   );
@@ -549,34 +580,50 @@ export async function grantEmployeeAccess(input: {
   // (см. inviteToOrg). userId наружу не отдаём — он нужен только здесь.
   if (!res.ok || !res.userId) return { ok: false, invited: res.invited, error: res.error };
 
-  const { data: linked, error: linkErr } = await supabase
-    .from("employees")
-    .update({ user_id: res.userId })
-    .eq("id", input.employeeId)
-    .eq("organization_id", orgId)
-    .is("user_id", null)
-    .select("id");
-  // Приглашение уже ушло — invited:true, чтобы UI не соврал «ничего не произошло».
-  if (linkErr) {
-    if (linkErr.code !== "23505") {
-      console.error("[team/grantEmployeeAccess] link failed:", linkErr.message);
+  // Привязка — сервисным клиентом (security-guard 17.10): оператор этого действия —
+  // держатель «Команды и прав», а запись в `employees` RLS открывает только правке
+  // «Персонала»/«Автопарка». Клиентом сессии такой держатель получал письмо ушедшим,
+  // а UPDATE — ноль строк: аккаунт без карточки, ровно то, что здесь запрещено.
+  // Карточка уже проверена выше клиентом сессии; фильтр тот же, гонку держит
+  // `.is("user_id", null)`.
+  let linkOk = false;
+  let linkCode = "error";
+  try {
+    const { data: linked, error: linkErr } = await createAdminClient()
+      .from("employees")
+      .update({ user_id: res.userId })
+      .eq("id", input.employeeId)
+      .eq("organization_id", empOrgId)
+      .is("user_id", null)
+      .select("id");
+    if (linkErr) {
+      if (linkErr.code === "23505") linkCode = "alreadyLinked";
+      else console.error("[team/grantEmployeeAccess] link failed:", linkErr.message);
+    } else if (linked?.length) {
+      linkOk = true;
+    } else {
+      // Гонка: карточку успели связать параллельно — чужую связь не перезаписываем.
+      linkCode = "alreadyLinked";
     }
-    return {
-      ok: false,
-      invited: true,
-      error: linkErr.code === "23505" ? "alreadyLinked" : "error",
-    };
+  } catch (e) {
+    console.error("[team/grantEmployeeAccess] link failed:", e instanceof Error ? e.message : String(e));
   }
-  // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
-  if (!linked?.length) return { ok: false, invited: true, error: "alreadyLinked" };
+  if (!linkOk) {
+    // Аккаунт без карточки не оставляем: откатываем ровно то, что сделали выше.
+    const rolledBack = await rollbackGrant(res.userId, Boolean(res.invited), companyDepotIds);
+    // Откат не удался и письмо ушло — экран обязан сказать, что приглашение было.
+    return { ok: false, invited: Boolean(res.invited) && !rolledBack, error: linkCode };
+  }
   await auditAccess(session, "employee_access_granted", res.userId, {
     employeeId: input.employeeId,
     access: input.moduleAccess,
+    depots: depotIds,
     invited: res.invited ?? false,
   });
   revalidatePath(`/employees/${input.employeeId}`);
   revalidatePath("/settings/team");
-  return { ok: true, invited: true };
+  // invited:false — существующий аккаунт прикреплён членством, письма не было.
+  return { ok: true, invited: res.invited ?? false };
 }
 
 // Привязать существующий аккаунт к сотруднику.

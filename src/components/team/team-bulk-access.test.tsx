@@ -18,7 +18,7 @@ vi.mock("@/lib/actions/team", () => ({
   resetMemberTwoFa: vi.fn(),
   changeMemberEmail: vi.fn(),
   deleteMember: vi.fn(),
-  inviteAccount: vi.fn(),
+  grantEmployeeAccess: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/settings/team", useRouter: () => ({ refresh: () => {} }) }));
 

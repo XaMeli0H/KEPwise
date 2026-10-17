@@ -9,6 +9,7 @@ import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
 import { loadTeam } from "@/lib/team/load-team";
 import { linkedTeamCandidates } from "@/lib/actions/company-links";
+import { loadAccessCandidates } from "@/lib/team/access-candidates-server";
 
 // «Команда» → вкладка «Люди» (редизайн 29.09, вариант 1): список с цветными
 // аватарами, ролью и направлениями. Права человека — во вкладке «Права»
@@ -23,7 +24,9 @@ export default async function TeamSettingsPage() {
   // ВТОРОГО ФАКТОРА ЗДЕСЬ БОЛЬШЕ НЕТ (решение владельца 20.09): доступ решают только права.
   // Люди связанных фирм — той же волной: «Добавить из фирмы “Б”». Нет права или связки,
   // не прочиталось — блока просто нет, страница от этого не падает.
-  const [team, linkedCandidates] = await Promise.all([
+  // Кандидаты на доступ (17.10) — та же волна: доступ выдаётся только сотруднику
+  // без аккаунта. Не прочиталось — null, форма скажет об этом, а не «все с доступом».
+  const [team, linkedCandidates, accessCandidates] = await Promise.all([
     loadTeam(session),
     linkedTeamCandidates().catch((e) => {
       // Нет права / «только чтение» / демо — штатное «блока нет»; остальное — сбой чтения, в лог.
@@ -32,6 +35,10 @@ export default async function TeamSettingsPage() {
         console.error("[settings/team] linkedTeamCandidates:", e instanceof Error ? e.message : e);
       }
       return [];
+    }),
+    loadAccessCandidates(session).catch((e) => {
+      console.error("[settings/team] accessCandidates:", e instanceof Error ? e.message : e);
+      return null;
     }),
   ]);
   if ("error" in team) {
@@ -102,6 +109,8 @@ export default async function TeamSettingsPage() {
             hiddenModules={team.hiddenModules}
             grantCeiling={team.grantCeiling}
             linkedCandidates={linkedCandidates}
+            employeeCandidates={accessCandidates?.candidates ?? null}
+            employeesHidden={accessCandidates?.noReadRight ?? false}
           />
         )}
         <TeamPeopleList rows={rows} hint={t(locale, "teamOpenHint")} />

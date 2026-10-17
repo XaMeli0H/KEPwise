@@ -33,7 +33,6 @@ describe("M7: каждое изменение доступа оставляет 
     ["grantEmployeeAccess", "employee_access_granted"],
     ["linkEmployeeAccount", "employee_access_linked"],
     ["unlinkEmployeeAccess", "employee_access_unlinked"],
-    ["inviteAccount", "account_invited"],
   ])("%s → журнал «%s»", (name, action) => {
     expect(fn(team, name)).toContain("auditAccess(");
     expect(fn(team, name)).toContain(action);

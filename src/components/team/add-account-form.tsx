@@ -1,15 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { AppIcon } from "@/components/ui/app-icon";
-import { addLinkedTeamMember, inviteAccount } from "@/lib/actions/team";
+import { addLinkedTeamMember, grantEmployeeAccess } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import { inviteInitialAccess } from "@/lib/team/grant-limits";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import type { AccessCandidate } from "@/lib/team/access-candidates";
 
 export function AddAccountForm({
   viewerIsOwner,
@@ -18,6 +21,8 @@ export function AddAccountForm({
   hiddenModules = [],
   grantCeiling = null,
   linkedCandidates = [],
+  employeeCandidates = [],
+  employeesHidden = false,
 }: {
   viewerIsOwner: boolean;
   /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
@@ -29,12 +34,19 @@ export function AddAccountForm({
   grantCeiling?: ModuleAccess | null;
   /** Люди активно связанных фирм (Task 10): выбор вместо ввода почты; пусто — блока нет. */
   linkedCandidates?: { userId: string; name: string; companyName: string }[];
+  /**
+   * Сотрудники без аккаунта и не в архиве (17.10): доступ выдаётся только выбором
+   * из них — аккаунт сразу привязывается к карточке. null — список не прочитался.
+   */
+  employeeCandidates?: AccessCandidate[] | null;
+  /** Сотрудники в компании есть, но смотрящему их не видно — «нет права», а не «все с доступом». */
+  employeesHidden?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [depotIds, setDepotIds] = useState<string[]>(currentDepotId ? [currentDepotId] : []);
   const [pending, start] = useGuardedSubmit();
-  const [name, setName] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
   const [email, setEmail] = useState("");
   // Пустой набор = ИИ включён; у выдающего без ИИ это гарантированный отказ
   // (QA 28.09, дефект 9) — стартуем с «ИИ выключен».
@@ -49,6 +61,29 @@ export function AddAccountForm({
   const [addedName, setAddedName] = useState("");
   const picked = linkedCandidates.find((c) => c.userId === pickedId) ?? null;
   const companies = [...new Set(linkedCandidates.map((c) => c.companyName))];
+  const employees = employeeCandidates ?? [];
+  const employee = employees.find((c) => c.id === employeeId) ?? null;
+  const depotName = new Map(depots.map((d) => [d.id, depotLabel(d, t("depotHead"))]));
+  const employeeOptions: ComboboxOption[] = employees.map((c) => {
+    // Локацию показываем, когда их несколько: тёзки из разных депо различимы.
+    const hint = [c.employeeCode, depots.length > 1 ? depotName.get(c.organizationId) : null].filter(Boolean).join(" · ");
+    return {
+      value: c.id,
+      label: c.name,
+      searchText: [c.name, c.employeeCode ?? "", c.email].join(" ").toLowerCase(),
+      ...(hint ? { hint } : {}),
+    };
+  });
+
+  function pickEmployee(id: string) {
+    setEmployeeId(id);
+    const c = employees.find((x) => x.id === id);
+    if (!c) return;
+    // Почта из карточки — подсказка, а не решение: поле остаётся правимым.
+    setEmail(c.email);
+    // Доступ по умолчанию — в локации, где живёт карточка.
+    if (depots.length > 1) setDepotIds([c.organizationId]);
+  }
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -59,7 +94,7 @@ export function AddAccountForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (picked ? false : !name.trim() || !email.trim()) return;
+    if (!picked && (!employee || !email.trim())) return;
     setError("");
     // Как в правке члена: хотя бы одно депо. Иначе action молча брал текущее.
     if (depots.length > 1 && depotIds.length === 0 && access.admin !== "edit") {
@@ -80,8 +115,9 @@ export function AddAccountForm({
       });
       return;
     }
+    if (!employee) return;
     start(async () => {
-      const res = await inviteAccount({ fullName: name, email, moduleAccess: access, depotIds });
+      const res = await grantEmployeeAccess({ employeeId: employee.id, email, moduleAccess: access, depotIds });
       const invitedEmail = email.trim();
       // Письмо могло уйти и при последующем сбое (например, вставки членства) —
       // не врём, что ничего не произошло, иначе админ заведёт второй аккаунт.
@@ -92,7 +128,7 @@ export function AddAccountForm({
         return;
       }
       setOpen(false);
-      setName("");
+      setEmployeeId("");
       setEmail("");
       setAccess(inviteInitialAccess(grantCeiling));
     });
@@ -106,6 +142,7 @@ export function AddAccountForm({
           onClick={() => {
             setOpen(true);
             setSentTo("");
+            setLinkedTo("");
             setAddedName("");
           }}
           className="w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
@@ -161,11 +198,37 @@ export function AddAccountForm({
       {picked ? (
         <p className="text-xs text-muted-foreground">{t("lnkTeamNoMail")}</p>
       ) : (
-        <>
-          <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
-          <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
-        </>
+        <div className="space-y-2">
+          {employeeCandidates === null ? (
+            <p className="text-xs text-danger">{t("teamPickEmployeeFailed")}</p>
+          ) : employeesHidden ? (
+            <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">{t("teamPickEmployeeNoRight")}</p>
+          ) : employees.length === 0 ? (
+            <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">{t("teamPickEmployeeEmpty")}</p>
+          ) : (
+            <Combobox options={employeeOptions} value={employeeId} onChange={pickEmployee} placeholder={t("teamPickEmployee")} />
+          )}
+          {!employeesHidden && <p className="text-xs text-muted-foreground">
+            {t("teamPickEmployeeMissing")}{" "}
+            <Link href="/employees/new" className="font-medium text-accent underline underline-offset-2">
+              {t("teamPickEmployeeCreateCard")}
+            </Link>
+          </p>}
+          {employee && (
+            <>
+              <input
+                className={field}
+                type="email"
+                aria-label={t("accountEmail")}
+                placeholder={t("accountEmail")}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
+            </>
+          )}
+        </div>
       )}
 
       {depots.length > 1 && (
@@ -225,7 +288,7 @@ export function AddAccountForm({
         </button>
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || (!picked && (!employee || !email.trim()))}
           className="flex-1 rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("addAccount")}
