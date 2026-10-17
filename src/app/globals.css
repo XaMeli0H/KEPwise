@@ -198,10 +198,15 @@ html[data-inapp-browser] [data-landing-header] {
    зависший телефон. Экономия нужна длинным спискам, а в окне карточка одна:
    выключаем её всюду, где карточка лежит в фиксированном слое. */
 [data-style^="liquid"] .fixed .bg-card,
-[data-style^="liquid"] .bg-card.fixed {
+[data-style^="liquid"] .bg-card.fixed,
+[data-style^="liquid"] .bg-card.cv-visible {
   content-visibility: visible;
   contain-intrinsic-size: none;
 }
+/* `.cv-visible` — карточка, из которой выпадает меню (скрепка в поле ввода чата).
+   `content-visibility: auto` включает paint containment: всё за краем карточки
+   обрезается, и меню «Фото / Камера / Файл» открывалось невидимым — скрепка
+   «не нажималась» ни на телефоне, ни в приложении, ни на ПК (17.10). */
 
 /* Список месяца «Рабочего времени» на телефоне (month-list.tsx) — одна длинная
    карточка, правило выше её целиком не делит: на 323 сотрудниках прокрутка шла
