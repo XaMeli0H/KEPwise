@@ -6,6 +6,7 @@ import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { repairPickerVehicles, type RepairVehicle } from "@/lib/maintenance/query";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 import { getStockOverview } from "@/lib/workshop/query";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
@@ -30,20 +31,12 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
   if (!rights.edit) return null;
 
   // Архивные машины (они в списке ради подписи) в выбор не попадают: ремонт на них завести нельзя.
-  const formVehicles = repairPickerVehicles(vehicles).map((v) => ({
-    vehicleId: v.vehicleId,
-    plateNumber: v.plateNumber,
-    make: v.make,
-    model: v.model,
-    year: v.year,
-    currentOdometer: v.currentOdometer,
-    status: v.status,
-  }));
+  const pickerVehicles = repairPickerVehicles(vehicles);
+  const supabase = await createClient();
 
   // Слот рисуется только при праве на правку мастерской — значит, и галочка «Работа уже
   // сделана» доступна: её режиму нужны склад, регламент и точки машин.
-  const supabase = await createClient();
-  const [overview, itemsRes, pointsRes] = await Promise.all([
+  const [overview, itemsRes, pointsRes, prefills] = await Promise.all([
     getStockOverview(rights.companyId),
     readAll<ServicePlanItem>((from, to) =>
       supabase.from("service_plan_items").select("*").eq("company_id", rights.companyId).order("make").order("id").range(from, to),
@@ -57,7 +50,22 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
         .order("item_id")
         .range(from, to),
     ),
+    // Показание трекера по машинам формы (служебный ключ, ограничено компанией сессии).
+    loadOdometerPrefills(
+      session.organization,
+      pickerVehicles.map((v) => ({ id: v.vehicleId, currentOdometer: v.currentOdometer })),
+    ),
   ]);
+  const formVehicles = pickerVehicles.map((v) => ({
+    vehicleId: v.vehicleId,
+    plateNumber: v.plateNumber,
+    make: v.make,
+    model: v.model,
+    year: v.year,
+    currentOdometer: v.currentOdometer,
+    status: v.status,
+    prefill: prefills[v.vehicleId],
+  }));
   if (itemsRes.error) throw new Error(`repair form plan items: ${itemsRes.error.message}`);
   if (pointsRes.error) throw new Error(`repair form plan points: ${pointsRes.error.message}`);
   const planItems = itemsRes.data ?? [];

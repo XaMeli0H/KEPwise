@@ -13,6 +13,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
 import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { trackAction } from "@/lib/activity/track-server";
@@ -51,6 +52,9 @@ export type RecordDoneInput = {
   resetItemIds?: string[];
   parts: RecordDonePartInput[];
   comment?: string;
+  /** Снимок показания трекера из формы и отметка «число не правили» — для следа источника. */
+  trackerToken?: string | null;
+  trackerFilled?: boolean;
 };
 
 /** Поля завершённого ремонта (форма завершения и правка «Завершён»). */
@@ -75,7 +79,11 @@ export type RepairPatch = DonePatch & {
 };
 
 /** Данные формы завершения: поля `DonePatch` плюс итоговый пробег. */
-export type CompletionInput = DonePatch & { finishedOdometer?: number };
+export type CompletionInput = DonePatch & {
+  finishedOdometer?: number;
+  trackerToken?: string | null;
+  trackerFilled?: boolean;
+};
 
 /**
  * Пункт регламента (или счётчик), который шаг не откатил. `why`: `moved_by_other`,
@@ -256,6 +264,8 @@ export async function createRepair(input: {
   odometer: number;
   description: string;
   cause: RepairCause;
+  trackerToken?: string | null;
+  trackerFilled?: boolean;
 }): Promise<{ id: string }> {
   const session = await requireRepairEntry();
   const vehicleId = id(input.vehicleId);
@@ -271,11 +281,23 @@ export async function createRepair(input: {
     p_description: description,
     p_cause: input.cause,
   });
+  const repairId = newId(data);
+  // След источника — после того, как ремонт заведён; сбой записи следа ремонт не ломает.
+  await writeOdometerTrace({
+    orgId: session.organization.id,
+    vehicleId,
+    process: "repair_open",
+    recordId: repairId,
+    odometer,
+    token: input.trackerToken,
+    filled: input.trackerFilled,
+    recordedBy: session.userId,
+  });
   await statusChanged(session);
   await trackAction(session, "createRepair", "ok");
   revalidatePath(`/fleet/${vehicleId}`);
   refresh();
-  return { id: newId(data) };
+  return { id: repairId };
 }
 
 /**
@@ -317,12 +339,23 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
   };
   const supabase = await createClient();
   const data = await call(supabase, "repair_record_done", { p_vehicle: vehicleId, p_payload: payload });
+  const repairId = newId(data);
+  await writeOdometerTrace({
+    orgId: session.organization.id,
+    vehicleId,
+    process: "repair_open",
+    recordId: repairId,
+    odometer: payload.odometer,
+    token: input.trackerToken,
+    filled: input.trackerFilled,
+    recordedBy: session.userId,
+  });
   await trackAction(session, "recordDoneWork", "ok");
   // Пробег выше текущего лёг точкой в журнал — находки расхода считаются по нему.
   if (payload.odometer != null) await statusChanged(session);
   revalidatePath(`/fleet/${vehicleId}`);
   refresh();
-  return { id: newId(data) };
+  return { id: repairId };
 }
 
 /**
@@ -379,6 +412,23 @@ export async function setRepairStage(input: {
     p_stage: input.stage,
     p_payload: payload,
   });
+  // След итогового пробега: машину берём из ремонта (в payload её нет).
+  if (input.stage === "done" && input.completion?.finishedOdometer !== undefined) {
+    const { data: row } = await supabase.from("repairs").select("vehicle_id").eq("id", repairId).maybeSingle();
+    const vehicleId = (row as { vehicle_id?: string } | null)?.vehicle_id;
+    if (vehicleId) {
+      await writeOdometerTrace({
+        orgId: session.organization.id,
+        vehicleId,
+        process: "repair_finish",
+        recordId: repairId,
+        odometer: payload.finished_odometer as number,
+        token: input.completion.trackerToken,
+        filled: input.completion.trackerFilled,
+        recordedBy: session.userId,
+      });
+    }
+  }
   await statusChanged(session, since);
   await trackAction(session, "setRepairStage", "ok");
   refresh();

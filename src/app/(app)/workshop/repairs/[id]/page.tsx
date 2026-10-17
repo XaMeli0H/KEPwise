@@ -16,9 +16,12 @@ import { getStockOverview } from "@/lib/workshop/query";
 import { repairActions } from "@/lib/workshop/repair-stage";
 import { planState, toResetRows, type ResetChoiceRow, type StockPartOption } from "@/lib/workshop/repair-ui";
 import { resetChoices } from "@/lib/workshop/reset-plan";
+import { loadOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { RepairCard } from "@/components/workshop/repair-card";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 
 export default async function RepairPage({ params }: { params: Promise<{ id: string }> }) {
@@ -65,6 +68,14 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
     ? { id: v.vehicleId, make: v.make, model: v.model, year: v.year, current_odometer: v.currentOdometer }
     : null;
 
+  // След источника пробега и показание трекера для итогового пробега — стартуют вместе со складом
+  // и регламентом (независимые запросы). Показание нужно только открытой форме завершения.
+  const tracesP = loadOdometerTraces(session.organization, ["repair_open", "repair_finish"], [repair.id]);
+  const prefillP =
+    stage === "in_progress" && rights.edit && writable && v
+      ? loadOdometerPrefills(session.organization, [{ id: v.vehicleId, currentOdometer: v.currentOdometer }])
+      : Promise.resolve({});
+
   // Склад и регламент нужны, только когда можно добавлять запчасти или завершать/править.
   const needsExtras = rights.edit && (stage === "in_progress" || stage === "done");
   let stock: StockPartOption[] = [];
@@ -110,6 +121,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
     }));
   }
 
+  const [traces, prefills] = await Promise.all([tracesP, prefillP]);
   const today = todayIn(tz);
   let choices: ResetChoiceRow[] = vehicleLite ? toResetRows(resetChoices(planItems, points, vehicleLite, today)) : [];
   const appliedIds = detail.resets.filter((r) => !r.reverted_at).map((r) => r.item_id);
@@ -164,6 +176,8 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
         : ((reopened ? repair.last_finished_odometer : null) ?? repair.odometer ?? v?.currentOdometer ?? 0),
     staleTitles: reopened ? staleTitles : [],
     minOdometer: repair.odometer ?? undefined,
+    prefill: v ? (prefills as Record<string, OdometerPrefill>)[v.vehicleId] : undefined,
+    currentOdometer: v?.currentOdometer,
     orgToday: today,
     initial:
       stage === "done"
@@ -211,6 +225,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
         stock={stock}
         vehicle={vehicleLite}
         complete={complete}
+        traces={traces}
       />
     </div>
   );

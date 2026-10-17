@@ -14,6 +14,9 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import type { RepairKind } from "@/lib/workshop/repair-stage";
 import type { PlanState, ResetChoiceRow } from "@/lib/workshop/repair-ui";
 import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
@@ -29,6 +32,8 @@ export function RepairCompleteForm({
   kind = "repair",
   odometer,
   minOdometer,
+  prefill,
+  currentOdometer,
   orgToday,
   initial,
   choices,
@@ -46,6 +51,10 @@ export function RepairCompleteForm({
   odometer: number;
   /** Пробег начала ремонта: итоговый не может быть ниже. */
   minOdometer?: number;
+  /** Показание трекера машины (только режим «complete»). */
+  prefill?: OdometerPrefill;
+  /** Текущий пробег машины — для подсказки о скачке. */
+  currentOdometer?: number;
   /** Сегодня в часовом поясе ФИРМЫ (с сервера): база отвергает дату позже него. */
   orgToday: string;
   initial?: CompleteInitial;
@@ -72,7 +81,14 @@ export function RepairCompleteForm({
     workWarrantyUntil: initial?.workWarrantyUntil ?? "",
   }));
   // Пробег неизвестен (0) — поле пустое: ноль не показание, его вписывает человек.
-  const [finishedOdometer, setFinishedOdometer] = useState(odometer > 0 ? String(odometer) : "");
+  const [odometerEdit, setOdometerEdit] = useState<string | null>(null);
+  const fallbackOdometer = odometer > 0 ? String(odometer) : "";
+  // Подстановка с трекера — только в «complete» и только если день завершения сегодня.
+  const finishedOdometer =
+    odometerEdit ??
+    (mode === "complete"
+      ? initialOdometerValue(prefill, fallbackOdometer, fields.occurredOn, orgToday)
+      : fallbackOdometer);
   const [what, setWhat] = useState(description);
   const [counter, setCounter] = useState(initial?.resetCounter ?? false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initial?.resetItemIds ?? []));
@@ -125,7 +141,12 @@ export function RepairCompleteForm({
           await setRepairStage({
             id: repairId,
             stage: "done",
-            completion: { ...patch, finishedOdometer: Math.round(km) },
+            completion: {
+              ...patch,
+              finishedOdometer: Math.round(km),
+              trackerToken: prefill?.token,
+              trackerFilled: fields.occurredOn === orgToday && filledFlag(prefill, finishedOdometer),
+            },
           });
         } else if (mode === "money") {
           // Только деньги и бумаги: другие ключи база у закрытого ремонта отвергнет.
@@ -180,12 +201,21 @@ export function RepairCompleteForm({
             step="1"
             inputMode="numeric"
             value={finishedOdometer}
-            onChange={(e) => setFinishedOdometer(e.target.value)}
+            onChange={(e) => setOdometerEdit(e.target.value)}
             className={fieldCls}
             required
           />
           <span className="block text-xs">{t("repairFinishedOdometerHint")}</span>
         </label>
+      )}
+      {mode === "complete" && (
+        <TrackerOdometerNote
+          prefill={prefill}
+          value={finishedOdometer}
+          currentOdometer={currentOdometer ?? minOdometer ?? 0}
+          eventDate={fields.occurredOn}
+          today={orgToday}
+        />
       )}
       {mode !== "money" && (
         <ResetChecklist

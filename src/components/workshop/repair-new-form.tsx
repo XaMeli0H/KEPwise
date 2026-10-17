@@ -8,6 +8,10 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { createRepair } from "@/lib/actions/repairs";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
+import { localToday } from "@/lib/i18n/local-date";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/spinner";
 import type { RepairCause, VehicleStatus } from "@/types/database";
@@ -24,6 +28,8 @@ export type RepairFormVehicle = {
   currentOdometer: number;
   /** Статус машины: без явного `hasOpenRepair` по нему выводится предупреждение. */
   status?: VehicleStatus;
+  /** Показание трекера: подставляется в пробег, если свежее и правдоподобное. */
+  prefill?: OdometerPrefill;
 };
 
 /** Пробег-подсказка в поле: неизвестный пробег (0) — пустое поле, ноль не показание. */
@@ -127,20 +133,23 @@ export function RepairNewForm({
   const [pending, start] = useGuardedSubmit();
   const initial = initialVehicle(vehicles, vehicleId, initialVehicleId);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
-  const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
+  // Правка человека; пока её нет, пробег — подстановка с трекера или текущий (без даты события: ремонт заводят сегодня).
+  const [odometerEdit, setOdometerEdit] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   // Причина обязательна и без подстановки (263): человек выбирает сам, иначе всё станет «Ремонтом».
   const [cause, setCause] = useState<RepairCause | "">("");
   const [error, setError] = useState<string | null>(null);
 
   const vehicle = vehicles.find((v) => v.vehicleId === selected);
+  // Пробег подсказываем показанием трекера или текущим, но человек вправе вписать свой: его проверяет база.
+  const odometer =
+    odometerEdit ??
+    (vehicle ? initialOdometerValue(vehicle.prefill, odometerHint(vehicle.currentOdometer), null, localToday()) : "");
 
   const pickVehicle = (id: string) => {
     setSelected(id);
     onVehicleChange?.(id);
-    const v = vehicles.find((x) => x.vehicleId === id);
-    // Пробег подсказываем текущим, но человек вправе вписать свой: его проверяет база.
-    if (v) setOdometer(odometerHint(v.currentOdometer));
+    setOdometerEdit(null);
   };
 
   const submit = (e: React.FormEvent) => {
@@ -166,6 +175,8 @@ export function RepairNewForm({
           odometer: Math.round(km),
           description: description.trim(),
           cause,
+          trackerToken: vehicle.prefill?.token,
+          trackerFilled: filledFlag(vehicle.prefill, odometer),
         });
         onDone(id);
       } catch (err) {
@@ -218,7 +229,7 @@ export function RepairNewForm({
             step="1"
             inputMode="numeric"
             value={odometer}
-            onChange={(e) => setOdometer(e.target.value)}
+            onChange={(e) => setOdometerEdit(e.target.value)}
             className={fieldCls}
             required
           />
@@ -242,6 +253,15 @@ export function RepairNewForm({
           </select>
         </label>
       </div>
+      {vehicle && (
+        <TrackerOdometerNote
+          prefill={vehicle.prefill}
+          value={odometer}
+          currentOdometer={vehicle.currentOdometer}
+          eventDate={null}
+          today={localToday()}
+        />
+      )}
       {vehicle && (
         <p className="text-xs text-muted-foreground">
           {vehicle.currentOdometer > 0

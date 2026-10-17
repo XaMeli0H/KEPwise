@@ -11,6 +11,8 @@ import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { RepairParts, type PartView } from "./repair-parts";
 import { RepairStageBar, type CompleteFormProps } from "./repair-stage-bar";
 import { repairCauseKey } from "@/lib/workshop/repair-cause";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
+import type { TraceSource } from "@/lib/telematics/odometer-prefill";
 
 /** Правка завершённого: база пишет done → done с причиной 'edited'. */
 const isEdit = (e: { from_stage: string | null; to_stage: string; reason: string }) =>
@@ -26,6 +28,7 @@ export function RepairCard({
   stock,
   vehicle,
   complete,
+  traces,
 }: {
   detail: RepairDetail;
   locale: Locale;
@@ -37,6 +40,8 @@ export function RepairCard({
   stock: StockPartOption[];
   vehicle: VehicleLite | null;
   complete: CompleteFormProps;
+  /** Источник пробега открытия и завершения (ключи `repair_open:<id>`, `repair_finish:<id>`). */
+  traces?: Map<string, TraceSource>;
 }) {
   const { repair, parts, events, resets, vehicle: v } = detail;
   const stage = repair.status;
@@ -80,6 +85,12 @@ export function RepairCard({
           {repair.odometer != null ? ` · ${formatNumber(repair.odometer, locale)} km` : ""}
           {v?.locationLabel ? ` · ${v.locationLabel}` : ""}
           {repair.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
+          {repair.odometer != null && (
+            <>
+              {" "}
+              <OdometerTraceBadge trace={traces?.get(`repair_open:${repair.id}`)} />
+            </>
+          )}
         </p>
         {repair.authorName && (
           <p className="text-xs text-muted-foreground">
@@ -96,6 +107,12 @@ export function RepairCard({
           <p className="text-xs text-muted-foreground">
             {tFormat(locale, "repairFinishedAt", { date: formatDate(repair.finished_at, tz, locale) })}
             {repair.finished_odometer != null ? ` · ${formatNumber(repair.finished_odometer, locale)} km` : ""}
+            {repair.finished_odometer != null && (
+              <>
+                {" "}
+                <OdometerTraceBadge trace={traces?.get(`repair_finish:${repair.id}`)} />
+              </>
+            )}
           </p>
         )}
         {(repair.service_name || repair.invoice_number) && (
