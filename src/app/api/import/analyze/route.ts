@@ -57,6 +57,10 @@ async function loadExisting(
     supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId),
   ]);
 
+  // Не прочитали сотрудников — нельзя отличить нового человека от заведённого:
+  // предпросмотр показал бы всех «новыми», и запись завела бы вторые карточки.
+  // Лучше честный отказ предпросмотра, чем предпросмотр, который врёт.
+  if (employees.error) throw new Error(`employees read failed: ${employees.error.message}`);
   const vehicleRefs = new Set<string>();
   const vehicleIdByRef = new Map<string, string>();
   for (const v of vehicles.data ?? []) {
@@ -320,7 +324,13 @@ export async function POST(req: Request) {
       const model = mm.model || v.model;
       return make === v.make && model === v.model ? v : { ...v, make, model };
     });
-    const existing = await loadExisting(supabase, orgId);
+    let existing: ExistingData;
+    try {
+      existing = await loadExisting(supabase, orgId);
+    } catch (e) {
+      console.error("[import analyze] existing load failed:", e);
+      return Response.json({ error: "preview_failed" }, { status: 502 });
+    }
     const result = markMissing(markDuplicates(template.result, existing));
     // Только после разметки дублей известно, какой record_id признан своим.
     try {
@@ -423,9 +433,8 @@ export async function POST(req: Request) {
 
     // Разметка дублей: что уже есть в базе — бейдж в предпросмотре.
     const supabase = await createClient();
-    const result = markMissing(
-      markDuplicates(rawResult, await loadExisting(supabase, orgId)),
-    );
+    // Расход ИИ учитываем ДО разметки: токены уже потрачены, и отказ чтения
+    // существующих записей не должен оставить их неучтёнными.
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
       org_id: orgId,
       in_tokens: tokens.inputTokens,
@@ -438,6 +447,15 @@ export async function POST(req: Request) {
     if (rpcError) {
       console.error("increment_ai_usage failed:", rpcError.message);
     }
+
+    let existing: ExistingData;
+    try {
+      existing = await loadExisting(supabase, orgId);
+    } catch (e) {
+      console.error("[import analyze] existing load failed:", e);
+      return Response.json({ error: "preview_failed" }, { status: 502 });
+    }
+    const result = markMissing(markDuplicates(rawResult, existing));
 
     return Response.json(result);
   } catch (e) {

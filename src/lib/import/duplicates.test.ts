@@ -148,6 +148,7 @@ describe("markDuplicates — existing employee cards (17.10)", () => {
       { id: "e2", full_name: "Ana Pop", employee_code: null, archived_at: null, user_id: null },
       { id: "e3", full_name: "Ana Pop", employee_code: null, archived_at: null, user_id: null },
       { id: "e4", full_name: "Old Driver", employee_code: null, archived_at: "2026-01-01", user_id: null },
+      { id: "e5", full_name: "Mara Ionescu", employee_code: "22", archived_at: null, user_id: null },
     ],
   };
 
@@ -163,7 +164,7 @@ describe("markDuplicates — existing employee cards (17.10)", () => {
       },
       withCards,
     );
-    expect(r.employees[0]).toMatchObject({ fill_fields: ["phone"] });
+    expect(r.employees[0]).toMatchObject({ fill_fields: ["phone"], fill_name: "Ion Popescu", fill_kept: ["email"] });
     expect(r.employees[0].duplicate).toBeUndefined();
     expect(r.employees[1]).toMatchObject({ duplicate: true });
     expect(r.employees[1].fill_fields).toBeUndefined();
@@ -178,11 +179,13 @@ describe("markDuplicates — existing employee cards (17.10)", () => {
           { full_name: "Ana Pop", phone: "1" },
           { full_name: "Old Driver", phone: "1" },
           { full_name: "Ion Popescu", email: "z@x.de" },
+          { full_name: "Neu Mensch", employee_code: "22", iban: "DE89370400440532013000" }, // чужой номер
+          { full_name: "Mara Ionescu", employee_code: "99", phone: "1" }, // у карточки другой номер
         ],
       },
       withCards,
     );
-    expect(r.employees.map((e) => e.dup_reason)).toEqual(["ambiguous", "archived", "nothing"]);
+    expect(r.employees.map((e) => e.dup_reason)).toEqual(["ambiguous", "archived", "nothing", "conflict", "conflict"]);
     expect(r.employees.every((e) => e.duplicate)).toBe(true);
   });
 

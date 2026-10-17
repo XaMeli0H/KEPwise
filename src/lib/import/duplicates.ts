@@ -9,6 +9,7 @@ import type { AnalyzeResult } from "./schema";
 export const normRef = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 import { findByName, nameRefKeys } from "@/lib/import/name-keys";
 import {
+  employeeFillKept,
   employeeFillPatch,
   indexEmployeeCards,
   matchEmployeeCard,
@@ -83,10 +84,16 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
       const match = matchEmployeeCard(cardIndex, r);
       if (match.kind === "none") return r;
       if (match.kind !== "one") return { ...r, duplicate: true, dup_reason: match.kind };
-      const fields = Object.keys(employeeFillPatch(match.card, r, r.full_name?.trim() ?? ""));
-      return fields.length
-        ? { ...r, fill_fields: fields }
-        : { ...r, duplicate: true, dup_reason: "nothing" as const };
+      const name = r.full_name?.trim() ?? "";
+      const fields = Object.keys(employeeFillPatch(match.card, r, name));
+      if (!fields.length) return { ...r, duplicate: true, dup_reason: "nothing" as const };
+      const kept = employeeFillKept(match.card, r, name);
+      return {
+        ...r,
+        fill_fields: fields,
+        fill_name: match.card.full_name ?? "",
+        ...(kept.length ? { fill_kept: kept } : {}),
+      };
     }
     // Дубль — если совпал хоть один порядок слов (name-keys): в файле имя
     // может стоять «Фамилия Имя», а в базе — «Имя Фамилия».

@@ -133,54 +133,101 @@ export function employeeFillPatch(
   return out;
 }
 
-/** Ключи поиска: имя в любом порядке слов и табельный номер. */
-function cardKeys(name: string | null | undefined, code: string | null | undefined): string[] {
-  const keys = nameRefKeys(name);
-  if (code?.trim()) keys.push(normRef(code));
-  return keys;
+/**
+ * Какие поля файла карточка НЕ примет, хотя в файле они есть: в карточке уже
+ * другое значение, или поле отсеяно правилом группы (адрес частью, почта входа,
+ * месяцы Probezeit без «да»). Предпросмотр показывает их, чтобы человек
+ * поправил карточку руками, если прав файл, — сами они не меняются.
+ */
+export function employeeFillKept(
+  card: EmployeeCard,
+  row: EmployeeCandidate,
+  fullName: string,
+): string[] {
+  const fromFile = employeeUpdatePatch(row, fullName);
+  const patch = employeeFillPatch(card, row, fullName);
+  const same = (a: unknown, b: unknown) => {
+    const norm = (v: unknown) =>
+      Array.isArray(v) ? v.join(",") : typeof v === "string" ? v.trim().toLowerCase() : v;
+    return norm(a) === norm(b);
+  };
+  return EMPLOYEE_FILL_COLUMNS.filter((column) => {
+    const value = fromFile[column];
+    if (isEmptyCardValue(column, value) || column in patch) return false;
+    return isEmptyCardValue(column, card[column]) || !same(value, card[column]);
+  });
 }
 
-export type EmployeeCardIndex = Map<string, EmployeeCard[]>;
+/** Карточки по ключам имени (любой порядок слов) и отдельно — по табельному номеру. */
+export type EmployeeCardIndex = {
+  byName: Map<string, EmployeeCard[]>;
+  byCode: Map<string, EmployeeCard[]>;
+};
+
+function push(map: Map<string, EmployeeCard[]>, key: string, card: EmployeeCard) {
+  const list = map.get(key) ?? [];
+  if (!list.includes(card)) list.push(card);
+  map.set(key, list);
+}
 
 export function indexEmployeeCards(cards: readonly EmployeeCard[]): EmployeeCardIndex {
-  const index: EmployeeCardIndex = new Map();
+  const index: EmployeeCardIndex = { byName: new Map(), byCode: new Map() };
   for (const card of cards) {
-    for (const key of new Set(cardKeys(card.full_name, card.employee_code))) {
-      const list = index.get(key) ?? [];
-      list.push(card);
-      index.set(key, list);
-    }
+    for (const key of nameRefKeys(card.full_name)) push(index.byName, key, card);
+    if (card.employee_code?.trim()) push(index.byCode, normRef(card.employee_code), card);
   }
   return index;
 }
 
 /**
- * Какой карточке соответствует строка файла (по имени или табельному номеру):
- * - `none` — новой человек, строку заводим;
+ * Какой карточке соответствует строка файла:
+ * - `none` — новый человек, строку заводим;
  * - `one` — ровно одна действующая карточка, её можно дополнить;
- * - `ambiguous` — подходят несколько карточек (тёзки, или имя ведёт к одной, а
- *   номер к другой) — угадывать нельзя, строка остаётся дублем;
+ * - `ambiguous` — подходят несколько карточек (тёзки без номера) — угадывать
+ *   нельзя, строка остаётся дублем;
+ * - `conflict` — номер и имя указывают на разных людей: номер совпал с
+ *   карточкой другого имени (чужая нумерация, опечатка в номере), или имя
+ *   совпало с карточкой, у которой другой номер. Дописать сюда IBAN и
+ *   Steuer-ID значило бы отдать их чужому человеку — строка остаётся дублем;
  * - `archived` — единственная подходящая карточка в архиве: архив не
  *   дописываем, строка остаётся дублем.
+ * Номер различает тёзок: два «Ion Popescu», номер файла у одного из них — он.
  */
 export type EmployeeMatch =
   | { kind: "none" }
   | { kind: "one"; card: EmployeeCard }
   | { kind: "ambiguous" }
+  | { kind: "conflict" }
   | { kind: "archived"; card: EmployeeCard };
 
 export function matchEmployeeCard(index: EmployeeCardIndex, row: EmployeeCandidate): EmployeeMatch {
-  const found = new Map<string, EmployeeCard>();
-  for (const key of cardKeys(row.full_name, row.employee_code)) {
-    for (const card of index.get(key) ?? []) found.set(card.id, card);
+  const byName = new Set<EmployeeCard>();
+  for (const key of nameRefKeys(row.full_name)) {
+    for (const card of index.byName.get(key) ?? []) byName.add(card);
   }
-  if (found.size === 0) return { kind: "none" };
-  if (found.size > 1) return { kind: "ambiguous" };
-  const [card] = found.values();
+  const code = row.employee_code?.trim() ? normRef(row.employee_code) : "";
+  const byCode = new Set(code ? (index.byCode.get(code) ?? []) : []);
+  if (!byName.size && !byCode.size) return { kind: "none" };
+  // Номер совпал, имя — нет: это не тот же человек, а чужой номер.
+  if (byCode.size && !byName.size) return { kind: "conflict" };
+  let candidates = [...byName];
+  if (byCode.size) {
+    candidates = candidates.filter((c) => byCode.has(c));
+    // Имя ведёт к одним карточкам, номер — к другим.
+    if (!candidates.length) return { kind: "conflict" };
+  }
+  if (candidates.length > 1) return { kind: "ambiguous" };
+  const [card] = candidates;
+  // Имя совпало, но у карточки свой, другой номер.
+  if (code && card.employee_code?.trim() && normRef(card.employee_code) !== code) {
+    return { kind: "conflict" };
+  }
   return card.archived_at ? { kind: "archived", card } : { kind: "one", card };
 }
 
-/** Ключи строки для поиска повторов внутри одного файла. */
+/** Ключи строки для поиска повторов внутри одного файла: имя и номер. */
 export function rowKeys(row: EmployeeCandidate): string[] {
-  return cardKeys(row.full_name, row.employee_code);
+  const keys = nameRefKeys(row.full_name);
+  if (row.employee_code?.trim()) keys.push(`#${normRef(row.employee_code)}`);
+  return keys;
 }

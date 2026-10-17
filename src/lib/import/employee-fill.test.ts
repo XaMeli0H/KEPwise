@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPLOYEE_FILL_COLUMNS,
+  employeeFillKept,
   employeeFillPatch,
   indexEmployeeCards,
   isEmptyCardValue,
@@ -127,6 +128,19 @@ describe("employeeFillPatch", () => {
   });
 });
 
+describe("employeeFillKept", () => {
+  it("lists file fields the card keeps because it already holds something else", () => {
+    const kept = employeeFillKept({ ...shortCard, address_city: "Potsdam" }, fileRow, "Anna Schmidt");
+    // Почта и должность в карточке другие; адрес отсеян целиком (в карточке есть город).
+    expect(kept).toEqual(expect.arrayContaining(["email", "job_role", "is_flex", "address_street", "address_city"]));
+    expect(kept).not.toContain("phone"); // его допишут
+  });
+
+  it("does not list a field whose value is the same", () => {
+    expect(employeeFillKept(shortCard, { full_name: "Anna Schmidt", email: " ANNA@firma.de " }, "Anna Schmidt")).toEqual([]);
+  });
+});
+
 describe("isEmptyCardValue", () => {
   it("treats null, blank, empty list and «unknown» employment as empty; false and 0 as filled", () => {
     expect(isEmptyCardValue("phone", null)).toBe(true);
@@ -151,12 +165,25 @@ describe("matchEmployeeCard", () => {
 
   it("finds one card by name in any word order or by employee code", () => {
     expect(matchEmployeeCard(index, { full_name: "SCHMIDT anna" })).toMatchObject({ kind: "one", card: { id: "e1" } });
-    expect(matchEmployeeCard(index, { full_name: "M. Ionescu", employee_code: "22" })).toMatchObject({ kind: "one", card: { id: "e5" } });
+    expect(matchEmployeeCard(index, { full_name: "Ionescu Mara", employee_code: "22" })).toMatchObject({ kind: "one", card: { id: "e5" } });
   });
 
-  it("is ambiguous for namesakes and for name → one card, code → another", () => {
+  it("is ambiguous for namesakes without a number, and the number tells namesakes apart", () => {
     expect(matchEmployeeCard(index, { full_name: "Ion Popescu" })).toEqual({ kind: "ambiguous" });
-    expect(matchEmployeeCard(index, { full_name: "Anna Schmidt", employee_code: "22" })).toEqual({ kind: "ambiguous" });
+    expect(matchEmployeeCard(index, { full_name: "Ion Popescu", employee_code: "17" })).toMatchObject({ kind: "one", card: { id: "e2" } });
+  });
+
+  it("is a conflict when the number belongs to a card of another name (code-only match)", () => {
+    // Чужая нумерация или опечатка: IBAN «Neu Mensch» не должен уехать к Mara.
+    expect(matchEmployeeCard(index, { full_name: "Neu Mensch", employee_code: "22" })).toEqual({ kind: "conflict" });
+    // Имя ведёт к одной карточке, номер — к другой.
+    expect(matchEmployeeCard(index, { full_name: "Anna Schmidt", employee_code: "22" })).toEqual({ kind: "conflict" });
+  });
+
+  it("is a conflict when the name matches a card that carries a different number", () => {
+    expect(matchEmployeeCard(index, { full_name: "Mara Ionescu", employee_code: "99" })).toEqual({ kind: "conflict" });
+    // Номера у карточки нет — номер файла её дополнит, это не конфликт.
+    expect(matchEmployeeCard(index, { full_name: "Anna Schmidt", employee_code: "99" })).toMatchObject({ kind: "one", card: { id: "e1" } });
   });
 
   it("reports an archived card instead of filling it", () => {
@@ -165,5 +192,13 @@ describe("matchEmployeeCard", () => {
 
   it("returns none for a new person", () => {
     expect(matchEmployeeCard(index, { full_name: "Neu Mensch" })).toEqual({ kind: "none" });
+  });
+});
+
+describe("labels for «в карточке другое»", () => {
+  it("every fillable column has a column of the employees sheet (its label is shown in the preview)", async () => {
+    const { templateSheet } = await import("./template-schema");
+    const keys = new Set(templateSheet("employees")!.columns.map((c) => c.key));
+    expect(EMPLOYEE_FILL_COLUMNS.filter((c) => !keys.has(c))).toEqual([]);
   });
 });
