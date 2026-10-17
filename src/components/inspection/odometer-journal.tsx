@@ -52,26 +52,66 @@ export function OdometerJournal({
   tz: string;
 }) {
   const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
 
   if (entries.length === 0) return null;
+
+  // Свёрнуто — три последние строки без единой кнопки; исправления прячутся под переключатель
+  // (решение владельца 18.10: красная «Аннулировать» под каждой строкой съедала экран).
+  const total = entries.length;
+  const shown = expanded ? entries : entries.slice(0, COLLAPSED_COUNT);
+  const hasMore = total > COLLAPSED_COUNT;
+  // Без права исправлять и без скрытых строк переключателю нечего открывать.
+  const showToggle = hasMore || canVoid;
+  const toggleLabel = expanded
+    ? t("odoCollapse")
+    : hasMore
+      ? t(canVoid ? "odoShowAllFix" : "odoShowAll").replace("{n}", String(total))
+      : t("odoFix");
 
   return (
     <div className="rounded-xl border border-border p-2">
       <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t(title ?? "odoRecentReadings")}</p>
       <ul className="space-y-1.5">
-        {entries.map((e) => (
+        {shown.map((e) => (
           <li key={e.id}>
-            <EntryLine entry={e} canVoid={canVoid} tz={tz} voidAction={voidAction} />
+            <EntryLine entry={e} canVoid={canVoid && expanded} tz={tz} voidAction={voidAction} expanded={expanded} />
           </li>
         ))}
       </ul>
+      {showToggle && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="mt-1 inline-flex min-h-9 items-center text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+        >
+          {toggleLabel} {expanded ? "▴" : "▾"}
+        </button>
+      )}
     </div>
   );
 }
 
-function EntryLine({ entry, canVoid, tz, voidAction }: { entry: OdometerJournalEntry; canVoid: boolean; tz: string; voidAction: VoidAction }) {
+const COLLAPSED_COUNT = 3;
+
+function EntryLine({
+  entry,
+  canVoid,
+  tz,
+  voidAction,
+  expanded,
+}: {
+  entry: OdometerJournalEntry;
+  /** Уже учитывает «список раскрыт»: свёрнутая строка не показывает действий. */
+  canVoid: boolean;
+  tz: string;
+  voidAction: VoidAction;
+  expanded: boolean;
+}) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
+  const voidable = !entry.voidedAt && canVoid && entry.canVoid;
 
   return (
     <div className="space-y-1">
@@ -87,26 +127,25 @@ function EntryLine({ entry, canVoid, tz, voidAction }: { entry: OdometerJournalE
               <OdometerTraceBadge trace={entry.trace} />
             </span>
           )}
+          {voidable && !open && (
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="ml-2 inline-flex min-h-8 items-center text-[11px] font-medium text-danger underline"
+            >
+              {t("fuelTxVoid")}
+            </button>
+          )}
         </p>
       </div>
 
-      {entry.voidedAt ? (
+      {!expanded ? null : entry.voidedAt ? (
         <p className="text-[11px] text-muted-foreground">
           {t("fuelTxVoided")}
           {entry.voidReason ? `: ${entry.voidReason}` : ""}
         </p>
-      ) : canVoid && entry.canVoid ? (
-        open ? (
-          <VoidEntryForm id={entry.id} voidAction={voidAction} onClose={() => setOpen(false)} />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="min-h-11 text-[11px] font-medium text-danger underline"
-          >
-            {t("fuelTxVoid")}
-          </button>
-        )
+      ) : voidable ? (
+        open ? <VoidEntryForm id={entry.id} voidAction={voidAction} onClose={() => setOpen(false)} /> : null
       ) : canVoid && entry.source === "handover" ? (
         // Пробег из акта (221) исправляют на самом акте — с верным числом: голое
         // аннулирование не опускает пробег, если точка акта у машины единственная.

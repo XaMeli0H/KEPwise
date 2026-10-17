@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    odoCollapse: "Einklappen",
+    odoFix: "Korrigieren",
+    odoShowAll: "Alle anzeigen ({n})",
+    odoShowAllFix: "Alle anzeigen ({n}) und korrigieren",
     odoTraceManual: "von Hand (Tracker: {km} km)",
     odoTraceTelematics: "vom Tracker",
     odoTrackerUse: "{km} km übernehmen · vom Tracker, {time}",
@@ -7021,6 +7025,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    odoCollapse: "Свернуть",
+    odoFix: "Исправить",
+    odoShowAll: "Показать все ({n})",
+    odoShowAllFix: "Показать все ({n}) и исправить",
     odoTraceManual: "вручную (трекер: {km} км)",
     odoTraceTelematics: "с трекера",
     odoTrackerUse: "Подставить {km} км · с трекера, {time}",
@@ -14036,6 +14044,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    odoCollapse: "Restrânge",
+    odoFix: "Corectează",
+    odoShowAll: "Arată toate ({n})",
+    odoShowAllFix: "Arată toate ({n}) și corectează",
     odoTraceManual: "manual (tracker: {km} km)",
     odoTraceTelematics: "de la tracker",
     odoTrackerUse: "Completează {km} km · de la tracker, {time}",
@@ -21051,6 +21063,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    odoCollapse: "Collapse",
+    odoFix: "Correct",
+    odoShowAll: "Show all ({n})",
+    odoShowAllFix: "Show all ({n}) and correct",
     odoTraceManual: "by hand (tracker: {km} km)",
     odoTraceTelematics: "from the tracker",
     odoTrackerUse: "Use {km} km · from the tracker, {time}",
@@ -28066,6 +28082,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    odoCollapse: "Daralt",
+    odoFix: "Düzelt",
+    odoShowAll: "Tümünü göster ({n})",
+    odoShowAllFix: "Tümünü göster ({n}) ve düzelt",
     odoTraceManual: "elle (takipçi: {km} km)",
     odoTraceTelematics: "takipçiden",
     odoTrackerUse: "{km} km kullan · takipçiden, {time}",
@@ -35081,6 +35101,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    odoCollapse: "Zwiń",
+    odoFix: "Popraw",
+    odoShowAll: "Pokaż wszystkie ({n})",
+    odoShowAllFix: "Pokaż wszystkie ({n}) i popraw",
     odoTraceManual: "ręcznie (tracker: {km} km)",
     odoTraceTelematics: "z trackera",
     odoTrackerUse: "Wstaw {km} km · z trackera, {time}",
