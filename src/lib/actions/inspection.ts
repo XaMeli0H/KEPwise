@@ -112,18 +112,23 @@ export async function addInspection(input: {
       throw new ActionError(pointError === "odoBadReading" ? pointError : "errSaveFailed");
     }
     wroteReading = true;
-    // След источника — после записанного показания; сбой следа осмотр не ломает.
-    if (inserted?.id) {
+  }
+
+  // След источника привязан к самому осмотру, а не к точке журнала; сбой следа его не ломает.
+  if (inserted?.id && typeof input.odometer === "number" && input.odometer > 0) {
+    try {
       await writeOdometerTrace({
         orgId,
         vehicleId: input.vehicleId,
         process: "inspection",
         recordId: inserted.id,
-        odometer: input.odometer as number,
+        odometer: input.odometer,
         token: input.trackerToken,
         filled: input.trackerFilled,
         recordedBy: session.userId,
       });
+    } catch (e) {
+      console.error("[inspection] odometer trace:", e);
     }
   }
 

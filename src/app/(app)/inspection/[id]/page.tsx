@@ -51,7 +51,10 @@ export default async function InspectionRecordPage({
   const supabase = await createClient();
 
   // Запросы, от которых зависят другие, стартуют до волны и ждутся в ней же: ступенек нет.
-  const vehicleQ = supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single();
+  // Postgrest-запрос ленивый: каждое потребление шлёт запрос, поэтому превращаем в один промис.
+  const vehicleQ = Promise.resolve(
+    supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
+  );
   const historyQ = getVehicleInspections(orgId, id, session.organization.timezone);
   const [{ data: vehicle }, history, openMarks, odo, prefills, traces] = await Promise.all([
     vehicleQ,
@@ -62,7 +65,7 @@ export default async function InspectionRecordPage({
     // же проходе, что и обход, и ждать его отдельно значит задержать первый байт.
     getVehicleOdometerState(orgId, id, session.organization.timezone),
     // Показание трекера — ради подстановки в пробег (нужен счётчик из карточки).
-    Promise.resolve(vehicleQ).then(({ data }) =>
+    vehicleQ.then(({ data }) =>
       data
         ? loadOdometerPrefills(session.organization!, [
             { id, currentOdometer: (data as Vehicle).current_odometer },

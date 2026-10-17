@@ -80,4 +80,16 @@ describe("addInspection: след пробега", () => {
     await addInspection({ vehicleId: "v1", inspectedOn: todayIn("Europe/Berlin"), odometer: null, equipment: {} });
     expect(writeTrace).not.toHaveBeenCalled();
   });
+
+  it("нулевой пробег — следа нет", async () => {
+    await addInspection({ vehicleId: "v1", inspectedOn: todayIn("Europe/Berlin"), odometer: 0, equipment: {} });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("сбой записи следа осмотр не ломает", async () => {
+    writeTrace.mockRejectedValueOnce(new Error("boom"));
+    await expect(
+      addInspection({ vehicleId: "v1", inspectedOn: todayIn("Europe/Berlin"), odometer: 500, equipment: {} }),
+    ).resolves.toBeUndefined();
+  });
 });
