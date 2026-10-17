@@ -76,6 +76,14 @@ import type {
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 import { findByName, nameRefKeys } from "@/lib/import/name-keys";
+import {
+  EMPLOYEE_CARD_SELECT,
+  employeeFillPatch,
+  indexEmployeeCards,
+  matchEmployeeCard,
+  rowKeys,
+  type EmployeeCard,
+} from "@/lib/import/employee-fill";
 
 /**
  * Причина отказа базы — словами и на языке человека.
@@ -193,10 +201,30 @@ async function importEmployees(
   session: SessionContext,
   rows: EmployeeCandidate[],
   archive: { runId: string | null | undefined; seq: () => number },
+  /** Сюда складываются строки, дополнившие существующую карточку: машину им не закрепляем. */
+  filledRows?: Set<EmployeeCandidate>,
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
-  const existing = await employeeMap(supabase, orgId);
+  // Карточки целиком — по полям, которые строка файла может дописать в пустые
+  // (employee-fill.ts). Совпадение решается здесь заново: пометке предпросмотра
+  // (`fill_fields`) сервер не верит.
+  const cards = await readAll<EmployeeCard>((from, to) =>
+    supabase
+      .from("employees")
+      .select(EMPLOYEE_CARD_SELECT)
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to) as unknown as PromiseLike<{ data: EmployeeCard[] | null; error: { message: string } | null }>,
+  );
+  if (cards.error) {
+    // Не прочитали существующих — не можем отличить нового человека от
+    // заведённого: лучше не писать ничего, чем завести второго такого же.
+    out.errors.push(why(session, cards.error));
+    out.skipped = rows.length;
+    return out;
+  }
+  const cardIndex = indexEmployeeCards(cards.data);
   const seen = new Set<string>();
   // Тур — свойство водителя: номера из строки сотрудника ведут к tours. Туров у
   // человека может быть несколько («6402, 6403»), поэтому список пар, а не Map.
@@ -251,13 +279,72 @@ async function importEmployees(
       }
       continue;
     }
-    const key = norm(name);
-    if (existing.has(key) || seen.has(key)) {
+    // Повтор внутри файла — дубль: карточку дописывает только первая строка.
+    const keys = rowKeys({ ...r, full_name: name });
+    const repeat = keys.some((k) => seen.has(k));
+    for (const k of keys) seen.add(k);
+    const match = matchEmployeeCard(cardIndex, { ...r, full_name: name });
+    // Несколько подходящих карточек, номер и имя ведут к разным людям или
+    // карточка в архиве — не угадываем, чужому не пишем, архив не дописываем:
+    // строка остаётся дублем, как до 17.10.
+    if (repeat || match.kind === "ambiguous" || match.kind === "conflict" || match.kind === "archived") {
       out.duplicates.push(name);
       out.skipped++;
       continue;
     }
-    seen.add(key);
+    if (match.kind === "one") {
+      // Уже заведённая карточка (часто короткая: имя и почта, под доступ) —
+      // дописываем ТОЛЬКО её пустые поля; заполненное не трогаем никогда.
+      // Патч считаем по карточке, прочитанной прямо перед записью, а не по
+      // выборке начала загрузки: поле, которое за это время заполнили руками,
+      // файл не перепишет.
+      const { data: fresh, error: freshErr } = await supabase
+        .from("employees")
+        .select(EMPLOYEE_CARD_SELECT)
+        .eq("id", match.card.id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      if (freshErr) {
+        out.errors.push(`${name}: ${why(session, freshErr)}`);
+        out.skipped++;
+        continue;
+      }
+      const card = fresh as unknown as EmployeeCard | null;
+      const patch = card && !card.archived_at ? employeeFillPatch(card, r, name) : {};
+      if (!Object.keys(patch).length) {
+        out.duplicates.push(name);
+        out.skipped++;
+        continue;
+      }
+      // Право отпуска появилось впервые — прошлым годам сначала пишется
+      // прежнее «не указано», как в карточке и в ветке обновления.
+      if (typeof patch.vacation_days_per_year === "number") {
+        try {
+          await snapshotEntitlementBeforeChange(
+            supabase,
+            { orgId, userId: session.userId, timezone: session.organization!.timezone },
+            match.card.id,
+            patch.vacation_days_per_year,
+          );
+        } catch (e) {
+          out.errors.push(`${name}: ${t(resolveLocale(session.profile?.locale), e instanceof ActionError ? e.digest : "errSaveFailed")}`);
+          out.skipped++;
+          continue;
+        }
+      }
+      // updateRow снимает строку ДО записи — откат загрузки вернёт поля пустыми.
+      const err = await updateRow(supabase, "employees", orgId, match.card.id, patch, undefined, archive);
+      if (err) {
+        out.errors.push(`${name}: ${err}`);
+        out.skipped++;
+      } else {
+        out.filled = (out.filled ?? 0) + 1;
+        out.created?.push({ id: match.card.id, label: name });
+        // Туры и машина — не поля карточки: дополнение их не трогает.
+        filledRows?.add(r);
+      }
+      continue;
+    }
     const { data: inserted, error } = await supabase
       .from("employees")
       .insert(employeeValues(orgId, r, name))
@@ -1249,15 +1336,42 @@ async function assignVehicles(
   archive: { runId: string | null | undefined; seq: () => number },
   actorId: string,
   fuelTouch: FuelTouch,
+  locale: ReturnType<typeof resolveLocale>,
 ): Promise<void> {
-  const employees = await employeeMap(supabase, orgId);
+  // Человек строки — тем же сопоставлением, что и запись сотрудников: тёзки или
+  // номер с именем, ведущие к разным людям, машину не получают (раньше брался
+  // первый попавшийся по имени — и машина уезжала к однофамильцу).
+  const people = await readAll<EmployeeCard>((from, to) =>
+    supabase
+      .from("employees")
+      .select("id, full_name, employee_code, archived_at, user_id")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to) as unknown as PromiseLike<{ data: EmployeeCard[] | null; error: { message: string } | null }>,
+  );
+  if (people.error) {
+    errors.push(people.error.message);
+    return;
+  }
+  const peopleIndex = indexEmployeeCards(people.data);
+  const peopleIds = new Set(people.data.map((p) => p.id));
   const vehicles = await vehicleMap(supabase, orgId);
   // Водитель из файла — сервисным ключом (265), как в setVehicleDriver: право
   // «Автопарк: изменять» проверил importAll, люди и машины — выборки этой организации.
   const admin = createAdminClient();
   for (const r of rows) {
     if (!r.vehicle_ref || !r.full_name) continue;
-    const employeeId = findByName(employees, r.full_name);
+    // Строка нашей выгрузки знает своего человека по id — имя тут не нужно.
+    let employeeId: string | undefined =
+      r.update && r.record_id && peopleIds.has(r.record_id) ? r.record_id : undefined;
+    if (!employeeId) {
+      const match = matchEmployeeCard(peopleIndex, r);
+      if (match.kind === "ambiguous" || match.kind === "conflict") {
+        errors.push(t(locale, "importVehicleDriverAmbiguous").replace("{name}", r.full_name));
+        continue;
+      }
+      employeeId = match.kind === "none" ? undefined : match.card.id;
+    }
     const vehicleId = vehicles.get(norm(r.vehicle_ref));
     if (!employeeId) continue;
     if (!vehicleId) {
@@ -1700,9 +1814,12 @@ export async function importAll(
     errors: [editRefusalCode(session, "no permission")],
   });
 
+  // Строки, дополнившие уже заведённую карточку (17.10): у них только пустые
+  // поля карточки, машину по ним не закрепляем.
+  const filledRows = new Set<EmployeeCandidate>();
   if (payload.employees.length) {
     summary.employees = canEditModule(session, "hr")
-      ? await importEmployees(supabase, session, payload.employees, archive)
+      ? await importEmployees(supabase, session, payload.employees, archive, filledRows)
       : denied(payload.employees);
   }
 
@@ -1723,11 +1840,20 @@ export async function importAll(
   // Считаем и обновлённые строки: у вернувшейся выгрузки inserted = 0, и по
   // одному только inserted проход молча пропускался — «Машина» из файла тогда
   // никуда не приезжала.
-  const withVehicle = payload.employees.filter((e) => e.vehicle_ref);
+  const withVehicle = payload.employees.filter((e) => e.vehicle_ref && !filledRows.has(e));
   const employeesTouched =
-    (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0);
+    (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0) + (summary.employees?.filled ?? 0);
   if (withVehicle.length && employeesTouched && summary.employees && canEditModule(session, "fleet")) {
-    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive, session.userId, fuelTouch);
+    await assignVehicles(
+      supabase,
+      orgId,
+      withVehicle,
+      summary.employees.errors,
+      archive,
+      session.userId,
+      fuelTouch,
+      resolveLocale(session.profile?.locale),
+    );
   }
 
   if (payload.cards.length) {
@@ -1800,7 +1926,8 @@ export async function importAll(
     const totals = Object.values(summary).reduce(
       (acc, sec) => ({
         inserted: acc.inserted + (sec?.inserted ?? 0),
-        updated: acc.updated + (sec?.updated ?? 0),
+        // Дополненная карточка — тоже правка существующей строки (17.10).
+        updated: acc.updated + (sec?.updated ?? 0) + (sec?.filled ?? 0),
         skipped: acc.skipped + (sec?.skipped ?? 0),
         errors: acc.errors + (sec?.errors?.length ?? 0),
       }),

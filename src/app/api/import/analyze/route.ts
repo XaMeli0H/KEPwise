@@ -20,6 +20,7 @@ import {
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
 import { nameRefKeys } from "@/lib/import/name-keys";
+import { EMPLOYEE_CARD_SELECT, type EmployeeCard } from "@/lib/import/employee-fill";
 import type { AnalyzeResult } from "@/lib/import/schema";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { ImportSheet } from "@/types/database";
@@ -34,7 +35,16 @@ async function loadExisting(
 ): Promise<ExistingData> {
   const [vehicles, employees, leaves, marks, cards] = await Promise.all([
     supabase.from("vehicles").select("id, plate_number, fleet_number").eq("organization_id", orgId),
-    supabase.from("employees").select("id, full_name, employee_code").eq("organization_id", orgId),
+    // Карточки целиком по полям, которые файл может дописать (employee-fill.ts):
+    // по ним предпросмотр показывает, что строка дополнит, а не «дубль».
+    readAll<EmployeeCard>((from, to) =>
+      supabase
+        .from("employees")
+        .select(EMPLOYEE_CARD_SELECT)
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: EmployeeCard[] | null; error: { message: string } | null }>,
+    ),
     readAll((from, to) =>
       supabase
         .from("leaves")
@@ -47,6 +57,10 @@ async function loadExisting(
     supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId),
   ]);
 
+  // Не прочитали сотрудников — нельзя отличить нового человека от заведённого:
+  // предпросмотр показал бы всех «новыми», и запись завела бы вторые карточки.
+  // Лучше честный отказ предпросмотра, чем предпросмотр, который врёт.
+  if (employees.error) throw new Error(`employees read failed: ${employees.error.message}`);
   const vehicleRefs = new Set<string>();
   const vehicleIdByRef = new Map<string, string>();
   for (const v of vehicles.data ?? []) {
@@ -93,6 +107,7 @@ async function loadExisting(
       (leaves.data ?? []).map((l) => `${l.employee_id}:${l.starts_on}`),
     ),
     damageKeys,
+    employeeCards: employees.data ?? [],
     cardNumbers: new Set((cards.data ?? []).map((c) => normRef(c.card_number ?? ""))),
     // Идентификаторы своих записей: строка, вернувшаяся из нашей выгрузки,
     // должна обновиться, а чужой идентификатор — не сработать вовсе.
@@ -309,7 +324,13 @@ export async function POST(req: Request) {
       const model = mm.model || v.model;
       return make === v.make && model === v.model ? v : { ...v, make, model };
     });
-    const existing = await loadExisting(supabase, orgId);
+    let existing: ExistingData;
+    try {
+      existing = await loadExisting(supabase, orgId);
+    } catch (e) {
+      console.error("[import analyze] existing load failed:", e);
+      return Response.json({ error: "preview_failed" }, { status: 502 });
+    }
     const result = markMissing(markDuplicates(template.result, existing));
     // Только после разметки дублей известно, какой record_id признан своим.
     try {
@@ -412,9 +433,8 @@ export async function POST(req: Request) {
 
     // Разметка дублей: что уже есть в базе — бейдж в предпросмотре.
     const supabase = await createClient();
-    const result = markMissing(
-      markDuplicates(rawResult, await loadExisting(supabase, orgId)),
-    );
+    // Расход ИИ учитываем ДО разметки: токены уже потрачены, и отказ чтения
+    // существующих записей не должен оставить их неучтёнными.
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
       org_id: orgId,
       in_tokens: tokens.inputTokens,
@@ -427,6 +447,15 @@ export async function POST(req: Request) {
     if (rpcError) {
       console.error("increment_ai_usage failed:", rpcError.message);
     }
+
+    let existing: ExistingData;
+    try {
+      existing = await loadExisting(supabase, orgId);
+    } catch (e) {
+      console.error("[import analyze] existing load failed:", e);
+      return Response.json({ error: "preview_failed" }, { status: 502 });
+    }
+    const result = markMissing(markDuplicates(rawResult, existing));
 
     return Response.json(result);
   } catch (e) {

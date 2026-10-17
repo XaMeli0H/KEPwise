@@ -31,7 +31,34 @@ import { DownloadLink } from "@/components/download/download-link";
 import { INV_UNIT_KEY } from "@/lib/inventory/labels";
 import type { ItemUnit } from "@/types/inventory";
 
-type Annotated = { duplicate?: boolean; missing?: string[]; update?: boolean };
+type Annotated = {
+  duplicate?: boolean;
+  missing?: string[];
+  update?: boolean;
+  /** Сотрудник уже есть — строка допишет эти пустые поля карточки (17.10). */
+  fill_fields?: string[];
+  /** Имя карточки, которую строка дополнит. */
+  fill_name?: string;
+  /** Поля файла, которые карточка не примет — в ней уже другое. */
+  fill_kept?: string[];
+  /** Почему совпавший сотрудник остался дублем. */
+  dup_reason?: "nothing" | "ambiguous" | "conflict" | "archived";
+  tour_number?: string;
+  vehicle_ref?: string;
+};
+
+/** Подпись колонки листа сотрудников по ключу поля — для «в карточке другое». */
+const EMPLOYEE_COLUMN_LABEL = new Map(
+  (TEMPLATE_SHEETS.find((sh) => sh.key === "employees")?.columns ?? []).map((c) => [c.key, c.labelKey]),
+);
+
+/** Бейдж дубля сотрудника: что именно помешало дописать карточку. */
+const DUP_REASON_KEY = {
+  nothing: "importDupNothingToFill",
+  ambiguous: "importDupAmbiguous",
+  conflict: "importDupConflict",
+  archived: "importDupArchived",
+} as const;
 
 // Ответ анализа: шаблонная ветка добавляет к результату разбор построчных ошибок.
 type Analyzed = AnalyzeResult & {
@@ -632,7 +659,17 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
                     const off = excluded.has(key);
-                    const { duplicate: dup, missing, update } = row as Annotated;
+                    const {
+                      duplicate: dup,
+                      missing,
+                      update,
+                      fill_fields: fill,
+                      fill_name: fillName,
+                      fill_kept: fillKept,
+                      dup_reason: dupReason,
+                      tour_number: fillTour,
+                      vehicle_ref: fillVehicle,
+                    } = row as Annotated;
                     const plan = s === "inventory" ? (row as InventoryCandidate).plan : undefined;
                     const blocked = dup || plan?.action === "error";
                     return (
@@ -650,7 +687,14 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                         <span className="min-w-0 break-words">
                           {dup && (
                             <span className="mr-1.5 rounded-md bg-warning/15 px-1.5 py-0.5 font-medium text-warning">
-                              {t("importDuplicate")}
+                              {dupReason ? t(DUP_REASON_KEY[dupReason]) : t("importDuplicate")}
+                            </span>
+                          )}
+                          {fill && fill.length > 0 && (
+                            // Сотрудник уже заведён (часто — короткая карточка под
+                            // доступ): строка не дубль, она допишет пустые поля.
+                            <span className="mr-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 font-medium text-accent">
+                              {tf("importWillFillCard", { name: fillName ?? "", count: String(fill.length) })}
                             </span>
                           )}
                           {update && (
@@ -670,6 +714,16 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                             </span>
                           )}
                           {rowText(s, row as Record<string, unknown>, t)}
+                          {fill && fill.length > 0 && fillKept && fillKept.length > 0 && (
+                            <span className="mt-0.5 block text-muted-foreground">
+                              {tf("importFillKept", {
+                                fields: fillKept.map((f) => t(EMPLOYEE_COLUMN_LABEL.get(f) ?? f)).join(", "),
+                              })}
+                            </span>
+                          )}
+                          {fill && fill.length > 0 && (fillTour || fillVehicle) && (
+                            <span className="mt-0.5 block text-warning">{t("importFillNoLinks")}</span>
+                          )}
                           {plan?.action === "error" && plan.code && (
                             <span className="mt-0.5 block text-danger">
                               {tError(inventoryErrorKey(plan.code))}
@@ -682,7 +736,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                               })}
                             </span>
                           ))}
-                          {!dup && missing && missing.length > 0 && (
+                          {!dup && !fill?.length && missing && missing.length > 0 && (
                             // Пустые поля дозаполняем здесь же: возвращаться в
                             // Excel ради телефона или пробега — лишний круг.
                             // Когда поля показаны, слова «дозаполнить» лишние:
@@ -767,6 +821,12 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                     <>
                       {" · "}
                       {t("importUpdated")}: <b>{sec.updated}</b>
+                    </>
+                  ) : null}
+                  {sec.filled ? (
+                    <>
+                      {" · "}
+                      {t("importFilledCards")}: <b>{sec.filled}</b>
                     </>
                   ) : null}{" "}
                   · {t("importSkipped")}: {sec.skipped}
