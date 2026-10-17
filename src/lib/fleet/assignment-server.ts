@@ -3,6 +3,7 @@
 // становится публичным action-id без гарда; здесь функция вызывается только
 // изнутри уже проверенных экшенов, гард не нужен и не должен дублироваться.
 import type { createClient } from "@/lib/supabase/server";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import { ActionError } from "@/lib/actions/action-error";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -17,7 +18,56 @@ export function releasedAtFor(assignedAt: string, now: Date = new Date()): strin
   return new Date(Math.max(assignedMs, now.getTime())).toISOString();
 }
 
-// Ведёт историю назначений водителя (vehicle_assignments): при смене водителя
+type UserDb = Awaited<ReturnType<typeof createClient>>;
+type AdminDb = ReturnType<typeof createAdminClient>;
+
+// С 265 история закреплений и водитель машины под стражем базы: сессия пользователя
+// не пишет vehicle_assignments вовсе и не меняет vehicles.assigned_employee_id мимо
+// акта. Пути приложения:
+//   • акт (handover / замена) — rpc vehicle_assign_by_handover / vehicle_revert_handover
+//     (машина и история одной транзакцией);
+//   • новая машина, архив, возврат из архива, замена архивной — сама правка машины
+//     (страж её пускает), затем `followVehicleAssignment`: история догоняет машину;
+//   • импорт и его откат — сервисным ключом после гарда экшена, `syncVehicleAssignment`
+//     ниже (водитель из файла — решение владельца 17.10).
+
+/**
+ * История догоняет машину (rpc vehicle_assignment_follow, 265): открытая строка =
+ * водитель неархивной машины, у архивной открытой строки нет. Подменить водителя этим
+ * нельзя — функция записывает только то, что уже стоит в машине. Отказ — ActionError
+ * («errVehicleHistory»), как и у прежнего синка. `tz` — пересчитать заправки здесь же.
+ */
+export async function followVehicleAssignment(
+  supabase: UserDb,
+  orgId: string,
+  vehicleId: string,
+  opts: { tz?: string } = {},
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("vehicle_assignment_follow", { p_vehicle: vehicleId });
+  if (error || !data) {
+    console.error("followVehicleAssignment:", error?.message);
+    throw new ActionError("errVehicleHistory");
+  }
+  const r = data as { changed: boolean; previous: string | null; current: string | null };
+  if (r.changed && opts.tz) await recomputeAfterChange(orgId, opts.tz, vehicleId, [r.previous, r.current]);
+  return r.changed;
+}
+
+async function recomputeAfterChange(
+  orgId: string,
+  tz: string,
+  vehicleId: string,
+  employeeIds: (string | null)[],
+): Promise<void> {
+  await recomputeQuietly(orgId, tz, "fleet", { scope: { employeeIds, vehicleIds: [vehicleId] } });
+  // Запись закрепления открыта/закрыта СЕЙЧАС: `vehicleAt` в resolve.ts матчит по
+  // интервалу [assigned_at, released_at), поэтому резолюция машины меняется только для
+  // заправок с сегодняшней даты — прошлые заправки видят прежний интервал без изменений.
+  await recomputeFindingsQuietly(orgId, tz, "fleet", { halves: halvesForDates([todayIn(tz)]) });
+}
+
+// Ведёт историю назначений водителя (vehicle_assignments) СЕРВИСНЫМ КЛЮЧОМ — только
+// импорт и его откат (с 265 сессия пользователя историю не пишет). При смене водителя
 // закрывает текущую открытую запись (released_at) и открывает новую. Это и есть
 // основа «кто был за рулём в дату X» — поэтому вызывается на каждом пути смены
 // (fleet.ts, replaceDriverVehicle в vehicle-handover-actions.ts).
@@ -44,7 +94,7 @@ export function releasedAtFor(assignedAt: string, now: Date = new Date()): strin
 //
 // Возвращает: изменилось ли закрепление (false — водитель тот же, писать было нечего).
 export async function syncVehicleAssignment(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: AdminDb,
   orgId: string,
   vehicleId: string,
   newDriverId: string | null,
@@ -93,14 +143,6 @@ export async function syncVehicleAssignment(
   // Область — ровно то, что могло измениться: заправки прежнего и нового водителя
   // (у них меняется машина) и заправки самой машины. Полный проход по организации
   // здесь не нужен и не разрешён: права `fuel` у сменившего закрепление может не быть.
-  if (opts.tz) {
-    await recomputeQuietly(orgId, opts.tz, "fleet", {
-      scope: { employeeIds: [current, newDriverId], vehicleIds: [vehicleId] },
-    });
-    // Запись закрепления открыта/закрыта СЕЙЧАС: `vehicleAt` в resolve.ts матчит по
-    // интервалу [assigned_at, released_at), поэтому резолюция машины меняется только для
-    // заправок с сегодняшней даты — прошлые заправки видят прежний интервал без изменений.
-    await recomputeFindingsQuietly(orgId, opts.tz, "fleet", { halves: halvesForDates([todayIn(opts.tz)]) });
-  }
+  if (opts.tz) await recomputeAfterChange(orgId, opts.tz, vehicleId, [current, newDriverId]);
   return true;
 }

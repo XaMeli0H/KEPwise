@@ -55,7 +55,9 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: vi.fn(), errorResult: (c: string) => c }));
 vi.mock("@/lib/fleet/assignment-server", () => ({
-  syncVehicleAssignment: vi.fn(async (...args: unknown[]) => { syncCalls.push(args); return true; }),
+  // С 265 история догоняет машину (rpc vehicle_assignment_follow): аргументы —
+  // (db, orgId, vehicleId, opts), водителя она берёт из самой машины.
+  followVehicleAssignment: vi.fn(async (...args: unknown[]) => { syncCalls.push(args); return true; }),
 }));
 vi.mock("@/lib/fleet/odometer-point", async (orig) => ({
   ...(await orig<typeof import("@/lib/fleet/odometer-point")>()),
@@ -97,7 +99,8 @@ describe("вывод из парка (H2)", () => {
     await archiveVehicle("v1");
     const [upd] = updatesOf("vehicles");
     expect(upd.payload).toMatchObject({ is_archived: true, assigned_employee_id: null });
-    expect(syncCalls[0]?.[3]).toBeNull();
+    // Машина уже без водителя — история догоняет её (закрывает открытую строку).
+    expect(syncCalls[0]?.[2]).toBe("v1");
   });
 
   it("с предложенной заменой имя остаётся «ожидает пересадки»", async () => {
@@ -128,7 +131,8 @@ describe("возврат в парк (H2, M4)", () => {
     expect(r).toEqual({ ok: true });
     expect(updatesOf("vehicles")[0].payload).not.toHaveProperty("assigned_employee_id");
     expect(syncCalls).toHaveLength(1);
-    expect(syncCalls[0][3]).toBe("e1");
+    // Водитель остаётся на машине — история открывает строку по ней (265).
+    expect(syncCalls[0][2]).toBe("v1");
   });
 
   it("уволенный водитель снимается", async () => {

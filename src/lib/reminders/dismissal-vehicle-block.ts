@@ -1,4 +1,5 @@
-// «Увольнение ждёт возврата машины» — строка напоминаний админу (решение 17.10).
+// «Увольнение ждёт возврата машины» — строка напоминаний админу и тем, кто вправе
+// оформить «Возврат машины» (решения 17.10).
 //
 // Назначенное увольнение доводит ночная задача, но машину она не снимает:
 // машина уходит от водителя только актом «Возврат машины» / «Замена». Дата
@@ -16,6 +17,31 @@ export type DueDismissalVehicleRow = {
   fleet_number: string | number | null;
   employees: { id: string; full_name: string | null } | { id: string; full_name: string | null }[] | null;
 };
+
+/** Структурный зритель — то же, что ReminderViewer в personal.ts, без импорта (цикл). */
+type DismissalVehicleViewer = {
+  membership?: { is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
+  /** Подписка организации; нет контекста — запись открыта (как `canWrite` сессии). */
+  billing?: { accessLevel?: string } | null;
+  isPlatformAdmin: boolean;
+};
+
+/**
+ * Кому строка «увольнение ждёт возврата машины». Админу фирмы — как и раньше: он видит
+ * всех. И тому, кто сам может оформить акт возврата: «Автопарк: изменять» при открытой
+ * записи — то же, что `canEditModule(session, "fleet")` у `handOverVehicle`. При
+ * подписке «только чтение» акт не проведёт никто, поэтому зовём лишь админа (строка ему
+ * и раньше шла без оглядки на подписку). По СВОЕМУ членству: провайдеру в чужой фирме не
+ * шлём — машину принимает фирма.
+ */
+export function mayReceiveDismissalVehicleReminder(viewer: DismissalVehicleViewer): boolean {
+  const m = viewer.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  if (m.module_access?.fleet !== "edit") return false;
+  if (viewer.isPlatformAdmin) return true;
+  return !viewer.billing || viewer.billing.accessLevel === "full";
+}
 
 export function dismissalVehicleReminders(rows: readonly DueDismissalVehicleRow[]): Reminder[] {
   const byEmployee = new Map<string, { name: string; plates: string[] }>();

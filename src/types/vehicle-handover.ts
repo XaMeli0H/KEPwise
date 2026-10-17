@@ -106,6 +106,10 @@ export interface VehicleHandoverRow {
   created_by: string | null
   created_at: string
   submitted_at: string | null
+  /** Назначение водителя по акту (265): пишет только vehicle_assign_by_handover / vehicle_revert_handover. */
+  assignment_applied_at?: string | null
+  assignment_previous_employee_id?: string | null
+  assignment_reverted_at?: string | null
 }
 
 export interface VehicleHandoverSignatureRow {

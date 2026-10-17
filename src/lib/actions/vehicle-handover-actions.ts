@@ -9,12 +9,11 @@ import { HANDOVER_MAX_PHOTOS, replacementLegs, requiredHandoverSignatureRole } f
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
 import { isValidMark } from "@/lib/fleet/damage-marks";
-import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { followVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { explainDbError } from "@/lib/actions/explain-error";
-import { ActionError } from "@/lib/actions/action-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import { orgDateStr } from "@/lib/report/report-date";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -151,17 +150,16 @@ async function storeReportSnapshotForAll(
   }
 }
 
-/** Вернуть водителя на машину после сорванной замены (best-effort, без акта). */
-async function restoreDriver(
-  supabase: Supabase,
-  orgId: string,
-  vehicleId: string | null,
-  employeeId: string,
-  userId: string,
-): Promise<void> {
-  if (!vehicleId) return;
-  await supabase.from("vehicles").update({ assigned_employee_id: employeeId }).eq("id", vehicleId).eq("organization_id", orgId);
-  await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, userId);
+/**
+ * Вернуть водителя на машину после сорванной замены (best-effort): откат уже
+ * проведённой ноги по её акту (rpc vehicle_revert_handover, 265). Акт остаётся в
+ * журнале (append-only); база вернёт «от кого» акта, только если машина всё ещё за
+ * «кому» — иначе её уже кто-то поменял, и перетирать нельзя.
+ */
+async function restoreDriver(supabase: Supabase, handoverId: string | undefined): Promise<void> {
+  if (!handoverId) return;
+  const { error } = await supabase.rpc("vehicle_revert_handover", { p_handover: handoverId });
+  if (error) console.error("restoreDriver: водитель не возвращён", handoverId, error.message);
 }
 
 interface CreateLegParams {
@@ -232,28 +230,20 @@ async function createHandoverLeg(
   // сносил только акт: машина оставалась переписанной на нового владельца, а
   // человеку сообщали, что операция не удалась.
   const uploaded: string[] = [];
-  // undefined — машину ещё не переписывали, откатывать нечего.
-  let assignedTo: string | null | undefined = undefined;
+  // false — машину ещё не переписывали, откатывать нечего.
+  let assigned = false;
   const rollback = async () => {
-    if (assignedTo !== undefined) {
-      await supabase
-        .from("vehicles")
-        .update({ assigned_employee_id: assignedTo })
-        .eq("id", p.vehicleId)
-        .eq("organization_id", p.orgId);
-      // Отказ синка истории бросает ActionError; откат обязан дойти до подписей,
-      // осмотра и акта — иначе в Storage останутся подписи без строки (IS6).
-      try {
-        await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, assignedTo, p.createdBy);
-      } catch (e) {
-        console.error("createHandoverLeg: история при откате не синхронизировалась", e instanceof Error ? e.message : e);
-      }
+    // Порядок важен (265): сначала машина, потом строки, и только потом файлы.
+    // 1) Машина и история возвращаются одной транзакцией по акту, пока он ещё есть.
+    //    Акт с действующим (не откаченным) назначением база удалить не даст — тогда он
+    //    остаётся в журнале вместе со своими подписями, и файлы трогать нельзя.
+    if (assigned) {
+      const { error: revertError } = await supabase.rpc("vehicle_revert_handover", { p_handover: handover.id });
+      if (revertError) console.error("createHandoverLeg: машина при откате не вернулась", revertError.message);
     }
-    if (uploaded.length) {
-      // Подписи — персональные данные: файл без строки в базе не найдёт уже
-      // никакая логика удаления, поэтому убираем сразу.
-      await supabase.storage.from("signatures").remove(uploaded);
-    }
+    const actPrefix = `${p.orgId}/handover/${handover.id}/`;
+    const inspectionFiles = uploaded.filter((f) => !f.startsWith(actPrefix));
+    const actFiles = uploaded.filter((f) => f.startsWith(actPrefix));
     if (inspectionId) {
       // Как и с актом ниже: осмотр мог стать submitted, а политика удаляет
       // только черновики. Возвращаем в draft и проверяем результат.
@@ -269,6 +259,11 @@ async function createHandoverLeg(
         .eq("organization_id", p.orgId)
         .select("id");
       if (!removedInspection?.length) console.error("createHandoverLeg: осмотр не удалился", inspectionId);
+      // Подпись под осмотром — персональные данные: без строки осмотра её не найдёт
+      // никакая логика удаления, поэтому убираем, но только вместе со строкой.
+      else if (inspectionFiles.length) await supabase.storage.from("signatures").remove(inspectionFiles);
+    } else if (inspectionFiles.length) {
+      await supabase.storage.from("signatures").remove(inspectionFiles);
     }
     // Акт мог успеть стать submitted, а политика удаления пускает только
     // черновики. Возвращаем в draft, иначе строка молча останется висеть.
@@ -277,12 +272,21 @@ async function createHandoverLeg(
       .update({ status: "draft", submitted_at: null })
       .eq("id", handover.id)
       .eq("organization_id", p.orgId);
-    const { error: delError } = await supabase
+    const { data: removedAct, error: delError } = await supabase
       .from("vehicle_handovers")
       .delete()
       .eq("id", handover.id)
       .select("id");
-    if (delError) console.error("createHandoverLeg: откат не удалился", delError);
+    if (delError || !removedAct?.length) {
+      // Акт остался (отказ стража 265 — назначение не откатилось, или политика): его
+      // подписи остаются при нём, иначе в журнале был бы акт без подписей.
+      console.error("createHandoverLeg: откат не удалился", delError?.message ?? "0 rows");
+      return;
+    }
+    if (actFiles.length) {
+      // Строки акта нет — его подписи больше никто не найдёт: убираем сразу.
+      await supabase.storage.from("signatures").remove(actFiles);
+    }
   };
 
   if (driverSigns && png) {
@@ -357,40 +361,25 @@ async function createHandoverLeg(
     }
   }
 
-  const { data: before } = await supabase
-    .from("vehicles")
-    .select("assigned_employee_id")
-    .eq("id", p.vehicleId)
-    .eq("organization_id", p.orgId)
-    .maybeSingle();
+  // Водитель машины меняется только по акту (265): база проверяет, что акт — свой
+  // черновик с подписью и что машина сейчас за «от кого» акта, и пишет машину и
+  // историю закреплений одной транзакцией (раньше — два запроса, и сбой между ними
+  // оставлял машину переписанной без строки истории, IS6).
   const requestedStatus = p.statusAfter ?? (p.activate ? "active" : undefined);
-  const { data: assignRows, error: assignError } = await supabase
-    .from("vehicles")
-    .update({
-      assigned_employee_id: p.toEmployeeId,
-      ...(requestedStatus ? { status: requestedStatus } : {}),
-    })
-    .eq("id", p.vehicleId)
-    .eq("organization_id", p.orgId)
-    .select("id, status");
-  if (assignError || !assignRows?.length) {
+  const { data: assignData, error: assignError } = await supabase.rpc("vehicle_assign_by_handover", {
+    p_handover: handover.id,
+    p_status: requestedStatus ?? null,
+  });
+  if (assignError || !assignData) {
+    if (assignError) console.error("createHandoverLeg: назначение по акту не прошло", assignError.message);
     await rollback();
-    return { error: assignError?.message ?? "assign_failed" };
+    return { error: assignError ? explainDbError(assignError) : "error" };
   }
+  assigned = true;
   // Открытый ремонт держит статус (248, спек § 3.7): акт проводится, статус остаётся. Событие
   // статуса здесь не пишется вовсе (его пишет только ручная смена) — но экран должен знать,
   // что «На базе»/«В работе» не наступило, и не обещать этого.
-  const statusHeld = statusWasHeld(requestedStatus, assignRows[0].status);
-  assignedTo = (before?.assigned_employee_id as string | null) ?? null;
-  try {
-    await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
-  } catch (e) {
-    // Машина уже переписана, а история — нет (IS6): откатываем всю ногу. Код ActionError
-    // уходит в результат, а не броском: replaceDriverVehicle после неудачной второй ноги
-    // ещё возвращает водителя на старую машину, и бросок этот шаг пропустил бы.
-    await rollback();
-    return { error: e instanceof ActionError ? e.digest : "error" };
-  }
+  const statusHeld = statusWasHeld(requestedStatus, (assignData as { status?: unknown }).status);
 
   // Показание из акта — точка журнала. `update vehicles.current_odometer` отсюда
   // убран: счётчик держит триггер 157 по живым точкам и только вверх. Ручная
@@ -649,7 +638,7 @@ export async function replaceDriverVehicle(
       recordOdometer: donorLeg.recordOdometer,
     });
     if ("error" in donorResult) {
-      await restoreDriver(supabase, orgId, currentVehicle?.id ?? null, employeeId, session.userId);
+      await restoreDriver(supabase, oldHandoverId);
       return { success: false, error: donorResult.error };
     }
     donorHandoverId = donorResult.id;
@@ -674,8 +663,8 @@ export async function replaceDriverVehicle(
     // Старая машина уже отдана, донор уже сдал новую — best-effort вернуть обоих на свои
     // машины, чтобы никто не остался без машины (настоящей транзакции между vehicles-
     // апдейтами нет). Акты сдачи остаются в журнале: он append-only.
-    await restoreDriver(supabase, orgId, currentVehicle?.id ?? null, employeeId, session.userId);
-    if (donorHandoverId && donorId) await restoreDriver(supabase, orgId, targetVehicle.id, donorId, session.userId);
+    await restoreDriver(supabase, oldHandoverId);
+    await restoreDriver(supabase, donorHandoverId);
     return { success: false, error: newResult.error };
   }
 
@@ -697,9 +686,10 @@ export async function replaceDriverVehicle(
     }
     if (!cleared?.length) return { success: false, error: "vehicle_not_found" };
     // Водитель уже пересажен на новую машину (createHandoverLeg выше) — здесь
-    // только закрываем открытую строку истории старой машины. Интерактивное
-    // действие: отказ синка бросает ActionError, как и остальные шаги функции.
-    await syncVehicleAssignment(supabase, orgId, archivedVehicleId, null, session.userId);
+    // только закрываем открытую строку истории старой машины: история догоняет
+    // машину (265). Интерактивное действие: отказ бросает ActionError, как и
+    // остальные шаги функции.
+    await followVehicleAssignment(supabase, orgId, archivedVehicleId);
   }
 
   // Замена — до трёх смен закрепления за одно действие человека (отдал старую, взял

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dismissalVehicleReminders } from "./dismissal-vehicle-block";
+import { dismissalVehicleReminders, mayReceiveDismissalVehicleReminder } from "./dismissal-vehicle-block";
 import { assembleReminders } from "./assemble";
 import { reminderDetail } from "./detail";
 
@@ -48,5 +48,39 @@ describe("«увольнение ждёт возврата машины» (17.10
 
   it("пусто — пусто", () => {
     expect(dismissalVehicleReminders([])).toEqual([]);
+  });
+});
+
+describe("кому строка «увольнение ждёт возврата машины» (17.10)", () => {
+  const viewer = (module_access: Record<string, string> | null, extra: Record<string, unknown> = {}) => ({
+    membership: { is_owner: false, module_access },
+    isPlatformAdmin: false,
+    billing: { accessLevel: "full" },
+    ...extra,
+  });
+
+  it("админ и владелец — как раньше, даже при подписке «только чтение»", () => {
+    expect(mayReceiveDismissalVehicleReminder(viewer({ admin: "edit" }))).toBe(true);
+    expect(
+      mayReceiveDismissalVehicleReminder({ membership: { is_owner: true }, isPlatformAdmin: false, billing: { accessLevel: "read_only" } }),
+    ).toBe(true);
+  });
+
+  it("«Автопарк: изменять» — он и оформляет акт возврата", () => {
+    expect(mayReceiveDismissalVehicleReminder(viewer({ fleet: "edit" }))).toBe(true);
+    // Без контекста подписки запись открыта — как canWrite сессии.
+    expect(mayReceiveDismissalVehicleReminder(viewer({ fleet: "edit" }, { billing: null }))).toBe(true);
+  });
+
+  it("акт провести не может — строки нет", () => {
+    expect(mayReceiveDismissalVehicleReminder(viewer({ fleet: "view" }))).toBe(false);
+    expect(mayReceiveDismissalVehicleReminder(viewer({ hr: "edit" }))).toBe(false);
+    expect(mayReceiveDismissalVehicleReminder(viewer(null))).toBe(false);
+    expect(mayReceiveDismissalVehicleReminder(viewer({ fleet: "edit" }, { billing: { accessLevel: "read_only" } }))).toBe(false);
+    expect(mayReceiveDismissalVehicleReminder(viewer({ fleet: "edit" }, { billing: { accessLevel: "blocked" } }))).toBe(false);
+  });
+
+  it("провайдер в чужой фирме (членства нет) — не адресат", () => {
+    expect(mayReceiveDismissalVehicleReminder({ membership: null, isPlatformAdmin: true })).toBe(false);
   });
 });

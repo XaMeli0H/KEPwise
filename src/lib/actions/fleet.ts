@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin, refuseEdit } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
-import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { followVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import { odometerRefusal } from "@/lib/fleet/odometer-rules";
 import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-rules";
@@ -290,15 +290,12 @@ export async function createVehicle(
   await recordVehicleCatalog(supabase, session.organization!.id, [
     { make: mm.make, model: mm.model },
   ]);
+  // Новая машина может прийти с водителем (страж 265 это пускает) — история
+  // закреплений догоняет машину.
   if (input.assigned_employee_id) {
-    await syncVehicleAssignment(
-      supabase,
-      session.organization!.id,
-      data.id,
-      input.assigned_employee_id,
-      session.userId,
-      { tz: session.organization!.timezone },
-    );
+    await followVehicleAssignment(supabase, session.organization!.id, data.id, {
+      tz: session.organization!.timezone,
+    });
   }
   // Пробег из формы заводим точкой журнала. Колонку в insert оставляем: строка
   // новая, живых точек у неё ещё нет, и число совпадёт с тем, что поставит
@@ -595,9 +592,7 @@ export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; 
   // в дату X» молчал бы до следующей передачи.
   if (decision === "keep" && driverId) {
     try {
-      await syncVehicleAssignment(supabase, orgId, vehicleId, driverId, session.userId, {
-        tz: session.organization!.timezone,
-      });
+      await followVehicleAssignment(supabase, orgId, vehicleId, { tz: session.organization!.timezone });
     } catch (e) {
       return { ok: false, error: e instanceof ActionError ? e.digest : "errVehicleHistory" };
     }
@@ -715,12 +710,10 @@ export async function archiveVehicle(vehicleId: string) {
 
   // Машина уже архивирована строкой выше — этот шаг только закрывает открытую
   // историю. Интерактивное действие (не батч): если закрытие не пройдёт
-  // (гонка, страж отклонил), syncVehicleAssignment бросит ActionError и
+  // (гонка, страж отклонил), followVehicleAssignment бросит ActionError и
   // человек увидит отказ, но архивация машины к этому моменту уже необратима.
   if (vehicle.assigned_employee_id) {
-    await syncVehicleAssignment(supabase, orgId, vehicleId, null, session.userId, {
-      tz: session.organization!.timezone,
-    });
+    await followVehicleAssignment(supabase, orgId, vehicleId, { tz: session.organization!.timezone });
   }
 
   await supabase.from("vehicle_status_events").insert({

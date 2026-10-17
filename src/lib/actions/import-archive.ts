@@ -506,9 +506,16 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         }
       }
     }
+    // Снимок меняет водителя машины — сервисным ключом (265): сессия пользователя
+    // меняет водителя только актом, а откат загрузки возвращает то, что поставил файл.
+    // Право «Автопарк: изменять» на таблицу vehicles проверил missingModule выше,
+    // правка привязана к строке и организации снимка.
+    const driverChanges =
+      touchesDriver && ((patch.assigned_employee_id as string | null | undefined) ?? null) !== currentDriver;
+    const writer = driverChanges ? createAdminClient() : supabase;
     // `.select("id")` — ради счётчика: ноль строк без ошибки (отказ политики или
     // строку удалили после импорта) раньше считался «возвращено».
-    const { data: written, error } = await supabase
+    const { data: written, error } = await writer
       .from(row.table)
       .update(patch)
       .eq("id", row.record_id)
@@ -556,7 +563,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
           // не должен оборвать откат остальных строк и потерять restored/errors,
           // собранные до сих пор. Отмечаем и идём дальше.
           try {
-            if (await syncVehicleAssignment(supabase, orgId, row.record_id, nextDriver, session.userId)) {
+            if (await syncVehicleAssignment(createAdminClient(), orgId, row.record_id, nextDriver, session.userId)) {
               fuelTouch.vehicleIds.add(row.record_id);
               if (currentDriver) fuelTouch.employeeIds.add(currentDriver);
               if (nextDriver) fuelTouch.employeeIds.add(nextDriver);
@@ -685,7 +692,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       // остаток отката (батч по строкам), поэтому ловим отдельно.
       if (!error) {
         try {
-          if (await syncVehicleAssignment(supabase, orgId, row.record_id, null, session.userId)) {
+          // История — сервисным ключом (265): сессия пользователя её не пишет.
+          if (await syncVehicleAssignment(createAdminClient(), orgId, row.record_id, null, session.userId)) {
             fuelTouch.vehicleIds.add(row.record_id);
           }
         } catch (e) {

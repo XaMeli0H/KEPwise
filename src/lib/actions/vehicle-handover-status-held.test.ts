@@ -43,13 +43,20 @@ function fakeDb() {
       };
       return b;
     },
-    rpc: async () => ({ data: null, error: null }),
+    // С 265 назначение по акту — rpc vehicle_assign_by_handover: статус после
+    // триггера ремонта она возвращает в ответе.
+    rpc: async (name: string) => {
+      calls.push({ table: `rpc:${name}`, op: "rpc" });
+      return name === "vehicle_assign_by_handover"
+        ? { data: { status: statusAfterUpdate, previous: "e1" }, error: null }
+        : { data: null, error: null };
+    },
   };
 }
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
-vi.mock("@/lib/fleet/assignment-server", () => ({ syncVehicleAssignment: vi.fn(async () => true) }));
+vi.mock("@/lib/fleet/assignment-server", () => ({ followVehicleAssignment: vi.fn(async () => true) }));
 vi.mock("@/lib/fuel-audit/recompute-server", () => ({ recomputeQuietly: async () => {} }));
 vi.mock("@/lib/fuel-audit/findings-server", () => ({
   recomputeFindingsQuietly: async () => {},
@@ -97,6 +104,9 @@ describe("handOverVehicle и ремонт, который держит стат�
     const res = await handOverVehicle(payload);
     expect(res).toMatchObject({ success: true, statusHeld: true });
     expect(calls.filter((c) => c.table === "vehicle_status_events")).toHaveLength(0);
+    // Водитель машины меняется только функцией акта, не прямой правкой (265).
+    expect(calls.filter((c) => c.table === "rpc:vehicle_assign_by_handover")).toHaveLength(1);
+    expect(calls.filter((c) => c.table === "vehicles" && c.op === "update")).toHaveLength(0);
   });
 
   it("статус сменился как просили: statusHeld нет", async () => {

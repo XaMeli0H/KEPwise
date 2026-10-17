@@ -27,6 +27,14 @@ const RAISED: [string, string][] = [
   ["at_least_one_depot", "depotAtLeastOne"],
   ["user_belongs_elsewhere", "errUserBelongsElsewhere"],
   ["forbidden_org_settings", "errNoRightsHere"],
+  // Водитель машины — только актом (265): страж базы на vehicles / vehicle_assignments.
+  ["vehicle_assignment_act_required", "vehicleReleaseViaHandover"],
+  // Назначение по акту: пока мастер был открыт, машину уже переписали.
+  ["vehicle_driver_changed", "errVehicleOccupied"],
+  ["vehicle_archived", "errVehicleArchived"],
+  ["handover_signatures_required", "errSignaturesRequired"],
+  // «Кому» акта — не сотрудник этой организации (265).
+  ["employee_not_found", "errEmployeeNotFound"],
   ["forbidden_depot_settings", "errNoRightsHere"],
   ["forbidden_consent", "errConsentMemberOnly"],
   // Журнал передач карты: дата раньше последней записи (триггер 195, функция 189).

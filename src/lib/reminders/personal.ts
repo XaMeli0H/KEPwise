@@ -15,7 +15,11 @@ import { mayReceiveFuelAuditReminder } from "./fuel-month-block";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { assembleReminders } from "./assemble";
 import { pendingCompanyLinkReminders } from "./company-link-query";
-import { dismissalVehicleReminders, type DueDismissalVehicleRow } from "./dismissal-vehicle-block";
+import {
+  dismissalVehicleReminders,
+  mayReceiveDismissalVehicleReminder,
+  type DueDismissalVehicleRow,
+} from "./dismissal-vehicle-block";
 import { todayIn } from "@/lib/i18n/datetime";
 
 export type ReminderViewer = {
@@ -132,10 +136,11 @@ export async function routedReminders(
         : Promise.resolve({ data: null }),
       pendingCompanyLinkReminders({ companyId: orgId, isOwner: ownsHead, canWrite: viewerCanWrite(session) }),
       // Увольнение ждёт возврата машины (17.10): дата прошла, а за человеком машина,
-      // и ночная задача его не архивирует. Админу — он видит всех и решит, кому
-      // оформить «Возврат машины». Его клиентом: админу RLS отдаёт и машины, и людей.
-      // Строк немного (машины парка с закреплённым уволенным), потолка в тысячу нет.
-      viewerIsAdmin
+      // и ночная задача его не архивирует. Админу (видит всех, решит, кому оформить
+      // акт) и тому, кто сам вправе провести «Возврат машины» — «Автопарк: изменять».
+      // Своим клиентом: обоим RLS отдаёт и машины, и людей (employees select пускает
+      // модуль fleet). Строк немного (машины с закреплённым уволенным), потолка нет.
+      mayReceiveDismissalVehicleReminder(session)
         ? supabase
             .from("vehicles")
             .select("plate_number, fleet_number, employees!inner(id, full_name)")
@@ -166,7 +171,7 @@ export async function routedReminders(
         viewerCanSeeHealth: viewerCanSeeHealth(session),
       });
   const reminders = assembleReminders({
-    // Обе строки — требуют действия админа и крестиком не прячутся.
+    // Обе строки требуют действия (админа; машину — и автопарка) и крестиком не прячутся.
     dismissedAccess: [
       ...dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
       ...dismissalVehicleReminders((waitingVehicle as unknown as DueDismissalVehicleRow[] | null) ?? []),

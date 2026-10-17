@@ -23,6 +23,7 @@ import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import {
   cardAmountClears,
@@ -455,7 +456,12 @@ async function setVehicleDriver(
   }
   const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "vehicles", vehicleId, archive.seq());
   if (snapErr) errors.push(`${label}: ${snapErr}`);
-  const { data: moved, error } = await supabase
+  // Водитель из файла — сервисным ключом (265): сессия пользователя меняет водителя
+  // машины только актом, а импорт ставит его из файла по решению владельца (17.10).
+  // Право «Автопарк: изменять» проверил importAll; машина и водитель — из выборок
+  // этой организации, и правка привязана к ней же.
+  const admin = createAdminClient();
+  const { data: moved, error } = await admin
     .from("vehicles")
     .update({ assigned_employee_id: driverId })
     .eq("id", vehicleId)
@@ -467,7 +473,7 @@ async function setVehicleDriver(
   }
   if (!moved?.length) return void errors.push(`${label}: ${t(locale, "errNoRightsHere")}`);
   try {
-    if (await syncVehicleAssignment(supabase, orgId, vehicleId, driverId, session.userId)) {
+    if (await syncVehicleAssignment(admin, orgId, vehicleId, driverId, session.userId)) {
       fuelTouch.vehicleIds.add(vehicleId);
       fuelTouch.employeeIds.add(driverId);
       if (before) fuelTouch.employeeIds.add(before);
@@ -943,7 +949,8 @@ async function importVehiclesSection(
       // единой строки истории (спек § 6.5). Это тоже батч по строкам файла —
       // отказ синка не должен обрывать разбор остальных машин.
       try {
-        if (await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId)) {
+        // История — сервисным ключом (265): сессия пользователя её не пишет.
+        if (await syncVehicleAssignment(createAdminClient(), orgId, inserted.id as string, driverId, session.userId)) {
           fuelTouch.employeeIds.add(driverId);
           fuelTouch.vehicleIds.add(inserted.id as string);
         }
@@ -1245,6 +1252,9 @@ async function assignVehicles(
 ): Promise<void> {
   const employees = await employeeMap(supabase, orgId);
   const vehicles = await vehicleMap(supabase, orgId);
+  // Водитель из файла — сервисным ключом (265), как в setVehicleDriver: право
+  // «Автопарк: изменять» проверил importAll, люди и машины — выборки этой организации.
+  const admin = createAdminClient();
   for (const r of rows) {
     if (!r.vehicle_ref || !r.full_name) continue;
     const employeeId = findByName(employees, r.full_name);
@@ -1258,7 +1268,7 @@ async function assignVehicles(
     // вообще было, и прежнего водителя машине не вернёт (находка 14.09).
     const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "vehicles", vehicleId, archive.seq());
     if (snapErr) errors.push(`${r.vehicle_ref}: ${snapErr}`);
-    const { data: assigned, error } = await supabase
+    const { data: assigned, error } = await admin
       .from("vehicles")
       .update({ assigned_employee_id: employeeId })
       .eq("id", vehicleId)
@@ -1276,7 +1286,7 @@ async function assignVehicles(
       // это батч по строкам файла: одна неудачная строка не должна обрывать
       // весь импорт и терять уже собранные errors/summary для остальных.
       try {
-        if (await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId)) {
+        if (await syncVehicleAssignment(admin, orgId, vehicleId, employeeId, actorId)) {
           fuelTouch.employeeIds.add(employeeId);
           fuelTouch.vehicleIds.add(vehicleId);
         }

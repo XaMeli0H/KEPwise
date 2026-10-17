@@ -33,7 +33,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const WRITES_DRIVER = /from\("vehicles"\)[\s\S]{0,200}?\.(update|insert)\(\{[\s\S]{0,400}?assigned_employee_id/;
-const TRACKS_HISTORY = /syncVehicleAssignment|vehicle_assignments/;
+const TRACKS_HISTORY = /syncVehicleAssignment|followVehicleAssignment|vehicle_assign_by_handover|vehicle_assignments/;
 
 describe("запись водителя машины оставляет историю", () => {
   it("каждый файл, пишущий vehicles.assigned_employee_id, ведёт vehicle_assignments", () => {
