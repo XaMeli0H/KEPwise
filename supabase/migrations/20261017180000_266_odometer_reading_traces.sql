@@ -20,6 +20,16 @@
 --  * Доступа у `authenticated` нет вовсе: RLS включён, политик нет, права
 --    отозваны. Читает и пишет только сервер служебным ключом после гарда
 --    процесса (клиенту след не нужен, а подпись снимка проверяется на сервере).
+--  * Страж пропускает операции на глубине триггера > 1 (каскады внешних ключей:
+--    удаление организации/машины и обнуление recorded_by). Поэтому НИ ОДИН
+--    триггер и НИ ОДНА функция SECURITY DEFINER не должны писать в эту таблицу
+--    или удалять из неё: их вызов тоже шёл бы на глубине > 1 и обошёл бы запрет.
+--    Модель та же, что в 202 (chat_events_append_only): правка и удаление
+--    запрещены всем, кроме каскада внешних ключей, который сам страж и узнаёт по глубине.
+--  * Пробег 0 допустим (как в актах, осмотрах и точках одометра), поэтому
+--    `odometer >= 0`; показание трекера `telematics_km` всегда > 0. Источник
+--    `telematics` обязан нести и километры, и время снимка; у `manual` эти поля
+--    могут быть заполнены (человек исправил подставленное число).
 --  * `recorded_by` → auth.users on delete set null: удаление аккаунта (ст. 17
 --    DSGVO) след не уничтожает, а лишь обезличивает. Это обнуление идёт каскадом
 --    внешнего ключа и должно пройти через страж (см. триггер).
@@ -57,12 +67,14 @@ create table public.odometer_reading_traces (
   process text not null check (process in
     ('handover','inspection','repair_open','repair_finish','service_point','monthly_round','manual')),
   record_id uuid not null,
-  odometer integer not null check (odometer > 0),
+  odometer integer not null check (odometer >= 0),
   source text not null check (source in ('telematics','manual')),
   telematics_km integer check (telematics_km is null or telematics_km > 0),
   telematics_at timestamptz,
   recorded_by uuid references auth.users (id) on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint odometer_reading_traces_telematics_chk
+    check (source <> 'telematics' or (telematics_km is not null and telematics_at is not null))
 );
 
 create index odometer_reading_traces_record_idx
