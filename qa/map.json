@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T23:00:26.662Z",
+  "generatedAt": "2026-10-17T23:18:33.002Z",
   "routes": [
     {
       "route": "/cards",
@@ -6658,6 +6658,11 @@
       "rls": true
     },
     {
+      "name": "odometer_reading_traces",
+      "migration": "20261017180000_266_odometer_reading_traces.sql",
+      "rls": true
+    },
+    {
       "name": "onboarding_group_roles",
       "migration": "20260922120000_171_onboarding_group_roles.sql",
       "rls": true
@@ -7860,6 +7865,10 @@
     },
     {
       "file": "src/lib/fleet/odometer-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/odometer-trace-server.ts",
       "tested": true
     },
     {
@@ -9767,6 +9776,18 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/odometer-prefill-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/odometer-prefill.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/odometer-snapshot.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/plate-picker.ts",
       "tested": true
     },
@@ -9801,6 +9822,14 @@
     {
       "file": "src/lib/telematics/tank-range.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/telematics/tracker-button-label.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/tracker-note.ts",
+      "tested": true
     },
     {
       "file": "src/lib/telematics/types.ts",
@@ -9943,6 +9972,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/workshop/point-field.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/purchases.ts",
       "tested": true
     },
@@ -9985,6 +10018,10 @@
     {
       "file": "src/lib/workshop/service-plan.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/workshop/service-point-record.ts",
+      "tested": false
     },
     {
       "file": "src/lib/worktime/board.ts",
@@ -10349,6 +10386,7 @@
       "src/lib/workshop/overview-server.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/workshop/repair-cause.ts",
+      "src/lib/workshop/service-point-record.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"
     ],
