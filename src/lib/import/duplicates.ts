@@ -1,11 +1,20 @@
 // Чистая разметка дублей: кандидаты импорта против уже существующих данных
 // организации. Дубль показывается в предпросмотре бейджем и исключается из
-// записи. Без I/O — карты/множества готовит вызывающий код (роут).
+// записи. Исключение — сотрудник (17.10): строка, совпавшая с одной действующей
+// карточкой, не дубль, а дополнение её пустых полей (employee-fill.ts).
+// Без I/O — карты/множества готовит вызывающий код (роут).
 
 import type { AnalyzeResult } from "./schema";
 
 export const normRef = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 import { findByName, nameRefKeys } from "@/lib/import/name-keys";
+import {
+  employeeFillPatch,
+  indexEmployeeCards,
+  matchEmployeeCard,
+  rowKeys,
+  type EmployeeCard,
+} from "@/lib/import/employee-fill";
 
 export interface ExistingData {
   /** norm(fleet_number) и norm(plate_number) существующих машин. */
@@ -22,6 +31,12 @@ export interface ExistingData {
   damageKeys: Set<string>;
   /** normRef(номер) существующих топливных карт. */
   cardNumbers: Set<string>;
+  /**
+   * Карточки сотрудников со всеми полями, которые файл может дописать. Есть —
+   * совпавшая строка не выбрасывается дублем, а дополняет пустые поля карточки
+   * (employee-fill.ts). Нет — разметка как раньше, по одним ключам.
+   */
+  employeeCards?: EmployeeCard[];
   /** id уже заведённых записей по разделам — для строк, вернувшихся из выгрузки. */
   recordIds: { employees: Set<string>; vehicles: Set<string>; cards: Set<string> };
 }
@@ -55,9 +70,24 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
   });
 
   const seenEmployees = new Set<string>();
+  const cardIndex = existing.employeeCards ? indexEmployeeCards(existing.employeeCards) : null;
   const employees = result.employees.map((raw) => {
     const { row: r, isUpdate } = markUpdate(raw, existing.recordIds.employees);
     if (isUpdate) return r;
+    if (cardIndex) {
+      // Повтор внутри файла — дубль как раньше: дописывает только первая строка.
+      const keys = rowKeys(r);
+      const repeat = keys.some((k) => seenEmployees.has(k));
+      for (const k of keys) seenEmployees.add(k);
+      if (repeat) return { ...r, duplicate: true };
+      const match = matchEmployeeCard(cardIndex, r);
+      if (match.kind === "none") return r;
+      if (match.kind !== "one") return { ...r, duplicate: true, dup_reason: match.kind };
+      const fields = Object.keys(employeeFillPatch(match.card, r, r.full_name?.trim() ?? ""));
+      return fields.length
+        ? { ...r, fill_fields: fields }
+        : { ...r, duplicate: true, dup_reason: "nothing" as const };
+    }
     // Дубль — если совпал хоть один порядок слов (name-keys): в файле имя
     // может стоять «Фамилия Имя», а в базе — «Имя Фамилия».
     const keys = nameRefKeys(r.full_name);

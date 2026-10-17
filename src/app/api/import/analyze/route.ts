@@ -20,6 +20,7 @@ import {
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
 import { nameRefKeys } from "@/lib/import/name-keys";
+import { EMPLOYEE_CARD_SELECT, type EmployeeCard } from "@/lib/import/employee-fill";
 import type { AnalyzeResult } from "@/lib/import/schema";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { ImportSheet } from "@/types/database";
@@ -34,7 +35,16 @@ async function loadExisting(
 ): Promise<ExistingData> {
   const [vehicles, employees, leaves, marks, cards] = await Promise.all([
     supabase.from("vehicles").select("id, plate_number, fleet_number").eq("organization_id", orgId),
-    supabase.from("employees").select("id, full_name, employee_code").eq("organization_id", orgId),
+    // Карточки целиком по полям, которые файл может дописать (employee-fill.ts):
+    // по ним предпросмотр показывает, что строка дополнит, а не «дубль».
+    readAll<EmployeeCard>((from, to) =>
+      supabase
+        .from("employees")
+        .select(EMPLOYEE_CARD_SELECT)
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: EmployeeCard[] | null; error: { message: string } | null }>,
+    ),
     readAll((from, to) =>
       supabase
         .from("leaves")
@@ -93,6 +103,7 @@ async function loadExisting(
       (leaves.data ?? []).map((l) => `${l.employee_id}:${l.starts_on}`),
     ),
     damageKeys,
+    employeeCards: employees.data ?? [],
     cardNumbers: new Set((cards.data ?? []).map((c) => normRef(c.card_number ?? ""))),
     // Идентификаторы своих записей: строка, вернувшаяся из нашей выгрузки,
     // должна обновиться, а чужой идентификатор — не сработать вовсе.

@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    importFilledCards: "Karten ergänzt",
+    importDupArchived: "Karte im Archiv – nicht ergänzt",
+    importDupAmbiguous: "mehrere Karten passen – nicht ergänzt",
+    importDupNothingToFill: "schon vorhanden – nichts zu ergänzen",
+    importWillFill: "ergänzt Mitarbeiterkarte: {count} Felder",
     repairAlreadyDoneHint: "Zum Beispiel eine Werkstattrechnung: eigenes Datum und Kilometerstand in der Vergangenheit sind erlaubt, der Fahrzeugstatus ändert sich nicht.",
     repairAlreadyDone: "Arbeit bereits erledigt",
     importRollbackKeptVehicle: "Bei {count} Mitarbeiter(n) ist noch ein Fahrzeug eingetragen – sie bleiben im Bestand. Erst die Fahrzeugrückgabe, dann in der Mitarbeiterkarte kündigen.",
@@ -7013,6 +7018,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    importFilledCards: "Дополнено карточек",
+    importDupArchived: "карточка в архиве — не дополняем",
+    importDupAmbiguous: "подходит несколько карточек — не дополняем",
+    importDupNothingToFill: "уже есть — дополнять нечего",
+    importWillFill: "дополнит карточку: полей — {count}",
     repairAlreadyDoneHint: "Например, счёт сервиса: своя дата и пробег в прошлом допустимы, статус машины не меняется.",
     repairAlreadyDone: "Работа уже сделана",
     importRollbackKeptVehicle: "Сотрудники ({count}) остались в штате: за ними закреплена машина. Сначала «Возврат машины», потом увольнение в карточке.",
@@ -14020,6 +14030,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    importFilledCards: "Fișe completate",
+    importDupArchived: "fișa e în arhivă – nu completăm",
+    importDupAmbiguous: "se potrivesc mai multe fișe – nu completăm",
+    importDupNothingToFill: "există deja – nimic de completat",
+    importWillFill: "completează fișa: {count} câmpuri",
     repairAlreadyDoneHint: "De exemplu, o factură de la service: data proprie și kilometrajul din trecut sunt permise, starea vehiculului nu se schimbă.",
     repairAlreadyDone: "Lucrarea e deja făcută",
     importRollbackKeptVehicle: "{count} angajat(i) rămân în personal: au încă un vehicul alocat. Mai întâi „Preia vehiculul”, apoi încetarea din fișă.",
@@ -21027,6 +21042,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    importFilledCards: "Cards filled",
+    importDupArchived: "card is archived — not filled",
+    importDupAmbiguous: "several cards match — not filled",
+    importDupNothingToFill: "already there — nothing to fill",
+    importWillFill: "fills the card: {count} fields",
     repairAlreadyDoneHint: "For example, a service invoice: its own date and a past mileage are allowed, the vehicle status does not change.",
     repairAlreadyDone: "Work already done",
     importRollbackKeptVehicle: "{count} employee(s) stay on staff: a vehicle is still assigned to them. First the “Vehicle return”, then dismiss on the employee card.",
@@ -28034,6 +28054,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    importFilledCards: "Tamamlanan kartlar",
+    importDupArchived: "kart arşivde — tamamlanmaz",
+    importDupAmbiguous: "birden fazla kart eşleşiyor — tamamlanmaz",
+    importDupNothingToFill: "zaten var — tamamlanacak alan yok",
+    importWillFill: "kartı tamamlar: {count} alan",
     repairAlreadyDoneHint: "Örneğin bir servis faturası: kendi tarihi ve geçmişteki kilometre kabul edilir, araç durumu değişmez.",
     repairAlreadyDone: "İş zaten yapıldı",
     importRollbackKeptVehicle: "{count} çalışan kadroda kaldı: kendilerine hâlâ araç atanmış. Önce „Aracı geri al“, sonra çalışan kartında işine son ver.",
@@ -35041,6 +35066,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    importFilledCards: "Uzupełnione karty",
+    importDupArchived: "karta w archiwum — nie uzupełniamy",
+    importDupAmbiguous: "pasuje kilka kart — nie uzupełniamy",
+    importDupNothingToFill: "już jest — nic do uzupełnienia",
+    importWillFill: "uzupełni kartę: pól — {count}",
     repairAlreadyDoneHint: "Na przykład faktura z serwisu: własna data i przebieg z przeszłości są dozwolone, status pojazdu się nie zmienia.",
     repairAlreadyDone: "Praca już wykonana",
     importRollbackKeptVehicle: "{count} pracownik(ów) zostaje w kadrze: nadal mają przypisany pojazd. Najpierw „Odbierz pojazd”, potem zwolnienie w karcie pracownika.",

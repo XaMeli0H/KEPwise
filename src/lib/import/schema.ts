@@ -107,6 +107,14 @@ export type VehicleCandidate = Dup & {
 };
 
 export type EmployeeCandidate = Dup & {
+  /**
+   * Пометка предпросмотра (17.10): строка совпала с уже заведённой карточкой и
+   * допишет в неё эти пустые поля. Сервер при записи пересчитывает сам, этому
+   * списку не верит.
+   */
+  fill_fields?: string[];
+  /** Почему совпавшая строка осталась дублем: дописывать нечего, карточек несколько, карточка в архиве. */
+  dup_reason?: "nothing" | "ambiguous" | "archived";
   full_name?: string;
   employee_code?: string;
   phone?: string;
@@ -263,6 +271,8 @@ export type SectionSummary = {
   inserted: number;
   /** Сколько строк обновлено — это строки, вернувшиеся из нашей выгрузки. */
   updated?: number;
+  /** Сколько существующих карточек дополнено пустыми полями из файла (17.10). */
+  filled?: number;
   skipped: number;
   /** Что пропущено именно как дубль (человекочитаемые ссылки). */
   duplicates: string[];
