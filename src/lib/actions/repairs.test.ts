@@ -796,8 +796,11 @@ describe("след источника пробега (спек 2026-10-17)", () 
   });
 
   it("updateRepair с новым пробегом дописывает след repair_open без токена (вручную)", async () => {
-    repairRow = { vehicle_id: VEHICLE };
+    repairRow = { vehicle_id: VEHICLE, odometer: 120000 };
     rpcResult = { data: { not_reverted: [] }, error: null };
+    // Тот же пробег (правили только описание): след не трогаем.
+    await repairs.updateRepair({ id: REPAIR, odometer: 120000, description: "x" });
+    expect(writeTrace).not.toHaveBeenCalled();
     await repairs.updateRepair({ id: REPAIR, odometer: 121000 });
     expect(writeTrace).toHaveBeenCalledWith({
       orgId: DEPOT,

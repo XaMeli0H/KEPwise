@@ -64,4 +64,9 @@ describe("filledFlag", () => {
     expect(filledFlag(fresh("jump"), "120500")).toBe(false);
     expect(filledFlag(null, "1")).toBe(false);
   });
+
+  it("кнопка не нажата — вручную, даже если число то же", () => {
+    expect(filledFlag(fresh(), "120500", false)).toBe(false);
+    expect(filledFlag(fresh(), "120500", true)).toBe(true);
+  });
 });

@@ -41,6 +41,7 @@ export function trackerNoteState(
   return { kind: "edited", km: prefill.km };
 }
 
-export function filledFlag(prefill: OdometerPrefill | null | undefined, value: string): boolean {
-  return prefill?.decision === "fill" && value === String(prefill.km);
+/** `pressed` — для форм, где число подставляет только кнопка: набранное руками такое же число — «вручную». */
+export function filledFlag(prefill: OdometerPrefill | null | undefined, value: string, pressed = true): boolean {
+  return pressed && prefill?.decision === "fill" && value === String(prefill.km);
 }

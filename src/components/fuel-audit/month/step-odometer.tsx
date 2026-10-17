@@ -387,6 +387,8 @@ function EnterReading({
   const [pending, run] = useGuardedSubmit();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
+  // Число подставила кнопка: набранное руками то же число — «вручную».
+  const [pressed, setPressed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) {
@@ -411,7 +413,7 @@ function EnterReading({
         // после нажатия кнопки; правка после неё снимает признак (`filledFlag` сверяет число).
         const r = await addMonthOdometer(
           month, vehicleId, km,
-          prefill ? { token: prefill.token, filled: filledFlag(prefill, value.trim()) } : undefined,
+          prefill ? { token: prefill.token, filled: filledFlag(prefill, value.trim(), pressed) } : undefined,
         );
         if (!r.ok) setError(tError(r.error));
         else setOpen(false);
@@ -429,7 +431,10 @@ function EnterReading({
         <Button
           type="button"
           variant="secondary"
-          onClick={() => setValue(String(prefill.km))}
+          onClick={() => {
+            setValue(String(prefill.km));
+            setPressed(true);
+          }}
           className="min-h-8 w-full px-2.5 py-1 text-xs"
         >
           {trackerButtonLabel(t, prefill, tz, locale)}
@@ -437,7 +442,10 @@ function EnterReading({
       )}
       <Input
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setPressed(false);
+        }}
         inputMode="numeric"
         pattern="[0-9]*"
         maxLength={7}
