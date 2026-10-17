@@ -992,9 +992,9 @@ export async function getEmployeeCurrentVehicle(employeeId: string): Promise<Emp
     .maybeSingle();
   if (!vehicle) return { vehicle: null, openMarks: [] };
 
-  const openMarks = await getOpenVehicleDamageMarks(orgId, vehicle.id);
-  const prefills = await loadOdometerPrefills(session.organization, [
-    { id: vehicle.id, currentOdometer: vehicle.current_odometer },
+  const [openMarks, prefills] = await Promise.all([
+    getOpenVehicleDamageMarks(orgId, vehicle.id),
+    loadOdometerPrefills(session.organization, [{ id: vehicle.id, currentOdometer: vehicle.current_odometer }]),
   ]);
   return { vehicle, openMarks, prefill: prefills[vehicle.id] };
 }

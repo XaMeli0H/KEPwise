@@ -50,7 +50,7 @@ export async function getHandoverHistory(
   scope: Scope,
   limit = 10,
   /** Организация сессии: по ней читаются следы пробега (в пределах компании). */
-  org?: { id: string; parent_id?: string | null },
+  org: { id: string; parent_id?: string | null },
 ): Promise<HandoverHistoryRow[]> {
   const supabase = await createClient();
   const orgIds = Array.isArray(orgId) ? orgId : [orgId];
@@ -93,7 +93,7 @@ export async function getHandoverHistory(
     loadActOdometerState(supabase, orgIds, rows.map((r) => r.id)),
     authorNames(supabase, rows.map((r) => r.created_by as string | null)),
     loadOdometerTraces(
-      org ?? { id: orgIds[0] },
+      org,
       "handover",
       rows.map((r) => r.id),
     ),
