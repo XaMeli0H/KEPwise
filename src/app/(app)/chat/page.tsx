@@ -3,7 +3,8 @@ import { canWrite, getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { CHAT_BUCKET, CHAT_PAGE_SIZE, memberDisplayName } from "@/lib/chat/rules";
+import { CHAT_BUCKET, CHAT_PAGE_SIZE, avatarVersion, memberDisplayName } from "@/lib/chat/rules";
+import { chatAvatarRows } from "@/lib/chat/avatars-server";
 import { CHAT_MESSAGE_SELECT, type ChatDirectory, type ChatFeedMessage } from "@/lib/chat/feed";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -114,7 +115,8 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
   const strangers = [
     ...new Set(initial.map((m) => m.author_id).filter((id): id is string => Boolean(id) && !memberIds.has(id!))),
   ];
-  const [signedRes, noAccountRes, authorsRes] = await Promise.all([
+  // Фото участников — из их карточек сотрудников (17.10), той же волной.
+  const [signedRes, noAccountRes, authorsRes, avatarRows] = await Promise.all([
     imagePaths.length
       ? supabase.storage.from(CHAT_BUCKET).createSignedUrls(imagePaths, 3600)
       : Promise.resolve({ data: [] as { path: string | null; signedUrl: string }[] }),
@@ -129,7 +131,10 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
     strangers.length
       ? supabase.rpc("chat_author_names", { p_company: companyId, p_ids: strangers })
       : Promise.resolve({ data: [] as unknown }),
+    chatAvatarRows(session.organization, [...memberIds]),
   ]);
+  const avatars: Record<string, string> = {};
+  for (const [id, r] of avatarRows) avatars[id] = avatarVersion(r.photoPath);
   const authors = ((authorsRes.data ?? []) as { id: string; full_name: string; is_support: boolean }[]).map((r) => ({
     id: r.id,
     name: r.full_name,
@@ -151,6 +156,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       imageUrls={imageUrls}
       initialAuthors={authors}
       directory={directory}
+      avatars={avatars}
       lastReadAt={(readRes.data as { last_read_message_at: string | null } | null)?.last_read_message_at ?? null}
       horizon={(horizonRes.data as string | null) ?? null}
       noAccountCount={"count" in noAccountRes ? (noAccountRes.count ?? null) : null}

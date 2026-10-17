@@ -203,3 +203,14 @@ describe("memberDisplayName", () => {
     expect(memberDisplayName("", null, "Sigma")).toBe("");
   });
 });
+
+describe("фото участника в чате (17.10)", () => {
+  it("версия — имя файла фото: новое фото — новый адрес, кеш браузера не мешает", async () => {
+    const { avatarVersion, chatAvatarSrc } = await import("./rules");
+    expect(avatarVersion("org/employees/emp/photo-1729.webp")).toBe("photo-1729.webp");
+    expect(chatAvatarSrc("u1", "photo-1729.webp")).toBe("/chat/avatar/u1?v=photo-1729.webp");
+    expect(chatAvatarSrc("u1", avatarVersion("org/employees/emp/photo-2000.webp"))).not.toBe(
+      chatAvatarSrc("u1", "photo-1729.webp"),
+    );
+  });
+});

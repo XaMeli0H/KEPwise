@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon } from "@/components/ui/app-icon";
+import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -47,7 +48,7 @@ import {
   mergeMessages,
   readMark,
   tombstoneKey,
-  initials,
+  chatAvatarSrc,
   onlineCount,
   onlineList,
   roleBadgeKey,
@@ -100,6 +101,7 @@ interface Outgoing {
 const noopSubscribe = () => () => {};
 const EMPTY_ONLINE: PresenceSnapshot = { online: [], seen: {} };
 const POLL_MS = 20_000;
+const NO_AVATARS: Record<string, string> = {};
 
 export function ChatScreen(props: {
   companyId: string;
@@ -114,6 +116,8 @@ export function ChatScreen(props: {
   hasMore: boolean;
   imageUrls: Record<string, string>;
   directory: ChatDirectory;
+  /** Фото участников из карточек сотрудников: id аккаунта → версия фото (17.10). */
+  avatars?: Record<string, string>;
   lastReadAt: string | null;
   horizon: string | null;
   noAccountCount: number | null;
@@ -131,6 +135,7 @@ export function ChatScreen(props: {
   nativePush?: boolean;
 }) {
   const { companyId, userId, timezone, directory } = props;
+  const avatars = props.avatars ?? NO_AVATARS;
   const router = useRouter();
   const { t, tf, tError, locale } = useI18n();
   const { confirm, dialog } = useConfirm();
@@ -743,6 +748,9 @@ export function ChatScreen(props: {
           const prev = feed[i - 1];
           const own = m.author_id === userId;
           const grouped = prev?.type === "msg" && prev.msg.author_id === m.author_id && !prev.msg.deleted_at && !m.deleted_at;
+          // Фото — у последнего сообщения серии, как в Телеграме.
+          const next = feed[i + 1];
+          const groupEnd = !(next?.type === "msg" && next.msg.author_id === m.author_id && !next.msg.deleted_at && !m.deleted_at);
           return (
             <Bubble
               key={m.id}
@@ -750,6 +758,13 @@ export function ChatScreen(props: {
               own={own}
               showAuthor={!own && !grouped}
               author={authorLabel(m)}
+              avatar={
+                own ? null : groupEnd ? (
+                  <ChatAvatar id={m.author_id ?? ""} name={m.author_id ? names[m.author_id] || "" : ""} version={m.author_id ? avatars[m.author_id] : undefined} size={32} />
+                ) : (
+                  <span aria-hidden="true" className="w-8 shrink-0" />
+                )
+              }
               role={
                 m.author_id && !m.deleted_at
                   ? supportIds.has(m.author_id)
@@ -889,6 +904,7 @@ export function ChatScreen(props: {
         <OnlineSheet
           entries={onlineList(directory.members, presence.online, presence.seen, now)}
           userId={userId}
+          avatars={avatars}
           onClose={() => setOnlineOpen(false)}
         />
       )}
@@ -896,6 +912,7 @@ export function ChatScreen(props: {
       {membersOpen && (
         <MembersSheet
           directory={directory}
+          avatars={avatars}
           userId={userId}
           isAdmin={props.isAdmin}
           noAccountCount={props.noAccountCount}
@@ -929,6 +946,7 @@ function Bubble({
   own,
   showAuthor,
   author,
+  avatar,
   role,
   time,
   mark,
@@ -943,6 +961,8 @@ function Bubble({
   own: boolean;
   showAuthor: boolean;
   author: string;
+  /** Фото или инициалы автора (чужие сообщения); место под ним — у середины серии. */
+  avatar: React.ReactNode;
   role: ChatRole;
   time: string;
   mark: "sent" | "read" | null;
@@ -1009,6 +1029,7 @@ function Bubble({
           ⋯
         </button>
       )}
+      {avatar}
       <div
         {...pressHandlers}
         className={`chat-text max-w-[82%] select-text rounded-[1.35rem] px-3.5 py-2 text-sm ${
@@ -1394,6 +1415,7 @@ function MessageMenu({
 
 function MembersSheet({
   directory,
+  avatars,
   userId,
   isAdmin,
   noAccountCount,
@@ -1401,6 +1423,7 @@ function MembersSheet({
   onClose,
 }: {
   directory: ChatDirectory;
+  avatars: Record<string, string>;
   userId: string;
   isAdmin: boolean;
   noAccountCount: number | null;
@@ -1428,8 +1451,9 @@ function MembersSheet({
         )}
         <ul className="mt-3 divide-y divide-border">
           {directory.members.map((m) => (
-            <li key={m.id} className="flex items-center justify-between gap-2 py-2">
-              <span className="min-w-0">
+            <li key={m.id} className="flex items-center gap-3 py-2">
+              <ChatAvatar id={m.id} name={m.name} version={avatars[m.id]} size={36} />
+              <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm">
                   <span className="truncate">{m.name || "—"}</span>
                   {roleBadgeKey(m.role) && <RoleBadge label={t(roleBadgeKey(m.role)!)} />}
@@ -1499,9 +1523,46 @@ function RoleBadge({ label, support = false }: { label: string; support?: boolea
   );
 }
 
+// ── Фото участника ─────────────────────────────────────────────────────────
+
+/**
+ * Фото из карточки сотрудника (17.10), иначе — инициалы на цвете человека, как в
+ * «Команде». Фото не загрузилось (сняли, карточку в архив) — тоже инициалы.
+ */
+function ChatAvatar({ id, name, version, size }: { id: string; name: string; version?: string; size: number }) {
+  const [failed, setFailed] = useState(false);
+  if (id && version && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- адрес-переход на подписанную ссылку Storage
+      <img
+        src={chatAvatarSrc(id, version)}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="shrink-0 rounded-full bg-muted object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return <InitialsAvatar name={name || "?"} seed={id || "deleted"} size={size} />;
+}
+
 // ── «В сети» ───────────────────────────────────────────────────────────────
 
-function OnlineSheet({ entries, userId, onClose }: { entries: OnlineEntry[]; userId: string; onClose: () => void }) {
+function OnlineSheet({
+  entries,
+  userId,
+  avatars,
+  onClose,
+}: {
+  entries: OnlineEntry[];
+  userId: string;
+  avatars: Record<string, string>;
+  onClose: () => void;
+}) {
   const { t, tf } = useI18n();
   const backdrop = useBackdropDismiss(onClose);
   const others = entries.filter((e) => e.id !== userId);
@@ -1517,8 +1578,8 @@ function OnlineSheet({ entries, userId, onClose }: { entries: OnlineEntry[]; use
             const badge = roleBadgeKey(e.role);
             return (
               <li key={e.id} className="flex items-center gap-3 py-2">
-                <span className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
-                  {initials(e.name)}
+                <span className="relative shrink-0">
+                  <ChatAvatar id={e.id} name={e.name} version={avatars[e.id]} size={36} />
                   <span
                     aria-hidden="true"
                     className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-card ${

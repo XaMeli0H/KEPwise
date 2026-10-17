@@ -266,3 +266,16 @@ export function initials(name: string): string {
   if (!parts.length) return "?";
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
+
+/**
+ * Версия фото участника — имя файла в карточке (`photo-<время>.webp`). Она входит в
+ * адрес аватара: сменили фото — адрес другой, и браузер не держит старое из кеша.
+ */
+export function avatarVersion(photoPath: string): string {
+  return photoPath.split("/").pop() ?? "";
+}
+
+/** Адрес фото участника в чате (`chat/avatar/[userId]/route.ts`). */
+export function chatAvatarSrc(userId: string, version: string): string {
+  return `/chat/avatar/${encodeURIComponent(userId)}?v=${encodeURIComponent(version)}`;
+}
