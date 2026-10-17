@@ -1,6 +1,6 @@
 // src/components/personnel/documents-section.tsx
 import { addEmployeeDocument, updateEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
-import { redirect } from "next/navigation";
+import { LeaveForm } from "@/components/layout/leave-form";
 import { ActionError } from "@/lib/actions/action-error";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { LicenceDocFields } from "@/components/personnel/licence-doc-fields";
@@ -119,7 +119,8 @@ export function DocumentsSection({
       file_path: field("file_path"),
     });
     await saveLicence(employeeId, formData, docType);
-    if (returnTo) redirect(returnTo);
+    // Не redirect(returnTo) (17.10): в server action он — push, и под карточкой оставалась
+    // форма, «Назад» с карточки открывал её снова. Экран закрывает `LeaveForm` шагом назад.
   }
 
   return (
@@ -248,7 +249,7 @@ export function DocumentsSection({
       )}
 
       {showAdd && canEdit && (
-      <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
+      <LeaveForm action={addDoc} back={returnTo} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
         {/* Подпись — только под списком: на отдельном экране заголовок в шапке. */}
         {showList && (
           <p className="text-xs font-semibold text-muted-foreground">
@@ -280,7 +281,7 @@ export function DocumentsSection({
         <SubmitButton className="w-full">
           {t(locale, "save")}
         </SubmitButton>
-      </form>
+      </LeaveForm>
       )}
     </section>
   );

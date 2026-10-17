@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
@@ -407,7 +406,7 @@ export async function setEmployeeDetails(input: {
  * Остаток и перенос отпуска (214) считаются здесь, от свежих строк базы, и
  * пишутся только если человек их изменил (vacationYearPatch).
  */
-export async function saveEmployeeCard(employeeId: string, formData: FormData) {
+export async function saveEmployeeCard(employeeId: string, formData: FormData): Promise<string | null> {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
@@ -508,11 +507,15 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     vacation_prorated: prorated,
   });
   // После карточки: её гард и запись прошли — права на строку года те же.
-  if (yearStale) redirect(`/employees/${employeeId}?vacationYearChanged=1`);
+  // Не redirect (17.10): в server action он — push, и под карточкой оставалась форма правки,
+  // «Назад» с карточки открывал её снова. Экран закрывает форма (`LeaveForm`) шагом назад;
+  // адрес с отметкой — карточка с плашкой про сменившийся год вместо экрана под формой.
+  if (yearStale) return `/employees/${employeeId}?vacationYearChanged=1`;
   const beforeRow = ledger.rows.find((r) => r.year === year) ?? null;
   await writeVacationYear(session, employeeId, year, yearWrite, beforeRow, read("vacation_balance_shown"));
   // Правка — отдельный экран, и «Сохранить» его закрывает.
-  redirect(`/employees/${employeeId}`);
+  revalidatePath(`/employees/${employeeId}`);
+  return null;
 }
 
 export async function updateEmployee(

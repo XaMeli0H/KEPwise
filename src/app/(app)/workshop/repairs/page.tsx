@@ -264,7 +264,6 @@ async function RepairsTab({
               {!onlyCancelled && (
                 <Link
                   href="/workshop/repairs"
-                  replace
                   prefetch={false}
                   className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent"
                 >
@@ -287,7 +286,6 @@ async function RepairsTab({
           {hidden > 0 && (
             <Link
               href={repairsHref({ ...sameParams, all: "1" })}
-              replace
               prefetch={false}
               className="flex min-h-11 items-center justify-center text-sm font-medium text-accent"
             >
@@ -298,7 +296,6 @@ async function RepairsTab({
           {cancelledLink && (
             <Link
               href={repairsHref({ stage: "cancelled", vehicle: vehicleId, org: orgId })}
-              replace
               prefetch={false}
               className="flex min-h-11 items-center justify-center text-sm text-muted-foreground"
             >

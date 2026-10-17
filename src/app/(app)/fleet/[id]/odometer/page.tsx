@@ -1,4 +1,5 @@
-import { redirect, notFound } from "next/navigation";
+import { redirect, notFound, RedirectType } from "next/navigation";
+import { LeaveForm } from "@/components/layout/leave-form";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
@@ -42,7 +43,7 @@ export default async function OdometerPage({
   const v = vehicle as Vehicle;
   const locale = resolveLocale(session.profile?.locale);
 
-  async function submit(formData: FormData) {
+  async function submit(formData: FormData): Promise<null> {
     "use server";
     const odometer = Number(formData.get("odometer"));
     const comment = String(formData.get("comment") ?? "");
@@ -54,8 +55,11 @@ export default async function OdometerPage({
     } catch (e) {
       failed = e instanceof ActionError ? e.digest : "errSaveFailed";
     }
-    if (failed) redirect(`/fleet/${id}/odometer?error=${encodeURIComponent(failed)}`);
-    redirect(`/fleet/${id}`);
+    // Отказ — тот же экран с причиной, заменой адреса (иначе в истории два экрана правки).
+    if (failed) redirect(`/fleet/${id}/odometer?error=${encodeURIComponent(failed)}`, RedirectType.replace);
+    // Записали — экран закрывает форма шагом назад к карточке (`LeaveForm`). redirect здесь
+    // был push: под карточкой оставалась форма пробега, и «Назад» открывал её снова (17.10).
+    return null;
   }
   const errorKey = errorCodeParam && ODOMETER_ERRORS.has(errorCodeParam) ? errorCodeParam : errorCodeParam ? "errSaveFailed" : null;
 
@@ -75,7 +79,7 @@ export default async function OdometerPage({
           )}
         </div>
       )}
-      <form action={submit} className="space-y-4">
+      <LeaveForm action={submit} back={`/fleet/${id}`} className="space-y-4">
         <div>
           <Label htmlFor="odometer">{t(locale, "odometer")}</Label>
           <Input
@@ -95,7 +99,7 @@ export default async function OdometerPage({
         <SubmitButton className="w-full">
           {t(locale, "save")}
         </SubmitButton>
-      </form>
+      </LeaveForm>
     </div>
   );
 }

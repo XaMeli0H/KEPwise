@@ -130,7 +130,9 @@ describe("отпуск и Personalfragebogen — проводка (/qa 01.10)", 
   it("полночь 31.12: форма шлёт свой год, действие сверяет его до записи отпуска", () => {
     expect(card).toContain('<input type="hidden" name="vacation_year" value={year} />');
     expect(actions).toContain('vacationYearStale(read("vacation_year"), year, yearWrite)');
-    expect(actions).toMatch(/if \(yearStale\) redirect\(`\/employees\/\$\{employeeId\}\?vacationYearChanged=1`\);\s*const beforeRow/);
+    // Не redirect (17.10): адрес с отметкой возвращается форме (`LeaveForm`), та закрывает экран
+    // правки шагом назад — иначе «Назад» с карточки снова открывал форму.
+    expect(actions).toMatch(/if \(yearStale\) return `\/employees\/\$\{employeeId\}\?vacationYearChanged=1`;\s*const beforeRow/);
     expect(card).toContain('t(locale, "vacationYearChanged")');
   });
 

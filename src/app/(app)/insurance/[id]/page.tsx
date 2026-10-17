@@ -1,5 +1,6 @@
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
+import { LeaveForm } from "@/components/layout/leave-form";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -219,19 +220,22 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
       {/* Удаление — администратору: за полисом каскадом уходит вся история
           взносов, а её хранят десять лет. */}
       {isAdmin(session) && (
-        <form
+        // Полиса больше нет — шаг назад к списку, откуда открыли карточку (`LeaveForm`).
+        // redirect здесь был push: «Назад» из списка вёл на удалённый полис (17.10).
+        <LeaveForm
           action={async () => {
             "use server";
             await deleteInsurancePolicy(p.id);
-            redirect("/insurance");
+            return null;
           }}
+          back="/insurance"
           className="rounded-2xl bg-card p-4 shadow-sm"
         >
           <p className="mb-2 text-xs text-muted-foreground">{t(locale, "insDeletePolicyHint")}</p>
           <SubmitButton variant="danger" className="w-full">
             {t(locale, "insDeletePolicy")}
           </SubmitButton>
-        </form>
+        </LeaveForm>
       )}
     </div>
   );

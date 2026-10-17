@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -42,7 +42,7 @@ export function ItemActions({
   labelApplied: boolean;
 }) {
   const { t, tf, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const { confirm, dialog } = useConfirm();
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +56,9 @@ export function ItemActions({
     start(async () => {
       try {
         await deleteItem(itemId);
-        router.replace("/inventory?deleted=1");
-        router.refresh();
+        // Вещи больше нет: шаг назад с её карточки и реестр с отметкой вместо экрана под ней —
+        // replace клал реестр в историю второй раз (17.10).
+        leave.backTo("/inventory?deleted=1");
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -109,7 +110,6 @@ export function ItemActions({
         {canTransfer && (
           <Link
             prefetch={false}
-            replace
             scroll={false}
             href={`${base}?transfer=1`}
             aria-disabled={locked || undefined}

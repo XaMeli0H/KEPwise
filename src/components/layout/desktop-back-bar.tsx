@@ -9,14 +9,10 @@ import { useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { upwardPath } from "@/lib/layout/desktop";
-
-/** Есть ли куда вернуться по истории этой вкладки. Navigation API знает точно;
- *  без него — по длине истории (новая вкладка из письма или push — одна запись). */
-function hasHistoryBehind(): boolean {
-  const nav = (window as unknown as { navigation?: { canGoBack?: unknown } }).navigation;
-  if (typeof nav?.canGoBack === "boolean") return nav.canGoBack;
-  return window.history.length > 1;
-}
+// Есть ли куда вернуться по истории вкладки, не уходя на /login и с сайта
+// (`canStepBack` в src/lib/layout/leave.ts). Формы и шторки закрываются тем же
+// правилом (`useLeave`), иначе история копит дубли, и стрелка «не работает».
+import { hasHistoryBehind } from "@/components/layout/use-leave";
 
 /** Одна логика «назад» для шапки телефона, свайпа от края и строки на ПК: по
  *  истории, а если её нет (страницу открыли ссылкой из письма, push-уведомления,

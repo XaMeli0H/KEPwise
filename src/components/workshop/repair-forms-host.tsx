@@ -2,7 +2,8 @@
 // передать из серверного слота, поэтому навигацию после сохранения держит этот компонент.
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { closeFormHref } from "@/lib/workshop/repairs-list";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
@@ -24,18 +25,17 @@ export function RepairFormsHost({
   stock: StockPartOption[];
   orgToday: string;
 }) {
-  const router = useRouter();
+  const leave = useLeave();
   const pathname = usePathname();
   const params = useSearchParams();
   // «Отмена» закрывает форму, а не сбрасывает список: фильтры из адреса остаются.
   // «Отмена» — шаг назад по истории (владелец 16.10): форму открыли переходом из списка,
   // и replace оставлял в истории два одинаковых списка — первый «Назад» будто не работал.
   // Открыли по прямой ссылке (истории нет) — закрываем заменой адреса, как раньше.
-  const toList = () => {
-    if (window.history.length > 1) router.back();
-    else router.replace(closeFormHref(pathname, params.toString()), { scroll: false });
-  };
-  const toRepair = (id: string) => router.push(`/workshop/repairs/${id}`);
+  const toList = () => leave.back(closeFormHref(pathname, params.toString()));
+  // Сохранили — карточка ремонта ВМЕСТО формы (17.10): с push под карточкой оставалась
+  // форма, и «Назад» с новой карточки открывал «Добавить ремонт» заново.
+  const toRepair = (id: string) => leave.to(`/workshop/repairs/${id}`);
   // Слот рисует форму только при праве на правку мастерской — галочка «Работа уже сделана» есть.
   return (
     <RepairAddForm

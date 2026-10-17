@@ -5,6 +5,7 @@
 // (ТЗ § 2: каждое значение — одним тапом; массового подтверждения нет).
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
@@ -49,7 +50,7 @@ export function MaBatchRetry({ batchId }: { batchId: string }) {
 
 export function MaBatchCancel({ batchId }: { batchId: string }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -64,8 +65,8 @@ export function MaBatchCancel({ batchId }: { batchId: string }) {
           start(async () => {
             try {
               await cancelMaBatch({ id: batchId });
-              router.push("/marktzugang/documents");
-              router.refresh();
+              // Пачки больше нет — шаг назад к экрану, откуда её открыли, а не push (17.10).
+              leave.back("/marktzugang/documents", { refresh: true });
             } catch (e) {
               setError(tError(errorCode(e) ?? "error"));
             }

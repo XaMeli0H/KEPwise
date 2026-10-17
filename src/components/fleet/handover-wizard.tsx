@@ -12,7 +12,7 @@
 // бы остановить работу.
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { handOverVehicle, getVehicleReplaceInfo } from "@/lib/actions/vehicle-handover-actions";
 import { compressImage, uploadDamageBlob } from "@/lib/fleet/photo-upload";
@@ -86,7 +86,7 @@ export function HandoverWizard({
   returnTo?: string;
 }) {
   const { t, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const isIssue = mode === "issue";
 
   // Сотрудник из адреса подставляется, только если он есть в списке режима: при
@@ -205,8 +205,10 @@ export function HandoverWizard({
         // Открытый ремонт удержал статус — карточка скажет об этом (акт при этом проведён).
         // Из карточки сотрудника — обратно в неё; удержанный статус важнее, его
         // объясняет только карточка машины.
-        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : (returnTo ?? `/fleet/${vehicle.id}`));
-        router.refresh();
+        // Акт подписан — мастер уходит из истории (17.10): с push «Назад» с карточки снова
+        // открывал подписанный акт. Удержанный статус — карточка машины вместо мастера.
+        if (result.statusHeld) leave.to(`/fleet/${vehicle.id}?held=1`, { refresh: true });
+        else leave.back(returnTo ?? `/fleet/${vehicle.id}`, { refresh: true });
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть
         // машина, архив, сотрудник не найден) — показываем её, а не одну фразу.

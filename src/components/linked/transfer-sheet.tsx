@@ -25,6 +25,7 @@ import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { createPortal } from "react-dom";
 import { inventoryTransferOptions, type InventoryTransferOptions } from "@/lib/actions/company-transfer-options";
 import {
@@ -100,6 +101,7 @@ export function TransferSheet({
 }) {
   const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useTransition();
   const [targetId, setTargetId] = useState(targets.length === 1 ? targets[0].orgId : "");
   const [placeId, setPlaceId] = useState("");
@@ -118,7 +120,9 @@ export function TransferSheet({
   const targetLabel = (x: TransferTarget) =>
     isItem ? x.companyName : `${x.companyName} · ${x.locationName || t("depotHead")}`;
 
-  const close = () => router.replace(done ? listPath : basePath);
+  // Панель открыта переходом (?transfer=1) — закрывает её шаг назад, а не replace: тот клал
+  // карточку в историю второй раз (17.10). Передали — вещи здесь больше нет, в список.
+  const close = () => (done ? router.replace(listPath) : leave.back(basePath));
 
   useEffect(() => {
     const prev = document.body.style.overflow;

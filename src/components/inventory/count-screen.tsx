@@ -19,7 +19,7 @@
 // Слепой счёт: «должно быть» вещей по количеству сюда не приходит вовсе —
 // страница читает строки с forCounter (столбцов количества нет в данных).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { recordEntry, refreshCountScreen } from "@/lib/actions/inventory-counts";
@@ -67,7 +67,7 @@ export function CountScreen({
   userId: string;
 }) {
   const { locale, t, tf, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
 
   // Сервер прислал новый первый рендер (переход на ту же страницу) — берём его.
   const [data, setData] = useState(initial);
@@ -117,7 +117,8 @@ export function CountScreen({
         const next = await refreshCountScreen(countId);
         if (!next || (next.status !== "counting" && next.status !== "review")) {
           // Пересчёт закрыли или аннулировали: счёт окончен — к обзору.
-          if (queue.pending().length === 0) router.replace(`/inventory/counts/${countId}`);
+          // Шаг назад к обзору, откуда открыли счёт: replace клал обзор в историю второй раз (17.10).
+          if (queue.pending().length === 0) leave.back(`/inventory/counts/${countId}`, { refresh: true });
           return;
         }
         setData(next);
@@ -127,7 +128,7 @@ export function CountScreen({
         pulling.current = false;
       }
     },
-    [countId, queue, router],
+    [countId, queue, leave],
   );
 
   useEffect(() => {

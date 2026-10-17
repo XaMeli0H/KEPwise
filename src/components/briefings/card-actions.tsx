@@ -10,6 +10,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { annulBriefing, deleteDraftBriefing, recomposeParticipants } from "@/lib/actions/briefings";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
@@ -80,6 +81,7 @@ export function BriefingCardActions({
   // Удаление черновика необратимо — спрашиваем, как и у всех удалений (L, 27.09).
   const { confirm, dialog } = useConfirm();
   const router = useRouter();
+  const leave = useLeave();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // `?close=1` открывает окно закрытия только тому, кто может закрыть (QA-11):
@@ -215,7 +217,8 @@ export function BriefingCardActions({
                   onClick={async () => {
                     if (!(await confirm(t("briefingDeleteDraftConfirm")))) return;
                     run(() => deleteDraftBriefing({ briefingId }), () =>
-                      router.replace("/compliance-management/briefings"),
+                      // Черновика больше нет — шаг назад к списку, а не replace (второй список в истории, 17.10).
+                      leave.back("/compliance-management/briefings", { refresh: true }),
                     );
                   }}
                 >

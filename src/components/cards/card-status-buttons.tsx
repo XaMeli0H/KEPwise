@@ -6,7 +6,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -31,7 +31,7 @@ export function CardStatusButtons({
   basePath: string;
 }) {
   const { t, tf, tError } = useI18n();
-  const router = useRouter();
+  const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -47,8 +47,8 @@ export function CardStatusButtons({
         setError(tError(r.error));
         return;
       }
-      router.replace(basePath, { scroll: false });
-      router.refresh();
+      // Панель открыта переходом — шаг назад, а не replace (второй экран карты в истории, 17.10).
+      leave.back(basePath, { refresh: true });
     });
   };
 

@@ -38,7 +38,8 @@ describe("переезд между локациями", () => {
     // Карточки переехавшего в этой локации уже нет — `basePath` дал бы «не найдено».
     expect(dialog).toContain("const listPath =");
     expect(dialog).toContain("router.replace(listPath)");
-    expect(dialog).toContain("moved ? listPath : basePath");
+    // Не переехал (передумал) — шаг назад к карточке, а не replace на неё (второй экран в истории, 17.10).
+    expect(dialog).toContain("moved ? router.replace(listPath) : leave.back(basePath)");
   });
 
   it("дыру в журнале карт по-прежнему показываем, не закрывая панель", () => {

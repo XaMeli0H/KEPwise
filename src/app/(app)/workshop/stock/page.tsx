@@ -16,6 +16,7 @@ import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { nextPartNumbers } from "@/lib/workshop/part-number";
 import { FocusScreen } from "@/components/ui/focus-screen";
+import { LeaveButton } from "@/components/layout/leave-button";
 import { ModelFilter } from "@/components/workshop/model-filter";
 import { ScrollIntoView } from "@/components/workshop/scroll-into-view";
 
@@ -174,13 +175,17 @@ export default async function WorkshopStockPage({
 
       {archivedItems.length > 0 && (
         <p className="text-center">
-          <Link
-            replace
-            href={showArchived ? "/workshop/stock" : "/workshop/stock?archived=1"}
-            className="text-xs text-muted-foreground underline"
-          >
-            {showArchived ? t(locale, "back") : `${t(locale, "fleetArchive")} · ${archivedItems.length}`}
-          </Link>
+          {/* Архив открывается переходом, как фильтр по модели (владелец 16.10), а «Назад» из него —
+              шаг назад: ссылка с replace уводила «назад» из склада сразу в меню мастерской (17.10). */}
+          {showArchived ? (
+            <LeaveButton fallback="/workshop/stock" className="text-xs text-muted-foreground underline">
+              {t(locale, "back")}
+            </LeaveButton>
+          ) : (
+            <Link href="/workshop/stock?archived=1" className="text-xs text-muted-foreground underline">
+              {`${t(locale, "fleetArchive")} · ${archivedItems.length}`}
+            </Link>
+          )}
         </p>
       )}
     </div>

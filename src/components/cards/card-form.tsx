@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { addCard, updateCard } from "@/lib/actions/cards";
@@ -21,6 +22,7 @@ export function CardForm({
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const params = useSearchParams();
   const [pending, start] = useGuardedSubmit();
   // Вход с предпросмотра выписки: «Завести карту» приносит из файла номер, чтобы человек
@@ -62,7 +64,9 @@ export function CardForm({
         return;
       }
       if (returnTo) {
-        router.push(returnTo);
+        // Шаг назад к экрану под формой (реестр, карточка), а не push: иначе «Назад» с него
+        // снова открывал заполненную форму (17.10).
+        leave.back(returnTo, { refresh: true });
         return;
       }
       router.refresh();

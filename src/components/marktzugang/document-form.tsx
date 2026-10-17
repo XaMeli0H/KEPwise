@@ -9,6 +9,7 @@
 // `<company>/pq-restricted/`, П8); сервер сверяет путь, считает хеш и страницы.
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLeave } from "@/components/layout/use-leave";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -84,6 +85,7 @@ export function MaDocumentForm({
 }) {
   const { t, tf } = useI18n();
   const router = useRouter();
+  const leave = useLeave();
   const errorText = useUploadErrorText();
   const [v, setV] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -133,10 +135,15 @@ export function MaDocumentForm({
       try {
         if (mode.kind === "edit") {
           await updateMaDocument({ ...payload, id: mode.docId, confirm: mode.confirm });
-          // Ставший закрытым документ не-админу больше не открыть — в реестр.
-          router.push(hidesAfterSave ? "/marktzugang/documents" : back);
+          // Ставший закрытым документ не-админу больше не открыть — шаг назад и реестр вместо
+          // экрана под карточкой. Иначе — та же карточка без ?edit=1, заменой: push клал её в
+          // историю второй раз, и первое «Назад» стояло на месте (17.10).
+          if (hidesAfterSave) leave.backTo("/marktzugang/documents");
+          else leave.to(back, { refresh: true });
+          return;
         } else if (mode.kind === "batch") {
           const res = await addMaDocumentFromBatch({ ...payload, batch_id: mode.batchId });
+          // Из пачки — вперёд, в документ: «Назад» вернёт к пачке за следующим.
           router.push(`/marktzugang/documents/${res.id}`);
         } else {
           const file = picker.file();
@@ -150,8 +157,12 @@ export function MaDocumentForm({
             save: (uploaded) =>
               addMaDocument({ ...payload, file_path: uploaded?.path ?? null, file_name: type.high ? null : (uploaded?.name ?? null) }),
           });
-          // В файле несколько страниц — открываем карточку: там «ещё документ из этого файла».
-          router.push(res.pages && res.pages > 1 ? `/marktzugang/documents/${res.id}` : back);
+          // В файле несколько страниц — карточка вместо формы: там «ещё документ из этого файла».
+          // Иначе шаг назад туда, откуда открыли форму. Не push: «Назад» после него снова
+          // открывал заполненную форму (17.10).
+          if (res.pages && res.pages > 1) leave.to(`/marktzugang/documents/${res.id}`, { refresh: true });
+          else leave.back(back, { refresh: true });
+          return;
         }
         router.refresh();
       } catch (e) {
