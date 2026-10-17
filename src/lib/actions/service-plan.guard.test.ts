@@ -211,6 +211,15 @@ describe("регламент: показание трекера выше про�
     ).toEqual({ ok: false, error: "errServicePointAhead" });
   });
 
+  it("снимок-выброс (скачок от 5 000 км) потолок не поднимает", async () => {
+    expect(
+      await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 55_000, trackerToken: "km:55000" }),
+    ).toEqual({ ok: false, error: "errServicePointAhead" });
+    expect(
+      await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 54_999, trackerToken: "km:54999" }),
+    ).toEqual({ ok: true });
+  });
+
   it("очистка точки (null) следа не пишет", async () => {
     expect(await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: null })).toEqual({ ok: true });
     expect(writeTrace).not.toHaveBeenCalled();

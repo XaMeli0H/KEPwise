@@ -91,6 +91,7 @@ export async function RepairFormsSlot({ open, defaultVehicleId, vehicles }: Repa
       points={points}
       stock={stock}
       orgToday={todayIn(session.organization.timezone)}
+      timezone={session.organization.timezone}
     />
   );
 }

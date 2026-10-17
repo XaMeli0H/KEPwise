@@ -334,11 +334,20 @@ async function PlanTab({
   // Волной, не ступенями: три независимых запроса (правило AGENTS.md). Машины — функцией
   // мастерской, а не из `vehicles`: мастер из другого депо таблицу машин читает только по
   // своим локациям и видел бы в регламенте часть парка (а точки — по всей фирме).
-  const [itemsRes, fleet, pointsRes] = await Promise.all([
+  const [itemsRes, { fleet, prefills }, pointsRes] = await Promise.all([
     readAll<ServicePlanItem>((from, to) =>
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).order("make").range(from, to),
     ),
-    getRepairVehicles(companyId),
+    // Показание трекера — цепочкой за машинами, внутри волны; только тем, кто может записать точку.
+    getRepairVehicles(companyId).then(async (fleet) => ({
+      fleet,
+      prefills: canEdit
+        ? await loadOdometerPrefills(
+            session.organization,
+            repairPickerVehicles(fleet).map((v) => ({ id: v.vehicleId, currentOdometer: v.currentOdometer })),
+          )
+        : {},
+    })),
     readAll<VehicleServicePoint>((from, to) =>
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId).order("vehicle_id").range(from, to),
     ),
@@ -362,13 +371,6 @@ async function PlanTab({
     }))
     .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
   const points = must("points", pointsRes);
-  // Показание трекера — только тому, кто может записать точку; ключи этих машин — в той же сессии.
-  const prefills = canEdit
-    ? await loadOdometerPrefills(
-        session.organization,
-        vehicles.map((v) => ({ id: v.id, currentOdometer: v.current_odometer })),
-      )
-    : {};
   const boardVehicles = vehicles.map((v) => ({ ...v, prefill: prefills[v.id] }));
 
   return (
@@ -379,6 +381,7 @@ async function PlanTab({
         points={points}
         today={todayIn(session.organization.timezone)}
         locale={resolveLocale(session.profile?.locale)}
+        timezone={session.organization.timezone}
         // Уровень «просмотр» видит регламент, но не получает рабочих полей (B3):
         // иначе ввод пробега уходил в отказ, которого человек не видел.
         canEdit={canEdit}

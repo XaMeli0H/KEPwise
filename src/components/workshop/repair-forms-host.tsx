@@ -16,6 +16,7 @@ export function RepairFormsHost({
   points,
   stock,
   orgToday,
+  timezone,
 }: {
   defaultVehicleId?: string;
   vehicles: RepairFormVehicle[];
@@ -23,6 +24,7 @@ export function RepairFormsHost({
   points: VehicleServicePoint[];
   stock: StockPartOption[];
   orgToday: string;
+  timezone?: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -46,6 +48,7 @@ export function RepairFormsHost({
       points={points}
       stock={stock}
       orgToday={orgToday}
+      timezone={timezone}
       onDone={toRepair}
       onCancel={toList}
     />

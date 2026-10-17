@@ -8,6 +8,7 @@ import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-s
 import { planKey } from "@/lib/workshop/service-plan";
 import { servicePointRecordId } from "@/lib/workshop/service-point-record";
 import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { ACT_ODOMETER_JUMP_WARN_KM } from "@/lib/fleet/odometer-rules";
 import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
@@ -166,7 +167,10 @@ export async function setServicePoint(input: {
     // зелёный срок там, где на деле опечатка или устаревший пробег машины.
     // Потолок — не ниже подписанного показания трекера этой машины: пробег в журнале
     // отстаёт от трекера, а точка «на трекере» ничего не выдумывает.
-    const ceiling = Math.max(v.currentOdometer, verifySnapshot(input.trackerToken, input.vehicleId)?.km ?? 0);
+    // Потолок поднимает только годный снимок: выброс (скачок от 5 000 км) его не двигает.
+    const snap = verifySnapshot(input.trackerToken, input.vehicleId);
+    const lift = snap && snap.km - v.currentOdometer < ACT_ODOMETER_JUMP_WARN_KM ? snap.km : 0;
+    const ceiling = Math.max(v.currentOdometer, lift);
     if (odometer > ceiling) return { ok: false, error: "errServicePointAhead" };
   }
 
