@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    teamPickEmployeeNoRight: "Du hast kein Recht, Mitarbeiter zu sehen — darum ist die Liste leer. Zugang vergibt hier ein Admin oder jemand, der Mitarbeiter sieht.",
+    accountEmailRequired: "Gib die E-Mail an, an die die Einladung gehen soll.",
     errEmployeeArchived: "Der Mitarbeiter ist im Archiv — Zugang wird nicht vergeben. Hol die Karte zuerst aus dem Archiv zurück.",
     teamPickEmployeeFailed: "Die Mitarbeiterliste konnte nicht geladen werden. Lade die Seite neu.",
     teamPickEmployeeCreateCard: "Leg zuerst die Karte unter „Mitarbeiter“ an",
@@ -7019,6 +7021,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    teamPickEmployeeNoRight: "У тебя нет права видеть сотрудников — поэтому список пуст. Доступ здесь выдаёт админ или тот, кто видит сотрудников.",
+    accountEmailRequired: "Укажи почту, на которую уйдёт приглашение.",
     errEmployeeArchived: "Сотрудник в архиве — доступ не выдаётся. Сначала верни карточку из архива.",
     teamPickEmployeeFailed: "Не удалось загрузить список сотрудников. Обнови страницу.",
     teamPickEmployeeCreateCard: "Сначала заведи карточку в «Сотрудниках»",
@@ -14032,6 +14036,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    teamPickEmployeeNoRight: "Nu ai dreptul să vezi angajații — de aceea lista e goală. Accesul îl acordă aici un admin sau cineva care vede angajații.",
+    accountEmailRequired: "Indică e-mailul la care să plece invitația.",
     errEmployeeArchived: "Angajatul e în arhivă — accesul nu se acordă. Scoate mai întâi fișa din arhivă.",
     teamPickEmployeeFailed: "Lista angajaților nu a putut fi încărcată. Reîncarcă pagina.",
     teamPickEmployeeCreateCard: "Creează mai întâi fișa în „Angajați”",
@@ -21045,6 +21051,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    teamPickEmployeeNoRight: "You don’t have the right to see employees — that’s why the list is empty. Access is granted here by an admin or someone who can see employees.",
+    accountEmailRequired: "Enter the email the invitation should go to.",
     errEmployeeArchived: "The employee is archived — access can’t be granted. Restore the card from the archive first.",
     teamPickEmployeeFailed: "Couldn’t load the employee list. Reload the page.",
     teamPickEmployeeCreateCard: "Create the card under “Employees” first",
@@ -28058,6 +28066,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    teamPickEmployeeNoRight: "Çalışanları görme yetkin yok — bu yüzden liste boş. Erişimi burada bir yönetici ya da çalışanları görebilen biri verir.",
+    accountEmailRequired: "Davetin gideceği e-posta adresini gir.",
     errEmployeeArchived: "Çalışan arşivde — erişim verilmez. Önce kartı arşivden geri al.",
     teamPickEmployeeFailed: "Çalışan listesi yüklenemedi. Sayfayı yenile.",
     teamPickEmployeeCreateCard: "Önce „Çalışanlar“ bölümünde kartını oluştur",
@@ -35071,6 +35081,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    teamPickEmployeeNoRight: "Nie masz prawa widzieć pracowników — dlatego lista jest pusta. Dostęp nadaje tu admin albo ktoś, kto widzi pracowników.",
+    accountEmailRequired: "Podaj e-mail, na który ma pójść zaproszenie.",
     errEmployeeArchived: "Pracownik jest w archiwum — dostępu nie można nadać. Najpierw przywróć kartę z archiwum.",
     teamPickEmployeeFailed: "Nie udało się wczytać listy pracowników. Odśwież stronę.",
     teamPickEmployeeCreateCard: "Najpierw załóż kartę w „Pracownikach”",

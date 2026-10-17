@@ -48,6 +48,15 @@ describe("AddAccountForm: только из сотрудников", () => {
     expect(submitBtn()).toBeDisabled();
   });
 
+  it("нет права видеть сотрудников — так и сказано, без «все с доступом» и без ссылки завести карточку", () => {
+    wrap(<AddAccountForm viewerIsOwner={false} employeeCandidates={[]} employeesHidden />);
+    open();
+    expect(screen.getByText(ru.teamPickEmployeeNoRight)).toBeInTheDocument();
+    expect(screen.queryByText(ru.teamPickEmployeeEmpty)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: ru.teamPickEmployeeCreateCard })).not.toBeInTheDocument();
+    expect(submitBtn()).toBeDisabled();
+  });
+
   it("список не прочитался — так и сказано, а не «все с доступом»", () => {
     wrap(<AddAccountForm viewerIsOwner={false} employeeCandidates={null} />);
     open();

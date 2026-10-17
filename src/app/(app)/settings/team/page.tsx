@@ -109,7 +109,8 @@ export default async function TeamSettingsPage() {
             hiddenModules={team.hiddenModules}
             grantCeiling={team.grantCeiling}
             linkedCandidates={linkedCandidates}
-            employeeCandidates={accessCandidates}
+            employeeCandidates={accessCandidates?.candidates ?? null}
+            employeesHidden={accessCandidates?.noReadRight ?? false}
           />
         )}
         <TeamPeopleList rows={rows} hint={t(locale, "teamOpenHint")} />

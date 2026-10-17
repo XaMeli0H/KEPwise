@@ -22,6 +22,7 @@ export function AddAccountForm({
   grantCeiling = null,
   linkedCandidates = [],
   employeeCandidates = [],
+  employeesHidden = false,
 }: {
   viewerIsOwner: boolean;
   /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
@@ -38,6 +39,8 @@ export function AddAccountForm({
    * из них — аккаунт сразу привязывается к карточке. null — список не прочитался.
    */
   employeeCandidates?: AccessCandidate[] | null;
+  /** Сотрудники в компании есть, но смотрящему их не видно — «нет права», а не «все с доступом». */
+  employeesHidden?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -198,17 +201,19 @@ export function AddAccountForm({
         <div className="space-y-2">
           {employeeCandidates === null ? (
             <p className="text-xs text-danger">{t("teamPickEmployeeFailed")}</p>
+          ) : employeesHidden ? (
+            <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">{t("teamPickEmployeeNoRight")}</p>
           ) : employees.length === 0 ? (
             <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">{t("teamPickEmployeeEmpty")}</p>
           ) : (
             <Combobox options={employeeOptions} value={employeeId} onChange={pickEmployee} placeholder={t("teamPickEmployee")} />
           )}
-          <p className="text-xs text-muted-foreground">
+          {!employeesHidden && <p className="text-xs text-muted-foreground">
             {t("teamPickEmployeeMissing")}{" "}
             <Link href="/employees/new" className="font-medium text-accent underline underline-offset-2">
               {t("teamPickEmployeeCreateCard")}
             </Link>
-          </p>
+          </p>}
           {employee && (
             <>
               <input

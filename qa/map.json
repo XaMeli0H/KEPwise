@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T20:34:19.824Z",
+  "generatedAt": "2026-10-17T22:18:35.622Z",
   "routes": [
     {
       "route": "/cards",
@@ -1511,8 +1511,12 @@
     {
       "name": "addLinkedTeamMember",
       "file": "team.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "organization_members"
+      ],
+      "ops": [
+        "delete"
+      ],
       "guard": "requireAdmin",
       "helper": false
     },
@@ -10361,7 +10365,6 @@
       "ma_turnover",
       "minimum_wage_rates",
       "notifications",
-      "organization_members",
       "organization_vehicle_day_events",
       "organization_vehicle_days",
       "platform_access_requests",

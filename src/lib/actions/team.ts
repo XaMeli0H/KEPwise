@@ -499,6 +499,30 @@ export async function addLinkedTeamMember(input: {
 }
 
 /**
+ * Откат выдачи, когда карточку привязать не удалось. Новый аккаунт (письмо ушло)
+ * удаляется целиком — членств вне этой выдачи у него нет (см. inviteToOrg).
+ * Прикреплённый существующий — теряет членства в депо этой компании: до выдачи
+ * его в компании не было (`isUserInCompany`), чужие фирмы не трогаем.
+ * true — откат удался.
+ */
+async function rollbackGrant(userId: string, invited: boolean, depotIds: string[]): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    if (invited) {
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      if (error) console.error("[team/grantEmployeeAccess] rollback deleteUser:", error.message);
+      return !error;
+    }
+    const { error } = await admin.from("organization_members").delete().eq("user_id", userId).in("organization_id", depotIds).select("id");
+    if (error) console.error("[team/grantEmployeeAccess] rollback membership:", error.message);
+    return !error;
+  } catch (e) {
+    console.error("[team/grantEmployeeAccess] rollback:", e instanceof Error ? e.message : String(e));
+    return false;
+  }
+}
+
+/**
  * Выдать доступ сотруднику: приглашение (ядро `inviteToOrg`) + `employees.user_id`.
  * С 17.10 это ЕДИНСТВЕННЫЙ путь нового доступа — и из карточки сотрудника, и из
  * «Команды и прав»: аккаунт всегда рождается привязанным к карточке.
@@ -521,8 +545,12 @@ export async function grantEmployeeAccess(input: {
   if ("refused" in gate) return { ok: false, error: gate.refused };
   const session = gate;
   if (!isUuid(input.employeeId)) return { ok: false, error: "notFound" };
-  if (!input.email?.trim()) return { ok: false, error: "error" };
+  if (!input.email?.trim()) return { ok: false, error: "accountEmailRequired" };
   const companyDepotIds = session.depots.map((d) => d.id);
+  // Депо доступа — только локации компании вызывающего: id из браузера не доказывает ничего.
+  if (input.depotIds && (input.depotIds.length === 0 || input.depotIds.some((d) => !companyDepotIds.includes(d)))) {
+    return { ok: false, error: "notFound" };
+  }
   const supabase = await createClient();
 
   const { data: emp, error: empErr } = await supabase
@@ -552,26 +580,40 @@ export async function grantEmployeeAccess(input: {
   // (см. inviteToOrg). userId наружу не отдаём — он нужен только здесь.
   if (!res.ok || !res.userId) return { ok: false, invited: res.invited, error: res.error };
 
-  const { data: linked, error: linkErr } = await supabase
-    .from("employees")
-    .update({ user_id: res.userId })
-    .eq("id", input.employeeId)
-    .eq("organization_id", empOrgId)
-    .is("user_id", null)
-    .select("id");
-  // Доступ уже выдан (письмо ушло или аккаунт прикреплён) — не врём, что ничего не было.
-  if (linkErr) {
-    if (linkErr.code !== "23505") {
-      console.error("[team/grantEmployeeAccess] link failed:", linkErr.message);
+  // Привязка — сервисным клиентом (security-guard 17.10): оператор этого действия —
+  // держатель «Команды и прав», а запись в `employees` RLS открывает только правке
+  // «Персонала»/«Автопарка». Клиентом сессии такой держатель получал письмо ушедшим,
+  // а UPDATE — ноль строк: аккаунт без карточки, ровно то, что здесь запрещено.
+  // Карточка уже проверена выше клиентом сессии; фильтр тот же, гонку держит
+  // `.is("user_id", null)`.
+  let linkOk = false;
+  let linkCode = "error";
+  try {
+    const { data: linked, error: linkErr } = await createAdminClient()
+      .from("employees")
+      .update({ user_id: res.userId })
+      .eq("id", input.employeeId)
+      .eq("organization_id", empOrgId)
+      .is("user_id", null)
+      .select("id");
+    if (linkErr) {
+      if (linkErr.code === "23505") linkCode = "alreadyLinked";
+      else console.error("[team/grantEmployeeAccess] link failed:", linkErr.message);
+    } else if (linked?.length) {
+      linkOk = true;
+    } else {
+      // Гонка: карточку успели связать параллельно — чужую связь не перезаписываем.
+      linkCode = "alreadyLinked";
     }
-    return {
-      ok: false,
-      invited: res.invited,
-      error: linkErr.code === "23505" ? "alreadyLinked" : "error",
-    };
+  } catch (e) {
+    console.error("[team/grantEmployeeAccess] link failed:", e instanceof Error ? e.message : String(e));
   }
-  // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
-  if (!linked?.length) return { ok: false, invited: res.invited, error: "alreadyLinked" };
+  if (!linkOk) {
+    // Аккаунт без карточки не оставляем: откатываем ровно то, что сделали выше.
+    const rolledBack = await rollbackGrant(res.userId, Boolean(res.invited), companyDepotIds);
+    // Откат не удался и письмо ушло — экран обязан сказать, что приглашение было.
+    return { ok: false, invited: Boolean(res.invited) && !rolledBack, error: linkCode };
+  }
   await auditAccess(session, "employee_access_granted", res.userId, {
     employeeId: input.employeeId,
     access: input.moduleAccess,

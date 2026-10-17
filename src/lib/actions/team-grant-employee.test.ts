@@ -20,6 +20,9 @@ const emailProbe = vi.fn();
 const emailLookup = vi.fn();
 const invite = vi.fn();
 const upserts: unknown[] = [];
+const deletedUsers: string[] = [];
+const memberDeletes: [string, unknown][][] = [];
+let viewerIsAdmin = true;
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/site", () => ({ siteUrl: "https://example.test" }));
@@ -32,10 +35,13 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       expect(table).toBe("employees");
       const filters: [string, unknown][] = [];
-      let patch: Record<string, unknown> | null = null;
       const b: Record<string, unknown> = {};
       b.select = () => b;
-      b.update = (p: Record<string, unknown>) => ((patch = p), b);
+      // Привязка клиентом сессии у держателя одной «Команды» молча давала 0 строк (RLS) —
+      // теперь пишет сервисный клиент; попытка записи здесь — регресс.
+      b.update = () => {
+        throw new Error("employees UPDATE must go through the service client");
+      };
       for (const op of ["eq", "in", "is"]) b[op] = (col: string, v: unknown) => (filters.push([`${op}:${col}`, v]), b);
       b.maybeSingle = async () => {
         empQueries.push({ filters });
@@ -43,24 +49,35 @@ vi.mock("@/lib/supabase/server", () => ({
         const orgs = (filters.find(([k]) => k === "in:organization_id")?.[1] ?? []) as string[];
         return { data: employees.find((e) => e.id === id && orgs.includes(e.organization_id)) ?? null, error: null };
       };
-      // update(...).eq().eq().is().select("id") — ждём через then.
-      b.then = (r: (v: unknown) => unknown) => {
-        if (patch) updates.push({ patch, filters });
-        return r(linkResult);
-      };
       return b;
     },
   }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    auth: { admin: { inviteUserByEmail: invite, deleteUser: async () => ({ error: null }) } },
+    auth: { admin: { inviteUserByEmail: invite, deleteUser: async (id: string) => (deletedUsers.push(id), { error: null }) } },
     from: (table: string) => {
+      const filters: [string, unknown][] = [];
+      let patch: Record<string, unknown> | null = null;
+      let del = false;
       const b: Record<string, unknown> = {};
-      for (const op of ["select", "eq", "in", "limit", "not"]) b[op] = () => b;
+      for (const op of ["select", "limit", "not"]) b[op] = () => b;
+      for (const op of ["eq", "in", "is"]) b[op] = (col: string, v: unknown) => (filters.push([`${op}:${col}`, v]), b);
+      b.update = (p: Record<string, unknown>) => ((patch = p), b);
+      b.delete = () => ((del = true), b);
       b.upsert = async (v: unknown) => (upserts.push({ table, v }), { error: null });
       b.maybeSingle = async () => ({ data: null, error: null });
-      b.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
+      b.then = (r: (v: unknown) => unknown) => {
+        if (table === "employees" && patch) {
+          updates.push({ patch, filters });
+          return r(linkResult);
+        }
+        if (table === "organization_members" && del) {
+          memberDeletes.push(filters);
+          return r({ data: [], error: null });
+        }
+        return r({ data: [], error: null });
+      };
       return b;
     },
   }),
@@ -70,8 +87,8 @@ vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: async (e: Record<string, u
 vi.mock("@/lib/linked/team-candidates-server", () => ({ loadLinkedTeamCandidates: async () => [] }));
 vi.mock("@/lib/auth/session", () => ({
   getSessionContext: async () => session,
-  isAdmin: () => true,
-  isOwner: () => true,
+  isAdmin: () => viewerIsAdmin,
+  isOwner: () => viewerIsAdmin,
   canEditModule: () => true,
   assertNotDemo: () => {},
   assertCanWrite: () => {},
@@ -108,6 +125,9 @@ beforeEach(() => {
   rpcCalls.length = 0;
   audits.length = 0;
   upserts.length = 0;
+  deletedUsers.length = 0;
+  memberDeletes.length = 0;
+  viewerIsAdmin = true;
   emailProbe.mockReset().mockResolvedValue("absent");
   emailLookup.mockReset();
   invite.mockReset().mockResolvedValue({ data: { user: { id: NEW_USER } }, error: null });
@@ -174,11 +194,45 @@ describe("grantEmployeeAccess: только из сотрудников", () => 
     expect(invite).not.toHaveBeenCalled();
   });
 
-  it("гонка: карточку связали параллельно — alreadyLinked, но письмо ушло, и экран это скажет", async () => {
+  it("гонка: карточку связали параллельно — alreadyLinked, новый аккаунт удалён (без карточки не остаётся)", async () => {
     linkResult = { data: [], error: null };
     const r = await grant();
-    expect(r).toEqual({ ok: false, invited: true, error: "alreadyLinked" });
+    expect(r).toEqual({ ok: false, invited: false, error: "alreadyLinked" });
+    expect(deletedUsers).toEqual([NEW_USER]);
     expect(audits).toHaveLength(0);
+  });
+
+  it("сбой привязки у прикреплённого аккаунта — снимаются только его членства в депо компании", async () => {
+    emailProbe.mockResolvedValue("exists");
+    emailLookup.mockResolvedValue(NEW_USER);
+    linkResult = { data: null, error: { message: "boom" } };
+    const r = await grant();
+    expect(r).toEqual({ ok: false, invited: false, error: "error" });
+    expect(deletedUsers).toHaveLength(0);
+    expect(memberDeletes[0]).toEqual([["eq:user_id", NEW_USER], ["in:organization_id", ["org-a", "org-a2"]]]);
+  });
+
+  it("держатель одной «Команды и прав» (без Персонала/Автопарка) — карточка привязывается", async () => {
+    viewerIsAdmin = false;
+    session = { ...base, membership: { module_access: { team: "edit", fleet: "view" } } };
+    const r = await grant({ moduleAccess: { fleet: "view" } });
+    expect(r).toEqual({ ok: true, invited: true });
+    expect(updates).toHaveLength(1);
+    expect(updates[0].patch).toEqual({ user_id: NEW_USER });
+    expect(deletedUsers).toHaveLength(0);
+  });
+
+  it("депо вне компании — notFound до письма", async () => {
+    const r = await grant({ depotIds: ["org-a", "org-foreign"] });
+    expect(r).toEqual({ ok: false, error: "notFound" });
+    expect(invite).not.toHaveBeenCalled();
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("пустая почта — понятный код, без письма", async () => {
+    const r = await grant({ email: "  " });
+    expect(r).toEqual({ ok: false, error: "accountEmailRequired" });
+    expect(invite).not.toHaveBeenCalled();
   });
 
   it("существующий аккаунт вне компании — прикреплён без письма, invited:false", async () => {
