@@ -6,6 +6,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getRepairVehicles } from "@/lib/maintenance/query";
 import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-server";
 import { planKey } from "@/lib/workshop/service-plan";
+import { servicePointRecordId } from "@/lib/workshop/service-point-record";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { ACT_ODOMETER_JUMP_WARN_KM } from "@/lib/fleet/odometer-rules";
+import { prefillDecision } from "@/lib/telematics/odometer-prefill";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
 import { explainDbError } from "@/lib/actions/explain-error";
@@ -141,6 +146,9 @@ export async function setServicePoint(input: {
   itemId: string;
   odometer: number | null;
   doneOn?: string | null;
+  /** Снимок показания трекера из формы и отметка «число не правили» — для потолка и следа. */
+  trackerToken?: string | null;
+  trackerFilled?: boolean;
 }): Promise<Result> {
   const a = await access();
   const supabase = await createClient();
@@ -151,6 +159,8 @@ export async function setServicePoint(input: {
     return { ok: false, error: "invalid_amount" };
   }
   if (input.doneOn && !ISO_DATE.test(input.doneOn)) return { ok: false, error: "invalid_date" };
+  // «Число с трекера» годится только при подписанном снимке и решении fill (не скачок).
+  let trackerOk = false;
   if (odometer != null) {
     // Через функцию мастерской, не из `vehicles`: мастер из другого депо таблицу машин
     // не читает (политика 116), и прямое чтение отвечало бы ему «записи нет».
@@ -158,7 +168,14 @@ export async function setServicePoint(input: {
     if (!v) return { ok: false, error: "errRecordGone" };
     // Одометр назад не крутится: точка выше текущего пробега дала бы уверенный
     // зелёный срок там, где на деле опечатка или устаревший пробег машины.
-    if (odometer > v.currentOdometer) return { ok: false, error: "errServicePointAhead" };
+    // Потолок — не ниже подписанного показания трекера этой машины: пробег в журнале
+    // отстаёт от трекера, а точка «на трекере» ничего не выдумывает.
+    // Потолок поднимает только годный снимок: выброс (скачок от 5 000 км) его не двигает.
+    const snap = verifySnapshot(input.trackerToken, input.vehicleId);
+    trackerOk = snap !== null && prefillDecision(snap, v.currentOdometer) === "fill";
+    const lift = snap && snap.km - v.currentOdometer < ACT_ODOMETER_JUMP_WARN_KM ? snap.km : 0;
+    const ceiling = Math.max(v.currentOdometer, lift);
+    if (odometer > ceiling) return { ok: false, error: "errServicePointAhead" };
   }
 
   const { data, error } = await supabase
@@ -169,7 +186,9 @@ export async function setServicePoint(input: {
         vehicle_id: input.vehicleId,
         item_id: input.itemId,
         last_done_odometer: odometer,
-        last_done_on: input.doneOn || null,
+        // Дату пишем, только когда её передали: плановая строка вводит один километраж, и
+        // `|| null` затирал ранее проставленную дату (при upsert пропущенная колонка не трогается).
+        ...(input.doneOn ? { last_done_on: input.doneOn } : {}),
         // Точку поставил человек руками — ссылка на ремонт больше не актуальна.
         set_by_repair_id: null,
         skipped_at: null,
@@ -180,6 +199,19 @@ export async function setServicePoint(input: {
     .select("vehicle_id");
   if (error) return { ok: false, error: dbError(error) };
   if (!data?.length) return { ok: false, error: "errNoRightsHere" };
+  if (odometer != null) {
+    // Дата события в форме не вводится — след без привязки к дню; сбой следа точку не ломает.
+    await writeOdometerTrace({
+      orgId: a.session.organization.id,
+      vehicleId: input.vehicleId,
+      process: "service_point",
+      recordId: servicePointRecordId(input.vehicleId, input.itemId),
+      odometer,
+      token: input.trackerToken,
+      filled: input.trackerFilled && trackerOk,
+      recordedBy: a.session.userId,
+    });
+  }
   revalidatePath("/workshop", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
   return { ok: true };

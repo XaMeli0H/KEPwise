@@ -303,7 +303,7 @@ export default async function EmployeeDetailPage({
         ? listTemplates(supabase)
         : Promise.resolve([] as TemplateRegistryRow[]),
       // История передач: и то, что человек получал, и то, что сдавал.
-      getHandoverHistory(readableOrgIds, { employeeId: id }),
+      getHandoverHistory(readableOrgIds, { employeeId: id }, undefined, session.organization),
       supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")

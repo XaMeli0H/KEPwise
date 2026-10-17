@@ -21,6 +21,11 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { trackerButtonLabel } from "@/lib/telematics/tracker-button-label";
+import { localToday } from "@/lib/i18n/local-date";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag } from "@/lib/telematics/tracker-note";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { addMonthOdometer, excludeVehicles, includeVehicle, voidMonthOdometer } from "@/lib/actions/fuel-month";
 import { EXCLUDE_MAX, REASON_MAX } from "@/lib/fuel-audit/month-actions";
 import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
@@ -48,6 +53,10 @@ export type OdoVehicle = {
    */
   last: { date: string; km: number | null; source: string | null } | null;
   excluded: { reason: string; who: string; at: string } | null;
+  /** Показание трекера (км, время, подпись, решение); null — трекера нет или он не нужен. */
+  prefill: OdometerPrefill | null;
+  /** Счётчик машины — для сверки скачка в подписи. */
+  currentOdometer: number;
 };
 
 export type OdoJournal = {
@@ -207,7 +216,7 @@ export function StepOdometer({
                     <VehicleName v={v} />
                     <LastReading v={v} />
                     <div className="mt-1.5 flex flex-wrap items-start gap-2">
-                      {canEnter && <EnterReading month={month} vehicleId={v.id} />}
+                      {canEnter && <EnterReading month={month} vehicleId={v.id} prefill={v.prefill} currentOdometer={v.currentOdometer} tz={tz} />}
                       {journalLink(v)}
                     </div>
                     {journalFor(v)}
@@ -364,8 +373,16 @@ function LastReading({ v }: { v: OdoVehicle }) {
 }
 
 /** «Внести»: поле пробега прямо в строке машины. */
-function EnterReading({ month, vehicleId }: { month: string; vehicleId: string }) {
-  const { t, tError } = useI18n();
+function EnterReading({
+  month, vehicleId, prefill, currentOdometer, tz,
+}: {
+  month: string;
+  vehicleId: string;
+  prefill: OdometerPrefill | null;
+  currentOdometer: number;
+  tz: string;
+}) {
+  const { t, tError, locale } = useI18n();
   const router = useRouter();
   const [pending, run] = useGuardedSubmit();
   const [open, setOpen] = useState(false);
@@ -390,7 +407,12 @@ function EnterReading({ month, vehicleId }: { month: string; vehicleId: string }
     run(async () => {
       setError(null);
       try {
-        const r = await addMonthOdometer(month, vehicleId, km);
+        // Месячный обход ничего не подставляет сам (решение 169): число с трекера — только
+        // после нажатия кнопки; правка после неё снимает признак (`filledFlag` сверяет число).
+        const r = await addMonthOdometer(
+          month, vehicleId, km,
+          prefill ? { token: prefill.token, filled: filledFlag(prefill, value.trim()) } : undefined,
+        );
         if (!r.ok) setError(tError(r.error));
         else setOpen(false);
       } catch (err) {
@@ -403,6 +425,16 @@ function EnterReading({ month, vehicleId }: { month: string; vehicleId: string }
   return (
     <form onSubmit={submit} className="w-full space-y-2 rounded-xl border border-border p-3">
       <p className="text-xs leading-snug text-muted-foreground">{t("fuelStep3EnterHint")}</p>
+      {prefill?.decision === "fill" && value === "" && (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setValue(String(prefill.km))}
+          className="min-h-8 w-full px-2.5 py-1 text-xs"
+        >
+          {trackerButtonLabel(t, prefill, tz, locale)}
+        </Button>
+      )}
       <Input
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -414,6 +446,17 @@ function EnterReading({ month, vehicleId }: { month: string; vehicleId: string }
         autoFocus
         required
       />
+      {/* Пока поле пусто, «Трекер показывал N км» избыточно — рядом кнопка с тем же числом. */}
+      {!(prefill?.decision === "fill" && value === "") && (
+        <TrackerOdometerNote
+          prefill={prefill}
+          value={value.trim()}
+          currentOdometer={currentOdometer}
+          eventDate={null}
+          today={localToday()}
+          timezone={tz}
+        />
+      )}
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}

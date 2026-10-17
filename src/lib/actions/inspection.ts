@@ -9,6 +9,7 @@ import { assertOwned } from "./ownership";
 import { explainDbError } from "./explain-error";
 import { inspectionDateRefusal } from "@/lib/inspection/date-rules";
 import { parseFxDue } from "@/lib/inspection/extinguisher";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
 import { insertOdometerPoint, needsOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { addDays } from "@/lib/fuel-audit/period";
@@ -43,6 +44,9 @@ export async function addInspection(input: {
   notes?: string;
   /** «Nächste Prüfung» огнетушителя, «YYYY-MM» (211); пусто — наклейку не переписывали. */
   fireExtinguisherDue?: string | null;
+  /** Подпись снимка показания трекера и признак «число взято из него» (спек 2026-10-17). */
+  trackerToken?: string;
+  trackerFilled?: boolean;
 }) {
   const session = await requireInspectionAccess();
   // Потолок показания проверяем ДО записи. С 21.09 пробег снимают здесь, и опечатка
@@ -65,7 +69,7 @@ export async function addInspection(input: {
   const orgId = session.organization!.id;
   await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
 
-  const { error } = await supabase.from("vehicle_inspections").insert({
+  const { data: inserted, error } = await supabase.from("vehicle_inspections").insert({
     organization_id: orgId,
     vehicle_id: input.vehicleId,
     inspected_on: input.inspectedOn,
@@ -75,7 +79,7 @@ export async function addInspection(input: {
     notes: input.notes ?? "",
     inspected_by: session.userId,
     fire_extinguisher_due: fx.due,
-  });
+  }).select("id").single();
   if (error) {
     console.error("[inspection] insert:", error.message);
     throw new ActionError(explainDbError(error));
@@ -108,6 +112,24 @@ export async function addInspection(input: {
       throw new ActionError(pointError === "odoBadReading" ? pointError : "errSaveFailed");
     }
     wroteReading = true;
+  }
+
+  // След источника привязан к самому осмотру, а не к точке журнала; сбой следа его не ломает.
+  if (inserted?.id && typeof input.odometer === "number" && input.odometer > 0) {
+    try {
+      await writeOdometerTrace({
+        orgId,
+        vehicleId: input.vehicleId,
+        process: "inspection",
+        recordId: inserted.id,
+        odometer: input.odometer,
+        token: input.trackerToken,
+        filled: input.trackerFilled,
+        recordedBy: session.userId,
+      });
+    } catch (e) {
+      console.error("[inspection] odometer trace:", e);
+    }
   }
 
   // Точка одометра — ВХОД расчёта расхода (правила P и N), и раньше её пересчитывал

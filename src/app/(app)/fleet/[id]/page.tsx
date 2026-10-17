@@ -45,6 +45,8 @@ import { getVehicleHistory } from "@/lib/fleet/history";
 import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { OpenRepairBlock } from "@/components/fleet/open-repair-block";
 import { VehicleRepairSheet } from "@/components/fleet/vehicle-repair-sheet";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { repairMenuRights } from "@/lib/fleet/repair-menu-rights";
 import { openRepairState } from "@/lib/fleet/open-repair-state";
 import { workshopPageRights } from "@/lib/workshop/require-server";
@@ -206,7 +208,7 @@ export default async function VehicleDetailPage({
           .eq("organization_id", orgId)
           .in("scope", ["fleet", "vehicle"])
       : Promise.resolve({ data: null }),
-    canSeeHandovers ? getHandoverHistory(orgId, { vehicleId: id }) : Promise.resolve([]),
+    canSeeHandovers ? getHandoverHistory(orgId, { vehicleId: id }, undefined, session.organization) : Promise.resolve([]),
     getVehicleHistory(orgId, id, locale, session.organization.timezone, workshopRights.then((r) => r.view)),
     workshopRights,
     // Открытые ремонты (блок «Открытый ремонт»): функция базы, её видят и «Автопарк», и «Мастерская».
@@ -293,6 +295,8 @@ export default async function VehicleDetailPage({
     // Открытые ремонты не прочитались — форма судит по статусу машины и всё равно предупреждает
     // («уже в ремонте или сломана»); без статуса это запасное предупреждение не срабатывало.
     status: v.status,
+    // Показание трекера дописывается после второй волны (шторка открыта).
+    prefill: undefined as OdometerPrefill | undefined,
   };
   const repairStockOptions: StockPartOption[] = (repairStock?.items ?? []).map((i) => ({
     id: i.id,
@@ -333,7 +337,7 @@ export default async function VehicleDetailPage({
   // Вторая (последняя) волна — то, что зависит от машины и водителя.
   // Тур машины НЕ хранится на машине — подтягивается от закреплённого водителя
   // (водитель — якорь: сменил машину — тур и индекс уехали с ним).
-  const [{ data: replacement }, { data: driverTours }, signedUrls, driverPhotoUrls, away] = await Promise.all([
+  const [{ data: replacement }, { data: driverTours }, signedUrls, driverPhotoUrls, away, repairPrefills] = await Promise.all([
     v.replacement_suggested_vehicle_id
       ? supabase
           .from("vehicles")
@@ -357,7 +361,12 @@ export default async function VehicleDetailPage({
     driver ? employeePhotoSignedUrls(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
     // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
     v.assigned_employee_id ? loadDriversAway(session, today) : Promise.resolve(new Map<string, DriverAway>()),
+    // Показание трекера для пробега в форме ремонта — только когда шторка открыта.
+    canAddRepair && sp.repair === "1"
+      ? loadOdometerPrefills(session.organization, [{ id, currentOdometer: v.current_odometer }])
+      : Promise.resolve({} as Record<string, OdometerPrefill>),
   ]);
+  repairFormVehicle.prefill = repairPrefills[id];
   const driverAway = v.assigned_employee_id ? (away.get(v.assigned_employee_id) ?? null) : null;
   // Причина — только у отпуска; больничный не называем (ст. 9 DSGVO), см. driver-away.ts.
   const driverAwayLabel = driverAwayText(driverAway, today, locale);
@@ -528,6 +537,7 @@ export default async function VehicleDetailPage({
           stock={repairStockOptions}
           basePath={`/fleet/${id}`}
           orgToday={today}
+          timezone={session.organization.timezone}
         />
       )}
       {/* Передача в связанную фирму — из меню «⋯», адрес ?transfer=1. Архивная машина не передаётся. */}

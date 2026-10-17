@@ -18,6 +18,7 @@ import { nextStage, prevStage, type RepairActions, type RepairKind, type RepairS
 import type { ResetChoiceRow, PlanState } from "@/lib/workshop/repair-ui";
 import type { RepairCause } from "@/types/database";
 import { RepairCancelDialog } from "./repair-cancel-dialog";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { RepairCompleteForm, type CompleteInitial } from "./repair-complete-form";
 import { RepairEditNewForm } from "./repair-edit-new-form";
 
@@ -27,6 +28,10 @@ export type CompleteFormProps = {
   /** Итоговый пробег по умолчанию. */
   odometer: number;
   minOdometer?: number;
+  /** Показание трекера машины для итогового пробега и текущий пробег машины (подсказка о скачке). */
+  prefill?: OdometerPrefill;
+  currentOdometer?: number;
+  timezone?: string | null;
   orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];

@@ -19,6 +19,8 @@ let rpcResult: { data: unknown; error: { message: string; code?: string } | null
 let guardCompanies: string[] = [];
 let guardError: { message: string; code?: string } | null = null;
 const guardCalls: string[] = [];
+/** Строка ремонта для чтения `vehicle_id` (след пробега при завершении). */
+let repairRow: Record<string, unknown> | null = null;
 
 function fakeDb() {
   return {
@@ -30,7 +32,7 @@ function fakeDb() {
           return b;
         },
         eq: () => b,
-        maybeSingle: async () => ({ data: { id: ITEM }, error: null }),
+        maybeSingle: async () => ({ data: table === "repairs" && repairRow ? repairRow : { id: ITEM }, error: null }),
         single: async () => ({ data: { id: ITEM }, error: null }),
       };
       // `await` без терминала (insert без select) тоже отвечает «записано».
@@ -49,6 +51,10 @@ function fakeDb() {
 }
 
 const recompute = vi.fn(async () => {});
+const writeTrace = vi.fn<(p: Record<string, unknown>) => Promise<null>>(async () => null);
+vi.mock("@/lib/fleet/odometer-trace-server", () => ({
+  writeOdometerTrace: (p: Record<string, unknown>) => writeTrace(p),
+}));
 
 vi.mock("server-only", () => ({}));
 const revalidated: string[] = [];
@@ -114,6 +120,8 @@ beforeEach(() => {
   guardError = null;
   guardCalls.length = 0;
   recompute.mockClear();
+  writeTrace.mockClear();
+  repairRow = null;
   revalidated.length = 0;
   tracked.length = 0;
   rpcResult = { data: NEW_ID, error: null };
@@ -724,5 +732,92 @@ describe("журнал действий (A8): каждое действие ре
     expect(await codeOf(repairs.cancelRepair({ id: REPAIR, reason: "x" }))).toBe("repair_wrong_stage");
     expect(await codeOf(repairs.removeRepairPart(PART))).toBe("repair_wrong_stage");
     expect(tracked).toEqual([]);
+  });
+});
+
+describe("след источника пробега (спек 2026-10-17)", () => {
+  it("createRepair пишет след repair_open с id нового ремонта", async () => {
+    await repairs.createRepair({ ...newRepair, trackerToken: "tok", trackerFilled: true });
+    expect(writeTrace).toHaveBeenCalledWith({
+      orgId: DEPOT,
+      vehicleId: VEHICLE,
+      process: "repair_open",
+      recordId: NEW_ID,
+      odometer: 120000,
+      token: "tok",
+      filled: true,
+      recordedBy: "u1",
+    });
+  });
+
+  it("recordDoneWork пишет след repair_open", async () => {
+    await repairs.recordDoneWork({
+      vehicleId: VEHICLE,
+      occurredOn: "2026-10-01",
+      odometer: 119000,
+      description: "Öl",
+      cause: "breakdown",
+      parts: [],
+      trackerToken: "tok",
+      trackerFilled: false,
+    });
+    expect(writeTrace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: DEPOT,
+        vehicleId: VEHICLE,
+        process: "repair_open",
+        recordId: NEW_ID,
+        odometer: 119000,
+        token: "tok",
+        filled: false,
+      }),
+    );
+  });
+
+  it("setRepairStage с finishedOdometer пишет repair_finish; без него — нет", async () => {
+    repairRow = { vehicle_id: VEHICLE, recorded_at: null, finished_at: null };
+    await repairs.setRepairStage({
+      id: REPAIR,
+      stage: "done",
+      completion: { finishedOdometer: 120500, trackerToken: "tok", trackerFilled: true },
+    });
+    expect(writeTrace).toHaveBeenCalledWith(
+      expect.objectContaining({ process: "repair_finish", recordId: REPAIR, vehicleId: VEHICLE, odometer: 120500, filled: true }),
+    );
+    writeTrace.mockClear();
+    await repairs.setRepairStage({ id: REPAIR, stage: "in_progress" });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("токен и флаг не попадают в payload базы", async () => {
+    repairRow = { vehicle_id: VEHICLE };
+    await repairs.setRepairStage({ id: REPAIR, stage: "done", completion: { finishedOdometer: 5, trackerToken: "t" } });
+    expect(JSON.stringify(rpcs.at(-1)?.args)).not.toContain("tracker");
+  });
+
+  it("updateRepair с новым пробегом дописывает след repair_open без токена (вручную)", async () => {
+    repairRow = { vehicle_id: VEHICLE };
+    rpcResult = { data: { not_reverted: [] }, error: null };
+    await repairs.updateRepair({ id: REPAIR, odometer: 121000 });
+    expect(writeTrace).toHaveBeenCalledWith({
+      orgId: DEPOT,
+      vehicleId: VEHICLE,
+      process: "repair_open",
+      recordId: REPAIR,
+      odometer: 121000,
+      recordedBy: "u1",
+    });
+    writeTrace.mockClear();
+    await repairs.updateRepair({ id: REPAIR, description: "x" });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("отказ базы — следа нет", async () => {
+    repairRow = { vehicle_id: VEHICLE };
+    rpcResult = { data: null, error: { message: "repair_no_access" } };
+    await codeOf(repairs.createRepair(newRepair));
+    await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "done", completion: { finishedOdometer: 5 } }));
+    await codeOf(repairs.updateRepair({ id: REPAIR, odometer: 5 }));
+    expect(writeTrace).not.toHaveBeenCalled();
   });
 });

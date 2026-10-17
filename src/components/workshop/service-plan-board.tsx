@@ -13,7 +13,7 @@
 //  • без права записи экран только показывает (B3): отказ на уходе с поля
 //    человек не увидел бы.
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
@@ -34,6 +34,10 @@ import {
   withoutStartingPoint,
   type VehicleLite,
 } from "@/lib/workshop/service-plan";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { effectiveCurrent, pointSave, showTrackerButton } from "@/lib/workshop/point-field";
+import { trackerButtonLabel } from "@/lib/telematics/tracker-button-label";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import type { ServicePlanIcon, ServicePlanItem, VehicleServicePoint } from "@/types/database";
 
 // Значок с подписью: по одной картинке человек не угадает, что такое «свеча»
@@ -54,6 +58,8 @@ type Vehicle = VehicleLite & {
   fleet_number: string;
   /** Номер парка и депо (255) — мелко под госномером. */
   sub_label?: string;
+  /** Показание трекера машины (только когда оно есть). */
+  prefill?: OdometerPrefill;
 };
 type T = (key: string) => string;
 type ActionResult = { ok: boolean; error?: string };
@@ -100,6 +106,7 @@ export function ServicePlanBoard({
   points,
   today,
   locale,
+  timezone,
   canEdit,
   canOpenFleet = false,
 }: {
@@ -109,6 +116,8 @@ export function ServicePlanBoard({
   /** Сегодня в поясе фирмы, с сервера: UTC ночью по Берлину — это вчера. */
   today: string;
   locale: string;
+  /** Часовой пояс фирмы — для времени показания трекера. */
+  timezone?: string | null;
   /** Право записи на мастерскую. Без него — только просмотр. */
   canEdit: boolean;
   /** Человеку открыт «Автопарк»: пустой список марок может вести туда ссылкой. */
@@ -233,6 +242,7 @@ export function ServicePlanBoard({
                         point={pointOf.get(`${v.id}:${item.id}`) ?? null}
                         today={today}
                         locale={locale}
+                        timezone={timezone}
                         canEdit={canEdit}
                         confirm={confirm}
                       />
@@ -339,6 +349,7 @@ function PointRow({
   point,
   today,
   locale,
+  timezone,
   canEdit,
   confirm,
 }: {
@@ -347,6 +358,7 @@ function PointRow({
   point: VehicleServicePoint | null;
   today: string;
   locale: string;
+  timezone?: string | null;
   canEdit: boolean;
   confirm: (message: string) => Promise<boolean>;
 }) {
@@ -355,6 +367,8 @@ function PointRow({
   const run = useRunAction();
   const stored = point?.last_done_odometer?.toString() ?? "";
   const [value, setValue] = useState(stored);
+  // Число трекера подставляет только кнопка (как в месячном обходе), не само.
+  const [used, setUsed] = useState(false);
   // Поле следует за базой: после обновления страницы (или чужой правки) оно не
   // должно показывать прежнее число. Подстройка состояния во время рендера —
   // штатный приём React вместо эффекта.
@@ -362,10 +376,12 @@ function PointRow({
   if (stored !== syncedFrom) {
     setSyncedFrom(stored);
     setValue(stored);
+    setUsed(false);
   }
   const [saved, setSaved] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
-  const due = dueFor(item, point, vehicle.current_odometer, today);
+  const due = dueFor(item, point, effectiveCurrent(vehicle.current_odometer, vehicle.prefill), today);
 
   const tone =
     due.state === "ahead"
@@ -398,6 +414,7 @@ function PointRow({
                 : t("servicePlanOverdue").replace("{n}", Math.abs(due.kmLeft!).toLocaleString(locale))}
       </span>
       <input
+        ref={inputRef}
         type="number"
         min={0}
         inputMode="numeric"
@@ -406,10 +423,10 @@ function PointRow({
         onChange={(e) => { setValue(e.target.value); setSaved(false); }}
         onBlur={() => {
           if (!canEdit) return;
-          const n = value === "" ? null : Number(value);
-          if (n === (point?.last_done_odometer ?? null)) return;
+          const save = pointSave(value, point?.last_done_odometer ?? null, vehicle.prefill, used);
+          if (!save) return;
           start(async () => {
-            const ok = await run(() => setServicePoint({ vehicleId: vehicle.id, itemId: item.id, odometer: n }));
+            const ok = await run(() => setServicePoint({ vehicleId: vehicle.id, itemId: item.id, ...save }));
             if (ok) { setSaved(true); router.refresh(); }
             // Отказ: вернуть сохранённое, иначе поле показывает число, которого в базе нет.
             else setValue(stored);
@@ -419,6 +436,22 @@ function PointRow({
         disabled={!canEdit || pending || Boolean(point?.skipped_at)}
       />
       {saved && <span className="text-xs text-success">✓</span>}
+      {canEdit && !point?.skipped_at && showTrackerButton(vehicle.prefill, stored) && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            // Число подставлено, сохранит уход с поля (как при ручном вводе).
+            setValue(String(vehicle.prefill!.km));
+            setUsed(true);
+            setSaved(false);
+            inputRef.current?.focus();
+          }}
+          className="min-h-10 rounded-lg border border-border px-2 text-xs text-muted-foreground hover:bg-muted"
+        >
+          {trackerButtonLabel(t, vehicle.prefill!, timezone, locale)}
+        </button>
+      )}
       {canEdit && (
         <button
           type="button"
@@ -438,6 +471,18 @@ function PointRow({
         >
           {point?.skipped_at ? "↺" : t("servicePlanSkip")}
         </button>
+      )}
+      {canEdit && used && vehicle.prefill && (
+        <div className="basis-full">
+          <TrackerOdometerNote
+            prefill={vehicle.prefill}
+            value={value}
+            currentOdometer={vehicle.current_odometer}
+            eventDate={null}
+            today={today}
+            timezone={timezone}
+          />
+        </div>
       )}
     </div>
   );

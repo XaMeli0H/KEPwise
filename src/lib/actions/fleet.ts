@@ -9,8 +9,11 @@ import { getSessionContext, canEditModule, isAdmin, refuseEdit } from "@/lib/aut
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { followVehicleAssignment } from "@/lib/fleet/assignment-server";
-import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
+import { insertOdometerPoint, insertOdometerPointWithId, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import { odometerRefusal } from "@/lib/fleet/odometer-rules";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { prefillDecision } from "@/lib/telematics/odometer-prefill";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-rules";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
@@ -425,10 +428,20 @@ export async function updateVehicle(
   return { ok: true, id, tankPending };
 }
 
+/**
+ * ПРИЗНАК «ЧИСЛО С ТРЕКЕРА» СЧИТАЕТ СЕРВЕР, А НЕ ФОРМА. Экран «Внести пробег» — серверная
+ * форма без клиентского кода: правку подставленного числа в браузере не отследить, и флажок
+ * `filled` от неё был бы выдуманным. Поэтому форма присылает только подписанный токен
+ * снимка, а здесь: `filled = decision === "fill" && odometer === снимок.km`, где снимок —
+ * то, что подтвердила подпись (`verifySnapshot`), а решение — по счётчику машины сейчас
+ * (`prefillDecision`). Подставленное и не тронутое число совпадёт со снимком — «с трекера»;
+ * исправленное руками — нет, источник «вручную». Отказ (`odoBelowCurrent`) следа не оставляет.
+ */
 export async function recordOdometer(
   vehicleId: string,
   odometer: number,
   comment = "",
+  tracker?: { token: string },
 ) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
@@ -438,9 +451,10 @@ export async function recordOdometer(
   // 157 по живым точкам, и только вверх. Ручная правка спорила с ним — вводом
   // за прошлый месяц она тянула пробег назад, и `km_until_service` вместе с
   // напоминанием о ТО прыгали без видимой причины.
-  const refusal = odometerRefusal(odometer, await currentOdometerOf(supabase, orgId, vehicleId));
+  const current = await currentOdometerOf(supabase, orgId, vehicleId);
+  const refusal = odometerRefusal(odometer, current);
   if (refusal) throw new ActionError(refusal);
-  const pointError = await insertOdometerPoint(supabase, {
+  const { error: pointError, id: pointId } = await insertOdometerPointWithId(supabase, {
     orgId,
     vehicleId,
     odometer,
@@ -450,6 +464,20 @@ export async function recordOdometer(
   });
   // Сырой текст базы наружу не отдаём: код словаря или общий отказ сохранения.
   if (pointError) throw new ActionError(pointError === "odoBadReading" ? pointError : "errSaveFailed");
+
+  if (pointId) {
+    const snapshot = verifySnapshot(tracker?.token, vehicleId);
+    await writeOdometerTrace({
+      orgId,
+      vehicleId,
+      process: "manual",
+      recordId: pointId,
+      odometer,
+      token: tracker?.token,
+      filled: snapshot !== null && prefillDecision(snapshot, current ?? 0) === "fill" && Math.round(odometer) === snapshot.km,
+      recordedBy: session.userId,
+    });
+  }
 
   await trackAction(session, "recordOdometer", "ok");
   revalidatePath("/fleet");

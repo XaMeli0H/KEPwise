@@ -7,6 +7,10 @@ import Link from "next/link";
 import { recordOdometer } from "@/lib/actions/fleet";
 import { ActionError } from "@/lib/actions/action-error";
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
+import { initialOdometerValue, trackerNoteState } from "@/lib/telematics/tracker-note";
+import { todayIn, formatNumber, formatShortDateTime, formatTime } from "@/lib/i18n/datetime";
+import { tFormat } from "@/lib/i18n/messages";
 
 /** Коды отказа, которые экран объясняет своими словами; прочее — общий отказ. */
 const ODOMETER_ERRORS = new Set(["odoBadReading", "odoBelowCurrent", "errNoRightsHere", "errSaveFailed", "notFound"]);
@@ -31,27 +35,51 @@ export default async function OdometerPage({
   }
 
   const supabase = await createClient();
-  const { data: vehicle } = await supabase
-    .from("vehicles")
-    .select("*")
-    .eq("id", id)
-    .eq("organization_id", session.organization.id)
-    .single();
+  // Машину читаем один раз; показание трекера зависит от её счётчика и стартует сразу за ней.
+  const vehicleQ = Promise.resolve(
+    supabase
+      .from("vehicles")
+      .select("*")
+      .eq("id", id)
+      .eq("organization_id", session.organization.id)
+      .single(),
+  );
+  const prefillQ = vehicleQ.then(({ data }) =>
+    data
+      ? loadOdometerPrefills(session.organization!, [{ id, currentOdometer: (data as Vehicle).current_odometer }])
+      : ({} as Awaited<ReturnType<typeof loadOdometerPrefills>>),
+  );
+  const [{ data: vehicle }, prefills] = await Promise.all([vehicleQ, prefillQ]);
 
   if (!vehicle) notFound();
 
   const v = vehicle as Vehicle;
   const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
+  const prefill = prefills[id];
+  // Подставляем только свежее и правдоподобное (решение «fill»); иначе — счётчик из карточки.
+  const odometerDefault = initialOdometerValue(prefill, String(v.current_odometer), null, todayIn(tz));
+  const note = trackerNoteState(prefill, odometerDefault, v.current_odometer, null, todayIn(tz));
+  const noteText =
+    note.kind === "fresh"
+      ? tFormat(locale, "odoTrackerFresh", { time: formatTime(note.at, tz, locale) })
+      : note.kind === "stale"
+        ? tFormat(locale, "odoTrackerStale", { when: formatShortDateTime(note.at, tz, locale) })
+        : note.kind === "jump"
+          ? tFormat(locale, "odoTrackerJump", { km: formatNumber(note.km, locale), diff: formatNumber(note.diff, locale) })
+          : null;
 
   async function submit(formData: FormData): Promise<null> {
     "use server";
     const odometer = Number(formData.get("odometer"));
     const comment = String(formData.get("comment") ?? "");
+    // Подпись снимка трекера; признак «число с трекера» сервер считает сам (см. recordOdometer).
+    const trackerToken = String(formData.get("trackerToken") ?? "");
     // Отказ — обратно на этот экран с причиной словами (M5): раньше throw уводил
     // на экран ошибки без объяснения, что не так с числом.
     let failed: string | null = null;
     try {
-      await recordOdometer(id, odometer, comment);
+      await recordOdometer(id, odometer, comment, trackerToken ? { token: trackerToken } : undefined);
     } catch (e) {
       failed = e instanceof ActionError ? e.digest : "errSaveFailed";
     }
@@ -88,9 +116,15 @@ export default async function OdometerPage({
             type="number"
             min={v.current_odometer}
             max={MAX_ODOMETER}
-            defaultValue={v.current_odometer}
+            defaultValue={odometerDefault}
             required
           />
+          {noteText && (
+            <p className={`mt-1 text-xs leading-snug ${note.kind === "fresh" ? "text-muted-foreground" : "text-warning"}`}>
+              {noteText}
+            </p>
+          )}
+          {prefill && <input type="hidden" name="trackerToken" value={prefill.token} />}
         </div>
         <div>
           <Label htmlFor="comment">{t(locale, "comment")}</Label>

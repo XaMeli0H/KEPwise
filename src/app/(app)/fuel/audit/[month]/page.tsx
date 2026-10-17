@@ -44,13 +44,15 @@ import { reconcile, summarize } from "@/lib/fuel-audit/totals";
 import { UNASSIGNED_BLOCK_SHARE } from "@/lib/fuel-audit/readiness";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { vehicleHref } from "@/lib/fuel/vehicle-link";
-import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
+import { withOdometerTraces, type OdometerJournalEntry } from "@/lib/inspection/odometer";
 import type { FuelAuditMonthEvent } from "@/types/database";
 import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import type { FindingListShared } from "@/components/fuel-audit/finding-list";
 import { StepInvoices, type HalfView } from "@/components/fuel-audit/month/step-invoices";
 import { StepBinding } from "@/components/fuel-audit/month/step-binding";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { StepOdometer, type OdoJournal, type OdoVehicle } from "@/components/fuel-audit/month/step-odometer";
 import { StepFindings } from "@/components/fuel-audit/month/step-findings";
 import { MonthFooter } from "@/components/fuel-audit/month/month-footer";
@@ -140,7 +142,9 @@ async function lastReadings(scope: CompanyScope, vehicleIds: readonly string[]):
  * служебным клиентом `companyScope`: журнал машины, переехавшей между депо, лежит в обеих.
  * Имена авторов — только членов команды компании (`actorNames`).
  */
-async function vehicleJournal(scope: CompanyScope, anyOrgId: string, vehicleId: string): Promise<OdometerJournalEntry[]> {
+async function vehicleJournal(
+  scope: CompanyScope, anyOrgId: string, vehicleId: string, org: { id: string; parent_id?: string | null },
+): Promise<OdometerJournalEntry[]> {
   const { data, error } = await scope.db.from("vehicle_odometer_entries")
     .select("id, odometer, recorded_at, recorded_by, source, voided_at, void_reason")
     .in("organization_id", scope.orgIds).eq("vehicle_id", vehicleId).in("source", ["manual", "monthly_round"])
@@ -151,7 +155,7 @@ async function vehicleJournal(scope: CompanyScope, anyOrgId: string, vehicleId: 
     source: string; voided_at: string | null; void_reason: string | null;
   }[];
   const authors = await actorNames(anyOrgId, rows.map((r) => r.recorded_by).filter((id): id is string => Boolean(id)));
-  return rows.map((r) => ({
+  const entries = rows.map((r) => ({
     id: r.id,
     odometer: Number(r.odometer),
     recordedAt: r.recorded_at,
@@ -161,6 +165,38 @@ async function vehicleJournal(scope: CompanyScope, anyOrgId: string, vehicleId: 
     authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
     canVoid: canVoidSource(r.source) && !r.voided_at,
   }));
+  // След источника (с трекера / вручную) — подпись у строки журнала; нет следа — нет подписи.
+  return withOdometerTraces(org, entries);
+}
+
+/**
+ * Показание трекера для машин, которым шаг 3 просит пробег — ради кнопки «Подставить N км».
+ * Решение (fill / jump / skip) зависит от счётчика машины, поэтому сначала читаем
+ * `current_odometer` (служебный клиент `companyScope`, границы — локации компании), затем
+ * снимок трекера. Сбой чтения кнопку убирает, экран не роняет.
+ */
+async function trackerPrefills(
+  scope: CompanyScope,
+  org: { id: string; parent_id?: string | null },
+  vehicleIds: readonly string[],
+): Promise<{ prefills: Record<string, OdometerPrefill>; current: Map<string, number> }> {
+  const current = new Map<string, number>();
+  if (vehicleIds.length === 0) return { prefills: {}, current };
+  try {
+    const pages = await Promise.all(
+      chunked([...vehicleIds], IDS_PER_QUERY).map((part) =>
+        scope.db.from("vehicles").select("id, current_odometer").in("organization_id", scope.orgIds).in("id", part)),
+    );
+    for (const { data, error } of pages) {
+      if (error) throw new Error(error.message);
+      for (const r of data ?? []) current.set(r.id as string, Number(r.current_odometer ?? 0));
+    }
+    const prefills = await loadOdometerPrefills(org, [...current].map(([id, currentOdometer]) => ({ id, currentOdometer })));
+    return { prefills, current };
+  } catch (e) {
+    console.error("[fuel-month] tracker prefills:", e);
+    return { prefills: {}, current };
+  }
 }
 
 export default async function FuelAuditMonthPage({
@@ -251,17 +287,27 @@ export default async function FuelAuditMonthPage({
   ].filter((id): id is string => Boolean(id)))];
   const journalId = typeof sp.journal === "string" && isUuid(sp.journal) && monthVehicleIds.includes(sp.journal) ? sp.journal : null;
 
+  // Машины, которым шаг просит пробег: только им нужна подсказка трекера (и только тем, кто может внести).
+  // «Нет показания» считаем один раз: тот же набор идёт в строки шага (`missing` ниже).
+  const missingIds = new Set(
+    input.vehicles
+      .filter((v) => monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1)
+      .map((v) => v.id),
+  );
+  const askIds = canEdit ? [...missingIds].filter((id) => !marks.excludedVehicles.has(id)) : [];
+
   // Вторая волна — всё, что зависит только от списков первой: подписи, где числятся машины и
   // карты, пачки «Указать машину», водители месяца, имена, последние показания и журнал
   // пробега одной раскрытой машины.
-  const [labels, places, batches, drivers, names, readings, journalData] = await Promise.all([
+  const [labels, places, batches, drivers, names, readings, journalData, tracker] = await Promise.all([
     subjectLabels(orgId, vehicleIds, cardIds),
     companySubjectPlaces(session, vehicleIds, cardIds),
     loadAuditBatches(session, findings),
     vehicleDriverNames(session, vehicleIds, period, tz, scope),
     actorNames(orgId, actorIds),
     lastReadings(scope, monthVehicleIds),
-    journalId ? vehicleJournal(scope, orgId, journalId) : Promise.resolve(null),
+    journalId ? vehicleJournal(scope, orgId, journalId, session.organization) : Promise.resolve(null),
+    trackerPrefills(scope, session.organization, askIds),
   ]);
 
   const former = t(locale, "fuelFormerEmployee");
@@ -345,11 +391,13 @@ export default async function FuelAuditMonthPage({
       href: vehicleLinks.get(v.id) ?? null,
       place: place && place.orgId !== here ? (place.place?.name ?? "") : null,
       // То же правило «нет показания к концу месяца», что в счётчике; пометки отброшены.
-      missing: monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1,
+      missing: missingIds.has(v.id),
       // Число и источник — из журнала; не прочитались — остаётся дата, которую знает загрузчик.
       last: reading
         ? { date: formatDate(reading.at, tz, locale), km: reading.km, source: reading.source }
         : v.lastOdometerAt ? { date: day(v.lastOdometerAt.slice(0, 10)), km: null, source: null } : null,
+      prefill: tracker.prefills[v.id] ?? null,
+      currentOdometer: tracker.current.get(v.id) ?? 0,
       excluded: mark ? { reason: mark.reason, who: signerOf(mark), at: mark.created_at } : null,
     };
   }).sort((a, b) => a.plate.localeCompare(b.plate) || a.id.localeCompare(b.id));

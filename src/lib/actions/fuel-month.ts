@@ -41,7 +41,10 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/i18n/datetime";
-import { insertOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { insertOdometerPointWithId, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { prefillDecision } from "@/lib/telematics/odometer-prefill";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
@@ -355,7 +358,14 @@ export async function unacceptHalf(month: string, half: 1 | 2): Promise<Result> 
  * Показание меньше последнего живого — отказ `odoNotGrowing`: счётчик назад не идёт, а
  * опечатку прошлого показания чинят аннулированием в «Журнале пробега».
  */
-export async function addMonthOdometer(month: string, vehicleId: string, odometer: number): Promise<Result> {
+export async function addMonthOdometer(
+  month: string,
+  vehicleId: string,
+  odometer: number,
+  // Снимок показания трекера и признак «число взято из него без правки» (спек 2026-10-17):
+  // подлинность и равенство `snapshot.km` проверяет `writeOdometerTrace`.
+  tracker?: { token: string; filled: boolean },
+): Promise<Result> {
   const session = await requireFuelEdit();
   const orgId = fuelOrgId(session);
   const tz = session.organization.timezone;
@@ -378,7 +388,7 @@ export async function addMonthOdometer(month: string, vehicleId: string, odomete
   if (companyIds.length === 0) return { ok: false, error: "notFound" };
 
   const admin = createAdminClient();
-  const { data: vehicle, error: vehicleErr } = await admin.from("vehicles").select("id, organization_id, plate_number")
+  const { data: vehicle, error: vehicleErr } = await admin.from("vehicles").select("id, organization_id, plate_number, current_odometer")
     .eq("id", vehicleId).in("organization_id", companyIds).maybeSingle();
   if (vehicleErr) {
     console.error("[fuel-month] odometer: vehicle read", vehicleErr.message);
@@ -399,7 +409,7 @@ export async function addMonthOdometer(month: string, vehicleId: string, odomete
   const previous = last?.[0] ?? null;
   if (previous && km < Number(previous.odometer)) return { ok: false, error: "odoNotGrowing" };
 
-  const pointError = await insertOdometerPoint(admin, {
+  const { error: pointError, id: pointId } = await insertOdometerPointWithId(admin, {
     orgId: vehicle.organization_id as string,
     vehicleId,
     odometer: km,
@@ -410,6 +420,24 @@ export async function addMonthOdometer(month: string, vehicleId: string, odomete
     console.error("[fuel-month] odometer: insert", pointError);
     await trackAction(session, "addFuelMonthOdometer", errorResult("insert"));
     return { ok: false, error: pointError === "odoBadReading" ? pointError : "error" };
+  }
+
+  // След источника (с трекера / вручную) — только после записанной точки; отказы выше до него
+  // не доходят. Сбой следа показание не отменяет (writeOdometerTrace не бросает).
+  if (pointId) {
+    const snap = verifySnapshot(tracker?.token, vehicleId);
+    const trackerFillable = snap !== null && prefillDecision(snap, Number(vehicle.current_odometer ?? 0)) === "fill";
+    await writeOdometerTrace({
+      orgId: vehicle.organization_id as string,
+      vehicleId,
+      process: "monthly_round",
+      recordId: pointId,
+      odometer: km,
+      token: tracker?.token,
+      // Только годный снимок и решение fill: скачок (jump) «с трекера» не хранится.
+      filled: tracker?.filled === true && trackerFillable,
+      recordedBy: session.userId,
+    });
   }
 
   try {

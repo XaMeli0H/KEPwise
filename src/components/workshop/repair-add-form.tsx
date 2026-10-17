@@ -22,9 +22,12 @@ export function RepairAddForm({
   points,
   stock,
   orgToday,
+  timezone,
   onDone,
   onCancel,
 }: {
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
   vehicles: RepairFormVehicle[];
@@ -51,6 +54,7 @@ export function RepairAddForm({
         vehicleId={vehicleId}
         vehicles={vehicles}
         hasOpenRepair={hasOpenRepair}
+        timezone={timezone}
         onDone={onDone}
         onCancel={onCancel}
       />
@@ -84,6 +88,7 @@ export function RepairAddForm({
       points={points}
       stock={stock}
       orgToday={orgToday}
+      timezone={timezone}
       onDone={onDone}
       onCancel={onCancel}
     />
@@ -95,6 +100,7 @@ export function RepairAddForm({
       modeToggle={modeToggle}
       vehicles={vehicles}
       hasOpenRepair={hasOpenRepair}
+      timezone={timezone}
       onDone={onDone}
       onCancel={onCancel}
     />

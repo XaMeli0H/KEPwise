@@ -68,7 +68,7 @@ export function needsOdometerPoint(
  * и без проверки результата экран сказал бы «сохранено» там, где не записалось
  * ничего.
  */
-export async function insertOdometerPoint(
+export async function insertOdometerPointWithId(
   supabase: Db,
   p: {
     orgId: string;
@@ -86,10 +86,10 @@ export async function insertOdometerPoint(
      */
     recordedAt?: string;
   },
-): Promise<string | null> {
+): Promise<{ error: string | null; id: string | null }> {
   // Потолок — здесь, на общем входе (M5, 27.09): форма машины, «Внести пробег» и
   // точка из обхода раньше проходили без него, и опечатка поднимала пробег навсегда.
-  if (!Number.isFinite(p.odometer) || p.odometer > MAX_ODOMETER) return "odoBadReading";
+  if (!Number.isFinite(p.odometer) || p.odometer > MAX_ODOMETER) return { error: "odoBadReading", id: null };
   const { data, error } = await supabase
     .from("vehicle_odometer_entries")
     .insert({
@@ -102,7 +102,14 @@ export async function insertOdometerPoint(
       ...(p.recordedAt ? { recorded_at: p.recordedAt } : {}),
     })
     .select("id");
-  if (error) return error.message;
-  if (!data?.length) return "odometer_point_refused";
-  return null;
+  if (error) return { error: error.message, id: null };
+  if (!data?.length) return { error: "odometer_point_refused", id: null };
+  return { error: null, id: (data[0] as { id: string }).id };
+}
+
+export async function insertOdometerPoint(
+  supabase: Db,
+  p: Parameters<typeof insertOdometerPointWithId>[1],
+): Promise<string | null> {
+  return (await insertOdometerPointWithId(supabase, p)).error;
 }

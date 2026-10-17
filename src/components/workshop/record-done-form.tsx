@@ -9,6 +9,8 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { recordDoneWork, type RecordDonePartInput } from "@/lib/actions/repairs";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import {
@@ -48,9 +50,12 @@ export function RecordDoneForm({
   points,
   stock,
   orgToday,
+  timezone,
   onDone,
   onCancel,
 }: {
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
   /** Машина, уже выбранная в соседнем режиме формы (`RepairAddForm`), — выбор открыт. */
@@ -75,7 +80,7 @@ export function RecordDoneForm({
   const [pending, start] = useGuardedSubmit();
   const initial = initialVehicle(vehicles, vehicleId, initialVehicleId);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
-  const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
+  const [odometerEdit, setOdometerEdit] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   // Причина обязательна и без подстановки (264), как у нового ремонта.
   const [cause, setCause] = useState<RepairCause | "">("");
@@ -97,6 +102,13 @@ export function RecordDoneForm({
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
 
   const vehicle = vehicles.find((v) => v.vehicleId === selected);
+  // Подстановка с трекера — только когда работа сегодняшняя; дату сменили на прошлую —
+  // число возвращается к текущему пробегу, если его не правили руками.
+  const odometer =
+    odometerEdit ??
+    (vehicle
+      ? initialOdometerValue(vehicle.prefill, odometerHint(vehicle.currentOdometer), fields.occurredOn, orgToday)
+      : "");
   const lite: VehicleLite | null = vehicle
     ? { id: vehicle.vehicleId, make: vehicle.make, model: vehicle.model, year: vehicle.year, current_odometer: vehicle.currentOdometer }
     : null;
@@ -108,8 +120,7 @@ export function RecordDoneForm({
     onVehicleChange?.(id);
     setPicked(new Set());
     setStockRows([]);
-    const v = vehicles.find((x) => x.vehicleId === id);
-    if (v) setOdometer(odometerHint(v.currentOdometer));
+    setOdometerEdit(null);
   };
 
   const toggle = (id: string) =>
@@ -195,6 +206,9 @@ export function RecordDoneForm({
           odometer: Math.round(km),
           description: description.trim(),
           cause,
+          trackerToken: vehicle.prefill?.token,
+          // Дата не сегодня — подстановки не было, а совпавшее число случайно.
+          trackerFilled: fields.occurredOn === orgToday && filledFlag(vehicle.prefill, odometer),
           isExternal: fields.isExternal,
           serviceName: fields.isExternal ? fields.serviceName.trim() : "",
           invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",
@@ -248,7 +262,7 @@ export function RecordDoneForm({
             step="1"
             inputMode="numeric"
             value={odometer}
-            onChange={(e) => setOdometer(e.target.value)}
+            onChange={(e) => setOdometerEdit(e.target.value)}
             className={fieldCls}
             required
           />
@@ -272,6 +286,16 @@ export function RecordDoneForm({
           </select>
         </label>
       </div>
+      {vehicle && (
+        <TrackerOdometerNote
+          prefill={vehicle.prefill}
+          value={odometer}
+          currentOdometer={vehicle.currentOdometer}
+          eventDate={fields.occurredOn}
+          today={orgToday}
+          timezone={timezone}
+        />
+      )}
       <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
 
       <fieldset className="space-y-2">

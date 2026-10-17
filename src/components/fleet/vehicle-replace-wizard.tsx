@@ -20,6 +20,9 @@ import { compareFleetNumbers } from '@/lib/fleet/sort'
 import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 import { PhotoPicker, type PendingPhoto } from '@/components/fleet/photo-picker'
+import { TrackerOdometerNote } from '@/components/fleet/tracker-odometer-note'
+import { filledFlag, initialOdometerValue } from '@/lib/telematics/tracker-note'
+import { localToday } from '@/lib/i18n/local-date'
 import { AppIcon } from '@/components/ui/app-icon'
 import { ActOdometerWarning, actOdometerNeedsConfirm } from '@/components/fleet/act-odometer-warning'
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
@@ -73,6 +76,8 @@ interface VehicleReplaceWizardProps {
   performerName: string
   /** Куда вернуться после акта (уже проверен safeNextPath): карточка сотрудника. */
   returnTo?: string
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null
 }
 
 const inputCls = 'w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm'
@@ -88,6 +93,7 @@ export function VehicleReplaceWizard({
   archivedVehicleId,
   performerName,
   returnTo,
+  timezone,
 }: VehicleReplaceWizardProps) {
   const { t, tf, tError } = useI18n()
   const leave = useLeave()
@@ -140,7 +146,12 @@ export function VehicleReplaceWizard({
     getEmployeeCurrentVehicle(employeeId).then((info) => {
       if (cancelled) return
       setOldInfo(info)
-      setOldLeg((s) => ({ ...s, odometerKm: info.vehicle ? String(info.vehicle.current_odometer) : '' }))
+      setOldLeg((s) => ({
+        ...s,
+        odometerKm: info.vehicle
+          ? initialOdometerValue(info.prefill, String(info.vehicle.current_odometer), null, localToday())
+          : '',
+      }))
     })
     return () => {
       cancelled = true
@@ -153,7 +164,12 @@ export function VehicleReplaceWizard({
     getVehicleReplaceInfo(vehicleId).then((info) => {
       if (cancelled) return
       setNewInfo(info)
-      setNewLeg((s) => ({ ...s, odometerKm: info.vehicle ? String(info.vehicle.current_odometer) : '' }))
+      setNewLeg((s) => ({
+        ...s,
+        odometerKm: info.vehicle
+          ? initialOdometerValue(info.prefill, String(info.vehicle.current_odometer), null, localToday())
+          : '',
+      }))
     })
     return () => {
       cancelled = true
@@ -249,6 +265,8 @@ export function VehicleReplaceWizard({
               note: oldLeg.note.trim() || null,
               photos: oldLeg.photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
               newMarks: oldDamageMarks,
+              trackerToken: oldInfo.prefill?.token,
+              trackerFilled: filledFlag(oldInfo.prefill, oldLeg.odometerKm),
             }
           : null,
         newVehicle: {
@@ -256,6 +274,8 @@ export function VehicleReplaceWizard({
           note: newLeg.note.trim() || null,
           photos: newLeg.photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
           newMarks: newDamageMarks,
+          trackerToken: newInfo?.prefill?.token,
+          trackerFilled: filledFlag(newInfo?.prefill, newLeg.odometerKm),
         },
         signature: { name: employee.full_name, dataUrl: signatureDataUrl },
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
@@ -423,6 +443,14 @@ export function VehicleReplaceWizard({
               {t('odoZeroReading')}
             </p>
           )}
+          <TrackerOdometerNote
+            prefill={oldInfo?.prefill}
+            value={oldLeg.odometerKm}
+            currentOdometer={oldInfo?.vehicle?.current_odometer ?? 0}
+            eventDate={null}
+            today={localToday()}
+            timezone={timezone}
+          />
           <ActOdometerWarning
             km={oldLeg.odometerKm}
             current={oldInfo?.vehicle?.current_odometer}
@@ -497,6 +525,14 @@ export function VehicleReplaceWizard({
               {t('odoZeroReading')}
             </p>
           )}
+          <TrackerOdometerNote
+            prefill={newInfo?.prefill}
+            value={newLeg.odometerKm}
+            currentOdometer={newInfo?.vehicle?.current_odometer ?? 0}
+            eventDate={null}
+            today={localToday()}
+            timezone={timezone}
+          />
           <ActOdometerWarning
             km={newLeg.odometerKm}
             current={newInfo?.vehicle?.current_odometer}

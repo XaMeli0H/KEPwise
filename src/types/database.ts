@@ -1809,6 +1809,32 @@ export interface Vehicle {
 }
 
 /**
+ * След источника пробега (266): откуда число в акте, осмотре, ремонте и т.д. —
+ * с трекера или вписано человеком. Append-only; у `authenticated` доступа нет,
+ * читает и пишет только сервер служебным ключом.
+ */
+export interface OdometerReadingTrace {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  process:
+    | "handover"
+    | "inspection"
+    | "repair_open"
+    | "repair_finish"
+    | "service_point"
+    | "monthly_round"
+    | "manual";
+  record_id: string;
+  odometer: number;
+  source: "telematics" | "manual";
+  telematics_km: number | null;
+  telematics_at: string | null;
+  recorded_by: string | null;
+  created_at: string;
+}
+
+/**
  * Точка одометра (append-only). Строку не правят: ошибочную аннулируют. Точку
  * телематики страж БД аннулировать не даст (157) — это показание прибора. Точку акта
  * передачи с 221 аннулируют, но только вместе с верным числом — исправлением пробега

@@ -16,6 +16,8 @@ import { isUsableReading } from "@/lib/fuel/calc";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { DEFAULT_TIMEZONE, todayIn } from "@/lib/i18n/datetime";
+import { loadOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import type { TraceSource } from "@/lib/telematics/odometer-prefill";
 
 /** Сколько последних показаний показываем в карточке обхода: дальше телефон не читают. */
 const RECENT_ENTRIES = 5;
@@ -30,7 +32,34 @@ export type OdometerJournalEntry = {
   /** Кто внёс: через месяц «чьё это показание» — первый вопрос к спорной точке. */
   authorName: string | null;
   canVoid: boolean;
+  /** Акт передачи, с которым связана точка (221); след акта лежит под его id. */
+  handoverId?: string | null;
+  /** Откуда число: «с трекера» / «вручную (трекер: N км)»; нет следа (старая запись) — нет поля. */
+  trace?: TraceSource;
 };
+
+/**
+ * Дописывает записям журнала след источника (спек 2026-10-17). След ручных и обходных точек
+ * лежит под id самой точки, актовых — под id акта. Старая запись без следа остаётся как есть.
+ */
+export async function withOdometerTraces(
+  org: { id: string; parent_id?: string | null },
+  entries: OdometerJournalEntry[],
+): Promise<OdometerJournalEntry[]> {
+  if (entries.length === 0) return entries;
+  const handoverIds = [...new Set(entries.map((e) => e.handoverId).filter((id): id is string => Boolean(id)))];
+  const [own, acts] = await Promise.all([
+    loadOdometerTraces(org, ["manual", "monthly_round"], entries.map((e) => e.id)),
+    loadOdometerTraces(org, "handover", handoverIds),
+  ]);
+  return entries.map((e) => {
+    const trace =
+      e.source === "handover" && e.handoverId
+        ? acts.get(`handover:${e.handoverId}`)
+        : (own.get(`manual:${e.id}`) ?? own.get(`monthly_round:${e.id}`));
+    return trace ? { ...e, trace } : e;
+  });
+}
 
 export type VehicleOdometerState = {
   /** Последнее живое пригодное показание журнала — «прошлое показание» у поля ввода. */
@@ -104,9 +133,11 @@ export async function getVehicleOdometerState(
   orgId: string,
   vehicleId: string,
   tz: string | null | undefined,
+  /** Организация сессии: нужна, чтобы подписать записи следом источника. */
+  org: { id: string; parent_id?: string | null },
 ): Promise<VehicleOdometerState> {
   const supabase = await createClient();
-  const select = "id, odometer, recorded_at, recorded_by, source, voided_at, void_reason";
+  const select = "id, odometer, recorded_at, recorded_by, source, voided_at, void_reason, handover_id";
 
   const [lastRes, monthRes, recentRes] = await Promise.all([
     // Прошлое показание: последняя ЖИВАЯ точка. `odometer` > 0 — в запросе, а не в коде:
@@ -154,21 +185,25 @@ export async function getVehicleOdometerState(
     source: string;
     voided_at: string | null;
     void_reason: string;
+    handover_id: string | null;
   }[];
   const authors = await authorNames(supabase, rows.map((r) => r.recorded_by));
+
+  const entries: OdometerJournalEntry[] = rows.map((r) => ({
+    id: r.id,
+    handoverId: r.handover_id,
+    odometer: r.odometer,
+    recordedAt: r.recorded_at,
+    source: r.source,
+    voidedAt: r.voided_at,
+    voidReason: r.void_reason,
+    authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
+    canVoid: canVoidSource(r.source) && !r.voided_at,
+  }));
 
   return {
     last: lastRow ? { odometer: lastRow.odometer, recordedAt: lastRow.recorded_at } : null,
     thisMonth: (monthRes.data ?? []).length > 0,
-    recent: rows.map((r) => ({
-      id: r.id,
-      odometer: r.odometer,
-      recordedAt: r.recorded_at,
-      source: r.source,
-      voidedAt: r.voided_at,
-      voidReason: r.void_reason,
-      authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
-      canVoid: canVoidSource(r.source) && !r.voided_at,
-    })),
+    recent: await withOdometerTraces(org, entries),
   };
 }
