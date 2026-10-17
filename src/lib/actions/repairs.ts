@@ -249,11 +249,23 @@ async function statusChanged(session: OrgSessionContext, since?: string | null):
  * а удалённого ремонта нет вовсе. Нет права читать ремонт (диспетчер удаляет свой пустой) или
  * строки нет — null: пересчёт останется «вокруг сегодня».
  */
-async function repairPointSince(supabase: Supabase, repairId: string, tz: string): Promise<string | null> {
-  const { data } = await supabase.from("repairs").select("recorded_at, finished_at").eq("id", repairId).maybeSingle();
+async function repairPointInfo(
+  supabase: Supabase,
+  repairId: string,
+  tz: string,
+): Promise<{ since: string | null; vehicleId: string | null }> {
+  const { data } = await supabase
+    .from("repairs")
+    .select("vehicle_id, recorded_at, finished_at")
+    .eq("id", repairId)
+    .maybeSingle();
   const stamps = [data?.recorded_at, data?.finished_at].filter((x): x is string => typeof x === "string" && x !== "");
-  if (stamps.length === 0) return null;
-  return dateIn(stamps.sort()[0], tz);
+  const vehicleId = typeof data?.vehicle_id === "string" ? data.vehicle_id : null;
+  return { since: stamps.length === 0 ? null : dateIn(stamps.sort()[0], tz), vehicleId };
+}
+
+async function repairPointSince(supabase: Supabase, repairId: string, tz: string): Promise<string | null> {
+  return (await repairPointInfo(supabase, repairId, tz)).since;
 }
 
 // ── Создание и правка ────────────────────────────────────────────────────────
@@ -373,7 +385,23 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
     payload.cause = input.cause;
   }
   const supabase = await createClient();
+  const { vehicleId } =
+    input.odometer !== undefined
+      ? await repairPointInfo(supabase, repairId, session.organization.timezone)
+      : { vehicleId: null };
   const data = await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
+  // Человек перенабрал пробег — прежний след «с трекера» больше не про это число: новая строка
+  // без токена (источник «вручную»), при чтении побеждает поздняя.
+  if (input.odometer !== undefined && vehicleId) {
+    await writeOdometerTrace({
+      orgId: session.organization.id,
+      vehicleId,
+      process: "repair_open",
+      recordId: repairId,
+      odometer: payload.odometer as number,
+      recordedBy: session.userId,
+    });
+  }
   await trackAction(session, "updateRepair", "ok");
   // Правка пробега нового ремонта аннулирует прежнюю точку и может записать новую.
   if (input.odometer !== undefined) await statusChanged(session);
@@ -406,28 +434,25 @@ export async function setRepairStage(input: {
   }
   const supabase = await createClient();
   // Шаг назад аннулирует точку пробега ремонта — её дату берём до вызова.
-  const since = await repairPointSince(supabase, repairId, session.organization.timezone);
+  const { since, vehicleId: stageVehicleId } = await repairPointInfo(supabase, repairId, session.organization.timezone);
   const data = await call(supabase, "repair_set_stage", {
     p_repair: repairId,
     p_stage: input.stage,
     p_payload: payload,
   });
   // След итогового пробега: машину берём из ремонта (в payload её нет).
-  if (input.stage === "done" && input.completion?.finishedOdometer !== undefined) {
-    const { data: row } = await supabase.from("repairs").select("vehicle_id").eq("id", repairId).maybeSingle();
-    const vehicleId = (row as { vehicle_id?: string } | null)?.vehicle_id;
-    if (vehicleId) {
-      await writeOdometerTrace({
-        orgId: session.organization.id,
-        vehicleId,
-        process: "repair_finish",
-        recordId: repairId,
-        odometer: payload.finished_odometer as number,
-        token: input.completion.trackerToken,
-        filled: input.completion.trackerFilled,
-        recordedBy: session.userId,
-      });
-    }
+  const finishedKm = payload.finished_odometer;
+  if (input.stage === "done" && typeof finishedKm === "number" && stageVehicleId) {
+    await writeOdometerTrace({
+      orgId: session.organization.id,
+      vehicleId: stageVehicleId,
+      process: "repair_finish",
+      recordId: repairId,
+      odometer: finishedKm,
+      token: input.completion?.trackerToken,
+      filled: input.completion?.trackerFilled,
+      recordedBy: session.userId,
+    });
   }
   await statusChanged(session, since);
   await trackAction(session, "setRepairStage", "ok");

@@ -50,9 +50,12 @@ export function RecordDoneForm({
   points,
   stock,
   orgToday,
+  timezone,
   onDone,
   onCancel,
 }: {
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
   /** Машина, уже выбранная в соседнем режиме формы (`RepairAddForm`), — выбор открыт. */
@@ -290,6 +293,7 @@ export function RecordDoneForm({
           currentOdometer={vehicle.currentOdometer}
           eventDate={fields.occurredOn}
           today={orgToday}
+          timezone={timezone}
         />
       )}
       <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />

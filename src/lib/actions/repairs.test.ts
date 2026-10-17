@@ -762,7 +762,15 @@ describe("след источника пробега (спек 2026-10-17)", () 
       trackerFilled: false,
     });
     expect(writeTrace).toHaveBeenCalledWith(
-      expect.objectContaining({ process: "repair_open", recordId: NEW_ID, odometer: 119000, token: "tok", filled: false }),
+      expect.objectContaining({
+        orgId: DEPOT,
+        vehicleId: VEHICLE,
+        process: "repair_open",
+        recordId: NEW_ID,
+        odometer: 119000,
+        token: "tok",
+        filled: false,
+      }),
     );
   });
 
@@ -785,5 +793,31 @@ describe("след источника пробега (спек 2026-10-17)", () 
     repairRow = { vehicle_id: VEHICLE };
     await repairs.setRepairStage({ id: REPAIR, stage: "done", completion: { finishedOdometer: 5, trackerToken: "t" } });
     expect(JSON.stringify(rpcs.at(-1)?.args)).not.toContain("tracker");
+  });
+
+  it("updateRepair с новым пробегом дописывает след repair_open без токена (вручную)", async () => {
+    repairRow = { vehicle_id: VEHICLE };
+    rpcResult = { data: { not_reverted: [] }, error: null };
+    await repairs.updateRepair({ id: REPAIR, odometer: 121000 });
+    expect(writeTrace).toHaveBeenCalledWith({
+      orgId: DEPOT,
+      vehicleId: VEHICLE,
+      process: "repair_open",
+      recordId: REPAIR,
+      odometer: 121000,
+      recordedBy: "u1",
+    });
+    writeTrace.mockClear();
+    await repairs.updateRepair({ id: REPAIR, description: "x" });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("отказ базы — следа нет", async () => {
+    repairRow = { vehicle_id: VEHICLE };
+    rpcResult = { data: null, error: { message: "repair_no_access" } };
+    await codeOf(repairs.createRepair(newRepair));
+    await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "done", completion: { finishedOdometer: 5 } }));
+    await codeOf(repairs.updateRepair({ id: REPAIR, odometer: 5 }));
+    expect(writeTrace).not.toHaveBeenCalled();
   });
 });

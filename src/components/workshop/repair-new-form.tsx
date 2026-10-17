@@ -111,9 +111,12 @@ export function RepairNewForm({
   modeToggle,
   vehicles,
   hasOpenRepair,
+  timezone,
   onDone,
   onCancel,
 }: {
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
   /** Машина, уже выбранная в соседнем режиме формы (`RepairAddForm`), — выбор открыт. */
@@ -260,6 +263,7 @@ export function RepairNewForm({
           currentOdometer={vehicle.currentOdometer}
           eventDate={null}
           today={localToday()}
+          timezone={timezone}
         />
       )}
       {vehicle && (

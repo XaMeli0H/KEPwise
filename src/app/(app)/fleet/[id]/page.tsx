@@ -537,6 +537,7 @@ export default async function VehicleDetailPage({
           stock={repairStockOptions}
           basePath={`/fleet/${id}`}
           orgToday={today}
+          timezone={session.organization.timezone}
         />
       )}
       {/* Передача в связанную фирму — из меню «⋯», адрес ?transfer=1. Архивная машина не передаётся. */}

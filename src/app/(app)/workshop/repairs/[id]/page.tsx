@@ -178,6 +178,7 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
     minOdometer: repair.odometer ?? undefined,
     prefill: v ? (prefills as Record<string, OdometerPrefill>)[v.vehicleId] : undefined,
     currentOdometer: v?.currentOdometer,
+    timezone: tz,
     orgToday: today,
     initial:
       stage === "done"

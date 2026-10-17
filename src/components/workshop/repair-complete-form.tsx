@@ -34,6 +34,7 @@ export function RepairCompleteForm({
   minOdometer,
   prefill,
   currentOdometer,
+  timezone,
   orgToday,
   initial,
   choices,
@@ -55,6 +56,8 @@ export function RepairCompleteForm({
   prefill?: OdometerPrefill;
   /** Текущий пробег машины — для подсказки о скачке. */
   currentOdometer?: number;
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Сегодня в часовом поясе ФИРМЫ (с сервера): база отвергает дату позже него. */
   orgToday: string;
   initial?: CompleteInitial;
@@ -215,6 +218,7 @@ export function RepairCompleteForm({
           currentOdometer={currentOdometer ?? minOdometer ?? 0}
           eventDate={fields.occurredOn}
           today={orgToday}
+          timezone={timezone}
         />
       )}
       {mode !== "money" && (

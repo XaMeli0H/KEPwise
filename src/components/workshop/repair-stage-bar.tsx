@@ -30,6 +30,7 @@ export type CompleteFormProps = {
   /** Показание трекера машины для итогового пробега и текущий пробег машины (подсказка о скачке). */
   prefill?: OdometerPrefill;
   currentOdometer?: number;
+  timezone?: string | null;
   orgToday: string;
   initial?: CompleteInitial;
   choices: ResetChoiceRow[];

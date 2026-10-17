@@ -23,7 +23,10 @@ export function VehicleRepairSheet({
   stock,
   basePath,
   orgToday,
+  timezone,
 }: {
+  /** Часовой пояс компании — для времени показания трекера. */
+  timezone?: string | null;
   /** Машина самой карточки: форма её не выбирает. */
   vehicle: RepairFormVehicle;
   /** Для предупреждения «у машины уже есть открытый ремонт» (завести всё равно можно). */
@@ -75,6 +78,7 @@ export function VehicleRepairSheet({
           points={points}
           stock={stock}
           orgToday={orgToday}
+          timezone={timezone}
           onDone={done}
           onCancel={close}
         />
