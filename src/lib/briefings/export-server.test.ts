@@ -263,7 +263,7 @@ describe("buildBriefingDocument", () => {
     expect(cell).toContain("подписано позже: 18.09.2026");
   });
 
-  it("отменённая подпись не попадает в ведомость, но попадает в «Исправления» с причиной", () => {
+  it("отменённая подпись не попадает ни в ведомость, ни отдельным разделом", () => {
     const doc = buildBriefingDocument(
       data({
         participants: [
@@ -275,15 +275,10 @@ describe("buildBriefingDocument", () => {
     );
     const names = rosterTable(doc).rows.map((r) => String(r[COL.name]));
     expect(names).toEqual(["Dan Enache · K-14"]);
-
-    const corrections = doc.sections.find((s) => s.id === "corrections");
-    expect(corrections).toBeDefined();
-    const table = corrections!.blocks.find((b) => b.kind === "table");
-    expect(table?.kind === "table" && String(table.rows[0][2])).toBe("тапнул не того");
-  });
-
-  it("раздела «Исправления» нет, когда ничего не правили", () => {
-    expect(sectionIds(buildBriefingDocument(data(), "ru"))).not.toContain("corrections");
+    // Раздела «Исправления» нет (решение владельца 16.10): отменить подпись
+    // можно только в черновике, след остаётся в журнале действий.
+    expect(sectionIds(doc)).not.toContain("corrections");
+    expect(JSON.stringify(doc)).not.toContain("тапнул не того");
   });
 
   it("строка охвата говорит, по какому правилу список полон", () => {

@@ -172,10 +172,17 @@ async function resolveTourColumns(
   return {};
 }
 
-// Снять сотрудника с текущей машины БЕЗ замены (кнопка «—» на странице сотрудника).
-// Без ceremony/подписей — используется и как самостоятельное действие, и как
-// обязательный первый шаг перед тем, как отдать занятую машину другому водителю
-// (см. replaceDriverVehicle в vehicle-handover-actions.ts, DRIVER_OCCUPIED).
+// Снять сотрудника с машины голой правкой — закрыто (решение владельца 16.10).
+//
+// Раньше карточка сотрудника снимала машину выбором «—» в списке: без пробега,
+// фото и подписи, и машина «уходила» от человека без единого акта — дыра в
+// учёте («кто был за рулём», повреждения при сдаче). Теперь забрать машину или
+// поменять её можно только актом: «Забрать авто» (/fleet/handover?mode=return,
+// handOverVehicle) или «Замена» (/fleet/replace, replaceDriverVehicle).
+//
+// Экшен оставлен, а не удалён: id server action стабилен между сборками, и
+// открытая со вчера вкладка со старым списком дойдёт сюда — ей отвечаем кодом с
+// объяснением, а не снимаем машину. Закрепления нет — снимать нечего, ok.
 export async function releaseVehicleFromEmployee(
   employeeId: string,
 ): Promise<{ ok: boolean; error?: string }> {
@@ -188,32 +195,16 @@ export async function releaseVehicleFromEmployee(
   const orgId = session.organization!.id;
   const supabase = await createClient();
 
-  const { data: current } = await supabase
+  const { data: current, error } = await supabase
     .from("vehicles")
     .select("id")
     .eq("organization_id", orgId)
     .eq("assigned_employee_id", employeeId)
     .eq("is_archived", false)
     .maybeSingle();
-  if (!current) return { ok: true };
-
-  const { error } = await supabase
-    .from("vehicles")
-    .update({ assigned_employee_id: null })
-    .eq("id", current.id)
-    .eq("organization_id", orgId);
   if (error) return { ok: false, error: explainDbError(error) };
-  // Пояс организации — просьба пересчитать привязку заправок: машина заправки
-  // производна от того, кто был за рулём (спек § 5.1).
-  await syncVehicleAssignment(supabase, orgId, current.id, null, session.userId, {
-    tz: session.organization!.timezone,
-  });
-
-  revalidatePath(`/fleet/${current.id}`);
-  revalidatePath("/fleet");
-  revalidatePath(`/employees/${employeeId}`);
-  revalidatePath("/employees");
-  return { ok: true };
+  if (!current) return { ok: true };
+  return { ok: false, error: "vehicleReleaseViaHandover" };
 }
 
 /**

@@ -15,6 +15,7 @@ import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
 import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "./action-error";
 import { explainDbError } from "./explain-error";
+import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
 import type {
   CompatibleModel,
   WorkshopCheckResult,
@@ -46,6 +47,11 @@ function pastDate(value: unknown, timezone: string): string {
 /** Название из формы: строка без краёв; нет поля или не строка — пусто (отказ «поле не заполнено», а не TypeError). */
 function nameOf(input: { name?: unknown } | null | undefined): string {
   return typeof input?.name === "string" ? input.name.trim() : "";
+}
+
+/** Категория из тех, что предлагает форма (263): снятую «Расходники» и чужое значение не пишем. */
+function categoryOk(input: { category?: unknown }): boolean {
+  return (WORKSHOP_ITEM_CATEGORIES as readonly unknown[]).includes(input.category);
 }
 
 /** Потолки ввода — как у запчастей ремонта (`repairs.ts`): выше — опечатка, а не количество. */
@@ -148,6 +154,7 @@ export async function addStockItem(
   const session = await requireWorkshopEdit();
   const name = nameOf(input);
   if (!name) return { ok: false, error: "errFieldMissing" };
+  if (!categoryOk(input)) return { ok: false, error: "errValueUnsupported" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_items")
@@ -176,6 +183,7 @@ export async function updateStockItem(
   rowId(id);
   const name = nameOf(input);
   if (!name) return { ok: false, error: "errFieldMissing" };
+  if (!categoryOk(input)) return { ok: false, error: "errValueUnsupported" };
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_items")

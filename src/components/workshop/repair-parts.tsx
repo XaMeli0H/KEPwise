@@ -239,10 +239,13 @@ export function RepairParts({
       {error && <p className="text-sm text-danger">{error}</p>}
 
       <dl className="space-y-1 border-t border-border pt-3 text-sm">
-        <div className="flex justify-between">
-          <dt className="text-muted-foreground">{t("repairLabor")}</dt>
-          <dd className="tabular-nums">{money(labor)}</dd>
-        </div>
+        {/* Поля «Работа» в формах нет (16.10); строка — только у ремонтов, где стоимость работы записана раньше. */}
+        {labor > 0 && (
+          <div className="flex justify-between">
+            <dt className="text-muted-foreground">{t("repairLabor")}</dt>
+            <dd className="tabular-nums">{money(labor)}</dd>
+          </div>
+        )}
         <div className="flex justify-between">
           <dt className="text-muted-foreground">{t("repairTotalParts")}</dt>
           <dd className="tabular-nums">{money(partsCost)}</dd>

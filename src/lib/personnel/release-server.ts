@@ -11,7 +11,6 @@
 // всё, как это делает переезд между локациями (132).
 //
 // Что снимаем:
-//   • машины — `assigned_employee_id` и открытая запись в `vehicle_assignments`;
 //   • туры — `assigned_employee_id`; тур становится «без ответственного», и
 //     Tourenplanung показывает его как незакрытый, а не прячет;
 //   • топливные карты — держатель снимается, карта возвращается в свободный
@@ -19,7 +18,11 @@
 //     оказавшаяся «на базе» без записи, была бы дырой в истории. Подписи нет
 //     намеренно — человек уже ушёл, подписывать некому, и это видно по записи.
 //
-// Чего здесь НЕТ и почему: склад, запчасти и оборудование мастерской числятся
+// Чего здесь НЕТ и почему. МАШИНЫ (решение владельца 17.10): до 17.10 снимались
+// здесь же, молча, — и у машины не оставалось акта сдачи с показанием и
+// повреждениями на день ухода. Теперь машина уходит от водителя только актом
+// «Возврат машины» / «Замена», а увольнение ждёт его (`held-vehicles-server.ts`);
+// найденную здесь машину не снимаем, а отдаём в `failed`. Склад, запчасти и оборудование мастерской числятся
 // за МАШИНОЙ, а не за человеком, — снимать с него нечего. Одежда и сканер —
 // пункты чек-листа приёма, отдельного учёта выданного инвентаря в продукте нет.
 //
@@ -34,15 +37,14 @@
 //   • вызывается только ПОСЛЕ гарда экшена и подтверждённого (по числу строк)
 //     архива; здесь же ещё раз сверяем, что сотрудник в этой организации и
 //     действительно в архиве — иначе ничего не трогаем;
-//   • каждый запрос несёт `organization_id` И id сотрудника (для машин и карт —
+//   • каждый запрос несёт `organization_id` И id сотрудника (для карт —
 //     ещё и id, выбранный этим же поиском), так что чужую строку или строку
 //     другого человека не задеть даже при гонке;
-//   • меняются ровно три поля и одна отметка истории, без произвольного патча.
+//   • меняются ровно два поля (тур, держатель карты), без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { releasedAtFor } from "@/lib/fleet/assignment-server";
 import { buildAuditEvent } from "@/lib/audit/event";
 import { systemHandoverDate } from "@/lib/cards/journal-date";
-import { localMidnightUtc } from "@/lib/telematics/kepgeo-history";
+import { vehiclesHeldBy } from "./held-vehicles-server";
 import { recomputeQuietly, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
@@ -50,20 +52,17 @@ type AdminClient = ReturnType<typeof createAdminClient>;
 
 /** Шаг, который не удался. Архив при этом стоит — экран должен это сказать. */
 export type ReleaseFailure =
-  /** Машина осталась за человеком. */
+  /** За человеком числится машина: её снимает только акт возврата (17.10), не освобождение. */
   | "vehicles"
   /** Тур остался за человеком. */
   | "tours"
   /** Карта осталась за человеком (журнал не записался — держатель возвращён). */
   | "cards"
-  /** Машина освобождена, но открытая запись «кто за рулём» не закрылась. */
-  | "vehicleHistory"
   /** Карта освобождена, но возврата в журнале передач нет и откатить не вышло. */
   | "cardJournal";
 
 export interface ReleasedHoldings {
-  /** Сколько строк реально изменено — не сколько найдено. */
-  vehicles: number;
+  /** Сколько строк реально изменено — не сколько найдено. Машин здесь нет: см. шапку. */
   tours: number;
   cards: number;
   /** Пусто — всё, что числилось, снято. */
@@ -72,7 +71,7 @@ export interface ReleasedHoldings {
    * Увольнение задним числом (T3): что пришлось снять СЕГОДНЯ, а не днём после
    * ухода, — позже в журнале уже были записи (195). Поле есть, только если такое было.
    */
-  datedToday?: ("vehicles" | "cards")[];
+  datedToday?: "cards"[];
 }
 
 /** Увольнение задним числом (T3, /qa 28.09). */
@@ -99,27 +98,22 @@ export async function releaseEmployeeHoldings(
   tz: string,
   /**
    * Увольнение задним числом: снять днём после последнего рабочего, если это не
-   * раньше последней записи журнала карты / начала закрепления машины (правило
-   * 195); иначе — сегодня с пометкой. Без него всё снимается сегодня, как раньше.
+   * раньше последней записи журнала карты (правило 195); иначе — сегодня с пометкой. Без него всё снимается сегодня, как раньше.
    */
   backdated?: BackdatedRelease,
 ): Promise<ReleasedHoldings> {
-  const released: ReleasedHoldings = { vehicles: 0, tours: 0, cards: 0, failed: [] };
+  const released: ReleasedHoldings = { tours: 0, cards: 0, failed: [] };
   const fail = (step: ReleaseFailure) => {
     if (!released.failed.includes(step)) released.failed.push(step);
   };
-  const datedToday = (what: "vehicles" | "cards") => {
+  const datedToday = (what: "cards") => {
     released.datedToday ??= [];
     if (!released.datedToday.includes(what)) released.datedToday.push(what);
   };
   const releaseOn = backdated && backdated.releaseOn < today ? backdated.releaseOn : null;
-  // Полночь дня после ухода в поясе компании — момент, с которого машина не за ним.
-  const releaseMoment = releaseOn ? localMidnightUtc(releaseOn, tz).toISOString() : null;
-  let backdatedVehicle = false;
   // Что реально освободили — область для пересчёта заправок (см. конец функции).
-  // Копим id по ходу: после освобождения держателя и водителя их уже не найти теми же
-  // запросами, а полный проход по таблице заправок здесь не нужен и не разрешён.
-  const releasedVehicleIds: string[] = [];
+  // Копим id по ходу: после освобождения держателя его уже не найти тем же
+  // запросом, а полный проход по таблице заправок здесь не нужен и не разрешён.
   const returnedCardIds: string[] = [];
   const journalDates = new Set<string>();
 
@@ -139,71 +133,14 @@ export async function releaseEmployeeHoldings(
   if (!employee) return released;
 
   // ── Машины ──────────────────────────────────────────────────────────────
-  const { data: vehicles, error: vehiclesReadError } = await db
-    .from("vehicles")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("assigned_employee_id", employeeId);
-  if (vehiclesReadError) fail("vehicles");
-  for (const v of vehicles ?? []) {
-    const { data: changed, error } = await db
-      .from("vehicles")
-      .update({ assigned_employee_id: null })
-      .eq("id", v.id)
-      .eq("organization_id", orgId)
-      .eq("assigned_employee_id", employeeId)
-      .select("id");
-    if (error) {
-      fail("vehicles");
-      continue;
-    }
-    // Ноль строк без ошибки — машину за секунду до нас переназначили: снимать
-    // уже нечего, это не отказ.
-    if (!changed?.length) continue;
-    released.vehicles++;
-    releasedVehicleIds.push(v.id as string);
-
-    // Закрываем открытую запись истории: «кто был за рулём в дату X» не должно
-    // обрываться молча. Сами, а не `syncVehicleAssignment`: там закрытие идёт по
-    // одному id записи, а сервисному ключу нужен полный адрес.
-    // Момент — releasedAtFor (IS7): строка открыта моментом БД, часы сервера могут
-    // отставать, и released_at раньше assigned_at нарушил бы порядок истории.
-    const { data: openRows, error: openError } = await db
-      .from("vehicle_assignments")
-      .select("id, assigned_at")
-      .eq("organization_id", orgId)
-      .eq("vehicle_id", v.id)
-      .eq("employee_id", employeeId)
-      .is("released_at", null);
-    if (openError) {
-      fail("vehicleHistory");
-      continue;
-    }
-    for (const row of openRows ?? []) {
-      // Задним числом — полночь после ухода, если закрепление началось не позже
-      // (сервисный ключ страж 150 «закрытие = сейчас» не держит, порядок — держим сами).
-      // Закрепили уже после ухода — такой даты история не примет: закрываем сейчас.
-      let releasedAt = releasedAtFor(row.assigned_at);
-      if (releaseMoment) {
-        if (Date.parse(releaseMoment) >= Date.parse(row.assigned_at as string)) {
-          releasedAt = releaseMoment;
-          backdatedVehicle = true;
-        } else {
-          datedToday("vehicles");
-        }
-      }
-      const { error: historyError } = await db
-        .from("vehicle_assignments")
-        .update({ released_at: releasedAt })
-        .eq("id", row.id)
-        .eq("organization_id", orgId)
-        .eq("vehicle_id", v.id)
-        .eq("employee_id", employeeId)
-        .is("released_at", null)
-        .select("id");
-      if (historyError) fail("vehicleHistory");
-    }
-  }
+  // НЕ снимаем (решение владельца 17.10): машина уходит от водителя только актом
+  // «Возврат машины» или «Замена» — с показанием, повреждениями и подписью.
+  // Вызывающие проверяют это ДО архива (`vehiclesHeldBy`): увольнение «сегодня»
+  // отказывает, ночная задача человека не архивирует, откат импорта пропускает.
+  // Сюда машина доходит лишь гонкой (закрепили между проверкой и архивом) — тогда
+  // не снимаем молча, а говорим: «vehicles» в failed, экран и журнал это покажут.
+  const held = await vehiclesHeldBy(db, orgId, employeeId);
+  if (held.error || held.plates.length) fail("vehicles");
 
   // ── Туры ────────────────────────────────────────────────────────────────
   const { data: tours, error: toursError } = await db
@@ -331,18 +268,16 @@ export async function releaseEmployeeHoldings(
   // ОБЛАСТЬ, А НЕ ВСЯ ТАБЛИЦА. Полный проход читал все заправки организации по поводу одного
   // увольнения — и под сервисным ключом, то есть без возможности проверить право (ревью
   // безопасности, пункт 2). Освобождение знает всё, что нужно: сам сотрудник (его строки
-  // могли сменить машину), карты, по которым записан возврат, и машины, которые сняли.
-  // Машина, снятая задним числом, меняет водителя и на прошлые заправки — пересчёт нужен и без карт.
-  if (backdatedVehicle && releaseOn) journalDates.add(releaseOn);
-  if (released.cards > 0 || backdatedVehicle) {
+  // могли сменить машину) и карты, по которым записан возврат.
+  if (released.cards > 0) {
     try {
       await recomputeQuietly(orgId, tz, "release", {
-        scope: { employeeIds: [employeeId], cardIds: returnedCardIds, vehicleIds: releasedVehicleIds },
+        scope: { employeeIds: [employeeId], cardIds: returnedCardIds, vehicleIds: [] },
         client: db as unknown as RecomputeClient,
       });
       // Возврат карты датирован `today` (или датой последней записи журнала, если та позже) — держатель на прошлые числа не меняется
       // (`holderAt` берёт последнюю запись журнала с occurred_on <= дата заправки), поэтому
-      // A9 и находки по снятым машинам хватает пересчитать за половину этой даты: полный
+      // A9 хватает пересчитать за половину этой даты: полный
       // проход на каждое увольнение читал бы всю историю организации без нужды.
       await recomputeFindingsQuietly(orgId, tz, "release", { halves: halvesForDates([today, ...journalDates]) });
     } catch (e) {

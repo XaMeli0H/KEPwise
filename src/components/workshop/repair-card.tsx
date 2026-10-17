@@ -10,6 +10,7 @@ import { cents, type StockPartOption } from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { RepairParts, type PartView } from "./repair-parts";
 import { RepairStageBar, type CompleteFormProps } from "./repair-stage-bar";
+import { repairCauseKey } from "@/lib/workshop/repair-cause";
 
 /** Правка завершённого: база пишет done → done с причиной 'edited'. */
 const isEdit = (e: { from_stage: string | null; to_stage: string; reason: string }) =>
@@ -73,9 +74,8 @@ export function RepairCard({
         </p>
         <p className="text-base">{repair.description}</p>
         <p className="text-xs text-muted-foreground">
-          {repair.kind === "recorded"
-            ? ""
-            : `${t(locale, repair.cause === "accident" ? "repairCauseAccident" : "repairCauseBreakdown")} · `}
+          {/* С 264 причина есть и у записанной работы (галочка «Работа уже сделана»). */}
+          {`${t(locale, repairCauseKey(repair.cause))} · `}
           {formatDate(repair.occurred_on, tz, locale)}
           {repair.odometer != null ? ` · ${formatNumber(repair.odometer, locale)} km` : ""}
           {v?.locationLabel ? ` · ${v.locationLabel}` : ""}

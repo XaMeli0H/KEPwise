@@ -15,15 +15,16 @@
 // материал, проверка понимания) остаётся: этого бланк не держал, а DGUV спросит.
 //
 // Что обязательно на бумаге: фирма, дата, продолжительность, тема и содержание,
-// ФИО и роль инструктирующего, список участников с подтверждениями. Плюс три
+// ФИО и роль инструктирующего, список участников с подтверждениями. Плюс две
 // вещи, которых в образце нет, но без них документ вводит в заблуждение:
 //   • строка охвата — по какому правилу список полон (иначе «16 человек» не
 //     отличить от «16 из 60, остальные потерялись»);
 //   • пометка «подписано позже» у подписи после даты инструктажа — иначе
 //     расхождение дат выглядит подделкой (в образце это `nachgeholt am`);
-//   • раздел «Исправления» с отменёнными подписями — документ, молчащий о том,
-//     что в нём правили, теряет доказательную силу быстрее, чем документ с
-//     честной пометкой.
+// Раздела «Исправления» с отменёнными подписями нет (решение владельца 16.10):
+// отменить подпись база даёт только в черновике, до завершения, а правки
+// черновика — подготовка, не правка готового документа. След отмены остаётся
+// в базе (строка voided с причиной и временем) и в журнале действий.
 // Аннулированная ведомость говорит это ПЕРВОЙ строкой: её нельзя предъявить как
 // действующую. Плашка стоит на титульной странице, а не только в разделе:
 // проверяющий смотрит первый лист.
@@ -225,7 +226,6 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   const annexCount = data.annexCount ?? 0;
   const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
   const alive = rosterOrder(data.participants, locale);
-  const voided = data.participants.filter((p) => p.status === "voided");
   const signed = alive.filter((p) => p.signatureKey);
   const annulledText = tFormat(locale, "briefingNachweisAnnulled", {
     date: stampDate(b.annulled_at, tz, locale),
@@ -485,26 +485,6 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       internal: false,
       personal: true,
       blocks: signatureBlocks,
-    });
-  }
-
-  if (voided.length > 0) {
-    sections.push({
-      id: "corrections",
-      title: t(locale, "briefingNachweisCorrections"),
-      internal: false,
-      personal: true,
-      blocks: [
-        {
-          kind: "table",
-          columns: [
-            t(locale, "briefingNachweisPerson"),
-            t(locale, "briefingNachweisSignedAt"),
-            t(locale, "briefingReasonPlaceholder"),
-          ],
-          rows: voided.map((p) => [p.employee_name, stamp(p.signed_at, tz, locale), p.void_reason ?? "—"]),
-        },
-      ],
     });
   }
 

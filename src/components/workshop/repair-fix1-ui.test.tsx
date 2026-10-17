@@ -190,6 +190,8 @@ describe("RecordDoneForm", () => {
     render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[oil]} onDone={() => {}} />));
   const fillBase = () => {
     fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
+    // Причина обязательна (264) — без неё до строк запчастей проверка не доходит.
+    fireEvent.change(screen.getByLabelText(ru.repairCause), { target: { value: "maintenance" } });
   };
   const submit = () => fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
 
@@ -204,8 +206,9 @@ describe("RecordDoneForm", () => {
     fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddStock }));
     submit();
     await waitFor(() => expect(recordDoneWork).toHaveBeenCalled());
-    const arg = recordDoneWork.mock.calls[0][0] as { parts: Record<string, unknown>[]; vehicleId: string };
+    const arg = recordDoneWork.mock.calls[0][0] as { parts: Record<string, unknown>[]; vehicleId: string; cause: string };
     expect(arg.vehicleId).toBe(vehicle.vehicleId);
+    expect(arg.cause).toBe("maintenance");
     expect(arg.parts).toEqual([
       { source: "one_off", name: "Масло в бочке", quantity: 2.5, unit: "liter", unitPrice: null, supplier: "" },
     ]);

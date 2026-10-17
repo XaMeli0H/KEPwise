@@ -67,6 +67,8 @@ export function HandoverWizard({
   vehicles,
   performerName,
   issueActs = {},
+  fixedEmployeeId,
+  returnTo,
 }: {
   mode: HandoverMode;
   orgId: string;
@@ -78,12 +80,20 @@ export function HandoverWizard({
   issueActs?: Record<string, IssueActSummary>;
   /** Имя того, кто сейчас работает: подставляем в подпись от фирмы. */
   performerName: string;
+  /** Сотрудник из адреса (карточка сотрудника → «Возврат машины»): выбран заранее. */
+  fixedEmployeeId?: string;
+  /** Куда вернуться после акта (уже проверен safeNextPath). */
+  returnTo?: string;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const isIssue = mode === "issue";
 
-  const [employeeId, setEmployeeId] = useState("");
+  // Сотрудник из адреса подставляется, только если он есть в списке режима: при
+  // возврате — только тот, за кем машина числится. Иначе обычный выбор, не тупик.
+  const [employeeId, setEmployeeId] = useState(
+    fixedEmployeeId && employees.some((e) => e.id === fixedEmployeeId) ? fixedEmployeeId : "",
+  );
   const [pickedVehicleId, setPickedVehicleId] = useState("");
   const [reason, setReason] = useState<HandoverReason | "">(isIssue ? "reassignment" : "");
   const [reasonNote, setReasonNote] = useState("");
@@ -193,7 +203,9 @@ export function HandoverWizard({
       });
       if (result.success) {
         // Открытый ремонт удержал статус — карточка скажет об этом (акт при этом проведён).
-        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : `/fleet/${vehicle.id}`);
+        // Из карточки сотрудника — обратно в неё; удержанный статус важнее, его
+        // объясняет только карточка машины.
+        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : (returnTo ?? `/fleet/${vehicle.id}`));
         router.refresh();
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть

@@ -44,7 +44,8 @@ export function RepairsFilters({
     next.delete("recorded");
     if ("vehicle" in patch) next.delete("year");
     const qs = next.toString();
-    start(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+    // push, а не replace (владелец 16.10): «Назад» снимает фильтр, а не уводит из раздела.
+    start(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   };
 
   const select =

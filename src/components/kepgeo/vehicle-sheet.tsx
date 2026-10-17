@@ -23,6 +23,7 @@
 //  - повтор команды раньше минуты — предупреждение, не вторая команда молча;
 //  - никакого Date.now() в рендере (react-hooks/purity): часы читаются только в
 //    обработчике нажатия.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -185,6 +186,7 @@ export function VehicleSheet({
           ? "border-foreground/15 bg-foreground/[0.05]"
           : "border-warning/40 bg-warning/10";
   const close = () => setMenu("closed");
+  const backdrop = useBackdropDismiss(close);
   const showVehicle = !p.unmatched && p.vehicleId && canOpenVehicle;
 
   return (
@@ -212,7 +214,7 @@ export function VehicleSheet({
               пункты уходили под навигацию. Портал — чтобы шторку не резала своя прокрутка. */}
           {menu !== "closed" &&
             createPortal(
-              <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:pb-4" onClick={close}>
+              <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:pb-4" {...backdrop}>
                 {/* Шириной колонки приложения: на компьютере меню во всю ширину окна
                     выглядело чужим (владелец 30.09) — там это плашка с отступом снизу. */}
                 <div

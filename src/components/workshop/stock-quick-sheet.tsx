@@ -3,6 +3,7 @@
 // в карточку; карточка остаётся для истории и правки.
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -95,13 +96,13 @@ export function StockQuickSheet({
   // Шторка живёт в скролл-контейнере со своим контекстом наложения — без портала
   // её перекрывают нижняя навигация и кнопка ассистента. Монтируется только по
   // тапу (уже после гидратации), поэтому хватает проверки document.
+  const backdrop = useBackdropDismiss(onClose);
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 h-[100dvh] z-[90] flex items-end justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 h-[100dvh] z-[90] flex items-end justify-center bg-black/50" {...backdrop}>
       <div
         className="w-full max-w-lg rounded-t-3xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
 

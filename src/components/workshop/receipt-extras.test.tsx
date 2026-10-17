@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
-import { ReceiptExtras } from "./receipt-extras";
+import { ReceiptExtras, grossOfNet } from "./receipt-extras";
 
 const ru = messagesFor("ru");
 afterEach(cleanup);
@@ -34,6 +34,23 @@ describe("ReceiptExtras", () => {
   it("показывает сумму строки до сохранения: цену упаковки вместо цены за литр видно сразу", () => {
     show();
     expect(screen.getByText(/20 литр × 4,00 € = 80,00 €/)).toBeInTheDocument();
+  });
+
+  it("под суммой нетто у закупки — брутто с MwSt 19 %", () => {
+    show();
+    expect(screen.getByText(/80,00 € нетто/)).toBeInTheDocument();
+    expect(screen.getByText("Брутто с НДС 19 %: 95,20 € (НДС 15,20 €)")).toBeInTheDocument();
+  });
+
+  it("у «Остатка / корректировки» брутто нет: это не покупка", () => {
+    show({ isAdjustment: true });
+    expect(screen.queryByText(/Брутто/)).toBeNull();
+  });
+
+  it("брутто считается в центах без дробных хвостов", () => {
+    expect(grossOfNet(80)).toEqual({ gross: 95.2, vat: 15.2 });
+    expect(grossOfNet(0.1 + 0.2)).toEqual({ gross: 0.36, vat: 0.06 });
+    expect(grossOfNet(0)).toEqual({ gross: 0, vat: 0 });
   });
 
   it("без цены или количества суммы нет", () => {

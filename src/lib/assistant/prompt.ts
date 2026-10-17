@@ -22,7 +22,7 @@ export function repairInstructions(names?: string[]): { breakdown: string; actio
   }
   if (has("propose_record_done_work")) {
     lines.push(
-      "  Если работа УЖЕ сделана и машина не вставала (счёт сервиса, долили масло, лампочка) — propose_record_done_work, статус не меняется.",
+      "  Если работа УЖЕ сделана и машина не вставала (счёт сервиса, долили масло, лампочка) — propose_record_done_work\n  (в приложении — галочка «Работа уже сделана» в «Добавить ремонт»), статус не меняется; причину спроси, если не названа.",
     );
   }
   if (lines.length > 0) {

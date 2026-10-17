@@ -125,10 +125,9 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
     }
   }
 
-  const labor = repair.labor_cost;
   // Завершённый ремонт закрыт (253), правят его через шаг назад и повторное завершение.
   // Чтобы это не было «заполни всё заново»: у ремонта, который уже завершали, форма
-  // завершения открывается с прежними датой работы, стоимостью, счётом, гарантией и теми
+  // завершения открывается с прежними датой работы, счётом, гарантией и теми
   // пунктами регламента, что были отмечены. Итоговый пробег и «Общее ТО» шаг назад
   // обнуляет в базе — их вносят заново, и форма об этом говорит.
   const reopened = stage === "in_progress" && detail.events.some((e) => e.to_stage === "done");
@@ -170,7 +169,6 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
       stage === "done"
         ? {
             occurredOn: repair.occurred_on,
-            laborCost: labor ? String(labor) : "",
             isExternal: repair.is_external,
             serviceName: repair.service_name,
             invoiceNumber: repair.invoice_number,
@@ -182,7 +180,6 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
         : reopened
           ? {
               occurredOn: repair.occurred_on,
-              laborCost: labor ? String(labor) : "",
               isExternal: repair.is_external,
               serviceName: repair.service_name,
               invoiceNumber: repair.invoice_number,

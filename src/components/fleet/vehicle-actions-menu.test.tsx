@@ -19,15 +19,9 @@ function open(props: Partial<React.ComponentProps<typeof VehicleActionsMenu>>) {
 afterEach(cleanup);
 
 describe("VehicleActionsMenu: ремонт", () => {
-  it("добавить ремонт — ссылка ?repair=1, записать работу — ?recorded=1", () => {
-    open({ canAddRepair: true, canRecordWork: true });
+  it("добавить ремонт — ссылка ?repair=1; «Записать выполненную работу» убрана (владелец 16.10)", () => {
+    open({ canAddRepair: true });
     expect(screen.getByRole("link", { name: ru.repairAdd }).getAttribute("href")).toBe("/fleet/v1?repair=1");
-    expect(screen.getByRole("link", { name: ru.repairRecordDone }).getAttribute("href")).toBe("/fleet/v1?recorded=1");
-  });
-
-  it("только «Добавить ремонт» — записи выполненной работы нет", () => {
-    open({ canAddRepair: true, canRecordWork: false });
-    expect(screen.getByRole("link", { name: ru.repairAdd })).toBeTruthy();
     expect(screen.queryByRole("link", { name: ru.repairRecordDone })).toBeNull();
   });
 

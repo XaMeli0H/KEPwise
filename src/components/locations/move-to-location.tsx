@@ -4,6 +4,7 @@
 // Открывается из меню «⋯» карточки (последний пункт: редкое действие),
 // адрес `?move=1`; панель снизу через портал, как у Tourenplanung.
 // Подтверждение словами: что уедет вместе с объектом и что оборвётся.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -62,13 +63,13 @@ export function MoveToLocation({
     };
   }, []);
 
+  const backdrop = useBackdropDismiss(close);
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" {...backdrop} role="dialog" aria-modal="true">
       <div
         className="w-full max-w-lg rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <div className="flex items-start justify-between gap-2">

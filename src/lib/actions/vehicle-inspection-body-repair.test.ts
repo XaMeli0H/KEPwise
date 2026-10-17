@@ -106,6 +106,8 @@ describe("createBodyRepair — расход в Веркштат", () => {
     expect(recordDoneWork.mock.calls[0][0]).toMatchObject({
       vehicleId: "v1",
       odometer: 84_000,
+      // Причина обязательна (264): кузовной ремонт по отметкам повреждений — «Авария».
+      cause: "accident",
       laborCost: 340,
       comment: "Lack",
       parts: [],
@@ -116,7 +118,7 @@ describe("createBodyRepair — расход в Веркштат", () => {
     // Дата — день фирмы (YYYY-MM-DD), запчастей нет, ни статуса машины, ни этапа в вызове нет.
     expect(sent.occurredOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(sent.parts).toEqual([]);
-    expect(Object.keys(sent).sort()).toEqual(["comment", "description", "laborCost", "occurredOn", "odometer", "parts", "vehicleId"]);
+    expect(Object.keys(sent).sort()).toEqual(["cause", "comment", "description", "laborCost", "occurredOn", "odometer", "parts", "vehicleId"]);
     // Клиент таблицу ремонтов больше не пишет (247).
     expect(calls.some((c) => c.table === "repairs")).toBe(false);
   });

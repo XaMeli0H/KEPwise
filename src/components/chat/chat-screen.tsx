@@ -20,6 +20,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatTime } from "@/lib/i18n/datetime";
 import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { depotLabel } from "@/lib/auth/active-org";
 import { ChatPushCard, ChatSwitchedBanner, useChatViewingPulse } from "./chat-push";
 import {
@@ -158,6 +159,7 @@ export function ChatScreen(props: {
   const [editing, setEditing] = useState<ChatFeedMessage | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const lightboxBackdrop = useBackdropDismiss(() => setLightbox(null));
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -906,12 +908,12 @@ export function ChatScreen(props: {
         createPortal(
           <div
             className="fixed inset-0 z-[90] flex h-[100dvh] items-center justify-center bg-black/90 p-2"
-            onClick={() => setLightbox(null)}
+            {...lightboxBackdrop}
             role="dialog"
             aria-modal="true"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={lightbox} alt="" className="max-h-full max-w-full object-contain" />
+            <img src={lightbox} alt="" className="max-h-full max-w-full object-contain" onClick={() => setLightbox(null)} />
           </div>,
           document.body,
         )}
@@ -1322,12 +1324,12 @@ function MessageMenu({
   onReact: ((emoji: string) => void) | null;
 }) {
   const { t } = useI18n();
+  const backdrop = useBackdropDismiss(onClose);
   const [picking, setPicking] = useState(false);
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" {...backdrop} role="dialog" aria-modal="true">
       <div
         className="w-full max-w-lg space-y-2 rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-        onClick={(e) => e.stopPropagation()}
       >
         {onReact && (
           // Компактная полоса реакций как в Телеграме; «+» — любая эмодзи с
@@ -1406,13 +1408,13 @@ function MembersSheet({
   onClose: () => void;
 }) {
   const { t, tf } = useI18n();
+  const backdrop = useBackdropDismiss(onClose);
   const locations = new Map(directory.locations.map((l) => [l.id, l]));
   const multi = directory.locations.length > 1;
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" {...backdrop} role="dialog" aria-modal="true">
       <div
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-        onClick={(e) => e.stopPropagation()}
       >
         <p className="text-sm font-semibold">{t("chatMembersTitle")}</p>
         <p className="mt-1 text-xs text-muted-foreground">{t("chatMembersHint")}</p>
@@ -1501,12 +1503,12 @@ function RoleBadge({ label, support = false }: { label: string; support?: boolea
 
 function OnlineSheet({ entries, userId, onClose }: { entries: OnlineEntry[]; userId: string; onClose: () => void }) {
   const { t, tf } = useI18n();
+  const backdrop = useBackdropDismiss(onClose);
   const others = entries.filter((e) => e.id !== userId);
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/40" {...backdrop} role="dialog" aria-modal="true">
       <div
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-        onClick={(e) => e.stopPropagation()}
       >
         <p className="text-sm font-semibold">{t("chatOnlineTitle")}</p>
         <p className="mt-1 text-xs text-muted-foreground">{t("chatOnlineHint")}</p>

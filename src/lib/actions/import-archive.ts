@@ -29,6 +29,7 @@ import {
 } from "@/lib/import/rollback";
 import type { ImportRun } from "@/types/database";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
+import { vehiclesHeldBy } from "@/lib/personnel/held-vehicles-server";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { IMPORT_ROLLBACK_NOTE_KEY, changedCardNumbers, holderChangeHandovers } from "@/lib/cards/holder-change";
@@ -168,6 +169,8 @@ export interface RollbackResult {
   inCount?: number;
   /** Машины, у которых текущий статус отличался от снимка: откат статус не возвращает, он остался как сейчас. */
   statusKept?: number;
+  /** Сотрудники, которых откат НЕ увёл в архив: за ними закреплена машина (17.10). */
+  keptWithVehicle?: number;
 }
 
 async function loadRun(runId: string) {
@@ -602,12 +605,35 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // после вещей: опустевшее удаляем, занятое оставляем молча.
   let kept = 0;
   let inCount = 0;
+  // Сотрудники, оставленные в штате: за ними закреплена машина (решение 17.10).
+  let keptWithVehicle = 0;
   const inventoryPlaces: string[] = [];
-  for (const row of plan.archive) {
+  // Машины, заведённые этой же загрузкой, — первыми: их архив снимает их из
+  // «закреплённых» (`vehiclesHeldBy` архивные не считает), и сотрудник той же
+  // загрузки не застрянет в штате из-за машины, которую откат и так убирает.
+  const archiveRows = [...plan.archive].sort(
+    (a, b) => Number(b.table === "vehicles") - Number(a.table === "vehicles"),
+  );
+  for (const row of archiveRows) {
     let error: { message: string } | null = null;
     // Строк, которые реально ушли в архив; `null` — ветка не считает сама.
     let archivedData: { id: string }[] | null = null;
     if (row.table === "employees") {
+      // МАШИНА — ТОЛЬКО АКТОМ (решение владельца 17.10): человека, за которым
+      // закреплена машина, откат в архив не уводит — снять её молча значило бы
+      // оставить машину без акта сдачи. Он остаётся в штате, отчёт отката называет,
+      // сколько таких (`keptWithVehicle`): сначала «Возврат машины», потом увольнение
+      // в карточке. Сервисным клиентом — кадровик машин под RLS не видит.
+      const held = await vehiclesHeldBy(createAdminClient(), orgId, row.record_id);
+      if (held.error) {
+        console.error("[import rollback] held vehicles read:", held.error);
+        errors.push("error");
+        continue;
+      }
+      if (held.plates.length) {
+        keptWithVehicle += 1;
+        continue;
+      }
       const { data: archivedRows, error: archiveError } = await supabase
         .from("employees")
         .update({ archived_at: now, archived_by: session.userId, archive_reason: reason })
@@ -621,8 +647,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         errors.push("errNoRightsHere");
         continue;
       }
-      // Откат архивирует мимо `archiveEmployee`, поэтому освобождение машины и
-      // тура повторяем здесь: иначе машина осталась бы за человеком, которого
+      // Откат архивирует мимо `archiveEmployee`, поэтому освобождение тура и
+      // карты повторяем здесь: иначе они остались бы за человеком, которого
       // этот же откат убрал из списков. Тур ниже и так гасится — но у своего,
       // созданного импортом; закреплённый ЧУЖОЙ тур снимает именно это.
       // Сервисным клиентом, как в `archiveEmployee`: право на откат сотрудников
@@ -831,7 +857,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       entityType: "import_run",
       entityId: runId,
       action: "rollback",
-      payload: { restored, archived, errors: errors.length, kept, inCount },
+      payload: { restored, archived, errors: errors.length, kept, inCount, keptWithVehicle },
     });
   } catch (e) {
     // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
@@ -844,7 +870,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   syncTankLitersLater(session.organization.id, { userId: session.userId, email: session.email ?? "" });
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors, kept, inCount, statusKept };
+  return { restored, archived, errors, kept, inCount, statusKept, keptWithVehicle };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */

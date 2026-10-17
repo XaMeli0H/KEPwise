@@ -39,7 +39,6 @@ export async function localizeNachweis(data: NachweisData, locale: Locale): Prom
   if (nb.annul_reason) slots.push({ text: nb.annul_reason, put: (v) => (nb.annul_reason = v) });
   for (const p of next.participants) {
     if (p.absent_reason) slots.push({ text: p.absent_reason, put: (v) => (p.absent_reason = v) });
-    if (p.void_reason) slots.push({ text: p.void_reason, put: (v) => (p.void_reason = v) });
   }
 
   const { texts, translated } = await translateTextsTo(

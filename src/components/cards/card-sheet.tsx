@@ -6,6 +6,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 
 const subscribeNoop = () => () => {};
 
@@ -21,6 +22,7 @@ export function CardSheet({
 }) {
   const router = useRouter();
   const close = () => router.replace(basePath, { scroll: false });
+  const backdrop = useBackdropDismiss(close);
   // Портал в document.body на сервере не отрисовать (React #419) — ждём клиента.
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
 
@@ -36,7 +38,7 @@ export function CardSheet({
   return createPortal(
     <div
       className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60"
-      onClick={close}
+      {...backdrop}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -44,7 +46,6 @@ export function CardSheet({
       <div
         className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <p className="mb-3 text-base font-semibold">{title}</p>

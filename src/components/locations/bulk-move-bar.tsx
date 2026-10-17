@@ -11,6 +11,7 @@
 //      человек видит, где остановилось, а не гадает.
 //   3. ПРИЧИНА У КАЖДОГО. Решение владельца 23.09: кто не поехал — назван по
 //      имени и с причиной, а не «часть не удалась».
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -124,6 +125,14 @@ export function BulkMoveBar({
   const reason = (raw: string) => tError(raw);
 
   const finished = moved !== null;
+  const backdrop = useBackdropDismiss(
+    pending
+      ? undefined
+      : () => {
+          if (finished) onDone();
+          setOpen(false);
+        },
+  );
 
   return (
     <>
@@ -172,11 +181,10 @@ export function BulkMoveBar({
             className={`fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0${dialogClassName ? ` ${dialogClassName}` : ""}`}
             role="dialog"
             aria-modal="true"
-            onClick={() => !pending && (finished ? (onDone(), setOpen(false)) : setOpen(false))}
+            {...backdrop}
           >
             <div
               className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-              onClick={(e) => e.stopPropagation()}
             >
               <p className="mb-2 text-base font-semibold">
                 {fill(t("bulkSelected"), { n: ids.length })}

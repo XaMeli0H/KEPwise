@@ -85,6 +85,52 @@ describe("EmployeeDismissal", () => {
   });
 });
 
+// Решение владельца 17.10: машина уходит от водителя только актом возврата.
+describe("EmployeeDismissal: машина за человеком", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: ru.dismissEmployee }));
+  const fmt = (key: string, plate: string) => ru[key].replace("{plate}", plate);
+  const RETURN_HREF = "/fleet/handover?mode=return&employee=emp-1&back=%2Femployees%2Femp-1";
+
+  it("свёрнутая форма не дублирует блок машины карточки (17.10): плашки нет, пока увольнение не начато", () => {
+    wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate={null} heldPlates={["B-KW 101"]} canReturnVehicle />);
+    expect(screen.queryByText(/B-KW 101/)).toBeNull();
+    expect(screen.queryByRole("link", { name: new RegExp(ru.handoverReturn) })).toBeNull();
+  });
+
+  it("увольнение «сегодня» — причина в форме и кнопка не в работе", () => {
+    wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate={null} heldPlates={["B-KW 101"]} canReturnVehicle />);
+    open();
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.getByRole("alert")).toHaveTextContent(fmt("dismissVehicleBlocksToday", "B-KW 101"));
+    expect(screen.getByRole("button", { name: ru.terminateEmployee })).toBeDisabled();
+    expect(screen.getByRole("link", { name: new RegExp(ru.handoverReturn) })).toHaveAttribute("href", RETURN_HREF);
+  });
+
+  it("будущая дата — назначить можно, с пометкой «принять машину до этого дня»", () => {
+    wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate="2099-12-31" heldPlates={["B-KW 101"]} canReturnVehicle />);
+    open();
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.getByText(fmt("dismissVehicleScheduledNote", "B-KW 101"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ru.dismissSchedule })).toBeEnabled();
+  });
+
+  it("без права на автопарк — не ссылка, а кого просить", () => {
+    wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate={null} heldPlates={["B-KW 101"]} />);
+    open();
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(ru.dismissVehicleAskFleet)).toBeInTheDocument();
+  });
+
+  it("машины нет — ни подсказки, ни блока", () => {
+    wrap(<EmployeeDismissal orgId="org-1" employeeId="emp-1" presetDate={null} />);
+    expect(screen.queryByText(/B-KW/)).toBeNull();
+    open();
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.getByRole("button", { name: ru.terminateEmployee })).toBeEnabled();
+  });
+});
+
 // T4 (/qa 28.09): дата прошла, ночной архив впереди — карточка не молчит.
 describe("карточка сотрудника между датой ухода и ночным архивом", () => {
   const page = readFileSync("src/app/(app)/employees/[id]/page.tsx", "utf8");

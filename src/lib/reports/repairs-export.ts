@@ -14,6 +14,7 @@ import { dateIn } from "@/lib/i18n/datetime";
 import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { RepairListItem } from "@/lib/maintenance/query";
+import { repairCauseKey } from "@/lib/workshop/repair-cause";
 
 /** Новый или в работе. Отменённый и завершённый — закрыты. */
 export function isOpenRepair(r: Pick<RepairListItem, "status">): boolean {
@@ -62,7 +63,8 @@ export function repairExportRows(
       r.locationLabel,
       r.occurred_on,
       r.kind === "recorded" ? t(locale, "repairKindRecorded") : t(locale, "exportRepairKindRepair"),
-      r.kind === "recorded" ? "" : t(locale, r.cause === "accident" ? "repairCauseAccident" : "repairCauseBreakdown"),
+      // С 264 причина есть и у записанной работы (галочка «Работа уже сделана»).
+      t(locale, repairCauseKey(r.cause)),
       r.description.replace(/[\r\n]+/g, " "),
       t(locale, REPAIR_STAGE_KEY[r.status]),
       day(r.started_at, timezone),

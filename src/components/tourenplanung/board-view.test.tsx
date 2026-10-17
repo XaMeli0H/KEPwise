@@ -26,6 +26,7 @@ vi.mock("@/lib/actions/tourenplanung", () => ({
 }));
 
 const { BoardView } = await import("./board-view");
+const { zoneText } = await import("@/lib/tourenplanung/format");
 const ru = messagesFor("ru");
 
 const MON = "2026-09-14";
@@ -341,5 +342,13 @@ describe("«вчера ездил …» переехало в лист тура 
     show({ input: { tours, absences: [] } });
     openTour("103");
     expect(screen.queryByText(interpolate(ru.tpYesterday, { name: "Anna Albers" }))).toBeNull();
+  });
+});
+
+describe("zoneText — индексы тура переносятся", () => {
+  it("после запятой появляется пробел, лишние пробелы схлопываются", () => {
+    expect(zoneText("99310,99330,99338")).toBe("99310, 99330, 99338");
+    expect(zoneText("99310 ,  99334 Amt Wachsenburg")).toBe("99310, 99334 Amt Wachsenburg");
+    expect(zoneText("Erfurt")).toBe("Erfurt");
   });
 });

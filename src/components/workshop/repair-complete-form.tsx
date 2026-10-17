@@ -65,7 +65,6 @@ export function RepairCompleteForm({
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<DoneFieldsValue>(() => ({
     occurredOn: initial?.occurredOn ?? orgToday,
-    laborCost: initial?.laborCost ?? "",
     isExternal: initial?.isExternal ?? false,
     serviceName: initial?.serviceName ?? "",
     invoiceNumber: initial?.invoiceNumber ?? "",
@@ -108,7 +107,6 @@ export function RepairCompleteForm({
     }
     setError(null);
     const money = {
-      laborCost: Number(fields.laborCost) || 0,
       isExternal: fields.isExternal,
       serviceName: fields.isExternal ? fields.serviceName.trim() : "",
       invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",

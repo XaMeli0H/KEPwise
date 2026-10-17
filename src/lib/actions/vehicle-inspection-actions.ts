@@ -543,6 +543,8 @@ export async function createBodyRepair(
       // пробег ВЫШЕ текущего), так что запись пробег не трогает.
       odometer: vehicle.current_odometer,
       description: `${t(locale, "dmgBodyRepair")}: ${panels}`,
+      // Причина обязательна (264): кузовной ремонт по отметкам повреждений — «Авария».
+      cause: "accident",
       laborCost: actualCost ?? 0,
       comment: note?.trim() || "",
       parts: [],

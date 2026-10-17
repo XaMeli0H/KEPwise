@@ -7,6 +7,7 @@
 // видна в самом листе. Здесь только показ и вызов server action — что можно, а
 // что нет, второй раз проверяет действие.
 import Link from "next/link";
+import { zoneText } from "@/lib/tourenplanung/format";
 import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -415,7 +416,7 @@ export function CourierSheet({
                           const closed = driverless(x);
                           return (
                             <option key={x.id} value={x.id} disabled={closed}>
-                              {x.tour_number}{x.zone ? ` · ${x.zone}` : ""}{closed ? ` — ${t("cdTourNoDriverMark")}` : who.length ? ` — ${who.join(", ")}` : ""}
+                              {x.tour_number}{x.zone ? ` · ${zoneText(x.zone)}` : ""}{closed ? ` — ${t("cdTourNoDriverMark")}` : who.length ? ` — ${who.join(", ")}` : ""}
                             </option>
                           );
                         })}

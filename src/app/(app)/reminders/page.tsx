@@ -68,6 +68,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "worktime");
     case "company_link":
       return t(l, "lnkTitle");
+    case "dismissal":
+      return t(l, "remCatDismissal");
   }
 }
 

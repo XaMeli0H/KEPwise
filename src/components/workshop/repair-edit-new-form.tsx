@@ -10,6 +10,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { updateRepair } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import type { RepairCause } from "@/types/database";
+import { REPAIR_CAUSE_KEY, REPAIR_CAUSES } from "@/lib/workshop/repair-cause";
 import { fieldCls, labelCls } from "./repair-done-fields";
 
 export function RepairEditNewForm({
@@ -80,8 +81,11 @@ export function RepairEditNewForm({
         <label className={labelCls}>
           {t("repairCause")}
           <select value={cause} onChange={(e) => setCause(e.target.value as RepairCause)} className={fieldCls}>
-            <option value="breakdown">{t("repairCauseBreakdown")}</option>
-            <option value="accident">{t("repairCauseAccident")}</option>
+            {REPAIR_CAUSES.map((c) => (
+              <option key={c} value={c}>
+                {t(REPAIR_CAUSE_KEY[c])}
+              </option>
+            ))}
           </select>
         </label>
       </div>

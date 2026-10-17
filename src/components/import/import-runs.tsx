@@ -7,6 +7,7 @@
 // человек принимает по нему. Показать вчерашнее число здесь хуже, чем показать
 // спиннер на полсекунды.
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
@@ -106,7 +107,9 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
               // Вещи с историей откат не удаляет — и говорит, сколько их осталось.
               (result.kept ? `. ${tf("invImpRollbackKept", { count: result.kept })}` : "") +
               (result.inCount ? `. ${tf("invImpRollbackInCount", { count: result.inCount })}` : "") +
-              (result.statusKept ? `. ${tf("importRollbackStatusKept", { count: result.statusKept })}` : ""),
+              (result.statusKept ? `. ${tf("importRollbackStatusKept", { count: result.statusKept })}` : "") +
+              // Люди с закреплённой машиной остаются в штате (17.10): машина — только актом.
+              (result.keptWithVehicle ? `. ${tf("importRollbackKeptVehicle", { count: result.keptWithVehicle })}` : ""),
         );
       } catch (e) {
         setMessage(tError(errorCode(e)));
@@ -219,6 +222,7 @@ function RollbackDialog({
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
+  const backdrop = useBackdropDismiss(onCancel);
   const blockText =
     preview.block === "no_permission"
       ? t("importRollbackNoRights")
@@ -237,13 +241,12 @@ function RollbackDialog({
   return (
     <div
       className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
-      onClick={onCancel}
+      {...backdrop}
       role="dialog"
       aria-modal="true"
     >
       <div
         className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
-        onClick={(e) => e.stopPropagation()}
       >
         <p className="font-medium">{t("importRollbackTitle")}</p>
 

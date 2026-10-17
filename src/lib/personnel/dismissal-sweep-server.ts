@@ -15,6 +15,13 @@
 // числом, разом по всем клиентам и без обратного пути: восстановление машину, тур
 // и карту не возвращает, а запись в журнале передач append-only.
 //
+// МАШИНА — ТОЛЬКО АКТОМ (решение владельца 17.10). Дата прошла, а за человеком
+// ещё закреплена машина — в архив его НЕ уводим и не трогаем ничего: ни тур, ни
+// карту, ни вход. Машину снимает «Возврат машины» с показанием и подписью, а не
+// ночная задача молча; до возврата человек остаётся как есть, а следующая ночь
+// попробует снова. Админ видит его в напоминаниях («увольнение ждёт возврата
+// машины», `personal.ts`), карточка — то же на полосе увольнения.
+//
 // ПОРЯДОК ВАЖЕН. Сначала `archived_at`, потом освобождение: `releaseEmployeeHoldings`
 // сама проверяет, что человек уже в архиве («последний рубеж сервисного ключа»), и
 // без этого не снимет ничего.
@@ -30,6 +37,7 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { dueForArchive, releaseOnFor } from "./leaving";
 import { releaseEmployeeHoldings } from "./release-server";
+import { vehiclesHeldBy } from "./held-vehicles-server";
 import { accessLeftOpen, closeDismissalAccess, type DismissalAccessStatus } from "./dismissal-access-server";
 
 /**
@@ -95,6 +103,12 @@ export type DismissalSweepResult = {
   notReleased: number;
   /** Сколько сорвалось до архива: строка не обновилась или запрос упал. */
   failed: number;
+  /**
+   * Сколько не ушло в архив, потому что за ними ещё машина (17.10). Не сбой: это
+   * ожидание акта возврата, его видит админ в напоминаниях. Имя — не `skipped`:
+   * тот счётчик cron-health считает провалом.
+   */
+  waitingVehicle: number;
   /** У скольких ушедших в архив закрыт вход в фирму (197). */
   accessClosed: number;
   /** У скольких вход остался открытым (сбой, владелец, последний админ) — их видит админ в напоминаниях. */
@@ -114,7 +128,7 @@ type PersonRow = {
 
 export async function sweepDueDismissals(now: Date = new Date()): Promise<DismissalSweepResult> {
   const db = createAdminClient();
-  const out: DismissalSweepResult = { archived: 0, notReleased: 0, failed: 0, accessClosed: 0, accessNotClosed: 0 };
+  const out: DismissalSweepResult = { archived: 0, notReleased: 0, failed: 0, waitingVehicle: 0, accessClosed: 0, accessNotClosed: 0 };
 
   // Одной волной: организации нужны ради пояса, владельцы — ради языка, люди — сами
   // по себе. Язык нужен, потому что запись в журнал передач карты и причину архива
@@ -151,6 +165,20 @@ export async function sweepDueDismissals(now: Date = new Date()): Promise<Dismis
     const tz = org.timezone ?? "Europe/Berlin";
     const today = todayIn(tz, now);
     if (!dueForArchive(p, today)) continue;
+
+    // Машина за человеком — ждём акта возврата: ни архива, ни освобождения, ни
+    // закрытия входа (см. шапку). Не прочитали — тоже не архивируем: правило,
+    // которое не проверилось, не считается выполненным; это уже сбой прогона.
+    const held = await vehiclesHeldBy(db, p.organization_id, p.id);
+    if (held.error) {
+      console.error("[dismissal-sweep] held vehicles read failed:", held.error);
+      out.failed++;
+      continue;
+    }
+    if (held.plates.length) {
+      out.waitingVehicle++;
+      continue;
+    }
 
     const locale = resolveLocale(localeByOrg.get(p.organization_id) ?? null);
     // Причина словами: иначе в карточке у автоматического архива пусто и там же

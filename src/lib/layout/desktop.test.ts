@@ -50,6 +50,12 @@ describe("canGoBackFrom", () => {
     expect(canGoBackFrom("/employees", true)).toBe(false);
     expect(canGoBackFrom("/employees/abc", true)).toBe(true);
   });
+  it("Marktzugang живёт в хабе «Инструменты»: на обзоре есть «назад», и ведёт он в хаб", () => {
+    expect(ROOT_PATHS.has("/marktzugang")).toBe(false);
+    expect(canGoBackFrom("/marktzugang", true)).toBe(true);
+    expect(upwardPath("/marktzugang")).toBe("/tools");
+    expect(upwardPath("/marktzugang/documents")).toBe("/marktzugang");
+  });
   it("/workshop без права на мастерскую — «назад» нужен", () => {
     expect(canGoBackFrom("/workshop", false)).toBe(true);
     expect(canGoBackFrom("/workshop", true)).toBe(false);

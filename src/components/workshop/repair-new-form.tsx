@@ -2,7 +2,7 @@
 // Переиспользуется карточкой машины (Task 9): там `vehicles` — одна эта машина, `onDone` закрывает шторку.
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -11,6 +11,7 @@ import { createRepair } from "@/lib/actions/repairs";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/spinner";
 import type { RepairCause, VehicleStatus } from "@/types/database";
+import { REPAIR_CAUSE_KEY, REPAIR_CAUSES } from "@/lib/workshop/repair-cause";
 import { fieldCls, labelCls } from "./repair-done-fields";
 
 /** Машина в выборе формы: хватает полей `RepairVehicle` из `getRepairVehicles`. */
@@ -73,6 +74,15 @@ export function VehiclePicker({
   );
 }
 
+/** Стартовая машина формы: заданная (заблокированная), выбранная в другом режиме, единственная. */
+export function initialVehicle(vehicles: RepairFormVehicle[], vehicleId?: string, initialVehicleId?: string) {
+  return (
+    vehicles.find((v) => v.vehicleId === vehicleId) ??
+    vehicles.find((v) => v.vehicleId === initialVehicleId) ??
+    (vehicles.length === 1 ? vehicles[0] : undefined)
+  );
+}
+
 /** Ремонт заводят на машину: без машин в автопарке вместо формы — объяснение. */
 export function NoVehicles({ onCancel }: { onCancel?: () => void }) {
   const { t } = useI18n();
@@ -90,6 +100,9 @@ export function NoVehicles({ onCancel }: { onCancel?: () => void }) {
 
 export function RepairNewForm({
   vehicleId,
+  initialVehicleId,
+  onVehicleChange,
+  modeToggle,
   vehicles,
   hasOpenRepair,
   onDone,
@@ -97,6 +110,12 @@ export function RepairNewForm({
 }: {
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
+  /** Машина, уже выбранная в соседнем режиме формы (`RepairAddForm`), — выбор открыт. */
+  initialVehicleId?: string;
+  /** Сообщает выбор машины наружу: при переключении режима он не теряется. */
+  onVehicleChange?: (id: string) => void;
+  /** Галочка «Работа уже сделана» под заголовком (только у кого есть право записать работу). */
+  modeToggle?: ReactNode;
   vehicles: RepairFormVehicle[];
   /** У выбранной машины уже есть открытый ремонт (знает карточка машины): предупреждаем, не запрещаем. */
   hasOpenRepair?: boolean;
@@ -106,17 +125,19 @@ export function RepairNewForm({
 }) {
   const { t, tf, tError, locale } = useI18n();
   const [pending, start] = useGuardedSubmit();
-  const initial = vehicles.find((v) => v.vehicleId === vehicleId) ?? (vehicles.length === 1 ? vehicles[0] : undefined);
+  const initial = initialVehicle(vehicles, vehicleId, initialVehicleId);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
   const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
   const [description, setDescription] = useState("");
-  const [cause, setCause] = useState<RepairCause>("breakdown");
+  // Причина обязательна и без подстановки (263): человек выбирает сам, иначе всё станет «Ремонтом».
+  const [cause, setCause] = useState<RepairCause | "">("");
   const [error, setError] = useState<string | null>(null);
 
   const vehicle = vehicles.find((v) => v.vehicleId === selected);
 
   const pickVehicle = (id: string) => {
     setSelected(id);
+    onVehicleChange?.(id);
     const v = vehicles.find((x) => x.vehicleId === id);
     // Пробег подсказываем текущим, но человек вправе вписать свой: его проверяет база.
     if (v) setOdometer(odometerHint(v.currentOdometer));
@@ -131,6 +152,10 @@ export function RepairNewForm({
     }
     if (km < vehicle.currentOdometer) {
       setError(tError("repair_odometer_below_current"));
+      return;
+    }
+    if (!cause) {
+      setError(t("repairPickCause"));
       return;
     }
     setError(null);
@@ -154,7 +179,9 @@ export function RepairNewForm({
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-      <h2 className="text-base font-semibold">{t("repairNewTitle")}</h2>
+      {/* С галочкой «Работа уже сделана» заголовок общий для обоих режимов — «Добавить ремонт». */}
+      <h2 className="text-base font-semibold">{t(modeToggle ? "repairAdd" : "repairNewTitle")}</h2>
+      {modeToggle}
       <VehiclePicker
         vehicles={vehicles}
         value={selected}
@@ -198,9 +225,20 @@ export function RepairNewForm({
         </label>
         <label className={labelCls}>
           {t("repairCause")}
-          <select value={cause} onChange={(e) => setCause(e.target.value as RepairCause)} className={fieldCls}>
-            <option value="breakdown">{t("repairCauseBreakdown")}</option>
-            <option value="accident">{t("repairCauseAccident")}</option>
+          <select
+            value={cause}
+            onChange={(e) => setCause(e.target.value as RepairCause | "")}
+            className={fieldCls}
+            required
+          >
+            <option value="" disabled>
+              {t("repairCausePick")}
+            </option>
+            {REPAIR_CAUSES.map((c) => (
+              <option key={c} value={c}>
+                {t(REPAIR_CAUSE_KEY[c])}
+              </option>
+            ))}
           </select>
         </label>
       </div>

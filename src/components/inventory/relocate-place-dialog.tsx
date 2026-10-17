@@ -5,6 +5,7 @@
 // занято в новом месте) объясняется словами через invErr….
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
@@ -75,12 +76,13 @@ export function RelocatePlaceDialog({
 
   const radio = "flex min-h-11 items-center gap-3 rounded-xl border border-border bg-background px-3 text-sm";
 
+  const backdrop = useBackdropDismiss(onClose);
   // Портал в body: диалог живёт внутри строки списка, а `position: fixed` внутри карточки
   // считается от неё (см. confirm-dialog.tsx).
   return createPortal(
     <div
       className="fixed inset-0 z-[80] flex h-[100dvh] items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
+      {...backdrop}
       role="dialog"
       aria-modal="true"
       aria-labelledby="inv-relocate-title"
@@ -88,7 +90,6 @@ export function RelocatePlaceDialog({
       <form
         ref={formRef}
         onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
         className="max-h-[85dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-lg"
       >
         <div>

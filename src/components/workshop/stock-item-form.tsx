@@ -9,12 +9,10 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addStockItem, updateStockItem } from "@/lib/actions/workshop";
-import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { shownCategory, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { planKey } from "@/lib/workshop/service-plan";
 import {
   buildCompatibleModels,
-  COMPAT_YEAR_MAX,
-  COMPAT_YEAR_MIN,
   type CompatSelection,
 } from "@/lib/workshop/logic";
 import { Spinner } from "@/components/ui/spinner";
@@ -32,6 +30,8 @@ const modelKey = (m: Pick<CompatibleModel, "make" | "model">) => `${planKey(m.ma
 
 const yearText = (n: number | undefined) => (n == null ? "" : String(n));
 
+// Поля «С года / По год» из формы убраны (решение владельца 16.10: пока не нужны).
+// Годы, уже записанные у позиции, сохраняются в выборе и уходят при правке как были.
 function selectionOf(item?: WorkshopItem): CompatSelection {
   return new Map(
     (item?.compatible_models ?? []).map((m) => [modelKey(m), { from: yearText(m.year_from), to: yearText(m.year_to) }]),
@@ -41,11 +41,18 @@ function selectionOf(item?: WorkshopItem): CompatSelection {
 export function StockItemForm({
   models,
   item,
+  nextPartNumbers,
   onDone,
   returnTo,
 }: {
   models: CompatibleModel[];
   item?: WorkshopItem;
+  /**
+   * Новая позиция: следующий свободный артикул по категориям («REI-0001», считает сервер —
+   * `nextPartNumbers`). Подставляется в поле и меняется вместе с категорией, пока человек не
+   * вписал свой номер. Правка позиции артикул не перенумеровывает.
+   */
+  nextPartNumbers?: Partial<Record<WorkshopItemCategory, string>>;
   onDone?: () => void;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
   returnTo?: string;
@@ -54,9 +61,19 @@ export function StockItemForm({
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState(item?.name ?? "");
-  const [category, setCategory] = useState<WorkshopItemCategory>(item?.category ?? "consumables");
+  // Снятая «Расходники» (263) показывается и сохраняется как «Прочее».
+  const [category, setCategory] = useState<WorkshopItemCategory>(item ? shownCategory(item.category) : "other");
   const [unit, setUnit] = useState<WorkshopItemUnit>(item?.unit ?? "pcs");
-  const [partNumber, setPartNumber] = useState(item?.part_number ?? "");
+  const suggested = (c: WorkshopItemCategory) => (item ? "" : (nextPartNumbers?.[c] ?? ""));
+  const [partNumber, setPartNumber] = useState(item ? item.part_number : suggested("other"));
+
+  // Смена категории у новой позиции: подставленный номер меняется на номер новой категории;
+  // свой номер (поставщика) человек не теряет — его не трогаем.
+  const pickCategory = (next: WorkshopItemCategory) => {
+    const prevSuggestion = suggested(category);
+    if (!item && (partNumber.trim() === "" || partNumber === prevSuggestion)) setPartNumber(suggested(next));
+    setCategory(next);
+  };
   const [minQuantity, setMinQuantity] = useState(item ? String(item.min_quantity) : "0");
   const [selected, setSelected] = useState<CompatSelection>(() => selectionOf(item));
   const [note, setNote] = useState(item?.note ?? "");
@@ -78,15 +95,6 @@ export function StockItemForm({
       if (next.has(key)) next.delete(key);
       else next.set(key, { from: "", to: "" });
       return next;
-    });
-  };
-
-  const setYears = (m: CompatibleModel, part: "from" | "to", value: string) => {
-    const key = modelKey(m);
-    setSelected((prev) => {
-      const cur = prev.get(key);
-      if (!cur) return prev;
-      return new Map(prev).set(key, { ...cur, [part]: value });
     });
   };
 
@@ -123,6 +131,8 @@ export function StockItemForm({
         onDone?.();
         if (!item) {
           setName("");
+          // Следующий номер придёт с обновлёнными данными страницы; до тех пор поле пустое,
+          // чтобы только что занятый номер не ушёл второй раз.
           setPartNumber("");
           setMinQuantity("0");
           setSelected(new Map());
@@ -147,7 +157,7 @@ export function StockItemForm({
           {t("wsCategory")}
           <select
             value={category}
-            onChange={(e) => setCategory(e.target.value as WorkshopItemCategory)}
+            onChange={(e) => pickCategory(e.target.value as WorkshopItemCategory)}
             className={field}
           >
             {WORKSHOP_ITEM_CATEGORIES.map((c) => (
@@ -219,46 +229,6 @@ export function StockItemForm({
             );
           })}
         </div>
-        {options
-          .filter((m) => selected.has(modelKey(m)))
-          .map((m) => {
-            const years = selected.get(modelKey(m))!;
-            const yearField =
-              "min-h-10 w-full rounded-xl border border-border bg-card px-3 text-sm";
-            return (
-              <div key={modelKey(m)} className="grid grid-cols-[1fr_5.5rem_5.5rem] items-end gap-2 pt-1">
-                <span className="truncate pb-2.5 text-xs font-medium">
-                  {m.make} {m.model}
-                </span>
-                <label className="space-y-0.5 text-[11px] text-muted-foreground">
-                  {t("wsYearFrom")}
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={COMPAT_YEAR_MIN}
-                    max={COMPAT_YEAR_MAX}
-                    step="1"
-                    value={years.from}
-                    onChange={(e) => setYears(m, "from", e.target.value)}
-                    className={yearField}
-                  />
-                </label>
-                <label className="space-y-0.5 text-[11px] text-muted-foreground">
-                  {t("wsYearTo")}
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={COMPAT_YEAR_MIN}
-                    max={COMPAT_YEAR_MAX}
-                    step="1"
-                    value={years.to}
-                    onChange={(e) => setYears(m, "to", e.target.value)}
-                    className={yearField}
-                  />
-                </label>
-              </div>
-            );
-          })}
       </fieldset>
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("note")}

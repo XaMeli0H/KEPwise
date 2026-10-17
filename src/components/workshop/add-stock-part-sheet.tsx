@@ -3,6 +3,7 @@
 // в минус — предупреждение с числами «на складе X, списываете Y» ДО подтверждения.
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -119,15 +120,15 @@ export function AddStockPartSheet({
     ));
 
   // Монтируется только по тапу (после гидратации) — портал нужен, чтобы шторку не перекрывала навигация.
+  const backdrop = useBackdropDismiss(pending ? undefined : onClose);
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex h-[100dvh] items-end justify-center bg-black/50" onClick={pending ? undefined : onClose}>
+    <div className="fixed inset-0 z-[90] flex h-[100dvh] items-end justify-center bg-black/50" {...backdrop}>
       <div
         role="dialog"
         aria-label={t("repairStockTitle")}
         className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-border" aria-hidden />
         <div className="mb-3 flex items-center justify-between gap-3">

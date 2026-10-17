@@ -4,6 +4,8 @@
 // лист снизу, которым ставят и убирают людей. «День» по календарю рисует сама
 // страница (дни курьеров FLEX), доска его не знает. Данные приходят готовой
 // доской с сервера; здесь только показ и server action.
+import { zoneText } from "@/lib/tourenplanung/format";
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -158,8 +160,18 @@ function TourStrip({
     <div className="grid items-center gap-1" style={{ gridTemplateColumns: `4.2rem repeat(${n}, minmax(0, 1fr))` }}>
       <div className="min-w-0 pr-1 text-[11px] leading-tight">
         <span className="font-semibold">{row.tour.tour_number}</span>
-        {row.tour.zone && <span className="ml-1 text-[9px] text-muted-foreground">{row.tour.zone}</span>}
         {!row.tour.is_active && <span className="ml-1 text-[9px] text-muted-foreground">{t("tpArchived")}</span>}
+        {/* Индексы — своей строкой, не больше двух, с переносом после запятой: «99310,99330,99338»
+            без пробелов не переносился и залезал на клетку водителя (владелец 17.10). Полный
+            список — в подсказке. */}
+        {row.tour.zone && (
+          <span
+            title={row.tour.zone}
+            className="line-clamp-2 text-[9px] text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            {zoneText(row.tour.zone)}
+          </span>
+        )}
         {fleet && <span className="block truncate text-[9px] text-muted-foreground">{fleet}</span>}
       </div>
       {segs.map((s) => {
@@ -385,15 +397,15 @@ function PlanSheet({
       ? `${row.tour.tour_number} · ${dayShort(target.date, locale)} ${dayNum(target.date, locale)}`
       : `${person?.employee.full_name ?? ""} · ${dayShort(target.date, locale)} ${dayNum(target.date, locale)}`;
 
+  const backdrop = useBackdropDismiss(onClose);
   // Портал в body: оболочка анимирует вкладки transform'ом и создаёт свой
   // stacking context, из-за чего панель уходила под плавающую кнопку ассистента.
   return createPortal(
-    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" {...backdrop} role="dialog" aria-modal="true">
       {/* Не bg-card: в стеклянном стиле карточки полупрозрачные, а панель поверх доски должна быть глухой. */}
       <div
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <div className="flex items-start justify-between gap-2">
@@ -642,7 +654,7 @@ function PlanSheet({
                     const c0 = r.cells[dayIdx];
                     return (
                       <div key={r.tour.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                        <span><b>{r.tour.tour_number}</b>{r.tour.zone && <span className="ml-1 text-[10px] text-muted-foreground">{r.tour.zone}</span>}<small className="block text-[11px] text-muted-foreground">{c0?.kind === "hole" && c0.stamm_absent ? `${c0.stamm_absent.name}: ${absence(c0.stamm_absent.absence)}` : t("tpFlex")}</small></span>
+                        <span><b>{r.tour.tour_number}</b>{r.tour.zone && <span className="ml-1 text-[10px] text-muted-foreground [overflow-wrap:anywhere]">{zoneText(r.tour.zone)}</span>}<small className="block text-[11px] text-muted-foreground">{c0?.kind === "hole" && c0.stamm_absent ? `${c0.stamm_absent.name}: ${absence(c0.stamm_absent.absence)}` : t("tpFlex")}</small></span>
                         <button type="button" disabled={pending} onClick={() => run(() => setPlanEntries({ kind: kindFor(r), tourId: r.tour.id, employeeId: person.employee.id, dates: okDates }))} className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground">
                           {t("tpPut")} · {daysLabel(okDates, locale)}
                         </button>

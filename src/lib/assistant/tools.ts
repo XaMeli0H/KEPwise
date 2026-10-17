@@ -238,7 +238,7 @@ export const TOOLS: AssistantTool[] = [
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить мастерской завести НОВЫЙ ремонт, когда известны пробег и суть (поломка или ДТП): авто, пробег сейчас, что случилось, причина. ВАЖНО: машина сразу получает статус «Сломана» (выбывает из работы), пока ремонт не завершат в Мастерской. Если работа УЖЕ сделана (счёт внешнего сервиса, долили масло, поменяли лампочку) и машина не вставала — это другой инструмент, propose_record_done_work.",
+      "Предложить мастерской завести НОВЫЙ ремонт, когда известны пробег и суть: авто, пробег сейчас, что случилось, причина (ремонт, обслуживание, износ или авария). ВАЖНО: машина сразу получает статус «Сломана» (выбывает из работы), пока ремонт не завершат в Мастерской. Если работа УЖЕ сделана (счёт внешнего сервиса, долили масло, поменяли лампочку) и машина не вставала — это другой инструмент, propose_record_done_work.",
     input_schema: {
       type: "object",
       properties: {
@@ -247,8 +247,10 @@ export const TOOLS: AssistantTool[] = [
         description: { type: "string", description: "Что случилось / что надо сделать" },
         cause: {
           type: "string",
-          enum: ["breakdown", "accident"],
-          description: "Причина: breakdown (поломка) или accident (ДТП); не сказано — breakdown",
+          enum: ["breakdown", "maintenance", "wear", "accident"],
+          description:
+            "Причина: breakdown — ремонт (сломалось), maintenance — обслуживание, wear — износ, accident — авария; " +
+            "не сказано — breakdown (человек увидит причину на карточке и поправит)",
         },
       },
       required: ["vehicle", "odometer", "description"],
@@ -259,7 +261,7 @@ export const TOOLS: AssistantTool[] = [
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить записать УЖЕ ВЫПОЛНЕННУЮ работу (счёт внешнего сервиса, долили масло, поменяли лампочку): дата, пробег на момент работы, что сделано, стоимость работы. Дата и пробег могут быть в прошлом. Статус машины НЕ меняется, в «Сломана» она не уходит. Запчасти со склада и отметки пунктов регламента через ассистента не вносятся — для них отправь человека в карточку этого ремонта в Мастерской. Если машина сломалась и встаёт на ремонт — это propose_add_repair.",
+      "Предложить записать УЖЕ ВЫПОЛНЕННУЮ работу (счёт внешнего сервиса, долили масло, поменяли лампочку) — в приложении это галочка «Работа уже сделана» в «Добавить ремонт»: дата, пробег на момент работы, что сделано, причина. Дата и пробег могут быть в прошлом. Статус машины НЕ меняется, в «Сломана» она не уходит. Запчасти со склада и отметки пунктов регламента через ассистента не вносятся — для них отправь человека в карточку этого ремонта в Мастерской. Если машина сломалась и встаёт на ремонт — это propose_add_repair.",
     input_schema: {
       type: "object",
       properties: {
@@ -267,7 +269,13 @@ export const TOOLS: AssistantTool[] = [
         occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (сегодня или в прошлом)" },
         odometer: { type: "number", description: "Пробег на момент работы, км" },
         description: { type: "string", description: "Что сделано" },
-        laborCost: { type: "number", description: "Стоимость работы, EUR (0 — если работа не оплачивалась)" },
+        cause: {
+          type: "string",
+          enum: ["breakdown", "maintenance", "wear", "accident"],
+          description:
+            "Причина (обязательна): breakdown — ремонт (сломалось), maintenance — обслуживание, wear — износ, accident — авария; " +
+            "не сказано — переспроси, сам не выбирай",
+        },
         serviceName: { type: "string", description: "Название внешнего сервиса (необязательно)" },
         invoiceNumber: { type: "string", description: "Номер счёта (необязательно)" },
         underWarranty: { type: "boolean", description: "По гарантии: работа не оплачивалась" },
@@ -277,7 +285,7 @@ export const TOOLS: AssistantTool[] = [
           description: "Сбросить счётчик «Общее ТО» (последнее ТО) этим пробегом — только если человек сказал, что это было ТО",
         },
       },
-      required: ["vehicle", "occurredOn", "odometer", "description", "laborCost"],
+      required: ["vehicle", "occurredOn", "odometer", "description", "cause"],
     },
   },
   {
@@ -409,7 +417,6 @@ export const TOOLS: AssistantTool[] = [
       properties: {
         ...vehicleRef,
         description: { type: "string", description: "Часть описания ремонта, если их несколько" },
-        laborCost: { type: "number", description: "Стоимость работы, EUR (если названа)" },
         occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (не в будущем); не названа — сегодня" },
         finishedOdometer: {
           type: "number",

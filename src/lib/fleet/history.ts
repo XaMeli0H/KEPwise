@@ -309,9 +309,14 @@ export async function getVehicleHistory(
           ? "reasonAccident"
           : et === "scheduled"
             ? "reasonScheduled"
-            : null;
+            : // Причины ремонта 263: событие статуса несёт причину ремонта как есть.
+              et === "maintenance"
+              ? "repairCauseMaintenance"
+              : et === "wear"
+                ? "repairCauseWear"
+                : null;
     const icon: AppIconName =
-      et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" ? "wrench" : "car";
+      et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" || et === "maintenance" || et === "wear" ? "wrench" : "car";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
     // Передача в связанную фирму (237): «Передана в фирму «Б»» / «Принята из фирмы «А»»
     // вместо голого «Не на ходу» — название другой фирмы лежит в comment.

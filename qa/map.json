@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T12:10:45.197Z",
+  "generatedAt": "2026-10-17T08:30:01.851Z",
   "routes": [
     {
       "route": "/cards",
@@ -271,9 +271,8 @@
         "add",
         "edit",
         "tab",
-        "recorded",
-        "status",
         "repair",
+        "status",
         "transfer",
         "move",
         "held",
@@ -1207,8 +1206,7 @@
         "warranty",
         "all",
         "year",
-        "new",
-        "recorded"
+        "new"
       ],
       "modules": [
         "fleet",
@@ -3872,9 +3870,7 @@
       "tables": [
         "vehicles"
       ],
-      "ops": [
-        "update"
-      ],
+      "ops": [],
       "guard": "requireFleetAccess",
       "helper": false
     },
@@ -8243,6 +8239,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/hooks/use-backdrop-dismiss.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/hooks/use-delayed-close.ts",
       "tested": false
     },
@@ -8920,7 +8920,7 @@
     },
     {
       "file": "src/lib/personnel/dismissal-sweep-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/personnel/document-row.ts",
@@ -8957,6 +8957,10 @@
     {
       "file": "src/lib/personnel/export-not-included.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/personnel/held-vehicles-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/personnel/ids.ts",
@@ -9025,6 +9029,10 @@
     {
       "file": "src/lib/personnel/release-server.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/personnel/return-act.ts",
+      "tested": false
     },
     {
       "file": "src/lib/personnel/roster-order.ts",
@@ -9148,6 +9156,10 @@
     },
     {
       "file": "src/lib/reminders/dismiss.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/dismissal-vehicle-block.ts",
       "tested": true
     },
     {
@@ -9888,7 +9900,7 @@
     },
     {
       "file": "src/lib/workshop/labels.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/workshop/logic.ts",
@@ -9907,6 +9919,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/workshop/part-number.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/plan-query.ts",
       "tested": false
     },
@@ -9917,6 +9933,10 @@
     {
       "file": "src/lib/workshop/query.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/workshop/repair-cause.ts",
+      "tested": false
     },
     {
       "file": "src/lib/workshop/repair-stage.ts",
@@ -10170,6 +10190,7 @@
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
       "src/lib/fuel-audit/vehicle-drivers-server.ts",
+      "src/lib/hooks/use-backdrop-dismiss.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -10221,13 +10242,14 @@
       "src/lib/org/carriers.ts",
       "src/lib/personnel/address-cases.ts",
       "src/lib/personnel/dismissal-access-server.ts",
-      "src/lib/personnel/dismissal-sweep-server.ts",
       "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/employee-card-columns.ts",
+      "src/lib/personnel/held-vehicles-server.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
       "src/lib/personnel/onboarding-standard-labels.ts",
       "src/lib/personnel/photo-crop-client.ts",
+      "src/lib/personnel/return-act.ts",
       "src/lib/platform/provider-alert.ts",
       "src/lib/platform/secrets.ts",
       "src/lib/platform/support-session.ts",
@@ -10307,9 +10329,9 @@
       "src/lib/ui/use-sheet-drag.ts",
       "src/lib/vehicle-tasks/query.ts",
       "src/lib/vehicle-tasks/visible.ts",
-      "src/lib/workshop/labels.ts",
       "src/lib/workshop/overview-server.ts",
       "src/lib/workshop/plan-query.ts",
+      "src/lib/workshop/repair-cause.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"
     ],

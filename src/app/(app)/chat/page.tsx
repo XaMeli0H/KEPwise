@@ -3,7 +3,7 @@ import { canWrite, getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { CHAT_BUCKET, CHAT_PAGE_SIZE } from "@/lib/chat/rules";
+import { CHAT_BUCKET, CHAT_PAGE_SIZE, memberDisplayName } from "@/lib/chat/rules";
 import { CHAT_MESSAGE_SELECT, type ChatDirectory, type ChatFeedMessage } from "@/lib/chat/feed";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -93,7 +93,13 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
   const rows = (feedRes.data ?? []) as unknown as ChatFeedMessage[];
   const hasMore = rows.length > CHAT_PAGE_SIZE;
   const initial = rows.slice(0, CHAT_PAGE_SIZE).reverse();
-  const directory: ChatDirectory = (dirRes.data as ChatDirectory | null) ?? { members: [], locations: [] };
+  const rawDirectory: ChatDirectory = (dirRes.data as ChatDirectory | null) ?? { members: [], locations: [] };
+  // Владелец без имени — названием фирмы (memberDisplayName): и в ленте, и в
+  // «Участниках», и в «Gerade online» имя берётся из этого справочника.
+  const directory: ChatDirectory = {
+    ...rawDirectory,
+    members: rawDirectory.members.map((m) => ({ ...m, name: memberDisplayName(m.name, m.role, companyName) })),
+  };
 
   // Вторая волна — от первой: подписанные ссылки на фото этой страницы и (у
   // админа) сколько сотрудников компании без аккаунта чат не видят (Р2).

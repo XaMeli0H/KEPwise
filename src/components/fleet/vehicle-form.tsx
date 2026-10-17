@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { createPortal } from "react-dom";
@@ -51,6 +52,7 @@ export function VehicleForm({
   const router = useRouter();
   const [pending, startTransition] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
+  const errorBackdrop = useBackdropDismiss(() => setError(null));
   // Пробег ниже текущего чинят аннулированием ошибочной точки на карточке обхода
   // (M5): туда ведёт ссылка из окна отказа.
   const [errorHref, setErrorHref] = useState<string | null>(null);
@@ -517,11 +519,10 @@ export function VehicleForm({
         createPortal(
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-            onClick={() => setError(null)}
+            {...errorBackdrop}
           >
             <div
               className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-xl"
-              onClick={(e) => e.stopPropagation()}
             >
               <p className="text-base font-semibold text-danger">
                 <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("saveFailed")}

@@ -4,6 +4,7 @@ import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
 import type { CompatibleModel, ServicePlanItem, WorkshopItemCategory, WorkshopItemUnit } from "@/types/database";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { itemFitsVehicle } from "./logic";
+import { shownCategory } from "./labels";
 import { planKey, type DueInfo, type VehicleLite } from "./service-plan";
 
 /** Сумма до центов — один помощник на всё приложение (`@/lib/maintenance/calc`). */
@@ -55,7 +56,7 @@ export function partCandidates(
 export function partsByCategory(items: StockPartOption[]): { category: WorkshopItemCategory; rows: StockPartOption[] }[] {
   return WORKSHOP_ITEM_CATEGORIES.map((category) => ({
     category,
-    rows: items.filter((i) => i.category === category),
+    rows: items.filter((i) => shownCategory(i.category) === category),
   })).filter((g) => g.rows.length > 0);
 }
 

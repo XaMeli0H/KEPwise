@@ -29,7 +29,8 @@ export function ModelFilter({
         if (v) qs.set("model", v);
         if (archived) qs.set("archived", "1");
         const q = qs.toString();
-        router.replace(q ? `/workshop/stock?${q}` : "/workshop/stock", { scroll: false });
+        // push (владелец 16.10): «Назад» возвращает прежний фильтр, а не уводит из склада.
+        router.push(q ? `/workshop/stock?${q}` : "/workshop/stock", { scroll: false });
       }}
       aria-label={t("wsCompatibleModels")}
       className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"

@@ -345,3 +345,42 @@ describe("rollbackImport — водитель тура в журнале тур�
     expect(tourEvents()).toEqual([expect.objectContaining({ action: "unassigned", entityId: TOUR })]);
   });
 });
+
+// Решение владельца 17.10: машина уходит от водителя только актом возврата — откат
+// не уводит в архив человека, за которым закреплена машина, и говорит, сколько таких.
+describe("rollbackImport — сотрудник с закреплённой машиной", () => {
+  const EMP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const CAR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const now = () => new Date().toISOString();
+  const setup = (carFromImport: boolean) => {
+    tables.import_runs[0].sheet = "employees";
+    tables.import_row_snapshots = [
+      { run_id: RUN, table_name: "employees", record_id: EMP, before: null, seq: 0 },
+      ...(carFromImport ? [{ run_id: RUN, table_name: "vehicles", record_id: CAR, before: null, seq: 1 }] : []),
+    ];
+    tables.employees = [{ id: EMP, organization_id: DEPOT, full_name: "Anna", archived_at: null, updated_at: now() }];
+    tables.vehicles = [
+      { id: CAR, organization_id: DEPOT, plate_number: "B-KW 1", fleet_number: 1, assigned_employee_id: EMP, is_archived: false, updated_at: now() },
+    ];
+  };
+
+  it("машина закреплена — человек остаётся в штате, отчёт называет число", async () => {
+    setup(false);
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toEqual([]);
+    expect(res.keptWithVehicle).toBe(1);
+    expect(res.archived).toBe(0);
+    expect(tables.employees[0].archived_at).toBeNull();
+    expect(writes.some((w) => w.table === "employees")).toBe(false);
+    expect(audits.find((a) => a.entityType === "import_run")?.payload).toMatchObject({ keptWithVehicle: 1 });
+  });
+
+  it("машину завела эта же загрузка — она уходит в архив первой, человек тоже", async () => {
+    setup(true);
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toEqual([]);
+    expect(res.keptWithVehicle).toBe(0);
+    expect(tables.vehicles[0].is_archived).toBe(true);
+    expect(tables.employees[0].archived_at).toBeTruthy();
+  });
+});

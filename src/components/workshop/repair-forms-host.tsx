@@ -1,4 +1,4 @@
-// Клиентская оболочка форм на странице списка ремонтов: колбэки (onDone, onCancel) нельзя
+// Клиентская оболочка формы на странице списка ремонтов: колбэки (onDone, onCancel) нельзя
 // передать из серверного слота, поэтому навигацию после сохранения держит этот компонент.
 "use client";
 
@@ -6,11 +6,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { closeFormHref } from "@/lib/workshop/repairs-list";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
-import { RecordDoneForm } from "./record-done-form";
-import { RepairNewForm, type RepairFormVehicle } from "./repair-new-form";
+import { RepairAddForm } from "./repair-add-form";
+import type { RepairFormVehicle } from "./repair-new-form";
 
 export function RepairFormsHost({
-  open,
   defaultVehicleId,
   vehicles,
   planItems,
@@ -18,7 +17,6 @@ export function RepairFormsHost({
   stock,
   orgToday,
 }: {
-  open: "new" | "recorded";
   defaultVehicleId?: string;
   vehicles: RepairFormVehicle[];
   planItems: ServicePlanItem[];
@@ -30,14 +28,20 @@ export function RepairFormsHost({
   const pathname = usePathname();
   const params = useSearchParams();
   // «Отмена» закрывает форму, а не сбрасывает список: фильтры из адреса остаются.
-  const toList = () => router.replace(closeFormHref(pathname, params.toString()), { scroll: false });
+  // «Отмена» — шаг назад по истории (владелец 16.10): форму открыли переходом из списка,
+  // и replace оставлял в истории два одинаковых списка — первый «Назад» будто не работал.
+  // Открыли по прямой ссылке (истории нет) — закрываем заменой адреса, как раньше.
+  const toList = () => {
+    if (window.history.length > 1) router.back();
+    else router.replace(closeFormHref(pathname, params.toString()), { scroll: false });
+  };
   const toRepair = (id: string) => router.push(`/workshop/repairs/${id}`);
-  return open === "new" ? (
-    <RepairNewForm vehicleId={defaultVehicleId} vehicles={vehicles} onDone={toRepair} onCancel={toList} />
-  ) : (
-    <RecordDoneForm
+  // Слот рисует форму только при праве на правку мастерской — галочка «Работа уже сделана» есть.
+  return (
+    <RepairAddForm
       vehicleId={defaultVehicleId}
       vehicles={vehicles}
+      canRecordWork
       planItems={planItems}
       points={points}
       stock={stock}

@@ -75,7 +75,6 @@ export default async function WorkshopRepairsPage({ searchParams }: { searchPara
           <Link
             key={tab.href}
             href={tab.href}
-            replace
             prefetch={false}
             aria-current={tab.on ? "page" : undefined}
             className={`flex min-h-10 min-w-0 flex-1 items-center justify-center truncate rounded-full px-3 text-sm transition-[background-color,box-shadow,color] duration-200 ${
@@ -215,21 +214,13 @@ async function RepairsTab({
         <AppIcon name="plus" className="size-4" />
         {t(locale, "repairAdd")}
       </Link>
-      <Link
-        href={repairsHref({ ...sameParams, recorded: "1" })}
-        prefetch={false}
-        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium transition-transform duration-100 active:scale-[0.98]"
-      >
-        <AppIcon name="list" className="size-4" />
-        {t(locale, "repairRecordDone")}
-      </Link>
     </div>
   );
 
   return (
     <>
       <RepairFormsSlot
-        open={sp.new === "1" ? "new" : sp.recorded === "1" ? "recorded" : null}
+        open={sp.new === "1" ? "new" : null}
         defaultVehicleId={vehicleId}
         vehicles={vehicles}
       />
@@ -240,7 +231,6 @@ async function RepairsTab({
           {/* «Добавить ремонт» уже стоит кнопкой выше (с этой же машиной) — второй раз не рисуем. */}
           <Link
             href="/workshop/repairs"
-            replace
             prefetch={false}
             className="mt-1 flex min-h-11 items-center justify-center text-sm text-muted-foreground"
           >

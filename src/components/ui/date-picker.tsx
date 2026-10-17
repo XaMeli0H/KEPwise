@@ -9,6 +9,7 @@
 // На телефоне (до lg, как оболочка) — шторка снизу, на ПК — окошко под полем. Портал в
 // body обязателен по той же причине, что у `confirm-dialog.tsx`: карточка в «стеклянной»
 // теме становится точкой отсчёта для `position: fixed`, и окно уехало бы внутрь строки.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
@@ -237,15 +238,15 @@ export function DatePicker({ value, min, max, holidays, other, label, clearable,
     </>
   );
 
+  const backdrop = useBackdropDismiss(onClose);
   return createPortal(
-    <div className="fixed inset-0 z-[90]" onClick={onClose}>
+    <div className="fixed inset-0 z-[90]" {...backdrop}>
       {!desktop && <div className="absolute inset-0 bg-black/50" aria-hidden />}
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label={label || t("dateOpenCalendar")}
-        onClick={(e) => e.stopPropagation()}
         // Плотный фон, не `bg-card`: в «стеклянной» теме тот на 58% прозрачен, и сквозь
         // календарь просвечивали затемнение и пятна фона — цифры терялись.
         style={{ background: "var(--card)", ...(desktop ? { top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: POPOVER_W } : {}) }}

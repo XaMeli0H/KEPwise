@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
@@ -34,19 +35,19 @@ function DialogBody({
 }) {
   const { t } = useI18n();
   const [reason, setReason] = useState(defaultReason);
+  const backdrop = useBackdropDismiss(onClose);
   // Портал в body: карточка организации (org-row) в теме «стекло» — containing
   // block для fixed, диалог иначе сжимался в неё же.
   return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
-      onClick={onClose}
+      {...backdrop}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={t("accessReasonTitle")}
         className="w-full max-w-sm space-y-3 rounded-2xl bg-card p-4 shadow-lg"
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
         }}

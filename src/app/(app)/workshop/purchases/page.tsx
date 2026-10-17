@@ -175,7 +175,6 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                 <Link
                   key={y}
                   href={href({ year: y })}
-                  replace
                   prefetch={false}
                   aria-current={y === year ? "page" : undefined}
                   className={`inline-flex min-h-9 items-center rounded-full px-3 text-sm ${
@@ -218,7 +217,6 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                     <li key={s.key || "none"}>
                       <Link
                         href={active ? href({ year, q }) : href({ year, supplier: s.key, q })}
-                        replace
                         prefetch={false}
                         aria-current={active ? "true" : undefined}
                         className={`flex min-h-11 items-center justify-between gap-3 py-2 text-sm ${active ? "font-semibold text-accent" : ""}`}
@@ -257,7 +255,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                 {filtered ? t(locale, "nothingFound") : tFormat(locale, "wsPurchasesEmptyYear", { year })}
               </p>
               {filtered && (
-                <Link href={href({ year })} replace prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
+                <Link href={href({ year })} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
                   {t(locale, "repairFilterReset")}
                 </Link>
               )}

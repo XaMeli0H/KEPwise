@@ -6,6 +6,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
 import { HandoverWizard } from "@/components/fleet/handover-wizard";
 import { getIssueActsForPairs } from "@/lib/fleet/last-handover";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import type { HandoverMode } from "@/types/vehicle-handover";
 
 /**
@@ -19,7 +20,7 @@ import type { HandoverMode } from "@/types/vehicle-handover";
 export default async function HandoverPage({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string }>;
+  searchParams: Promise<{ mode?: string; employee?: string; back?: string }>;
 }) {
   const sp = await searchParams;
   const session = await getSessionContext();
@@ -91,6 +92,9 @@ export default async function HandoverPage({
             vehicleId: holderOf.get(e.id) ?? null,
           }))}
           issueActs={Object.fromEntries(issueActs)}
+          fixedEmployeeId={sp.employee || undefined}
+          // Возврат из карточки сотрудника (16.10): после акта — обратно в неё.
+          returnTo={sp.back ? safeNextPath(sp.back) : undefined}
           vehicles={listedVehicles.map((v) => ({
             id: v.id,
             fleet_number: v.fleet_number,

@@ -78,7 +78,7 @@ vi.mock("@/lib/auth/session", () => ({
   isAdmin: () => false,
 }));
 
-const { archiveVehicle, restoreVehicle, updateVehicle, recordOdometer } = await import("./fleet");
+const { archiveVehicle, restoreVehicle, updateVehicle, recordOdometer, releaseVehicleFromEmployee } = await import("./fleet");
 
 const updatesOf = (table: string) => calls.filter((c) => c.table === table && c.op === "update");
 
@@ -181,5 +181,43 @@ describe("форма машины и «Внести пробег» (M5)", () => 
     rows.vehicles = { current_odometer: 120_000 };
     await expect(recordOdometer("v1", 100_000)).rejects.toMatchObject({ digest: "odoBelowCurrent" });
     expect(pointCalls).toEqual([]);
+  });
+});
+
+// Решение владельца 16.10: забрать или поменять машину — только актом (возврат или
+// замена) с пробегом, фото и подписями. Прямой вызов экшена, которым карточка
+// сотрудника снимала машину выбором «—», не снимает ничего.
+describe("снять машину с сотрудника без акта — закрыто (16.10)", () => {
+  it("машина закреплена — отказ с объяснением, ни записи, ни журнала закреплений", async () => {
+    rows["vehicles:busy"] = { id: "v1" };
+    const r = await releaseVehicleFromEmployee("e1");
+    expect(r).toEqual({ ok: false, error: "vehicleReleaseViaHandover" });
+    expect(updatesOf("vehicles")).toEqual([]);
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+    expect(syncCalls).toEqual([]);
+  });
+
+  it("машины нет — снимать нечего, ok без записей", async () => {
+    const r = await releaseVehicleFromEmployee("e1");
+    expect(r).toEqual({ ok: true });
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+  });
+
+  it("без права записи в автопарк — отказ и ни одного запроса", async () => {
+    canEdit = false;
+    const r = await releaseVehicleFromEmployee("e1");
+    expect(r).toEqual({ ok: false, error: "Forbidden" });
+    expect(calls).toEqual([]);
+  });
+
+  it("форма машины не снимает и не меняет водителя, что бы ни прислал клиент", async () => {
+    rows.vehicles = { current_odometer: 90_000 };
+    for (const driver of [null, "e2"]) {
+      calls.length = 0;
+      await updateVehicle("v1", { plate_number: "B-KW 1", current_odometer: 90_000, assigned_employee_id: driver } as unknown as Parameters<typeof updateVehicle>[1]);
+      const [upd] = updatesOf("vehicles");
+      expect(upd.payload).not.toHaveProperty("assigned_employee_id");
+    }
+    expect(syncCalls).toEqual([]);
   });
 });

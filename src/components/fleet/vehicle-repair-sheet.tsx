@@ -1,39 +1,40 @@
 "use client";
 
-// Формы ремонта шторкой в самой карточке машины (спек 2026-10-11 § 3.3): «Добавить ремонт»
-// (`?repair=1`) и «Записать выполненную работу» (`?recorded=1`). Диспетчер без права на
-// мастерскую остаётся там, куда у него есть доступ: после сохранения — обратно в карточку,
-// где виден блок «Открытый ремонт» или строка в истории. Машина задана и не выбирается.
+// Форма ремонта шторкой в самой карточке машины (спек 2026-10-11 § 3.3): «Добавить ремонт»
+// (`?repair=1`); у кого есть право мастерской — с галочкой «Работа уже сделана» (17.10).
+// Диспетчер без права на мастерскую остаётся там, куда у него есть доступ: после сохранения —
+// обратно в карточку, где виден блок «Открытый ремонт» или строка в истории. Машина задана.
 import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
-import { RecordDoneForm } from "@/components/workshop/record-done-form";
-import { RepairNewForm, type RepairFormVehicle } from "@/components/workshop/repair-new-form";
+import { RepairAddForm } from "@/components/workshop/repair-add-form";
+import type { RepairFormVehicle } from "@/components/workshop/repair-new-form";
 
 const subscribeNoop = () => () => {};
 
 export function VehicleRepairSheet({
-  kind,
   vehicle,
   hasOpenRepair,
+  canRecordWork,
   planItems,
   points,
   stock,
   basePath,
   orgToday,
 }: {
-  kind: "new" | "recorded";
   /** Машина самой карточки: форма её не выбирает. */
   vehicle: RepairFormVehicle;
   /** Для предупреждения «у машины уже есть открытый ремонт» (завести всё равно можно). */
   hasOpenRepair: boolean | undefined;
-  /** Только для «recorded»: регламент фирмы, точки машины, склад. */
+  /** Право отметить «Работа уже сделана» (мастерская фирмы на правку). */
+  canRecordWork: boolean;
+  /** Для режима «Работа уже сделана»: регламент фирмы, точки машины, склад. */
   planItems: ServicePlanItem[];
   points: VehicleServicePoint[];
   stock: StockPartOption[];
-  /** Карточка без `?repair=1` / `?recorded=1`. */
+  /** Карточка без `?repair=1`. */
   basePath: string;
   /** Сегодня в поясе фирмы (с сервера): дата работы по умолчанию и верхняя граница формы. */
   orgToday: string;
@@ -65,26 +66,18 @@ export function VehicleRepairSheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-border" />
-        {kind === "new" ? (
-          <RepairNewForm
-            vehicleId={vehicle.vehicleId}
-            vehicles={[vehicle]}
-            hasOpenRepair={hasOpenRepair}
-            onDone={done}
-            onCancel={close}
-          />
-        ) : (
-          <RecordDoneForm
-            vehicleId={vehicle.vehicleId}
-            vehicles={[vehicle]}
-            planItems={planItems}
-            points={points}
-            stock={stock}
-            orgToday={orgToday}
-            onDone={done}
-            onCancel={close}
-          />
-        )}
+        <RepairAddForm
+          vehicleId={vehicle.vehicleId}
+          vehicles={[vehicle]}
+          hasOpenRepair={hasOpenRepair}
+          canRecordWork={canRecordWork}
+          planItems={planItems}
+          points={points}
+          stock={stock}
+          orgToday={orgToday}
+          onDone={done}
+          onCancel={close}
+        />
       </div>
     </div>,
     document.body,

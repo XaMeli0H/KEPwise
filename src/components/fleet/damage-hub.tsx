@@ -3,6 +3,7 @@
 // Хаб повреждений машины: текущее состояние (открытые метки, read-only),
 // мастера осмотра/ремонта, история сессий (доказательная база).
 
+import { useBackdropDismiss } from '@/lib/hooks/use-backdrop-dismiss'
 import { useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -20,6 +21,7 @@ import {
   typeColor,
 } from '@/components/fleet/van-damage-inspector'
 import { InspectionWizard, type DriverOption } from '@/components/fleet/inspection-wizard'
+import { CulpritPicker } from '@/components/fleet/culprit-picker'
 import { RepairWizard } from '@/components/fleet/repair-wizard'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 import type { DamageFault } from '@/lib/actions/vehicle-inspection-actions'
@@ -86,6 +88,7 @@ export type HubHistoryEntry =
 function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: string }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  const backdrop = useBackdropDismiss(() => setOpen(false))
   const url = `/fleet/${vehicleId}/damage/report/${sessionId}`
   return (
     <>
@@ -101,10 +104,9 @@ function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: st
       </button>
       {open &&
         createPortal(
-          <div className="fixed inset-0 h-[100dvh] z-[100] flex flex-col bg-black/60" onClick={() => setOpen(false)}>
+          <div className="fixed inset-0 h-[100dvh] z-[100] flex flex-col bg-black/60" {...backdrop}>
             <div
               className="mx-auto flex h-full w-full max-w-3xl flex-col overflow-hidden bg-white sm:my-4 sm:h-[calc(100%-2rem)] sm:rounded-2xl"
-              onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2 border-b border-black/10 px-3 py-2">
                 <button
@@ -544,14 +546,7 @@ function CompleteInspectionForm({
       {fault === 'ours' && (
         <>
           <label className="mb-1 block text-sm text-muted-foreground">{t('dmgCulpritWho')}</label>
-          <select value={culpritId} onChange={(e) => setCulpritId(e.target.value)} className={`${inputCls} mb-3`}>
-            <option value="">{t('dmgCulpritUnknown')}</option>
-            {drivers.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.full_name}
-              </option>
-            ))}
-          </select>
+          <CulpritPicker drivers={drivers} value={culpritId} onChange={setCulpritId} className="mb-3" />
         </>
       )}
 

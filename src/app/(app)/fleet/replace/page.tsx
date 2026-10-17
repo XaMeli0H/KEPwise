@@ -8,6 +8,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { loadDriversAway } from "@/lib/fleet/driver-away-server";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { AppIcon } from "@/components/ui/app-icon";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { VehicleReplaceWizard } from "@/components/fleet/vehicle-replace-wizard";
 import type { HandoverReason } from "@/types/vehicle-handover";
 
@@ -23,7 +24,7 @@ const REASONS = new Set<HandoverReason>([
 export default async function ReplaceVehiclePage({
   searchParams,
 }: {
-  searchParams: Promise<{ employee?: string; vehicle?: string; reason?: string; archived?: string }>;
+  searchParams: Promise<{ employee?: string; vehicle?: string; reason?: string; archived?: string; back?: string }>;
 }) {
   const sp = await searchParams;
   const session = await getSessionContext();
@@ -88,6 +89,7 @@ export default async function ReplaceVehiclePage({
           fixedVehicleId={sp.vehicle || undefined}
           fixedReason={REASONS.has(sp.reason as HandoverReason) ? (sp.reason as HandoverReason) : undefined}
           archivedVehicleId={sp.archived || undefined}
+          returnTo={sp.back ? safeNextPath(sp.back) : undefined}
         />
       </div>
     </div>

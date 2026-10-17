@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { isStockMismatch, needsRestock } from "@/lib/workshop/logic";
-import { WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { shownCategory, WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { AppIcon } from "@/components/ui/app-icon";
 import { StockQuickSheet } from "@/components/workshop/stock-quick-sheet";
 import type { StockItemRow } from "@/lib/workshop/query";
@@ -41,7 +41,7 @@ export function StockSections({
 
   const sections = WORKSHOP_ITEM_CATEGORIES.map((cat) => ({
     cat,
-    rows: items.filter((i) => i.category === cat),
+    rows: items.filter((i) => shownCategory(i.category) === cat),
   })).filter((s) => s.rows.length > 0);
 
   if (items.length === 0) {

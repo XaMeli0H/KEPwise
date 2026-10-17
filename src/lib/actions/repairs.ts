@@ -20,6 +20,7 @@ import { currentAndPreviousHalves, halvesBetween, recomputeFindingsQuietly } fro
 import { requireRepairEntry, requireWorkshopEdit, workshopDbError } from "@/lib/workshop/require-server";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { RepairCause, RepairStage, WorkshopItemUnit } from "@/types/database";
+import { isRepairCause } from "@/lib/workshop/repair-cause";
 
 // ── Типы входа ───────────────────────────────────────────────────────────────
 
@@ -35,7 +36,10 @@ export type RecordDoneInput = {
   /** Пробег на момент работы; может быть ниже текущего. */
   odometer: number;
   description: string;
-  laborCost: number;
+  /** Причина (264): та же, что у ремонта, — обязательна, без подстановки. */
+  cause: RepairCause;
+  /** Стоимость работы. Формы её больше не вводят (16.10) — без поля записывается 0. */
+  laborCost?: number;
   isExternal?: boolean;
   serviceName?: string;
   invoiceNumber?: string;
@@ -251,13 +255,14 @@ export async function createRepair(input: {
   vehicleId: string;
   odometer: number;
   description: string;
-  cause: "breakdown" | "accident";
+  cause: RepairCause;
 }): Promise<{ id: string }> {
   const session = await requireRepairEntry();
   const vehicleId = id(input.vehicleId);
   const odometer = odometerValue(input.odometer);
   const description = text(input.description, true);
-  if (input.cause !== "breakdown" && input.cause !== "accident") throw new ActionError("errValueUnsupported");
+  // Причина обязательна (263): форма не подставляет её молча — пустое значение сюда не доходит.
+  if (!isRepairCause(input.cause)) throw new ActionError("errValueUnsupported");
 
   const supabase = await createClient();
   const data = await call(supabase, "repair_create", {
@@ -273,10 +278,14 @@ export async function createRepair(input: {
   return { id: newId(data) };
 }
 
-/** «Записать выполненную работу»: запись сразу «Завершён», статус машины не трогает. */
+/**
+ * Уже сделанная работа (галочка «Работа уже сделана» в «Добавить ремонт»): запись сразу
+ * «Завершён», статус машины не трогает. Причина обязательна (264), как у ремонта.
+ */
 export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: string }> {
   const session = await requireWorkshopEdit();
   const vehicleId = id(input.vehicleId);
+  if (!isRepairCause(input.cause)) throw new ActionError("errValueUnsupported");
   const parts = (input.parts ?? []).map((p) =>
     p.source === "stock"
       ? { source: "stock", item_id: id(p.itemId), quantity: quantity(p.quantity) }
@@ -294,6 +303,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
     occurred_on: date(input.occurredOn),
     odometer: odometerValue(input.odometer),
     description: text(input.description, true),
+    cause: input.cause,
     labor_cost: money(input.laborCost ?? 0),
     is_external: Boolean(input.isExternal),
     service_name: text(input.serviceName),
@@ -326,7 +336,7 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
   if (input.description !== undefined) payload.description = text(input.description, true);
   if (input.odometer !== undefined) payload.odometer = odometerValue(input.odometer);
   if (input.cause !== undefined) {
-    if (input.cause !== "breakdown" && input.cause !== "accident") throw new ActionError("errValueUnsupported");
+    if (!isRepairCause(input.cause)) throw new ActionError("errValueUnsupported");
     payload.cause = input.cause;
   }
   const supabase = await createClient();

@@ -152,7 +152,7 @@ export default async function VehicleDetailPage({
     history,
     rights,
     openRepairs,
-    recordedStock,
+    repairStock,
     fxDue,
     transferOptions,
     pastHistory,
@@ -215,8 +215,9 @@ export default async function VehicleDetailPage({
       console.error("[fleet card] open repairs:", e instanceof Error ? e.message : e);
       return null;
     }),
-    // Склад — только для шторки «Записать выполненную работу» (?recorded=1) и только тому, кому её можно открыть.
-    sp.recorded === "1" ? workshopRights.then((r) => (r.edit ? getStockOverview(companyId) : null)) : Promise.resolve(null),
+    // Склад — только для шторки «Добавить ремонт» (?repair=1) и только тому, кто вправе отметить
+    // «Работа уже сделана» (мастерская фирмы на правку): её режиму нужны запчасти со склада.
+    sp.repair === "1" ? workshopRights.then((r) => (r.edit ? getStockOverview(r.companyId) : null)) : Promise.resolve(null),
     // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
     getVehicleFxDue(orgId, id).catch(() => null),
     // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
@@ -293,7 +294,7 @@ export default async function VehicleDetailPage({
     // («уже в ремонте или сломана»); без статуса это запасное предупреждение не срабатывало.
     status: v.status,
   };
-  const recordedStockOptions: StockPartOption[] = (recordedStock?.items ?? []).map((i) => ({
+  const repairStockOptions: StockPartOption[] = (repairStock?.items ?? []).map((i) => ({
     id: i.id,
     name: i.name,
     partNumber: i.part_number,
@@ -496,7 +497,7 @@ export default async function VehicleDetailPage({
             <AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> {t(locale, "damageInspection")}
           </Link>
         )}
-        {(canEditFleet || canEditDocs || canAddRepair || canRecordWork || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "inspection")) && (
+        {(canEditFleet || canEditDocs || canAddRepair || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "inspection")) && (
           <VehicleActionsMenu
             vehicleId={id}
             canEditFleet={canEditFleet}
@@ -504,7 +505,6 @@ export default async function VehicleDetailPage({
             canMove={canMove && !v.is_archived}
             canTransfer={canEditFleet && transferOptions.length > 0}
             canAddRepair={canAddRepair}
-            canRecordWork={canRecordWork}
             // Обход и история открываются только со своими правами (L3): мастер
             // цеха без «Автопарка» получал пункт, который уводил его на главную.
             canSeeInspection={isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet")}
@@ -520,24 +520,12 @@ export default async function VehicleDetailPage({
           остаётся там, куда у него есть доступ. Адрес без права форму не открывает. */}
       {canAddRepair && sp.repair === "1" && (
         <VehicleRepairSheet
-          kind="new"
           vehicle={repairFormVehicle}
           hasOpenRepair={hasOpenRepair}
-          planItems={[]}
-          points={[]}
-          stock={[]}
-          basePath={`/fleet/${id}`}
-          orgToday={today}
-        />
-      )}
-      {canRecordWork && sp.recorded === "1" && (
-        <VehicleRepairSheet
-          kind="recorded"
-          vehicle={repairFormVehicle}
-          hasOpenRepair={hasOpenRepair}
+          canRecordWork={canRecordWork}
           planItems={planItems}
           points={planPoints}
-          stock={recordedStockOptions}
+          stock={repairStockOptions}
           basePath={`/fleet/${id}`}
           orgToday={today}
         />

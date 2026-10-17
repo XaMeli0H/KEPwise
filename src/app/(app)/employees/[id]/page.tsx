@@ -65,6 +65,8 @@ import { EmployeeHistorySection } from "@/components/personnel/employee-history-
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeDismissal } from "@/components/personnel/employee-dismissal";
+import { returnActHref } from "@/lib/personnel/return-act";
+import { vehiclesHeldBy } from "@/lib/personnel/held-vehicles-server";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -100,7 +102,7 @@ import { vacationFact } from "@/lib/scheduling/vacation-fact";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
-import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { employeesListRight } from "@/lib/personnel/roster-view";
 import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
 import { RecordElsewhere } from "@/components/locations/record-elsewhere";
@@ -639,16 +641,34 @@ export default async function EmployeeDetailPage({
   // вход останется открытым (увольняет не-админ, SEC1a), не говорилось вовсе.
   // Только когда форма увольнения на экране и у человека есть аккаунт.
   let dismissalAccess: "owner" | "last_admin" | "held" | null = null;
-  if (canEdit && !e.archived_at && !leaving && !dueTonight && e.user_id) {
+  // Машина за человеком (решение владельца 17.10): уволить «сегодня» нельзя без
+  // акта возврата, назначенное без него не уйдёт в архив. Карточка говорит это
+  // заранее — у кнопки и на полосе увольнения. Служебным ключом: кадровик без
+  // права на автопарк машин под RLS не видит, и подсказка молча пропала бы.
+  // Одной волной с проверкой входа — независимые чтения.
+  let heldPlates: string[] = [];
+  const wantAccess = canEdit && !e.archived_at && !leaving && !dueTonight && !!e.user_id;
+  if (canEdit && !e.archived_at) {
     try {
       const db = createAdminClient();
-      const status: DismissalAccessStatus = await checkDismissalAccess(db, id);
-      if (status === "owner" || status === "last_admin") dismissalAccess = status;
-      else if (status === "will_close" && (await dismissalAccessHold(db, session, id))) dismissalAccess = "held";
+      const [held, access] = await Promise.all([
+        vehiclesHeldBy(db, orgId, id),
+        wantAccess
+          ? (async () => {
+              const status: DismissalAccessStatus = await checkDismissalAccess(db, id);
+              if (status === "owner" || status === "last_admin") return status;
+              if (status === "will_close" && (await dismissalAccessHold(db, session, id))) return "held" as const;
+              return null;
+            })()
+          : Promise.resolve(null),
+      ]);
+      heldPlates = held.plates;
+      dismissalAccess = access;
     } catch {
       // Без служебного ключа подсказки нет — действие проверит всё само.
     }
   }
+  const canReturnVehicle = canEditModule(session, "fleet");
   const canEraseData = isAdmin(session) && canWrite(session);
   // Работающий без назначенного увольнения: «Выгрузить данные» и «Уволить» — одним рядом.
   const dismissPair = canEdit && !e.archived_at && !dueTonight && !leaving;
@@ -1386,18 +1406,6 @@ export default async function EmployeeDetailPage({
       className="space-y-4"
       head={
         <>
-          {/* split-lead: «Назад» на ПК встаёт в эту строку; пустая (нет «⋯») с xl
-              убрана, и «Назад» стоит своей строкой над карточкой (split-view.tsx). */}
-          <div className="split-lead flex items-center justify-end gap-2 xl:empty:hidden">
-            {canEdit && (
-              <EmployeeActionsMenu
-                employeeId={id}
-                canAddSickLeave={canEditSickLeave}
-                canAddLeave={canEditModule(session, "scheduling") || canEditModule(session, "hr")}
-                canMove={canMove}
-              />
-            )}
-          </div>
           {/* Сохранили после полуночи 31.12: остальное записано, отпуск — нет. */}
           {sp.vacationYearChanged && (
             <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
@@ -1421,10 +1429,25 @@ export default async function EmployeeDetailPage({
                   {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}
                 </div>
               </div>
-              {e.archived_at && (
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                  {t(locale, "archivedLabel")}
-                </span>
+              {/* «⋯» — в углу самой карточки (решение владельца 16.10): отдельной
+                  строкой над карточкой кнопка висела в пустоте. «Назад» на ПК
+                  теперь своей строкой над карточкой (split-view.tsx). */}
+              {(e.archived_at || canEdit) && (
+                <div className="-mr-2 -mt-2 flex shrink-0 items-center gap-1">
+                  {e.archived_at && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {t(locale, "archivedLabel")}
+                    </span>
+                  )}
+                  {canEdit && (
+                    <EmployeeActionsMenu
+                      employeeId={id}
+                      canAddSickLeave={canEditSickLeave}
+                      canAddLeave={canEditModule(session, "scheduling") || canEditModule(session, "hr")}
+                      canMove={canMove}
+                    />
+                  )}
+                </div>
               )}
             </div>
 
@@ -1671,8 +1694,11 @@ export default async function EmployeeDetailPage({
                         {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
                       </p>
                       <p className="mt-1 text-xs leading-snug text-muted-foreground">
-                        {t(locale, "empDismissalInEffectHint")}
+                        {heldPlates.length
+                          ? tFormat(locale, "empDismissalWaitsVehicle", { plate: heldPlates.join(", ") })
+                          : t(locale, "empDismissalInEffectHint")}
                       </p>
+                      {heldPlates.length > 0 && <ReturnVehicleLink employeeId={id} canReturn={canReturnVehicle} locale={locale} />}
                     </div>
                     {canEdit && (
                       <form
@@ -1706,6 +1732,14 @@ export default async function EmployeeDetailPage({
                       <p className="mt-1 text-xs leading-snug text-muted-foreground">
                         {t(locale, "empLeavingBannerHint")}
                       </p>
+                      {heldPlates.length > 0 && (
+                        <>
+                          <p className="mt-1 text-xs leading-snug text-amber-800 dark:text-amber-200">
+                            {tFormat(locale, "dismissVehicleScheduledNote", { plate: heldPlates.join(", ") })}
+                          </p>
+                          <ReturnVehicleLink employeeId={id} canReturn={canReturnVehicle} locale={locale} />
+                        </>
+                      )}
                     </div>
                     {/* Отмена — по тому же праву, что и само увольнение (`canEdit`), а не
                         по праву видеть основание. Увольнять вправе и автопарк: гард
@@ -1736,6 +1770,8 @@ export default async function EmployeeDetailPage({
                     presetDate={e.employed_until}
                     accessNotice={dismissalAccess}
                     callerIsAdmin={isAdmin(session)}
+                    heldPlates={heldPlates}
+                    canReturnVehicle={canReturnVehicle}
                     aside={canExportData ? <EmployeeDataActions employeeId={id} canExport wide /> : undefined}
                   />
                 )}
@@ -1756,5 +1792,23 @@ export default async function EmployeeDetailPage({
         </>
       }
     />
+  );
+}
+
+/**
+ * «Возврат машины» с полосы назначенного увольнения (17.10) — или, без права на
+ * автопарк, кого просить. Серверная копия ссылки из формы увольнения.
+ */
+function ReturnVehicleLink({ employeeId, canReturn, locale }: { employeeId: string; canReturn: boolean; locale: Locale }) {
+  return canReturn ? (
+    <Link
+      prefetch="auto"
+      href={returnActHref(employeeId)}
+      className="mt-2 inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-medium"
+    >
+      <AppIcon name="key" className="size-4" /> {t(locale, "handoverReturn")}
+    </Link>
+  ) : (
+    <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{t(locale, "dismissVehicleAskFleet")}</p>
   );
 }

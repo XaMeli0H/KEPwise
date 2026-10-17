@@ -229,11 +229,11 @@ export default async function VehicleDamagePage({
       .order("submitted_at", { ascending: false }),
     db
       .from("employees")
-      .select("id, full_name")
+      .select("id, full_name, employee_code")
       .eq("organization_id", orgId)
       // Любой сотрудник, не только водитель: машину и карту получает и управляющий (14.09).
-      // Только `id, full_name` — как в `incidentsLookup`: ни IBAN, ни налогового
-      // номера, ни страховой в этот путь не попадает по построению.
+      // Только имя и табельный номер (для поиска виновника, 16.10) — как в `incidentsLookup`:
+      // ни IBAN, ни налогового номера, ни страховой в этот путь не попадает по построению.
       .is("archived_at", null)
       .order("full_name"),
   ]);

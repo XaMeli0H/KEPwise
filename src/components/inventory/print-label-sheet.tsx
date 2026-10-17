@@ -14,6 +14,7 @@
 // 4. После печати (PDF листа скачан или картинка отдана) с правом правки — «Наклеено»: та же
 //    отметка `label_applied_at`, что на экране наклеек. Без права и при подписке только
 //    для чтения кнопки нет — печать при этом работает.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -157,11 +158,12 @@ export function PrintLabelSheet({
   }
 
   // Монтируется только по тапу в меню — уже после гидратации.
+  const backdrop = useBackdropDismiss(onClose);
   if (typeof document === "undefined") return null;
   return createPortal(
     <div
       className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 sm:items-center sm:p-4"
-      onClick={onClose}
+      {...backdrop}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -169,7 +171,6 @@ export function PrintLabelSheet({
       <div
         className="max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)] sm:rounded-3xl sm:pb-4"
         style={{ background: "var(--card)" }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto h-1 w-9 rounded-full bg-border sm:hidden" aria-hidden />
         <div className="flex items-start gap-3">

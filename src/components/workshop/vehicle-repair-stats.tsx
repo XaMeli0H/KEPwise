@@ -53,7 +53,6 @@ export function VehicleRepairStatsCard({
               key={y}
               prefetch={false}
               href={yearHref(y)}
-              replace
               aria-current={y === stats.year ? "true" : undefined}
               className={`inline-flex h-8 items-center rounded-full border px-3 text-xs font-medium tabular-nums ${
                 y === stats.year

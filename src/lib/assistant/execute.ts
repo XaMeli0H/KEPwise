@@ -43,6 +43,7 @@ import { MODULE_KEYS, type ComplaintKind, type ComplaintStatus, type FuelProduct
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery, FORBIDDEN_CHARACTER_HINT, redactSqlLiterals } from "./sql-guard";
+import { isRepairCause, REPAIR_CAUSE_KEY } from "@/lib/workshop/repair-cause";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
@@ -1045,16 +1046,6 @@ function invalidField(field: string, hint: string): { ok: false; error: string }
 
 type FieldRead<T> = { ok: true; value: T | null } | { ok: false; error: string };
 
-/** Сумма в евро: неотрицательная, до центов. */
-function readMoney(input: Record<string, unknown>, field: string): FieldRead<number> {
-  const p = parseHumanNumber(input[field]);
-  if (p.kind === "absent") return { ok: true, value: null };
-  if (p.kind === "bad" || p.value < 0) {
-    return invalidField(field, "ожидается неотрицательное число, например 1200.50 или 1 200,50; неоднозначные записи вроде «1.200» не принимаются");
-  }
-  return { ok: true, value: Math.round(p.value * 100) / 100 };
-}
-
 /** Пробег: целое неотрицательное число километров. */
 function readKm(input: Record<string, unknown>, field: string): FieldRead<number> {
   const p = parseHumanNumber(input[field]);
@@ -1570,7 +1561,8 @@ export async function buildProposal(
       const description = str(input.description);
       if (od.value == null) return invalidField("odometer", "обязателен: целое число километров");
       if (!description) return invalidField("description", "обязательно: что случилось");
-      const cause = input.cause === "accident" ? "accident" : "breakdown";
+      // Причина (263): одна из четырёх; не названа или чужая — «Ремонт», карточка её покажет.
+      const cause = isRepairCause(input.cause) ? input.cause : "breakdown";
       // Пробег ниже текущего пробега машины база отвергает (`repair_odometer_below_current`, 248,
       // repair_create) — уже после того, как человек нажал кнопку на карточке. Машина загружена,
       // поэтому говорим сразу и с числами: модель переспросит пробег.
@@ -1591,7 +1583,7 @@ export async function buildProposal(
           fields: [
             ...vehicleField,
             { label: L("assistWork"), value: description },
-            { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
+            { label: L("repairCause"), value: L(REPAIR_CAUSE_KEY[cause]) },
             { label: L("assistOdometer"), value: `${od.value} km` },
             { label: L("assistEffect"), value: L("assistWillBreak") },
             ...(alreadyOpen ? [{ label: L("assistAttention"), value: L("repairOpenExists") }] : []),
@@ -1611,18 +1603,19 @@ export async function buildProposal(
       const resetCounter = resetFlag.value;
       const od = readKm(input, "odometer");
       if (!od.ok) return od;
-      const cost = readMoney(input, "laborCost");
-      if (!cost.ok) return cost;
       const until = readDate(input, "workWarrantyUntil");
       if (!until.ok) return until;
       const description = str(input.description);
       if (!occurred.value) return invalidField("occurredOn", "обязательна: дата работы YYYY-MM-DD");
       if (od.value == null) return invalidField("odometer", "обязателен: пробег на момент работы, целое число километров");
       if (!description) return invalidField("description", "обязательно: что сделано");
-      if (cost.value == null) return invalidField("laborCost", "обязательна: стоимость работы в евро, 0 если не оплачивалась");
+      // Причина обязательна (264), как в форме: не названа или чужая — переспросить, не подставлять.
+      if (!isRepairCause(input.cause)) {
+        return invalidField("cause", "обязательна: breakdown (ремонт), maintenance (обслуживание), wear (износ) или accident (авария) — спроси человека");
+      }
+      const cause = input.cause;
       const occurredOn = occurred.value;
       const odometer = od.value;
-      const laborCost = cost.value;
       const workWarrantyUntil = until.value;
       const serviceName = str(input.serviceName);
       const invoiceNumber = str(input.invoiceNumber);
@@ -1633,9 +1626,9 @@ export async function buildProposal(
           fields: [
             ...vehicleField,
             { label: L("assistWork"), value: description },
+            { label: L("repairCause"), value: L(REPAIR_CAUSE_KEY[cause]) },
             { label: L("assistDate"), value: occurredOn },
             { label: L("assistOdometer"), value: `${odometer} km` },
-            { label: L("assistCost"), value: `${laborCost} €` },
             ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
             ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
             ...(underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
@@ -1648,7 +1641,7 @@ export async function buildProposal(
             occurredOn,
             odometer,
             description,
-            laborCost,
+            cause,
             ...(serviceName ? { isExternal: true, serviceName } : {}),
             ...(invoiceNumber ? { invoiceNumber } : {}),
             ...(underWarranty === true ? { underWarranty: true } : {}),
@@ -1790,8 +1783,6 @@ export async function buildProposal(
     case "propose_complete_repair": {
       const completing = name === "propose_complete_repair";
       // Ввод проверяем ДО поиска ремонта: продиктованное значение, которое не разобрали, не теряем молча.
-      const cost = completing ? readMoney(input, "laborCost") : ({ ok: true, value: null } as FieldRead<number>);
-      if (!cost.ok) return cost;
       const fin = completing ? readKm(input, "finishedOdometer") : ({ ok: true, value: null } as FieldRead<number>);
       if (!fin.ok) return fin;
       const occ = completing ? readDate(input, "occurredOn", { today, notAfter: true }) : ({ ok: true, value: null } as FieldRead<string>);
@@ -1804,7 +1795,6 @@ export async function buildProposal(
       if (!rFlag.ok) return rFlag;
       const underWarranty = wFlag.value;
       const resetCounter = rFlag.value;
-      const laborCost = cost.value;
       const finishedOdometer = fin.value;
       const occurredOn = occ.value;
       const workWarrantyUntil = until.value;
@@ -1847,7 +1837,6 @@ export async function buildProposal(
       const serviceName = str(input.serviceName);
       const invoiceNumber = str(input.invoiceNumber);
       const completion = {
-        ...(laborCost != null ? { laborCost } : {}),
         ...(occurredOn ? { occurredOn } : {}),
         ...(finishedOdometer != null ? { finishedOdometer } : {}),
         ...(serviceName ? { isExternal: true, serviceName } : {}),
@@ -1864,7 +1853,6 @@ export async function buildProposal(
             ...vehicleField,
             { label: L("assistWork"), value: hit.description },
             { label: L("status"), value: L("repairStageDone") },
-            ...(laborCost != null ? [{ label: L("assistCost"), value: `${laborCost} €` }] : []),
             ...(occurredOn ? [{ label: L("assistDate"), value: occurredOn }] : []),
             ...(finishedOdometer != null
               ? [{ label: L("assistOdometer"), value: `${finishedOdometer} km` }]

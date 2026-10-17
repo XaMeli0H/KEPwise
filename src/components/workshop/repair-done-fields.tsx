@@ -14,7 +14,6 @@ export const labelCls = "block space-y-1 text-xs text-muted-foreground";
 
 export type DoneFieldsValue = {
   occurredOn: string;
-  laborCost: string;
   isExternal: boolean;
   serviceName: string;
   invoiceNumber: string;
@@ -39,35 +38,24 @@ export function DoneFields({
   const set = <K extends keyof DoneFieldsValue>(k: K, v: DoneFieldsValue[K]) => onChange({ ...value, [k]: v });
   return (
     <div className="space-y-3">
-      <div className={hideDate ? "" : "grid grid-cols-2 gap-3"}>
-        {!hideDate && (
-          <label className={labelCls}>
-            {t("repairWorkDate")}
-            <DateField
-              value={value.occurredOn}
-              max={maxDate}
-              onChange={(e) => set("occurredOn", e.target.value)}
-              className={fieldCls}
-              required
-            />
-            {maxDate && olderThanAYear(value.occurredOn, maxDate) && (
-              <span className="block text-xs text-warning">{t("wsDateOld")}</span>
-            )}
-          </label>
-        )}
+      {/* Поля «Работа» (стоимость работы) нет — решение владельца 16.10: стоимость ремонта
+          складывается из запчастей. Записанная раньше стоимость работы в базе остаётся и
+          видна в итогах, акте и выгрузках; формы её не трогают (ключ не уходит в базу). */}
+      {!hideDate && (
         <label className={labelCls}>
-          {t("repairLabor")}
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            value={value.laborCost}
-            onChange={(e) => set("laborCost", e.target.value)}
+          {t("repairWorkDate")}
+          <DateField
+            value={value.occurredOn}
+            max={maxDate}
+            onChange={(e) => set("occurredOn", e.target.value)}
             className={fieldCls}
+            required
           />
+          {maxDate && olderThanAYear(value.occurredOn, maxDate) && (
+            <span className="block text-xs text-warning">{t("wsDateOld")}</span>
+          )}
         </label>
-      </div>
+      )}
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input
           type="checkbox"

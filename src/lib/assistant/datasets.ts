@@ -163,7 +163,8 @@ export const DATASETS: Dataset[] = [
       "plate_number text, make text, model text, location text (локация машины), " +
       "vehicle_archived bool (машина в архиве или передана в связанную фирму), " +
       "kind text (repair — ремонт по этапам; recorded — записанная уже выполненная работа), " +
-      "cause text (breakdown — поломка; accident — ДТП), " +
+      "cause text (breakdown — ремонт; maintenance — обслуживание; wear — износ; accident — авария; " +
+      "у ремонтов до 16.10 breakdown означал «поломку»), " +
       "stage text (new — новый, машина сломана; in_progress — в работе; done — завершён; " +
       "cancelled — отменён: в суммы и в счёт ремонтов НЕ включай), " +
       "description text, occurred_on date (дата работы — как введена), started_on date (взят в работу), " +
@@ -184,7 +185,7 @@ export const DATASETS: Dataset[] = [
     module: "maintenance",
     purpose: "Склад запчастей — один на фирму: остаток, минимум, последняя цена и стоимость остатка.",
     columns:
-      "name text, category text (tires|brakes|fluids|filters|consumables|other), unit text (pcs|set|liter), " +
+      "name text, category text (tires — шины|brakes — колодки и тормоза|fluids — масла и жидкости|filters — фильтры|chassis — ходовая часть|engine — двигатель|electrical — электрика|other — прочее; consumables — снятая категория, позиции перенесены в other), unit text (pcs|set|liter), " +
       "part_number text, min_quantity numeric (0 — минимум не задан), stock numeric (приходы минус расходы), " +
       "below_minimum bool (остаток ниже заданного минимума), " +
       "negative_stock bool (остаток в минусе: расход записан, а прихода ещё нет), " +

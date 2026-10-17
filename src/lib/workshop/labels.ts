@@ -9,9 +9,18 @@ export const WS_CATEGORY_KEY: Record<WorkshopItemCategory, string> = {
   brakes: "wsCatBrakes",
   fluids: "wsCatFluids",
   filters: "wsCatFilters",
-  consumables: "wsCatConsumables",
+  chassis: "wsCatChassis",
+  engine: "wsCatEngine",
+  electrical: "wsCatElectrical",
   other: "wsCatOther",
+  // Снятая «Расходники» (263): позиции перенесены в «Прочее» — и подпись та же.
+  consumables: "wsCatOther",
 };
+
+/** Категория для показа и группировки: снятая «Расходники» — это «Прочее» (туда её перенесла 263). */
+export function shownCategory(c: WorkshopItemCategory): WorkshopItemCategory {
+  return c === "consumables" ? "other" : c;
+}
 
 export const WS_UNIT_KEY: Record<WorkshopItemUnit, string> = {
   pcs: "wsUnitPcs",
@@ -25,8 +34,11 @@ export const WS_CATEGORY_ICON: Record<WorkshopItemCategory, AppIconName> = {
   brakes: "brake",
   fluids: "oil",
   filters: "filter",
-  consumables: "supplies",
+  chassis: "car",
+  engine: "belt",
+  electrical: "zap",
   other: "more",
+  consumables: "more",
 };
 
 /**

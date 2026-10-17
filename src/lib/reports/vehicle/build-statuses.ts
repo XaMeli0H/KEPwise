@@ -13,6 +13,9 @@ const EVENT_KEY: Record<string, string> = {
   breakdown: "reasonBreakdown",
   accident: "reasonAccident",
   scheduled: "reasonScheduled",
+  // Причины ремонта 263 — событие статуса несёт причину ремонта как есть.
+  maintenance: "repairCauseMaintenance",
+  wear: "repairCauseWear",
   archived: "rptEvArchived",
   restored: "rptEvRestored",
 };

@@ -13,6 +13,7 @@
 // «Все локации» (07.10) — первым пунктом раздела локаций: общий вид только для
 // чтения по всем депо (`switchToAllLocations`). В общем виде отмечен он, а не
 // активная локация: нажать на неё — значит выйти из общего вида в неё.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { switchCompany, switchDepot, switchToAllLocations } from "@/lib/actions/depots";
@@ -76,6 +77,7 @@ export function PlaceSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, pending, onClose]);
 
+  const backdrop = useBackdropDismiss(pending ? undefined : onClose);
   if (!open) return null;
 
   function go(id: string, action: (id: string, stayOn: string) => Promise<unknown>) {
@@ -103,13 +105,12 @@ export function PlaceSheet({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={() => !pending && onClose()}
+      {...backdrop}
     >
       <div
         ref={panelRef}
         tabIndex={-1}
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] outline-none"
-        onClick={(e) => e.stopPropagation()}
         aria-busy={pending}
       >
         <p className="mb-3 text-sm font-semibold">{title}</p>

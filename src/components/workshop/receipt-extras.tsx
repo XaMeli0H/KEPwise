@@ -2,11 +2,23 @@
 // «Закупки»: поставщик с подсказками из прежних, вид прихода («Закупка» или «Остаток /
 // корректировка») и живая строка «20 л × 4,00 € = 80,00 €» — цену упаковки вместо цены за
 // единицу видно до сохранения, а потом её уже не поправить.
+// Цены склада — всегда нетто (решение владельца 16.10). Под суммой у закупки — брутто с
+// MwSt: счёт поставщика обычно показывает итог брутто, и его сверяют глазами с этой строкой.
 "use client";
 
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { formatQty } from "@/lib/workshop/repair-ui";
+
+/** Ставка MwSt для строки брутто — обычная немецкая, 19 %. Только показ: в базу идёт нетто. */
+export const RECEIPT_VAT_PERCENT = 19;
+
+/** Брутто и сама MwSt от суммы нетто, в центах без накопленной ошибки. */
+export function grossOfNet(net: number, percent = RECEIPT_VAT_PERCENT): { gross: number; vat: number } {
+  const netCents = Math.round(net * 100);
+  const vatCents = Math.round((netCents * percent) / 100);
+  return { gross: (netCents + vatCents) / 100, vat: vatCents / 100 };
+}
 
 export function ReceiptExtras({
   supplier,
@@ -34,6 +46,8 @@ export function ReceiptExtras({
   const q = Number(quantity);
   const p = Number(unitPrice);
   const showTotal = quantity !== "" && unitPrice !== "" && q > 0 && p >= 0 && Number.isFinite(q * p);
+  const net = Math.round(q * p * 100) / 100;
+  const { gross, vat } = grossOfNet(net);
   const seg = (active: boolean) =>
     `flex-1 rounded-full px-3 py-2 text-center text-xs font-medium transition ${
       active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
@@ -47,7 +61,16 @@ export function ReceiptExtras({
           {tf("wsLineTotal", {
             qty: `${formatQty(q, locale)} ${unitLabel}`,
             price: formatNumber(p, locale, 2),
-            sum: formatNumber(Math.round(q * p * 100) / 100, locale, 2),
+            sum: formatNumber(net, locale, 2),
+          })}
+        </p>
+      )}
+      {showTotal && !isAdjustment && (
+        <p className="-mt-1 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+          {tf("wsLineGross", {
+            rate: String(RECEIPT_VAT_PERCENT),
+            gross: formatNumber(gross, locale, 2),
+            vat: formatNumber(vat, locale, 2),
           })}
         </p>
       )}

@@ -17,11 +17,9 @@ import { useI18n } from '@/lib/i18n/context'
 import { DamageMarksEditor, type PhotoStatus } from '@/components/fleet/van-damage-inspector'
 import { AiPhotoSuggest, type SketchPickFn } from '@/components/fleet/ai-photo-suggest'
 import { SignaturePad } from '@/components/fleet/signature-pad'
+import { CulpritPicker, type CulpritOption } from '@/components/fleet/culprit-picker'
 
-export interface DriverOption {
-  id: string
-  full_name: string
-}
+export type DriverOption = CulpritOption
 
 interface InspectionWizardProps {
   vehicleId: string
@@ -191,18 +189,7 @@ export function InspectionWizard({
       <div className={sectionCls}>
         <h3 className="mb-2 text-sm font-semibold">{t('dmgStepCulprit')}</h3>
         <label className="mb-1 block text-sm text-muted-foreground">{t('dmgCulpritWho')}</label>
-        <select
-          value={culpritId}
-          onChange={(e) => setCulpritId(e.target.value)}
-          className={`${inputCls} mb-3`}
-        >
-          <option value="">{t('dmgCulpritUnknown')}</option>
-          {drivers.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.full_name}
-            </option>
-          ))}
-        </select>
+        <CulpritPicker drivers={drivers} value={culpritId} onChange={setCulpritId} className="mb-3" />
         <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
         <textarea
           value={culpritNote}

@@ -669,7 +669,8 @@ export interface FuelEntry {
 // Этап и вид ремонта объявлены один раз — в чистой логике этапов; здесь только ссылка.
 import type { RepairKind, RepairStage } from "@/lib/workshop/repair-stage";
 export type { RepairKind, RepairStage };
-export type RepairCause = "breakdown" | "accident";
+/** Причина ремонта (263): «Ремонт», «Обслуживание», «Износ», «Авария». Список и подписи — `@/lib/workshop/repair-cause`. */
+export type RepairCause = "breakdown" | "maintenance" | "wear" | "accident";
 export type RepairPartSource = "stock" | "one_off";
 
 /** Ремонт (247). Клиент только читает: пишут функции базы repair_* (248). */
@@ -772,14 +773,21 @@ export type WorkshopItemCategory =
   | "brakes"
   | "fluids"
   | "filters"
-  | "consumables"
-  | "other";
+  | "chassis"
+  | "engine"
+  | "electrical"
+  | "other"
+  /** Снята (263): позиции перенесены в «Прочее»; значение осталось в enum базы, интерфейс его не предлагает. */
+  | "consumables";
+/** Категории склада, которые предлагает интерфейс, в порядке экрана (263; без снятой «Расходники»). */
 export const WORKSHOP_ITEM_CATEGORIES: WorkshopItemCategory[] = [
   "tires",
   "brakes",
   "fluids",
   "filters",
-  "consumables",
+  "chassis",
+  "engine",
+  "electrical",
   "other",
 ];
 export type WorkshopItemUnit = "pcs" | "set" | "liter";

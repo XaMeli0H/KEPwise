@@ -3,6 +3,7 @@
 // работу вернуть нельзя (в «Новый» она не была) — у неё свой текст, без этого обещания.
 "use client";
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -50,18 +51,18 @@ export function RepairCancelDialog({
   };
 
   // Монтируется только по тапу (после гидратации).
+  const backdrop = useBackdropDismiss(pending ? undefined : onClose);
   if (typeof document === "undefined") return null;
 
   return createPortal(
     <div
       className="fixed inset-0 z-[90] flex h-[100dvh] items-center justify-center bg-black/40 p-4"
-      onClick={pending ? undefined : onClose}
+      {...backdrop}
     >
       <form
         role="dialog"
         aria-label={t("repairCancelTitle")}
         onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md space-y-3 rounded-2xl bg-card p-4 shadow-lg"
       >
         <h2 className="text-base font-semibold">{t("repairCancelTitle")}</h2>

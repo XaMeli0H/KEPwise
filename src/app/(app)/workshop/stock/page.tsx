@@ -14,6 +14,7 @@ import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
+import { nextPartNumbers } from "@/lib/workshop/part-number";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { ModelFilter } from "@/components/workshop/model-filter";
 import { ScrollIntoView } from "@/components/workshop/scroll-into-view";
@@ -71,7 +72,13 @@ export default async function WorkshopStockPage({
     return (
       <FocusScreen title={t(locale, "wsAddItem")}>
         <div className="rounded-2xl bg-card p-4 shadow-sm">
-          <StockItemForm models={models} returnTo="/workshop/stock" />
+          {/* Артикул по умолчанию — следующий номер категории по всем позициям фирмы, архив тоже:
+              номер архивной позиции не выдаётся второй раз. */}
+          <StockItemForm
+            models={models}
+            nextPartNumbers={nextPartNumbers([...items, ...archivedItems].map((i) => i.part_number))}
+            returnTo="/workshop/stock"
+          />
         </div>
       </FocusScreen>
     );

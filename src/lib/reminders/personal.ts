@@ -15,6 +15,7 @@ import { mayReceiveFuelAuditReminder } from "./fuel-month-block";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { assembleReminders } from "./assemble";
 import { pendingCompanyLinkReminders } from "./company-link-query";
+import { dismissalVehicleReminders, type DueDismissalVehicleRow } from "./dismissal-vehicle-block";
 import { todayIn } from "@/lib/i18n/datetime";
 
 export type ReminderViewer = {
@@ -94,7 +95,16 @@ export async function routedReminders(
   // Связка фирм (236): подтверждает собственник головной фирмы — ему и строка.
   // Своё членство, не провайдерский вход: в чужой фирме подтверждать нечего.
   const ownsHead = Boolean(session.membership?.is_owner) && !session.organization.parent_id;
-  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }, { data: openAccess }, linkReminders] =
+  const [
+    allReminders,
+    responsibilities,
+    { data: memberRows },
+    { data: factors },
+    { data: hidden },
+    { data: openAccess },
+    linkReminders,
+    { data: waitingVehicle },
+  ] =
     await Promise.all([
       // Пояс и компания — из сессии: колокольчик спрашивает раз в минуту, и
       // перечитывать строку организации на каждый опрос незачем.
@@ -121,6 +131,21 @@ export async function routedReminders(
         ? supabase.rpc("dismissed_with_open_access", { p_org: orgId })
         : Promise.resolve({ data: null }),
       pendingCompanyLinkReminders({ companyId: orgId, isOwner: ownsHead, canWrite: viewerCanWrite(session) }),
+      // Увольнение ждёт возврата машины (17.10): дата прошла, а за человеком машина,
+      // и ночная задача его не архивирует. Админу — он видит всех и решит, кому
+      // оформить «Возврат машины». Его клиентом: админу RLS отдаёт и машины, и людей.
+      // Строк немного (машины парка с закреплённым уволенным), потолка в тысячу нет.
+      viewerIsAdmin
+        ? supabase
+            .from("vehicles")
+            .select("plate_number, fleet_number, employees!inner(id, full_name)")
+            .eq("organization_id", orgId)
+            .eq("is_archived", false)
+            .is("employees.archived_at", null)
+            .not("employees.termination_type", "is", null)
+            .lt("employees.employed_until", today)
+            .order("fleet_number")
+        : Promise.resolve({ data: null }),
     ]);
   const members: RoutingMember[] = (memberRows ?? []).map((m) => ({
     id: m.id as string,
@@ -141,7 +166,11 @@ export async function routedReminders(
         viewerCanSeeHealth: viewerCanSeeHealth(session),
       });
   const reminders = assembleReminders({
-    dismissedAccess: dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
+    // Обе строки — требуют действия админа и крестиком не прячутся.
+    dismissedAccess: [
+      ...dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
+      ...dismissalVehicleReminders((waitingVehicle as unknown as DueDismissalVehicleRow[] | null) ?? []),
+    ],
     links: linkReminders,
     routed,
     hidden: hidden ?? [],

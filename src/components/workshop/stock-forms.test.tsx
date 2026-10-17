@@ -39,30 +39,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("StockItemForm — совместимость с годами", () => {
-  it("отправляет отмеченную модель с годами; пустой год не уходит", async () => {
+describe("StockItemForm — совместимость", () => {
+  it("отправляет отмеченную модель без годов: полей «С года / По год» в форме нет", async () => {
     render(wrap(<StockItemForm models={[transit]} />));
     fireEvent.change(screen.getByLabelText(ru.wsItemName), { target: { value: "Фильтр" } });
     fireEvent.click(screen.getByRole("button", { name: "Ford Transit" }));
-    fireEvent.change(screen.getByLabelText(ru.wsYearFrom), { target: { value: "2019" } });
+    expect(screen.queryByLabelText(ru.wsYearFrom)).toBeNull();
+    expect(screen.queryByLabelText(ru.wsYearTo)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(addStockItem).toHaveBeenCalled());
     const input = addStockItem.mock.calls[0][0] as { compatibleModels: Record<string, unknown>[] };
-    expect(input.compatibleModels).toEqual([{ make: "Ford", model: "Transit", year_from: 2019 }]);
+    expect(input.compatibleModels).toEqual([{ make: "Ford", model: "Transit" }]);
   });
 
-  it("«с года» позже «по год» — отказ с причиной, на сервер не уходит", async () => {
-    render(wrap(<StockItemForm models={[transit]} />));
-    fireEvent.change(screen.getByLabelText(ru.wsItemName), { target: { value: "Фильтр" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ford Transit" }));
-    fireEvent.change(screen.getByLabelText(ru.wsYearFrom), { target: { value: "2023" } });
-    fireEvent.change(screen.getByLabelText(ru.wsYearTo), { target: { value: "2020" } });
-    fireEvent.click(screen.getByRole("button", { name: ru.save }));
-    expect(await screen.findByText(ru.wsErrYearRange)).toBeInTheDocument();
-    expect(addStockItem).not.toHaveBeenCalled();
-  });
-
-  it("модель позиции, которой уже нет в парке, остаётся выбранной при правке", async () => {
+  it("модель позиции, которой уже нет в парке, остаётся выбранной при правке, и записанные годы не теряются", async () => {
     const item = {
       id: "i1",
       name: "Ремень",
@@ -76,8 +66,65 @@ describe("StockItemForm — совместимость с годами", () => {
     render(wrap(<StockItemForm models={[transit]} item={item} />));
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(updateStockItem).toHaveBeenCalled());
-    const input = updateStockItem.mock.calls[0][1] as { compatibleModels: unknown[] };
+    const input = updateStockItem.mock.calls[0][1] as { compatibleModels: unknown[]; category: string };
     expect(input.compatibleModels).toEqual([{ make: "Opel", model: "Movano", year_to: 2021 }]);
+    // Снятая «Расходники» (263) показывается и сохраняется как «Прочее».
+    expect(input.category).toBe("other");
+  });
+});
+
+describe("StockItemForm — категории и артикул по умолчанию (16.10)", () => {
+  const next = { tires: "REI-0004", brakes: "BRE-0001", other: "SON-0012", electrical: "ELK-0001" };
+  const category = () => screen.getByLabelText(ru.wsCategory) as HTMLSelectElement;
+  const part = () => screen.getByLabelText(ru.partNumber) as HTMLInputElement;
+
+  it("восемь категорий в порядке владельца, «Расходники» нет", () => {
+    render(wrap(<StockItemForm models={[]} nextPartNumbers={next} />));
+    expect([...category().options].map((o) => o.textContent)).toEqual([
+      "Шины",
+      "Колодки и тормоза",
+      "Масла и жидкости",
+      "Фильтры",
+      "Ходовая часть",
+      "Двигатель",
+      "Электрика",
+      "Прочее",
+    ]);
+  });
+
+  it("новая позиция: номер категории подставлен и меняется вместе с ней", () => {
+    render(wrap(<StockItemForm models={[]} nextPartNumbers={next} />));
+    expect(category().value).toBe("other");
+    expect(part().value).toBe("SON-0012");
+    fireEvent.change(category(), { target: { value: "tires" } });
+    expect(part().value).toBe("REI-0004");
+  });
+
+  it("свой номер поставщика смена категории не трогает", () => {
+    render(wrap(<StockItemForm models={[]} nextPartNumbers={next} />));
+    fireEvent.change(part(), { target: { value: "0 986 494 123" } });
+    fireEvent.change(category(), { target: { value: "brakes" } });
+    expect(part().value).toBe("0 986 494 123");
+  });
+
+  it("подставленный номер уходит в сохранение", async () => {
+    render(wrap(<StockItemForm models={[]} nextPartNumbers={next} />));
+    fireEvent.change(screen.getByLabelText(ru.wsItemName), { target: { value: "Лампа H7" } });
+    fireEvent.change(category(), { target: { value: "electrical" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(addStockItem).toHaveBeenCalled());
+    expect(addStockItem.mock.calls[0][0]).toMatchObject({ category: "electrical", partNumber: "ELK-0001" });
+  });
+
+  it("правка позиции артикул не перенумеровывает", () => {
+    const item = {
+      id: "i1", name: "Шина", category: "tires", unit: "pcs", part_number: "",
+      min_quantity: 0, note: "", compatible_models: [],
+    } as never;
+    render(wrap(<StockItemForm models={[]} item={item} nextPartNumbers={next} />));
+    expect(part().value).toBe("");
+    fireEvent.change(category(), { target: { value: "brakes" } });
+    expect(part().value).toBe("");
   });
 });
 

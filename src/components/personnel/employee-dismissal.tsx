@@ -9,6 +9,7 @@
 // действие уходит только путь; строку документа создаёт archiveEmployee после
 // архива.
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { archiveEmployee, discardUploadedEmployeeFile } from "@/lib/actions/personnel";
 import { localToday } from "@/lib/i18n/local-date";
@@ -23,6 +24,8 @@ import {
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
 import { FileField } from "@/components/ui/file-field";
+import { AppIcon } from "@/components/ui/app-icon";
+import { returnActHref } from "@/lib/personnel/return-act";
 
 /**
  * Что увольнение сделает со входом этого человека (R2/SEC1a, /qa 28.09) — карточка
@@ -37,6 +40,8 @@ export function EmployeeDismissal({
   presetDate,
   accessNotice = null,
   callerIsAdmin = false,
+  heldPlates = [],
+  canReturnVehicle = false,
   aside,
 }: {
   orgId: string;
@@ -46,6 +51,14 @@ export function EmployeeDismissal({
   accessNotice?: DismissalAccessNotice;
   /** Советы «отвяжи аккаунт», «дай права админа» — только тому, кто это может. */
   callerIsAdmin?: boolean;
+  /**
+   * Машины, закреплённые за человеком (решение владельца 17.10). Уволить
+   * «сегодня» с машиной нельзя — сначала «Возврат машины»; назначить будущую
+   * дату можно. Говорим это ДО формы, а не отказом после заполнения.
+   */
+  heldPlates?: string[];
+  /** Может ли смотрящий оформить «Возврат машины» сам (fleet: edit). */
+  canReturnVehicle?: boolean;
   /**
    * Кнопка слева от «Уволить» в том же ряду (29.09: «Выгрузить данные»). Пока
    * открыта форма увольнения — прячется: форме нужна вся ширина карточки.
@@ -63,33 +76,54 @@ export function EmployeeDismissal({
   };
 
   return (
-    <div className={aside && !open ? "grid grid-cols-2 gap-3" : undefined}>
-      {aside && !open && <div className="min-w-0">{aside}</div>}
-      <Button
-        ref={toggleRef}
-        type="button"
-        variant="secondary"
-        aria-expanded={open}
-        aria-controls={open ? "employee-dismissal-step" : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
-        className="min-h-12 w-full border border-danger/40 bg-transparent! text-danger!"
-        hidden={open}
-      >
-        {t("dismissEmployee")}
-      </Button>
-      {open && (
-        <DismissalStep
-          orgId={orgId}
-          employeeId={employeeId}
-          presetDate={presetDate}
-          accessNotice={accessNotice}
-          callerIsAdmin={callerIsAdmin}
-          onCancel={close}
-        />
-      )}
+    <div className="space-y-3">
+      <div className={aside && !open ? "grid grid-cols-2 gap-3" : undefined}>
+        {aside && !open && <div className="min-w-0">{aside}</div>}
+        <Button
+          ref={toggleRef}
+          type="button"
+          variant="secondary"
+          aria-expanded={open}
+          aria-controls={open ? "employee-dismissal-step" : undefined}
+          onClick={() => (open ? close() : setOpen(true))}
+          className="min-h-12 w-full border border-danger/40 bg-transparent! text-danger!"
+          hidden={open}
+        >
+          {t("dismissEmployee")}
+        </Button>
+        {open && (
+          <DismissalStep
+            orgId={orgId}
+            employeeId={employeeId}
+            presetDate={presetDate}
+            accessNotice={accessNotice}
+            callerIsAdmin={callerIsAdmin}
+            heldPlates={heldPlates}
+            canReturnVehicle={canReturnVehicle}
+            onCancel={close}
+          />
+        )}
+      </div>
     </div>
   );
 }
+
+/** Ссылка на «Возврат машины» — или, без права на автопарк, кого просить. */
+function ReturnVehicleAction({ employeeId, canReturn }: { employeeId: string; canReturn: boolean }) {
+  const { t } = useI18n();
+  return canReturn ? (
+    <Link
+      prefetch="auto"
+      href={returnActHref(employeeId)}
+      className="mt-2 inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-medium"
+    >
+      <AppIcon name="key" className="size-4" /> {t("handoverReturn")}
+    </Link>
+  ) : (
+    <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{t("dismissVehicleAskFleet")}</p>
+  );
+}
+
 
 /** Текст заранее о входе; `blocks` — увольнение откажет, кнопку не даём. */
 export function dismissalAccessText(
@@ -108,6 +142,8 @@ function DismissalStep({
   presetDate,
   accessNotice,
   callerIsAdmin,
+  heldPlates,
+  canReturnVehicle,
   onCancel,
 }: {
   orgId: string;
@@ -115,9 +151,11 @@ function DismissalStep({
   presetDate: string | null;
   accessNotice: DismissalAccessNotice;
   callerIsAdmin: boolean;
+  heldPlates: string[];
+  canReturnVehicle: boolean;
   onCancel: () => void;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const router = useRouter();
   const uid = useId();
   // «Сегодня» — с часов устройства в момент раскрытия шага (T5, /qa 28.09): день
@@ -137,12 +175,16 @@ function DismissalStep({
   }, []);
 
   const uploading = upload.state === "uploading";
-  const canSubmit = !!type && !!until && !uploading && !pending && !access?.blocks;
   // Дата в будущем — в архив человек сегодня не уходит: он работает до
   // последнего дня, а убирает его ночной проход. Кнопка, обещающая архив,
   // обещала бы то, чего не произойдёт. Сравниваем с СЕГОДНЯ в поясе фирмы, а не
   // с датой по умолчанию: та бывает уже заполненной, и тогда сравнение врёт.
   const scheduled = until > today;
+  // Машина за человеком (17.10): «сегодня» — отказ сервера, поэтому кнопку не
+  // даём; будущая дата — можно, но машину надо принять актом до этого дня.
+  const plates = heldPlates.join(", ");
+  const vehicleBlocks = heldPlates.length > 0 && !scheduled;
+  const canSubmit = !!type && !!until && !uploading && !pending && !access?.blocks && !vehicleBlocks;
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -238,6 +280,15 @@ function DismissalStep({
         </p>
       ) : (
         <p className="text-[11px] leading-snug text-muted-foreground">{t("terminateAccessHint")}</p>
+      )}
+
+      {heldPlates.length > 0 && (
+        <div role={vehicleBlocks ? "alert" : "status"}>
+          <p className={vehicleBlocks ? "text-sm text-danger" : "text-[11px] leading-snug text-amber-800 dark:text-amber-200"}>
+            {tf(vehicleBlocks ? "dismissVehicleBlocksToday" : "dismissVehicleScheduledNote", { plate: plates })}
+          </p>
+          {vehicleBlocks && <ReturnVehicleAction employeeId={employeeId} canReturn={canReturnVehicle} />}
+        </div>
       )}
 
       {error && (

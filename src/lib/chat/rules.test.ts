@@ -122,7 +122,7 @@ describe("страницы и коды", () => {
   });
 });
 
-import { initials, onlineCount, onlineList, roleBadgeKey } from "./rules";
+import { initials, memberDisplayName, onlineCount, onlineList, roleBadgeKey } from "./rules";
 
 describe("роли и «в сети»", () => {
   it("значок: владелец, админ, никто", () => {
@@ -187,5 +187,19 @@ describe("дозапрос после переподключения (§ 7)", ()
     const c = { created_at: "2026-09-28T10:00:00.123+00:00", id: "abc" };
     expect(afterCursor(c)).toBe('created_at.gt."2026-09-28T10:00:00.123+00:00",and(created_at.eq."2026-09-28T10:00:00.123+00:00",id.gt.abc)');
     expect(afterCursor(c).replaceAll(".gt.", ".lt.")).toBe(beforeCursor(c));
+  });
+});
+
+describe("memberDisplayName", () => {
+  it("владелец без имени — названием фирмы", () => {
+    expect(memberDisplayName("", "owner", "Sigma Spedition Inh. Ionel Coban")).toBe("Sigma Spedition Inh. Ionel Coban");
+    expect(memberDisplayName(null, "owner", "BRO LOGISTIK GmbH")).toBe("BRO LOGISTIK GmbH");
+  });
+  it("своё имя важнее названия фирмы", () => {
+    expect(memberDisplayName(" Ionel Coban ", "owner", "Sigma")).toBe("Ionel Coban");
+  });
+  it("не владелец без имени остаётся пустым — экран рисует «—»", () => {
+    expect(memberDisplayName("", "admin", "Sigma")).toBe("");
+    expect(memberDisplayName("", null, "Sigma")).toBe("");
   });
 });

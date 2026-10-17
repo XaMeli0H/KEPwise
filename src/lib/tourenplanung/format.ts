@@ -56,3 +56,8 @@ export function dayIndexLabel(idx: number[], days: string[], locale = "de"): str
   if (contiguous) return daysLabel(sorted.map((i) => days[i]), locale);
   return sorted.map((i) => dayShort(days[i], locale)).join(", ");
 }
+
+/** Индексы тура: «99310,99330» → «99310, 99330» — после запятой есть где перенести строку (17.10). */
+export function zoneText(zone: string): string {
+  return zone.replace(/\s*,\s*/g, ", ").trim();
+}

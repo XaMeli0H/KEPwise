@@ -21,6 +21,7 @@
 // QR-код, и панель остаётся с кнопкой «Напечатать наклейку». Печать живёт в фирме
 // получателя (профили принтеров и вещь — там), поэтому кнопка входит в ту фирму и
 // открывает её страницу наклеек; сама передача фирму не переключает.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -251,13 +252,13 @@ export function TransferSheet({
     });
   }
 
+  const backdrop = useBackdropDismiss(close);
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true" aria-label={t("lnkTrTitle")}>
+    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" {...backdrop} role="dialog" aria-modal="true" aria-label={t("lnkTrTitle")}>
       <div
         className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <div className="flex items-start justify-between gap-2">

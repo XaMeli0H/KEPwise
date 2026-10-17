@@ -57,6 +57,12 @@ vi.mock("@/lib/personnel/release-server", () => ({
   releaseEmployeeHoldings: (...a: unknown[]) => releaseEmployeeHoldings(...a),
 }));
 vi.mock("./ownership", () => ({ assertOwned: async () => {} }));
+// Машины за человеком (17.10) читаются служебным ключом; здесь — сценарий.
+const vehiclesHeldBy = vi.fn();
+vi.mock("@/lib/personnel/held-vehicles-server", async (orig) => ({
+  ...(await orig<typeof import("@/lib/personnel/held-vehicles-server")>()),
+  vehiclesHeldBy: (...a: unknown[]) => vehiclesHeldBy(...a),
+}));
 const checkDismissalAccess = vi.fn();
 const closeDismissalAccess = vi.fn();
 const dismissalAccessHold = vi.fn();
@@ -86,6 +92,7 @@ beforeEach(() => {
   calls.length = 0;
   recordAuditEvent.mockReset();
   releaseEmployeeHoldings.mockReset().mockResolvedValue({ failed: [] });
+  vehiclesHeldBy.mockReset().mockResolvedValue({ plates: [], error: null });
   checkDismissalAccess.mockReset().mockResolvedValue("will_close");
   closeDismissalAccess.mockReset().mockResolvedValue("closed");
   dismissalAccessHold.mockReset().mockResolvedValue(null);
@@ -280,5 +287,53 @@ describe("archiveEmployee: дата освобождения", () => {
   it("архив без основания (откат импорта) — как раньше, сегодня", async () => {
     await archiveEmployee({ id: EMP, employed_until: "2025-01-31" });
     expect(releaseEmployeeHoldings.mock.calls[0][7]).toBeUndefined();
+  });
+});
+
+// Решение владельца 17.10: машина уходит от водителя только актом возврата.
+describe("archiveEmployee: машина за человеком", () => {
+  it("увольнение «сегодня» с машиной — отказ с госномером ДО любой записи", async () => {
+    vehiclesHeldBy.mockResolvedValue({ plates: ["B-KW 101"], error: null });
+    await expect(archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-15" })).rejects.toMatchObject({
+      digest: "errDismissReturnVehicle:B-KW 101",
+    });
+    // Служебным ключом, адресно: эта организация, этот человек.
+    expect(vehiclesHeldBy).toHaveBeenCalledWith({ kind: "service" }, "org-1", EMP);
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+    expect(releaseEmployeeHoldings).not.toHaveBeenCalled();
+    expect(checkDismissalAccess).not.toHaveBeenCalled();
+    expect(closeDismissalAccess).not.toHaveBeenCalled();
+    expect(recordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("задним числом и архив без основания — то же правило", async () => {
+    vehiclesHeldBy.mockResolvedValue({ plates: ["B-KW 101", "B-KW 102"], error: null });
+    await expect(archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" })).rejects.toMatchObject({
+      digest: "errDismissReturnVehicle:B-KW 101, B-KW 102",
+    });
+    await expect(archiveEmployee({ id: EMP })).rejects.toMatchObject({ digest: /^errDismissReturnVehicle:/ });
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+  });
+
+  it("машины не прочитались — отказ, а не «машин нет»", async () => {
+    vehiclesHeldBy.mockResolvedValue({ plates: [], error: "down" });
+    await expect(archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-15" })).rejects.toMatchObject({
+      digest: "error",
+    });
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+  });
+
+  it("назначенное увольнение с машиной проходит — машину проверит ночь", async () => {
+    vehiclesHeldBy.mockResolvedValue({ plates: ["B-KW 101"], error: null });
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-12-31" });
+    expect(r.scheduled).toBe(true);
+    expect(vehiclesHeldBy).not.toHaveBeenCalled();
+    expect(recordAuditEvent.mock.calls[0][0].action).toBe("dismissal_scheduled");
+  });
+
+  it("без машины — увольнение «сегодня» проходит как раньше", async () => {
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-15" });
+    expect(r.scheduled).toBe(false);
+    expect(releaseEmployeeHoldings).toHaveBeenCalledTimes(1);
   });
 });

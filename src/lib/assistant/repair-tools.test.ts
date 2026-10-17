@@ -71,7 +71,7 @@ describe("схемы инструментов ремонта", () => {
     const { properties, required } = props("propose_add_repair");
     expect(Object.keys(properties).sort()).toEqual(["cause", "description", "odometer", "vehicle"]);
     expect(required).toEqual(["vehicle", "odometer", "description"]);
-    expect((properties.cause as { enum: string[] }).enum).toEqual(["breakdown", "accident"]);
+    expect((properties.cause as { enum: string[] }).enum).toEqual(["breakdown", "maintenance", "wear", "accident"]);
     for (const gone of ["severity", "isExternal", "serviceName", "occurredOn", "laborCost"]) {
       expect(properties).not.toHaveProperty(gone);
     }
@@ -83,14 +83,16 @@ describe("схемы инструментов ремонта", () => {
     expect(d).toContain("propose_record_done_work");
   });
 
-  it("propose_record_done_work: дата, пробег, суть, стоимость; запчастей и пунктов регламента нет", () => {
+  it("propose_record_done_work (галочка «Работа уже сделана», 17.10): дата, пробег, суть, причина; стоимости, запчастей и пунктов нет", () => {
     const { properties, required } = props("propose_record_done_work");
-    expect(required).toEqual(["vehicle", "occurredOn", "odometer", "description", "laborCost"]);
+    expect(required).toEqual(["vehicle", "occurredOn", "odometer", "description", "cause"]);
+    expect((properties.cause as { enum: string[] }).enum).toEqual(["breakdown", "maintenance", "wear", "accident"]);
     expect(properties).toHaveProperty("resetCounter");
-    for (const gone of ["parts", "resetItemIds", "severity"]) expect(properties).not.toHaveProperty(gone);
+    for (const gone of ["parts", "resetItemIds", "severity", "laborCost"]) expect(properties).not.toHaveProperty(gone);
     const d = TOOLS.find((t) => t.name === "propose_record_done_work")!.description;
     expect(d).toContain("карточк");
     expect(d).toContain("НЕ меняется");
+    expect(d).toContain("Работа уже сделана");
   });
 
   it("propose_report_breakdown: targetStatus и «scheduled» убраны", () => {
@@ -132,9 +134,16 @@ describe("propose_add_repair", () => {
     expect(r.proposal.fields.map((f) => f.value).join(" | ")).toContain("Сломана");
   });
 
-  it("причина не названа или чужая — breakdown", async () => {
+  it("причина не названа или чужая — breakdown («Ремонт»)", async () => {
     const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "x", cause: "scheduled" });
     expect(r.ok && r.proposal.payload.cause).toBe("breakdown");
+  });
+
+  it.each(["maintenance", "wear"])("новая причина %s (263) доходит до payload и подписана на карточке", async (cause) => {
+    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "x", cause });
+    expect(r.ok && r.proposal.payload.cause).toBe(cause);
+    const label = cause === "maintenance" ? "Обслуживание" : "Износ";
+    expect(r.ok && r.proposal.fields.map((f) => f.value)).toContain(label);
   });
 
   it("пробег ниже текущего пробега машины — переспрашиваем с числами, а не показываем карточку, которая не запишется", async () => {
@@ -179,7 +188,7 @@ describe("propose_add_repair", () => {
 });
 
 describe("propose_record_done_work", () => {
-  const ok = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 80000, description: "Замена лампочки", laborCost: 0 };
+  const ok = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 80000, description: "Замена лампочки", cause: "maintenance" };
 
   it("минимальная запись: без запчастей, статус не меняется, пробег из прошлого допустим", async () => {
     const r = await build("propose_record_done_work", ok);
@@ -191,10 +200,11 @@ describe("propose_record_done_work", () => {
       occurredOn: "2026-09-30",
       odometer: 80000,
       description: "Замена лампочки",
-      laborCost: 0,
+      cause: "maintenance",
       parts: [],
     });
     const text = r.proposal.fields.map((f) => f.value).join(" | ");
+    expect(text).toContain("Обслуживание");
     expect(text).toContain("Статус машины не изменится");
     expect(text).not.toContain("Сломана");
   });
@@ -202,7 +212,6 @@ describe("propose_record_done_work", () => {
   it("сервис, счёт, гарантия и сброс «Общего ТО» доезжают до payload", async () => {
     const r = await build("propose_record_done_work", {
       ...ok,
-      laborCost: 120.5,
       serviceName: "ATU",
       invoiceNumber: "R-77",
       underWarranty: true,
@@ -225,12 +234,20 @@ describe("propose_record_done_work", () => {
     [{ occurredOn: undefined }],
     [{ odometer: undefined }],
     [{ description: "" }],
-    [{ laborCost: undefined }],
-    [{ laborCost: -1 }],
     [{ workWarrantyUntil: "скоро" }],
   ])("кривой ввод %j — отказ invalid_payload", async (bad) => {
     const r = await build("propose_record_done_work", { ...ok, ...bad });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload/) });
+  });
+
+  it.each([undefined, "", "scheduled", "Wartung"])("причина %j (264) — переспросить, без подстановки", async (cause) => {
+    const r = await build("propose_record_done_work", { ...ok, cause });
+    expect(!r.ok && r.error).toMatch(/^invalid_payload: cause/);
+  });
+
+  it.each(["breakdown", "wear", "accident"])("причина %s доходит до payload", async (cause) => {
+    const r = await build("propose_record_done_work", { ...ok, cause });
+    expect(r.ok && r.proposal.payload.cause).toBe(cause);
   });
 });
 
@@ -277,7 +294,6 @@ describe("propose_start_repair / propose_complete_repair", () => {
     ];
     const r = await build("propose_complete_repair", {
       vehicle: "KEP-12",
-      laborCost: 300,
       occurredOn: "2026-10-10",
       finishedOdometer: 84500,
       serviceName: "ATU",
@@ -292,7 +308,6 @@ describe("propose_start_repair / propose_complete_repair", () => {
       id: "r2",
       stage: "done",
       completion: {
-        laborCost: 300,
         occurredOn: "2026-10-10",
         finishedOdometer: 84500,
         isExternal: true,
@@ -329,7 +344,6 @@ describe("propose_start_repair / propose_complete_repair", () => {
   });
 
   it.each([
-    [{ laborCost: -3 }],
     [{ finishedOdometer: -1 }],
     [{ occurredOn: "вчера" }],
     [{ workWarrantyUntil: "потом" }],
@@ -367,15 +381,14 @@ describe("M5: число, которое есть, но не разобрано,
     expect(parseHumanNumber("  ")).toEqual({ kind: "absent" });
   });
 
-  it("завершение: «1 200,50» принято, стоимость в payload", async () => {
+  it("завершение: «84 500» принято; стоимость работы (16.10) в payload не попадает, даже если модель её прислала", async () => {
     repairsRows = [done];
     const r = await build("propose_complete_repair", { vehicle: "KEP-12", laborCost: "1 200,50", finishedOdometer: "84 500" });
-    expect(r.ok && r.proposal.payload).toMatchObject({ completion: { laborCost: 1200.5, finishedOdometer: 84500 } });
+    expect(r.ok && r.proposal.payload).toMatchObject({ completion: { finishedOdometer: 84500 } });
+    expect(r.ok && (r.proposal.payload as { completion: Record<string, unknown> }).completion).not.toHaveProperty("laborCost");
   });
 
   it.each([
-    [{ laborCost: "1.200" }, "laborCost"],
-    [{ laborCost: "сто" }, "laborCost"],
     [{ finishedOdometer: 84500.5 }, "finishedOdometer"],
     [{ finishedOdometer: "12,500" }, "finishedOdometer"],
     [{ occurredOn: "10.10.2026" }, "occurredOn"],
@@ -394,12 +407,11 @@ describe("M5: число, которое есть, но не разобрано,
     expect(ok.ok && ok.proposal.payload.odometer).toBe(84210);
   });
 
-  it("record_done_work: сумма строкой «0,5» принята, «1.200» — нет", async () => {
-    const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d" };
+  it("record_done_work: стоимость работы (16.10) не принимается и в payload не попадает", async () => {
+    const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "wear" };
     const ok = await build("propose_record_done_work", { ...base, laborCost: "0,5" });
-    expect(ok.ok && ok.proposal.payload.laborCost).toBe(0.5);
-    const bad = await build("propose_record_done_work", { ...base, laborCost: "1.200" });
-    expect(!bad.ok && bad.error).toMatch(/^invalid_payload: laborCost/);
+    expect(ok.ok).toBe(true);
+    expect(ok.ok && ok.proposal.payload).not.toHaveProperty("laborCost");
   });
 });
 
@@ -662,7 +674,7 @@ describe("A15: длинное сообщение класса 42 не разби
 });
 
 describe("Round 2 C: флаги и даты на этапе предложения", () => {
-  const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", laborCost: 0 };
+  const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "maintenance" };
   const TODAY = "2026-10-11";
   const buildT = (name: string, input: Record<string, unknown>) => buildProposal(name, input, ORG, "ru", TODAY);
 

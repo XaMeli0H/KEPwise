@@ -4,7 +4,7 @@
 import type { Locale } from "@/lib/i18n/messages";
 import { t } from "@/lib/i18n/messages";
 import { flexPoolLabel, stammLabel, type Sheet } from "@/lib/tourenplanung/sheet";
-import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
+import { dayIndexLabel, dayNum, zoneText } from "@/lib/tourenplanung/format";
 import { PrintButton } from "./print-button";
 import { DownloadLink } from "@/components/download/download-link";
 
@@ -47,7 +47,7 @@ export function WallSheet({
           <tbody>
             {sheet.rows.map((r) => (
               <tr key={r.tour_number}>
-                <td className="border border-black px-1.5 py-0.5 text-center">{r.tour_number}{r.zone ? ` (${r.zone})` : ""}</td>
+                <td className="border border-black px-1.5 py-0.5 text-center">{r.tour_number}{r.zone ? ` (${zoneText(r.zone)})` : ""}</td>
                 <td className="border border-black px-1.5 py-0.5 text-center">{r.vehicle_label ?? ""}</td>
                 {(() => {
                   const stamm = stammLabel(r, dl);

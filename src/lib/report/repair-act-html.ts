@@ -8,6 +8,7 @@ import type { RepairDetail } from "@/lib/maintenance/query";
 import { REPAIR_STAGE_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { baseDoc, esc, safeName, type ReportChrome } from "./damage-report-html";
+import { repairCauseKey } from "@/lib/workshop/repair-cause";
 
 export function repairActFilename(plate: string, occurredOn: string): string {
   return `kepwise-repair-${safeName(plate || "vehicle")}-${safeName(occurredOn)}.html`;
@@ -42,9 +43,10 @@ export function buildRepairActHtml(
     kv(tr("repairVehicle"), v ? [plate, model].filter(Boolean).join(" · ") : tr("repairUnknownVehicle")) +
     kv(
       tr("repairCause"),
+      // С 264 причина есть и у записанной работы — рядом пометка «Записанная работа».
       repair.kind === "recorded"
-        ? tr("repairKindRecorded")
-        : tr(repair.cause === "accident" ? "repairCauseAccident" : "repairCauseBreakdown"),
+        ? `${tr(repairCauseKey(repair.cause))} · ${tr("repairKindRecorded")}`
+        : tr(repairCauseKey(repair.cause)),
     ) +
     kv(tr("repairActWorkDate"), formatDate(repair.occurred_on, tz, locale)) +
     kv(tr("repairActOdoStart"), repair.odometer != null ? `${formatNumber(repair.odometer, locale)} km` : "") +
@@ -84,7 +86,11 @@ export function buildRepairActHtml(
         `<th style="text-align:right">${esc(tr("repairActColSum"))}</th></tr>${partRows}</table>`);
 
   const totals =
-    `<table style="width:auto;margin-left:auto"><tr><td>${esc(tr("repairLabor"))}</td><td style="text-align:right;white-space:nowrap">${esc(money(labor, locale))}</td></tr>` +
+    // Строка «Работа» — только если стоимость работы записана (поля в формах нет с 16.10).
+    `<table style="width:auto;margin-left:auto">` +
+    (labor !== 0
+      ? `<tr><td>${esc(tr("repairLabor"))}</td><td style="text-align:right;white-space:nowrap">${esc(money(labor, locale))}</td></tr>`
+      : "") +
     `<tr><td>${esc(tr("repairTotalParts"))}</td><td style="text-align:right;white-space:nowrap">${esc(money(detail.partsCost, locale))}</td></tr>` +
     `<tr><th>${esc(tr("repairTotalLabel"))}</th><th style="text-align:right;white-space:nowrap">${esc(money(detail.total, locale))}</th></tr></table>` +
     (unknown > 0

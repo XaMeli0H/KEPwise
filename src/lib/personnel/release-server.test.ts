@@ -157,9 +157,9 @@ describe("releaseEmployeeHoldings", () => {
     expect(calls.some((c) => c.table === "audit_log")).toBe(false);
   });
 
-  it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
-    const { db, calls } = fakeDb(world({ vehicles: ["v1", "v2"], tours: ["t1"], cards: ["c1"] }));
-    expect(await run(db)).toEqual({ vehicles: 2, tours: 1, cards: 1, failed: [] });
+  it("снимает туры и карты и считает, сколько освободилось", async () => {
+    const { db, calls } = fakeDb(world({ tours: ["t1"], cards: ["c1"] }));
+    expect(await run(db)).toEqual({ tours: 1, cards: 1, failed: [] });
     const journal = calls.filter((c) => c.table === "fuel_card_handovers" && c.op === "insert");
     expect(journal).toHaveLength(1);
     expect(journal[0].body).toMatchObject({
@@ -173,13 +173,11 @@ describe("releaseEmployeeHoldings", () => {
       // согласия, и тест без этой пары пройдёт даже у кода, забывшего источник.
       source: "human",
     });
-    // Открытая запись «кто за рулём» закрыта у обеих машин.
-    expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
     // Возврат карты меняет привязку заправок — пересчёт тем же сервисным клиентом и
-    // только по освобождённому: сам сотрудник, его карты и снятые с него машины.
+    // только по освобождённому: сам сотрудник и его карты.
     expect(recompute).toHaveBeenCalledTimes(1);
     expect(recompute).toHaveBeenCalledWith(ORG, TZ, "release", {
-      scope: { employeeIds: [EMP], cardIds: ["c1"], vehicleIds: ["v1", "v2"] },
+      scope: { employeeIds: [EMP], cardIds: ["c1"], vehicleIds: [] },
       client: db,
     });
     // Находки — ПОСЛЕ привязки, и только за половину даты возврата (`today`): держатель
@@ -217,54 +215,51 @@ describe("releaseEmployeeHoldings", () => {
   it("провал пересчёта увольнение не отменяет", async () => {
     recompute.mockRejectedValueOnce(new Error("down"));
     const { db } = fakeDb(world({ cards: ["c1"] }));
-    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 1, failed: [] });
+    expect(await run(db)).toEqual({ tours: 0, cards: 1, failed: [] });
   });
 
-  it("запись истории закрывается не раньше её начала — releasedAtFor (IS7)", async () => {
-    // Строка открыта моментом БД «в будущем» относительно часов сервера: released_at
-    // раньше assigned_at упёрся бы в страж 150.
-    const future = new Date(Date.now() + 60_000).toISOString();
-    const { db, calls } = fakeDb(world({ vehicles: ["v1"], assignedAt: future }));
-    await run(db);
-    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
-    expect(close?.body?.released_at).toBe(future);
-    expect(close?.filters).toMatchObject({ id: "a-v1", organization_id: ORG, vehicle_id: "v1", employee_id: EMP, released_at: { is: null } });
+  it("машину НЕ снимает (17.10): только акт возврата — найденная машина уходит в failed", async () => {
+    // Вызывающие отказывают ДО архива, пока за человеком машина; сюда она доходит
+    // лишь гонкой. Молча снять — значит оставить машину без акта сдачи.
+    const { db, calls } = fakeDb(world({ vehicles: ["v1"], tours: ["t1"], cards: ["c1"] }));
+    expect(await run(db)).toEqual({ tours: 1, cards: 1, failed: ["vehicles"] });
+    expect(calls.some((c) => c.table === "vehicles" && c.op === "update")).toBe(false);
+    expect(calls.some((c) => c.table === "vehicle_assignments")).toBe(false);
+    const read = calls.find((c) => c.table === "vehicles" && c.op === "select");
+    expect(read?.filters).toMatchObject({ organization_id: ORG, assigned_employee_id: EMP, is_archived: false });
   });
 
-  it("запись истории давно открыта — закрывается текущим моментом", async () => {
-    const before = Date.now();
-    const { db, calls } = fakeDb(world({ vehicles: ["v1"] }));
-    await run(db);
-    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
-    expect(Date.parse(String(close?.body?.released_at))).toBeGreaterThanOrEqual(before);
+  it("машины не прочитались — тоже failed, а не «машин нет»", async () => {
+    const { db } = fakeDb((c) =>
+      c.table === "vehicles" ? { data: null, error: { message: "down" } } : world({ cards: ["c1"] })(c),
+    );
+    expect(await run(db)).toEqual({ tours: 0, cards: 1, failed: ["vehicles"] });
   });
 
   it("ничего не числится — ноль, а не ошибка", async () => {
     const { db } = fakeDb(world());
-    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: [] });
+    expect(await run(db)).toEqual({ tours: 0, cards: 0, failed: [] });
   });
 
   it("сотрудник не в архиве или не этой организации — ничего не трогаем", async () => {
     const { db, calls } = fakeDb(world({ archived: false, vehicles: ["v1"], tours: ["t1"], cards: ["c1"] }));
-    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: [] });
+    expect(await run(db)).toEqual({ tours: 0, cards: 0, failed: [] });
     expect(calls.filter((c) => c.op !== "select")).toEqual([]);
   });
 
   it("правка вернула ноль строк без ошибки — не считаем и не пишем возврат в журнал", async () => {
     const { db, calls } = fakeDb(
-      world({ vehicles: ["v1"], tours: ["t1"], cards: ["c1"], refuse: ["vehicles", "tours", "fuel_cards"] }),
+      world({ tours: ["t1"], cards: ["c1"], refuse: ["tours", "fuel_cards"] }),
     );
     const released = await run(db);
-    expect(released.vehicles).toBe(0);
     expect(released.tours).toBe(0);
     expect(released.cards).toBe(0);
     expect(calls.some((c) => c.table === "fuel_card_handovers" && c.op === "insert")).toBe(false);
-    expect(calls.some((c) => c.table === "vehicle_assignments")).toBe(false);
   });
 
   it("журнал передач не записался — карта не считается снятой, держатель возвращён", async () => {
     const { db, calls } = fakeDb(world({ cards: ["c1"], journalFails: true }));
-    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: ["cards"] });
+    expect(await run(db)).toEqual({ tours: 0, cards: 0, failed: ["cards"] });
     const revert = calls.find((c) => c.table === "fuel_cards" && c.body?.current_holder_id === EMP);
     expect(revert?.filters).toMatchObject({ id: "c1", organization_id: ORG, current_holder_id: { is: null } });
   });
@@ -277,9 +272,9 @@ describe("releaseEmployeeHoldings", () => {
   it("ошибка базы на шаге попадает в failed, остальные шаги идут", async () => {
     const { db } = fakeDb((c) => {
       if (c.table === "tours") return { data: null, error: { message: "down" } };
-      return world({ vehicles: ["v1"], cards: ["c1"] })(c);
+      return world({ cards: ["c1"] })(c);
     });
-    expect(await run(db)).toEqual({ vehicles: 1, tours: 0, cards: 1, failed: ["tours"] });
+    expect(await run(db)).toEqual({ tours: 0, cards: 1, failed: ["tours"] });
   });
 
   it("каждый запрос сервисного клиента адресован этой организации и этому сотруднику", async () => {
@@ -309,7 +304,7 @@ describe("releaseEmployeeHoldings", () => {
           ? scope.id
           : c.table === "vehicles" || c.table === "tours"
             ? c.filters.assigned_employee_id
-            : c.table === "vehicle_assignments" || c.table === "fuel_card_handovers"
+            : c.table === "fuel_card_handovers"
               ? scope.employee_id
               : // fuel_cards: при снятии — фильтр, при возврате держателя — тело.
                 c.filters.current_holder_id === EMP
@@ -317,9 +312,10 @@ describe("releaseEmployeeHoldings", () => {
                 : c.body?.current_holder_id;
       expect(employee, `${c.table} ${c.op}`).toBe(EMP);
     }
-    // Правки по одной строке несут ещё и id, найденный этим же поиском.
-    for (const c of calls.filter((x) => x.op === "update" && (x.table === "vehicles" || x.table === "fuel_cards"))) {
-      expect(["v1", "c1"]).toContain(c.filters.id);
+    // Правки по одной строке несут ещё и id, найденный этим же поиском; машин не правим вовсе.
+    expect(calls.some((x) => x.op === "update" && x.table === "vehicles")).toBe(false);
+    for (const c of calls.filter((x) => x.op === "update" && x.table === "fuel_cards")) {
+      expect(c.filters.id).toBe("c1");
     }
   });
 });
@@ -330,15 +326,12 @@ describe("releaseEmployeeHoldings: увольнение задним число�
   const runBack = (db: never) =>
     releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве", TZ, back);
 
-  it("карта возвращается днём после ухода, машина снимается с полуночи того дня", async () => {
-    const { db, calls } = fakeDb(world({ vehicles: ["v1"], cards: ["c1"], lastJournalOn: "2026-09-05" }));
+  it("карта возвращается днём после ухода", async () => {
+    const { db, calls } = fakeDb(world({ cards: ["c1"], lastJournalOn: "2026-09-05" }));
     const r = await runBack(db);
-    expect(r).toEqual({ vehicles: 1, tours: 0, cards: 1, failed: [] });
+    expect(r).toEqual({ tours: 0, cards: 1, failed: [] });
     const journal = calls.find((c) => c.table === "fuel_card_handovers" && c.op === "insert");
     expect(journal?.body).toMatchObject({ occurred_on: "2026-09-10", note: "Сотрудник в архиве" });
-    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
-    // Полночь 10.09 по Берлину (летнее время, UTC+2).
-    expect(close?.body?.released_at).toBe("2026-09-09T22:00:00.000Z");
   });
 
   it("в журнале карты уже есть запись позже дня ухода — сегодня и пометка", async () => {
@@ -347,15 +340,6 @@ describe("releaseEmployeeHoldings: увольнение задним число�
     expect(r.datedToday).toEqual(["cards"]);
     const journal = calls.find((c) => c.table === "fuel_card_handovers" && c.op === "insert");
     expect(journal?.body).toMatchObject({ occurred_on: "2026-09-14", note: "Сотрудник в архиве · последний день 09.09" });
-  });
-
-  it("машину закрепили уже после дня ухода — история закрывается сейчас, это видно", async () => {
-    const before = Date.now();
-    const { db, calls } = fakeDb(world({ vehicles: ["v1"], assignedAt: "2026-09-12T08:00:00Z" }));
-    const r = await runBack(db);
-    expect(r.datedToday).toEqual(["vehicles"]);
-    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
-    expect(Date.parse(String(close?.body?.released_at))).toBeGreaterThanOrEqual(before);
   });
 
   it("прошлую дату база отвергла — повтор сегодняшней датой с пометкой, карта не остаётся за уволенным", async () => {
@@ -373,10 +357,10 @@ describe("releaseEmployeeHoldings: увольнение задним число�
     expect(inserts.map((c) => c.body?.occurred_on)).toEqual(["2026-09-10", "2026-09-14"]);
   });
 
-  it("машина снята задним числом без карт — привязку заправок всё равно пересчитываем", async () => {
+  it("без возврата карт пересчёта нет — машину освобождение больше не снимает (17.10)", async () => {
     const { db } = fakeDb(world({ vehicles: ["v1"] }));
     await runBack(db);
-    expect(recompute).toHaveBeenCalledTimes(1);
+    expect(recompute).not.toHaveBeenCalled();
   });
 
   it("без даты ухода — как раньше: сегодня, без пометки", async () => {

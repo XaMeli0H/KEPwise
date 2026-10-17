@@ -7,6 +7,7 @@
 //   onClick={async () => { if (!(await confirm(t("..."))) ) return; ...doAction }}
 //   return (<> ...кнопка... {dialog} </>);
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
@@ -40,6 +41,7 @@ export function useConfirm() {
   // Тот же случай уже лечили порталом в signature-pad.tsx.
   // document трогаем только когда pending !== null, а это бывает лишь после
   // клика на клиенте — серверному рендеру портал не достаётся.
+  const backdrop = useBackdropDismiss(() => settle(false));
   const dialog = pending ? (
     createPortal(
     // Окно ПО ЦЕНТРУ на всех размерах и высота в `dvh`, а не «прижать к низу».
@@ -56,13 +58,12 @@ export function useConfirm() {
     // подложкой на случай браузера без `dvh`.
     <div
       className="fixed inset-0 z-[80] flex h-[100dvh] items-center justify-center bg-black/40 p-4"
-      onClick={() => settle(false)}
+      {...backdrop}
       role="dialog"
       aria-modal="true"
     >
       <div
         className="max-h-[80dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg"
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Как алерт iOS (спек Liquid Glass, этап 3): текст по центру, две равные
             капсулы. Подтверждение — насыщенный красный: светлый --danger тёмной темы

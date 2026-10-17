@@ -71,6 +71,8 @@ interface VehicleReplaceWizardProps {
   archivedVehicleId?: string
   /** Кто проводит замену — подставляется в имя под второй подписью. */
   performerName: string
+  /** Куда вернуться после акта (уже проверен safeNextPath): карточка сотрудника. */
+  returnTo?: string
 }
 
 const inputCls = 'w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm'
@@ -85,6 +87,7 @@ export function VehicleReplaceWizard({
   fixedReason,
   archivedVehicleId,
   performerName,
+  returnTo,
 }: VehicleReplaceWizardProps) {
   const { t, tf, tError } = useI18n()
   const router = useRouter()
@@ -260,7 +263,9 @@ export function VehicleReplaceWizard({
         archivedVehicleId,
       })
       if (result.success) {
-        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : `/fleet/${vehicle.id}`)
+        // Открытый ремонт удержал статус — об этом скажет карточка машины, туда и ведём
+        // даже из карточки сотрудника; иначе — туда, откуда пришли.
+        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : (returnTo ?? `/fleet/${vehicle.id}`))
         router.refresh()
       } else {
         // Сервер называет причину кодом (пустой одометр, занятая машина, архив) —

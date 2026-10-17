@@ -223,7 +223,7 @@ describe("права и подписка", () => {
           occurredOn: "2026-10-01",
           odometer: 100,
           description: "Öl",
-          laborCost: 0,
+          cause: "maintenance" as const, laborCost: 0,
           parts: [],
         }),
       ),
@@ -457,7 +457,7 @@ describe("цена разовой запчасти: пусто — «неизв�
   });
 
   it("recordDoneWork: у разовой без цены unit_price не отправляется, 0 уходит как 0", async () => {
-    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0 };
     await repairs.recordDoneWork({
       ...work,
       parts: [
@@ -473,7 +473,7 @@ describe("цена разовой запчасти: пусто — «неизв�
 });
 
 describe("единица и поставщик разовой запчасти доезжают до базы", () => {
-  const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+  const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0 };
 
   it("recordDoneWork: unit и supplier уходят в payload, без unit ключа нет", async () => {
     await repairs.recordDoneWork({
@@ -507,7 +507,7 @@ describe("recordDoneWork и updateRepair", () => {
       occurredOn: "2026-10-01",
       odometer: 99000,
       description: " Glühbirne ",
-      laborCost: 0,
+      cause: "maintenance" as const, laborCost: 0,
       underWarranty: true,
       resetCounter: false,
       resetItemIds: [],
@@ -537,7 +537,7 @@ describe("recordDoneWork и updateRepair", () => {
   // Стык с аудитом топлива (v0.68.0): статус машины записанная работа не двигает, но её пробег
   // может лечь точкой в журнал, а расход считается по журналу — как после обхода с показанием.
   it("recordDoneWork пишет пробег — находки топлива пересчитываются", async () => {
-    await repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0, parts: [] });
+    await repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0, parts: [] });
     expect(recompute).toHaveBeenCalledTimes(1);
   });
 
@@ -551,7 +551,7 @@ describe("recordDoneWork и updateRepair", () => {
   it("дата не по формату — до базы", async () => {
     expect(
       await codeOf(
-        repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "01.10.2026", odometer: 1, description: "x", laborCost: 0, parts: [] }),
+        repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "01.10.2026", odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0, parts: [] }),
       ),
     ).toBe("errDateInvalid");
     expect(rpcs).toEqual([]);
@@ -614,7 +614,7 @@ describe("карточка машины обновляется после люб
 
 describe("проверка ввода на сервере (A7)", () => {
   it("несуществующая дата (31 февраля) — errDateInvalid до базы, а не сырой отказ Postgres", async () => {
-    const work = { vehicleId: VEHICLE, odometer: 1, description: "x", laborCost: 0, parts: [] };
+    const work = { vehicleId: VEHICLE, odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0, parts: [] };
     expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2026-02-31" }))).toBe("errDateInvalid");
     expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2026-10-01", workWarrantyUntil: "2027-02-30" }))).toBe(
       "errDateInvalid",
@@ -638,7 +638,7 @@ describe("проверка ввода на сервере (A7)", () => {
   });
 
   it("записанная работа: разовая запчасть без единицы — это штуки (умолчание базы), дробь не проходит", async () => {
-    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0 };
     const one = (quantity: number, unit?: "pcs" | "liter") => ({ source: "one_off" as const, name: "Масло", quantity, unit });
     expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [one(0.5)] }))).toBe("repairQtyWhole");
     expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [one(0.5, "pcs")] }))).toBe("repairQtyWhole");

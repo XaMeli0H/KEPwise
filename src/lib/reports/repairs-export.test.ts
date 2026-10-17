@@ -49,10 +49,10 @@ describe("выгрузка ремонтов фирмы", () => {
     expect(row[at]).toBe(2);
   });
 
-  it("записанная работа помечена видом, причины у неё нет", () => {
-    const row = repairExportRows([{ ...base, kind: "recorded" } as RepairListItem], "de", null)[0];
+  it("записанная работа помечена видом и с 264 несёт свою причину", () => {
+    const row = repairExportRows([{ ...base, kind: "recorded", cause: "maintenance" } as RepairListItem], "de", null)[0];
     expect(row[3]).toBe("Erfasste Arbeit");
-    expect(row[4]).toBe("");
+    expect(row[4]).toBe("Wartung");
   });
 
   it("незакрытый — новый или в работе; отменённый и завершённый нет", () => {

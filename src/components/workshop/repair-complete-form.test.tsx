@@ -132,7 +132,7 @@ describe("RepairCompleteForm", () => {
     expect(setRepairStage).not.toHaveBeenCalled();
   });
 
-  it("правка денег у закрытого ремонта: только стоимость, сервис, счёт и гарантия — ни даты, ни галочек", async () => {
+  it("правка денег у закрытого ремонта: только сервис, счёт и гарантия — ни даты, ни галочек, ни стоимости работы", async () => {
     updateRepair.mockClear();
     render(
       wrap(
@@ -141,7 +141,7 @@ describe("RepairCompleteForm", () => {
           repairId="r1"
           mode="money"
           odometer={5}
-          initial={{ occurredOn: "2026-09-01", laborCost: "120", resetItemIds: [belt.itemId] }}
+          initial={{ occurredOn: "2026-09-01", resetItemIds: [belt.itemId] }}
           choices={[belt]}
           planState="ok"
           onClose={() => {}}
@@ -152,13 +152,14 @@ describe("RepairCompleteForm", () => {
     expect(screen.queryByLabelText(ru.repairWorkDate)).toBeNull();
     expect(screen.queryByLabelText(ru.repairFinishedOdometer)).toBeNull();
     expect(screen.queryByText(belt.title)).toBeNull();
+    // Поля «Работа» нет (16.10): записанная раньше стоимость работы не уходит в базу и не затирается.
+    expect(screen.queryByLabelText(ru.repairLabor)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(updateRepair).toHaveBeenCalled());
     const arg = updateRepair.mock.calls[0][0] as Record<string, unknown>;
     expect(Object.keys(arg).sort()).toEqual(
-      ["id", "invoiceNumber", "isExternal", "laborCost", "serviceName", "underWarranty", "workWarrantyUntil"].sort(),
+      ["id", "invoiceNumber", "isExternal", "serviceName", "underWarranty", "workWarrantyUntil"].sort(),
     );
-    expect(arg.laborCost).toBe(120);
   });
 
   it("повторное завершение: неизвестный пробег — пустое поле, устаревшие пункты названы и не отмечены", () => {

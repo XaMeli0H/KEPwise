@@ -1,9 +1,10 @@
-// «Записать выполненную работу» (спек 3.5): работа уже сделана — запись сразу «Завершён»,
-// статус машины не трогается, дата и пробег могут быть в прошлом. Одна форма: машина, дата,
-// пробег, суть, запчасти (со склада и разовые), стоимость, сервис, гарантия, список с галочками.
+// Уже сделанная работа (спек 3.5; с 17.10 — режим «Работа уже сделана» формы «Добавить ремонт»,
+// см. repair-add-form.tsx): запись сразу «Завершён», статус машины не трогается, дата и пробег
+// могут быть в прошлом. Одна форма: машина, дата, пробег, суть, причина (обязательна, 264),
+// запчасти (со склада и разовые), сервис, гарантия, список с галочками.
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -22,9 +23,10 @@ import {
 } from "@/lib/workshop/repair-ui";
 import { resetChoices } from "@/lib/workshop/reset-plan";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
-import { WORKSHOP_ITEM_UNITS, type ServicePlanItem, type VehicleServicePoint, type WorkshopItemUnit } from "@/types/database";
+import { REPAIR_CAUSE_KEY, REPAIR_CAUSES } from "@/lib/workshop/repair-cause";
+import { WORKSHOP_ITEM_UNITS, type RepairCause, type ServicePlanItem, type VehicleServicePoint, type WorkshopItemUnit } from "@/types/database";
 import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
-import { NoVehicles, VehiclePicker, odometerHint, type RepairFormVehicle } from "./repair-new-form";
+import { NoVehicles, VehiclePicker, initialVehicle, odometerHint, type RepairFormVehicle } from "./repair-new-form";
 
 type StockRow = { key: number; itemId: string; quantity: string };
 type OneOffRow = {
@@ -38,6 +40,9 @@ type OneOffRow = {
 
 export function RecordDoneForm({
   vehicleId,
+  initialVehicleId,
+  onVehicleChange,
+  modeToggle,
   vehicles,
   planItems,
   points,
@@ -48,6 +53,12 @@ export function RecordDoneForm({
 }: {
   /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
   vehicleId?: string;
+  /** Машина, уже выбранная в соседнем режиме формы (`RepairAddForm`), — выбор открыт. */
+  initialVehicleId?: string;
+  /** Сообщает выбор машины наружу: при переключении режима он не теряется. */
+  onVehicleChange?: (id: string) => void;
+  /** Галочка «Работа уже сделана» под заголовком: с ней заголовок — «Добавить ремонт», пояснение — под галочкой. */
+  modeToggle?: ReactNode;
   vehicles: RepairFormVehicle[];
   /** Регламент фирмы и точки отсчёта машин — для списка с галочками. */
   planItems: ServicePlanItem[];
@@ -62,13 +73,14 @@ export function RecordDoneForm({
 }) {
   const { t, tf, tError, locale } = useI18n();
   const [pending, start] = useGuardedSubmit();
-  const initial = vehicles.find((v) => v.vehicleId === vehicleId) ?? (vehicles.length === 1 ? vehicles[0] : undefined);
+  const initial = initialVehicle(vehicles, vehicleId, initialVehicleId);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
   const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
   const [description, setDescription] = useState("");
+  // Причина обязательна и без подстановки (264), как у нового ремонта.
+  const [cause, setCause] = useState<RepairCause | "">("");
   const [fields, setFields] = useState<DoneFieldsValue>(() => ({
     occurredOn: orgToday,
-    laborCost: "",
     isExternal: false,
     serviceName: "",
     invoiceNumber: "",
@@ -93,6 +105,7 @@ export function RecordDoneForm({
 
   const pickVehicle = (id: string) => {
     setSelected(id);
+    onVehicleChange?.(id);
     setPicked(new Set());
     setStockRows([]);
     const v = vehicles.find((x) => x.vehicleId === id);
@@ -127,6 +140,10 @@ export function RecordDoneForm({
     }
     if (fields.occurredOn > orgToday) {
       setError(tf("repairDateFuture", { date: orgToday }));
+      return;
+    }
+    if (!cause) {
+      setError(t("repairPickCause"));
       return;
     }
     const parts: RecordDonePartInput[] = [];
@@ -177,7 +194,7 @@ export function RecordDoneForm({
           occurredOn: fields.occurredOn,
           odometer: Math.round(km),
           description: description.trim(),
-          laborCost: Number(fields.laborCost) || 0,
+          cause,
           isExternal: fields.isExternal,
           serviceName: fields.isExternal ? fields.serviceName.trim() : "",
           invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",
@@ -201,10 +218,17 @@ export function RecordDoneForm({
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
-      <div>
-        <h2 className="text-base font-semibold">{t("repairRecordDone")}</h2>
-        <p className="text-xs text-muted-foreground">{t("repairRecordedHint")}</p>
-      </div>
+      {modeToggle ? (
+        <>
+          <h2 className="text-base font-semibold">{t("repairAdd")}</h2>
+          {modeToggle}
+        </>
+      ) : (
+        <div>
+          <h2 className="text-base font-semibold">{t("repairRecordDone")}</h2>
+          <p className="text-xs text-muted-foreground">{t("repairRecordedHint")}</p>
+        </div>
+      )}
       <VehiclePicker
         vehicles={vehicles}
         value={selected}
@@ -215,19 +239,39 @@ export function RecordDoneForm({
         {t("repairDescription")}
         <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required maxLength={2000} />
       </label>
-      <label className={labelCls}>
-        {t("odometer")} (km)
-        <input
-          type="number"
-          min="0"
-          step="1"
-          inputMode="numeric"
-          value={odometer}
-          onChange={(e) => setOdometer(e.target.value)}
-          className={fieldCls}
-          required
-        />
-      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className={labelCls}>
+          {t("odometer")} (km)
+          <input
+            type="number"
+            min="0"
+            step="1"
+            inputMode="numeric"
+            value={odometer}
+            onChange={(e) => setOdometer(e.target.value)}
+            className={fieldCls}
+            required
+          />
+        </label>
+        <label className={labelCls}>
+          {t("repairCause")}
+          <select
+            value={cause}
+            onChange={(e) => setCause(e.target.value as RepairCause | "")}
+            className={fieldCls}
+            required
+          >
+            <option value="" disabled>
+              {t("repairCausePick")}
+            </option>
+            {REPAIR_CAUSES.map((c) => (
+              <option key={c} value={c}>
+                {t(REPAIR_CAUSE_KEY[c])}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
 
       <fieldset className="space-y-2">

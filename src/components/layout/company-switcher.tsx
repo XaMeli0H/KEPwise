@@ -11,6 +11,7 @@
 //
 // Кнопки нет вовсе, когда фирма одна: у большинства людей она одна, и лишний
 // элемент в шапке им только мешает.
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { switchCompany } from "@/lib/actions/depots";
@@ -32,17 +33,17 @@ export function CompanySheet({
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
+  const backdrop = useBackdropDismiss(onClose);
   if (!open) return null;
   return createPortal(
     <div
       className="fixed inset-0 z-[80] flex h-[100dvh] items-end justify-center bg-black/50"
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
+      {...backdrop}
     >
       <div
         className="w-full max-w-lg rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-        onClick={(e) => e.stopPropagation()}
       >
         <p className="mb-3 text-sm font-semibold">{t("companySwitch")}</p>
         <div className="space-y-2">

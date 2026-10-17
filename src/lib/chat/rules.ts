@@ -207,6 +207,18 @@ export function roleBadgeKey(role: ChatRole | undefined): "owner" | "chatRoleAdm
   return null;
 }
 
+/**
+ * Имя участника для чата. У владельца без имени в профиле (фирму часто заводят
+ * на почту, без ФИО) вместо «—» стоит название фирмы, а плашка «Inhaber» рядом
+ * говорит, кто это (решение владельца 16.10). У остальных пустое имя остаётся
+ * пустым — экран сам рисует «—».
+ */
+export function memberDisplayName(name: string | null | undefined, role: ChatRole | null | undefined, companyName: string): string {
+  const own = (name ?? "").trim();
+  if (own) return own;
+  return role === "owner" ? companyName.trim() : "";
+}
+
 /** «Недавно был» — не дольше этого после ухода. */
 export const CHAT_RECENT_MS = 15 * 60_000;
 

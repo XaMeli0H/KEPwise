@@ -5,6 +5,7 @@
 // устройстве не зафиксирована). Где есть нативный диалог (Android/Chrome,
 // десктопный Chrome) — вызывает его; иначе показывает инструкцию под платформу.
 
+import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
@@ -42,6 +43,7 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
   // в шите лежит «Выйти», ghost click iOS не должен до него добраться.
   const { phase: modalPhase, open: openModal, close: closeModal } = useDelayedClose("closed");
 
+  const backdrop = useBackdropDismiss(closeModal);
   if (!inBrowser) return null;
 
   const click = async () => {
@@ -87,11 +89,10 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
             }`}
             role="dialog"
             aria-modal="true"
-            onClick={closeModal}
+            {...backdrop}
           >
             <div
               className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
-              onClick={(e) => e.stopPropagation()}
             >
               <p className="text-base font-semibold text-foreground">{t("pwaInstall")}</p>
               <p className="mt-2 text-sm text-muted-foreground">{hintText}</p>

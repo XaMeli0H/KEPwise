@@ -17,7 +17,6 @@ export function VehicleActionsMenu({
   canMove = false,
   canTransfer = false,
   canAddRepair = false,
-  canRecordWork = false,
   canSeeInspection = true,
   canSeeHistory = true,
 }: {
@@ -34,8 +33,6 @@ export function VehicleActionsMenu({
   canTransfer?: boolean;
   /** «Добавить ремонт»: `maintenance: edit` или `fleet: edit`; архивной машине — нет (repairMenuRights). */
   canAddRepair?: boolean;
-  /** «Записать выполненную работу»: только `maintenance: edit`. */
-  canRecordWork?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -74,11 +71,6 @@ export function VehicleActionsMenu({
             {canAddRepair && (
               <Link prefetch={false} href={`${base}?repair=1`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="wrench" className="size-4.5 shrink-0" /> {t("repairAdd")}
-              </Link>
-            )}
-            {canRecordWork && (
-              <Link prefetch={false} href={`${base}?recorded=1`} className={item} onClick={() => setOpen(false)}>
-                <AppIcon name="ok" className="size-4.5 shrink-0" /> {t("repairRecordDone")}
               </Link>
             )}
             {canSeeInspection && (

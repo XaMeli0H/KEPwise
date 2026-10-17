@@ -211,10 +211,10 @@ export const DEMO_WORKSHOP_CATALOG = [
   { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min: 5, models: [SPRINTER, CRAFTER], part: "OF-100", stock: 9, price: 9.5 },
   { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min: 3, models: [SPRINTER], part: "LF-310", stock: 5, price: 14.3 },
   { name: "Innenraumfilter", category: "filters", unit: "pcs", min: 4, models: [SPRINTER, CRAFTER], part: "IF-450", stock: 7, price: 11.2 },
-  { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min: 6, models: [], part: "SW-60", stock: 10, price: 7.2 },
-  { name: "Glühlampen H7", category: "consumables", unit: "pcs", min: 10, models: [], part: "H7-12V", stock: 16, price: 3.1 },
-  { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min: 6, models: [], part: "BR-500", stock: 9, price: 3.6 },
-  { name: "Keilrippenriemen", category: "other", unit: "pcs", min: 2, models: [SPRINTER, CRAFTER], part: "KRR-6PK", stock: 3, price: 28.5 },
+  { name: "Scheibenwischer 60 cm", category: "other", unit: "pcs", min: 6, models: [], part: "SW-60", stock: 10, price: 7.2 },
+  { name: "Glühlampen H7", category: "electrical", unit: "pcs", min: 10, models: [], part: "H7-12V", stock: 16, price: 3.1 },
+  { name: "Bremsenreiniger 500 ml", category: "other", unit: "pcs", min: 6, models: [], part: "BR-500", stock: 9, price: 3.6 },
+  { name: "Keilrippenriemen", category: "engine", unit: "pcs", min: 2, models: [SPRINTER, CRAFTER], part: "KRR-6PK", stock: 3, price: 28.5 },
   // Под ремонт Ducato в мастерской: без позиции по этой модели пришлось бы ставить чужую деталь.
   { name: "Kupplungssatz (Ducato)", category: "other", unit: "set", min: 1, models: [DUCATO], part: "KS-DUC", stock: 2, price: 312 },
 ];
