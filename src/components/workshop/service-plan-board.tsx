@@ -13,7 +13,7 @@
 //  • без права записи экран только показывает (B3): отказ на уходе с поля
 //    человек не увидел бы.
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
@@ -34,6 +34,9 @@ import {
   withoutStartingPoint,
   type VehicleLite,
 } from "@/lib/workshop/service-plan";
+import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
+import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
+import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import type { ServicePlanIcon, ServicePlanItem, VehicleServicePoint } from "@/types/database";
 
 // Значок с подписью: по одной картинке человек не угадает, что такое «свеча»
@@ -54,6 +57,8 @@ type Vehicle = VehicleLite & {
   fleet_number: string;
   /** Номер парка и депо (255) — мелко под госномером. */
   sub_label?: string;
+  /** Показание трекера машины (только когда оно есть). */
+  prefill?: OdometerPrefill;
 };
 type T = (key: string) => string;
 type ActionResult = { ok: boolean; error?: string };
@@ -354,16 +359,19 @@ function PointRow({
   const router = useRouter();
   const run = useRunAction();
   const stored = point?.last_done_odometer?.toString() ?? "";
-  const [value, setValue] = useState(stored);
+  // Число трекера подставляется, только если у точки значения нет; у заполненной — по «изменить».
+  const prefilled = stored === "" ? initialOdometerValue(vehicle.prefill, "", null, today) : "";
+  const [value, setValue] = useState(stored || prefilled);
   // Поле следует за базой: после обновления страницы (или чужой правки) оно не
   // должно показывать прежнее число. Подстройка состояния во время рендера —
   // штатный приём React вместо эффекта.
   const [syncedFrom, setSyncedFrom] = useState(stored);
   if (stored !== syncedFrom) {
     setSyncedFrom(stored);
-    setValue(stored);
+    setValue(stored || prefilled);
   }
   const [saved, setSaved] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
   const due = dueFor(item, point, vehicle.current_odometer, today);
 
@@ -398,6 +406,7 @@ function PointRow({
                 : t("servicePlanOverdue").replace("{n}", Math.abs(due.kmLeft!).toLocaleString(locale))}
       </span>
       <input
+        ref={inputRef}
         type="number"
         min={0}
         inputMode="numeric"
@@ -409,16 +418,39 @@ function PointRow({
           const n = value === "" ? null : Number(value);
           if (n === (point?.last_done_odometer ?? null)) return;
           start(async () => {
-            const ok = await run(() => setServicePoint({ vehicleId: vehicle.id, itemId: item.id, odometer: n }));
+            const ok = await run(() =>
+              setServicePoint({
+                vehicleId: vehicle.id,
+                itemId: item.id,
+                odometer: n,
+                trackerToken: vehicle.prefill?.token,
+                trackerFilled: n != null && filledFlag(vehicle.prefill, value),
+              }),
+            );
             if (ok) { setSaved(true); router.refresh(); }
             // Отказ: вернуть сохранённое, иначе поле показывает число, которого в базе нет.
-            else setValue(stored);
+            else setValue(stored || prefilled);
           });
         }}
         className={`${inputCls} w-28`}
         disabled={!canEdit || pending || Boolean(point?.skipped_at)}
       />
       {saved && <span className="text-xs text-success">✓</span>}
+      {canEdit && stored !== "" && vehicle.prefill?.decision === "fill" && !point?.skipped_at && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            // Число подставлено, сохранит уход с поля (как при ручном вводе).
+            setValue(String(vehicle.prefill!.km));
+            setSaved(false);
+            inputRef.current?.focus();
+          }}
+          className="min-h-10 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted"
+        >
+          {t("edit")}
+        </button>
+      )}
       {canEdit && (
         <button
           type="button"
@@ -438,6 +470,17 @@ function PointRow({
         >
           {point?.skipped_at ? "↺" : t("servicePlanSkip")}
         </button>
+      )}
+      {canEdit && !point?.skipped_at && vehicle.prefill && (stored === "" || value === String(vehicle.prefill.km)) && (
+        <div className="basis-full">
+          <TrackerOdometerNote
+            prefill={vehicle.prefill}
+            value={value}
+            currentOdometer={vehicle.current_odometer}
+            eventDate={null}
+            today={today}
+          />
+        </div>
       )}
     </div>
   );

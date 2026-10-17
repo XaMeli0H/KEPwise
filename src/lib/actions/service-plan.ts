@@ -6,6 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getRepairVehicles } from "@/lib/maintenance/query";
 import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-server";
 import { planKey } from "@/lib/workshop/service-plan";
+import { servicePointRecordId } from "@/lib/workshop/service-point-record";
+import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
 import { explainDbError } from "@/lib/actions/explain-error";
@@ -141,6 +144,9 @@ export async function setServicePoint(input: {
   itemId: string;
   odometer: number | null;
   doneOn?: string | null;
+  /** Снимок показания трекера из формы и отметка «число не правили» — для потолка и следа. */
+  trackerToken?: string | null;
+  trackerFilled?: boolean;
 }): Promise<Result> {
   const a = await access();
   const supabase = await createClient();
@@ -158,7 +164,10 @@ export async function setServicePoint(input: {
     if (!v) return { ok: false, error: "errRecordGone" };
     // Одометр назад не крутится: точка выше текущего пробега дала бы уверенный
     // зелёный срок там, где на деле опечатка или устаревший пробег машины.
-    if (odometer > v.currentOdometer) return { ok: false, error: "errServicePointAhead" };
+    // Потолок — не ниже подписанного показания трекера этой машины: пробег в журнале
+    // отстаёт от трекера, а точка «на трекере» ничего не выдумывает.
+    const ceiling = Math.max(v.currentOdometer, verifySnapshot(input.trackerToken, input.vehicleId)?.km ?? 0);
+    if (odometer > ceiling) return { ok: false, error: "errServicePointAhead" };
   }
 
   const { data, error } = await supabase
@@ -180,6 +189,19 @@ export async function setServicePoint(input: {
     .select("vehicle_id");
   if (error) return { ok: false, error: dbError(error) };
   if (!data?.length) return { ok: false, error: "errNoRightsHere" };
+  if (odometer != null) {
+    // Дата события в форме не вводится — след без привязки к дню; сбой следа точку не ломает.
+    await writeOdometerTrace({
+      orgId: a.session.organization.id,
+      vehicleId: input.vehicleId,
+      process: "service_point",
+      recordId: servicePointRecordId(input.vehicleId, input.itemId),
+      odometer,
+      token: input.trackerToken,
+      filled: input.trackerFilled,
+      recordedBy: a.session.userId,
+    });
+  }
   revalidatePath("/workshop", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
   return { ok: true };

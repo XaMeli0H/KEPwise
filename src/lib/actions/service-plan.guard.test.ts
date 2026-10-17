@@ -42,6 +42,15 @@ vi.mock("next/cache", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => db() }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {} }));
+const writeTrace = vi.fn<(p: Record<string, unknown>) => Promise<null>>(async () => null);
+vi.mock("@/lib/fleet/odometer-trace-server", () => ({
+  writeOdometerTrace: (p: Record<string, unknown>) => writeTrace(p),
+}));
+/** Подпись проверяется отдельно (odometer-snapshot.test); здесь токен "km:<n>" значит «снимок на n км». */
+vi.mock("@/lib/telematics/odometer-snapshot", () => ({
+  verifySnapshot: (token: string | null | undefined) =>
+    token?.startsWith("km:") ? { km: Number(token.slice(3)), at: "2026-10-18T08:00:00.000Z" } : null,
+}));
 
 let session: SessionContext;
 vi.mock("@/lib/auth/session", async (orig) => ({
@@ -50,6 +59,7 @@ vi.mock("@/lib/auth/session", async (orig) => ({
 }));
 
 const plan = await import("./service-plan");
+const { servicePointRecordId } = await import("@/lib/workshop/service-point-record");
 
 function member(over: {
   access?: Record<string, string>;
@@ -86,6 +96,7 @@ beforeEach(() => {
   editCompanies = [];
   tables.length = 0;
   revalidated.length = 0;
+  writeTrace.mockClear();
   fleet = [{ vehicle_id: VEHICLE, plate: "B-KE 1", current_odometer: 50_000 }];
 });
 
@@ -149,5 +160,59 @@ describe("регламент: пробег машины и обновление 
     expect(revalidated).not.toContain("/workshop/service-plan");
     expect(revalidated).toContain("/workshop|layout");
     expect(revalidated).toContain(`/fleet/${VEHICLE}`);
+  });
+});
+
+describe("регламент: показание трекера выше пробега машины (спек 2026-10-17)", () => {
+  beforeEach(() => {
+    session = member({ access: {} });
+    editCompanies = [COMPANY];
+  });
+
+  it("с токеном на current+300 и тем же числом — ok и след service_point", async () => {
+    const res = await plan.setServicePoint({
+      vehicleId: VEHICLE,
+      itemId: ITEM,
+      odometer: 50_300,
+      trackerToken: "km:50300",
+      trackerFilled: true,
+    });
+    expect(res).toEqual({ ok: true });
+    expect(writeTrace).toHaveBeenCalledWith({
+      orgId: SUED,
+      vehicleId: VEHICLE,
+      process: "service_point",
+      recordId: servicePointRecordId(VEHICLE, ITEM),
+      odometer: 50_300,
+      token: "km:50300",
+      filled: true,
+      recordedBy: "u1",
+    });
+  });
+
+  it("без токена current+300 — отказ, следа нет", async () => {
+    expect(await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 50_300 })).toEqual({
+      ok: false,
+      error: "errServicePointAhead",
+    });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("токен на current+300, а число current+400 — отказ", async () => {
+    expect(
+      await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 50_400, trackerToken: "km:50300" }),
+    ).toEqual({ ok: false, error: "errServicePointAhead" });
+    expect(writeTrace).not.toHaveBeenCalled();
+  });
+
+  it("токен чужой машины/битый не поднимает потолок", async () => {
+    expect(
+      await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: 50_300, trackerToken: "garbage" }),
+    ).toEqual({ ok: false, error: "errServicePointAhead" });
+  });
+
+  it("очистка точки (null) следа не пишет", async () => {
+    expect(await plan.setServicePoint({ vehicleId: VEHICLE, itemId: ITEM, odometer: null })).toEqual({ ok: true });
+    expect(writeTrace).not.toHaveBeenCalled();
   });
 });

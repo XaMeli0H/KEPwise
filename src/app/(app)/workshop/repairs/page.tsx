@@ -33,6 +33,7 @@ import { RepairsFilters } from "@/components/workshop/repairs-filters";
 import { ServicePlanBoard } from "@/components/workshop/service-plan-board";
 import { VehicleRepairStatsCard } from "@/components/workshop/vehicle-repair-stats";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 
 type SP = {
   tab?: string;
@@ -361,12 +362,20 @@ async function PlanTab({
     }))
     .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
   const points = must("points", pointsRes);
+  // Показание трекера — только тому, кто может записать точку; ключи этих машин — в той же сессии.
+  const prefills = canEdit
+    ? await loadOdometerPrefills(
+        session.organization,
+        vehicles.map((v) => ({ id: v.id, currentOdometer: v.current_odometer })),
+      )
+    : {};
+  const boardVehicles = vehicles.map((v) => ({ ...v, prefill: prefills[v.id] }));
 
   return (
     <fieldset disabled={readOnly} className="contents">
       <ServicePlanBoard
         items={items}
-        vehicles={vehicles}
+        vehicles={boardVehicles}
         points={points}
         today={todayIn(session.organization.timezone)}
         locale={resolveLocale(session.profile?.locale)}
