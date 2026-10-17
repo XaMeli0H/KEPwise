@@ -83,14 +83,15 @@ export function RepairCard({
           {`${t(locale, repairCauseKey(repair.cause))} · `}
           {formatDate(repair.occurred_on, tz, locale)}
           {repair.odometer != null ? ` · ${formatNumber(repair.odometer, locale)} km` : ""}
-          {v?.locationLabel ? ` · ${v.locationLabel}` : ""}
-          {repair.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
+          {/* Пометка сразу за км: после локации она читалась бы как «GLS Pilot с трекера». */}
           {repair.odometer != null && (
             <>
               {" "}
               <OdometerTraceBadge trace={traces?.get(`repair_open:${repair.id}`)} />
             </>
           )}
+          {v?.locationLabel ? ` · ${v.locationLabel}` : ""}
+          {repair.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
         </p>
         {repair.authorName && (
           <p className="text-xs text-muted-foreground">
