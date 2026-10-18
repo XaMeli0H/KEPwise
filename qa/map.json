@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T01:21:42.239Z",
+  "generatedAt": "2026-10-18T10:29:41.858Z",
   "routes": [
     {
       "route": "/cards",
@@ -7871,6 +7871,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/odometer-trace-match.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/odometer-trace-server.ts",
       "tested": true
     },
@@ -8715,6 +8719,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/layout/history-ledger.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/layout/leave.ts",
       "tested": true
     },
@@ -8781,6 +8789,10 @@
     {
       "file": "src/lib/locations/bulk.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/locations/head-only-sections.ts",
+      "tested": true
     },
     {
       "file": "src/lib/locations/move-history.ts",
@@ -8904,6 +8916,10 @@
     },
     {
       "file": "src/lib/native/bridge.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/native/open-plan.ts",
       "tested": true
     },
     {
