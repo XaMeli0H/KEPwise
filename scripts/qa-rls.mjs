@@ -58,10 +58,38 @@ for (const [table, column] of rows(`
 }
 
 const known = new Set(map.tables.map((t) => t.name));
-const checked = [...tenantColumns.keys()].filter((t) => known.has(t));
 const ownCompany = psql(`select coalesce(parent_id, id) from public.organizations where id = '${ownOrg}'`);
 
 const problems = [];
+
+// Таблицы БЕЗ клиентского доступа: RLS включён, политик нет, права у anon и
+// authenticated отозваны — читает и пишет только сервер служебным ключом после
+// гарда процесса. Запрос под сотрудником к ним даёт `permission denied`, а не
+// ноль строк, поэтому пробы ниже (чужие строки, anon, 2FA) к ним неприменимы.
+// Вместо них проверяем их собственный инвариант — он строже любой пробы: нет ни
+// политики, ни права. Попасть сюда таблица может только записью с причиной; если
+// ей когда-нибудь выдадут право или политику — сторож упадёт и вернёт её в пробы.
+const SERVER_ONLY_TABLES = new Map([
+  // 266: след источника пробега (трекер или рука) — доказательство, клиенту не нужен.
+  ["odometer_reading_traces", "266 — след пробега, только служебный ключ"],
+]);
+for (const table of SERVER_ONLY_TABLES.keys()) {
+  if (!tenantColumns.has(table)) {
+    problems.push(`${table}: в реестре «без клиентского доступа», но такой таблицы с organization_id нет — убери из реестра`);
+    continue;
+  }
+  const [[rls, policies, grants]] = rows(`
+    select (select relrowsecurity from pg_class where oid = 'public.${table}'::regclass),
+           (select count(*) from pg_policies where schemaname = 'public' and tablename = '${table}'),
+           (select count(*) from information_schema.role_table_grants
+             where table_schema = 'public' and table_name = '${table}' and grantee in ('anon', 'authenticated'))
+  `);
+  if (rls !== "t") problems.push(`${table}: таблица «без клиентского доступа» — а RLS выключен`);
+  if (Number(policies) > 0) problems.push(`${table}: таблица «без клиентского доступа» — а у неё ${policies} политик`);
+  if (Number(grants) > 0) problems.push(`${table}: таблица «без клиентского доступа» — а у anon/authenticated ${grants} прав`);
+}
+
+const checked = [...tenantColumns.keys()].filter((t) => known.has(t) && !SERVER_ONLY_TABLES.has(t));
 
 /** Таблицы, чей organization_id — всегда головная организация (компания). */
 const COMPANY_HEAD_TABLES = new Set([
