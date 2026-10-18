@@ -1,0 +1,280 @@
+// src/lib/warenschaden/query.ts — чтение Warenschaden для экранов, карточки и выгрузки.
+// Растущие таблицы читаем только через readAll (потолок PostgREST — 1000 строк без ошибки).
+import { createClient } from "@/lib/supabase/server";
+import type { ReportDb } from "@/lib/reports/export-db-server";
+import { readAll } from "@/lib/supabase/paged";
+import { todayIn } from "@/lib/i18n/datetime";
+import type {
+  WarenschadenClaim,
+  WarenschadenComment,
+  WarenschadenMonth,
+} from "@/types/database";
+import { searchState } from "./deadline";
+import { monthOf } from "./stats";
+import { getComplaintPeopleNames, getEmployeeNamesDirect } from "@/lib/complaints/people-server";
+
+type Holidays = Parameters<typeof searchState>[2];
+
+export type ComplaintRef = { id: string; gls_task_no: string | null };
+
+export type WarenschadenListItem = WarenschadenClaim & {
+  /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
+  driverName: string;
+  search: ReturnType<typeof searchState>;
+  /** Жалоба в другом депо RLS не отдаёт — тогда null (карточка: «жалоба в другом депо»). */
+  complaintRef: ComplaintRef | null;
+};
+
+/** Контекст срока: праздники и пояс фирмы. Без него — Берлин и без праздников. */
+export type WarenschadenCtx = { holidays?: Holidays; timeZone?: string | null };
+
+type ItemCtx = { today: string; holidays: Holidays; timeZone: string };
+
+const num = (v: number | string | null): number | null => (v === null ? null : Number(v));
+
+/** Чистый маппинг строки в элемент списка. */
+export function toListItem(
+  row: WarenschadenClaim,
+  names: ReadonlyMap<string, string>,
+  ctx: ItemCtx,
+  complaints: ReadonlyMap<string, ComplaintRef> = new Map(),
+): WarenschadenListItem {
+  return {
+    ...row,
+    amount_eur: num(row.amount_eur),
+    company_eur: num(row.company_eur),
+    driver_eur: num(row.driver_eur),
+    driverName: row.driver_id ? (names.get(row.driver_id) ?? "") : "",
+    search: searchState(row, ctx.today, ctx.holidays, ctx.timeZone),
+    complaintRef: row.complaint_id ? (complaints.get(row.complaint_id) ?? null) : null,
+  };
+}
+
+export async function getWarenschadenList(
+  orgId: string,
+  opts: {
+    strict?: boolean;
+    holidays?: Holidays;
+    timeZone?: string | null;
+    db?: ReportDb;
+    /** Выгрузка под служебным ключом: локации компании, где искать имена прямо в `employees`. */
+    serviceNameOrgIds?: readonly string[];
+  } = {},
+): Promise<WarenschadenListItem[]> {
+  const supabase = opts.db ?? (await createClient());
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("warenschaden_claims")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("received_on", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  // strict: экран списка и выгрузка — сбой чтения не должен выглядеть как «Нет требований».
+  if (error && opts.strict) throw new Error(`warenschaden_claims read failed: ${error.message}`);
+  const rows = (data ?? []) as WarenschadenClaim[];
+
+  const [names, complaints] = await Promise.all([
+    (opts.serviceNameOrgIds
+      ? getEmployeeNamesDirect(supabase, opts.serviceNameOrgIds, rows.map((r) => r.driver_id ?? ""))
+      : getComplaintPeopleNames(orgId, rows.map((r) => r.driver_id ?? ""), supabase)
+    ).catch((e) => {
+      if (opts.strict) throw e;
+      return new Map<string, string>();
+    }),
+    complaintRefs(supabase, rows.map((r) => r.complaint_id ?? ""), opts.serviceNameOrgIds).catch((e) => {
+      if (opts.strict) throw e;
+      return new Map<string, ComplaintRef>();
+    }),
+  ]);
+  const tz = opts.timeZone ?? "Europe/Berlin";
+  const ctx: ItemCtx = { today: todayIn(tz), holidays: opts.holidays ?? new Map(), timeZone: tz };
+  return rows.map((r) => toListItem(r, names, ctx, complaints));
+}
+
+/** Номера заданий связанных жалоб одним проходом (пачками по 100 id), не по запросу на строку. */
+async function complaintRefs(
+  db: ReportDb,
+  ids: string[],
+  orgIds?: readonly string[],
+): Promise<Map<string, ComplaintRef>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out = new Map<string, ComplaintRef>();
+  for (let i = 0; i < unique.length; i += 100) {
+    const { data, error } = await db
+      .from("complaints")
+      .select("id, gls_task_no, organization_id")
+      .in("id", unique.slice(i, i + 100))
+      .order("id")
+      .range(0, 999);
+    if (error) throw new Error(`complaints refs read failed: ${error.message}`);
+    for (const r of (data ?? []) as (ComplaintRef & { organization_id: string })[]) {
+      // Служебный читатель обходит RLS: чужую фирму отсекаем сами.
+      if (orgIds && !orgIds.includes(r.organization_id)) continue;
+      out.set(r.id, { id: r.id, gls_task_no: r.gls_task_no });
+    }
+  }
+  return out;
+}
+
+export async function getWarenschaden(orgId: string, id: string, ctx: WarenschadenCtx = {}) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("warenschaden_claims")
+    .select("*")
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as WarenschadenClaim;
+  const claim: WarenschadenClaim = {
+    ...row,
+    amount_eur: num(row.amount_eur),
+    company_eur: num(row.company_eur),
+    driver_eur: num(row.driver_eur),
+  };
+  const [names, parcels, complaintRes] = await Promise.all([
+    row.driver_id ? getComplaintPeopleNames(orgId, [row.driver_id], supabase) : Promise.resolve(new Map<string, string>()),
+    supabase
+      .from("warenschaden_parcels")
+      .select("parcel_number")
+      .eq("organization_id", orgId)
+      .eq("claim_id", id)
+      .order("created_at")
+      .order("id")
+      .limit(200),
+    row.complaint_id
+      ? supabase
+          .from("complaints")
+          .select("id, status, gls_task_no, occurred_on, organization_id")
+          .eq("id", row.complaint_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (parcels.error) throw new Error(`warenschaden_parcels read failed: ${parcels.error.message}`);
+  const tz = ctx.timeZone ?? "Europe/Berlin";
+  return {
+    claim,
+    driverName: row.driver_id ? (names.get(row.driver_id) ?? "") : "",
+    search: searchState(row, todayIn(tz), ctx.holidays ?? new Map(), tz),
+    complaint: (complaintRes.data ?? null) as {
+      id: string;
+      status: string;
+      gls_task_no: string | null;
+      occurred_on: string;
+      organization_id: string;
+    } | null,
+    extraParcels: ((parcels.data ?? []) as { parcel_number: string }[]).map((p) => p.parcel_number),
+  };
+}
+
+export async function getWarenschadenMonths(orgId: string): Promise<WarenschadenMonth[]> {
+  const supabase = await createClient();
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("warenschaden_months")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("month", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`warenschaden_months read failed: ${error.message}`);
+  return ((data ?? []) as WarenschadenMonth[]).map((m) => ({ ...m, company_paid_eur: Number(m.company_paid_eur) }));
+}
+
+/** Последнее требование по жалобе (если их несколько — по `created_at`). */
+export async function getWarenschadenForComplaint(
+  orgId: string,
+  complaintId: string,
+): Promise<WarenschadenClaim | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("warenschaden_claims")
+    .select("*")
+    .eq("organization_id", orgId)
+    .eq("complaint_id", complaintId)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .limit(1);
+  if (error) throw new Error(`warenschaden_claims read failed: ${error.message}`);
+  const row = ((data ?? []) as WarenschadenClaim[])[0];
+  return row ? { ...row, amount_eur: num(row.amount_eur), company_eur: num(row.company_eur), driver_eur: num(row.driver_eur) } : null;
+}
+
+export type EmployeeWarenschadenGroup = {
+  /** YYYY-MM по дате поступления; null — ожидаемые требования без бумаги. */
+  month: string | null;
+  count: number;
+  amount: number;
+  company: number;
+  driver: number;
+  ids: string[];
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Чистая группировка по месяцам: свежие первыми, группа без месяца — в конце. */
+export function groupEmployeeSummary(
+  rows: Pick<WarenschadenClaim, "id" | "received_on" | "amount_eur" | "company_eur" | "driver_eur">[],
+): EmployeeWarenschadenGroup[] {
+  const groups = new Map<string | null, EmployeeWarenschadenGroup>();
+  for (const r of rows) {
+    const month = r.received_on ? monthOf(r.received_on) : null;
+    let g = groups.get(month);
+    if (!g) {
+      g = { month, count: 0, amount: 0, company: 0, driver: 0, ids: [] };
+      groups.set(month, g);
+    }
+    g.count += 1;
+    g.amount = r2(g.amount + Number(r.amount_eur ?? 0));
+    g.company = r2(g.company + Number(r.company_eur ?? 0));
+    g.driver = r2(g.driver + Number(r.driver_eur ?? 0));
+    g.ids.push(r.id);
+  }
+  return [...groups.values()].sort((a, b) => {
+    if (a.month === b.month) return 0;
+    if (a.month === null) return 1;
+    if (b.month === null) return -1;
+    return a.month < b.month ? 1 : -1;
+  });
+}
+
+/** Требования водителя по локациям компании (`orgIds` — из сессии), сводка по месяцам. */
+export async function getEmployeeWarenschadenSummary(
+  orgIds: readonly string[],
+  employeeId: string,
+): Promise<EmployeeWarenschadenGroup[]> {
+  if (!orgIds.length) return [];
+  const supabase = await createClient();
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("warenschaden_claims")
+      .select("id, received_on, amount_eur, company_eur, driver_eur")
+      .in("organization_id", [...orgIds])
+      .eq("driver_id", employeeId)
+      .order("received_on", { ascending: false, nullsFirst: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`warenschaden_claims read failed: ${error.message}`);
+  return groupEmployeeSummary((data ?? []) as Parameters<typeof groupEmployeeSummary>[0]);
+}
+
+export async function getWarenschadenComments(orgId: string, claimId: string): Promise<WarenschadenComment[]> {
+  const supabase = await createClient();
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("warenschaden_comments")
+      .select("*")
+      .eq("organization_id", orgId)
+      .eq("claim_id", claimId)
+      .order("created_at")
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`warenschaden_comments read failed: ${error.message}`);
+  return (data ?? []) as WarenschadenComment[];
+}
