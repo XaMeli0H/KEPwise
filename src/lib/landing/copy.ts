@@ -443,7 +443,7 @@ const de: LandingCopy = {
   },
   trust: {
     title: "Aus der Praxis — nicht aus dem Labor",
-    text: "Gebaut von Leuten, die selbst Touren disponieren: KEPwise läuft jeden Tag in einem echten GLS-Subunternehmen — mit denselben Fahrzeugen, Fahrern und Fristen wie bei Ihnen. Was im Betrieb nicht funktioniert, kommt gar nicht erst in die App.",
+    text: "Gebaut von Leuten, die selbst Touren disponieren: KEPwise läuft jeden Tag in einem echten KEP-Subunternehmen — mit denselben Fahrzeugen, Fahrern und Fristen wie bei Ihnen. Was im Betrieb nicht funktioniert, kommt gar nicht erst in die App.",
     metrics: [
       { value: "0", label: "verpasste HU-Termine seit Einführung — bei 36 Fahrzeugen" },
       { value: "10", label: "Jahre digital gesicherte Protokolle" },
@@ -777,7 +777,7 @@ const ru: LandingCopy = {
   },
   trust: {
     title: "Из практики — не из лаборатории",
-    text: "Сделано теми, кто сам расставляет туры: KEPwise каждый день работает в реальном GLS-субподряде — с такими же машинами, водителями и сроками, как у вас. Что не работает в живой смене, в приложение не попадает.",
+    text: "Сделано теми, кто сам расставляет туры: KEPwise каждый день работает в реальном KEP-субподряде — с такими же машинами, водителями и сроками, как у вас. Что не работает в живой смене, в приложение не попадает.",
     metrics: [
       { value: "0", label: "пропущенных сроков HU с момента запуска — при 36 машинах" },
       { value: "10", label: "лет актов, сохранённых в цифре" },
@@ -1111,7 +1111,7 @@ const ro: LandingCopy = {
   },
   trust: {
     title: "Din practică — nu din laborator",
-    text: "Construit de oameni care dispecerizează ei înșiși tururi: KEPwise rulează zilnic la un subcontractor GLS real — cu aceleași vehicule, șoferi și termene ca la dvs. Ce nu funcționează în tura reală nici nu ajunge în aplicație.",
+    text: "Construit de oameni care dispecerizează ei înșiși tururi: KEPwise rulează zilnic la un subcontractor KEP real — cu aceleași vehicule, șoferi și termene ca la dvs. Ce nu funcționează în tura reală nici nu ajunge în aplicație.",
     metrics: [
       { value: "0", label: "termene HU ratate de la implementare — la 36 de vehicule" },
       { value: "10", label: "ani de procese-verbale păstrate digital" },
@@ -1444,7 +1444,7 @@ const en: LandingCopy = {
   },
   trust: {
     title: "From practice — not from a lab",
-    text: "Built by people who dispatch tours themselves: KEPwise runs every day in a real GLS subcontractor — with the same vans, drivers and deadlines as yours. What does not work on a live shift never makes it into the app.",
+    text: "Built by people who dispatch tours themselves: KEPwise runs every day in a real KEP subcontractor — with the same vans, drivers and deadlines as yours. What does not work on a live shift never makes it into the app.",
     metrics: [
       { value: "0", label: "missed HU deadlines since rollout — across 36 vehicles" },
       { value: "10", label: "years of protocols kept digitally" },
@@ -1777,7 +1777,7 @@ const tr: LandingCopy = {
   },
   trust: {
     title: "Sahadan — laboratuvardan değil",
-    text: "Turları kendisi planlayan insanlar tarafından yapıldı: KEPwise her gün gerçek bir GLS taşeronunda çalışıyor — sizinkiyle aynı araçlar, şoförler ve sürelerle. Gerçek vardiyada işe yaramayan şey uygulamaya hiç girmiyor.",
+    text: "Turları kendisi planlayan insanlar tarafından yapıldı: KEPwise her gün gerçek bir KEP taşeronunda çalışıyor — sizinkiyle aynı araçlar, şoförler ve sürelerle. Gerçek vardiyada işe yaramayan şey uygulamaya hiç girmiyor.",
     metrics: [
       { value: "0", label: "kullanıma alındığından beri kaçan HU tarihi — 36 araçta" },
       { value: "10", label: "yıl dijital saklanan tutanak" },
@@ -2110,7 +2110,7 @@ const pl: LandingCopy = {
   },
   trust: {
     title: "Z praktyki — nie z laboratorium",
-    text: "Zbudowane przez ludzi, którzy sami układają trasy: KEPwise działa codziennie u prawdziwego podwykonawcy GLS — z tymi samymi busami, kierowcami i terminami co u was. Co nie działa na żywej zmianie, w ogóle nie trafia do aplikacji.",
+    text: "Zbudowane przez ludzi, którzy sami układają trasy: KEPwise działa codziennie u prawdziwego podwykonawcy KEP — z tymi samymi busami, kierowcami i terminami co u was. Co nie działa na żywej zmianie, w ogóle nie trafia do aplikacji.",
     metrics: [
       { value: "0", label: "przegapionych terminów HU od wdrożenia — przy 36 pojazdach" },
       { value: "10", label: "lat protokołów zabezpieczonych cyfrowo" },

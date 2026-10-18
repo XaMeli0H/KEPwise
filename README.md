@@ -41,7 +41,7 @@ npx supabase db reset
 npm run seed
 ```
 
-Creates organization **GLS Pilot**, 35 vehicles, 15 drivers, and test users:
+Creates organization **KEP Pilot**, 35 vehicles, 15 drivers, and test users:
 
 | Email | Password | Role |
 |-------|----------|------|
@@ -70,7 +70,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Module 1 — Fleet
 
-- CRUD vehicles with GLS fields, equipment, warranty
+- CRUD vehicles with Auftraggeber fields (client tour number), equipment, warranty
 - RAG service health (green / yellow / red)
 - Postal code → geo zone (Edge Function + Nominatim cache)
 - Archive vehicle + one-click replacement suggestion
