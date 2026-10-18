@@ -64,7 +64,11 @@ export default async function ComplaintDetailPage({
     ),
     // Без strict: отказ функции базы прячет блок «История», а не роняет карточку.
     readEntityEvents(supabase, orgId, { entityType: "complaint", entityId: id }, 50),
-    getWarenschadenForComplaint(orgId, id),
+    // Мягко: сбой чтения требования прячет блок Warenschaden, а не роняет карточку жалобы.
+    getWarenschadenForComplaint(orgId, id).catch((e) => {
+      console.error("[complaints/card] warenschaden read failed:", e instanceof Error ? e.message : e);
+      return undefined;
+    }),
   ]);
   if (!data) notFound();
   if (commentsRes.error) throw new Error(`complaint_comments read failed: ${commentsRes.error.message}`);
@@ -217,14 +221,16 @@ export default async function ComplaintDetailPage({
         {row("cformGlsDriver", complaint.gls_driver_name)}
       </section>
 
-      <WarenschadenBlock
-        claim={warenschaden}
-        complaintId={complaint.id}
-        complaintStatus={complaint.status}
-        canEdit={canEdit}
-        locale={locale}
-        timeZone={tz}
-      />
+      {warenschaden !== undefined && (
+        <WarenschadenBlock
+          claim={warenschaden}
+          complaintId={complaint.id}
+          complaintStatus={complaint.status}
+          canEdit={canEdit}
+          locale={locale}
+          timeZone={tz}
+        />
+      )}
 
       <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
         <p className="text-sm font-semibold">{t(locale, "ccardParcels")}</p>

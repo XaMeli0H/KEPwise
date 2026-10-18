@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    uhbSaving: "Wird gespeichert…",
     uhbBatchNoParcel: "Sendungsnummer nicht erkannt — die Datei lässt sich keiner Forderung zuordnen",
     uhbExpectButton: "UHB erwarten",
     uhbBlockNone: "Kein UHB angelegt",
@@ -7211,6 +7212,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    uhbSaving: "Сохраняю…",
     uhbBatchNoParcel: "Номер посылки не прочитался — файл не к чему приложить",
     uhbExpectButton: "Ожидать UHB",
     uhbBlockNone: "UHB не заведён",
@@ -14416,6 +14418,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    uhbSaving: "Se salvează…",
     uhbBatchNoParcel: "Numărul coletului nu a fost citit — fișierul nu are la ce să fie atașat",
     uhbExpectButton: "Așteaptă UHB",
     uhbBlockNone: "Niciun UHB înregistrat",
@@ -21621,6 +21624,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    uhbSaving: "Saving…",
     uhbBatchNoParcel: "Parcel number not read — there is nothing to attach the file to",
     uhbExpectButton: "Expect UHB",
     uhbBlockNone: "No UHB recorded",
@@ -28826,6 +28830,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    uhbSaving: "Kaydediliyor…",
     uhbBatchNoParcel: "Gönderi numarası okunamadı — dosya hiçbir talebe eklenemiyor",
     uhbExpectButton: "UHB bekle",
     uhbBlockNone: "UHB kaydı yok",
@@ -36031,6 +36036,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    uhbSaving: "Zapisuję…",
     uhbBatchNoParcel: "Nie odczytano numeru przesyłki — pliku nie ma do czego dołączyć",
     uhbExpectButton: "Oczekuj UHB",
     uhbBlockNone: "Brak założonego UHB",

@@ -8,8 +8,17 @@ import {
   readSourceKey,
   sourceFilesOf,
   validateBatchCard,
+  applyLink,
+  confirmAllTargets,
+  editCard,
+  isUnread,
+  linkKeyOf,
+  onceById,
+  placeGroups,
   type BatchCardData,
+  type BatchClaimCard,
   type FileRead,
+  type LinkLike,
 } from "./batch";
 
 const TODAY = "2026-10-18";
@@ -198,5 +207,78 @@ describe("fileErrorKey / readSourceKey", () => {
     expect(readSourceKey("text")).toBe("uhbBatchReadText");
     expect(readSourceKey("ai")).toBe("uhbBatchReadAi");
     expect(readSourceKey("none")).toBe("uhbNotRecognized");
+  });
+});
+
+describe("карточки экрана", () => {
+  const today = TODAY;
+  let n = 0;
+  const ctx = { today, existing: {}, newKey: () => `k${++n}` };
+  const fresh = () => placeGroups([], groupByParcel([uhb]), ctx)[0] as BatchClaimCard;
+  const link = (driver: string | null, tour = ""): LinkLike => ({
+    tone: "green",
+    closeComplaintAsLost: false,
+    complaint: { driver_id: driver, driverName: "Ion", gls_tour_no: tour, delivered_at: null },
+  });
+
+  it("applyLink: из жалобы — водитель и тур; связь пропала — подставленное снимается", () => {
+    const withLink = applyLink(fresh(), link("d1", "6402"), "x");
+    expect(withLink.data.driverId).toBe("d1");
+    expect(withLink.data.driverSource).toBe("complaint");
+    expect(withLink.data.glsTourNo).toBe("6402");
+    const lost = applyLink(withLink, { tone: "red", closeComplaintAsLost: false, complaint: null }, "y");
+    expect(lost.data.driverId).toBe("");
+    expect(lost.data.driverSource).toBeNull();
+    expect(lost.data.glsTourNo).toBe("");
+  });
+
+  it("applyLink: ручной водитель и ручной тур не трогаются", () => {
+    const manual = editCard(applyLink(fresh(), link("d1", "6402"), "x"), { driverId: "d2", driverSource: "manual", glsTourNo: "7" }, true);
+    const lost = applyLink(manual, { tone: "red", closeComplaintAsLost: false, complaint: null }, "y");
+    expect(lost.data.driverId).toBe("d2");
+    expect(lost.data.glsTourNo).toBe("7");
+  });
+
+  it("editCard: смена Schaden-Nr. снимает «уже есть»", () => {
+    const dup = { ...fresh(), existsId: "c1", error: "уже есть" };
+    expect(editCard(dup, { glsClaimNo: "DE999" }).existsId).toBeUndefined();
+    expect(editCard(dup, { amountEur: 5 }).existsId).toBe("c1");
+  });
+
+  it("confirmAllTargets: без нераспознанных, сохраняемых и заблокированных", () => {
+    const ready = { ...fresh(), linkFor: linkKeyOf(fresh().data) };
+    const scan: FileRead = { id: "s", fileName: "s.jpg", kind: "unknown", source: "none", parcelNumber: "11111111111" };
+    const unread = { ...(placeGroups([], groupByParcel([scan]), ctx)[0] as BatchClaimCard), linkFor: "11111111111|lost" };
+    const saving = { ...ready, key: "z", status: "saving" as const };
+    const dup = { ...ready, key: "d", existsId: "c1" };
+    expect(isUnread(unread)).toBe(true);
+    expect(confirmAllTargets([ready, unread, saving, dup]).map((c) => c.key)).toEqual([ready.key]);
+  });
+
+  it("placeGroups: бумаги той же посылки из второго выбора — в неподтверждённую карточку", () => {
+    const first = placeGroups([], groupByParcel([uhb]), ctx);
+    const second = placeGroups(first, groupByParcel([rve]), ctx);
+    expect(second).toHaveLength(1);
+    const c = second[0] as BatchClaimCard;
+    expect(c.data.files.map((f) => f.kind)).toEqual(["uhb", "rve"]);
+    expect(c.reads).toHaveLength(2);
+  });
+
+  it("placeGroups: без карточки — группа без UHB с требованием по посылке", () => {
+    const [c] = placeGroups([], groupByParcel([rve]), { ...ctx, existing: { "36425551336": { id: "w1", status: "open" } } });
+    expect(c.type).toBe("attach");
+    expect((c as { existing: unknown }).existing).toEqual({ id: "w1", status: "open" });
+  });
+
+  it("onceById: параллельный вызов получает тот же Promise, отказ забывается", async () => {
+    const cache = new Map<string, Promise<string>>();
+    let calls = 0;
+    const run = () => Promise.resolve(`p${++calls}`);
+    const [a, b] = await Promise.all([onceById(cache, "f", run), onceById(cache, "f", run)]);
+    expect([a, b, calls]).toEqual(["p1", "p1", 1]);
+    const failing = new Map<string, Promise<string>>();
+    await expect(onceById(failing, "f", () => Promise.reject(new Error("x")))).rejects.toThrow();
+    await Promise.resolve();
+    expect(failing.has("f")).toBe(false);
   });
 });

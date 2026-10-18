@@ -203,3 +203,192 @@ export function fileErrorKey(code: unknown): string | null {
 export function readSourceKey(source: FileRead["source"]): string {
   return source === "text" ? "uhbBatchReadText" : source === "ai" ? "uhbBatchReadAi" : "uhbNotRecognized";
 }
+
+// ─── Карточки экрана ─────────────────────────────────────────────────────────
+
+export type CardStatus = "ready" | "saving" | "saved";
+
+/** Карточка группы с UHB: предложение завести (или дополнить) требование. */
+export type BatchClaimCard = {
+  key: string;
+  type: "claim";
+  data: BatchCardData;
+  /** Ответы маршрута по файлам карточки (UHB первым) — имена, источник, отказ. */
+  reads: FileRead[];
+  status: CardStatus;
+  error?: string;
+  /** Schaden-Nr. уже заведён (Mahnung, п. 12) — предлагаем приложить файлы к нему. */
+  existsId?: string;
+  savedId?: string;
+  driverManual: boolean;
+  driverName?: string;
+  /** Тур подставлен из жалобы связи (сбрасывается, если связь пропала). */
+  tourFromComplaint: boolean;
+  link: LinkLike | null;
+  linkFor: string | null;
+};
+
+/** Группа без UHB: приложить к требованию по посылке, если оно есть. */
+export type BatchAttachCard = {
+  key: string;
+  type: "attach";
+  parcelBase: string | null;
+  reads: FileRead[];
+  kinds: Record<string, WarenschadenFileKind>;
+  existing: ExistingClaim | null;
+  status: CardStatus;
+  error?: string;
+};
+
+export type BatchCard = BatchClaimCard | BatchAttachCard;
+
+/** Что карточке нужно от автопроверки (подмножество `WarenschadenLinkPreview`). */
+export type LinkLike = {
+  tone: string;
+  closeComplaintAsLost: boolean;
+  complaint: { driver_id: string | null; driverName: string; gls_tour_no: string; delivered_at: string | null } | null;
+};
+
+export const linkKeyOf = (d: BatchCardData) => `${d.parcelNumber.replace(/\s/g, "")}|${d.kind}`;
+
+/** Карточка ничего не распознала (скан без ИИ, сбой) — подтверждается только по одной (п. 9). */
+export function isUnread(c: BatchCard): boolean {
+  return c.type === "claim" && c.reads[0]?.source === "none";
+}
+
+/** Карточку нельзя подтвердить: ошибки полей, проверка ещё идёт, другое депо или дубль. */
+export function claimBlocked(c: BatchClaimCard): boolean {
+  return (
+    validateBatchCard(c.data).length > 0 ||
+    c.linkFor !== linkKeyOf(c.data) ||
+    c.link?.tone === "other_depot" ||
+    Boolean(c.existsId)
+  );
+}
+
+/** Карточки для «Подтвердить все»: готовые, без блоков; нераспознанные — только по одной. */
+export function confirmAllTargets(cards: readonly BatchCard[]): BatchCard[] {
+  return cards.filter((c) => {
+    if (c.status !== "ready" || isUnread(c)) return false;
+    return c.type === "claim" ? !claimBlocked(c) : Boolean(c.existing);
+  });
+}
+
+/**
+ * Ответ автопроверки → карточка. Нашлась жалоба — водитель и тур из неё (ручной выбор не
+ * перебивается); жалобы больше нет (номер поправили) — подставленное из прежней жалобы снимается.
+ */
+export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: string): BatchClaimCard {
+  const data = { ...c.data };
+  let { driverName, tourFromComplaint } = c;
+  const from = link?.complaint ?? null;
+  if (from) {
+    if (!data.glsTourNo.trim() && from.gls_tour_no) {
+      data.glsTourNo = from.gls_tour_no;
+      tourFromComplaint = true;
+    }
+    if (!c.driverManual && from.driver_id) {
+      data.driverId = from.driver_id;
+      data.driverSource = "complaint";
+      driverName = from.driverName;
+    }
+  } else {
+    if (!c.driverManual && data.driverSource === "complaint") {
+      data.driverId = "";
+      data.driverSource = null;
+      driverName = undefined;
+    }
+    if (tourFromComplaint) {
+      data.glsTourNo = "";
+      tourFromComplaint = false;
+    }
+  }
+  return { ...c, data, link, linkFor, driverName, tourFromComplaint };
+}
+
+/**
+ * Правка полей карточки. Смена Schaden-Nr. снимает «уже есть» — дубль проверится заново при
+ * сохранении (п. 12); правка тура руками — тур больше не «из жалобы».
+ */
+export function editCard(c: BatchClaimCard, p: Partial<BatchCardData>, manualDriver = false): BatchClaimCard {
+  const next: BatchClaimCard = { ...c, data: { ...c.data, ...p } };
+  if (p.glsClaimNo !== undefined && p.glsClaimNo !== c.data.glsClaimNo) {
+    next.existsId = undefined;
+    next.error = undefined;
+  }
+  if (p.glsTourNo !== undefined) next.tourFromComplaint = false;
+  if (manualDriver) {
+    next.driverManual = true;
+    next.driverName = undefined;
+  }
+  return next;
+}
+
+/**
+ * Новые группы → карточки. Группа без UHB той же посылки, что неподтверждённая карточка
+ * требования (бумаги дослали вторым выбором), докладывается в неё, а не висит отдельно.
+ */
+export function placeGroups(
+  cards: readonly BatchCard[],
+  groups: readonly FileGroup[],
+  ctx: { today: string; existing: Readonly<Record<string, ExistingClaim>>; newKey: () => string },
+): BatchCard[] {
+  const out = [...cards];
+  for (const g of groups) {
+    const data = cardFromGroup(g, ctx.today);
+    if (data) {
+      out.push({
+        key: ctx.newKey(),
+        type: "claim",
+        data,
+        reads: [g.uhb!, ...g.others],
+        status: "ready",
+        driverManual: false,
+        tourFromComplaint: false,
+        link: null,
+        linkFor: null,
+      });
+      continue;
+    }
+    const i = g.parcelBase
+      ? out.findIndex(
+          (c) => c.type === "claim" && c.status === "ready" && baseOf(c.data.parcelNumber) === g.parcelBase,
+        )
+      : -1;
+    if (i >= 0) {
+      const c = out[i] as BatchClaimCard;
+      out[i] = {
+        ...c,
+        reads: [...c.reads, ...g.others],
+        data: { ...c.data, files: [...c.data.files, ...g.others.map((f) => ({ id: f.id, kind: fileKindOf(f.kind) }))] },
+      };
+      continue;
+    }
+    out.push({
+      key: ctx.newKey(),
+      type: "attach",
+      parcelBase: g.parcelBase,
+      reads: g.others,
+      kinds: Object.fromEntries(g.others.map((f) => [f.id, fileKindOf(f.kind)])),
+      existing: g.parcelBase ? (ctx.existing[g.parcelBase] ?? null) : null,
+      status: "ready",
+    });
+  }
+  return out;
+}
+
+/**
+ * Одна загрузка на файл: второй вызов во время первой получает тот же незавершённый Promise
+ * («Подтвердить» и «Подтвердить все» разом не грузят файл дважды); отказ забывается — повтор
+ * попробует снова.
+ */
+export function onceById<T>(cache: Map<string, Promise<T>>, id: string, run: () => Promise<T>): Promise<T> {
+  const cur = cache.get(id);
+  if (cur) return cur;
+  const p = run();
+  cache.set(id, p);
+  p.catch(() => {
+    if (cache.get(id) === p) cache.delete(id);
+  });
+  return p;
+}
