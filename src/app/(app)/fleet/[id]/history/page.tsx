@@ -6,6 +6,7 @@ import { workshopPageRights } from "@/lib/workshop/require-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { AppIcon } from "@/components/ui/app-icon";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
 
 export default async function VehicleHistoryPage({
   params,
@@ -21,7 +22,7 @@ export default async function VehicleHistoryPage({
   const showReportLinks = hasModuleAccess(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
   const data = await getVehicleHistory(
-    session.organization.id,
+    session.organization,
     id,
     locale,
     session.organization.timezone,
@@ -80,7 +81,7 @@ export default async function VehicleHistoryPage({
                       {e.date}
                     </span>
                   </div>
-                  {(e.detail || e.author) && (
+                  {(e.detail || e.author || e.trace) && (
                     <p className="truncate text-xs text-muted-foreground">
                       {e.detail}
                       {e.detail && e.author ? " · " : ""}
@@ -88,6 +89,11 @@ export default async function VehicleHistoryPage({
                         <>
                           <AppIcon name="user" className="inline size-3 -translate-y-px" /> {e.author}
                         </>
+                      )}
+                      {e.trace && (
+                        <span className="ml-1.5">
+                          <OdometerTraceBadge trace={e.trace} />
+                        </span>
                       )}
                     </p>
                   )}
