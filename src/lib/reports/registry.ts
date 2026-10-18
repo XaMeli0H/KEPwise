@@ -46,6 +46,7 @@ export const REPORTS: ReportEntry[] = [
   // право проверяет асинхронная функция базы, а реестр синхронный и живёт на данных сессии.
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx", companyWide: true },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
+  { id: "warenschaden_export", group: "exports", titleKey: "rptWarenschadenExport", descKey: "rptWarenschadenExportDesc", href: "/api/warenschaden/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx", allScope: true },
   // «Численность персонала» (спек 03.10, A; с 12.10 — отчёт на экране по годам, выбор
   // файла там же блоком «Скачать файл»): бумажный лист клиента идёт блоками по годам.
