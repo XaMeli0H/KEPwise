@@ -26,6 +26,7 @@ function input(over: Partial<EmployeeHistoryInput> = {}): EmployeeHistoryInput {
     fines: [],
     accidents: [],
     handovers: [],
+    cardHandovers: [],
     briefings: [],
     documents: [],
     employee: EMPTY_EMPLOYEE,
@@ -341,5 +342,43 @@ describe("employeeHistory", () => {
     expect(ev.detail).toBe(
       `№ 36 · KW-BL 421 · ${formatNumber(1_111_395, "ru")} → ${formatNumber(111_395, "ru")} км · Пробег исправлен`,
     );
+  });
+
+  it("передачи топливной карты — в ленте, отменённая приглушена, ссылка только у своей карты", () => {
+    const events = employeeHistory(
+      input({
+        cardHandovers: [
+          {
+            id: "c1",
+            action: "issued",
+            occurred_on: "2026-04-01",
+            created_at: "2026-04-01T09:00:00.000+00:00",
+            voided_at: null,
+            cardLabel: "•••• 1234",
+            cardUrl: "/cards/registry/card-1",
+          },
+          {
+            id: "c2",
+            action: "returned",
+            occurred_on: "2026-04-01",
+            created_at: "2026-04-01T15:00:00.000+00:00",
+            voided_at: "2026-04-02T08:00:00Z",
+            cardLabel: null,
+            cardUrl: null,
+          },
+        ],
+      }),
+      "ru",
+      TODAY,
+    );
+    // Один день: возврат записан позже выдачи — и встаёт выше.
+    expect(events.map((e) => e.title)).toEqual(["Топливная карта возвращена", "Топливная карта выдана"]);
+    expect(events.every((e) => e.icon === "card" && e.date === "2026-04-01")).toBe(true);
+    expect(events[1].detail).toBe("•••• 1234");
+    expect(events[1].link).toEqual({ url: "/cards/registry/card-1", newTab: false, ariaLabel: "Открыть топливную карту" });
+    expect(events[1].voided).toBe(false);
+    expect(events[0].voided).toBe(true);
+    expect(events[0].detail).toBe("Отменена");
+    expect(events[0].link).toBeUndefined();
   });
 });

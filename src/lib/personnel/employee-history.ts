@@ -121,6 +121,25 @@ export interface EmployeeHistoryDocument {
   expires_on: string | null;
 }
 
+/**
+ * Передача топливной карты этому человеку или от него (`fuel_card_handovers`).
+ * Колонки — ровно те, что читает страница; номер карты — уже маской.
+ */
+export interface EmployeeHistoryCardHandover {
+  id: string;
+  /** Выдали человеку (`issued`) или приняли от него (`returned`). */
+  action: "issued" | "returned";
+  /** День на бумаге — передача датируется им, а не моментом ввода. */
+  occurred_on: string;
+  created_at: string;
+  /** Запись отменена как ошибочная (198): в ленте остаётся, но приглушённо. */
+  voided_at: string | null;
+  /** «•••• 1234»; `null` — карту прочитать не вышло (переехала в чужую локацию). */
+  cardLabel: string | null;
+  /** Ссылка на карточку карты — только если карта в локации смотрящего. */
+  cardUrl: string | null;
+}
+
 /** Тема инструктажа с датой последней засчитанной подписи. */
 export interface EmployeeHistoryBriefing {
   category: BriefingCategory;
@@ -145,12 +164,14 @@ export interface EmployeeHistoryInput {
   accidents: EmployeeHistoryAccident[];
   /** Передачи машин — и то, что человек получал, и то, что сдавал. */
   handovers: HandoverHistoryRow[];
+  /**
+   * Передачи топливных карт. Пусто, когда права «Топливо» нет: журнал карт
+   * RLS отдаёт только ему и админу, и пустота здесь — «не видно», а не «не было».
+   */
+  cardHandovers: EmployeeHistoryCardHandover[];
   briefings: EmployeeHistoryBriefing[];
   documents: EmployeeHistoryDocument[];
   employee: EmployeeHistoryMilestones;
-  // TODO: передачи топливных карт (`fuel_card_handovers`) карточка сотрудника
-  // пока не читает. Появится запрос — сюда добавится источник с иконкой `card`;
-  // ради одной строки ленты новый поход в базу со страницы не заводим.
 }
 
 const day = (iso: string) => (iso ?? "").slice(0, 10);
@@ -261,6 +282,23 @@ export function employeeHistory(
         newTab: true,
         ariaLabel: t(locale, "historyReportLinkAria"),
       },
+    });
+  }
+
+  for (const c of input.cardHandovers) {
+    const voided = Boolean(c.voided_at);
+    events.push({
+      // День на бумаге, момент ввода — следом: выдача и возврат одного дня
+      // (замена карты) встают в том порядке, в каком их записали.
+      sort: `${c.occurred_on}T${(c.created_at ?? "").slice(11)}`,
+      date: c.occurred_on,
+      icon: "card",
+      title: t(locale, c.action === "issued" ? "empHistCardIssued" : "empHistCardReturned"),
+      detail: [c.cardLabel ?? "", voided ? t(locale, "empHistCardVoided") : ""].filter(Boolean).join(" · "),
+      ...(c.cardUrl
+        ? { link: { url: c.cardUrl, newTab: false, ariaLabel: t(locale, "empHistCardLinkAria") } }
+        : {}),
+      voided,
     });
   }
 

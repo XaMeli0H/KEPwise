@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    empHistCardLinkAria: "Tankkarte öffnen",
+    empHistCardVoided: "Storniert",
+    empHistCardReturned: "Tankkarte zurückgenommen",
+    empHistCardIssued: "Tankkarte ausgegeben",
     importRollbackKeptAccount: "Bei {count} Mitarbeiter(n) gibt es schon einen Zugang – ihre Karten bleiben bestehen, der Zugang bleibt unberührt.",
     whatsNew6: "Der Zurück-Pfeil führt in allen Bereichen nicht mehr in das gerade gespeicherte Formular und bleibt nicht mehr hängen. Und die Büroklammer im Chat öffnet wieder „Foto / Kamera / Datei“.",
     whatsNew5: "Import: Gibt es die Person schon unter „Mitarbeiter“, ergänzt der Import nur die leeren Felder ihrer Mitarbeiterkarte aus der Datei – Ausgefülltes bleibt unverändert.",
@@ -7047,6 +7051,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    empHistCardLinkAria: "Открыть топливную карту",
+    empHistCardVoided: "Отменена",
+    empHistCardReturned: "Топливная карта возвращена",
+    empHistCardIssued: "Топливная карта выдана",
     importRollbackKeptAccount: "У {count} сотрудник(ов) уже есть аккаунт — их карточки оставлены, доступ не тронут.",
     whatsNew6: "Стрелка «назад» во всех разделах больше не возвращает в только что сохранённую форму и не стоит на месте. А скрепка в чате снова открывает «Фото / Камера / Файл».",
     whatsNew5: "Импорт: если человек уже есть в «Сотрудниках», импорт дописывает в его карточку пустые поля из файла — заполненное не трогает.",
@@ -14088,6 +14096,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    empHistCardLinkAria: "Deschide cardul de carburant",
+    empHistCardVoided: "Anulată",
+    empHistCardReturned: "Card de carburant returnat",
+    empHistCardIssued: "Card de carburant predat",
     importRollbackKeptAccount: "{count} angajat(i) au deja cont – fișele lor rămân, accesul nu este modificat.",
     whatsNew6: "Săgeata „înapoi” nu te mai duce, în nicio secțiune, în formularul tocmai salvat și nu mai rămâne pe loc. Iar agrafa din chat deschide din nou „Foto / Cameră / Fișier”.",
     whatsNew5: "Import: dacă persoana există deja la „Angajați”, importul completează doar câmpurile goale din fișa ei – ce e completat rămâne neschimbat.",
@@ -21129,6 +21141,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    empHistCardLinkAria: "Open fuel card",
+    empHistCardVoided: "Voided",
+    empHistCardReturned: "Fuel card returned",
+    empHistCardIssued: "Fuel card handed out",
     importRollbackKeptAccount: "{count} employee(s) already have an account – their cards are kept, access is untouched.",
     whatsNew6: "The back arrow no longer takes you back into the form you just saved or stays in place – in every section. And the paperclip in chat opens “Photo / Camera / File” again.",
     whatsNew5: "Import: if the person already exists under “Employees”, the import only fills the empty fields of their card from the file – filled fields stay as they are.",
@@ -28170,6 +28186,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    empHistCardLinkAria: "Yakıt kartını aç",
+    empHistCardVoided: "İptal edildi",
+    empHistCardReturned: "Yakıt kartı iade alındı",
+    empHistCardIssued: "Yakıt kartı teslim edildi",
     importRollbackKeptAccount: "{count} çalışanın zaten hesabı var – kartları bırakıldı, erişime dokunulmadı.",
     whatsNew6: "Geri oku artık hiçbir bölümde az önce kaydettiğin forma döndürmüyor ve yerinde saymıyor. Sohbetteki ataç da yeniden “Fotoğraf / Kamera / Dosya”yı açıyor.",
     whatsNew5: "İçe aktarma: Kişi “Çalışanlar”da zaten varsa, içe aktarma kartındaki yalnızca boş alanları dosyadan doldurur – dolu alanlara dokunmaz.",
@@ -35211,6 +35231,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    empHistCardLinkAria: "Otwórz kartę paliwową",
+    empHistCardVoided: "Anulowana",
+    empHistCardReturned: "Karta paliwowa zwrócona",
+    empHistCardIssued: "Karta paliwowa wydana",
     importRollbackKeptAccount: "{count} pracownik(ów) ma już konto – ich karty zostają, dostęp bez zmian.",
     whatsNew6: "Strzałka „wstecz” w żadnej sekcji nie wraca już do właśnie zapisanego formularza i nie stoi w miejscu. A spinacz w czacie znów otwiera „Zdjęcie / Aparat / Plik”.",
     whatsNew5: "Import: jeśli osoba jest już w „Pracownikach”, import uzupełnia tylko puste pola jej karty z pliku – wypełnione zostają bez zmian.",
