@@ -5,12 +5,17 @@ import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { COMPLAINT_STATUSES, statusLabel } from "@/lib/complaints/labels";
 import type { EntityEvent } from "@/lib/audit/entity-events";
+import { legacyClientValue } from "@/lib/org/client-legacy";
 import type { ComplaintStatus } from "@/types/database";
 
 type Payload = Record<string, unknown>;
 
-const asStatus = (v: unknown): ComplaintStatus | null =>
-  typeof v === "string" && (COMPLAINT_STATUSES as readonly string[]).includes(v) ? (v as ComplaintStatus) : null;
+// Журнал не переписывается: записи до 270 несут `waiting_gls` — читаем его как `waiting_client`.
+const asStatus = (v: unknown): ComplaintStatus | null => {
+  if (typeof v !== "string") return null;
+  const s = legacyClientValue(v);
+  return (COMPLAINT_STATUSES as readonly string[]).includes(s) ? (s as ComplaintStatus) : null;
+};
 
 /** id водителей, упомянутых в событиях смены водителя — их имена спрашивает страница. */
 export function historyDriverIds(events: EntityEvent[]): string[] {
@@ -23,7 +28,7 @@ export function historyDriverIds(events: EntityEvent[]): string[] {
   return out;
 }
 
-function eventText(e: EntityEvent, locale: Locale, tz: string, names: Map<string, string>): string | null {
+export function historyEventText(e: EntityEvent, locale: Locale, tz: string, names: Map<string, string>): string | null {
   const p = (e.payload ?? {}) as Payload;
   switch (e.action) {
     case "complaint_status_changed": {
@@ -64,7 +69,7 @@ export function ComplaintHistory({
   driverNames: Map<string, string>;
 }) {
   const rows = events
-    .map((e) => ({ e, text: eventText(e, locale, timeZone, driverNames) }))
+    .map((e) => ({ e, text: historyEventText(e, locale, timeZone, driverNames) }))
     .filter((r): r is { e: EntityEvent; text: string } => Boolean(r.text));
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">

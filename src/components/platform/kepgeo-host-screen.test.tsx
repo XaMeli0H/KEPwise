@@ -29,7 +29,7 @@ const { KepgeoHostScreen } = await import("./kepgeo-host-screen");
 const ru = messagesFor("ru");
 
 const room = (over: Partial<HostRoom> = {}): HostRoom => ({
-  id: 67, name: "GLS Pilot", contact: null, kepwiseOrgId: "org-1", deviceLimit: 10, userLimit: 3, expiresAt: null,
+  id: 67, name: "KEP Pilot", contact: null, kepwiseOrgId: "org-1", deviceLimit: 10, userLimit: 3, expiresAt: null,
   disabled: false, canBlock: null, lastSeen: null, createdAt: null, devices: 0, users: 0, keys: [], ...over,
 });
 const org = (over: Partial<Parameters<typeof KepgeoHostScreen>[0]["orgs"][number]> = {}) => ({
@@ -191,7 +191,7 @@ describe("Номер трекера: подсказки из автопарка 
   });
 
   it("«Госномер» у назначенного трекера — подсказки из его текущей фирмы", () => {
-    show({ ...twoFirms, devices: [device({ roomId: 67, roomName: "GLS Pilot", plate: "A-AA 3" })] });
+    show({ ...twoFirms, devices: [device({ roomId: 67, roomName: "KEP Pilot", plate: "A-AA 3" })] });
     openDevices();
     fireEvent.click(screen.getByRole("button", { name: ru.kgHostPlate }));
     expect(screen.getByRole("button", { name: "A-AA 1" })).toBeInTheDocument();

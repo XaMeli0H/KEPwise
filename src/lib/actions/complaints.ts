@@ -37,7 +37,7 @@ import type {
   ComplaintParcelEvent,
   ComplaintStatus,
   ComplaintTaskEvent,
-  GlsFlags,
+  ClientFlags,
 } from "@/types/database";
 
 async function requireClaimsAccess() {
@@ -70,15 +70,15 @@ export type ComplaintInput = {
   deliveryAddress?: string;
   carrierCategory?: string;
   carrierReason?: string;
-  glsTaskNo?: string;
-  glsTaskStatus?: string;
+  clientTaskNo?: string;
+  clientTaskStatus?: string;
   /** Fälligkeits-Datum: ISO с поясом, местное `YYYY-MM-DDTHH:mm` или дата. */
   documentDueAt?: string | null;
   /** Снимок Tour-Nr. с бумаги; `tour_id` ставится, только если такой тур уже есть. */
-  glsTourNo?: string;
-  glsVehicleNo?: string;
-  glsDriverName?: string;
-  glsFlags?: GlsFlags;
+  clientTourNo?: string;
+  clientVehicleNo?: string;
+  clientDriverName?: string;
+  clientFlags?: ClientFlags;
   infoRaw?: string;
   handwrittenNote?: string;
   taskEvents?: ComplaintTaskEvent[];
@@ -104,7 +104,7 @@ const KINDS: readonly ComplaintKind[] = [
   "other",
 ];
 const DRIVER_SOURCES: readonly ComplaintDriverSource[] = [
-  "gls_name",
+  "client_name",
   "plan",
   "flex_help",
   "regular_logged",
@@ -178,8 +178,8 @@ function driverSourceOf(s: unknown): ComplaintDriverSource | null {
   return s as ComplaintDriverSource;
 }
 
-function flagsOf(f: GlsFlags | undefined): GlsFlags {
-  const out: GlsFlags = {};
+function flagsOf(f: ClientFlags | undefined): ClientFlags {
+  const out: ClientFlags = {};
   if (!f || typeof f !== "object") return out;
   for (const k of ["warning", "interview", "geo_match"] as const) if (typeof f[k] === "boolean") out[k] = f[k];
   return out;
@@ -226,7 +226,7 @@ function text(s: unknown): string {
 /**
  * Тур — только существующий, через `complaint_tours` (claims не читает `tours` и не
  * пишет туда): по id из подсказок формы или по номеру с бумаги. Активный приоритетнее
- * архивного. Не нашёлся номер — `tour_id` пуст, номер остаётся снимком `gls_tour_no`.
+ * архивного. Не нашёлся номер — `tour_id` пуст, номер остаётся снимком `client_tour_no`.
  */
 async function resolveTour(
   orgId: string,
@@ -255,7 +255,7 @@ async function findByTaskKey(db: Db, orgId: string, key: string, excludeId?: str
     .from("complaints")
     .select("id, status")
     .eq("organization_id", orgId)
-    .eq("gls_task_key", key)
+    .eq("client_task_key", key)
     .limit(1);
   if (excludeId) q = q.neq("id", excludeId);
   const { data, error } = await q.maybeSingle();
@@ -307,7 +307,7 @@ export async function addComplaint(input: ComplaintInput): Promise<string> {
   const deliveredAt = parseDeliveredAt(input.deliveredAt, tz);
   const driverSource = driverSourceOf(input.driverSource);
   const extras = extraParcelsOf(input.extraParcels, parcel);
-  const taskNo = input.glsTaskNo ? normalizeTaskNo(input.glsTaskNo) : "";
+  const taskNo = input.clientTaskNo ? normalizeTaskNo(input.clientTaskNo) : "";
   const key = taskNo ? taskKey(taskNo) : "";
 
   const supabase = await createClient();
@@ -317,7 +317,7 @@ export async function addComplaint(input: ComplaintInput): Promise<string> {
   }
   const tour = await resolveTour(orgId, {
     tourId: input.tourId,
-    tourNumber: input.glsTourNo,
+    tourNumber: input.clientTourNo,
   });
   const { holidays } = await orgHolidays(session);
   const due = computeDueAt({ receivedOn: occurredOn, kind, documentDueAt: documentDue }, holidays, tz);
@@ -338,22 +338,22 @@ export async function addComplaint(input: ComplaintInput): Promise<string> {
     delivered_at: deliveredAt,
     driver_source: driverSource,
     driver_by_received_date: Boolean(input.driverByReceivedDate),
-    gls_flags: flagsOf(input.glsFlags),
+    client_flags: flagsOf(input.clientFlags),
     task_events: eventsOf(input.taskEvents),
     parcel_events: eventsOf(input.parcelEvents),
   };
   row.kind = kind;
   row.status = "open";
-  if (tour?.tourNumber !== undefined) row.gls_tour_no = tour.tourNumber;
-  if (taskNo) row.gls_task_no = taskNo;
+  if (tour?.tourNumber !== undefined) row.client_tour_no = tour.tourNumber;
+  if (taskNo) row.client_task_no = taskNo;
   const textCols: [keyof ComplaintInput, string][] = [
     ["deliveredInfo", "delivered_info"],
     ["deliveryAddress", "delivery_address"],
     ["carrierCategory", "carrier_category"],
     ["carrierReason", "carrier_reason"],
-    ["glsTaskStatus", "gls_task_status"],
-    ["glsVehicleNo", "gls_vehicle_no"],
-    ["glsDriverName", "gls_driver_name"],
+    ["clientTaskStatus", "client_task_status"],
+    ["clientVehicleNo", "client_vehicle_no"],
+    ["clientDriverName", "client_driver_name"],
     ["infoRaw", "info_raw"],
     ["handwrittenNote", "handwritten_note"],
   ];
@@ -432,7 +432,7 @@ export async function updateComplaint(input: ComplaintPatch) {
   const documentDue = input.documentDueAt !== undefined ? parseDocumentDue(input.documentDueAt, tz) : undefined;
   if (input.deliveredAt !== undefined) patch.delivered_at = parseDeliveredAt(input.deliveredAt, tz);
   if (input.driverSource !== undefined) patch.driver_source = driverSourceOf(input.driverSource);
-  const taskNo = input.glsTaskNo !== undefined ? normalizeTaskNo(input.glsTaskNo ?? "") : undefined;
+  const taskNo = input.clientTaskNo !== undefined ? normalizeTaskNo(input.clientTaskNo ?? "") : undefined;
 
   const supabase = await createClient();
   const current = await readCurrent(supabase, orgId, input.id);
@@ -445,15 +445,15 @@ export async function updateComplaint(input: ComplaintPatch) {
     const dup = await findByTaskKey(supabase, orgId, taskKey(taskNo), input.id);
     if (dup) throw new ActionError(`complaint_task_exists:${dup.id}`);
   }
-  if (taskNo !== undefined) patch.gls_task_no = taskNo || null;
+  if (taskNo !== undefined) patch.client_task_no = taskNo || null;
 
   const tour = await resolveTour(orgId, {
     tourId: input.tourId,
-    tourNumber: input.glsTourNo,
+    tourNumber: input.clientTourNo,
   });
   if (tour) {
     patch.tour_id = tour.tourId;
-    if (tour.tourNumber !== undefined) patch.gls_tour_no = tour.tourNumber;
+    if (tour.tourNumber !== undefined) patch.client_tour_no = tour.tourNumber;
   }
 
   if (input.driverId !== undefined) patch.driver_id = input.driverId || null;
@@ -468,7 +468,7 @@ export async function updateComplaint(input: ComplaintPatch) {
   if (input.value !== undefined) patch.value = Number(input.value) || 0;
   if (input.comment !== undefined) patch.comment = input.comment;
   if (input.driverByReceivedDate !== undefined) patch.driver_by_received_date = Boolean(input.driverByReceivedDate);
-  if (input.glsFlags !== undefined) patch.gls_flags = flagsOf(input.glsFlags);
+  if (input.clientFlags !== undefined) patch.client_flags = flagsOf(input.clientFlags);
   if (input.taskEvents !== undefined) patch.task_events = eventsOf(input.taskEvents);
   if (input.parcelEvents !== undefined) patch.parcel_events = eventsOf(input.parcelEvents);
   const textCols: [keyof ComplaintPatch, string][] = [
@@ -476,9 +476,9 @@ export async function updateComplaint(input: ComplaintPatch) {
     ["deliveryAddress", "delivery_address"],
     ["carrierCategory", "carrier_category"],
     ["carrierReason", "carrier_reason"],
-    ["glsTaskStatus", "gls_task_status"],
-    ["glsVehicleNo", "gls_vehicle_no"],
-    ["glsDriverName", "gls_driver_name"],
+    ["clientTaskStatus", "client_task_status"],
+    ["clientVehicleNo", "client_vehicle_no"],
+    ["clientDriverName", "client_driver_name"],
     ["infoRaw", "info_raw"],
     ["handwrittenNote", "handwritten_note"],
   ];
@@ -636,7 +636,7 @@ async function transition(
 
 /** «Ответ дан в GLS»: ждём GLS, жалоба не закрыта (closed_at не ставим). */
 export async function markAnswered(id: string, note?: string, filePaths?: string[]) {
-  await transition(id, "answered", () => ({ status: "waiting_gls", resolution: "answered" }), note, filePaths);
+  await transition(id, "answered", () => ({ status: "waiting_client", resolution: "answered" }), note, filePaths);
 }
 
 /** «Закрыть» с итогом: подпись клиента получена → resolved, посылка потеряна → lost. */
@@ -809,14 +809,14 @@ async function removeFiles(paths: string[], org: Session["organization"]) {
  * доп.) с той же причиной перевозчика — предупреждение. `excludeId` — сама жалоба при правке.
  */
 export async function findComplaintDuplicates(input: {
-  glsTaskNo?: string;
+  clientTaskNo?: string;
   parcelNumbers: string[];
   carrierReason?: string;
   excludeId?: string;
 }): Promise<{ byTask?: { id: string; status: ComplaintStatus }; byParcel: { id: string }[] }> {
   const session = await requireClaimsAccess();
   const orgId = session.organization.id;
-  const key = input.glsTaskNo ? taskKey(input.glsTaskNo) : "";
+  const key = input.clientTaskNo ? taskKey(input.clientTaskNo) : "";
   const bases = [
     ...new Set((input.parcelNumbers ?? []).map((p) => (typeof p === "string" ? parcelBase(p) : "")).filter(Boolean)),
   ].slice(0, MAX_EXTRA_PARCELS + 1);
@@ -875,7 +875,7 @@ export async function previewDriver(input: {
   deliveredAt?: string | null;
   receivedOn: string;
   tourNumbers: string[];
-  glsName?: string;
+  clientName?: string;
 }): Promise<DriverResolution> {
   const session = await requireClaimsAccess();
   const tz = tzOf(session);
@@ -885,7 +885,7 @@ export async function previewDriver(input: {
       deliveredAt: parseDeliveredAt(input.deliveredAt, tz),
       receivedOn: requireDate(input.receivedOn),
       tourNumbers: Array.isArray(input.tourNumbers) ? input.tourNumbers.filter((n) => typeof n === "string") : [],
-      glsName: typeof input.glsName === "string" ? input.glsName : undefined,
+      clientName: typeof input.clientName === "string" ? input.clientName : undefined,
     },
     tz,
   );

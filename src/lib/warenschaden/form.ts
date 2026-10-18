@@ -21,7 +21,7 @@ export type ClaimFormState = {
   receivedOn: string;
   kind: WarenschadenKind;
   amount: string;
-  glsClaimNo: string;
+  clientClaimNo: string;
   letterDate: string;
   aplDate: string;
   weight: string;
@@ -44,7 +44,7 @@ export function emptyClaimForm(today: string): ClaimFormState {
     receivedOn: today,
     kind: "lost",
     amount: "",
-    glsClaimNo: "",
+    clientClaimNo: "",
     letterDate: "",
     aplDate: "",
     weight: "",
@@ -79,7 +79,7 @@ export function formToInput(s: ClaimFormState): WarenschadenInput {
     receivedOn: s.receivedOn,
     kind: s.kind,
     amountEur: parseDecimal(s.amount),
-    glsClaimNo: s.glsClaimNo.trim(),
+    clientClaimNo: s.clientClaimNo.trim(),
     letterDate: orNull(s.letterDate),
     aplDate: orNull(s.aplDate),
     weightKg: parseDecimal(s.weight),
@@ -88,7 +88,7 @@ export function formToInput(s: ClaimFormState): WarenschadenInput {
     addressee: s.addressee.trim(),
     creditorNo: s.creditorNo.trim(),
     depotCode: s.depotCode.trim(),
-    glsTourNo: s.tourNo.trim(),
+    clientTourNo: s.tourNo.trim(),
     driverId: driverId || null,
     driverSource: driverId ? s.driverSource : null,
     sourceFilePaths: s.files.map((f) => f.path),
@@ -102,7 +102,7 @@ const PAPER_KEYS = [
   "receivedOn",
   "kind",
   "amountEur",
-  "glsClaimNo",
+  "clientClaimNo",
   "letterDate",
   "aplDate",
   "weightKg",

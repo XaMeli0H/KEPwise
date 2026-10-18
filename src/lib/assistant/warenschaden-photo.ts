@@ -40,7 +40,7 @@ const TOOL: Anthropic.Tool = {
         description:
           "Parcel number on ANY paper ('Paketnummer', 'Referenz-Nr.'), COMPLETE. If a check digit is printed after a space (e.g. '92209146503 4'), keep it. Digits only, no spaces.",
       },
-      glsClaimNo: {
+      clientClaimNo: {
         type: "string",
         description: "'Erfassungsnummer' or 'Schaden-Nr.' as printed, e.g. 'DE0123456789'. No spaces.",
       },
@@ -97,8 +97,8 @@ export function normalizeWarenschadenExtraction(raw: unknown): WarenschadenVisio
 
   const parcel = str(r.parcelNumber, 40)?.replace(/\s+/g, "");
   if (parcel && /^\d{11,12}$/.test(parcel)) out.parcelNumber = parcel;
-  const claimNo = str(r.glsClaimNo, 40)?.replace(/\s+/g, "").toUpperCase();
-  if (claimNo && /^DE\d+$/.test(claimNo)) out.glsClaimNo = claimNo;
+  const claimNo = str(r.clientClaimNo, 40)?.replace(/\s+/g, "").toUpperCase();
+  if (claimNo && /^DE\d+$/.test(claimNo)) out.clientClaimNo = claimNo;
   const address = str(r.deliveryAddress, 300);
   if (address) out.deliveryAddress = address;
   const invoice = str(r.invoiceNote, 200);

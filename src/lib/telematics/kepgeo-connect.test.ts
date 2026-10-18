@@ -15,7 +15,7 @@ import { KepgeoHostError, type HostRoom } from "./kepgeo-host";
 
 const room = (over: Partial<HostRoom> = {}): HostRoom => ({
   id: 67,
-  name: "GLS Pilot",
+  name: "KEP Pilot",
   contact: null,
   kepwiseOrgId: "org-1",
   deviceLimit: 10,
@@ -68,7 +68,7 @@ function склад(over: Partial<ConnectStore> = {}, log: string[] = []): Conne
   };
 }
 
-const org = { id: "org-1", name: "GLS Pilot", deviceLimit: 10, userLimit: 3 };
+const org = { id: "org-1", name: "KEP Pilot", deviceLimit: 10, userLimit: 3 };
 
 describe("connectRoom", () => {
   it("комнаты нет: создать → записать room_id → выпустить ключ → записать секрет", async () => {
@@ -195,8 +195,8 @@ describe("ownRoomOrThrow / assertLinkedBothWays — защита ключа (U1)
 // Решение владельца 28.09: имя комнаты = имя фирмы, к которой она подключена.
 describe("имя комнаты = имя фирмы", () => {
   it("roomNamePatch: совпадает (с точностью до пробелов) — ничего; пустое имя фирмы комнату не затирает", () => {
-    expect(roomNamePatch(room({ name: "GLS Pilot" }), " GLS Pilot ")).toBeNull();
-    expect(roomNamePatch(room({ name: "Test 5" }), "GLS Pilot")).toBe("GLS Pilot");
+    expect(roomNamePatch(room({ name: "KEP Pilot" }), " KEP Pilot ")).toBeNull();
+    expect(roomNamePatch(room({ name: "Test 5" }), "KEP Pilot")).toBe("KEP Pilot");
     expect(roomNamePatch(room({ name: "Test 5" }), "   ")).toBeNull();
   });
 
@@ -205,20 +205,20 @@ describe("имя комнаты = имя фирмы", () => {
     const store = склад({ roomId: 67, hasKey: true });
     await connectRoom(host, store, org);
     expect(host.updateRoom).toHaveBeenCalledTimes(1);
-    expect(host.updateRoom).toHaveBeenCalledWith(67, { kepwiseOrgId: "org-1", name: "GLS Pilot" });
+    expect(host.updateRoom).toHaveBeenCalledWith(67, { kepwiseOrgId: "org-1", name: "KEP Pilot" });
   });
 
   it("связка есть, имя расходится — только имя", async () => {
     const { host } = хост([room({ name: "old" })]);
     (host.updateRoom as ReturnType<typeof vi.fn>).mockImplementation(async (id: number, patch: { name?: string }) => room({ id, name: patch.name ?? "old" }));
     await connectRoom(host, склад({ roomId: 67, hasKey: true }), org);
-    expect(host.updateRoom).toHaveBeenCalledWith(67, { name: "GLS Pilot" });
+    expect(host.updateRoom).toHaveBeenCalledWith(67, { name: "KEP Pilot" });
   });
 
   it("новая комната создаётся сразу с именем фирмы", async () => {
     const { host } = хост([]);
     await connectRoom(host, склад(), org);
-    expect(host.createRoom).toHaveBeenCalledWith(expect.objectContaining({ name: "GLS Pilot" }));
+    expect(host.createRoom).toHaveBeenCalledWith(expect.objectContaining({ name: "KEP Pilot" }));
   });
 
   it("platform-kepgeo: кнопка ставит имя фирмы через updateRoom", async () => {
@@ -245,7 +245,7 @@ describe("U2 (/qa 28.09): прежнее имя комнаты в журнале
       revokeKey: vi.fn(),
     } as unknown as ConnectHost;
     const store: ConnectStore = { roomId: 67, hasKey: true, saveRoomId: vi.fn(), saveKey: vi.fn() } as unknown as ConnectStore;
-    const r = await connectRoom(host, store, { id: "org-1", name: "GLS Pilot", contact: null, deviceLimit: 10, userLimit: 3 });
+    const r = await connectRoom(host, store, { id: "org-1", name: "KEP Pilot", contact: null, deviceLimit: 10, userLimit: 3 });
     expect(r.renamedFrom).toBe("Test 5");
   });
 });

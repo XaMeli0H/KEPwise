@@ -29,7 +29,7 @@
 // и события журнала месяца — служебным ключом, поэтому системное `reopened` вставляется прямо.
 //
 // Другие фирмы и люди (спек § 7, основной прогон — под обычным сотрудником):
-//   • «GLS Pilot Ost» — «счета не сверяем» И своя выписка за последний завершённый месяц:
+//   • «KEP Pilot Ost» — «счета не сверяем» И своя выписка за последний завершённый месяц:
 //     заправки привязаны к машине, у машины два показания пробега → экран месяца в три шага;
 //   • «Demo Nord» — ни одной выписки: заглушка «заправок ещё нет»;
 //   • dora@ — сотрудник ДЕПО «Depot Süd» с «Топливо: запись», НЕ член головной фирмы;
@@ -174,10 +174,10 @@ async function seedFuelPeople(supabase: SupabaseClient, orgId: string, ensureUse
 }
 
 /**
- * «GLS Pilot Ost»: «счета не сверяем» и своя выписка за последний завершённый месяц. Четыре
+ * «KEP Pilot Ost»: «счета не сверяем» и своя выписка за последний завершённый месяц. Четыре
  * заправки привязаны к машине фирмы рукой человека (карты в реестре Ost нет), у машины два
  * показания пробега в этом месяце — шаг «Пробег» чист, расход считается. Экран месяца у
- * такой фирмы — в три шага. Машина приехала из GLS Pilot передачей в этом же сиде, поэтому её
+ * такой фирмы — в три шага. Машина приехала из KEP Pilot передачей в этом же сиде, поэтому её
  * показания «в прошлом месяце» — условность сида, а не история переезда.
  */
 async function seedOstFuel(supabase: SupabaseClient, ostId: string, today: string, auditStart: MonthKey) {
@@ -192,13 +192,13 @@ async function seedOstFuel(supabase: SupabaseClient, ostId: string, today: strin
     "Ost owner",
   );
   const ownerId = owner?.user_id as string | undefined;
-  if (!ownerId) throw new Error("fuel months seed: у «GLS Pilot Ost» нет владельца");
+  if (!ownerId) throw new Error("fuel months seed: у «KEP Pilot Ost» нет владельца");
   const vehicle = await must(
     supabase.from("vehicles").select("id, current_odometer").eq("organization_id", ostId).eq("is_archived", false)
       .order("fleet_number").limit(1).maybeSingle(),
     "Ost vehicle",
   );
-  if (!vehicle) throw new Error("fuel months seed: у «GLS Pilot Ost» нет машины (передача B-KW 2101 в seedLinkedCompanies?)");
+  if (!vehicle) throw new Error("fuel months seed: у «KEP Pilot Ost» нет машины (передача B-KW 2101 в seedLinkedCompanies?)");
   const vehicleId = vehicle.id as string;
 
   const station = await must(
@@ -208,7 +208,7 @@ async function seedOstFuel(supabase: SupabaseClient, ostId: string, today: strin
     ).select("id").single(),
     "Ost station",
   );
-  if (!station) throw new Error("fuel months seed: станция «GLS Pilot Ost» не создана");
+  if (!station) throw new Error("fuel months seed: станция «KEP Pilot Ost» не создана");
 
   const month = lastFinishedMonth(today);
   const [first, second] = monthHalves(month);
@@ -258,7 +258,7 @@ async function seedOstFuel(supabase: SupabaseClient, ostId: string, today: strin
   const { recomputeFindings } = await import("../src/lib/fuel-audit/findings-server");
   const result = await recomputeFindings(ostId, TZ);
   if (result.failed > 0) throw new Error(`fuel months seed: Ost recompute failed rows: ${result.failed}`);
-  console.log(`GLS Pilot Ost: reconcile_invoices = false; ${fills.length} fuel transactions in ${month}, 2 odometer readings;`, JSON.stringify(result));
+  console.log(`KEP Pilot Ost: reconcile_invoices = false; ${fills.length} fuel transactions in ${month}, 2 odometer readings;`, JSON.stringify(result));
 }
 
 export async function seedFuelMonths(
@@ -280,13 +280,13 @@ export async function seedFuelMonths(
     .select("id", { count: "exact", head: true })
     .eq("organization_id", orgId);
   if (seeded) {
-    // Журнал главной фирмы есть, а у «GLS Pilot Ost» выписки нет — прошлый запуск оборвался
+    // Журнал главной фирмы есть, а у «KEP Pilot Ost» выписки нет — прошлый запуск оборвался
     // до второй фирмы: молча выйти значило бы оставить её без данных под видом «засеяно».
-    const { data: ost } = await supabase.from("organizations").select("id").eq("name", "GLS Pilot Ost").is("parent_id", null).maybeSingle();
+    const { data: ost } = await supabase.from("organizations").select("id").eq("name", "KEP Pilot Ost").is("parent_id", null).maybeSingle();
     const { count: ostStatements } = ost
       ? await supabase.from("fuel_statements").select("id", { count: "exact", head: true }).eq("organization_id", ost.id as string)
       : { count: 1 };
-    if (!ostStatements) throw new Error("fuel months seed: найден частичный засев месяцев топлива (журнал есть, у «GLS Pilot Ost» выписки нет) — выполни db:reset");
+    if (!ostStatements) throw new Error("fuel months seed: найден частичный засев месяцев топлива (журнал есть, у «KEP Pilot Ost» выписки нет) — выполни db:reset");
     console.log("Fuel months already seeded");
     return;
   }
@@ -662,11 +662,11 @@ export async function seedFuelMonths(
 
   // ── Другие фирмы ──
   // «Demo Nord»: ни одной выписки — заглушка «заправок ещё нет», настроек нет вовсе.
-  // «GLS Pilot Ost» (связанная фирма): «счета не сверяем» и своя выписка (`seedOstFuel`).
-  const { data: ost } = await supabase.from("organizations").select("id").eq("name", "GLS Pilot Ost").is("parent_id", null).maybeSingle();
+  // «KEP Pilot Ost» (связанная фирма): «счета не сверяем» и своя выписка (`seedOstFuel`).
+  const { data: ost } = await supabase.from("organizations").select("id").eq("name", "KEP Pilot Ost").is("parent_id", null).maybeSingle();
   if (ost) {
     await seedOstFuel(supabase, ost.id as string, today, auditStart);
   } else {
-    console.warn("fuel months seed: «GLS Pilot Ost» не найдена — фирма со «счета не сверяем» не засеяна");
+    console.warn("fuel months seed: «KEP Pilot Ost» не найдена — фирма со «счета не сверяем» не засеяна");
   }
 }

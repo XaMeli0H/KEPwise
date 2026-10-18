@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { companyIdOf, depotLabel, depotsFor, entryOrgInCompany, resolveActiveOrg } from "./active-org";
 
 const m = (org: string, at: string) => ({ organization_id: org, created_at: at });
-const HEAD = { id: "head", name: "GLS Pilot", parent_id: null };
+const HEAD = { id: "head", name: "KEP Pilot", parent_id: null };
 const SUED = { id: "sued", name: "Depot Süd", parent_id: "head" };
 const NORD = { id: "nord", name: "Depot Nord", parent_id: "head" };
 const OTHER = { id: "other", name: "Andere GmbH", parent_id: null };

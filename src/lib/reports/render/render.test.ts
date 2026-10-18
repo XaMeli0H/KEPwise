@@ -31,7 +31,7 @@ const repairsSection = (rows: number): ReportSection => ({
 
 function doc(locale: ReportDocument["locale"], title: string, sections?: ReportSection[]): ReportDocument {
   return {
-    locale, title, subject: "Sprinter · B-KEP 1016", subjectShort: "B-KEP 1016", period: "2021 – 2026", generatedAt: "15.09.2026", company: "GLS Pilot",
+    locale, title, subject: "Sprinter · B-KEP 1016", subjectShort: "B-KEP 1016", period: "2021 – 2026", generatedAt: "15.09.2026", company: "KEP Pilot",
     summary: { tiles: [{ label: "Km", value: "99 200" }], facts: [{ label: "VIN", value: "WDB906" }], factsAsOf: "Stand 15.09.2026" },
     summaryTitle: "Überblick", factsTitle: "Fahrzeug", contentsTitle: "Inhalt", internalMark: "INTERN", internalShort: "intern",
     timelineColumns: ["Datum", "Art", "Beschreibung"], photoUnavailable: "Foto nicht verfügbar", pageLabel: "Seite {n} von {total}",

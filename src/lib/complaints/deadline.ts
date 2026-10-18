@@ -57,7 +57,7 @@ function daysBetween(a: string, b: string): number {
 export type DeadlineTone = "none" | "ok" | "today" | "overdue" | "legacy" | "uncomputed";
 
 /**
- * Состояние срока. `waiting_gls` и закрытые срока не имеют; information — тоже.
+ * Состояние срока. `waiting_client` и закрытые срока не имеют; information — тоже.
  * Календарный день срока берём в поясе `timeZone` (по умолчанию Берлин).
  */
 export function deadlineState(

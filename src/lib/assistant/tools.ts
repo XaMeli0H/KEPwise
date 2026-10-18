@@ -351,7 +351,7 @@ export const TOOLS: AssistantTool[] = [
           description: "Крестик на бумаге: lost — «in Verlust geraten», damaged — «beschädigt worden»; не назван — lost",
         },
         amountEur: { type: "number", description: "Forderung, EUR (необязательно)" },
-        glsClaimNo: { type: "string", description: "Schaden-Nr. / Erfassungsnummer, например DE0000551299 (необязательно)" },
+        clientClaimNo: { type: "string", description: "Schaden-Nr. / Erfassungsnummer, например DE0000551299 (необязательно)" },
       },
       required: ["parcelNumber"],
     },
@@ -484,14 +484,14 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. open — вернуть в работу, waiting_gls — ответ GLS дан, resolved — закрыть (подпись клиента получена), lost — закрыть (посылка потеряна). Допустимость перехода проверяет инструмент.",
+      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. open — вернуть в работу, waiting_client — ответ GLS дан, resolved — закрыть (подпись клиента получена), lost — закрыть (посылка потеряна). Допустимость перехода проверяет инструмент.",
     input_schema: {
       type: "object",
       properties: {
         parcelNumber: { type: "string", description: "Номер посылки жалобы" },
         status: {
           type: "string",
-          enum: ["open", "waiting_gls", "resolved", "lost"],
+          enum: ["open", "waiting_client", "resolved", "lost"],
           description: "Желаемый статус жалобы",
         },
       },

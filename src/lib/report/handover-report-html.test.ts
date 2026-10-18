@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildReplacementReportFile } from "./handover-report-html";
 
 const base = {
-  orgName: "GLS Pilot",
+  orgName: "KEP Pilot",
   dateStr: "09.09.2026",
   driverName: "Ute Berg",
   donorName: null,

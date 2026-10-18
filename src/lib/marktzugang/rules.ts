@@ -589,7 +589,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
     (simpleNewest.valid_until ? simpleNewest.valid_until >= today : Boolean(simpleNewest.issued_on) && daysBetween(simpleNewest.issued_on!, today) <= 365)
       ? simpleNewest
       : null;
-  if (simple && (listApplies(trackers, "PQKEP") || listApplies(trackers, "GLS"))) {
+  if (simple && (listApplies(trackers, "PQKEP") || listApplies(trackers, "AUFTRAGGEBER"))) {
     const hasQual = hasLive(trackers, ["UBB_BG_QUAL"]);
     drafts.push({
       rule: "R-A2",
@@ -668,7 +668,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
   }
 
   // ── E13: субподрядчик без PQ-номера ──
-  if (listApplies(trackers, "PQKEP") || listApplies(trackers, "GLS")) {
+  if (listApplies(trackers, "PQKEP") || listApplies(trackers, "AUFTRAGGEBER")) {
     for (const s of input.subcontractors) {
       if (s.archived_at || s.pq_reg_nr.trim()) continue;
       drafts.push({ rule: "R-E13", instanceKey: s.id, scope: "live", params: { name: s.name } });

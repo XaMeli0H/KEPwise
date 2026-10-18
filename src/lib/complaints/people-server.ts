@@ -104,7 +104,7 @@ export async function orgHolidays(
 
 export async function resolveDriverServer(
   orgId: string,
-  input: { deliveredAt?: string | null; receivedOn: string; tourNumbers: string[]; glsName?: string },
+  input: { deliveredAt?: string | null; receivedOn: string; tourNumbers: string[]; clientName?: string },
   timeZone: string,
   db?: ReportDb,
 ): Promise<DriverResolution> {
@@ -131,7 +131,7 @@ export async function resolveDriverServer(
   return resolveComplaintDriver({
     on,
     byReceivedDate,
-    glsName: input.glsName,
+    clientName: input.clientName,
     nameIndex,
     people: peopleMap,
     evidence: (evidenceRes.data ?? []) as EvidenceRow[],

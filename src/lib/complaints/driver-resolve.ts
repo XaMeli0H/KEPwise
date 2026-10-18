@@ -24,7 +24,7 @@ export interface EvidenceRow {
   event?: "assigned" | "unassigned" | null;
 }
 
-export type CandidateReason = EvidenceSource | "gls_name" | "same_day_change";
+export type CandidateReason = EvidenceSource | "client_name" | "same_day_change";
 
 export interface DriverCandidate {
   employeeId: string;
@@ -48,7 +48,7 @@ export interface ResolveDriverInput {
   /** Дата доставки (или поступления, если доставки нет) — YYYY-MM-DD. */
   on: string;
   byReceivedDate: boolean;
-  glsName?: string;
+  clientName?: string;
   /** Ключ `nameRefKeys` → все id сотрудников с этим ключом. */
   nameIndex: Map<string, string[]>;
   people: Map<string, { fullName: string; isActive: boolean }>;
@@ -154,33 +154,33 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
   const evidenceOf = (id: string) => input.evidence.find((r) => r.employee_id === id);
 
   // Имя от GLS.
-  const glsIds: string[] = [];
-  if (!isGarbageName(input.glsName)) {
-    for (const k of nameRefKeys(input.glsName)) {
-      for (const id of input.nameIndex.get(k) ?? []) if (!glsIds.includes(id)) glsIds.push(id);
+  const clientIds: string[] = [];
+  if (!isGarbageName(input.clientName)) {
+    for (const k of nameRefKeys(input.clientName)) {
+      for (const id of input.nameIndex.get(k) ?? []) if (!clientIds.includes(id)) clientIds.push(id);
     }
   }
-  const glsCandidates: DriverCandidate[] = glsIds.map((id) => {
+  const clientCandidates: DriverCandidate[] = clientIds.map((id) => {
     const person = input.people.get(id);
     const ev = evidenceOf(id);
     const onTour = tourCandidates.find((c) => c.employeeId === id);
     return {
       employeeId: id,
       fullName: person?.fullName ?? ev?.full_name ?? "",
-      reason: "gls_name",
+      reason: "client_name",
       ...(onTour?.tourNumber !== undefined ? { tourNumber: onTour.tourNumber } : {}),
       absent: ev?.absent ?? false,
       inactive: person ? !person.isActive : ev ? !ev.is_active : false,
     };
   });
 
-  if (glsCandidates.length > 0) {
-    const others = tourCandidates.filter((c) => !glsIds.includes(c.employeeId));
-    const candidates = [...glsCandidates, ...others];
-    if (glsCandidates.length > 1) {
+  if (clientCandidates.length > 0) {
+    const others = tourCandidates.filter((c) => !clientIds.includes(c.employeeId));
+    const candidates = [...clientCandidates, ...others];
+    if (clientCandidates.length > 1) {
       return { driverId: null, source: null, needsCheck: true, candidates, together };
     }
-    const g = glsCandidates[0];
+    const g = clientCandidates[0];
     const gOnTour = tourCandidates.some((c) => c.employeeId === g.employeeId);
     // Туры называют другого, а человека GLS среди них нет — противоречие: только кандидаты.
     if (tourCandidates.length > 0 && !gOnTour) {
@@ -190,7 +190,7 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
     const pickedAmongSeveral = gOnTour && tourCandidates.length > 1;
     return {
       driverId: g.employeeId,
-      source: "gls_name",
+      source: "client_name",
       needsCheck: input.byReceivedDate || pickedAmongSeveral || g.absent,
       candidates,
       together,

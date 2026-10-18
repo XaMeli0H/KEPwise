@@ -34,20 +34,23 @@ const RAW_REASONS: [string, ComplaintKind][] = [
 const REASONS: [string, ComplaintKind][] = RAW_REASONS.map(([r, k]) => [norm(r), k]);
 
 /** Подсказки поля «Ursache» в форме — тексты GLS как есть. */
-export const GLS_REASON_SUGGESTIONS: readonly string[] = RAW_REASONS.map(([r]) => r);
+export const CLIENT_REASON_SUGGESTIONS: readonly string[] = RAW_REASONS.map(([r]) => r);
 
 /** Подсказки поля «Kategorie» — категории, встречающиеся в Task Report. */
-export const GLS_CATEGORY_SUGGESTIONS: readonly string[] = ["POD Unstimmigkeit", "Service Qualität – Info", "Zustellung", "Abholung"];
+export const CLIENT_CATEGORY_SUGGESTIONS: readonly string[] = ["POD Unstimmigkeit", "Service Qualität – Info", "Zustellung", "Abholung"];
 
 const INFO_CATEGORY = norm("Service Qualität – Info");
 
-/** Подсказка типа по таблице GLS (ТЗ 5.3). Только GLS; неизвестное — null. Тип подтверждает человек. */
-export function suggestKind(carrier: string, category: string, reason: string): ComplaintKind | null {
-  if (norm(carrier) !== "gls") return null;
+/**
+ * Подсказка типа по таблице причин (ТЗ 5.3); неизвестное — null. Тип подтверждает человек.
+ * Работает при любом перевозчике (спек П.4): другой таблицы нет, а молча пропавший
+ * автоподбор хуже подсказки, которую человек поправит.
+ */
+export function suggestKind(category: string, reason: string): ComplaintKind | null {
   const r = norm(reason);
   if (r) {
     for (const [known, kind] of REASONS) {
-      // префикс: текст в письме GLS бывает обрезан
+      // префикс: текст в письме заказчика бывает обрезан
       if (r === known || (r.length >= 12 && known.startsWith(r)) || r.startsWith(known)) return kind;
     }
   }

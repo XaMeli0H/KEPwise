@@ -249,4 +249,10 @@ describe("restorePatch — откат через смену схемы (/qa 01.1
       plate_number: "B-X 1",
     });
   });
+
+  it("снимок машины до 270: gls_tour_number возвращается в client_tour_number", () => {
+    const patch = restorePatch("vehicles", { id: "v1", plate_number: "B-KW 1", gls_tour_number: "T12" }, SKIP);
+    expect(patch).toEqual({ plate_number: "B-KW 1", client_tour_number: "T12" });
+    expect(patch).not.toHaveProperty("gls_tour_number");
+  });
 });

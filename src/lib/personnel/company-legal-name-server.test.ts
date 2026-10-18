@@ -29,7 +29,7 @@ describe("companyLegalName — реестр Marktzugang, без него наз�
   };
 
   it("имя по реестру — первым, обрезано", async () => {
-    const d = db({ ma_company_profiles: { legal_name: "  Beispiel GmbH " }, organizations: { name: "GLS Pilot" } });
+    const d = db({ ma_company_profiles: { legal_name: "  Beispiel GmbH " }, organizations: { name: "KEP Pilot" } });
     expect(await companyLegalName(d as never, "c1")).toBe("Beispiel GmbH");
     expect(d.tables.sort()).toEqual(["ma_company_profiles", "organizations"]);
   });

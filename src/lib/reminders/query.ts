@@ -614,8 +614,8 @@ export const getReminders = cache(
     readAll<{
       id: string;
       parcel_number: string | null;
-      gls_task_no: string | null;
-      gls_tour_no: string | null;
+      client_task_no: string | null;
+      client_tour_no: string | null;
       driver_id: string | null;
       occurred_on: string;
       status: ComplaintStatus;
@@ -625,7 +625,7 @@ export const getReminders = cache(
     }>((from, to) =>
       supabase
         .from("complaints")
-        .select("id, parcel_number, gls_task_no, gls_tour_no, driver_id, occurred_on, status, kind, due_at, due_legacy")
+        .select("id, parcel_number, client_task_no, client_tour_no, driver_id, occurred_on, status, kind, due_at, due_legacy")
         .eq("organization_id", orgId)
         .eq("status", "open")
         .not("due_at", "is", null)
@@ -1302,11 +1302,11 @@ export const getReminders = cache(
     out.push({
       key: `complaint-${c.id}`,
       category: "complaint",
-      title: c.gls_task_no || c.parcel_number || "",
+      title: c.client_task_no || c.parcel_number || "",
       detail: "",
       detailKey: tone === "today" ? "complaintDueTodayDetail" : "complaintOverdueDetail",
       detailParams: {
-        tour: c.gls_tour_no || "—",
+        tour: c.client_tour_no || "—",
         driver: (c.driver_id && driverName.get(c.driver_id)) || "—",
       },
       href: `/complaints/${c.id}`,

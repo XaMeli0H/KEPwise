@@ -130,7 +130,7 @@ describe("разбор ответов", () => {
         return {
           status: 200,
           body: [
-            { id: 67, name: "GLS Pilot", kepwiseOrgId: "org-1", disabled: false, deviceLimit: 10, keys: [{ id: 3, name: "k" }, { name: "без id" }] },
+            { id: 67, name: "KEP Pilot", kepwiseOrgId: "org-1", disabled: false, deviceLimit: 10, keys: [{ id: 3, name: "k" }, { name: "без id" }] },
             { name: "без id" },
           ],
         };

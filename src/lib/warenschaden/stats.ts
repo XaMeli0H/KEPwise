@@ -70,7 +70,7 @@ export function monthSummary(rows: WarenschadenClaim[], month: string): MonthSum
     }
     if (lost && r.fault_level && r.driver_eur) d.byFault[r.fault_level] = r2(d.byFault[r.fault_level] + r.driver_eur);
 
-    const key = r.gls_tour_no || "";
+    const key = r.client_tour_no || "";
     const t = tours.get(key) ?? { tour: key, count: 0, amount: 0 };
     t.count += 1;
     t.amount = r2(t.amount + amount);

@@ -92,7 +92,7 @@ function stateOf(claim: WarenschadenClaim | undefined, extras: string[], today: 
     receivedOn: fromExpected ? today : (claim.received_on ?? today),
     kind: claim.kind ?? "lost",
     amount: claim.amount_eur === null ? "" : String(claim.amount_eur),
-    glsClaimNo: claim.gls_claim_no ?? "",
+    clientClaimNo: claim.client_claim_no ?? "",
     letterDate: claim.letter_date ?? "",
     aplDate: claim.apl_date ?? "",
     weight: claim.weight_kg === null ? "" : String(claim.weight_kg),
@@ -101,7 +101,7 @@ function stateOf(claim: WarenschadenClaim | undefined, extras: string[], today: 
     addressee: claim.addressee,
     creditorNo: claim.creditor_no,
     depotCode: claim.depot_code,
-    tourNo: claim.gls_tour_no,
+    tourNo: claim.client_tour_no,
     driverId: claim.driver_id ?? "",
     driverSource: claim.driver_source,
   };
@@ -145,7 +145,7 @@ export function ClaimForm({
   const [s, setS] = useState<ClaimFormState>(initial);
   const patch = (p: Partial<ClaimFormState>) => setS((cur) => ({ ...cur, ...p }));
   // Новая бумага вносится руками с листа — блок открыт; правка — открыт, если бумагу уже вносили.
-  const [paperOpen, setPaperOpen] = useState(!editing || Boolean(claim?.gls_claim_no || claim?.amount_eur !== null));
+  const [paperOpen, setPaperOpen] = useState(!editing || Boolean(claim?.client_claim_no || claim?.amount_eur !== null));
   const [picked, setPicked] = useState<Picked[]>([]);
   // Смена типа файла после отказа не грузит те же файлы второй раз.
   const upload = useUploadOnce(orgId);
@@ -180,7 +180,7 @@ export function ClaimForm({
       const c = r.complaint;
       setS((cur) => ({
         ...cur,
-        tourNo: cur.tourNo.trim() ? cur.tourNo : c.gls_tour_no,
+        tourNo: cur.tourNo.trim() ? cur.tourNo : c.client_tour_no,
         ...(!manual && c.driver_id ? { driverId: c.driver_id, driverSource: "complaint" as const } : {}),
       }));
     },

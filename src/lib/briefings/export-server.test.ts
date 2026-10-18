@@ -18,7 +18,7 @@ const participant = (over: Partial<NachweisParticipant> = {}): NachweisParticipa
 });
 
 const data = (over: Partial<NachweisData> = {}): NachweisData => ({
-  company: "GLS Pilot GmbH",
+  company: "KEP Pilot GmbH",
   briefing: {
     id: "b1",
     category: "arbeitsschutz",
@@ -80,7 +80,7 @@ describe("buildBriefingDocument", () => {
   it("шапка несёт то, что требует образец Nachweis: дату, продолжительность, должности, инструктирующего", () => {
     const doc = buildBriefingDocument(data(), "ru");
     const labels = doc.summary.facts.map((f) => f.label);
-    expect(doc.company).toBe("GLS Pilot GmbH");
+    expect(doc.company).toBe("KEP Pilot GmbH");
     // Дата — в формате локали, а не ISO: документ читает человек, а не машина.
     expect(doc.period).toBe("17.09.2026");
     expect(labels).toContain("Дата");
@@ -387,7 +387,7 @@ describe("buildBriefingDocument", () => {
       "Дата инструктажа",
       "Проводивший инструктаж",
     ]);
-    expect(kv?.kind === "kv" && kv.rows[0].value).toBe("GLS Pilot GmbH");
+    expect(kv?.kind === "kv" && kv.rows[0].value).toBe("KEP Pilot GmbH");
     expect(kv?.kind === "kv" && kv.rows[2].value).toBe("Ruslan Chirtoaca · Geschäftsführer");
   });
 

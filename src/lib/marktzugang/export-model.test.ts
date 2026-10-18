@@ -94,8 +94,8 @@ describe("пакет по трекеру", () => {
   });
   const tracker = (rows: ReturnType<typeof row>[][]) =>
     ({
-      list: { code: "GLS" },
-      items: rows.map((r, i) => ({ key: `k${i}`, listCode: "GLS", docTypes: [`T${i}`], instanceKind: "none", mandatory: true, warnDays: 30, rows: r })),
+      list: { code: "AUFTRAGGEBER" },
+      items: rows.map((r, i) => ({ key: `k${i}`, listCode: "AUFTRAGGEBER", docTypes: [`T${i}`], instanceKind: "none", mandatory: true, warnDays: 30, rows: r })),
     }) as unknown as Tracker;
   const docs: PackageDoc[] = [
     { id: "ok", status: "ok", restricted: false },

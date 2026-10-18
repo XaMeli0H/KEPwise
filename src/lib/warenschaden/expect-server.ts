@@ -23,7 +23,7 @@ type ComplaintRow = {
   id: string;
   status: string;
   parcel_number: string;
-  gls_tour_no: string | null;
+  client_tour_no: string | null;
   driver_id: string | null;
 };
 
@@ -44,7 +44,7 @@ export async function expectWarenschadenForComplaint(
   const [complaintRes, claimsRes, parcelsRes] = await Promise.all([
     supabase
       .from("complaints")
-      .select("id, status, parcel_number, gls_tour_no, driver_id")
+      .select("id, status, parcel_number, client_tour_no, driver_id")
       .eq("id", complaintId)
       .eq("organization_id", orgId)
       .maybeSingle(),
@@ -86,7 +86,7 @@ export async function expectWarenschadenForComplaint(
       parcel_number: complaint.parcel_number,
       status: "expected",
       kind: "lost",
-      gls_tour_no: complaint.gls_tour_no ?? "",
+      client_tour_no: complaint.client_tour_no ?? "",
       driver_id: complaint.driver_id,
       driver_source: complaint.driver_id ? "complaint" : null,
     })

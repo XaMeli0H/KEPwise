@@ -215,9 +215,9 @@ export const DATASETS: Dataset[] = [
     columns:
       "parcel_number text, driver text, occurred_on date, value numeric, plate_number text, " +
       "kind text (information|not_received|wrong_delivery|ase_place|parcelshop|not_delivered|redirect_ignored|pickup|damage|other — тип KEPwise), " +
-      "status text (open — в работе|waiting_gls — ответ дан, ждём GLS|resolved — закрыта, подпись получена|lost — закрыта, посылка потеряна|no_consequence|archived; закрыты: resolved, lost, no_consequence, archived), " +
-      "type text, gls_status text, internal_status text (устаревшие образы kind/status — не использовать, фильтруй по kind и status), " +
-      "due_at timestamptz (срок ответа GLS), gls_task_no text (номер задачи GLS), gls_tour_no text (номер тура GLS по бумаге)",
+      "status text (open — в работе|waiting_client — ответ дан, ждём GLS|resolved — закрыта, подпись получена|lost — закрыта, посылка потеряна|no_consequence|archived; закрыты: resolved, lost, no_consequence, archived), " +
+      "type text, client_status text, internal_status text (устаревшие образы kind/status — не использовать, фильтруй по kind и status), " +
+      "due_at timestamptz (срок ответа GLS), client_task_no text (номер задачи GLS), client_tour_no text (номер тура GLS по бумаге)",
   },
   {
     name: "ai.warenschaden",
@@ -232,7 +232,7 @@ export const DATASETS: Dataset[] = [
       "kind text (lost — крестик «in Verlust geraten»|damaged — «beschädigt worden»), amount_eur numeric (Forderung GLS, нетто; у expected пусто), " +
       "received_on date (дата поступления бумаги; у expected пусто), search_due_at timestamptz (конец срока поиска; только у open и пришедших), " +
       "closed_at timestamptz (дата итога), " +
-      "gls_claim_no text (Schaden-Nr. / Erfassungsnummer), gls_tour_no text (номер тура GLS), " +
+      "client_claim_no text (Schaden-Nr. / Erfassungsnummer), client_tour_no text (номер тура GLS), " +
       "no_prior_complaint bool (жалобы по посылке не было — красная метка «без жалобы»), " +
       "prior_signature bool (жалоба была закрыта «подпись получена» — жёлтое «оспорить»), " +
       "company_eur numeric (погасила фирма; только у lost), driver_eur numeric (доля водителя; только у lost), " +

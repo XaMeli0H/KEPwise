@@ -30,6 +30,6 @@ describe("deadlineState", () => {
   it("сегодня", () => expect(deadlineState({ ...base, due_at: "2026-09-10T21:59:59Z" }, now, "2026-09-10", empty).tone).toBe("today"));
   it("вчера", () => expect(deadlineState({ ...base, due_at: "2026-09-09T21:59:59Z" }, now, "2026-09-10", empty)).toEqual({ tone: "overdue", daysOverdue: 1 }));
   it("впереди", () => expect(deadlineState({ ...base, due_at: "2026-09-14T21:59:59Z" }, now, "2026-09-10", empty)).toEqual({ tone: "ok", workdaysLeft: 2 }));
-  it("waiting_gls с прошедшим сроком -> none", () =>
-    expect(deadlineState({ ...base, status: "waiting_gls", due_at: "2026-09-01T21:59:59Z" }, now, "2026-09-10", empty).tone).toBe("none"));
+  it("waiting_client с прошедшим сроком -> none", () =>
+    expect(deadlineState({ ...base, status: "waiting_client", due_at: "2026-09-01T21:59:59Z" }, now, "2026-09-10", empty).tone).toBe("none"));
 });

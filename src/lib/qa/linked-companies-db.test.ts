@@ -128,7 +128,8 @@ describe("передача машины (237)", () => {
         continue;
       }
       if (!/security\s+definer/i.test(body)) bad.push(`${fn}: не security definer`);
-      if (!/set\s+search_path\s*=\s*public/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
+      // 270 пересобирает тела из pg_get_functiondef: там та же настройка пишется «SET search_path TO 'public'».
+      if (!/set\s+search_path\s*(?:=|to)\s*'?public'?/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
       if (!/verified_uid\(\)/.test(body)) bad.push(`${fn}: нет verified_uid()`);
       if (/auth\.uid\(\)/.test(body)) bad.push(`${fn}: auth.uid() — сессия aal1 при включённом факторе пройдёт`);
     }
@@ -237,7 +238,8 @@ describe("передача вещи инвентаря (238)", () => {
         continue;
       }
       if (!/security\s+definer/i.test(body)) bad.push(`${fn}: не security definer`);
-      if (!/set\s+search_path\s*=\s*public/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
+      // 270 пересобирает тела из pg_get_functiondef: там та же настройка пишется «SET search_path TO 'public'».
+      if (!/set\s+search_path\s*(?:=|to)\s*'?public'?/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
       if (!/verified_uid\(\)/.test(body)) bad.push(`${fn}: нет verified_uid()`);
       if (/auth\.uid\(\)/.test(body)) bad.push(`${fn}: auth.uid() — сессия aal1 при включённом факторе пройдёт`);
     }

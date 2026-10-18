@@ -238,7 +238,7 @@ describe("E1/230: выписка фирмы одна — повтор из лю�
 
   it("пустые «Заправки» не отсылают в другую локацию; карточка карты отличает «нет в выписках»", () => {
     expect("statementsElsewhere" in companyOverview).toBe(false);
-    const o = parseCompanyOverview({ statements: [{ location: "GLS Pilot", self: false, last_at: "2026-09-20T10:00:00Z" }], reset: null });
+    const o = parseCompanyOverview({ statements: [{ location: "KEP Pilot", self: false, last_at: "2026-09-20T10:00:00Z" }], reset: null });
     expect(companyHasStatements(o)).toBe(true);
     expect(companyHasStatements(parseCompanyOverview(null))).toBe(false);
     const page = read("src/app/(app)/fuel/transactions/page.tsx");
@@ -343,7 +343,7 @@ describe("S10: обнуление головной объяснено и в де
   const now = new Date("2026-09-28T10:00:00Z");
   it("230: обнуление — всей фирмы, плашка без «в локации …» откуда бы ни смотрели", () => {
     // До 230 плашка называла локацию, где обнулили; теперь обнуляется общее топливо фирмы.
-    expect(resetNoticeOf(parseCompanyOverview({ statements: [], reset: { at: "2026-09-27T10:00:00Z", location: "GLS Pilot", self: false } }), now))
+    expect(resetNoticeOf(parseCompanyOverview({ statements: [], reset: { at: "2026-09-27T10:00:00Z", location: "KEP Pilot", self: false } }), now))
       .toEqual({ at: "2026-09-27T10:00:00Z", location: null });
     expect(resetNoticeOf(parseCompanyOverview({ reset: { at: "2026-09-27T10:00:00Z", location: "Depot", self: true } }), now)?.location).toBeNull();
     expect(resetNoticeOf(parseCompanyOverview({ reset: { at: "2026-07-01T10:00:00Z", location: "GLS", self: false } }), now)).toBeNull();

@@ -51,9 +51,9 @@ type Card = {
 };
 
 const driverKeyOf = (d: BatchCardData) =>
-  [d.tourNumber, d.extra.glsVehicleNo ?? "", d.extra.deliveredAt ?? "", d.extra.glsDriverName ?? "", d.occurredOn].join("|");
+  [d.tourNumber, d.extra.clientVehicleNo ?? "", d.extra.deliveredAt ?? "", d.extra.clientDriverName ?? "", d.occurredOn].join("|");
 const dupKeyOf = (d: BatchCardData) =>
-  [d.extra.glsTaskNo ?? "", d.parcelNumber, d.extra.carrierReason ?? ""].join("|");
+  [d.extra.clientTaskNo ?? "", d.parcelNumber, d.extra.carrierReason ?? ""].join("|");
 const PARALLEL = 3;
 
 /** Подгоняет высоту textarea под содержимое (ref-callback + onChange). */
@@ -214,13 +214,13 @@ export function PhotoBatch({
       const dk = driverKeyOf(d);
       if (!c.driverManual && driverAsked.current.get(c.id) !== dk) {
         driverAsked.current.set(c.id, dk);
-        const tours = [d.tourNumber, d.extra.glsVehicleNo ?? ""].filter(Boolean);
-        if ((tours.length || d.extra.glsDriverName) && /^\d{4}-\d{2}-\d{2}$/.test(d.occurredOn)) {
+        const tours = [d.tourNumber, d.extra.clientVehicleNo ?? ""].filter(Boolean);
+        if ((tours.length || d.extra.clientDriverName) && /^\d{4}-\d{2}-\d{2}$/.test(d.occurredOn)) {
           previewDriver({
             deliveredAt: d.extra.deliveredAt,
             receivedOn: d.occurredOn,
             tourNumbers: tours,
-            glsName: d.extra.glsDriverName,
+            clientName: d.extra.clientDriverName,
           })
             .then((r) =>
               setCards((cur) =>
@@ -250,9 +250,9 @@ export function PhotoBatch({
       const uk = dupKeyOf(d);
       if (dupAsked.current.get(c.id) !== uk) {
         dupAsked.current.set(c.id, uk);
-        if (d.extra.glsTaskNo || d.parcelNumber) {
+        if (d.extra.clientTaskNo || d.parcelNumber) {
           findComplaintDuplicates({
-            glsTaskNo: d.extra.glsTaskNo,
+            clientTaskNo: d.extra.clientTaskNo,
             parcelNumbers: [d.parcelNumber].filter(Boolean),
             carrierReason: d.extra.carrierReason,
           })
@@ -274,13 +274,13 @@ export function PhotoBatch({
   const dbTasks = new Set<string>();
   const dbParcels = new Set<string>();
   for (const c of ready) {
-    if (c.dupDb?.taskId && c.data!.extra.glsTaskNo) dbTasks.add(taskKey(c.data!.extra.glsTaskNo));
+    if (c.dupDb?.taskId && c.data!.extra.clientTaskNo) dbTasks.add(taskKey(c.data!.extra.clientTaskNo));
     if (c.dupDb?.parcelId) dbParcels.add(parcelBase(c.data!.parcelNumber));
   }
   const dup = batchDuplicates(
     ready.map((c) => ({
       id: c.id,
-      glsTaskNo: c.data!.extra.glsTaskNo,
+      clientTaskNo: c.data!.extra.clientTaskNo,
       parcelNumber: c.data!.parcelNumber,
       carrierReason: c.data!.extra.carrierReason,
     })),

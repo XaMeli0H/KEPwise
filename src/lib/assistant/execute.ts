@@ -171,7 +171,7 @@ async function resolveVehicleTask(
   return { ambiguous: hits.map((h) => h.title) };
 }
 
-type ComplaintRef = { id: string; parcel_number: string; occurred_on: string; status: string; gls_task_no: string | null };
+type ComplaintRef = { id: string; parcel_number: string; occurred_on: string; status: string; client_task_no: string | null };
 
 /**
  * Жалоба по номеру посылки — по `parcel_base`, как дубли (контрольная цифра и пробелы не
@@ -182,7 +182,7 @@ async function resolveComplaint(orgId: string, parcelRef: string): Promise<Compl
   const supabase = await createClient();
   const base = parcelBase(parcelRef.trim());
   if (!base) return null;
-  const cols = "id, parcel_number, occurred_on, status, gls_task_no";
+  const cols = "id, parcel_number, occurred_on, status, client_task_no";
   const [main, extra] = await Promise.all([
     supabase.from("complaints").select(cols).eq("organization_id", orgId).eq("parcel_base", base).order("id").range(0, 199),
     supabase
@@ -213,7 +213,7 @@ async function resolveComplaint(orgId: string, parcelRef: string): Promise<Compl
   const pool = open.length ? open : all;
   if (pool.length === 1) return pool[0];
   return {
-    ambiguous: pool.map((c) => [c.parcel_number, c.gls_task_no, c.occurred_on, c.status].filter(Boolean).join(" · ")),
+    ambiguous: pool.map((c) => [c.parcel_number, c.client_task_no, c.occurred_on, c.status].filter(Boolean).join(" · ")),
   };
 }
 
@@ -730,7 +730,7 @@ export async function executeReadTool(
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((w) => ({
             parcel: w.parcel_number,
-            claimNo: w.gls_claim_no,
+            claimNo: w.client_claim_no,
             status: w.status,
             kind: w.kind,
             amount: w.amount_eur,
@@ -777,7 +777,7 @@ export async function executeReadTool(
             readAll((from, to) =>
               supabase
                 .from("complaints")
-                .select("driver_id, kind, occurred_on, gls_tour_no")
+                .select("driver_id, kind, occurred_on, client_tour_no")
                 .eq("organization_id", orgId)
                 .gte("occurred_on", sinceIso)
                 .order("occurred_on")
@@ -799,7 +799,7 @@ export async function executeReadTool(
           if (by === "kind") key = c.kind;
           else {
             const viaDriver = c.driver_id ? tourOfDriver.get(c.driver_id) : undefined;
-            key = c.gls_tour_no || viaDriver || "—";
+            key = c.client_tour_no || viaDriver || "—";
             if (key !== "—" && !key.toLowerCase().startsWith("tour")) key = `Tour ${key}`;
           }
           return { key, month: String(c.occurred_on).slice(0, 7) };
@@ -1387,7 +1387,7 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
     : null;
   const deliveredIso = deliveredLocal ? localToUtcIso(deliveredLocal, ctx.timeZone) : null;
   const on = deliveredIso ? dateIn(deliveredIso, ctx.timeZone) : occurredOn;
-  const tourNumbers = [input.glsTourNo, input.glsVehicleNo].filter((n): n is string => Boolean(n && n.trim()));
+  const tourNumbers = [input.clientTourNo, input.clientVehicleNo].filter((n): n is string => Boolean(n && n.trim()));
 
   let driver: { id: string; name: string; source: string; check: boolean; byReceived: boolean } | null = null;
   if (ctx.namedDriver) {
@@ -1399,10 +1399,10 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
     if (hits.length === 1) {
       driver = { id: hits[0].id, name: hits[0].full_name, source: "manual", check: false, byReceived: false };
     }
-  } else if (tourNumbers.length || input.glsDriverName) {
+  } else if (tourNumbers.length || input.clientDriverName) {
     const r = await resolveDriverServer(
       ctx.orgId,
-      { deliveredAt: deliveredIso, receivedOn: occurredOn, tourNumbers, glsName: input.glsDriverName },
+      { deliveredAt: deliveredIso, receivedOn: occurredOn, tourNumbers, clientName: input.clientDriverName },
       ctx.timeZone,
     ).catch(() => null);
     if (r?.driverId && r.source) {
@@ -1415,14 +1415,14 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
   }
 
   let existingTask: string | null = null;
-  const key = input.glsTaskNo ? taskKey(input.glsTaskNo) : "";
+  const key = input.clientTaskNo ? taskKey(input.clientTaskNo) : "";
   if (key) {
     const supabase = await createClient();
     const { data } = await supabase
       .from("complaints")
       .select("id")
       .eq("organization_id", ctx.orgId)
-      .eq("gls_task_key", key)
+      .eq("client_task_key", key)
       .limit(1)
       .maybeSingle();
     existingTask = (data as { id: string } | null)?.id ?? null;
@@ -1438,7 +1438,7 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
       action: "add_complaint",
       fields: [
         { label: L("assistParcel"), value: parcelNumber },
-        ...(input.glsTaskNo ? [{ label: L("cformTaskNo"), value: input.glsTaskNo }] : []),
+        ...(input.clientTaskNo ? [{ label: L("cformTaskNo"), value: input.clientTaskNo }] : []),
         ...(existingTask ? [{ label: L("assistAttention"), value: L("cbatchTaskExists") }] : []),
         { label: L("assistDate"), value: occurredOn },
         { label: L("assistType"), value: kindLabel(kind as ComplaintKind, ctx.locale) },
@@ -1447,9 +1447,9 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
         { label: L("assistCost"), value: `${value} €` },
         ...(input.documentDueAt ? [{ label: L("cformDueDoc"), value: input.documentDueAt.replace("T", " ") }] : []),
         ...(deliveredLocal ? [{ label: L("cformDeliveredAt"), value: deliveredLocal.replace("T", " ") }] : []),
-        ...(input.glsTourNo ? [{ label: L("tour"), value: input.glsTourNo }] : []),
-        ...(input.glsVehicleNo && input.glsVehicleNo !== input.glsTourNo
-          ? [{ label: L("cformVehicleNo"), value: input.glsVehicleNo }]
+        ...(input.clientTourNo ? [{ label: L("tour"), value: input.clientTourNo }] : []),
+        ...(input.clientVehicleNo && input.clientVehicleNo !== input.clientTourNo
+          ? [{ label: L("cformVehicleNo"), value: input.clientVehicleNo }]
           : []),
         ...(driverText ? [{ label: L("assistEmployee"), value: driverText }] : []),
         ...(comment ? [{ label: L("notes"), value: comment }] : []),
@@ -1474,7 +1474,7 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
  * Фото/скан бумаги GLS → карточка. Поля — тем же `toComplaintInput`, что у пакетного экрана
  * (тип по таблице причин, Fälligkeit, Zugestellt, номера GLS, флаги, события): чат и пакет
  * пишут одно и то же. Водителя с бумаги (это имя у GLS, не наш человек) не считаем
- * «названным»: он идёт в определение как glsName.
+ * «названным»: он идёт в определение как clientName.
  */
 export async function buildComplaintPhotoProposal(
   extraction: ComplaintExtraction,
@@ -1705,7 +1705,7 @@ export async function buildProposal(
           description: str(input.description) ?? "",
           value: num(input.value) ?? -1,
           comment: str(input.comment) ?? "",
-          ...(tourNumber ? { glsTourNo: tourNumber } : {}),
+          ...(tourNumber ? { clientTourNo: tourNumber } : {}),
         },
         { orgId, locale, timeZone: timeZone ?? DEFAULT_TIMEZONE, namedDriver: str(input.driver) },
       );
@@ -1721,7 +1721,7 @@ export async function buildProposal(
       const kind = input.kind === "damaged" ? "damaged" : "lost";
       const amount = num(input.amountEur);
       if (amount !== null && amount < 0) return { ok: false, error: "invalid_amount" };
-      const glsClaimNo = str(input.glsClaimNo) ?? "";
+      const clientClaimNo = str(input.clientClaimNo) ?? "";
 
       // Автопроверка — тем же previewWarenschadenLink, что под полем посылки в форме.
       // Он же держит гард записи (canEditModule claims): read-only подписка — отказ инструмента,
@@ -1736,14 +1736,14 @@ export async function buildProposal(
         return { ok: false, error: `warenschaden_other_depot: ${link.otherDepotName ?? ""}`.trim() };
       }
       let existing: string | null = null;
-      const key = claimKeyOf(glsClaimNo);
+      const key = claimKeyOf(clientClaimNo);
       if (key) {
         const supabase = await createClient();
         const { data } = await supabase
           .from("warenschaden_claims")
           .select("id")
           .eq("organization_id", orgId)
-          .eq("gls_claim_key", key)
+          .eq("client_claim_key", key)
           .limit(1)
           .maybeSingle();
         existing = (data as { id: string } | null)?.id ?? null;
@@ -1756,7 +1756,7 @@ export async function buildProposal(
           action: "add_warenschaden",
           fields: [
             { label: L("assistParcel"), value: parcel },
-            ...(glsClaimNo ? [{ label: L("uhbClaimNo"), value: glsClaimNo }] : []),
+            ...(clientClaimNo ? [{ label: L("uhbClaimNo"), value: clientClaimNo }] : []),
             ...(existing ? [{ label: L("assistAttention"), value: L("errWarenschadenExists") }] : []),
             { label: L("uhbKindOnPaper"), value: L(`uhbKind_${kind}`) },
             ...(amount !== null ? [{ label: L("uhbAmount"), value: `${amount} €` }] : []),
@@ -1769,7 +1769,7 @@ export async function buildProposal(
             receivedOn,
             kind,
             ...(amount !== null ? { amountEur: amount } : {}),
-            ...(glsClaimNo ? { glsClaimNo } : {}),
+            ...(clientClaimNo ? { clientClaimNo } : {}),
           },
           ...(existing
             ? { link: { href: `/warenschaden/${existing}`, label: L("cbatchOpenExisting") } }
@@ -2022,7 +2022,7 @@ export async function buildProposal(
           action: "update_complaint_status",
           fields: [
             { label: L("assistParcel"), value: complaint.parcel_number || "—" },
-            ...(complaint.gls_task_no ? [{ label: L("cformTaskNo"), value: complaint.gls_task_no }] : []),
+            ...(complaint.client_task_no ? [{ label: L("cformTaskNo"), value: complaint.client_task_no }] : []),
             { label: L("status"), value: statusLabel(target as ComplaintStatus, locale) },
           ],
           payload: { id: complaint.id, ...intent },

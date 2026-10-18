@@ -4,34 +4,34 @@
 // не переводятся (docs/i18n-glossary.md). Рукописная пометка — с напоминанием проверить.
 import { useI18n } from "@/lib/i18n/context";
 import { DateTimeField } from "@/components/ui/date-time-field";
-import { GLS_CATEGORY_SUGGESTIONS, GLS_REASON_SUGGESTIONS } from "@/lib/complaints/reason-map";
-import type { GlsFlags } from "@/types/database";
+import { CLIENT_CATEGORY_SUGGESTIONS, CLIENT_REASON_SUGGESTIONS } from "@/lib/complaints/reason-map";
+import type { ClientFlags } from "@/types/database";
 import { SuggestInput } from "./suggest-input";
 
-export type GlsDocValues = {
-  glsTaskNo: string;
+export type ClientDocValues = {
+  clientTaskNo: string;
   /** Fälligkeit — местная минута `YYYY-MM-DDTHH:mm` или пусто. */
   documentDue: string;
-  glsTaskStatus: string;
+  clientTaskStatus: string;
   carrierCategory: string;
   carrierReason: string;
-  glsFlags: GlsFlags;
+  clientFlags: ClientFlags;
   infoRaw: string;
   handwrittenNote: string;
   deliveredInfo: string;
   deliveryAddress: string;
-  glsDriverName: string;
+  clientDriverName: string;
 };
 
-export function hasGlsDocData(v: GlsDocValues): boolean {
+export function hasClientDocData(v: ClientDocValues): boolean {
   return Boolean(
-    v.glsTaskNo || v.documentDue || v.glsTaskStatus || v.carrierCategory || v.carrierReason || v.infoRaw ||
-      v.handwrittenNote || v.deliveredInfo || v.deliveryAddress || v.glsDriverName ||
-      Object.values(v.glsFlags).some(Boolean),
+    v.clientTaskNo || v.documentDue || v.clientTaskStatus || v.carrierCategory || v.carrierReason || v.infoRaw ||
+      v.handwrittenNote || v.deliveredInfo || v.deliveryAddress || v.clientDriverName ||
+      Object.values(v.clientFlags).some(Boolean),
   );
 }
 
-export function GlsDocumentFields({
+export function ClientDocumentFields({
   values,
   onChange,
   field,
@@ -39,8 +39,8 @@ export function GlsDocumentFields({
   defaultOpen,
   taskNotice,
 }: {
-  values: GlsDocValues;
-  onChange: (patch: Partial<GlsDocValues>) => void;
+  values: ClientDocValues;
+  onChange: (patch: Partial<ClientDocValues>) => void;
   field: string;
   label: string;
   defaultOpen: boolean;
@@ -51,12 +51,12 @@ export function GlsDocumentFields({
   // Без w-full: поле времени внутри держит свою ширину (w-28), иначе дата сжимается.
   const dateTimeField = field.replace("w-full ", "");
   const area = "w-full rounded-xl border border-border bg-card p-3 text-sm";
-  const flag = (key: keyof GlsFlags, text: string) => (
+  const flag = (key: keyof ClientFlags, text: string) => (
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input
         type="checkbox"
-        checked={Boolean(values.glsFlags[key])}
-        onChange={(e) => onChange({ glsFlags: { ...values.glsFlags, [key]: e.target.checked } })}
+        checked={Boolean(values.clientFlags[key])}
+        onChange={(e) => onChange({ clientFlags: { ...values.clientFlags, [key]: e.target.checked } })}
         className="size-5"
       />
       {text}
@@ -72,8 +72,8 @@ export function GlsDocumentFields({
           {t("cformTaskNo")}
           <input
             type="text"
-            value={values.glsTaskNo}
-            onChange={(e) => onChange({ glsTaskNo: e.target.value })}
+            value={values.clientTaskNo}
+            onChange={(e) => onChange({ clientTaskNo: e.target.value })}
             placeholder="TSK DE2000 0204344"
             className={field}
           />
@@ -93,8 +93,8 @@ export function GlsDocumentFields({
             {t("cformGlsStatus")}
             <input
               type="text"
-              value={values.glsTaskStatus}
-              onChange={(e) => onChange({ glsTaskStatus: e.target.value })}
+              value={values.clientTaskStatus}
+              onChange={(e) => onChange({ clientTaskStatus: e.target.value })}
               className={field}
             />
           </label>
@@ -103,7 +103,7 @@ export function GlsDocumentFields({
             <SuggestInput
               value={values.carrierCategory}
               onChange={(v) => onChange({ carrierCategory: v })}
-              suggestions={GLS_CATEGORY_SUGGESTIONS}
+              suggestions={CLIENT_CATEGORY_SUGGESTIONS}
               className={field}
             />
           </label>
@@ -113,7 +113,7 @@ export function GlsDocumentFields({
           <SuggestInput
             value={values.carrierReason}
             onChange={(v) => onChange({ carrierReason: v })}
-            suggestions={GLS_REASON_SUGGESTIONS}
+            suggestions={CLIENT_REASON_SUGGESTIONS}
             className={field}
           />
         </label>
@@ -157,8 +157,8 @@ export function GlsDocumentFields({
             {t("cformGlsDriver")}
             <input
               type="text"
-              value={values.glsDriverName}
-              onChange={(e) => onChange({ glsDriverName: e.target.value })}
+              value={values.clientDriverName}
+              onChange={(e) => onChange({ clientDriverName: e.target.value })}
               className={field}
             />
           </label>

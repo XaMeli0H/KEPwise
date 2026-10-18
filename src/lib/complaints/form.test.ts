@@ -42,7 +42,7 @@ describe("tourSuggestions", () => {
 describe("isClosedStatus / matchSuggestions", () => {
   it("«Ждут GLS» и открытая — не закрыты", () => {
     expect(isClosedStatus("open")).toBe(false);
-    expect(isClosedStatus("waiting_gls")).toBe(false);
+    expect(isClosedStatus("waiting_client")).toBe(false);
     expect(isClosedStatus("resolved")).toBe(true);
     expect(isClosedStatus("lost")).toBe(true);
   });

@@ -171,7 +171,7 @@ async function collectOrgWeek(
     readAll((f, t) =>
       admin
         .from("complaints")
-        .select("driver_id, gls_tour_no")
+        .select("driver_id, client_tour_no")
         .in("organization_id", org.orgIds)
         .gte("occurred_on", start)
         .lte("occurred_on", end)
@@ -209,7 +209,7 @@ async function collectOrgWeek(
   const complaintRows = (complaints ?? []).map((c) => {
     const viaDriver = c.driver_id ? tourOfDriver.get(c.driver_id) : undefined;
     // Номер тура с бумаги — точнее текущего тура водителя.
-    let key = c.gls_tour_no || viaDriver || "—";
+    let key = c.client_tour_no || viaDriver || "—";
     if (key !== "—" && !key.toLowerCase().startsWith("tour")) key = `Tour ${key}`;
     return { key, month: "w" }; // динамика внутри недели не нужна
   });

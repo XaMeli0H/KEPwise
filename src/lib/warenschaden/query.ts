@@ -17,7 +17,7 @@ import { getComplaintPeopleNames, getEmployeeNamesDirect } from "@/lib/complaint
 
 type Holidays = Parameters<typeof searchState>[2];
 
-export type ComplaintRef = { id: string; gls_task_no: string | null };
+export type ComplaintRef = { id: string; client_task_no: string | null };
 
 export type WarenschadenListItem = WarenschadenClaim & {
   /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
@@ -104,7 +104,7 @@ export function keepOwnRefs(
   const out = new Map<string, ComplaintRef>();
   for (const r of rows) {
     if (!orgIds.includes(r.organization_id)) continue;
-    out.set(r.id, { id: r.id, gls_task_no: r.gls_task_no });
+    out.set(r.id, { id: r.id, client_task_no: r.client_task_no });
   }
   return out;
 }
@@ -120,14 +120,14 @@ async function complaintRefs(
   for (let i = 0; i < unique.length; i += 100) {
     const { data, error } = await db
       .from("complaints")
-      .select("id, gls_task_no, organization_id")
+      .select("id, client_task_no, organization_id")
       .in("id", unique.slice(i, i + 100))
       .order("id")
       .range(0, 999);
     if (error) throw new Error(`complaints refs read failed: ${error.message}`);
     const rows = (data ?? []) as (ComplaintRef & { organization_id: string })[];
     // Под сессией границу держит RLS; под служебным ключом (orgIds задан) — отсев здесь.
-    for (const [k, v] of orgIds ? keepOwnRefs(rows, orgIds) : new Map(rows.map((r) => [r.id, { id: r.id, gls_task_no: r.gls_task_no }]))) out.set(k, v);
+    for (const [k, v] of orgIds ? keepOwnRefs(rows, orgIds) : new Map(rows.map((r) => [r.id, { id: r.id, client_task_no: r.client_task_no }]))) out.set(k, v);
   }
   return out;
 }
@@ -164,7 +164,7 @@ export async function getWarenschaden(orgId: string, id: string, ctx: Warenschad
     row.complaint_id
       ? supabase
           .from("complaints")
-          .select("id, status, gls_task_no, occurred_on, organization_id")
+          .select("id, status, client_task_no, occurred_on, organization_id")
           .eq("id", row.complaint_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -179,7 +179,7 @@ export async function getWarenschaden(orgId: string, id: string, ctx: Warenschad
     complaint: (complaintRes.data ?? null) as {
       id: string;
       status: string;
-      gls_task_no: string | null;
+      client_task_no: string | null;
       occurred_on: string;
       organization_id: string;
     } | null,

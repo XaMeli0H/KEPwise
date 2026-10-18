@@ -105,10 +105,10 @@ export function ClaimCardView({
         <label className={label}>
           {t("uhbClaimNo")}
           <input
-            value={d.glsClaimNo}
-            onChange={(e) => onData({ glsClaimNo: e.target.value })}
+            value={d.clientClaimNo}
+            onChange={(e) => onData({ clientClaimNo: e.target.value })}
             disabled={locked}
-            className={`${field} ${border("glsClaimNo")}`}
+            className={`${field} ${border("clientClaimNo")}`}
           />
         </label>
         <label className={label}>
@@ -244,8 +244,8 @@ export function ClaimCardView({
         <label className={label}>
           {t("cformTourNo")}
           <input
-            value={d.glsTourNo}
-            onChange={(e) => onData({ glsTourNo: e.target.value })}
+            value={d.clientTourNo}
+            onChange={(e) => onData({ clientTourNo: e.target.value })}
             inputMode="numeric"
             disabled={locked}
             className={`${field} border-border`}

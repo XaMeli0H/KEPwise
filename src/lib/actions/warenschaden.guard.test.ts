@@ -182,7 +182,7 @@ const PAPER = {
   receivedOn: "2026-10-16", // пятница
   kind: "lost" as const,
   amountEur: 419.75,
-  glsClaimNo: "DE0000551299",
+  clientClaimNo: "DE0000551299",
 };
 
 const CLAIM = {
@@ -194,8 +194,8 @@ const CLAIM = {
   search_due_at: "2026-10-21T21:59:59.000Z",
   kind: "lost",
   amount_eur: 100,
-  gls_claim_no: "DE1",
-  gls_tour_no: "",
+  client_claim_no: "DE1",
+  client_tour_no: "",
   driver_id: "e1",
   driver_source: "complaint",
   no_prior_complaint: false,
@@ -217,7 +217,7 @@ const hit = (over: Record<string, unknown> = {}) => ({
   status: "lost",
   occurred_on: "2026-09-01",
   driver_id: "e1",
-  gls_tour_no: "6402",
+  client_tour_no: "6402",
   delivered_at: null,
   ...over,
 });
@@ -229,7 +229,7 @@ function paperWorld(opts: { complaints?: unknown[]; waiting?: unknown[]; dupKey?
   rows.warenschaden_parcels = [];
   rows.warenschaden_claims = (f) => (f.some((x) => x.startsWith("in:parcel_base")) ? (opts.waiting ?? []) : []);
   single.warenschaden_claims = (f: string[]) =>
-    f.some((x) => x.startsWith("eq:gls_claim_key")) ? (opts.dupKey ?? null) : { ...CLAIM };
+    f.some((x) => x.startsWith("eq:client_claim_key")) ? (opts.dupKey ?? null) : { ...CLAIM };
 }
 
 beforeEach(() => {
@@ -335,12 +335,12 @@ describe("приход бумаги", () => {
 
   it("тот же Schaden-Nr. уже есть — warenschaden_exists:<id>, без записи", async () => {
     paperWorld({ dupKey: { id: "w9" } });
-    await expect(addWarenschaden({ ...PAPER, glsClaimNo: "de 0000 551299" })).rejects.toMatchObject({
+    await expect(addWarenschaden({ ...PAPER, clientClaimNo: "de 0000 551299" })).rejects.toMatchObject({
       digest: "warenschaden_exists:w9",
     });
     expect(calls.some((c) => c.op === "insert" || c.op === "update")).toBe(false);
-    const dup = of("warenschaden_claims", "select").find((c) => c.filters.some((f) => f.startsWith("eq:gls_claim_key")));
-    expect(dup?.filters).toContain('eq:gls_claim_key="DE0000551299"');
+    const dup = of("warenschaden_claims", "select").find((c) => c.filters.some((f) => f.startsWith("eq:client_claim_key")));
+    expect(dup?.filters).toContain('eq:client_claim_key="DE0000551299"');
   });
 
   it("без жалобы — новая `open`, красное «без жалобы», срок пт + 3 р.д. → среда", async () => {
@@ -353,7 +353,7 @@ describe("приход бумаги", () => {
       status: "open",
       kind: "lost",
       amount_eur: 419.75,
-      gls_claim_no: "DE0000551299",
+      client_claim_no: "DE0000551299",
       no_prior_complaint: true,
       complaint_id: null,
       source_file_paths: [OWN],
@@ -369,21 +369,21 @@ describe("приход бумаги", () => {
     paperWorld({ complaints: [hit()] });
     await addWarenschaden(PAPER);
     const [row] = payloads("warenschaden_claims", "insert");
-    expect(row).toMatchObject({ complaint_id: "c1", driver_id: "e1", driver_source: "complaint", gls_tour_no: "6402", no_prior_complaint: false });
+    expect(row).toMatchObject({ complaint_id: "c1", driver_id: "e1", driver_source: "complaint", client_tour_no: "6402", no_prior_complaint: false });
     expect(of("complaints", "update")).toEqual([]);
     expect(of("complaint_comments", "insert")).toEqual([]);
   });
 
   it("жалоба в работе + Verlust — жалоба закрывается «потеряна» с записью в ленте и событием", async () => {
-    paperWorld({ complaints: [hit({ status: "waiting_gls" })] });
+    paperWorld({ complaints: [hit({ status: "waiting_client" })] });
     await addWarenschaden(PAPER);
     const [upd] = of("complaints", "update");
     expect(upd.payload).toMatchObject({ status: "lost", resolution: "lost" });
-    expect(upd.filters).toContain('eq:status="waiting_gls"');
+    expect(upd.filters).toContain('eq:status="waiting_client"');
     expect(payloads("complaint_comments", "insert")[0]).toMatchObject({ complaint_id: "c1", body: "UHB от GLS получен" });
     expect(audit.find((e) => e.entityType === "complaint")).toMatchObject({
       action: "complaint_status_changed",
-      payload: { from: "waiting_gls", to: "lost" },
+      payload: { from: "waiting_client", to: "lost" },
     });
   });
 
@@ -414,7 +414,7 @@ describe("приход бумаги", () => {
   it("ожидаемое по посылке дополняется: update в `open`, крестик бумаги перезаписывает kind (п. 15)", async () => {
     paperWorld({
       complaints: [hit()],
-      waiting: [{ id: "w5", status: "expected", complaint_id: "c1", parcel_number: "92209146503", driver_id: "e1", driver_source: "complaint", gls_tour_no: "6402", source_file_paths: [], source_file_kinds: {}, created_at: "2026-09-02" }],
+      waiting: [{ id: "w5", status: "expected", complaint_id: "c1", parcel_number: "92209146503", driver_id: "e1", driver_source: "complaint", client_tour_no: "6402", source_file_paths: [], source_file_kinds: {}, created_at: "2026-09-02" }],
     });
     const res = await addWarenschaden({ ...PAPER, kind: "damaged", sourceFilePaths: [OWN] });
     expect(res).toMatchObject({ id: "w5", completedExpected: true });
@@ -428,7 +428,7 @@ describe("приход бумаги", () => {
   it("бумага нашла другую жалобу, чем у ожидаемого, — событие warenschaden_relinked {from, to}", async () => {
     paperWorld({ complaints: [hit({ id: "c2", occurred_on: "2026-10-01" })] });
     single.warenschaden_claims = (f: string[]) =>
-      f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
+      f.some((x) => x.startsWith("eq:client_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
     await addWarenschaden(PAPER, "w7");
     expect(payloads("warenschaden_claims", "update")[0]).toMatchObject({ complaint_id: "c2" });
     expect(audit.find((e) => e.action === "warenschaden_relinked")?.payload).toEqual({ from: "c1", to: "c2" });
@@ -437,7 +437,7 @@ describe("приход бумаги", () => {
   it("та же жалоба — без relinked", async () => {
     paperWorld({ complaints: [hit()] });
     single.warenschaden_claims = (f: string[]) =>
-      f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
+      f.some((x) => x.startsWith("eq:client_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
     await addWarenschaden(PAPER, "w7");
     expect(audit.some((e) => e.action === "warenschaden_relinked")).toBe(false);
   });
@@ -445,7 +445,7 @@ describe("приход бумаги", () => {
   it("«без последствий» дополняется, жалоба из no_consequence — обратно «потеряна»", async () => {
     paperWorld({
       complaints: [hit({ status: "no_consequence" })],
-      waiting: [{ id: "w6", status: "no_consequence", complaint_id: "c1", parcel_number: "92209146503", driver_id: null, driver_source: null, gls_tour_no: "", source_file_paths: [], source_file_kinds: {}, created_at: "2026-08-01" }],
+      waiting: [{ id: "w6", status: "no_consequence", complaint_id: "c1", parcel_number: "92209146503", driver_id: null, driver_source: null, client_tour_no: "", source_file_paths: [], source_file_kinds: {}, created_at: "2026-08-01" }],
     });
     await addWarenschaden(PAPER);
     expect(of("warenschaden_claims", "update")[0].filters).toContain('eq:status="no_consequence"');
@@ -456,7 +456,7 @@ describe("приход бумаги", () => {
 
   it("гонка: ожидаемое сменили между чтением и записью — warenschaden_bad_transition", async () => {
     paperWorld({
-      waiting: [{ id: "w5", status: "expected", complaint_id: null, parcel_number: "92209146503", driver_id: null, driver_source: null, gls_tour_no: "", source_file_paths: [], source_file_kinds: {}, created_at: "2026-09-02" }],
+      waiting: [{ id: "w5", status: "expected", complaint_id: null, parcel_number: "92209146503", driver_id: null, driver_source: null, client_tour_no: "", source_file_paths: [], source_file_kinds: {}, created_at: "2026-09-02" }],
     });
     mutated.warenschaden_claims = [];
     await expect(addWarenschaden(PAPER)).rejects.toMatchObject({ digest: "warenschaden_bad_transition" });
@@ -464,11 +464,11 @@ describe("приход бумаги", () => {
 
   it("«Внести вручную» у конкретного ожидаемого: только expected / no_consequence своей фирмы", async () => {
     paperWorld();
-    single.warenschaden_claims = (f: string[]) => (f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, status: "lost" });
+    single.warenschaden_claims = (f: string[]) => (f.some((x) => x.startsWith("eq:client_claim_key")) ? null : { ...CLAIM, status: "lost" });
     await expect(addWarenschaden(PAPER, "w1")).rejects.toMatchObject({ digest: "warenschaden_bad_transition" });
     single.warenschaden_claims = () => null;
     await expect(addWarenschaden(PAPER, "w404")).rejects.toMatchObject({ digest: "warenschaden_not_found" });
-    single.warenschaden_claims = (f: string[]) => (f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected" });
+    single.warenschaden_claims = (f: string[]) => (f.some((x) => x.startsWith("eq:client_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected" });
     await expect(addWarenschaden(PAPER, "w7")).resolves.toMatchObject({ id: "w7", completedExpected: true });
   });
 
@@ -789,7 +789,7 @@ describe("ожидаемое из жалобы", () => {
   });
 
   it("у жалобы уже есть требование любого статуса — второго не рождаем (п. 1)", async () => {
-    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", gls_tour_no: "6402", driver_id: "e1" };
+    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", client_tour_no: "6402", driver_id: "e1" };
     rows.warenschaden_claims = [{ id: "w2", status: "lost" }];
     await expect(expectWarenschaden("c1")).resolves.toBeNull();
     rows.warenschaden_claims = [{ id: "w3", status: "expected", organization_id: ORG }];
@@ -798,7 +798,7 @@ describe("ожидаемое из жалобы", () => {
   });
 
   it("требование жалобы ищется по всей компании служебным ключом; ожидаемое другого депо — не наше id (268)", async () => {
-    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", gls_tour_no: "6402", driver_id: "e1" };
+    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", client_tour_no: "6402", driver_id: "e1" };
     rows.warenschaden_claims = [{ id: "w9", status: "expected", organization_id: SIBLING }];
     await expect(expectWarenschaden("c1")).resolves.toBeNull();
     expect(of("warenschaden_claims", "insert")).toEqual([]);
@@ -807,14 +807,14 @@ describe("ожидаемое из жалобы", () => {
   });
 
   it("рождается expected: посылки жалобы, kind lost, водитель «из жалобы», событие", async () => {
-    single.complaints = { id: "c1", status: "lost", parcel_number: "922091465031", gls_tour_no: "6402", driver_id: "e1" };
+    single.complaints = { id: "c1", status: "lost", parcel_number: "922091465031", client_tour_no: "6402", driver_id: "e1" };
     rows.complaint_parcels = [{ parcel_number: "92209146503" }, { parcel_number: "555" }];
     await expect(expectWarenschaden("c1")).resolves.toBe("new");
     expect(payloads("warenschaden_claims", "insert")[0]).toMatchObject({
       complaint_id: "c1",
       status: "expected",
       kind: "lost",
-      gls_tour_no: "6402",
+      client_tour_no: "6402",
       driver_id: "e1",
       driver_source: "complaint",
     });
@@ -823,12 +823,12 @@ describe("ожидаемое из жалобы", () => {
   });
 
   it("closeComplaint(«потеряна») рождает ожидаемое; сбой не роняет закрытие", async () => {
-    single.complaints = { id: "c1", status: "open", parcel_number: "P1", gls_tour_no: "", driver_id: null };
+    single.complaints = { id: "c1", status: "open", parcel_number: "P1", client_tour_no: "", driver_id: null };
     // После закрытия жалоба читается уже «потеряна».
     let reads = 0;
     single.complaints = () => (reads++ === 0
       ? { id: "c1", status: "open", kind: "not_received", occurred_on: "2026-10-01", due_at: null, due_from_document: false, due_legacy: false, driver_id: null, parcel_number: "P1" }
-      : { id: "c1", status: "lost", parcel_number: "P1", gls_tour_no: "", driver_id: null });
+      : { id: "c1", status: "lost", parcel_number: "P1", client_tour_no: "", driver_id: null });
     await closeComplaint("c1", "lost");
     expect(payloads("warenschaden_claims", "insert")[0]).toMatchObject({ complaint_id: "c1", status: "expected" });
 

@@ -50,7 +50,7 @@ export function tourSuggestions(tours: readonly ComplaintTour[]): string[] {
 
 /** Закрыта ли жалоба — для «Вернуть в работу» у дубля задачи. «Ждут GLS» ещё не закрыта. */
 export function isClosedStatus(status: ComplaintStatus): boolean {
-  return status !== "open" && status !== "waiting_gls";
+  return status !== "open" && status !== "waiting_client";
 }
 
 /** Подсказки, совпадающие с набранным текстом (без учёта регистра); пустой ввод — все. */

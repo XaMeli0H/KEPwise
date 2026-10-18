@@ -97,7 +97,7 @@ export async function POST() {
         .from("complaints")
         .select("id", { count: "exact", head: true })
         .eq("organization_id", orgId)
-        .in("status", ["open", "waiting_gls"]);
+        .in("status", ["open", "waiting_client"]);
       facts.openComplaints = count ?? 0;
     }
 

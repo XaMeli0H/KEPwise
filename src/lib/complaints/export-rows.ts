@@ -38,11 +38,11 @@ export function complaintExportRow(
       ? t(locale, "cdueLegacy")
       : "";
   return [
-    c.gls_task_no ?? "",
+    c.client_task_no ?? "",
     [c.parcel_number, ...extras].join(", "),
     c.occurred_on,
     c.delivered_at ? dateIn(c.delivered_at, timeZone) : "",
-    c.gls_tour_no ?? "",
+    c.client_tour_no ?? "",
     c.driverName,
     kindLabel(c.kind, locale),
     cat,

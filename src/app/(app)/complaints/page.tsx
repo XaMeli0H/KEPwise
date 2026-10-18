@@ -195,7 +195,7 @@ function ComplaintRow({
   timeZone: string;
   locale: ReturnType<typeof resolveLocale>;
 }) {
-  const title = c.gls_task_no || c.parcel_number || kindLabel(c.kind, locale);
+  const title = c.client_task_no || c.parcel_number || kindLabel(c.kind, locale);
   const driver = c.driverName || t(locale, "cdrvUnknown");
   const check = driverNeedsCheck(c);
   return (
@@ -206,7 +206,7 @@ function ComplaintRow({
       </div>
       <p className="truncate text-sm text-muted-foreground">
         {kindLabel(c.kind, locale)}
-        {c.gls_task_no && c.parcel_number ? ` · ${c.parcel_number}` : ""}
+        {c.client_task_no && c.parcel_number ? ` · ${c.parcel_number}` : ""}
       </p>
       <p className="truncate text-xs text-muted-foreground">
         {c.tourNumber ? `${t(locale, "tour")} ${c.tourNumber} · ` : ""}

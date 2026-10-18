@@ -152,7 +152,7 @@ do $$
 declare v_n integer;
 begin
   insert into public.complaints
-    (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, parcel_number, gls_tour_no)
+    (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, parcel_number, client_tour_no)
   values
     (smoke.id('KL'), smoke.id('HN'), current_date - 20, 'not_received', 'lost', 'KL', smoke.id('C'), smoke.id('D1'), '1234 5678 9012', '207'),
     (smoke.id('KO'), smoke.id('HN'), current_date - 20, 'not_received', 'open', 'KO', smoke.id('C'), null,           '55566677788', '');
@@ -165,7 +165,7 @@ begin
     (select count(*) = 1 from public.warenschaden_claims w
       where w.complaint_id = smoke.id('KL') and w.organization_id = smoke.id('HN')
         and w.status = 'expected' and w.kind = 'lost'
-        and w.gls_tour_no = '207' and w.driver_id = smoke.id('D1') and w.driver_source = 'complaint'
+        and w.client_tour_no = '207' and w.driver_id = smoke.id('D1') and w.driver_source = 'complaint'
         and w.parcel_base = '12345678901'
         and w.received_on is null and w.amount_eur is null));
   perform smoke.ok('backfill_expected_from_lost: часы срока идут с запуска (created_at = status_changed_at = now())',
@@ -204,20 +204,20 @@ begin
     (select created_by = smoke.id('C') from public.warenschaden_claims where id = smoke.id('W1')));
 
   -- ═══ claim_key_unique_ignores_spaces ═══
-  insert into public.warenschaden_claims (organization_id, parcel_number, status, gls_claim_no)
+  insert into public.warenschaden_claims (organization_id, parcel_number, status, client_claim_no)
     values (smoke.id('HN'), '11122233344', 'open', 'DE 160 4711');
   perform smoke.expect('claim_key_unique_ignores_spaces: тот же номер без пробелов и в нижнем регистре', '23505',
-    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status, gls_claim_no)
+    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status, client_claim_no)
        values (smoke.id('HN'), '11122233355', 'open', 'de1604711')$q$);
-  insert into public.warenschaden_claims (organization_id, parcel_number, status, gls_claim_no)
+  insert into public.warenschaden_claims (organization_id, parcel_number, status, client_claim_no)
     values (smoke.id('HS'), '11122233344', 'open', 'de1604711');
-  insert into public.warenschaden_claims (organization_id, parcel_number, status, gls_claim_no)
+  insert into public.warenschaden_claims (organization_id, parcel_number, status, client_claim_no)
     values (smoke.id('HN'), '11122233366', 'open', ''),
            (smoke.id('HN'), '11122233377', 'open', '   ');
   perform smoke.ok('claim_key_unique_ignores_spaces: другое депо — можно; пустые номера не сталкиваются (ключ NULL)',
-    (select count(*) = 1 from public.warenschaden_claims where organization_id = smoke.id('HS') and gls_claim_key = 'DE1604711')
+    (select count(*) = 1 from public.warenschaden_claims where organization_id = smoke.id('HS') and client_claim_key = 'DE1604711')
     and (select count(*) = 2 from public.warenschaden_claims
-          where organization_id = smoke.id('HN') and gls_claim_no is not null and gls_claim_key is null));
+          where organization_id = smoke.id('HN') and client_claim_no is not null and client_claim_key is null));
   perform smoke.expect('claim_key_unique_ignores_spaces: неизвестный статус — отказ CHECK', '23514',
     $q$insert into public.warenschaden_claims (organization_id, parcel_number, status) values (smoke.id('HN'), '1', 'closed')$q$);
   perform smoke.expect('claim_key_unique_ignores_spaces: отрицательная сумма — отказ CHECK', '23514',
@@ -447,13 +447,13 @@ end $$;
 -- WM1 лежит в Nord; одно событие в Nord, одно — в Süd (требование там было до переезда).
 do $$
 begin
-  insert into public.warenschaden_claims (id, organization_id, parcel_number, status, driver_id, gls_claim_no, received_on) values
-    (smoke.id('WM1'), smoke.id('HN'), '30000000001', 'open', smoke.id('D1'), 'GLS K1', current_date),
-    (smoke.id('WM2'), smoke.id('HN'), '30000000002', 'open', smoke.id('D1'), 'GLS K2', current_date),
-    (smoke.id('WC'),  smoke.id('HN'), '30000000003', 'lost', smoke.id('D1'), 'GLS K3', current_date),
-    (smoke.id('WH'),  smoke.id('HS'), '30000000004', 'open', null,           'gls k1', current_date);
-  -- KK остаётся в Nord при переводе (задача GLS уже есть в Süd) — его требование WK тоже.
-  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, gls_task_no) values
+  insert into public.warenschaden_claims (id, organization_id, parcel_number, status, driver_id, client_claim_no, received_on) values
+    (smoke.id('WM1'), smoke.id('HN'), '30000000001', 'open', smoke.id('D1'), 'KEP K1', current_date),
+    (smoke.id('WM2'), smoke.id('HN'), '30000000002', 'open', smoke.id('D1'), 'KEP K2', current_date),
+    (smoke.id('WC'),  smoke.id('HN'), '30000000003', 'lost', smoke.id('D1'), 'KEP K3', current_date),
+    (smoke.id('WH'),  smoke.id('HS'), '30000000004', 'open', null,           'kep k1', current_date);
+  -- KK остаётся в Nord при переводе (задача заказчика уже есть в Süd) — его требование WK тоже.
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, client_task_no) values
     (smoke.id('KK'), smoke.id('HN'), current_date - 5, 'damage', 'lost', 'KK', smoke.id('C'), smoke.id('D1'), 'T 267'),
     (smoke.id('KH'), smoke.id('HS'), current_date - 5, 'damage', 'open', 'KH', smoke.id('C'), null,           't267');
   insert into public.warenschaden_claims (id, organization_id, parcel_number, status, driver_id, complaint_id, received_on)
@@ -485,9 +485,9 @@ end $$;
 
 -- ═══ move_keeps_conflicting_key ═════════════════════════════════════════════
 -- Dora переводится Nord → Süd. Её требования в Nord: ожидаемое из бэкфилла (едет),
--- WM1 «GLS K1» (в Süd уже есть «gls k1» — остаётся), WM2 (едет с посылкой и лентой),
+-- WM1 «KEP K1» (в Süd уже есть «kep k1» — остаётся), WM2 (едет с посылкой и лентой),
 -- WC — закрытое «потеряно» (остаётся там, где считался месяц, п. 8); WK — за жалобой KK,
--- которая остаётся в Nord (задача GLS уже есть в Süd).
+-- которая остаётся в Nord (задача заказчика уже есть в Süd).
 do $$
 declare v jsonb;
 begin
@@ -528,7 +528,7 @@ begin
   perform smoke.as_user('C');
   perform set_config('kepwise.ai_org', smoke.id('HN')::text, true);
   perform smoke.ok('ai_warenschaden_claims_only: claims видит требование и имя водителя соседнего депо',
-    (select driver = 'Dora Driver' and status = 'lost' and gls_claim_no = 'GLS K3'
+    (select driver = 'Dora Driver' and status = 'lost' and client_claim_no = 'KEP K3'
        from ai.warenschaden where parcel_number = '30000000003'));
   perform smoke.ok('ai_warenschaden_claims_only: только своя организация',
     (select count(*) = 0 from ai.warenschaden where parcel_number = '30000000002'));

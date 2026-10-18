@@ -30,8 +30,8 @@ describe("toListItem", () => {
 
   it("ссылка на жалобу: найдена — отдаём, нет (другое депо) — null", () => {
     const row = { ...base, complaint_id: "k1" };
-    const refs = new Map([["k1", { id: "k1", gls_task_no: "T1" }]]);
-    expect(toListItem(row, new Map(), ctx, refs).complaintRef).toEqual({ id: "k1", gls_task_no: "T1" });
+    const refs = new Map([["k1", { id: "k1", client_task_no: "T1" }]]);
+    expect(toListItem(row, new Map(), ctx, refs).complaintRef).toEqual({ id: "k1", client_task_no: "T1" });
     expect(toListItem(row, new Map(), ctx, new Map()).complaintRef).toBeNull();
     expect(toListItem(base, new Map(), ctx, refs).complaintRef).toBeNull();
   });
@@ -70,11 +70,11 @@ describe("groupEmployeeSummary", () => {
 describe("keepOwnRefs", () => {
   it("чужая organization_id отсекается", () => {
     const rows = [
-      { id: "a", gls_task_no: "1", organization_id: "o1" },
-      { id: "b", gls_task_no: "2", organization_id: "o2" },
+      { id: "a", client_task_no: "1", organization_id: "o1" },
+      { id: "b", client_task_no: "2", organization_id: "o2" },
     ];
     const out = keepOwnRefs(rows, ["o1"]);
     expect([...out.keys()]).toEqual(["a"]);
-    expect(out.get("a")).toEqual({ id: "a", gls_task_no: "1" });
+    expect(out.get("a")).toEqual({ id: "a", client_task_no: "1" });
   });
 });

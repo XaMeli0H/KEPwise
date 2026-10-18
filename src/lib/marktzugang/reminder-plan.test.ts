@@ -48,7 +48,7 @@ describe("пороги", () => {
       docs,
       trackers: [
         tracker("PQKEP", [{ id: "d1", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 }]),
-        tracker("GLS", [{ id: "d1", state: "ok", expiresOn: "2027-06-30", daysLeft: 274 }]),
+        tracker("AUFTRAGGEBER", [{ id: "d1", state: "ok", expiresOn: "2027-06-30", daysLeft: 274 }]),
       ],
     });
     // 14 пересечён — шлём; 30 — подавлен (пропущенные дни не дают залпа).
@@ -134,11 +134,11 @@ describe("ревью этапа 6", () => {
     const p = plan({
       docs,
       trackers: [
-        tracker("GLS", [{ id: "fa", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 }]),
+        tracker("AUFTRAGGEBER", [{ id: "fa", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 }]),
         tracker("PQKEP", [{ id: "fa", state: "ok", expiresOn: "2027-03-27", daysLeft: 179 }]),
       ],
     });
-    expect(p.map((r) => [r.kind, r.params?.lists])).toEqual([["doc_expired", "GLS"]]);
+    expect(p.map((r) => [r.kind, r.params?.lists])).toEqual([["doc_expired", "AUFTRAGGEBER"]]);
   });
   it("F5 «новое» — только через сутки после последней правки", () => {
     const f = { rule: "R-F5", instanceKey: "ev:2", scope: "live" as const, lists: ["BNETZA"], params: { date: "2026-09-28", pqUntil: "2026-10-09", lastAt: "2026-09-28T14:00:00Z" } };

@@ -5,7 +5,7 @@ import { isLastWorkingDayOfMonth, monthOf, monthSummary, monthsHistory } from ".
 const claim = (o: Partial<WarenschadenClaim>): WarenschadenClaim =>
   ({
     id: "x", status: "open", received_on: "2026-10-05", amount_eur: 100, company_eur: null, driver_eur: null,
-    fault_level: null, driver_id: "d1", gls_tour_no: "T1", no_prior_complaint: false, ...o,
+    fault_level: null, driver_id: "d1", client_tour_no: "T1", no_prior_complaint: false, ...o,
   }) as WarenschadenClaim;
 
 describe("monthOf", () => {

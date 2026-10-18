@@ -3,11 +3,11 @@ import { complaintExportHeaders, complaintExportRow } from "./export-rows";
 import type { ComplaintListItem } from "./query";
 
 const base = {
-  gls_task_no: "TSK DE2000 0204344",
+  client_task_no: "TSK DE2000 0204344",
   parcel_number: "481529158714",
   occurred_on: "2026-10-09",
   delivered_at: "2026-10-08T12:30:00Z",
-  gls_tour_no: "6402",
+  client_tour_no: "6402",
   driverName: "Ion Popescu",
   kind: "not_received",
   carrier_category: "Zustellung",
@@ -44,7 +44,7 @@ describe("complaintExportRow", () => {
   });
   it("empty cells for a bare open complaint; legacy has its own note", () => {
     const bare = {
-      ...base, gls_task_no: null, delivered_at: null, gls_tour_no: "", driverName: "", carrier_category: "", carrier_reason: "",
+      ...base, client_task_no: null, delivered_at: null, client_tour_no: "", driverName: "", carrier_category: "", carrier_reason: "",
       due_at: null, due_legacy: true, status: "open", resolution: null, closed_at: null,
     } as unknown as ComplaintListItem;
     const row = complaintExportRow(bare, [], "de", "Europe/Berlin");

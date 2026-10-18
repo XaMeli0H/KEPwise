@@ -132,7 +132,7 @@ export function parcelBasesOf(parcels: readonly unknown[]): string[] {
   return [...out].slice(0, MAX_EXTRA_PARCELS + 1);
 }
 
-/** Ключ дубля бумаги — как `gls_claim_key` в базе: без пробелов, в верхнем регистре; пустой — "". */
+/** Ключ дубля бумаги — как `client_claim_key` в базе: без пробелов, в верхнем регистре; пустой — "". */
 export function claimKeyOf(no: string): string {
   return no.replace(/\s/g, "").toUpperCase();
 }

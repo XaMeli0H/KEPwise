@@ -200,7 +200,7 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "fleet_number", // номер в парке выдаёт БД (миграция 063)
     "vehicle_type", // делим только по классу: до 3,5 т и после
     "assigned_employee_id", // водитель указывается именем (driver_ref)
-    "gls_tour_number", "tour_id", // тур — свойство водителя, не машины
+    "client_tour_number", "tour_id", // тур — свойство водителя, не машины
     "geo_zone", "equipment_custom", "replacement_suggested_vehicle_id", // не для Excel
     "warranty_expires_at", "warranty_dealer_name", // гарантия — документ типа warranty (123); в файле warranty_until пишет документ
     "has_scanner", // сканер — у водителя (онбординг), из формы и файла убран (12.09)

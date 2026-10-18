@@ -19,7 +19,7 @@ const filled = (p: Partial<ClaimFormState> = {}): ClaimFormState => ({
   parcel: " 1234 5678 901 ",
   extras: ["", " 22233344455 "],
   amount: "74,99",
-  glsClaimNo: " SN-1 ",
+  clientClaimNo: " SN-1 ",
   letterDate: "2026-10-10",
   weight: "2.5",
   tourNo: " 6402 ",
@@ -54,8 +54,8 @@ describe("formToInput", () => {
     expect(input.extraParcels).toEqual(["22233344455"]);
     expect(input.amountEur).toBe(74.99);
     expect(input.weightKg).toBe(2.5);
-    expect(input.glsClaimNo).toBe("SN-1");
-    expect(input.glsTourNo).toBe("6402");
+    expect(input.clientClaimNo).toBe("SN-1");
+    expect(input.clientTourNo).toBe("6402");
     expect(input.letterDate).toBe("2026-10-10");
     expect(input.aplDate).toBeNull();
     expect(input.sourceFilePaths).toEqual(["org/warenschaden/a.pdf", "org/warenschaden/b.pdf"]);
@@ -84,7 +84,7 @@ describe("formToPatch", () => {
 
   it("ожидаемое без бумаги: поля бумаги, дата и крестик не уходят", () => {
     const patch = formToPatch("id-1", filled(), { paper: false, splitLocked: false });
-    for (const k of ["receivedOn", "kind", "amountEur", "glsClaimNo", "letterDate", "weightKg", "addressee"]) {
+    for (const k of ["receivedOn", "kind", "amountEur", "clientClaimNo", "letterDate", "weightKg", "addressee"]) {
       expect(k in patch).toBe(false);
     }
     expect(patch.parcelNumber).toBe("12345678901");
@@ -96,7 +96,7 @@ describe("formToPatch", () => {
     expect("amountEur" in patch).toBe(false);
     expect("driverId" in patch).toBe(false);
     expect("driverSource" in patch).toBe(false);
-    expect(patch.glsClaimNo).toBe("SN-1");
+    expect(patch.clientClaimNo).toBe("SN-1");
   });
 });
 

@@ -14,7 +14,7 @@ export type ComplaintListItem = Complaint & {
   driverName: string;
   /** Состояние срока ответа GLS (3 рабочих дня). */
   deadline: ReturnType<typeof deadlineState>;
-  /** Тур с бумаги (`gls_tour_no`). */
+  /** Тур с бумаги (`client_tour_no`). */
   tourNumber: string;
   authorName: string;
 };
@@ -74,7 +74,7 @@ export async function getComplaints(
     value: Number(c.value),
     driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "") : "",
     deadline: deadlineState(c, now, today, holidays, tz),
-    tourNumber: c.gls_tour_no ?? "",
+    tourNumber: c.client_tour_no ?? "",
     authorName: authors.get(c.recorded_by) ?? "",
   }));
 }

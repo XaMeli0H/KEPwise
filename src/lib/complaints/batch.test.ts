@@ -90,7 +90,7 @@ describe("mergeExtractions", () => {
       driverId: null,
       tourNumber: "6402",
       comment: "Tour 6402",
-      extra: { glsTaskNo: "TSK DE2000 0204344", glsFlags: { interview: true }, taskEvents: [{ code: "POD" }] },
+      extra: { clientTaskNo: "TSK DE2000 0204344", clientFlags: { interview: true }, taskEvents: [{ code: "POD" }] },
     } as BatchCardData,
     missing: [] as string[],
   };
@@ -104,7 +104,7 @@ describe("mergeExtractions", () => {
       driverId: "drv-1",
       tourNumber: "",
       comment: "Tour 6402",
-      extra: { deliveredAt: "2026-07-31T10:41", deliveredInfo: "Braun", glsFlags: { geo_match: true }, taskEvents: [] },
+      extra: { deliveredAt: "2026-07-31T10:41", deliveredInfo: "Braun", clientFlags: { geo_match: true }, taskEvents: [] },
     } as BatchCardData,
     missing: ["occurredOn", "value"],
   };
@@ -122,10 +122,10 @@ describe("mergeExtractions", () => {
   it("слияние: данные обеих бумаг в extra, флаги складываются, пустые таблицы не затирают", () => {
     const m = mergeExtractions(paketdaten, taskReport);
     expect(m.data.tourNumber).toBe("6402");
-    expect(m.data.extra.glsTaskNo).toBe("TSK DE2000 0204344");
+    expect(m.data.extra.clientTaskNo).toBe("TSK DE2000 0204344");
     expect(m.data.extra.deliveredAt).toBe("2026-07-31T10:41");
     expect(m.data.extra.deliveredInfo).toBe("Braun");
-    expect(m.data.extra.glsFlags).toEqual({ interview: true, geo_match: true });
+    expect(m.data.extra.clientFlags).toEqual({ interview: true, geo_match: true });
     expect(m.data.extra.taskEvents).toEqual([{ code: "POD" }]);
   });
   it("missing остаётся только если поле не прочиталось с ОБЕИХ бумаг", () => {
@@ -141,9 +141,9 @@ describe("batchDuplicates", () => {
   const none = { tasks: new Set<string>(), parcels: new Set<string>() };
   it("дубль по номеру задачи (любые пробелы/регистр) важнее дубля по посылке", () => {
     const cards = [
-      { id: "a", glsTaskNo: "TSK DE2000 0204344", parcelNumber: "481529158714" },
-      { id: "b", glsTaskNo: "tskde2000 0204344", parcelNumber: "999" },
-      { id: "c", glsTaskNo: "TSK DE2000 1", parcelNumber: "481529158710" }, // та же база посылки, что у a
+      { id: "a", clientTaskNo: "TSK DE2000 0204344", parcelNumber: "481529158714" },
+      { id: "b", clientTaskNo: "tskde2000 0204344", parcelNumber: "999" },
+      { id: "c", clientTaskNo: "TSK DE2000 1", parcelNumber: "481529158710" }, // та же база посылки, что у a
     ];
     const d = batchDuplicates(cards, none);
     expect(d.get("a")).toBe("task");
@@ -180,7 +180,7 @@ describe("batchDuplicates", () => {
   it("совпадение с базой по задаче и по посылке", () => {
     const d = batchDuplicates(
       [
-        { id: "a", glsTaskNo: "TSK X 1", parcelNumber: "1" },
+        { id: "a", clientTaskNo: "TSK X 1", parcelNumber: "1" },
         { id: "b", parcelNumber: "481529158714" },
         { id: "c", parcelNumber: "222" },
       ],
@@ -197,14 +197,14 @@ describe("toComplaintInput", () => {
     const i = toComplaintInput(
       {
         parcelNumber: "481529158714",
-        glsTaskNo: "TSK DE2000 0204344",
-        glsTaskStatus: "in Bearbeitung",
+        clientTaskNo: "TSK DE2000 0204344",
+        clientTaskStatus: "in Bearbeitung",
         carrierCategory: "Service Qualität – Kundenbeschwerde",
         carrierReason: "Empfänger:in hat Paket nicht entgegengenommen, unklar wie es zur Zustellung kam",
         dueAt: "2026-09-10T08:53",
         tourNumber: "6472",
-        glsVehicleNo: "6474",
-        glsFlags: { interview: true },
+        clientVehicleNo: "6474",
+        clientFlags: { interview: true },
         infoRaw: "Y (Befragung)",
         handwrittenNote: "Wo ist das PK?",
         taskEvents: [{ code: "POD Unstimmigkeit" }],
@@ -219,15 +219,15 @@ describe("toComplaintInput", () => {
       parcelNumber: "481529158714",
       occurredOn: "2026-10-14",
       kind: "not_received",
-      glsTaskNo: "TSK DE2000 0204344",
+      clientTaskNo: "TSK DE2000 0204344",
       documentDueAt: "2026-09-10T08:53",
-      glsTourNo: "6472",
-      glsVehicleNo: "6474",
-      glsFlags: { interview: true },
+      clientTourNo: "6472",
+      clientVehicleNo: "6474",
+      clientFlags: { interview: true },
       handwrittenNote: "Wo ist das PK?",
       deliveredAt: "2026-07-31T10:41",
       deliveredInfo: "Braun",
-      glsDriverName: "Ion Popescu",
+      clientDriverName: "Ion Popescu",
     });
   });
   it("kindSuggestion модели — только если таблица причин молчит; иначе other", () => {
@@ -239,17 +239,17 @@ describe("toComplaintInput", () => {
 describe("cardFromExtraction + buildComplaintInput", () => {
   it("карточка хранит остальное в extra, запись собирается обратно без потерь", () => {
     const card = cardFromExtraction(
-      { parcelNumber: "481529158714", glsTaskNo: "TSK A 1", tourNumber: "6472", glsVehicleNo: "6474", taskEvents: [{ code: "x" }] },
+      { parcelNumber: "481529158714", clientTaskNo: "TSK A 1", tourNumber: "6472", clientVehicleNo: "6474", taskEvents: [{ code: "x" }] },
       "2026-10-14",
     );
     expect(card.tourNumber).toBe("6472");
-    expect(card.extra.glsVehicleNo).toBe("6474");
+    expect(card.extra.clientVehicleNo).toBe("6474");
     const input = buildComplaintInput({ ...card, driverId: "d1" }, ["p1.jpg"]);
     expect(input).toMatchObject({
       parcelNumber: "481529158714",
-      glsTaskNo: "TSK A 1",
-      glsTourNo: "6472",
-      glsVehicleNo: "6474",
+      clientTaskNo: "TSK A 1",
+      clientTourNo: "6472",
+      clientVehicleNo: "6474",
       driverId: "d1",
       sourcePhotoPaths: ["p1.jpg"],
       taskEvents: [{ code: "x" }],

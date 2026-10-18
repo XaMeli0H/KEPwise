@@ -28,7 +28,7 @@ describe("демо-сид: жалобы GLS", () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
       expect(r.kind).toBeTruthy();
-      expect(["open", "waiting_gls", "resolved", "lost"]).toContain(r.status);
+      expect(["open", "waiting_client", "resolved", "lost"]).toContain(r.status);
       expect(r.due_at !== null).toBe(r.status === "open");
       if (r.status === "lost") expect(r.resolution).toBe("lost");
     }

@@ -42,33 +42,33 @@ function run(over: Partial<ResolveDriverInput>) {
 
 describe("resolveComplaintDriver", () => {
   it("gls name, single match", () => {
-    const r = run({ glsName: "Braun, Peter", ...index({ e1: "Peter Braun", e2: "Anna Kurz" }) });
+    const r = run({ clientName: "Braun, Peter", ...index({ e1: "Peter Braun", e2: "Anna Kurz" }) });
     expect(r.driverId).toBe("e1");
-    expect(r.source).toBe("gls_name");
+    expect(r.source).toBe("client_name");
     expect(r.needsCheck).toBe(false);
     expect(r.candidates).toEqual([
-      { employeeId: "e1", fullName: "Peter Braun", reason: "gls_name", absent: false, inactive: false },
+      { employeeId: "e1", fullName: "Peter Braun", reason: "client_name", absent: false, inactive: false },
     ]);
   });
 
   it("gls name ambiguous (two employees same key)", () => {
-    const r = run({ glsName: "Peter Braun", ...index({ e1: "Peter Braun", e2: "Braun Peter" }) });
+    const r = run({ clientName: "Peter Braun", ...index({ e1: "Peter Braun", e2: "Braun Peter" }) });
     expect(r.driverId).toBeNull();
     expect(r.source).toBeNull();
     expect(r.candidates.map((c) => [c.employeeId, c.reason])).toEqual([
-      ["e1", "gls_name"],
-      ["e2", "gls_name"],
+      ["e1", "client_name"],
+      ["e2", "client_name"],
     ]);
   });
 
   it('garbage name "N/A" / "Jo"', () => {
     const idx = index({ e1: "N/A", e2: "Jo" });
     const evidence = [row({ employee_id: "e3", source: "plan" })];
-    for (const glsName of ["N/A", "Jo", "-", "J. K"]) {
-      const r = run({ glsName, ...idx, evidence });
+    for (const clientName of ["N/A", "Jo", "-", "J. K"]) {
+      const r = run({ clientName, ...idx, evidence });
       expect(r.driverId).toBe("e3");
       expect(r.source).toBe("plan");
-      expect(r.candidates.some((c) => c.reason === "gls_name")).toBe(false);
+      expect(r.candidates.some((c) => c.reason === "client_name")).toBe(false);
     }
   });
 
@@ -217,7 +217,7 @@ describe("resolveComplaintDriver", () => {
   it("byReceivedDate", () => {
     const evidence = [row({ employee_id: "sub", source: "plan" })];
     expect(run({ evidence, byReceivedDate: true }).needsCheck).toBe(true);
-    const g = run({ glsName: "Peter Braun", ...index({ e1: "Peter Braun" }), byReceivedDate: true });
+    const g = run({ clientName: "Peter Braun", ...index({ e1: "Peter Braun" }), byReceivedDate: true });
     expect(g.driverId).toBe("e1");
     expect(g.needsCheck).toBe(true);
   });
@@ -242,7 +242,7 @@ describe("resolveComplaintDriver", () => {
 
   it("gls name contradicting the tour evidence → candidates only", () => {
     const r = run({
-      glsName: "Peter Braun",
+      clientName: "Peter Braun",
       ...index({ e1: "Peter Braun" }),
       evidence: [row({ employee_id: "sub", source: "plan" })],
     });
@@ -250,22 +250,22 @@ describe("resolveComplaintDriver", () => {
     expect(r.source).toBeNull();
     expect(r.needsCheck).toBe(true);
     expect(r.candidates.map((c) => [c.employeeId, c.reason])).toEqual([
-      ["e1", "gls_name"],
+      ["e1", "client_name"],
       ["sub", "plan"],
     ]);
   });
 
-  it("gls name agreeing with the tour → gls_name, carries tourNumber", () => {
+  it("gls name agreeing with the tour → client_name, carries tourNumber", () => {
     const r = run({
-      glsName: "Peter Braun",
+      clientName: "Peter Braun",
       ...index({ sub: "Peter Braun" }),
       evidence: [row({ employee_id: "sub", source: "plan", tour_number: "303" })],
     });
     expect(r.driverId).toBe("sub");
-    expect(r.source).toBe("gls_name");
+    expect(r.source).toBe("client_name");
     expect(r.needsCheck).toBe(false);
     expect(r.candidates).toEqual([
-      { employeeId: "sub", fullName: "Peter Braun", reason: "gls_name", tourNumber: "303", absent: false, inactive: false },
+      { employeeId: "sub", fullName: "Peter Braun", reason: "client_name", tourNumber: "303", absent: false, inactive: false },
     ]);
   });
 
@@ -274,17 +274,17 @@ describe("resolveComplaintDriver", () => {
       row({ employee_id: "sub", source: "plan" }),
       row({ employee_id: "flex", source: "flex_help" }),
     ];
-    const r = run({ glsName: "Peter Braun", ...index({ sub: "Peter Braun" }), evidence });
+    const r = run({ clientName: "Peter Braun", ...index({ sub: "Peter Braun" }), evidence });
     expect(r.driverId).toBe("sub");
-    expect(r.source).toBe("gls_name");
+    expect(r.source).toBe("client_name");
     expect(r.needsCheck).toBe(true);
     expect(r.together).toBe(true);
     expect(r.candidates.map((c) => [c.employeeId, c.reason, c.tourNumber])).toEqual([
-      ["sub", "gls_name", "101"],
+      ["sub", "client_name", "101"],
       ["flex", "flex_help", "101"],
     ]);
 
-    const other = run({ glsName: "Anna Kurz", ...index({ e9: "Anna Kurz" }), evidence });
+    const other = run({ clientName: "Anna Kurz", ...index({ e9: "Anna Kurz" }), evidence });
     expect(other.driverId).toBeNull();
     expect(other.source).toBeNull();
     expect(other.needsCheck).toBe(true);
@@ -293,7 +293,7 @@ describe("resolveComplaintDriver", () => {
 
   it("gls name picks one of the same-day change candidates", () => {
     const r = run({
-      glsName: "Peter Braun",
+      clientName: "Peter Braun",
       ...index({ b: "Peter Braun" }),
       evidence: [
         row({ employee_id: "a", source: "regular_logged", event: "assigned", logged_at: "2026-09-01T08:00:00Z" }),
@@ -301,7 +301,7 @@ describe("resolveComplaintDriver", () => {
       ],
     });
     expect(r.driverId).toBe("b");
-    expect(r.source).toBe("gls_name");
+    expect(r.source).toBe("client_name");
     expect(r.needsCheck).toBe(true);
   });
 

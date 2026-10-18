@@ -48,7 +48,7 @@ const PARALLEL = 3;
 const DEBOUNCE_MS = 400;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const driverKeyOf = (c: BatchClaimCard) =>
-  [c.data.glsTourNo.trim(), c.data.receivedOn, c.link?.complaint?.delivered_at ?? ""].join("|");
+  [c.data.clientTourNo.trim(), c.data.receivedOn, c.link?.complaint?.delivered_at ?? ""].join("|");
 
 export function FileBatch({
   orgId,
@@ -215,7 +215,7 @@ export function FileBatch({
       // Водитель по плану: жалоба водителя не дала, тур назван, человек не выбрал сам.
       const dk = driverKeyOf(c);
       const drvAsk = `drv:${c.key}`;
-      const tour = c.data.glsTourNo.trim();
+      const tour = c.data.clientTourNo.trim();
       if (
         !c.driverManual &&
         !c.link?.complaint?.driver_id &&

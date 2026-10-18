@@ -38,20 +38,20 @@ export function warenschadenExportRow(item: WarenschadenListItem, locale: Locale
   const lost = item.status === "lost";
   return [
     item.parcel_number,
-    item.gls_claim_no ?? "",
+    item.client_claim_no ?? "",
     item.received_on ?? "",
     statusLabel(item.status, locale),
     item.kind ? kindLabel(item.kind, locale) : "",
     money(item.amount_eur),
     item.driverName,
-    item.gls_tour_no,
+    item.client_tour_no,
     item.search_due_at ? dateIn(item.search_due_at, timeZone) : "",
     item.closed_at ? dateIn(item.closed_at, timeZone) : "",
     lost ? money(item.company_eur) : "",
     lost ? money(item.driver_eur) : "",
     lost && item.fault_level ? faultLabel(item.fault_level, locale) : "",
     item.no_prior_complaint ? t(locale, "yes") : "",
-    item.complaintRef?.gls_task_no ?? "",
+    item.complaintRef?.client_task_no ?? "",
   ];
 }
 

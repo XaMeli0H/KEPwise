@@ -45,7 +45,7 @@ type Kind = (typeof KINDS)[number];
 const FILE_KIND: Record<string, "bnetza_file" | "pq_file" | "gls_file"> = {
   BNETZA: "bnetza_file",
   PQKEP: "pq_file",
-  GLS: "gls_file",
+  AUFTRAGGEBER: "gls_file",
 };
 
 function fail(status: number, error: string, extra: Record<string, unknown> = {}) {
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
   if (!ctx.state.rights.canRead) return fail(403, "Forbidden");
 
   // Что выгружаем — до журнала: неверный запрос журнал не засоряет.
-  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "gls_package" ? "GLS" : kind === "bnetza_checklist" ? "BNETZA" : String(body.list ?? "");
+  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "gls_package" ? "AUFTRAGGEBER" : kind === "bnetza_checklist" ? "BNETZA" : String(body.list ?? "");
   if (!FILE_KIND[list]) return fail(400, "errValueUnsupported");
   const entries = listEntries(ctx, list);
   let fileEntry: PackageEntry | null = null;

@@ -101,8 +101,8 @@ export default async function MaExportPage() {
 
   const bnetza = listEntries(ctx, "BNETZA");
   const pq = listEntries(ctx, "PQKEP");
-  const gls = listEntries(ctx, "GLS");
-  const hasGls = state.trackers.some((tr) => tr.list.code === "GLS");
+  const clientEntries = listEntries(ctx, "AUFTRAGGEBER");
+  const clientApplies = state.trackers.some((tr) => tr.list.code === "AUFTRAGGEBER");
   const [y0, y1] = ctx.years;
   const manualRows = (manual.data ?? []) as { year: number; category: string; total: number; kep: number | null }[];
   const bnetzaApplies = state.trackers.some((tr) => tr.list.code === "BNETZA");
@@ -180,11 +180,11 @@ export default async function MaExportPage() {
 
       {/* ── GLS ── */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <PackageHead locale={locale} title="GLS" entries={gls} applies={hasGls} />
-        {hasGls ? (
+        <PackageHead locale={locale} title="GLS" entries={clientEntries} applies={clientApplies} />
+        {clientApplies ? (
           <>
             <MaExportButton kind="gls_package" label={t(locale, "maExportPackagePdf")} variant="primary" />
-            <EntryList locale={locale} ctx={ctx} list="GLS" entries={gls} />
+            <EntryList locale={locale} ctx={ctx} list="AUFTRAGGEBER" entries={clientEntries} />
           </>
         ) : (
           <p className="text-sm text-muted-foreground">{t(locale, "maExportNoGls")}</p>

@@ -6,7 +6,7 @@ import { isoDate, money } from "./normalize";
 
 export type UhbExtraction = {
   parcelNumber?: string;
-  glsClaimNo?: string;
+  clientClaimNo?: string;
   deliveryAddress?: string;
   invoiceNote?: string;
   aplDate?: string;
@@ -45,7 +45,7 @@ export function parseUhbText(lines: string[]): UhbExtraction {
   const out: UhbExtraction = { amountMismatch: false };
 
   out.parcelNumber = find(lines, /Paketnummer:\s*(\d{11,12})(?!\d)/)?.[1];
-  out.glsClaimNo = find(lines, /Erfassungsnummer:\s*(DE\d+)/)?.[1];
+  out.clientClaimNo = find(lines, /Erfassungsnummer:\s*(DE\d+)/)?.[1];
 
   // «Zustelladresse: улица» + строка с индексом — рядом, но по какую сторону
   // зависит от порядка строк; индекс города узнаём по пяти цифрам в начале.

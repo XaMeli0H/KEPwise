@@ -249,9 +249,9 @@ function ClaimRow({
       <p className="truncate text-sm text-muted-foreground">
         {/* Schaden-Nr. есть — она; бумаги нет — «бумаги ещё нет»; бумага без номера — только сумма. */}
         {[
-          c.gls_claim_no ? (
+          c.client_claim_no ? (
             <span key="no">
-              {t(locale, "uhbClaimNo")} {c.gls_claim_no}
+              {t(locale, "uhbClaimNo")} {c.client_claim_no}
             </span>
           ) : !c.received_on ? (
             <span key="no" className="italic">
@@ -268,7 +268,7 @@ function ClaimRow({
           .flatMap((el, i) => (i ? [" · ", el] : [el]))}
       </p>
       <p className="truncate text-xs text-muted-foreground">
-        {c.gls_tour_no ? `${t(locale, "tour")} ${c.gls_tour_no} · ` : ""}
+        {c.client_tour_no ? `${t(locale, "tour")} ${c.client_tour_no} · ` : ""}
         <span className={c.driverName ? "" : "text-warning"}>{driver}</span>
         {c.received_on ? ` · ${formatDate(c.received_on, null, locale)}` : ""}
       </p>

@@ -24,7 +24,7 @@ describe("complaints list", () => {
 
   it("complaintView по статусу", () => {
     expect(complaintView("open")).toBe("active");
-    expect(complaintView("waiting_gls")).toBe("waiting");
+    expect(complaintView("waiting_client")).toBe("waiting");
     for (const s of ["resolved", "lost", "no_consequence", "archived"] as const) expect(complaintView(s)).toBe("closed");
   });
 

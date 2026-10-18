@@ -166,10 +166,10 @@ const PETRU = "(select id from auth.users where email = 'petru@kepwise.local')";
 const saved = {};
 
 const PASSES = [
-  { org: "GLS Pilot", email: "eval@kepwise.local", label: "сотрудник с правами" },
-  { org: "GLS Pilot", email: "ciprian@kepwise.local", label: "сотрудник без части прав" },
+  { org: "KEP Pilot", email: "eval@kepwise.local", label: "сотрудник с правами" },
+  { org: "KEP Pilot", email: "ciprian@kepwise.local", label: "сотрудник без части прав" },
   {
-    org: "GLS Pilot", email: "eval@kepwise.local", label: "организация только для чтения",
+    org: "KEP Pilot", email: "eval@kepwise.local", label: "организация только для чтения",
     before: (org) => psql(`update subscriptions set status = 'read_only' where organization_id = '${org}'`),
     after: (org) => psql(`update subscriptions set status = 'active' where organization_id = '${org}'`),
   },
@@ -177,7 +177,7 @@ const PASSES = [
   {
     // Роль без автопарка: до 11.09 /fleet ↔ /login зацикливались. Права
     // возвращаются как были — их читаем и записываем обратно.
-    org: "GLS Pilot", email: "petru@kepwise.local", label: "только топливо",
+    org: "KEP Pilot", email: "petru@kepwise.local", label: "только топливо",
     before: (org) => {
       saved.petru = psql(`select module_access from organization_members where organization_id = '${org}' and user_id = ${PETRU}`);
       psql(`update organization_members set module_access = '{"fuel":"view"}' where organization_id = '${org}' and user_id = ${PETRU}`);
@@ -187,7 +187,7 @@ const PASSES = [
   {
     // Право «Отчёты» без прав на модули (спек досье § 8): хаб и досье открываются,
     // а страницы модулей по-прежнему уводят — право не расширяет доступ к экранам.
-    org: "GLS Pilot", email: "petru@kepwise.local", label: "только отчёты",
+    org: "KEP Pilot", email: "petru@kepwise.local", label: "только отчёты",
     renders: ["/reports", "/reports/vehicle"],
     // «/fuel/audit», а не «/fuel»: сам /fuel перенаправляет на «Аудит» КАЖДОГО, и проверка
     // на нём проходила бы и при открытом без права экране.
@@ -207,7 +207,7 @@ const PASSES = [
 const ADMIN_BASE = process.env.QA_ADMIN_BASE_URL ?? "";
 if (ADMIN_BASE) {
   PASSES.push({
-    org: "GLS Pilot", email: "admin@kepwise.local", label: "платформа на админском хосте",
+    org: "KEP Pilot", email: "admin@kepwise.local", label: "платформа на админском хосте",
     base: ADMIN_BASE,
     only: ["/platform", "/platform/kepgeo", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/load"],
   });

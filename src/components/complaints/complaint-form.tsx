@@ -41,7 +41,7 @@ import type { ComplaintPerson, ComplaintTour } from "@/lib/complaints/people-ser
 import type { DriverResolution } from "@/lib/complaints/driver-resolve";
 import type { Complaint, ComplaintDriverSource, ComplaintKind, ComplaintStatus } from "@/types/database";
 import { ParcelsField } from "./parcels-field";
-import { GlsDocumentFields, hasGlsDocData, type GlsDocValues } from "./gls-document-fields";
+import { ClientDocumentFields, hasClientDocData, type ClientDocValues } from "./client-document-fields";
 import { DriverBlock } from "./driver-block";
 import { SuggestInput } from "./suggest-input";
 
@@ -120,28 +120,28 @@ export function ComplaintForm({
   const [extras, setExtras] = useState<string[]>(extraParcels);
 
   // 2. Документ GLS
-  const [doc, setDoc] = useState<GlsDocValues>(() => ({
-    glsTaskNo: complaint?.gls_task_no ?? "",
+  const [doc, setDoc] = useState<ClientDocValues>(() => ({
+    clientTaskNo: complaint?.client_task_no ?? "",
     documentDue: complaint?.due_from_document ? isoToLocalMinute(complaint.due_at, timeZone) : "",
-    glsTaskStatus: complaint?.gls_task_status ?? "",
+    clientTaskStatus: complaint?.client_task_status ?? "",
     carrierCategory: complaint?.carrier_category ?? "",
     carrierReason: complaint?.carrier_reason ?? "",
-    glsFlags: complaint?.gls_flags ?? {},
+    clientFlags: complaint?.client_flags ?? {},
     infoRaw: complaint?.info_raw ?? "",
     handwrittenNote: complaint?.handwritten_note ?? "",
     deliveredInfo: complaint?.delivered_info ?? "",
     deliveryAddress: complaint?.delivery_address ?? "",
-    glsDriverName: complaint?.gls_driver_name ?? "",
+    clientDriverName: complaint?.client_driver_name ?? "",
   }));
-  const patchDoc = (p: Partial<GlsDocValues>) => setDoc((d) => ({ ...d, ...p }));
+  const patchDoc = (p: Partial<ClientDocValues>) => setDoc((d) => ({ ...d, ...p }));
 
   // 3. Даты
   const [receivedOn, setReceivedOn] = useState(complaint?.occurred_on ?? localToday());
   const [deliveredAt, setDeliveredAt] = useState(isoToLocalMinute(complaint?.delivered_at, timeZone));
 
   // 4. Туры и водитель
-  const [tourNo, setTourNo] = useState(complaint?.gls_tour_no ?? "");
-  const [vehicleNo, setVehicleNo] = useState(complaint?.gls_vehicle_no ?? "");
+  const [tourNo, setTourNo] = useState(complaint?.client_tour_no ?? "");
+  const [vehicleNo, setVehicleNo] = useState(complaint?.client_vehicle_no ?? "");
   const [driverId, setDriverId] = useState(complaint?.driver_id ?? "");
   const [driverSource, setDriverSource] = useState<ComplaintDriverSource | null>(complaint?.driver_source ?? null);
   const [byReceivedDate, setByReceivedDate] = useState(complaint?.driver_by_received_date ?? false);
@@ -193,11 +193,11 @@ export function ComplaintForm({
 
   // Определение водителя: при правке — когда человек поменял входные данные или когда
   // водителя у жалобы нет (подсказать, кого выбрать). Сохранённого водителя не трогаем.
-  const driverKey = [tourNumbers.join(","), deliveredAt, receivedOn, doc.glsDriverName.trim()].join("|");
+  const driverKey = [tourNumbers.join(","), deliveredAt, receivedOn, doc.clientDriverName.trim()].join("|");
   const [initialDriverKey] = useState(driverKey);
   const driverInputsChanged = driverKey !== initialDriverKey;
   const askDriver =
-    (!editing || driverInputsChanged || !complaint?.driver_id) && isDate(receivedOn) && (tourNumbers.length > 0 || Boolean(doc.glsDriverName.trim()));
+    (!editing || driverInputsChanged || !complaint?.driver_id) && isDate(receivedOn) && (tourNumbers.length > 0 || Boolean(doc.clientDriverName.trim()));
   const resolving = askDriver && resolvedKey !== driverKey;
   useDebounced(
     `driver|${driverKey}`,
@@ -207,7 +207,7 @@ export function ComplaintForm({
         deliveredAt: deliveredAt || null,
         receivedOn,
         tourNumbers,
-        glsName: doc.glsDriverName.trim() || undefined,
+        clientName: doc.clientDriverName.trim() || undefined,
       }),
     (r) => {
       setResolvedKey(driverKey);
@@ -223,7 +223,7 @@ export function ComplaintForm({
   );
 
   // Тип: подсказка по причине GLS, пока человек не выбрал сам.
-  const suggested = suggestKind("GLS", doc.carrierCategory, doc.carrierReason);
+  const suggested = suggestKind(doc.carrierCategory, doc.carrierReason);
   const kind: ComplaintKind | "" = !kindConfirmed && suggested ? suggested : chosenKind;
 
   // Срок до сохранения — тем же расчётом, что сервер.
@@ -244,13 +244,13 @@ export function ComplaintForm({
 
   // Дубли: та же задача — не создаём; та же посылка с той же причиной — предупреждение.
   const parcelList = [parcel, ...extras].map((p) => p.replace(/\s/g, "")).filter(Boolean);
-  const dupKey = [doc.glsTaskNo.trim(), parcelList.join(","), doc.carrierReason.trim()].join("|");
+  const dupKey = [doc.clientTaskNo.trim(), parcelList.join(","), doc.carrierReason.trim()].join("|");
   useDebounced(
     `dup|${dupKey}`,
-    Boolean(doc.glsTaskNo.trim() || parcelList.length),
+    Boolean(doc.clientTaskNo.trim() || parcelList.length),
     () =>
       findComplaintDuplicates({
-        glsTaskNo: doc.glsTaskNo.trim() || undefined,
+        clientTaskNo: doc.clientTaskNo.trim() || undefined,
         parcelNumbers: parcelList,
         carrierReason: doc.carrierReason,
         excludeId: complaint?.id,
@@ -282,22 +282,22 @@ export function ComplaintForm({
           description: description.trim(),
           value: Number(value) || 0,
           deliveredAt: deliveredAt || null,
-          glsTourNo: tourNo.trim(),
-          glsVehicleNo: vehicleNo.trim(),
+          clientTourNo: tourNo.trim(),
+          clientVehicleNo: vehicleNo.trim(),
           driverId: driverId || null,
           driverSource: driverId ? driverSource : null,
           driverByReceivedDate: Boolean(driverId) && byReceivedDate,
-          glsTaskNo: doc.glsTaskNo,
+          clientTaskNo: doc.clientTaskNo,
           documentDueAt: doc.documentDue || null,
-          glsTaskStatus: doc.glsTaskStatus,
+          clientTaskStatus: doc.clientTaskStatus,
           carrierCategory: doc.carrierCategory,
           carrierReason: doc.carrierReason,
-          glsFlags: doc.glsFlags,
+          clientFlags: doc.clientFlags,
           infoRaw: doc.infoRaw,
           handwrittenNote: doc.handwrittenNote,
           deliveredInfo: doc.deliveredInfo,
           deliveryAddress: doc.deliveryAddress,
-          glsDriverName: doc.glsDriverName,
+          clientDriverName: doc.clientDriverName,
         };
         if (complaint) {
           await updateComplaint({ id: complaint.id, ...payload });
@@ -313,7 +313,7 @@ export function ComplaintForm({
         if (code.startsWith("complaint_task_exists:")) {
           // Задачу успели завести — показываем её блоком дубля (со статусом).
           const r = await findComplaintDuplicates({
-            glsTaskNo: doc.glsTaskNo,
+            clientTaskNo: doc.clientTaskNo,
             parcelNumbers: parcelList,
             carrierReason: doc.carrierReason,
             excludeId: complaint?.id,
@@ -413,12 +413,12 @@ export function ComplaintForm({
       )}
 
       {/* 2. Документ GLS */}
-      <GlsDocumentFields
+      <ClientDocumentFields
         values={doc}
         onChange={patchDoc}
         field={field}
         label={label}
-        defaultOpen={hasGlsDocData(doc)}
+        defaultOpen={hasClientDocData(doc)}
         taskNotice={taskNotice}
       />
       {/* 3. Даты */}

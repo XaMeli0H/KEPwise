@@ -1,5 +1,5 @@
--- Смоук жалоб GLS (миграции 257–259): бэкфилл старых записей, синхронизация старых колонок
--- (type / gls_status / internal_status) с новыми (kind / status) триггером, ключ задачи GLS,
+-- Смоук жалоб заказчика (миграции 257–259): бэкфилл старых записей, синхронизация старых колонок
+-- (type / client_status / internal_status) с новыми (kind / status) триггером, ключ задачи заказчика,
 -- номер посылки, пути файлов своей организации, лента комментариев append-only, страж
 -- смены организации у новых таблиц.
 --
@@ -18,9 +18,9 @@
 --   X — Xaver Fremd: «Рекламации: изменять» в CS Fremd.
 --
 -- Секции: backfill_status, backfill_legacy, legacy_insert_keeps_values,
--- legacy_status_update_keeps_kind, gls_only_update_keeps_status, new_writes_old,
+-- legacy_status_update_keeps_kind, client_only_update_keeps_status, new_writes_old,
 -- legacy_type_update, task_key_unique_ignores_spaces, parcel_base, photo_path_own_org,
--- comments_append_only, org_change_guard, children_follow_complaint, waiting_gls_answered,
+-- comments_append_only, org_change_guard, children_follow_complaint, waiting_client_answered,
 -- comments_only_cancel.
 -- Миграция 258: claims_only_sees_drivers, names_only_drivers_or_referenced, evidence_window,
 -- evidence_renamed_tour, evidence_plan_and_current, evidence_absent, audit_complaint_branch,
@@ -128,7 +128,7 @@ begin
 end $$;
 
 -- ═══ backfill_status / backfill_legacy ══════════════════════════════════════
--- Бэкфилл миграции вынесен в public.complaints_gls_backfill(ids): здесь он гоняется на
+-- Бэкфилл миграции вынесен в public.complaints_client_backfill(ids): здесь он гоняется на
 -- строках «как до 257» — без kind/status, триггер синхронизации выключен.
 do $$
 begin
@@ -136,7 +136,7 @@ begin
   alter table public.complaints alter column kind drop not null, alter column status drop not null;
 
   insert into public.complaints
-    (id, organization_id, occurred_on, type, description, gls_status, internal_status, tour_id, recorded_by, updated_at)
+    (id, organization_id, occurred_on, type, description, client_status, internal_status, tour_id, recorded_by, updated_at)
   values
     (smoke.id('L1'), smoke.id('HN'), '2026-07-01', 'damage', 'L1', 'accepted',  'resolved',    smoke.id('T1'), smoke.id('C'), '2026-07-05 10:00+00'),
     (smoke.id('L2'), smoke.id('HN'), '2026-07-01', 'loss',   'L2', 'submitted', 'open',        null,           smoke.id('C'), '2026-07-05 10:00+00'),
@@ -144,7 +144,7 @@ begin
     (smoke.id('L4'), smoke.id('HN'), '2026-07-01', 'other',  'L4', 'rejected',  'in_progress', null,           smoke.id('C'), '2026-07-05 10:00+00'),
     (smoke.id('L5'), smoke.id('HN'), '2026-07-01', 'loss',   'L5', 'open',      'open',        null,           smoke.id('C'), '2026-07-05 10:00+00');
 
-  perform public.complaints_gls_backfill(array[smoke.id('L1'), smoke.id('L2'), smoke.id('L3'), smoke.id('L4'), smoke.id('L5')]);
+  perform public.complaints_client_backfill(array[smoke.id('L1'), smoke.id('L2'), smoke.id('L3'), smoke.id('L4'), smoke.id('L5')]);
 
   alter table public.complaints alter column kind set not null, alter column status set not null;
   alter table public.complaints enable trigger complaints_sync_legacy;
@@ -152,23 +152,23 @@ begin
   perform smoke.ok('backfill_status: resolved → resolved, closed_at = updated_at, без итога',
     (select status = 'resolved' and closed_at = '2026-07-05 10:00+00' and resolution is null
        from public.complaints where id = smoke.id('L1')));
-  perform smoke.ok('backfill_status: submitted / accepted+open / rejected+in_progress → waiting_gls',
+  perform smoke.ok('backfill_status: submitted / accepted+open / rejected+in_progress → waiting_client',
     (select count(*) = 3 from public.complaints
-      where id in (smoke.id('L2'), smoke.id('L3'), smoke.id('L4')) and status = 'waiting_gls' and closed_at is null
+      where id in (smoke.id('L2'), smoke.id('L3'), smoke.id('L4')) and status = 'waiting_client' and closed_at is null
         and resolution = 'answered'));
   perform smoke.ok('backfill_status: open — без итога',
     (select resolution is null from public.complaints where id = smoke.id('L5')));
   perform smoke.ok('backfill_status: open+open → open',
     (select status = 'open' from public.complaints where id = smoke.id('L5')));
-  perform smoke.ok('backfill_status: gls_status исходных строк не изменился',
-    (select array_agg(gls_status::text order by description) = array['accepted', 'submitted', 'accepted', 'rejected', 'open']
+  perform smoke.ok('backfill_status: client_status исходных строк не изменился',
+    (select array_agg(client_status::text order by description) = array['accepted', 'submitted', 'accepted', 'rejected', 'open']
        from public.complaints where id in (smoke.id('L1'), smoke.id('L2'), smoke.id('L3'), smoke.id('L4'), smoke.id('L5'))));
   perform smoke.ok('backfill_status: kind из type (damage/loss/delay/other)',
     (select array_agg(kind order by description) = array['damage', 'not_received', 'not_delivered', 'other', 'not_received']
        from public.complaints where id in (smoke.id('L1'), smoke.id('L2'), smoke.id('L3'), smoke.id('L4'), smoke.id('L5'))));
-  perform smoke.ok('backfill_status: gls_tour_no — снимок номера тура',
-    (select gls_tour_no = '207' from public.complaints where id = smoke.id('L1'))
-    and (select gls_tour_no = '' from public.complaints where id = smoke.id('L2')));
+  perform smoke.ok('backfill_status: client_tour_no — снимок номера тура',
+    (select client_tour_no = '207' from public.complaints where id = smoke.id('L1'))
+    and (select client_tour_no = '' from public.complaints where id = smoke.id('L2')));
 
   perform smoke.ok('backfill_legacy: незакрытые не-information → due_legacy, срока нет',
     (select count(*) = 4 from public.complaints
@@ -199,7 +199,7 @@ begin
   insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by)
   values (smoke.id('K2'), smoke.id('HN'), current_date, 'wrong_delivery', 'open', 'K2', smoke.id('C'));
   perform smoke.ok('legacy_status_update_keeps_kind: новая вставка пишет старые колонки (type = loss, internal = open)',
-    (select type = 'loss' and internal_status = 'open' and gls_status = 'open' and closed_at is null
+    (select type = 'loss' and internal_status = 'open' and client_status = 'open' and closed_at is null
        from public.complaints where id = smoke.id('K2')));
 
   update public.complaints set internal_status = 'resolved' where id = smoke.id('K2');
@@ -224,15 +224,15 @@ begin
     (select type = 'other' from public.complaints where id = smoke.id('K2')));
 end $$;
 
--- ═══ gls_only_update_keeps_status ═══════════════════════════════════════════
+-- ═══ client_only_update_keeps_status ═══════════════════════════════════════════
 do $$
 begin
   perform smoke.as_user('C');
   insert into public.complaints (id, organization_id, occurred_on, kind, status, resolution, description, recorded_by)
   values (smoke.id('K3'), smoke.id('HN'), current_date, 'not_received', 'lost', 'lost', 'K3', smoke.id('C'));
-  update public.complaints set gls_status = 'accepted' where id = smoke.id('K3');
-  perform smoke.ok('gls_only_update_keeps_status: status остался lost',
-    (select status = 'lost' and resolution = 'lost' and gls_status = 'accepted' and internal_status = 'resolved'
+  update public.complaints set client_status = 'accepted' where id = smoke.id('K3');
+  perform smoke.ok('client_only_update_keeps_status: status остался lost',
+    (select status = 'lost' and resolution = 'lost' and client_status = 'accepted' and internal_status = 'resolved'
        from public.complaints where id = smoke.id('K3')));
 end $$;
 
@@ -240,10 +240,10 @@ end $$;
 do $$
 begin
   perform smoke.as_user('C');
-  -- lost → waiting_gls: итог lost сменяется на answered («ответ дан в GLS»).
-  update public.complaints set status = 'waiting_gls' where id = smoke.id('K3');
-  perform smoke.ok('new_writes_old: waiting_gls → internal in_progress, gls submitted, итог answered, closed_at пуст',
-    (select internal_status = 'in_progress' and gls_status = 'submitted'
+  -- lost → waiting_client: итог lost сменяется на answered («ответ дан заказчику»).
+  update public.complaints set status = 'waiting_client' where id = smoke.id('K3');
+  perform smoke.ok('new_writes_old: waiting_client → internal in_progress, client submitted, итог answered, closed_at пуст',
+    (select internal_status = 'in_progress' and client_status = 'submitted'
        and resolution = 'answered' and closed_at is null
        from public.complaints where id = smoke.id('K3')));
 
@@ -252,13 +252,13 @@ begin
     (select internal_status = 'resolved' and closed_at is not null and resolution = 'signature'
        from public.complaints where id = smoke.id('K3')));
 
-  -- resolved → waiting_gls (с явным answered): closed_at сброшен, итог answered.
-  update public.complaints set status = 'waiting_gls', resolution = 'answered' where id = smoke.id('K3');
-  perform smoke.ok('waiting_gls_answered: resolved → waiting_gls: closed_at пуст, итог answered',
-    (select status = 'waiting_gls' and resolution = 'answered' and closed_at is null
+  -- resolved → waiting_client (с явным answered): closed_at сброшен, итог answered.
+  update public.complaints set status = 'waiting_client', resolution = 'answered' where id = smoke.id('K3');
+  perform smoke.ok('waiting_client_answered: resolved → waiting_client: closed_at пуст, итог answered',
+    (select status = 'waiting_client' and resolution = 'answered' and closed_at is null
        from public.complaints where id = smoke.id('K3')));
   update public.complaints set resolution = null, comment = 'y' where id = smoke.id('K3');
-  perform smoke.ok('waiting_gls_answered: у waiting_gls итог answered держится и при правке других полей',
+  perform smoke.ok('waiting_client_answered: у waiting_client итог answered держится и при правке других полей',
     (select resolution = 'answered' from public.complaints where id = smoke.id('K3')));
   update public.complaints set status = 'resolved', resolution = 'answered' where id = smoke.id('K3');
 
@@ -268,14 +268,14 @@ begin
        from public.complaints where id = smoke.id('K3')));
 
   insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by)
-  values (smoke.id('K5'), smoke.id('HN'), current_date, 'damage', 'waiting_gls', 'K5', smoke.id('C'));
-  perform smoke.ok('waiting_gls_answered: вставка со status = waiting_gls → итог answered',
-    (select resolution = 'answered' and closed_at is null and gls_status = 'submitted'
+  values (smoke.id('K5'), smoke.id('HN'), current_date, 'damage', 'waiting_client', 'K5', smoke.id('C'));
+  perform smoke.ok('waiting_client_answered: вставка со status = waiting_client → итог answered',
+    (select resolution = 'answered' and closed_at is null and client_status = 'submitted'
        from public.complaints where id = smoke.id('K5')));
-  insert into public.complaints (organization_id, occurred_on, type, description, gls_status, recorded_by)
+  insert into public.complaints (organization_id, occurred_on, type, description, client_status, recorded_by)
   values (smoke.id('HN'), current_date, 'loss', 'K6 legacy', 'submitted', smoke.id('C'));
-  perform smoke.ok('waiting_gls_answered: старый код gls_status = submitted → waiting_gls, итог answered',
-    (select status = 'waiting_gls' and resolution = 'answered' and closed_at is null
+  perform smoke.ok('waiting_client_answered: старый код client_status = submitted → waiting_client, итог answered',
+    (select status = 'waiting_client' and resolution = 'answered' and closed_at is null
        from public.complaints where description = 'K6 legacy'));
 
   perform smoke.expect('new_writes_old: неизвестный status — отказ CHECK', '23514',
@@ -288,23 +288,23 @@ end $$;
 do $$
 begin
   perform smoke.as_user('C');
-  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, gls_task_no)
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, client_task_no)
   values (smoke.id('K4'), smoke.id('HN'), current_date, 'information', 'open', 'K4', smoke.id('C'), 'TSK DE2000 0204344');
   perform smoke.ok('task_key_unique_ignores_spaces: ключ без пробелов, в верхнем регистре',
-    (select gls_task_key = 'TSKDE20000204344' from public.complaints where id = smoke.id('K4')));
+    (select client_task_key = 'TSKDE20000204344' from public.complaints where id = smoke.id('K4')));
   perform smoke.expect('task_key_unique_ignores_spaces: тот же номер с другими пробелами — 23505', '23505',
-    $q$insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, gls_task_no)
+    $q$insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, client_task_no)
        values (smoke.id('HN'), current_date, 'information', 'open', 'dup', smoke.id('C'), 'tskde2000  0204344')$q$);
   -- В соседнем депо той же компании — своя жалоба, отказа нет.
-  insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, gls_task_no)
+  insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, client_task_no)
   values (smoke.id('HS'), current_date, 'information', 'open', 'other org', smoke.id('C'), 'tskde2000  0204344');
   -- Пустая строка ключом не считается.
-  insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, gls_task_no)
+  insert into public.complaints (organization_id, occurred_on, kind, status, description, recorded_by, client_task_no)
   values (smoke.id('HN'), current_date, 'information', 'open', 'e1', smoke.id('C'), ''),
          (smoke.id('HN'), current_date, 'information', 'open', 'e2', smoke.id('C'), ' ');
   perform smoke.ok('task_key_unique_ignores_spaces: в другой организации — ок; пустой номер — без ключа',
-    (select count(*) = 1 from public.complaints where organization_id = smoke.id('HS') and gls_task_key = 'TSKDE20000204344')
-    and (select count(*) = 2 from public.complaints where description in ('e1', 'e2') and gls_task_key is null));
+    (select count(*) = 1 from public.complaints where organization_id = smoke.id('HS') and client_task_key = 'TSKDE20000204344')
+    and (select count(*) = 2 from public.complaints where description in ('e1', 'e2') and client_task_key is null));
 end $$;
 
 -- ═══ parcel_base ════════════════════════════════════════════════════════════
@@ -412,7 +412,7 @@ begin
     (select count(*) = 2 from pg_trigger
       where tgname = 'zzz_org_change_guard' and not tgisinternal
         and tgrelid in ('public.complaint_parcels'::regclass, 'public.complaint_comments'::regclass)));
-  update public.complaints set organization_id = smoke.id('HS'), gls_task_no = null where id = smoke.id('K4');
+  update public.complaints set organization_id = smoke.id('HS'), client_task_no = null where id = smoke.id('K4');
   perform smoke.ok('children_follow_complaint: посылки и лента переехали вместе с жалобой',
     (select organization_id = smoke.id('HS') from public.complaint_parcels where id = smoke.id('P1'))
     and (select bool_and(organization_id = smoke.id('HS')) from public.complaint_comments where complaint_id = smoke.id('K4')));
@@ -460,7 +460,7 @@ begin
     and not has_table_privilege('authenticated', 'public.complaint_comments', 'update')
     and not has_table_privilege('authenticated', 'public.complaint_comments', 'delete')
     and has_table_privilege('authenticated', 'public.complaint_parcels', 'delete')
-    and not has_function_privilege('authenticated', 'public.complaints_gls_backfill(uuid[])', 'execute'));
+    and not has_function_privilege('authenticated', 'public.complaints_client_backfill(uuid[])', 'execute'));
 end $$;
 
 -- ═══ 258: сцена видимости водителей и туров для claims (postgres) ═══════════
@@ -540,7 +540,7 @@ begin
     (smoke.id('K7'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'K7', smoke.id('C'), smoke.id('OF'));
   -- История K6: одно событие в Nord, одно — в Süd (жалоба там была до переезда).
   insert into public.audit_log (organization_id, entity_type, entity_id, action, payload) values
-    (smoke.id('HN'), 'complaint', smoke.id('K6'), 'complaint_status_changed', '{"from":"open","to":"waiting_gls"}'),
+    (smoke.id('HN'), 'complaint', smoke.id('K6'), 'complaint_status_changed', '{"from":"open","to":"waiting_client"}'),
     (smoke.id('HS'), 'complaint', smoke.id('K6'), 'complaint_driver_changed', '{"from":null,"to":null,"source":"manual"}');
 end $$;
 
@@ -664,15 +664,15 @@ begin
 end $$;
 
 -- ═══ move_keeps_conflicting_task ════════════════════════════════════════════
--- Dora переводится Nord → Süd. KM1 (задача «GLS 100») в Süd уже есть как «gls100» —
+-- Dora переводится Nord → Süd. KM1 (задача «TSK 100») в Süd уже есть как «tsk100» —
 -- остаётся в Nord; KM2 едет с посылкой и лентой.
 select set_config('request.jwt.claims', '', true) \g /dev/null
 do $$
 begin
-  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, gls_task_no) values
-    (smoke.id('KM1'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM1', smoke.id('C'), smoke.id('D1'), 'GLS 100'),
-    (smoke.id('KM2'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM2', smoke.id('C'), smoke.id('D1'), 'GLS200'),
-    (smoke.id('KH'),  smoke.id('HS'), smoke.on_date(), 'damage', 'open', 'KH',  smoke.id('C'), null,           'gls100');
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id, client_task_no) values
+    (smoke.id('KM1'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM1', smoke.id('C'), smoke.id('D1'), 'TSK 100'),
+    (smoke.id('KM2'), smoke.id('HN'), smoke.on_date(), 'damage', 'open', 'KM2', smoke.id('C'), smoke.id('D1'), 'TSK200'),
+    (smoke.id('KH'),  smoke.id('HS'), smoke.on_date(), 'damage', 'open', 'KH',  smoke.id('C'), null,           'tsk100');
   insert into public.complaint_parcels (id, organization_id, complaint_id, parcel_number)
     values (smoke.id('PM2'), smoke.id('HN'), smoke.id('KM2'), '123456789012');
   insert into public.complaint_comments (organization_id, complaint_id, author_id, body)
@@ -703,10 +703,10 @@ end $$;
 -- ═══ ai_complaints_258 ══════════════════════════════════════════════════════
 do $$
 begin
-  perform smoke.ok('ai_complaints_258: витрина отдаёт kind, status, due_at, gls_task_no, gls_tour_no',
+  perform smoke.ok('ai_complaints_258: витрина отдаёт kind, status, due_at, client_task_no, client_tour_no',
     (select count(*) = 5 from information_schema.columns
       where table_schema = 'ai' and table_name = 'complaints'
-        and column_name in ('kind', 'status', 'due_at', 'gls_task_no', 'gls_tour_no')));
+        and column_name in ('kind', 'status', 'due_at', 'client_task_no', 'client_tour_no')));
 end $$;
 
 -- ═══ foreign_driver_rejected ════════════════════════════════════════════════
@@ -849,13 +849,13 @@ begin
   perform smoke.as_user('C');
   insert into public.complaints (id, organization_id, occurred_on, type, description, recorded_by, tour_id)
   values (v_id, smoke.id('HN'), current_date, 'damage', 'K259', smoke.id('C'), smoke.id('T1'));
-  perform smoke.ok('legacy_insert_fills_tour_no: gls_tour_no = номер тура',
-    (select gls_tour_no = '207' from public.complaints where id = v_id));
-  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, tour_id, gls_tour_no)
+  perform smoke.ok('legacy_insert_fills_tour_no: client_tour_no = номер тура',
+    (select client_tour_no = '207' from public.complaints where id = v_id));
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, tour_id, client_tour_no)
   values ('e2590000-0000-4000-8000-000000000002', smoke.id('HN'), current_date, 'damage', 'open', 'K259b',
           smoke.id('C'), smoke.id('T1'), '207-B');
   perform smoke.ok('legacy_insert_fills_tour_no: номер с бумаги не перетирается',
-    (select gls_tour_no = '207-B' from public.complaints where id = 'e2590000-0000-4000-8000-000000000002'));
+    (select client_tour_no = '207-B' from public.complaints where id = 'e2590000-0000-4000-8000-000000000002'));
 end $$;
 reset role;
 

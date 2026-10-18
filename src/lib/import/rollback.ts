@@ -26,6 +26,9 @@ export interface SnapshotRow {
  * «откат» молча не вернул бы адрес (/qa 01.10). Поэтому, если в снимке есть
  * `address` и нет ни одной из трёх колонок, три колонки разбираются из него тем
  * же правилом, что и миграция 215 (split_address_line ↔ splitAddressLine).
+ *
+ * Та же беда с переименованием колонок: снимок ДО 270 знает `gls_tour_number`,
+ * а колонка теперь `client_tour_number` — старое имя PostgREST отверг бы целиком.
  */
 export function restorePatch(
   table: string,
@@ -44,8 +47,18 @@ export function restorePatch(
     patch.address_postal_code = parts.postalCode;
     patch.address_city = parts.city;
   }
+  for (const [oldKey, newKey] of RENAMED_COLUMNS[table] ?? []) {
+    if (!(oldKey in patch)) continue;
+    if (!(newKey in before)) patch[newKey] = patch[oldKey];
+    delete patch[oldKey];
+  }
   return patch;
 }
+
+/** Колонки, переименованные после того, как снимки начали писаться (270: GLS → client). */
+const RENAMED_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  vehicles: [["gls_tour_number", "client_tour_number"]],
+};
 
 export interface RollbackPlan {
   /** Вернуть прежние значения. */

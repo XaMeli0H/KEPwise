@@ -12,7 +12,7 @@ const list = (code: string): MaList => ({
   version: "",
   source_url: "",
   is_statutory: code === "BNETZA",
-  client_code: code === "GLS" ? "GLS" : null,
+  client_code: code === "AUFTRAGGEBER" ? "GLS" : null,
   sort_order: 1,
   valid_from: "2024-01-01",
   valid_to: null,
@@ -67,7 +67,7 @@ describe("колокольчик Marktzugang", () => {
     const out = buildMaReminders(
       [
         tracker("PQKEP", [{ docType: "UB_KK", rows: [row("UB_KK", "expired", -3, "TK")] }]),
-        tracker("GLS", [{ docType: "UB_KK", rows: [row("UB_KK", "ok", 80, "TK")] }]),
+        tracker("AUFTRAGGEBER", [{ docType: "UB_KK", rows: [row("UB_KK", "ok", 80, "TK")] }]),
       ],
       reg("registered"),
       label,

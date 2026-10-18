@@ -81,8 +81,8 @@ export default async function ComplaintDetailPage({
   // Вторая волна: имена, ссылки на файлы, номер тура — всё по данным первой.
   const [tourNumber, fileUrls, authors, eventDrivers] = await Promise.all([
     // Снимок Tour-Nr с бумаги — истина; по ссылке на тур ищем, только если снимка нет.
-    complaint.gls_tour_no
-      ? Promise.resolve(complaint.gls_tour_no)
+    complaint.client_tour_no
+      ? Promise.resolve(complaint.client_tour_no)
       : complaint.tour_id
         ? getComplaintTours(orgId).then((tours) => tours.find((x) => x.id === complaint.tour_id)?.tour_number ?? null)
         : Promise.resolve(null),
@@ -116,16 +116,16 @@ export default async function ComplaintDetailPage({
       : null,
   }));
 
-  const title = complaint.gls_task_no || complaint.parcel_number || kindLabel(complaint.kind, locale);
+  const title = complaint.client_task_no || complaint.parcel_number || kindLabel(complaint.kind, locale);
   const isOpen = complaint.status === "open";
-  const flags = complaint.gls_flags ?? {};
+  const flags = complaint.client_flags ?? {};
   const flagTexts = [
     flags.warning ? t(locale, "cformFlagWarning") : "",
     flags.interview ? t(locale, "cformFlagInterview") : "",
     flags.geo_match ? t(locale, "cformFlagGeo") : "",
   ].filter(Boolean);
   const hasDoc = Boolean(
-    complaint.gls_task_status ||
+    complaint.client_task_status ||
       complaint.carrier_category ||
       complaint.carrier_reason ||
       complaint.delivery_address ||
@@ -217,8 +217,8 @@ export default async function ComplaintDetailPage({
           <p className="text-xs text-warning">{t(locale, "cformDriverByReceived")}</p>
         )}
         {tourNumber && row("cformTourNo", tourNumber)}
-        {row("cformVehicleNo", complaint.gls_vehicle_no)}
-        {row("cformGlsDriver", complaint.gls_driver_name)}
+        {row("cformVehicleNo", complaint.client_vehicle_no)}
+        {row("cformGlsDriver", complaint.client_driver_name)}
       </section>
 
       {warenschaden !== undefined && (
@@ -252,7 +252,7 @@ export default async function ComplaintDetailPage({
       {hasDoc && (
         <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
           <p className="text-sm font-semibold">{t(locale, "cformGlsDoc")}</p>
-          {row("cformGlsStatus", complaint.gls_task_status)}
+          {row("cformGlsStatus", complaint.client_task_status)}
           {row("cformCategory", complaint.carrier_category)}
           {row("cformReason", complaint.carrier_reason)}
           {row("cformDeliveryAddress", complaint.delivery_address)}

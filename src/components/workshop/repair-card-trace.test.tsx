@@ -1,5 +1,5 @@
 // Пометка источника пробега в шапке карточки ремонта стоит сразу за км, а не после
-// локации: «99 412 km · GLS Pilot с трекера» читалось как «GLS Pilot — с трекера»
+// локации: «99 412 km · KEP Pilot с трекера» читалось как «KEP Pilot — с трекера»
 // (найдено глазами 18.10, задача 10 «пробег с трекера»).
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ const detail = {
   parts: [],
   events: [],
   resets: [],
-  vehicle: { plateNumber: "B-KEP 1016", make: "Mercedes-Benz", model: "Sprinter", locationLabel: "GLS Pilot" },
+  vehicle: { plateNumber: "B-KEP 1016", make: "Mercedes-Benz", model: "Sprinter", locationLabel: "KEP Pilot" },
   partsCost: 0,
   total: 0,
 } as unknown as RepairDetail;
@@ -62,6 +62,6 @@ describe("RepairCard: пометка источника пробега", () => {
       </I18nProvider>,
     );
     const text = (container.textContent ?? "").replace(/ | /g, " ");
-    expect(text).toMatch(/99 412 km с трекера · GLS Pilot/);
+    expect(text).toMatch(/99 412 km с трекера · KEP Pilot/);
   });
 });

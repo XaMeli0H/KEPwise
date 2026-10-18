@@ -31,7 +31,7 @@ const uhb: FileRead = {
   source: "text",
   extraction: {
     parcelNumber: "36425551336",
-    glsClaimNo: "DE1234567",
+    clientClaimNo: "DE1234567",
     amountEur: 74.99,
     withheldEur: 74.99,
     amountMismatch: false,
@@ -103,7 +103,7 @@ describe("cardFromGroup", () => {
     expect(card.parcelNumber).toBe("36425551336");
     expect(card.receivedOn).toBe(TODAY);
     expect(card.amountEur).toBe(74.99);
-    expect(card.glsClaimNo).toBe("DE1234567");
+    expect(card.clientClaimNo).toBe("DE1234567");
     expect(card.kind).toBe("lost");
     expect(card.weightKg).toBe(2.5);
     expect(card.files[0]).toEqual({ id: "f1", kind: "uhb" });
@@ -115,7 +115,7 @@ describe("cardFromGroup", () => {
     const card = cardFromGroup(groupByParcel([scan])[0], TODAY)!;
     expect(card.parcelNumber).toBe("36425551336");
     expect(card.amountEur).toBeNull();
-    expect(card.glsClaimNo).toBe("");
+    expect(card.clientClaimNo).toBe("");
     expect(card.kind).toBe("lost");
     expect(card.files).toEqual([{ id: "f5", kind: "uhb" }]);
   });
@@ -238,18 +238,18 @@ describe("карточки экрана", () => {
   const link = (driver: string | null, tour = ""): LinkLike => ({
     tone: "green",
     closeComplaintAsLost: false,
-    complaint: { driver_id: driver, driverName: "Ion", gls_tour_no: tour, delivered_at: null },
+    complaint: { driver_id: driver, driverName: "Ion", client_tour_no: tour, delivered_at: null },
   });
 
   it("applyLink: из жалобы — водитель и тур; связь пропала — подставленное снимается", () => {
     const withLink = applyLink(fresh(), link("d1", "6402"), "x");
     expect(withLink.data.driverId).toBe("d1");
     expect(withLink.data.driverSource).toBe("complaint");
-    expect(withLink.data.glsTourNo).toBe("6402");
+    expect(withLink.data.clientTourNo).toBe("6402");
     const lost = applyLink(withLink, { tone: "red", closeComplaintAsLost: false, complaint: null }, "y");
     expect(lost.data.driverId).toBe("");
     expect(lost.data.driverSource).toBeNull();
-    expect(lost.data.glsTourNo).toBe("");
+    expect(lost.data.clientTourNo).toBe("");
   });
 
   it("applyLink: новая жалоба без водителя снимает водителя прежней; тур прежней жалобы заменяется", () => {
@@ -258,30 +258,30 @@ describe("карточки экрана", () => {
     expect(second.data.driverId).toBe("");
     expect(second.data.driverSource).toBeNull();
     expect(second.driverName).toBeUndefined();
-    expect(second.data.glsTourNo).toBe("7001");
+    expect(second.data.clientTourNo).toBe("7001");
     expect(second.tourFromComplaint).toBe(true);
     const third = applyLink(second, link(null, ""), "z");
-    expect(third.data.glsTourNo).toBe("");
+    expect(third.data.clientTourNo).toBe("");
     expect(third.tourFromComplaint).toBe(false);
   });
 
   it("applyLink: водитель по плану и ручной тур новой жалобой без водителя не снимаются", () => {
-    const planned = { ...fresh(), data: { ...fresh().data, driverId: "p1", driverSource: "plan" as const, glsTourNo: "55" } };
+    const planned = { ...fresh(), data: { ...fresh().data, driverId: "p1", driverSource: "plan" as const, clientTourNo: "55" } };
     const r = applyLink(planned, link(null, "7001"), "y");
     expect(r.data.driverId).toBe("p1");
-    expect(r.data.glsTourNo).toBe("55");
+    expect(r.data.clientTourNo).toBe("55");
   });
 
   it("applyLink: ручной водитель и ручной тур не трогаются", () => {
-    const manual = editCard(applyLink(fresh(), link("d1", "6402"), "x"), { driverId: "d2", driverSource: "manual", glsTourNo: "7" }, true);
+    const manual = editCard(applyLink(fresh(), link("d1", "6402"), "x"), { driverId: "d2", driverSource: "manual", clientTourNo: "7" }, true);
     const lost = applyLink(manual, { tone: "red", closeComplaintAsLost: false, complaint: null }, "y");
     expect(lost.data.driverId).toBe("d2");
-    expect(lost.data.glsTourNo).toBe("7");
+    expect(lost.data.clientTourNo).toBe("7");
   });
 
   it("editCard: смена Schaden-Nr. снимает «уже есть»", () => {
     const dup = { ...fresh(), existsId: "c1", error: "уже есть" };
-    expect(editCard(dup, { glsClaimNo: "DE999" }).existsId).toBeUndefined();
+    expect(editCard(dup, { clientClaimNo: "DE999" }).existsId).toBeUndefined();
     expect(editCard(dup, { amountEur: 5 }).existsId).toBe("c1");
   });
 

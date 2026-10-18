@@ -492,7 +492,7 @@ async function main() {
             // а не по статусу). Без неё счётчик «Frei» показывал ноль.
             assigned_employee_id:
               i < VANS.length - 1 ? (emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null) : null,
-            gls_tour_number: `T${i + 1}`,
+            client_tour_number: `T${i + 1}`,
             postal_code: `${10115 + i * 111}`,
             geo_zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
             has_scanner: true,
@@ -558,7 +558,7 @@ async function main() {
 
   const { data: vehicles } = await supabase
     .from("vehicles")
-    .select("id, plate_number, gls_tour_number")
+    .select("id, plate_number, client_tour_number")
     .eq("organization_id", orgId)
     .order("plate_number");
 
@@ -666,7 +666,7 @@ async function main() {
       .insert(
         vehicles.map((v, i) => ({
           organization_id: orgId,
-          tour_number: v.gls_tour_number ?? `T${i + 1}`,
+          tour_number: v.client_tour_number ?? `T${i + 1}`,
           zone: ["Berlin Mitte", "Brandenburg Süd", "Berlin Spandau", "Potsdam Nord"][i % 4],
           // Последний тур — без ответственного: его закрывают FLEX по очереди.
           assigned_employee_id:
@@ -678,7 +678,7 @@ async function main() {
 
     const tourByNumber = new Map((insertedTours ?? []).map((t) => [t.tour_number, t.id]));
     for (const v of vehicles) {
-      const tourId = v.gls_tour_number ? tourByNumber.get(v.gls_tour_number) : null;
+      const tourId = v.client_tour_number ? tourByNumber.get(v.client_tour_number) : null;
       if (tourId) {
         const { error: linkError } = await supabase
           .from("vehicles")
@@ -1003,27 +1003,27 @@ async function main() {
     const COMPLAINTS = [
       {
         parcel: "GLS-83921047", code: "F-02", tourN: "T2", daysAgo: 14,
-        type: "damage", gls: "accepted", internal: "resolved", value: 25,
+        type: "damage", client: "accepted", internal: "resolved", value: 25,
         description: "Paket beschädigt angekommen — Karton eingedrückt",
       },
       {
         parcel: "GLS-83988431", code: "F-01", tourN: "T1", daysAgo: 20,
-        type: "damage", gls: "accepted", internal: "resolved", value: 45,
+        type: "damage", client: "accepted", internal: "resolved", value: 45,
         description: "Verpackung aufgerissen, Inhalt unbeschädigt",
       },
       {
         parcel: "GLS-84105523", code: "F-05", tourN: "T5", daysAgo: 6,
-        type: "loss", gls: "submitted", internal: "in_progress", value: 89,
+        type: "loss", client: "submitted", internal: "in_progress", value: 89,
         description: "Paket nicht auffindbar — letzter Scan im Depot",
       },
       {
         parcel: "GLS-84200918", code: "F-07", tourN: "T7", daysAgo: 2,
-        type: "delay", gls: "open", internal: "open", value: 0,
+        type: "delay", client: "open", internal: "open", value: 0,
         description: "Zustellung einen Tag verspätet — Kunde reklamiert",
       },
       {
         parcel: "GLS-84066712", code: "F-03", tourN: "T3", daysAgo: 9,
-        type: "other", gls: "submitted", internal: "resolved", value: 0,
+        type: "other", client: "submitted", internal: "resolved", value: 0,
         description: "Falsche Zustelladresse im Auftrag — geklärt",
       },
     ] as const;
@@ -1037,15 +1037,15 @@ async function main() {
         // 257: новые поля пишем явно (как src/lib/demo/seed.ts) — иначе на скриншотах
         // «срок не посчитан» и пустой тур. Старые колонки выводит триггер, но пишем и их.
         kind: c.type === "loss" ? "not_received" : c.type === "delay" ? "not_delivered" : c.type,
-        status: c.internal === "resolved" ? "resolved" : c.gls === "open" ? "open" : "waiting_gls",
+        status: c.internal === "resolved" ? "resolved" : c.client === "open" ? "open" : "waiting_client",
         due_at:
-          c.internal !== "resolved" && c.gls === "open"
+          c.internal !== "resolved" && c.client === "open"
             ? endOfDayIn(addWorkingDays(plusDays(-c.daysAgo), COMPLAINT_WORKING_DAYS, new Map()), "Europe/Berlin").toISOString()
             : null,
-        gls_tour_no: tourRows?.find((t) => t.tour_number === c.tourN)?.tour_number ?? "",
+        client_tour_no: tourRows?.find((t) => t.tour_number === c.tourN)?.tour_number ?? "",
         type: c.type,
         description: c.description,
-        gls_status: c.gls,
+        client_status: c.client,
         internal_status: c.internal,
         tour_id: tour(c.tourN),
         value: c.value,
@@ -2022,7 +2022,7 @@ async function main() {
             service_interval_km: 15000,
             status: "active",
             assigned_employee_id: depotEmployees?.[i]?.id ?? null,
-            gls_tour_number: `P${i + 1}`,
+            client_tour_number: `P${i + 1}`,
             geo_zone: "Potsdam",
             has_scanner: true,
             has_fire_extinguisher: true,
@@ -2035,7 +2035,7 @@ async function main() {
             has_safety_vest: true,
           })),
         )
-        .select("id, gls_tour_number, assigned_employee_id");
+        .select("id, client_tour_number, assigned_employee_id");
       if (vErr) throw vErr;
 
       // История закреплений (150): без неё досье площадки «Potsdam» печатало
@@ -2069,7 +2069,7 @@ async function main() {
         .select("id, tour_number");
       if (tErr) throw tErr;
       for (const v of depotVans ?? []) {
-        const tourId = depotTours?.find((t) => t.tour_number === v.gls_tour_number)?.id;
+        const tourId = depotTours?.find((t) => t.tour_number === v.client_tour_number)?.id;
         if (tourId) await supabase.from("vehicles").update({ tour_id: tourId }).eq("id", v.id);
       }
       console.log("Created location «Potsdam» with 3 vehicles, 3 drivers and 3 tours");

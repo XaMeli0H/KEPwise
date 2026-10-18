@@ -92,7 +92,7 @@ describe("propose_add_complaint (чат)", () => {
       expect.objectContaining({ receivedOn: "2026-10-10", tourNumbers: ["6500"], deliveredAt: null }),
       TZ,
     );
-    expect(r.proposal.payload).toMatchObject({ driverId: "e2", driverSource: "regular_current", glsTourNo: "6500" });
+    expect(r.proposal.payload).toMatchObject({ driverId: "e2", driverSource: "regular_current", clientTourNo: "6500" });
     expect(r.proposal.payload.driverSource).not.toBe("manual");
     const tour = r.proposal.fields.find((f) => f.value.startsWith("6500"));
     expect(tour?.value).toBe("6500");
@@ -103,8 +103,8 @@ describe("propose_add_complaint (чат)", () => {
 describe("buildComplaintPhotoProposal (фото бумаги в чате)", () => {
   const extraction = {
     parcelNumber: "481529158714",
-    glsTaskNo: "TSK DE2000 0204344",
-    glsTaskStatus: "Offen",
+    clientTaskNo: "TSK DE2000 0204344",
+    clientTaskStatus: "Offen",
     carrierCategory: "Zustellung",
     carrierReason: "Paket an falscher Adresse zugestellt",
     dueAt: "2026-10-16T12:00",
@@ -112,9 +112,9 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
     deliveredInfo: "Garage",
     deliveryAddress: "Hauptstr. 1",
     tourNumber: "6500",
-    glsVehicleNo: "6501",
+    clientVehicleNo: "6501",
     driver: "N/A",
-    glsFlags: { warning: true },
+    clientFlags: { warning: true },
     infoRaw: "Kunde sagt …",
     handwrittenNote: "bitte prüfen",
     taskEvents: [{ at: "07.10.2026 08:53" }],
@@ -132,18 +132,18 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
     if (!r.ok) return;
     expect(r.proposal.payload).toMatchObject({
       parcelNumber: "481529158714",
-      glsTaskNo: "TSK DE2000 0204344",
-      glsTaskStatus: "Offen",
+      clientTaskNo: "TSK DE2000 0204344",
+      clientTaskStatus: "Offen",
       carrierCategory: "Zustellung",
       carrierReason: "Paket an falscher Adresse zugestellt",
       documentDueAt: "2026-10-16T12:00",
       deliveredAt: "2026-10-08T14:30",
       deliveredInfo: "Garage",
       deliveryAddress: "Hauptstr. 1",
-      glsTourNo: "6500",
-      glsVehicleNo: "6501",
-      glsDriverName: "N/A",
-      glsFlags: { warning: true },
+      clientTourNo: "6500",
+      clientVehicleNo: "6501",
+      clientDriverName: "N/A",
+      clientFlags: { warning: true },
       infoRaw: "Kunde sagt …",
       handwrittenNote: "bitte prüfen",
       taskEvents: [{ at: "07.10.2026 08:53" }],
@@ -157,14 +157,14 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
         deliveredAt: "2026-10-08T12:30:00.000Z",
         receivedOn: "2026-10-14",
         tourNumbers: ["6500", "6501"],
-        glsName: "N/A",
+        clientName: "N/A",
       }),
       TZ,
     );
   });
 
   it("та же задача GLS уже есть — предупреждение и ссылка ещё до записи", async () => {
-    tables.complaints = [{ id: "c-old", organization_id: ORG, gls_task_key: "TSKDE20000204344" }];
+    tables.complaints = [{ id: "c-old", organization_id: ORG, client_task_key: "TSKDE20000204344" }];
     const r = await buildComplaintPhotoProposal(extraction, ORG, "ru", TZ);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -175,12 +175,12 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
 
 describe("propose_update_complaint_status: поиск жалобы", () => {
   const status = (parcelNumber: string) =>
-    buildProposal("propose_update_complaint_status", { parcelNumber, status: "waiting_gls" }, ORG, "ru");
+    buildProposal("propose_update_complaint_status", { parcelNumber, status: "waiting_client" }, ORG, "ru");
 
   it("по основе посылки: из двух берётся незакрытая, номер задачи в карточке", async () => {
     tables.complaints = [
-      { id: "old", organization_id: ORG, parcel_base: "48152915871", parcel_number: "48152915871", status: "resolved", occurred_on: "2026-09-01", gls_task_no: null },
-      { id: "new", organization_id: ORG, parcel_base: "48152915871", parcel_number: "481529158714", status: "open", occurred_on: "2026-10-01", gls_task_no: "TSK 1" },
+      { id: "old", organization_id: ORG, parcel_base: "48152915871", parcel_number: "48152915871", status: "resolved", occurred_on: "2026-09-01", client_task_no: null },
+      { id: "new", organization_id: ORG, parcel_base: "48152915871", parcel_number: "481529158714", status: "open", occurred_on: "2026-10-01", client_task_no: "TSK 1" },
     ];
     const r = await status("48152915871 4");
     expect(r.ok).toBe(true);
@@ -190,7 +190,7 @@ describe("propose_update_complaint_status: поиск жалобы", () => {
   });
 
   it("находит по дополнительной посылке", async () => {
-    tables.complaints = [{ id: "c1", organization_id: ORG, parcel_base: "111", parcel_number: "111", status: "open", occurred_on: "2026-10-01", gls_task_no: null }];
+    tables.complaints = [{ id: "c1", organization_id: ORG, parcel_base: "111", parcel_number: "111", status: "open", occurred_on: "2026-10-01", client_task_no: null }];
     tables.complaint_parcels = [{ complaint_id: "c1", organization_id: ORG, parcel_base: "222" }];
     const r = await status("222");
     expect(r.ok && r.proposal.payload.id).toBe("c1");
@@ -198,8 +198,8 @@ describe("propose_update_complaint_status: поиск жалобы", () => {
 
   it("две незакрытые — неоднозначно, а не первая попавшаяся", async () => {
     tables.complaints = [
-      { id: "a", organization_id: ORG, parcel_base: "333", parcel_number: "333", status: "open", occurred_on: "2026-10-01", gls_task_no: "TSK A" },
-      { id: "b", organization_id: ORG, parcel_base: "333", parcel_number: "333", status: "open", occurred_on: "2026-10-02", gls_task_no: "TSK B" },
+      { id: "a", organization_id: ORG, parcel_base: "333", parcel_number: "333", status: "open", occurred_on: "2026-10-01", client_task_no: "TSK A" },
+      { id: "b", organization_id: ORG, parcel_base: "333", parcel_number: "333", status: "open", occurred_on: "2026-10-02", client_task_no: "TSK B" },
     ];
     const r = await status("333");
     expect(r.ok).toBe(false);

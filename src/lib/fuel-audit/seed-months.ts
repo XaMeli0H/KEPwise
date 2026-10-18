@@ -30,7 +30,7 @@ export type SeedMonthPlan =
   | "before_start" | "closed" | "reopened" | "ready" | "empty" | "in_work" | "waiting_invoice";
 
 /**
- * Месяцы GLS Pilot от старых к новым, `back` — на сколько месяцев назад от «сегодня».
+ * Месяцы KEP Pilot от старых к новым, `back` — на сколько месяцев назад от «сегодня».
  * Месяц «сегодня» (back 0) — «Идёт месяц» (running), его состояние даёт календарь, не данные.
  */
 export const PILOT_MONTH_PLAN: readonly { back: number; plan: SeedMonthPlan }[] = [

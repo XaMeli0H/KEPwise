@@ -93,7 +93,7 @@ function item(list_code: string, doc_type: string, over: Partial<MaListItem> = {
 const LISTS = [
   list("BNETZA", { is_statutory: true, sort_order: 1 }),
   list("PQKEP", { sort_order: 2 }),
-  list("GLS", { client_code: "GLS", sort_order: 3 }),
+  list("AUFTRAGGEBER", { client_code: "GLS", sort_order: 3 }),
 ];
 
 const ITEMS: MaListItem[] = [
@@ -112,9 +112,9 @@ const ITEMS: MaListItem[] = [
   item("PQKEP", "EU_LIZENZ", { group_code: "LICENSE", condition: "has_heavy_vehicles", warn_days: 60 }),
   item("PQKEP", "UB_KK", { condition: "has_employees", max_age_months: 3, max_age_at_check_months: 3, warn_days: 21 }),
   item("PQKEP", "MITGLIED_KK_GF", { condition: "no_employees", max_age_months: 3, warn_days: 21 }),
-  item("GLS", "VORSTEUER"),
-  item("GLS", "UBB_BG_QUAL", { max_age_months: 6 }),
-  item("GLS", "UB_KK", { condition: "has_employees", max_age_months: 6 }),
+  item("AUFTRAGGEBER", "VORSTEUER"),
+  item("AUFTRAGGEBER", "UBB_BG_QUAL", { max_age_months: 6 }),
+  item("AUFTRAGGEBER", "UB_KK", { condition: "has_employees", max_age_months: 6 }),
 ];
 
 const CATALOG = { docTypes: TYPES, lists: LISTS, items: ITEMS };
@@ -167,13 +167,13 @@ describe("buildTrackers — пустая фирма (момент «ещё ни�
   });
 
   it("прежний текст заказчика «GLS Germany» тоже включает список GLS", () => {
-    expect(run([], { clients: ["GLS GERMANY", "DPD DEUTSCHLAND"] }).map((t) => t.list.code)).toContain("GLS");
-    expect(run([], { clients: ["GLSX"] }).map((t) => t.list.code)).not.toContain("GLS");
+    expect(run([], { clients: ["GLS GERMANY", "DPD DEUTSCHLAND"] }).map((t) => t.list.code)).toContain("AUFTRAGGEBER");
+    expect(run([], { clients: ["GLSX"] }).map((t) => t.list.code)).not.toContain("AUFTRAGGEBER");
   });
 
   it("договорный список показывается только фирме с этим заказчиком", () => {
     expect(run([], { clients: [] }).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP"]);
-    expect(run([]).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP", "GLS"]);
+    expect(run([]).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP", "AUFTRAGGEBER"]);
   });
 
   it("необязательное подтверждение BNetzA до подачи не делает трекер серее", () => {
@@ -200,18 +200,18 @@ describe("сроки — в месяцах, по пункту списка", () 
     const docs = [doc("UB_KK", { instance_key: "TK", issued_on: "2026-07-02" })];
     const trackers = run(docs, {}, "2026-10-10");
     expect(rowsOf(trackers, "PQKEP", "UB_KK")[0].state).toBe("expired");
-    expect(rowsOf(trackers, "GLS", "UB_KK")[0].state).toBe("ok");
+    expect(rowsOf(trackers, "AUFTRAGGEBER", "UB_KK")[0].state).toBe("ok");
     const usage = usageByDoc(trackers).get(docs[0].id)!;
     expect(usage.map((u) => [u.listCode, u.expiresOn])).toEqual([
       ["PQKEP", "2026-10-02"],
-      ["GLS", "2027-01-02"],
+      ["AUFTRAGGEBER", "2027-01-02"],
     ]);
   });
 
   it("явное «gültig bis» и возраст по пункту — действует то, что раньше", () => {
     const d = { issued_on: "2026-07-20", valid_until: "2027-01-16" };
     const t = TYPES.get("UBB_BG_QUAL")!;
-    const gls = ITEMS.find((i) => i.list_code === "GLS" && i.doc_type === "UBB_BG_QUAL")!;
+    const gls = ITEMS.find((i) => i.list_code === "AUFTRAGGEBER" && i.doc_type === "UBB_BG_QUAL")!;
     const pq = ITEMS.find((i) => i.list_code === "PQKEP" && i.doc_type === "UBB_BG_QUAL")!;
     expect(expiryFor(d, t, gls)).toBe("2027-01-16");
     expect(expiryFor(d, t, pq)).toBe("2027-01-16");
@@ -338,7 +338,7 @@ describe("условия пунктов", () => {
 describe("подтверждение и отметки", () => {
   it("неподтверждённый документ не считается: серый «уточните»", () => {
     const d = doc("VORSTEUER", { status: "needs_confirmation" });
-    const [row] = rowsOf(run([d]), "GLS", "VORSTEUER");
+    const [row] = rowsOf(run([d]), "AUFTRAGGEBER", "VORSTEUER");
     expect(row.state).toBe("unconfirmed");
     expect(row.doc?.id).toBe(d.id);
   });
@@ -346,17 +346,17 @@ describe("подтверждение и отметки", () => {
   it("свежая неподтверждённая версия не вытесняет подтверждённую", () => {
     const ok = doc("VORSTEUER", { issued_on: "2025-01-01" });
     const pending = doc("VORSTEUER", { status: "needs_confirmation", issued_on: "2026-09-01" });
-    const [row] = rowsOf(run([ok, pending]), "GLS", "VORSTEUER");
+    const [row] = rowsOf(run([ok, pending]), "AUFTRAGGEBER", "VORSTEUER");
     expect(row.state).toBe("ok");
     expect(row.doc?.id).toBe(ok.id);
   });
 
   it("«не относится» — на пункт списка: вне счёта серых", () => {
-    const mark: EngineMark = { id: "m1", list_code: "GLS", doc_type: "VORSTEUER", instance_key: null, reason: "" };
+    const mark: EngineMark = { id: "m1", list_code: "AUFTRAGGEBER", doc_type: "VORSTEUER", instance_key: null, reason: "" };
     const trackers = run([], {}, "2026-09-28", [mark]);
-    const [row] = rowsOf(trackers, "GLS", "VORSTEUER");
+    const [row] = rowsOf(trackers, "AUFTRAGGEBER", "VORSTEUER");
     expect(row.state).toBe("marked");
-    expect(trackers.find((t) => t.list.code === "GLS")!.counts.marked).toBe(1);
+    expect(trackers.find((t) => t.list.code === "AUFTRAGGEBER")!.counts.marked).toBe(1);
     // В PQ-KEP отметка GLS не действует.
     expect(rowsOf(trackers, "PQKEP", "UBB_BG_QUAL")[0].state).toBe("missing");
   });
@@ -447,7 +447,7 @@ describe("версии и возраст без даты выдачи (QA 29.09,
 
   it("лимит возраста у пункта без даты выдачи — жёлтый «уточни», не зелёный (T2)", () => {
     const d = doc("UBB_BG_QUAL", { issued_on: null, valid_until: "2027-06-30" });
-    const row = rowsOf(run([d], {}, "2026-12-01"), "GLS", "UBB_BG_QUAL")[0];
+    const row = rowsOf(run([d], {}, "2026-12-01"), "AUFTRAGGEBER", "UBB_BG_QUAL")[0];
     expect(row.state).toBe("expiring");
     expect(row.issueDateMissing).toBe(true);
   });

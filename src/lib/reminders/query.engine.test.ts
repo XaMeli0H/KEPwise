@@ -171,18 +171,18 @@ function fixtures(): Record<string, Row[]> {
     // Срок ответа GLS (258): конец дня по Берлину = 21:59:59Z летом.
     complaints: [
       // Срок сегодня (27.09) — жёлтая.
-      { id: "c1", parcel_number: "P-1", gls_task_no: "TSK100", gls_tour_no: "T-7", driver_id: "e3", occurred_on: "2026-09-10", status: "open", kind: "not_received", due_at: "2026-09-27T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c1", parcel_number: "P-1", client_task_no: "TSK100", client_tour_no: "T-7", driver_id: "e3", occurred_on: "2026-09-10", status: "open", kind: "not_received", due_at: "2026-09-27T21:59:59.000Z", due_legacy: false, organization_id: "org" },
       // Закрыта и ждёт GLS — напоминаний нет.
-      { id: "c2", parcel_number: "P-2", gls_task_no: null, gls_tour_no: "", driver_id: "e2", occurred_on: "2026-09-01", status: "resolved", kind: "not_received", due_at: "2026-09-02T21:59:59.000Z", due_legacy: false, organization_id: "org" },
-      { id: "c3", parcel_number: "P-3", gls_task_no: null, gls_tour_no: "", driver_id: "e2", occurred_on: "2026-09-25", status: "waiting_gls", kind: "not_received", due_at: "2026-09-26T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c2", parcel_number: "P-2", client_task_no: null, client_tour_no: "", driver_id: "e2", occurred_on: "2026-09-01", status: "resolved", kind: "not_received", due_at: "2026-09-02T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c3", parcel_number: "P-3", client_task_no: null, client_tour_no: "", driver_id: "e2", occurred_on: "2026-09-25", status: "waiting_client", kind: "not_received", due_at: "2026-09-26T21:59:59.000Z", due_legacy: false, organization_id: "org" },
       // Просрочена — красная; без номера задания в заголовке посылка, без тура — пусто.
-      { id: "c4", parcel_number: "P-4", gls_task_no: null, gls_tour_no: "", driver_id: "e3", occurred_on: "2026-08-25", status: "open", kind: "damaged", due_at: "2026-09-24T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c4", parcel_number: "P-4", client_task_no: null, client_tour_no: "", driver_id: "e3", occurred_on: "2026-08-25", status: "open", kind: "damaged", due_at: "2026-09-24T21:59:59.000Z", due_legacy: false, organization_id: "org" },
       // Старая запись без пересчёта срока, информационная и без срока — молчат.
-      { id: "c5", parcel_number: "P-5", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-01-05", status: "open", kind: "not_received", due_at: "2026-01-08T22:59:59.000Z", due_legacy: true, organization_id: "org" },
-      { id: "c6", parcel_number: "P-6", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "information", due_at: null, due_legacy: false, organization_id: "org" },
-      { id: "c7", parcel_number: "P-7", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "not_received", due_at: null, due_legacy: false, organization_id: "org" },
+      { id: "c5", parcel_number: "P-5", client_task_no: null, client_tour_no: "", driver_id: null, occurred_on: "2026-01-05", status: "open", kind: "not_received", due_at: "2026-01-08T22:59:59.000Z", due_legacy: true, organization_id: "org" },
+      { id: "c6", parcel_number: "P-6", client_task_no: null, client_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "information", due_at: null, due_legacy: false, organization_id: "org" },
+      { id: "c7", parcel_number: "P-7", client_task_no: null, client_tour_no: "", driver_id: null, occurred_on: "2026-09-20", status: "open", kind: "not_received", due_at: null, due_legacy: false, organization_id: "org" },
       // Срок завтра — ещё рано.
-      { id: "c8", parcel_number: "P-8", gls_task_no: null, gls_tour_no: "", driver_id: null, occurred_on: "2026-09-24", status: "open", kind: "not_received", due_at: "2026-09-28T21:59:59.000Z", due_legacy: false, organization_id: "org" },
+      { id: "c8", parcel_number: "P-8", client_task_no: null, client_tour_no: "", driver_id: null, occurred_on: "2026-09-24", status: "open", kind: "not_received", due_at: "2026-09-28T21:59:59.000Z", due_legacy: false, organization_id: "org" },
     ],
     vehicle_documents: [
       { id: "d1", vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-10-10", organization_id: "org" },

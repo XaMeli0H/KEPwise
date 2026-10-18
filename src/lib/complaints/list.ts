@@ -13,7 +13,7 @@ export function parseComplaintView(v: string | undefined): ComplaintView {
 /** Вкладка жалобы: открытая — «Активные», ответ дан — «Ждут GLS», остальное — «Закрытые». */
 export function complaintView(status: ComplaintStatus): ComplaintView {
   if (status === "open") return "active";
-  if (status === "waiting_gls") return "waiting";
+  if (status === "waiting_client") return "waiting";
   return isClosed(status) ? "closed" : "active";
 }
 

@@ -1,4 +1,4 @@
-import type { ComplaintKind, GlsFlags } from "@/types/database";
+import type { ComplaintKind, ClientFlags } from "@/types/database";
 import type { ComplaintInput } from "@/lib/actions/complaints";
 import type { ComplaintExtraction } from "@/lib/assistant/complaint-photo";
 import { parcelBase, taskKey } from "@/lib/complaints/task-keys";
@@ -15,7 +15,7 @@ export type BatchExtra = Omit<
   | "driverId"
   | "comment"
   | "sourcePhotoPaths"
-  | "glsTourNo"
+  | "clientTourNo"
 >;
 
 export type BatchCardData = {
@@ -25,7 +25,7 @@ export type BatchCardData = {
   description: string;
   value: number;
   driverId: string | null;
-  /** Tour-Nr с бумаги (`glsTourNo` записи). */
+  /** Tour-Nr с бумаги (`clientTourNo` записи). */
   tourNumber: string;
   comment: string;
   extra: BatchExtra;
@@ -64,7 +64,7 @@ export function toComplaintInput(e: ComplaintExtraction, today: string): Partial
   const out: Partial<ComplaintInput> = {
     parcelNumber: e.parcelNumber ?? "",
     occurredOn: e.occurredOn ?? today,
-    kind: suggestKind("GLS", e.carrierCategory ?? "", e.carrierReason ?? "") ?? e.kindSuggestion ?? "other",
+    kind: suggestKind(e.carrierCategory ?? "", e.carrierReason ?? "") ?? e.kindSuggestion ?? "other",
     description: e.description ?? e.carrierReason ?? "—",
     value: e.value ?? 0,
     comment: "",
@@ -72,15 +72,15 @@ export function toComplaintInput(e: ComplaintExtraction, today: string): Partial
   const set = <K extends keyof ComplaintInput>(k: K, v: ComplaintInput[K] | undefined) => {
     if (v !== undefined) out[k] = v;
   };
-  set("glsTaskNo", e.glsTaskNo);
-  set("glsTaskStatus", e.glsTaskStatus);
+  set("clientTaskNo", e.clientTaskNo);
+  set("clientTaskStatus", e.clientTaskStatus);
   set("carrierCategory", e.carrierCategory);
   set("carrierReason", e.carrierReason);
   set("documentDueAt", e.dueAt);
-  set("glsTourNo", e.tourNumber);
-  set("glsVehicleNo", e.glsVehicleNo);
-  set("glsDriverName", e.driver);
-  set("glsFlags", e.glsFlags);
+  set("clientTourNo", e.tourNumber);
+  set("clientVehicleNo", e.clientVehicleNo);
+  set("clientDriverName", e.driver);
+  set("clientFlags", e.clientFlags);
   set("infoRaw", e.infoRaw);
   set("handwrittenNote", e.handwrittenNote);
   set("taskEvents", e.taskEvents);
@@ -100,7 +100,7 @@ export function cardFromExtraction(e: ComplaintExtraction, today: string): Batch
     description,
     value,
     comment,
-    glsTourNo,
+    clientTourNo,
     ...extra
   } = toComplaintInput(e, today);
   return {
@@ -110,7 +110,7 @@ export function cardFromExtraction(e: ComplaintExtraction, today: string): Batch
     description: description ?? "—",
     value: value ?? 0,
     driverId: null,
-    tourNumber: glsTourNo ?? "",
+    tourNumber: clientTourNo ?? "",
     comment: comment ?? "",
     extra,
   };
@@ -127,7 +127,7 @@ export function buildComplaintInput(c: BatchCardData, sourcePhotoPaths: string[]
     value: c.value,
     driverId: c.driverId,
     comment: c.comment,
-    glsTourNo: c.tourNumber || undefined,
+    clientTourNo: c.tourNumber || undefined,
     sourcePhotoPaths,
   };
 }
@@ -181,8 +181,8 @@ function mergeExtra(a: BatchExtra, b: BatchExtra): BatchExtra {
     const bv = (b as Record<string, unknown>)[k];
     out[k] = !isEmpty(av) ? av : bv;
   }
-  const flags: GlsFlags = { ...b.glsFlags, ...a.glsFlags };
-  if (Object.keys(flags).length) out.glsFlags = flags;
+  const flags: ClientFlags = { ...b.clientFlags, ...a.clientFlags };
+  if (Object.keys(flags).length) out.clientFlags = flags;
   return out as BatchExtra;
 }
 
@@ -239,7 +239,7 @@ export function duplicateBlocksSave(kind: BatchDuplicateKind | undefined): boole
  * `parcels` — parcelBase жалоб с той же причиной: её сверяет findComplaintDuplicates).
  */
 export function batchDuplicates(
-  cards: { id: string; glsTaskNo?: string; parcelNumber: string; carrierReason?: string }[],
+  cards: { id: string; clientTaskNo?: string; parcelNumber: string; carrierReason?: string }[],
   existing: { tasks: Set<string>; parcels: Set<string> },
 ): Map<string, BatchDuplicateKind> {
   const out = new Map<string, BatchDuplicateKind>();
@@ -248,7 +248,7 @@ export function batchDuplicates(
     for (const k of keys) if (k) m.set(k, (m.get(k) ?? 0) + 1);
     return m;
   };
-  const taskOf = (c: { glsTaskNo?: string }) => (c.glsTaskNo ? taskKey(c.glsTaskNo) || null : null);
+  const taskOf = (c: { clientTaskNo?: string }) => (c.clientTaskNo ? taskKey(c.clientTaskNo) || null : null);
   const baseOf = (c: { parcelNumber: string }) => parcelBase(c.parcelNumber) || null;
   const parcelReasonOf = (c: { parcelNumber: string; carrierReason?: string }) => {
     const b = baseOf(c);

@@ -145,7 +145,7 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
       </p>
     ) : null;
   const hasPaperData = Boolean(
-    claim.gls_claim_no ||
+    claim.client_claim_no ||
       claim.letter_date ||
       claim.apl_date ||
       claim.weight_kg !== null ||
@@ -167,9 +167,9 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
           <p className="text-xs text-muted-foreground">
             {/* Schaden-Nr. есть — она; бумаги нет — «бумаги ещё нет»; бумага без номера — только сумма. */}
             {[
-              claim.gls_claim_no ? (
+              claim.client_claim_no ? (
                 <span key="no">
-                  {t(locale, "uhbClaimNo")} {claim.gls_claim_no}
+                  {t(locale, "uhbClaimNo")} {claim.client_claim_no}
                 </span>
               ) : !hasPaper ? (
                 <span key="no" className="italic">
@@ -239,7 +239,7 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
         {ownComplaint && (
           <Link prefetch={false} href={`/complaints/${ownComplaint.id}`} className="inline-block font-medium underline">
             {t(locale, "uhbComplaint")} ·{" "}
-            {ownComplaint.gls_task_no || formatDate(ownComplaint.occurred_on, null, locale)}
+            {ownComplaint.client_task_no || formatDate(ownComplaint.occurred_on, null, locale)}
           </Link>
         )}
         {complaintElsewhere && <p className="text-muted-foreground">{t(locale, "uhbComplaintOtherDepot")}</p>}
@@ -270,7 +270,7 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
         {claim.driver_id && claim.driver_source && (
           <p className="text-xs text-muted-foreground">{driverSourceLabel(claim.driver_source, locale)}</p>
         )}
-        {row("cformTourNo", claim.gls_tour_no)}
+        {row("cformTourNo", claim.client_tour_no)}
         {isOpen && claim.driver_id && claim.search_due_at && (
           <p className="text-xs text-warning">
             {tFormat(locale, "uhbTellDriver", { date: formatDate(claim.search_due_at, tz, locale) })}
@@ -281,7 +281,7 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
       {hasPaperData && (
         <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
           <p className="text-sm font-semibold">{t(locale, "uhbFormPaper")}</p>
-          {row("uhbClaimNo", claim.gls_claim_no)}
+          {row("uhbClaimNo", claim.client_claim_no)}
           {row("uhbKindOnPaper", hasPaper && claim.kind ? kindLabel(claim.kind, locale) : "")}
           {row("uhbAmount", claim.amount_eur !== null ? eur(claim.amount_eur, locale) : "")}
           {row("uhbReceivedOn", claim.received_on ? formatDate(claim.received_on, null, locale) : "")}

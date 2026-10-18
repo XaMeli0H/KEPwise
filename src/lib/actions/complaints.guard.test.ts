@@ -198,7 +198,7 @@ const COMPLAINT_ROW = {
   due_from_document: false,
   due_legacy: false,
   driver_id: "e1",
-  gls_task_key: null,
+  client_task_key: null,
   source_photo_paths: [OWN, SIBLING_FILE, FOREIGN],
 };
 
@@ -271,7 +271,7 @@ describe("добавление жалобы", () => {
 
   it("задача GLS уже есть — complaint_task_exists:<id>, без вставки", async () => {
     single.complaints = { id: "c9", status: "resolved" };
-    await expect(addComplaint({ ...input, glsTaskNo: "TSK DE2000 0204344" })).rejects.toMatchObject({
+    await expect(addComplaint({ ...input, clientTaskNo: "TSK DE2000 0204344" })).rejects.toMatchObject({
       digest: "complaint_task_exists:c9",
     });
     expect(calls.some((c) => c.op === "insert")).toBe(false);
@@ -286,7 +286,7 @@ describe("добавление жалобы", () => {
       configurable: true,
       get: () => (n++ === 0 ? null : { id: "c7", status: "open" }),
     });
-    await expect(addComplaint({ ...input, glsTaskNo: "TSK1" })).rejects.toMatchObject({
+    await expect(addComplaint({ ...input, clientTaskNo: "TSK1" })).rejects.toMatchObject({
       digest: "complaint_task_exists:c7",
     });
   });
@@ -301,7 +301,7 @@ describe("добавление жалобы", () => {
     expect(row.kind).toBe("not_received");
     expect(row.status).toBe("open");
     expect(row).not.toHaveProperty("type");
-    expect(row).not.toHaveProperty("gls_status");
+    expect(row).not.toHaveProperty("client_status");
   });
 
   it("срок с бумаги берётся как есть, information — без срока", async () => {
@@ -322,11 +322,11 @@ describe("добавление жалобы", () => {
 
   it("тур — только существующий по номеру (активный приоритетнее), без создания; номер — снимком", async () => {
     single.complaints = null;
-    await addComplaint({ ...input, glsTourNo: "6402" });
-    await addComplaint({ ...input, glsTourNo: "9999" });
+    await addComplaint({ ...input, clientTourNo: "6402" });
+    await addComplaint({ ...input, clientTourNo: "9999" });
     const [known, unknown] = inserted("complaints");
-    expect(known).toMatchObject({ tour_id: "t1", gls_tour_no: "6402" });
-    expect(unknown).toMatchObject({ tour_id: null, gls_tour_no: "9999" });
+    expect(known).toMatchObject({ tour_id: "t1", client_tour_no: "6402" });
+    expect(unknown).toMatchObject({ tour_id: null, client_tour_no: "9999" });
     expect(calls.some((c) => c.table === "tours")).toBe(false);
   });
 
@@ -334,7 +334,7 @@ describe("добавление жалобы", () => {
     single.complaints = null;
     await expect(addComplaint({ ...input, tourId: "t-foreign" })).rejects.toMatchObject({ digest: "tour_not_found" });
     await addComplaint({ ...input, tourId: "t2" });
-    expect(inserted("complaints")[0]).toMatchObject({ tour_id: "t2", gls_tour_no: "7100" });
+    expect(inserted("complaints")[0]).toMatchObject({ tour_id: "t2", client_tour_no: "7100" });
   });
 
   it("водитель не этой компании (триггер базы) — driver_not_found", async () => {
@@ -406,7 +406,7 @@ describe("правка жалобы", () => {
       // 1 — текущая строка, 2 — предпроверка (пусто), 3 — повторный поиск после 23505
       get: () => [{ ...COMPLAINT_ROW }, null, { id: "c8", status: "open" }][n++] ?? null,
     });
-    await expect(updateComplaint({ id: "c1", glsTaskNo: "TSK 2" })).rejects.toMatchObject({
+    await expect(updateComplaint({ id: "c1", clientTaskNo: "TSK 2" })).rejects.toMatchObject({
       digest: "complaint_task_exists:c8",
     });
     expect(audit).toEqual([]);
@@ -479,7 +479,7 @@ describe("правка жалобы", () => {
       configurable: true,
       get: () => (n++ === 0 ? { ...COMPLAINT_ROW } : { id: "c9", status: "open" }),
     });
-    await expect(updateComplaint({ id: "c1", glsTaskNo: "TSK 1" })).rejects.toMatchObject({
+    await expect(updateComplaint({ id: "c1", clientTaskNo: "TSK 1" })).rejects.toMatchObject({
       digest: "complaint_task_exists:c9",
     });
     expect(calls.some((c) => c.op === "update")).toBe(false);
@@ -518,12 +518,12 @@ describe("статусы", () => {
     await expect(closeComplaint("c1", "maybe" as "lost")).rejects.toMatchObject({ digest: "complaint_bad_transition" });
   });
 
-  it("«Ответ дан» — waiting_gls, журнал, комментарий с файлом в ленту", async () => {
+  it("«Ответ дан» — waiting_client, журнал, комментарий с файлом в ленту", async () => {
     await markAnswered("c1", "an GLS geschickt", [OWN]);
-    expect(updated("complaints")[0]).toMatchObject({ status: "waiting_gls", resolution: "answered" });
+    expect(updated("complaints")[0]).toMatchObject({ status: "waiting_client", resolution: "answered" });
     expect(audit[0]).toMatchObject({
       action: "complaint_status_changed",
-      payload: { from: "open", to: "waiting_gls", resolution: "answered" },
+      payload: { from: "open", to: "waiting_client", resolution: "answered" },
     });
     expect(inserted("complaint_comments")[0]).toMatchObject({
       organization_id: ORG,
@@ -571,7 +571,7 @@ describe("статусы", () => {
   });
 
   it("вернуть в работу со сроком с бумаги — due_from_document", async () => {
-    single.complaints = { ...COMPLAINT_ROW, status: "waiting_gls" };
+    single.complaints = { ...COMPLAINT_ROW, status: "waiting_client" };
     await reopenComplaint("c1", { documentDueAt: "2026-10-21T10:00:00Z" });
     expect(updated("complaints")[0]).toMatchObject({ due_at: "2026-10-21T10:00:00.000Z", due_from_document: true });
     await expect(reopenComplaint("c1", { dueOn: "bald" })).rejects.toMatchObject({ digest: "invalid_date" });
@@ -702,19 +702,19 @@ describe("удаление жалобы", () => {
 
 describe("дубли, водитель и срок для формы", () => {
   it("та же задача и та же посылка с той же причиной", async () => {
-    single.complaints = { id: "c9", status: "waiting_gls" };
+    single.complaints = { id: "c9", status: "waiting_client" };
     // основная посылка совпала у c3; доп. посылка — у c4, причину сверяем вторым запросом
     rows.complaints = (f) => (f.some((x) => x.startsWith("in:id=")) ? [{ id: "c4" }] : [{ id: "c3" }]);
     rows.complaint_parcels = [{ complaint_id: "c4" }];
     const dup = await findComplaintDuplicates({
-      glsTaskNo: "tsk de2000 0204344",
+      clientTaskNo: "tsk de2000 0204344",
       parcelNumbers: ["123456789012"],
       carrierReason: "Paket an falscher Adresse zugestellt",
     });
-    expect(dup.byTask).toEqual({ id: "c9", status: "waiting_gls" });
+    expect(dup.byTask).toEqual({ id: "c9", status: "waiting_client" });
     expect(dup.byParcel.map((d) => d.id).sort()).toEqual(["c3", "c4"]);
-    const taskQuery = calls.find((c) => c.table === "complaints" && c.filters.some((f) => f.startsWith("eq:gls_task_key")))!;
-    expect(taskQuery.filters).toContain(`eq:gls_task_key="TSKDE20000204344"`);
+    const taskQuery = calls.find((c) => c.table === "complaints" && c.filters.some((f) => f.startsWith("eq:client_task_key")))!;
+    expect(taskQuery.filters).toContain(`eq:client_task_key="TSKDE20000204344"`);
     expect(calls.find((c) => c.table === "complaint_parcels")!.filters).toContain(`in:parcel_base=["12345678901"]`);
   });
 

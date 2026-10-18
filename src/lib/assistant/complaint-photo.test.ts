@@ -41,9 +41,9 @@ describe("normalizeComplaintExtraction — Task Report и Paketdaten целик�
   });
 
   it("Fahrzeug-Nr и Tour-Nr раздельно", () => {
-    const out = normalizeComplaintExtraction({ tourNumber: "6472", glsVehicleNo: "6474" });
+    const out = normalizeComplaintExtraction({ tourNumber: "6472", clientVehicleNo: "6474" });
     expect(out.tourNumber).toBe("6472");
-    expect(out.glsVehicleNo).toBe("6474");
+    expect(out.clientVehicleNo).toBe("6474");
   });
 
   it("Zugestellt с бумаги -> местная минута", () => {
@@ -52,26 +52,26 @@ describe("normalizeComplaintExtraction — Task Report и Paketdaten целик�
   });
 
   it("Fälligkeits-Datum -> dueAt, номер задачи без лишних пробелов", () => {
-    const out = normalizeComplaintExtraction({ dueAt: "10.09.2026 08:53:52", glsTaskNo: "  TSK DE2000   0204344 " });
+    const out = normalizeComplaintExtraction({ dueAt: "10.09.2026 08:53:52", clientTaskNo: "  TSK DE2000   0204344 " });
     expect(out.dueAt).toBe("2026-09-10T08:53");
-    expect(out.glsTaskNo).toBe("TSK DE2000 0204344");
+    expect(out.clientTaskNo).toBe("TSK DE2000 0204344");
   });
 
   it("флаги берутся из текста Information", () => {
     const out = normalizeComplaintExtraction({
       infoRaw: "Y (Befragung) N (Ermahnung) Geodaten stimmen überein",
     });
-    expect(out.glsFlags).toEqual({ interview: true, warning: false, geo_match: true });
+    expect(out.clientFlags).toEqual({ interview: true, warning: false, geo_match: true });
   });
 
   it("«Geodaten stimmen nicht überein» не даёт geo_match", () => {
     const out = normalizeComplaintExtraction({ infoRaw: "Geodaten stimmen nicht überein" });
-    expect(out.glsFlags?.geo_match).toBeUndefined();
+    expect(out.clientFlags?.geo_match).toBeUndefined();
   });
 
   it("флаги от модели, если в тексте их нет", () => {
     const out = normalizeComplaintExtraction({ infoRaw: "x", flags: { warning: true, geoMatch: false } });
-    expect(out.glsFlags).toEqual({ warning: true, geo_match: false });
+    expect(out.clientFlags).toEqual({ warning: true, geo_match: false });
   });
 
   it("мусорные таблицы событий -> []", () => {

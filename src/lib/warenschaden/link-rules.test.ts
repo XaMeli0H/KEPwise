@@ -7,7 +7,7 @@ const hit = (o: Partial<ComplaintHit> = {}): ComplaintHit => ({
   status: "lost",
   occurred_on: "2026-09-01",
   driver_id: null,
-  gls_tour_no: "",
+  client_tour_no: "",
   delivered_at: null,
   ...o,
 });
@@ -26,7 +26,7 @@ describe("decideLink", () => {
     });
   });
   it("открытая жалоба + Beschädigung — комментарий, не закрывать", () => {
-    expect(decideLink([hit({ status: "waiting_gls" })], "damaged", "org")).toMatchObject({
+    expect(decideLink([hit({ status: "waiting_client" })], "damaged", "org")).toMatchObject({
       tone: "green_open", closeComplaintAsLost: false, commentOpenComplaint: true,
     });
   });

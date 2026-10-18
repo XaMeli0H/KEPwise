@@ -83,7 +83,7 @@ export function RepairCard({
           {`${t(locale, repairCauseKey(repair.cause))} · `}
           {formatDate(repair.occurred_on, tz, locale)}
           {repair.odometer != null ? ` · ${formatNumber(repair.odometer, locale)} km` : ""}
-          {/* Пометка сразу за км: после локации она читалась бы как «GLS Pilot с трекера». */}
+          {/* Пометка сразу за км: после локации она читалась бы как «KEP Pilot с трекера». */}
           {repair.odometer != null && (
             <>
               {" "}

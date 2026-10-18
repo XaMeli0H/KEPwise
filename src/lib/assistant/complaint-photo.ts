@@ -5,7 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { aiModelId, createOrgAiClient } from "@/lib/ai/client";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { normalizeTaskNo } from "@/lib/complaints/task-keys";
-import type { ComplaintKind, ComplaintParcelEvent, ComplaintTaskEvent, GlsFlags } from "@/types/database";
+import type { ComplaintKind, ComplaintParcelEvent, ComplaintTaskEvent, ClientFlags } from "@/types/database";
 
 
 
@@ -20,16 +20,16 @@ export type ComplaintExtraction = {
   /** Tour-Nr. */
   tourNumber?: string;
   /** Fahrzeug-Nr. — тоже номер тура GLS, но отдельное поле бумаги. */
-  glsVehicleNo?: string;
+  clientVehicleNo?: string;
   /** Gewicht [kg] с бумаги — только для сопоставления двух бумаг одной жалобы. */
   weightKg?: number;
-  glsTaskNo?: string;
-  glsTaskStatus?: string;
+  clientTaskNo?: string;
+  clientTaskStatus?: string;
   carrierCategory?: string;
   carrierReason?: string;
   /** Fälligkeits-Datum, местное `YYYY-MM-DDTHH:mm` (или дата). */
   dueAt?: string;
-  glsFlags?: GlsFlags;
+  clientFlags?: ClientFlags;
   infoRaw?: string;
   handwrittenNote?: string;
   /** Zugestellt, местное `YYYY-MM-DDTHH:mm`. */
@@ -101,7 +101,7 @@ const TOOL: Anthropic.Tool = {
           "Driver name ONLY if explicitly labelled as driver/Fahrer. The recipient (Empfänger, Zustellung name) is the CUSTOMER — never report them here.",
       },
       tourNumber: { type: "string", description: "'Tour-Nr' only (e.g. 6472). Not the Fahrzeug-Nr." },
-      glsVehicleNo: {
+      clientVehicleNo: {
         type: "string",
         description: "'Fahrzeug-Nr' only (e.g. 6474). It is also a GLS tour number but a separate field.",
       },
@@ -109,8 +109,8 @@ const TOOL: Anthropic.Tool = {
         type: "number",
         description: "Gewicht [kg] printed on the paper (e.g. 0.44) — used to match two papers of one complaint.",
       },
-      glsTaskNo: { type: "string", description: "'Aufgaben-Nr.' as printed, e.g. 'TSK DE2000 0204344'." },
-      glsTaskStatus: { type: "string", description: "Task 'Status' as printed." },
+      clientTaskNo: { type: "string", description: "'Aufgaben-Nr.' as printed, e.g. 'TSK DE2000 0204344'." },
+      clientTaskStatus: { type: "string", description: "Task 'Status' as printed." },
       carrierCategory: { type: "string", description: "'Aufgaben-Kategorie' as printed." },
       carrierReason: { type: "string", description: "'Ursache' text of the complaint as printed." },
       dueAt: {
@@ -195,8 +195,8 @@ export function paperDateTimeToLocal(v: unknown): string | undefined {
   return undefined;
 }
 
-function flagsOf(info: string | undefined, model: unknown): GlsFlags | undefined {
-  const out: GlsFlags = {};
+function flagsOf(info: string | undefined, model: unknown): ClientFlags | undefined {
+  const out: ClientFlags = {};
   const m = (typeof model === "object" && model !== null ? model : {}) as Record<string, unknown>;
   if (typeof m.warning === "boolean") out.warning = m.warning;
   if (typeof m.interview === "boolean") out.interview = m.interview;
@@ -253,15 +253,15 @@ export function normalizeComplaintExtraction(raw: unknown): ComplaintExtraction 
   if (driver) out.driver = driver;
   const tour = str(r.tourNumber, 20);
   if (tour) out.tourNumber = tour;
-  const vehicle = str(r.glsVehicleNo, 20);
-  if (vehicle) out.glsVehicleNo = vehicle;
+  const vehicle = str(r.clientVehicleNo, 20);
+  if (vehicle) out.clientVehicleNo = vehicle;
   if (typeof r.weightKg === "number" && Number.isFinite(r.weightKg) && r.weightKg > 0 && r.weightKg < 100_000) {
     out.weightKg = Math.round(r.weightKg * 100) / 100;
   }
-  const taskNo = str(r.glsTaskNo, 60);
-  if (taskNo) out.glsTaskNo = normalizeTaskNo(taskNo);
-  const taskStatus = str(r.glsTaskStatus, 120);
-  if (taskStatus) out.glsTaskStatus = taskStatus;
+  const taskNo = str(r.clientTaskNo, 60);
+  if (taskNo) out.clientTaskNo = normalizeTaskNo(taskNo);
+  const taskStatus = str(r.clientTaskStatus, 120);
+  if (taskStatus) out.clientTaskStatus = taskStatus;
   const category = str(r.carrierCategory, 300);
   if (category) out.carrierCategory = category;
   const reason = str(r.carrierReason, 300);
@@ -271,7 +271,7 @@ export function normalizeComplaintExtraction(raw: unknown): ComplaintExtraction 
   const infoRaw = str(r.infoRaw, 2000);
   if (infoRaw) out.infoRaw = infoRaw;
   const flags = flagsOf(infoRaw, r.flags);
-  if (flags) out.glsFlags = flags;
+  if (flags) out.clientFlags = flags;
   const note = str(r.handwrittenNote, 500);
   if (note) out.handwrittenNote = note;
   const delivered = paperDateTimeToLocal(r.deliveredAt);

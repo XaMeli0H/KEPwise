@@ -6,7 +6,7 @@ import type { WarenschadenListItem } from "./query";
 const lost = {
   id: "c1",
   parcel_number: "481529158714",
-  gls_claim_no: "WS-1",
+  client_claim_no: "WS-1",
   received_on: "2026-10-05",
   status: "lost",
   kind: "damaged",
@@ -14,13 +14,13 @@ const lost = {
   company_eur: 50,
   driver_eur: 50,
   fault_level: "medium",
-  gls_tour_no: "6402",
+  client_tour_no: "6402",
   driver_id: "d1",
   driverName: "Ion Popescu",
   search_due_at: "2026-10-08T21:59:59Z",
   closed_at: "2026-10-12T22:30:00Z",
   no_prior_complaint: true,
-  complaintRef: { id: "k1", gls_task_no: "TSK 1" },
+  complaintRef: { id: "k1", client_task_no: "TSK 1" },
 } as unknown as WarenschadenListItem;
 
 const expected = {

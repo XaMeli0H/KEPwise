@@ -44,7 +44,7 @@ const detail = (over: Partial<RepairDetail> = {}): RepairDetail =>
       { id: "e2", from_stage: "in_progress", to_stage: "done", reason: "", created_at: "2026-10-11T15:00:00Z", actorName: "Mia" },
     ],
     resets: [],
-    vehicle: { plateNumber: "B-KEP 1016", make: "Mercedes-Benz", model: "Sprinter", year: 2021, locationLabel: "GLS Pilot" },
+    vehicle: { plateNumber: "B-KEP 1016", make: "Mercedes-Benz", model: "Sprinter", year: 2021, locationLabel: "KEP Pilot" },
     partsCost: 110.25,
     total: 230.25,
     ...over,
@@ -54,7 +54,7 @@ const html = (d: RepairDetail, chrome = false) =>
   buildRepairActHtml(d, {
     locale: "ru",
     tz: "Europe/Berlin",
-    companyName: "GLS Pilot GmbH",
+    companyName: "KEP Pilot GmbH",
     chrome: chrome ? { filename: "x.html", backHref: "/workshop/repairs/1" } : null,
   });
 

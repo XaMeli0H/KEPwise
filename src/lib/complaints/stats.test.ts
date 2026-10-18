@@ -98,7 +98,7 @@ describe("complaintStatsByKind", () => {
     const out = complaintStatsByKind([
       k("damage", "open", 100),
       k("damage", "resolved", 50),
-      k("damage", "waiting_gls", 10),
+      k("damage", "waiting_client", 10),
       k("not_received", "lost", 200),
       k("not_received", "archived", 0),
       k("information", "no_consequence", 0),

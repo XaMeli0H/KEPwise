@@ -75,7 +75,7 @@ describe("propose_add_warenschaden", () => {
   });
 
   it("по умолчанию: крестик lost, поступила сегодня; payload — вход addWarenschaden", async () => {
-    const r = await chat({ parcelNumber: " 9220 9146 503 ", amountEur: 419.75, glsClaimNo: "DE0000551299" });
+    const r = await chat({ parcelNumber: " 9220 9146 503 ", amountEur: 419.75, clientClaimNo: "DE0000551299" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.action).toBe("add_warenschaden");
@@ -84,7 +84,7 @@ describe("propose_add_warenschaden", () => {
       receivedOn: "2026-10-18",
       kind: "lost",
       amountEur: 419.75,
-      glsClaimNo: "DE0000551299",
+      clientClaimNo: "DE0000551299",
     });
     expect(ws.previewWarenschadenLink).toHaveBeenCalledWith({ parcelNumbers: ["92209146503"], kind: "lost" });
     // Красное «без жалобы» видно в карточке до записи.
@@ -109,8 +109,8 @@ describe("propose_add_warenschaden", () => {
   });
 
   it("та же Schaden-Nr. уже заведена — предупреждение и ссылка на неё", async () => {
-    tables.warenschaden_claims = [{ id: "w1", organization_id: ORG, gls_claim_key: "DE0000551299" }];
-    const r = await chat({ parcelNumber: "92209146503", glsClaimNo: "de 0000551299", kind: "damaged" });
+    tables.warenschaden_claims = [{ id: "w1", organization_id: ORG, client_claim_key: "DE0000551299" }];
+    const r = await chat({ parcelNumber: "92209146503", clientClaimNo: "de 0000551299", kind: "damaged" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.link?.href).toBe("/warenschaden/w1");
@@ -123,7 +123,7 @@ describe("propose_add_warenschaden", () => {
         tone: "green",
         complaintId: "c1",
         noPriorComplaint: false,
-        complaint: { id: "c1", status: "lost", occurred_on: "2026-09-01", driver_id: "e1", driverName: "Dora Driver", gls_tour_no: "6500", delivered_at: null },
+        complaint: { id: "c1", status: "lost", occurred_on: "2026-09-01", driver_id: "e1", driverName: "Dora Driver", client_tour_no: "6500", delivered_at: null },
       }),
     );
     const r = await chat({ parcelNumber: "92209146503" });
@@ -138,12 +138,12 @@ describe("list_warenschaden", () => {
   it("читает getWarenschadenList строго; открытые сверху; доли только у потерянного", async () => {
     ws.getWarenschadenList.mockResolvedValue([
       {
-        parcel_number: "1", gls_claim_no: "DE1", status: "lost", kind: "lost", amount_eur: 100, received_on: "2026-10-01",
+        parcel_number: "1", client_claim_no: "DE1", status: "lost", kind: "lost", amount_eur: 100, received_on: "2026-10-01",
         search_due_at: "2026-10-06T21:59:59Z", search: { tone: "none" }, driverName: "Dora", no_prior_complaint: false,
         prior_signature: false, company_eur: 50, driver_eur: 50, fault_level: "light",
       },
       {
-        parcel_number: "2", gls_claim_no: null, status: "open", kind: "lost", amount_eur: 20, received_on: "2026-10-10",
+        parcel_number: "2", client_claim_no: null, status: "open", kind: "lost", amount_eur: 20, received_on: "2026-10-10",
         search_due_at: "2026-10-15T21:59:59Z", search: { tone: "overdue", daysOverdue: 3 }, driverName: "", no_prior_complaint: true,
         prior_signature: false, company_eur: null, driver_eur: null, fault_level: null,
       },

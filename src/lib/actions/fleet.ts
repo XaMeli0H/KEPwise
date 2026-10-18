@@ -76,7 +76,7 @@ export type VehicleFormInput = {
   /** Инлайн-создание тура из формы: номер. Приоритетнее tour_id. */
   new_tour_number?: string | null;
   /** Легаси-текст: путь ассистента/импорта; для него тур создаётся автоматически. */
-  gls_tour_number?: string | null;
+  client_tour_number?: string | null;
   postal_code?: string | null;
   geo_zone?: string | null;
   /** Исполнение: поколение, рестайлинг, кузов. */
@@ -139,22 +139,22 @@ async function currentOdometerOf(
 }
 
 // Тур пишем в ОБА поля (dual-write): структурный tour_id и легаси-текст
-// gls_tour_number — списки/CSV/Vision пока читают текст (снос — по ROADMAP).
+// client_tour_number — списки/CSV/Vision пока читают текст (снос — по ROADMAP).
 // Возвращает патч колонок; {} — форма тур не трогала. new_tour_number и
-// gls_tour_number создают недостающий тур автоматически (find-or-create).
+// client_tour_number создают недостающий тур автоматически (find-or-create).
 async function resolveTourColumns(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
   input: VehicleFormInput,
-): Promise<{ tour_id: string | null; gls_tour_number: string | null } | Record<string, never>> {
+): Promise<{ tour_id: string | null; client_tour_number: string | null } | Record<string, never>> {
   const newNumber = input.new_tour_number?.trim();
   if (newNumber) {
     const tour = await findOrCreateTour(supabase, orgId, newNumber);
-    if (tour) return { tour_id: tour.id, gls_tour_number: tour.tour_number };
-    return { tour_id: null, gls_tour_number: newNumber };
+    if (tour) return { tour_id: tour.id, client_tour_number: tour.tour_number };
+    return { tour_id: null, client_tour_number: newNumber };
   }
   if (input.tour_id !== undefined) {
-    if (!input.tour_id) return { tour_id: null, gls_tour_number: null };
+    if (!input.tour_id) return { tour_id: null, client_tour_number: null };
     const { data } = await supabase
       .from("tours")
       .select("id, tour_number")
@@ -162,15 +162,15 @@ async function resolveTourColumns(
       .eq("organization_id", orgId)
       .maybeSingle();
     return data
-      ? { tour_id: data.id, gls_tour_number: data.tour_number }
-      : { tour_id: null, gls_tour_number: null };
+      ? { tour_id: data.id, client_tour_number: data.tour_number }
+      : { tour_id: null, client_tour_number: null };
   }
-  if (input.gls_tour_number !== undefined) {
-    if (!input.gls_tour_number?.trim()) return { tour_id: null, gls_tour_number: null };
-    const tour = await findOrCreateTour(supabase, orgId, input.gls_tour_number);
+  if (input.client_tour_number !== undefined) {
+    if (!input.client_tour_number?.trim()) return { tour_id: null, client_tour_number: null };
+    const tour = await findOrCreateTour(supabase, orgId, input.client_tour_number);
     return tour
-      ? { tour_id: tour.id, gls_tour_number: tour.tour_number }
-      : { tour_id: null, gls_tour_number: input.gls_tour_number.trim() };
+      ? { tour_id: tour.id, client_tour_number: tour.tour_number }
+      : { tour_id: null, client_tour_number: input.client_tour_number.trim() };
   }
   return {};
 }
@@ -268,7 +268,7 @@ export async function createVehicle(
   const cols: Partial<VehicleFormInput> = { ...input, make: mm.make, model: mm.model };
   delete cols.new_tour_number;
   delete cols.tour_id;
-  delete cols.gls_tour_number;
+  delete cols.client_tour_number;
   const tourCols = await resolveTourColumns(supabase, session.organization!.id, input);
 
   const { data, error } = await supabase
@@ -359,7 +359,7 @@ export async function updateVehicle(
   }
   delete cols.new_tour_number;
   delete cols.tour_id;
-  delete cols.gls_tour_number;
+  delete cols.client_tour_number;
   delete cols.assigned_employee_id;
   // Статус из формы не пишем (находка M5, 27.09): голая правка колонки проходила мимо
   // журнала `vehicle_status_events`, и история машины не знала, кто и когда вывел её

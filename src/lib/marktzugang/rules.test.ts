@@ -31,14 +31,14 @@ const CODES = [
 ];
 const LISTS: Record<string, string[]> = {
   "R-A1": ["BNETZA", "PQKEP"],
-  "R-A2": ["PQKEP", "GLS"],
+  "R-A2": ["PQKEP", "AUFTRAGGEBER"],
   "R-D4": ["PQKEP"],
   "R-D7": ["BNETZA"],
-  "R-E2": ["PQKEP", "GLS"],
-  "R-E4": ["PQKEP", "GLS"],
-  "R-E9": ["PQKEP", "GLS"],
+  "R-E2": ["PQKEP", "AUFTRAGGEBER"],
+  "R-E4": ["PQKEP", "AUFTRAGGEBER"],
+  "R-E9": ["PQKEP", "AUFTRAGGEBER"],
   "R-E10": ["BNETZA"],
-  "R-E13": ["PQKEP", "GLS"],
+  "R-E13": ["PQKEP", "AUFTRAGGEBER"],
   "R-F1": ["PQKEP"],
   "R-F4": ["BNETZA"],
   "R-F5": ["BNETZA", "PQKEP"],
@@ -407,7 +407,7 @@ describe("F и E10/E13 — фирма", () => {
   });
   it("E10 — GF в выписке и в профиле расходятся", () => {
     const hra = doc({ doc_type: "HRA", extracted: { directors: ["Max Muster", "Erika Beispiel"] } });
-    const f = run({ docs: [hra], trackers: [tracker("GLS", [{ doc: hra }])], directors: [gf({})] });
+    const f = run({ docs: [hra], trackers: [tracker("AUFTRAGGEBER", [{ doc: hra }])], directors: [gf({})] });
     expect(f.find((x) => x.rule === "R-E10")?.params).toEqual({ hra: "Erika Beispiel", app: "—" });
   });
   it("E13 и F1 — только когда список PQ-KEP действует", () => {

@@ -6,7 +6,7 @@ export type ComplaintHit = {
   status: ComplaintStatus;
   occurred_on: string;
   driver_id: string | null;
-  gls_tour_no: string;
+  client_tour_no: string;
   delivered_at: string | null;
 };
 
@@ -58,7 +58,7 @@ export function decideLink(hits: ComplaintHit[], kind: WarenschadenKind, current
   const d: LinkDecision = { ...base, complaintId: main.id, others: rest.map((h) => h.id) };
   switch (main.status) {
     case "open":
-    case "waiting_gls":
+    case "waiting_client":
       return {
         ...d,
         tone: "green_open",

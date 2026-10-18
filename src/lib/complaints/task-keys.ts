@@ -4,7 +4,7 @@ export function normalizeTaskNo(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
 
-/** Как `gls_task_key` в БД; пустая строка соответствует NULL. */
+/** Как `client_task_key` в БД; пустая строка соответствует NULL. */
 export function taskKey(s: string): string {
   return s.replace(/\s/g, "").toUpperCase();
 }

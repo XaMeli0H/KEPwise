@@ -60,8 +60,8 @@ describe("getEmployeeNamesDirect", () => {
 
 describe("getComplaints для выгрузки служебным ключом", () => {
   const complaints = [
-    { id: "c1", organization_id: "nord", driver_id: "d1", recorded_by: "u", occurred_on: "2026-10-01", value: 0, status: "open", kind: "damage", gls_tour_no: "" },
-    { id: "c2", organization_id: "nord", driver_id: "d2", recorded_by: "u", occurred_on: "2026-10-02", value: 0, status: "open", kind: "damage", gls_tour_no: "" },
+    { id: "c1", organization_id: "nord", driver_id: "d1", recorded_by: "u", occurred_on: "2026-10-01", value: 0, status: "open", kind: "damage", client_tour_no: "" },
+    { id: "c2", organization_id: "nord", driver_id: "d2", recorded_by: "u", occurred_on: "2026-10-02", value: 0, status: "open", kind: "damage", client_tour_no: "" },
   ];
 
   it("serviceNameOrgIds: имена из employees, функция базы не зовётся", async () => {

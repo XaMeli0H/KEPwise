@@ -14,15 +14,15 @@ export const COMPLAINT_KINDS: readonly ComplaintKind[] = [
   "not_delivered", "redirect_ignored", "pickup", "damage", "other",
 ];
 export const COMPLAINT_STATUSES: readonly ComplaintStatus[] = [
-  "open", "waiting_gls", "resolved", "lost", "no_consequence", "archived",
+  "open", "waiting_client", "resolved", "lost", "no_consequence", "archived",
 ];
 export const COMPLAINT_DRIVER_SOURCES: readonly ComplaintDriverSource[] = [
-  "gls_name", "plan", "flex_help", "regular_logged", "regular_current", "manual",
+  "client_name", "plan", "flex_help", "regular_logged", "regular_current", "manual",
 ];
 
 export const kindLabel = (x: ComplaintKind, l: Locale) => t(l, `ckind_${x}`);
 export const statusLabel = (x: ComplaintStatus, l: Locale) => t(l, `cstatus_${x}`);
 export const driverSourceLabel = (x: ComplaintDriverSource, l: Locale) => t(l, `cdrvsrc_${x}`);
-/** Итог закрытия; у «ответ дан» своего ключа нет — его несёт статус `waiting_gls`. */
+/** Итог закрытия; у «ответ дан» своего ключа нет — его несёт статус `waiting_client`. */
 export const resolutionLabel = (x: ComplaintResolution | null, l: Locale) =>
   x === "signature" || x === "lost" ? t(l, `cres_${x}`) : "";

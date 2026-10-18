@@ -43,8 +43,8 @@ const MAKES = ["Mercedes-Benz", "Volkswagen", "Ford", "Fiat", "Renault", "Iveco"
 const MODELS = ["Sprinter", "Crafter", "Transit", "Ducato", "Master", "Daily"];
 
 async function main() {
-  const { data: org } = await supabase.from("organizations").select("id").eq("name", "GLS Pilot").maybeSingle();
-  if (!org) throw new Error("Сначала npm run seed — нужна организация GLS Pilot");
+  const { data: org } = await supabase.from("organizations").select("id").eq("name", "KEP Pilot").maybeSingle();
+  if (!org) throw new Error("Сначала npm run seed — нужна организация KEP Pilot");
   const orgId = org.id as string;
 
   // Однородные строки одним пакетом: PostgREST строит ОДИН insert по
@@ -108,7 +108,7 @@ async function main() {
     .from("employees").select("*", { count: "exact", head: true }).eq("organization_id", orgId);
   const { count: vehTotal } = await supabase
     .from("vehicles").select("*", { count: "exact", head: true }).eq("organization_id", orgId);
-  console.log(`Всего в GLS Pilot: сотрудников ${empTotal}, машин ${vehTotal}`);
+  console.log(`Всего в KEP Pilot: сотрудников ${empTotal}, машин ${vehTotal}`);
 }
 
 main().catch((err) => {

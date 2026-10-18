@@ -79,7 +79,7 @@ export type WarenschadenInput = {
   kind: WarenschadenKind;
   amountEur?: number | null;
   amountMismatch?: boolean;
-  glsClaimNo?: string;
+  clientClaimNo?: string;
   letterDate?: string | null;
   aplDate?: string | null;
   weightKg?: number | null;
@@ -88,7 +88,7 @@ export type WarenschadenInput = {
   addressee?: string;
   creditorNo?: string;
   depotCode?: string;
-  glsTourNo?: string;
+  clientTourNo?: string;
   driverId?: string | null;
   driverSource?: WarenschadenDriverSource | null;
   /** Ключи бумаг в бакете documents под `<org>/warenschaden/`. */
@@ -97,8 +97,8 @@ export type WarenschadenInput = {
 };
 
 const CLAIM_COLS =
-  "id, status, complaint_id, parcel_number, received_on, search_due_at, kind, amount_eur, gls_claim_no, " +
-  "gls_tour_no, driver_id, driver_source, no_prior_complaint, prior_signature, source_file_paths, " +
+  "id, status, complaint_id, parcel_number, received_on, search_due_at, kind, amount_eur, client_claim_no, " +
+  "client_tour_no, driver_id, driver_source, no_prior_complaint, prior_signature, source_file_paths, " +
   "source_file_kinds, proof_file_paths, split_file_paths, company_eur, driver_eur, fault_level, split_comment, closing_note";
 
 type ClaimRow = {
@@ -110,8 +110,8 @@ type ClaimRow = {
   search_due_at: string | null;
   kind: WarenschadenKind | null;
   amount_eur: number | string | null;
-  gls_claim_no: string | null;
-  gls_tour_no: string;
+  client_claim_no: string | null;
+  client_tour_no: string;
   driver_id: string | null;
   driver_source: WarenschadenDriverSource | null;
   no_prior_complaint: boolean;
@@ -127,7 +127,7 @@ type ClaimRow = {
   closing_note: string;
 };
 
-const HIT_COLS = "id, organization_id, status, occurred_on, driver_id, gls_tour_no, delivered_at";
+const HIT_COLS = "id, organization_id, status, occurred_on, driver_id, client_tour_no, delivered_at";
 
 // ─── Общее ───────────────────────────────────────────────────────────────────
 
@@ -206,7 +206,7 @@ async function findByClaimKey(db: Db, orgId: string, key: string, excludeId?: st
     .from("warenschaden_claims")
     .select("id")
     .eq("organization_id", orgId)
-    .eq("gls_claim_key", key)
+    .eq("client_claim_key", key)
     .limit(1);
   if (excludeId) q = q.neq("id", excludeId);
   const { data, error } = await q.maybeSingle();
@@ -246,7 +246,7 @@ async function findComplaintHits(db: Db, session: Session, bases: string[]): Pro
     if (error) throw new Error(error.message);
     for (const h of (data ?? []) as ComplaintHit[]) hits.set(h.id, h);
   }
-  return [...hits.values()].map((h) => ({ ...h, gls_tour_no: h.gls_tour_no ?? "" }));
+  return [...hits.values()].map((h) => ({ ...h, client_tour_no: h.client_tour_no ?? "" }));
 }
 
 /** Связь по посылкам; жалоба только в другом депо — сохранить нельзя (п. 3). */
@@ -330,7 +330,7 @@ function paperPatch(input: Partial<WarenschadenInput>): Record<string, unknown> 
   const out: Record<string, unknown> = {};
   if (input.amountEur !== undefined) out.amount_eur = optionalAmount(input.amountEur);
   if (input.amountMismatch !== undefined) out.amount_mismatch = Boolean(input.amountMismatch);
-  if (input.glsClaimNo !== undefined) out.gls_claim_no = text(input.glsClaimNo) || null;
+  if (input.clientClaimNo !== undefined) out.client_claim_no = text(input.clientClaimNo) || null;
   if (input.letterDate !== undefined) out.letter_date = optionalDate(input.letterDate);
   if (input.aplDate !== undefined) out.apl_date = optionalDate(input.aplDate);
   if (input.weightKg !== undefined) out.weight_kg = optionalWeight(input.weightKg);
@@ -357,12 +357,12 @@ type ExpectedCandidate = Pick<
   | "parcel_number"
   | "driver_id"
   | "driver_source"
-  | "gls_tour_no"
+  | "client_tour_no"
   | "source_file_paths"
   | "source_file_kinds"
 >;
 
-const CANDIDATE_COLS = "id, status, complaint_id, parcel_number, driver_id, driver_source, gls_tour_no, source_file_paths, source_file_kinds, created_at";
+const CANDIDATE_COLS = "id, status, complaint_id, parcel_number, driver_id, driver_source, client_tour_no, source_file_paths, source_file_kinds, created_at";
 const WAITING: WarenschadenStatus[] = ["expected", "no_consequence"];
 
 /**
@@ -463,7 +463,7 @@ export async function addWarenschaden(
   const paths = requireOwnPaths(input.sourceFilePaths, orgId);
   const kinds = fileKindsOf(input.sourceFileKinds, paths);
   if (expectedId !== undefined && (typeof expectedId !== "string" || !expectedId)) throw new ActionError("invalid_payload");
-  const claimKey = claimKeyOf((paper.gls_claim_no as string | null) ?? "");
+  const claimKey = claimKeyOf((paper.client_claim_no as string | null) ?? "");
   const bases = parcelBasesOf([parcel, ...extras]);
 
   const supabase = await createClient();
@@ -490,7 +490,7 @@ export async function addWarenschaden(
   const driverId =
     driverInput !== undefined ? driverInput : (main?.driver_id ?? candidate?.driver_id ?? null);
   const driverSource = driverSourceFor(driverId, sourceInput, driverInput !== undefined, main, candidate);
-  const tourNo = text(input.glsTourNo) || main?.gls_tour_no || candidate?.gls_tour_no || "";
+  const tourNo = text(input.clientTourNo) || main?.client_tour_no || candidate?.client_tour_no || "";
   const complaintId = link.complaintId ?? candidate?.complaint_id ?? null;
 
   const row: Record<string, unknown> = {
@@ -504,7 +504,7 @@ export async function addWarenschaden(
     closing_note: "",
     // Крестик бумаги всегда главнее `lost` ожидаемого (п. 15).
     kind,
-    gls_tour_no: tourNo,
+    client_tour_no: tourNo,
     driver_id: driverId,
     driver_source: driverSource,
     complaint_id: complaintId,
@@ -666,7 +666,7 @@ export async function updateWarenschaden(input: WarenschadenPatch) {
   const kind = input.kind !== undefined ? requireKind(input.kind) : undefined;
   const driverInput = input.driverId !== undefined ? driverIdOf(input.driverId) : undefined;
   if (input.driverSource !== undefined) patch.driver_source = driverSourceOf(input.driverSource);
-  if (input.glsTourNo !== undefined) patch.gls_tour_no = text(input.glsTourNo);
+  if (input.clientTourNo !== undefined) patch.client_tour_no = text(input.clientTourNo);
   let added: { path: string; kind: WarenschadenFileKind }[] = [];
   if (input.addSourceFiles !== undefined) {
     if (!Array.isArray(input.addSourceFiles)) throw new ActionError("invalid_payload");
@@ -682,7 +682,7 @@ export async function updateWarenschaden(input: WarenschadenPatch) {
   const nextParcel = parcel ?? current.parcel_number;
   const extras = input.extraParcels !== undefined ? extraParcelsOf(input.extraParcels, nextParcel) : undefined;
 
-  const claimKey = typeof patch.gls_claim_no === "string" ? claimKeyOf(patch.gls_claim_no) : "";
+  const claimKey = typeof patch.client_claim_no === "string" ? claimKeyOf(patch.client_claim_no) : "";
   if (claimKey) {
     const dup = await findByClaimKey(supabase, orgId, claimKey, current.id);
     if (dup) throw new ActionError(`warenschaden_exists:${dup.id}`);
@@ -1156,7 +1156,7 @@ export async function deleteWarenschaden(id: string) {
     status: before.status,
     kind: before.kind,
     amount_eur: num(before.amount_eur),
-    gls_claim_no: before.gls_claim_no,
+    client_claim_no: before.client_claim_no,
     received_on: before.received_on,
     complaint_id: before.complaint_id,
     split: snapshotOf(before),
@@ -1202,7 +1202,7 @@ export type WarenschadenLinkPreview = LinkDecision & {
     occurred_on: string;
     driver_id: string | null;
     driverName: string;
-    gls_tour_no: string;
+    client_tour_no: string;
     delivered_at: string | null;
   } | null;
 };
@@ -1238,7 +1238,7 @@ export async function previewWarenschadenLink(input: {
       occurred_on: main.occurred_on,
       driver_id: main.driver_id,
       driverName: (main.driver_id && names.get(main.driver_id)) || "",
-      gls_tour_no: main.gls_tour_no ?? "",
+      client_tour_no: main.client_tour_no ?? "",
       delivered_at: main.delivered_at,
     };
   }

@@ -32,7 +32,7 @@ export type BatchCardData = {
   kind: WarenschadenKind;
   amountEur: number | null;
   amountMismatch: boolean;
-  glsClaimNo: string;
+  clientClaimNo: string;
   letterDate: string;
   aplDate: string;
   weightKg: number | null;
@@ -41,7 +41,7 @@ export type BatchCardData = {
   addressee: string;
   creditorNo: string;
   depotCode: string;
-  glsTourNo: string;
+  clientTourNo: string;
   driverId: string;
   driverSource: WarenschadenDriverSource | null;
   files: { id: string; kind: WarenschadenFileKind }[];
@@ -90,7 +90,7 @@ export function cardFromGroup(group: FileGroup, today: string): BatchCardData | 
     kind: e?.kind ?? "lost",
     amountEur: e?.amountEur ?? null,
     amountMismatch: e?.amountMismatch ?? false,
-    glsClaimNo: e?.glsClaimNo ?? "",
+    clientClaimNo: e?.clientClaimNo ?? "",
     letterDate: e?.letterDate ?? "",
     aplDate: e?.aplDate ?? "",
     weightKg: e?.weightKg ?? null,
@@ -99,7 +99,7 @@ export function cardFromGroup(group: FileGroup, today: string): BatchCardData | 
     addressee: e?.addressee ?? "",
     creditorNo: e?.creditorNo ?? "",
     depotCode: e?.depotCode ?? "",
-    glsTourNo: "",
+    clientTourNo: "",
     driverId: "",
     driverSource: null,
     files: [{ id: u.id, kind: "uhb" }, ...group.others.map((f) => ({ id: f.id, kind: fileKindOf(f.kind) }))],
@@ -138,7 +138,7 @@ export function buildWarenschadenInput(c: BatchCardData, paths: Readonly<Record<
     kind: c.kind,
     amountEur: c.amountEur,
     amountMismatch: c.amountMismatch,
-    glsClaimNo: c.glsClaimNo.trim(),
+    clientClaimNo: c.clientClaimNo.trim(),
     letterDate: orNull(c.letterDate),
     aplDate: orNull(c.aplDate),
     weightKg: c.weightKg,
@@ -147,7 +147,7 @@ export function buildWarenschadenInput(c: BatchCardData, paths: Readonly<Record<
     addressee: c.addressee.trim(),
     creditorNo: c.creditorNo.trim(),
     depotCode: c.depotCode.trim(),
-    glsTourNo: c.glsTourNo.trim(),
+    clientTourNo: c.clientTourNo.trim(),
     driverId: driverId || null,
     driverSource: driverId ? c.driverSource : null,
     sourceFilePaths: files.map((f) => f.path),
@@ -257,7 +257,7 @@ export type BatchCard = BatchClaimCard | BatchAttachCard;
 export type LinkLike = {
   tone: string;
   closeComplaintAsLost: boolean;
-  complaint: { driver_id: string | null; driverName: string; gls_tour_no: string; delivered_at: string | null } | null;
+  complaint: { driver_id: string | null; driverName: string; client_tour_no: string; delivered_at: string | null } | null;
 };
 
 export const linkKeyOf = (d: BatchCardData) => `${d.parcelNumber.replace(/\s/g, "")}|${d.kind}`;
@@ -297,10 +297,10 @@ export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: str
     // Тур, подставленный из прежней жалобы, — заменяется туром новой (или пустеет): иначе
     // после правки номера посылки карточка несла бы тур чужой жалобы.
     if (tourFromComplaint) {
-      data.glsTourNo = from.gls_tour_no ?? "";
-      tourFromComplaint = Boolean(from.gls_tour_no);
-    } else if (!data.glsTourNo.trim() && from.gls_tour_no) {
-      data.glsTourNo = from.gls_tour_no;
+      data.clientTourNo = from.client_tour_no ?? "";
+      tourFromComplaint = Boolean(from.client_tour_no);
+    } else if (!data.clientTourNo.trim() && from.client_tour_no) {
+      data.clientTourNo = from.client_tour_no;
       tourFromComplaint = true;
     }
     if (!c.driverManual && from.driver_id) {
@@ -320,7 +320,7 @@ export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: str
       driverName = undefined;
     }
     if (tourFromComplaint) {
-      data.glsTourNo = "";
+      data.clientTourNo = "";
       tourFromComplaint = false;
     }
   }
@@ -333,11 +333,11 @@ export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: str
  */
 export function editCard(c: BatchClaimCard, p: Partial<BatchCardData>, manualDriver = false): BatchClaimCard {
   const next: BatchClaimCard = { ...c, data: { ...c.data, ...p } };
-  if (p.glsClaimNo !== undefined && p.glsClaimNo !== c.data.glsClaimNo) {
+  if (p.clientClaimNo !== undefined && p.clientClaimNo !== c.data.clientClaimNo) {
     next.existsId = undefined;
     next.error = undefined;
   }
-  if (p.glsTourNo !== undefined) next.tourFromComplaint = false;
+  if (p.clientTourNo !== undefined) next.tourFromComplaint = false;
   if (manualDriver) {
     next.driverManual = true;
     next.driverName = undefined;

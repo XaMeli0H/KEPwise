@@ -150,7 +150,7 @@ async function ensureUser(
  * организации, поэтому сцены верны, когда бы ни запустили сид. Строки вставляются по
  * одной с явными kind/status (PostgREST в пакете подставил бы NULL вместо умолчания).
  * Сцены: в сроке, срок сегодня, просрочена, information без срока, due_legacy,
- * waiting_gls, закрытые signature и lost, две посылки, два кандидата на тур-день,
+ * waiting_client, закрытые signature и lost, две посылки, два кандидата на тур-день,
  * переименованный тур со сменой водителя после даты, отменённый комментарий.
  */
 async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<void> {
@@ -201,8 +201,8 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
       value: 0,
       comment: "",
       recorded_by: recordedBy,
-      gls_tour_no: "",
-      gls_task_no: null,
+      client_tour_no: "",
+      client_task_no: null,
       due_at: null,
       due_legacy: false,
       resolution: null,
@@ -217,41 +217,41 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
   };
 
   const okId = await add("in deadline", base({
-    kind: "not_received", status: "open", occurred_on: day(-1), due_at: due(2), gls_task_no: "T-SEED-1001",
+    kind: "not_received", status: "open", occurred_on: day(-1), due_at: due(2), client_task_no: "T-SEED-1001",
     description: "Sendung laut Scan zugestellt, Kunde hat nichts erhalten", driver_id: driverList[0].id, driver_source: "manual",
     delivery_address: "Musterstraße 12, 10115 Berlin",
   }));
   await add("due today", base({
-    kind: "wrong_delivery", status: "open", occurred_on: day(-3), due_at: due(0), gls_task_no: "T-SEED-1002",
+    kind: "wrong_delivery", status: "open", occurred_on: day(-3), due_at: due(0), client_task_no: "T-SEED-1002",
     description: "Zustellung beim falschen Nachbarn", driver_id: driverList[1].id, driver_source: "manual",
   }));
   await add("overdue", base({
-    kind: "damage", status: "open", occurred_on: day(-6), due_at: due(-2), gls_task_no: "T-SEED-1003",
+    kind: "damage", status: "open", occurred_on: day(-6), due_at: due(-2), client_task_no: "T-SEED-1003",
     description: "Karton eingedrückt, Kunde sendet Fotos", driver_id: driverList[0].id, driver_source: "manual", value: 38,
   }));
   await add("information", base({
-    kind: "information", status: "open", occurred_on: day(-2), gls_task_no: "T-SEED-1004",
-    description: "Information von GLS ohne Frist", info_raw: "Hinweis des Depots: Kunde wünscht Abstellgenehmigung",
+    kind: "information", status: "open", occurred_on: day(-2), client_task_no: "T-SEED-1004",
+    description: "Information vom Auftraggeber ohne Frist", info_raw: "Hinweis des Depots: Kunde wünscht Abstellgenehmigung",
   }));
   await add("due_legacy", base({
     kind: "other", status: "open", occurred_on: day(-40), due_legacy: true,
     description: "Alte Reklamation aus der Zeit vor der Fristberechnung",
   }));
-  await add("waiting_gls", base({
-    kind: "not_delivered", status: "waiting_gls", occurred_on: day(-8), gls_task_no: "T-SEED-1005",
-    description: "Antwort an GLS gesendet, wir warten auf Rückmeldung", driver_id: driverList[1].id, driver_source: "manual",
+  await add("waiting_client", base({
+    kind: "not_delivered", status: "waiting_client", occurred_on: day(-8), client_task_no: "T-SEED-1005",
+    description: "Antwort an den Auftraggeber gesendet, wir warten auf Rückmeldung", driver_id: driverList[1].id, driver_source: "manual",
   }));
   await add("closed signature", base({
     kind: "not_received", status: "resolved", resolution: "signature", occurred_on: day(-20), closed_at: new Date().toISOString(),
-    gls_task_no: "T-SEED-1006", description: "Unterschrift des Empfängers vorgelegt, GLS hat geschlossen", driver_id: driverList[0].id, driver_source: "manual",
+    client_task_no: "T-SEED-1006", description: "Unterschrift des Empfängers vorgelegt, Auftraggeber hat geschlossen", driver_id: driverList[0].id, driver_source: "manual",
   }));
   await add("closed lost", base({
     kind: "not_received", status: "lost", resolution: "lost", occurred_on: day(-25), closed_at: new Date().toISOString(),
-    gls_task_no: "T-SEED-1007", description: "Sendung nicht auffindbar — als Verlust abgeschlossen", value: 120,
+    client_task_no: "T-SEED-1007", description: "Sendung nicht auffindbar — als Verlust abgeschlossen", value: 120,
   }));
 
   const twoId = await add("two parcels", base({
-    kind: "parcelshop", status: "open", occurred_on: day(-1), due_at: due(2), gls_task_no: "T-SEED-1008",
+    kind: "parcelshop", status: "open", occurred_on: day(-1), due_at: due(2), client_task_no: "T-SEED-1008",
     description: "Zwei Pakete im Paketshop nicht angekommen",
   }));
   if (twoId) {
@@ -293,7 +293,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
       placed = true;
       await add("two candidates", base({
         kind: "not_received", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
-        due_at: due(1), gls_task_no: "T-SEED-1009", tour_id: flexTour.id, gls_tour_no: flexTour.tour_number,
+        due_at: due(1), client_task_no: "T-SEED-1009", tour_id: flexTour.id, client_tour_no: flexTour.tour_number,
         description: "Sendung vom Kunden als nicht erhalten gemeldet — mehrere Fahrer am Tag im Einsatz",
       }));
     }
@@ -322,7 +322,7 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
     if (error) throw new Error(`complaint scene «renamed tour» audit failed: ${error.message}`);
     await add("renamed tour", base({
       kind: "wrong_delivery", status: "open", occurred_on: d, delivered_at: endOfDayIn(d, tz).toISOString(),
-      due_at: due(1), gls_task_no: "T-SEED-1010", tour_id: renamed.id, gls_tour_no: oldNo,
+      due_at: due(1), client_task_no: "T-SEED-1010", tour_id: renamed.id, client_tour_no: oldNo,
       description: "Tour in der Jahresübersicht noch unter alter Nummer — Fahrer inzwischen gewechselt",
     }));
   }
@@ -404,9 +404,9 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
 
   // Жалобы-источники: «потеряна» из сцен жалоб (T-SEED-1007) и «подпись» (T-SEED-1006).
   const complaintBy = async (task: string) => {
-    const { data } = await supabase.from("complaints").select("id, parcel_number, driver_id, gls_tour_no")
-      .eq("organization_id", orgId).eq("gls_task_no", task).maybeSingle();
-    return data as { id: string; parcel_number: string; driver_id: string | null; gls_tour_no: string } | null;
+    const { data } = await supabase.from("complaints").select("id, parcel_number, driver_id, client_tour_no")
+      .eq("organization_id", orgId).eq("client_task_no", task).maybeSingle();
+    return data as { id: string; parcel_number: string; driver_id: string | null; client_tour_no: string } | null;
   };
   const lostComplaint = await complaintBy("T-SEED-1007");
   const signatureComplaint = await complaintBy("T-SEED-1006");
@@ -418,7 +418,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
       organization_id: orgId, parcel_number: "007120777333", driver_id: d2, driver_source: "manual",
       occurred_on: day(-75), kind: "not_received", status: "lost", resolution: "lost",
       closed_at: ts(-70), description: "Sendung seit Wochen verschollen — als Verlust abgeschlossen",
-      value: 0, comment: "", recorded_by: recordedBy, gls_tour_no: "", gls_task_no: "T-SEED-1011",
+      value: 0, comment: "", recorded_by: recordedBy, client_tour_no: "", client_task_no: "T-SEED-1011",
       due_at: null, due_legacy: false,
     }).select("id").single();
     if (error || !data) throw new Error(`warenschaden scene «old lost complaint» failed: ${error?.message ?? "no row"}`);
@@ -442,7 +442,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
     if (error) throw new Error(`warenschaden scene «${label}» failed: ${error.message}`);
   };
   const paper = (no: string, over: Record<string, unknown> = {}) => ({
-    gls_claim_no: no,
+    client_claim_no: no,
     letter_date: null,
     creditor_no: "4711-0815",
     depot_code: "D-12",
@@ -465,7 +465,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
     await add("expected fresh", base({
       parcel_number: lostComplaint.parcel_number, complaint_id: lostComplaint.id, status: "expected", kind: "lost",
       driver_id: lostComplaint.driver_id, driver_source: lostComplaint.driver_id ? "complaint" : null,
-      gls_tour_no: lostComplaint.gls_tour_no, created_at: ts(-2), status_changed_at: ts(-2),
+      client_tour_no: lostComplaint.client_tour_no, created_at: ts(-2), status_changed_at: ts(-2),
     }));
   } else {
     console.warn("WARNING: warenschaden scene «expected fresh» NOT created — нет жалобы T-SEED-1007");
@@ -481,7 +481,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
   await add("open in deadline", base({
     status: "open", kind: "lost", ...paperFor(addWorkingDays(today, 2, holidays)),
     ...paper("UHB-SEED-0001", { letter_date: day(-2), apl_date: day(-9) }), amount_eur: 74.99,
-    driver_id: d1, driver_source: "plan", gls_tour_no: "",
+    driver_id: d1, driver_source: "plan", client_tour_no: "",
     delivery_address: "Musterstraße 12, 10115 Berlin", addressee: "M. Beispiel",
   }));
   await add("open due today", base({
@@ -520,7 +520,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
     status: "found", kind: "lost", received_on: prev(6), search_due_at: endOfDayIn(addWorkingDays(prev(6), 3, holidays), tz).toISOString(),
     ...paper("UHB-SEED-0006"), amount_eur: 45, driver_id: d2, driver_source: "manual",
     proof_file_paths: [`${orgId}/warenschaden/seed-proof.pdf`],
-    closing_note: "Unterschrift des Nachbarn gefunden, an GLS gesendet",
+    closing_note: "Unterschrift des Nachbarn gefunden, an den Auftraggeber gesendet",
     closed_at: closedAt(8), created_at: closedAt(6), status_changed_at: closedAt(8),
   }));
 
@@ -546,7 +546,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
   await add("rejected", base({
     status: "rejected", kind: "damaged", received_on: prev(15), search_due_at: endOfDayIn(addWorkingDays(prev(15), 3, holidays), tz).toISOString(),
     ...paper("UHB-SEED-0009"), amount_eur: 30, driver_id: d2, driver_source: "manual",
-    closing_note: "Schaden bereits bei Übernahme im Depot dokumentiert — GLS hat die Forderung zurückgezogen",
+    closing_note: "Schaden bereits bei Übernahme im Depot dokumentiert — der Auftraggeber hat die Forderung zurückgezogen",
     closed_at: closedAt(20), created_at: closedAt(15), status_changed_at: closedAt(20),
   }));
 
@@ -563,7 +563,7 @@ async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promis
 }
 
 /**
- * Ремонты мастерской GLS Pilot (247–248). Таблицы ремонтов клиенту и даже служебному
+ * Ремонты мастерской KEP Pilot (247–248). Таблицы ремонтов клиенту и даже служебному
  * ключу напрямую не пишутся по смыслу: ремонт рождается функциями базы, а они узнают
  * автора по `verified_uid()` — служебный ключ без JWT получит `repair_no_access`.
  * Поэтому сид входит паролем мастером (Eval Bot: `maintenance: edit`, без второго
@@ -957,7 +957,7 @@ async function main() {
   const { data: existingOrg } = await supabase
     .from("organizations")
     .select("id")
-    .eq("name", "GLS Pilot")
+    .eq("name", "KEP Pilot")
     .maybeSingle();
 
   if (existingOrg) {
@@ -966,7 +966,7 @@ async function main() {
   } else {
     const { data, error } = await supabase
       .from("organizations")
-      .insert({ name: "GLS Pilot", vehicle_limit: 60, carrier: "GLS", federal_state: "BE" })
+      .insert({ name: "KEP Pilot", vehicle_limit: 60, carrier: "GLS", federal_state: "BE" })
       .select("id")
       .single();
     if (error) throw error;
@@ -998,7 +998,7 @@ async function main() {
     console.log("Created organization:", nord.id, "(Demo Nord)");
   }
 
-  // Подписки (миграция 072): GLS Pilot — активная, Demo Nord — триал (проверить оба
+  // Подписки (миграция 072): KEP Pilot — активная, Demo Nord — триал (проверить оба
   // баннера). Insert терпимый: до применения миграции просто пропускаем (без падения seed).
   {
     const now = new Date();
@@ -1020,7 +1020,7 @@ async function main() {
       { onConflict: "organization_id" },
     );
 
-  // Замеры парка (142/213) за прошлый и текущий месяц для GLS Pilot — без них
+  // Замеры парка (142/213) за прошлый и текущий месяц для KEP Pilot — без них
   // локально не видно ни «Счёт за прошлый месяц», ни дня пика, ни исключения.
   // Первые пять дней прошлого месяца — пробный период (не в счёт), 10-е —
   // ошибочный импорт (120 машин), исключённый платформой. Demo Nord замеров не
@@ -1065,7 +1065,7 @@ async function main() {
   }
 
   // Demo Nord: KEPgeo включён платформой, но первый обмен упал (ключа нет) —
-  // «нулевое» состояние карты, которое богатый сид GLS Pilot прячет (урок
+  // «нулевое» состояние карты, которое богатый сид KEP Pilot прячет (урок
   // 11.09 «Договор…», находка прогона 25.09). Синк локально честно падает так же.
   await supabase.from("organizations").update({ kepgeo_enabled: true }).eq("id", nordId);
   {
@@ -1085,15 +1085,15 @@ async function main() {
   }
     const subErr = e1 ?? e2;
     if (subErr) console.log("subscriptions skipped (migration 072 not applied?):", subErr.message);
-    else console.log("Seeded subscriptions: GLS Pilot=active, Demo Nord=trialing");
+    else console.log("Seeded subscriptions: KEP Pilot=active, Demo Nord=trialing");
 
-    // Демо-история списаний для GLS Pilot (миграция 073).
+    // Демо-история списаний для KEP Pilot (миграция 073).
     const { error: chErr } = await supabase.from("subscription_charges").insert([
       { organization_id: orgId, amount_cents: 122900, status: "paid", method: "manual", charged_at: plus(-60), note: "Mai" },
       { organization_id: orgId, amount_cents: 122900, status: "paid", method: "manual", charged_at: plus(-30), note: "Juni" },
     ]);
     if (chErr) console.log("charges skipped (migration 073 not applied?):", chErr.message);
-    else console.log("Seeded 2 charges for GLS Pilot");
+    else console.log("Seeded 2 charges for KEP Pilot");
   }
 
   // Демо-расход ИИ за текущий месяц — чтобы AI-панель в /platform и виджет
@@ -1231,7 +1231,7 @@ async function main() {
     console.log("Inserted", employees.length + office.length, "employees");
   }
 
-  // ——— Депо (127): «Depot Süd» — вторая площадка GLS Pilot.
+  // ——— Депо (127): «Depot Süd» — вторая площадка KEP Pilot.
   //
   // Владелец и админы компании попадают туда сами (как делает create_depot),
   // eval — в обоих депо (переключатель), petru — только в головной: на нём
@@ -1463,7 +1463,7 @@ async function main() {
       if (docsError) throw docsError;
       const { error: markError } = await supabase
         .from("ma_item_marks")
-        .insert({ organization_id: orgId, list_code: "GLS", doc_type: "VORSTEUER", reason: "Kleinunternehmer (Demo)" });
+        .insert({ organization_id: orgId, list_code: "AUFTRAGGEBER", doc_type: "VORSTEUER", reason: "Kleinunternehmer (Demo)" });
       if (markError) throw markError;
       console.log("Seeded Marktzugang v2: 21 documents, 1 director, 1 mark");
     }
@@ -1629,7 +1629,7 @@ async function main() {
         status: i % 4 === 0 ? "active" : "at_base",
         avg_fuel_consumption: isElectric ? null : 9.5 + (i % 3) * 0.4,
         assigned_employee_id: employee?.id ?? null,
-        gls_tour_number: `T${(i % 10) + 1}`,
+        client_tour_number: `T${(i % 10) + 1}`,
         postal_code: `${10115 + (i % 20) * 111}`,
         geo_zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
         has_scanner: true,
@@ -1884,7 +1884,7 @@ async function main() {
   // Телематика намеренно НЕ сидится: без подключения пробеги вручную;
   // KEPgeo фирме подключает платформа («Подключить» в кабинете).
 
-  // Scheduling: tours from distinct gls_tour_number, backfill vehicle tour_id, sample leaves.
+  // Scheduling: tours from distinct client_tour_number, backfill vehicle tour_id, sample leaves.
   const { count: tourCount } = await supabase
     .from("tours")
     .select("*", { count: "exact", head: true })
@@ -1893,11 +1893,11 @@ async function main() {
   if (!tourCount) {
     const { data: vehicleRows } = await supabase
       .from("vehicles")
-      .select("id, gls_tour_number")
+      .select("id, client_tour_number")
       .eq("organization_id", orgId);
 
     const tourNumbers = [
-      ...new Set((vehicleRows ?? []).map((v) => v.gls_tour_number).filter(Boolean)),
+      ...new Set((vehicleRows ?? []).map((v) => v.client_tour_number).filter(Boolean)),
     ] as string[];
 
     if (tourNumbers.length) {
@@ -1924,7 +1924,7 @@ async function main() {
         (insertedTours ?? []).map((t) => [t.tour_number, t.id]),
       );
       for (const v of vehicleRows ?? []) {
-        const tourId = v.gls_tour_number ? tourByNumber.get(v.gls_tour_number) : null;
+        const tourId = v.client_tour_number ? tourByNumber.get(v.client_tour_number) : null;
         if (tourId) {
           const { error } = await supabase
             .from("vehicles")
@@ -2846,7 +2846,7 @@ async function main() {
   // /fuel/transactions/[id] не отрисовывал вовсе — подставлять было нечего. Набор
   // маленький, но со всеми состояниями, которые ломают экраны: аннулированная строка,
   // строка без цены (AdBlue — цены на него нет) и строка без машины.
-  // Всё топливо — под `orgId`, то есть под ГОЛОВОЙ GLS Pilot (230: данные топлива одни на
+  // Всё топливо — под `orgId`, то есть под ГОЛОВОЙ KEP Pilot (230: данные топлива одни на
   // фирму, строку с id депо «Depot Süd» база отклоняет — `fuel_data_head_only`).
   {
     const { count: txCount } = await supabase
@@ -5324,7 +5324,7 @@ async function main() {
     if (halilErr) throw new Error(`halil employed_since failed: ${halilErr.message}`);
 
     // Jens: два отпуска пн–пт в прошлом году → перенос = право прошлого года − 10.
-    // Праздники берутся по земле фирмы (federal_state «GLS Pilot» = BE, хотя
+    // Праздники берутся по земле фирмы (federal_state «KEP Pilot» = BE, хотя
     // адрес фирмы и сотрудников — Dortmund, NRW): в августе–сентябре праздников
     // нет ни в Берлине, ни в NRW, так что 10 дней при любой из двух земель.
     const mondayOnOrAfter = (iso: string) => {
@@ -5558,7 +5558,7 @@ async function main() {
   await seedWorkshopRepairs(orgId);
 
   // Аудит топлива по месяцам (250): все состояния месяца, находки пересчётом, журнал месяца.
-  // После всех блоков выше — пересчёт читает машины, закрепления и туры целиком. «GLS Pilot
+  // После всех блоков выше — пересчёт читает машины, закрепления и туры целиком. «KEP Pilot
   // Ost» (настройка «счета не сверяем», своя выписка) создаёт seedLinkedCompanies, поэтому вызов
   // стоит после него. Там же — два человека для прогона топлива (`FUEL_PEOPLE`).
   await seedFuelMonths(supabase, orgId, userIdByEmail, ensureUser);
@@ -5841,7 +5841,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
     if (error) throw new Error(`inventory seed: label mark failed: ${error.message}`);
   }
 
-  // Принтер фирмы для наклеек на ленту (235): один профиль головной фирмы GLS Pilot.
+  // Принтер фирмы для наклеек на ленту (235): один профиль головной фирмы KEP Pilot.
   // Профили общие для всей фирмы, поэтому Depot Süd видит этот же принтер. Пустое
   // состояние «принтеров нет» — в Demo Nord (inv-nord@kepwise.local, только просмотр).
   // Только колонки, на которые у клиента есть право вставки.
@@ -6007,7 +6007,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   await office.client.auth.signOut();
   await evalBot.client.auth.signOut();
   console.log(
-    "Inventory (GLS Pilot, eine Firma): Räume GLS Pilot 14 Gegenstände (Papier unter Minimum, Headset vermisst, Akkuschrauber ausgemustert), Depot Süd 4, Garage 2; Firmen-Inventur «Inventur 2026» über zwei Standorte geschlossen + versiegelt (Leiter Eval Bot), «Besprechungsraum» offen",
+    "Inventory (KEP Pilot, eine Firma): Räume KEP Pilot 14 Gegenstände (Papier unter Minimum, Headset vermisst, Akkuschrauber ausgemustert), Depot Süd 4, Garage 2; Firmen-Inventur «Inventur 2026» über zwei Standorte geschlossen + versiegelt (Leiter Eval Bot), «Besprechungsraum» offen",
   );
 }
 
@@ -6231,19 +6231,19 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
 // ——— «Связанные фирмы» (236–238, спек 2026-10-07 § «Сид»).
 //
 // Что видно после сида:
-//   • «GLS Pilot Ost» — вторая головная фирма того же владельца (свой аккаунт
+//   • «KEP Pilot Ost» — вторая головная фирма того же владельца (свой аккаунт
 //     собственника ost@: две фирмы на одну почту createOrganization не заводит),
-//     связка с GLS Pilot АКТИВНА: оба собственника подтвердили;
-//   • «Kurier West» — пара с GLS Pilot в статусе «предложено»: West подтвердила,
-//     GLS Pilot ещё нет — у admin@ жёлтая строка в напоминаниях и кнопки
+//     связка с KEP Pilot АКТИВНА: оба собственника подтвердили;
+//   • «Kurier West» — пара с KEP Pilot в статусе «предложено»: West подтвердила,
+//     KEP Pilot ещё нет — у admin@ жёлтая строка в напоминаниях и кнопки
 //     «Подтвердить / Отклонить» в «Связанных фирмах»;
 //   • Lena Linked (lena@) — ОБЫЧНЫЙ сотрудник (не админ, не платформа) с правом
 //     «Автопарк» и «Инвентарь» на правку в обеих фирмах: под ней основной прогон;
-//   • B-KW 2101 уже передана из GLS Pilot в Ost (у Ost — карточка с «Прошлой
-//     историей», у GLS Pilot — архивная карточка с хвостом «с … — фирма Ost»);
+//   • B-KW 2101 уже передана из KEP Pilot в Ost (у Ost — карточка с «Прошлой
+//     историей», у KEP Pilot — архивная карточка с хвостом «с … — фирма Ost»);
 //   • ноутбук «Laptop HP ProBook 450 G9» передан туда же (новый номер и QR у Ost,
-//     у GLS Pilot — списан с причиной «передана»);
-//   • B-KW 2102 — чистая машина GLS Pilot для «ошибочной передачи и возврата»;
+//     у KEP Pilot — списан с причиной «передана»);
+//   • B-KW 2102 — чистая машина KEP Pilot для «ошибочной передачи и возврата»;
 //     отказ «машина выдана водителю» — любая машина с водителем (B-KEP 1001…).
 // Demo Nord остаётся без связок: на ней пустое состояние «Связанных фирм».
 //
@@ -6257,7 +6257,7 @@ async function seedLinkedCompanies(orgId: string) {
   const { data: existingOst } = await supabase
     .from("organizations")
     .select("id")
-    .eq("name", "GLS Pilot Ost")
+    .eq("name", "KEP Pilot Ost")
     .is("parent_id", null)
     .maybeSingle();
   if (existingOst) {
@@ -6289,17 +6289,17 @@ async function seedLinkedCompanies(orgId: string) {
     if (sErr) throw new Error(`linked seed: ${name} subscription failed: ${sErr.message}`);
     return { id: org.id as string, ownerId };
   };
-  const ost = await headCompany("GLS Pilot Ost", "ost@kepwise.local", "Oskar Ost", "active");
+  const ost = await headCompany("KEP Pilot Ost", "ost@kepwise.local", "Oskar Ost", "active");
   const west = await headCompany("Kurier West", "west@kepwise.local", "Wiebke West", "trialing");
 
-  const { data: glsOwner } = await supabase
+  const { data: pilotOwner } = await supabase
     .from("organization_members")
     .select("user_id")
     .eq("organization_id", orgId)
     .eq("is_owner", true)
     .limit(1)
     .single();
-  const glsOwnerId = (glsOwner?.user_id as string | undefined) ?? adminId;
+  const pilotOwnerId = (pilotOwner?.user_id as string | undefined) ?? adminId;
 
   /** Связка пары с журналом шагов; `confirmedBy` — стороны, которые уже подтвердили. */
   const link = async (x: string, y: string, confirmedBy: Map<string, string>, minutesAgo: number) => {
@@ -6331,7 +6331,7 @@ async function seedLinkedCompanies(orgId: string) {
     const { error: evErr } = await supabase.from("company_link_events").insert(events);
     if (evErr) throw new Error(`linked seed: link events failed: ${evErr.message}`);
   };
-  await link(orgId, ost.id, new Map([[orgId, glsOwnerId], [ost.id, ost.ownerId]]), 3 * 24 * 60);
+  await link(orgId, ost.id, new Map([[orgId, pilotOwnerId], [ost.id, ost.ownerId]]), 3 * 24 * 60);
   await link(orgId, west.id, new Map([[west.id, west.ownerId]]), 6 * 60);
 
   // Lena — обычный сотрудник в обеих фирмах (только головные, Depot Süd не трогаем).
@@ -6347,7 +6347,7 @@ async function seedLinkedCompanies(orgId: string) {
     if (error) throw new Error(`linked seed: lena membership failed: ${error.message}`);
   }
 
-  // Машины GLS Pilot: одна с историей (её передадим), вторая чистая — для прогона.
+  // Машины KEP Pilot: одна с историей (её передадим), вторая чистая — для прогона.
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   const { data: vans, error: vErr } = await supabase
     .from("vehicles")
@@ -6372,11 +6372,11 @@ async function seedLinkedCompanies(orgId: string) {
     const id = vanId(plate);
     const odo = plate === "B-KW 2101" ? 64_210 : 88_540;
     const { error: oErr } = await supabase.from("vehicle_odometer_entries").insert([
-      { organization_id: orgId, vehicle_id: id, odometer: odo - 2900, recorded_at: new Date(Date.now() - 60 * 86_400_000).toISOString(), recorded_by: glsOwnerId, comment: "", source: "monthly_round" },
-      { organization_id: orgId, vehicle_id: id, odometer: odo, recorded_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), recorded_by: glsOwnerId, comment: "", source: "monthly_round" },
+      { organization_id: orgId, vehicle_id: id, odometer: odo - 2900, recorded_at: new Date(Date.now() - 60 * 86_400_000).toISOString(), recorded_by: pilotOwnerId, comment: "", source: "monthly_round" },
+      { organization_id: orgId, vehicle_id: id, odometer: odo, recorded_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), recorded_by: pilotOwnerId, comment: "", source: "monthly_round" },
     ]);
     if (oErr) throw new Error(`linked seed: odometer failed: ${oErr.message}`);
-    // HU уезжает с машиной (закрытый список), Zulassung остаётся у GLS Pilot.
+    // HU уезжает с машиной (закрытый список), Zulassung остаётся у KEP Pilot.
     for (const doc of [
       { doc_type: "tuv_hu", expires_on: day(plate === "B-KW 2101" ? 220 : 95) },
       { doc_type: "registration", expires_on: null as string | null },
@@ -6389,7 +6389,7 @@ async function seedLinkedCompanies(orgId: string) {
   const lena = await signInSeedUser("lena@kepwise.local");
 
   // Места Ost (от имени Lena — у неё «Инвентарь» на правку и там): комнаты места-локации
-  // GLS Pilot Ost (240).
+  // KEP Pilot Ost (240).
   const ostLocation = await locationPlaceId(ost.id);
   const { data: ostPlaces, error: pErr } = await lena.client
     .from("inventory_places")
@@ -6401,14 +6401,14 @@ async function seedLinkedCompanies(orgId: string) {
   if (pErr || !ostPlaces) throw new Error(`linked seed: Ost places failed: ${pErr?.message}`);
   const buroOst = ostPlaces.find((p) => p.name === "Büro Ost")!.id as string;
 
-  // Ноутбук в «Büro 1» GLS Pilot (не «Besprechungsraum»: там открыт пересчёт).
+  // Ноутбук в «Büro 1» KEP Pilot (не «Besprechungsraum»: там открыт пересчёт).
   const { data: buro1 } = await supabase
     .from("inventory_places")
     .select("id")
     .eq("organization_id", orgId)
     .eq("name", "Büro 1")
     .maybeSingle();
-  if (!buro1) throw new Error("linked seed: GLS Pilot place «Büro 1» missing (inventory seed?)");
+  if (!buro1) throw new Error("linked seed: KEP Pilot place «Büro 1» missing (inventory seed?)");
   const { data: laptop, error: iErr } = await lena.client
     .from("inventory_items")
     .insert({
@@ -6437,7 +6437,7 @@ async function seedLinkedCompanies(orgId: string) {
   });
 
   console.log(
-    `Linked companies: GLS Pilot ↔ GLS Pilot Ost (active), GLS Pilot ↔ Kurier West (proposed); ` +
+    `Linked companies: KEP Pilot ↔ KEP Pilot Ost (active), KEP Pilot ↔ Kurier West (proposed); ` +
       `B-KW 2101 → Ost #${car.fleet_number ?? "?"}, laptop → Ost ${item.inventory_number ?? "?"}; ` +
       `login lena@kepwise.local (fleet+inventory edit in both), owners ost@/west@ — kepwise-demo`,
   );

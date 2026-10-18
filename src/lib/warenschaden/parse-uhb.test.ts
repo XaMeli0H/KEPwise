@@ -10,7 +10,7 @@ describe("parseUhbText", () => {
   it("июньская редакция: все поля", () => {
     expect(parseUhbText(load("uhb-2026-06.txt"))).toEqual({
       parcelNumber: "11111111111",
-      glsClaimNo: "DE0000000001",
+      clientClaimNo: "DE0000000001",
       deliveryAddress: "Beispielstraße 7, 07743 Jena, Deutschland",
       invoiceNote: "",
       aplDate: "2026-05-05",
@@ -32,7 +32,7 @@ describe("parseUhbText", () => {
     expect(r.amountEur).toBe(419.75);
     expect(r.withheldEur).toBe(419.75);
     expect(r.parcelNumber).toBe("22222222222");
-    expect(r.glsClaimNo).toBe("DE0000000002");
+    expect(r.clientClaimNo).toBe("DE0000000002");
     expect(r.amountMismatch).toBe(false);
   });
 

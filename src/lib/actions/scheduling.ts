@@ -113,7 +113,7 @@ const MAX_TOUR_ZONE = 120;
  *
  * Номер — та же уникальность, что у создания: занят живым туром — «уже есть»,
  * архивным — «в архиве», вернуть можно его. Ссылки на тур везде по id, кроме
- * старой текстовой копии `vehicles.gls_tour_number` (по ней ищет разбор фото
+ * старой текстовой копии `vehicles.client_tour_number` (по ней ищет разбор фото
  * жалобы) — её переписываем вместе с номером, иначе фото с новым номером не
  * найдёт машину.
  */
@@ -168,7 +168,7 @@ export async function updateTour(input: {
     // обновила бы ноль строк без ошибки.
     const { error: vErr } = await createAdminClient()
       .from("vehicles")
-      .update({ gls_tour_number: tourNumber })
+      .update({ client_tour_number: tourNumber })
       .eq("organization_id", orgId)
       .eq("tour_id", input.tour_id);
     if (vErr) console.error("[scheduling] updateTour: vehicles copy:", vErr.message);
