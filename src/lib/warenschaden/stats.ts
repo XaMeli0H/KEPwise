@@ -50,8 +50,12 @@ export function monthSummary(rows: WarenschadenClaim[], month: string): MonthSum
     add(total, amount);
     if (r.status in byStatus) add(byStatus[r.status as ByStatusKey], amount);
     if (r.no_prior_complaint) add(noPrior, amount);
-    company = r2(company + (r.company_eur ?? 0));
-    driver = r2(driver + (r.driver_eur ?? 0));
+    // Доли существуют только у потерянного: у остальных статусов суммы долей не считаем.
+    const lost = r.status === "lost";
+    if (lost) {
+      company = r2(company + (r.company_eur ?? 0));
+      driver = r2(driver + (r.driver_eur ?? 0));
+    }
 
     let d = drivers.get(r.driver_id);
     if (!d) {
@@ -60,9 +64,11 @@ export function monthSummary(rows: WarenschadenClaim[], month: string): MonthSum
     }
     d.count += 1;
     d.amount = r2(d.amount + amount);
-    d.company = r2(d.company + (r.company_eur ?? 0));
-    d.driver = r2(d.driver + (r.driver_eur ?? 0));
-    if (r.fault_level && r.driver_eur) d.byFault[r.fault_level] = r2(d.byFault[r.fault_level] + r.driver_eur);
+    if (lost) {
+      d.company = r2(d.company + (r.company_eur ?? 0));
+      d.driver = r2(d.driver + (r.driver_eur ?? 0));
+    }
+    if (lost && r.fault_level && r.driver_eur) d.byFault[r.fault_level] = r2(d.byFault[r.fault_level] + r.driver_eur);
 
     const key = r.gls_tour_no || "";
     const t = tours.get(key) ?? { tour: key, count: 0, amount: 0 };

@@ -28,6 +28,13 @@ describe("monthSummary", () => {
     expect(s.company).toBe(25);
     expect(s.driver).toBe(25);
   });
+  it("доли считаются только у потерянного", () => {
+    const f = monthSummary([...rows, claim({ id: "5", status: "found", company_eur: 40, driver_eur: 40, fault_level: "light" })], "2026-10");
+    expect(f.company).toBe(25);
+    expect(f.driver).toBe(25);
+    expect(f.byDriver[0].driver).toBe(25);
+    expect(f.byDriver[0].byFault.light).toBe(0);
+  });
   it("ожидаемые — без привязки к месяцу", () => {
     expect(s.expectedCount).toBe(1);
   });

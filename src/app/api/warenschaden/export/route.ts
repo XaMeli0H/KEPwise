@@ -17,10 +17,13 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const format = parseExportFormat(params.get("format"));
   const rawMonth = params.get("month");
-  const month = rawMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : null;
+  const monthOk = rawMonth === null || /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth);
+  const month = rawMonth;
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
+  // Кривой месяц — отказ, а не «все данные»: файл не должен выдавать себя за выборку месяца.
+  if (!monthOk) return new Response("bad_month", { status: 400, headers: { "x-error-code": "bad_month" } });
   const start = await beginReportExport(session, { module: "claims", report: "warenschaden_export", details: { format, month } });
   if (!start.ok) return start.response;
 
@@ -62,13 +65,16 @@ export async function GET(req: Request) {
     headers: shareHeaders,
     rows: [pad(`${info} (${shareMonth})`), ...(stillOpen ? [pad(stillOpen)] : []), ...(shareData.length ? shareData : [pad(empty)])],
   };
-  const note = [info, stillOpen].filter(Boolean).join(" · ");
+  // «Ещё в поиске» — про месяц долей; в режиме «всё время» её на листе требований нет.
+  const claimsNote = [info, month ? stillOpen : ""].filter(Boolean).join(" · ");
+  const sharesNote = [`${shareMonth}`, info, stillOpen].filter(Boolean).join(" · ");
 
   return sendSheets({
     sheets: [claims, shares],
     pdfSheets: [
-      { ...claims, note: since ? `${note} · ${t(locale, "pdfOpenIncluded")}` : note },
-      { ...shares, note: `${shareMonth} · ${note}` },
+      // В PDF пометка — в note над таблицей, строк-дублей в данных нет.
+      { ...claims, note: since ? `${claimsNote} · ${t(locale, "pdfOpenIncluded")}` : claimsNote },
+      { ...withEmptyNote({ ...shares, rows: shareData }, empty), note: sharesNote },
     ],
     format,
     file: {
