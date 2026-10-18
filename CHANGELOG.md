@@ -23,7 +23,7 @@ Amazon это чужой язык, а список документов для �
   Auftraggeber», поля бумаги заказчика), Warenschaden, Marktzugang, PDF и ответы ассистента. Старые
   записи, сохранённые с «GLS» (прежние отметки «подано» в выгрузке Marktzugang), показываются как
   были. Ссылка `/marktzugang/lists/GLS` ведёт на новый список (миграция 270, обратный скрипт —
-  `supabase/migrations/rollback/270_auftraggeber_neutral_down.sql`).
+  `supabase/rollback/270_auftraggeber_neutral_down.sql`).
 - **Список «Unterlagen Auftraggeber» в Marktzugang — любой фирме с заказчиком в профиле.** Раньше
   его видела только фирма с GLS в профиле. Галочки заказчиков в профиле — пресеты (GLS, DPD,
   Hermes, DHL, Amazon, UPS, FedEx, Post), прочие — текстом. Для фирмы, у которой список появился

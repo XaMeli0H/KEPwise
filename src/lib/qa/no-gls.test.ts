@@ -25,7 +25,7 @@ const EXEMPT: Record<string, string> = {
   "src/lib/assistant/app-guide.ts": "справочник: старые выгрузки, ссылка /lists/GLS, список пресетов перевозчика",
   "src/lib/assistant/complaint-photo.ts": "подсказка формата бумаги для распознавания",
   "src/lib/assistant/warenschaden-photo.ts": "подсказка формата бумаги для распознавания",
-  "src/lib/briefings/title-i18n.ts": "LEGACY_CONTENT: старые сохранённые тексты инструктажей",
+  "src/lib/briefings/title-i18n.ts": "AUSWEIS_GLS_VERSION: подписанные инструктажи показываются словами той версии, под которой подписаны",
   "src/lib/demo/reset.ts": "демо-фирма: пресет перевозчика GLS",
   "src/lib/demo/seed.ts": "демо-фирма: пресет перевозчика GLS",
   "src/lib/i18n/glossary.ts": "объяснение, почему слово заменено на Auftraggeber",

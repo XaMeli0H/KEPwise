@@ -812,3 +812,8 @@ export function listShortName(code: string): string {
   if (code === "AUFTRAGGEBER") return "Auftraggeber";
   return code;
 }
+
+/** Коды списков через запятую → «BNetzA, Auftraggeber» (письма о просроченных бумагах). */
+export function listShortNames(csv: string): string {
+  return csv.split(",").filter(Boolean).map(listShortName).join(", ");
+}

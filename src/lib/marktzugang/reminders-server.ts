@@ -17,6 +17,7 @@ import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import { readAll } from "@/lib/supabase/paged";
 import type { Subscription } from "@/types/database";
+import { listShortNames } from "./trackers";
 import { getMaStateSystem, instanceLabel, type MaState } from "./query";
 import { listBaselines, planReminders, type PlannedReminder } from "./reminder-plan";
 
@@ -322,11 +323,7 @@ function itemLine(locale: Locale, state: MaState, p: PlannedReminder, canSeeRest
     case "doc":
       return tFormat(locale, "maMailDoc", { doc, date: dateDe(p.expiresOn!), days: p.daysLeft ?? 0 });
     case "doc_expired": {
-      const lists = String(p.params?.lists ?? "")
-        .split(",")
-        .filter(Boolean)
-        .map((c) => (c === "PQKEP" ? "PQ-KEP" : c === "BNETZA" ? "BNetzA" : c))
-        .join(", ");
+      const lists = listShortNames(String(p.params?.lists ?? ""));
       // expiresOn — последний действующий день: «был действителен до …».
       return tFormat(locale, "maMailDocExpired", { doc, date: dateDe(p.expiresOn!), lists });
     }

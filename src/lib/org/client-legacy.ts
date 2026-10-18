@@ -25,3 +25,8 @@ export const LEGACY_LIST_CLIENT = "GLS";
 
 /** Код списка Marktzugang до 270 → новый: старые ссылки и закладки (спек Р.8). */
 export const LEGACY_LIST_CODES: Readonly<Record<string, string>> = { GLS: "AUFTRAGGEBER" };
+
+/** Новый код списка для старого («GLS» → «AUFTRAGGEBER»); незнакомый возвращается как есть. */
+export function legacyListCode(v: string): string {
+  return Object.prototype.hasOwnProperty.call(LEGACY_LIST_CODES, v) ? LEGACY_LIST_CODES[v] : v;
+}

@@ -18,7 +18,7 @@ import { recordReportExport } from "@/lib/reports/audit-server";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { todayIn } from "@/lib/i18n/datetime";
-import { legacyClientValue } from "@/lib/org/client-legacy";
+import { legacyClientValue, legacyListCode } from "@/lib/org/client-legacy";
 import { listShortName } from "@/lib/marktzugang/trackers";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
   if (!ctx.state.rights.canRead) return fail(403, "Forbidden");
 
   // Что выгружаем — до журнала: неверный запрос журнал не засоряет.
-  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "client_package" ? "AUFTRAGGEBER" : kind === "bnetza_checklist" ? "BNETZA" : String(body.list ?? "");
+  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "client_package" ? "AUFTRAGGEBER" : kind === "bnetza_checklist" ? "BNETZA" : legacyListCode(String(body.list ?? ""));
   if (!FILE_KIND[list]) return fail(400, "errValueUnsupported");
   const entries = listEntries(ctx, list);
   let fileEntry: PackageEntry | null = null;
