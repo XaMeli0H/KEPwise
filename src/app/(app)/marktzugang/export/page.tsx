@@ -15,6 +15,7 @@ import {
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { recipientOfSnapshotKind, submissionRecipient } from "@/lib/marktzugang/export-kinds";
 import { legacyClientValue } from "@/lib/org/client-legacy";
+import { listShortName } from "@/lib/marktzugang/trackers";
 import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, fleetEmpty, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
 import { entryTitle, listEntries, loadExportContext, staffEmpty, type ExportContext } from "@/lib/marktzugang/export-server";
 import { createClient } from "@/lib/supabase/server";
@@ -43,7 +44,12 @@ const KIND_KEY: Record<string, string> = {
  * Как получатель называется на экране (код — в базе). Старые отметки «GLS» —
  * история, показываются как были (спек Р.5); новые пишут `AUFTRAGGEBER`.
  */
-const RECIPIENT_LABEL: Record<string, string> = { BNETZA: "BNetzA", PQKEP: "PQ-KEP", AUFTRAGGEBER: "Auftraggeber", GLS: "GLS" };
+const RECIPIENT_LABEL: Record<string, string> = {
+  BNETZA: listShortName("BNETZA"),
+  PQKEP: listShortName("PQKEP"),
+  AUFTRAGGEBER: listShortName("AUFTRAGGEBER"),
+  GLS: "GLS",
+};
 
 type SubmissionRow = {
   id: string;

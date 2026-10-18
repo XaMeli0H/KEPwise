@@ -5,6 +5,7 @@
 // предлагается с тем же получателем (спек Р.5). Незнакомый вид — «другое», не
 // молчаливая подмена.
 import type { MaExportRecipient } from "@/types/database";
+import { legacyListCode } from "@/lib/org/client-legacy";
 
 const RECIPIENT_OF_PREFIX: Readonly<Record<string, MaExportRecipient>> = {
   bnetza: "BNETZA",
@@ -26,6 +27,6 @@ const SUBMISSION_RECIPIENTS: readonly MaExportRecipient[] = ["BNETZA", "PQKEP", 
  * «GLS» — это тот же заказчик) или по виду снимка. Чужое значение — null.
  */
 export function submissionRecipient(value: string): MaExportRecipient | null {
-  const v = value === "GLS" ? "AUFTRAGGEBER" : value;
+  const v = legacyListCode(value);
   return (SUBMISSION_RECIPIENTS as readonly string[]).includes(v) ? (v as MaExportRecipient) : null;
 }

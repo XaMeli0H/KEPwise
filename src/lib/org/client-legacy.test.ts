@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { legacyListCode } from "./client-legacy";
+import { legacyListCode, legacyPayloadKeys } from "./client-legacy";
 
 describe("legacyListCode", () => {
   it("старый код GLS из открытой вкладки → AUFTRAGGEBER", () => {
@@ -9,5 +9,12 @@ describe("legacyListCode", () => {
     expect(legacyListCode("AUFTRAGGEBER")).toBe("AUFTRAGGEBER");
     expect(legacyListCode("BNETZA")).toBe("BNETZA");
     expect(legacyListCode("toString")).toBe("toString");
+  });
+});
+
+describe("legacyPayloadKeys", () => {
+  it("старые ключи → новые, новый побеждает", () => {
+    expect(legacyPayloadKeys({ glsTaskNo: "A", glsClaimNo: "C", x: 1 })).toEqual({ clientTaskNo: "A", clientClaimNo: "C", x: 1 });
+    expect(legacyPayloadKeys({ glsTaskNo: "OLD", clientTaskNo: "NEW" })).toEqual({ clientTaskNo: "NEW" });
   });
 });

@@ -30,3 +30,30 @@ export const LEGACY_LIST_CODES: Readonly<Record<string, string>> = { GLS: "AUFTR
 export function legacyListCode(v: string): string {
   return Object.prototype.hasOwnProperty.call(LEGACY_LIST_CODES, v) ? LEGACY_LIST_CODES[v] : v;
 }
+
+/**
+ * Ключи payload карточки ассистента до v0.88 → новые. Карточка живёт в sessionStorage
+ * (`kepwise-assistant-v1`) и могла быть собрана до выпуска: без перевода action молча
+ * теряет номер задачи/претензии, и проверка дубля по нему пропускается.
+ */
+export const LEGACY_PAYLOAD_KEYS: Readonly<Record<string, string>> = {
+  glsTaskNo: "clientTaskNo",
+  glsTourNo: "clientTourNo",
+  glsVehicleNo: "clientVehicleNo",
+  glsDriverName: "clientDriverName",
+  glsFlags: "clientFlags",
+  glsClaimNo: "clientClaimNo",
+};
+
+/** Копия payload с новыми ключами вместо старых; если есть оба — побеждает новый. */
+export function legacyPayloadKeys<T extends Record<string, unknown>>(payload: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (Object.prototype.hasOwnProperty.call(LEGACY_PAYLOAD_KEYS, k)) continue;
+    out[k] = v;
+  }
+  for (const [old, next] of Object.entries(LEGACY_PAYLOAD_KEYS)) {
+    if (old in payload && !(next in out)) out[next] = payload[old];
+  }
+  return out as T;
+}

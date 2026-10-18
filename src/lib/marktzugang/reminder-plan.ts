@@ -149,7 +149,6 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     const key = `doc:${w.docId}:${w.expiresOn}:0`;
     if (done.has(key)) continue;
     // Базовая линия списка «истёк» не гасит: срочное идёт как обычно (спек Р.7).
-    const suppress = false;
     out.push({
       key,
       kind: "doc_expired",
@@ -159,7 +158,7 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
       expiresOn: w.expiresOn,
       daysLeft: w.daysLeft,
       escalate: true,
-      suppress,
+      suppress: false,
       params: { lists: w.lists.join(",") },
     });
   }

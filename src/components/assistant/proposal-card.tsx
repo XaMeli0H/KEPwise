@@ -23,6 +23,7 @@ import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
 import { addVehicleDocument } from "@/lib/actions/vehicle-documents";
 import type { AssistantProposal } from "@/lib/assistant/chat-types";
+import { legacyPayloadKeys } from "@/lib/org/client-legacy";
 import { notRevertedKey } from "@/lib/workshop/labels";
 
 // Payload собран и проверен сервером в execute.ts под сигнатуру каждого action.
@@ -33,9 +34,9 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   create_vehicle_task: (p) => createVehicleTask(p),
   add_repair: (p) => createRepair(p),
   record_done_work: (p) => recordDoneWork(p),
-  add_complaint: (p) => addComplaint(p),
+  add_complaint: (p) => addComplaint(legacyPayloadKeys(p)),
   // Бумага Auftraggeber из чата: тот же addWarenschaden, что у формы и «Из файлов» (дополняет ожидаемое).
-  add_warenschaden: (p) => addWarenschaden(p),
+  add_warenschaden: (p) => addWarenschaden(legacyPayloadKeys(p)),
   add_leave: (p) => addLeave(p),
   // createVehicle возвращает {ok,error} вместо throw — приводим к общему контракту.
   add_vehicle: async (p) => {

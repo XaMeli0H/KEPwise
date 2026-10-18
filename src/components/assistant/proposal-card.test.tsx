@@ -22,6 +22,7 @@ vi.mock("@/lib/actions/vehicle-tasks", () => ({
 }));
 vi.mock("@/lib/actions/complaints", () => ({ addComplaint: vi.fn(), markAnswered: vi.fn(), closeComplaint: vi.fn(), reopenComplaint: vi.fn() }));
 vi.mock("@/lib/actions/scheduling", () => ({ addLeave: vi.fn(), setLeaveStatus: vi.fn(), createTour: vi.fn() }));
+vi.mock("@/lib/actions/warenschaden", () => ({ addWarenschaden: vi.fn() }));
 vi.mock("@/lib/actions/employees", () => ({ createEmployee: vi.fn() }));
 vi.mock("@/lib/actions/personnel", () => ({
   addSickLeave: vi.fn(),
@@ -153,5 +154,28 @@ describe("карточки жалоб", () => {
     await save();
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("failed"));
     expect(screen.getByRole("link")).toHaveAttribute("href", "/complaints/c-old");
+  });
+
+  it("старая карточка: glsTaskNo и др. доходят до addComplaint как clientTaskNo и др.", async () => {
+    const { addComplaint } = await import("@/lib/actions/complaints");
+    vi.mocked(addComplaint).mockResolvedValue(undefined as never);
+    const onDone = card("add_complaint", {
+      parcelNumber: "1", glsTaskNo: "TSK1", glsTourNo: "6402", glsVehicleNo: "V1", glsDriverName: "Ivan",
+      glsFlags: { a: true }, clientTourNo: "NEW",
+    });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(addComplaint).toHaveBeenCalledWith({
+      parcelNumber: "1", clientTaskNo: "TSK1", clientTourNo: "NEW", clientVehicleNo: "V1",
+      clientDriverName: "Ivan", clientFlags: { a: true },
+    });
+  });
+
+  it("старая карточка Warenschaden: glsClaimNo → clientClaimNo", async () => {
+    const { addWarenschaden } = await import("@/lib/actions/warenschaden");
+    const onDone = card("add_warenschaden", { glsClaimNo: "DE1", glsTourNo: "7" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(addWarenschaden).toHaveBeenCalledWith({ clientClaimNo: "DE1", clientTourNo: "7" });
   });
 });
