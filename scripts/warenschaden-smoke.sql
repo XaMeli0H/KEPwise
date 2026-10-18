@@ -355,7 +355,7 @@ begin
     $q$update public.warenschaden_parcels set organization_id = smoke.id('HS') where id = smoke.id('P1')$q$);
   perform smoke.expect('org_change_guard: warenschaden_months в другое депо', 'org_change_forbidden',
     $q$update public.warenschaden_months set organization_id = smoke.id('HS') where id = smoke.id('M1')$q$);
-  perform smoke.expect('org_change_guard: warenschaden_comments в другое депо', '42501',
+  perform smoke.expect('grants: UPDATE warenschaden_comments отозван у authenticated (до стража не доходит)', '42501',
     $q$update public.warenschaden_comments set organization_id = smoke.id('HS') where claim_id = smoke.id('W1')$q$);
 end $$;
 

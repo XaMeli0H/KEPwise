@@ -284,6 +284,36 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Tankkartenverwaltung",
     why: "Решение владельца 09.10: кнопка меню выдачи/возврата/замены карты — Tankkartenverwaltung (слитно).",
   },
+  {
+    key: "uhbTitle",
+    de: "Warenschaden",
+    why: "Решение владельца 23.09: так раздел называет Auftraggeber в отчётах; «UHB» — имя бумаги, а не раздела.",
+  },
+  {
+    key: "uhbFile_uhb",
+    de: "Haftungsanerkenntnis",
+    why: "Так подписано письмо Schadencenter GLS (в обиходе UHB); по этому слову бумагу ищут в почте.",
+  },
+  {
+    key: "uhbClaimNo",
+    de: "Schaden-Nr.",
+    why: "Реквизит бумаги GLS и ключ переписки по возражению — как на бумаге.",
+  },
+  {
+    key: "uhbColAmount",
+    de: "Forderung",
+    why: "Сумма на бумаге GLS подписана «Forderung»; в немецком — как на бумаге.",
+  },
+  {
+    key: "uhbCreditorNo",
+    de: "Kreditorennummer",
+    why: "Реквизит субподрядчика на бумаге GLS: по нему делается удержание из Vergütung.",
+  },
+  {
+    key: "uhbAplDate",
+    de: "APL-Datum",
+    why: "Колонка бумаги GLS; человек сверяет её глазами с письмом.",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
