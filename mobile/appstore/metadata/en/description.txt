@@ -1,0 +1,28 @@
+KEPwise is the app for subcontractors in parcel logistics (CEP): fleet, drivers, tours, workshop, fuel cards, claims and the company chat — in one place, on your iPhone, in six languages.
+
+The app is for employees of companies that use KEPwise. Access is set up by the company; there is no sign-up inside the app. Companies get KEPwise at kepwise.de.
+
+WHAT THE APP DOES
+
+• Fleet: vehicles with inspection, service and UVV deadlines; handover, return and swap with a signed protocol; damage with diagram, photo and signature.
+• Check-up: regular vehicle inspection — equipment, condition, mileage — with a record.
+• Pre-departure check (Abfahrtkontrolle) for drivers: tick, sign, go.
+• Workshop: repairs, spare parts and stock — every part belongs to a vehicle.
+• Fuel: fuel cards per driver, monthly consumption, card handover with signature.
+• Claims: parcel number, driver, tour, status with the client and internally — captured from a photo.
+• People: documents, vacation and remaining days, sick notes, onboarding, birthdays.
+• Tours: the weekly plan built from regular drivers, vacation and sick notes — gaps and stand-ins at a glance.
+• Company chat: messages, photos and files within the team. Notifications arrive on the lock screen; the number of unread messages shows on the app icon.
+• KEPgeo: the map with vehicles from telematics — and your own position, if you allow it.
+• Market access: registration with the Bundesnetzagentur, documents and deadlines by list.
+• Reminders go to the person responsible for the area — not to everyone.
+• Assistant: questions about your own operation, answers from your own data.
+• Export: lists and protocols as Excel or PDF — straight to Files, WhatsApp or email.
+
+ACCESS AND DATA
+
+Everyone sees only the areas their company has enabled for them. Signed protocols cannot be changed afterwards. Data is stored in Frankfurt (EU). Location only with your consent and only while the app is in use. Camera and photos only when you attach a photo.
+
+LANGUAGES
+
+German, English, Russian, Romanian, Turkish, Polish — everyone on the team in their own language.

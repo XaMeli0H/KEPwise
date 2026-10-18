@@ -1,0 +1,28 @@
+KEPwise, kargo lojistiğindeki (KEP) taşeronlar için uygulama: filo, sürücüler, turlar, atölye, yakıt kartları, şikayetler ve şirket sohbeti — tek yerde, iPhone’da, altı dilde.
+
+Uygulama, KEPwise kullanan şirketlerin çalışanları içindir. Erişimi şirket açar; uygulama içinde kayıt yoktur. Şirketler KEPwise’a kepwise.de üzerinden ulaşır.
+
+UYGULAMA NE YAPAR
+
+• Filo: HU (muayene), servis ve UVV süreleriyle araçlar; imzalı protokolle teslim, iade ve değişim; şema, fotoğraf ve imzayla hasarlar.
+• Check-up: düzenli araç kontrolü — donanım, durum, kilometre — kayıtla birlikte.
+• Sürücüler için Abfahrtkontrolle: işaretle, imzala, yola çık.
+• Atölye: onarımlar, yedek parçalar ve depo — her parça bir araca aittir.
+• Yakıt: sürücü başına yakıt kartları, aylık tüketim, imzalı kart teslimi.
+• Şikayetler: kargo numarası, sürücü, tur, müşteride ve içeride durum — fotoğraftan alınır.
+• Personel: belgeler, izin ve kalan gün, hastalık raporları, işe alıştırma, doğum günleri.
+• Turlar: asıl sürücüler, izinler ve raporlardan oluşan haftalık plan — boşluklar ve yerine geçenler tek bakışta.
+• Şirket sohbeti: ekipte mesajlar, fotoğraflar ve dosyalar. Bildirimler kilit ekranına gelir, okunmamış sayısı uygulama simgesinde görünür.
+• KEPgeo: telematikten araçların bulunduğu harita — izin verirsen kendi konumunla.
+• Marktzugang: Bundesnetzagentur kaydı, listelere göre belgeler ve süreler.
+• Hatırlatmalar herkese değil, alandan sorumlu kişiye gider.
+• Asistan: kendi işletmen hakkında sorular, kendi verilerinden yanıtlar.
+• Dışa aktarma: listeler ve protokoller Excel veya PDF olarak — doğrudan „Dosyalar”a, WhatsApp’a veya e-postaya.
+
+HAKLAR VE VERİLER
+
+Herkes yalnızca şirketinin kendisine açtığı bölümleri görür. İmzalanmış protokoller sonradan değiştirilemez. Veriler Frankfurt’ta (AB) saklanır. Konum yalnızca senin onayınla ve yalnızca uygulama kullanılırken. Kamera ve fotoğraflar yalnızca bir fotoğraf eklediğinde.
+
+DİLLER
+
+Almanca, İngilizce, Rusça, Romence, Türkçe, Lehçe — ekipteki herkes kendi dilinde.

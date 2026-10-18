@@ -1,0 +1,191 @@
+# Выпуск iOS-оболочки в App Store — чек-лист
+
+Версия к выпуску: **1.0 (4)** — `MARKETING_VERSION = 1.0`,
+`CURRENT_PROJECT_VERSION = 4` (сборки 1–3 уходили в TestFlight 14–15.10).
+Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
+его сделать не может. Остальное уже в репозитории на ветке `chore/ios-appstore`.
+
+## 0. Что уже сделано в репозитории
+
+| Готово | Где |
+|---|---|
+| Манифест приватности, добавлен в цель App (Resources) | `ios/App/App/PrivacyInfo.xcprivacy`, `project.pbxproj` |
+| Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`, только iPhone, портрет, `UIRequiresFullScreen` | `ios/App/App/Info.plist` |
+| Тексты разрешений на 6 языках (все три ключа в каждой локали) | `ios/App/App/*.lproj/InfoPlist.strings` |
+| Версия 1.0, build 4 в обеих конфигурациях | `project.pbxproj` |
+| Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
+| Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |
+| Заметки для ревью, ответы анкеты рейтинга | `appstore/review-notes.md`, `appstore/age-rating.md` |
+| Сборка под симулятор проходит (`xcodebuild … -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO`) | — |
+
+Чего **не** декларируем намеренно (лишняя декларация = вопрос на ревью):
+`UIBackgroundModes` — push только `alert`, фоновых/тихих push нет (спек
+native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не вызываем,
+ссылки на карты (Apple/Google/Waze) — обычные `https`; `NSMicrophoneUsageDescription`
+и `NSSpeechRecognitionUsageDescription` — голосовой ввод ассистента держится на
+`webkitSpeechRecognition`, которого в WKWebView нет, кнопка микрофона в приложении
+не показывается (`use-speech.ts` проверяет конструктор).
+
+## 1. До архива
+
+- [ ] **Ветка.** Слить `chore/ios-appstore` в `main` после ревью. Ветку
+  `chore/ios-team` (62ee1457, 15.10) **не сливать**: она от старого основания
+  (`ac01affe`), её единственное содержание — `DEVELOPMENT_TEAM = JL5G3GQ6ZB` и
+  пересортировка Xcode — уже есть в `main`; слияние откатило бы push,
+  entitlements, `MainViewController` и плагин геолокации. Удалить ветку —
+  **владелец** (`git branch -D chore/ios-team`, на GitHub — через UI).
+- [ ] **Сайт на проде** содержит всё, на что опирается оболочка 1.0 (4): мост
+  `src/lib/native/bridge.ts`, нативный push (`native-client.ts`), геолокация
+  (`my-location.ts`), скачивание через Share (`download/client.ts`). Проверить
+  `git log origin/main -- src/lib/native src/lib/push/native-client.ts` — всё
+  уже в `main` на 18.10.
+- [ ] **Миграции в облаке** применены по `supabase/CLOUD.md` (push — 262;
+  `qa:cloud` зелёный). Иначе «Включить уведомления» в приложении молча падает.
+- [ ] **Переменные Vercel Production**: `APNS_KEY_ID`, `APNS_TEAM_ID`,
+  `APNS_PRIVATE_KEY` (Sensitive). Ключ `.p8` — «KEPwise Push» (не ключ MapKit
+  `SQ59844S66`, см. память проекта `apns-key-not-mapkit`) — **владелец**
+  сверяет значение `APNS_KEY_ID` с ключом в Apple Developer → Keys.
+- [ ] `cd mobile && npm ci && npx cap sync ios` — `Package.swift` без изменений
+  в `git status`.
+- [ ] Открыть `ios/App/App.xcodeproj` в Xcode, цель App → **Signing &
+  Capabilities**: команда `JL5G3GQ6ZB`, capability **Push Notifications** на
+  месте, Bundle ID `de.kepwise.app` — **владелец** (нужен вход в аккаунт).
+- [ ] Проверить `Info.plist` в Xcode глазами: три usage-description, нет
+  `UIBackgroundModes`. Build = 4 (на каждую следующую загрузку +1).
+
+## 2. Архив и загрузка — владелец
+
+- [ ] Устройство **Any iOS Device (arm64)** → Product → **Archive**.
+- [ ] В Organizer → **Distribute App → App Store Connect → Upload**. Опции:
+  «Upload your app's symbols» — да; «Manage Version and Build Number» — нет
+  (номер держим в проекте).
+- [ ] **`aps-environment` = `production` в архиве.** В репозитории
+  `App.entitlements` держит `development` (для сборок на телефон из Xcode); при
+  архиве с автоматической подписью Xcode подставляет `production` сам.
+  Проверить после архива: Organizer → архив → правой кнопкой → Show in Finder →
+  `Products/Applications/App.app` →
+  `codesign -d --entitlements :- App.app | grep -A1 aps-environment` → должно
+  быть `production`. Если `development` — профиль Distribution не подхватился,
+  в Signing выбрать «Automatically manage signing» заново.
+- [ ] Загрузка прошла без письма «ITMS-91053 Missing API declaration» — иначе
+  в `PrivacyInfo.xcprivacy` не хватает категории (письмо называет какой).
+- [ ] Сборка видна в TestFlight (10–30 минут). Поставить на iPhone из
+  TestFlight: это уже **production**-токен APNs — проверить push с экрана
+  блокировки, бейдж, тап → нужный чат, холодный старт.
+
+## 3. App Store Connect — владелец
+
+- [ ] Приложение создано: «Мои приложения → + → Новое приложение», платформа
+  iOS, имя **KEPwise**, Bundle ID `de.kepwise.app`, SKU `kepwise-ios`,
+  основной язык **German (Germany)**.
+- [ ] **Локализации стора**: de-DE (основная), en-US, ru, ro, tr, pl — тексты
+  из `appstore/metadata/<lang>/`. Лимиты: subtitle ≤ 30, keywords ≤ 100,
+  promotional ≤ 170, description ≤ 4000 — все черновики в пределах
+  (`node -e` проверка в конце файла). Поля `support_url`, `marketing_url`,
+  `privacy_url` одинаковы для всех языков.
+- [ ] **Скриншоты** — **владелец**, с устройства (6.9" iPhone 17 Pro Max и
+  6.5"/6.7"; iPad не нужен — приложение iPhone-only). Снимать под обычным
+  сотрудником тестовой фирмы: Автопарк, карточка машины, Check-up, Чат с
+  уведомлением, KEPgeo, Туры. Без персональных данных реальных людей.
+- [ ] **App Privacy** — ответы по `ios/App/App/PrivacyInfo.xcprivacy`
+  (комментарии в файле объясняют каждый пункт). «Data Used to Track You» —
+  нет. Сомнительные места — см. раздел 6.
+- [ ] **Age Rating** — по `appstore/age-rating.md` (ожидается 4+).
+- [ ] **Category**: Business / Productivity. **Price**: Free (доступ продаёт
+  фирма по договору; покупок в приложении нет — 3.1.3(b)).
+- [ ] **Availability**: Германия обязательно; остальные страны ЕС — по
+  решению владельца (водители ставят приложение с румынских/польских/турецких
+  Apple ID — без этих стран они приложение не найдут). Либо **Unlisted
+  App Distribution** — см. `review-notes.md`.
+- [ ] **App Review Information**: демо-аккаунт, контакт, Notes — текст в
+  `appstore/review-notes.md`. Демо-аккаунт — обычный сотрудник, без 2FA,
+  фирма с подпиской `full`.
+- [ ] **Export Compliance**: «Нет» на нестандартное шифрование — соответствует
+  `ITSAppUsesNonExemptEncryption=false`.
+- [ ] **Content Rights**: своего контента третьих лиц нет.
+- [ ] Отправить на ревью. Релиз — **вручную после одобрения** (не
+  автоматически): чтобы успеть сверить прод и заметку «Что нового».
+
+## 4. После одобрения
+
+- [ ] Релиз в App Store вручную. Ссылка на приложение — в `README.md` оболочки
+  и на сайте (**владелец** решает, где: лендинг, `/offline`, подсказка «на
+  экран Домой» в `pushDeviceMode`).
+- [ ] Заметка «Что нового» на сайте (скилл `whats-new`) — «приложение в App
+  Store», 6 локалей; `app-guide.ts` — ассистент должен знать, что приложение
+  ставится из App Store и что в нём работают уведомления.
+- [ ] `/prod-check` на следующий день: ошибки APNs в логах Vercel
+  (`BadDeviceToken` на production — значит сборка ушла с `development`).
+- [ ] Datenschutz: абзац про push дополнить — через Apple уходит заголовок и
+  40 знаков открытым текстом (решение В1) — **владелец**, юридический текст.
+
+## 5. Скачивание PDF/Excel в оболочке — проверено по коду
+
+Пункт «Дальше: проверить скачивание PDF/Excel» из README закрыт.
+Спек native-push § 6.1 фиксирует, что владелец проверил это живьём 15.10;
+по коду путь такой:
+
+- Все 25 мест выгрузки идут через `downloadFile` / `downloadSigned` /
+  `downloadBlob` (`src/lib/download/client.ts`) → `deliverFile` → при
+  `isNativeApp()` → `shareNative`: файл пишется в кэш приложения
+  (`Filesystem.writeFile`, `directory: CACHE`) и отдаётся системному меню
+  «Поделиться» (`Share.share`). Оба плагина в сборке (`CapApp-SPM/Package.swift`).
+  `a[download]` в WKWebView не работает — поэтому ветка и нужна.
+- Ответы маршрутов идут с `Content-Disposition` через общий помощник
+  (`src/lib/export/file-name.ts`); имя файла читается из `filename*`.
+
+Что **не** через общий путь и как ведёт себя в оболочке (знать, не чинить
+в этом релизе):
+
+- `<a target="_blank">` на подписанные ссылки Storage (`doc-facts.tsx`,
+  `repair-card.tsx`, `policy-files.tsx`, `fine-files.tsx`,
+  `sick-leave-section.tsx`, `item-files.tsx`, `accident-photos-step.tsx`,
+  `complaints/comment-feed.tsx` и др.): хост `*.supabase.co` не в
+  `allowNavigation`, Capacitor отдаёт такую навигацию системе
+  (`WebViewDelegationHandler.createWebViewWith` → `UIApplication.open`) —
+  файл открывается **в Safari**, приложение остаётся на месте. Не блокер, но
+  человек выходит из приложения; кандидат на перевод в `DownloadLink`
+  (образец — `briefings/scan-link.tsx`).
+- `PrintButton` (Tourenplanung, печать листа) — **починено 18.10** в этой
+  ветке: в оболочке (и в браузере с заблокированным попапом) кнопка отдаёт тот
+  же лист готовым PDF через общий путь скачивания (`/api/tourenplanung/export
+  …&format=pdf` → «Поделиться», там есть и «Напечатать»). Решение «окно или
+  запасной путь» — `src/lib/native/open-plan.ts` (`planOpen`, тест рядом).
+- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке) — **починено
+  18.10**: в оболочке `window.open` не пробуется, сразу `location.assign` —
+  Capacitor отдаёт адрес Safari один раз, двойного открытия нет. Та же
+  `planOpen`.
+
+## 6. Сомнительные места — решить до подачи
+
+- **Health в App Privacy.** Больничные (Krankmeldung: даты, без диагноза)
+  видны кадровику и самому сотруднику. В манифесте они учтены как «Other User
+  Content», категория «Health» не заявлена. Если владелец (или юрист) считает
+  даты больничных медицинскими данными по смыслу анкеты Apple — добавить
+  `NSPrivacyCollectedDataTypeHealth` (linked, App Functionality) и в манифест, и
+  в анкету.
+- **Device ID.** Токен APNs заявлен как `DeviceID` (linked). Часть
+  разработчиков токен не заявляет вовсе (он не IDFV). Заявить честнее; если
+  ревью спросит — объяснить: используется только для доставки уведомлений,
+  удаляется при выходе из аккаунта и при увольнении.
+- **Phone number / Physical address.** В карточках сотрудников есть телефон и
+  адрес, которые вводит кадровик о коллегах (и о себе). Учтены как «Other User
+  Content»; отдельные категории не заявлены. Аргумент: данные вводит
+  работодатель о работнике, а не приложение собирает у пользователя.
+- **Product Interaction.** Журнал использования (`activity-tracker.tsx`:
+  разделы и кнопки, без содержимого) заявлен как linked + Analytics. Это
+  поднимает «Data Linked to You» в карточке стора. Отключать сбор ради
+  карточки не надо — он нужен поддержке; но знать, что ревьюер его увидит.
+- **Юридические страницы в статусе «Entwurf»** с `<Firма / Betreiber>` —
+  Privacy Policy URL ведёт на них. Осознанное решение владельца; риск вопроса
+  по 5.1.1(i) описан в `review-notes.md`.
+
+## 7. Проверка лимитов метаданных
+
+```sh
+cd mobile/appstore/metadata && node -e '
+const fs=require("fs");const L={subtitle:30,keywords:100,promotional_text:170,description:4000,name:30};
+for(const l of fs.readdirSync(".")){for(const [f,max] of Object.entries(L)){
+const n=[...fs.readFileSync(`${l}/${f}.txt`,"utf8")].length;
+console.log(`${l}/${f}: ${n}/${max}${n>max?"  <-- OVER":""}`)}}'
+```

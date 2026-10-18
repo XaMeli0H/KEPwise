@@ -1,0 +1,6 @@
+Prima versiune în App Store.
+
+• Notificările chatului firmei pe ecranul de blocare, numărul necitite pe pictogramă.
+• Poziția ta pe harta KEPgeo și la locul accidentului — cu acordul tău.
+• Fișierele Excel și PDF merg direct în „Fișiere”, WhatsApp sau e-mail.
+• Glisare de la marginea stângă — înapoi.

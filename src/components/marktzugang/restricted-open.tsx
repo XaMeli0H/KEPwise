@@ -6,6 +6,8 @@ import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { openMaRestrictedFile } from "@/lib/actions/marktzugang";
+import { isNativeApp } from "@/lib/native/bridge";
+import { planOpen } from "@/lib/native/open-plan";
 
 export function MaRestrictedOpen({ id }: { id: string }) {
   const { t, tError } = useI18n();
@@ -23,7 +25,13 @@ export function MaRestrictedOpen({ id }: { id: string }) {
             try {
               const url = await openMaRestrictedFile({ id });
               // После await браузер (iOS) может не дать открыть окно — тогда в этой вкладке.
-              if (!window.open(url, "_blank", "noopener")) window.location.assign(url);
+              // В приложении iPhone — сразу переходом: Capacitor отдаёт чужой адрес Safari
+              // один раз; `window.open` там вернул бы null и открыл документ дважды.
+              const plan = planOpen({
+                native: isNativeApp(),
+                tryPopup: () => window.open(url, "_blank", "noopener") !== null,
+              });
+              if (plan === "fallback") window.location.assign(url);
             } catch (e) {
               setError(tError(errorCode(e) ?? "error"));
             }

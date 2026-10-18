@@ -1,0 +1,6 @@
+Erste Version im App Store.
+
+• Benachrichtigungen des Firmenchats auf dem Sperrbildschirm, Zahl ungelesener Nachrichten auf dem App-Symbol.
+• Eigener Standort auf der KEPgeo-Karte und am Unfallort — nach Ihrer Zustimmung.
+• Excel- und PDF-Dateien gehen direkt in „Dateien“, WhatsApp oder E-Mail.
+• Wischen vom linken Rand führt zurück.

@@ -1,0 +1,6 @@
+Pierwsza wersja w App Store.
+
+• Powiadomienia czatu firmowego na ekranie blokady, liczba nieprzeczytanych na ikonie.
+• Twoja pozycja na mapie KEPgeo i w miejscu wypadku — za Twoją zgodą.
+• Pliki Excel i PDF trafiają prosto do „Plików”, WhatsAppa lub e-maila.
+• Przeciągnięcie od lewej krawędzi — wstecz.

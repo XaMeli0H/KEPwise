@@ -28,7 +28,7 @@ export function WallSheet({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t(locale, "tpSheetHint")}</p>
-        <PrintButton targetId="tp-wall-sheet" title={title} label={t(locale, "tpPrint")} />
+        <PrintButton targetId="tp-wall-sheet" title={title} label={t(locale, "tpPrint")} pdfHref={`/api/tourenplanung/export?week=${week}&format=pdf`} />
         <DownloadLink href={`/api/tourenplanung/export?week=${week}`} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">⤓ {t(locale, "tpExcel")}</DownloadLink>
         <DownloadLink href={`/api/tourenplanung/export?week=${week}&format=pdf`} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">⤓ {t(locale, "tpPdf")}</DownloadLink>
       </div>

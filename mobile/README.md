@@ -14,9 +14,14 @@
 |---|---|
 | `capacitor.config.json` | Bundle ID `de.kepwise.app`, адрес сайта, разрешённые домены, `KEPwiseApp` в User-Agent |
 | `www/offline.html` | Экран «Нет соединения» с кнопкой «Повторить» (6 языков), если сайт не открылся |
-| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото; только iPhone, портрет; без экспортного шифрования |
+| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото; только iPhone, портрет, полный экран; без экспортного шифрования |
+| `ios/App/App/PrivacyInfo.xcprivacy` | Манифест приватности для App Store: какие API плагинов трогают UserDefaults и даты файлов, что уходит на сервер; трекинга нет |
+| `ios/App/App/App.entitlements` | `aps-environment` для push (в репозитории `development`, при архиве Xcode ставит `production`) |
 | `ios/App/App/*.lproj/InfoPlist.strings` | Тексты запросов разрешений на de/ru/ro/en/tr/pl |
 | `scripts/icons.mjs` | Иконка и заставка из `kepwise-logo/NEW2/deliver` (`npm run icons`) |
+| `appstore/metadata/<lang>/` | Черновики текстов стора на 6 языках: название, подзаголовок, описание, ключевые слова, ссылки, «Что нового» |
+| `appstore/review-notes.md`, `appstore/age-rating.md` | Что сказать ревьюеру Apple (демо-аккаунт, риск 4.2), ответы анкеты рейтинга |
+| `RELEASE.md` | Чек-лист выпуска в App Store: что сделано, что делает владелец, сомнительные места |
 
 Ссылки на чужие домены открываются в Safari, а не внутри приложения.
 
@@ -51,6 +56,27 @@ npx cap open ios      # открывает ios/App/App.xcodeproj
 
 Перед каждой новой загрузкой увеличить **Build** (`CURRENT_PROJECT_VERSION`) в
 настройках цели; **Version** (`MARKETING_VERSION`) — когда меняется оболочка заметно.
+Сейчас в проекте **1.0 (4)**: сборки 1–3 ушли в TestFlight 14–15.10.
+
+## В App Store
+
+Порядок целиком — `RELEASE.md`: что уже в репозитории (манифест приватности,
+Info.plist, версия, метаданные), что делает владелец в App Store Connect
+(приложение, скриншоты, демо-аккаунт для ревью, анкеты приватности и рейтинга),
+что проверить после одобрения. Тексты стора — `appstore/metadata/<lang>/`,
+заметки для ревьюера и ответы анкеты — `appstore/`.
+
+Главный риск ревью — 4.2 «просто сайт»: оболочка открывает kepwise.de в
+WKWebView. Что в ней нативного и как отвечать — `appstore/review-notes.md`.
+
+Сборку без подписи можно проверить из терминала (нужен Xcode):
+
+```sh
+cd mobile && npm ci && npx cap sync ios
+xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
+```
 
 ## Уведомления (APNs)
 
@@ -88,7 +114,15 @@ App Store Xcode сам ставит `production`). Свайп «назад» д�
 KEPgeo и записать место аварии. Для старых сборок (до 1.0 (3)) плагина нет —
 сайт обязан откатываться на `navigator.geolocation`.
 
+## Скачивание файлов
+
+Excel и PDF в приложении идут через системное меню «Поделиться»: сайт забирает
+файл сам (`src/lib/download/client.ts` → `deliverFile` → при `isNativeApp()`
+плагины `Filesystem` + `Share`), потому что `a[download]` в WKWebView не
+работает. Проверено владельцем 15.10 и по коду 18.10. Что осталось вне общего
+пути (ссылки `target="_blank"` на Storage открываются в Safari, кнопка печати в
+Tourenplanung в приложении молчит) — `RELEASE.md`, раздел 5.
+
 ## Дальше (не сделано)
 
-- Проверить в приложении скачивание PDF/Excel-выгрузок.
 - Android — та же оболочка, `npx cap add android`.

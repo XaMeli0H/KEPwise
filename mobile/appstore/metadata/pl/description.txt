@@ -1,0 +1,28 @@
+KEPwise to aplikacja dla podwykonawców w logistyce paczek (KEP): flota, kierowcy, trasy, warsztat, karty paliwowe, reklamacje i czat firmowy — w jednym miejscu, na iPhonie, w sześciu językach.
+
+Aplikacja jest dla pracowników firm, które korzystają z KEPwise. Dostęp zakłada firma; w aplikacji nie ma rejestracji. Firmy otrzymują KEPwise przez kepwise.de.
+
+CO POTRAFI APLIKACJA
+
+• Flota: pojazdy z terminami HU (przeglądu), serwisu i UVV; wydanie, zwrot i zamiana z podpisanym protokołem; szkody ze schematem, zdjęciem i podpisem.
+• Check-up: regularna kontrola pojazdu — wyposażenie, stan, przebieg — z potwierdzeniem.
+• Abfahrtkontrolle dla kierowców: odhaczyć, podpisać, jechać.
+• Warsztat: naprawy, części i magazyn — każda część należy do pojazdu.
+• Paliwo: karty paliwowe na kierowcę, zużycie w miesiącu, przekazanie karty z podpisem.
+• Reklamacje: numer paczki, kierowca, trasa, status u zleceniodawcy i wewnętrzny — ze zdjęcia.
+• Kadry: dokumenty, urlop i pozostałe dni, zwolnienia lekarskie, wdrożenie, urodziny.
+• Trasy: plan tygodnia ze stałych kierowców, urlopów i zwolnień — luki i zastępstwa od razu widoczne.
+• Czat firmowy: wiadomości, zdjęcia i pliki w zespole. Powiadomienia przychodzą na ekran blokady, liczba nieprzeczytanych jest na ikonie aplikacji.
+• KEPgeo: mapa z pojazdami z telematyki — i z Twoją pozycją, jeśli na to pozwolisz.
+• Marktzugang: wpis do Bundesnetzagentur, dokumenty i terminy według list.
+• Przypomnienia trafiają do osoby odpowiedzialnej za obszar — nie do wszystkich.
+• Asystent: pytania o własną firmę, odpowiedzi z własnych danych.
+• Eksport: listy i protokoły jako Excel lub PDF — prosto do „Plików”, WhatsAppa lub e-maila.
+
+UPRAWNIENIA I DANE
+
+Każdy widzi tylko te obszary, które udostępniła mu firma. Podpisanych protokołów nie można już zmienić. Dane są przechowywane we Frankfurcie (UE). Lokalizacja — tylko za Twoją zgodą i tylko podczas używania aplikacji. Aparat i zdjęcia — tylko gdy dołączasz zdjęcie.
+
+JĘZYKI
+
+Niemiecki, angielski, rosyjski, rumuński, turecki, polski — każdy w zespole w swoim języku.
