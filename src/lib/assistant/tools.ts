@@ -111,6 +111,15 @@ export const TOOLS: AssistantTool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
+    name: "list_warenschaden",
+    module: "claims",
+    mode: "read",
+    description:
+      "Warenschaden / UHB — требования GLS по посылкам: статус (expected — бумаги ещё нет, open — поиск, found, lost, " +
+      "rejected, no_consequence), сумма, Schaden-Nr., срок поиска и просрочка, водитель, кто погасил. Людей между собой не сравниваем (AI Act).",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "complaints_stats",
     module: "claims",
     mode: "read",
@@ -322,6 +331,29 @@ export const TOOLS: AssistantTool[] = [
         tourNumber: { type: "string", description: "Номер тура (Tour-Nr, обычно 4 цифры), если назван" },
       },
       required: ["parcelNumber", "occurredOn", "kind", "description", "value"],
+    },
+  },
+  {
+    name: "propose_add_warenschaden",
+    module: "claims",
+    mode: "write",
+    description:
+      "Предложить запись пришедшей бумаги GLS Warenschaden / UHB (Haftungsanerkenntnis): номер посылки обязателен. " +
+      "Связь с жалобой, водитель и тур берутся из жалобы сами; ожидаемое требование по этой посылке дополняется, а не дублируется.",
+    input_schema: {
+      type: "object",
+      properties: {
+        parcelNumber: { type: "string", description: "Paketnummer с бумаги (11 цифр)" },
+        receivedOn: { type: "string", description: "Дата поступления бумаги, YYYY-MM-DD; не названа — сегодня" },
+        kind: {
+          type: "string",
+          enum: ["lost", "damaged"],
+          description: "Крестик на бумаге: lost — «in Verlust geraten», damaged — «beschädigt worden»; не назван — lost",
+        },
+        amountEur: { type: "number", description: "Forderung, EUR (необязательно)" },
+        glsClaimNo: { type: "string", description: "Schaden-Nr. / Erfassungsnummer, например DE0000551299 (необязательно)" },
+      },
+      required: ["parcelNumber"],
     },
   },
   {

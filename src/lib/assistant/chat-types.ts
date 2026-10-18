@@ -18,6 +18,7 @@ export type AssistantProposal = {
     | "add_repair"
     | "record_done_work"
     | "add_complaint"
+    | "add_warenschaden"
     | "add_leave"
     | "add_vehicle"
     | "report_breakdown"

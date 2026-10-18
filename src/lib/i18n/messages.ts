@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    assistAction_add_warenschaden: "Warenschaden erfassen (UHB)",
     rptWarenschadenExportDesc: "Forderungen und Fahreranteile pro Monat",
     rptWarenschadenExport: "Warenschaden",
     uhbColComplaint: "Reklamation",
@@ -7253,6 +7254,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    assistAction_add_warenschaden: "Внести Warenschaden (UHB)",
     rptWarenschadenExportDesc: "Требования и доли водителей по месяцам",
     rptWarenschadenExport: "Warenschaden (требования GLS)",
     uhbColComplaint: "Жалоба",
@@ -14500,6 +14502,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    assistAction_add_warenschaden: "Înregistrează Warenschaden (UHB)",
     rptWarenschadenExportDesc: "Cereri și cote ale șoferilor pe luni",
     rptWarenschadenExport: "Warenschaden (cereri GLS)",
     uhbColComplaint: "Reclamație",
@@ -21747,6 +21750,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    assistAction_add_warenschaden: "Record Warenschaden (UHB)",
     rptWarenschadenExportDesc: "Claims and driver shares by month",
     rptWarenschadenExport: "Warenschaden (GLS claims)",
     uhbColComplaint: "Complaint",
@@ -28994,6 +28998,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    assistAction_add_warenschaden: "Warenschaden kaydet (UHB)",
     rptWarenschadenExportDesc: "Aylara göre talepler ve sürücü payları",
     rptWarenschadenExport: "Warenschaden (GLS talepleri)",
     uhbColComplaint: "Şikayet",
@@ -36241,6 +36246,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    assistAction_add_warenschaden: "Zarejestruj Warenschaden (UHB)",
     rptWarenschadenExportDesc: "Roszczenia i udziały kierowców według miesięcy",
     rptWarenschadenExport: "Warenschaden (roszczenia GLS)",
     uhbColComplaint: "Reklamacja",

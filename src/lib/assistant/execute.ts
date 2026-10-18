@@ -24,6 +24,10 @@ import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
+import { getWarenschadenList } from "@/lib/warenschaden/query";
+import { previewWarenschadenLink } from "@/lib/actions/warenschaden";
+import { claimKeyOf } from "@/lib/warenschaden/input";
+import { linkNoticeKey } from "@/lib/warenschaden/form";
 import { complaintStatsByKind } from "@/lib/complaints/stats";
 import { isClosed, statusIntent, STATUS_TARGETS, type StatusTarget } from "@/lib/complaints/status";
 import { COMPLAINT_KINDS, kindLabel, statusLabel } from "@/lib/complaints/labels";
@@ -708,6 +712,30 @@ export async function executeReadTool(
             status: c.status,
             overdue: c.deadline.tone === "overdue",
             value: c.value,
+          })),
+        };
+      }
+      case "list_warenschaden": {
+        // Как list_complaints: праздники не нужны — в выдаче только «сегодня / просрочено» и день срока,
+        // «осталось р.д.» ассистент не называет. Имена водителей — через функции базы для claims (258).
+        const tz = ctx?.viewer?.organization?.timezone ?? DEFAULT_TIMEZONE;
+        const rows = await getWarenschadenList(orgId, { timeZone: tz });
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((w) => ({
+            parcel: w.parcel_number,
+            claimNo: w.gls_claim_no,
+            status: w.status,
+            kind: w.kind,
+            amount: w.amount_eur,
+            received: w.received_on,
+            searchDue: w.search_due_at ? dateIn(w.search_due_at, tz) : null,
+            dueToday: w.search.tone === "today",
+            overdue: w.search.tone === "overdue",
+            driver: w.driverName || null,
+            noPriorComplaint: w.no_prior_complaint,
+            priorSignature: w.prior_signature,
+            ...(w.status === "lost" ? { companyEur: w.company_eur, driverEur: w.driver_eur, fault: w.fault_level } : {}),
           })),
         };
       }
@@ -1667,6 +1695,75 @@ export async function buildProposal(
         },
         { orgId, locale, timeZone: timeZone ?? DEFAULT_TIMEZONE, namedDriver: str(input.driver) },
       );
+    }
+    case "propose_add_warenschaden": {
+      // Чат: бумага GLS пришла, человек называет поля. Запись — тот же addWarenschaden, что у формы
+      // и пачки «Из файлов»: связь с жалобой, водитель и тур решает он сам по автопроверке.
+      // Номер — как у действия (requireParcel): любой непустой, пробелы убраны.
+      const parcel = (str(input.parcelNumber) ?? "").replace(/\s/g, "");
+      if (!parcel) return { ok: false, error: "parcel_required" };
+      const receivedOn = day(input.receivedOn) ?? today ?? todayIn(timeZone ?? DEFAULT_TIMEZONE);
+      if (today && receivedOn > today) return { ok: false, error: "invalid_date: дата поступления в будущем" };
+      const kind = input.kind === "damaged" ? "damaged" : "lost";
+      const amount = num(input.amountEur);
+      if (amount !== null && amount < 0) return { ok: false, error: "invalid_amount" };
+      const glsClaimNo = str(input.glsClaimNo) ?? "";
+
+      // Автопроверка — тем же previewWarenschadenLink, что под полем посылки в форме.
+      // Он же держит гард записи (canEditModule claims): read-only подписка — отказ инструмента,
+      // а не 500 всего ответа.
+      let link: Awaited<ReturnType<typeof previewWarenschadenLink>>;
+      try {
+        link = await previewWarenschadenLink({ parcelNumbers: [parcel], kind });
+      } catch (e) {
+        return { ok: false, error: e instanceof Error && e.message ? e.message : "failed" };
+      }
+      if (link.tone === "other_depot") {
+        return { ok: false, error: `warenschaden_other_depot: ${link.otherDepotName ?? ""}`.trim() };
+      }
+      let existing: string | null = null;
+      const key = claimKeyOf(glsClaimNo);
+      if (key) {
+        const supabase = await createClient();
+        const { data } = await supabase
+          .from("warenschaden_claims")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("gls_claim_key", key)
+          .limit(1)
+          .maybeSingle();
+        existing = (data as { id: string } | null)?.id ?? null;
+      }
+      const notice = L(linkNoticeKey(link));
+      const driver = link.complaint?.driverName ?? "";
+      return {
+        ok: true,
+        proposal: {
+          action: "add_warenschaden",
+          fields: [
+            { label: L("assistParcel"), value: parcel },
+            ...(glsClaimNo ? [{ label: L("uhbClaimNo"), value: glsClaimNo }] : []),
+            ...(existing ? [{ label: L("assistAttention"), value: L("errWarenschadenExists") }] : []),
+            { label: L("uhbKindOnPaper"), value: L(`uhbKind_${kind}`) },
+            ...(amount !== null ? [{ label: L("uhbAmount"), value: `${amount} €` }] : []),
+            { label: L("uhbReceivedOn"), value: receivedOn },
+            { label: L("uhbComplaint"), value: notice },
+            ...(driver ? [{ label: L("assistEmployee"), value: driver }] : []),
+          ],
+          payload: {
+            parcelNumber: parcel,
+            receivedOn,
+            kind,
+            ...(amount !== null ? { amountEur: amount } : {}),
+            ...(glsClaimNo ? { glsClaimNo } : {}),
+          },
+          ...(existing
+            ? { link: { href: `/warenschaden/${existing}`, label: L("cbatchOpenExisting") } }
+            : link.complaint
+              ? { link: { href: `/complaints/${link.complaint.id}`, label: L("uhbComplaint") } }
+              : {}),
+        },
+      };
     }
     case "propose_add_vehicle": {
       const plateNumber = str(input.plateNumber);

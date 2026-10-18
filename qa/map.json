@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T01:00:22.191Z",
+  "generatedAt": "2026-10-18T10:06:22.836Z",
   "routes": [
     {
       "route": "/cards",
@@ -236,6 +236,7 @@
         "fleet",
         "compliance",
         "incidents",
+        "claims",
         "scheduling",
         "depots",
         "marktzugang"
@@ -1158,6 +1159,55 @@
       "redirects": true
     },
     {
+      "route": "/warenschaden",
+      "file": "src/app/(app)/warenschaden/page.tsx",
+      "params": [
+        "tab"
+      ],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/warenschaden/[id]",
+      "file": "src/app/(app)/warenschaden/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/warenschaden/[id]/edit",
+      "file": "src/app/(app)/warenschaden/[id]/edit/page.tsx",
+      "params": [],
+      "modules": [
+        "claims",
+        "depots"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/warenschaden/from-files",
+      "file": "src/app/(app)/warenschaden/from-files/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/warenschaden/new",
+      "file": "src/app/(app)/warenschaden/new/page.tsx",
+      "params": [],
+      "modules": [
+        "claims",
+        "depots"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/workshop",
       "file": "src/app/(app)/workshop/page.tsx",
       "params": [],
@@ -1683,6 +1733,32 @@
       "helper": false
     },
     {
+      "name": "addWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims",
+        "complaint_comments",
+        "complaints"
+      ],
+      "ops": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "addWarenschadenComment",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims"
+      ],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "adoptLegacyAppearance",
       "file": "appearance.ts",
       "tables": [
@@ -1957,6 +2033,18 @@
       "helper": false
     },
     {
+      "name": "cancelWarenschadenComment",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_comments"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "changeMemberEmail",
       "file": "team.ts",
       "tables": [],
@@ -2069,6 +2157,18 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "closeWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -2766,6 +2866,19 @@
       "helper": false
     },
     {
+      "name": "deleteWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_comments",
+        "warenschaden_claims"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "deleteZone",
       "file": "kepgeo-zones.ts",
       "tables": [],
@@ -2976,6 +3089,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "expectWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "complaints"
+      ],
+      "ops": [],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -3697,11 +3820,35 @@
       "helper": false
     },
     {
+      "name": "previewSearchDue",
+      "file": "warenschaden.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "previewStatement",
       "file": "fuel-statements.ts",
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "previewWarenschadenDriver",
+      "file": "warenschaden.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "previewWarenschadenLink",
+      "file": "warenschaden.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -4061,6 +4208,18 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "reopenWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -4526,6 +4685,16 @@
         "update"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "saveWarenschadenMonth",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_months"
+      ],
+      "ops": [],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -5371,6 +5540,30 @@
       "helper": false
     },
     {
+      "name": "setWarenschadenRules",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireOrgEdit",
+      "helper": false
+    },
+    {
+      "name": "setWarenschadenSplit",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
       "name": "showCardPin",
       "file": "cards.ts",
       "tables": [],
@@ -6021,6 +6214,18 @@
         "update"
       ],
       "guard": "requireVehicleDocAccess",
+      "helper": false
+    },
+    {
+      "name": "updateWarenschaden",
+      "file": "warenschaden.ts",
+      "tables": [
+        "warenschaden_claims"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
       "helper": false
     },
     {
@@ -7217,6 +7422,10 @@
     },
     {
       "file": "src/lib/assistant/tools.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/warenschaden-photo.ts",
       "tested": true
     },
     {
@@ -8924,6 +9133,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/pdf/text.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/period.ts",
       "tested": true
     },
@@ -9952,6 +10165,106 @@
       "tested": false
     },
     {
+      "file": "src/lib/warenschaden/batch.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/classify-document.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/deadline.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/document-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/expect-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/export-rows.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/file-refs-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/files-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/form.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/input.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/link-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/list.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/normalize.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/parse-uhb.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/people-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/reminders.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/split.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/stats.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/sweep-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/warenschaden/sweep.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/warenschaden/upload.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/whats-new.ts",
       "tested": true
     },
@@ -10403,6 +10716,14 @@
       "src/lib/ui/use-sheet-drag.ts",
       "src/lib/vehicle-tasks/query.ts",
       "src/lib/vehicle-tasks/visible.ts",
+      "src/lib/warenschaden/document-server.ts",
+      "src/lib/warenschaden/expect-server.ts",
+      "src/lib/warenschaden/file-refs-server.ts",
+      "src/lib/warenschaden/files-server.ts",
+      "src/lib/warenschaden/normalize.ts",
+      "src/lib/warenschaden/people-server.ts",
+      "src/lib/warenschaden/sweep-server.ts",
+      "src/lib/warenschaden/upload.ts",
       "src/lib/workshop/overview-server.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/workshop/repair-cause.ts",

@@ -223,15 +223,21 @@ export const DATASETS: Dataset[] = [
     name: "ai.warenschaden",
     module: "claims",
     purpose:
-      "Warenschaden / UHB — требования GLS по потерянным и повреждённым посылкам: статус поиска, сумма, срок, итог, кто погасил.",
+      "Warenschaden / UHB (Haftungsanerkenntnis) — требования GLS оплатить потерянную или повреждённую посылку: " +
+      "статус поиска, сумма, срок, итог, кто погасил. Итог месяца считается по received_on (дата поступления бумаги); " +
+      "expected без бумаги в месяц не входят. Сколько фирма реально заплатила за месяц, здесь нет — это вкладка «Итог месяца».",
     columns:
-      "parcel_number text, " +
-      "status text (expected — бумаги GLS ещё нет, ждём|open — бумага пришла, идёт поиск|found — найдено, подпись клиента|lost — потеряно, погашено|rejected — отклонено|no_consequence — без последствий; закрыты: found, lost, rejected, no_consequence), " +
-      "kind text (lost — утеряна|damaged — повреждена), amount_eur numeric (Forderung GLS), " +
-      "received_on date (дата поступления бумаги), search_due_at timestamptz (конец срока поиска), closed_at timestamptz, " +
-      "gls_claim_no text (Schaden-Nr.), gls_tour_no text, no_prior_complaint bool (жалобы по посылке не было), " +
-      "prior_signature bool (жалоба закрыта «подпись получена»), company_eur numeric (погасила фирма), " +
-      "driver_eur numeric (доля водителя), fault_level text (light|medium|gross|intent), driver text",
+      "parcel_number text (основная посылка; дополнительных посылок здесь нет), " +
+      "status text (expected — жалоба закрыта «потеряна», бумаги GLS ещё нет|open — бумага пришла, идёт поиск 3 р.д.|found — найдено, подпись клиента|lost — потеряно, погашено|rejected — отклонено|no_consequence — бумага не пришла за срок, без последствий; закрыты: found, lost, rejected, no_consequence), " +
+      "kind text (lost — крестик «in Verlust geraten»|damaged — «beschädigt worden»), amount_eur numeric (Forderung GLS, нетто; у expected пусто), " +
+      "received_on date (дата поступления бумаги; у expected пусто), search_due_at timestamptz (конец срока поиска; только у open и пришедших), " +
+      "closed_at timestamptz (дата итога), " +
+      "gls_claim_no text (Schaden-Nr. / Erfassungsnummer), gls_tour_no text (номер тура GLS), " +
+      "no_prior_complaint bool (жалобы по посылке не было — красная метка «без жалобы»), " +
+      "prior_signature bool (жалоба была закрыта «подпись получена» — жёлтое «оспорить»), " +
+      "company_eur numeric (погасила фирма; только у lost), driver_eur numeric (доля водителя; только у lost), " +
+      "fault_level text (light|medium|gross|intent — степень вины при доле водителя), " +
+      "driver text (имя водителя; null — не указан). Людей между собой не сравнивай и не ранжируй (AI Act)",
   },
   // ── Сотрудники ────────────────────────────────────────────────────────
   {
