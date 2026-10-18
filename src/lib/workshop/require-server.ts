@@ -41,6 +41,27 @@ async function companyHasMaintenance(session: OrgSessionContext, fn: "module_com
   return ((data ?? []) as unknown[]).some((x) => x === companyId);
 }
 
+/**
+ * Быстрый путь права на правку — по членству активной локации. Платформенный аккаунт в
+ * СВОЕЙ фирме (не наблюдатель) решается членством, как обычный человек: база пускает его
+ * только по членству или по сессии поддержки (`edit_org_ids`, 197). До 18.10 здесь стоял
+ * `moduleEditRightIgnoringScope`, который платформе без наблюдения отвечает «да» всегда, —
+ * и такой аккаунт без `maintenance: edit` видел формы мастерской, а база и хранилище
+ * отказывали на сохранении (решения вида фирмы, мелочь 4).
+ */
+function fastEdit(session: OrgSessionContext, module: "maintenance" | "fleet"): boolean {
+  if (session.isPlatformAdmin && !session.observerMode) {
+    const m = session.membership;
+    return Boolean(m && (m.is_owner || m.module_access?.admin === "edit" || m.module_access?.[module] === "edit"));
+  }
+  return moduleEditRightIgnoringScope(session, module);
+}
+
+/** Наблюдатель провайдера: его право решает только сессия поддержки, хелпер фирмы не спрашиваем. */
+function platformObserver(session: OrgSessionContext): boolean {
+  return session.isPlatformAdmin && session.observerMode;
+}
+
 /** Просмотр мастерской: вход + субъект + право на модуль `maintenance` в фирме. */
 export async function requireWorkshopAccess(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
@@ -60,11 +81,10 @@ export async function requireWorkshopAccess(): Promise<OrgSessionContext> {
 async function requireEdit(alsoFleet: boolean): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  const fast =
-    moduleEditRightIgnoringScope(session, "maintenance") ||
-    (alsoFleet && moduleEditRightIgnoringScope(session, "fleet"));
-  // Платформа без поддержки до хелперов не доходит: её решает moduleEditRightIgnoringScope.
-  if (!fast && (session.isPlatformAdmin || !(await companyHasMaintenance(session, "edit_company_ids")))) {
+  const fast = fastEdit(session, "maintenance") || (alsoFleet && fastEdit(session, "fleet"));
+  // Наблюдатель провайдера до хелперов не доходит: его решает moduleEditRightIgnoringScope
+  // (сессия поддержки). Платформенный аккаунт в своей фирме — как все: членство или хелпер.
+  if (!fast && (platformObserver(session) || !(await companyHasMaintenance(session, "edit_company_ids")))) {
     throw new ActionError("forbidden");
   }
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
@@ -83,11 +103,11 @@ export async function workshopPageRights(
 ): Promise<{ companyId: string; view: boolean; edit: boolean }> {
   const companyId = workshopCompanyId(session);
   const viewFast = hasModuleAccess(session, "maintenance");
-  const editFast = moduleEditRightIgnoringScope(session, "maintenance");
+  const editFast = fastEdit(session, "maintenance");
   // Оба хелпера нужны — одной волной, не ступенями (перф 16.10): мастер с правом в другом
   // депо платил два похода в базу подряд на каждой странице мастерской. Ответ правки при
   // отказе в просмотре не читается — как и раньше, его ошибка ничего не решает.
-  const editAsk = !editFast && !session.isPlatformAdmin ? companyHasMaintenance(session, "edit_company_ids") : null;
+  const editAsk = !editFast && !platformObserver(session) ? companyHasMaintenance(session, "edit_company_ids") : null;
   editAsk?.catch(() => {});
   const view = viewFast || (await companyHasMaintenance(session, "module_company_ids"));
   if (!view) return { companyId, view: false, edit: false };
@@ -101,8 +121,8 @@ export async function workshopPageRights(
  * объект, не закреплённый ни за одной строкой, надо и тогда (тот же принцип, что в `uploads.ts`).
  */
 export async function hasWorkshopEditRight(session: OrgSessionContext): Promise<boolean> {
-  if (moduleEditRightIgnoringScope(session, "maintenance")) return true;
-  return !session.isPlatformAdmin && (await companyHasMaintenance(session, "edit_company_ids"));
+  if (fastEdit(session, "maintenance")) return true;
+  return !platformObserver(session) && (await companyHasMaintenance(session, "edit_company_ids"));
 }
 
 /** Правка склада, оборудования и ведение ремонта: право «Мастерская» (maintenance: edit) в фирме. */

@@ -1,4 +1,5 @@
 import { HeadOnlyNote } from "@/components/locations/head-only-note";
+import { closedSections } from "@/lib/locations/head-only-sections";
 import { isPickScope, scopePickable, companyViewLabel } from "@/lib/auth/scope";
 import { depotLabel } from "@/lib/auth/active-org";
 import { redirect } from "next/navigation";
@@ -317,7 +318,13 @@ export default async function AppLayout({
         {session.scope.all && session.scope.viaHead && session.organization && (
           <HeadOnlyNote
             headName={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))}
-            others={session.depots.filter((d) => !d.isHead).map((d) => ({ id: d.id, label: depotLabel(d, t(locale, "depotHead")) }))}
+            others={session.depots
+              .filter((d) => !d.isHead)
+              .map((d) => ({
+                id: d.id,
+                label: depotLabel(d, t(locale, "depotHead")),
+                closed: closedSections(session.companyAccess?.[d.id]),
+              }))}
           />
         )}
         {children}

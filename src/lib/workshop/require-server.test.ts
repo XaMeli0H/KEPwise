@@ -28,13 +28,23 @@ const { REPAIR_DB_CODES, requireRepairEntry, requireWorkshopEdit, workshopDbErro
   await import("./require-server");
 
 const session = (
-  over: Partial<{ viewActive: boolean; editActive: boolean; fleetEdit: boolean; writable: boolean; isPlatformAdmin: boolean }> = {},
+  over: Partial<{
+    viewActive: boolean;
+    editActive: boolean;
+    fleetEdit: boolean;
+    writable: boolean;
+    isPlatformAdmin: boolean;
+    observerMode: boolean;
+    membership: { is_owner: boolean; module_access: Record<string, string> } | null;
+  }> = {},
 ) =>
   ({
     viewActive: false,
     editActive: false,
     writable: true,
     isPlatformAdmin: false,
+    observerMode: false,
+    membership: null,
     company: { id: "co1" },
     organization: { id: "org-sued", parent_id: "co1" },
     ...over,
@@ -96,7 +106,20 @@ describe("workshopPageRights", () => {
       module_company_ids: { data: ["co1"], error: null },
       edit_company_ids: { data: ["co1"], error: null },
     };
-    expect((await workshopPageRights(session({ isPlatformAdmin: true }))).edit).toBe(false);
+    expect((await workshopPageRights(session({ isPlatformAdmin: true, observerMode: true }))).edit).toBe(false);
+  });
+
+  it("платформенный аккаунт в своей фирме без maintenance: edit — правки нет (как в базе)", async () => {
+    // Мок moduleEditRightIgnoringScope ответил бы «да» платформе — решает членство.
+    const own = session({ isPlatformAdmin: true, viewActive: true, editActive: true, membership: { is_owner: false, module_access: { maintenance: "view" } } });
+    expect(await workshopPageRights(own)).toEqual({ companyId: "co1", view: true, edit: false });
+    expect(rpc).toHaveBeenCalledWith("edit_company_ids", { p_module: "maintenance" });
+  });
+
+  it("платформенный аккаунт в своей фирме с maintenance: edit — правка есть без хелпера", async () => {
+    const own = session({ isPlatformAdmin: true, viewActive: true, membership: { is_owner: false, module_access: { maintenance: "edit" } } });
+    expect(await workshopPageRights(own)).toEqual({ companyId: "co1", view: true, edit: true });
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
 
@@ -121,10 +144,16 @@ describe("requireRepairEntry — единственное исключение �
   });
 
   it("платформа без поддержки через хелпер фирмы не проходит", async () => {
-    current = session({ isPlatformAdmin: true });
+    current = session({ isPlatformAdmin: true, observerMode: true });
     rpcResult = { edit_company_ids: { data: ["co1"], error: null } };
     expect(await digestOf(requireRepairEntry())).toBe("forbidden");
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("платформенный аккаунт в своей фирме: членство без мастерской — отказ до базы", async () => {
+    current = session({ isPlatformAdmin: true, editActive: true, membership: { is_owner: false, module_access: { fleet: "view" } } });
+    expect(await digestOf(requireWorkshopEdit())).toBe("forbidden");
+    expect(rpc).toHaveBeenCalledWith("edit_company_ids", { p_module: "maintenance" });
   });
 
   it("не вошёл — Unauthorized", async () => {
@@ -175,9 +204,9 @@ describe("workshopPageRights: просмотр и правка одной вол
     spy.mockRestore();
   });
 
-  it("платформенный аккаунт — хелпер правки не вызывается", async () => {
+  it("наблюдатель провайдера — хелпер правки не вызывается", async () => {
     rpcResult = { module_company_ids: { data: ["co1"], error: null } };
-    expect(await workshopPageRights(session({ isPlatformAdmin: true }))).toEqual({ companyId: "co1", view: true, edit: false });
+    expect(await workshopPageRights(session({ isPlatformAdmin: true, observerMode: true }))).toEqual({ companyId: "co1", view: true, edit: false });
     expect(rpc.mock.calls.map((c) => c[0])).not.toContain("edit_company_ids");
   });
 });

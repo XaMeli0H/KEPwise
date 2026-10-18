@@ -99,6 +99,17 @@ describe("hrefOrgMap", () => {
 });
 
 describe("scopeAttentionLinks", () => {
+  it("«Hauptstandort» без экрана выбора: заголовок и строка без депо ведут прямо в раздел", () => {
+    const [g] = scopeAttentionLinks(
+      [{ id: "tasks", severity: "yellow", count: 1, label: "x", href: "/scheduling", items: [{ label: "s", href: "/scheduling?tab=vac" }] }],
+      new Map(),
+      (id) => id,
+      false,
+    );
+    expect(g.href).toBe("/scheduling");
+    expect(g.items[0].href).toBe("/scheduling?tab=vac");
+  });
+
   const depotName = (id: string) => ({ H: "Основная", S: "Süd" })[id] ?? id;
   const group = (o: Partial<AttentionGroup>): AttentionGroup => ({
     id: "inspection",
