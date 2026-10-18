@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T23:18:33.002Z",
+  "generatedAt": "2026-10-18T01:00:22.191Z",
   "routes": [
     {
       "route": "/cards",
@@ -7005,6 +7005,26 @@
     {
       "name": "vehicles",
       "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "warenschaden_claims",
+      "migration": "20261018120000_267_warenschaden.sql",
+      "rls": true
+    },
+    {
+      "name": "warenschaden_comments",
+      "migration": "20261018120000_267_warenschaden.sql",
+      "rls": true
+    },
+    {
+      "name": "warenschaden_months",
+      "migration": "20261018120000_267_warenschaden.sql",
+      "rls": true
+    },
+    {
+      "name": "warenschaden_parcels",
+      "migration": "20261018120000_267_warenschaden.sql",
       "rls": true
     },
     {

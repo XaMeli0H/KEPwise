@@ -73,9 +73,9 @@ describe("каталог витрин", () => {
     }
   });
 
-  it("у админа доступны все двадцать пять", () => {
+  it("у админа доступны все двадцать шесть", () => {
     const all = datasetsFor({}, true);
-    expect(all).toHaveLength(25);
+    expect(all).toHaveLength(26);
     expect(all).toHaveLength(DATASETS.length);
     expect(closedModulesFor({}, true)).toEqual([]);
   });
@@ -153,7 +153,7 @@ describe("каталог витрин", () => {
   it("у полного доступа закрытых разделов нет и упоминания о них тоже", () => {
     const access = full();
     const text = catalogText(datasetsFor(access, false), closedModulesFor(access, false));
-    expect(datasetsFor(access, false)).toHaveLength(25);
+    expect(datasetsFor(access, false)).toHaveLength(26);
     expect(text).not.toContain("ЗАКРЫТЫЕ РАЗДЕЛЫ");
   });
 });

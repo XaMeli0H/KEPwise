@@ -219,6 +219,20 @@ export const DATASETS: Dataset[] = [
       "type text, gls_status text, internal_status text (устаревшие образы kind/status — не использовать, фильтруй по kind и status), " +
       "due_at timestamptz (срок ответа GLS), gls_task_no text (номер задачи GLS), gls_tour_no text (номер тура GLS по бумаге)",
   },
+  {
+    name: "ai.warenschaden",
+    module: "claims",
+    purpose:
+      "Warenschaden / UHB — требования GLS по потерянным и повреждённым посылкам: статус поиска, сумма, срок, итог, кто погасил.",
+    columns:
+      "parcel_number text, " +
+      "status text (expected — бумаги GLS ещё нет, ждём|open — бумага пришла, идёт поиск|found — найдено, подпись клиента|lost — потеряно, погашено|rejected — отклонено|no_consequence — без последствий; закрыты: found, lost, rejected, no_consequence), " +
+      "kind text (lost — утеряна|damaged — повреждена), amount_eur numeric (Forderung GLS), " +
+      "received_on date (дата поступления бумаги), search_due_at timestamptz (конец срока поиска), closed_at timestamptz, " +
+      "gls_claim_no text (Schaden-Nr.), gls_tour_no text, no_prior_complaint bool (жалобы по посылке не было), " +
+      "prior_signature bool (жалоба закрыта «подпись получена»), company_eur numeric (погасила фирма), " +
+      "driver_eur numeric (доля водителя), fault_level text (light|medium|gross|intent), driver text",
+  },
   // ── Сотрудники ────────────────────────────────────────────────────────
   {
     name: "ai.employees",
