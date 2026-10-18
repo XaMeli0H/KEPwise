@@ -2,7 +2,7 @@
 // Рендеры отчёта: PDF собирается на 6 языках; разделы идут потоком (длинная таблица —
 // на страницы, короткие разделы — не по странице на каждый); все символы документа есть в
 // шрифте; Excel — лист сводки и по листу на раздел, внутренний помечен, числа — числами.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
@@ -17,6 +17,11 @@ import { buildVehicleDossier } from "@/lib/reports/vehicle/build";
 import { makeContext } from "@/lib/reports/vehicle/context";
 import { dossierFixture, fixturePeople } from "@/lib/reports/vehicle/fixtures";
 import { VEHICLE_SECTIONS, type DossierParams, type VehicleSectionId } from "@/lib/reports/vehicle/params";
+
+// Таймаут файла — 20 с вместо 5: сборка PDF на 80 строк со шрифтами — тяжёлая работа,
+// под нагрузкой полного прогона (850+ файлов параллельно) она выходила за 5 с (18.10),
+// хотя одна проходит быстро. Глобальный конфиг не трогаем — медленный только этот файл.
+vi.setConfig({ testTimeout: 20_000 });
 
 const repairsSection = (rows: number): ReportSection => ({
   id: "repairs", title: "Reparaturen", internal: true, personal: false, blocks: [
