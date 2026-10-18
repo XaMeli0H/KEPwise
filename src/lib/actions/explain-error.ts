@@ -205,6 +205,9 @@ const CONSTRAINTS: [string, string][] = [
   ["workshop_equipment_checks_voids_key", "wsErrCheckAlreadyVoided"],
   ["workshop_check_void_invalid", "wsErrCheckVoidInvalid"],
   ["workshop_equipment_checks_void_check", "wsErrCheckVoidInvalid"],
+  // 271: два ответственных на раздел — гонка двух админов или двойной тап.
+  ["org_responsibilities_org_category_member_key", "respSameMemberTwice"],
+  ["org_responsibilities_org_category_slot_key", "respSlotTaken"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

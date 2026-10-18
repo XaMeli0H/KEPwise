@@ -16,15 +16,25 @@ export interface MemberInfo {
    * владельцу, а не ему (см. visibleReminders).
    */
   moduleAccess: Record<string, string> | null;
+  /** false — участник отключён (только при `includeInactive`). */
+  isActive: boolean;
 }
 
-export async function getMembers(orgId: string): Promise<MemberInfo[]> {
+/**
+ * `includeInactive` — и отключённых тоже: экрану «Ответственные» (271, Р.2), чтобы
+ * слот с отключённым человеком не выглядел пустым. Остальным — только активные.
+ */
+export async function getMembers(
+  orgId: string,
+  opts: { includeInactive?: boolean } = {},
+): Promise<MemberInfo[]> {
   const supabase = await createClient();
-  const { data: members } = await supabase
+  let query = supabase
     .from("organization_members")
-    .select("id, user_id, is_owner, module_access")
-    .eq("organization_id", orgId)
-    .eq("is_active", true);
+    .select("id, user_id, is_owner, module_access, is_active")
+    .eq("organization_id", orgId);
+  if (!opts.includeInactive) query = query.eq("is_active", true);
+  const { data: members } = await query;
 
   const rows = members ?? [];
   const ids = rows.map((m) => m.user_id);
@@ -41,6 +51,7 @@ export async function getMembers(orgId: string): Promise<MemberInfo[]> {
       isOwner: Boolean(m.is_owner),
       fullName: (nameById.get(m.user_id) as string) || "",
       moduleAccess: (m.module_access as Record<string, string> | null) ?? null,
+      isActive: m.is_active !== false,
     }))
     .sort((a, b) => (a.fullName || a.userId).localeCompare(b.fullName || b.userId));
 }

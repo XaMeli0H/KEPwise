@@ -22,44 +22,90 @@ async function requireAdmin() {
   return session;
 }
 
+type Slot = 1 | 2;
+
+/**
+ * Поставить человека ответственным за раздел (271: до двух равных). Второй слот
+ * без первого не бывает: при пустом первом человек встаёт в первый. Один человек
+ * в разделе — один раз. Потолок и «не дважды» держит база (unique по слоту и по
+ * участнику); гонка двух админов или двойной тап получает понятный отказ.
+ */
 export async function setResponsibility(input: {
   category: ResponsibilityCategory;
+  slot: Slot;
   memberId: string;
 }) {
   const session = await requireAdmin();
+  const orgId = session.organization!.id;
   const supabase = await createClient();
   // Ответственный — участник ЭТОЙ организации: id чужого человека ложился в
   // строку, и задачи уходили тому, кто их не увидит (ревью безопасности 15.09).
-  const { data: member } = await supabase
-    .from("organization_members")
-    .select("id")
-    .eq("id", input.memberId)
-    .eq("organization_id", session.organization!.id)
-    .maybeSingle();
+  const [{ data: member }, { data: current, error: readError }] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("id")
+      .eq("id", input.memberId)
+      .eq("organization_id", orgId)
+      .maybeSingle(),
+    supabase
+      .from("org_responsibilities")
+      .select("slot, member_id")
+      .eq("organization_id", orgId)
+      .eq("category", input.category),
+  ]);
   if (!member) throw new ActionError("notFound");
+  if (readError) throw new ActionError(explainDbError(readError));
+  const rows = (current ?? []) as { slot: Slot; member_id: string }[];
+  const slot: Slot = input.slot === 2 && !rows.some((r) => r.slot === 1) ? 1 : input.slot;
+  const already = rows.find((r) => r.member_id === input.memberId);
+  if (already) {
+    // Тот же человек на своём месте — нечего менять.
+    if (already.slot === slot || already.slot === input.slot) return;
+    throw new ActionError("respSameMemberTwice");
+  }
   const { error } = await supabase
     .from("org_responsibilities")
     .upsert(
-      {
-        organization_id: session.organization!.id,
-        category: input.category,
-        member_id: input.memberId,
-      },
-      { onConflict: "organization_id,category" },
+      { organization_id: orgId, category: input.category, slot, member_id: input.memberId },
+      { onConflict: "organization_id,category,slot" },
     );
   if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/settings/responsibilities");
 }
 
-export async function clearResponsibility(category: ResponsibilityCategory) {
+/**
+ * Снять ответственного из слота. Сняли первого при заполненном втором — второй
+ * переезжает в первый (второго без первого не бывает). Два шага, а не одна
+ * транзакция: между ними маршрут и экран читают строки по порядку слотов, так что
+ * одинокий второй слот ведёт себя как первый.
+ */
+export async function clearResponsibility(input: { category: ResponsibilityCategory; slot: Slot }) {
   const session = await requireAdmin();
+  const orgId = session.organization!.id;
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: gone, error } = await supabase
     .from("org_responsibilities")
     .delete()
-    .eq("organization_id", session.organization!.id)
-    .eq("category", category)
+    .eq("organization_id", orgId)
+    .eq("category", input.category)
+    .eq("slot", input.slot)
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
+  // Пусто — слот уже сняли (другой админ, двойной тап) или политика отказала.
+  if (!gone?.length) throw new ActionError("notFound");
+  if (input.slot === 1) {
+    const { error: moveError } = await supabase
+      .from("org_responsibilities")
+      .update({ slot: 1 })
+      .eq("organization_id", orgId)
+      .eq("category", input.category)
+      .eq("slot", 2)
+      .select("id");
+    // Пустой результат — второго не было, переезжать некому.
+    if (moveError) {
+      revalidatePath("/settings/responsibilities");
+      throw new ActionError(explainDbError(moveError));
+    }
+  }
   revalidatePath("/settings/responsibilities");
 }

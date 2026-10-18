@@ -15,10 +15,14 @@ export default async function ResponsibilitiesPage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "responsibilities")) redirect(homePath(session));
 
-  const [members, rows] = await Promise.all([
-    getMembers(session.organization.id),
+  const [allMembers, rows] = await Promise.all([
+    // С отключёнными: занятое ими место не должно выглядеть пустым (271, Р.2).
+    getMembers(session.organization.id, { includeInactive: true }),
     getResponsibilities(session.organization.id),
   ]);
+  // Отключённые нужны только те, кто стоит в слоте: в выборе их нет.
+  const inSlot = new Set(rows.map((r) => r.member_id));
+  const members = allMembers.filter((m) => m.isActive || inSlot.has(m.id));
   const locale = resolveLocale(session.profile?.locale);
   const readOnly = !canWrite(session);
   // Просмотр — видно, кто за что отвечает, но не переназначить (B3).
@@ -30,16 +34,30 @@ export default async function ResponsibilitiesPage() {
   // показывал сырой UUID (QA 30.09). Почту — только тем, кому её и так видно во
   // вкладке «Люди»; остальным — «Без имени».
   const nameless = members.filter((m) => !m.fullName).map((m) => m.userId);
-  const emails =
+  // Имя отключённого RLS профилей не отдаёт (197: «co-member» — только активные), и
+  // занятое им место читалось бы «Без имени». Берём только имена тех отключённых,
+  // кто стоит в слоте этой организации, — после гарда страницы.
+  const offIds = members.filter((m) => !m.isActive && !m.fullName).map((m) => m.userId);
+  const [emails, offNames] = await Promise.all([
     canTeam && nameless.length
-      ? await emailsByUserIds(createAdminClient(), nameless).catch(() => new Map<string, { email: string }>())
-      : new Map<string, { email: string }>();
+      ? emailsByUserIds(createAdminClient(), nameless).catch(() => new Map<string, { email: string }>())
+      : new Map<string, { email: string }>(),
+    offIds.length
+      ? createAdminClient()
+          .from("profiles")
+          .select("id, full_name")
+          .in("id", offIds)
+          .then(({ data }) => new Map((data ?? []).map((p) => [p.id as string, (p.full_name as string) || ""])))
+      : new Map<string, string>(),
+  ]);
   const named = members.map((m) =>
-    m.fullName ? m : { ...m, fullName: emails.get(m.userId)?.email || t(locale, "teamMemberNoName") },
+    m.fullName
+      ? m
+      : {
+          ...m,
+          fullName: offNames.get(m.userId) || emails.get(m.userId)?.email || t(locale, "teamMemberNoName"),
+        },
   );
-  // Пока экран редактирует одного ответственного — первый слот (второй — Task 3).
-  const slot1: Record<string, string> = {};
-  for (const [category, slots] of Object.entries(responsibilityMap(rows))) if (slots.slot1) slot1[category] = slots.slot1;
   return (
     <div className="space-y-3">
       <h1 className="page-title">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
@@ -53,7 +71,7 @@ export default async function ResponsibilitiesPage() {
         !canEdit && <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
       <section className="rounded-2xl border border-border bg-card px-4 py-1 shadow-sm">
-        <ResponsibilitiesForm members={named} current={slot1} canEdit={canEdit} />
+        <ResponsibilitiesForm members={named} current={responsibilityMap(rows)} canEdit={canEdit} />
       </section>
     </div>
   );
