@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WarenschadenClaim } from "@/types/database";
-import { groupEmployeeSummary, toListItem } from "./query";
+import { groupEmployeeSummary, keepOwnRefs, toListItem } from "./query";
 
 const base = {
   id: "c1",
@@ -53,5 +53,17 @@ describe("groupEmployeeSummary", () => {
 
   it("пусто — пусто", () => {
     expect(groupEmployeeSummary([])).toEqual([]);
+  });
+});
+
+describe("keepOwnRefs", () => {
+  it("чужая organization_id отсекается", () => {
+    const rows = [
+      { id: "a", gls_task_no: "1", organization_id: "o1" },
+      { id: "b", gls_task_no: "2", organization_id: "o2" },
+    ];
+    const out = keepOwnRefs(rows, ["o1"]);
+    expect([...out.keys()]).toEqual(["a"]);
+    expect(out.get("a")).toEqual({ id: "a", gls_task_no: "1" });
   });
 });

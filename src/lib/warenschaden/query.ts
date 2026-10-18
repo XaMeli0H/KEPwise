@@ -84,7 +84,7 @@ export async function getWarenschadenList(
       if (opts.strict) throw e;
       return new Map<string, string>();
     }),
-    complaintRefs(supabase, rows.map((r) => r.complaint_id ?? ""), opts.serviceNameOrgIds).catch((e) => {
+    complaintRefs(supabase, rows.map((r) => r.complaint_id ?? ""), opts.db ? (opts.serviceNameOrgIds ?? [orgId]) : undefined).catch((e) => {
       if (opts.strict) throw e;
       return new Map<string, ComplaintRef>();
     }),
@@ -92,6 +92,19 @@ export async function getWarenschadenList(
   const tz = opts.timeZone ?? "Europe/Berlin";
   const ctx: ItemCtx = { today: todayIn(tz), holidays: opts.holidays ?? new Map(), timeZone: tz };
   return rows.map((r) => toListItem(r, names, ctx, complaints));
+}
+
+/** Оставляет только жалобы своих организаций: служебный читатель обходит RLS. */
+export function keepOwnRefs(
+  rows: readonly (ComplaintRef & { organization_id: string })[],
+  orgIds: readonly string[],
+): Map<string, ComplaintRef> {
+  const out = new Map<string, ComplaintRef>();
+  for (const r of rows) {
+    if (!orgIds.includes(r.organization_id)) continue;
+    out.set(r.id, { id: r.id, gls_task_no: r.gls_task_no });
+  }
+  return out;
 }
 
 /** Номера заданий связанных жалоб одним проходом (пачками по 100 id), не по запросу на строку. */
@@ -110,23 +123,22 @@ async function complaintRefs(
       .order("id")
       .range(0, 999);
     if (error) throw new Error(`complaints refs read failed: ${error.message}`);
-    for (const r of (data ?? []) as (ComplaintRef & { organization_id: string })[]) {
-      // Служебный читатель обходит RLS: чужую фирму отсекаем сами.
-      if (orgIds && !orgIds.includes(r.organization_id)) continue;
-      out.set(r.id, { id: r.id, gls_task_no: r.gls_task_no });
-    }
+    const rows = (data ?? []) as (ComplaintRef & { organization_id: string })[];
+    // Под сессией границу держит RLS; под служебным ключом (orgIds задан) — отсев здесь.
+    for (const [k, v] of orgIds ? keepOwnRefs(rows, orgIds) : new Map(rows.map((r) => [r.id, { id: r.id, gls_task_no: r.gls_task_no }]))) out.set(k, v);
   }
   return out;
 }
 
 export async function getWarenschaden(orgId: string, id: string, ctx: WarenschadenCtx = {}) {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error: claimError } = await supabase
     .from("warenschaden_claims")
     .select("*")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
+  if (claimError) throw new Error(`warenschaden_claims read failed: ${claimError.message}`);
   if (!data) return null;
   const row = data as WarenschadenClaim;
   const claim: WarenschadenClaim = {
@@ -145,6 +157,8 @@ export async function getWarenschaden(orgId: string, id: string, ctx: Warenschad
       .order("created_at")
       .order("id")
       .limit(200),
+    // Опирается на RLS (жалоба может лежать в другом депо — тогда data пуст);
+    // вызывающий сверяет organization_id с компанией сессии.
     row.complaint_id
       ? supabase
           .from("complaints")
@@ -153,6 +167,7 @@ export async function getWarenschaden(orgId: string, id: string, ctx: Warenschad
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
+  if (complaintRes.error) throw new Error(`complaints read failed: ${complaintRes.error.message}`);
   if (parcels.error) throw new Error(`warenschaden_parcels read failed: ${parcels.error.message}`);
   const tz = ctx.timeZone ?? "Europe/Berlin";
   return {

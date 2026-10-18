@@ -18,7 +18,8 @@ export async function signWarenschadenFiles(org: OrgLike, paths: readonly string
   if (!unique.length) return map;
   const allowed = deletableWarenschadenPaths(unique, await companyOrgIdsOf(org));
   if (!allowed.length) return map;
-  const { data } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).createSignedUrls(allowed, 3600);
+  const { data, error } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).createSignedUrls(allowed, 3600);
+  if (error) console.error("[warenschaden] sign failed:", error.message);
   for (const item of data ?? []) {
     if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
   }
