@@ -3,8 +3,8 @@
 //
 // Срок машины — тем же правилом, что экраны (`currentFxDueByVehicle`), пороги —
 // `fxPushPlan` (30/7/3/1 дня и один «истёк»). Адресат — тот же, кому колокольчик
-// показывает строку: ответственный за автопарк локации, если он может читать
-// автопарк, иначе владелец локации (`responsibleCanRead`, как в visibleReminders).
+// показывает строку: ответственные за автопарк локации (до двух, 271), кто может
+// читать автопарк, иначе владелец локации (`responsibleCanRead`, как в visibleReminders).
 // Иначе push пришёл бы человеку, у которого в ленте этой строки нет.
 // Повторы держит `reminder_push_sends`: «занять → отправить → записать исход».
 import "server-only";
@@ -15,6 +15,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, tFormat, type Locale } from "@/lib/i18n/messages";
 import { readAll } from "@/lib/supabase/paged";
 import { responsibleCanRead, type RoutingMember } from "@/lib/reminders/query";
+import { resolveResponsibles } from "@/lib/responsibilities/resolve";
 import { locationsOpenHref } from "@/lib/auth/scope";
 import type { Subscription } from "@/types/database";
 import {
@@ -166,7 +167,7 @@ async function runLocation(
   );
   if (sendsRes.error) throw new Error(sendsRes.error.message);
   const known = new Set(sendsRes.data.map((s) => s.key));
-  const done = new Set(sendsRes.data.filter((s) => s.status === "sent" || s.status === "suppressed").map((s) => s.key));
+  const done = fxDoneKeys(sendsRes.data);
 
   // Пройденные без push пороги — «пропущено», чтобы завтра их не догонять.
   const skipNew = [...new Set(toSkip)].filter((k) => !known.has(k));
@@ -208,32 +209,34 @@ async function runLocation(
   }
   if (toSend.length === 0) return;
 
-  // Адресат — как у колокольчика (visibleReminders): ответственный за парк, если
-  // может читать автопарк, иначе владелец локации.
-  const [{ data: memberRows }, { data: resp }] = await Promise.all([
+  // Адресаты — как у колокольчика (visibleReminders): ответственные за парк (до
+  // двух, 271), кто активен и может читать автопарк, иначе владелец локации.
+  const [{ data: memberRows }, { data: resp, error: respErr }] = await Promise.all([
     admin
       .from("organization_members")
       .select("id, user_id, is_owner, is_active, module_access")
       .eq("organization_id", org.id)
       .limit(1000),
-    admin.from("org_responsibilities").select("member_id").eq("organization_id", org.id).eq("category", "fleet").maybeSingle(),
+    admin.from("org_responsibilities").select("category, member_id, slot").eq("organization_id", org.id).eq("category", "fleet"),
   ]);
+  if (respErr) throw new Error(respErr.message);
   const members = ((memberRows ?? []) as (RoutingMember & { user_id: string })[]).map((m) => ({
     ...m,
     is_owner: Boolean(m.is_owner),
     is_active: Boolean(m.is_active),
   }));
-  const responsible = resp?.member_id ? members.find((m) => m.id === resp.member_id) : undefined;
-  const target = responsible && responsibleCanRead(responsible, "fleet") ? responsible : members.find((m) => m.is_owner);
+  const targets = fxRecipients(members, (resp ?? []) as FxRespRow[]);
+  const userIds = [...new Set(targets.map((m) => m.user_id))];
 
   let delivered = new Set<string>();
-  if (target) {
-    const { data: prof } = await admin.from("profiles").select("locale").eq("id", target.user_id).maybeSingle();
-    const locale = resolveLocale((prof as { locale: string | null } | null)?.locale);
+  if (userIds.length) {
+    const { data: profs } = await admin.from("profiles").select("id, locale").in("id", userIds);
+    const localeOf = new Map(((profs ?? []) as { id: string; locale: string | null }[]).map((p) => [p.id, resolveLocale(p.locale)]));
     try {
+      // Одна отправка на всех адресатов; язык — у каждого свой.
       delivered = await sendPushToUsers(
-        [target.user_id],
-        () => pushPayload(locale, org, toSend),
+        userIds,
+        (userId) => pushPayload(localeOf.get(userId) ?? resolveLocale(null), org, toSend),
         { topic: `fx${org.id.replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 32) },
       );
     } catch (e) {
@@ -241,16 +244,51 @@ async function runLocation(
     }
   }
 
-  const ok = target ? delivered.has(target.user_id) : false;
+  const outcome = fxSendOutcome(userIds, delivered);
   for (const p of toSend) {
-    if (ok) stats.sent++;
+    if (outcome.status === "sent") stats.sent++;
     else stats.undelivered++;
     await admin
       .from("reminder_push_sends")
-      .update({ status: ok ? "sent" : "undelivered", recipients: ok && target ? [target.user_id] : [] })
+      .update(outcome)
       .eq("organization_id", org.id)
       .eq("key", p.key);
   }
+}
+
+type FxRespRow = { category: "fleet"; member_id: string; slot: 1 | 2 };
+
+/**
+ * Адресаты push (экспорт — для теста): ответственные за автопарк по слотам, кто
+ * активен и может читать автопарк; не осталось никого — владелец(-цы) локации.
+ */
+export function fxRecipients<M extends RoutingMember>(members: M[], rows: FxRespRow[]): M[] {
+  const ids = resolveResponsibles(
+    "fleet",
+    rows,
+    members,
+    (m) => responsibleCanRead(m, "fleet"),
+    members.filter((m) => m.is_owner).map((m) => m.id),
+  );
+  return ids.map((id) => members.find((m) => m.id === id)).filter((m): m is M => m != null);
+}
+
+/**
+ * Исход ключа в журнале (Р.5): «доставлено», если дошло хотя бы одному адресату;
+ * в `recipients` — те, кому дошло. Ключ один на машину и порог, поэтому повтора
+ * тому, кому дошло, нет: «sent» следующий прогон пропускает (`fxDoneKeys`).
+ */
+export function fxSendOutcome(
+  userIds: readonly string[],
+  delivered: ReadonlySet<string>,
+): { status: "sent" | "undelivered"; recipients: string[] } {
+  const got = userIds.filter((u) => delivered.has(u));
+  return got.length > 0 ? { status: "sent", recipients: got } : { status: "undelivered", recipients: [] };
+}
+
+/** Ключи, которые больше не шлём: доставлено или пропущено. */
+export function fxDoneKeys(sends: readonly { key: string; status: string }[]): Set<string> {
+  return new Set(sends.filter((s) => s.status === "sent" || s.status === "suppressed").map((s) => s.key));
 }
 
 /**

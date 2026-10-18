@@ -16,8 +16,8 @@ const r = (category: Reminder["category"]): Reminder => ({
 
 // «card» (срок топливной карты) идёт ответственному за топливо — на нём и проверяем маршрут.
 const resp = [
-  { category: "fuel" as const, member_id: "m-fuel" },
-  { category: "claims" as const, member_id: "m-claims" },
+  { category: "fuel" as const, member_id: "m-fuel", slot: 1 as const },
+  { category: "claims" as const, member_id: "m-claims", slot: 1 as const },
 ];
 
 describe("visibleReminders", () => {
@@ -79,7 +79,7 @@ describe("visibleReminders", () => {
     // До 16.09 категория birthday маршрутизировалась в «hr»: коллеги о дне
     // рождения не узнавали, он приходил одному человеку.
     const out = visibleReminders([r("birthday"), r("card")], {
-      responsibilities: [...resp, { category: "hr" as const, member_id: "m-hr" }],
+      responsibilities: [...resp, { category: "hr" as const, member_id: "m-hr", slot: 1 as const }],
       viewerMemberId: "m-nobody",
       ownerMemberId: "owner",
     });
@@ -121,7 +121,7 @@ describe("visibleReminders — адресное напоминание", () => {
     // Пункты приёма назначают поимённо: одежду выдаёт кладовщик, сканер —
     // мастер. Слать оба кадровику значит слать их в никуда.
     const out = visibleReminders([addressed("m-store")], {
-      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr", slot: 1 as const }],
       viewerMemberId: "m-store",
       ownerMemberId: "owner",
     });
@@ -130,7 +130,7 @@ describe("visibleReminders — адресное напоминание", () => {
 
   it("чужому адресату не показывается, даже если он ответственный за категорию", () => {
     const out = visibleReminders([addressed("m-store")], {
-      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr", slot: 1 as const }],
       viewerMemberId: "m-hr",
       ownerMemberId: "owner",
     });
@@ -139,7 +139,7 @@ describe("visibleReminders — адресное напоминание", () => {
 
   it("без адресата работает прежняя маршрутизация по категории", () => {
     const out = visibleReminders([addressed(null)], {
-      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr", slot: 1 as const }],
       viewerMemberId: "m-hr",
       ownerMemberId: "owner",
     });
@@ -156,7 +156,7 @@ describe("visibleReminders — ответственный без права на
   const withRight = { id: "m-ins", is_owner: false, is_active: true, module_access: { insurance: "edit" } };
   const withoutRight = { id: "m-ins", is_owner: false, is_active: true, module_access: { hr: "edit" } };
   const admin = { id: "m-ins", is_owner: false, is_active: true, module_access: { admin: "edit" } };
-  const responsibilities = [{ category: "insurance" as const, member_id: "m-ins" }];
+  const responsibilities = [{ category: "insurance" as const, member_id: "m-ins", slot: 1 as const }];
 
   it("напоминание возвращается владельцу", () => {
     const out = visibleReminders([r("insurance")], {
@@ -218,7 +218,7 @@ describe("маршруты напоминаний после разбора QA 1
   // повреждения и проверки машин стояли наоборот относительно подписей категорий.
   const to = (category: Reminder["category"], respCategory: string) =>
     visibleReminders([r(category)], {
-      responsibilities: [{ category: respCategory as "fleet", member_id: "m" }],
+      responsibilities: [{ category: respCategory as "fleet", member_id: "m", slot: 1 as const }],
       viewerMemberId: "m",
       ownerMemberId: "owner",
       members: [{ id: "m", is_owner: false, is_active: true, module_access: { [respCategory]: "edit" } }],
@@ -249,7 +249,7 @@ describe("больничный без скана (186): заведший + от�
   ];
   const see = (viewerMemberId: string, viewerUserId: string, viewerCanSeeHealth: boolean) =>
     visibleReminders([sick], {
-      responsibilities: [{ category: "hr", member_id: "m-hr" }],
+      responsibilities: [{ category: "hr", member_id: "m-hr", slot: 1 as const }],
       viewerMemberId,
       ownerMemberId: "owner",
       members,
@@ -264,7 +264,7 @@ describe("больничный без скана (186): заведший + от�
 
   it("один человек в обеих ролях видит строку один раз", () => {
     const out = visibleReminders([sick], {
-      responsibilities: [{ category: "hr", member_id: "m-hr" }],
+      responsibilities: [{ category: "hr", member_id: "m-hr", slot: 1 as const }],
       viewerMemberId: "m-hr",
       ownerMemberId: "owner",
       members,
@@ -290,7 +290,7 @@ describe("visibleReminders — невписанный остаток отпус�
   // `hr` или `fleet` на запись (RLS 214, requireEmployeeAccess). Ответственный за кадры с правом «смотреть»
   // её не исправит, поэтому она уходит владельцу, а не пропадает.
   const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
-  const responsibilities = [{ category: "hr" as const, member_id: "m-hr" }];
+  const responsibilities = [{ category: "hr" as const, member_id: "m-hr", slot: 1 as const }];
   const opts = (hr: RoutingMember) => ({ responsibilities, ownerMemberId: "owner", members: [owner, hr] });
 
   it("кадровик с правом на запись видит строку", () => {
@@ -321,7 +321,7 @@ describe("visibleReminders — «Инвентарь» (ответственны�
   const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
   const row = { key: "inventory-min", category: "inventory", title: "", detail: "", href: "/inventory?low=1", severity: "yellow", actionRequired: true } as Reminder;
   const opts = (m: RoutingMember) => ({
-    responsibilities: [{ category: "inventory" as const, member_id: "m-inv" }],
+    responsibilities: [{ category: "inventory" as const, member_id: "m-inv", slot: 1 as const }],
     ownerMemberId: "owner",
     members: [owner, m],
   });
@@ -348,7 +348,7 @@ describe("visibleReminders — «пересчёт открыт дольше 7 д
   const resp = { id: "m-resp", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
   const leader = { id: "m-lead", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
   const opts = {
-    responsibilities: [{ category: "inventory" as const, member_id: "m-resp" }],
+    responsibilities: [{ category: "inventory" as const, member_id: "m-resp", slot: 1 as const }],
     ownerMemberId: "owner",
     members: [owner, resp, leader],
   };
@@ -413,7 +413,7 @@ describe("visibleReminders — срок хранения учёта рабоче
   const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
   const row = { key: "worktime-retention-2026-02", category: "worktime", title: "", detail: "", href: "/worktime", severity: "yellow", actionRequired: true } as Reminder;
   const opts = (m: RoutingMember) => ({
-    responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+    responsibilities: [{ category: "hr" as const, member_id: "m-hr", slot: 1 as const }],
     ownerMemberId: "owner",
     members: [owner, m],
   });
@@ -484,5 +484,46 @@ describe("строка про незакрытые месяцы топлива �
     for (const viewer of ["m-fuel", "owner"]) {
       expect(visibleReminders(line, { responsibilities: resp, viewerMemberId: viewer, ownerMemberId: "owner" })).toHaveLength(1);
     }
+  });
+});
+
+describe("visibleReminders — два ответственных на раздел (271)", () => {
+  const owner: RoutingMember = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const a: RoutingMember = { id: "m-a", is_owner: false, is_active: true, module_access: { insurance: "edit" } };
+  const b: RoutingMember = { id: "m-b", is_owner: false, is_active: true, module_access: { insurance: "view" } };
+  const responsibilities = [
+    { category: "insurance" as const, member_id: "m-a", slot: 1 as const },
+    { category: "insurance" as const, member_id: "m-b", slot: 2 as const },
+  ];
+  const opts = { responsibilities, ownerMemberId: "owner", members: [owner, a, b] };
+
+  it("второй ответственный с правом видит строку раздела — одну", () => {
+    const out = visibleReminders([r("insurance")], { ...opts, viewerMemberId: "m-b" });
+    expect(out).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "m-a" })).toHaveLength(1);
+  });
+
+  it("владелец не видит, если у обоих есть право", () => {
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("второй без права выпадает, первый видит, владелец — нет", () => {
+    const noRight = { ...b, module_access: { hr: "edit" } };
+    const o = { ...opts, members: [owner, a, noRight] };
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "m-b" })).toHaveLength(0);
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "m-a" })).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("оба отключены — владельцу", () => {
+    const o = { ...opts, members: [owner, { ...a, is_active: false }, { ...b, is_active: false }] };
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "owner" })).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "m-a" })).toHaveLength(0);
+  });
+
+  it("без списка участников — оба видят, права не проверяются (как было)", () => {
+    const o = { responsibilities, ownerMemberId: "owner" };
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "m-b" })).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...o, viewerMemberId: "owner" })).toHaveLength(0);
   });
 });

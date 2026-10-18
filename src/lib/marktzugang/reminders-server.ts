@@ -4,8 +4,8 @@
 // По компании: состояние тем же ядром, что страница (`getMaStateSystem`) →
 // план (`planReminders`) → «занять → отправить → записать исход» в
 // `ma_reminder_sends` → одно письмо и один push на человека в день. Адресаты —
-// как у колокольчика: ответственный за Marktzugang головной, иначе владельцы и
-// админы; эскалация (3 дня, «истёк») добавляет владельцев и админов.
+// как у колокольчика: ответственные за Marktzugang головной (до двух, 271), иначе
+// владельцы и админы; эскалация (3 дня, «истёк») добавляет владельцев и админов.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { billingAccessLevel } from "@/lib/billing/access";
@@ -16,6 +16,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import { readAll } from "@/lib/supabase/paged";
+import { resolveResponsibles } from "@/lib/responsibilities/resolve";
 import type { Subscription } from "@/types/database";
 import { listShortNames } from "./trackers";
 import { getMaStateSystem, instanceLabel, type MaState } from "./query";
@@ -43,12 +44,42 @@ export type ReminderRunStats = {
   cleanedFiles: number;
 };
 
-type Member = { user_id: string; is_owner: boolean; is_active: boolean; module_access: Record<string, string> | null };
+type Member = { id: string; user_id: string; is_owner: boolean; is_active: boolean; module_access: Record<string, string> | null };
+type MaRespRow = { category: "marktzugang"; member_id: string; slot: 1 | 2 };
 
-const canReadMa = (m: Member) =>
+const canReadMa = (m: Pick<Member, "is_owner" | "is_active" | "module_access">) =>
   m.is_active &&
   (m.is_owner || (m.module_access?.admin ?? "") === "edit" || ["view", "edit"].includes(m.module_access?.marktzugang ?? ""));
 const isOwnerOrAdmin = (m: Member) => m.is_active && (m.is_owner || (m.module_access?.admin ?? "") === "edit");
+
+/**
+ * Кому и что уходит (экспорт — для теста). База — ответственные за Marktzugang по
+ * слотам, кто активен и может читать раздел (271: каждый из двоих проверяется
+ * отдельно); не осталось никого — владельцы и админы. Эскалация добавляет
+ * владельцев и админов. Одно письмо на человека: ответственный, он же владелец,
+ * получает одно, с пометкой «как ответственный».
+ */
+export function maRecipients<P>(
+  all: Member[],
+  rows: MaRespRow[],
+  toSend: readonly (P & { escalate?: boolean })[],
+): Map<string, { member: Member; items: P[]; asResponsible: boolean }> {
+  const owners = all.filter(isOwnerOrAdmin);
+  const baseIds = resolveResponsibles("marktzugang", rows, all, canReadMa, owners.map((m) => m.id));
+  const responsibleIds = new Set(rows.map((r) => r.member_id).filter((id) => baseIds.includes(id)));
+  const base = baseIds.map((id) => all.find((m) => m.id === id)).filter((m): m is Member => m != null);
+  const perUser = new Map<string, { member: Member; items: P[]; asResponsible: boolean }>();
+  for (const p of toSend) {
+    const targets = p.escalate ? [...base, ...owners] : base;
+    for (const m of targets) {
+      const cur = perUser.get(m.user_id) ?? { member: m, items: [], asResponsible: false };
+      if (responsibleIds.has(m.id)) cur.asResponsible = true;
+      if (!cur.items.includes(p)) cur.items.push(p);
+      perUser.set(m.user_id, cur);
+    }
+  }
+  return perUser;
+}
 
 export async function runMaReminders(now: Date = new Date()): Promise<ReminderRunStats> {
   const admin = createAdminClient();
@@ -201,28 +232,13 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
   }
   if (toSend.length === 0) return;
 
-  // Адресаты.
-  const [{ data: members }, { data: resp }] = await Promise.all([
-    admin.from("organization_members").select("user_id, is_owner, is_active, module_access").eq("organization_id", org.id).limit(1000),
-    admin.from("org_responsibilities").select("member_id").eq("organization_id", org.id).eq("category", "marktzugang").maybeSingle(),
+  // Адресаты: ответственные за Marktzugang (до двух, 271), иначе владельцы и админы.
+  const [{ data: members }, { data: resp, error: respErr }] = await Promise.all([
+    admin.from("organization_members").select("id, user_id, is_owner, is_active, module_access").eq("organization_id", org.id).limit(1000),
+    admin.from("org_responsibilities").select("category, member_id, slot").eq("organization_id", org.id).eq("category", "marktzugang"),
   ]);
-  const all = (members ?? []) as Member[];
-  const responsibleMember = resp?.member_id
-    ? await admin.from("organization_members").select("user_id, is_owner, is_active, module_access").eq("id", resp.member_id).maybeSingle()
-    : { data: null };
-  const responsible = responsibleMember.data as Member | null;
-  const owners = all.filter(isOwnerOrAdmin);
-  const base = responsible && canReadMa(responsible) ? [responsible] : owners;
-
-  const perUser = new Map<string, { member: Member; items: PlannedReminder[]; asResponsible: boolean }>();
-  for (const p of toSend) {
-    const targets = p.escalate ? [...base, ...owners] : base;
-    for (const m of targets) {
-      const cur = perUser.get(m.user_id) ?? { member: m, items: [], asResponsible: responsible?.user_id === m.user_id };
-      if (!cur.items.includes(p)) cur.items.push(p);
-      perUser.set(m.user_id, cur);
-    }
-  }
+  if (respErr) throw new Error(respErr.message);
+  const perUser = maRecipients((members ?? []) as Member[], (resp ?? []) as MaRespRow[], toSend);
   const userIds = [...perUser.keys()];
   const [emails, { data: profs }] = await Promise.all([
     emailsByUserIds(admin as never, userIds),

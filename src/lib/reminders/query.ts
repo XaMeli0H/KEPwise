@@ -49,7 +49,7 @@ import { newcomerSince } from "@/lib/personnel/internship";
 import { SICK_CERT_RULE_SINCE, sickCertState } from "@/lib/personnel/sick-certificate";
 import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
-import { resolveResponsible } from "@/lib/responsibilities/resolve";
+import { resolveResponsibles } from "@/lib/responsibilities/resolve";
 import { daysUntil as wsDaysUntil, liveChecks as wsLiveChecks, uvvState as wsUvvState } from "@/lib/workshop/logic";
 import type { OrgResponsibility, ResponsibilityCategory } from "@/types/database";
 
@@ -454,8 +454,9 @@ function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly
 }
 
 /**
- * Оставить уведомления, адресованные конкретному человеку: ответственный за категорию
- * (из настроек), а если ответственного нет — владелец компании. Чистая логика.
+ * Оставить уведомления, адресованные конкретному человеку: ответственные за категорию
+ * (из настроек, до двух равных — 271; строку видит каждый из них), а если ни одного
+ * не осталось — владелец компании. Чистая логика (`resolveResponsibles`).
  *
  * Если у назначенного ответственного НЕТ права на модуль этой области, строки он
  * не видит вовсе (их не отдаёт база) — и напоминание не рождается ни у кого, а
@@ -466,7 +467,7 @@ function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly
 export function visibleReminders(
   reminders: Reminder[],
   opts: {
-    responsibilities: Pick<OrgResponsibility, "category" | "member_id">[];
+    responsibilities: Pick<OrgResponsibility, "category" | "member_id" | "slot">[];
     viewerMemberId: string | null;
     ownerMemberId: string | null;
     /** Участники организации; пусто — проверка прав пропускается (как было). */
@@ -478,7 +479,13 @@ export function visibleReminders(
   },
 ): Reminder[] {
   if (!opts.viewerMemberId) return [];
-  const byId = new Map((opts.members ?? []).map((m) => [m.id, m]));
+  // Без списка участников права не проверяются (как было): каждый ответственный
+  // считается активным участником с правом.
+  const checkRights = (opts.members ?? []).length > 0;
+  const routeMembers: RoutingMember[] = checkRights
+    ? opts.members!
+    : opts.responsibilities.map((x) => ({ id: x.member_id, is_owner: false, is_active: true, module_access: null }));
+  const owners = opts.ownerMemberId ? [opts.ownerMemberId] : [];
   return reminders.filter((r) => {
     if (isHealthReminder(r.category) && !opts.viewerCanSeeHealth) return false;
     if (opts.viewerUserId && r.alsoUserIds?.includes(opts.viewerUserId)) return true;
@@ -490,20 +497,18 @@ export function visibleReminders(
     if (isBroadcastReminder(r.category)) return true;
     const category = REMINDER_RESPONSIBILITY[r.category];
     if (!category) return false;
-    let responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);
-    if (
-      responsible != null &&
-      responsible !== opts.ownerMemberId &&
-      byId.size > 0 &&
-      !(EDIT_GATED_REMINDERS[r.category]
-        ? responsibleCanEdit(byId.get(responsible), EDIT_GATED_REMINDERS[r.category]!)
-        : READ_GATED_REMINDERS[r.category]
-          ? responsibleCanReadAny(byId.get(responsible), READ_GATED_REMINDERS[r.category]!)
-          : responsibleCanRead(byId.get(responsible), category))
-    ) {
-      responsible = opts.ownerMemberId;
-    }
-    return responsible != null && responsible === opts.viewerMemberId;
+    const editGate = EDIT_GATED_REMINDERS[r.category];
+    const readGate = READ_GATED_REMINDERS[r.category];
+    const canRoute = (m: RoutingMember) =>
+      !checkRights ||
+      m.id === opts.ownerMemberId ||
+      (editGate
+        ? responsibleCanEdit(m, editGate)
+        : readGate
+          ? responsibleCanReadAny(m, readGate)
+          : responsibleCanRead(m, category));
+    const responsibles = resolveResponsibles(category, opts.responsibilities, routeMembers, canRoute, owners);
+    return responsibles.includes(opts.viewerMemberId!);
   });
 }
 

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/push/send-server", () => ({ sendPushToUsers: async () => new Set() }));
 
-const { pushPayload } = await import("./fx-reminders-server");
+const { pushPayload, fxRecipients, fxSendOutcome, fxDoneKeys } = await import("./fx-reminders-server");
 
 const org = { id: "dep-S", name: "Süd" };
 const item = (vehicleId: string) => ({
@@ -35,5 +35,46 @@ describe("pushPayload — куда ведёт тап", () => {
 
   it("несколько машин — по-прежнему лента напоминаний", () => {
     expect(pushPayload("ru", org, [item("v1"), item("v2")]).url).toBe("/reminders");
+  });
+});
+
+describe("адресаты push — два ответственных за автопарк (271)", () => {
+  const m = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    user_id: `u-${id}`,
+    is_owner: false,
+    is_active: true,
+    module_access: { fleet: "view" } as Record<string, string>,
+    ...over,
+  });
+  const owner = m("owner", { is_owner: true, module_access: {} });
+  const rows = [
+    { category: "fleet" as const, member_id: "A", slot: 1 as const },
+    { category: "fleet" as const, member_id: "B", slot: 2 as const },
+  ];
+
+  it("оба с правом — оба адресаты, владелец нет", () => {
+    expect(fxRecipients([owner, m("A"), m("B")], rows).map((x) => x.user_id)).toEqual(["u-A", "u-B"]);
+  });
+
+  it("один ответственный — как было", () => {
+    expect(fxRecipients([owner, m("A")], rows.slice(0, 1)).map((x) => x.user_id)).toEqual(["u-A"]);
+  });
+
+  it("оба без права — владельцу", () => {
+    const list = [owner, m("A", { module_access: {} }), m("B", { is_active: false })];
+    expect(fxRecipients(list, rows).map((x) => x.user_id)).toEqual(["u-owner"]);
+  });
+
+  it("двое адресатов, доставлено одному — «sent», следующий прогон ключ не шлёт", () => {
+    const outcome = fxSendOutcome(["u-A", "u-B"], new Set(["u-B"]));
+    expect(outcome).toEqual({ status: "sent", recipients: ["u-B"] });
+    expect(fxDoneKeys([{ key: "fx:v1", status: outcome.status }]).has("fx:v1")).toBe(true);
+  });
+
+  it("не доставлено никому — «undelivered», ключ повторится", () => {
+    const outcome = fxSendOutcome(["u-A", "u-B"], new Set());
+    expect(outcome).toEqual({ status: "undelivered", recipients: [] });
+    expect(fxDoneKeys([{ key: "fx:v1", status: outcome.status }]).has("fx:v1")).toBe(false);
   });
 });

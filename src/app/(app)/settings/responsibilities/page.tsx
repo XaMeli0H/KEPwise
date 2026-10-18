@@ -37,6 +37,9 @@ export default async function ResponsibilitiesPage() {
   const named = members.map((m) =>
     m.fullName ? m : { ...m, fullName: emails.get(m.userId)?.email || t(locale, "teamMemberNoName") },
   );
+  // Пока экран редактирует одного ответственного — первый слот (второй — Task 3).
+  const slot1: Record<string, string> = {};
+  for (const [category, slots] of Object.entries(responsibilityMap(rows))) if (slots.slot1) slot1[category] = slots.slot1;
   return (
     <div className="space-y-3">
       <h1 className="page-title">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
@@ -50,7 +53,7 @@ export default async function ResponsibilitiesPage() {
         !canEdit && <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
       <section className="rounded-2xl border border-border bg-card px-4 py-1 shadow-sm">
-        <ResponsibilitiesForm members={named} current={responsibilityMap(rows)} canEdit={canEdit} />
+        <ResponsibilitiesForm members={named} current={slot1} canEdit={canEdit} />
       </section>
     </div>
   );
