@@ -163,10 +163,11 @@ async function vehicleJournal(
     voidedAt: r.voided_at,
     voidReason: r.void_reason ?? "",
     authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
+    recordedBy: r.recorded_by,
     canVoid: canVoidSource(r.source) && !r.voided_at,
   }));
   // След источника (с трекера / вручную) — подпись у строки журнала; нет следа — нет подписи.
-  return withOdometerTraces(org, entries);
+  return withOdometerTraces(org, vehicleId, entries);
 }
 
 /**

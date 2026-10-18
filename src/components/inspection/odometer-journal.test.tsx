@@ -18,6 +18,7 @@ const entry = (i: number, over: Partial<OdometerJournalEntry> = {}): OdometerJou
   voidedAt: null,
   voidReason: "",
   authorName: null,
+  recordedBy: null,
   canVoid: true,
   ...over,
 });
