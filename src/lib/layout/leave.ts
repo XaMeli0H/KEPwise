@@ -16,8 +16,10 @@
 //     шаг назад и замена адреса того экрана (`backTo`).
 // Истории нет (форму открыли ссылкой из письма, QR, push) — замена адреса на
 // запасной экран. Чистые функции здесь, хук — `src/components/layout/use-leave.ts`.
+// Записи истории берутся из Navigation API, а где его нет (WebKit до iOS 26.2) — из
+// книги истории, которую ведём сами: `src/lib/layout/history-ledger.ts`.
 
-/** Что известно об истории вкладки. Navigation API знает точно, без него — длина. */
+/** Что известно об истории вкладки. Navigation API или книга истории знают точно, без них — длина. */
 export interface HistoryProbe {
   /** `history.length`. */
   length: number;

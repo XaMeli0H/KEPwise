@@ -5,6 +5,7 @@
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { canStepBack, closeMove, stepsBackTo, type HistoryProbe } from "@/lib/layout/leave";
+import { readLedger } from "@/components/layout/history-ledger";
 
 type NavEntry = { url?: string | null };
 type NavigationLike = {
@@ -13,25 +14,33 @@ type NavigationLike = {
   entries?: () => NavEntry[];
 };
 
+/**
+ * Записи истории вкладки и индекс текущей. Navigation API знает их точно; без него
+ * (WebKit до iOS 26.2) — книга истории, которую ведём сами (`HistoryLedger` в корневом
+ * layout, src/lib/layout/history-ledger.ts). Нет ни того, ни другого — undefined:
+ * решать по длине истории, как раньше.
+ */
+function readEntries(): { entries?: (string | null)[]; index?: number } {
+  const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
+  const index = nav?.currentEntry?.index;
+  if (typeof index === "number" && typeof nav?.entries === "function") {
+    return { entries: nav.entries().map((e) => e?.url ?? null), index };
+  }
+  return readLedger() ?? {};
+}
+
 /** Снимок истории вкладки для `canStepBack`. */
 export function readHistoryProbe(): HistoryProbe {
   const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
   const probe: HistoryProbe = { length: window.history.length, origin: window.location.origin };
   if (typeof nav?.canGoBack === "boolean") probe.canGoBack = nav.canGoBack;
-  const index = nav?.currentEntry?.index;
-  if (typeof index === "number" && typeof nav?.entries === "function") {
-    // Запись под текущей: другой сайт и чужие вкладки Navigation API не показывает (url — null).
-    probe.previousUrl = index > 0 ? (nav.entries()[index - 1]?.url ?? null) : null;
+  const { entries, index } = readEntries();
+  if (entries && typeof index === "number") {
+    // Запись под текущей: другой сайт и чужие вкладки Navigation API не показывает (url — null),
+    // книга истории записей старше себя не знает — под первой известной для неё пусто.
+    probe.previousUrl = index > 0 ? (entries[index - 1] ?? null) : null;
   }
   return probe;
-}
-
-/** Записи истории вкладки и индекс текущей (Navigation API); без него — undefined. */
-function readEntries(): { entries?: (string | null)[]; index?: number } {
-  const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
-  const index = nav?.currentEntry?.index;
-  if (typeof index !== "number" || typeof nav?.entries !== "function") return {};
-  return { entries: nav.entries().map((e) => e?.url ?? null), index };
 }
 
 /** Есть ли куда вернуться шагом назад, не уходя из приложения. */
