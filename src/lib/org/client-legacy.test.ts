@@ -14,7 +14,7 @@ describe("legacyListCode", () => {
 
 describe("legacyPayloadKeys", () => {
   it("старые ключи → новые, новый побеждает", () => {
-    expect(legacyPayloadKeys({ glsTaskNo: "A", glsClaimNo: "C", x: 1 })).toEqual({ clientTaskNo: "A", clientClaimNo: "C", x: 1 });
+    expect(legacyPayloadKeys({ glsTaskNo: "A", glsTaskStatus: "S", glsClaimNo: "C", x: 1 })).toEqual({ clientTaskNo: "A", clientTaskStatus: "S", clientClaimNo: "C", x: 1 });
     expect(legacyPayloadKeys({ glsTaskNo: "OLD", clientTaskNo: "NEW" })).toEqual({ clientTaskNo: "NEW" });
   });
 });

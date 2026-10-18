@@ -161,13 +161,13 @@ describe("карточки жалоб", () => {
     vi.mocked(addComplaint).mockResolvedValue(undefined as never);
     const onDone = card("add_complaint", {
       parcelNumber: "1", glsTaskNo: "TSK1", glsTourNo: "6402", glsVehicleNo: "V1", glsDriverName: "Ivan",
-      glsFlags: { a: true }, clientTourNo: "NEW",
+      glsFlags: { a: true }, glsTaskStatus: "open", clientTourNo: "NEW",
     });
     await save();
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
     expect(addComplaint).toHaveBeenCalledWith({
       parcelNumber: "1", clientTaskNo: "TSK1", clientTourNo: "NEW", clientVehicleNo: "V1",
-      clientDriverName: "Ivan", clientFlags: { a: true },
+      clientDriverName: "Ivan", clientTaskStatus: "open", clientFlags: { a: true },
     });
   });
 

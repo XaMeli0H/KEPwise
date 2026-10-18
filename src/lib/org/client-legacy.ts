@@ -42,6 +42,7 @@ export const LEGACY_PAYLOAD_KEYS: Readonly<Record<string, string>> = {
   glsVehicleNo: "clientVehicleNo",
   glsDriverName: "clientDriverName",
   glsFlags: "clientFlags",
+  glsTaskStatus: "clientTaskStatus",
   glsClaimNo: "clientClaimNo",
 };
 
