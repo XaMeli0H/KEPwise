@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T11:08:44.088Z",
+  "generatedAt": "2026-10-18T19:19:52.185Z",
   "routes": [
     {
       "route": "/cards",
@@ -870,7 +870,7 @@
       "file": "src/app/(app)/marktzugang/lists/[code]/page.tsx",
       "params": [],
       "modules": [],
-      "redirects": false
+      "redirects": true
     },
     {
       "route": "/marktzugang/profile",
@@ -9080,6 +9080,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/marktzugang/export-kinds.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/marktzugang/export-model.ts",
       "tested": true
     },
@@ -9106,6 +9110,10 @@
     {
       "file": "src/lib/marktzugang/page-context.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/marktzugang/profile-clients.ts",
+      "tested": true
     },
     {
       "file": "src/lib/marktzugang/profile-suggest.ts",
@@ -9154,6 +9162,10 @@
     {
       "file": "src/lib/org/carriers.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/org/client-legacy.ts",
+      "tested": true
     },
     {
       "file": "src/lib/pdf/text.ts",
