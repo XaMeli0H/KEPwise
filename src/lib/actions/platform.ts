@@ -317,6 +317,8 @@ export async function createOrganization(input: {
 
   const { data: created, error: iErr } = await admin.auth.admin.inviteUserByEmail(ownerEmail, {
     redirectTo: `${siteUrl}/auth/callback`,
+    // Для письма-приглашения (supabase/templates/invite.html): владелец новой фирмы.
+    data: { org_name: input.name.trim(), owner_invite: true },
   });
   if (iErr || !created?.user) return { ok: false, error: authErrorKey(iErr?.message) };
   const ownerUserId = created.user.id;

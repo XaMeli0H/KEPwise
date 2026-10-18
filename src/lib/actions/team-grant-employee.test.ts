@@ -103,7 +103,8 @@ const base = {
   userId: "viewer",
   isPlatformAdmin: false,
   organization: { id: "org-a" },
-  company: { id: "comp-a" },
+  company: { id: "comp-a", name: "KEP Pilot" },
+  profile: { full_name: "Ruslan K." },
   depots: [{ id: "org-a" }, { id: "org-a2" }],
   membership: { module_access: { admin: "edit" } },
 };
@@ -147,7 +148,10 @@ describe("grantEmployeeAccess: только из сотрудников", () => 
     // Карточку искали только в локациях компании вызывающего.
     expect(empQueries[0].filters).toContainEqual(["in:organization_id", ["org-a", "org-a2"]]);
     // Имя — из карточки, не из браузера.
-    expect(invite).toHaveBeenCalledWith("ana@example.test", expect.objectContaining({ data: { full_name: "Ana Pop" } }));
+    expect(invite).toHaveBeenCalledWith("ana@example.test", expect.objectContaining({
+      // Письмо-приглашение называет фирму и того, кто зовёт (supabase/templates/invite.html).
+      data: { full_name: "Ana Pop", org_name: "KEP Pilot", invited_by: "Ruslan K." },
+    }));
     expect(rpcCalls[0]).toMatchObject({ name: "company_set_member_access", args: { p_user: NEW_USER, p_depots: ["org-a2"] } });
     // Связь пишется только в пустую карточку — гонка не перетирает чужую.
     expect(updates[0].patch).toEqual({ user_id: NEW_USER });

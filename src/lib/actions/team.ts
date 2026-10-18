@@ -357,6 +357,8 @@ async function inviteToOrg(
   allowAdminGrant: boolean,
   /** Лимит выдачи (149); `null` — выдающий не ограничен. */
   granter: { access: ModuleAccess; isOwner: boolean } | null,
+  /** Для письма-приглашения: «<кто> зовёт тебя в <фирма>» (supabase/templates/invite.html). */
+  letter: { orgName: string; invitedBy: string },
 ): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
   // Лимит выдачи — ДО письма: после inviteUserByEmail отказ базы оставил бы
   // человеку письмо в аккаунт, который тут же сносится.
@@ -401,7 +403,7 @@ async function inviteToOrg(
 
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo: `${siteUrl}/auth/callback`,
-    data: { full_name: fullName },
+    data: { full_name: fullName, org_name: letter.orgName, invited_by: letter.invitedBy },
   });
   // Письмо не ушло — пользователь не создан. «Аккаунт есть, войти некому» не бывает.
   if (error || !data?.user) return { ok: false, error: authErrorKey(error?.message) };
@@ -575,6 +577,7 @@ export async function grantEmployeeAccess(input: {
     { fullName, email: input.email, moduleAccess: input.moduleAccess, depotIds },
     isOwner(session) || Boolean(session.isPlatformAdmin),
     granterOf(session),
+    { orgName: session.company?.name ?? session.organization?.name ?? "", invitedBy: session.profile?.full_name ?? "" },
   );
   // Признак отправки письма прокидываем как есть: он живёт отдельно от ok/userId
   // (см. inviteToOrg). userId наружу не отдаём — он нужен только здесь.
