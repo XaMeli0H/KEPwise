@@ -7,8 +7,8 @@
 // карточка требования по своим правам. Ожидаемые без бумаги (`month: null`) — отдельной
 // строкой «Ожидается» в конце: месяца поступления у них ещё нет.
 import Link from "next/link";
-import { formatNumber } from "@/lib/i18n/datetime";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { monthLabel } from "@/lib/period";
 import type { EmployeeWarenschadenGroup } from "@/lib/warenschaden/query";
 
@@ -56,16 +56,23 @@ export function EmployeeWarenschadenSection({
                 ))}
               </dl>
               <div className="mt-2 flex flex-wrap gap-2">
-                {g.ids.map((claimId, i) => (
-                  <Link
-                    key={claimId}
-                    href={`/warenschaden/${claimId}`}
-                    prefetch={false}
-                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-border px-3 text-sm text-primary tabular-nums hover:bg-muted"
-                  >
-                    {i + 1}
-                  </Link>
-                ))}
+                {g.claims.map((c) => {
+                  // Подпись — дата поступления (или «Ожидается») и сумма: «1, 2, 3» не
+                  // говорили, какое требование за ссылкой.
+                  const date = c.received_on ? formatDate(c.received_on, null, locale) : t(locale, "uhbStatus_expected");
+                  const amount = c.amount != null ? formatNumber(c.amount, locale, 2) : "—";
+                  return (
+                    <Link
+                      key={c.id}
+                      href={`/warenschaden/${c.id}`}
+                      prefetch={false}
+                      aria-label={tFormat(locale, "uhbEmpClaimLink", { date, amount })}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm text-primary tabular-nums hover:bg-muted"
+                    >
+                      {date} · {c.amount != null ? `${amount} €` : "—"}
+                    </Link>
+                  );
+                })}
               </div>
             </li>
           ))}

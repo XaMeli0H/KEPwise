@@ -227,6 +227,8 @@ export type EmployeeWarenschadenGroup = {
   company: number;
   driver: number;
   ids: string[];
+  /** Требования группы для ссылок: дата поступления (null — ожидается) и сумма (null — ещё нет). */
+  claims: { id: string; received_on: string | null; amount: number | null }[];
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -240,7 +242,7 @@ export function groupEmployeeSummary(
     const month = r.received_on ? monthOf(r.received_on) : null;
     let g = groups.get(month);
     if (!g) {
-      g = { month, count: 0, amount: 0, company: 0, driver: 0, ids: [] };
+      g = { month, count: 0, amount: 0, company: 0, driver: 0, ids: [], claims: [] };
       groups.set(month, g);
     }
     g.count += 1;
@@ -248,6 +250,7 @@ export function groupEmployeeSummary(
     g.company = r2(g.company + Number(r.company_eur ?? 0));
     g.driver = r2(g.driver + Number(r.driver_eur ?? 0));
     g.ids.push(r.id);
+    g.claims.push({ id: r.id, received_on: r.received_on ?? null, amount: r.amount_eur == null ? null : r2(Number(r.amount_eur)) });
   }
   return [...groups.values()].sort((a, b) => {
     if (a.month === b.month) return 0;

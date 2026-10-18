@@ -3,7 +3,7 @@
 // Правила Warenschaden фирмы (267): степень вины обязательна при доле водителя и через
 // сколько дней ожидаемое требование без бумаги закрывается «ohne Folgen». Настройка
 // головной организации — в депо форма не рисуется (страница показывает строку вместо неё).
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { setWarenschadenRules } from "@/lib/actions/organization";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,11 @@ export function WarenschadenRulesForm({ faultRequired, expectDays }: { faultRequ
   const [pending, start] = useTransition();
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Таймер отметки «Сохранено» снимаем при уходе со страницы — иначе setState после размонтирования.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
 
   const n = Number(days);
   const valid = Number.isInteger(n) && n >= MIN_DAYS && n <= MAX_DAYS;
@@ -39,7 +44,8 @@ export function WarenschadenRulesForm({ faultRequired, expectDays }: { faultRequ
             setError(null);
             setSaved({ fault, days: n });
             setDone(true);
-            setTimeout(() => setDone(false), 1500);
+            if (timer.current) clearTimeout(timer.current);
+            timer.current = setTimeout(() => setDone(false), 1500);
           } catch (err) {
             setError(tError(errorCode(err)));
           }
@@ -47,9 +53,18 @@ export function WarenschadenRulesForm({ faultRequired, expectDays }: { faultRequ
       }}
       className="space-y-3"
     >
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
       <div>
-        <Checkbox label={t("uhbRuleFault")} checked={fault} onChange={(e) => setFault(e.target.checked)} />
+        <Checkbox
+          label={t("uhbRuleFault")}
+          checked={fault}
+          disabled={pending}
+          onChange={(e) => setFault(e.target.checked)}
+        />
         <p className="text-xs text-muted-foreground">{t("uhbRuleFaultHint")}</p>
       </div>
       <div>
@@ -64,11 +79,18 @@ export function WarenschadenRulesForm({ faultRequired, expectDays }: { faultRequ
           max={MAX_DAYS}
           step={1}
           required
+          disabled={pending}
+          aria-invalid={!valid}
+          aria-describedby="uhb-expect-days-hint"
           value={days}
           onChange={(e) => setDays(e.target.value)}
           className="min-h-11 w-24 rounded-xl border border-border bg-card px-3 text-sm"
         />
-        <p className={`mt-1 text-xs ${shortened ? "text-warning" : "text-muted-foreground"}`}>{t("uhbRuleExpectWarn")}</p>
+        {!valid && <p className="mt-1 text-xs text-danger">{t("uhbRuleExpectRange")}</p>}
+        <div id="uhb-expect-days-hint">
+          <p className="mt-1 text-xs text-muted-foreground">{t("uhbRuleExpectDaysHint")}</p>
+          <p className={`mt-1 text-xs ${shortened ? "text-warning" : "text-muted-foreground"}`}>{t("uhbRuleExpectWarn")}</p>
+        </div>
       </div>
       <div className="flex items-center gap-2">
         <Button

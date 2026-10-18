@@ -47,8 +47,19 @@ describe("groupEmployeeSummary", () => {
     ] as unknown as WarenschadenClaim[];
     const out = groupEmployeeSummary(rows);
     expect(out.map((g) => g.month)).toEqual(["2026-10", "2026-09", null]);
-    expect(out[1]).toEqual({ month: "2026-09", count: 2, amount: 70.3, company: 60.1, driver: 10.2, ids: ["a", "c"] });
-    expect(out[2]).toMatchObject({ count: 1, amount: 0, ids: ["d"] });
+    expect(out[1]).toEqual({
+      month: "2026-09",
+      count: 2,
+      amount: 70.3,
+      company: 60.1,
+      driver: 10.2,
+      ids: ["a", "c"],
+      claims: [
+        { id: "a", received_on: "2026-09-02", amount: 50.1 },
+        { id: "c", received_on: "2026-09-20", amount: 20.2 },
+      ],
+    });
+    expect(out[2]).toMatchObject({ count: 1, amount: 0, ids: ["d"], claims: [{ id: "d", received_on: null, amount: null }] });
   });
 
   it("пусто — пусто", () => {
