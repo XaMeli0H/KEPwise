@@ -10,7 +10,7 @@ import type { ComplaintStatus } from "@/types/database";
 
 type Payload = Record<string, unknown>;
 
-// Журнал не переписывается: записи до 270 несут `waiting_gls` — читаем его как `waiting_client`.
+// Журнал не переписывается: записи до 270 несут старый статус ожидания (см. client-legacy.ts) — читаем его как `waiting_client`.
 const asStatus = (v: unknown): ComplaintStatus | null => {
   if (typeof v !== "string") return null;
   const s = legacyClientValue(v);

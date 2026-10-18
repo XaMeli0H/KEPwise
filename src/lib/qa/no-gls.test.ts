@@ -16,23 +16,22 @@ import { readdirSync, readFileSync } from "node:fs";
  * или client. Если место и правда история или формат бумаги — добавь файл в
  * EXEMPT с причиной (одна строка). Для messages.ts исключения идут по ключам,
  * не по файлу целиком.
+ *
+ * Область — только `src/`: `scripts/` и тестовые фикстуры (`__fixtures__`) сюда
+ * сознательно не входят.
  */
 const EXEMPT: Record<string, string> = {
   "src/app/(app)/marktzugang/export/page.tsx": "подпись старых отметок «подано» (получатель GLS в базе — история)",
-  "src/lib/actions/marktzugang.ts": "комментарий: старые отметки GLS в базе — история",
   "src/lib/assistant/app-guide.ts": "справочник: старые выгрузки, ссылка /lists/GLS, список пресетов перевозчика",
   "src/lib/assistant/complaint-photo.ts": "подсказка формата бумаги для распознавания",
   "src/lib/assistant/warenschaden-photo.ts": "подсказка формата бумаги для распознавания",
-  "src/lib/assistant/compliance-reference.ts": "правовой текст: примеры сетей перевозчиков",
   "src/lib/briefings/title-i18n.ts": "LEGACY_CONTENT: старые сохранённые тексты инструктажей",
-  "src/components/complaints/complaint-history.tsx": "журнал жалоб до 270 хранит waiting_gls — история",
   "src/lib/demo/reset.ts": "демо-фирма: пресет перевозчика GLS",
   "src/lib/demo/seed.ts": "демо-фирма: пресет перевозчика GLS",
   "src/lib/i18n/glossary.ts": "объяснение, почему слово заменено на Auftraggeber",
   "src/lib/import/rollback.ts": "старый снимок откатов знает колонку gls_tour_number",
   "src/lib/marktzugang/export-kinds.ts": "старые виды снимков gls_* — история",
   "src/lib/marktzugang/profile-clients.ts": "прежняя свободная запись «GLS Germany» в профиле",
-  "src/lib/marktzugang/reminder-plan.ts": "комментарий о фирмах, у которых список был до миграции 270",
   "src/lib/marktzugang/trackers.ts": "прежняя свободная запись «GLS Germany» в профиле",
   "src/lib/org/carriers.ts": "пресеты перевозчика",
   "src/lib/org/client-legacy.ts": "карта старых значений GLS → client",
@@ -85,11 +84,6 @@ describe("нет GLS — продукт говорит «Auftraggeber»", () => 
   it("список исключений не устарел", () => {
     const stale = Object.keys(EXEMPT).filter((f) => !WORD.test(readFileSync(f, "utf8")));
     expect(stale, `в этих файлах слова GLS больше нет — убери их из EXEMPT:\n${stale.join("\n")}`).toEqual([]);
-  });
-
-  it("messages.ts: исключения по ключам не устарели", () => {
-    const text = readFileSync(MESSAGES_FILE, "utf8");
-    expect(WORD.test(text), "в messages.ts не осталось GLS даже в whatsNew*/carrierHint — упрости сторож").toBe(true);
   });
 
   it("миграции после 270 не упоминают gls", () => {

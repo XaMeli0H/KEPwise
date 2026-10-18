@@ -1542,7 +1542,7 @@ export async function saveMaHeadcountManual(input: { year: number; rows: { categ
 /** «Als eingereicht markieren»: какой снимок, когда и кому подан (§ 12.6 п. 12). */
 export async function markMaExportSubmitted(input: { snapshotId: string; submittedOn: string; recipient: string; note: string }) {
   const { session, companyId, orgId } = await requireMaEdit();
-  // Новые отметки пишут AUFTRAGGEBER; старые «GLS» в базе — история (спек Р.5).
+  // Новые отметки пишут AUFTRAGGEBER; прежние значения получателя в базе — история (спек Р.5).
   const recipient = submissionRecipient(String(input.recipient ?? ""));
   const submittedOn = dateOrNull(input.submittedOn);
   if (!recipient || !submittedOn) throw new ActionError("errValueUnsupported");
