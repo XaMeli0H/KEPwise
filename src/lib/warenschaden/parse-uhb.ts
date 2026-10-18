@@ -2,6 +2,7 @@
 // шаблону, без ИИ. Не зависит от порядка строк: каждое поле берётся по своей
 // метке из всего массива (pdfjs отдаёт «Auftragsdaten» раньше шапки).
 import type { WarenschadenKind } from "@/types/database";
+import { isoDate, money } from "./normalize";
 
 export type UhbExtraction = {
   parcelNumber?: string;
@@ -25,17 +26,6 @@ const LETTERHEAD =
   /^(General Logistics Systems|Germany GmbH|Gls-pakete|Schadencenter|GLS Germany Straße|36286 Neuenstein|Ihr Ansprechpartner|Telefon|Telefax|\S+@\S+$)/;
 
 const NUM = String.raw`\d+(?:\.\d{3})*,\d{2}`;
-
-/** DD.MM.YYYY -> YYYY-MM-DD; несуществующая дата — undefined. */
-function isoDate(d: string): string | undefined {
-  const day = Number(d.slice(0, 2));
-  const month = Number(d.slice(3, 5));
-  const year = Number(d.slice(6, 10));
-  const t = new Date(Date.UTC(year, month - 1, day));
-  if (t.getUTCFullYear() !== year || t.getUTCMonth() !== month - 1 || t.getUTCDate() !== day) return undefined;
-  return `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`;
-}
-const money = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
 /** Первое совпадение по всем строкам. */
 function find(lines: string[], re: RegExp): RegExpMatchArray | undefined {
