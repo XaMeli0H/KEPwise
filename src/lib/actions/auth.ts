@@ -30,6 +30,7 @@ async function demoAccountLocked(email: string | null | undefined): Promise<bool
 }
 
 export async function signIn(formData: FormData) {
+  // qa-map: public — вход до сессии; защита — Turnstile, лимит на админском хосте и сам GoTrue.
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
   // Только относительный путь того же origin — иначе ?next=https://evil.com или
@@ -163,6 +164,7 @@ async function recordAvvConsent(supabase: Awaited<ReturnType<typeof createClient
  * Зовёт экран кода сразу после успешной проверки. Без куки — ничего не делает.
  */
 export async function completeLoginConsent(): Promise<{ ok: boolean }> {
+  // qa-map: public — дописывает согласие СВОЕЙ сессии только на aal2 и только по своей куке.
   const store = await cookies();
   if (store.get(AVV_PENDING_COOKIE)?.value !== "1") return { ok: true };
   const supabase = await createClient();
@@ -176,6 +178,7 @@ export async function completeLoginConsent(): Promise<{ ok: boolean }> {
 }
 
 export async function signOut() {
+  // qa-map: public — выход своей сессии; чужого ничего не трогает.
   const supabase = await createClient();
   // Push этого устройства (203, Р14): подписку удаляем ДО выхода, пока сессия
   // ещё своя, — на общем планшете следующий вошедший не получит чужих
@@ -207,6 +210,7 @@ export async function signOut() {
 // знают, на какой email их завёл админ. Перебор адресов сдерживают Turnstile
 // (капча на каждый запрос) и rate limit Supabase.
 export async function requestPasswordReset(formData: FormData) {
+  // qa-map: public — сброс пароля до сессии; защита — Turnstile и лимит Supabase.
   const email = String(formData.get("email") ?? "").trim();
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
   if (!email) redirect("/login/forgot");
@@ -277,6 +281,7 @@ export async function establishInviteSession(input: {
   tokenHash?: string;
   type?: string;
 }): Promise<{ ok: boolean; error?: string; email?: string }> {
+  // qa-map: public — сессия из ссылки письма; право даёт сам токен, GoTrue его проверяет.
   const supabase = await createClient();
   const { data: prev } = await supabase.auth.getSession();
   const prevUserId = prev.session?.user?.id ?? null;
@@ -328,6 +333,7 @@ export async function establishInviteSession(input: {
  * экран не показывает форму, которую сервер всё равно отклонит.
  */
 export async function linkSessionStatus(): Promise<{ ok: boolean; email?: string }> {
+  // qa-map: public — только читает свою сессию (свежая ли она из письма), ничего не пишет.
   const supabase = await createClient();
   const {
     data: { user },
