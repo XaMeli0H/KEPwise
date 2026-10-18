@@ -30,6 +30,7 @@ import { cardMetricsApply, cardProduct, cardUnitKeys } from "./units";
 import { CARD_HISTORY_PREVIEW, mergeCardHistory, type CardHistoryEvent } from "./history";
 import { cardMoveTargets, holderAfterVoid, voidBlocker, type FuelMembership, type VoidBlock } from "./corrections";
 import type { FuelUnitKeys } from "@/lib/fuel/units";
+import { logReadError } from "@/lib/auth/read-denied";
 
 export type DriverOption = { id: string; full_name: string };
 
@@ -169,10 +170,13 @@ export async function getCards(
     })),
   ]);
   // Неполный список занизил бы счётчик лимита — молчать нельзя.
-  if (spent.error) console.error("[cards] month refuels:", spent.error.message);
-  if (firstTx.error) console.error("[cards] first refuel month:", firstTx.error.message);
-  if (factTxs.error) console.error("[cards] consumption refuels:", factTxs.error.message);
-  if (factPoints.error) console.error("[cards] consumption odometer:", factPoints.error.message);
+  // Отказ платформенному наблюдателю без сеанса поддержки — ожидаем (read-denied.ts).
+  await Promise.all([
+    spent.error && logReadError("[cards] month refuels:", spent.error),
+    firstTx.error && logReadError("[cards] first refuel month:", firstTx.error),
+    factTxs.error && logReadError("[cards] consumption refuels:", factTxs.error),
+    factPoints.error && logReadError("[cards] consumption odometer:", factPoints.error),
+  ]);
   const thresholdPct = auditSettings.settings.normTolerancePercent;
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
   const vehicleList = (vehicles ?? []) as (VehicleLite & { is_archived: boolean })[];

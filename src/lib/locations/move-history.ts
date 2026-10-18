@@ -10,6 +10,7 @@
 // это честно: «приехал оттуда-то» — как раз то, что он спрашивает.
 import { createClient } from "@/lib/supabase/server";
 import { readEntityEvents } from "@/lib/audit/entity-events";
+import { logReadError } from "@/lib/auth/read-denied";
 import { tFormat, t, type Locale } from "@/lib/i18n/messages";
 
 export type MoveHistoryRow = {
@@ -39,9 +40,10 @@ export async function getMoveHistory(
     { entityType, entityId, action: "moved_location" },
     50,
   );
-  // История — подсказка, а не данные: не прочитали, значит молчим, но след в логе.
+  // История — подсказка, а не данные: не прочитали, значит молчим, но след в логе
+  // (кроме ожидаемого отказа платформенному наблюдателю без сеанса поддержки).
   if (error) {
-    console.error("[move-history]", error.message);
+    await logReadError("[move-history]", error);
     return [];
   }
 
