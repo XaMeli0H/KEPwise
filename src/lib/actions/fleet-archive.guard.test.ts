@@ -7,6 +7,11 @@
 // возврат из архива оставлял на машине водителя, который уже ездит на другой.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Первый вызов в файле подгружает модуль действий автопарка целиком; на CI под нагрузкой
+// полного прогона это уходило за 5 с (5,0 с — 17.10 и 18.10), локально — доли секунды.
+// Глобальный конфиг не трогаем — медленный только этот файл.
+vi.setConfig({ testTimeout: 20_000 });
+
 type Call = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
 const calls: Call[] = [];
 /** Что отдаёт select по таблице: одна строка (maybeSingle/single) или список. */
