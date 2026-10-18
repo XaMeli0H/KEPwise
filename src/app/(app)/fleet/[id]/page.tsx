@@ -209,7 +209,7 @@ export default async function VehicleDetailPage({
           .in("scope", ["fleet", "vehicle"])
       : Promise.resolve({ data: null }),
     canSeeHandovers ? getHandoverHistory(orgId, { vehicleId: id }, undefined, session.organization) : Promise.resolve([]),
-    getVehicleHistory(orgId, id, locale, session.organization.timezone, workshopRights.then((r) => r.view)),
+    getVehicleHistory(session.organization, id, locale, session.organization.timezone, workshopRights.then((r) => r.view)),
     workshopRights,
     // Открытые ремонты (блок «Открытый ремонт»): функция базы, её видят и «Автопарк», и «Мастерская».
     // Сбой чтения не роняет карточку, но и не равен «ремонтов нет»: null = не загрузилось (openRepairState).

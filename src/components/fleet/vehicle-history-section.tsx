@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
+import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
 import type { VehicleHistoryEvent } from "@/lib/fleet/history";
 
 const PREVIEW_COUNT = 5;
@@ -71,7 +72,7 @@ export function VehicleHistorySection({
                       {e.date}
                     </span>
                   </div>
-                  {(e.detail || e.author) && (
+                  {(e.detail || e.author || e.trace) && (
                     <p className="truncate text-xs text-muted-foreground">
                       {e.detail}
                       {e.detail && e.author ? " · " : ""}
@@ -79,6 +80,11 @@ export function VehicleHistorySection({
                         <>
                           <AppIcon name="user" className="inline size-3 -translate-y-px" /> {e.author}
                         </>
+                      )}
+                      {e.trace && (
+                        <span className="ml-1.5">
+                          <OdometerTraceBadge trace={e.trace} />
+                        </span>
                       )}
                     </p>
                   )}

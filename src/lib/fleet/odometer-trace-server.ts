@@ -4,6 +4,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { traceSource, type TraceSource } from "@/lib/telematics/odometer-prefill";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
+import type { VehicleOdometerTrace } from "@/lib/fleet/odometer-trace-match";
 
 export type TraceProcess =
   | "handover"
@@ -124,4 +125,53 @@ export async function loadOdometerTraces(
     console.error("loadOdometerTraces failed", e);
   }
   return out;
+}
+
+/**
+ * Все следы одной машины — для общей ленты истории, где точки журнала сопоставляются со
+ * следами Check-up и ремонта (`findPointTrace`). Индекс `(organization_id, vehicle_id,
+ * created_at)`; растёт по строке на процесс — читаем страницами. Сбой — пустой список:
+ * пометка в ленте — дополнение, а не сама лента.
+ */
+export async function loadVehicleOdometerTraces(
+  org: { id: string; parent_id?: string | null },
+  vehicleId: string,
+): Promise<VehicleOdometerTrace[]> {
+  try {
+    const orgIds = await companyOrgIdsOf(org);
+    type Row = {
+      process: TraceProcess;
+      record_id: string;
+      odometer: number;
+      recorded_by: string | null;
+      created_at: string;
+      source: "telematics" | "manual";
+      telematics_km: number | null;
+      telematics_at: string | null;
+    };
+    const res = await readAll<Row>((from, to) =>
+      createAdminClient()
+        .from("odometer_reading_traces")
+        .select("process, record_id, odometer, recorded_by, created_at, source, telematics_km, telematics_at")
+        .in("organization_id", orgIds)
+        .eq("vehicle_id", vehicleId)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+    if (res.error) throw new Error(res.error.message);
+    return res.data.map((r) => ({
+      process: r.process,
+      recordId: r.record_id,
+      odometer: r.odometer,
+      recordedBy: r.recorded_by,
+      createdAt: r.created_at,
+      source: r.source,
+      telematicsKm: r.telematics_km,
+      telematicsAt: r.telematics_at,
+    }));
+  } catch (e) {
+    console.error("loadVehicleOdometerTraces failed", e);
+    return [];
+  }
 }

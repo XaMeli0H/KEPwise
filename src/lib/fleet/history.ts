@@ -9,6 +9,9 @@ import { dateIn } from "@/lib/i18n/datetime";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
+import { loadVehicleOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import { findPointTrace, recordTrace } from "@/lib/fleet/odometer-trace-match";
+import type { TraceSource } from "@/lib/telematics/odometer-prefill";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { transferEventText } from "@/lib/linked/logic";
 import { getVehicleRepairHistory, type VehicleRepairHistoryRow } from "@/lib/maintenance/query";
@@ -37,6 +40,12 @@ export type VehicleHistoryEvent = {
   reportLabel?: string;
   /** Переход внутри приложения (ремонт → Веркштат): только тем, у кого есть право на раздел. */
   href?: string;
+  /**
+   * Откуда число пробега: «с трекера» / «вручную (трекер: N км)» (266). Есть у точек журнала
+   * и актов, у которых нашёлся след; старая запись и телематика — без поля.
+   * Рисует `OdometerTraceBadge` — тем же ключом, что журнал пробега и карточки процессов.
+   */
+  trace?: TraceSource;
 };
 
 export type VehicleHistory = {
@@ -139,7 +148,11 @@ export function repairHistoryEvents(
 }
 
 export async function getVehicleHistory(
-  orgId: string,
+  /**
+   * Организация сессии. `parent_id` нужен следам пробега (266): их читает служебный ключ по
+   * всей компании, как и журнал машины, переехавшей между локациями.
+   */
+  org: { id: string; parent_id?: string | null },
   vehicleId: string,
   locale: Locale,
   /** Пояс организации — им режутся дни событий. */
@@ -151,6 +164,7 @@ export async function getVehicleHistory(
   workshopView: boolean | Promise<boolean> = false,
 ): Promise<VehicleHistory | null> {
   const supabase = await createClient();
+  const orgId = org.id;
 
   const { data: vehicle } = await supabase
     .from("vehicles")
@@ -160,7 +174,7 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers, canOpenWorkshop] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers, canOpenWorkshop, traces] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by, start_known, end_known")
@@ -215,7 +229,7 @@ export async function getVehicleHistory(
     readAll((from, to) =>
       supabase
         .from("vehicle_odometer_entries")
-        .select("odometer, comment, recorded_at, recorded_by")
+        .select("id, odometer, comment, recorded_at, recorded_by, source, handover_id")
         .eq("vehicle_id", vehicleId)
         .eq("organization_id", orgId)
         .is("voided_at", null)
@@ -241,6 +255,9 @@ export async function getVehicleHistory(
       .eq("organization_id", orgId)
       .eq("status", "submitted"),
     Promise.resolve(workshopView),
+    // Следы «откуда число» (266) всей машины — в той же волне, что и журнал: точки Check-up и
+    // ремонта сопоставляются с ними по времени (`findPointTrace`), акты — по id.
+    loadVehicleOdometerTraces(org, vehicleId),
   ]);
 
   const nameById = new Map(
@@ -395,6 +412,19 @@ export async function getVehicleHistory(
       // человека: по ней правка строки находит свою точку. В ленте её не показываем.
       detail: isFuelEntryTag(o.comment as string) ? "" : (o.comment as string) || "",
       author: authorOf(o.recorded_by),
+      // Пометка «с трекера» и у точек Check-up и ремонта (18.10): их след лежит под id
+      // осмотра/ремонта, а не точки, и находится по времени, числу и автору.
+      trace: findPointTrace(
+        {
+          id: o.id as string,
+          source: o.source as string,
+          odometer: o.odometer as number,
+          recordedAt: o.recorded_at as string,
+          recordedBy: (o.recorded_by as string | null) ?? null,
+          handoverId: (o.handover_id as string | null) ?? null,
+        },
+        traces,
+      ),
     });
   }
 
@@ -431,6 +461,8 @@ export async function getVehicleHistory(
       reportUrl: reportedHandoverIds.has(h.id as string)
         ? `/fleet/${vehicleId}/handover-report/${h.id as string}`
         : undefined,
+      // След акта — под его id, как в карточке акта и его отчёте.
+      trace: recordTrace(traces, "handover", h.id as string),
     });
   }
 

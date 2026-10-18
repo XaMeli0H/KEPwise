@@ -16,7 +16,8 @@ import { isUsableReading } from "@/lib/fuel/calc";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { DEFAULT_TIMEZONE, todayIn } from "@/lib/i18n/datetime";
-import { loadOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import { loadVehicleOdometerTraces } from "@/lib/fleet/odometer-trace-server";
+import { findPointTrace } from "@/lib/fleet/odometer-trace-match";
 import type { TraceSource } from "@/lib/telematics/odometer-prefill";
 
 /** Сколько последних показаний показываем в карточке обхода: дальше телефон не читают. */
@@ -31,6 +32,8 @@ export type OdometerJournalEntry = {
   voidReason: string;
   /** Кто внёс: через месяц «чьё это показание» — первый вопрос к спорной точке. */
   authorName: string | null;
+  /** Id автора (auth.users) — по нему точке Check-up/ремонта подбирается след (`findPointTrace`). */
+  recordedBy: string | null;
   canVoid: boolean;
   /** Акт передачи, с которым связана точка (221); след акта лежит под его id. */
   handoverId?: string | null;
@@ -40,23 +43,24 @@ export type OdometerJournalEntry = {
 
 /**
  * Дописывает записям журнала след источника (спек 2026-10-17). След ручных и обходных точек
- * лежит под id самой точки, актовых — под id акта. Старая запись без следа остаётся как есть.
+ * лежит под id самой точки, актовых — под id акта, а у точек Check-up и ремонта — под id
+ * осмотра/ремонта и находится по числу, автору и минуте записи (`findPointTrace`, та же
+ * логика, что в общей истории машины; решение 18.10 в qa/decisions.md). Старая запись без
+ * следа остаётся как есть. Следы читаются по машине целиком — журнал здесь всегда одной машины.
  */
 export async function withOdometerTraces(
   org: { id: string; parent_id?: string | null },
+  vehicleId: string,
   entries: OdometerJournalEntry[],
 ): Promise<OdometerJournalEntry[]> {
   if (entries.length === 0) return entries;
-  const handoverIds = [...new Set(entries.map((e) => e.handoverId).filter((id): id is string => Boolean(id)))];
-  const [own, acts] = await Promise.all([
-    loadOdometerTraces(org, ["manual", "monthly_round"], entries.map((e) => e.id)),
-    loadOdometerTraces(org, "handover", handoverIds),
-  ]);
+  const traces = await loadVehicleOdometerTraces(org, vehicleId);
+  if (traces.length === 0) return entries;
   return entries.map((e) => {
-    const trace =
-      e.source === "handover" && e.handoverId
-        ? acts.get(`handover:${e.handoverId}`)
-        : (own.get(`manual:${e.id}`) ?? own.get(`monthly_round:${e.id}`));
+    const trace = findPointTrace(
+      { id: e.id, source: e.source, odometer: e.odometer, recordedAt: e.recordedAt, recordedBy: e.recordedBy, handoverId: e.handoverId },
+      traces,
+    );
     return trace ? { ...e, trace } : e;
   });
 }
@@ -198,12 +202,13 @@ export async function getVehicleOdometerState(
     voidedAt: r.voided_at,
     voidReason: r.void_reason,
     authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
+    recordedBy: r.recorded_by,
     canVoid: canVoidSource(r.source) && !r.voided_at,
   }));
 
   return {
     last: lastRow ? { odometer: lastRow.odometer, recordedAt: lastRow.recorded_at } : null,
     thisMonth: (monthRes.data ?? []).length > 0,
-    recent: await withOdometerTraces(org, entries),
+    recent: await withOdometerTraces(org, vehicleId, entries),
   };
 }
