@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GLOSSARY_ANCHORS, GLOSSARY_BANNED } from "./glossary";
-import { messages } from "./messages";
+import { GLOSSARY_ANCHORS, GLOSSARY_BANNED, GLOSSARY_UNTRANSLATED } from "./glossary";
+import { LOCALES, messages } from "./messages";
 
 /**
  * Сторож отраслевых терминов. Немецкий — якорь рынка: если процесс называется
@@ -41,4 +41,17 @@ describe("отраслевые термины в немецком", () => {
   it("глоссарий не пустой — иначе сторож охраняет пустоту", () => {
     expect(GLOSSARY_ANCHORS.length + GLOSSARY_BANNED.length).toBeGreaterThan(0);
   });
+});
+
+describe("термины, которые не переводятся", () => {
+  it.each(GLOSSARY_UNTRANSLATED.flatMap((u) => u.keys.map((k) => [k, u] as const)))(
+    "%s: термин стоит во всех локалях",
+    (key, u) => {
+      for (const l of LOCALES) {
+        const value = messages[l][key];
+        expect(value, `ключа ${key} нет в локали ${l}`).toBeTruthy();
+        expect(value.includes(u.term), `${l}.${key}: ожидался непереведённый «${u.term}», стоит «${value}». ${u.why}`).toBe(true);
+      }
+    },
+  );
 });

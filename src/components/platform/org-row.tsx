@@ -449,7 +449,7 @@ export function OrgRow({
                 value={carrier}
                 onChange={(e) => { setCarrier(e.target.value); setSaved(false); }}
                 maxLength={40}
-                placeholder="GLS"
+                placeholder="Auftraggeber"
                 title={t("carrierHint")}
                 className={`${inputCls} w-28`}
               />

@@ -191,7 +191,7 @@ export default async function MaExportPage() {
             <EntryList locale={locale} ctx={ctx} list="AUFTRAGGEBER" entries={clientEntries} />
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">{t(locale, "maExportNoGls")}</p>
+          <p className="text-sm text-muted-foreground">{t(locale, "maExportNoClient")}</p>
         )}
       </section>
 

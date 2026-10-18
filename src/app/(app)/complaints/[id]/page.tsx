@@ -218,7 +218,7 @@ export default async function ComplaintDetailPage({
         )}
         {tourNumber && row("cformTourNo", tourNumber)}
         {row("cformVehicleNo", complaint.client_vehicle_no)}
-        {row("cformGlsDriver", complaint.client_driver_name)}
+        {row("cformClientDriver", complaint.client_driver_name)}
       </section>
 
       {warenschaden !== undefined && (
@@ -251,8 +251,8 @@ export default async function ComplaintDetailPage({
 
       {hasDoc && (
         <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
-          <p className="text-sm font-semibold">{t(locale, "cformGlsDoc")}</p>
-          {row("cformGlsStatus", complaint.client_task_status)}
+          <p className="text-sm font-semibold">{t(locale, "cformClientDoc")}</p>
+          {row("cformClientStatus", complaint.client_task_status)}
           {row("cformCategory", complaint.carrier_category)}
           {row("cformReason", complaint.carrier_reason)}
           {row("cformDeliveryAddress", complaint.delivery_address)}

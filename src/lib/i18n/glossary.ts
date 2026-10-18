@@ -39,6 +39,26 @@ export interface GlossaryBanned {
   exactCase?: boolean;
 }
 
+/**
+ * Термин, который не переводится ни в одной локали: стоит в значении ключа на всех
+ * шести языках (с грамматикой языка — «Auftraggebera», «Auftraggeber'e» тоже
+ * проходят: проверка по подстроке).
+ */
+export interface GlossaryUntranslated {
+  /** Ключи, в каждой локали которых обязан стоять термин. */
+  keys: string[];
+  term: string;
+  why: string;
+}
+
+export const GLOSSARY_UNTRANSLATED: GlossaryUntranslated[] = [
+  {
+    keys: ["cviewWaiting", "cactAnswered", "cstatus_waiting_client", "cformClientDoc", "uhbFormPaper", "uhbReceivedNote", "toolsWarenschadenDesc"],
+    term: "Auftraggeber",
+    why: "Решение владельца 18.10: та сторона, чьи бумаги и статусы ведёт фирма (раньше в текстах стояло «GLS»), называется Auftraggeber на всех языках — как в договоре и на бумаге. Название сети в тексты не пишем: заказчик у фирмы любой. Общее «заказчики фирмы» в профиле Marktzugang переводится своим словом с немецким в скобках («Заказчики (Auftraggeber)»).",
+  },
+];
+
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
     key: "empExtraKm",
@@ -292,27 +312,27 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
     key: "uhbFile_uhb",
     de: "Haftungsanerkenntnis",
-    why: "Так подписано письмо Schadencenter GLS (в обиходе UHB); по этому слову бумагу ищут в почте.",
+    why: "Так подписано письмо Auftraggeber с требованием (в обиходе UHB); по этому слову бумагу ищут в почте.",
   },
   {
     key: "uhbClaimNo",
     de: "Schaden-Nr.",
-    why: "Реквизит бумаги GLS и ключ переписки по возражению — как на бумаге.",
+    why: "Реквизит бумаги Auftraggeber и ключ переписки по возражению — как на бумаге.",
   },
   {
     key: "uhbColAmount",
     de: "Forderung",
-    why: "Сумма на бумаге GLS подписана «Forderung»; в немецком — как на бумаге.",
+    why: "Сумма на бумаге Auftraggeber подписана «Forderung»; в немецком — как на бумаге.",
   },
   {
     key: "uhbCreditorNo",
     de: "Kreditorennummer",
-    why: "Реквизит субподрядчика на бумаге GLS: по нему делается удержание из Vergütung.",
+    why: "Реквизит субподрядчика на бумаге Auftraggeber: по нему делается удержание из Vergütung.",
   },
   {
     key: "uhbAplDate",
     de: "APL-Datum",
-    why: "Колонка бумаги GLS; человек сверяет её глазами с письмом.",
+    why: "Колонка бумаги Auftraggeber; человек сверяет её глазами с письмом.",
   },
 ];
 
@@ -405,6 +425,6 @@ export const GLOSSARY_BANNED: GlossaryBanned[] = [
   {
     word: "Transportdienst",
     instead: "Auftraggeber",
-    why: "Не отраслевое слово. Для субподрядчика GLS или DPD — это Auftraggeber.",
+    why: "Не отраслевое слово. Для субподрядчика KEP-сети заказчик — это Auftraggeber.",
   },
 ];

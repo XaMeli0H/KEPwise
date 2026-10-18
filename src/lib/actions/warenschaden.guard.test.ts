@@ -380,7 +380,7 @@ describe("приход бумаги", () => {
     const [upd] = of("complaints", "update");
     expect(upd.payload).toMatchObject({ status: "lost", resolution: "lost" });
     expect(upd.filters).toContain('eq:status="waiting_client"');
-    expect(payloads("complaint_comments", "insert")[0]).toMatchObject({ complaint_id: "c1", body: "UHB от GLS получен" });
+    expect(payloads("complaint_comments", "insert")[0]).toMatchObject({ complaint_id: "c1", body: "UHB от Auftraggeber получен" });
     expect(audit.find((e) => e.entityType === "complaint")).toMatchObject({
       action: "complaint_status_changed",
       payload: { from: "waiting_client", to: "lost" },

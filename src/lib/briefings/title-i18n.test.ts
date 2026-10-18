@@ -19,4 +19,9 @@ describe("название ведомости на языке листа", () =>
     expect(standardBriefingContent(ru, "de")).toBe(t("de", "briefingPresetGesamtContent"));
     expect(standardBriefingContent(ru + " и ещё пункт", "de")).toBeNull();
   });
+  it("прежний текст темы «Ausweis» (до 18.10) — всё ещё стандартный и переводится", () => {
+    const old = "Обязанность иметь при себе паспорт или удостоверение личности на работе и предъявлять его таможенному контролю (FKS); не путать с пропуском заказчика GLS или DPD.";
+    expect(standardBriefingContent(old, "de")).toBe(t("de", "briefingPresetAusweisContent"));
+    expect(t("de", "briefingPresetAusweisContent")).not.toMatch(/\bGLS\b/);
+  });
 });

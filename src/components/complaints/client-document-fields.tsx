@@ -65,7 +65,7 @@ export function ClientDocumentFields({
   return (
     <details open={defaultOpen} className="group rounded-xl border border-border p-3">
       <summary className="cursor-pointer list-none text-sm font-medium">
-        <span className="inline-block transition-transform group-open:rotate-90">›</span> {t("cformGlsDoc")}
+        <span className="inline-block transition-transform group-open:rotate-90">›</span> {t("cformClientDoc")}
       </summary>
       <div className="mt-3 space-y-3">
         <label className={label}>
@@ -90,7 +90,7 @@ export function ClientDocumentFields({
             />
           </label>
           <label className={label}>
-            {t("cformGlsStatus")}
+            {t("cformClientStatus")}
             <input
               type="text"
               value={values.clientTaskStatus}
@@ -154,7 +154,7 @@ export function ClientDocumentFields({
             />
           </label>
           <label className={label}>
-            {t("cformGlsDriver")}
+            {t("cformClientDriver")}
             <input
               type="text"
               value={values.clientDriverName}

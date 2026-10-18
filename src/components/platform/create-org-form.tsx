@@ -72,7 +72,7 @@ export function CreateOrgForm() {
       <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
       <div>
         <label className="text-xs text-muted-foreground">{t("carrier")}</label>
-        <input list="carrier-presets-create" className={field} value={carrier} onChange={(e) => setCarrier(e.target.value)} maxLength={40} placeholder="GLS" />
+        <input list="carrier-presets-create" className={field} value={carrier} onChange={(e) => setCarrier(e.target.value)} maxLength={40} placeholder="Auftraggeber" />
         <datalist id="carrier-presets-create">
           {CARRIER_PRESETS.map((c) => (
             <option key={c} value={c} />
