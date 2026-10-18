@@ -44,6 +44,36 @@ alter table public.org_responsibilities
 alter table public.vehicle_tasks
   add column co_assigned_to uuid references public.organization_members (id) on delete set null;
 
+-- Исполнитель задачи — участник той же организации (по образцу 149 для
+-- org_responsibilities). Без этого fleet-редактор через PostgREST мог записать
+-- в assigned_to / co_assigned_to участника чужой фирмы. Срабатывает только на
+-- смену исполнителей, не на organization_id: move_vehicle_to_location (249)
+-- переносит задачи с исполнителями между локациями.
+create or replace function public.vehicle_tasks_assignee_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.assigned_to is not null and not exists (
+    select 1 from public.organization_members m
+     where m.id = new.assigned_to and m.organization_id = new.organization_id
+  ) then
+    raise exception 'task_assignee_other_org' using errcode = '42501';
+  end if;
+  if new.co_assigned_to is not null and not exists (
+    select 1 from public.organization_members m
+     where m.id = new.co_assigned_to and m.organization_id = new.organization_id
+  ) then
+    raise exception 'task_assignee_other_org' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.vehicle_tasks_assignee_guard() from public, anon, authenticated;
+
+drop trigger if exists vehicle_tasks_assignee_guard on public.vehicle_tasks;
+create trigger vehicle_tasks_assignee_guard
+before insert or update of assigned_to, co_assigned_to on public.vehicle_tasks
+for each row execute function public.vehicle_tasks_assignee_guard();
+
 commit;
 
 -- Проверка для владельца (должно быть пусто сразу после миграции):
