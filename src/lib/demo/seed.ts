@@ -850,7 +850,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     "complaints",
     COMPLAINTS.map((c, i) => ({
       organization_id: companyId,
-      parcel_number: `GLS-${83_900_000 + i * 104_729}`,
+      parcel_number: `KEP-${83_900_000 + i * 104_729}`,
       driver_id: emp(c.code).id,
       occurred_on: D(-c.back),
       // 257: новые поля пишем явно — триггер синхронизации выводит старые из них.
@@ -882,7 +882,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       admin.from("complaints").insert({
         id: lostComplaintId,
         organization_id: companyId,
-        parcel_number: "GLS-84877201",
+        parcel_number: "KEP-84877201",
         driver_id: lostDriver.id,
         occurred_on: D(-6),
         kind: "not_received",
@@ -917,7 +917,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       {
         organization_id: companyId,
         complaint_id: lostComplaintId,
-        parcel_number: "GLS-84877201",
+        parcel_number: "KEP-84877201",
         status: "expected",
         kind: "lost",
         driver_id: lostDriver.id,
@@ -2081,7 +2081,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "accidents",
       [
         { v: a1, back: 118, fault: "third_party", text: "Beim Abbiegen von einem Pkw seitlich touchiert, Spiegel und Kotflügel links beschädigt.", place: "Heerstraße / Am Postfenn, 14052 Berlin", other: "B-KL 4412", insurer: 1450, company: 0, deductible: null as number | null },
-        { v: a2, back: 262, fault: "ours", text: "Beim Rückwärtsfahren an der Laderampe gegen Poller gestoßen, Stoßfänger hinten eingedrückt.", place: "GLS Depot Berlin-Spandau, Rampe 4", other: "", insurer: 900, company: 500, deductible: 500 },
+        { v: a2, back: 262, fault: "ours", text: "Beim Rückwärtsfahren an der Laderampe gegen Poller gestoßen, Stoßfänger hinten eingedrückt.", place: "Depot Berlin-Spandau, Rampe 4", other: "", insurer: 900, company: 500, deductible: 500 },
       ].map((a) => ({
         id: a.v === a1 ? showcaseId : randomUUID(),
         organization_id: companyId,

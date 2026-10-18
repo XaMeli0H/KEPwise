@@ -53,7 +53,7 @@ export function standardBriefingContent(content: string, locale: Locale): string
  * Прежние тексты стандартного содержания. Ведомость хранит текст, что стоял при
  * проведении, — после правки словаря он перестал бы считаться стандартным, и лист
  * подписи у водителя другого языка остался бы на языке проводившего. До 18.10 в
- * теме «Ausweis» стоял пример с названиями перевозчиков (теперь — «Kundenausweis des
+ * теме «Ausweis» стоял пример с названиями перевозчиков (теперь — «KEP-Ausweis des
  * Auftraggebers»): такие ведомости по-прежнему переводятся по ключу.
  */
 const LEGACY_CONTENT: Readonly<Record<string, string>> = {
@@ -68,5 +68,18 @@ const LEGACY_CONTENT: Readonly<Record<string, string>> = {
   "Çalışırken kimlik ya da pasaport taşıma ve gümrük denetimine (FKS) gösterme zorunluluğu; GLS veya DPD müşteri kartıyla karıştırılmamalı.":
     "briefingPresetAusweisContent",
   "Obowiązek posiadania przy sobie dowodu lub paszportu w pracy i okazania go kontroli celnej (FKS); nie mylić z przepustką klienta GLS czy DPD.":
+    "briefingPresetAusweisContent",
+  // Промежуточный вариант ветки (18.10, «Kundenausweis des Auftraggebers») — до KEP-Ausweis.
+  "Pflicht, Personalausweis oder Pass bei der Arbeit mitzuführen und der Finanzkontrolle Schwarzarbeit (Zoll) vorzuzeigen; nicht zu verwechseln mit dem Kundenausweis des Auftraggebers.":
+    "briefingPresetAusweisContent",
+  "Обязанность иметь при себе паспорт или удостоверение личности на работе и предъявлять его таможенному контролю (FKS); не путать с пропуском от Auftraggeber.":
+    "briefingPresetAusweisContent",
+  "Obligația de a avea actul de identitate la tine în timpul lucrului și de a-l prezenta controlului vamal (FKS); a nu se confunda cu legitimația de la Auftraggeber.":
+    "briefingPresetAusweisContent",
+  "Duty to carry your ID card or passport at work and show it to customs control (FKS); not to be confused with the Auftraggeber's client pass.":
+    "briefingPresetAusweisContent",
+  "Çalışırken kimlik ya da pasaport taşıma ve gümrük denetimine (FKS) gösterme zorunluluğu; Auftraggeber'in müşteri kartıyla karıştırılmamalı.":
+    "briefingPresetAusweisContent",
+  "Obowiązek posiadania przy sobie dowodu lub paszportu w pracy i okazania go kontroli celnej (FKS); nie mylić z przepustką od Auftraggebera.":
     "briefingPresetAusweisContent",
 };

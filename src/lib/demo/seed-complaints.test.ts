@@ -1,6 +1,6 @@
 // @vitest-environment node
 // 257: демо-жалобы пишут kind / status / due_at явно (не через вывод триггера из старых
-// колонок). Срок есть только у открытой жалобы; закрытые и ждущие GLS его не имеют.
+// колонок). Срок есть только у открытой жалобы; закрытые и ждущие Auftraggeber его не имеют.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("sharp", () => ({
@@ -13,7 +13,7 @@ vi.mock("sharp", () => ({
 const { seedDemoCompany } = await import("./seed");
 const { fakeAdmin } = await import("./fake-admin");
 
-describe("демо-сид: жалобы GLS", () => {
+describe("демо-сид: жалобы Auftraggeber", () => {
   it("kind и status заданы, due_at только у открытых", async () => {
     const { admin, tables } = fakeAdmin();
     await seedDemoCompany(admin as never, {

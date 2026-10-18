@@ -94,7 +94,7 @@ const OFFICE: Array<{ name: string; role: "dispatcher" | "mechanic" | "accountan
 ];
 
 // 12 фургонов — размер, на котором продукт продаётся («ab 5 Fahrzeugen», а
-// реальный субподрядчик GLS держит 10–40). Здоровье считается от км до сервиса
+// реальный KEP-субподрядчик держит 10–40). Здоровье считается от км до сервиса
 // (calcHealthStatus): red ≤ 500, yellow ≤ 2000. kmLeft задаёт статус на дашборде.
 // Данные «рабочие», а не «идеальные»: одна машина свободна, одна в мастерской,
 // две ждут сервиса — на экране это фирма в работе, а не выставочный зал. Ничего
@@ -1002,27 +1002,27 @@ async function main() {
 
     const COMPLAINTS = [
       {
-        parcel: "GLS-83921047", code: "F-02", tourN: "T2", daysAgo: 14,
+        parcel: "KEP-83921047", code: "F-02", tourN: "T2", daysAgo: 14,
         type: "damage", client: "accepted", internal: "resolved", value: 25,
         description: "Paket beschädigt angekommen — Karton eingedrückt",
       },
       {
-        parcel: "GLS-83988431", code: "F-01", tourN: "T1", daysAgo: 20,
+        parcel: "KEP-83988431", code: "F-01", tourN: "T1", daysAgo: 20,
         type: "damage", client: "accepted", internal: "resolved", value: 45,
         description: "Verpackung aufgerissen, Inhalt unbeschädigt",
       },
       {
-        parcel: "GLS-84105523", code: "F-05", tourN: "T5", daysAgo: 6,
+        parcel: "KEP-84105523", code: "F-05", tourN: "T5", daysAgo: 6,
         type: "loss", client: "submitted", internal: "in_progress", value: 89,
         description: "Paket nicht auffindbar — letzter Scan im Depot",
       },
       {
-        parcel: "GLS-84200918", code: "F-07", tourN: "T7", daysAgo: 2,
+        parcel: "KEP-84200918", code: "F-07", tourN: "T7", daysAgo: 2,
         type: "delay", client: "open", internal: "open", value: 0,
         description: "Zustellung einen Tag verspätet — Kunde reklamiert",
       },
       {
-        parcel: "GLS-84066712", code: "F-03", tourN: "T3", daysAgo: 9,
+        parcel: "KEP-84066712", code: "F-03", tourN: "T3", daysAgo: 9,
         type: "other", client: "submitted", internal: "resolved", value: 0,
         description: "Falsche Zustelladresse im Auftrag — geklärt",
       },

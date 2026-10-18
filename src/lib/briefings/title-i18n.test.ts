@@ -23,5 +23,8 @@ describe("название ведомости на языке листа", () =>
     const old = "Обязанность иметь при себе паспорт или удостоверение личности на работе и предъявлять его таможенному контролю (FKS); не путать с пропуском заказчика GLS или DPD.";
     expect(standardBriefingContent(old, "de")).toBe(t("de", "briefingPresetAusweisContent"));
     expect(t("de", "briefingPresetAusweisContent")).not.toMatch(/\bGLS\b/);
+    const mid = "Duty to carry your ID card or passport at work and show it to customs control (FKS); not to be confused with the Auftraggeber's client pass.";
+    expect(standardBriefingContent(mid, "pl")).toBe(t("pl", "briefingPresetAusweisContent"));
+    expect(t("de", "briefingPresetAusweisContent")).toContain("KEP-Ausweis");
   });
 });
