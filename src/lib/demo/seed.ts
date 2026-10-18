@@ -872,6 +872,83 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     "complaints",
   );
 
+  // ── Warenschaden (267): одна «ожидается» (из жалобы «потеряна») и одна «в поиске» ──
+  // `created_at` — сегодня (п. 11 спека): ночной крон «ohne Folgen» закрывает ожидаемые
+  // старше срока фирмы (60 дней), и сцена «ожидается» не должна исчезнуть в первую ночь.
+  {
+    const lostComplaintId = randomUUID();
+    const lostDriver = emp("F-06");
+    await must(
+      admin.from("complaints").insert({
+        id: lostComplaintId,
+        organization_id: companyId,
+        parcel_number: "GLS-84877201",
+        driver_id: lostDriver.id,
+        occurred_on: D(-6),
+        kind: "not_received",
+        status: "lost",
+        resolution: "lost",
+        closed_at: nowIso,
+        due_at: null,
+        type: "loss",
+        description: "Paket laut Kunde nicht angekommen, Ablageort unklar",
+        gls_status: "open",
+        internal_status: "resolved",
+        tour_id: tourOf.get("T6")?.id ?? null,
+        value: 0,
+        comment: "",
+        recorded_by: ownerUserId,
+      }),
+      "complaints (lost) insert",
+    );
+    // Бумага пришла так, что до конца поиска два рабочих дня: received_on + 3 р.д. = сегодня + 2 р.д.
+    const dueDay = addWorkingDays(today, 2, new Map());
+    let receivedOn = today;
+    for (let k = 1; k <= 7; k++) {
+      if (addWorkingDays(D(-k), 3, new Map()) === dueDay) {
+        receivedOn = D(-k);
+        break;
+      }
+    }
+    const openDriver = emp("F-09");
+    // Строки разной формы — раздельно: пакетная вставка подставила бы NULL в
+    // `no_prior_complaint` (not null) первой строки.
+    const wsRows = [
+      {
+        organization_id: companyId,
+        complaint_id: lostComplaintId,
+        parcel_number: "GLS-84877201",
+        status: "expected",
+        kind: "lost",
+        driver_id: lostDriver.id,
+        driver_source: "complaint",
+        gls_tour_no: "T6",
+        created_at: nowIso,
+        status_changed_at: nowIso,
+        created_by: ownerUserId,
+      },
+      {
+        organization_id: companyId,
+        complaint_id: null,
+        parcel_number: "608412345678",
+        status: "open",
+        kind: "damaged",
+        received_on: receivedOn,
+        search_due_at: endOfDayIn(dueDay, DEMO_TIMEZONE).toISOString(),
+        amount_eur: 89.9,
+        gls_claim_no: "UHB-DEMO-0001",
+        driver_id: openDriver.id,
+        driver_source: "plan",
+        gls_tour_no: "T9",
+        no_prior_complaint: true,
+        created_at: nowIso,
+        status_changed_at: nowIso,
+        created_by: ownerUserId,
+      },
+    ];
+    for (const row of wsRows) await insert(admin, "warenschaden_claims", [row], "warenschaden_claims");
+  }
+
   // ── Осмотр повреждений с тремя подписями и метками ──
   const signatureFiles: Array<{ path: string; wave: number }> = [];
   {

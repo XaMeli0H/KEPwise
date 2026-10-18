@@ -30,6 +30,22 @@ describe("visibleReminders", () => {
     expect(out.map((x) => x.category)).toEqual(["card"]);
   });
 
+  it("Warenschaden — ответственному за claims; без права claims — владельцу", () => {
+    const members: RoutingMember[] = [
+      { id: "owner", is_owner: true, is_active: true, module_access: {} },
+      { id: "m-claims", is_owner: false, is_active: true, module_access: { claims: "edit" } },
+      { id: "m-fuel", is_owner: false, is_active: true, module_access: { fuel: "edit" } },
+    ];
+    const opts = { responsibilities: resp, ownerMemberId: "owner", members };
+    expect(visibleReminders([r("warenschaden")], { ...opts, viewerMemberId: "m-claims" })).toHaveLength(1);
+    expect(visibleReminders([r("warenschaden")], { ...opts, viewerMemberId: "m-fuel" })).toEqual([]);
+    expect(visibleReminders([r("warenschaden")], { ...opts, viewerMemberId: "owner" })).toEqual([]);
+    const noRight = members.map((m) => (m.id === "m-claims" ? { ...m, module_access: { fuel: "view" } } : m));
+    expect(
+      visibleReminders([r("warenschaden")], { ...opts, members: noRight, viewerMemberId: "owner" }),
+    ).toHaveLength(1);
+  });
+
   it("unassigned categories go to the owner", () => {
     // inspection has no responsible → owner; viewer is owner
     const out = visibleReminders([r("inspection"), r("card")], {

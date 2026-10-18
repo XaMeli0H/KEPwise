@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "Warenschaden für {month} abschließen",
+    uhbOverdueDetail: "Suchfrist abgelaufen: Paket {parcel}, Fahrer {driver}",
+    uhbDueTodayDetail: "Heute endet die Suchfrist: Paket {parcel}, Fahrer {driver}",
     uhbEmpClaimLink: "Forderung {date}, {amount} €",
     uhbRuleExpectRange: "Von 7 bis 365 Tagen",
     uhbRuleExpectDaysHint: "Nach dieser Frist wird eine erwartete UHB ohne Beleg „ohne Folgen“ geschlossen.",
@@ -7229,6 +7233,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "Подвести итог Warenschaden за {month}",
+    uhbOverdueDetail: "Срок поиска прошёл: посылка {parcel}, водитель {driver}",
+    uhbDueTodayDetail: "Сегодня срок поиска: посылка {parcel}, водитель {driver}",
     uhbEmpClaimLink: "Требование {date}, {amount} €",
     uhbRuleExpectRange: "От 7 до 365 дней",
     uhbRuleExpectDaysHint: "Через этот срок ожидаемый UHB без бумаги закрывается «без последствий».",
@@ -14452,6 +14460,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "Încheiați Warenschaden pentru {month}",
+    uhbOverdueDetail: "Termenul de căutare a expirat: colet {parcel}, șofer {driver}",
+    uhbDueTodayDetail: "Astăzi expiră termenul de căutare: colet {parcel}, șofer {driver}",
     uhbEmpClaimLink: "Cererea {date}, {amount} €",
     uhbRuleExpectRange: "Între 7 și 365 de zile",
     uhbRuleExpectDaysHint: "După acest termen, un UHB așteptat fără document se închide „fără urmări”.",
@@ -21675,6 +21687,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "Close Warenschaden for {month}",
+    uhbOverdueDetail: "Search deadline passed: parcel {parcel}, driver {driver}",
+    uhbDueTodayDetail: "Search deadline today: parcel {parcel}, driver {driver}",
     uhbEmpClaimLink: "Claim {date}, {amount} €",
     uhbRuleExpectRange: "From 7 to 365 days",
     uhbRuleExpectDaysHint: "After this period an expected UHB without a document is closed “without consequences”.",
@@ -28898,6 +28914,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "{month} için Warenschaden kapanışını yapın",
+    uhbOverdueDetail: "Arama süresi doldu: paket {parcel}, sürücü {driver}",
+    uhbDueTodayDetail: "Arama süresi bugün doluyor: paket {parcel}, sürücü {driver}",
     uhbEmpClaimLink: "Talep {date}, {amount} €",
     uhbRuleExpectRange: "7 ile 365 gün arası",
     uhbRuleExpectDaysHint: "Bu süreden sonra belgesiz beklenen UHB „sonuçsuz“ kapatılır.",
@@ -36121,6 +36141,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    remCatWarenschaden: "Warenschaden",
+    uhbMonthCloseDetail: "Podsumuj Warenschaden za {month}",
+    uhbOverdueDetail: "Termin poszukiwań minął: paczka {parcel}, kierowca {driver}",
+    uhbDueTodayDetail: "Dziś mija termin poszukiwań: paczka {parcel}, kierowca {driver}",
     uhbEmpClaimLink: "Roszczenie {date}, {amount} €",
     uhbRuleExpectRange: "Od 7 do 365 dni",
     uhbRuleExpectDaysHint: "Po tym terminie oczekiwany UHB bez dokumentu zamyka się „bez skutków”.",

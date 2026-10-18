@@ -91,6 +91,7 @@ describe("кроны и статистика пропускают демо", () 
   it.each([
     ["src/lib/marktzugang/reminders-server.ts", "!o.is_demo"],
     ["src/lib/inspection/fx-reminders-server.ts", "!o.is_demo"],
+    ["src/lib/warenschaden/sweep-server.ts", "!o.is_demo"],
     ["src/lib/platform/weekly-report.ts", "!o.is_demo"],
     ["src/lib/billing/vehicle-days-server.ts", "!o.is_demo"],
     ["src/lib/telematics/sync-server.ts", "demo.has(c.organization_id"],

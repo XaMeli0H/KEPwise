@@ -16,6 +16,8 @@ import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import { deadlineState, endOfDayIn } from "@/lib/complaints/deadline";
 import { getComplaintPeopleNames } from "@/lib/complaints/people-server";
+import { mayBeLastWorkingDay, previousMonth, warenschadenReminderItems, type WarenschadenDueRow } from "@/lib/warenschaden/reminders";
+import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import type { ComplaintKind, ComplaintStatus } from "@/types/database";
 import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
@@ -55,6 +57,8 @@ export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
   | "service"
   | "complaint"
+  // Требования GLS по посылкам (267): срок поиска и «подвести итог месяца».
+  | "warenschaden"
   | "task"
   | "document"
   | "birthday"
@@ -230,6 +234,8 @@ function addDays(iso: string, days: number): string {
 const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCategory>> = {
   service: "fleet",
   complaint: "claims",
+  // Warenschaden открывает то же право, что жалобы, и ответственный тот же (267).
+  warenschaden: "claims",
   task: "fleet",
   document: "fleet",
   birthday: "hr",
@@ -628,6 +634,46 @@ export const getReminders = cache(
         .order("id")
         .range(from, to),
     ),
+  );
+  // Warenschaden (267): открытые требования со сроком поиска до конца сегодня — как
+  // рекламации выше; и месяцы с требованиями (по `received_on`) плюс строки «оплачено
+  // фирмой» за прошлый и текущий месяц — для строки «подвести итог». Без права claims
+  // RLS отдаёт пусто, и строк нет.
+  const uhbPrevMonth = previousMonth(today);
+  const uhbCurMonth = today.slice(0, 7);
+  const uhbDueP = early(
+    readAll<WarenschadenDueRow>((from, to) =>
+      supabase
+        .from("warenschaden_claims")
+        .select("id, parcel_number, driver_id, status, search_due_at")
+        .eq("organization_id", orgId)
+        .eq("status", "open")
+        .not("search_due_at", "is", null)
+        .lte("search_due_at", endOfDayIn(today, orgTimezone ?? DEFAULT_TIMEZONE).toISOString())
+        .order("search_due_at", { ascending: true })
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  const uhbMonthClaimsP = early(
+    readAll<{ received_on: string | null }>((from, to) =>
+      supabase
+        .from("warenschaden_claims")
+        .select("received_on")
+        .eq("organization_id", orgId)
+        .gte("received_on", `${uhbPrevMonth}-01`)
+        .lte("received_on", today)
+        .order("received_on")
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  const uhbPaidP = early(
+    supabase
+      .from("warenschaden_months")
+      .select("month")
+      .eq("organization_id", orgId)
+      .in("month", [`${uhbPrevMonth}-01`, `${uhbCurMonth}-01`]),
   );
   const tasksP = early(getOpenVehicleTasks(orgId));
   const vDocsP = early(
@@ -1115,11 +1161,15 @@ export const getReminders = cache(
   // точечно: водитель мог уйти в архив, а staff выше только действующие.
   // Остаток склада — движения только по позициям с минимумом.
   const liveIds = new Set((vehicles ?? []).map((v) => v.id as string));
-  const [fineRowsEarly, accidentRowsEarly, complaintRowsEarly, wsItemsEarly] = await Promise.all([
+  const [fineRowsEarly, accidentRowsEarly, complaintRowsEarly, wsItemsEarly, uhbDueEarly] = await Promise.all([
     finesP,
     accidentsP,
     complaintsP,
     wsItemsP,
+    uhbDueP.catch((e) => {
+      console.error("[reminders] сроки Warenschaden не прочитаны", e);
+      return { data: [] as WarenschadenDueRow[], error: null };
+    }),
   ]);
   const archivedIds = [
     ...new Set([
@@ -1132,8 +1182,16 @@ export const getReminders = cache(
     .map((c) => ({ c, tone: deadlineState(c, new Date(), today, new Map(), orgTimezone ?? DEFAULT_TIMEZONE).tone }))
     .filter((x) => x.tone === "today" || x.tone === "overdue");
   const overdueComplaints = dueComplaints.map((x) => x.c);
-  const driverIds = [...new Set(overdueComplaints.map((c) => c.driver_id).filter(Boolean) as string[])];
+  // Водители рекламаций и требований Warenschaden — одним вызовом функции имён.
+  const driverIds = [
+    ...new Set(
+      [...overdueComplaints.map((c) => c.driver_id), ...uhbDueEarly.data.map((w) => w.driver_id)].filter(
+        Boolean,
+      ) as string[],
+    ),
+  ];
   if (wsItemsEarly.error) console.error("[reminders] позиции склада не прочитаны", wsItemsEarly.error.message);
+  if (uhbDueEarly.error) console.error("[reminders] сроки Warenschaden не прочитаны", uhbDueEarly.error.message);
   type Rows<T> = { data: T[] | null; error: { message: string } | null };
   const archivedPlatesP = early<Rows<{ id: string; plate_number: string }>>(
     archivedIds.length
@@ -1255,6 +1313,48 @@ export const getReminders = cache(
       severity: tone === "today" ? "yellow" : "red",
       actionRequired: true,
     });
+  }
+
+  // 3б. Warenschaden: срок поиска посылки и «подвести итог месяца» (267).
+  try {
+    const [monthClaims, paid] = await Promise.all([uhbMonthClaimsP, uhbPaidP]);
+    if (monthClaims.error) throw new Error(monthClaims.error.message);
+    if (paid.error) throw new Error(paid.error.message);
+    const claimMonths = new Set(
+      monthClaims.data.map((r) => r.received_on?.slice(0, 7)).filter(Boolean) as string[],
+    );
+    const paidMonths = new Set(((paid.data ?? []) as { month: string }[]).map((r) => r.month.slice(0, 7)));
+    // Праздники нужны только «последнему рабочему дню»: землю фирмы читаем лишь в
+    // последнюю неделю месяца и когда в нём есть требования — остальным опросам это лишнее.
+    let holidays: ReadonlyMap<string, unknown> = new Map();
+    if (claimMonths.has(uhbCurMonth) && !paidMonths.has(uhbCurMonth) && mayBeLastWorkingDay(today)) {
+      const { data: states, error } = await supabase
+        .from("organizations")
+        .select("id, federal_state")
+        .in("id", [...new Set([orgId, companyId])]);
+      if (error) throw new Error(error.message);
+      const rows = (states ?? []) as { id: string; federal_state: string | null }[];
+      const state = resolveFederalState(
+        rows.find((o) => o.id === orgId),
+        rows.find((o) => o.id === companyId),
+      );
+      const year = Number(today.slice(0, 4));
+      holidays = holidaysBetween(year, year, state);
+    }
+    out.push(
+      ...warenschadenReminderItems({
+        due: uhbDueEarly.data,
+        today,
+        holidays,
+        timeZone: orgTimezone ?? DEFAULT_TIMEZONE,
+        names: driverName,
+        claimMonths,
+        paidMonths,
+      }),
+    );
+  } catch (e) {
+    // Лента не падает из-за одного раздела: строк Warenschaden в этот раз просто нет.
+    console.error("[reminders] Warenschaden skipped:", e instanceof Error ? e.message : e);
   }
 
   // 4. Перерасход по месячным записям топлива убран вместе со старым учётом по машинам
