@@ -63,6 +63,8 @@ import {
   type EmployeeHistoryFine,
 } from "@/lib/personnel/employee-history";
 import { EmployeeHistorySection } from "@/components/personnel/employee-history-section";
+import { EmployeeWarenschadenSection } from "@/components/personnel/employee-warenschaden-section";
+import { getEmployeeWarenschadenSummary, type EmployeeWarenschadenGroup } from "@/lib/warenschaden/query";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeDismissal } from "@/components/personnel/employee-dismissal";
@@ -176,6 +178,9 @@ export default async function EmployeeDetailPage({
   // `hr` без него строки не читает (RLS), и счётчик показал бы ноль у водителя с
   // тремя штрафами. Поэтому строки нет вовсе, а не строка с нулём (спек § 6).
   const canSeeIncidents = isAdmin(session) || hasModuleAccess(session, "incidents");
+  // Warenschaden (требования GLS) — право «Claims»: без него RLS вернёт ноль строк, и
+  // раздел соврал бы «требований нет». Поэтому без права нет ни запроса, ни раздела.
+  const canSeeWarenschaden = isAdmin(session) || hasModuleAccess(session, "claims");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
@@ -246,6 +251,7 @@ export default async function EmployeeDetailPage({
     { data: orgTours },
     { data: fineRows },
     { data: accidentRows },
+    warenschaden,
     healthRes,
   ] =
     await Promise.all([
@@ -359,6 +365,14 @@ export default async function EmployeeDetailPage({
               .range(a, b),
           )
         : Promise.resolve({ data: [] as AccidentHistoryRow[], error: null }),
+      // Warenschaden — по тем же локациям компании, что штрафы и ДТП. Сбой чтения не
+      // роняет карточку: раздел скажет «не удалось загрузить», а не «требований нет».
+      canSeeWarenschaden
+        ? getEmployeeWarenschadenSummary(readableOrgIds, id).catch((err: unknown): EmployeeWarenschadenGroup[] | null => {
+            console.error("employee card: warenschaden", err instanceof Error ? err.message : err);
+            return null;
+          })
+        : Promise.resolve(null),
       // Schwerbehinderung — пользовательским клиентом (RLS hr, без провайдера);
       // без права не спрашиваем вовсе.
       canSeeHealth
@@ -1379,6 +1393,7 @@ export default async function EmployeeDetailPage({
     { id: "emp-briefings", label: t(locale, "empBriefingsTitle") },
     { id: "emp-access", label: t(locale, "appAccessSection") },
     { id: "emp-history", label: t(locale, "empHistory") },
+    ...(canSeeWarenschaden ? [{ id: "emp-warenschaden", label: t(locale, "uhbEmpSection") }] : []),
     { id: "emp-docs", label: t(locale, "documents") },
     { id: "emp-absence", label: t(locale, "sickLeaves") },
     // Блок без заголовка — подпись по его действию: в архиве «Восстановить»
@@ -1606,6 +1621,12 @@ export default async function EmployeeDetailPage({
               />
             </div>
           </CardBlock>
+
+          {canSeeWarenschaden ? (
+            <CardBlock id="emp-warenschaden">
+              <EmployeeWarenschadenSection groups={warenschaden} locale={locale} />
+            </CardBlock>
+          ) : null}
 
           <CardBlock id="emp-docs">
             <DocumentsSection
