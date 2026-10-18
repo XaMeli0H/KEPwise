@@ -31,6 +31,15 @@ const getMembers = vi.fn(async () => [
   { id: "B", fullName: "Boris", isActive: false },
 ]);
 vi.mock("@/lib/members/query", () => ({ getMembers }));
+// Имена исполнителей задач — узким чтением (отключённого RLS профилей не отдаёт, 197).
+const taskPeopleNames = vi.fn(async () => ({
+  byMember: new Map([
+    ["A", "Anna"],
+    ["B", "Boris"],
+  ]),
+  byUser: new Map<string, string>(),
+}));
+vi.mock("@/lib/vehicle-tasks/names", () => ({ taskPeopleNames }));
 vi.mock("@/lib/vehicle-tasks/query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/vehicle-tasks/query")>()),
   getOpenVehicleTasks: async () => [
@@ -44,6 +53,7 @@ const { buildProposal, executeReadTool } = await import("./execute");
 beforeEach(() => {
   assignees = [];
   getMembers.mockClear();
+  taskPeopleNames.mockClear();
 });
 
 describe("list_vehicle_tasks", () => {
@@ -54,7 +64,7 @@ describe("list_vehicle_tasks", () => {
       { fleet: "KEP-12", title: "Reifen", due: null, assignees: ["Anna", "Boris"] },
       { fleet: "KEP-12", title: "Putzen", due: null, assignees: [] },
     ]);
-    expect(getMembers).toHaveBeenCalledWith("org-1", { includeInactive: true });
+    expect(taskPeopleNames).toHaveBeenCalledWith("org-1", expect.arrayContaining([expect.objectContaining({ id: "t1" })]));
   });
 });
 

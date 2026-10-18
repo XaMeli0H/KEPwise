@@ -24,6 +24,7 @@ import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { assigneeNamesOf, getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { fleetTaskAssignees } from "@/lib/vehicle-tasks/assignees";
+import { taskPeopleNames } from "@/lib/vehicle-tasks/names";
 import { getMembers } from "@/lib/members/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getWarenschadenList } from "@/lib/warenschaden/query";
@@ -685,15 +686,13 @@ export async function executeReadTool(
         return { ok: true, json: { months, trends } };
       }
       case "list_vehicle_tasks": {
-        // Исполнители по имени (271: до двух); с отключёнными — задача их снимок.
-        const [rows, members] = await Promise.all([
-          getOpenVehicleTasks(orgId),
-          getMembers(orgId, { includeInactive: true }),
-        ]);
-        const nameById = new Map(members.map((m) => [m.id, m.fullName]));
+        // Исполнители по имени (271: до двух); с отключёнными — задача их снимок, а
+        // RLS профилей имя отключённого не отдаёт (197) — читаем узко, после гарда инструмента.
+        const rows = (await getOpenVehicleTasks(orgId)).slice(0, MAX_ROWS);
+        const { byMember: nameById } = await taskPeopleNames(orgId, rows);
         return {
           ok: true,
-          json: rows.slice(0, MAX_ROWS).map((x) => ({
+          json: rows.map((x) => ({
             fleet: x.fleet_number,
             title: x.title,
             due: x.due_date,
@@ -1589,10 +1588,14 @@ export async function buildProposal(
       }
       // Кому уйдёт (271): исполнителя карточка не выбирает — задача уходит обоим
       // ответственным за автопарк (активным и с правом), никого — без исполнителя.
-      const [assigneeIds, members] = await Promise.all([
-        fleetTaskAssignees(await createClient(), orgId),
-        getMembers(orgId),
-      ]);
+      // Сбой чтения ответственных — отказ карточки, а не «без исполнителя».
+      let assigneeIds: string[];
+      let members: Awaited<ReturnType<typeof getMembers>>;
+      try {
+        [assigneeIds, members] = await Promise.all([fleetTaskAssignees(await createClient(), orgId), getMembers(orgId)]);
+      } catch {
+        return { ok: false, error: "read_failed" };
+      }
       const nameById = new Map(members.map((m) => [m.id, m.fullName]));
       const assigneeNames = assigneeIds.map((id) => nameById.get(id) ?? "").filter(Boolean);
       return {

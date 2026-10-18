@@ -1,7 +1,7 @@
 // src/lib/vehicle-tasks/query.ts
 import { createClient } from "@/lib/supabase/server";
-import { getMembers } from "@/lib/members/query";
 import { authorNames } from "@/lib/auth/authors";
+import { taskPeopleNames } from "./names";
 import type { VehicleTask } from "@/types/database";
 
 export type VehicleTaskRow = VehicleTask & {
@@ -21,31 +21,31 @@ export function assigneeNamesOf(
   return ids.map((id) => nameById.get(id) ?? "").filter(Boolean);
 }
 
-/** Задачи конкретного авто (открытые сверху, новые сверху). */
+/** Задачи конкретного авто (открытые сверху, новые сверху). Вызывать после гарда страницы. */
 export async function getVehicleTasks(orgId: string, vehicleId: string): Promise<VehicleTaskRow[]> {
   const supabase = await createClient();
-  const [{ data }, members] = await Promise.all([
-    supabase
-      .from("vehicle_tasks")
-      .select("*")
-      .eq("organization_id", orgId)
-      .eq("vehicle_id", vehicleId)
-      .order("status", { ascending: true }) // open < done
-      .order("created_at", { ascending: false }),
-    // С отключёнными: задача — снимок, исполнитель мог уйти из команды позже (Р.8).
-    getMembers(orgId, { includeInactive: true }),
-  ]);
+  const { data } = await supabase
+    .from("vehicle_tasks")
+    .select("*")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .order("status", { ascending: true }) // open < done
+    .order("created_at", { ascending: false });
   const rows = (data as VehicleTask[]) ?? [];
-  const nameById = new Map(members.map((m) => [m.id, m.fullName]));
-  const authors = await authorNames(
-    supabase,
-    rows.flatMap((t) => [t.created_by, t.done_by]),
-  );
+  // Исполнители и «выполнил» — с отключёнными: задача — снимок, человек мог уйти
+  // из команды позже (Р.8), а RLS профилей имя отключённого не отдаёт (197).
+  const [people, authors] = await Promise.all([
+    taskPeopleNames(orgId, rows),
+    authorNames(
+      supabase,
+      rows.map((t) => t.created_by),
+    ),
+  ]);
   return rows.map((t) => ({
     ...t,
-    assigneeNames: assigneeNamesOf(t, nameById),
+    assigneeNames: assigneeNamesOf(t, people.byMember),
     authorName: authors.get(t.created_by ?? "") ?? "",
-    doneByName: t.status === "done" ? authors.get(t.done_by ?? "") ?? "" : "",
+    doneByName: t.status === "done" ? people.byUser.get(t.done_by ?? "") ?? "" : "",
   }));
 }
 

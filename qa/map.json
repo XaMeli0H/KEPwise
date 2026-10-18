@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T19:19:52.185Z",
+  "generatedAt": "2026-10-18T22:07:35.367Z",
   "routes": [
     {
       "route": "/cards",
@@ -2118,6 +2118,7 @@
         "org_responsibilities"
       ],
       "ops": [
+        "update",
         "delete"
       ],
       "guard": "requireAdmin",
@@ -5349,7 +5350,10 @@
         "organization_members",
         "org_responsibilities"
       ],
-      "ops": [],
+      "ops": [
+        "insert",
+        "update"
+      ],
       "guard": "requireAdmin",
       "helper": false
     },
@@ -7492,6 +7496,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/read-denied.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/recent-auth.ts",
       "tested": true
     },
@@ -9137,7 +9145,7 @@
     },
     {
       "file": "src/lib/marktzugang/reminders-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/marktzugang/rules.ts",
@@ -10192,8 +10200,16 @@
       "tested": false
     },
     {
-      "file": "src/lib/vehicle-tasks/query.ts",
+      "file": "src/lib/vehicle-tasks/assignees.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/vehicle-tasks/names.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/vehicle-tasks/query.ts",
+      "tested": true
     },
     {
       "file": "src/lib/vehicle-tasks/visible.ts",
@@ -10650,7 +10666,6 @@
       "src/lib/marktzugang/page-context.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/marktzugang/recognize-server.ts",
-      "src/lib/marktzugang/reminders-server.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
       "src/lib/personnel/address-cases.ts",
@@ -10741,7 +10756,7 @@
       "src/lib/tours/query.ts",
       "src/lib/tours/resolve.ts",
       "src/lib/ui/use-sheet-drag.ts",
-      "src/lib/vehicle-tasks/query.ts",
+      "src/lib/vehicle-tasks/assignees.ts",
       "src/lib/vehicle-tasks/visible.ts",
       "src/lib/warenschaden/document-server.ts",
       "src/lib/warenschaden/expect-server.ts",
