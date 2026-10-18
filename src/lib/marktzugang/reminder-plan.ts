@@ -41,7 +41,7 @@ export type PlanInput = {
    * Списки, ставшие применимыми впервые (спек Р.7: «Unterlagen Auftraggeber» у
    * фирмы с любым заказчиком). Прогон — их базовая линия: то, что причитается
    * только из-за них, записывается «подавленным» — строки в колокольчике есть,
-   * писем 30/14/3 и «истёк» нет. Что и так шло по другим спискам — как обычно.
+   * писем о дальних сроках (30/14) нет; срочное (3 дня и меньше) и «истёк» идут как обычно. Что и так шло по другим спискам — как обычно.
    */
   baselineLists?: ReadonlySet<string>;
   /** До какого дня ежемесячное напоминание BNetzA (R-F7). */
@@ -127,7 +127,9 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     // Документ подтвердили уже после порога — это не «напоминание», человек
     // только что им занимался. Первый прогон — базовая линия, кроме срочного.
     const suppress =
-      (input.firstRun && latest > 3) || (confirmed !== null && confirmed > crossedOn) || onlyFromBaseline(w, latest);
+      (input.firstRun && latest > 3) ||
+      (confirmed !== null && confirmed > crossedOn) ||
+      (latest > 3 && onlyFromBaseline(w, latest));
     out.push({
       key: keyOf(latest),
       kind: "doc",
@@ -146,8 +148,8 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     if (w.daysLeft > -1 || w.daysLeft < -7) continue;
     const key = `doc:${w.docId}:${w.expiresOn}:0`;
     if (done.has(key)) continue;
-    // Истёк только по новому списку — базовая линия, без письма.
-    const suppress = prior !== null && !prior.expired.has(`${w.docId}|${w.expiresOn}`);
+    // Базовая линия списка «истёк» не гасит: срочное идёт как обычно (спек Р.7).
+    const suppress = false;
     out.push({
       key,
       kind: "doc_expired",

@@ -140,22 +140,30 @@ describe("ревью этапа 6", () => {
     });
     expect(p.map((r) => [r.kind, r.params?.lists])).toEqual([["doc_expired", "AUFTRAGGEBER"]]);
   });
-  it("список Auftraggeber впервые применим — базовая линия: записи есть, писем 30/14/3 и «истёк» нет", () => {
+  it("список Auftraggeber впервые применим — базовая линия: дальние сроки (30/14) подавлены, срочное и «истёк» идут", () => {
     const docs = [
       { id: "a", status: "ok", confirmed_at: null },
       { id: "b", status: "ok", confirmed_at: null },
       { id: "c", status: "ok", confirmed_at: null },
+      { id: "e", status: "ok", confirmed_at: null },
     ];
     const trackers = [
       tracker("AUFTRAGGEBER", [
         { id: "a", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 },
         { id: "b", state: "expiring", expiresOn: "2026-10-01", daysLeft: 2 },
         { id: "c", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 },
+        { id: "e", state: "expiring", expiresOn: "2026-10-18", daysLeft: 20 },
       ]),
     ];
     const first = plan({ docs, trackers, baselineLists: new Set(["AUFTRAGGEBER"]) });
-    expect(first.map((r) => r.kind).sort()).toEqual(["doc", "doc", "doc", "doc", "doc", "doc_expired"]);
-    expect(first.every((r) => r.suppress)).toBe(true);
+    const sup = (k: string) => first.find((r) => r.key === k)?.suppress;
+    expect(sup("doc:e:2026-10-18:30")).toBe(true); // 20 дней → порог 30: подавлен
+    expect(sup("doc:a:2026-10-12:14")).toBe(true);
+    expect(sup("doc:a:2026-10-12:30")).toBe(true);
+    expect(sup("doc:b:2026-10-01:3")).toBe(false); // 2 дня → срочное уходит
+    expect(sup("doc:b:2026-10-01:14")).toBe(true);
+    expect(first.find((r) => r.kind === "doc_expired")?.suppress).toBe(false); // истёк — уходит
+    expect(first.filter((r) => !r.suppress).map((r) => r.key).sort()).toEqual(["doc:b:2026-10-01:3", "doc:c:2026-09-27:0"]);
 
     // Следующий прогон: базовая линия записана, подавленное не повторяется,
     // новый порог — обычное письмо.

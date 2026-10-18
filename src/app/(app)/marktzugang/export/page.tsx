@@ -2,6 +2,7 @@
 // § 12, § 12.6): три пакета (BNetzA, PQ-KEP, Auftraggeber) с предпросмотром цифр на языке
 // интерфейса, файлы по пунктам, сборные PDF, оборот и численность прошлых лет
 // (админ), история выгрузок с «подано».
+import Link from "next/link";
 import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import { Disclaimer } from "@/components/marktzugang/status";
 import {
@@ -191,7 +192,12 @@ export default async function MaExportPage() {
             <EntryList locale={locale} ctx={ctx} list="AUFTRAGGEBER" entries={clientEntries} />
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">{t(locale, "maExportNoClient")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(locale, "maExportNoClient")}{" "}
+            <Link href="/marktzugang/profile" className="font-medium text-accent hover:underline">
+              {t(locale, "maProfileLink")}
+            </Link>
+          </p>
         )}
       </section>
 
