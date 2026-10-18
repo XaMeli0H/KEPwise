@@ -30,9 +30,12 @@
   «Снять»: сроки ему не уходят, их получает второй ответственный или владелец. Включили
   человека снова в «Команде и правах» — он опять ответственный.
 
-**Откат.** Только вперёд. Если откатывать код на версию до 0.89.0, сначала в облаке
-`delete from org_responsibilities where slot = 2;` — иначе старое чтение одного
-ответственного (`.maybeSingle()`) при двух строках молча уводит маршрут владельцу.
+**Откат.** Только вперёд. Если откатывать код на версию до 0.89.0, сначала в облаке:
+1) поднять одинокий второй слот — `update org_responsibilities r set slot = 1 where slot = 2 and not exists (select 1 from org_responsibilities s where s.organization_id = r.organization_id and s.category = r.category and s.slot = 1);`
+2) `delete from org_responsibilities where slot = 2;`
+3) вернуть `alter table org_responsibilities add constraint org_responsibilities_organization_id_category_key unique (organization_id, category);`
+Иначе старое чтение одного ответственного (`.maybeSingle()`) при двух строках молча
+уводит маршрут владельцу, а старый upsert без этого unique не находит конфликта.
 
 Ассистент знает правило двух ответственных: `list_vehicle_tasks` отдаёт исполнителей,
 предложение новой задачи говорит, кому она уйдёт (`src/lib/assistant/app-guide.ts`).
