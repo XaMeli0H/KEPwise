@@ -14,6 +14,10 @@ describe("classifyDocumentText", () => {
     expect(classifyDocumentText([...lines])).toBe(kind);
   });
 
+  it("приоритет: UHB с Rechnungs-Nr. и Summe остаётся uhb", () => {
+    expect(classifyDocumentText(["Haftungsanerkenntnis", "• Rechnungs-Nr.: vom", "Summe"])).toBe("uhb");
+  });
+
   it("Paketdaten без Pakethistorie — other", () => {
     expect(classifyDocumentText(["Paketdaten"])).toBe("other");
   });
@@ -27,7 +31,7 @@ describe("parcelFromText", () => {
 });
 
 describe("parcelFromFileName", () => {
-  it("номер в начале", () => expect(parcelFromFileName("92209146503 RVE.pdf")).toBe("92209146503"));
-  it("номер в конце", () => expect(parcelFromFileName("UHB 36425551336.pdf")).toBe("36425551336"));
+  it("номер в начале", () => expect(parcelFromFileName("33333333333 RVE.pdf")).toBe("33333333333"));
+  it("номер в конце", () => expect(parcelFromFileName("UHB 44444444444.pdf")).toBe("44444444444"));
   it("нет номера", () => expect(parcelFromFileName("scan.pdf")).toBeUndefined());
 });

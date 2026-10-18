@@ -20,9 +20,21 @@ export type UhbExtraction = {
   depotCode?: string;
 };
 
+/** Правая колонка шапки GLS, попадающая между строками адресата. */
+const LETTERHEAD =
+  /^(General Logistics Systems|Germany GmbH|Gls-pakete|Schadencenter|GLS Germany Straße|36286 Neuenstein|Ihr Ansprechpartner|Telefon|Telefax|\S+@\S+$)/;
+
 const NUM = String.raw`\d+(?:\.\d{3})*,\d{2}`;
 
-const isoDate = (d: string) => `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`;
+/** DD.MM.YYYY -> YYYY-MM-DD; несуществующая дата — undefined. */
+function isoDate(d: string): string | undefined {
+  const day = Number(d.slice(0, 2));
+  const month = Number(d.slice(3, 5));
+  const year = Number(d.slice(6, 10));
+  const t = new Date(Date.UTC(year, month - 1, day));
+  if (t.getUTCFullYear() !== year || t.getUTCMonth() !== month - 1 || t.getUTCDate() !== day) return undefined;
+  return `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`;
+}
 const money = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
 /** Первое совпадение по всем строкам. */
@@ -42,7 +54,7 @@ export function isUhbText(lines: string[]): boolean {
 export function parseUhbText(lines: string[]): UhbExtraction {
   const out: UhbExtraction = { amountMismatch: false };
 
-  out.parcelNumber = find(lines, /Paketnummer:\s*(\d{11,12})/)?.[1];
+  out.parcelNumber = find(lines, /Paketnummer:\s*(\d{11,12})(?!\d)/)?.[1];
   out.glsClaimNo = find(lines, /Erfassungsnummer:\s*(DE\d+)/)?.[1];
 
   // «Zustelladresse: улица» + строка с индексом — рядом, но по какую сторону
@@ -58,11 +70,13 @@ export function parseUhbText(lines: string[]): UhbExtraction {
   const inv = find(lines, /Rechnungs-Nr\.:\s*(.*)$/);
   if (inv) out.invoiceNote = inv[1].replace(/\s*\bvom\b(\s+\d{2}\.\d{2}\.\d{4})?\s*$/, "").trim();
 
-  const order = find(lines, new RegExp(String.raw`^(\d{2}\.\d{2}\.\d{4})\s+(${NUM})\s+(${NUM})\s+Euro\s+DE\d+`));
+  // Колонки «Auftragsdaten» разбираем независимо: одна нестандартная
+  // не должна обнулять остальные.
+  const order = find(lines, /^(\d{2}\.\d{2}\.\d{4})\s+(\S+)\s+(\S+)\s+Euro\s+DE\d+/);
   if (order) {
     out.aplDate = isoDate(order[1]);
-    out.weightKg = money(order[2]);
-    out.amountEur = money(order[3]);
+    if (/^\d+(?:,\d+)?$/.test(order[2])) out.weightKg = money(order[2]);
+    if (new RegExp(`^${NUM}$`).test(order[3])) out.amountEur = money(order[3]);
   }
 
   const withheld = find(lines, new RegExp(String.raw`^Euro\s+(${NUM})\s*$`));
@@ -71,18 +85,33 @@ export function parseUhbText(lines: string[]): UhbExtraction {
     out.amountMismatch = out.amountEur !== out.withheldEur;
   }
 
-  if (lines.some((l) => /\[\s*X+\s*\]\s*in Verlust geraten/i.test(l))) out.kind = "lost";
-  else if (lines.some((l) => /\[\s*X+\s*\]\s*beschädigt/i.test(l))) out.kind = "damaged";
+  // Крестик ровно в одном поле; в обоих или ни в одном — не угадываем.
+  const isLost = lines.some((l) => /\[\s*X+\s*\]\s*in Verlust geraten/i.test(l));
+  const isDamaged = lines.some((l) => /\[\s*X+\s*\]\s*beschädigt/i.test(l));
+  if (isLost !== isDamaged) out.kind = isLost ? "lost" : "damaged";
 
   const letter = find(lines, /^Neuenstein,\s*(\d{2}\.\d{2}\.\d{4})/);
   if (letter) out.letterDate = isoDate(letter[1]);
 
   out.creditorNo = find(lines, /unter der Kreditorennummer\s+(\d+)/)?.[1];
-  out.depotCode = find(lines, /Durch das Depot auszufüllen:\s*(.+?)\s*$/)?.[1];
+  // В настоящем PDF код депо лежит отдельной строкой под подписью (сдвиг по y).
+  out.depotCode =
+    find(lines, /Durch das Depot auszufüllen:\s*(.+?)\s*$/)?.[1] ?? find(lines, /^(DE\s?\d{2,4})$/)?.[1];
 
   const from = lines.findIndex((l) => l.startsWith("General Logistics Systems Germany •"));
   const to = lines.findIndex((l) => /^Neuenstein,\s*\d{2}\.\d{2}\.\d{4}/.test(l));
-  if (from >= 0 && to > from + 1) out.addressee = lines.slice(from + 1, to).map((l) => l.trim()).join(", ");
+  if (from >= 0 && to > from + 1) {
+    // В настоящем PDF строки адресата перемежаются с правой колонкой (шапка
+    // GLS и контакт), они же отличаются по x, которого у строк нет: убираем
+    // известную шапку и обрываем блок на строке-стране.
+    const block = lines
+      .slice(from + 1, to)
+      .map((l) => l.trim())
+      .filter((l) => !LETTERHEAD.test(l));
+    const end = block.findIndex((l) => /^Deutschland$/.test(l));
+    const addr = end >= 0 ? block.slice(0, end + 1) : block;
+    if (addr.length) out.addressee = addr.join(", ");
+  }
 
   return out;
 }

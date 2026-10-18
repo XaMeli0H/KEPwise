@@ -10,7 +10,7 @@ describe("parseUhbText", () => {
   it("июньская редакция: все поля", () => {
     expect(parseUhbText(load("uhb-2026-06.txt"))).toEqual({
       parcelNumber: "11111111111",
-      glsClaimNo: "DE0000523080",
+      glsClaimNo: "DE0000000001",
       deliveryAddress: "Beispielstraße 7, 07743 Jena, Deutschland",
       invoiceNote: "",
       aplDate: "2026-05-05",
@@ -32,7 +32,7 @@ describe("parseUhbText", () => {
     expect(r.amountEur).toBe(419.75);
     expect(r.withheldEur).toBe(419.75);
     expect(r.parcelNumber).toBe("22222222222");
-    expect(r.glsClaimNo).toBe("DE0000551299");
+    expect(r.glsClaimNo).toBe("DE0000000002");
     expect(r.amountMismatch).toBe(false);
   });
 
@@ -49,6 +49,60 @@ describe("parseUhbText", () => {
     expect(r.amountEur).toBe(419.75);
     expect(r.withheldEur).toBe(420);
     expect(r.amountMismatch).toBe(true);
+  });
+
+  it("нестандартный вес не обнуляет остальные колонки", () => {
+    const lines = load("uhb-2026-06.txt").map((l) => l.replace("0,20 74,99", "0,205 74,99"));
+    const r = parseUhbText(lines);
+    expect(r.weightKg).toBe(0.205);
+    expect(r.aplDate).toBe("2026-05-05");
+    expect(r.amountEur).toBe(74.99);
+    const r2 = parseUhbText(load("uhb-2026-06.txt").map((l) => l.replace("0,20 74,99", "12,5 74,99")));
+    expect(r2.weightKg).toBe(12.5);
+    expect(r2.amountEur).toBe(74.99);
+  });
+
+  it("номер посылки из 13 цифр не обрезается до 12", () => {
+    const lines = load("uhb-2026-06.txt").map((l) => l.replace("11111111111", "1111111111111"));
+    expect(parseUhbText(lines).parcelNumber).toBeUndefined();
+  });
+
+  it.each([
+    ["оба крестика", "[XX] in Verlust geraten [XX] beschädigt worden."],
+    ["ни одного", "[ ] in Verlust geraten [ ] beschädigt worden."],
+  ])("kind не угадывается: %s", (_n, line) => {
+    const lines = load("uhb-2026-06.txt").map((l) => (l.includes("in Verlust geraten") ? line : l));
+    expect(parseUhbText(lines).kind).toBeUndefined();
+  });
+
+  it("несуществующая дата — undefined", () => {
+    const lines = load("uhb-2026-06.txt").map((l) => l.replace("Neuenstein, 11.06.2026", "Neuenstein, 99.99.2026"));
+    expect(parseUhbText(lines).letterDate).toBeUndefined();
+  });
+
+  it("настоящая раскладка pdfjs: адресат без правой колонки, код депо отдельной строкой", () => {
+    const lines = [
+      "General Logistics Systems Germany • GLS Germany Straße 1-7 • 36286 Neuenstein",
+      "General Logistics Systems",
+      "Germany GmbH & Co. OHG",
+      "Muster Spedition",
+      "Gls-pakete.de",
+      "Max Mustermann",
+      "Schadencenter",
+      "Musterweg 1",
+      "GLS Germany Straße 1-7",
+      "36286 Neuenstein | Deutschland",
+      "12345 Musterstadt",
+      "Deutschland",
+      "Ihr Ansprechpartner:",
+      "Erika Beispiel",
+      "Neuenstein, 11.06.2026",
+      "Durch das Depot auszufüllen:",
+      "DE 160",
+    ];
+    const r = parseUhbText(lines);
+    expect(r.addressee).toBe("Muster Spedition, Max Mustermann, Musterweg 1, 12345 Musterstadt, Deutschland");
+    expect(r.depotCode).toBe("DE 160");
   });
 
   it("пустой текст: ничего не выдумываем", () => {
