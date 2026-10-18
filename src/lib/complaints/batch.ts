@@ -57,7 +57,7 @@ export function validateCard(c: BatchCardData): (keyof BatchCardData)[] {
 }
 
 /**
- * Распознанное с бумаги → вход `addComplaint`. Тип: таблица причин GLS (ТЗ 5.3) главнее
+ * Распознанное с бумаги → вход `addComplaint`. Тип: таблица причин Auftraggeber (ТЗ 5.3) главнее
  * догадки модели; неизвестное — `other`, человек подтверждает на карточке.
  */
 export function toComplaintInput(e: ComplaintExtraction, today: string): Partial<ComplaintInput> {
@@ -133,7 +133,7 @@ export function buildComplaintInput(c: BatchCardData, sourcePhotoPaths: string[]
 }
 
 /**
- * Один и тот же номер посылки на двух бумагах: GLS печатает Referenz-Nr то с
+ * Один и тот же номер посылки на двух бумагах: Auftraggeber печатает Referenz-Nr то с
  * хвостовой контрольной цифрой («43015589868 6»), то без («43015589868»).
  * Сравниваем только цифры; допускаем расхождение на одну хвостовую цифру,
  * если общая часть достаточно длинная, чтобы не склеить случайные номера.
@@ -149,7 +149,7 @@ export function sameParcel(a: string, b: string): boolean {
 
 /**
  * Найти среди готовых карточек «партнёра» — вторую бумагу той же жалобы
- * (GLS печатает Task Report + Paketdaten с одним Referenz-Nr): совпадает
+ * (Auftraggeber печатает Task Report + Paketdaten с одним Referenz-Nr): совпадает
  * номер посылки (с точностью до контрольной цифры), а вес (Gewicht [kg])
  * либо совпадает, либо неизвестен у одной из бумаг. Разный вес = разные
  * посылки, не склеиваем.
@@ -224,7 +224,7 @@ export function mergeExtractions(a: Extraction, b: Extraction): Extraction {
 export type BatchDuplicateKind = "task" | "parcel";
 
 /**
- * Что не даёт записать карточку: только та же задача GLS. Та же посылка с той же причиной —
+ * Что не даёт записать карточку: только та же задача Auftraggeber. Та же посылка с той же причиной —
  * предупреждение, записывать можно (спек «Дубли»).
  */
 export function duplicateBlocksSave(kind: BatchDuplicateKind | undefined): boolean {

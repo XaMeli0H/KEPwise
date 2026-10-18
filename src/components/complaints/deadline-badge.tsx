@@ -1,6 +1,6 @@
-// src/components/complaints/deadline-badge.tsx — таймер срока ответа GLS (спек «Экраны»).
+// src/components/complaints/deadline-badge.tsx — таймер срока ответа Auftraggeber (спек «Экраны»).
 // «ещё 2 р.д.» / «срок сегодня» (жёлтое) / «просрочено 3 дн.» (красное) / «старая, без срока».
-// Ждущие GLS, закрытые и Information срока не имеют — бейдж не рисуется (tone none).
+// Ждущие Auftraggeber, закрытые и Information срока не имеют — бейдж не рисуется (tone none).
 import { AppIcon } from "@/components/ui/app-icon";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { deadlineState } from "@/lib/complaints/deadline";

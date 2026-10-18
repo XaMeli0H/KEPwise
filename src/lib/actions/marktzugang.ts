@@ -145,7 +145,7 @@ async function checkDocInput(input: MaDocumentInput, companyId: string, today: s
   // обязательна: без неё лицензия была бы зелёной вечно (QA 29.09).
   if (type.validity_source === "explicit_until" && !valid_until) throw new ActionError("valid_until_required");
   // Дата выдачи — всегда, кроме «gültig bis»-типов без лимита возраста в
-  // списках (страховки): иначе полугодовой лимит GLS молча не действует (T2).
+  // списках (страховки): иначе полугодовой лимит списка Auftraggeber молча не действует (T2).
   if (!issued_on && issueDateRequired(type, catalog.items)) throw new ActionError("issued_on_required");
   // Выдан в будущем — опечатка в годе: справка продлилась бы на десятилетия.
   if (issued_on && issued_on > today) throw new ActionError("maErrIssuedFuture");
@@ -670,7 +670,7 @@ export async function openMaRestrictedFile(input: { id: string }): Promise<strin
 
 // ── «Не относится» ───────────────────────────────────────────────────────────
 
-/** Отметка — на пункт списка, не на документ (П6): «в договоре GLS этого пункта у нас нет». */
+/** Отметка — на пункт списка, не на документ (П6): «в договоре с Auftraggeber этого пункта у нас нет». */
 export async function setMaItemMark(input: { list_code: string; doc_type: string; instance_key?: string | null; reason?: string }) {
   const { session, companyId, orgId } = await requireMaEdit();
   const catalog = await getMaCatalog();

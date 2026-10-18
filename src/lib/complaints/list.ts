@@ -10,7 +10,7 @@ export function parseComplaintView(v: string | undefined): ComplaintView {
   return v === "waiting" || v === "closed" ? v : "active";
 }
 
-/** Вкладка жалобы: открытая — «Активные», ответ дан — «Ждут GLS», остальное — «Закрытые». */
+/** Вкладка жалобы: открытая — «Активные», ответ дан — «Ждут Auftraggeber», остальное — «Закрытые». */
 export function complaintView(status: ComplaintStatus): ComplaintView {
   if (status === "open") return "active";
   if (status === "waiting_client") return "waiting";
@@ -38,7 +38,7 @@ const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 /**
  * Порядок строк вкладки. Активные — по сроку (ближний сверху, просроченные первыми),
  * бессрочные (Information, старые без срока) — в конце, свежие из них выше.
- * «Ждут GLS» — по последнему изменению. Закрытые — по дате закрытия.
+ * «Ждут Auftraggeber» — по последнему изменению. Закрытые — по дате закрытия.
  */
 export function sortForView<T extends Sortable>(rows: T[], view: ComplaintView): T[] {
   const out = [...rows];

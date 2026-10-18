@@ -1,6 +1,6 @@
 "use client";
 
-// Секция «Документ GLS» (раскрывается): поля Task Report и Paketdaten. Термины GLS
+// Секция «Документ Auftraggeber» (раскрывается): поля Task Report и Paketdaten. Термины Auftraggeber
 // не переводятся (docs/i18n-glossary.md). Рукописная пометка — с напоминанием проверить.
 import { useI18n } from "@/lib/i18n/context";
 import { DateTimeField } from "@/components/ui/date-time-field";

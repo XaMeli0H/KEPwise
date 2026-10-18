@@ -1,4 +1,4 @@
-// src/lib/warenschaden/files-server.ts — ссылки на файлы Warenschaden (бумаги GLS, подписи, листы долей).
+// src/lib/warenschaden/files-server.ts — ссылки на файлы Warenschaden (бумаги Auftraggeber, подписи, листы долей).
 //
 // Как у жалоб (complaints/files-server.ts): требование уезжает с водителем в другое депо, а файлы
 // остаются под `<старое депо>/warenschaden/`, и сессия нового депо их не подпишет. Подписываем

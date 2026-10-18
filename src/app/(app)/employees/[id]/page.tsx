@@ -194,7 +194,7 @@ export default async function EmployeeDetailPage({
   // Журнал топливных карт RLS отдаёт только праву «Топливо» и админу. Без права
   // не спрашиваем вовсе: пустой ответ политики читался бы как «карт не выдавали».
   const canSeeCards = isAdmin(session) || hasModuleAccess(session, "fuel");
-  // Warenschaden (требования GLS) — право «Claims»: без него RLS вернёт ноль строк, и
+  // Warenschaden (требования Auftraggeber) — право «Claims»: без него RLS вернёт ноль строк, и
   // раздел соврал бы «требований нет». Поэтому без права нет ни запроса, ни раздела.
   const canSeeWarenschaden = isAdmin(session) || hasModuleAccess(session, "claims");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)

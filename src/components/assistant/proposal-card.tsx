@@ -34,7 +34,7 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   add_repair: (p) => createRepair(p),
   record_done_work: (p) => recordDoneWork(p),
   add_complaint: (p) => addComplaint(p),
-  // Бумага GLS из чата: тот же addWarenschaden, что у формы и «Из файлов» (дополняет ожидаемое).
+  // Бумага Auftraggeber из чата: тот же addWarenschaden, что у формы и «Из файлов» (дополняет ожидаемое).
   add_warenschaden: (p) => addWarenschaden(p),
   add_leave: (p) => addLeave(p),
   // createVehicle возвращает {ok,error} вместо throw — приводим к общему контракту.

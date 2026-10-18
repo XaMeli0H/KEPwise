@@ -2,8 +2,8 @@
 "use client";
 
 // Форма жалобы (новая и правка), спек «Экраны → Форма»:
-// 1. посылки; 2. документ GLS; 3. даты поступления и доставки; 4. Tour-Nr / Fahrzeug-Nr →
-// блок «Водитель»; 5. тип KEPwise (подсказка по причине GLS) и срок до сохранения;
+// 1. посылки; 2. документ Auftraggeber; 3. даты поступления и доставки; 4. Tour-Nr / Fahrzeug-Nr →
+// блок «Водитель»; 5. тип KEPwise (подсказка по причине Auftraggeber) и срок до сохранения;
 // 6. описание и сумма. Водитель, срок и дубли спрашиваются у сервера на лету.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -119,7 +119,7 @@ export function ComplaintForm({
   const [parcel, setParcel] = useState(complaint?.parcel_number ?? "");
   const [extras, setExtras] = useState<string[]>(extraParcels);
 
-  // 2. Документ GLS
+  // 2. Документ Auftraggeber
   const [doc, setDoc] = useState<ClientDocValues>(() => ({
     clientTaskNo: complaint?.client_task_no ?? "",
     documentDue: complaint?.due_from_document ? isoToLocalMinute(complaint.due_at, timeZone) : "",
@@ -222,7 +222,7 @@ export function ComplaintForm({
     },
   );
 
-  // Тип: подсказка по причине GLS, пока человек не выбрал сам.
+  // Тип: подсказка по причине Auftraggeber, пока человек не выбрал сам.
   const suggested = suggestKind(doc.carrierCategory, doc.carrierReason);
   const kind: ComplaintKind | "" = !kindConfirmed && suggested ? suggested : chosenKind;
 
@@ -412,7 +412,7 @@ export function ComplaintForm({
         </p>
       )}
 
-      {/* 2. Документ GLS */}
+      {/* 2. Документ Auftraggeber */}
       <ClientDocumentFields
         values={doc}
         onChange={patchDoc}

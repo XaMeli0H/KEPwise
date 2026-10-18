@@ -44,7 +44,7 @@ export default async function ComplaintDetailPage({
   const canEdit = canEditModule(session, "claims");
   const supabase = await createClient();
 
-  // Первая волна: жалоба, доп. посылки, лента, журнал и требование GLS зависят только от id.
+  // Первая волна: жалоба, доп. посылки, лента, журнал и требование Auftraggeber зависят только от id.
   // Праздники нужны только жалобе — остальные чтения не ждут их.
   const [{ data, stateMissing }, extraParcels, commentsRes, eventsRes, warenschaden] = await Promise.all([
     orgHolidays(session).then(async ({ holidays, stateMissing }) => ({
@@ -168,7 +168,7 @@ export default async function ComplaintDetailPage({
         )}
       </div>
 
-      {/* Таймер (открытая) или итог (ждёт GLS / закрыта). */}
+      {/* Таймер (открытая) или итог (ждёт Auftraggeber / закрыта). */}
       <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{statusLabel(complaint.status, locale)}</span>

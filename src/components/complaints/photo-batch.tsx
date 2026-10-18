@@ -287,7 +287,7 @@ export function PhotoBatch({
     { tasks: dbTasks, parcels: dbParcels },
   );
 
-  // Записать нельзя только ту же задачу GLS; та же посылка с той же причиной — предупреждение.
+  // Записать нельзя только ту же задачу Auftraggeber; та же посылка с той же причиной — предупреждение.
   const blocked = (c: Card) => duplicateBlocksSave(dup.get(c.id)) || Boolean(c.dupDb?.taskId);
 
   /** «Внести все»: те же одиночные подтверждения, последовательно. */

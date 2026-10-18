@@ -11,7 +11,7 @@ function norm(s: string): string {
     .trim();
 }
 
-/** Причины GLS как в письмах (ТЗ 5.3) — и для подсказки типа, и для подсказок поля формы. */
+/** Причины Auftraggeber как в письмах (ТЗ 5.3) — и для подсказки типа, и для подсказок поля формы. */
 const RAW_REASONS: [string, ComplaintKind][] = [
   ["Beschwerde Zusteller:in", "information"],
   ["Beschwerde Servicemitarbeiter:in", "information"],
@@ -33,7 +33,7 @@ const RAW_REASONS: [string, ComplaintKind][] = [
 
 const REASONS: [string, ComplaintKind][] = RAW_REASONS.map(([r, k]) => [norm(r), k]);
 
-/** Подсказки поля «Ursache» в форме — тексты GLS как есть. */
+/** Подсказки поля «Ursache» в форме — тексты Auftraggeber как есть. */
 export const CLIENT_REASON_SUGGESTIONS: readonly string[] = RAW_REASONS.map(([r]) => r);
 
 /** Подсказки поля «Kategorie» — категории, встречающиеся в Task Report. */

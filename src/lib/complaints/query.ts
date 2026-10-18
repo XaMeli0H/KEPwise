@@ -12,7 +12,7 @@ import { getComplaintPeople, getComplaintPeopleNames, getEmployeeNamesDirect } f
 export type ComplaintListItem = Complaint & {
   /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
   driverName: string;
-  /** Состояние срока ответа GLS (3 рабочих дня). */
+  /** Состояние срока ответа Auftraggeber (3 рабочих дня). */
   deadline: ReturnType<typeof deadlineState>;
   /** Тур с бумаги (`client_tour_no`). */
   tourNumber: string;

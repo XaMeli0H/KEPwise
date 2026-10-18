@@ -57,7 +57,7 @@ export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
   | "service"
   | "complaint"
-  // Требования GLS по посылкам (267): срок поиска и «подвести итог месяца».
+  // Требования Auftraggeber по посылкам (267): срок поиска и «подвести итог месяца».
   | "warenschaden"
   | "task"
   | "document"
@@ -606,9 +606,9 @@ export const getReminders = cache(
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
     ]),
   );
-  // Рекламации (срок ответа GLS): в ленту идут открытые, у которых срок уже
+  // Рекламации (срок ответа Auftraggeber): в ленту идут открытые, у которых срок уже
   // наступил — до конца сегодняшнего дня организации. «Сегодня» — жёлтая, раньше —
-  // красная. Ждущие GLS, закрытые, информационные, без срока и старые с пометкой
+  // красная. Ждущие Auftraggeber, закрытые, информационные, без срока и старые с пометкой
   // due_legacy молчат (последние отсекает deadlineState ниже).
   const complaintsP = early(
     readAll<{
@@ -1296,7 +1296,7 @@ export const getReminders = cache(
 
   // 2. (KEP-Ausweis как документ убран 12.09, миграция 126.)
 
-  // 3. Рекламации по сроку ответа GLS: сегодня — жёлтые, просроченные — красные.
+  // 3. Рекламации по сроку ответа Auftraggeber: сегодня — жёлтые, просроченные — красные.
   const driverName = await driversP;
   for (const { c, tone } of dueComplaints) {
     out.push({

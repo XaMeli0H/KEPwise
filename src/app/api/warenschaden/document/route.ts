@@ -1,4 +1,4 @@
-// Одна бумага по посылке GLS (Haftungsanerkenntnis, Paketdaten, Task Report,
+// Одна бумага по посылке Auftraggeber (Haftungsanerkenntnis, Paketdaten, Task Report,
 // счёт, RVE) → вид бумаги, номер посылки и поля UHB. Записи здесь нет — карточку
 // подтверждает человек. Текстовый PDF читается шаблоном и без права на ИИ;
 // скан и фото — через Vision, и тогда гарды ИИ как у /api/assistant/complaint-photo.

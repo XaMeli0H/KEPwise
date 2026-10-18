@@ -1,4 +1,4 @@
-// src/components/warenschaden/search-badge.tsx — срок поиска по требованию GLS (3 р. д.).
+// src/components/warenschaden/search-badge.tsx — срок поиска по требованию Auftraggeber (3 р. д.).
 // «ещё 2 р.д.» / «срок поиска сегодня» (жёлтое) / «просрочено 3 дн.» (красное).
 // Срок есть только у «В поиске»: у ожидаемых и закрытых бейдж не рисуется (tone none).
 import { AppIcon } from "@/components/ui/app-icon";

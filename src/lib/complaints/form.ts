@@ -48,7 +48,7 @@ export function tourSuggestions(tours: readonly ComplaintTour[]): string[] {
   return [...new Set(sorted.map((t) => t.tour_number.trim()).filter(Boolean))];
 }
 
-/** Закрыта ли жалоба — для «Вернуть в работу» у дубля задачи. «Ждут GLS» ещё не закрыта. */
+/** Закрыта ли жалоба — для «Вернуть в работу» у дубля задачи. «Ждут Auftraggeber» ещё не закрыта. */
 export function isClosedStatus(status: ComplaintStatus): boolean {
   return status !== "open" && status !== "waiting_client";
 }

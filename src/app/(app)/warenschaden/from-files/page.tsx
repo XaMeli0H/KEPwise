@@ -1,4 +1,4 @@
-// «Из файлов» (спек «Приход бумаги», п. 2): пачка бумаг GLS → карточки по посылкам →
+// «Из файлов» (спек «Приход бумаги», п. 2): пачка бумаг Auftraggeber → карточки по посылкам →
 // подтверждение по одной и всех. `?parcel=<номер>` — ссылка «Бумага пришла» с карточки
 // ожидаемого: номер подставляется файлам, у которых его не прочиталось.
 // Права на ИИ здесь не требуются: текстовый PDF читается шаблоном; скан без ИИ даёт
@@ -25,7 +25,7 @@ export default async function WarenschadenFromFilesPage({
   const orgId = session.organization.id;
   const timeZone = session.organization.timezone || "Europe/Berlin";
   const { parcel: rawParcel } = await searchParams;
-  // Номер посылки любого вида (у GLS бывают и буквенные ссылки): только обрезка пробелов
+  // Номер посылки любого вида (у Auftraggeber бывают и буквенные ссылки): только обрезка пробелов
   // и предел длины. Значение из адреса уходит в подпись (React экранирует) и в группировку.
   const parcel = (rawParcel ?? "").trim();
   const fallbackParcel = parcel.length <= 40 ? parcel : "";

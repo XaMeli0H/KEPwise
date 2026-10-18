@@ -5,7 +5,7 @@ import { HubLink } from "@/components/ui/hub-link";
 
 // «Tagesgeschäft» (по-русски «Операции») — один вход для ежедневных операций
 // (решение 12.09), порядок как в подписи карточки «Операции»: Tourenplanung,
-// Auto Check-up, Claims, Warenschaden. Warenschaden — требования GLS (UHB) по
+// Auto Check-up, Claims, Warenschaden. Warenschaden — требования Auftraggeber (UHB) по
 // потерянным и повреждённым посылкам — с тем же правом, что Claims (`claims`).
 // Страница открыта любому участнику: разделы показываем только с правом, а
 // описание того, что здесь есть, читают все.

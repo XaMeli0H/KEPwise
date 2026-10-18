@@ -44,7 +44,7 @@ function latestFirst(a: ComplaintHit, b: ComplaintHit): number {
 }
 
 /**
- * Что бумага GLS значит для жалоб по посылке. Решает жалоба своей организации;
+ * Что бумага Auftraggeber значит для жалоб по посылке. Решает жалоба своей организации;
  * чужое депо привязки не даёт, только подсказку.
  */
 export function decideLink(hits: ComplaintHit[], kind: WarenschadenKind, currentOrgId: string): LinkDecision {

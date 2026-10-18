@@ -634,7 +634,7 @@ async function transition(
   return session;
 }
 
-/** «Ответ дан в GLS»: ждём GLS, жалоба не закрыта (closed_at не ставим). */
+/** «Ответ дан Auftraggeber»: ждём Auftraggeber, жалоба не закрыта (closed_at не ставим). */
 export async function markAnswered(id: string, note?: string, filePaths?: string[]) {
   await transition(id, "answered", () => ({ status: "waiting_client", resolution: "answered" }), note, filePaths);
 }
@@ -658,7 +658,7 @@ export async function closeComplaint(id: string, resolution: "signature" | "lost
     filePaths,
   );
   if (resolution !== "lost") return;
-  // «Потеряна» — GLS позже пришлёт UHB: требование ждёт бумагу заранее (спек «Рождение из
+  // «Потеряна» — Auftraggeber позже пришлёт UHB: требование ждёт бумагу заранее (спек «Рождение из
   // жалобы»). Сбой не откатывает закрытие: карточка покажет «UHB не заведён» с кнопкой.
   try {
     await expectWarenschadenForComplaint(session, id);
@@ -805,7 +805,7 @@ async function removeFiles(paths: string[], org: Session["organization"]) {
 // ─── Дубли и подсказки формы ─────────────────────────────────────────────────
 
 /**
- * Дубли (спек «Дубли»): та же задача GLS — не создавать; та же посылка (основная или
+ * Дубли (спек «Дубли»): та же задача Auftraggeber — не создавать; та же посылка (основная или
  * доп.) с той же причиной перевозчика — предупреждение. `excludeId` — сама жалоба при правке.
  */
 export async function findComplaintDuplicates(input: {

@@ -1,6 +1,6 @@
 "use client";
 
-// Блок «Бумага GLS (UHB)» формы требования (по образцу client-document-fields жалоб): поля
+// Блок «Бумага Auftraggeber (UHB)» формы требования (по образцу client-document-fields жалоб): поля
 // письма — Schaden-Nr., даты, крестик «Verlust / beschädigt», Forderung, вес, адреса,
 // Kreditorennummer, депо, Rechnungs-Nr. Сумма у закрытого «Потеряно» под замком.
 import type { ReactNode } from "react";

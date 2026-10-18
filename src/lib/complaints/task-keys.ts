@@ -1,4 +1,4 @@
-/** Ключи номеров GLS. Зеркало generated-колонок из миграции 257 — менять только вместе с ней. */
+/** Ключи номеров Auftraggeber. Зеркало generated-колонок из миграции 257 — менять только вместе с ней. */
 
 export function normalizeTaskNo(s: string): string {
   return s.trim().replace(/\s+/g, " ");

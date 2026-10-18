@@ -1,4 +1,4 @@
-// Кто вёз тур GLS в день доставки. Чистая логика.
+// Кто вёз тур Auftraggeber в день доставки. Чистая логика.
 //
 // Данные приходят из `complaint_driver_evidence` (257): план и FLEX-помощь уже отобраны
 // на дату, журнал назначений — все события тура (до и после даты), текущее закрепление —
@@ -144,7 +144,7 @@ const SOURCE_RANK: Record<EvidenceSource, number> = {
 export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolution {
   const timeZone = input.timeZone ?? "Europe/Berlin";
 
-  // Номера туров в порядке появления: Tour-Nr и Fahrzeug-Nr — оба туры GLS.
+  // Номера туров в порядке появления: Tour-Nr и Fahrzeug-Nr — оба туры Auftraggeber.
   const byTour = new Map<string, EvidenceRow[]>();
   for (const r of input.evidence) byTour.set(r.tour_number, [...(byTour.get(r.tour_number) ?? []), r]);
   const verdicts = [...byTour.values()].map((rows) => judgeTour(rows, input.on, timeZone));
@@ -153,7 +153,7 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
   const together = verdicts.some((v) => v.kind === "together");
   const evidenceOf = (id: string) => input.evidence.find((r) => r.employee_id === id);
 
-  // Имя от GLS.
+  // Имя от Auftraggeber.
   const clientIds: string[] = [];
   if (!isGarbageName(input.clientName)) {
     for (const k of nameRefKeys(input.clientName)) {
@@ -182,11 +182,11 @@ export function resolveComplaintDriver(input: ResolveDriverInput): DriverResolut
     }
     const g = clientCandidates[0];
     const gOnTour = tourCandidates.some((c) => c.employeeId === g.employeeId);
-    // Туры называют другого, а человека GLS среди них нет — противоречие: только кандидаты.
+    // Туры называют другого, а человека Auftraggeber среди них нет — противоречие: только кандидаты.
     if (tourCandidates.length > 0 && !gOnTour) {
       return { driverId: null, source: null, needsCheck: true, candidates, together };
     }
-    // Имя GLS выбирает одного из нескольких на тур-дне — подставляем, но «проверить».
+    // Имя Auftraggeber выбирает одного из нескольких на тур-дне — подставляем, но «проверить».
     const pickedAmongSeveral = gOnTour && tourCandidates.length > 1;
     return {
       driverId: g.employeeId,
