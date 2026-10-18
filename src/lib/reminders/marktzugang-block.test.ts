@@ -12,7 +12,7 @@ const list = (code: string): MaList => ({
   version: "",
   source_url: "",
   is_statutory: code === "BNETZA",
-  client_code: code === "AUFTRAGGEBER" ? "GLS" : null,
+  client_code: code === "AUFTRAGGEBER" ? "AUFTRAGGEBER" : null,
   sort_order: 1,
   valid_from: "2024-01-01",
   valid_to: null,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSendHour, planReminders, thresholdsFor, type PlanInput } from "./reminder-plan";
+import { isSendHour, listBaselines, planReminders, thresholdsFor, type PlanInput } from "./reminder-plan";
 import type { RegistrationView, Tracker } from "./trackers";
 
 const TODAY = "2026-09-29";
@@ -129,7 +129,7 @@ describe("ревью этапа 6", () => {
     });
     expect(p.map((r) => [r.kind, r.escalate])).toEqual([["doc_expired", true]]);
   });
-  it("истёк для GLS, но действует для PQ-KEP — «истёк» с указанием списка", () => {
+  it("истёк для Auftraggeber, но действует для PQ-KEP — «истёк» с указанием списка", () => {
     const docs = [{ id: "fa", status: "ok", confirmed_at: null }];
     const p = plan({
       docs,
@@ -140,6 +140,74 @@ describe("ревью этапа 6", () => {
     });
     expect(p.map((r) => [r.kind, r.params?.lists])).toEqual([["doc_expired", "AUFTRAGGEBER"]]);
   });
+  it("список Auftraggeber впервые применим — базовая линия: записи есть, писем 30/14/3 и «истёк» нет", () => {
+    const docs = [
+      { id: "a", status: "ok", confirmed_at: null },
+      { id: "b", status: "ok", confirmed_at: null },
+      { id: "c", status: "ok", confirmed_at: null },
+    ];
+    const trackers = [
+      tracker("AUFTRAGGEBER", [
+        { id: "a", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 },
+        { id: "b", state: "expiring", expiresOn: "2026-10-01", daysLeft: 2 },
+        { id: "c", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 },
+      ]),
+    ];
+    const first = plan({ docs, trackers, baselineLists: new Set(["AUFTRAGGEBER"]) });
+    expect(first.map((r) => r.kind).sort()).toEqual(["doc", "doc", "doc", "doc", "doc", "doc_expired"]);
+    expect(first.every((r) => r.suppress)).toBe(true);
+
+    // Следующий прогон: базовая линия записана, подавленное не повторяется,
+    // новый порог — обычное письмо.
+    const done = new Set(first.map((r) => r.key));
+    const next = plan({
+      docs,
+      done,
+      today: "2026-09-30",
+      trackers: [
+        tracker("AUFTRAGGEBER", [
+          { id: "a", state: "expiring", expiresOn: "2026-10-12", daysLeft: 12 },
+          { id: "b", state: "expiring", expiresOn: "2026-10-01", daysLeft: 1 },
+          { id: "c", state: "expired", expiresOn: "2026-09-27", daysLeft: -3 },
+        ]),
+        tracker("AUFTRAGGEBER", [{ id: "d", state: "expiring", expiresOn: "2026-10-02", daysLeft: 2 }]),
+      ],
+    });
+    expect(next.map((r) => [r.key, r.suppress])).toEqual([
+      ["doc:d:2026-10-02:30", true],
+      ["doc:d:2026-10-02:14", true],
+      ["doc:d:2026-10-02:3", false],
+    ]);
+  });
+  it("базовая линия нового списка не гасит то, что и так причиталось по другому списку", () => {
+    const docs = [
+      { id: "same", status: "ok", confirmed_at: null },
+      { id: "earlier", status: "ok", confirmed_at: null },
+      { id: "exp", status: "ok", confirmed_at: null },
+    ];
+    const p = plan({
+      docs,
+      baselineLists: new Set(["AUFTRAGGEBER"]),
+      trackers: [
+        tracker("PQKEP", [
+          { id: "same", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 },
+          { id: "earlier", state: "ok", expiresOn: "2027-03-27", daysLeft: 179 },
+          { id: "exp", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 },
+        ]),
+        tracker("AUFTRAGGEBER", [
+          { id: "same", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 },
+          // Новый список даёт более ранний срок (полгода вместо года) — это его срок.
+          { id: "earlier", state: "expiring", expiresOn: "2026-10-12", daysLeft: 13 },
+          { id: "exp", state: "expired", expiresOn: "2026-09-27", daysLeft: -2 },
+        ]),
+      ],
+    });
+    const sent = p.filter((r) => !r.suppress).map((r) => r.key);
+    expect(sent).toEqual(["doc:same:2026-10-12:14", "doc:exp:2026-09-27:0"]);
+    expect(p.find((r) => r.key === "doc:earlier:2026-10-12:14")?.suppress).toBe(true);
+    // «Истёк» по обоим спискам — одно письмо, списки перечислены.
+    expect(p.find((r) => r.kind === "doc_expired")?.params?.lists).toBe("PQKEP,AUFTRAGGEBER");
+  });
   it("F5 «новое» — только через сутки после последней правки", () => {
     const f = { rule: "R-F5", instanceKey: "ev:2", scope: "live" as const, lists: ["BNETZA"], params: { date: "2026-09-28", pqUntil: "2026-10-09", lastAt: "2026-09-28T14:00:00Z" } };
     // 29.09 07:00 Berlin = 05:00 UTC: прошло 15 ч — ещё рано.
@@ -149,5 +217,36 @@ describe("ревью этапа 6", () => {
   it("первый прогон: ежемесячное BNetzA подавлено", () => {
     const p = plan({ firstRun: true, registration: { ...REG_OK, status: "unknown" } });
     expect(p.map((r) => [r.kind, r.suppress])).toEqual([["reg_monthly", true]]);
+  });
+});
+
+describe("базовая линия договорного списка (спек Р.7)", () => {
+  const lists = (codes: [string, string | null][]) => codes.map(([code, client_code]) => ({ list: { code, client_code } })) as unknown as Tracker[];
+  const T = lists([["BNETZA", null], ["PQKEP", null], ["AUFTRAGGEBER", "AUFTRAGGEBER"]]);
+
+  it("фирма с заказчиком не-GLS, отметки ещё нет — список новый, отметка пишется", () => {
+    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false, clients: ["DPD"] })).toEqual({
+      write: ["baseline:list:AUFTRAGGEBER"],
+      lists: new Set(["AUFTRAGGEBER"]),
+    });
+  });
+  it("отметка уже есть — обычная рассылка", () => {
+    const known = new Set(["baseline", "baseline:list:AUFTRAGGEBER"]);
+    expect(listBaselines({ trackers: T, known, firstRun: false, clients: ["DPD"] })).toEqual({ write: [], lists: new Set() });
+  });
+  it("у фирмы с GLS список был и до 270 — не новый (письма идут), отметка пишется", () => {
+    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false, clients: ["GLS GERMANY"] })).toEqual({
+      write: ["baseline:list:AUFTRAGGEBER"],
+      lists: new Set(),
+    });
+  });
+  it("первый прогон компании — своя базовая линия, список отдельно не гасится", () => {
+    expect(listBaselines({ trackers: T, known: new Set(), firstRun: true, clients: ["DPD"] }).lists.size).toBe(0);
+  });
+  it("без заказчиков списка нет — и отметки нет", () => {
+    expect(listBaselines({ trackers: T.slice(0, 2), known: new Set(["baseline"]), firstRun: false, clients: [] })).toEqual({
+      write: [],
+      lists: new Set(),
+    });
   });
 });

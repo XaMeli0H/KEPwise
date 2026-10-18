@@ -435,7 +435,7 @@ export function entryTitle(ctx: ExportContext, e: PackageEntry): string {
   return inst ? `${names} — ${inst}` : names;
 }
 
-// ── Пакеты PQ-KEP / GLS ─────────────────────────────────────────────────────
+// ── Пакеты PQ-KEP / Auftraggeber ─────────────────────────────────────────────────────
 
 export function listEntries(ctx: ExportContext, list: string): PackageEntry[] {
   const tracker = ctx.state.trackers.find((t) => t.list.code === list);

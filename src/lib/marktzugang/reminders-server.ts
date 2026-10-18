@@ -18,7 +18,7 @@ import { siteUrl } from "@/lib/site";
 import { readAll } from "@/lib/supabase/paged";
 import type { Subscription } from "@/types/database";
 import { getMaStateSystem, instanceLabel, type MaState } from "./query";
-import { planReminders, type PlannedReminder } from "./reminder-plan";
+import { listBaselines, planReminders, type PlannedReminder } from "./reminder-plan";
 
 /** Метка прогона в «Здоровье». */
 export const MA_REMINDERS_CRON_JOB = "marktzugang-reminders";
@@ -128,6 +128,18 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
       });
   }
 
+  // Договорный список, впервые применимый (заказчик не-GLS после 270), — своя
+  // базовая линия той же отметкой в журнале: строки есть, залпа писем нет (спек Р.7).
+  const baselines = listBaselines({ trackers: state.trackers, known, firstRun, clients: state.profile?.clients ?? [] });
+  if (baselines.write.length) {
+    const { error: blErr } = await admin.from("ma_reminder_sends").upsert(
+      baselines.write.map((key) => ({ organization_id: org.id, key, status: "suppressed", sent_on: today })),
+      { onConflict: "organization_id,key", ignoreDuplicates: true },
+    );
+    // Не записалась — завтра базовая линия повторится (лишний тихий день), не залп.
+    if (blErr) console.error("[marktzugang/reminders] list baseline:", org.id, blErr.message);
+  }
+
   const plan = planReminders({
     trackers: state.trackers,
     docs: state.documents.map((d) => ({ id: d.id, status: d.status, confirmed_at: d.confirmed_at })),
@@ -137,6 +149,7 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
     done,
     today,
     firstRun,
+    baselineLists: baselines.lists,
     provisionalUntil: state.catalog.provisionalUntil,
     nowMs: now.getTime(),
   });

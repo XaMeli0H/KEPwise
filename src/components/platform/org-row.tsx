@@ -139,7 +139,7 @@ export function OrgRow({
 
   // Единое состояние всех полей-настроек — сохраняются одной кнопкой снизу.
   // Лимита по машинам нет: счёт растёт вместе с парком, а не упирается в потолок.
-  const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
+  const [carrier, setCarrier] = useState(org.carrier ?? "");
   const [kepgeoKey, setKepgeoKey] = useState("");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));

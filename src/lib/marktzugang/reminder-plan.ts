@@ -5,7 +5,8 @@
 import { addDaysIso, daysBetween } from "./dates";
 import type { Finding } from "./rules";
 import { addWerktage, berlinDate } from "./rules";
-import type { RegistrationView, Tracker } from "./trackers";
+import { hasClient, type RegistrationView, type Tracker } from "./trackers";
+import { LEGACY_LIST_CLIENT } from "@/lib/org/client-legacy";
 
 export type ReminderKind = "doc" | "doc_expired" | "reg_check" | "reg_monthly" | "f5_new" | "f5_due";
 
@@ -37,6 +38,13 @@ export type PlanInput = {
   today: string;
   /** Первый прогон по компании — базовая линия без залпа (п. 2). */
   firstRun: boolean;
+  /**
+   * Списки, ставшие применимыми впервые (спек Р.7: «Unterlagen Auftraggeber» у
+   * фирмы с заказчиком не-GLS). Прогон — их базовая линия: то, что причитается
+   * только из-за них, записывается «подавленным» — строки в колокольчике есть,
+   * писем 30/14/3 и «истёк» нет. Что и так шло по другим спискам — как обычно.
+   */
+  baselineLists?: ReadonlySet<string>;
   /** До какого дня ежемесячное напоминание BNetzA (R-F7). */
   provisionalUntil: string;
   /** Сейчас — для окна склейки F5 (сутки после последней правки). */
@@ -53,7 +61,7 @@ type DocWindow = { docId: string; docType: string; instanceKey: string | null; e
 /**
  * Ближайший срок каждого действующего документа по всем спискам (одна справка
  * в трёх списках — одно напоминание). «Истёк» — по каждому сроку отдельно:
- * справка может истечь для GLS (полгода) и ещё действовать для PQ-KEP (год) —
+ * справка может истечь для Auftraggeber (полгода) и ещё действовать для PQ-KEP (год) —
  * это разные события (QA этапа 6).
  */
 function docWindows(trackers: Tracker[]): { live: Map<string, DocWindow>; expired: Map<string, DocWindow & { lists: string[] }> } {
@@ -93,6 +101,14 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
   const { today, done } = input;
   const confirmedOn = new Map(input.docs.map((d) => [d.id, d.confirmed_at ? berlinDate(d.confirmed_at) : null]));
   const { live, expired } = docWindows(input.trackers);
+  const baseline = input.baselineLists ?? new Set<string>();
+  // Окна без новых списков: что причиталось бы и без них.
+  const prior = baseline.size ? docWindows(input.trackers.filter((tr) => !baseline.has(tr.list.code))) : null;
+  const onlyFromBaseline = (w: DocWindow, t: number) => {
+    if (!prior) return false;
+    const p = prior.live.get(w.docId);
+    return !(p && p.expiresOn === w.expiresOn && p.daysLeft <= t && thresholdsFor(p.warnDays).includes(t));
+  };
 
   // ── Сроки документов ──
   for (const w of live.values()) {
@@ -111,7 +127,8 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     const confirmed = confirmedOn.get(w.docId) ?? null;
     // Документ подтвердили уже после порога — это не «напоминание», человек
     // только что им занимался. Первый прогон — базовая линия, кроме срочного.
-    const suppress = (input.firstRun && latest > 3) || (confirmed !== null && confirmed > crossedOn);
+    const suppress =
+      (input.firstRun && latest > 3) || (confirmed !== null && confirmed > crossedOn) || onlyFromBaseline(w, latest);
     out.push({
       key: keyOf(latest),
       kind: "doc",
@@ -130,6 +147,8 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     if (w.daysLeft > -1 || w.daysLeft < -7) continue;
     const key = `doc:${w.docId}:${w.expiresOn}:0`;
     if (done.has(key)) continue;
+    // Истёк только по новому списку — базовая линия, без письма.
+    const suppress = prior !== null && !prior.expired.has(`${w.docId}|${w.expiresOn}`);
     out.push({
       key,
       kind: "doc_expired",
@@ -139,7 +158,7 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
       expiresOn: w.expiresOn,
       daysLeft: w.daysLeft,
       escalate: true,
-      suppress: false,
+      suppress,
       params: { lists: w.lists.join(",") },
     });
   }
@@ -177,6 +196,38 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     }
   }
   return out;
+}
+
+/** Отметка «базовая линия списка записана» в журнале рассылки (как `baseline` компании). */
+export const listBaselineKey = (listCode: string) => `baseline:list:${listCode}`;
+
+/**
+ * Базовые линии договорных списков (спек Р.7) — без новой колонки: отметка
+ * `baseline:list:<код>` в том же журнале рассылки, что и `baseline` компании.
+ *
+ * - `write` — отметки, которых ещё нет у применимых договорных списков;
+ * - `lists` — какие из них для фирмы НОВЫЕ: прогон по ним — базовая линия.
+ *
+ * Не новый: первый прогон компании (у него своя базовая линия) и список,
+ * который у фирмы был и до 270 — заказчик GLS в профиле.
+ */
+export function listBaselines(args: {
+  trackers: readonly Pick<Tracker, "list">[];
+  known: ReadonlySet<string>;
+  firstRun: boolean;
+  clients: readonly string[];
+}): { write: string[]; lists: Set<string> } {
+  const write: string[] = [];
+  const lists = new Set<string>();
+  const hadBefore = hasClient(args.clients, LEGACY_LIST_CLIENT);
+  for (const tr of args.trackers) {
+    if (!tr.list.client_code) continue;
+    const key = listBaselineKey(tr.list.code);
+    if (args.known.has(key) || write.includes(key)) continue;
+    write.push(key);
+    if (!args.firstRun && !hadBefore) lists.add(tr.list.code);
+  }
+  return { write, lists };
 }
 
 /** Будний день и 07 ч по Берлину (крон стоит в двух расписаниях UTC — лето и зима). */

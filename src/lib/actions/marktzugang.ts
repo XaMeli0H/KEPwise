@@ -25,6 +25,7 @@ import { companyOrgIds, getMaCatalog, getMaState, inMaFolder } from "@/lib/markt
 import { extractPages, loadPdf } from "@/lib/marktzugang/recognize-server";
 import { factFieldsFor } from "@/lib/marktzugang/rules";
 import { issueDateRequired } from "@/lib/marktzugang/trackers";
+import { submissionRecipient } from "@/lib/marktzugang/export-kinds";
 import { PDFDocument } from "pdf-lib";
 import type { MaDocType, MaLegalForm, MaRegistrationStatus } from "@/types/database";
 
@@ -1541,7 +1542,8 @@ export async function saveMaHeadcountManual(input: { year: number; rows: { categ
 /** «Als eingereicht markieren»: какой снимок, когда и кому подан (§ 12.6 п. 12). */
 export async function markMaExportSubmitted(input: { snapshotId: string; submittedOn: string; recipient: string; note: string }) {
   const { session, companyId, orgId } = await requireMaEdit();
-  const recipient = ["BNETZA", "PQKEP", "GLS", "OTHER"].includes(input.recipient) ? input.recipient : null;
+  // Новые отметки пишут AUFTRAGGEBER; старые «GLS» в базе — история (спек Р.5).
+  const recipient = submissionRecipient(String(input.recipient ?? ""));
   const submittedOn = dateOrNull(input.submittedOn);
   if (!recipient || !submittedOn) throw new ActionError("errValueUnsupported");
   if (submittedOn > todayIn(session.organization!.timezone)) throw new ActionError("maErrIssuedFuture");

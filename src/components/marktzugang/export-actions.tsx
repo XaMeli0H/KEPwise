@@ -21,7 +21,7 @@ export function MaExportButton({
   variant = "secondary",
   after,
 }: {
-  kind: "bnetza_checklist" | "pq_ausfuellhilfe" | "pq_package" | "gls_package" | "file";
+  kind: "bnetza_checklist" | "pq_ausfuellhilfe" | "pq_package" | "client_package" | "file";
   list?: string;
   docId?: string;
   label: string;
@@ -247,7 +247,7 @@ export function MaMarkSubmitted({ snapshotId, recipient }: { snapshotId: string;
         <Select id={`sub-to-${snapshotId}`} value={to} onChange={(e) => setTo(e.target.value)}>
           <option value="BNETZA">BNetzA</option>
           <option value="PQKEP">PQ-KEP</option>
-          <option value="GLS">GLS</option>
+          <option value="AUFTRAGGEBER">Auftraggeber</option>
           <option value="OTHER">{t("maExportRecipientOther")}</option>
         </Select>
       </div>

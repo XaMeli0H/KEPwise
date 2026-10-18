@@ -59,7 +59,7 @@ export type EngineFacts = {
   insurers: string[];
   directors: { key: string; name: string }[];
   gemeinden: string[];
-  /** Заказчики фирмы в верхнем регистре («GLS»). */
+  /** Заказчики фирмы в верхнем регистре («DPD», «GLS») — любой включает договорный список. */
   clients: string[];
 };
 
@@ -179,8 +179,9 @@ export function isFiled(status: MaRegistrationStatus): boolean {
 }
 
 /**
- * Заказчик указан в профиле: «GLS» или прежний свободный текст «GLS Germany»
- * (до v2 форма просила писать через запятую полным названием) — по целому слову.
+ * Заказчик отмечен в профиле: пресет («GLS», «DPD») или прежний свободный текст
+ * «GLS Germany» (до v2 форма просила писать через запятую полным названием) — по
+ * целому слову. Нужен галочкам профиля; применимость списка — `listApplies`.
  */
 export function hasClient(clients: readonly string[], code: string): boolean {
   const c = code.toUpperCase();
@@ -188,12 +189,17 @@ export function hasClient(clients: readonly string[], code: string): boolean {
   return clients.some((x) => x.toUpperCase() === c || word.test(x.toUpperCase()));
 }
 
-/** Список показывается фирме: закон и сертификация — всем; договорный — по заказчику. */
+/**
+ * Список показывается фирме: закон и сертификация — всем; договорный
+ * («Unterlagen Auftraggeber») — фирме, у которой в профиле указан хоть один
+ * заказчик, какой угодно (решение владельца 18.10: не только GLS). `client_code`
+ * списка — признак «договорный», а не имя заказчика.
+ */
 export function listApplies(list: MaList, facts: Pick<EngineFacts, "clients">, today: string): boolean {
   if (list.valid_from > today) return false;
   if (list.valid_to && list.valid_to < today) return false;
   if (!list.client_code) return true;
-  return hasClient(facts.clients, list.client_code);
+  return facts.clients.some((c) => c.trim() !== "");
 }
 
 function itemActive(item: MaListItem, today: string): boolean {
@@ -231,7 +237,7 @@ const REASON_OF_CONDITION: Partial<Record<MaItemCondition, UndeterminedReason>> 
 
 /**
  * Последний день действия документа для пункта списка. Срок — в пункте, не
- * только в типе (208): справка Finanzamt для PQ-KEP «ежегодно», для GLS — полгода.
+ * только в типе (208): справка Finanzamt для PQ-KEP «ежегодно», для Auftraggeber — полгода.
  * Явная дата «gültig bis» и возраст по пункту — действует то, что раньше.
  */
 export function expiryFor(doc: Pick<EngineDoc, "issued_on" | "valid_until">, type: MaDocType, item: MaListItem): string | null {
@@ -281,7 +287,7 @@ function newest(docs: EngineDoc[]): EngineDoc | null {
 
 /**
  * У типа со сроком по «gültig bis» дата выдачи нужна, если хоть один пункт
- * ограничивает возраст (GLS: квал. UBB BG не старше 6 мес.) — без неё лимит
+ * ограничивает возраст (Auftraggeber: квал. UBB BG не старше 6 мес.) — без неё лимит
  * молча не действует (QA 29.09, T2).
  */
 export function issueDateRequired(type: Pick<MaDocType, "code" | "validity_source">, items: readonly MaListItem[]): boolean {
@@ -803,5 +809,6 @@ function firstRow(
 export function listShortName(code: string): string {
   if (code === "BNETZA") return "BNetzA";
   if (code === "PQKEP") return "PQ-KEP";
+  if (code === "AUFTRAGGEBER") return "Auftraggeber";
   return code;
 }

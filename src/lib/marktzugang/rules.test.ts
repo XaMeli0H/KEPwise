@@ -300,8 +300,12 @@ describe("A — не тот документ", () => {
     expect(withQual.severity).toBe("info");
     const empty = tracker("PQKEP", []);
     expect(run({ docs: [simple], trackers: [empty] }).find((f) => f.rule === "R-A2")!.severity).toBe("warning");
-    // Нет списков PQ-KEP/GLS — не относится.
+    // Нет списков PQ-KEP/Auftraggeber — не относится.
     expect(run({ docs: [simple] }).find((f) => f.rule === "R-A2")).toBeUndefined();
+    // Список Auftraggeber у фирмы с любым заказчиком (не только GLS) — правило работает.
+    const onlyClient = run({ docs: [simple], trackers: [tracker("AUFTRAGGEBER", [])], facts: { ...FACTS, clients: ["DPD"] } }).find((f) => f.rule === "R-A2")!;
+    expect(onlyClient.severity).toBe("warning");
+    expect(onlyClient.lists).toContain("AUFTRAGGEBER");
   });
   it("A4 и G1 — только до подтверждения", () => {
     const other = doc({ doc_type: "OTHER", status: "needs_confirmation" });

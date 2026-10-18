@@ -340,7 +340,8 @@ export async function createOrganization(input: {
     .from("organizations")
     .insert({
       name: input.name.trim(),
-      carrier: input.carrier?.trim().slice(0, 40) || "GLS",
+      // Без умолчания: новая фирма без перевозчика, пока его не указали (спек П.2).
+      carrier: input.carrier?.trim().slice(0, 40) || null,
     })
     .select("id")
     .single();

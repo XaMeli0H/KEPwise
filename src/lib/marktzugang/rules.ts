@@ -581,7 +581,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
     if (old) drafts.push({ rule: "R-A1", documentId: old.id, scope: "live", params: { date: transitionEnd } });
   }
 
-  // ── A2: простая UBB BG вместо квалифицированной (PQ-KEP, GLS) ──
+  // ── A2: простая UBB BG вместо квалифицированной (PQ-KEP, Auftraggeber) ──
   const simpleNewest = newestOk(docs, "UBB_BG_SIMPLE");
   // Только свежая простая: истёкшая давно заменена или не нужна (QA этапа 4, п. 7).
   const simple =

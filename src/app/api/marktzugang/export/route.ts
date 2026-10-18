@@ -3,7 +3,7 @@
 // kind:
 //   bnetza_checklist — чек-лист онлайн-формы BNetzA (немецкий PDF);
 //   pq_ausfuellhilfe — Ausfüllhilfe к Eigenerklärung PQ-KEP (без подписи);
-//   pq_package / gls_package — сборный PDF: обложка + оригиналы в порядке списка;
+//   pq_package / client_package — сборный PDF: обложка + оригиналы в порядке списка;
 //   file — оригинал одного документа пункта списка (`list`, `docId`), как есть.
 //
 // Порядок fail-closed, как у досье и Nachweis: сессия → право → данные на
@@ -18,6 +18,8 @@ import { recordReportExport } from "@/lib/reports/audit-server";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { todayIn } from "@/lib/i18n/datetime";
+import { legacyClientValue } from "@/lib/org/client-legacy";
+import { listShortName } from "@/lib/marktzugang/trackers";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { fileSlug, packageComplete, packageFiles, type PackageEntry } from "@/lib/marktzugang/export-model";
@@ -40,12 +42,12 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const SIGNED_URL_SECONDS = 600;
-const KINDS = ["bnetza_checklist", "pq_ausfuellhilfe", "pq_package", "gls_package", "file"] as const;
+const KINDS = ["bnetza_checklist", "pq_ausfuellhilfe", "pq_package", "client_package", "file"] as const;
 type Kind = (typeof KINDS)[number];
-const FILE_KIND: Record<string, "bnetza_file" | "pq_file" | "gls_file"> = {
+const FILE_KIND: Record<string, "bnetza_file" | "pq_file" | "client_file"> = {
   BNETZA: "bnetza_file",
   PQKEP: "pq_file",
-  AUFTRAGGEBER: "gls_file",
+  AUFTRAGGEBER: "client_file",
 };
 
 function fail(status: number, error: string, extra: Record<string, unknown> = {}) {
@@ -57,7 +59,9 @@ export async function POST(req: Request) {
   if (!session || !hasOrgContext(session)) return fail(401, "Unauthorized");
   if (!hasModuleAccess(session, "marktzugang")) return fail(403, "Forbidden");
   const body = (await req.json().catch(() => ({}))) as { kind?: string; list?: string; docId?: string };
-  const kind = KINDS.find((k) => k === body.kind) as Kind | undefined;
+  // Открытая до выпуска вкладка ещё шлёт старый вид пакета — тот же пакет (карта legacy).
+  const asked = legacyClientValue(String(body.kind ?? ""));
+  const kind = KINDS.find((k) => k === asked) as Kind | undefined;
   if (!kind) return fail(400, "errValueUnsupported");
   const orgId = session.organization!.id;
   const companyId = session.company?.id ?? companyIdOf(session.organization!);
@@ -74,7 +78,7 @@ export async function POST(req: Request) {
   if (!ctx.state.rights.canRead) return fail(403, "Forbidden");
 
   // Что выгружаем — до журнала: неверный запрос журнал не засоряет.
-  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "gls_package" ? "AUFTRAGGEBER" : kind === "bnetza_checklist" ? "BNETZA" : String(body.list ?? "");
+  const list = kind === "pq_package" || kind === "pq_ausfuellhilfe" ? "PQKEP" : kind === "client_package" ? "AUFTRAGGEBER" : kind === "bnetza_checklist" ? "BNETZA" : String(body.list ?? "");
   if (!FILE_KIND[list]) return fail(400, "errValueUnsupported");
   const entries = listEntries(ctx, list);
   let fileEntry: PackageEntry | null = null;
@@ -99,7 +103,7 @@ export async function POST(req: Request) {
   // Сгенерированные листы и пакеты — немецкие документы, и «что» в имени немецкое:
   // «PQ-KEP Unterlagen – Фирма – 02.10.2026.pdf» (спек 02.10 § 2). Ключ объекта
   // Storage остаётся uuid; в подписанную ссылку идёт ASCII-вариант (П1).
-  const listLabel = list === "BNETZA" ? "BNetzA" : list === "PQKEP" ? "PQ-KEP" : list;
+  const listLabel = listShortName(list);
   const docName = (what: string) =>
     exportFileName({
       what,

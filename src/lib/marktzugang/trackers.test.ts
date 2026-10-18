@@ -7,6 +7,7 @@ import {
   isLegalPerson,
   issueDateRequired,
   expiryFor,
+  listShortName,
   nextStep,
   registrationView,
   usageByDoc,
@@ -93,7 +94,7 @@ function item(list_code: string, doc_type: string, over: Partial<MaListItem> = {
 const LISTS = [
   list("BNETZA", { is_statutory: true, sort_order: 1 }),
   list("PQKEP", { sort_order: 2 }),
-  list("AUFTRAGGEBER", { client_code: "GLS", sort_order: 3 }),
+  list("AUFTRAGGEBER", { client_code: "AUFTRAGGEBER", sort_order: 3 }),
 ];
 
 const ITEMS: MaListItem[] = [
@@ -166,14 +167,18 @@ describe("buildTrackers — пустая фирма (момент «ещё ни�
     }
   });
 
-  it("прежний текст заказчика «GLS Germany» тоже включает список GLS", () => {
-    expect(run([], { clients: ["GLS GERMANY", "DPD DEUTSCHLAND"] }).map((t) => t.list.code)).toContain("AUFTRAGGEBER");
-    expect(run([], { clients: ["GLSX"] }).map((t) => t.list.code)).not.toContain("AUFTRAGGEBER");
+  it("«Unterlagen Auftraggeber» — любой фирме, у которой указан хоть один заказчик", () => {
+    const codes = (clients: string[]) => run([], { clients }).map((t) => t.list.code);
+    expect(codes(["DPD"])).toEqual(["BNETZA", "PQKEP", "AUFTRAGGEBER"]);
+    expect(codes(["GLS"])).toEqual(["BNETZA", "PQKEP", "AUFTRAGGEBER"]);
+    // Прежний свободный текст тоже заказчик.
+    expect(codes(["GLS GERMANY", "DPD DEUTSCHLAND"])).toContain("AUFTRAGGEBER");
   });
 
-  it("договорный список показывается только фирме с этим заказчиком", () => {
+  it("без заказчиков договорного списка нет", () => {
     expect(run([], { clients: [] }).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP"]);
-    expect(run([]).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP", "AUFTRAGGEBER"]);
+    // Пустые строки — не заказчик.
+    expect(run([], { clients: ["", "  "] }).map((t) => t.list.code)).toEqual(["BNETZA", "PQKEP"]);
   });
 
   it("необязательное подтверждение BNetzA до подачи не делает трекер серее", () => {
@@ -462,5 +467,13 @@ describe("версии и возраст без даты выдачи (QA 29.09,
     expect(isLegalPerson("other")).toBeNull();
     expect(isLegalPerson("gmbh")).toBe(true);
     expect(isLegalPerson("gbr")).toBe(false);
+  });
+});
+
+describe("короткое имя списка", () => {
+  it("Auftraggeber — словом, а не кодом", () => {
+    expect(listShortName("AUFTRAGGEBER")).toBe("Auftraggeber");
+    expect(listShortName("PQKEP")).toBe("PQ-KEP");
+    expect(listShortName("BNETZA")).toBe("BNetzA");
   });
 });

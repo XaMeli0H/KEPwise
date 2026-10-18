@@ -1,5 +1,5 @@
 // src/app/(app)/marktzugang/export/page.tsx — экспорт Marktzugang (этап 5, спек
-// § 12, § 12.6): три пакета (BNetzA, PQ-KEP, GLS) с предпросмотром цифр на языке
+// § 12, § 12.6): три пакета (BNetzA, PQ-KEP, Auftraggeber) с предпросмотром цифр на языке
 // интерфейса, файлы по пунктам, сборные PDF, оборот и численность прошлых лет
 // (админ), история выгрузок с «подано».
 import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
@@ -12,6 +12,8 @@ import {
   MaTurnoverForm,
 } from "@/components/marktzugang/export-actions";
 import { maPageContext } from "@/lib/marktzugang/page-context";
+import { recipientOfSnapshotKind, submissionRecipient } from "@/lib/marktzugang/export-kinds";
+import { legacyClientValue } from "@/lib/org/client-legacy";
 import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, fleetEmpty, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
 import { entryTitle, listEntries, loadExportContext, staffEmpty, type ExportContext } from "@/lib/marktzugang/export-server";
 import { createClient } from "@/lib/supabase/server";
@@ -33,12 +35,14 @@ const KIND_KEY: Record<string, string> = {
   pq_ausfuellhilfe: "maExportKindAusfuellhilfe",
   pq_package: "maExportKindPackage",
   pq_file: "maExportKindFile",
-  gls_package: "maExportKindPackage",
-  gls_file: "maExportKindFile",
+  client_package: "maExportKindPackage",
+  client_file: "maExportKindFile",
 };
-const RECIPIENT_OF: Record<string, string> = { bnetza: "BNETZA", pq: "PQKEP", gls: "GLS" };
-/** Как получатель называется на экране (код — в базе). */
-const RECIPIENT_LABEL: Record<string, string> = { BNETZA: "BNetzA", PQKEP: "PQ-KEP", GLS: "GLS" };
+/**
+ * Как получатель называется на экране (код — в базе). Старые отметки «GLS» —
+ * история, показываются как были (спек Р.5); новые пишут `AUFTRAGGEBER`.
+ */
+const RECIPIENT_LABEL: Record<string, string> = { BNETZA: "BNetzA", PQKEP: "PQ-KEP", AUFTRAGGEBER: "Auftraggeber", GLS: "GLS" };
 
 type SubmissionRow = {
   id: string;
@@ -178,12 +182,12 @@ export default async function MaExportPage() {
         <EntryList locale={locale} ctx={ctx} list="PQKEP" entries={pq} />
       </section>
 
-      {/* ── GLS ── */}
+      {/* ── Auftraggeber ── */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <PackageHead locale={locale} title="GLS" entries={clientEntries} applies={clientApplies} />
+        <PackageHead locale={locale} title="Auftraggeber" entries={clientEntries} applies={clientApplies} />
         {clientApplies ? (
           <>
-            <MaExportButton kind="gls_package" label={t(locale, "maExportPackagePdf")} variant="primary" />
+            <MaExportButton kind="client_package" label={t(locale, "maExportPackagePdf")} variant="primary" />
             <EntryList locale={locale} ctx={ctx} list="AUFTRAGGEBER" entries={clientEntries} />
           </>
         ) : (
@@ -237,7 +241,7 @@ export default async function MaExportPage() {
               return (
                 <li key={s.id} className="py-2">
                   <p className="text-sm">
-                    {t(locale, KIND_KEY[s.kind] ?? "maExportKindFile")} · <span className="text-muted-foreground">{s.file_name}</span>
+                    {t(locale, KIND_KEY[legacyClientValue(s.kind)] ?? "maExportKindFile")} · <span className="text-muted-foreground">{s.file_name}</span>
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {formatDateTime(s.created_at, session.organization?.timezone, locale)} · {nameOf(s.created_by)}
@@ -249,7 +253,7 @@ export default async function MaExportPage() {
                       {tFormat(locale, "maExportSubmittedLine", { date: formatDate(x.submitted_on, null, locale), to: RECIPIENT_LABEL[x.recipient] ?? t(locale, "maExportRecipientOther") })}
                     </p>
                   ))}
-                  {canEdit && sub.length === 0 && <MaMarkSubmitted snapshotId={s.id} recipient={RECIPIENT_OF[s.kind.split("_")[0]] ?? "OTHER"} />}
+                  {canEdit && sub.length === 0 && <MaMarkSubmitted snapshotId={s.id} recipient={submissionRecipient(recipientOfSnapshotKind(s.kind)) ?? "OTHER"} />}
                 </li>
               );
             })}

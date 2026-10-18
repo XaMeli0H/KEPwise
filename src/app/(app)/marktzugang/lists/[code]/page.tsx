@@ -4,7 +4,7 @@
 // каждому GF, данные для формы. У PQ-KEP — «сначала BNetzA» и счётчик «к отправке
 // обновить». Договорный список — «не относится» на пункт.
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import { FIXED_BY_KEY } from "@/components/marktzugang/data-gaps";
@@ -18,6 +18,7 @@ import { maPageContext, type GapLinks } from "@/lib/marktzugang/page-context";
 import { instanceLabel, type MaState } from "@/lib/marktzugang/query";
 import { listShortName, type TrackerItem, type TrackerRow, type UndeterminedReason } from "@/lib/marktzugang/trackers";
 import { formatDate } from "@/lib/i18n/datetime";
+import { LEGACY_LIST_CODES } from "@/lib/org/client-legacy";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 
 const REASON: Record<UndeterminedReason, { key: string; href: string; area: keyof GapLinks | null }> = {
@@ -31,6 +32,8 @@ const REASON: Record<UndeterminedReason, { key: string; href: string; area: keyo
 
 export default async function MaListPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  // Прежний код списка (закладки, письма до 270) — на новый, а не в 404.
+  if (Object.prototype.hasOwnProperty.call(LEGACY_LIST_CODES, code)) redirect(`/marktzugang/lists/${LEGACY_LIST_CODES[code]}`);
   const ctx = await maPageContext();
   const { session, locale, state, canEdit, isCompanyAdmin, gapLinks, editElsewhere } = ctx;
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;

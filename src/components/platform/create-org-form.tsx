@@ -12,7 +12,7 @@ export function CreateOrgForm() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [carrier, setCarrier] = useState("GLS");
+  const [carrier, setCarrier] = useState("");
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -61,7 +61,7 @@ export function CreateOrgForm() {
           setOpen(false);
           setName("");
           setOwnerEmail("");
-          setCarrier("GLS");
+          setCarrier("");
           setSentTo(invited);
         });
       }}

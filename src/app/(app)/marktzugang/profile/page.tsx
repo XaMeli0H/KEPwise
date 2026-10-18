@@ -14,6 +14,7 @@ import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only
 import { MaDirectorsEditor } from "@/components/marktzugang/directors-editor";
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { hasClient } from "@/lib/marktzugang/trackers";
+import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { profileSuggestions } from "@/lib/marktzugang/profile-suggest";
 import { saveMaProfile } from "@/lib/actions/marktzugang";
 import { messagesFor, t, tFormat } from "@/lib/i18n/messages";
@@ -109,8 +110,9 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
   const errText = err ? (translateActionError(messagesFor(locale), err) ?? t(locale, "error")) : null;
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const p = state.profile;
-  // Заказчики, у которых есть свой список требований (208): галочками.
-  const clientCodes = state.catalog.lists.filter((l) => l.client_code).map((l) => l.client_code as string);
+  // Заказчики — галочками из пресетов перевозчиков, прочие — текстом. Любой
+  // заказчик включает список «Unterlagen Auftraggeber» (решение владельца 18.10).
+  const clientCodes = CARRIER_PRESETS.map((c) => c.toUpperCase());
   const clients = (p?.clients ?? []).map((c) => c.toUpperCase());
   // Прежний текст «GLS Germany» — это тот же заказчик: галочка стоит, в «другие» не идёт.
   const otherClients = clients.filter((c) => !clientCodes.some((code) => hasClient([c], code)));
@@ -205,15 +207,17 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
           </div>
           <div id="ma-clients" className="scroll-mt-24">
             <p className="mb-1 text-sm font-medium">{t(locale, "maClients")}</p>
-            {clientCodes.map((code) => (
-              <Checkbox
-                key={code}
-                name="client_known"
-                value={code}
-                label={code}
-                defaultChecked={hasClient(clients, code)}
-              />
-            ))}
+            <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-4">
+              {clientCodes.map((code) => (
+                <Checkbox
+                  key={code}
+                  name="client_known"
+                  value={code}
+                  label={CARRIER_PRESETS.find((c) => c.toUpperCase() === code) ?? code}
+                  defaultChecked={hasClient(clients, code)}
+                />
+              ))}
+            </div>
             <Input
               name="clients_other"
               defaultValue={otherClients.join(", ")}
