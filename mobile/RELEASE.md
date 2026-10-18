@@ -146,15 +146,15 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   файл открывается **в Safari**, приложение остаётся на месте. Не блокер, но
   человек выходит из приложения; кандидат на перевод в `DownloadLink`
   (образец — `briefings/scan-link.tsx`).
-- `PrintButton` (Tourenplanung, печать листа): `window.open("", "_blank")` в
-  WKWebView возвращает `null` — кнопка в приложении **ничего не делает**.
-  Альтернатива уже есть — выгрузка в Excel. Кандидат на скрытие кнопки при
-  `isNativeApp()`.
-- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке):
-  `window.open(url)` → Safari, затем `window.open` вернул `null` →
-  `location.assign(url)` → Capacitor снова отдаёт системе → документ в Safari
-  открывается **дважды**. Косметика; лечится проверкой `isNativeApp()` перед
-  запасной ветвью.
+- `PrintButton` (Tourenplanung, печать листа) — **починено 18.10** в этой
+  ветке: в оболочке (и в браузере с заблокированным попапом) кнопка отдаёт тот
+  же лист готовым PDF через общий путь скачивания (`/api/tourenplanung/export
+  …&format=pdf` → «Поделиться», там есть и «Напечатать»). Решение «окно или
+  запасной путь» — `src/lib/native/open-plan.ts` (`planOpen`, тест рядом).
+- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке) — **починено
+  18.10**: в оболочке `window.open` не пробуется, сразу `location.assign` —
+  Capacitor отдаёт адрес Safari один раз, двойного открытия нет. Та же
+  `planOpen`.
 
 ## 6. Сомнительные места — решить до подачи
 

@@ -3,12 +3,44 @@
 // Печать листа без оболочки приложения: копия таблицы уходит в новое окно с
 // минимальными стилями и вызывает print(). Так на бумаге нет шапки, вкладок и
 // тёмной темы, а сама таблица — как на экране.
-export function PrintButton({ targetId, title, label }: { targetId: string; title: string; label: string }) {
+//
+// Окна нет (приложение iPhone — WKWebView `window.open` не открывает; браузер
+// заблокировал попап) — отдаём тот же лист готовым PDF через общий путь
+// скачивания (`downloadFile`: в приложении — меню «Поделиться», там есть и
+// «Напечатать»). Маршрут PDF у листа уже есть, новой инфраструктуры не нужно.
+import { downloadFile } from "@/lib/download/client";
+import { isNativeApp } from "@/lib/native/bridge";
+import { planOpen } from "@/lib/native/open-plan";
+
+export function PrintButton({
+  targetId,
+  title,
+  label,
+  pdfHref,
+}: {
+  targetId: string;
+  title: string;
+  label: string;
+  /** PDF того же листа — запасной путь, когда окна печати нет. */
+  pdfHref: string;
+}) {
   const print = () => {
     const el = document.getElementById(targetId);
     if (!el) return;
-    const w = window.open("", "_blank", "width=1000,height=800");
-    if (!w) return;
+    // Объект, не `let`: присваивание внутри колбэка TS не отслеживает.
+    const popup: { win: Window | null } = { win: null };
+    const plan = planOpen({
+      native: isNativeApp(),
+      tryPopup: () => {
+        popup.win = window.open("", "_blank", "width=1000,height=800");
+        return popup.win !== null;
+      },
+    });
+    const w = popup.win;
+    if (plan === "fallback" || !w) {
+      void downloadFile(pdfHref);
+      return;
+    }
     // Без document.write: заголовок — текстом, стили — узлом, тело — уже
     // отрисованной React разметкой (имена в ней экранированы).
     w.document.title = title;
