@@ -8,9 +8,10 @@
 -- complaint_gls_status, тела функций — ровно те, что были в базе по 269
 -- (pg_get_functiondef до 270), waiting_client → waiting_gls и client_name → gls_name при
 -- session_replication_role = replica, список AUFTRAGGEBER → GLS, умолчание carrier 'GLS'.
--- Новые значения, которых до 270 не было, сводятся к прежним: отметки «подано» с
--- recipient 'AUFTRAGGEBER' → 'GLS', снимки client_package / client_file → gls_package /
--- gls_file (до 270 список заказчика был только GLS — это и есть прежний смысл).
+-- История не переписывается и при откате: отметки «подано» с recipient 'AUFTRAGGEBER' и
+-- снимки client_package / client_file, записанные после 270, остаются как есть — check-
+-- ограничения отката их по-прежнему допускают (прежний код их только читает). Иначе
+-- отметка фирмы с заказчиком DPD читалась бы как «подано в GLS».
 
 begin;
 
@@ -33,6 +34,13 @@ alter table public.warenschaden_claims rename column client_claim_key to gls_cla
 alter table public.warenschaden_claims rename column client_tour_no to gls_tour_no;
 
 alter table public.complaints rename constraint complaints_client_flags_object to complaints_gls_flags_object;
+
+drop index public.complaints_org_task_key_uniq;
+create unique index complaints_org_task_key_uniq on public.complaints
+  using btree (organization_id, gls_task_key) where (gls_task_key is not null);
+drop index public.warenschaden_claims_org_claim_key_uniq;
+create unique index warenschaden_claims_org_claim_key_uniq on public.warenschaden_claims
+  using btree (organization_id, gls_claim_key) where (gls_claim_key is not null);
 
 -- 2. Витрины ассистента ---------------------------------------------------------------
 alter view ai.complaints rename column client_status to gls_status;
@@ -1176,16 +1184,13 @@ alter table public.complaints add constraint complaints_driver_source_check
 
 -- 5. Marktzugang: выгрузки ------------------------------------------------------------
 alter table public.ma_export_submissions drop constraint ma_export_submissions_recipient_check;
-update public.ma_export_submissions set recipient = 'GLS' where recipient = 'AUFTRAGGEBER';
 alter table public.ma_export_submissions add constraint ma_export_submissions_recipient_check
-  check (recipient = any (array['BNETZA', 'PQKEP', 'GLS', 'OTHER']));
+  check (recipient = any (array['BNETZA', 'PQKEP', 'GLS', 'AUFTRAGGEBER', 'OTHER']));
 
 alter table public.ma_export_snapshots drop constraint ma_export_snapshots_kind_check;
-update public.ma_export_snapshots set kind = 'gls_package' where kind = 'client_package';
-update public.ma_export_snapshots set kind = 'gls_file' where kind = 'client_file';
 alter table public.ma_export_snapshots add constraint ma_export_snapshots_kind_check
   check (kind = any (array['bnetza_checklist', 'bnetza_file', 'pq_ausfuellhilfe', 'pq_package', 'pq_file',
-                           'gls_package', 'gls_file']));
+                           'gls_package', 'gls_file', 'client_package', 'client_file']));
 
 -- 6. Marktzugang: список AUFTRAGGEBER → GLS --------------------------------------------
 insert into public.ma_lists (code, name_de, name_key, version, source_url, is_statutory, client_code, sort_order, valid_from, valid_to)
@@ -1208,7 +1213,7 @@ do $$
 begin
   if exists (select 1 from pg_attribute a join pg_class c on c.oid = a.attrelid
                join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname in ('public', 'ai') and c.relkind <> 'i' and a.attnum > 0
+              where n.nspname in ('public', 'ai') and a.attnum > 0
                 and not a.attisdropped
                 and a.attname in ('client_tour_number', 'client_status', 'client_tour_no', 'client_vehicle_no',
                                   'client_task_no', 'client_task_key', 'client_task_status',

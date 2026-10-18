@@ -58,6 +58,16 @@ alter table public.warenschaden_claims rename column gls_tour_no to client_tour_
 
 alter table public.complaints rename constraint complaints_gls_flags_object to complaints_client_flags_object;
 
+-- Уникальные индексы по ключам пересобираются: Postgres не переименовывает колонки индекса
+-- вслед за таблицей (во внутреннем каталоге осталось бы gls_task_key / gls_claim_key).
+-- Определения и имена — те же; таблицы малы, блокировка на время транзакции.
+drop index public.complaints_org_task_key_uniq;
+create unique index complaints_org_task_key_uniq on public.complaints
+  using btree (organization_id, client_task_key) where (client_task_key is not null);
+drop index public.warenschaden_claims_org_claim_key_uniq;
+create unique index warenschaden_claims_org_claim_key_uniq on public.warenschaden_claims
+  using btree (organization_id, client_claim_key) where (client_claim_key is not null);
+
 -- 2. Витрины ассистента: колонки следуют за таблицами --------------------------------
 alter view ai.complaints rename column gls_status to client_status;
 alter view ai.complaints rename column gls_task_no to client_task_no;
@@ -1267,9 +1277,7 @@ begin
     union all
     select 'column ' || c.relname || '.' || a.attname
       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
-     -- Индексы не в счёт: имя колонки индекса — внутренний снимок старого имени, само
-     -- определение индекса (indexdef) проверено выше и уже ведёт на client_*.
-     where n.nspname in ('public', 'ai') and c.relkind <> 'i'
+     where n.nspname in ('public', 'ai')
        and a.attnum > 0 and not a.attisdropped and a.attname ilike '%gls%'
     union all
     select 'default ' || d.adrelid::regclass::text

@@ -3,6 +3,11 @@
 -- Supabase (облако) или локально: docker exec -i supabase_db_kepwise psql -U postgres < scripts/qa-gls-catalog.sql
 -- Каждый блок самостоятелен; ожидаемый ответ — в комментарии над ним.
 
+-- (0) ДО применения 270, пробный запуск: проходит ли в SQL Editor режим без триггеров, на
+-- котором 270 переносит статусы жалоб. Ожидание: без ошибки (SET … ROLLBACK). Если отказ
+-- «permission denied to set parameter» — 270 не применять, сообщить исполнителю.
+-- begin; set local session_replication_role = replica; rollback;
+
 -- (3a) ДО применения 270: снимок статусов жалоб. Сохранить ответ.
 -- select status, gls_status::text as client_status, resolution, coalesce(driver_source, '∅') as driver_source, count(*)
 --   from public.complaints group by 1, 2, 3, 4 order by 1, 2, 3, 4;
@@ -46,11 +51,9 @@ select hit from (
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname in ('public', 'ai') and c.relname ilike '%gls%'
   union all
-  -- Индексы не в счёт: имя колонки индекса — внутренний снимок старого имени, определение
-  -- индекса (indexdef) проверено выше.
   select 'column ' || c.relname || '.' || a.attname
     from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname in ('public', 'ai') and c.relkind <> 'i'
+   where n.nspname in ('public', 'ai')
      and a.attnum > 0 and not a.attisdropped and a.attname ilike '%gls%'
   union all
   select 'default ' || d.adrelid::regclass::text
@@ -92,9 +95,10 @@ select status, client_status::text as client_status, resolution, coalesce(driver
   from public.complaints group by 1, 2, 3, 4 order by 1, 2, 3, 4;
 
 -- (4) ПОСЛЕ 270: ассистент под человеком без права claims имён водителей не видит.
--- Подставить uuid участника БЕЗ claims и его организацию. Ожидание: ERROR module_forbidden:claims
--- (как до 270: витрина требует claims целиком, имя водителя дополнительно закрыто ai.can).
--- Для сравнения — участник С claims: строки с driver и client_* колонками.
+-- Подставить uuid участника БЕЗ claims и его организацию. Ожидание: ERROR
+-- module_forbidden:claims — витрина ai.complaints целиком требует claims (ai.require_org),
+-- колонка имени водителя `driver` дополнительно закрыта ai.can('claims'). Так было и до 270.
+-- Для сравнения — участник С claims: строки с `driver` и колонками client_*.
 -- begin;
 -- set local role authenticated;
 -- select set_config('request.jwt.claims',
