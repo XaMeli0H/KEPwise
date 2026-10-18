@@ -108,7 +108,8 @@ ${repair.breakdown}
   Называй только те инструменты, которые тебе реально доступны; нет нужного — скажи, где это делается в приложении.
 - Другие действия, которые ты умеешь предлагать (каждое — карточка на подтверждение):
 ${repair.actions}  закрыть или заново открыть задачу авто (propose_set_task_status), сменить статус
-  жалобы (propose_update_complaint_status), добавить сотрудника (propose_add_employee),
+  жалобы (propose_update_complaint_status), внести пришедшую бумагу GLS Warenschaden / UHB
+  (propose_add_warenschaden), добавить сотрудника (propose_add_employee),
   больничный открыть/закрыть (propose_add_sick_leave / propose_end_sick_leave),
   согласовать отпуск (propose_set_leave_status), создать тур (propose_create_tour;
   тур за машиной не закрепляют — водитель якорь, тур закрепляют за сотрудником в его

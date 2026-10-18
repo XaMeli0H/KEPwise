@@ -19,6 +19,7 @@ export const ONE_LOCATION_SECTIONS = [
   "/insurance",
   "/inspection",
   "/complaints",
+  "/warenschaden",
   "/compliance-management",
   "/maintenance",
   "/kepgeo",
@@ -43,6 +44,7 @@ const SECTION_MODULES: Partial<Record<(typeof ONE_LOCATION_SECTIONS)[number], re
   "/insurance": ["insurance"],
   "/inspection": ["inspection", "fleet"],
   "/complaints": ["claims"],
+  "/warenschaden": ["claims"],
   "/compliance-management": ["compliance"],
   "/cards": ["fuel"],
 };

@@ -52,6 +52,15 @@ describe("карточка сотрудника", () => {
     expect(card).not.toMatch(/getSignedUrls?\(/);
   });
 
+  it("Warenschaden: только при claims или админе, по локациям компании, в общей волне (UHB 18.10)", () => {
+    expect(card).toMatch(/const canSeeWarenschaden = isAdmin\(session\) \|\| hasModuleAccess\(session, "claims"\)/);
+    expect(card).toMatch(/canSeeWarenschaden\s*\?\s*getEmployeeWarenschadenSummary\(readableOrgIds, id\)/);
+    // В той же волне Promise.all, что штрафы и ДТП, а не отдельной ступенью после неё.
+    expect(card).toMatch(/from\("accidents"\)[\s\S]{0,2000}getEmployeeWarenschadenSummary\(readableOrgIds[\s\S]{0,1500}\]\);\s*if \(!employee\)/);
+    expect(card).toMatch(/canSeeWarenschaden \? \[\{ id: "emp-warenschaden"/);
+    expect(card).toMatch(/\{canSeeWarenschaden \? \(\s*<CardBlock id="emp-warenschaden">/);
+  });
+
   it("строка сотрудника — явным списком колонок, не select(\"*\") (спек 01.10)", () => {
     expect(card).toContain('from("employees").select(EMPLOYEE_CARD_COLUMNS)');
     expect(card).not.toMatch(/from\("employees"\)\.select\("\*"\)/);

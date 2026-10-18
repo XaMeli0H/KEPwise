@@ -308,6 +308,29 @@ describe("getReminders — движок целиком", () => {
     expect(Array.isArray(out)).toBe(true);
   });
 
+  it("Warenschaden: срок поиска и итог прошлого месяца; имя водителя — тем же вызовом, что у рекламаций", async () => {
+    tables.warenschaden_claims = [
+      // 27.09 — воскресенье; срок «сегодня» — конец 27.09 по Берлину.
+      { id: "w1", organization_id: "org", parcel_number: "111", driver_id: "e3", status: "open", search_due_at: "2026-09-27T21:59:59.000Z", received_on: "2026-09-22" },
+      { id: "w2", organization_id: "org", parcel_number: "222", driver_id: null, status: "open", search_due_at: "2026-09-20T21:59:59.000Z", received_on: "2026-08-25" },
+    ];
+    tables.warenschaden_months = [];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const ws = out.filter((r) => r.category === "warenschaden");
+    expect(ws.map((r) => [r.key, r.severity, r.detailParams?.driver])).toEqual([
+      ["warenschaden-w2", "red", "—"],
+      ["warenschaden-w1", "yellow", "Carl"],
+      ["warenschaden-month-2026-08", "yellow", undefined],
+    ]);
+    expect(rpcCalls.filter((c) => c.fn === "complaint_people_names")).toHaveLength(1);
+    // В сентябре есть требования и идёт последняя неделя — земля фирмы читается ради
+    // праздников, но 27.09 (воскресенье) не последний рабочий день: строки за сентябрь нет.
+    expect(opsOf("organizations")).toHaveLength(1);
+    tables.warenschaden_months = [{ organization_id: "org", month: "2026-08-01" }];
+    const paid = await getReminders("org", "Europe/Berlin", "org");
+    expect(paid.some((r) => r.key === "warenschaden-month-2026-08")).toBe(false);
+  });
+
   it("рекламации по сроку GLS: сегодня — жёлтая с TSK, туром и водителем; просроченная — красная; остальные молчат", async () => {
     const out = await getReminders("org", "Europe/Berlin", "org");
     const ids = out.filter((r) => r.category === "complaint").map((r) => r.key).sort();

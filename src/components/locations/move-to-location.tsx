@@ -143,9 +143,13 @@ export function MoveToLocation({
                   // Жалобы, чья Task GLS уже есть в новой локации, остались в старой
                   // (иначе unique уронил бы весь перевод) — человек должен это знать.
                   const kept = Number(res?.complaints_kept ?? 0);
+                  // Требования Warenschaden — то же: остались в старом депо (Schaden-Nr. уже
+                  // есть в новом или их жалоба не переехала, 267/268).
+                  const wsKept = Number(res?.warenschaden_kept ?? 0);
                   const warnings = [
                     res?.cards_journal_unread || res?.cards_journal_missing ? t("locMoveCardsJournalWarn") : "",
                     kept > 0 ? tf("locMoveComplaintsKept", { n: kept }) : "",
+                    wsKept > 0 ? tf("uhbMoveKept", { n: wsKept }) : "",
                   ].filter(Boolean);
                   if (warnings.length) {
                     // Панель держим открытой: человек обязан прочитать про дыру

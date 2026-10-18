@@ -618,6 +618,10 @@ export interface Organization {
   site_street?: string;
   site_postal_code?: string;
   site_city?: string;
+  /** Warenschaden (267): степень вины обязательна при доле водителя; читается от головной. */
+  warenschaden_fault_required: boolean;
+  /** Warenschaden (267): через сколько дней (7…365) ожидаемое требование закрывается «ohne Folgen». */
+  warenschaden_expect_days: number;
   created_at: string;
 }
 
@@ -631,6 +635,9 @@ export interface CompanyInfo {
   vacation_week: VacationWeek;
   /** Земля компании (148) — запасная для депо без своей. */
   federal_state: FederalState | null;
+  /** Warenschaden (267): правила фирмы живут на головной (п. 7); необязательны для фикстур. */
+  warenschaden_fault_required?: boolean;
+  warenschaden_expect_days?: number;
 }
 
 // Земли Германии (148), ISO 3166-2:DE без префикса. Порядок — алфавит по немецкому названию.
@@ -1376,6 +1383,117 @@ export interface ComplaintComment {
   created_at: string;
   removed_at: string | null;
   removed_by: string | null;
+}
+
+// ─── Warenschaden / UHB (267): требования GLS по потерянным и повреждённым посылкам ───
+
+/** expected — бумаги ещё нет (рождено итогом жалобы «потеряна»); остальные — после UHB. */
+export type WarenschadenStatus = "expected" | "open" | "found" | "lost" | "rejected" | "no_consequence";
+/** Крестик на бумаге: Verlust / Beschädigung. */
+export type WarenschadenKind = "lost" | "damaged";
+export type WarenschadenDriverSource = "complaint" | "plan" | "manual";
+/** Степень вины водителя при его доле (light / medium / gross / intent). */
+export type WarenschadenFault = "light" | "medium" | "gross" | "intent";
+/** Метка бумаги GLS в `source_file_kinds`. */
+export type WarenschadenFileKind = "uhb" | "paketdaten" | "task_report" | "invoice" | "rve" | "other";
+
+export interface WarenschadenClaim {
+  id: string;
+  organization_id: string;
+  /** Связанная жалоба; удалили жалобу — ссылка пустеет, требование остаётся. */
+  complaint_id: string | null;
+  parcel_number: string;
+  /** Номер посылки без пробелов: 12 цифр → первые 11 (generated). */
+  parcel_base: string;
+  status: WarenschadenStatus;
+  status_changed_at: string;
+  /** Дата поступления бумаги; у `expected` — null. */
+  received_on: string | null;
+  /** Конец срока поиска (received_on + 3 р. д.) в поясе фирмы; у `expected` — null. */
+  search_due_at: string | null;
+  closed_at: string | null;
+  closing_note: string;
+  kind: WarenschadenKind | null;
+  /** Forderung; у `expected` — null. */
+  amount_eur: number | null;
+  /** Forderung и «Euro …» на бумаге разошлись — «проверить». */
+  amount_mismatch: boolean;
+  gls_claim_no: string | null;
+  /** upper(без пробелов) от gls_claim_no, пустой → null; unique в организации (generated). */
+  gls_claim_key: string | null;
+  letter_date: string | null;
+  apl_date: string | null;
+  weight_kg: number | null;
+  delivery_address: string;
+  invoice_note: string;
+  addressee: string;
+  creditor_no: string;
+  depot_code: string;
+  /** Снимок номера тура: из жалобы или вручную. */
+  gls_tour_no: string;
+  driver_id: string | null;
+  driver_source: WarenschadenDriverSource | null;
+  /** Жалобы по посылке не было (красное). */
+  no_prior_complaint: boolean;
+  /** Жалоба закрыта «подпись получена» (жёлтое, «оспорить»). */
+  prior_signature: boolean;
+  /** Бумаги GLS под `<org>/warenschaden/`. */
+  source_file_paths: string[];
+  /** Путь → метка бумаги. */
+  source_file_kinds: Record<string, WarenschadenFileKind>;
+  /** Подпись клиента для `found`. */
+  proof_file_paths: string[];
+  /** Кто погасил — только при `lost`; сумма долей = amount_eur (держит action). */
+  company_eur: number | null;
+  driver_eur: number | null;
+  fault_level: WarenschadenFault | null;
+  split_comment: string;
+  split_file_paths: string[];
+  split_decided_by: string | null;
+  split_decided_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Дополнительная посылка требования (основная — `warenschaden_claims.parcel_number`). */
+export interface WarenschadenParcel {
+  id: string;
+  organization_id: string;
+  claim_id: string;
+  parcel_number: string;
+  parcel_base: string;
+  created_at: string;
+}
+
+/** Комментарий ленты требования: append-only, ошибочный отменяется (removed_at). */
+export interface WarenschadenComment {
+  id: string;
+  organization_id: string;
+  claim_id: string;
+  author_id: string | null;
+  /** У отменённого — пустой. */
+  body: string;
+  /** Ключи в бакете documents под `<org>/warenschaden/`; у отменённого — []. */
+  file_paths: string[];
+  created_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
+}
+
+/** «Оплачено фирмой за месяц»: одна строка на организацию и месяц. Итоги не хранятся. */
+export interface WarenschadenMonth {
+  id: string;
+  organization_id: string;
+  /** Первое число месяца, YYYY-MM-01. */
+  month: string;
+  company_paid_eur: number;
+  paid_on: string | null;
+  note: string;
+  file_paths: string[];
+  entered_by: string | null;
+  entered_at: string;
+  updated_at: string;
 }
 
 export interface OrganizationMember {

@@ -17,6 +17,8 @@ import { CloseActions } from "@/components/complaints/close-actions";
 import { CommentFeed, type FeedComment } from "@/components/complaints/comment-feed";
 import { ComplaintHistory, historyDriverIds } from "@/components/complaints/complaint-history";
 import { DeadlineBadge } from "@/components/complaints/deadline-badge";
+import { WarenschadenBlock } from "@/components/complaints/warenschaden-block";
+import { getWarenschadenForComplaint } from "@/lib/warenschaden/query";
 import { AuthorLine } from "@/components/ui/author-line";
 import { authorNames } from "@/lib/auth/authors";
 import type { ComplaintComment } from "@/types/database";
@@ -42,9 +44,9 @@ export default async function ComplaintDetailPage({
   const canEdit = canEditModule(session, "claims");
   const supabase = await createClient();
 
-  // Первая волна: жалоба, доп. посылки, лента и журнал зависят только от id.
+  // Первая волна: жалоба, доп. посылки, лента, журнал и требование GLS зависят только от id.
   // Праздники нужны только жалобе — остальные чтения не ждут их.
-  const [{ data, stateMissing }, extraParcels, commentsRes, eventsRes] = await Promise.all([
+  const [{ data, stateMissing }, extraParcels, commentsRes, eventsRes, warenschaden] = await Promise.all([
     orgHolidays(session).then(async ({ holidays, stateMissing }) => ({
       data: await getComplaint(orgId, id, { holidays, timeZone: tz }),
       stateMissing,
@@ -62,6 +64,11 @@ export default async function ComplaintDetailPage({
     ),
     // Без strict: отказ функции базы прячет блок «История», а не роняет карточку.
     readEntityEvents(supabase, orgId, { entityType: "complaint", entityId: id }, 50),
+    // Мягко: сбой чтения требования прячет блок Warenschaden, а не роняет карточку жалобы.
+    getWarenschadenForComplaint(session.organization, id).catch((e) => {
+      console.error("[complaints/card] warenschaden read failed:", e instanceof Error ? e.message : e);
+      return undefined;
+    }),
   ]);
   if (!data) notFound();
   if (commentsRes.error) throw new Error(`complaint_comments read failed: ${commentsRes.error.message}`);
@@ -213,6 +220,19 @@ export default async function ComplaintDetailPage({
         {row("cformVehicleNo", complaint.gls_vehicle_no)}
         {row("cformGlsDriver", complaint.gls_driver_name)}
       </section>
+
+      {warenschaden !== undefined && (
+        <WarenschadenBlock
+          claim={warenschaden}
+          orgId={orgId}
+          memberOrgIds={session.depots.map((d) => d.id)}
+          complaintId={complaint.id}
+          complaintStatus={complaint.status}
+          canEdit={canEdit}
+          locale={locale}
+          timeZone={tz}
+        />
+      )}
 
       <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
         <p className="text-sm font-semibold">{t(locale, "ccardParcels")}</p>

@@ -17,6 +17,7 @@ import {
 } from "@/lib/actions/vehicle-tasks";
 import { createRepair, recordDoneWork, setRepairStage } from "@/lib/actions/repairs";
 import { addComplaint, closeComplaint, markAnswered, reopenComplaint } from "@/lib/actions/complaints";
+import { addWarenschaden } from "@/lib/actions/warenschaden";
 import { addLeave, setLeaveStatus, createTour } from "@/lib/actions/scheduling";
 import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
@@ -33,6 +34,8 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   add_repair: (p) => createRepair(p),
   record_done_work: (p) => recordDoneWork(p),
   add_complaint: (p) => addComplaint(p),
+  // Бумага GLS из чата: тот же addWarenschaden, что у формы и «Из файлов» (дополняет ожидаемое).
+  add_warenschaden: (p) => addWarenschaden(p),
   add_leave: (p) => addLeave(p),
   // createVehicle возвращает {ok,error} вместо throw — приводим к общему контракту.
   add_vehicle: async (p) => {

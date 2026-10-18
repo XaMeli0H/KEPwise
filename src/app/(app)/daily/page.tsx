@@ -2,14 +2,13 @@ import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
-import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 
 // «Tagesgeschäft» (по-русски «Операции») — один вход для ежедневных операций
 // (решение 12.09), порядок как в подписи карточки «Операции»: Tourenplanung,
-// Auto Check-up, Claims, Warenschaden. Claims уже работают, Warenschaden —
-// отчёты о повреждении груза — планируется здесь же (до 23.09 раздел назывался
-// UHB). Страница открыта любому участнику: Claims показываем только с правом, а
-// описание того, что здесь строится, читают все.
+// Auto Check-up, Claims, Warenschaden. Warenschaden — требования GLS (UHB) по
+// потерянным и повреждённым посылкам — с тем же правом, что Claims (`claims`).
+// Страница открыта любому участнику: разделы показываем только с правом, а
+// описание того, что здесь есть, читают все.
 export default async function DailyPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -23,7 +22,6 @@ export default async function DailyPage() {
   // Auto Check-up переехал сюда из «Инструментов» (13.09): это ежедневная операция.
   const canInspection =
     isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
-  const soon = { badge: t(locale, "comingSoon"), note: t(locale, "warenschadenPlanned") };
 
   return (
     <div className="space-y-3">
@@ -38,10 +36,11 @@ export default async function DailyPage() {
       {canTours && <HubLink href="/daily/tours" icon="list" title={t(locale, "toursTitle")} desc={t(locale, "toursHubDesc")} />}
       {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
       {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
-      <ComingSoonItem icon="file" title={t(locale, "toolsWarenschaden")} desc={t(locale, "toolsWarenschadenDesc")} {...soon} />
+      {canClaims && (
+        <HubLink href="/warenschaden" icon="file" title={t(locale, "toolsWarenschaden")} desc={t(locale, "toolsWarenschadenDesc")} />
+      )}
 
       <section className="rounded-2xl border border-dashed border-border p-4">
-        <p className="mb-1 text-sm font-medium">{t(locale, "plannedTitle")}</p>
         <p className="text-sm text-muted-foreground">{t(locale, "dailyIntro")}</p>
       </section>
     </div>

@@ -1,0 +1,37 @@
+• Auftragsdaten: APL-Datum Gewicht Forderung Schaden-Nr.
+05.05.2026 0,20 74,99 Euro DE0000000001
+General Logistics Systems
+Germany GmbH & Co. OHG
+Gls-pakete.de
+Schadencenter
+GLS Germany Straße 1-7
+36286 Neuenstein | Deutschland
+Ihr Ansprechpartner:
+Erika Beispiel
+Telefon +49 (6677) 00000-000
+Telefax +49 (6677) 00000-001
+claims@example.invalid
+General Logistics Systems Germany • GLS Germany Straße 1-7 • 36286 Neuenstein
+Muster Spedition
+Max Mustermann
+Musterweg 1
+12345 Musterstadt
+Deutschland
+Neuenstein, 11.06.2026
+• Paketnummer: 11111111111
+• Erfassungsnummer: DE0000000001
+• Zustelladresse: Beispielstraße 7
+07743 Jena, Deutschland
+• Rechnungs-Nr.: vom
+Haftungsanerkenntnis
+In meinem Gewahrsam als Lohnfuhrunternehmer ist das im Betreff genannte Paket
+[XX] in Verlust geraten [ ] beschädigt worden.
+Ich erkläre, dass ich für den entstandenen Schaden gemäß Lohnfuhrvertrag hafte.
+Ich bin damit einverstanden, dass GLS Germany
+Euro 74,99
+von meiner nächsten Vergütung einbehält.
+Ort/ Datum Unterschrift des Unternehmers Name in Klarschrift
+Durch das Depot auszufüllen: DE 160
+Kreditorennummer des Transportunternehmers 00000_______
+Der Schaden wurde unter der Kreditorennummer 1234567890 erfasst. Wenn diese Bitte beachten:
+Nummer nicht mehr aktuell ist, bitte sofort Info an den o. g. Ansprechpartner!

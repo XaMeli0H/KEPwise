@@ -67,6 +67,9 @@ export function BulkMoveBar({
   const [failed, setFailed] = useState<Row[]>([]);
   const [moved, setMoved] = useState<number | null>(null);
   const [complaintsKept, setComplaintsKept] = useState(0);
+  // Требования Warenschaden, оставшиеся в старом депо (267/268: Schaden-Nr. уже есть в
+  // целевом или жалоба не переехала) — так же, как жалобы.
+  const [warenschadenKept, setWarenschadenKept] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const others = locations.filter((l) => l.id !== currentId);
@@ -92,10 +95,12 @@ export function BulkMoveBar({
     setError(null);
     setDone(0);
     setComplaintsKept(0);
+    setWarenschadenKept(0);
     start(async () => {
       const bad: Row[] = [];
       let ok = 0;
       let kept = 0;
+      let wsKept = 0;
       for (let i = 0; i < ids.length; i += CHUNK) {
         const part = ids.slice(i, i + CHUNK);
         try {
@@ -104,6 +109,7 @@ export function BulkMoveBar({
             if (r.ok) {
               ok += 1;
               kept += Number(r.result?.complaints_kept ?? 0);
+              wsKept += Number(r.result?.warenschaden_kept ?? 0);
             } else bad.push({ id: r.id, error: r.error });
           }
         } catch (e) {
@@ -116,6 +122,7 @@ export function BulkMoveBar({
       }
       setMoved(ok);
       setComplaintsKept(kept);
+      setWarenschadenKept(wsKept);
       setFailed(bad);
       router.refresh();
     });
@@ -236,6 +243,9 @@ export function BulkMoveBar({
                   <p>{fill(t("bulkResultOk"), { n: moved ?? 0 })}</p>
                   {complaintsKept > 0 && (
                     <p className="text-warning">{fill(t("locMoveComplaintsKept"), { n: complaintsKept })}</p>
+                  )}
+                  {warenschadenKept > 0 && (
+                    <p className="text-warning">{fill(t("uhbMoveKept"), { n: warenschadenKept })}</p>
                   )}
                   {failed.length > 0 && (
                     <>

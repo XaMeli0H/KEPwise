@@ -60,6 +60,9 @@ const GROWING = [
   "fuel_audit_findings", "fuel_audit_month_events",
   // Дни курьеров FLEX (245): строка на курьера в день плюс строка на каждую правку, append-only.
   "courier_day_entries",
+  // Warenschaden (267): требования GLS копятся годами (месяцы сверяются с выпиской), лента —
+  // append-only, по строке на каждый шаг поиска.
+  "warenschaden_claims", "warenschaden_comments",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

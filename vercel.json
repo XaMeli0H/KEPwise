@@ -39,6 +39,10 @@
     {
       "path": "/api/platform/demo-reset",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/warenschaden/sweep",
+      "schedule": "30 2 * * *"
     }
   ]
 }

@@ -187,6 +187,8 @@ async function main() {
     "inventory_places", "inventory_items", "inventory_label_profiles",
     // «Рабочее время» (232): прошлый месяц водителей, ставки, журнал.
     "worktime_days", "worktime_events", "employee_pay_terms",
+    // Warenschaden (267): «ожидается» и «в поиске».
+    "warenschaden_claims",
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);

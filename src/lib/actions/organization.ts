@@ -224,6 +224,33 @@ export async function setOrgVacationWeek(week: string) {
   revalidatePath("/", "layout");
 }
 
+/**
+ * Правила Warenschaden (267): степень вины обязательна при доле водителя и через сколько
+ * дней ожидаемое требование закрывается «ohne Folgen». Настройка компании — только в
+ * головной организации (п. 7 прогулки): крон и действия читают её у головной для всех депо,
+ * и значение в депо выглядело бы применённым, не действуя.
+ */
+export async function setWarenschadenRules(input: { faultRequired: boolean; expectDays: number }) {
+  const session = await requireOrgEdit();
+  if (session.company && session.company.id !== session.organization.id) throw new ActionError("head_only");
+  if (typeof input?.faultRequired !== "boolean") throw new ActionError("invalid_payload");
+  const days = input.expectDays;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 7 || days > 365) {
+    throw new ActionError("invalid_payload");
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ warenschaden_fault_required: input.faultRequired, warenschaden_expect_days: days })
+    .eq("id", session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/settings", "layout");
+  revalidatePath("/warenschaden", "layout");
+}
+
 // Периодичность обходов (месяцы) — право «Настройки компании».
 export async function setInspectionInterval(months: number) {
   const session = await requireOrgEdit();

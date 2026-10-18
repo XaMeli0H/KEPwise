@@ -26,6 +26,7 @@ import { readAll } from "../src/lib/supabase/paged";
 import { todayIn } from "../src/lib/i18n/datetime";
 import { endOfDayIn } from "../src/lib/complaints/deadline";
 import { addDaysIso } from "../src/lib/marktzugang/dates";
+import { addWorkingDays } from "../src/lib/scheduling/working-days";
 import type { FederalState } from "../src/types/database";
 import { seedFuelMonths } from "./seed-fuel-months";
 
@@ -348,6 +349,217 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
     }
   }
   console.log("Inserted complaint scenes — claims@kepwise.local / kepwise-demo");
+}
+
+/**
+ * Требования GLS (Warenschaden / UHB, 267) всех состояний — под аккаунт claims@kepwise.local.
+ * Даты от «сегодня» в поясе организации. Строки разной формы — ПО ОДНОЙ: пакетная вставка
+ * PostgREST подставила бы NULL в not null колонки (`no_prior_complaint`, `closing_note`…).
+ * created_at задаёт сид служебным ключом (триггер штампа трогает только authenticated/anon).
+ * Сцены: ожидается свежее; ожидается старше 60 дней (крон закроет «ohne Folgen»); в поиске
+ * в сроке; срок сегодня; просрочено; найдено с файлом; потеряно «фирма»; потеряно 50/50
+ * (`gross`); отклонено с комментарием; без жалобы; с подписью в жалобе; итог прошлого
+ * месяца в warenschaden_months. Повтор сида не дублирует: вызывается, только пока у
+ * организации нет ни одного требования.
+ */
+async function seedWarenschadenScenes(orgId: string, recordedBy: string): Promise<void> {
+  const { data: org } = await supabase.from("organizations").select("timezone, federal_state").eq("id", orgId).maybeSingle();
+  const tz = (org?.timezone as string | undefined) ?? "Europe/Berlin";
+  const state = (org?.federal_state ?? null) as FederalState | null;
+  const today = todayIn(tz);
+  const day = (n: number) => addDaysIso(today, n);
+  const year = Number(today.slice(0, 4));
+  const holidays = state
+    ? new Map([...publicHolidays(year - 1, state), ...publicHolidays(year, state), ...publicHolidays(year + 1, state)])
+    : new Map<string, unknown>();
+  const ts = (n: number, hour = 9) => new Date(`${day(n)}T${String(hour).padStart(2, "0")}:00:00Z`).toISOString();
+
+  // Срок поиска — 3 рабочих дня от поступления бумаги. Ищем дату поступления, от которой
+  // срок выпадает ровно на нужный день; в выходной такого дня нет — берём ближайший раньше.
+  const paperFor = (dueDay: string): { received_on: string; search_due_at: string } => {
+    for (let k = 1; k <= 10; k++) {
+      const r = addDaysIso(dueDay, -k);
+      if (addWorkingDays(r, 3, holidays) === dueDay) {
+        return { received_on: r, search_due_at: endOfDayIn(dueDay, tz).toISOString() };
+      }
+    }
+    return { received_on: addDaysIso(dueDay, -5), search_due_at: endOfDayIn(dueDay, tz).toISOString() };
+  };
+
+  const { data: drivers } = await supabase
+    .from("employees")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("job_role", "driver")
+    .is("archived_at", null)
+    .neq("employee_code", "IMP01")
+    .order("employee_code");
+  const driverList = drivers ?? [];
+  if (driverList.length < 2) {
+    console.warn("WARNING: warenschaden scenes NOT created — нужны ≥2 водителя");
+    return;
+  }
+  const [d1, d2] = [driverList[0].id as string, driverList[1].id as string];
+  const d3 = (driverList[2]?.id as string | undefined) ?? d1;
+
+  // Жалобы-источники: «потеряна» из сцен жалоб (T-SEED-1007) и «подпись» (T-SEED-1006).
+  const complaintBy = async (task: string) => {
+    const { data } = await supabase.from("complaints").select("id, parcel_number, driver_id, gls_tour_no")
+      .eq("organization_id", orgId).eq("gls_task_no", task).maybeSingle();
+    return data as { id: string; parcel_number: string; driver_id: string | null; gls_tour_no: string } | null;
+  };
+  const lostComplaint = await complaintBy("T-SEED-1007");
+  const signatureComplaint = await complaintBy("T-SEED-1006");
+
+  // Вторая жалоба «потеряна» — давняя: её ожидаемое требование старше срока фирмы.
+  let oldLostId: string | null = (await complaintBy("T-SEED-1011"))?.id ?? null;
+  if (!oldLostId) {
+    const { data, error } = await supabase.from("complaints").insert({
+      organization_id: orgId, parcel_number: "007120777333", driver_id: d2, driver_source: "manual",
+      occurred_on: day(-75), kind: "not_received", status: "lost", resolution: "lost",
+      closed_at: ts(-70), description: "Sendung seit Wochen verschollen — als Verlust abgeschlossen",
+      value: 0, comment: "", recorded_by: recordedBy, gls_tour_no: "", gls_task_no: "T-SEED-1011",
+      due_at: null, due_legacy: false,
+    }).select("id").single();
+    if (error || !data) throw new Error(`warenschaden scene «old lost complaint» failed: ${error?.message ?? "no row"}`);
+    oldLostId = data.id as string;
+  }
+
+  let n = 0;
+  const base = (over: Record<string, unknown>) => {
+    n += 1;
+    return {
+      organization_id: orgId,
+      parcel_number: `0071${String(3_000_000 + n * 6007).padStart(8, "0")}`,
+      created_by: recordedBy,
+      created_at: ts(-1),
+      status_changed_at: ts(-1),
+      ...over,
+    };
+  };
+  const add = async (label: string, row: Record<string, unknown>) => {
+    const { error } = await supabase.from("warenschaden_claims").insert(row);
+    if (error) throw new Error(`warenschaden scene «${label}» failed: ${error.message}`);
+  };
+  const paper = (no: string, over: Record<string, unknown> = {}) => ({
+    gls_claim_no: no,
+    letter_date: null,
+    creditor_no: "4711-0815",
+    depot_code: "D-12",
+    weight_kg: 2.4,
+    ...over,
+  });
+
+  // Прошлый месяц: закрытые бумаги лежат в нём (месяц считается по received_on).
+  const prevMonth = (() => {
+    const [y, m] = today.split("-").map(Number);
+    const py = m === 1 ? y - 1 : y;
+    const pm = m === 1 ? 12 : m - 1;
+    return `${py}-${String(pm).padStart(2, "0")}`;
+  })();
+  const prev = (d: number) => `${prevMonth}-${String(d).padStart(2, "0")}`;
+  const closedAt = (d: number) => new Date(`${prev(d)}T12:00:00Z`).toISOString();
+
+  // 1. Ожидается — свежее, из жалобы «потеряна».
+  if (lostComplaint) {
+    await add("expected fresh", base({
+      parcel_number: lostComplaint.parcel_number, complaint_id: lostComplaint.id, status: "expected", kind: "lost",
+      driver_id: lostComplaint.driver_id, driver_source: lostComplaint.driver_id ? "complaint" : null,
+      gls_tour_no: lostComplaint.gls_tour_no, created_at: ts(-2), status_changed_at: ts(-2),
+    }));
+  } else {
+    console.warn("WARNING: warenschaden scene «expected fresh» NOT created — нет жалобы T-SEED-1007");
+  }
+
+  // 2. Ожидается — старше 60 дней: ночной крон закроет «ohne Folgen».
+  await add("expected old", base({
+    parcel_number: "007120777333", complaint_id: oldLostId, status: "expected", kind: "lost",
+    driver_id: d2, driver_source: "complaint", created_at: ts(-70), status_changed_at: ts(-70),
+  }));
+
+  // 3–5. В поиске: в сроке (ещё 2 р. д.), срок сегодня, просрочено.
+  await add("open in deadline", base({
+    status: "open", kind: "lost", ...paperFor(addWorkingDays(today, 2, holidays)),
+    ...paper("UHB-SEED-0001", { letter_date: day(-2), apl_date: day(-9) }), amount_eur: 74.99,
+    driver_id: d1, driver_source: "plan", gls_tour_no: "",
+    delivery_address: "Musterstraße 12, 10115 Berlin", addressee: "M. Beispiel",
+  }));
+  await add("open due today", base({
+    status: "open", kind: "damaged", ...paperFor(today),
+    ...paper("UHB-SEED-0002", { letter_date: day(-4), apl_date: day(-12) }), amount_eur: 39.5,
+    driver_id: d2, driver_source: "manual",
+  }));
+  await add("open overdue", base({
+    status: "open", kind: "lost", ...paperFor(addDaysIso(today, -3)),
+    ...paper("UHB-SEED-0003", { letter_date: day(-9), apl_date: day(-16) }), amount_eur: 112,
+    driver_id: d3, driver_source: "manual", created_at: ts(-8), status_changed_at: ts(-8),
+  }));
+
+  // 6. Без жалобы — бумага пришла, а жалобы по посылке не было (красная пометка).
+  await add("no prior complaint", base({
+    status: "open", kind: "lost", ...paperFor(addWorkingDays(today, 1, holidays)),
+    ...paper("UHB-SEED-0004", { letter_date: day(-3) }), amount_eur: 58.4,
+    driver_id: d1, driver_source: "plan", no_prior_complaint: true,
+  }));
+
+  // 7. С подписью в жалобе — по посылке уже была жалоба, закрытая подписью клиента.
+  if (signatureComplaint) {
+    await add("prior signature", base({
+      parcel_number: signatureComplaint.parcel_number, complaint_id: signatureComplaint.id,
+      status: "open", kind: "lost", ...paperFor(addWorkingDays(today, 2, holidays)),
+      ...paper("UHB-SEED-0005", { letter_date: day(-1) }), amount_eur: 89.9,
+      driver_id: signatureComplaint.driver_id, driver_source: signatureComplaint.driver_id ? "complaint" : null,
+      prior_signature: true,
+    }));
+  } else {
+    console.warn("WARNING: warenschaden scene «prior signature» NOT created — нет жалобы T-SEED-1006");
+  }
+
+  // 8. Найдено — подтверждение приложено (путь-заглушка: триггер проверяет только префикс).
+  await add("found with proof", base({
+    status: "found", kind: "lost", received_on: prev(6), search_due_at: endOfDayIn(addWorkingDays(prev(6), 3, holidays), tz).toISOString(),
+    ...paper("UHB-SEED-0006"), amount_eur: 45, driver_id: d2, driver_source: "manual",
+    proof_file_paths: [`${orgId}/warenschaden/seed-proof.pdf`],
+    closing_note: "Unterschrift des Nachbarn gefunden, an GLS gesendet",
+    closed_at: closedAt(8), created_at: closedAt(6), status_changed_at: closedAt(8),
+  }));
+
+  // 9. Потеряно — платит фирма целиком.
+  await add("lost company", base({
+    status: "lost", kind: "lost", received_on: prev(9), search_due_at: endOfDayIn(addWorkingDays(prev(9), 3, holidays), tz).toISOString(),
+    ...paper("UHB-SEED-0007"), amount_eur: 64.9, driver_id: d1, driver_source: "plan",
+    company_eur: 64.9, driver_eur: 0, fault_level: null,
+    split_comment: "Keine Schuld des Fahrers erkennbar", split_decided_by: recordedBy, split_decided_at: closedAt(14),
+    closed_at: closedAt(14), created_at: closedAt(9), status_changed_at: closedAt(14),
+  }));
+
+  // 10. Потеряно — 50/50, грубая неосторожность.
+  await add("lost half gross", base({
+    status: "lost", kind: "lost", received_on: prev(12), search_due_at: endOfDayIn(addWorkingDays(prev(12), 3, holidays), tz).toISOString(),
+    ...paper("UHB-SEED-0008"), amount_eur: 120, driver_id: d3, driver_source: "manual",
+    company_eur: 60, driver_eur: 60, fault_level: "gross",
+    split_comment: "Paket ohne Abstellgenehmigung vor der Tür abgelegt", split_decided_by: recordedBy, split_decided_at: closedAt(17),
+    closed_at: closedAt(17), created_at: closedAt(12), status_changed_at: closedAt(17),
+  }));
+
+  // 11. Отклонено — GLS приняла возражение.
+  await add("rejected", base({
+    status: "rejected", kind: "damaged", received_on: prev(15), search_due_at: endOfDayIn(addWorkingDays(prev(15), 3, holidays), tz).toISOString(),
+    ...paper("UHB-SEED-0009"), amount_eur: 30, driver_id: d2, driver_source: "manual",
+    closing_note: "Schaden bereits bei Übernahme im Depot dokumentiert — GLS hat die Forderung zurückgezogen",
+    closed_at: closedAt(20), created_at: closedAt(15), status_changed_at: closedAt(20),
+  }));
+
+  // 12. Итог прошлого месяца: бухгалтерия внесла, сколько фирма оплатила (доля фирмы 64,90 + 60).
+  {
+    const { error } = await supabase.from("warenschaden_months").insert({
+      organization_id: orgId, month: `${prevMonth}-01`, company_paid_eur: 124.9,
+      paid_on: prev(28), note: "Abzug laut Vergütungsabrechnung", entered_by: recordedBy,
+    });
+    if (error) throw new Error(`warenschaden scene «month» failed: ${error.message}`);
+  }
+
+  console.log("Inserted warenschaden scenes — claims@kepwise.local");
 }
 
 /**
@@ -3451,6 +3663,13 @@ async function main() {
       if (inspErr) console.log("inspection skipped:", inspErr.message);
       else console.log("Inserted 1 vehicle inspection");
     }
+
+    // Warenschaden (267) — свой страж повтора: база могла засеять жалобы до 267.
+    const { count: wsCount } = await supabase
+      .from("warenschaden_claims")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (recordedBy && !wsCount) await seedWarenschadenScenes(orgId, recordedBy);
   }
 
   // ——— Статистика активности (130): чтобы экраны /platform/stats на локале
