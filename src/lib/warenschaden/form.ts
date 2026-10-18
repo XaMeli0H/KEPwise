@@ -214,3 +214,8 @@ export function splitDraftOf(
   if (cents(c.company_eur) === 0) return { ...base, preset: "driver", companyEur: "" };
   return { ...base, preset: "custom", companyEur: String(c.company_eur) };
 }
+
+/** Тот же выбор файлов: сравниваем сами `File`, обёртка-массив пересобирается при каждой правке. */
+export function sameFiles<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((f, i) => f === b[i]);
+}

@@ -92,7 +92,8 @@ export function SplitFields({
             <button
               key={preset}
               type="button"
-              onClick={() => set({ preset })}
+              // «Фирма» — доли водителя нет, степень вины от прежнего выбора не должна уйти в итог.
+              onClick={() => set(preset === "company" ? { preset, faultLevel: "" } : { preset })}
               disabled={blocked}
               aria-pressed={active}
               className={`min-h-11 rounded-full px-3 text-sm font-medium disabled:opacity-40 ${

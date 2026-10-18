@@ -29,8 +29,7 @@ import {
   updateWarenschaden,
   type WarenschadenLinkPreview,
 } from "@/lib/actions/warenschaden";
-import { uploadWarenschadenFiles } from "@/lib/warenschaden/upload";
-import { WARENSCHADEN_FILE_KINDS, WARENSCHADEN_KINDS } from "@/lib/warenschaden/status";
+import { WARENSCHADEN_FILE_KINDS } from "@/lib/warenschaden/status";
 import {
   emptyClaimForm,
   formToInput,
@@ -46,6 +45,8 @@ import { DriverBlock } from "@/components/complaints/driver-block";
 import { ParcelsField } from "@/components/complaints/parcels-field";
 import { SuggestInput } from "@/components/complaints/suggest-input";
 import { LinkNotice } from "./link-notice";
+import { PaperFields } from "./paper-fields";
+import { useUploadOnce } from "./use-upload-once";
 
 const DEBOUNCE_MS = 400;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -146,7 +147,8 @@ export function ClaimForm({
   // Новая бумага вносится руками с листа — блок открыт; правка — открыт, если бумагу уже вносили.
   const [paperOpen, setPaperOpen] = useState(!editing || Boolean(claim?.gls_claim_no || claim?.amount_eur !== null));
   const [picked, setPicked] = useState<Picked[]>([]);
-  const uploaded = useRef<{ picked: Picked[]; paths: string[] } | null>(null);
+  // Смена типа файла после отказа не грузит те же файлы второй раз.
+  const upload = useUploadOnce(orgId);
   // Выбор человека не перезаписывается подстановкой из жалобы и плана. Сохранённый «вручную» — тоже.
   const [manual, setManual] = useState(editing || claim?.driver_source === "manual");
   const [touched, setTouched] = useState(false);
@@ -219,8 +221,16 @@ export function ClaimForm({
   // 3. Срок поиска: тем же расчётом, что при записи. Правка без смены даты — сохранённый срок.
   const showDue = paper && (!editing || claim?.status === "open");
   const keepSavedDue = editing && s.receivedOn === claim?.received_on;
-  const [due, setDue] = useState<{ dueAt: string; stateMissing: boolean } | null>(null);
-  useDebounced(`due|${s.receivedOn}`, showDue && !keepSavedDue && isDate(s.receivedOn), () => previewSearchDue(s.receivedOn), setDue);
+  // Ответ помнит, для какой даты пришёл: null на эту же дату — расчёт упал, а не «ещё считаем».
+  const [dueRes, setDueRes] = useState<{ on: string; value: { dueAt: string; stateMissing: boolean } | null } | null>(null);
+  useDebounced(
+    `due|${s.receivedOn}`,
+    showDue && !keepSavedDue && isDate(s.receivedOn),
+    () => previewSearchDue(s.receivedOn),
+    (value) => setDueRes({ on: s.receivedOn, value }),
+  );
+  const due = dueRes?.on === s.receivedOn ? dueRes.value : null;
+  const dueFailed = !keepSavedDue && dueRes?.on === s.receivedOn && dueRes.value === null;
   const dueAt = keepSavedDue ? (claim?.search_due_at ?? null) : (due?.dueAt ?? null);
 
   const pickDriver = (id: string) => {
@@ -236,11 +246,7 @@ export function ClaimForm({
   const blocked = otherDepot || linkChecking || resolving;
 
   const uploadPicked = async (): Promise<{ path: string; kind: WarenschadenFileKind }[]> => {
-    if (!picked.length) return [];
-    if (!uploaded.current || uploaded.current.picked !== picked) {
-      uploaded.current = { picked, paths: await uploadWarenschadenFiles(orgId, picked.map((p) => p.file)) };
-    }
-    const paths = uploaded.current.paths;
+    const paths = await upload(picked.map((p) => p.file));
     return picked.map((p, i) => ({ path: paths[i], kind: p.kind }));
   };
 
@@ -309,105 +315,19 @@ export function ClaimForm({
 
       {/* 2. Бумага GLS */}
       {paper ? (
-        <details
+        <PaperFields
+          values={s}
+          onChange={patch}
+          field={field}
+          label={label}
           open={paperOpen}
-          onToggle={(e) => setPaperOpen((e.currentTarget as HTMLDetailsElement).open)}
-          className="group rounded-xl border border-border p-3"
-        >
-          <summary className="cursor-pointer list-none text-sm font-medium">
-            <span className="inline-block transition-transform group-open:rotate-90">›</span> {t("uhbFormPaper")}
-          </summary>
-          <div className="mt-3 space-y-3">
-            <label className={label}>
-              {t("uhbClaimNo")}
-              <input type="text" value={s.glsClaimNo} onChange={(e) => patch({ glsClaimNo: e.target.value })} className={field} />
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className={label}>
-                {t("uhbLetterDate")}
-                <DateField value={s.letterDate} onChange={(e) => patch({ letterDate: e.target.value })} className={field} />
-              </label>
-              <label className={label}>
-                {t("uhbAplDate")}
-                <DateField value={s.aplDate} onChange={(e) => patch({ aplDate: e.target.value })} className={field} />
-              </label>
-            </div>
-            <fieldset className="space-y-2">
-              <legend className="mb-1 text-xs text-muted-foreground">{t("uhbKindOnPaper")}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {WARENSCHADEN_KINDS.map((k) => (
-                  <label key={k} className="flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm">
-                    <input type="radio" name="uhb-kind" checked={s.kind === k} onChange={() => patch({ kind: k })} />
-                    {t(`uhbKind_${k}`)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <div className="grid grid-cols-2 gap-3">
-              <label className={label}>
-                {t("uhbAmount")}, €
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  value={s.amount}
-                  onChange={(e) => patch({ amount: e.target.value })}
-                  disabled={splitLocked}
-                  aria-invalid={touched && amountBad}
-                  className={`${field} disabled:opacity-60`}
-                />
-              </label>
-              <label className={label}>
-                {t("uhbWeight")}
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  value={s.weight}
-                  onChange={(e) => patch({ weight: e.target.value })}
-                  aria-invalid={touched && weightBad}
-                  className={field}
-                />
-              </label>
-            </div>
-            {lockedHint}
-            {touched && (amountBad || weightBad) && <p className="text-xs text-danger">{t("errAmountInvalid")}</p>}
-            <label className={label}>
-              {t("uhbDeliveryAddress")}
-              <textarea
-                value={s.deliveryAddress}
-                onChange={(e) => patch({ deliveryAddress: e.target.value })}
-                rows={2}
-                className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground"
-              />
-            </label>
-            <label className={label}>
-              {t("uhbAddressee")}
-              <textarea
-                value={s.addressee}
-                onChange={(e) => patch({ addressee: e.target.value })}
-                rows={2}
-                className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground"
-              />
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className={label}>
-                {t("uhbCreditorNo")}
-                <input type="text" value={s.creditorNo} onChange={(e) => patch({ creditorNo: e.target.value })} className={field} />
-              </label>
-              <label className={label}>
-                {t("uhbDepot")}
-                <input type="text" value={s.depotCode} onChange={(e) => patch({ depotCode: e.target.value })} className={field} />
-              </label>
-              <label className={label}>
-                {t("uhbInvoiceNote")}
-                <input type="text" value={s.invoiceNote} onChange={(e) => patch({ invoiceNote: e.target.value })} className={field} />
-              </label>
-            </div>
-          </div>
-        </details>
+          onToggle={setPaperOpen}
+          amountLocked={splitLocked}
+          invalid={touched && (amountBad || weightBad)}
+          amountBad={touched && amountBad}
+          weightBad={touched && weightBad}
+          lockedHint={lockedHint}
+        />
       ) : (
         <p className="rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t("uhbEditExpectedHint")}</p>
       )}
@@ -422,7 +342,11 @@ export function ClaimForm({
           {showDue && isDate(s.receivedOn) && (
             <div className="rounded-xl bg-muted/50 px-3 py-2 text-sm">
               <span className="font-medium">
-                {dueAt ? tf("uhbSearchDue", { date: formatDate(dueAt, timeZone, locale) }) : "…"}
+                {dueAt
+                  ? tf("uhbSearchDue", { date: formatDate(dueAt, timeZone, locale) })
+                  : dueFailed
+                    ? t("uhbSearchDueUnknown")
+                    : "…"}
               </span>
               {!keepSavedDue && due?.stateMissing && (
                 <p className="mt-1 text-xs text-warning">

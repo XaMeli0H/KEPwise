@@ -6,6 +6,7 @@ import {
   isoToLocalDate,
   linkNoticeKey,
   parseDecimal,
+  sameFiles,
   splitDraftError,
   splitDraftOf,
   splitDraftToInput,
@@ -171,5 +172,17 @@ describe("splitDraftOf", () => {
       companyEur: "20",
     });
     expect(splitDraftOf({ ...c, company_eur: null }, 74.99).preset).toBe("company");
+  });
+});
+
+describe("sameFiles", () => {
+  it("новая обёртка с теми же файлами — тот же выбор; другой файл или порядок — нет", () => {
+    const a = { name: "a" };
+    const b = { name: "b" };
+    const picked = [{ file: a, kind: "uhb" }, { file: b, kind: "other" }];
+    const retyped = picked.map((p, i) => (i === 0 ? { ...p, kind: "rve" } : p));
+    expect(sameFiles(picked.map((p) => p.file), retyped.map((p) => p.file))).toBe(true);
+    expect(sameFiles([a, b], [b, a])).toBe(false);
+    expect(sameFiles([a], [a, b])).toBe(false);
   });
 });

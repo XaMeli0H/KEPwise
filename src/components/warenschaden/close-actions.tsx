@@ -5,7 +5,7 @@
 // «Отклонено» — причина обязательна; «Вернуть в поиск» — из закрытого, с подтверждением:
 // доли и подпись снимаются. Набор кнопок — из allowedWarenschadenActions(status, { hasPaper }).
 // Рисуется только при canEditModule("claims").
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -13,7 +13,6 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FileField } from "@/components/ui/file-field";
 import { closeWarenschaden, reopenWarenschaden, setWarenschadenSplit } from "@/lib/actions/warenschaden";
-import { uploadWarenschadenFiles } from "@/lib/warenschaden/upload";
 import { allowedWarenschadenActions, type WarenschadenAction } from "@/lib/warenschaden/status";
 import {
   EMPTY_SPLIT,
@@ -24,6 +23,7 @@ import {
 } from "@/lib/warenschaden/form";
 import type { WarenschadenStatus } from "@/types/database";
 import { SplitFields } from "./split-fields";
+import { useUploadOnce } from "./use-upload-once";
 
 const LABEL: Record<WarenschadenAction, string> = {
   found: "uhbActFound",
@@ -31,18 +31,6 @@ const LABEL: Record<WarenschadenAction, string> = {
   rejected: "uhbActRejected",
   reopen: "uhbActReopen",
 };
-
-/** Загрузка один раз на выбор файлов: action отказал — повтор не грузит их второй раз. */
-function useUploadOnce(orgId: string) {
-  const done = useRef<{ files: File[]; paths: string[] } | null>(null);
-  return async (files: File[]): Promise<string[]> => {
-    if (!files.length) return [];
-    if (done.current && done.current.files === files) return done.current.paths;
-    const paths = await uploadWarenschadenFiles(orgId, files);
-    done.current = { files, paths };
-    return paths;
-  };
-}
 
 export function CloseActions({
   id,

@@ -9,10 +9,10 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { addWarenschadenComment, cancelWarenschadenComment } from "@/lib/actions/warenschaden";
-import { uploadWarenschadenFiles } from "@/lib/warenschaden/upload";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FileField } from "@/components/ui/file-field";
 import { AppIcon } from "@/components/ui/app-icon";
+import { useUploadOnce } from "./use-upload-once";
 
 export type WarenschadenFeedComment = {
   id: string;
@@ -44,13 +44,15 @@ export function WarenschadenFeed({
   const [files, setFiles] = useState<File[]>([]);
   const [fileKey, setFileKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Отказ action — повтор «Отправить» не грузит те же файлы второй раз.
+  const upload = useUploadOnce(orgId);
 
   const send = () => {
     if (!body.trim() && !files.length) return;
     setError(null);
     run(async () => {
       try {
-        const paths = files.length ? await uploadWarenschadenFiles(orgId, files) : [];
+        const paths = await upload(files);
         await addWarenschadenComment(claimId, body, paths);
         setBody("");
         setFiles([]);
@@ -99,7 +101,7 @@ export function WarenschadenFeed({
                       type="button"
                       onClick={() => void cancel(c.id)}
                       disabled={pending}
-                      className="shrink-0 text-xs text-muted-foreground underline disabled:opacity-50"
+                      className="min-h-11 shrink-0 px-1 text-xs text-muted-foreground underline disabled:opacity-50"
                     >
                       {t("cfeedCancel")}
                     </button>
