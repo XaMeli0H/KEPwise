@@ -24,7 +24,9 @@
 -- claim_key_unique_ignores_spaces, paths_own_org, comments_append_only,
 -- refs_same_company, created_at_stamped, comments_only_cancel, org_change_guard,
 -- children_follow_claim, audit_warenschaden_branch,
--- move_keeps_conflicting_key, ai_warenschaden_claims_only, storage_claims_only, schema_267.
+-- move_keeps_conflicting_key, ai_warenschaden_claims_only, storage_claims_only, schema_267;
+-- 268: client_id_ignored, immutable_columns, split_actor, client_insert_stamped, status_rules,
+-- delete_via_action_only, month_entered_stamped, move_follows_complaint, schema_268.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -182,6 +184,7 @@ end $$;
 -- ═══ expected_unique_per_complaint ══════════════════════════════════════════
 set local role authenticated;
 do $$
+declare v_w1 uuid;
 begin
   perform smoke.as_user('C');
   perform smoke.ok('expected_unique_per_complaint: claims видит ожидаемое требование',
@@ -190,8 +193,12 @@ begin
     $q$insert into public.warenschaden_claims (organization_id, complaint_id, parcel_number, status, kind)
        values (smoke.id('HN'), smoke.id('KL'), '12345678901', 'expected', 'lost')$q$);
   -- Пришедшая бумага (Mahnung) к той же жалобе — не expected, unique не мешает.
+  -- id из запроса база заменяет своим (268) — берём выданный из returning.
   insert into public.warenschaden_claims (id, organization_id, complaint_id, parcel_number, status, kind, received_on)
-  values (smoke.id('W1'), smoke.id('HN'), smoke.id('KL'), '12345678901', 'open', 'lost', current_date);
+  values (smoke.id('W1'), smoke.id('HN'), smoke.id('KL'), '12345678901', 'open', 'lost', current_date)
+  returning id into v_w1;
+  perform smoke.ok('client_id_ignored: id из запроса клиента заменён базой', v_w1 <> smoke.id('W1'));
+  perform smoke.put('W1', v_w1);
   perform smoke.ok('expected_unique_per_complaint: open к той же жалобе — можно; created_by = автор',
     (select created_by = smoke.id('C') from public.warenschaden_claims where id = smoke.id('W1')));
 
@@ -586,7 +593,8 @@ begin
     and not has_table_privilege('anon', 'public.warenschaden_months', 'insert')
     and not has_table_privilege('authenticated', 'public.warenschaden_comments', 'update')
     and not has_table_privilege('authenticated', 'public.warenschaden_comments', 'delete')
-    and has_table_privilege('authenticated', 'public.warenschaden_claims', 'delete')
+    -- 268: удаление требования — только action служебным ключом.
+    and not has_table_privilege('authenticated', 'public.warenschaden_claims', 'delete')
     and has_table_privilege('authenticated', 'public.warenschaden_parcels', 'delete'));
   perform smoke.ok('schema_267: проверка путей и бэкфилл клиенту не выданы',
     not has_function_privilege('authenticated', 'public.warenschaden_paths_ok(uuid,text[])', 'execute')
@@ -600,6 +608,169 @@ begin
     $q$update public.organizations set warenschaden_expect_days = 6 where id = smoke.id('H')$q$);
   perform smoke.ok('schema_267: витрина ai.warenschaden — security_barrier',
     (select 'security_barrier=true' = any (reloptions) from pg_class where oid = 'ai.warenschaden'::regclass));
+end $$;
+
+-- ═══ 268: усиление — сцена (postgres) ══════════════════════════════════════
+-- D2, D3 — водители Nord. R1 — открытое требование D2 на 100,00 €; R2 — ожидаемое.
+-- Перевод D3: R3 — за жалобой KD чужого водителя (KD остаётся в Nord), R4 — ожидаемое
+-- без жалобы, R5 — за его собственной жалобой KE (KE едет с ним).
+select smoke.put('D2', 'c2680000-0000-4000-8000-000000000001'),
+       smoke.put('D3', 'c2680000-0000-4000-8000-000000000002'),
+       smoke.put('KD', 'd2680000-0000-4000-8000-000000000001'),
+       smoke.put('KE', 'd2680000-0000-4000-8000-000000000002'),
+       smoke.put('R1', 'e2680000-0000-4000-8000-000000000001'),
+       smoke.put('R2', 'e2680000-0000-4000-8000-000000000002'),
+       smoke.put('R3', 'e2680000-0000-4000-8000-000000000003'),
+       smoke.put('R4', 'e2680000-0000-4000-8000-000000000004'),
+       smoke.put('R5', 'e2680000-0000-4000-8000-000000000005'),
+       smoke.put('M2', 'f2680000-0000-4000-8000-000000000001') \g /dev/null
+
+do $$
+begin
+  insert into public.employees (id, organization_id, full_name, job_role, is_active) values
+    (smoke.id('D2'), smoke.id('HN'), 'Dieter Zwei', 'driver', true),
+    (smoke.id('D3'), smoke.id('HN'), 'Daria Drei', 'driver', true);
+  insert into public.complaints (id, organization_id, occurred_on, kind, status, description, recorded_by, driver_id) values
+    (smoke.id('KD'), smoke.id('HN'), current_date - 5, 'damage', 'lost', 'KD', smoke.id('C'), smoke.id('D2')),
+    (smoke.id('KE'), smoke.id('HN'), current_date - 5, 'damage', 'lost', 'KE', smoke.id('C'), smoke.id('D3'));
+  insert into public.warenschaden_claims
+    (id, organization_id, parcel_number, status, driver_id, complaint_id, received_on, amount_eur, created_by) values
+    (smoke.id('R1'), smoke.id('HN'), '50000000001', 'open',     smoke.id('D2'), null,           current_date, 100, smoke.id('C')),
+    (smoke.id('R2'), smoke.id('HN'), '50000000002', 'expected', smoke.id('D2'), null,           null,         null, smoke.id('C')),
+    (smoke.id('R3'), smoke.id('HN'), '50000000003', 'open',     smoke.id('D3'), smoke.id('KD'), current_date, 10,   smoke.id('C')),
+    (smoke.id('R4'), smoke.id('HN'), '50000000004', 'expected', smoke.id('D3'), null,           null,         null, smoke.id('C')),
+    (smoke.id('R5'), smoke.id('HN'), '50000000005', 'open',     smoke.id('D3'), smoke.id('KE'), current_date, 20,   smoke.id('C'));
+  insert into public.warenschaden_months (id, organization_id, month, company_paid_eur, entered_by, entered_at)
+    values (smoke.id('M2'), smoke.id('HN'), '2026-08-01', 10, smoke.id('X'), now() - interval '30 days');
+end $$;
+
+set local role authenticated;
+
+-- ═══ 268: immutable_columns / split_actor / client_insert_stamped ══════════
+do $$
+declare v_id uuid; v_by uuid;
+begin
+  perform smoke.as_user('C');
+  perform smoke.expect('immutable_columns: id', 'warenschaden_immutable',
+    $q$update public.warenschaden_claims set id = gen_random_uuid() where id = smoke.id('R1')$q$);
+  perform smoke.expect('immutable_columns: created_at задним числом', 'warenschaden_immutable',
+    $q$update public.warenschaden_claims set created_at = now() - interval '1 day' where id = smoke.id('R1')$q$);
+  perform smoke.expect('immutable_columns: created_by на другого', 'warenschaden_immutable',
+    $q$update public.warenschaden_claims set created_by = smoke.id('A') where id = smoke.id('R1')$q$);
+  perform smoke.expect('immutable_columns: смену организации держит страж 194', 'org_change_forbidden',
+    $q$update public.warenschaden_claims set organization_id = smoke.id('HS') where id = smoke.id('R1')$q$);
+  perform smoke.expect('split_actor: «решил доли» — другой человек', 'warenschaden_split_actor',
+    $q$update public.warenschaden_claims set split_decided_by = smoke.id('A') where id = smoke.id('R1')$q$);
+  update public.warenschaden_claims set split_decided_by = smoke.id('C') where id = smoke.id('R1');
+  update public.warenschaden_claims set split_decided_by = null where id = smoke.id('R1');
+  perform smoke.ok('split_actor: на себя и в null — можно',
+    (select split_decided_by is null from public.warenschaden_claims where id = smoke.id('R1')));
+
+  insert into public.warenschaden_claims (organization_id, parcel_number, status, created_by)
+    values (smoke.id('HN'), '50000000009', 'open', smoke.id('A'))
+    returning id, created_by into v_id, v_by;
+  perform smoke.ok('client_insert_stamped: автор — из сессии, не из запроса', v_by = smoke.id('C'));
+  perform smoke.expect('client_insert_stamped: «решил доли» чужим именем при вставке', 'warenschaden_split_actor',
+    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status, split_decided_by)
+       values (smoke.id('HN'), '50000000010', 'open', smoke.id('A'))$q$);
+end $$;
+
+-- ═══ 268: status_rules ══════════════════════════════════════════════════════
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.expect('status_rules: вставка сразу закрытым', 'warenschaden_bad_transition',
+    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status) values (smoke.id('HN'), '1', 'lost')$q$);
+  perform smoke.expect('status_rules: open → expected', 'warenschaden_bad_transition',
+    $q$update public.warenschaden_claims set status = 'expected' where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: expected → found', 'warenschaden_bad_transition',
+    $q$update public.warenschaden_claims set status = 'found', proof_file_paths = array[smoke.path('HN', 'warenschaden/p.jpg')]
+       where id = smoke.id('R2')$q$);
+  perform smoke.expect('status_rules: «Найдено» без подписи клиента', 'warenschaden_proof_required',
+    $q$update public.warenschaden_claims set status = 'found' where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: «Отклонено» без причины', 'warenschaden_reason_required',
+    $q$update public.warenschaden_claims set status = 'rejected', closing_note = '  ' where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: «Потеряно» без долей', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set status = 'lost' where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: доли не равны Forderung', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set status = 'lost', company_eur = 50, driver_eur = 40 where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: доля водителя без водителя', 'warenschaden_no_driver_share',
+    $q$update public.warenschaden_claims set status = 'lost', company_eur = 0, driver_eur = 100, driver_id = null
+       where id = smoke.id('R1')$q$);
+  update public.warenschaden_claims set status = 'lost', company_eur = 60, driver_eur = 40 where id = smoke.id('R1');
+  perform smoke.ok('status_rules: open → lost с долями = Forderung — можно',
+    (select status = 'lost' from public.warenschaden_claims where id = smoke.id('R1')));
+  perform smoke.expect('status_rules: у «Потеряно» сумма без пересчёта долей', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set amount_eur = 120 where id = smoke.id('R1')$q$);
+  perform smoke.expect('status_rules: lost → found напрямую', 'warenschaden_bad_transition',
+    $q$update public.warenschaden_claims set status = 'found', proof_file_paths = array[smoke.path('HN', 'warenschaden/p.jpg')]
+       where id = smoke.id('R1')$q$);
+  update public.warenschaden_claims set status = 'open', company_eur = null, driver_eur = null where id = smoke.id('R1');
+  update public.warenschaden_claims set status = 'found', proof_file_paths = array[smoke.path('HN', 'warenschaden/p.jpg')]
+   where id = smoke.id('R1');
+  update public.warenschaden_claims set status = 'open', proof_file_paths = '{}' where id = smoke.id('R1');
+  perform smoke.expect('status_rules: expected → no_consequence клиентом (это делает крон)', 'warenschaden_bad_transition',
+    $q$update public.warenschaden_claims set status = 'no_consequence' where id = smoke.id('R2')$q$);
+  set local role service_role;
+  update public.warenschaden_claims set status = 'no_consequence' where id = smoke.id('R2');
+  set local role authenticated;
+  update public.warenschaden_claims set status = 'open', received_on = current_date where id = smoke.id('R2');
+  perform smoke.ok('status_rules: lost → open → found → open; (крон) no_consequence → open — по таблице',
+    (select status = 'open' from public.warenschaden_claims where id = smoke.id('R1'))
+    and (select status = 'open' from public.warenschaden_claims where id = smoke.id('R2')));
+end $$;
+
+-- ═══ 268: delete_via_action_only / month_entered_stamped ═══════════════════
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.expect('delete_via_action_only: delete требования под authenticated', '42501',
+    $q$delete from public.warenschaden_claims where id = smoke.id('R2')$q$);
+  perform smoke.expect('delete_via_action_only: delete итога месяца под authenticated', '42501',
+    $q$delete from public.warenschaden_months where id = smoke.id('M2')$q$);
+  update public.warenschaden_months set note = 'Kontoauszug', entered_by = smoke.id('A'), entered_at = now() - interval '9 days'
+   where id = smoke.id('M2');
+  perform smoke.ok('month_entered_stamped: автор и время итога месяца — из сессии',
+    (select entered_by = smoke.id('C') and entered_at = now() from public.warenschaden_months where id = smoke.id('M2')));
+end $$;
+reset role;
+
+do $$
+begin
+  set local role service_role;
+  delete from public.warenschaden_claims where id = smoke.id('R2');
+  delete from public.warenschaden_months where id = smoke.id('M2');
+  reset role;
+  perform smoke.ok('delete_via_action_only: служебный ключ удаляет',
+    (select count(*) = 0 from public.warenschaden_claims where id = smoke.id('R2'))
+    and (select count(*) = 0 from public.warenschaden_months where id = smoke.id('M2')));
+end $$;
+
+-- ═══ 268: move_follows_complaint ════════════════════════════════════════════
+set local role authenticated;
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('A');
+  v := public.move_employee_to_location(smoke.id('D3'), smoke.id('HS'));
+  perform smoke.ok('move_follows_complaint: warenschaden_moved = 2, warenschaden_kept = 1',
+    (v ->> 'warenschaden_moved')::int = 2 and (v ->> 'warenschaden_kept')::int = 1);
+end $$;
+reset role;
+do $$
+begin
+  perform smoke.ok('move_follows_complaint: за чужой жалобой — остаётся; без жалобы и за своей — едут',
+    (select organization_id = smoke.id('HN') from public.warenschaden_claims where id = smoke.id('R3'))
+    and (select organization_id = smoke.id('HS') from public.warenschaden_claims where id = smoke.id('R4'))
+    and (select organization_id = smoke.id('HS') from public.warenschaden_claims where id = smoke.id('R5'))
+    and (select organization_id = smoke.id('HS') from public.complaints where id = smoke.id('KE'))
+    and (select organization_id = smoke.id('HN') from public.complaints where id = smoke.id('KD')));
+  perform smoke.ok('schema_268: триггеры усиления и отзыв delete',
+    (select count(*) = 3 from pg_trigger where not tgisinternal and tgname in
+      ('warenschaden_claims_immutable', 'warenschaden_claims_status_rules', 'warenschaden_months_stamp_entered'))
+    and not has_table_privilege('authenticated', 'public.warenschaden_months', 'delete')
+    and (select count(*) = 0 from pg_policies where schemaname = 'public'
+          and policyname in ('warenschaden_claims delete', 'warenschaden_months delete')));
 end $$;
 
 rollback;
