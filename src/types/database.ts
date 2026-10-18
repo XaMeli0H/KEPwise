@@ -584,7 +584,7 @@ export type VacationWeek = "mon_fri" | "mon_sat";
 export interface Organization {
   id: string;
   name: string;
-  /** Перевозчик, которого обслуживает компания (GLS/DPD/Hermes/DHL/…). */
+  /** Перевозчик, которого обслуживает компания (свободный текст, пресеты в UI). */
   carrier: string | null;
   vehicle_limit: number;
   ai_monthly_limit: number;
@@ -1249,7 +1249,7 @@ export interface FuelCardPinAccess {
 }
 
 export type ComplaintType = "damage" | "loss" | "delay" | "other";
-export type ComplaintGlsStatus = "open" | "submitted" | "accepted" | "rejected";
+export type ComplaintClientStatus = "open" | "submitted" | "accepted" | "rejected";
 export type ComplaintInternalStatus = "open" | "in_progress" | "resolved";
 
 /** Тип KEPwise (257). Старый `type` — его образ, синхронизирует триггер в БД. */
@@ -1264,20 +1264,20 @@ export type ComplaintKind =
   | "pickup"
   | "damage"
   | "other";
-/** Статус (257). Старые `gls_status` / `internal_status` синхронизирует триггер в БД. */
-export type ComplaintStatus = "open" | "waiting_gls" | "resolved" | "lost" | "no_consequence" | "archived";
+/** Статус (257). Старые `client_status` / `internal_status` синхронизирует триггер в БД. */
+export type ComplaintStatus = "open" | "waiting_client" | "resolved" | "lost" | "no_consequence" | "archived";
 /** Итог закрытия. */
 export type ComplaintResolution = "signature" | "lost" | "answered";
 /** Откуда взят водитель жалобы. */
 export type ComplaintDriverSource =
-  | "gls_name"
+  | "client_name"
   | "plan"
   | "flex_help"
   | "regular_logged"
   | "regular_current"
   | "manual";
-/** Ermahnung / Befragung / «Geodaten stimmen überein» с бумаги GLS. */
-export type GlsFlags = { warning?: boolean; interview?: boolean; geo_match?: boolean };
+/** Ermahnung / Befragung / «Geodaten stimmen überein» с бумаги заказчика. */
+export type ClientFlags = { warning?: boolean; interview?: boolean; geo_match?: boolean };
 
 /** Строка таблицы событий задачи с Task Report (снимок бумаги). */
 export interface ComplaintTaskEvent {
@@ -1314,7 +1314,7 @@ export interface Complaint {
   kind: ComplaintKind;
   description: string;
   /** @deprecated образ `status`, пишет триггер. */
-  gls_status: ComplaintGlsStatus;
+  client_status: ComplaintClientStatus;
   /** @deprecated образ `status`, пишет триггер. */
   internal_status: ComplaintInternalStatus;
   status: ComplaintStatus;
@@ -1329,21 +1329,21 @@ export interface Complaint {
   /** Тур, к которому относится рекламация (Vision предзаполняет по Tour-Nr). */
   tour_id: string | null;
   /** Снимок Tour-Nr. с бумаги; по нему определяется водитель. */
-  gls_tour_no: string;
-  /** Fahrzeug-Nr. с бумаги — тоже номер тура GLS. */
-  gls_vehicle_no: string;
+  client_tour_no: string;
+  /** Fahrzeug-Nr. с бумаги — тоже номер тура заказчика. */
+  client_vehicle_no: string;
   delivered_at: string | null;
   delivered_info: string;
   delivery_address: string;
   carrier: string;
   carrier_category: string;
   carrier_reason: string;
-  gls_task_no: string | null;
-  /** upper(без пробелов) от gls_task_no; unique в организации (generated). */
-  gls_task_key: string | null;
-  gls_task_status: string;
-  gls_driver_name: string;
-  gls_flags: GlsFlags;
+  client_task_no: string | null;
+  /** upper(без пробелов) от client_task_no; unique в организации (generated). */
+  client_task_key: string | null;
+  client_task_status: string;
+  client_driver_name: string;
+  client_flags: ClientFlags;
   info_raw: string;
   handwritten_note: string;
   task_events: ComplaintTaskEvent[];
@@ -1385,7 +1385,7 @@ export interface ComplaintComment {
   removed_by: string | null;
 }
 
-// ─── Warenschaden / UHB (267): требования GLS по потерянным и повреждённым посылкам ───
+// ─── Warenschaden / UHB (267): требования заказчика по потерянным и повреждённым посылкам ───
 
 /** expected — бумаги ещё нет (рождено итогом жалобы «потеряна»); остальные — после UHB. */
 export type WarenschadenStatus = "expected" | "open" | "found" | "lost" | "rejected" | "no_consequence";
@@ -1394,7 +1394,7 @@ export type WarenschadenKind = "lost" | "damaged";
 export type WarenschadenDriverSource = "complaint" | "plan" | "manual";
 /** Степень вины водителя при его доле (light / medium / gross / intent). */
 export type WarenschadenFault = "light" | "medium" | "gross" | "intent";
-/** Метка бумаги GLS в `source_file_kinds`. */
+/** Метка бумаги заказчика в `source_file_kinds`. */
 export type WarenschadenFileKind = "uhb" | "paketdaten" | "task_report" | "invoice" | "rve" | "other";
 
 export interface WarenschadenClaim {
@@ -1418,9 +1418,9 @@ export interface WarenschadenClaim {
   amount_eur: number | null;
   /** Forderung и «Euro …» на бумаге разошлись — «проверить». */
   amount_mismatch: boolean;
-  gls_claim_no: string | null;
-  /** upper(без пробелов) от gls_claim_no, пустой → null; unique в организации (generated). */
-  gls_claim_key: string | null;
+  client_claim_no: string | null;
+  /** upper(без пробелов) от client_claim_no, пустой → null; unique в организации (generated). */
+  client_claim_key: string | null;
   letter_date: string | null;
   apl_date: string | null;
   weight_kg: number | null;
@@ -1430,14 +1430,14 @@ export interface WarenschadenClaim {
   creditor_no: string;
   depot_code: string;
   /** Снимок номера тура: из жалобы или вручную. */
-  gls_tour_no: string;
+  client_tour_no: string;
   driver_id: string | null;
   driver_source: WarenschadenDriverSource | null;
   /** Жалобы по посылке не было (красное). */
   no_prior_complaint: boolean;
   /** Жалоба закрыта «подпись получена» (жёлтое, «оспорить»). */
   prior_signature: boolean;
-  /** Бумаги GLS под `<org>/warenschaden/`. */
+  /** Бумаги заказчика под `<org>/warenschaden/`. */
   source_file_paths: string[];
   /** Путь → метка бумаги. */
   source_file_kinds: Record<string, WarenschadenFileKind>;
@@ -1902,7 +1902,7 @@ export interface Vehicle {
   avg_kwh_consumption: number | null;
   avg_adblue_consumption: number | null;
   assigned_employee_id: string | null;
-  gls_tour_number: string | null;
+  client_tour_number: string | null;
   tour_id: string | null;
   postal_code: string | null;
   geo_zone: string | null;
@@ -2365,7 +2365,9 @@ export interface MaDocType {
   active_to: string | null;
 }
 
-export type MaListCode = "BNETZA" | "PQKEP" | "GLS" | (string & {});
+export type MaListCode = "BNETZA" | "PQKEP" | "AUFTRAGGEBER" | (string & {});
+/** Получатель отметки «подано» (270): "GLS" — только старые отметки, история не переписывается. */
+export type MaExportRecipient = "BNETZA" | "PQKEP" | "AUFTRAGGEBER" | "GLS" | "OTHER";
 
 export interface MaList {
   code: MaListCode;
