@@ -5,6 +5,7 @@ import { CardBlock, CardColumns } from "@/components/layout/card-columns";
 import { CardToc, type CardTocItem } from "@/components/layout/card-toc";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { getSessionContext, hasModuleAccess, hasOrgContext, canEditModule, canWrite, isAdmin } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { MakeLogo } from "@/components/fleet/make-logo";
@@ -169,12 +170,17 @@ export default async function VehicleDetailPage({
       .eq("is_active", true),
     getDriverOccupancy(orgId, id),
     getVehicleTasks(orgId, id),
-    supabase
-      .from("vehicle_documents")
-      .select("*")
-      .eq("vehicle_id", id)
-      .eq("organization_id", orgId)
-      .order("created_at"),
+    // Документы одной машины копятся годами (ТÜV, страховки, акты) — страницами.
+    readAll((a, b) =>
+      supabase
+        .from("vehicle_documents")
+        .select("*")
+        .eq("vehicle_id", id)
+        .eq("organization_id", orgId)
+        .order("created_at")
+        .order("id")
+        .range(a, b),
+    ),
     getServicePlanItems(companyId),
     getVehicleServicePoints(companyId, id),
     // Считаем открытые письма по самим строкам, а не `count`: «открыт» — это не
@@ -317,12 +323,13 @@ export default async function VehicleDetailPage({
   // То же правило для ДТП: не посчитали — «—», а не «0».
   const accidentsLabel = accidentsError ? "—" : String(accidentCount ?? 0);
 
+  // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
+  const today = todayIn(session.organization.timezone);
   const coverage = coverageForVehicle(
     ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
     id,
+    today,
   );
-  // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
-  const today = todayIn(session.organization.timezone);
   const docFilePaths = ((vehicleDocs as VehicleDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => !!p);

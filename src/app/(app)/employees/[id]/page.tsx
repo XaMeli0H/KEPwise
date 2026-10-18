@@ -251,25 +251,41 @@ export default async function EmployeeDetailPage({
     await Promise.all([
       // Явный список колонок (спек 01.10): тип строки выводится из него же.
       supabase.from("employees").select(EMPLOYEE_CARD_COLUMNS).eq("id", id).eq("organization_id", orgId).single(),
-      supabase
-        .from("employee_documents")
-        .select("*")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId)
-        .order("created_at"),
-      supabase
-        .from("sick_leaves")
-        // Сканы — вложением (186): RLS отдаёт их только hr|scheduling, остальным [].
-        .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId)
-        .order("starts_on", { ascending: false }),
-      supabase
-        .from("leaves")
-        // id и вид нужны ленте отсутствий, статус — расчёту остатка.
-        .select("id, leave_type, status, starts_on, ends_on")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId),
+      // Документы, больничные и отпуска одного человека — страницами: за годы
+      // работы (HGB 10 лет) их копится больше, чем кажется, а обрезанный по
+      // тысяче список отпусков молча завысил бы остаток.
+      readAll((a, b) =>
+        supabase
+          .from("employee_documents")
+          .select("*")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("created_at")
+          .order("id")
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        supabase
+          .from("sick_leaves")
+          // Сканы — вложением (186): RLS отдаёт их только hr|scheduling, остальным [].
+          .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("starts_on", { ascending: false })
+          .order("id")
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        supabase
+          .from("leaves")
+          // id и вид нужны ленте отсутствий, статус — расчёту остатка.
+          .select("id, leave_type, status, starts_on, ends_on")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("starts_on")
+          .order("id")
+          .range(a, b),
+      ),
       getOnboardingItems(orgId),
       getOnboardingGroupRoles(orgId),
       // Инструктажи спрашиваем ТОЛЬКО при праве на модуль. Без права RLS

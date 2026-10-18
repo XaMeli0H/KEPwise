@@ -120,13 +120,16 @@ async function resolveEmployee(orgId: string, name: string) {
 /** Незавершённые ремонты авто (new|in_progress), свежие сверху. */
 async function openRepairsOf(vehicleId: string) {
   const supabase = await createClient();
+  // Открытых ремонтов у одной машины — единицы (обычно 0–1, на практике не
+  // больше десятка): потолка в сотню хватает с запасом, readAll здесь лишний.
   const { data } = await supabase
     .from("repairs")
     .select("id, description, status, occurred_on, odometer")
     .eq("vehicle_id", vehicleId)
     .in("status", ["new", "in_progress"])
     .order("occurred_on", { ascending: false })
-    .order("id");
+    .order("id")
+    .range(0, 99);
   return data ?? [];
 }
 
@@ -738,11 +741,18 @@ export async function executeReadTool(
 
         const [{ data: complaints }, { data: tours }] =
           await Promise.all([
-            supabase
-              .from("complaints")
-              .select("driver_id, kind, occurred_on, gls_tour_no")
-              .eq("organization_id", orgId)
-              .gte("occurred_on", sinceIso),
+            // Разрез — это счёт: за полгода у большой фирмы жалоб бывает больше
+            // тысячи, и обрезанная выборка дала бы заниженные числа без ошибки.
+            readAll((from, to) =>
+              supabase
+                .from("complaints")
+                .select("driver_id, kind, occurred_on, gls_tour_no")
+                .eq("organization_id", orgId)
+                .gte("occurred_on", sinceIso)
+                .order("occurred_on")
+                .order("id")
+                .range(from, to),
+            ),
             supabase
               .from("tours")
               .select("tour_number, assigned_employee_id")
@@ -935,7 +945,8 @@ export async function executeReadTool(
       }
       case "list_leaves": {
         // Текущие и будущие отсутствия; прошедшие не тянем — контекст маленький.
-        const today = new Date().toISOString().slice(0, 10);
+        // «Сегодня» — по поясу фирмы: ночью по Берлину UTC-дата была бы вчерашней.
+        const today = todayIn(ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE);
         const { data } = await supabase
           .from("leaves")
           .select("leave_type, starts_on, ends_on, status, employee:employees(full_name)")
@@ -1999,14 +2010,20 @@ export async function buildProposal(
       const status = input.status === "approved" || input.status === "planned" ? String(input.status) : null;
       if (!status) return { ok: false, error: "invalid_payload" };
       const supabase = await createClient();
-      const today = new Date().toISOString().slice(0, 10);
+      // «Сегодня» организации пришло от маршрута; без него — по поясу фирмы
+      // (или Берлину), но не UTC: ночью UTC-дата — вчерашняя.
+      const leaveToday = today ?? todayIn(timeZone || DEFAULT_TIMEZONE);
+      // Текущие и будущие отпуска ОДНОГО человека — десятки строк от силы;
+      // потолка в 200 хватает, readAll здесь лишний.
       const { data } = await supabase
         .from("leaves")
         .select("id, starts_on, ends_on, status")
         .eq("organization_id", orgId)
         .eq("employee_id", emp.id)
-        .gte("ends_on", today)
-        .order("starts_on");
+        .gte("ends_on", leaveToday)
+        .order("starts_on")
+        .order("id")
+        .range(0, 199);
       const wantedStart = day(input.startsOn);
       const candidates = (data ?? []).filter((l) => !wantedStart || l.starts_on === wantedStart);
       if (candidates.length === 0) return { ok: false, error: "leave_not_found" };

@@ -159,33 +159,41 @@ async function collectOrgWeek(
     { data: vehicles },
     { data: complaints },
     { data: tours },
-    { data: leaves },
-    { data: repairs },
+    { count: leavesCount },
+    { count: repairsCount },
   ] = await Promise.all([
     admin
       .from("vehicles")
       .select("id, status, organization_id")
       .in("organization_id", org.orgIds)
       .eq("is_archived", false),
-    admin
-      .from("complaints")
-      .select("driver_id, gls_tour_no")
-      .in("organization_id", org.orgIds)
-      .gte("occurred_on", start)
-      .lte("occurred_on", end),
+    // Разрез по турам — счёт: жалобы недели читаем целиком, страницами.
+    readAll((f, t) =>
+      admin
+        .from("complaints")
+        .select("driver_id, gls_tour_no")
+        .in("organization_id", org.orgIds)
+        .gte("occurred_on", start)
+        .lte("occurred_on", end)
+        .order("occurred_on")
+        .order("id")
+        .range(f, t),
+    ),
     admin
       .from("tours")
       .select("tour_number, assigned_employee_id")
       .in("organization_id", org.orgIds),
+    // Отпуска и ремонты недели нужны только числом — счётчик без строк, без
+    // потолка в тысячу.
     admin
       .from("leaves")
-      .select("id")
+      .select("id", { count: "exact", head: true })
       .in("organization_id", org.orgIds)
       .lte("starts_on", end)
       .gte("ends_on", start),
     admin
       .from("repairs")
-      .select("id")
+      .select("id", { count: "exact", head: true })
       .in("organization_id", org.orgIds)
       // Отменённый ремонт — не ремонт недели (247): работа не делалась.
       .neq("status", "cancelled")
@@ -275,8 +283,8 @@ async function collectOrgWeek(
     complaintTop: complaintsBreakdown(complaintRows)
       .slice(0, 3)
       .map(({ key, count, sharePct }) => ({ key, count, sharePct })),
-    leavesNow: (leaves ?? []).length,
-    newRepairs: (repairs ?? []).length,
+    leavesNow: leavesCount ?? 0,
+    newRepairs: repairsCount ?? 0,
   };
 }
 

@@ -48,7 +48,8 @@ export function displayStatus(
 export function coverageForVehicle<T extends PolicyLite>(
   policies: T[],
   vehicleId: string,
-  today: string = new Date().toISOString().slice(0, 10),
+  /** «Сегодня» фирмы (`todayIn(tz)`), не UTC: ночью по Берлину UTC-дата — вчерашняя. */
+  today: string,
 ): T | null {
   const live = policies
     .filter((p) => p.status === "active")

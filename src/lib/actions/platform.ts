@@ -949,8 +949,14 @@ export async function setAiFeatureModel(feature: AiFeature, model: string | null
     ? await admin
         .from("platform_ai_models")
         .upsert({ feature, model, updated_at: new Date().toISOString() })
-    : await admin.from("platform_ai_models").delete().eq("feature", feature);
-  if (error) throw new Error(error.message);
+    : // Ноль строк — версия и так была по умолчанию: цель достигнута, это не ошибка.
+      // Служебный ключ RLS не проходит, поэтому «пусто» здесь не означает отказ политики.
+      await admin.from("platform_ai_models").delete().eq("feature", feature).select("feature");
+  // Код, а не текст базы: Error стирается в прод-сборке (L14, 27.09).
+  if (error) {
+    console.error("[platform/setAiFeatureModel]", error.message);
+    throw new ActionError("error");
+  }
   invalidateFeatureModelCache();
   revalidatePath("/platform");
 }
@@ -1134,14 +1140,18 @@ export async function deletePlatformSecret(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { error } = await admin.from("platform_secrets").delete().eq("name", name);
+  const { data: gone, error } = await admin.from("platform_secrets").delete().eq("name", name).select("name");
   if (error) return { ok: false, error: error.message };
-  await admin.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: null,
-    action: "delete_secret",
-    reason: name,
-  });
+  // Ключа уже не было (второй клик, соседняя вкладка) — итог тот же, но в журнал
+  // доступа «удалил ключ» не пишем: удаления не было.
+  if (gone?.length) {
+    await admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: null,
+      action: "delete_secret",
+      reason: name,
+    });
+  }
   invalidateSecretCache();
   revalidatePath("/platform");
   return { ok: true };
@@ -1202,18 +1212,22 @@ export async function deleteOrgSecret(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { error } = await admin
+  const { data: gone, error } = await admin
     .from("organization_secrets")
     .delete()
     .eq("organization_id", orgId)
-    .eq("name", name);
+    .eq("name", name)
+    .select("id");
   if (error) return { ok: false, error: error.message };
-  await admin.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    action: "delete_org_secret",
-    reason: name,
-  });
+  // Ключа у фирмы уже не было — в журнал доступа «удалил» не пишем: удаления не было.
+  if (gone?.length) {
+    await admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: orgId,
+      action: "delete_org_secret",
+      reason: name,
+    });
+  }
   invalidateOrgSecretCache();
   revalidatePath("/platform");
   return { ok: true };

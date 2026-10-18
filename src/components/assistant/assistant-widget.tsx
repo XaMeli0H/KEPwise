@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { localToday } from "@/lib/i18n/local-date";
 import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 import { useSpeech, speak } from "./use-speech";
 import { ProposalCard, type ProposalOutcome } from "./proposal-card";
@@ -34,7 +35,9 @@ function readCachedSuggestions(userKey: string, locale: string): string[] | null
     const raw = localStorage.getItem(SUGG_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { d?: string; u?: string; l?: string; s?: string[] };
-    const today = new Date().toISOString().slice(0, 10);
+    // День кэша — по часам устройства: с UTC подсказки «вчерашнего» дня
+    // жили бы до двух ночи по Берлину.
+    const today = localToday();
     // Локаль в ключе: после смены языка вчерашние подсказки на чужом языке
     // не показываем — генерируем заново.
     if (parsed.d !== today || parsed.u !== userKey || parsed.l !== locale) return null;
@@ -103,7 +106,7 @@ export function AssistantWidget({
         try {
           localStorage.setItem(
             SUGG_KEY,
-            JSON.stringify({ d: new Date().toISOString().slice(0, 10), u: userKey, l: locale, s }),
+            JSON.stringify({ d: localToday(), u: userKey, l: locale, s }),
           );
         } catch {
           /* приватный режим */
