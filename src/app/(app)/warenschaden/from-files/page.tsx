@@ -1,0 +1,50 @@
+// «Из файлов» (спек «Приход бумаги», п. 2): пачка бумаг GLS → карточки по посылкам →
+// подтверждение по одной и всех. `?parcel=<номер>` — ссылка «Бумага пришла» с карточки
+// ожидаемого: номер подставляется файлам, у которых его не прочиталось.
+// Права на ИИ здесь не требуются: текстовый PDF читается шаблоном; скан без ИИ даёт
+// пустую карточку с причиной отказа (п. 9).
+import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
+import { getComplaintPeople } from "@/lib/warenschaden/people-server";
+import { getWarenschadenList } from "@/lib/warenschaden/query";
+import { existingByParcel } from "@/lib/warenschaden/batch";
+import { FileBatch } from "@/components/warenschaden/file-batch";
+
+export default async function WarenschadenFromFilesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ parcel?: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!canEditModule(session, "claims")) redirect(homePath(session));
+  const locale = resolveLocale(session.profile?.locale);
+  const orgId = session.organization.id;
+  const timeZone = session.organization.timezone || "Europe/Berlin";
+  const { parcel: rawParcel } = await searchParams;
+  // Только цифры: значение из адреса уходит в поле и в группировку.
+  const parcel = (rawParcel ?? "").replace(/\s/g, "");
+  const fallbackParcel = /^\d{6,20}$/.test(parcel) ? parcel : "";
+
+  // Одна волна: люди для выбора водителя и требования организации — для групп без UHB
+  // («Приложить к существующему»).
+  const [people, claims] = await Promise.all([
+    getComplaintPeople(orgId, todayIn(timeZone)),
+    getWarenschadenList(orgId, { strict: true, timeZone }),
+  ]);
+
+  return (
+    <div className="space-y-4">
+      <h1 className="page-title">{t(locale, "uhbBatchTitle")}</h1>
+      <FileBatch
+        orgId={orgId}
+        people={people}
+        existing={existingByParcel(claims)}
+        fallbackParcel={fallbackParcel}
+      />
+    </div>
+  );
+}

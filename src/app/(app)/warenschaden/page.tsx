@@ -200,7 +200,7 @@ function ListTab({
               className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium ${
                 view === v
                   ? "border-accent bg-accent text-accent-foreground"
-                  : "border-border bg-card text-muted-foreground"
+                  : "cv-visible border-border bg-card text-muted-foreground"
               }`}
             >
               {t(locale, VIEW_LABEL[v])}
@@ -247,15 +247,25 @@ function ClaimRow({
         <SearchBadge search={c.search} locale={locale} />
       </div>
       <p className="truncate text-sm text-muted-foreground">
-        {c.gls_claim_no ? (
-          <span>
-            {t(locale, "uhbClaimNo")} {c.gls_claim_no}
-          </span>
-        ) : (
-          <span className="italic">{t(locale, "uhbNoPaperYet")}</span>
-        )}
-        {" · "}
-        <span className="tabular-nums">{c.amount_eur !== null ? eur(c.amount_eur, locale) : "—"}</span>
+        {/* Schaden-Nr. есть — она; бумаги нет — «бумаги ещё нет»; бумага без номера — только сумма. */}
+        {[
+          c.gls_claim_no ? (
+            <span key="no">
+              {t(locale, "uhbClaimNo")} {c.gls_claim_no}
+            </span>
+          ) : !c.received_on ? (
+            <span key="no" className="italic">
+              {t(locale, "uhbNoPaperYet")}
+            </span>
+          ) : null,
+          c.received_on || c.amount_eur !== null ? (
+            <span key="sum" className="tabular-nums">
+              {c.amount_eur !== null ? eur(c.amount_eur, locale) : "—"}
+            </span>
+          ) : null,
+        ]
+          .filter(Boolean)
+          .flatMap((el, i) => (i ? [" · ", el] : [el]))}
       </p>
       <p className="truncate text-xs text-muted-foreground">
         {c.gls_tour_no ? `${t(locale, "tour")} ${c.gls_tour_no} · ` : ""}
@@ -351,7 +361,7 @@ function MonthTab({
             className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
               m === month
                 ? "border-accent bg-accent text-accent-foreground"
-                : "border-border bg-card text-muted-foreground"
+                : "cv-visible border-border bg-card text-muted-foreground"
             }`}
           >
             {monthLabel(m, locale)}

@@ -154,7 +154,8 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
       claim.creditor_no ||
       claim.depot_code ||
       claim.invoice_note ||
-      claim.kind,
+      // Крестик без бумаги — догадка из жалобы (ожидаемое), а не «отмечено на бумаге».
+      (hasPaper && claim.kind),
   );
   const fileCaption = (p: string) => fileKindLabel(claim.source_file_kinds?.[p] ?? "other", locale);
 
@@ -164,15 +165,25 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
         <div className="min-w-0">
           <h1 className="page-title break-all font-mono">{claim.parcel_number}</h1>
           <p className="text-xs text-muted-foreground">
-            {claim.gls_claim_no ? (
-              <span>
-                {t(locale, "uhbClaimNo")} {claim.gls_claim_no}
-              </span>
-            ) : (
-              <span className="italic">{t(locale, "uhbNoPaperYet")}</span>
-            )}
-            {" · "}
-            <span className="tabular-nums">{claim.amount_eur !== null ? eur(claim.amount_eur, locale) : "—"}</span>
+            {/* Schaden-Nr. есть — она; бумаги нет — «бумаги ещё нет»; бумага без номера — только сумма. */}
+            {[
+              claim.gls_claim_no ? (
+                <span key="no">
+                  {t(locale, "uhbClaimNo")} {claim.gls_claim_no}
+                </span>
+              ) : !hasPaper ? (
+                <span key="no" className="italic">
+                  {t(locale, "uhbNoPaperYet")}
+                </span>
+              ) : null,
+              hasPaper || claim.amount_eur !== null ? (
+                <span key="sum" className="tabular-nums">
+                  {claim.amount_eur !== null ? eur(claim.amount_eur, locale) : "—"}
+                </span>
+              ) : null,
+            ]
+              .filter(Boolean)
+              .flatMap((el, i) => (i ? [" · ", el] : [el]))}
           </p>
           <AuthorLine
             label={t(locale, "authorResponsible")}
@@ -271,7 +282,7 @@ export default async function WarenschadenDetailPage({ params }: { params: Promi
         <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
           <p className="text-sm font-semibold">{t(locale, "uhbFormPaper")}</p>
           {row("uhbClaimNo", claim.gls_claim_no)}
-          {row("uhbKindOnPaper", claim.kind ? kindLabel(claim.kind, locale) : "")}
+          {row("uhbKindOnPaper", hasPaper && claim.kind ? kindLabel(claim.kind, locale) : "")}
           {row("uhbAmount", claim.amount_eur !== null ? eur(claim.amount_eur, locale) : "")}
           {row("uhbReceivedOn", claim.received_on ? formatDate(claim.received_on, null, locale) : "")}
           {row("uhbLetterDate", claim.letter_date ? formatDate(claim.letter_date, null, locale) : "")}

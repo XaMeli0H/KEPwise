@@ -27,9 +27,10 @@ export function LinkNotice({ link, checking }: { link: WarenschadenLinkPreview |
   const icon = link.tone === "green" || link.tone === "green_open" ? "ok" : "warn";
   return (
     <div role="status" className={`space-y-1 rounded-lg px-2 py-1.5 text-xs ${TONE_CLS[link.tone]}`}>
-      <p className="flex flex-wrap items-center gap-1.5 font-medium">
-        <AppIcon name={icon} className="size-3.5 shrink-0" />
-        {text}
+      {/* Иконка рядом с первой строкой: при переносе длинного текста она не остаётся одна. */}
+      <p className="flex items-start gap-1.5 font-medium">
+        <AppIcon name={icon} className="mt-px size-3.5 shrink-0" />
+        <span className="min-w-0">{text}</span>
       </p>
       {link.complaint && (
         <Link prefetch={false} href={`/complaints/${link.complaint.id}`} className="inline-block font-medium underline">
