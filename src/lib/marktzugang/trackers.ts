@@ -59,7 +59,7 @@ export type EngineFacts = {
   insurers: string[];
   directors: { key: string; name: string }[];
   gemeinden: string[];
-  /** Заказчики фирмы в верхнем регистре («DPD», «GLS») — любой включает договорный список. */
+  /** Заказчики фирмы в верхнем регистре («DPD», «Hermes») — любой включает договорный список. */
   clients: string[];
 };
 
@@ -179,7 +179,7 @@ export function isFiled(status: MaRegistrationStatus): boolean {
 }
 
 /**
- * Заказчик отмечен в профиле: пресет («GLS», «DPD») или прежний свободный текст
+ * Заказчик отмечен в профиле: пресет («DPD», «Hermes») или прежний свободный текст
  * «GLS Germany» (до v2 форма просила писать через запятую полным названием) — по
  * целому слову. Нужен галочкам профиля; применимость списка — `listApplies`.
  */
@@ -192,7 +192,7 @@ export function hasClient(clients: readonly string[], code: string): boolean {
 /**
  * Список показывается фирме: закон и сертификация — всем; договорный
  * («Unterlagen Auftraggeber») — фирме, у которой в профиле указан хоть один
- * заказчик, какой угодно (решение владельца 18.10: не только GLS). `client_code`
+ * заказчик, какой угодно (решение владельца 18.10: не один конкретный). `client_code`
  * списка — признак «договорный», а не имя заказчика.
  */
 export function listApplies(list: MaList, facts: Pick<EngineFacts, "clients">, today: string): boolean {
