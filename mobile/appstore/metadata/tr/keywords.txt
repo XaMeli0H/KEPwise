@@ -1,0 +1,1 @@
+filo,sürücü,tur,kargo,kurye,taşeron,atölye,yakıt kartı,hasar,sohbet,lojistik,araç

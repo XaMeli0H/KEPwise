@@ -1,0 +1,28 @@
+KEPwise este aplicația pentru subcontractorii din logistica de colete (KEP): flotă, șoferi, ture, atelier, carduri de carburant, reclamații și chatul firmei — într-un singur loc, pe iPhone, în șase limbi.
+
+Aplicația este pentru angajații firmelor care lucrează cu KEPwise. Accesul îl creează firma; nu există înregistrare în aplicație. Firmele obțin KEPwise pe kepwise.de.
+
+CE FACE APLICAȚIA
+
+• Flotă: vehicule cu termene ITP (HU), service și UVV; predare, returnare și schimb cu proces-verbal semnat; daune cu schemă, foto și semnătură.
+• Check-up: control periodic al vehiculului — dotare, stare, kilometraj — cu dovadă.
+• Abfahrtkontrolle pentru șoferi: bifezi, semnezi, pleci.
+• Atelier: reparații, piese și stoc — fiecare piesă aparține unui vehicul.
+• Carburant: carduri pe șofer, consum lunar, predarea cardului cu semnătură.
+• Reclamații: număr colet, șofer, tură, stare la client și intern — preluate din fotografie.
+• Personal: documente, concediu și zile rămase, concedii medicale, integrare, zile de naștere.
+• Ture: planul săptămânal din șoferii titulari, concedii și concedii medicale — golurile și înlocuirile se văd imediat.
+• Chatul firmei: mesaje, fotografii și fișiere în echipă. Notificările vin pe ecranul de blocare, numărul mesajelor necitite apare pe pictograma aplicației.
+• KEPgeo: harta cu vehiculele din telematică — și cu poziția ta, dacă permiți.
+• Marktzugang: înregistrarea la Bundesnetzagentur, documente și termene pe liste.
+• Memento-urile ajung la cel care răspunde de domeniu — nu la toți.
+• Asistent: întrebări despre propria firmă, răspunsuri din propriile date.
+• Export: liste și procese-verbale ca Excel sau PDF — direct în „Fișiere”, WhatsApp sau e-mail.
+
+DREPTURI ȘI DATE
+
+Fiecare vede doar secțiunile deschise de firma sa. Procesele-verbale semnate nu mai pot fi modificate. Datele sunt stocate în Frankfurt (UE). Locația — doar cu acordul tău și doar cât timp aplicația este folosită. Camera și fotografiile — doar când atașezi o poză.
+
+LIMBI
+
+Germană, engleză, rusă, română, turcă, poloneză — fiecare din echipă în limba lui.

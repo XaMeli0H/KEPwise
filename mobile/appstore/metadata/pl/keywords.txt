@@ -1,0 +1,1 @@
+flota,kierowcy,trasy,paczki,kurier,podwykonawca,warsztat,karta paliwowa,szkody,czat,logistyka

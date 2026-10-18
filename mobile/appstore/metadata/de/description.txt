@@ -1,0 +1,28 @@
+KEPwise ist die App für Subunternehmer in der Paketlogistik (KEP): Fuhrpark, Fahrer, Touren, Werkstatt, Tankkarten, Reklamationen und der Firmenchat — an einer Stelle, auf dem iPhone, in sechs Sprachen.
+
+Die App ist für Mitarbeiter von Unternehmen, die KEPwise nutzen. Den Zugang richtet die Firma ein; eine Registrierung in der App gibt es nicht. Unternehmen erhalten KEPwise über kepwise.de.
+
+WAS DIE APP KANN
+
+• Fuhrpark: Fahrzeuge mit HU-, Service- und UVV-Fristen; Übergabe, Rücknahme und Tausch mit unterschriebenem Protokoll; Schäden mit Schema, Foto und Unterschrift.
+• Check-up: regelmäßige Fahrzeugkontrolle — Ausstattung, Zustand, Kilometerstand — mit Nachweis.
+• Abfahrtkontrolle für Fahrer: abhaken, unterschreiben, los.
+• Werkstatt: Reparaturen, Ersatzteile und Lager — jedes Teil gehört zu einem Fahrzeug.
+• Kraftstoff: Tankkarten je Fahrer, Verbrauch im Monat, Kartenübergabe mit Unterschrift.
+• Reklamationen: Paketnummer, Fahrer, Tour, Status beim Auftraggeber und intern — vom Foto erfasst.
+• Personal: Dokumente, Urlaub und Resturlaub, Krankmeldungen, Einarbeitung, Geburtstage.
+• Touren: der Wochenplan aus Stammfahrern, Urlaub und Krankmeldungen — Lücken und Vertretungen auf einen Blick.
+• Firmenchat: Nachrichten, Fotos und Dateien im Team. Benachrichtigungen kommen auf den Sperrbildschirm, die Zahl ungelesener Nachrichten steht auf dem App-Symbol.
+• KEPgeo: die Karte mit den Fahrzeugen aus der Telematik — und mit Ihrem eigenen Standort, wenn Sie das erlauben.
+• Marktzugang: Eintragung bei der Bundesnetzagentur, Dokumente und Fristen nach Liste.
+• Erinnerungen landen bei dem, der den Bereich verantwortet — nicht bei allen.
+• Assistent: Fragen zum eigenen Betrieb, Antworten aus den eigenen Daten.
+• Export: Listen und Protokolle als Excel oder PDF — direkt in „Dateien“, WhatsApp oder E-Mail.
+
+RECHTE UND DATEN
+
+Jeder sieht nur die Bereiche, für die ihn seine Firma freigeschaltet hat. Unterschriebene Protokolle lassen sich nicht mehr ändern. Die Daten liegen in Frankfurt (EU). Standort nur mit Ihrer Zustimmung und nur, während die App genutzt wird. Kamera und Fotos nur, wenn Sie ein Foto anhängen.
+
+SPRACHEN
+
+Deutsch, Englisch, Russisch, Rumänisch, Türkisch, Polnisch — jeder im Team in seiner Sprache.

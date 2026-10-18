@@ -1,0 +1,6 @@
+First version on the App Store.
+
+• Company chat notifications on the lock screen, unread count on the app icon.
+• Your own position on the KEPgeo map and at the accident location — with your consent.
+• Excel and PDF files go straight to Files, WhatsApp or email.
+• Swipe from the left edge to go back.
