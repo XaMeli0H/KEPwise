@@ -176,6 +176,7 @@ const DB_RULE_CODES = [
   "warenschaden_proof_required",
   "warenschaden_reason_required",
   "warenschaden_fault_required",
+  "warenschaden_split_locked",
 ] as const;
 
 function isClaimKeyConflict(error: { message: string; code?: string }): boolean {

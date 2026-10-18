@@ -27,7 +27,7 @@
 -- move_keeps_conflicting_key, ai_warenschaden_claims_only, storage_claims_only, schema_267;
 -- 268: client_id_ignored, immutable_columns, split_actor, client_insert_stamped, status_rules,
 -- delete_via_action_only, month_entered_stamped, move_follows_complaint, schema_268;
--- 269: split_guard (решение о долях, вина, created_by, срок поиска, законные пути).
+-- 269: split_guard (решение о долях, вставка без решения, водитель у lost, вина, created_by, срок поиска, законные пути).
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -815,6 +815,18 @@ begin
   perform smoke.expect('split_guard: доля водителя без вины при правиле «обязательна»', 'warenschaden_fault_required',
     $q$update public.warenschaden_claims set company_eur = 50, driver_eur = 50, split_decided_by = smoke.id('C')
        where id = smoke.id('L1')$q$);
+  -- Вставка клиентом с готовым решением — отказ (269, before insert).
+  perform smoke.expect('split_guard: вставка с долями и подписью', 'warenschaden_split_mismatch',
+    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status, amount_eur, company_eur, driver_eur,
+       split_decided_by, split_decided_at) values (smoke.id('HN'), '60000000009', 'open', 10, 10, 0, smoke.id('C'), now())$q$);
+  perform smoke.expect('split_guard: вставка только с виной', 'warenschaden_split_mismatch',
+    $q$insert into public.warenschaden_claims (organization_id, parcel_number, status, fault_level)
+       values (smoke.id('HN'), '60000000010', 'open', 'light')$q$);
+  -- Водитель у «Потеряно» не меняется (L1: lost, решение Anna).
+  perform smoke.expect('split_guard: смена водителя у «Потеряно»', 'warenschaden_split_locked',
+    $q$update public.warenschaden_claims set driver_id = null where id = smoke.id('L1')$q$);
+  perform smoke.expect('split_guard: смена водителя у «Потеряно» вместе со своей подписью', 'warenschaden_split_locked',
+    $q$update public.warenschaden_claims set driver_id = smoke.id('D3'), split_decided_by = smoke.id('C') where id = smoke.id('L1')$q$);
   -- Правило 4: created_by не сбрасывается.
   perform smoke.expect('split_guard: created_by в null клиентом', 'warenschaden_immutable',
     $q$update public.warenschaden_claims set created_by = null where id = smoke.id('L2')$q$);
@@ -849,6 +861,9 @@ begin
      set status = 'lost', closed_at = now(), company_eur = 20, driver_eur = 30, fault_level = 'medium',
          split_decided_by = smoke.id('C'), split_decided_at = now()
    where id = smoke.id('L2');
+  -- addWarenschaden: вставка без решения проходит.
+  insert into public.warenschaden_claims (organization_id, parcel_number, status, received_on, kind, driver_id)
+    values (smoke.id('HN'), '60000000011', 'open', current_date, 'lost', smoke.id('D2'));
   -- Правка бумаги у «Потеряно» решение не трогает — проходит.
   update public.warenschaden_claims set depot_code = 'DE 160' where id = smoke.id('L2');
   perform smoke.ok('split_guard: законные пути — доли своим именем, «Вернуть в поиск», дата+срок, итог «Потеряно», правка бумаги',

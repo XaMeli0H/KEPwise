@@ -8,7 +8,7 @@
 -- проверяла вовсе. Плюс два хвоста 268: created_by клиент мог сбросить в null, а срок
 -- поиска (search_due_at) — передвинуть без даты поступления.
 --
--- Решения (триггер warenschaden_claims_split_guard, before update, только authenticated / anon;
+-- Решения (триггер warenschaden_claims_split_guard, before insert or update, только authenticated / anon;
 -- служебный ключ, крон, сид и definer-функции идут мимо):
 -- • Колонки решения: company_eur, driver_eur, fault_level, split_comment, split_file_paths,
 --   split_decided_at, split_decided_by. Меняется любая — split_decided_by обязан стать
@@ -30,6 +30,10 @@
 --   (warenschaden_split_mismatch). Оба пункта — по желательным находкам migration-guard.
 --   Не закрыто: срок поиска можно поставить любой, если одновременно сдвинуть received_on
 --   (action считает срок от даты сам; для прямого запроса — риск точности карточки).
+-- • INSERT клиентом — без решения: все колонки решения пусты (warenschaden_split_mismatch);
+--   иначе вставка обходила бы правило подписи (автопроверка безопасности 18.10).
+-- • driver_id у «Потеряно» клиент не меняет (warenschaden_split_locked, как updateWarenschaden):
+--   доля водителя иначе уходила бы другому человеку под старой подписью.
 -- • created_by клиент не меняет никак, и в null тоже (268 разрешала null ради on delete
 --   set null — но то действие выполняет владелец таблицы, не клиент): warenschaden_immutable.
 -- • search_due_at клиент меняет только вместе с received_on или при переходе в open
@@ -86,6 +90,25 @@ declare
 begin
   if current_user not in ('authenticated', 'anon') then
     return new;
+  end if;
+
+  -- Вставка клиентом — без решения: требование рождается expected / open (268), решение
+  -- о долях появляется только итогом «Потеряно» своей подписью.
+  if tg_op = 'INSERT' then
+    if new.company_eur is not null or new.driver_eur is not null or new.fault_level is not null
+       or coalesce(new.split_comment, '') <> '' or cardinality(coalesce(new.split_file_paths, '{}')) > 0
+       or new.split_decided_by is not null or new.split_decided_at is not null then
+      raise exception 'warenschaden_split_mismatch'
+        using errcode = '23514', detail = 'insert: решение о долях только итогом lost';
+    end if;
+    return new;
+  end if;
+
+  -- Водитель у «Потеряно» не меняется: доля водителя ушла бы другому человеку под старой
+  -- подписью. Сначала «Вернуть в поиск» (то же правило у updateWarenschaden).
+  if old.status = 'lost' and new.status = 'lost' and new.driver_id is distinct from old.driver_id then
+    raise exception 'warenschaden_split_locked'
+      using errcode = '23514', detail = 'lost: driver_id не меняется — сначала «Вернуть в поиск»';
   end if;
 
   if new.created_by is distinct from old.created_by then
@@ -163,7 +186,7 @@ $$;
 revoke all on function public.warenschaden_claims_split_guard() from public, anon, authenticated;
 
 create trigger warenschaden_claims_split_guard
-before update on public.warenschaden_claims
+before insert or update on public.warenschaden_claims
 for each row execute function public.warenschaden_claims_split_guard();
 
 commit;
@@ -175,6 +198,7 @@ commit;
 -- Проверка ПОСЛЕ — в каждой колонке ожидаемое значение справа:
 -- select
 --   (select count(*) from pg_trigger where not tgisinternal
---     and tgname = 'warenschaden_claims_split_guard') as split_guard_trigger,                        -- 1
+--     and tgname = 'warenschaden_claims_split_guard'
+--     and (tgtype & 4) <> 0 and (tgtype & 16) <> 0) as split_guard_insert_update,                   -- 1
 --   has_function_privilege('anon', 'public.warenschaden_fault_required_for(uuid)', 'execute') as anon_exec, -- false
 --   has_function_privilege('authenticated', 'public.warenschaden_claims_split_guard()', 'execute') as trg_exec; -- false
