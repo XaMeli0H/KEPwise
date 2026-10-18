@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import { explainDbError } from "./explain-error";
+import { fleetTaskAssignees } from "@/lib/vehicle-tasks/assignees";
 import type { VehicleTaskType } from "@/types/database";
 
 async function requireFleetAccess() {
@@ -16,20 +17,6 @@ async function requireFleetAccess() {
     throw refuseEdit(session);
   }
   return session;
-}
-
-/** member_id ответственного за автопарк, либо null. */
-async function fleetResponsibleMemberId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  orgId: string,
-): Promise<string | null> {
-  const { data } = await supabase
-    .from("org_responsibilities")
-    .select("member_id")
-    .eq("organization_id", orgId)
-    .eq("category", "fleet")
-    .maybeSingle();
-  return (data?.member_id as string) ?? null;
 }
 
 export async function createVehicleTask(input: {
@@ -45,10 +32,12 @@ export async function createVehicleTask(input: {
   const orgId = session.organization!.id;
   await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
 
-  const assignedTo =
+  // Выбрали исполнителя — он один. Не выбрали — обоим ответственным за автопарк
+  // (271): одна задача на двоих, а не две копии; никого — без исполнителя.
+  const [assignedTo, coAssignedTo] =
     input.assignedTo !== undefined
-      ? input.assignedTo
-      : await fleetResponsibleMemberId(supabase, orgId);
+      ? [input.assignedTo, null]
+      : await fleetTaskAssignees(supabase, orgId);
 
   const { error } = await supabase.from("vehicle_tasks").insert({
     organization_id: orgId,
@@ -58,6 +47,7 @@ export async function createVehicleTask(input: {
     task_type: input.taskType,
     due_date: input.dueDate || null,
     assigned_to: assignedTo || null,
+    co_assigned_to: coAssignedTo && coAssignedTo !== assignedTo ? coAssignedTo : null,
     created_by: session.userId,
   });
   if (error) throw new ActionError(explainDbError(error));
@@ -65,30 +55,65 @@ export async function createVehicleTask(input: {
   revalidatePath("/reminders");
 }
 
+/**
+ * «Закрыл первый» держит база (271, Р.6): обновляем только открытую задачу. Второе
+ * нажатие (второй ответственный, двойной тап) получает ноль строк — и подпись
+ * «выполнил» первого не перезаписывается.
+ */
 export async function completeVehicleTask(id: string, vehicleId: string) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const orgId = session.organization!.id;
+  const { data: updated, error } = await supabase
     .from("vehicle_tasks")
     .update({ status: "done", done_at: new Date().toISOString(), done_by: session.userId })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
+    .eq("organization_id", orgId)
+    .eq("status", "open")
+    .select("id");
   if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) {
+    revalidatePath(`/fleet/${vehicleId}`);
+    throw new ActionError((await taskStatus(supabase, id, orgId)) === "done" ? "taskAlreadyDone" : "errNoRightsHere");
+  }
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/reminders");
 }
 
+/** «Открыть снова» — только выполненную: открытую второй раз не трогаем. */
 export async function reopenVehicleTask(id: string, vehicleId: string) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const orgId = session.organization!.id;
+  const { data: updated, error } = await supabase
     .from("vehicle_tasks")
     .update({ status: "open", done_at: null, done_by: null })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
+    .eq("organization_id", orgId)
+    .eq("status", "done")
+    .select("id");
   if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) {
+    revalidatePath(`/fleet/${vehicleId}`);
+    throw new ActionError((await taskStatus(supabase, id, orgId)) === "open" ? "taskAlreadyOpen" : "errNoRightsHere");
+  }
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/reminders");
+}
+
+/** Статус задачи после отказа обновления: чтобы назвать причину, а не «Ошибка». */
+async function taskStatus(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  id: string,
+  orgId: string,
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("vehicle_tasks")
+    .select("status")
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  return (data?.status as string | undefined) ?? null;
 }
 
 export async function deleteVehicleTask(id: string, vehicleId: string) {

@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    assistTaskNoAssignee: "niemand zugewiesen — keine aktive verantwortliche Person für den Fuhrpark mit Fuhrpark-Recht",
+    assistTaskAssignees: "Geht an",
+    taskDoneBy: "erledigt von {name}",
+    taskAlreadyOpen: "Die Aufgabe ist bereits offen.",
+    taskAlreadyDone: "Die Aufgabe wurde bereits erledigt — wer sie abgeschlossen hat, steht jetzt in der Liste.",
     respSlotTaken: "Inzwischen hat jemand anderes diesen Platz belegt. Seite neu laden und prüfen.",
     respSameMemberTwice: "Diese Person ist für den Bereich schon verantwortlich — bitte eine andere wählen.",
     respInactiveWarn: "Das Konto ist deaktiviert — Fristen gehen nicht an diese Person, sondern an die zweite verantwortliche Person oder den Inhaber. Entfernen oder in «Team & Rechte» wieder aktivieren.",
@@ -7261,6 +7266,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    assistTaskNoAssignee: "без исполнителя — нет ответственного за автопарк, который активен и имеет право на автопарк",
+    assistTaskAssignees: "Кому уйдёт",
+    taskDoneBy: "выполнил(а): {name}",
+    taskAlreadyOpen: "Задача уже открыта.",
+    taskAlreadyDone: "Задачу уже закрыли — кто её закрыл, теперь видно в списке.",
     respSlotTaken: "Пока ты выбирал, это место уже занял кто-то другой. Обнови страницу и проверь.",
     respSameMemberTwice: "Этот человек уже ответственный за раздел — выбери другого.",
     respInactiveWarn: "Аккаунт отключён — сроки ему не уходят, их получает второй ответственный или владелец. Сними его или включи снова в «Команде и правах».",
@@ -14516,6 +14526,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    assistTaskNoAssignee: "fără executant — niciun responsabil pentru flotă activ și cu drept pe flotă",
+    assistTaskAssignees: "Merge la",
+    taskDoneBy: "finalizată de {name}",
+    taskAlreadyOpen: "Sarcina este deja deschisă.",
+    taskAlreadyDone: "Sarcina a fost deja finalizată — cine a închis-o se vede acum în listă.",
     respSlotTaken: "Între timp altcineva a ocupat acest loc. Reîncarcă pagina și verifică.",
     respSameMemberTwice: "Această persoană este deja responsabilă pentru domeniu — alege pe altcineva.",
     respInactiveWarn: "Contul este dezactivat — termenele nu merg la această persoană, ci la al doilea responsabil sau la proprietar. Elimină-l sau reactivează-l în «Echipă & Drepturi».",
@@ -21771,6 +21786,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    assistTaskNoAssignee: "no assignee — no active fleet responsible person with fleet access",
+    assistTaskAssignees: "Goes to",
+    taskDoneBy: "done by {name}",
+    taskAlreadyOpen: "The task is already open.",
+    taskAlreadyDone: "This task has already been completed — who closed it is now shown in the list.",
     respSlotTaken: "Someone else has filled this place in the meantime. Reload the page and check.",
     respSameMemberTwice: "This person is already responsible for this area — choose someone else.",
     respInactiveWarn: "The account is deactivated — deadlines do not go to this person but to the second responsible person or the owner. Remove them or reactivate them in «Team & permissions».",
@@ -29026,6 +29046,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    assistTaskNoAssignee: "atanan yok — filo yetkisi olan aktif bir filo sorumlusu yok",
+    assistTaskAssignees: "Kime gidecek",
+    taskDoneBy: "tamamlayan: {name}",
+    taskAlreadyOpen: "Görev zaten açık.",
+    taskAlreadyDone: "Görev zaten tamamlandı — kimin kapattığı artık listede görünüyor.",
     respSlotTaken: "Bu sırada yeri başka biri doldurdu. Sayfayı yenile ve kontrol et.",
     respSameMemberTwice: "Bu kişi bu alanın zaten sorumlusu — başka birini seç.",
     respInactiveWarn: "Hesap devre dışı — süreler bu kişiye değil, ikinci sorumluya veya firma sahibine gider. Kaldır ya da «Ekip ve yetkiler» bölümünden yeniden etkinleştir.",
@@ -36281,6 +36306,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    assistTaskNoAssignee: "bez wykonawcy — brak aktywnej osoby odpowiedzialnej za flotę z prawem do floty",
+    assistTaskAssignees: "Trafi do",
+    taskDoneBy: "wykonał(a): {name}",
+    taskAlreadyOpen: "Zadanie jest już otwarte.",
+    taskAlreadyDone: "Zadanie zostało już wykonane — kto je zamknął, widać teraz na liście.",
     respSlotTaken: "W międzyczasie ktoś inny zajął to miejsce. Odśwież stronę i sprawdź.",
     respSameMemberTwice: "Ta osoba już odpowiada za ten obszar — wybierz kogoś innego.",
     respInactiveWarn: "Konto jest wyłączone — terminy nie trafiają do tej osoby, tylko do drugiej osoby odpowiedzialnej lub właściciela. Usuń ją albo włącz ponownie w «Zespół i uprawnienia».",

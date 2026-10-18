@@ -4,7 +4,22 @@ import { getMembers } from "@/lib/members/query";
 import { authorNames } from "@/lib/auth/authors";
 import type { VehicleTask } from "@/types/database";
 
-export type VehicleTaskRow = VehicleTask & { assigneeName: string | null; authorName: string };
+export type VehicleTaskRow = VehicleTask & {
+  /** Исполнители по порядку (271: до двух — оба ответственных за автопарк). */
+  assigneeNames: string[];
+  authorName: string;
+  /** Кто отметил «Готово» (done_by), пусто — открытая или имя не прочиталось. */
+  doneByName: string;
+};
+
+/** Имена исполнителей задачи; неизвестный участник пропускается, повтор — одно имя. */
+export function assigneeNamesOf(
+  task: Pick<VehicleTask, "assigned_to" | "co_assigned_to">,
+  nameById: Map<string, string>,
+): string[] {
+  const ids = [...new Set([task.assigned_to, task.co_assigned_to].filter(Boolean) as string[])];
+  return ids.map((id) => nameById.get(id) ?? "").filter(Boolean);
+}
 
 /** Задачи конкретного авто (открытые сверху, новые сверху). */
 export async function getVehicleTasks(orgId: string, vehicleId: string): Promise<VehicleTaskRow[]> {
@@ -17,15 +32,20 @@ export async function getVehicleTasks(orgId: string, vehicleId: string): Promise
       .eq("vehicle_id", vehicleId)
       .order("status", { ascending: true }) // open < done
       .order("created_at", { ascending: false }),
-    getMembers(orgId),
+    // С отключёнными: задача — снимок, исполнитель мог уйти из команды позже (Р.8).
+    getMembers(orgId, { includeInactive: true }),
   ]);
   const rows = (data as VehicleTask[]) ?? [];
   const nameById = new Map(members.map((m) => [m.id, m.fullName]));
-  const authors = await authorNames(supabase, rows.map((t) => t.created_by));
+  const authors = await authorNames(
+    supabase,
+    rows.flatMap((t) => [t.created_by, t.done_by]),
+  );
   return rows.map((t) => ({
     ...t,
-    assigneeName: t.assigned_to ? nameById.get(t.assigned_to) ?? null : null,
+    assigneeNames: assigneeNamesOf(t, nameById),
     authorName: authors.get(t.created_by ?? "") ?? "",
+    doneByName: t.status === "done" ? authors.get(t.done_by ?? "") ?? "" : "",
   }));
 }
 
@@ -34,6 +54,8 @@ export type OpenTaskRow = {
   vehicle_id: string;
   title: string;
   due_date: string | null;
+  assigned_to: string | null;
+  co_assigned_to: string | null;
   fleet_number: string;
   plate_number: string;
   make: string;
@@ -80,7 +102,7 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_tasks")
-    .select("id, vehicle_id, title, due_date, vehicle:vehicles(fleet_number, plate_number, make, model)")
+    .select("id, vehicle_id, title, due_date, assigned_to, co_assigned_to, vehicle:vehicles(fleet_number, plate_number, make, model)")
     .eq("organization_id", orgId)
     .eq("status", "open");
   return ((data as unknown as {
@@ -88,12 +110,16 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
     vehicle_id: string;
     title: string;
     due_date: string | null;
+    assigned_to: string | null;
+    co_assigned_to: string | null;
     vehicle: { fleet_number: string; plate_number: string; make: string; model: string } | null;
   }[]) ?? []).map((r) => ({
     id: r.id,
     vehicle_id: r.vehicle_id,
     title: r.title,
     due_date: r.due_date,
+    assigned_to: r.assigned_to ?? null,
+    co_assigned_to: r.co_assigned_to ?? null,
     fleet_number: r.vehicle?.fleet_number ?? "",
     plate_number: r.vehicle?.plate_number ?? "",
     make: r.vehicle?.make ?? "",

@@ -61,6 +61,9 @@ export function VehicleTasksSection({
         router.refresh();
       } catch (e) {
         setError(tError(errorCode(e)));
+        // Задачу успел закрыть второй ответственный: обновить список, чтобы стало
+        // видно, кто (271) — ошибка остаётся, а строка уже «выполнил(а): …».
+        router.refresh();
       }
     });
   }
@@ -116,7 +119,8 @@ export function VehicleTasksSection({
                     {t(TYPE_KEY[task.task_type])}
                     {task.due_date ? ` · ${formatDate(task.due_date, null, locale)}` : ""}
                     {done && task.done_at ? ` · ✓ ${formatDate(task.done_at, null, locale)}` : ""}
-                    {task.assigneeName ? ` · ${task.assigneeName}` : ""}
+                    {task.assigneeNames.length ? ` · ${task.assigneeNames.join(", ")}` : ""}
+                    {done && task.doneByName ? ` · ${t("taskDoneBy").replace("{name}", task.doneByName)}` : ""}
                     {task.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {task.authorName}</> : ""}
                   </p>
                 </div>

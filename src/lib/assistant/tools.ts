@@ -91,7 +91,7 @@ export const TOOLS: AssistantTool[] = [
     name: "list_vehicle_tasks",
     module: "fleet",
     mode: "read",
-    description: "Открытые задачи на авто (что починить/сделать), с дедлайнами.",
+    description: "Открытые задачи на авто (что починить/сделать), с дедлайнами и исполнителями (assignees: до двух имён, пусто — без исполнителя).",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -225,7 +225,7 @@ export const TOOLS: AssistantTool[] = [
     name: "propose_create_vehicle_task",
     module: "fleet",
     mode: "write",
-    description: "Предложить задачу на авто (шины/мойка/документы/прочее) с дедлайном.",
+    description: "Предложить задачу на авто (шины/мойка/документы/прочее) с дедлайном. Исполнителя не выбирают: задача уходит ответственным за автопарк (до двух), карточка называет кому.",
     input_schema: {
       type: "object",
       properties: {

@@ -22,7 +22,9 @@ import { addDays } from "@/lib/fuel-audit/period";
 import { chunk } from "@/lib/fuel-audit/recompute-diff";
 import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
-import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { assigneeNamesOf, getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { fleetTaskAssignees } from "@/lib/vehicle-tasks/assignees";
+import { getMembers } from "@/lib/members/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getWarenschadenList } from "@/lib/warenschaden/query";
 import { sortForAssistant } from "@/lib/warenschaden/list";
@@ -683,13 +685,19 @@ export async function executeReadTool(
         return { ok: true, json: { months, trends } };
       }
       case "list_vehicle_tasks": {
-        const rows = await getOpenVehicleTasks(orgId);
+        // Исполнители по имени (271: до двух); с отключёнными — задача их снимок.
+        const [rows, members] = await Promise.all([
+          getOpenVehicleTasks(orgId),
+          getMembers(orgId, { includeInactive: true }),
+        ]);
+        const nameById = new Map(members.map((m) => [m.id, m.fullName]));
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((x) => ({
             fleet: x.fleet_number,
             title: x.title,
             due: x.due_date,
+            assignees: assigneeNamesOf(x, nameById),
           })),
         };
       }
@@ -1579,6 +1587,14 @@ export async function buildProposal(
       if (!title || !taskType || !allowed.includes(taskType)) {
         return { ok: false, error: "invalid_payload" };
       }
+      // Кому уйдёт (271): исполнителя карточка не выбирает — задача уходит обоим
+      // ответственным за автопарк (активным и с правом), никого — без исполнителя.
+      const [assigneeIds, members] = await Promise.all([
+        fleetTaskAssignees(await createClient(), orgId),
+        getMembers(orgId),
+      ]);
+      const nameById = new Map(members.map((m) => [m.id, m.fullName]));
+      const assigneeNames = assigneeIds.map((id) => nameById.get(id) ?? "").filter(Boolean);
       return {
         ok: true,
         proposal: {
@@ -1587,6 +1603,10 @@ export async function buildProposal(
             ...vehicleField,
             { label: L("assistTask"), value: title },
             ...(day(input.dueDate) ? [{ label: L("assistDue"), value: String(input.dueDate) }] : []),
+            {
+              label: L("assistTaskAssignees"),
+              value: assigneeNames.length ? assigneeNames.join(", ") : L("assistTaskNoAssignee"),
+            },
           ],
           payload: {
             vehicleId: vehicle!.id,
