@@ -26,6 +26,7 @@ import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { addWorkingDays } from "@/lib/scheduling/working-days";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { todayIn } from "@/lib/i18n/datetime";
+import { dropExpectedForComplaint, expectWarenschadenForComplaint } from "@/lib/warenschaden/expect-server";
 import type {
   ComplaintDriverSource,
   ComplaintKind,
@@ -590,7 +591,7 @@ async function transition(
   build: (session: Session, current: CurrentRow) => Promise<Record<string, unknown>> | Record<string, unknown>,
   note?: string,
   filePaths?: string[],
-) {
+): Promise<Session> {
   const session = await requireClaimsAccess();
   const orgId = session.organization.id;
   const body = text(note);
@@ -626,6 +627,7 @@ async function transition(
 
   if (body || paths.length) await insertComment(supabase, orgId, id, session.userId, body, paths);
   revalidatePath("/complaints", "layout");
+  return session;
 }
 
 /** «Ответ дан в GLS»: ждём GLS, жалоба не закрыта (closed_at не ставим). */
@@ -640,7 +642,7 @@ export async function closeComplaint(id: string, resolution: "signature" | "lost
     await requireClaimsAccess();
     throw new ActionError("complaint_bad_transition");
   }
-  await transition(
+  const session = await transition(
     id,
     "close",
     () => ({
@@ -651,6 +653,15 @@ export async function closeComplaint(id: string, resolution: "signature" | "lost
     note,
     filePaths,
   );
+  if (resolution !== "lost") return;
+  // «Потеряна» — GLS позже пришлёт UHB: требование ждёт бумагу заранее (спек «Рождение из
+  // жалобы»). Сбой не откатывает закрытие: карточка покажет «UHB не заведён» с кнопкой.
+  try {
+    await expectWarenschadenForComplaint(session, id);
+  } catch (e) {
+    console.error("[warenschaden] expected claim not created:", e instanceof Error ? e.message : e);
+  }
+  revalidatePath("/warenschaden", "layout");
 }
 
 /**
@@ -659,7 +670,7 @@ export async function closeComplaint(id: string, resolution: "signature" | "lost
  * `due_legacy` снимается: у вернувшейся жалобы срок теперь есть.
  */
 export async function reopenComplaint(id: string, due: { dueOn?: string; documentDueAt?: string }) {
-  await transition(id, "reopen", async (session) => {
+  const session = await transition(id, "reopen", async (session) => {
     const tz = tzOf(session);
     const fromDoc = parseDocumentDue(due?.documentDueAt, tz);
     let dueAt: string;
@@ -680,6 +691,13 @@ export async function reopenComplaint(id: string, due: { dueOn?: string; documen
       due_legacy: false,
     };
   });
+  // Жалоба снова в работе — ждать бумагу нечего; пришедшее требование остаётся.
+  try {
+    await dropExpectedForComplaint(session, id);
+  } catch (e) {
+    console.error("[warenschaden] expected claim not removed:", e instanceof Error ? e.message : e);
+  }
+  revalidatePath("/warenschaden", "layout");
 }
 
 // ─── Лента ───────────────────────────────────────────────────────────────────
@@ -935,6 +953,14 @@ export async function deleteComplaint(id: string) {
   );
   if (commentsError) throw new Error(commentsError.message);
 
+  // Ожидаемое требование жалобы уходит вместе с ней (п. 2) — ДО удаления: потом ссылка
+  // обнулится (on delete set null), и его не найти. Пришедшее остаётся с пустой ссылкой.
+  try {
+    await dropExpectedForComplaint(session, id);
+  } catch (e) {
+    console.error("[warenschaden] expected claim not removed:", e instanceof Error ? e.message : e);
+  }
+
   const { data, error } = await supabase
     .from("complaints")
     .delete()
@@ -968,5 +994,6 @@ export async function deleteComplaint(id: string) {
   });
 
   revalidatePath("/complaints", "layout");
+  revalidatePath("/warenschaden", "layout");
   await removeFiles([...new Set([...photoPaths, ...commentPaths])], session.organization);
 }

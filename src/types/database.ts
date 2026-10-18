@@ -635,6 +635,9 @@ export interface CompanyInfo {
   vacation_week: VacationWeek;
   /** Земля компании (148) — запасная для депо без своей. */
   federal_state: FederalState | null;
+  /** Warenschaden (267): правила фирмы живут на головной (п. 7); необязательны для фикстур. */
+  warenschaden_fault_required?: boolean;
+  warenschaden_expect_days?: number;
 }
 
 // Земли Германии (148), ISO 3166-2:DE без префикса. Порядок — алфавит по немецкому названию.

@@ -244,6 +244,9 @@ export const getSessionContext = cache(
         // оттуда же, иначе в депо она выглядела бы неприменённой.
         vacation_week: head.vacation_week ?? "mon_fri",
         federal_state: head.federal_state ?? null,
+        // Правила Warenschaden (267) — тоже настройка компании (п. 7 прогулки).
+        warenschaden_fault_required: head.warenschaden_fault_required ?? true,
+        warenschaden_expect_days: head.warenschaden_expect_days ?? 60,
       };
       const companyId = companyIdOf(organization);
       // Прочитаны в одной волне с организацией/головной (см. выше).
