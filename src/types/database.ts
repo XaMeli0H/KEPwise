@@ -1599,6 +1599,8 @@ export interface VehicleTask {
   task_type: VehicleTaskType;
   status: VehicleTaskStatus;
   assigned_to: string | null;
+  /** Второй исполнитель (271): равен первому, необязателен. */
+  co_assigned_to: string | null;
   due_date: string | null;
   created_by: string | null;
   done_at: string | null;
@@ -1663,6 +1665,8 @@ export interface OrgResponsibility {
   organization_id: string;
   category: ResponsibilityCategory;
   member_id: string;
+  /** Место в разделе (271): до двух равных ответственных. */
+  slot: 1 | 2;
   created_at: string;
   updated_at: string;
 }
