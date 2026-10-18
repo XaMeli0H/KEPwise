@@ -240,10 +240,11 @@ describe("дата работы — по часам фирмы, а не устр
   afterEach(() => vi.useRealTimers());
   const vehicle = { vehicleId: "55555555-5555-4555-8555-555555555555", plateNumber: "B-XX 1", make: "Ford", model: "Transit", year: 2020, currentOdometer: 1000 };
 
-  it("по умолчанию orgToday, даже когда устройство уже в завтра; позже orgToday — отказ", async () => {
+  it("по умолчанию orgToday, даже когда устройство уже в завтра; позже «сегодня» фирмы — отказ", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 12, 1, 0, 0)); // на устройстве уже 12.10
-    render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
+    // 22:30 UTC 11.10: у фирмы в Лондоне ещё 11.10 (23:30), а устройство в Берлине уже в 12.10.
+    vi.setSystemTime(new Date("2026-10-11T22:30:00Z"));
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" timezone="Europe/London" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
     const date = screen.getByLabelText(ru.repairWorkDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
     expect(date.value).toBe("2026-10-11");
     expect(date.max).toBe("2026-10-11");
@@ -251,6 +252,31 @@ describe("дата работы — по часам фирмы, а не устр
     fireEvent.change(date, { target: { value: "2026-10-12" } });
     fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
     expect(await screen.findByText(/позже сегодняшней \(2026-10-11/)).toBeInTheDocument();
+    expect(recordDoneWork).not.toHaveBeenCalled();
+  });
+
+  it("форма открыта до полуночи, отправлена после — сегодняшняя дата принимается без перезагрузки", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Сервер прислал 11.10, а по Берлину уже 00:30 12.10.
+    vi.setSystemTime(new Date("2026-10-11T22:30:00Z"));
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" timezone="Europe/Berlin" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
+    const date = screen.getByLabelText(ru.repairWorkDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
+    fireEvent.change(screen.getByLabelText(ru.repairCause), { target: { value: "maintenance" } });
+    fireEvent.change(date, { target: { value: "2026-10-12" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
+    await waitFor(() => expect(recordDoneWork).toHaveBeenCalled());
+    expect(recordDoneWork).toHaveBeenCalledWith(expect.objectContaining({ occurredOn: "2026-10-12" }));
+  });
+
+  it("дата раньше года выпуска машины — понятный отказ до сервера", async () => {
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[]} onDone={() => {}} />));
+    const date = screen.getByLabelText(ru.repairWorkDate).parentElement!.querySelector('input[type="date"]') as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText(ru.repairDescription), { target: { value: "Лампа" } });
+    fireEvent.change(screen.getByLabelText(ru.repairCause), { target: { value: "maintenance" } });
+    fireEvent.change(date, { target: { value: "2006-10-11" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.repairRecordedSubmit }));
+    expect(await screen.findByText(/раньше года выпуска машины \(2020\)/)).toBeInTheDocument();
     expect(recordDoneWork).not.toHaveBeenCalled();
   });
 });

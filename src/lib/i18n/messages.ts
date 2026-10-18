@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    repairDateBeforeVehicle: "Das Datum der Arbeit liegt vor dem Baujahr des Fahrzeugs ({n}). Bitte das Jahr im Datum prüfen.",
     empHistCardLinkAria: "Tankkarte öffnen",
     empHistCardVoided: "Storniert",
     empHistCardReturned: "Tankkarte zurückgenommen",
@@ -7051,6 +7052,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    repairDateBeforeVehicle: "Дата работы раньше года выпуска машины ({n}). Проверьте год в дате.",
     empHistCardLinkAria: "Открыть топливную карту",
     empHistCardVoided: "Отменена",
     empHistCardReturned: "Топливная карта возвращена",
@@ -14096,6 +14098,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    repairDateBeforeVehicle: "Data lucrării este înainte de anul de fabricație al vehiculului ({n}). Verificați anul din dată.",
     empHistCardLinkAria: "Deschide cardul de carburant",
     empHistCardVoided: "Anulată",
     empHistCardReturned: "Card de carburant returnat",
@@ -21141,6 +21144,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    repairDateBeforeVehicle: "The work date is before the vehicle's model year ({n}). Please check the year in the date.",
     empHistCardLinkAria: "Open fuel card",
     empHistCardVoided: "Voided",
     empHistCardReturned: "Fuel card returned",
@@ -28186,6 +28190,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    repairDateBeforeVehicle: "İş tarihi aracın model yılından ({n}) önce. Lütfen tarihteki yılı kontrol edin.",
     empHistCardLinkAria: "Yakıt kartını aç",
     empHistCardVoided: "İptal edildi",
     empHistCardReturned: "Yakıt kartı iade alındı",
@@ -35231,6 +35236,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    repairDateBeforeVehicle: "Data pracy jest wcześniejsza niż rok produkcji pojazdu ({n}). Sprawdź rok w dacie.",
     empHistCardLinkAria: "Otwórz kartę paliwową",
     empHistCardVoided: "Anulowana",
     empHistCardReturned: "Karta paliwowa zwrócona",

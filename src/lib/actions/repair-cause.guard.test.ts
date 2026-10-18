@@ -19,6 +19,8 @@ function fakeDb() {
         update: () => b,
         eq: () => b,
         single: async () => ({ data: { id: "i1" }, error: null }),
+        // Год выпуска машины (нижняя граница даты записанной работы): не прочитан — границы нет.
+        maybeSingle: async () => ({ data: null, error: null }),
       };
       (b as { then: unknown }).then = (r: (v: unknown) => unknown) => r({ data: [{ id: "i1" }], error: null });
       return b;

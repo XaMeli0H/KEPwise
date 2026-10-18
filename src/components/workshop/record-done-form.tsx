@@ -7,6 +7,8 @@
 import { useState, type ReactNode } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { useOrgToday } from "@/lib/hooks/use-org-today";
+import { beforeVehicleFloor, liveOrgToday } from "@/lib/workshop/work-date";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { recordDoneWork, type RecordDonePartInput } from "@/lib/actions/repairs";
 import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
@@ -49,7 +51,7 @@ export function RecordDoneForm({
   planItems,
   points,
   stock,
-  orgToday,
+  orgToday: serverToday,
   timezone,
   onDone,
   onCancel,
@@ -77,6 +79,8 @@ export function RecordDoneForm({
   onCancel?: () => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
+  // «Сегодня» фирмы живое: форма, открытая через полночь, не держит вчерашний день.
+  const orgToday = useOrgToday(serverToday, timezone);
   const [pending, start] = useGuardedSubmit();
   const initial = initialVehicle(vehicles, vehicleId, initialVehicleId);
   const [selected, setSelected] = useState(initial?.vehicleId ?? "");
@@ -149,8 +153,15 @@ export function RecordDoneForm({
       setError(tError("errFieldMissing"));
       return;
     }
-    if (fields.occurredOn > orgToday) {
-      setError(tf("repairDateFuture", { date: orgToday }));
+    // Пересчёт в момент отправки: часы могли перейти полночь после последнего тика.
+    const nowToday = liveOrgToday(orgToday, timezone);
+    if (fields.occurredOn > nowToday) {
+      setError(tf("repairDateFuture", { date: nowToday }));
+      return;
+    }
+    // Нижняя граница — год выпуска машины (опечатка в годе); сервер проверяет то же.
+    if (vehicle && beforeVehicleFloor(fields.occurredOn, vehicle.year)) {
+      setError(tf("repairDateBeforeVehicle", { n: String(vehicle.year) }));
       return;
     }
     if (!cause) {
