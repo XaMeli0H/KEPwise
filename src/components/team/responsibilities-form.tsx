@@ -30,13 +30,15 @@ export function ResponsibilitiesForm({
   const [error, setError] = useState<string | null>(null);
   const active = members.filter((m) => m.isActive);
 
-  function change(category: ResponsibilityCategory, slot: Slot, memberId: string) {
+  // `expected` — кто стоял в слоте, когда человек открыл выбор (null — пусто): если
+  // за это время место заняли или заменили, действие откажет «…занял…» (Р.3).
+  function change(category: ResponsibilityCategory, slot: Slot, memberId: string, expected: string | null) {
     setError(null);
     startTransition(async () => {
       // `void` раньше глотал отказ: в режиме только чтения выбор молча
       // возвращался к «Не назначен», и человек не понимал почему.
       try {
-        if (memberId) await setResponsibility({ category, slot, memberId });
+        if (memberId) await setResponsibility({ category, slot, memberId, expectedMemberId: expected });
         else await clearResponsibility({ category, slot });
       } catch (e) {
         setError(tError(errorCode(e)));
@@ -64,8 +66,9 @@ export function ResponsibilitiesForm({
           const id = slot === 1 ? slots.slot1 : slots.slot2;
           return { slot, chosen: id ? members.find((m) => m.id === id) : undefined };
         });
-        // Второе место — когда занято первое (или, на миг между снятием первого и
-        // переездом второго, когда занято само второе).
+        // Второе место — когда занято первое или само второе: одинокий второй (первый
+        // снят каскадом при удалении участника) показывается на своём месте, и выбор
+        // в нём заменяет его, а не добавляет нового.
         const shown = people.filter((p) => p.slot === 1 || slots.slot1 || slots.slot2);
         const filled = people.filter((p) => p.chosen).length;
         const warnings = people.flatMap(({ slot, chosen }): { key: string; text: string; clear?: Slot }[] => {
@@ -129,7 +132,7 @@ export function ResponsibilitiesForm({
                           aria-label={label}
                           value={chosen?.id ?? ""}
                           disabled={pending || !canEdit}
-                          onChange={(e) => change(cat, slot, e.target.value)}
+                          onChange={(e) => change(cat, slot, e.target.value, (slot === 1 ? slots.slot1 : slots.slot2) ?? null)}
                           className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default"
                         >
                           <option value="">{t("unassigned")}</option>
@@ -153,7 +156,7 @@ export function ResponsibilitiesForm({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => change(cat, w.clear!, "")}
+                    onClick={() => change(cat, w.clear!, "", null)}
                     className="ml-2 inline-flex min-h-9 items-center rounded-full border border-danger/50 px-3 align-middle text-xs font-medium text-danger hover:bg-danger/10 disabled:opacity-60"
                   >
                     {t("respClear")}

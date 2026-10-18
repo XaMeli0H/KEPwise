@@ -25,15 +25,22 @@ async function requireAdmin() {
 type Slot = 1 | 2;
 
 /**
- * Поставить человека ответственным за раздел (271: до двух равных). Второй слот
- * без первого не бывает: при пустом первом человек встаёт в первый. Один человек
- * в разделе — один раз. Потолок и «не дважды» держит база (unique по слоту и по
- * участнику); гонка двух админов или двойной тап получает понятный отказ.
+ * Поставить человека ответственным за раздел (271: до двух равных). Один человек
+ * в разделе — один раз. Второй слот при обоих пустых — в первый (второго без
+ * первого не заводим); одинокий второй слот (первый снят каскадом или руками)
+ * правится на своём месте — замена остаётся заменой, а не добавлением.
+ *
+ * `expectedMemberId` — кого форма видела в этом слоте (null — пусто). Пустое место
+ * заполняем INSERT: занял другой админ — уникальность слота, respSlotTaken. Занятое
+ * меняем UPDATE с условием «там всё ещё тот, кого видели»: ноль строк — его успели
+ * заменить или снять, тоже respSlotTaken. Так гонка двух админов получает отказ, а
+ * не тихое «кто последний, тот и прав» (спек Р.3).
  */
 export async function setResponsibility(input: {
   category: ResponsibilityCategory;
   slot: Slot;
   memberId: string;
+  expectedMemberId: string | null;
 }) {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
@@ -56,20 +63,46 @@ export async function setResponsibility(input: {
   if (!member) throw new ActionError("notFound");
   if (readError) throw new ActionError(explainDbError(readError));
   const rows = (current ?? []) as { slot: Slot; member_id: string }[];
-  const slot: Slot = input.slot === 2 && !rows.some((r) => r.slot === 1) ? 1 : input.slot;
+  const slot: Slot = input.slot === 2 && rows.length === 0 ? 1 : input.slot;
   const already = rows.find((r) => r.member_id === input.memberId);
   if (already) {
-    // Тот же человек на своём месте — нечего менять.
-    if (already.slot === slot || already.slot === input.slot) return;
+    // Тот же человек на своём месте — нечего менять (двойной тап, повторный выбор).
+    if (already.slot === slot) return;
     throw new ActionError("respSameMemberTwice");
   }
-  const { error } = await supabase
-    .from("org_responsibilities")
-    .upsert(
-      { organization_id: orgId, category: input.category, slot, member_id: input.memberId },
-      { onConflict: "organization_id,category,slot" },
-    );
-  if (error) throw new ActionError(explainDbError(error));
+
+  if (!input.expectedMemberId) {
+    const { error } = await supabase
+      .from("org_responsibilities")
+      .insert({ organization_id: orgId, category: input.category, slot, member_id: input.memberId });
+    if (error) {
+      // Двойной тап: первый запрос уже поставил этого же человека сюда — не отказ.
+      if (error.code === "23505") {
+        const { data: now } = await supabase
+          .from("org_responsibilities")
+          .select("slot, member_id")
+          .eq("organization_id", orgId)
+          .eq("category", input.category)
+          .eq("slot", slot)
+          .eq("member_id", input.memberId)
+          .maybeSingle();
+        if (now) return;
+      }
+      throw new ActionError(explainDbError(error));
+    }
+  } else {
+    const { data: hit, error } = await supabase
+      .from("org_responsibilities")
+      .update({ member_id: input.memberId })
+      .eq("organization_id", orgId)
+      .eq("category", input.category)
+      .eq("slot", slot)
+      .eq("member_id", input.expectedMemberId)
+      .select("id");
+    if (error) throw new ActionError(explainDbError(error));
+    // Ноль строк — в слоте уже не тот, кого видела форма (или политика отказала).
+    if (!hit?.length) throw new ActionError("respSlotTaken");
+  }
   revalidatePath("/settings/responsibilities");
 }
 

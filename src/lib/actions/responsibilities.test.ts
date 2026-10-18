@@ -33,7 +33,7 @@ function fakeDb() {
   return {
     from(table: string) {
       const filters: [string, unknown][] = [];
-      let op: "select" | "upsert" | "update" | "delete" = "select";
+      let op: "select" | "insert" | "update" | "delete" = "select";
       let payload: Record<string, unknown> = {};
       let single = false;
       const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v);
@@ -43,7 +43,10 @@ function fakeDb() {
           const data = found.map(([id]) => ({ id }));
           return { data: single ? (data[0] ?? null) : data, error: null };
         }
-        if (op === "select") return { data: rows.filter(match).map((r) => ({ ...r })), error: null };
+        if (op === "select") {
+          const data = rows.filter(match).map((r) => ({ ...r }));
+          return { data: single ? (data[0] ?? null) : data, error: null };
+        }
         const hook = beforeWrite;
         beforeWrite = null;
         hook?.();
@@ -62,21 +65,11 @@ function fakeDb() {
           }
           return { data: hit.map((r) => ({ id: r.id })), error: null };
         }
-        // upsert по (organization_id, category, slot)
-        const p = payload as Omit<Row, "id">;
-        const existing = rows.find(
-          (r) => r.organization_id === p.organization_id && r.category === p.category && r.slot === p.slot,
-        );
-        if (existing) {
-          const bad = violation({ ...existing, ...p }, existing.id);
-          if (bad) return { data: null, error: dup(bad) };
-          existing.member_id = p.member_id;
-        } else {
-          const row = { id: `r${nextId++}`, ...p } as Row;
-          const bad = violation(row);
-          if (bad) return { data: null, error: dup(bad) };
-          rows.push(row);
-        }
+        // insert: база отказывает уникальностью слота и участника
+        const row = { id: `r${nextId++}`, ...(payload as Omit<Row, "id">) } as Row;
+        const bad = violation(row);
+        if (bad) return { data: null, error: dup(bad) };
+        rows.push(row);
         return { data: null, error: null };
       };
       const builder = {
@@ -89,9 +82,8 @@ function fakeDb() {
           single = true;
           return builder;
         },
-        upsert: (p: Record<string, unknown>, opts?: { onConflict?: string }) => {
-          expect(opts?.onConflict).toBe("organization_id,category,slot");
-          op = "upsert";
+        insert: (p: Record<string, unknown>) => {
+          op = "insert";
           payload = p;
           return builder;
         },
@@ -143,19 +135,19 @@ beforeEach(() => {
 
 describe("setResponsibility", () => {
   it("первый ответственный — слот 1", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
     expect(fleet()).toEqual([[1, "m1"]]);
   });
 
   it("второй слот при пустом первом ставит в слот 1 — второго без первого не бывает", async () => {
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2" });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null });
     expect(fleet()).toEqual([[1, "m2"]]);
   });
 
   it("двое — слоты 1 и 2; замена в слоте меняет только его", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2" });
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m3" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m3", expectedMemberId: "m2" });
     expect(fleet()).toEqual([
       [1, "m1"],
       [2, "m3"],
@@ -163,23 +155,23 @@ describe("setResponsibility", () => {
   });
 
   it("тот же человек в оба слота — respSameMemberTwice, ничего не записано", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    expect(await code(setResponsibility({ category: "fleet", slot: 2, memberId: "m1" }))).toBe(
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    expect(await code(setResponsibility({ category: "fleet", slot: 2, memberId: "m1", expectedMemberId: null }))).toBe(
       "respSameMemberTwice",
     );
     expect(fleet()).toEqual([[1, "m1"]]);
   });
 
   it("повторный выбор того же человека в его же слот — без ошибки", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: "m1" });
     expect(fleet()).toEqual([[1, "m1"]]);
   });
 
   it("гонка: второй админ успел поставить того же человека — respSameMemberTwice, одна строка", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
     beforeWrite = () => rows.push({ id: "race", organization_id: "org-1", category: "fleet", slot: 2, member_id: "m2" });
-    expect(await code(setResponsibility({ category: "fleet", slot: 1, memberId: "m2" }))).toBe(
+    expect(await code(setResponsibility({ category: "fleet", slot: 1, memberId: "m2", expectedMemberId: "m1" }))).toBe(
       "respSameMemberTwice",
     );
     expect(fleet()).toEqual([
@@ -190,36 +182,82 @@ describe("setResponsibility", () => {
 
   it("двойной тап при пустом разделе — одна строка", async () => {
     await Promise.all([
-      setResponsibility({ category: "fleet", slot: 2, memberId: "m2" }),
-      setResponsibility({ category: "fleet", slot: 2, memberId: "m2" }),
+      setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null }),
+      setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null }),
     ]);
     expect(fleet()).toEqual([[1, "m2"]]);
   });
 
+  it("одинокий второй слот (первый снят каскадом) — правка второго заменяет его, а не добавляет", async () => {
+    rows.push({ id: "lone", organization_id: "org-1", category: "fleet", slot: 2, member_id: "m2" });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m3", expectedMemberId: "m2" });
+    expect(fleet()).toEqual([[2, "m3"]]);
+  });
+
+  it("одинокий второй слот — первый заполняется отдельно, второй на месте", async () => {
+    rows.push({ id: "lone", organization_id: "org-1", category: "fleet", slot: 2, member_id: "m2" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    expect(fleet()).toEqual([
+      [1, "m1"],
+      [2, "m2"],
+    ]);
+  });
+
+  it("гонка: два админа заполняют одно пустое место — второй получает respSlotTaken", async () => {
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    beforeWrite = () => rows.push({ id: "race", organization_id: "org-1", category: "fleet", slot: 2, member_id: "m2" });
+    expect(
+      await code(setResponsibility({ category: "fleet", slot: 2, memberId: "m3", expectedMemberId: null })),
+    ).toBe("respSlotTaken");
+    expect(fleet()).toEqual([
+      [1, "m1"],
+      [2, "m2"],
+    ]);
+  });
+
+  it("гонка: место заменили, пока форма была открыта — respSlotTaken, чужая замена остаётся", async () => {
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    beforeWrite = () => {
+      rows.find((r) => r.slot === 1)!.member_id = "m2";
+    };
+    expect(
+      await code(setResponsibility({ category: "fleet", slot: 1, memberId: "m3", expectedMemberId: "m1" })),
+    ).toBe("respSlotTaken");
+    expect(fleet()).toEqual([[1, "m2"]]);
+  });
+
+  it("место уже заняли до чтения — форма видела пусто: respSlotTaken", async () => {
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    expect(
+      await code(setResponsibility({ category: "fleet", slot: 1, memberId: "m2", expectedMemberId: null })),
+    ).toBe("respSlotTaken");
+    expect(fleet()).toEqual([[1, "m1"]]);
+  });
+
   it("участник чужой организации — notFound", async () => {
-    expect(await code(setResponsibility({ category: "fleet", slot: 1, memberId: "mx" }))).toBe("notFound");
+    expect(await code(setResponsibility({ category: "fleet", slot: 1, memberId: "mx", expectedMemberId: null }))).toBe("notFound");
     expect(rows).toEqual([]);
   });
 });
 
 describe("clearResponsibility", () => {
   it("снятие второго удаляет ровно его", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null });
     await clearResponsibility({ category: "fleet", slot: 2 });
     expect(fleet()).toEqual([[1, "m1"]]);
   });
 
   it("снятие первого при заполненном втором — второй переезжает в слот 1", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null });
     await clearResponsibility({ category: "fleet", slot: 1 });
     expect(fleet()).toEqual([[1, "m2"]]);
   });
 
   it("другие разделы не трогает", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "hr", slot: 1, memberId: "m1" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "hr", slot: 1, memberId: "m1", expectedMemberId: null });
     await clearResponsibility({ category: "fleet", slot: 1 });
     expect(rows.map((r) => [r.category, r.slot, r.member_id])).toEqual([["hr", 1, "m1"]]);
   });
@@ -229,8 +267,8 @@ describe("clearResponsibility", () => {
   });
 
   it("слот 1 заняли между удалением и переездом — respSlotTaken, второй остаётся на месте", async () => {
-    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1" });
-    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2" });
+    await setResponsibility({ category: "fleet", slot: 1, memberId: "m1", expectedMemberId: null });
+    await setResponsibility({ category: "fleet", slot: 2, memberId: "m2", expectedMemberId: null });
     // Первая запись — удаление слота 1; перед второй (переезд) чужой админ ставит m3 в слот 1.
     beforeWrite = () => {
       beforeWrite = () =>
