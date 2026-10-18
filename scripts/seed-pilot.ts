@@ -262,11 +262,17 @@ async function seedComplaintScenes(orgId: string, recordedBy: string): Promise<v
   }
 
   // Два кандидата на тур-день: замена по плану + помощь FLEX на том же туре и в тот же день.
+  //
+  // Окно поиска — от 30 до 120 дней назад. До 18.10 оно кончалось на 44-м дне, а дни
+  // курьеров FLEX (245) заполняют КАЖДЫЙ будний день с 1-го числа прошлого месяца по
+  // сегодня. С 14-го числа месяца всё окно 30–44 лежало внутри прошлого месяца, будни там
+  // были заняты, и сид падал примерно половину каждого месяца (заметили в субботу 18.10 —
+  // день недели ни при чём). 120 дней всегда заходят за начало прошлого месяца (≤ 61 день).
   const flexTour = tourList[tourList.length - 1];
   if (flexTour && flexList.length >= 2) {
     let back = 30;
     let placed = false;
-    for (; back < 45 && !placed; back++) {
+    for (; back < 120 && !placed; back++) {
       const d = day(-back);
       const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
       if (dow === 0 || dow === 6) continue;
