@@ -26,7 +26,8 @@
 -- children_follow_claim, audit_warenschaden_branch,
 -- move_keeps_conflicting_key, ai_warenschaden_claims_only, storage_claims_only, schema_267;
 -- 268: client_id_ignored, immutable_columns, split_actor, client_insert_stamped, status_rules,
--- delete_via_action_only, month_entered_stamped, move_follows_complaint, schema_268.
+-- delete_via_action_only, month_entered_stamped, move_follows_complaint, schema_268;
+-- 269: split_guard (решение о долях, вина, created_by, срок поиска, законные пути).
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -251,11 +252,11 @@ begin
     format($q$update public.warenschaden_claims set split_file_paths = array[%L] where id = %L$q$,
            smoke.path('FR', 'warenschaden/split.pdf'), smoke.id('W1')));
   update public.warenschaden_claims
-     set proof_file_paths = array[smoke.path('HN', 'warenschaden/proof.jpg')],
-         split_file_paths = array[smoke.path('HN', 'warenschaden/split.pdf')]
+     -- 269: лист долей бывает только у «Потеряно» — свой путь листа проверяет секция 269.
+     set proof_file_paths = array[smoke.path('HN', 'warenschaden/proof.jpg')]
    where id = smoke.id('W1');
-  perform smoke.ok('paths_own_org: свои пути во всех трёх колонках проходят',
-    (select cardinality(source_file_paths) = 1 and cardinality(proof_file_paths) = 1 and cardinality(split_file_paths) = 1
+  perform smoke.ok('paths_own_org: свои пути бумаги и подписи проходят',
+    (select cardinality(source_file_paths) = 1 and cardinality(proof_file_paths) = 1
        from public.warenschaden_claims where id = smoke.id('W1')));
 
   perform smoke.expect('paths_own_org: скан месяца чужой организации', 'warenschaden_path_foreign',
@@ -661,10 +662,9 @@ begin
     $q$update public.warenschaden_claims set organization_id = smoke.id('HS') where id = smoke.id('R1')$q$);
   perform smoke.expect('split_actor: «решил доли» — другой человек', 'warenschaden_split_actor',
     $q$update public.warenschaden_claims set split_decided_by = smoke.id('A') where id = smoke.id('R1')$q$);
-  update public.warenschaden_claims set split_decided_by = smoke.id('C') where id = smoke.id('R1');
-  update public.warenschaden_claims set split_decided_by = null where id = smoke.id('R1');
-  perform smoke.ok('split_actor: на себя и в null — можно',
-    (select split_decided_by is null from public.warenschaden_claims where id = smoke.id('R1')));
+  -- 269: своя подпись решения у открытого — тоже нет: решение о долях бывает только у «Потеряно».
+  perform smoke.expect('split_actor: подпись решения у открытого требования (269)', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set split_decided_by = smoke.id('C') where id = smoke.id('R1')$q$);
 
   insert into public.warenschaden_claims (organization_id, parcel_number, status, created_by)
     values (smoke.id('HN'), '50000000009', 'open', smoke.id('A'))
@@ -693,19 +693,24 @@ begin
   perform smoke.expect('status_rules: «Потеряно» без долей', 'warenschaden_split_mismatch',
     $q$update public.warenschaden_claims set status = 'lost' where id = smoke.id('R1')$q$);
   perform smoke.expect('status_rules: доли не равны Forderung', 'warenschaden_split_mismatch',
-    $q$update public.warenschaden_claims set status = 'lost', company_eur = 50, driver_eur = 40 where id = smoke.id('R1')$q$);
+    $q$update public.warenschaden_claims set status = 'lost', company_eur = 50, driver_eur = 40, fault_level = 'light',
+       split_decided_by = smoke.id('C') where id = smoke.id('R1')$q$);
   perform smoke.expect('status_rules: доля водителя без водителя', 'warenschaden_no_driver_share',
-    $q$update public.warenschaden_claims set status = 'lost', company_eur = 0, driver_eur = 100, driver_id = null
+    $q$update public.warenschaden_claims set status = 'lost', company_eur = 0, driver_eur = 100, driver_id = null,
+       fault_level = 'light', split_decided_by = smoke.id('C')
        where id = smoke.id('R1')$q$);
-  update public.warenschaden_claims set status = 'lost', company_eur = 60, driver_eur = 40 where id = smoke.id('R1');
+  update public.warenschaden_claims set status = 'lost', company_eur = 60, driver_eur = 40, fault_level = 'light',
+         split_decided_by = smoke.id('C'), split_decided_at = now() where id = smoke.id('R1');
   perform smoke.ok('status_rules: open → lost с долями = Forderung — можно',
     (select status = 'lost' from public.warenschaden_claims where id = smoke.id('R1')));
   perform smoke.expect('status_rules: у «Потеряно» сумма без пересчёта долей', 'warenschaden_split_mismatch',
     $q$update public.warenschaden_claims set amount_eur = 120 where id = smoke.id('R1')$q$);
-  perform smoke.expect('status_rules: lost → found напрямую', 'warenschaden_bad_transition',
+  -- С долями отказ даёт страж 269 (идёт раньше по имени): решение о долях — только у lost.
+  perform smoke.expect('status_rules: lost → found напрямую', 'warenschaden_split_mismatch',
     $q$update public.warenschaden_claims set status = 'found', proof_file_paths = array[smoke.path('HN', 'warenschaden/p.jpg')]
        where id = smoke.id('R1')$q$);
-  update public.warenschaden_claims set status = 'open', company_eur = null, driver_eur = null where id = smoke.id('R1');
+  update public.warenschaden_claims set status = 'open', company_eur = null, driver_eur = null, fault_level = null,
+         split_decided_by = null, split_decided_at = null where id = smoke.id('R1');
   update public.warenschaden_claims set status = 'found', proof_file_paths = array[smoke.path('HN', 'warenschaden/p.jpg')]
    where id = smoke.id('R1');
   update public.warenschaden_claims set status = 'open', proof_file_paths = '{}' where id = smoke.id('R1');
@@ -771,6 +776,108 @@ begin
     and not has_table_privilege('authenticated', 'public.warenschaden_months', 'delete')
     and (select count(*) = 0 from pg_policies where schemaname = 'public'
           and policyname in ('warenschaden_claims delete', 'warenschaden_months delete')));
+end $$;
+
+-- ═══ 269: решение о долях — сцена (postgres) ═══════════════════════════════
+-- L1 — «Потеряно» 100 € целиком на фирме, решила Anna (A). L2 — открытое 50 € с водителем D2.
+select smoke.put('L1', 'e2690000-0000-4000-8000-000000000001'),
+       smoke.put('L2', 'e2690000-0000-4000-8000-000000000002') \g /dev/null
+do $$
+begin
+  insert into public.warenschaden_claims
+    (id, organization_id, parcel_number, status, driver_id, received_on, search_due_at, amount_eur,
+     company_eur, driver_eur, split_decided_by, split_decided_at, created_by, closed_at) values
+    (smoke.id('L1'), smoke.id('HN'), '60000000001', 'lost', smoke.id('D2'), current_date, now(), 100,
+     100, 0, smoke.id('A'), now(), smoke.id('A'), now()),
+    (smoke.id('L2'), smoke.id('HN'), '60000000002', 'open', smoke.id('D2'), current_date, now(), 50,
+     null, null, null, null, smoke.id('A'), null);
+end $$;
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('C');
+  -- Правило 1: решение меняет только тот, кто его подписывает.
+  perform smoke.expect('split_guard: доли переписаны с чужой подписью', 'warenschaden_split_actor',
+    $q$update public.warenschaden_claims set company_eur = 50, driver_eur = 50, fault_level = 'light' where id = smoke.id('L1')$q$);
+  perform smoke.expect('split_guard: комментарий решения с чужой подписью', 'warenschaden_split_actor',
+    $q$update public.warenschaden_claims set split_comment = 'x' where id = smoke.id('L1')$q$);
+  perform smoke.expect('split_guard: очистка решения без «Вернуть в поиск»', 'warenschaden_split_actor',
+    $q$update public.warenschaden_claims set company_eur = null, driver_eur = null, split_decided_by = null,
+       split_decided_at = null where id = smoke.id('L1')$q$);
+  -- Правило 2: у «Потеряно» обе доли всегда.
+  perform smoke.expect('split_guard: «Потеряно» с обнулёнными долями от своего имени', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set company_eur = null, driver_eur = null, split_decided_by = smoke.id('C')
+       where id = smoke.id('L1')$q$);
+  -- Правило 3: вина.
+  perform smoke.expect('split_guard: вина без доли водителя', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set fault_level = 'light', split_decided_by = smoke.id('C') where id = smoke.id('L1')$q$);
+  perform smoke.expect('split_guard: доля водителя без вины при правиле «обязательна»', 'warenschaden_fault_required',
+    $q$update public.warenschaden_claims set company_eur = 50, driver_eur = 50, split_decided_by = smoke.id('C')
+       where id = smoke.id('L1')$q$);
+  -- Правило 4: created_by не сбрасывается.
+  perform smoke.expect('split_guard: created_by в null клиентом', 'warenschaden_immutable',
+    $q$update public.warenschaden_claims set created_by = null where id = smoke.id('L2')$q$);
+  -- Правило 5: срок — только с датой поступления или при переходе в open.
+  perform smoke.expect('split_guard: срок поиска сдвинут без даты поступления', 'warenschaden_immutable',
+    $q$update public.warenschaden_claims set search_due_at = now() + interval '30 days' where id = smoke.id('L2')$q$);
+
+  -- Законные пути.
+  -- setWarenschadenSplit: новые доли со своей подписью и виной.
+  update public.warenschaden_claims
+     set company_eur = 40, driver_eur = 60, fault_level = 'gross', split_comment = 'Gespräch',
+         split_file_paths = array[smoke.path('HN', 'warenschaden/split.pdf')],
+         split_decided_by = smoke.id('C'), split_decided_at = '2020-01-01'
+   where id = smoke.id('L1');
+  perform smoke.ok('split_guard: дата решения — от базы, не из запроса; лист долей своей организации проходит',
+    (select split_decided_at = now() and cardinality(split_file_paths) = 1
+       from public.warenschaden_claims where id = smoke.id('L1')));
+  perform smoke.expect('split_guard: доли у открытого требования', 'warenschaden_split_mismatch',
+    $q$update public.warenschaden_claims set company_eur = 50, driver_eur = 0, split_decided_by = smoke.id('C')
+       where id = smoke.id('L2')$q$);
+  -- reopenWarenschaden: решение очищено вместе с переходом в open, новый срок.
+  update public.warenschaden_claims
+     set status = 'open', closed_at = null, closing_note = '', search_due_at = now() + interval '3 days',
+         company_eur = null, driver_eur = null, fault_level = null, split_comment = '', split_file_paths = '{}',
+         split_decided_by = null, split_decided_at = null
+   where id = smoke.id('L1');
+  -- updateWarenschaden у open: дата поступления и срок вместе.
+  update public.warenschaden_claims set received_on = current_date - 1, search_due_at = now() + interval '2 days'
+   where id = smoke.id('L2');
+  -- closeWarenschaden «Потеряно»: доли, вина, своя подпись.
+  update public.warenschaden_claims
+     set status = 'lost', closed_at = now(), company_eur = 20, driver_eur = 30, fault_level = 'medium',
+         split_decided_by = smoke.id('C'), split_decided_at = now()
+   where id = smoke.id('L2');
+  -- Правка бумаги у «Потеряно» решение не трогает — проходит.
+  update public.warenschaden_claims set depot_code = 'DE 160' where id = smoke.id('L2');
+  perform smoke.ok('split_guard: законные пути — доли своим именем, «Вернуть в поиск», дата+срок, итог «Потеряно», правка бумаги',
+    (select status = 'open' and split_decided_by is null and company_eur is null
+       from public.warenschaden_claims where id = smoke.id('L1'))
+    and (select status = 'lost' and split_decided_by = smoke.id('C') and driver_eur = 30 and depot_code = 'DE 160'
+       from public.warenschaden_claims where id = smoke.id('L2')));
+end $$;
+reset role;
+
+do $$
+begin
+  -- Правило головной «вина не обязательна» — доля водителя без вины проходит.
+  update public.organizations set warenschaden_fault_required = false where id = smoke.id('H');
+  set local role authenticated;
+  perform smoke.as_user('C');
+  update public.warenschaden_claims set company_eur = 0, driver_eur = 50, fault_level = null,
+         split_decided_by = smoke.id('C'), split_decided_at = now()
+   where id = smoke.id('L2');
+  perform smoke.ok('split_guard: без правила головной вина не нужна',
+    (select driver_eur = 50 and fault_level is null from public.warenschaden_claims where id = smoke.id('L2')));
+  -- Служебный ключ (крон, сид) идёт мимо стража.
+  set local role service_role;
+  update public.warenschaden_claims set split_comment = 'service', search_due_at = now() where id = smoke.id('L2');
+  reset role;
+  perform smoke.ok('split_guard: служебный ключ мимо стража; хелпер правила anon не выдан',
+    (select split_comment = 'service' from public.warenschaden_claims where id = smoke.id('L2'))
+    and not has_function_privilege('anon', 'public.warenschaden_fault_required_for(uuid)', 'execute')
+    and (select count(*) = 1 from pg_trigger where not tgisinternal and tgname = 'warenschaden_claims_split_guard'));
 end $$;
 
 rollback;

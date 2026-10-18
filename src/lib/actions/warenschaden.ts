@@ -168,13 +168,14 @@ function dbError(error: { message: string }): Error {
   return new Error(m);
 }
 
-/** Тексты исключений триггера статусов 268 — те же коды, что у ActionError. */
+/** Тексты исключений триггеров 268/269 — те же коды, что у ActionError. */
 const DB_RULE_CODES = [
   "warenschaden_bad_transition",
   "warenschaden_split_mismatch",
   "warenschaden_no_driver_share",
   "warenschaden_proof_required",
   "warenschaden_reason_required",
+  "warenschaden_fault_required",
 ] as const;
 
 function isClaimKeyConflict(error: { message: string; code?: string }): boolean {
