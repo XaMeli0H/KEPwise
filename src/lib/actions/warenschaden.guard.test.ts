@@ -207,6 +207,7 @@ const CLAIM = {
   company_eur: null,
   driver_eur: null,
   fault_level: null,
+  split_comment: "",
   closing_note: "",
 };
 
@@ -424,6 +425,23 @@ describe("приход бумаги", () => {
     expect(audit.find((e) => e.action === "warenschaden_status_changed")?.payload).toMatchObject({ from: "expected", to: "open" });
   });
 
+  it("бумага нашла другую жалобу, чем у ожидаемого, — событие warenschaden_relinked {from, to}", async () => {
+    paperWorld({ complaints: [hit({ id: "c2", occurred_on: "2026-10-01" })] });
+    single.warenschaden_claims = (f: string[]) =>
+      f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
+    await addWarenschaden(PAPER, "w7");
+    expect(payloads("warenschaden_claims", "update")[0]).toMatchObject({ complaint_id: "c2" });
+    expect(audit.find((e) => e.action === "warenschaden_relinked")?.payload).toEqual({ from: "c1", to: "c2" });
+  });
+
+  it("та же жалоба — без relinked", async () => {
+    paperWorld({ complaints: [hit()] });
+    single.warenschaden_claims = (f: string[]) =>
+      f.some((x) => x.startsWith("eq:gls_claim_key")) ? null : { ...CLAIM, id: "w7", status: "expected", complaint_id: "c1" };
+    await addWarenschaden(PAPER, "w7");
+    expect(audit.some((e) => e.action === "warenschaden_relinked")).toBe(false);
+  });
+
   it("«без последствий» дополняется, жалоба из no_consequence — обратно «потеряна»", async () => {
     paperWorld({
       complaints: [hit({ status: "no_consequence" })],
@@ -519,6 +537,24 @@ describe("правка", () => {
     expect(audit.find((e) => e.action === "warenschaden_driver_changed")?.payload).toEqual({ from: "e1", to: "e2", source: "manual" });
   });
 
+  it("у «Потеряно» сумму и водителя не править — warenschaden_split_locked; прочие поля можно", async () => {
+    single.warenschaden_claims = { ...CLAIM, status: "lost", company_eur: 50, driver_eur: 50, fault_level: "gross" };
+    for (const patch of [{ amountEur: 120 }, { amountEur: null }, { driverId: "e2" }, { driverId: null }]) {
+      await expect(updateWarenschaden({ id: "w1", ...patch })).rejects.toMatchObject({ digest: "warenschaden_split_locked" });
+    }
+    expect(of("warenschaden_claims", "update")).toEqual([]);
+    // Форма шлёт прежние сумму и водителя при каждом сохранении — это не правка.
+    await updateWarenschaden({ id: "w1", amountEur: 100, driverId: "e1", depotCode: "DE 160" });
+    expect(payloads("warenschaden_claims", "update")[0]).toMatchObject({ depot_code: "DE 160", amount_eur: 100 });
+  });
+
+  it("новые доп. посылки записываются до строки со связью", async () => {
+    await updateWarenschaden({ id: "w1", extraParcels: ["555"] });
+    const order = calls.map((c) => `${c.table}:${c.op}`);
+    expect(order.indexOf("warenschaden_parcels:insert")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("warenschaden_parcels:insert")).toBeLessThan(order.indexOf("warenschaden_claims:update"));
+  });
+
   it("добавленные бумаги дописываются к прежним с метками; чужой путь — invalid_file_path", async () => {
     await updateWarenschaden({ id: "w1", addSourceFiles: [{ path: OWN2, kind: "rve" }] });
     expect(payloads("warenschaden_claims", "update")[0]).toMatchObject({
@@ -578,6 +614,15 @@ describe("итоги", () => {
     expect(payloads("warenschaden_claims", "update")[0].split_decided_at).toBeTruthy();
   });
 
+  it("«Потеряно»: сумма с бумаги уже есть, а форма прислала другую — invalid_payload; та же — проходит", async () => {
+    await expect(closeWarenschaden("w1", { action: "lost", split: { preset: "company" }, amountEur: 99 })).rejects.toMatchObject({
+      digest: "invalid_payload",
+    });
+    expect(of("warenschaden_claims", "update")).toEqual([]);
+    await closeWarenschaden("w1", { action: "lost", split: { preset: "company" }, amountEur: 100 });
+    expect(payloads("warenschaden_claims", "update")[0]).not.toHaveProperty("amount_eur");
+  });
+
   it("«Потеряно» 50/50 без степени вины — fault_required по правилу головной, NaN — invalid_payload", async () => {
     await expect(closeWarenschaden("w1", { action: "lost", split: { preset: "half" } })).rejects.toMatchObject({
       digest: "warenschaden_fault_required",
@@ -612,14 +657,23 @@ describe("итоги", () => {
     expect(of("storage", "remove")[0].client).toBe("admin");
   });
 
-  it("«Вернуть в поиск» из «Потеряно» — доли в null, событие хранит прежние", async () => {
-    single.warenschaden_claims = { ...CLAIM, status: "lost", company_eur: 50, driver_eur: 50, fault_level: "gross" };
+  it("«Вернуть в поиск» из «Потеряно» — доли, комментарий и лист в null; лист удалён; событие хранит прежние", async () => {
+    single.warenschaden_claims = {
+      ...CLAIM,
+      status: "lost",
+      company_eur: 50,
+      driver_eur: 50,
+      fault_level: "gross",
+      split_comment: "Blatt unterschrieben",
+      split_file_paths: [OWN2, FOREIGN],
+    };
     await reopenWarenschaden("w1");
+    expect(payloads("warenschaden_claims", "update")[0]).toMatchObject({ split_comment: "", split_file_paths: [], fault_level: null });
     expect(audit.find((e) => e.action === "warenschaden_split_changed")?.payload).toEqual({
-      from: { company_eur: 50, driver_eur: 50, fault_level: "gross" },
+      from: { company_eur: 50, driver_eur: 50, fault_level: "gross", split_comment: "Blatt unterschrieben", files: 2 },
       to: null,
     });
-    expect(removed).toEqual([]);
+    expect(removed).toEqual([[OWN2]]);
   });
 
   it("«Вернуть в поиск» открытого или «без последствий» без бумаги — bad_transition", async () => {
@@ -635,8 +689,8 @@ describe("итоги", () => {
     await setWarenschadenSplit("w1", { preset: "custom", companyEur: 70, faultLevel: "light" });
     expect(of("warenschaden_claims", "update")[0].filters).toContain('eq:status="lost"');
     expect(audit.find((e) => e.action === "warenschaden_split_changed")?.payload).toEqual({
-      from: { company_eur: 100, driver_eur: 0, fault_level: null },
-      to: { company_eur: 70, driver_eur: 30, fault_level: "light" },
+      from: { company_eur: 100, driver_eur: 0, fault_level: null, split_comment: "" },
+      to: { company_eur: 70, driver_eur: 30, fault_level: "light", split_comment: "" },
     });
   });
 });
@@ -771,14 +825,26 @@ describe("ожидаемое из жалобы", () => {
     rows.warenschaden_claims = [{ id: "w5" }];
     await reopenComplaint("c1", {});
     const [del] = of("warenschaden_claims", "delete");
-    expect(del.filters).toEqual(expect.arrayContaining(['eq:complaint_id="c1"', 'eq:status="expected"']));
+    expect(del.filters).toEqual(expect.arrayContaining(['in:id=["w5"]', 'eq:status="expected"']));
     expect(audit.find((e) => e.action === "warenschaden_deleted")?.payload).toMatchObject({ complaint_id: "c1", status: "expected" });
 
+    // Удаление жалобы: id ожидаемого — до, удаление ожидаемого — после удаления жалобы.
     calls.length = 0;
     await deleteComplaint("c1");
     const order = calls.map((c) => `${c.table}:${c.op}`);
-    expect(order.indexOf("warenschaden_claims:delete")).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf("warenschaden_claims:delete")).toBeLessThan(order.indexOf("complaints:delete"));
+    const read = calls.findIndex((c) => c.table === "warenschaden_claims" && c.op === "select" && c.filters.includes('eq:status="expected"'));
+    expect(read).toBeGreaterThanOrEqual(0);
+    expect(read).toBeLessThan(order.indexOf("complaints:delete"));
+    expect(order.indexOf("warenschaden_claims:delete")).toBeGreaterThan(order.indexOf("complaints:delete"));
+    expect(of("warenschaden_claims", "delete")[0].filters).toContain('in:id=["w5"]');
+  });
+
+  it("удаление жалобы отказано политикой — ожидаемое остаётся", async () => {
+    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", occurred_on: "2026-10-01", kind: "not_received", value: 0, source_photo_paths: [] };
+    rows.warenschaden_claims = [{ id: "w5" }];
+    mutated.complaints = [];
+    await expect(deleteComplaint("c1")).rejects.toMatchObject({ digest: "delete_denied" });
+    expect(of("warenschaden_claims", "delete")).toEqual([]);
   });
 
   it("ожидаемого нет — reopen ничего не удаляет и не пишет в журнал Warenschaden", async () => {

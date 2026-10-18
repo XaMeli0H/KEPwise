@@ -3,15 +3,19 @@ import { allowedWarenschadenActions, isWarenschadenClosed } from "./status";
 
 describe("allowedWarenschadenActions", () => {
   it("expected — действий нет, ждём бумагу", () => {
-    expect(allowedWarenschadenActions("expected")).toEqual([]);
+    expect(allowedWarenschadenActions("expected", { hasPaper: false })).toEqual([]);
   });
   it("open — найдено / потеряно / отклонено", () => {
-    expect(allowedWarenschadenActions("open")).toEqual(["found", "lost", "rejected"]);
+    expect(allowedWarenschadenActions("open", { hasPaper: true })).toEqual(["found", "lost", "rejected"]);
   });
   it("закрытые — только вернуть в работу", () => {
     for (const s of ["found", "lost", "rejected", "no_consequence"] as const) {
-      expect(allowedWarenschadenActions(s)).toEqual(["reopen"]);
+      expect(allowedWarenschadenActions(s, { hasPaper: true })).toEqual(["reopen"]);
     }
+  });
+  it("«без последствий» без бумаги — в поиск не вернуть (искать нечего)", () => {
+    expect(allowedWarenschadenActions("no_consequence", { hasPaper: false })).toEqual([]);
+    expect(allowedWarenschadenActions("lost", { hasPaper: false })).toEqual(["reopen"]);
   });
 });
 

@@ -99,7 +99,7 @@ export type WarenschadenInput = {
 const CLAIM_COLS =
   "id, status, complaint_id, parcel_number, received_on, search_due_at, kind, amount_eur, gls_claim_no, " +
   "gls_tour_no, driver_id, driver_source, no_prior_complaint, prior_signature, source_file_paths, " +
-  "source_file_kinds, proof_file_paths, split_file_paths, company_eur, driver_eur, fault_level, closing_note";
+  "source_file_kinds, proof_file_paths, split_file_paths, company_eur, driver_eur, fault_level, split_comment, closing_note";
 
 type ClaimRow = {
   id: string;
@@ -123,6 +123,7 @@ type ClaimRow = {
   company_eur: number | string | null;
   driver_eur: number | string | null;
   fault_level: WarenschadenFault | null;
+  split_comment: string;
   closing_note: string;
 };
 
@@ -557,6 +558,10 @@ export async function addWarenschaden(
   }
 
   await audit(session, id, "warenschaden_status_changed", { from: candidate?.status ?? null, to: "open", note: null });
+  if (candidate && complaintId !== candidate.complaint_id) {
+    // Бумага нашла другую жалобу, чем та, из которой родилось ожидаемое.
+    await audit(session, id, "warenschaden_relinked", { from: candidate.complaint_id, to: complaintId });
+  }
   if (candidate && driverId !== candidate.driver_id) {
     await audit(session, id, "warenschaden_driver_changed", { from: candidate.driver_id, to: driverId, source: driverSource });
   }
@@ -693,6 +698,17 @@ export async function updateWarenschaden(input: WarenschadenPatch) {
 
   const nextDriver = driverInput === undefined ? current.driver_id : driverInput;
   const driverChanged = nextDriver !== current.driver_id;
+  // У «Потеряно» доли посчитаны от суммы и зависят от водителя: правка любого из двух
+  // разошлась бы с ними (сумма долей ≠ Forderung, доля водителя без водителя). Сначала
+  // «Изменить доли» (setWarenschadenSplit) или «Вернуть в поиск».
+  if (current.status === "lost") {
+    const nextAmount = patch.amount_eur === undefined ? num(current.amount_eur) : (patch.amount_eur as number | null);
+    const amountChanged =
+      nextAmount === null || num(current.amount_eur) === null
+        ? nextAmount !== num(current.amount_eur)
+        : Math.round(nextAmount * 100) !== Math.round((num(current.amount_eur) as number) * 100);
+    if (amountChanged || driverChanged) throw new ActionError("warenschaden_split_locked");
+  }
   if (driverInput !== undefined) patch.driver_id = driverInput;
   // Сменили водителя, не сказав откуда, — это ручной выбор (как у жалоб).
   if (driverChanged && input.driverSource === undefined) patch.driver_source = nextDriver ? "manual" : null;
@@ -704,6 +720,10 @@ export async function updateWarenschaden(input: WarenschadenPatch) {
       ...Object.fromEntries(added.map((f) => [f.path, f.kind])),
     };
   }
+
+  // Посылки — до записи связи: связь посчитана по новому набору, и он должен быть записан
+  // раньше, чем строка на него сошлётся (сбой здесь не оставит связь по несуществующему набору).
+  if (extras !== undefined) await replaceExtraParcels(supabase, orgId, current.id, extras);
 
   // `.select("id")` и условие на прежний статус: отказ RLS, удалённое в соседней вкладке
   // или сменившее статус требование — ноль строк, а не молчаливое «сохранено».
@@ -730,19 +750,22 @@ export async function updateWarenschaden(input: WarenschadenPatch) {
       source: (patch.driver_source as string | null | undefined) ?? null,
     });
   }
-  if (extras !== undefined) await replaceExtraParcels(supabase, orgId, current.id, extras);
-
   revalidate();
 }
 
 // ─── Итоги ───────────────────────────────────────────────────────────────────
 
-type SplitSnapshot = { company_eur: number | null; driver_eur: number | null; fault_level: WarenschadenFault | null };
+type SplitSnapshot = {
+  company_eur: number | null;
+  driver_eur: number | null;
+  fault_level: WarenschadenFault | null;
+  split_comment: string;
+};
 
-const snapshotOf = (c: Pick<ClaimRow, "company_eur" | "driver_eur" | "fault_level">): SplitSnapshot | null =>
-  c.company_eur === null && c.driver_eur === null
+const snapshotOf = (c: Pick<ClaimRow, "company_eur" | "driver_eur" | "fault_level" | "split_comment">): SplitSnapshot | null =>
+  c.company_eur === null && c.driver_eur === null && !c.split_comment
     ? null
-    : { company_eur: num(c.company_eur), driver_eur: num(c.driver_eur), fault_level: c.fault_level };
+    : { company_eur: num(c.company_eur), driver_eur: num(c.driver_eur), fault_level: c.fault_level, split_comment: c.split_comment ?? "" };
 
 /** Доли «кто погасил» → колонки; проверка по правилам головной организации (п. 7, 10). */
 function splitPatch(
@@ -800,12 +823,17 @@ export async function closeWarenschaden(id: string, outcome: CloseOutcome) {
 
   const supabase = await createClient();
   const current = await readClaim(supabase, orgId, id);
-  if (!allowedWarenschadenActions(current.status).includes(action as WarenschadenAction)) {
+  if (!allowedWarenschadenActions(current.status, { hasPaper: Boolean(current.received_on) }).includes(action as WarenschadenAction)) {
     throw new ActionError("warenschaden_bad_transition");
   }
 
   if (split) {
     const stored = num(current.amount_eur);
+    // Сумма с бумаги уже есть — форма её не переписывает: другая сумма здесь значила бы
+    // доли от одного числа и Forderung от другого.
+    if (stored !== null && amountInput !== null && Math.round(stored * 100) !== Math.round(amountInput * 100)) {
+      throw new ActionError("invalid_payload");
+    }
     const amount = stored ?? amountInput;
     if (amount === null) throw new ActionError("warenschaden_amount_required");
     if (stored === null) patch.amount_eur = amount;
@@ -848,13 +876,14 @@ export async function reopenWarenschaden(id: string) {
   const tz = tzOf(session);
   const supabase = await createClient();
   const current = await readClaim(supabase, orgId, id);
-  if (!allowedWarenschadenActions(current.status).includes("reopen")) throw new ActionError("warenschaden_bad_transition");
-  // «Без последствий» без бумаги искать нечего: в поиск его возвращает только пришедшая
-  // бумага (addWarenschaden), иначе получился бы `open` без даты поступления.
-  if (!current.received_on) throw new ActionError("warenschaden_bad_transition");
+  // «Без последствий» без бумаги в поиск не вернуть — правило в allowedWarenschadenActions.
+  if (!allowedWarenschadenActions(current.status, { hasPaper: Boolean(current.received_on) }).includes("reopen")) {
+    throw new ActionError("warenschaden_bad_transition");
+  }
 
   const { holidays } = await orgHolidays(session);
   const proofs = current.status === "found" ? (current.proof_file_paths ?? []) : [];
+  const sheets = current.split_file_paths ?? [];
   const patch: Record<string, unknown> = {
     status: "open",
     status_changed_at: new Date().toISOString(),
@@ -864,6 +893,8 @@ export async function reopenWarenschaden(id: string) {
     company_eur: null,
     driver_eur: null,
     fault_level: null,
+    split_comment: "",
+    split_file_paths: [],
     split_decided_by: null,
     split_decided_at: null,
   };
@@ -881,12 +912,20 @@ export async function reopenWarenschaden(id: string) {
 
   await audit(session, current.id, "warenschaden_status_changed", { from: current.status, to: "open", note: null });
   const before = snapshotOf(current);
-  if (before) await audit(session, current.id, "warenschaden_split_changed", { from: before, to: null });
+  if (before || sheets.length) {
+    await audit(session, current.id, "warenschaden_split_changed", {
+      from: before ? { ...before, files: sheets.length } : { files: sheets.length },
+      to: null,
+    });
+  }
 
   revalidate();
-  if (proofs.length) {
+  // Лист долей и подпись клиента прежнего итога больше ни к чему не относятся (п. 14):
+  // удаляются по тому же правилу ссылок; повторный итог кладёт новые.
+  const files = [...proofs, ...sheets];
+  if (files.length) {
     const companyOrgIds = await companyOrgIdsOf(session.organization);
-    await removeWarenschadenFiles(deletableWarenschadenPaths(proofs, companyOrgIds), session.organization);
+    await removeWarenschadenFiles(deletableWarenschadenPaths(files, companyOrgIds), session.organization);
   }
 }
 
@@ -912,7 +951,12 @@ export async function setWarenschadenSplit(id: string, split: SplitInput) {
 
   await audit(session, current.id, "warenschaden_split_changed", {
     from: snapshotOf(current),
-    to: { company_eur: patch.company_eur, driver_eur: patch.driver_eur, fault_level: patch.fault_level },
+    to: {
+      company_eur: patch.company_eur,
+      driver_eur: patch.driver_eur,
+      fault_level: patch.fault_level,
+      split_comment: patch.split_comment,
+    },
   });
   revalidate();
 }
@@ -1142,15 +1186,10 @@ export type WarenschadenLinkPreview = LinkDecision & {
   } | null;
 };
 
-/**
- * Автопроверка под полем посылки: что бумага значит для жалоб (тем же `decideLink`, что и
- * запись). `excludeId` — само требование при правке; связь от него не зависит (она по
- * жалобам), параметр принят для единого вызова из формы.
- */
+/** Автопроверка под полем посылки: что бумага значит для жалоб (тем же `decideLink`, что и запись). */
 export async function previewWarenschadenLink(input: {
   parcelNumbers: string[];
   kind: WarenschadenKind;
-  excludeId?: string;
 }): Promise<WarenschadenLinkPreview> {
   const session = await requireClaimsAccess();
   const orgId = session.organization.id;

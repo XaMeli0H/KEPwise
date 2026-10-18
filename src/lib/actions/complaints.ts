@@ -26,7 +26,11 @@ import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { addWorkingDays } from "@/lib/scheduling/working-days";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { todayIn } from "@/lib/i18n/datetime";
-import { dropExpectedForComplaint, expectWarenschadenForComplaint } from "@/lib/warenschaden/expect-server";
+import {
+  dropExpectedForComplaint,
+  expectedClaimIdsOf,
+  expectWarenschadenForComplaint,
+} from "@/lib/warenschaden/expect-server";
 import type {
   ComplaintDriverSource,
   ComplaintKind,
@@ -953,12 +957,14 @@ export async function deleteComplaint(id: string) {
   );
   if (commentsError) throw new Error(commentsError.message);
 
-  // Ожидаемое требование жалобы уходит вместе с ней (п. 2) — ДО удаления: потом ссылка
-  // обнулится (on delete set null), и его не найти. Пришедшее остаётся с пустой ссылкой.
+  // Ожидаемое требование жалобы уходит вместе с ней (п. 2). Id читаем ДО удаления: потом
+  // ссылка обнулится (on delete set null), и его не найти; удаляем — ПОСЛЕ, чтобы отказ
+  // удаления жалобы не стёр ожидаемое. Пришедшее остаётся с пустой ссылкой.
+  let expectedIds: string[] = [];
   try {
-    await dropExpectedForComplaint(session, id);
+    expectedIds = await expectedClaimIdsOf(session, id);
   } catch (e) {
-    console.error("[warenschaden] expected claim not removed:", e instanceof Error ? e.message : e);
+    console.error("[warenschaden] expected claim lookup failed:", e instanceof Error ? e.message : e);
   }
 
   const { data, error } = await supabase
@@ -992,6 +998,14 @@ export async function deleteComplaint(id: string) {
       files: commentPaths.length,
     },
   });
+
+  if (expectedIds.length) {
+    try {
+      await dropExpectedForComplaint(session, id, expectedIds);
+    } catch (e) {
+      console.error("[warenschaden] expected claim not removed:", e instanceof Error ? e.message : e);
+    }
+  }
 
   revalidatePath("/complaints", "layout");
   revalidatePath("/warenschaden", "layout");

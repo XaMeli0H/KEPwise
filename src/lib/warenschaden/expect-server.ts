@@ -144,26 +144,39 @@ export async function expectWarenschadenForComplaint(
   return id;
 }
 
+/** Id ожидаемых требований жалобы (их не больше одного — unique-индекс 267). */
+export async function expectedClaimIdsOf(session: OrgSessionContext, complaintId: string): Promise<string[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("warenschaden_claims")
+    .select("id")
+    .eq("organization_id", session.organization.id)
+    .eq("complaint_id", complaintId)
+    .eq("status", "expected")
+    .limit(5);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { id: string }[]).map((r) => r.id);
+}
+
 /**
  * Убрать ожидаемое требование жалобы (вернули в работу, удалили жалобу): бумаги не было —
  * ждать нечего. Только `status = 'expected'`; `true`, если что-то удалено. Удаление — с
  * `.select`: отказ политики — ноль строк без ошибки, и событие писать не о чем.
+ *
+ * `knownIds` — id, прочитанные заранее (`expectedClaimIdsOf`): удаление жалобы обнуляет
+ * `complaint_id` (on delete set null), и после него ожидаемое по жалобе уже не найти.
  */
-export async function dropExpectedForComplaint(session: OrgSessionContext, complaintId: string): Promise<boolean> {
+export async function dropExpectedForComplaint(
+  session: OrgSessionContext,
+  complaintId: string,
+  knownIds?: string[],
+): Promise<boolean> {
   const orgId = session.organization.id;
   const supabase = await createClient();
-  // Лента ожидаемого уходит каскадом — её файлы читаем до удаления.
-  const { data: expected, error: readError } = await supabase
-    .from("warenschaden_claims")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("complaint_id", complaintId)
-    .eq("status", "expected")
-    .limit(5);
-  if (readError) throw new Error(readError.message);
-  const ids = ((expected ?? []) as { id: string }[]).map((r) => r.id);
+  const ids = knownIds ?? (await expectedClaimIdsOf(session, complaintId));
   if (!ids.length) return false;
 
+  // Лента ожидаемого уходит каскадом — её файлы читаем до удаления.
   const { data: comments, error: commentsError } = await readAll<{ file_paths: string[] | null }>((from, to) =>
     supabase
       .from("warenschaden_comments")
@@ -179,7 +192,7 @@ export async function dropExpectedForComplaint(session: OrgSessionContext, compl
     .from("warenschaden_claims")
     .delete()
     .eq("organization_id", orgId)
-    .eq("complaint_id", complaintId)
+    .in("id", ids)
     .eq("status", "expected")
     .select("id, parcel_number");
   if (error) throw new Error(error.message);
