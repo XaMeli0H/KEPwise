@@ -5,8 +5,7 @@
 import { addDaysIso, daysBetween } from "./dates";
 import type { Finding } from "./rules";
 import { addWerktage, berlinDate } from "./rules";
-import { hasClient, type RegistrationView, type Tracker } from "./trackers";
-import { LEGACY_LIST_CLIENT } from "@/lib/org/client-legacy";
+import type { RegistrationView, Tracker } from "./trackers";
 
 export type ReminderKind = "doc" | "doc_expired" | "reg_check" | "reg_monthly" | "f5_new" | "f5_due";
 
@@ -208,24 +207,24 @@ export const listBaselineKey = (listCode: string) => `baseline:list:${listCode}`
  * - `write` — отметки, которых ещё нет у применимых договорных списков;
  * - `lists` — какие из них для фирмы НОВЫЕ: прогон по ним — базовая линия.
  *
- * Не новый: первый прогон компании (у него своя базовая линия) и список,
- * который у фирмы был и до 270 — заказчик GLS в профиле.
+ * Правило одно для любого заказчика: нет отметки — первый применимый прогон
+ * базовый. Не новый только первый прогон компании (у него своя базовая линия).
+ * Фирмам, у которых список был и до 270 (заказчик GLS), отметку поставила сама
+ * миграция 270 — для них письма идут как прежде.
  */
 export function listBaselines(args: {
   trackers: readonly Pick<Tracker, "list">[];
   known: ReadonlySet<string>;
   firstRun: boolean;
-  clients: readonly string[];
 }): { write: string[]; lists: Set<string> } {
   const write: string[] = [];
   const lists = new Set<string>();
-  const hadBefore = hasClient(args.clients, LEGACY_LIST_CLIENT);
   for (const tr of args.trackers) {
     if (!tr.list.client_code) continue;
     const key = listBaselineKey(tr.list.code);
     if (args.known.has(key) || write.includes(key)) continue;
     write.push(key);
-    if (!args.firstRun && !hadBefore) lists.add(tr.list.code);
+    if (!args.firstRun) lists.add(tr.list.code);
   }
   return { write, lists };
 }

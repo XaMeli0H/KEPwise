@@ -1204,6 +1204,10 @@ update public.ma_item_marks set list_code = 'GLS' where list_code = 'AUFTRAGGEBE
 update public.ma_finding_dismissals set list_code = 'GLS' where list_code = 'AUFTRAGGEBER';
 update public.ma_rules set lists = array_replace(lists, 'AUFTRAGGEBER', 'GLS') where 'AUFTRAGGEBER' = any (lists);
 delete from public.ma_lists where code = 'AUFTRAGGEBER';
+-- Отметки базовой линии, поставленные самой 270 (6a); записанные кроном после неё
+-- остаются — прежний код незнакомые ключи журнала не читает.
+delete from public.ma_reminder_sends
+ where key = 'baseline:list:AUFTRAGGEBER' and channels ->> 'source' = 'migration_270';
 
 -- 7. Перевозчик жалобы по умолчанию ---------------------------------------------------
 alter table public.complaints alter column carrier set default 'GLS';

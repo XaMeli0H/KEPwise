@@ -169,8 +169,8 @@ describe("ревью этапа 6", () => {
           { id: "a", state: "expiring", expiresOn: "2026-10-12", daysLeft: 12 },
           { id: "b", state: "expiring", expiresOn: "2026-10-01", daysLeft: 1 },
           { id: "c", state: "expired", expiresOn: "2026-09-27", daysLeft: -3 },
+          { id: "d", state: "expiring", expiresOn: "2026-10-02", daysLeft: 2 },
         ]),
-        tracker("AUFTRAGGEBER", [{ id: "d", state: "expiring", expiresOn: "2026-10-02", daysLeft: 2 }]),
       ],
     });
     expect(next.map((r) => [r.key, r.suppress])).toEqual([
@@ -225,26 +225,25 @@ describe("базовая линия договорного списка (спе�
   const T = lists([["BNETZA", null], ["PQKEP", null], ["AUFTRAGGEBER", "AUFTRAGGEBER"]]);
 
   it("фирма с заказчиком не-GLS, отметки ещё нет — список новый, отметка пишется", () => {
-    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false, clients: ["DPD"] })).toEqual({
+    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false })).toEqual({
       write: ["baseline:list:AUFTRAGGEBER"],
       lists: new Set(["AUFTRAGGEBER"]),
     });
   });
   it("отметка уже есть — обычная рассылка", () => {
     const known = new Set(["baseline", "baseline:list:AUFTRAGGEBER"]);
-    expect(listBaselines({ trackers: T, known, firstRun: false, clients: ["DPD"] })).toEqual({ write: [], lists: new Set() });
+    expect(listBaselines({ trackers: T, known, firstRun: false })).toEqual({ write: [], lists: new Set() });
   });
-  it("у фирмы с GLS список был и до 270 — не новый (письма идут), отметка пишется", () => {
-    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false, clients: ["GLS GERMANY"] })).toEqual({
-      write: ["baseline:list:AUFTRAGGEBER"],
-      lists: new Set(),
-    });
+  it("правило одно для любого заказчика: у GLS-фирм до 270 отметку ставит миграция", () => {
+    // Без отметки — базовая линия (как у DPD); с отметкой из 270 — обычная рассылка.
+    expect(listBaselines({ trackers: T, known: new Set(["baseline"]), firstRun: false }).lists).toEqual(new Set(["AUFTRAGGEBER"]));
+    expect(listBaselines({ trackers: T, known: new Set(["baseline", "baseline:list:AUFTRAGGEBER"]), firstRun: false }).lists.size).toBe(0);
   });
   it("первый прогон компании — своя базовая линия, список отдельно не гасится", () => {
-    expect(listBaselines({ trackers: T, known: new Set(), firstRun: true, clients: ["DPD"] }).lists.size).toBe(0);
+    expect(listBaselines({ trackers: T, known: new Set(), firstRun: true }).lists.size).toBe(0);
   });
   it("без заказчиков списка нет — и отметки нет", () => {
-    expect(listBaselines({ trackers: T.slice(0, 2), known: new Set(["baseline"]), firstRun: false, clients: [] })).toEqual({
+    expect(listBaselines({ trackers: T.slice(0, 2), known: new Set(["baseline"]), firstRun: false })).toEqual({
       write: [],
       lists: new Set(),
     });

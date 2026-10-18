@@ -17,9 +17,9 @@ export function legacyClientValue(v: string): string {
 }
 
 /**
- * До 270 договорный список Marktzugang был только у фирм с заказчиком GLS
- * (`client_code 'GLS'`). Для них «Unterlagen Auftraggeber» — тот же список, что
- * был, а не новый: базовая линия напоминаний (спек Р.7) их не касается.
+ * Заказчик, которого профиль до v2 мог хранить полным текстом («GLS Germany»):
+ * такая запись ставит галочку GLS в профиле Marktzugang (`profile-clients.ts`).
+ * Отметку базовой линии напоминаний фирмам с GLS поставила миграция 270 (6a).
  */
 export const LEGACY_LIST_CLIENT = "GLS";
 

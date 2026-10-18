@@ -128,17 +128,9 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
       });
   }
 
-  // Договорный список, впервые применимый (заказчик не-GLS после 270), — своя
-  // базовая линия той же отметкой в журнале: строки есть, залпа писем нет (спек Р.7).
-  const baselines = listBaselines({ trackers: state.trackers, known, firstRun, clients: state.profile?.clients ?? [] });
-  if (baselines.write.length) {
-    const { error: blErr } = await admin.from("ma_reminder_sends").upsert(
-      baselines.write.map((key) => ({ organization_id: org.id, key, status: "suppressed", sent_on: today })),
-      { onConflict: "organization_id,key", ignoreDuplicates: true },
-    );
-    // Не записалась — завтра базовая линия повторится (лишний тихий день), не залп.
-    if (blErr) console.error("[marktzugang/reminders] list baseline:", org.id, blErr.message);
-  }
+  // Договорный список, впервые применимый, — своя базовая линия (спек Р.7):
+  // строки есть, залпа писем нет. Отметка пишется после подавленных строк.
+  const baselines = listBaselines({ trackers: state.trackers, known, firstRun });
 
   const plan = planReminders({
     trackers: state.trackers,
@@ -154,21 +146,36 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
     nowMs: now.getTime(),
   });
   stats.planned += plan.length;
-  if (plan.length === 0) return;
 
   // Подавленные — записать и забыть; уже известные ключи (например, «не
   // доставлено» раньше) не трогаем и не считаем повторно.
   const suppressed = plan.filter((p) => p.suppress && !known.has(p.key));
+  let suppressedSaved = true;
   if (suppressed.length) {
-    const { data: ins } = await admin
+    const { data: ins, error: supErr } = await admin
       .from("ma_reminder_sends")
       .upsert(
         suppressed.map((p) => ({ organization_id: org.id, key: p.key, status: "suppressed", sent_on: today })),
         { onConflict: "organization_id,key", ignoreDuplicates: true },
       )
       .select("id");
+    if (supErr) {
+      suppressedSaved = false;
+      console.error("[marktzugang/reminders] suppressed:", org.id, supErr.message);
+    }
     stats.suppressed += ins?.length ?? 0;
   }
+  // Отметка базовой линии списка — только когда её подавленные строки легли в
+  // журнал: иначе завтрашний прогон, уже не базовый, разослал бы их письмами.
+  if (baselines.write.length && suppressedSaved) {
+    const { error: blErr } = await admin.from("ma_reminder_sends").upsert(
+      baselines.write.map((key) => ({ organization_id: org.id, key, status: "suppressed", sent_on: today })),
+      { onConflict: "organization_id,key", ignoreDuplicates: true },
+    );
+    // Не записалась — завтра базовая линия повторится (лишний тихий день), не залп.
+    if (blErr) console.error("[marktzugang/reminders] list baseline:", org.id, blErr.message);
+  }
+  if (plan.length === 0) return;
 
   // Занять: новая строка или «не доставлено» / зависшее «занято».
   const toSend: PlannedReminder[] = [];

@@ -1231,6 +1231,18 @@ update public.ma_finding_dismissals set list_code = 'AUFTRAGGEBER' where list_co
 update public.ma_rules set lists = array_replace(lists, 'GLS', 'AUFTRAGGEBER') where 'GLS' = any (lists);
 delete from public.ma_lists where code = 'GLS';
 
+-- 6a. Базовая линия напоминаний (спек Р.7): фирмам, у которых список уже был (заказчик
+-- GLS в профиле — прежнее условие client_code 'GLS', тем же словом, что hasClient),
+-- отметка «базовая линия списка записана» ставится сразу: для них «Unterlagen
+-- Auftraggeber» не новый, письма идут как прежде. Остальным крон запишет её сам —
+-- первым прогоном без писем. Пометка channels.source — чтобы откат убрал ровно эти строки.
+insert into public.ma_reminder_sends (organization_id, key, status, sent_on, channels)
+select p.organization_id, 'baseline:list:AUFTRAGGEBER', 'suppressed',
+       (now() at time zone 'Europe/Berlin')::date, '{"source": "migration_270"}'::jsonb
+  from public.ma_company_profiles p
+ where exists (select 1 from unnest(p.clients) c where upper(c) ~ '(^|[^A-Z0-9])GLS([^A-Z0-9]|$)')
+on conflict (organization_id, key) do nothing;
+
 -- 7. Перевозчик жалобы по умолчанию не GLS ---------------------------------------------
 alter table public.complaints alter column carrier set default '';
 

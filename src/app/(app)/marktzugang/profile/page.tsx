@@ -13,7 +13,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import { MaDirectorsEditor } from "@/components/marktzugang/directors-editor";
 import { maPageContext } from "@/lib/marktzugang/page-context";
-import { hasClient } from "@/lib/marktzugang/trackers";
+import { clientsFromForm, clientsView } from "@/lib/marktzugang/profile-clients";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { profileSuggestions } from "@/lib/marktzugang/profile-suggest";
 import { saveMaProfile } from "@/lib/actions/marktzugang";
@@ -38,11 +38,7 @@ const LEGAL_FORMS: [MaLegalForm, string][] = [
 async function save(formData: FormData): Promise<null> {
   "use server";
   const s = (k: string) => String(formData.get(k) ?? "").trim();
-  const known = formData.getAll("client_known").map(String);
-  const other = s("clients_other")
-    .split(",")
-    .map((c) => c.trim())
-    .filter(Boolean);
+  const clients = clientsFromForm(formData.getAll("client_known").map(String), s("clients_other"));
   // Отказ сервера — строкой над формой, а не панелью «что-то пошло не так»
   // с сырым кодом (QA 29.09, урок 25.09).
   let failed: string | null = null;
@@ -56,7 +52,7 @@ async function save(formData: FormData): Promise<null> {
     postal_code: s("postal_code"),
     city: s("city"),
     homepage: s("homepage"),
-    clients: [...known, ...other],
+    clients,
     contact_name: s("contact_name"),
     contact_function: s("contact_function"),
     contact_phone: s("contact_phone"),
@@ -110,12 +106,10 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
   const errText = err ? (translateActionError(messagesFor(locale), err) ?? t(locale, "error")) : null;
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const p = state.profile;
-  // Заказчики — галочками из пресетов перевозчиков, прочие — текстом. Любой
-  // заказчик включает список «Unterlagen Auftraggeber» (решение владельца 18.10).
-  const clientCodes = CARRIER_PRESETS.map((c) => c.toUpperCase());
-  const clients = (p?.clients ?? []).map((c) => c.toUpperCase());
-  // Прежний текст «GLS Germany» — это тот же заказчик: галочка стоит, в «другие» не идёт.
-  const otherClients = clients.filter((c) => !clientCodes.some((code) => hasClient([c], code)));
+  // Заказчики — галочками из пресетов перевозчиков (только точное совпадение),
+  // прочие — текстом как есть. Любой заказчик включает список «Unterlagen
+  // Auftraggeber» (решение владельца 18.10).
+  const clientView = clientsView(p?.clients ?? [], CARRIER_PRESETS);
   // Пустые поля — подсказки из подтверждённых документов (PQ-KEP-Bescheinigung,
   // HRA, IHK, справки касс): впишет человек, сверив со сканом (этап 7).
   const sug = profileSuggestions(state.documents, p);
@@ -208,19 +202,13 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
           <div id="ma-clients" className="scroll-mt-24">
             <p className="mb-1 text-sm font-medium">{t(locale, "maClients")}</p>
             <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-4">
-              {clientCodes.map((code) => (
-                <Checkbox
-                  key={code}
-                  name="client_known"
-                  value={code}
-                  label={CARRIER_PRESETS.find((c) => c.toUpperCase() === code) ?? code}
-                  defaultChecked={hasClient(clients, code)}
-                />
+              {clientView.boxes.map((b) => (
+                <Checkbox key={b.label} name="client_known" value={b.value} label={b.label} defaultChecked={b.checked} />
               ))}
             </div>
             <Input
               name="clients_other"
-              defaultValue={otherClients.join(", ")}
+              defaultValue={clientView.other.join(", ")}
               placeholder={t(locale, "maClientsOtherPlaceholder")}
               aria-label={t(locale, "maClientsOtherPlaceholder")}
             />
