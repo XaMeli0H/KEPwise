@@ -22,6 +22,7 @@ import { requireRepairEntry, requireWorkshopEdit, workshopDbError } from "@/lib/
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { RepairCause, RepairStage, WorkshopItemUnit } from "@/types/database";
 import { isRepairCause } from "@/lib/workshop/repair-cause";
+import { beforeVehicleFloor } from "@/lib/workshop/work-date";
 
 // ── Типы входа ───────────────────────────────────────────────────────────────
 
@@ -351,6 +352,14 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
     comment: text(input.comment),
   };
   const supabase = await createClient();
+  // Нижняя граница даты — год выпуска машины (work-date.ts): опечатка в годе
+  // («2006» вместо «2026») иначе легла бы в историю и в регламент. Машину не
+  // прочитали (нет строки или права) — границы нет, решает база.
+  const { data: vehicleRow } = await supabase.from("vehicles").select("year").eq("id", vehicleId).maybeSingle();
+  const vehicleYear = (vehicleRow as { year: number | null } | null)?.year ?? null;
+  if (beforeVehicleFloor(payload.occurred_on, vehicleYear)) {
+    throw new ActionError(`repairDateBeforeVehicle:${vehicleYear}`);
+  }
   const data = await call(supabase, "repair_record_done", { p_vehicle: vehicleId, p_payload: payload });
   const repairId = newId(data);
   await writeOdometerTrace({

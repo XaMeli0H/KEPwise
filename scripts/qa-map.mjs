@@ -81,7 +81,15 @@ function collectActions() {
       // Гарды KEPgeo (`firmContext`, `vehicleContext` из kepgeo-guard) — те же
       // require*, только с контекстом: без них все действия карты числились
       // «без гарда», а `listZones` — «делегирует:run» (стыки 26.09).
-      const guard = part.match(/await\s+(require\w+|getSessionContext|load\w+|firmContext|vehicleContext)\(/)?.[1] ?? null;
+      // Действия ДО сессии или над своей же сессией (вход, выход, сброс пароля,
+      // ссылка-приглашение) гарда прав не имеют по устройству — их защита в
+      // капче, лимите и проверке токена. Такое действие помечает себя строкой
+      // `// qa-map: public — <почему>` в теле: пометка видна на ревью, и
+      // «гард не найден» остаётся списком настоящих вопросов (хвосты 18.10).
+      const publicNote = part.split(/\nexport /)[0].match(/\/\/\s*qa-map:\s*public\b/);
+      const guard =
+        part.match(/await\s+(require\w+|getSessionContext|load\w+|firmContext|vehicleContext)\(/)?.[1] ??
+        (publicNote ? "публичное" : null);
       // Помощники (первым аргументом идёт клиент базы) действиями не являются:
       // их зовёт другое действие, которое уже прошло гард.
       const helper = /^\w+\(\s*\n?\s*supabase\s*:/.test(part) || /^\w+\(\s*\n?\s*supabase\b/.test(part);
@@ -147,7 +155,10 @@ for (const a of actions) {
   const src = read(join(ACTIONS_DIR, a.file));
   const body = src.split(new RegExp(`\\nexport async function ${a.name}\\b`))[1] ?? "";
   const head = body.split(/\nexport /)[0];
-  const delegate = [...head.matchAll(/await\s+(\w+)\(/g)].map((m) => m[1]).find((n) => guarded.has(n));
+  // `return helper(…)` без await — тоже делегирование (`approveSupportRequest` →
+  // `decideSupportRequest`, `moveVehicleToLocation` → `moveTo`): промис уходит
+  // наружу как есть, гард помощника срабатывает до любой записи.
+  const delegate = [...head.matchAll(/(?:await|return)\s+(\w+)\(/g)].map((m) => m[1]).find((n) => guarded.has(n));
   if (delegate) a.guard = `делегирует:${delegate}`;
 }
 

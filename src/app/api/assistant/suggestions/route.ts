@@ -9,6 +9,7 @@ import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { generateSuggestions, type SuggestionFacts } from "@/lib/assistant/suggestions";
 import { logAiUsage } from "@/lib/ai/usage-log";
+import { todayIn } from "@/lib/i18n/datetime";
 
 export const maxDuration = 30;
 
@@ -32,7 +33,8 @@ export async function POST() {
   }
 
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+  // «Сегодня» фирмы, а не UTC: ночью по Берлину UTC-дата — вчерашняя.
+  const today = todayIn(session.organization.timezone);
   const modules = ["fleet", "scheduling", "hr", "claims", "fuel"].filter((m) =>
     hasModuleAccess(session, m),
   );

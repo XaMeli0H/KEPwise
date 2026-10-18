@@ -2,7 +2,7 @@ import "server-only";
 
 import { ActionError } from "@/lib/actions/action-error";
 import { depotLabel } from "@/lib/auth/active-org";
-import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
+import { isAllScope, scopeOrgIds, scopePickable } from "@/lib/auth/scope";
 import { hasModuleAccess } from "@/lib/auth/session";
 import { fleetListRight } from "@/lib/fleet/fleet-view";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -124,7 +124,7 @@ export async function employeeAttentionGroups(session: SessionContext, roster: E
     const groups = sortGroups([...rosterGroups(roster, locale), ...groupReminders(reminders, rights, "employees", locale)]);
     // Строки списка (документы, онбординг) знают депо сотрудника (orgId) — ведут туда.
     const hrefOrg = addRecordOrgs(hrefOrgMap(reminders), "/employees/", [...roster.docList, ...roster.obList]);
-    return scopeAttentionLinks(groups, hrefOrg, depotNamer(session));
+    return scopeAttentionLinks(groups, hrefOrg, depotNamer(session), scopePickable(session));
   }
   const fromEngine = needsEngine ? groupReminders(await engineReminders(session), rights, "employees", locale) : [];
   return sortGroups([...rosterGroups(roster, locale), ...fromEngine]);
@@ -145,7 +145,7 @@ export async function fleetAttentionGroups(
     const reminders = await scopedEngineReminders(session, "fleet");
     const groups = sortGroups([...(service ? [service] : []), ...groupReminders(reminders, rights, "fleet", locale, today)]);
     const hrefOrg = addRecordOrgs(hrefOrgMap(reminders), "/fleet/", serviceRows);
-    return scopeAttentionLinks(groups, hrefOrg, depotNamer(session));
+    return scopeAttentionLinks(groups, hrefOrg, depotNamer(session), scopePickable(session));
   }
   const fromEngine = groupReminders(await engineReminders(session), rights, "fleet", locale, today);
   return sortGroups([...(service ? [service] : []), ...fromEngine]);

@@ -21,6 +21,8 @@ let guardError: { message: string; code?: string } | null = null;
 const guardCalls: string[] = [];
 /** Строка ремонта для чтения `vehicle_id` (след пробега при завершении). */
 let repairRow: Record<string, unknown> | null = null;
+/** Строка машины для нижней границы даты записанной работы (год выпуска). */
+let vehicleRow: Record<string, unknown> | null = null;
 
 function fakeDb() {
   return {
@@ -32,7 +34,15 @@ function fakeDb() {
           return b;
         },
         eq: () => b,
-        maybeSingle: async () => ({ data: table === "repairs" && repairRow ? repairRow : { id: ITEM }, error: null }),
+        maybeSingle: async () => ({
+          data:
+            table === "repairs" && repairRow
+              ? repairRow
+              : table === "vehicles" && vehicleRow
+                ? vehicleRow
+                : { id: ITEM },
+          error: null,
+        }),
         single: async () => ({ data: { id: ITEM }, error: null }),
       };
       // `await` без терминала (insert без select) тоже отвечает «записано».
@@ -122,6 +132,7 @@ beforeEach(() => {
   recompute.mockClear();
   writeTrace.mockClear();
   repairRow = null;
+  vehicleRow = null;
   revalidated.length = 0;
   tracked.length = 0;
   rpcResult = { data: NEW_ID, error: null };
@@ -477,6 +488,24 @@ describe("цена разовой запчасти: пусто — «неизв�
     expect("unit_price" in parts[0]).toBe(false);
     expect(parts[1].unit_price).toBe(0);
     expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [{ source: "one_off", name: "C", quantity: 1, unitPrice: -2 }] }))).toBe("errAmountInvalid");
+  });
+});
+
+describe("нижняя граница даты записанной работы — год выпуска машины", () => {
+  const work = { vehicleId: VEHICLE, odometer: 1, description: "x", cause: "maintenance" as const, laborCost: 0, parts: [] };
+
+  it("дата раньше года до выпуска — отказ с годом, до базы", async () => {
+    vehicleRow = { year: 2024 };
+    expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2006-03-01" }))).toBe("repairDateBeforeVehicle:2024");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("работа в год до выпуска проходит; год неизвестен — границы нет", async () => {
+    vehicleRow = { year: 2024 };
+    await repairs.recordDoneWork({ ...work, occurredOn: "2023-06-01" });
+    vehicleRow = { year: null };
+    await repairs.recordDoneWork({ ...work, occurredOn: "2006-03-01" });
+    expect(rpcs.map((r) => r.fn)).toEqual(["repair_record_done", "repair_record_done"]);
   });
 });
 

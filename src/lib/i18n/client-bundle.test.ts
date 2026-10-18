@@ -18,9 +18,14 @@
 // Что брать вместо: перевод — `useI18n()` (`t`, `tf`), список языков —
 // `@/lib/i18n/locales`, подстановка параметров — `@/lib/i18n/interpolate`.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+
+// Таймаут файла — 20 с вместо 5: сторож обходит граф импортов всех клиентских модулей,
+// и под нагрузкой полного прогона (850+ файлов параллельно) уходил за 5 с (5,8 с, 18.10),
+// хотя один проходит за секунду. Глобальный конфиг не трогаем — медленный только этот файл.
+vi.setConfig({ testTimeout: 20_000 });
 
 const ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const SRC = join(ROOT, "src");

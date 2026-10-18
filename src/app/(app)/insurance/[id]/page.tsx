@@ -2,6 +2,7 @@ import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { LeaveForm } from "@/components/layout/leave-form";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
@@ -46,12 +47,17 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
       .eq("id", id)
       .eq("organization_id", orgId)
       .maybeSingle(),
-    supabase
-      .from("insurance_premiums")
-      .select("*")
-      .eq("policy_id", id)
-      .eq("organization_id", orgId)
-      .order("valid_from", { ascending: false }),
+    // История взносов одного полиса: строка на изменение цены, растёт без потолка.
+    readAll((a, b) =>
+      supabase
+        .from("insurance_premiums")
+        .select("*")
+        .eq("policy_id", id)
+        .eq("organization_id", orgId)
+        .order("valid_from", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
     supabase
       .from("insurance_files")
       .select("*")

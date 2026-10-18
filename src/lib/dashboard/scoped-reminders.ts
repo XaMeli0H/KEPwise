@@ -129,15 +129,23 @@ export function scopeAttentionLinks(
   groups: AttentionGroup[],
   hrefOrg: Map<string, string>,
   depotName: (orgId: string) => string,
+  /**
+   * Есть ли у человека экран «Выбери локацию» (`scopePickable`). В «Hauptstandort»
+   * (членство в головной, 12.10) его нет: активная локация — головная, раздел по одной
+   * локации открывается в ней напрямую. Ссылка через `/locations/pick` там шла бы
+   * pick → reset → раздел — два лишних перехода к тому же адресу (мелочь 3).
+   */
+  pickable = true,
 ): AttentionGroup[] {
   const open = (href: string) => allScopePathAllowed(hrefPath(href));
+  const pick = (href: string) => (pickable ? pickHref(href) : href);
   return groups.map((g) => ({
     ...g,
-    ...(g.href && !open(g.href) ? { href: pickHref(g.href) } : {}),
+    ...(g.href && !open(g.href) ? { href: pick(g.href) } : {}),
     items: g.items.map((item) => {
       if (open(item.href)) return item;
       const org = hrefOrg.get(hrefPath(item.href));
-      if (!org) return { ...item, href: pickHref(item.href) };
+      if (!org) return { ...item, href: pick(item.href) };
       const note = [depotName(org), item.note].filter(Boolean).join(" · ");
       return { ...item, href: locationsOpenHref(org, item.href), ...(note ? { note } : {}) };
     }),

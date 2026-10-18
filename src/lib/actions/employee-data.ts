@@ -84,14 +84,39 @@ export async function exportEmployeeData(
   ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
-      supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
+      // Выгрузка по ст. 15 обязана быть полной: документы, больничные и отпуска
+      // за все годы — страницами, без молчаливого обреза по тысяче строк.
+      readAll((from, to) =>
+        supabase
+          .from("employee_documents")
+          .select("*")
+          .eq("employee_id", employeeId)
+          .eq("organization_id", orgId)
+          .order("created_at")
+          .order("id")
+          .range(from, to),
+      ),
       // Сканы (186) — вложением: RLS отдаёт их только hr|scheduling.
-      supabase
-        .from("sick_leaves")
-        .select("*, certificates:sick_leave_certificates(file_path, kind, created_at)")
-        .eq("employee_id", employeeId)
-        .eq("organization_id", orgId),
-      supabase.from("leaves").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
+      readAll((from, to) =>
+        supabase
+          .from("sick_leaves")
+          .select("*, certificates:sick_leave_certificates(file_path, kind, created_at)")
+          .eq("employee_id", employeeId)
+          .eq("organization_id", orgId)
+          .order("starts_on")
+          .order("id")
+          .range(from, to),
+      ),
+      readAll((from, to) =>
+        supabase
+          .from("leaves")
+          .select("*")
+          .eq("employee_id", employeeId)
+          .eq("organization_id", orgId)
+          .order("starts_on")
+          .order("id")
+          .range(from, to),
+      ),
       withHealth
         ? supabase
             .from("employee_hr_health")
@@ -353,7 +378,17 @@ export async function deleteEmployeeData(
         .eq("id", employeeId)
         .eq("organization_id", orgId)
         .maybeSingle(),
-      supabase.from("employee_documents").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
+      // Все пути, а не первая тысяча: необрезанный список — условие, что после
+      // стирания в хранилище не останется файлов человека.
+      readAll((from, to) =>
+        supabase
+          .from("employee_documents")
+          .select("file_path")
+          .eq("employee_id", employeeId)
+          .eq("organization_id", orgId)
+          .order("id")
+          .range(from, to),
+      ),
       // HTML-снимок уведомления § 2a содержит полное имя — его тоже стираем.
       supabase.from("employee_ausweis_notices").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
       companyOrgIdsOf(session.organization as { id: string; parent_id?: string | null }),

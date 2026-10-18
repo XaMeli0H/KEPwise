@@ -373,13 +373,19 @@ export async function exportRows(
     const premiums =
       policies.length === 0
         ? []
-        : ((
-            await supabase
-              .from("insurance_premiums")
-              .select("policy_id, amount, period, valid_from")
-              .in("policy_id", policies.map((p) => p.id))
-              .order("valid_from", { ascending: false })
-          ).data ?? []);
+        : (
+            // История взносов растёт без потолка — страницами, иначе у части
+            // полисов в файле пропала бы цена.
+            await readAll((from, to) =>
+              supabase
+                .from("insurance_premiums")
+                .select("policy_id, amount, period, valid_from")
+                .in("policy_id", policies.map((p) => p.id))
+                .order("valid_from", { ascending: false })
+                .order("id")
+                .range(from, to),
+            )
+          ).data;
     const premiumByPolicy = new Map<string, (typeof premiums)[number]>();
     for (const pr of premiums) if (!premiumByPolicy.has(pr.policy_id)) premiumByPolicy.set(pr.policy_id, pr);
 

@@ -60,8 +60,10 @@ import { absenceHistory } from "@/lib/personnel/absence-history";
 import {
   employeeHistory,
   type EmployeeHistoryAccident,
+  type EmployeeHistoryCardHandover,
   type EmployeeHistoryFine,
 } from "@/lib/personnel/employee-history";
+import { maskCardNumber } from "@/lib/cards/logic";
 import { EmployeeHistorySection } from "@/components/personnel/employee-history-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
@@ -136,6 +138,16 @@ type AccidentHistoryRow = Omit<EmployeeHistoryAccident, "vehicleLabel"> & {
   vehicle: { plate_number: string | null }[] | null;
 };
 
+/** Передача топливной карты для ленты истории; карта — вложением по ключу. */
+type CardHandoverRef = { id: string; card_number: string; organization_id: string };
+type CardHandoverHistoryRow = Pick<
+  EmployeeHistoryCardHandover,
+  "id" | "action" | "occurred_on" | "created_at" | "voided_at"
+> & {
+  // Та же двойная форма вложения, что у машины ДТП выше.
+  card: CardHandoverRef | CardHandoverRef[] | null;
+};
+
 /** Номер машины из вложения; `null` — машины не видно (право автопарка своё). */
 function accidentPlate(row: AccidentHistoryRow): string | null {
   const v = row.vehicle as unknown;
@@ -176,6 +188,9 @@ export default async function EmployeeDetailPage({
   // `hr` без него строки не читает (RLS), и счётчик показал бы ноль у водителя с
   // тремя штрафами. Поэтому строки нет вовсе, а не строка с нулём (спек § 6).
   const canSeeIncidents = isAdmin(session) || hasModuleAccess(session, "incidents");
+  // Журнал топливных карт RLS отдаёт только праву «Топливо» и админу. Без права
+  // не спрашиваем вовсе: пустой ответ политики читался бы как «карт не выдавали».
+  const canSeeCards = isAdmin(session) || hasModuleAccess(session, "fuel");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
@@ -247,29 +262,46 @@ export default async function EmployeeDetailPage({
     { data: fineRows },
     { data: accidentRows },
     healthRes,
+    { data: cardHandoverRows },
   ] =
     await Promise.all([
       // Явный список колонок (спек 01.10): тип строки выводится из него же.
       supabase.from("employees").select(EMPLOYEE_CARD_COLUMNS).eq("id", id).eq("organization_id", orgId).single(),
-      supabase
-        .from("employee_documents")
-        .select("*")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId)
-        .order("created_at"),
-      supabase
-        .from("sick_leaves")
-        // Сканы — вложением (186): RLS отдаёт их только hr|scheduling, остальным [].
-        .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId)
-        .order("starts_on", { ascending: false }),
-      supabase
-        .from("leaves")
-        // id и вид нужны ленте отсутствий, статус — расчёту остатка.
-        .select("id, leave_type, status, starts_on, ends_on")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId),
+      // Документы, больничные и отпуска одного человека — страницами: за годы
+      // работы (HGB 10 лет) их копится больше, чем кажется, а обрезанный по
+      // тысяче список отпусков молча завысил бы остаток.
+      readAll((a, b) =>
+        supabase
+          .from("employee_documents")
+          .select("*")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("created_at")
+          .order("id")
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        supabase
+          .from("sick_leaves")
+          // Сканы — вложением (186): RLS отдаёт их только hr|scheduling, остальным [].
+          .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("starts_on", { ascending: false })
+          .order("id")
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        supabase
+          .from("leaves")
+          // id и вид нужны ленте отсутствий, статус — расчёту остатка.
+          .select("id, leave_type, status, starts_on, ends_on")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("starts_on")
+          .order("id")
+          .range(a, b),
+      ),
       getOnboardingItems(orgId),
       getOnboardingGroupRoles(orgId),
       // Инструктажи спрашиваем ТОЛЬКО при праве на модуль. Без права RLS
@@ -369,6 +401,22 @@ export default async function EmployeeDetailPage({
             .eq("organization_id", orgId)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      // Передачи топливных карт этого человека — в ту же ленту истории. По всем
+      // локациям компании, как акты машин: карта переезжает (198), а запись
+      // остаётся там, где её сделали; RLS каждой локации решает сама.
+      canSeeCards
+        ? readAll<CardHandoverHistoryRow>((a, b) =>
+            supabase
+              .from("fuel_card_handovers")
+              .select("id, action, occurred_on, created_at, voided_at, card:fuel_cards(id, card_number, organization_id)")
+              .in("organization_id", readableOrgIds)
+              .eq("employee_id", id)
+              .order("occurred_on", { ascending: false })
+              .order("created_at", { ascending: false })
+              .order("id")
+              .range(a, b),
+          )
+        : Promise.resolve({ data: [] as CardHandoverHistoryRow[], error: null }),
     ]);
 
   if (!employee) {
@@ -579,6 +627,22 @@ export default async function EmployeeDetailPage({
         vehicleLabel: accidentPlate(a),
       })),
       handovers,
+      cardHandovers: ((cardHandoverRows as CardHandoverHistoryRow[] | null) ?? []).map(
+        (h): EmployeeHistoryCardHandover => {
+          const card = Array.isArray(h.card) ? (h.card[0] ?? null) : h.card;
+          return {
+            id: h.id,
+            action: h.action,
+            occurred_on: h.occurred_on,
+            created_at: h.created_at,
+            voided_at: h.voided_at,
+            cardLabel: card ? maskCardNumber(card.card_number) : null,
+            // Реестр карт показывает карты своей локации: карта, уехавшая в
+            // другую, по ссылке ответила бы «не найдено».
+            cardUrl: card && card.organization_id === orgId ? `/cards/registry/${card.id}` : null,
+          };
+        },
+      ),
       briefings: briefingRows,
       documents: (documents as EmployeeDocument[] | null) ?? [],
       employee: {

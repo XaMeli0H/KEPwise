@@ -1,4 +1,0 @@
-src/app/api/assistant/suggestions/route.ts
-src/components/assistant/assistant-widget.tsx
-src/lib/assistant/execute.ts
-src/lib/insurance/coverage.ts

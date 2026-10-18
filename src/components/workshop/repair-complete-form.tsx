@@ -10,6 +10,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { useOrgToday } from "@/lib/hooks/use-org-today";
+import { liveOrgToday } from "@/lib/workshop/work-date";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
@@ -35,7 +37,7 @@ export function RepairCompleteForm({
   prefill,
   currentOdometer,
   timezone,
-  orgToday,
+  orgToday: serverToday,
   initial,
   choices,
   planState,
@@ -72,6 +74,8 @@ export function RepairCompleteForm({
   staleTitles?: string[];
 }) {
   const { t, tf, tError, locale } = useI18n();
+  // «Сегодня» фирмы живое: форма, открытая через полночь, не держит вчерашний день.
+  const orgToday = useOrgToday(serverToday, timezone);
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
@@ -107,8 +111,10 @@ export function RepairCompleteForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fields.occurredOn) return;
-    if (fields.occurredOn > orgToday) {
-      setError(tf("repairDateFuture", { date: orgToday }));
+    // Пересчёт в момент отправки: часы могли перейти полночь после последнего тика.
+    const nowToday = liveOrgToday(orgToday, timezone);
+    if (fields.occurredOn > nowToday) {
+      setError(tf("repairDateFuture", { date: nowToday }));
       return;
     }
     const km = Number(finishedOdometer);

@@ -60,7 +60,11 @@ export async function getHandoverHistory(
       "id, vehicle_id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_at, status, created_by",
     )
     .in("organization_id", orgIds)
-    .eq("status", "submitted");
+    .eq("status", "submitted")
+    // Порядок и граница — в самой цепочке: фильтр стороны ниже добавляется
+    // к тому же запросу, а сторож растущих таблиц видит границу сразу.
+    .order("submitted_at", { ascending: false })
+    .limit(limit);
 
   if ("vehicleId" in scope) {
     query = query.eq("vehicle_id", scope.vehicleId);
@@ -69,7 +73,7 @@ export async function getHandoverHistory(
     query = query.or(`from_employee_id.eq.${scope.employeeId},to_employee_id.eq.${scope.employeeId}`);
   }
 
-  const { data: rows } = await query.order("submitted_at", { ascending: false }).limit(limit);
+  const { data: rows } = await query;
   if (!rows?.length) return [];
 
   const employeeIds = [

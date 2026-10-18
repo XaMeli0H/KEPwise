@@ -21,6 +21,7 @@ import { demoPasswordFor, findDemoVisitorId, readDemoOrgId } from "@/lib/demo/lo
 let preparedMinute = -1;
 
 export async function demoSignIn(formData: FormData) {
+  // qa-map: public — вход в публичное демо до сессии; защита — лимит на IP и Turnstile до служебных вызовов.
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
 
   // Кнопка одна на всех — лимит на IP всегда, а не только на админском хосте.
@@ -95,6 +96,7 @@ export async function demoSignIn(formData: FormData) {
  * кнопка демо снимет факторы и впустит заново (нужна свежая капча).
  */
 export async function demoRestart() {
+  // qa-map: public — выход своей демо-сессии в этом браузере; не демо-аккаунт не трогает.
   const supabase = await createClient();
   const {
     data: { user },
