@@ -245,11 +245,6 @@ function ClaimRow({
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 truncate font-mono font-semibold">{c.parcel_number}</p>
         <SearchBadge search={c.search} locale={locale} />
-        {daysLeft !== null && (
-          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            {tFormat(locale, "uhbExpectedDaysLeft", { n: daysLeft })}
-          </span>
-        )}
       </div>
       <p className="truncate text-sm text-muted-foreground">
         {c.gls_claim_no ? (
@@ -272,6 +267,11 @@ function ClaimRow({
           {statusLabel(c.status, locale)}
           {c.closed_at ? ` · ${formatDate(c.closed_at, timeZone, locale)}` : ""}
         </span>
+        {daysLeft !== null && (
+          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            {tFormat(locale, "uhbExpectedDaysLeft", { n: daysLeft })}
+          </span>
+        )}
         <LinkFlags noPrior={c.no_prior_complaint} priorSignature={c.prior_signature} locale={locale} />
       </div>
     </Link>
@@ -336,6 +336,10 @@ function MonthTab({
 
   return (
     <div className="space-y-3">
+      <Block title={t(locale, "uhbMonthExpectedNow")}>
+        <Line label={t(locale, "uhbViewExpected")} value={String(s.expectedCount)} />
+      </Block>
+
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
         {lastMonths(currentMonth, MONTHS_BACK).map((m) => (
           <Link
@@ -360,10 +364,6 @@ function MonthTab({
       ) : (
         <MonthBlocks s={s} names={names} locale={locale} />
       )}
-
-      <Block title={t(locale, "uhbMonthExpected")}>
-        <Line label={t(locale, "uhbViewExpected")} value={String(s.expectedCount)} />
-      </Block>
 
       <Block title={t(locale, "uhbMonthPaid")}>
         <p className="text-xs text-muted-foreground">{t(locale, "uhbMonthPaidHint")}</p>
@@ -409,7 +409,7 @@ function MonthTab({
 
       <Block title={t(locale, "uhbMonthHistory")}>
         {history.every((h) => h.claimed === 0) ? (
-          <p className="text-sm text-muted-foreground">{t(locale, "uhbMonthEmpty")}</p>
+          <p className="text-sm text-muted-foreground">{t(locale, "uhbHistoryEmpty")}</p>
         ) : (
           <>
             <BarChart points={chartPoints} format={(n) => formatNumber(n, locale, 0)} />
@@ -479,7 +479,7 @@ function MonthBlocks({ s, names, locale }: { s: MonthSummary; names: Map<string,
                   </span>
                 </div>
                 <p className="text-xs tabular-nums text-muted-foreground">
-                  {t(locale, "uhbMonthCompany")} {eur(d.company, locale)} · {t(locale, "uhbMonthDriver")}{" "}
+                  {t(locale, "uhbMonthCompany")} {eur(d.company, locale)} · {t(locale, "uhbDriverShare")}{" "}
                   {eur(d.driver, locale)}
                   {faults.map((f) => ` · ${faultLabel(f, locale)} ${eur(d.byFault[f], locale)}`).join("")}
                 </p>

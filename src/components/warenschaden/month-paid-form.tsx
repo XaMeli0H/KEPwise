@@ -4,7 +4,7 @@
 // комментарий и документ. Рисуется только при canEditModule("claims"). Новый файл
 // заменяет прежний (старый уберёт action, если на него больше никто не ссылается);
 // без нового файла прежний остаётся.
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -34,6 +34,10 @@ export function MonthPaidForm({
   const [files, setFiles] = useState<File[]>([]);
   const [fileKey, setFileKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+  const fileId = useId();
+  // Файл уже загружен, а action отказал — повтор не грузит его второй раз.
+  const uploaded = useRef<string[] | null>(null);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
   const label = "space-y-1 text-xs text-muted-foreground";
@@ -41,11 +45,15 @@ export function MonthPaidForm({
   const valid = amount.trim() !== "" && Number.isFinite(value) && value >= 0;
 
   const submit = () => {
+    setTouched(true);
     if (!valid) return;
     setError(null);
     run(async () => {
       try {
-        const filePaths = files.length ? await uploadWarenschadenFiles(orgId, files) : undefined;
+        // Порядок «файл → action»: action принимает уже готовые пути. При отказе
+        // выбранный файл остаётся в поле, текст причины — под формой.
+        if (files.length && !uploaded.current) uploaded.current = await uploadWarenschadenFiles(orgId, files);
+        const filePaths = files.length ? (uploaded.current ?? undefined) : undefined;
         await saveWarenschadenMonth(month, {
           companyPaidEur: Math.round(value * 100) / 100,
           paidOn: paidOn || null,
@@ -53,6 +61,8 @@ export function MonthPaidForm({
           ...(filePaths ? { filePaths } : {}),
         });
         setFiles([]);
+        uploaded.current = null;
+        setTouched(false);
         setFileKey((k) => k + 1);
         router.refresh();
       } catch (e) {
@@ -73,8 +83,10 @@ export function MonthPaidForm({
             step={0.01}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            aria-invalid={touched && !valid}
             className={field}
           />
+          {touched && !valid && <span className="block text-danger">{t("uhbPaidAmountRequired")}</span>}
         </label>
         <label className={label}>
           {t("uhbPaidOn")}
@@ -92,15 +104,21 @@ export function MonthPaidForm({
         />
       </label>
       <div className={label}>
-        {t("uhbMonthFile")}
+        <label htmlFor={fileId} className="block">
+          {t("uhbMonthFile")}
+        </label>
         <FileField
           key={fileKey}
+          id={fileId}
           accept="image/*,application/pdf"
-          onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+          onChange={(e) => {
+            uploaded.current = null;
+            setFiles(Array.from(e.target.files ?? []));
+          }}
         />
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
-      <Button type="button" onClick={submit} loading={pending} disabled={!valid} className="w-full">
+      <Button type="button" onClick={submit} loading={pending} className="w-full">
         {t("uhbMonthSave")}
       </Button>
     </div>

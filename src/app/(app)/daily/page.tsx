@@ -41,7 +41,6 @@ export default async function DailyPage() {
       )}
 
       <section className="rounded-2xl border border-dashed border-border p-4">
-        <p className="mb-1 text-sm font-medium">{t(locale, "plannedTitle")}</p>
         <p className="text-sm text-muted-foreground">{t(locale, "dailyIntro")}</p>
       </section>
     </div>
