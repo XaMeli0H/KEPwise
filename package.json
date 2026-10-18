@@ -39,7 +39,7 @@
     "@anthropic-ai/sdk": "^0.105.0",
     "@react-pdf/renderer": "^4.9.0",
     "@supabase/ssr": "^0.10.3",
-    "@supabase/supabase-js": "^2.107.0",
+    "@supabase/supabase-js": "^2.117.3",
     "@vercel/speed-insights": "^2.0.0",
     "ai": "^7.0.28",
     "exceljs": "^4.4.0",
