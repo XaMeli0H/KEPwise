@@ -8,7 +8,7 @@
 > на GitHub. Отдельного релиза v0.18.0 нет — его содержание вошло в v0.18.1. У v0.25.0 есть
 > только тег: запись сведена в v0.26.0, вышедший на GitHub одним релизом.
 
-## v0.88.0 — Auftraggeber вместо GLS: KEPwise для любой сети (2026-10-19)
+## v0.88.0 — Auftraggeber вместо GLS: KEPwise для любой сети (2026-10-18)
 
 KEPwise говорил с фирмой так, будто она возит только для GLS: «Task GLS», «Ответ дан в GLS»,
 «Unterlagen Auftraggeber GLS», требования GLS в Warenschaden. Субподрядчику DPD, Hermes или

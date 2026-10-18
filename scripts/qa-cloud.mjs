@@ -314,6 +314,13 @@ function plan(migrations) {
           if (dropped.some((j) => j !== i)) return null;
           if (created.some((j) => j >= i)) return null;
         }
+        // Право, которое позже выдано наоборот (006 выдаёт execute на сид, 085 отзывает), —
+        // проба читалась бы как «не применена»: 270 пересоздала функцию, проба 006 съехала
+        // на право и упала на правильной базе.
+        if (c.kind === "grant") {
+          const opposite = c.key.endsWith("=on") ? c.key.replace(/=on$/, "=off") : c.key.replace(/=off$/, "=on");
+          if (all.some((other, j) => j > i && other.cands.some((o) => o.kind === "grant" && o.key === opposite))) return null;
+        }
         return c;
       })
       .filter(Boolean)
