@@ -1,0 +1,46 @@
+import type { WarenschadenStatus } from "@/types/database";
+import { isWarenschadenClosed } from "./status";
+
+export type WarenschadenView = "expected" | "open" | "closed";
+export const WARENSCHADEN_VIEWS: readonly WarenschadenView[] = ["expected", "open", "closed"];
+
+export function parseWarenschadenView(v?: string): WarenschadenView {
+  return WARENSCHADEN_VIEWS.find((x) => x === v) ?? "open";
+}
+
+export function warenschadenView(status: WarenschadenStatus): WarenschadenView {
+  if (status === "expected") return "expected";
+  return isWarenschadenClosed(status) ? "closed" : "open";
+}
+
+type Sortable = {
+  id: string;
+  status: WarenschadenStatus;
+  search_due_at: string | null;
+  created_at: string;
+  closed_at: string | null;
+  status_changed_at: string;
+};
+
+/** `open` — горящие сверху; без срока (не бывает, но на всякий случай) — в конец. */
+export function sortWarenschaden<T extends Sortable>(rows: T[], view: WarenschadenView): T[] {
+  const out = [...rows];
+  if (view === "open") {
+    return out.sort((a, b) => {
+      const x = a.search_due_at ?? "9999";
+      const y = b.search_due_at ?? "9999";
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+  }
+  const key = (r: T) => (view === "expected" ? r.created_at : (r.closed_at ?? r.status_changed_at));
+  return out.sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
+}
+
+/** Сколько дней осталось до закрытия «ohne Folgen» (не меньше 0). */
+export function expectedDaysLeft(createdAt: string, expectDays: number, today: string): number {
+  const t = (x: string) => {
+    const [y, m, d] = x.slice(0, 10).split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.max(0, Math.round((t(createdAt) + expectDays * 86_400_000 - t(today)) / 86_400_000));
+}
