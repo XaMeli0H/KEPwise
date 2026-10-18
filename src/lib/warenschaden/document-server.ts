@@ -38,7 +38,10 @@ export async function readDocumentText(input: DocumentInput): Promise<DocumentRe
     lines = (await readPdfTextPages(input.data)).flatMap(pageLines);
   } catch (e) {
     if (e instanceof NoTextLayerError) return null;
-    if (e instanceof PdfUnreadableError) return { source: "none", kind: "unknown", error: "unreadable" };
+    // Номер из имени файла и у битого: пачка называет в отказе, какая посылка не прочиталась.
+    if (e instanceof PdfUnreadableError) {
+      return { source: "none", kind: "unknown", parcelNumber: parcelFromFileName(input.fileName), error: "unreadable" };
+    }
     throw e;
   }
   const kind = classifyDocumentText(lines);
@@ -69,14 +72,4 @@ export async function readDocumentWithAi(
     tokens,
     model,
   };
-}
-
-export async function readWarenschadenDocument(
-  input: DocumentInput,
-  ai: { allowed: boolean; orgId: string; today: string },
-): Promise<DocumentReadResult> {
-  const text = await readDocumentText(input);
-  if (text) return text;
-  if (ai.allowed) return readDocumentWithAi(input, ai);
-  return { ...emptyDocumentResult(input.fileName), error: "ai_unavailable" };
 }

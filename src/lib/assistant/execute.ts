@@ -25,6 +25,7 @@ import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getWarenschadenList } from "@/lib/warenschaden/query";
+import { sortForAssistant } from "@/lib/warenschaden/list";
 import { previewWarenschadenLink } from "@/lib/actions/warenschaden";
 import { claimKeyOf } from "@/lib/warenschaden/input";
 import { linkNoticeKey } from "@/lib/warenschaden/form";
@@ -719,7 +720,9 @@ export async function executeReadTool(
         // Как list_complaints: праздники не нужны — в выдаче только «сегодня / просрочено» и день срока,
         // «осталось р.д.» ассистент не называет. Имена водителей — через функции базы для claims (258).
         const tz = ctx?.viewer?.organization?.timezone ?? DEFAULT_TIMEZONE;
-        const rows = await getWarenschadenList(orgId, { timeZone: tz });
+        // strict: сбой чтения — отказ инструмента, а не «требований нет» (ассистент соврал бы).
+        // Порядок — горящие сверху: срез MAX_ROWS не должен отрезать открытые со сроком.
+        const rows = sortForAssistant(await getWarenschadenList(orgId, { timeZone: tz, strict: true }));
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((w) => ({

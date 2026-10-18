@@ -1,6 +1,8 @@
 // src/lib/warenschaden/query.ts — чтение Warenschaden для экранов, карточки и выгрузки.
 // Растущие таблицы читаем только через readAll (потолок PostgREST — 1000 строк без ошибки).
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import type { ReportDb } from "@/lib/reports/export-db-server";
 import { readAll } from "@/lib/supabase/paged";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -185,6 +187,21 @@ export async function getWarenschaden(orgId: string, id: string, ctx: Warenschad
   };
 }
 
+/** Доп. посылки всех требований организации — «Из файлов» ищет требование и по ним. */
+export async function getWarenschadenExtraParcels(orgId: string): Promise<{ claim_id: string; parcel_base: string }[]> {
+  const supabase = await createClient();
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("warenschaden_parcels")
+      .select("claim_id, parcel_base")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`warenschaden_parcels read failed: ${error.message}`);
+  return (data ?? []) as { claim_id: string; parcel_base: string }[];
+}
+
 export async function getWarenschadenMonths(orgId: string): Promise<WarenschadenMonth[]> {
   const supabase = await createClient();
   const { data, error } = await readAll((from, to) =>
@@ -200,24 +217,44 @@ export async function getWarenschadenMonths(orgId: string): Promise<Warenschaden
   return ((data ?? []) as WarenschadenMonth[]).map((m) => ({ ...m, company_paid_eur: Number(m.company_paid_eur) }));
 }
 
-/** Последнее требование по жалобе (если их несколько — по `created_at`). */
+/**
+ * Последнее требование по жалобе (если их несколько — по `created_at`) — по всей компании:
+ * требование могло остаться в прежнем депо при переводе водителя, а под сессией RLS его там
+ * не отдаст, и блок соврал бы «UHB не заведён» с кнопкой «Ожидать UHB» (второе требование
+ * к той же жалобе). Поэтому служебным ключом, но только по `complaint_id` и только в
+ * локациях компании сессии. Вызывающий — карточка жалобы своей организации (её чтение под
+ * RLS и есть гард); чужое депо блок показывает одним названием, без суммы и ссылки внутрь.
+ */
 export async function getWarenschadenForComplaint(
-  orgId: string,
+  org: { id: string; parent_id: string | null },
   complaintId: string,
-): Promise<WarenschadenClaim | null> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
+): Promise<ComplaintClaim | null> {
+  const companyOrgIds = await companyOrgIdsOf(org);
+  const { data, error } = await createAdminClient()
     .from("warenschaden_claims")
-    .select("*")
-    .eq("organization_id", orgId)
+    .select("*, depot:organizations!warenschaden_claims_organization_id_fkey(name, location_name, parent_id)")
     .eq("complaint_id", complaintId)
+    .in("organization_id", companyOrgIds)
     .order("created_at", { ascending: false })
     .order("id")
     .limit(1);
   if (error) throw new Error(`warenschaden_claims read failed: ${error.message}`);
-  const row = ((data ?? []) as WarenschadenClaim[])[0];
-  return row ? { ...row, amount_eur: num(row.amount_eur), company_eur: num(row.company_eur), driver_eur: num(row.driver_eur) } : null;
+  type Row = WarenschadenClaim & { depot: { name: string; location_name: string | null; parent_id: string | null } | null };
+  const row = ((data ?? []) as unknown as Row[])[0];
+  if (!row) return null;
+  const { depot, ...claim } = row;
+  return {
+    ...claim,
+    amount_eur: num(claim.amount_eur),
+    company_eur: num(claim.company_eur),
+    driver_eur: num(claim.driver_eur),
+    // Имя депо требования: у основной — имя локации (133), пусто → имя компании.
+    depotName: depot ? (depot.parent_id ? depot.name : depot.location_name || depot.name) : "",
+  };
 }
+
+/** Требование жалобы и имя депо, где оно лежит (может быть не депо сессии). */
+export type ComplaintClaim = WarenschadenClaim & { depotName: string };
 
 export type EmployeeWarenschadenGroup = {
   /** YYYY-MM по дате поступления; null — ожидаемые требования без бумаги. */
@@ -227,15 +264,18 @@ export type EmployeeWarenschadenGroup = {
   company: number;
   driver: number;
   ids: string[];
-  /** Требования группы для ссылок: дата поступления (null — ожидается) и сумма (null — ещё нет). */
-  claims: { id: string; received_on: string | null; amount: number | null }[];
+  /**
+   * Требования группы для ссылок: дата поступления (null — ожидается), сумма (null — ещё нет)
+   * и локация — требование другого депо карточка подписывает и открывает с переключением.
+   */
+  claims: { id: string; received_on: string | null; amount: number | null; organization_id: string }[];
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Чистая группировка по месяцам: свежие первыми, группа без месяца — в конце. */
 export function groupEmployeeSummary(
-  rows: Pick<WarenschadenClaim, "id" | "received_on" | "amount_eur" | "company_eur" | "driver_eur">[],
+  rows: Pick<WarenschadenClaim, "id" | "received_on" | "amount_eur" | "company_eur" | "driver_eur" | "organization_id">[],
 ): EmployeeWarenschadenGroup[] {
   const groups = new Map<string | null, EmployeeWarenschadenGroup>();
   for (const r of rows) {
@@ -250,7 +290,12 @@ export function groupEmployeeSummary(
     g.company = r2(g.company + Number(r.company_eur ?? 0));
     g.driver = r2(g.driver + Number(r.driver_eur ?? 0));
     g.ids.push(r.id);
-    g.claims.push({ id: r.id, received_on: r.received_on ?? null, amount: r.amount_eur == null ? null : r2(Number(r.amount_eur)) });
+    g.claims.push({
+      id: r.id,
+      received_on: r.received_on ?? null,
+      amount: r.amount_eur == null ? null : r2(Number(r.amount_eur)),
+      organization_id: r.organization_id,
+    });
   }
   return [...groups.values()].sort((a, b) => {
     if (a.month === b.month) return 0;
@@ -270,7 +315,7 @@ export async function getEmployeeWarenschadenSummary(
   const { data, error } = await readAll((from, to) =>
     supabase
       .from("warenschaden_claims")
-      .select("id, received_on, amount_eur, company_eur, driver_eur")
+      .select("id, received_on, amount_eur, company_eur, driver_eur, organization_id")
       .in("organization_id", [...orgIds])
       .eq("driver_id", employeeId)
       .order("received_on", { ascending: false, nullsFirst: false })

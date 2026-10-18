@@ -10,6 +10,7 @@
 // Вызывается изнутри уже проверенных действий (гард claims: edit — у вызывающего).
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { readAll } from "@/lib/supabase/paged";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
@@ -47,13 +48,18 @@ export async function expectWarenschadenForComplaint(
       .eq("id", complaintId)
       .eq("organization_id", orgId)
       .maybeSingle(),
-    supabase
-      .from("warenschaden_claims")
-      .select("id, status")
-      .eq("organization_id", orgId)
-      .eq("complaint_id", complaintId)
-      .order("created_at")
-      .limit(20),
+    // По всей компании служебным ключом (только по complaint_id и локациям компании):
+    // требование жалобы могло остаться в прежнем депо при переводе водителя, а под сессией
+    // RLS его там не покажет — и родилось бы второе требование к той же жалобе (п. 1).
+    companyOrgIdsOf(session.organization).then((companyOrgIds) =>
+      createAdminClient()
+        .from("warenschaden_claims")
+        .select("id, status, organization_id")
+        .eq("complaint_id", complaintId)
+        .in("organization_id", companyOrgIds)
+        .order("created_at")
+        .limit(20),
+    ),
     supabase
       .from("complaint_parcels")
       .select("parcel_number")
@@ -68,8 +74,9 @@ export async function expectWarenschadenForComplaint(
   const complaint = complaintRes.data as ComplaintRow | null;
   if (!complaint || complaint.status !== "lost") return null;
 
-  const claims = (claimsRes.data ?? []) as { id: string; status: string }[];
-  if (claims.length) return claims.find((c) => c.status === "expected")?.id ?? null;
+  const claims = (claimsRes.data ?? []) as { id: string; status: string; organization_id: string }[];
+  // Ожидаемое в другом депо — не наше: id для ссылки отдаём только своё.
+  if (claims.length) return claims.find((c) => c.status === "expected" && c.organization_id === orgId)?.id ?? null;
 
   const { data, error } = await supabase
     .from("warenschaden_claims")
@@ -120,7 +127,9 @@ export async function expectWarenschadenForComplaint(
     if (parcelsError) {
       // Ожидаемое без доп. посылок не найдёт бумагу по ним — откатываем и отдаём ошибку:
       // карточка жалобы покажет «UHB не заведён» с кнопкой «Ожидать UHB».
-      const { data: undone, error: undoError } = await supabase
+      // Delete у authenticated отозван (268) — откат служебным ключом: строку только что
+      // вставило это же действие в своей организации.
+      const { data: undone, error: undoError } = await createAdminClient()
         .from("warenschaden_claims")
         .delete()
         .eq("id", id)
@@ -188,7 +197,9 @@ export async function dropExpectedForComplaint(
   );
   if (commentsError) throw new Error(commentsError.message);
 
-  const { data, error } = await supabase
+  // Delete у authenticated отозван (268): служебным ключом, но только id, прочитанные под
+  // сессией в своей организации, и только `expected` — условие в самом запросе.
+  const { data, error } = await createAdminClient()
     .from("warenschaden_claims")
     .delete()
     .eq("organization_id", orgId)

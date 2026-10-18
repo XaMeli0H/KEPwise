@@ -26,7 +26,7 @@ vi.mock("@/lib/pdf/text", () => ({
   },
 }));
 
-const { readWarenschadenDocument } = await import("@/lib/warenschaden/document-server");
+const { emptyDocumentResult, readDocumentText } = await import("@/lib/warenschaden/document-server");
 const { NoTextLayerError, PdfUnreadableError } = await import("@/lib/pdf/text");
 
 describe("normalizeWarenschadenExtraction", () => {
@@ -71,8 +71,7 @@ describe("normalizeWarenschadenExtraction", () => {
   });
 });
 
-describe("readWarenschadenDocument", () => {
-  const ai = { allowed: false, orgId: "org-1", today: "2026-10-18" };
+describe("readDocumentText", () => {
   const lines = readFileSync(join(__dirname, "../warenschaden/__fixtures__/uhb-2026-09.txt"), "utf8")
     .split("\n")
     .filter(Boolean);
@@ -85,10 +84,9 @@ describe("readWarenschadenDocument", () => {
     pdf.readPdfTextPages.mockResolvedValue([
       { page: 1, rows: lines.map((s, i) => ({ y: 1000 - i, cells: [{ x: 0, s }] })) },
     ]);
-    const r = await readWarenschadenDocument(
-      { data: Buffer.from("%PDF"), mediaType: "application/pdf", fileName: "scan.pdf" },
-      ai,
-    );
+    const r = await readDocumentText({ data: Buffer.from("%PDF"), mediaType: "application/pdf", fileName: "scan.pdf" });
+    expect(r).not.toBeNull();
+    if (!r) return;
     expect(r.source).toBe("text");
     expect(r.kind).toBe("uhb");
     expect(r.parcelNumber).toBe("22222222222");
@@ -107,37 +105,30 @@ describe("readWarenschadenDocument", () => {
         ],
       },
     ]);
-    const r = await readWarenschadenDocument(
-      { data: Buffer.from("%PDF"), mediaType: "application/pdf", fileName: "x.pdf" },
-      ai,
-    );
+    const r = await readDocumentText({ data: Buffer.from("%PDF"), mediaType: "application/pdf", fileName: "x.pdf" });
     expect(r).toEqual({ source: "text", kind: "paketdaten", parcelNumber: "333333333331" });
   });
 
-  it("скан без права на ИИ → пустая карточка с номером из имени файла", async () => {
+  it("скан без текстового слоя → null (дальше решает роут); пустая карточка — с номером из имени", async () => {
     pdf.readPdfTextPages.mockRejectedValue(new NoTextLayerError());
-    const r = await readWarenschadenDocument(
-      { data: Buffer.from("%PDF"), mediaType: "application/pdf", fileName: "UHB 36425551336.pdf" },
-      ai,
-    );
-    expect(r).toEqual({ source: "none", kind: "unknown", parcelNumber: "36425551336", error: "ai_unavailable" });
+    const r = await readDocumentText({
+      data: Buffer.from("%PDF"),
+      mediaType: "application/pdf",
+      fileName: "UHB 36425551336.pdf",
+    });
+    expect(r).toBeNull();
+    expect(emptyDocumentResult("UHB 36425551336.pdf")).toEqual({ source: "none", kind: "unknown", parcelNumber: "36425551336" });
   });
 
-  it("фото без права на ИИ → PDF не открываем, сразу отказ", async () => {
-    const r = await readWarenschadenDocument(
-      { data: Buffer.from([0xff, 0xd8]), mediaType: "image/jpeg", fileName: "IMG_0001.jpg" },
-      ai,
-    );
+  it("фото → PDF не открываем, null", async () => {
+    const r = await readDocumentText({ data: Buffer.from([0xff, 0xd8]), mediaType: "image/jpeg", fileName: "IMG_0001.jpg" });
     expect(pdf.readPdfTextPages).not.toHaveBeenCalled();
-    expect(r).toEqual({ source: "none", kind: "unknown", parcelNumber: undefined, error: "ai_unavailable" });
+    expect(r).toBeNull();
   });
 
-  it("битый PDF → unreadable, к ИИ не идём даже с правом", async () => {
+  it("битый PDF → unreadable с номером из имени файла, к ИИ не идём", async () => {
     pdf.readPdfTextPages.mockRejectedValue(new PdfUnreadableError(new Error("bad xref")));
-    const r = await readWarenschadenDocument(
-      { data: Buffer.from("junk"), mediaType: "application/pdf", fileName: "a.pdf" },
-      { ...ai, allowed: true },
-    );
-    expect(r).toEqual({ source: "none", kind: "unknown", error: "unreadable" });
+    const r = await readDocumentText({ data: Buffer.from("junk"), mediaType: "application/pdf", fileName: "UHB 36425551336.pdf" });
+    expect(r).toEqual({ source: "none", kind: "unknown", parcelNumber: "36425551336", error: "unreadable" });
   });
 });

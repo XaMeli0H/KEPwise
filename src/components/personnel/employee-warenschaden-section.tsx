@@ -4,12 +4,15 @@
 //
 // Читается по всем локациям компании (водитель мог переехать, требование осталось в
 // прежнем депо). Ссылки ведут на каждое требование группы — открыть ли его, решит
-// карточка требования по своим правам. Ожидаемые без бумаги (`month: null`) — отдельной
+// карточка требования по своим правам. Требование другого депо подписано его именем и
+// открывается через `/locations/open` (обычный `<a>`, как «Выбери локацию»): карточка
+// требования читает только активную локацию. Ожидаемые без бумаги (`month: null`) — отдельной
 // строкой «Ожидается» в конце: месяца поступления у них ещё нет.
 import Link from "next/link";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { monthLabel } from "@/lib/period";
+import { locationsOpenHref } from "@/lib/auth/scope";
 import type { EmployeeWarenschadenGroup } from "@/lib/warenschaden/query";
 
 const eur = (n: number, locale: Locale) => `${formatNumber(n, locale, 2)} €`;
@@ -17,7 +20,13 @@ const eur = (n: number, locale: Locale) => `${formatNumber(n, locale, 2)} €`;
 export function EmployeeWarenschadenSection({
   groups,
   locale,
+  orgId,
+  depotNames,
 }: {
+  /** Активная локация: её требования — обычной ссылкой. */
+  orgId: string;
+  /** Подписи локаций (депо, где человек состоит). */
+  depotNames: ReadonlyMap<string, string>;
   /** null — чтение не удалось: не «требований нет», а строка с ошибкой. */
   groups: EmployeeWarenschadenGroup[] | null;
   locale: Locale;
@@ -61,15 +70,26 @@ export function EmployeeWarenschadenSection({
                   // говорили, какое требование за ссылкой.
                   const date = c.received_on ? formatDate(c.received_on, null, locale) : t(locale, "uhbStatus_expected");
                   const amount = c.amount != null ? formatNumber(c.amount, locale, 2) : "—";
+                  const cls =
+                    "inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm text-primary tabular-nums hover:bg-muted";
+                  const label = `${date} · ${c.amount != null ? `${amount} €` : "—"}`;
+                  const aria = tFormat(locale, "uhbEmpClaimLink", { date, amount });
+                  if (c.organization_id !== orgId) {
+                    const depot = depotNames.get(c.organization_id) ?? "—";
+                    return (
+                      <a
+                        key={c.id}
+                        href={locationsOpenHref(c.organization_id, `/warenschaden/${c.id}`)}
+                        aria-label={`${aria} · ${depot}`}
+                        className={cls}
+                      >
+                        {label} · {depot}
+                      </a>
+                    );
+                  }
                   return (
-                    <Link
-                      key={c.id}
-                      href={`/warenschaden/${c.id}`}
-                      prefetch={false}
-                      aria-label={tFormat(locale, "uhbEmpClaimLink", { date, amount })}
-                      className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm text-primary tabular-nums hover:bg-muted"
-                    >
-                      {date} · {c.amount != null ? `${amount} €` : "—"}
+                    <Link key={c.id} href={`/warenschaden/${c.id}`} prefetch={false} aria-label={aria} className={cls}>
+                      {label}
                     </Link>
                   );
                 })}

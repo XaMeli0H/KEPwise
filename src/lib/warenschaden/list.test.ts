@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectedDaysLeft, parseWarenschadenView, sortWarenschaden, warenschadenView } from "./list";
+import { expectedDaysLeft, parseWarenschadenView, sortForAssistant, sortWarenschaden, warenschadenView } from "./list";
 
 const row = (o: Record<string, unknown>) => ({
   id: "x", status: "open" as const, search_due_at: null as string | null,
@@ -53,5 +53,21 @@ describe("expectedDaysLeft", () => {
   });
   it("принимает день по календарю фирмы (YYYY-MM-DD)", () => {
     expect(expectedDaysLeft("2026-10-01", 60, "2026-10-18")).toBe(43);
+  });
+});
+
+describe("sortForAssistant", () => {
+  it("open по сроку → expected свежие → закрытые свежие", () => {
+    const rows = [
+      row({ id: "closed-old", status: "lost", closed_at: "2026-09-01T00:00:00Z" }),
+      row({ id: "exp-old", status: "expected", created_at: "2026-09-01T00:00:00Z" }),
+      row({ id: "open-late", status: "open", search_due_at: "2026-10-20T00:00:00Z" }),
+      row({ id: "closed-new", status: "found", closed_at: "2026-10-10T00:00:00Z" }),
+      row({ id: "exp-new", status: "expected", created_at: "2026-10-05T00:00:00Z" }),
+      row({ id: "open-hot", status: "open", search_due_at: "2026-10-01T00:00:00Z" }),
+    ];
+    expect(sortForAssistant(rows).map((r) => r.id)).toEqual([
+      "open-hot", "open-late", "exp-new", "exp-old", "closed-new", "closed-old",
+    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
-import { getDbStats, getHealth, getPerfSplit } from "@/lib/activity/query";
+import { getCronLastRun, getDbStats, getHealth, getPerfSplit } from "@/lib/activity/query";
+import { WARENSCHADEN_SWEEP_CRON_JOB } from "@/lib/warenschaden/sweep-server";
 import { isCronStale } from "@/lib/activity/cron-health";
 import { POSITIONS_CRON_JOB } from "@/lib/telematics/positions-cron";
 import { pathLabelKey } from "@/lib/activity/aggregate";
@@ -25,13 +26,27 @@ export default async function StatsLoadPage({
   const days = sp.days === "7" ? 7 : 1;
   // Переходы и открытия приложения — раздельно (02.10): стартовая страница краснела
   // от холодных запусков, хотя переходы на неё шли за 40 мс.
-  const [{ nav: pages, open: opens }, health, db] = await Promise.all([getPerfSplit(days), getHealth(24), getDbStats()]);
+  const [{ nav: pages, open: opens }, health, db, sweepLast] = await Promise.all([
+    getPerfSplit(days),
+    getHealth(24),
+    getDbStats(),
+    getCronLastRun(WARENSCHADEN_SWEEP_CRON_JOB),
+  ]);
   const unit = t(locale, "unitMs");
   const ms = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString(locale)} ${unit}`);
   const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
   const card = "rounded-2xl bg-card px-4 py-2 shadow-sm divide-y divide-border";
   const cacheMiss = db.cache_hit == null ? null : Math.max(0, 1 - db.cache_hit);
   const cronStale = health.cron ? isCronStale(health.cron.created_at) : false;
+  // Суточный крон Warenschaden «ohne Folgen» (267) — та же свежесть 26 ч, что у ночного:
+  // пропущенная ночь сбоя не пишет, и строка сбоев ниже её бы не показала.
+  const sweepStale = sweepLast ? isCronStale(sweepLast.created_at) : false;
+  const cronJobLabel = (job: string) =>
+    job === POSITIONS_CRON_JOB
+      ? t(locale, "loadCronJobKepgeo")
+      : job === WARENSCHADEN_SWEEP_CRON_JOB
+        ? t(locale, "loadCronJobWarenschaden")
+        : job;
 
   const good = pages.filter((r) => r.samples >= MIN_PERF_SAMPLES);
   const levels = good.map((r) => (r.p95 == null ? "ok" : usageLevel(r.p95, NORMS.navMs)));
@@ -249,6 +264,22 @@ export default async function StatsLoadPage({
               <span className="text-danger">{t(locale, "loadCronNever")}</span>
             )}
           </div>
+          <div className="flex items-baseline justify-between gap-3 py-2 text-sm">
+            <span>{t(locale, "loadCronJobWarenschaden")}</span>
+            {sweepLast ? (
+              <span className="text-right tabular-nums">
+                <span className={`font-semibold ${sweepLast.ok && !sweepStale ? "text-success" : "text-danger"}`}>
+                  {sweepLast.ok && !sweepStale ? "✓" : "✕"}
+                </span>{" "}
+                <span className={sweepStale ? "text-danger" : undefined}>
+                  {formatDateTime(sweepLast.created_at, "Europe/Berlin", locale)}
+                </span>
+                {sweepStale && <span className="block text-xs text-danger">{t(locale, "loadCronStale")}</span>}
+              </span>
+            ) : (
+              <span className="text-danger">{t(locale, "loadCronNever")}</span>
+            )}
+          </div>
           {/* Сбои прочих заданий (минутный крон карты) — своей строкой (196): раньше они
               становились «последним прогоном» и закрывали собой ночной крон. */}
           {health.otherCrons
@@ -256,7 +287,7 @@ export default async function StatsLoadPage({
             .map((c) => (
               <p key={c.job} className="py-1.5 text-xs text-danger">
                 {tFormat(locale, "loadCronJobFailures", {
-                  job: c.job === POSITIONS_CRON_JOB ? t(locale, "loadCronJobKepgeo") : c.job,
+                  job: cronJobLabel(c.job),
                   n: c.failures,
                   at: c.last_failure_at ? formatDateTime(c.last_failure_at, "Europe/Berlin", locale) : "—",
                 })}

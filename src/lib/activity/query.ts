@@ -5,6 +5,7 @@
 // readAll — только лента одного человека за один день.
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { dayBounds } from "./aggregate";
 import type { ActivityDevice, UsageEvent } from "@/types/database";
@@ -187,6 +188,25 @@ export async function getHealth(hours: number): Promise<HealthSummary> {
     cron: j.cron ?? null,
     otherCrons: (j.other_crons ?? []).map((c) => ({ ...c, failures: Number(c.failures) })),
   };
+}
+
+/**
+ * Последний прогон суточного задания `job` (не ночного общего) — для свежести в «Здоровье»:
+ * `health_summary` отдаёт по прочим заданиям только сбои за окно, а пропущенная ночь сбоя
+ * не пишет. Служебным ключом: health_samples клиенту не читается; вызывать только после
+ * гарда платформы (`requirePlatformPage`).
+ */
+export async function getCronLastRun(job: string): Promise<{ ok: boolean; created_at: string } | null> {
+  const { data, error } = await createAdminClient()
+    .from("health_samples")
+    .select("ok, created_at")
+    .eq("kind", "cron")
+    .eq("detail->>job", job)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) { console.error("[activity/query] cron last run:", error.message); return null; }
+  return (data as { ok: boolean; created_at: string } | null) ?? null;
 }
 
 export async function getDbStats(): Promise<DbStats> {

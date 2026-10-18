@@ -18,6 +18,7 @@ const ONE_LOCATION_SECTIONS = [
   "/insurance",
   "/inspection",
   "/complaints",
+  "/warenschaden",
   "/compliance-management",
   "/maintenance",
   "/kepgeo",

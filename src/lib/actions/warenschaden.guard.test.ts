@@ -478,6 +478,14 @@ describe("приход бумаги", () => {
     expect(payloads("warenschaden_parcels", "insert")[0]).toEqual([{ organization_id: ORG, claim_id: "new", parcel_number: "555" }]);
   });
 
+  it("инвариант базы (268) — тот же код ActionError; неизменяемая колонка — invalid_payload", async () => {
+    paperWorld();
+    insertError.warenschaden_claims = { message: "warenschaden_bad_transition" };
+    await expect(addWarenschaden(PAPER)).rejects.toMatchObject({ digest: "warenschaden_bad_transition" });
+    insertError.warenschaden_claims = { message: "warenschaden_immutable" };
+    await expect(addWarenschaden(PAPER)).rejects.toMatchObject({ digest: "invalid_payload" });
+  });
+
   it("водитель не этой компании (страж базы) — driver_not_found", async () => {
     paperWorld();
     insertError.warenschaden_claims = { message: "warenschaden_driver_foreign" };
@@ -746,6 +754,16 @@ describe("удаление", () => {
     expect(removed).toEqual([]);
   });
 
+  it("удаление — служебным ключом и только в своей организации (delete у authenticated отозван, 268)", async () => {
+    await deleteWarenschaden("w1");
+    const del = of("warenschaden_claims", "delete");
+    expect(del).toHaveLength(1);
+    expect(del[0].client).toBe("admin");
+    expect(del[0].filters).toEqual(expect.arrayContaining(['eq:id="w1"', `eq:organization_id="${ORG}"`]));
+    // Строка прочитана под сессией (RLS своей организации) до удаления.
+    expect(of("warenschaden_claims", "select")[0].client).toBe("user");
+  });
+
   it("чужое или удалённое — warenschaden_not_found, до удаления не доходит", async () => {
     single.warenschaden_claims = null;
     await expect(deleteWarenschaden("w1")).rejects.toMatchObject({ digest: "warenschaden_not_found" });
@@ -774,9 +792,18 @@ describe("ожидаемое из жалобы", () => {
     single.complaints = { id: "c1", status: "lost", parcel_number: "P1", gls_tour_no: "6402", driver_id: "e1" };
     rows.warenschaden_claims = [{ id: "w2", status: "lost" }];
     await expect(expectWarenschaden("c1")).resolves.toBeNull();
-    rows.warenschaden_claims = [{ id: "w3", status: "expected" }];
+    rows.warenschaden_claims = [{ id: "w3", status: "expected", organization_id: ORG }];
     await expect(expectWarenschaden("c1")).resolves.toBe("w3");
     expect(of("warenschaden_claims", "insert")).toEqual([]);
+  });
+
+  it("требование жалобы ищется по всей компании служебным ключом; ожидаемое другого депо — не наше id (268)", async () => {
+    single.complaints = { id: "c1", status: "lost", parcel_number: "P1", gls_tour_no: "6402", driver_id: "e1" };
+    rows.warenschaden_claims = [{ id: "w9", status: "expected", organization_id: SIBLING }];
+    await expect(expectWarenschaden("c1")).resolves.toBeNull();
+    expect(of("warenschaden_claims", "insert")).toEqual([]);
+    const read = of("warenschaden_claims", "select").find((c) => c.client === "admin");
+    expect(read?.filters).toEqual(expect.arrayContaining(['eq:complaint_id="c1"', `in:organization_id=${JSON.stringify([ORG, SIBLING])}`]));
   });
 
   it("рождается expected: посылки жалобы, kind lost, водитель «из жалобы», событие", async () => {

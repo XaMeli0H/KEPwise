@@ -65,7 +65,7 @@ export default async function ComplaintDetailPage({
     // Без strict: отказ функции базы прячет блок «История», а не роняет карточку.
     readEntityEvents(supabase, orgId, { entityType: "complaint", entityId: id }, 50),
     // Мягко: сбой чтения требования прячет блок Warenschaden, а не роняет карточку жалобы.
-    getWarenschadenForComplaint(orgId, id).catch((e) => {
+    getWarenschadenForComplaint(session.organization, id).catch((e) => {
       console.error("[complaints/card] warenschaden read failed:", e instanceof Error ? e.message : e);
       return undefined;
     }),
@@ -224,6 +224,8 @@ export default async function ComplaintDetailPage({
       {warenschaden !== undefined && (
         <WarenschadenBlock
           claim={warenschaden}
+          orgId={orgId}
+          memberOrgIds={session.depots.map((d) => d.id)}
           complaintId={complaint.id}
           complaintStatus={complaint.status}
           canEdit={canEdit}

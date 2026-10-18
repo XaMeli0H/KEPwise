@@ -135,7 +135,7 @@ describe("propose_add_warenschaden", () => {
 });
 
 describe("list_warenschaden", () => {
-  it("читает getWarenschadenList; доли только у потерянного", async () => {
+  it("читает getWarenschadenList строго; открытые сверху; доли только у потерянного", async () => {
     ws.getWarenschadenList.mockResolvedValue([
       {
         parcel_number: "1", gls_claim_no: "DE1", status: "lost", kind: "lost", amount_eur: 100, received_on: "2026-10-01",
@@ -151,7 +151,8 @@ describe("list_warenschaden", () => {
     const r = await executeReadTool("list_warenschaden", {}, ORG);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    const [a, b] = r.json as Row[];
+    expect(ws.getWarenschadenList).toHaveBeenCalledWith(ORG, expect.objectContaining({ strict: true }));
+    const [b, a] = r.json as Row[];
     expect(a).toMatchObject({ parcel: "1", status: "lost", companyEur: 50, driverEur: 50, fault: "light", searchDue: "2026-10-06" });
     expect(b).toMatchObject({ parcel: "2", overdue: true, driver: null, noPriorComplaint: true });
     expect(b).not.toHaveProperty("companyEur");

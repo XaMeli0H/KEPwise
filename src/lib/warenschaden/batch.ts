@@ -62,6 +62,9 @@ export function groupByParcel(files: readonly FileRead[], fallbackParcel?: strin
   const fallback = baseOf(fallbackParcel);
   const groups: { parcelBase: string | null; files: FileRead[] }[] = [];
   for (const f of files) {
+    // Битый файл — отказ пачки, не карточка и не «прочее» в чужой группе (экран отсекает его
+    // раньше; здесь — вторая линия, чтобы пустая карточка не родилась из него).
+    if (f.error === "unreadable") continue;
     const base = baseOf(f.parcelNumber) ?? fallback;
     const g = base ? groups.find((x) => x.parcelBase === base) : undefined;
     if (g) g.files.push(f);
@@ -167,11 +170,19 @@ const RANK: Record<WarenschadenStatus, number> = {
 /** Требования организации по `parcel_base` — для групп без UHB («Приложить к существующему»). */
 export function existingByParcel(
   claims: readonly { id: string; parcel_base: string; status: WarenschadenStatus }[],
+  /** Доп. посылки требований: бумага по второй посылке тоже находит своё требование. */
+  extraParcels: readonly { claim_id: string; parcel_base: string }[] = [],
 ): Record<string, ExistingClaim> {
   const out: Record<string, ExistingClaim> = {};
-  for (const c of claims) {
-    const cur = out[c.parcel_base];
-    if (!cur || RANK[c.status] < RANK[cur.status]) out[c.parcel_base] = { id: c.id, status: c.status };
+  const put = (base: string, id: string, status: WarenschadenStatus) => {
+    const cur = out[base];
+    if (!cur || RANK[status] < RANK[cur.status]) out[base] = { id, status };
+  };
+  const statusById = new Map(claims.map((c) => [c.id, c.status]));
+  for (const c of claims) put(c.parcel_base, c.id, c.status);
+  for (const p of extraParcels) {
+    const status = statusById.get(p.claim_id);
+    if (status) put(p.parcel_base, p.claim_id, status);
   }
   return out;
 }
@@ -283,7 +294,12 @@ export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: str
   let { driverName, tourFromComplaint } = c;
   const from = link?.complaint ?? null;
   if (from) {
-    if (!data.glsTourNo.trim() && from.gls_tour_no) {
+    // Тур, подставленный из прежней жалобы, — заменяется туром новой (или пустеет): иначе
+    // после правки номера посылки карточка несла бы тур чужой жалобы.
+    if (tourFromComplaint) {
+      data.glsTourNo = from.gls_tour_no ?? "";
+      tourFromComplaint = Boolean(from.gls_tour_no);
+    } else if (!data.glsTourNo.trim() && from.gls_tour_no) {
       data.glsTourNo = from.gls_tour_no;
       tourFromComplaint = true;
     }
@@ -291,6 +307,11 @@ export function applyLink(c: BatchClaimCard, link: LinkLike | null, linkFor: str
       data.driverId = from.driver_id;
       data.driverSource = "complaint";
       driverName = from.driverName;
+    } else if (!c.driverManual && data.driverSource === "complaint") {
+      // Новая жалоба без водителя: водитель прежней жалобы к этой бумаге не относится.
+      data.driverId = "";
+      data.driverSource = null;
+      driverName = undefined;
     }
   } else {
     if (!c.driverManual && data.driverSource === "complaint") {

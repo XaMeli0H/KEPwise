@@ -37,6 +37,16 @@ export function sortWarenschaden<T extends Sortable>(rows: T[], view: Warenschad
 }
 
 /**
+ * Порядок для ассистента (срез MAX_ROWS): сначала `open` по сроку поиска (горящие сверху),
+ * затем `expected` (свежие первыми), затем закрытые — свежие первыми. Иначе срез по дате
+ * поступления отрезал бы горящее требование прошлого месяца ради вчерашних закрытых.
+ */
+export function sortForAssistant<T extends Sortable>(rows: T[]): T[] {
+  const by = (v: WarenschadenView) => sortWarenschaden(rows.filter((r) => warenschadenView(r.status) === v), v);
+  return [...by("open"), ...by("expected"), ...by("closed")];
+}
+
+/**
  * Сколько дней осталось до закрытия «ohne Folgen» (не меньше 0). `createdOn` — день
  * создания по календарю фирмы (`dateIn(created_at, tz)`), а не ISO-метка: в UTC ночью
  * по Берлину это ещё вчера, и счётчик врал бы на день.

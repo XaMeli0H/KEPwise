@@ -64,6 +64,7 @@ import {
 } from "@/lib/personnel/employee-history";
 import { EmployeeHistorySection } from "@/components/personnel/employee-history-section";
 import { EmployeeWarenschadenSection } from "@/components/personnel/employee-warenschaden-section";
+import { depotLabel } from "@/lib/auth/active-org";
 import { getEmployeeWarenschadenSummary, type EmployeeWarenschadenGroup } from "@/lib/warenschaden/query";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
@@ -1624,7 +1625,12 @@ export default async function EmployeeDetailPage({
 
           {canSeeWarenschaden ? (
             <CardBlock id="emp-warenschaden">
-              <EmployeeWarenschadenSection groups={warenschaden} locale={locale} />
+              <EmployeeWarenschadenSection
+                groups={warenschaden}
+                locale={locale}
+                orgId={orgId}
+                depotNames={new Map(session.depots.map((d) => [d.id, depotLabel(d, t(locale, "depotHead"))]))}
+              />
             </CardBlock>
           ) : null}
 

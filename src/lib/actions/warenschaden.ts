@@ -159,8 +159,23 @@ function dbError(error: { message: string }): Error {
   if (m.includes("warenschaden_driver_foreign")) return new ActionError("driver_not_found");
   if (m.includes("warenschaden_complaint_foreign")) return new ActionError("complaint_not_found");
   if (m.includes("warenschaden_path_foreign")) return new ActionError("invalid_file_path");
+  // Инварианты 268: база держит то же правило, что и action, тем же кодом.
+  for (const code of DB_RULE_CODES) if (m.includes(code)) return new ActionError(code);
+  // Неизменяемые колонки и «кто решил доли» (268) — подделанный запрос, не ошибка формы.
+  if (m.includes("warenschaden_immutable") || m.includes("warenschaden_split_actor")) {
+    return new ActionError("invalid_payload");
+  }
   return new Error(m);
 }
+
+/** Тексты исключений триггера статусов 268 — те же коды, что у ActionError. */
+const DB_RULE_CODES = [
+  "warenschaden_bad_transition",
+  "warenschaden_split_mismatch",
+  "warenschaden_no_driver_share",
+  "warenschaden_proof_required",
+  "warenschaden_reason_required",
+] as const;
 
 function isClaimKeyConflict(error: { message: string; code?: string }): boolean {
   return error.code === "23505" && /claim_key/.test(error.message ?? "");
@@ -544,7 +559,9 @@ export async function addWarenschaden(
       await insertExtraParcels(supabase, orgId, id, extras);
     } catch (e) {
       // Требование без доп. посылок хуже, чем ничего: повторное «Сохранить» дало бы дубль.
-      const { data: undone, error: undoError } = await supabase
+      // Delete у authenticated отозван (268) — откат служебным ключом, строка только что
+      // вставлена этим же действием в своей организации.
+      const { data: undone, error: undoError } = await createAdminClient()
         .from("warenschaden_claims")
         .delete()
         .eq("id", id)
@@ -1090,9 +1107,11 @@ export async function saveWarenschadenMonth(
 
 /**
  * Удаление требования насовсем (бумагу приложили не к той посылке). Порядок как у жалоб:
- * прочитать пути (после удаления их не узнать) → удалить с `.select("id")` → журнал →
- * файлы служебным ключом, только пути в папках Warenschaden компании. Ожидаемое при этом
- * не пересоздаётся (кнопка «Ожидать UHB» у жалобы — путь назад).
+ * прочитать строку и пути под сессией (своя организация, RLS) → удалить служебным ключом
+ * с `.select("id")` → журнал → файлы, только пути в папках Warenschaden компании. Delete у
+ * authenticated отозван (268): прямой запрос не оставил бы ни события, ни уборки файлов
+ * (как cancelComplaintComment). Ожидаемое при этом не пересоздаётся (кнопка «Ожидать UHB»
+ * у жалобы — путь назад).
  */
 export async function deleteWarenschaden(id: string) {
   const session = await requireClaimsAccess();
@@ -1111,7 +1130,7 @@ export async function deleteWarenschaden(id: string) {
   );
   if (commentsError) throw new Error(commentsError.message);
 
-  const { data, error } = await supabase
+  const { data, error } = await createAdminClient()
     .from("warenschaden_claims")
     .delete()
     .eq("id", before.id)

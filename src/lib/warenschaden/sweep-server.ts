@@ -9,6 +9,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { buildAuditEvent } from "@/lib/audit/event";
+import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import type { WarenschadenStatus } from "@/types/database";
 import { complaintsToClose, expiredExpected } from "./sweep";
 
@@ -86,7 +87,7 @@ export async function runWarenschadenSweep(now: Date): Promise<WarenschadenSweep
     try {
       const days = head?.warenschaden_expect_days ?? DEFAULT_EXPECT_DAYS;
       const ids = expiredExpected(rows, now, days);
-      if (ids.length) await closeOrg(admin, orgId, ids, now, stats);
+      if (ids.length) await closeOrg(admin, { id: orgId, parent_id: org?.parent_id ?? null }, days, ids, now, stats);
     } catch (e) {
       stats.failed++;
       console.error("[warenschaden/sweep] org failed:", orgId, e instanceof Error ? e.message : e);
@@ -95,7 +96,15 @@ export async function runWarenschadenSweep(now: Date): Promise<WarenschadenSweep
   return stats;
 }
 
-async function closeOrg(admin: Admin, orgId: string, ids: string[], now: Date, stats: WarenschadenSweepStats) {
+async function closeOrg(
+  admin: Admin,
+  org: { id: string; parent_id: string | null },
+  days: number,
+  ids: string[],
+  now: Date,
+  stats: WarenschadenSweepStats,
+) {
+  const orgId = org.id;
   const at = now.toISOString();
   const closed: { id: string; complaint_id: string | null }[] = [];
   for (const part of chunks(ids)) {
@@ -122,7 +131,9 @@ async function closeOrg(admin: Admin, orgId: string, ids: string[], now: Date, s
         entityType: "warenschaden",
         entityId: c.id,
         action: "warenschaden_status_changed",
-        payload: { from: "expected", to: "no_consequence", note: "sweep" },
+        // `source`, а не `note`: история показывает «закрыто автоматически за N дней», а не
+        // слово «sweep» как заметку человека.
+        payload: { from: "expected", to: "no_consequence", source: "sweep", days },
       }),
     ),
   );
@@ -145,11 +156,16 @@ async function closeOrg(admin: Admin, orgId: string, ids: string[], now: Date, s
     for (const r of res.data) counts.set(r.complaint_id, (counts.get(r.complaint_id) ?? 0) + 1);
   }
 
+  // Жалоба — только в локациях компании требования: служебный ключ обходит RLS, и ссылка
+  // требования на жалобу чужой фирмы (страж 267 держит её, но вторая линия дешёвая) не
+  // должна дать крону писать туда.
+  const companyOrgIds = await companyOrgIdsOf(org);
   for (const { complaintId } of complaintsToClose(closed, counts)) {
     const { data, error } = await admin
       .from("complaints")
       .update({ status: "no_consequence" })
       .eq("id", complaintId)
+      .in("organization_id", companyOrgIds)
       .eq("status", "lost")
       .select("id, organization_id");
     if (error) throw new Error(`complaints update: ${error.message}`);

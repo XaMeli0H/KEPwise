@@ -40,10 +40,10 @@ describe("toListItem", () => {
 describe("groupEmployeeSummary", () => {
   it("группирует по месяцу, месяцы по убыванию, ожидаемое без даты — отдельно в конце", () => {
     const rows = [
-      { id: "a", received_on: "2026-09-02", amount_eur: 50.1, company_eur: 50.1, driver_eur: 0 },
-      { id: "b", received_on: "2026-10-05", amount_eur: 10, company_eur: null, driver_eur: null },
-      { id: "c", received_on: "2026-09-20", amount_eur: 20.2, company_eur: 10, driver_eur: 10.2 },
-      { id: "d", received_on: null, amount_eur: null, company_eur: null, driver_eur: null },
+      { id: "a", received_on: "2026-09-02", amount_eur: 50.1, company_eur: 50.1, driver_eur: 0, organization_id: "o1" },
+      { id: "b", received_on: "2026-10-05", amount_eur: 10, company_eur: null, driver_eur: null, organization_id: "o1" },
+      { id: "c", received_on: "2026-09-20", amount_eur: 20.2, company_eur: 10, driver_eur: 10.2, organization_id: "o2" },
+      { id: "d", received_on: null, amount_eur: null, company_eur: null, driver_eur: null, organization_id: "o1" },
     ] as unknown as WarenschadenClaim[];
     const out = groupEmployeeSummary(rows);
     expect(out.map((g) => g.month)).toEqual(["2026-10", "2026-09", null]);
@@ -55,8 +55,8 @@ describe("groupEmployeeSummary", () => {
       driver: 10.2,
       ids: ["a", "c"],
       claims: [
-        { id: "a", received_on: "2026-09-02", amount: 50.1 },
-        { id: "c", received_on: "2026-09-20", amount: 20.2 },
+        { id: "a", received_on: "2026-09-02", amount: 50.1, organization_id: "o1" },
+        { id: "c", received_on: "2026-09-20", amount: 20.2, organization_id: "o2" },
       ],
     });
     expect(out[2]).toMatchObject({ count: 1, amount: 0, ids: ["d"], claims: [{ id: "d", received_on: null, amount: null }] });

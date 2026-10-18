@@ -50,6 +50,14 @@ const rve: FileRead = { id: "f2", fileName: "rve.pdf", kind: "rve", parcelNumber
 const paket: FileRead = { id: "f3", fileName: "paket.pdf", kind: "paketdaten", parcelNumber: "36425551336", source: "text" };
 
 describe("groupByParcel", () => {
+  it("битый файл в группы не попадает — ни карточкой, ни «прочим» соседней", () => {
+    const broken: FileRead = { id: "fx", fileName: "36425551336.pdf", kind: "unknown", source: "none", parcelNumber: "36425551336", error: "unreadable" };
+    const groups = groupByParcel([uhb, broken]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].others).toHaveLength(0);
+    expect(groupByParcel([broken])).toEqual([]);
+  });
+
   it("UHB + RVE + Paketdaten одной посылки (с контрольной цифрой и без) — одна группа", () => {
     const groups = groupByParcel([rve, uhb, paket]);
     expect(groups).toHaveLength(1);
@@ -188,6 +196,18 @@ describe("existingByParcel", () => {
     expect(map["36425551336"]).toEqual({ id: "c2", status: "open" });
     expect(map["11111111111"]).toEqual({ id: "c3", status: "expected" });
   });
+
+  it("доп. посылка требования тоже ведёт к нему; чужие строки без требования не считаются", () => {
+    const map = existingByParcel(
+      [{ id: "c1", parcel_base: "36425551336", status: "open" }],
+      [
+        { claim_id: "c1", parcel_base: "22222222222" },
+        { claim_id: "gone", parcel_base: "33333333333" },
+      ],
+    );
+    expect(map["22222222222"]).toEqual({ id: "c1", status: "open" });
+    expect(map["33333333333"]).toBeUndefined();
+  });
 });
 
 describe("fileErrorKey / readSourceKey", () => {
@@ -230,6 +250,26 @@ describe("карточки экрана", () => {
     expect(lost.data.driverId).toBe("");
     expect(lost.data.driverSource).toBeNull();
     expect(lost.data.glsTourNo).toBe("");
+  });
+
+  it("applyLink: новая жалоба без водителя снимает водителя прежней; тур прежней жалобы заменяется", () => {
+    const first = applyLink(fresh(), link("d1", "6402"), "x");
+    const second = applyLink(first, link(null, "7001"), "y");
+    expect(second.data.driverId).toBe("");
+    expect(second.data.driverSource).toBeNull();
+    expect(second.driverName).toBeUndefined();
+    expect(second.data.glsTourNo).toBe("7001");
+    expect(second.tourFromComplaint).toBe(true);
+    const third = applyLink(second, link(null, ""), "z");
+    expect(third.data.glsTourNo).toBe("");
+    expect(third.tourFromComplaint).toBe(false);
+  });
+
+  it("applyLink: водитель по плану и ручной тур новой жалобой без водителя не снимаются", () => {
+    const planned = { ...fresh(), data: { ...fresh().data, driverId: "p1", driverSource: "plan" as const, glsTourNo: "55" } };
+    const r = applyLink(planned, link(null, "7001"), "y");
+    expect(r.data.driverId).toBe("p1");
+    expect(r.data.glsTourNo).toBe("55");
   });
 
   it("applyLink: ручной водитель и ручной тур не трогаются", () => {

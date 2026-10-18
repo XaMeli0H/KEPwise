@@ -131,6 +131,13 @@ export function FileBatch({
         return null;
       }
       if (!res.ok) return empty("failed");
+      // Битый файл (повреждён, под паролем): ни карточки, ни загрузки в бакет — отказом в
+      // списке пачки. Прочитать его не сможет и человек, прикладывать к требованию нечего.
+      if (json.error === "unreadable") {
+        setRejected((cur) => [...cur, { id, fileName: file.name, text: t("uhbErrUnreadable") }]);
+        blobs.current.delete(id);
+        return null;
+      }
       return {
         id,
         fileName: file.name,

@@ -53,6 +53,8 @@ function realIds(org) {
     stock: q("select id from workshop_items where company_id = (select coalesce(parent_id, id) from organizations where id='$ORG') limit 1"),
     repair: q("select id from repairs where company_id = (select coalesce(parent_id, id) from organizations where id='$ORG') limit 1"),
     complaint: q("select id from complaints where organization_id='$ORG' limit 1"),
+    // Требование GLS (267): открытое, если есть, — у него форма правки и все блоки карточки.
+    warenschaden: q("select id from warenschaden_claims where organization_id='$ORG' order by (status = 'open') desc, created_at desc limit 1"),
     // Заправка — не машина: у /fuel/transactions/[id] свой идентификатор (см. expand).
     fuelTx: q("select id from fuel_transactions where organization_id='$ORG' order by occurred_at desc limit 1"),
     // История KEPgeo адресуется veh_N точки, не id машины парка (/kepgeo/[id]/history).
@@ -85,6 +87,7 @@ function expand(route, ids) {
     maintenance: ids.repair,
     repairs: ids.repair,
     complaints: ids.complaint,
+    warenschaden: ids.warenschaden,
     fuel: ids.vehicle,
     kepgeo: ids.kepgeoVehicle,
     // /worktime/[employeeId] — тот же сотрудник организации: страница месяца сотрудника.

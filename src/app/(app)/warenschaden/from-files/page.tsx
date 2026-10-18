@@ -9,7 +9,7 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { getComplaintPeople } from "@/lib/warenschaden/people-server";
-import { getWarenschadenList } from "@/lib/warenschaden/query";
+import { getWarenschadenExtraParcels, getWarenschadenList } from "@/lib/warenschaden/query";
 import { existingByParcel } from "@/lib/warenschaden/batch";
 import { FileBatch } from "@/components/warenschaden/file-batch";
 
@@ -25,15 +25,17 @@ export default async function WarenschadenFromFilesPage({
   const orgId = session.organization.id;
   const timeZone = session.organization.timezone || "Europe/Berlin";
   const { parcel: rawParcel } = await searchParams;
-  // Только цифры: значение из адреса уходит в поле и в группировку.
-  const parcel = (rawParcel ?? "").replace(/\s/g, "");
-  const fallbackParcel = /^\d{6,20}$/.test(parcel) ? parcel : "";
+  // Номер посылки любого вида (у GLS бывают и буквенные ссылки): только обрезка пробелов
+  // и предел длины. Значение из адреса уходит в подпись (React экранирует) и в группировку.
+  const parcel = (rawParcel ?? "").trim();
+  const fallbackParcel = parcel.length <= 40 ? parcel : "";
 
   // Одна волна: люди для выбора водителя и требования организации — для групп без UHB
   // («Приложить к существующему»).
-  const [people, claims] = await Promise.all([
+  const [people, claims, extraParcels] = await Promise.all([
     getComplaintPeople(orgId, todayIn(timeZone)),
     getWarenschadenList(orgId, { strict: true, timeZone }),
+    getWarenschadenExtraParcels(orgId),
   ]);
 
   return (
@@ -42,7 +44,7 @@ export default async function WarenschadenFromFilesPage({
       <FileBatch
         orgId={orgId}
         people={people}
-        existing={existingByParcel(claims)}
+        existing={existingByParcel(claims, extraParcels)}
         fallbackParcel={fallbackParcel}
       />
     </div>

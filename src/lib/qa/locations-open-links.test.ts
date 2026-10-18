@@ -104,6 +104,9 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/components/dashboard/fleet-dashboard.tsx": ["src/components/dashboard/list-card.tsx"],
     "src/components/dashboard/deadline-strip.tsx": ["self", "src/components/dashboard/deadline-group.tsx"],
     "src/components/personnel/attention-names.tsx": ["self"],
+    // Warenschaden (268): требование в другом депо — из карточки жалобы и карточки сотрудника.
+    "src/components/complaints/warenschaden-block.tsx": ["self"],
+    "src/components/personnel/employee-warenschaden-section.tsx": ["self"],
     "src/lib/dashboard/upcoming.ts": ["src/components/dashboard/list-card.tsx"],
     "src/lib/dashboard/scoped-reminders.ts": ["src/components/dashboard/attention-card.tsx"],
     "src/lib/fleet/fleet-view.tsx": ["self", "src/components/fleet/vehicle-card.tsx"],

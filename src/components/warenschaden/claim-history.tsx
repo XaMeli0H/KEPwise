@@ -62,6 +62,11 @@ function eventText(e: EntityEvent, locale: Locale, names: Map<string, string>): 
         to: statusLabel(to, locale),
       });
       const shares = sharesText(p.split, locale);
+      // Ночной крон «ohne Folgen» (source = sweep): своя подпись со сроком, заметки нет.
+      if (p.source === "sweep") {
+        const days = asNum(p.days);
+        return [line, tFormat(locale, "uhbEvSweep", { days: days === null ? "—" : String(days) })].join(" · ");
+      }
       const note = typeof p.note === "string" && p.note.trim() ? p.note.trim() : "";
       return [line, shares, note].filter(Boolean).join(" · ");
     }
