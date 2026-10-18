@@ -464,7 +464,7 @@ export function recognitionSystemPrompt(types: readonly Pick<MaDocType, "code" |
   const catalog = types
     .map((t) => `- ${t.code}: ${t.name_de}${t.issuer_hint ? ` (issuer: ${t.issuer_hint})` : ""}${t.sensitivity === "high" ? " [RESTRICTED]" : ""}`)
     .join("\n");
-  return `You split and classify a package of German company documents that a KEP (parcel) subcontractor collects for market access: registration with the Bundesnetzagentur (PostG), PQ-KEP prequalification and the customer's document list (GLS).
+  return `You split and classify a package of German company documents that a KEP (parcel) subcontractor collects for market access: registration with the Bundesnetzagentur (PostG), PQ-KEP prequalification and the customer's (Auftraggeber's) document list.
 
 Document type catalog (use the code exactly):
 ${catalog}

@@ -46,6 +46,7 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { MODULE_KEYS, type ComplaintKind, type ComplaintStatus, type FuelProduct, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
+import { legacyClientValue } from "@/lib/org/client-legacy";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery, FORBIDDEN_CHARACTER_HINT, redactSqlLiterals } from "./sql-guard";
 import { isRepairCause, REPAIR_CAUSE_KEY } from "@/lib/workshop/repair-cause";
@@ -1362,8 +1363,8 @@ type ComplaintCtx = {
  * чтение даёт пусто. Тур — снимок номера с бумаги: запись свяжет его с существующим туром
  * сама (addComplaint), новых туров жалоба не заводит — поэтому без «(новый)». Водитель —
  * названный человеком (источник «вручную») или определённый как в форме (resolveDriverServer:
- * день доставки, иначе поступления; оба номера GLS) с его источником и «проверить».
- * Та же задача GLS уже заведена — предупреждение и ссылка ещё до записи.
+ * день доставки, иначе поступления; оба номера заказчика) с его источником и «проверить».
+ * Та же задача заказчика уже заведена — предупреждение и ссылка ещё до записи.
  */
 async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintCtx): Promise<ProposalResult> {
   const L = (k: string) => t(ctx.locale, k);
@@ -1471,9 +1472,9 @@ async function complaintProposal(input: Partial<ComplaintInput>, ctx: ComplaintC
 }
 
 /**
- * Фото/скан бумаги GLS → карточка. Поля — тем же `toComplaintInput`, что у пакетного экрана
- * (тип по таблице причин, Fälligkeit, Zugestellt, номера GLS, флаги, события): чат и пакет
- * пишут одно и то же. Водителя с бумаги (это имя у GLS, не наш человек) не считаем
+ * Фото/скан бумаги заказчика → карточка. Поля — тем же `toComplaintInput`, что у пакетного экрана
+ * (тип по таблице причин, Fälligkeit, Zugestellt, номера заказчика, флаги, события): чат и пакет
+ * пишут одно и то же. Водителя с бумаги (это имя у заказчика, не наш человек) не считаем
  * «названным»: он идёт в определение как clientName.
  */
 export async function buildComplaintPhotoProposal(
@@ -1711,7 +1712,7 @@ export async function buildProposal(
       );
     }
     case "propose_add_warenschaden": {
-      // Чат: бумага GLS пришла, человек называет поля. Запись — тот же addWarenschaden, что у формы
+      // Чат: бумага Auftraggeber пришла, человек называет поля. Запись — тот же addWarenschaden, что у формы
       // и пачки «Из файлов»: связь с жалобой, водитель и тур решает он сам по автопроверке.
       // Номер — как у действия (requireParcel): любой непустой, пробелы убраны.
       const parcel = (str(input.parcelNumber) ?? "").replace(/\s/g, "");
@@ -2004,7 +2005,9 @@ export async function buildProposal(
     }
     case "propose_update_complaint_status": {
       const parcel = str(input.parcelNumber);
-      const target = str(input.status);
+      // Старое имя статуса (до 270) модель могла помнить из прежних ответов.
+      const targetRaw = str(input.status);
+      const target = targetRaw ? legacyClientValue(targetRaw) : targetRaw;
       if (!parcel || !target || !(STATUS_TARGETS as readonly string[]).includes(target)) {
         return { ok: false, error: "invalid_payload" };
       }

@@ -215,24 +215,24 @@ export const DATASETS: Dataset[] = [
     columns:
       "parcel_number text, driver text, occurred_on date, value numeric, plate_number text, " +
       "kind text (information|not_received|wrong_delivery|ase_place|parcelshop|not_delivered|redirect_ignored|pickup|damage|other — тип KEPwise), " +
-      "status text (open — в работе|waiting_client — ответ дан, ждём GLS|resolved — закрыта, подпись получена|lost — закрыта, посылка потеряна|no_consequence|archived; закрыты: resolved, lost, no_consequence, archived), " +
+      "status text (open — в работе|waiting_client — ответ дан, ждём Auftraggeber|resolved — закрыта, подпись получена|lost — закрыта, посылка потеряна|no_consequence|archived; закрыты: resolved, lost, no_consequence, archived), " +
       "type text, client_status text, internal_status text (устаревшие образы kind/status — не использовать, фильтруй по kind и status), " +
-      "due_at timestamptz (срок ответа GLS), client_task_no text (номер задачи GLS), client_tour_no text (номер тура GLS по бумаге)",
+      "due_at timestamptz (срок ответа Auftraggeber), client_task_no text (номер задачи Auftraggeber), client_tour_no text (номер тура Auftraggeber по бумаге)",
   },
   {
     name: "ai.warenschaden",
     module: "claims",
     purpose:
-      "Warenschaden / UHB (Haftungsanerkenntnis) — требования GLS оплатить потерянную или повреждённую посылку: " +
+      "Warenschaden / UHB (Haftungsanerkenntnis) — требования Auftraggeber оплатить потерянную или повреждённую посылку: " +
       "статус поиска, сумма, срок, итог, кто погасил. Итог месяца считается по received_on (дата поступления бумаги); " +
       "expected без бумаги в месяц не входят. Сколько фирма реально заплатила за месяц, здесь нет — это вкладка «Итог месяца».",
     columns:
       "parcel_number text (основная посылка; дополнительных посылок здесь нет), " +
-      "status text (expected — жалоба закрыта «потеряна», бумаги GLS ещё нет|open — бумага пришла, идёт поиск 3 р.д.|found — найдено, подпись клиента|lost — потеряно, погашено|rejected — отклонено|no_consequence — бумага не пришла за срок, без последствий; закрыты: found, lost, rejected, no_consequence), " +
-      "kind text (lost — крестик «in Verlust geraten»|damaged — «beschädigt worden»), amount_eur numeric (Forderung GLS, нетто; у expected пусто), " +
+      "status text (expected — жалоба закрыта «потеряна», бумаги Auftraggeber ещё нет|open — бумага пришла, идёт поиск 3 р.д.|found — найдено, подпись клиента|lost — потеряно, погашено|rejected — отклонено|no_consequence — бумага не пришла за срок, без последствий; закрыты: found, lost, rejected, no_consequence), " +
+      "kind text (lost — крестик «in Verlust geraten»|damaged — «beschädigt worden»), amount_eur numeric (Forderung Auftraggeber, нетто; у expected пусто), " +
       "received_on date (дата поступления бумаги; у expected пусто), search_due_at timestamptz (конец срока поиска; только у open и пришедших), " +
       "closed_at timestamptz (дата итога), " +
-      "client_claim_no text (Schaden-Nr. / Erfassungsnummer), client_tour_no text (номер тура GLS), " +
+      "client_claim_no text (Schaden-Nr. / Erfassungsnummer), client_tour_no text (номер тура Auftraggeber), " +
       "no_prior_complaint bool (жалобы по посылке не было — красная метка «без жалобы»), " +
       "prior_signature bool (жалоба была закрыта «подпись получена» — жёлтое «оспорить»), " +
       "company_eur numeric (погасила фирма; только у lost), driver_eur numeric (доля водителя; только у lost), " +

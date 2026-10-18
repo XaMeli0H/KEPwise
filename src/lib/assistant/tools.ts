@@ -115,7 +115,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "read",
     description:
-      "Warenschaden / UHB — требования GLS по посылкам: статус (expected — бумаги ещё нет, open — поиск, found, lost, " +
+      "Warenschaden / UHB — требования Auftraggeber по посылкам: статус (expected — бумаги ещё нет, open — поиск, found, lost, " +
       "rejected, no_consequence), сумма, Schaden-Nr., срок поиска и просрочка, водитель, кто погасил. Людей между собой не сравниваем (AI Act).",
     input_schema: { type: "object", properties: {} },
   },
@@ -175,7 +175,7 @@ export const TOOLS: AssistantTool[] = [
     module: "marktzugang",
     mode: "read",
     description:
-      "Marktzugang компании — три ОТДЕЛЬНЫХ трекера: BNetzA (закон, § 4 PostG), PQ-KEP (сертификация), договор заказчика (GLS). По каждому — пункты списка со статусом (ok/expiring/expired/missing/unconfirmed/undetermined/marked) и сроком ПО ЭТОМУ списку, счётчики; статус регистрации в Anbieterverzeichnis и вариант заявки; что истекает за 60 дней; сколько документов ждут подтверждения. Общего процента готовности нет — не придумывай его.",
+      "Marktzugang компании — три ОТДЕЛЬНЫХ трекера: BNetzA (закон, § 4 PostG), PQ-KEP (сертификация), список документов заказчика «Unterlagen Auftraggeber» (для любой фирмы, у которой в профиле есть заказчик). По каждому — пункты списка со статусом (ok/expiring/expired/missing/unconfirmed/undetermined/marked) и сроком ПО ЭТОМУ списку, счётчики; статус регистрации в Anbieterverzeichnis и вариант заявки; что истекает за 60 дней; сколько документов ждут подтверждения. Общего процента готовности нет — не придумывай его.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -302,7 +302,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить регистрацию жалобы/рекламации GLS: номер посылки, дата поступления, тип (kind), описание, сумма. Номер посылки обязателен.",
+      "Предложить регистрацию жалобы/рекламации Auftraggeber: номер посылки, дата поступления, тип (kind), описание, сумма. Номер посылки обязателен.",
     input_schema: {
       type: "object",
       properties: {
@@ -338,7 +338,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить запись пришедшей бумаги GLS Warenschaden / UHB (Haftungsanerkenntnis): номер посылки обязателен. " +
+      "Предложить запись пришедшей бумаги Auftraggeber Warenschaden / UHB (Haftungsanerkenntnis): номер посылки обязателен. " +
       "Связь с жалобой, водитель и тур берутся из жалобы сами; ожидаемое требование по этой посылке дополняется, а не дублируется.",
     input_schema: {
       type: "object",
@@ -484,7 +484,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. open — вернуть в работу, waiting_client — ответ GLS дан, resolved — закрыть (подпись клиента получена), lost — закрыть (посылка потеряна). Допустимость перехода проверяет инструмент.",
+      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. open — вернуть в работу, waiting_client — ответ Auftraggeber дан, resolved — закрыть (подпись клиента получена), lost — закрыть (посылка потеряна). Допустимость перехода проверяет инструмент.",
     input_schema: {
       type: "object",
       properties: {

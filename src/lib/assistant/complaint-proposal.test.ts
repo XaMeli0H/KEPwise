@@ -163,7 +163,7 @@ describe("buildComplaintPhotoProposal (фото бумаги в чате)", () =
     );
   });
 
-  it("та же задача GLS уже есть — предупреждение и ссылка ещё до записи", async () => {
+  it("та же задача заказчика уже есть — предупреждение и ссылка ещё до записи", async () => {
     tables.complaints = [{ id: "c-old", organization_id: ORG, client_task_key: "TSKDE20000204344" }];
     const r = await buildComplaintPhotoProposal(extraction, ORG, "ru", TZ);
     expect(r.ok).toBe(true);
@@ -187,6 +187,14 @@ describe("propose_update_complaint_status: поиск жалобы", () => {
     if (!r.ok) return;
     expect(r.proposal.payload.id).toBe("new");
     expect(r.proposal.fields.some((f) => f.value === "TSK 1")).toBe(true);
+  });
+
+  it("старый синоним waiting_gls исполняется как waiting_client, а не invalid_payload", async () => {
+    tables.complaints = [{ id: "c1", organization_id: ORG, parcel_base: "555", parcel_number: "555", status: "open", occurred_on: "2026-10-01", client_task_no: null }];
+    const r = await buildProposal("propose_update_complaint_status", { parcelNumber: "555", status: "waiting_gls" }, ORG, "ru");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.proposal.payload.id).toBe("c1");
   });
 
   it("находит по дополнительной посылке", async () => {
