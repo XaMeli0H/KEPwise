@@ -195,6 +195,8 @@ describe("propose_update_complaint_status: поиск жалобы", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.payload.id).toBe("c1");
+    expect(r.proposal.payload.action).toBe("answered");
+    expect(JSON.stringify(r.proposal)).not.toContain("waiting_gls");
   });
 
   it("находит по дополнительной посылке", async () => {
