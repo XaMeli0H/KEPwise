@@ -51,4 +51,7 @@ describe("expectedDaysLeft", () => {
   it("срок прошёл — 0", () => {
     expect(expectedDaysLeft("2026-01-01T10:00:00Z", 30, "2026-10-18")).toBe(0);
   });
+  it("принимает день по календарю фирмы (YYYY-MM-DD)", () => {
+    expect(expectedDaysLeft("2026-10-01", 60, "2026-10-18")).toBe(43);
+  });
 });

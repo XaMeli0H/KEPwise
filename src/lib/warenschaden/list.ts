@@ -36,11 +36,15 @@ export function sortWarenschaden<T extends Sortable>(rows: T[], view: Warenschad
   return out.sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
 }
 
-/** Сколько дней осталось до закрытия «ohne Folgen» (не меньше 0). */
-export function expectedDaysLeft(createdAt: string, expectDays: number, today: string): number {
+/**
+ * Сколько дней осталось до закрытия «ohne Folgen» (не меньше 0). `createdOn` — день
+ * создания по календарю фирмы (`dateIn(created_at, tz)`), а не ISO-метка: в UTC ночью
+ * по Берлину это ещё вчера, и счётчик врал бы на день.
+ */
+export function expectedDaysLeft(createdOn: string, expectDays: number, today: string): number {
   const t = (x: string) => {
     const [y, m, d] = x.slice(0, 10).split("-").map(Number);
     return Date.UTC(y, m - 1, d);
   };
-  return Math.max(0, Math.round((t(createdAt) + expectDays * 86_400_000 - t(today)) / 86_400_000));
+  return Math.max(0, Math.round((t(createdOn) + expectDays * 86_400_000 - t(today)) / 86_400_000));
 }

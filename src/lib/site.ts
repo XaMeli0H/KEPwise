@@ -42,6 +42,7 @@ export const APP_SECTIONS = [
   "/settings",
   "/tools",
   "/tourenplanung",
+  "/warenschaden",
   "/workshop",
   "/worktime",
 ];
