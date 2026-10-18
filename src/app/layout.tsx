@@ -5,6 +5,7 @@ import "./globals.css";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { CookieNotice } from "@/components/layout/cookie-notice";
+import { HistoryLedger } from "@/components/layout/history-ledger";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import {
@@ -145,6 +146,9 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <ServiceWorkerRegistrar />
+        {/* Книга истории вкладки для «назад» без Navigation API (WebKit до iOS 26.2) — первой,
+            чтобы её обёртки истории встали раньше эффектов страниц. */}
+        <HistoryLedger />
         {children}
         <CookieNotice
           text={t(locale, "cookieNotice")}

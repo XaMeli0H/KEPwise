@@ -153,6 +153,31 @@ describe("выход из формы не портит историю «наза
   });
 });
 
+describe("без Navigation API (WebKit до iOS 26.2) «назад» решает по книге истории (18.10)", () => {
+  // Записи истории под текущей `useLeave` берёт из Navigation API, а где его нет — из книги
+  // истории (`HistoryLedger`, src/lib/layout/history-ledger.ts). Без книги на старой iOS
+  // `returnTo` не видел карточку под мастером и клал дубль («назад» стояло на месте), а
+  // удалённую карточку оставлял в истории.
+  const LEDGER_WHY =
+    "записи истории без Navigation API знает только книга истории: `HistoryLedger` стоит в корневом layout, " +
+    "а `useLeave` читает её через `readLedger` (src/lib/layout/history-ledger.ts)";
+
+  it("книга истории стоит в корневом layout — на всех страницах, включая /login", () => {
+    expect(read("src/app/layout.tsx").includes("<HistoryLedger />"), LEDGER_WHY).toBe(true);
+  });
+
+  it("useLeave читает книгу, когда Navigation API нет", () => {
+    expect(read("src/components/layout/use-leave.ts").includes("readLedger()"), LEDGER_WHY).toBe(true);
+  });
+
+  it("историю вкладки (window.navigation) читает только useLeave — иначе запасной путь не сработает", () => {
+    const bad = hits(/\bwindow\.navigation\b|\bnavigation\.(entries|currentEntry|canGoBack)\b/g).filter(
+      (h) => !h.startsWith("src/components/layout/use-leave.ts:") && !allowedHit(h, []),
+    );
+    expect(bad, LEDGER_WHY).toEqual([]);
+  });
+});
+
 describe("Мастерская: «Назад» снимает фильтр и вкладку (владелец 16.10)", () => {
   // Фильтры мастерской кладутся в историю. Ссылка с replace рядом с ними («Сбросить
   // фильтр», «Показать все», «Архив») ставила в историю второй такой же экран: первое
