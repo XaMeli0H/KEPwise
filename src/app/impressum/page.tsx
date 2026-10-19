@@ -1,6 +1,7 @@
-// Impressum (Anbieterkennzeichnung nach § 5 DDG, früher § 5 TMG) — Pflicht für gewerbliche
-// Websites in DE. ЧЕРНОВИК: заполнить реальные реквизиты <…>. Публичная страница.
-import { AppIcon } from "@/components/ui/app-icon";
+// Impressum (Anbieterkennzeichnung nach § 5 DDG, früher § 5 TMG). Публичная страница.
+// Обновлено 2026-10-19: плашка «Entwurf» и плейсхолдеры убраны, указан реальный оператор
+// (частное лицо, без фирмы, реестра и USt-ID; телефона нет). Абзац о платформе ОС ЕС
+// удалён — платформа закрыта 20.07.2025.
 
 export const metadata = {
   title: "Impressum — KEPwise",
@@ -11,48 +12,59 @@ export const metadata = {
 export default function ImpressumPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
-      <h1 className="mb-2 text-2xl font-semibold">Impressum</h1>
-      <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        <AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> Entwurf — reale Angaben einsetzen (§ 5 DDG). Bei Unsicherheit prüfen lassen.
-      </p>
+      <h1 className="mb-6 text-2xl font-semibold">Impressum</h1>
 
       <h2 className="mt-4 mb-1 text-base font-semibold">Angaben gemäß § 5 DDG</h2>
       <p>
-        &lt;Firma / Inhaber&gt;
+        Ruslan Babenko
         <br />
-        &lt;Straße, Hausnr.&gt;
+        Am Kirschgarten 3
         <br />
-        &lt;PLZ, Ort&gt;
+        15732 Schulzendorf
         <br />
-        &lt;Land&gt;
+        Deutschland
       </p>
-
-      <h2 className="mt-4 mb-1 text-base font-semibold">Vertreten durch</h2>
-      <p>&lt;Name des/der Vertretungsberechtigten&gt;</p>
 
       <h2 className="mt-4 mb-1 text-base font-semibold">Kontakt</h2>
       <p>
-        Telefon: &lt;…&gt;
-        <br />
-        E-Mail: &lt;…&gt;
+        E-Mail:{" "}
+        <a href="mailto:admin@kepwise.de" className="underline">
+          admin@kepwise.de
+        </a>
       </p>
 
-      <h2 className="mt-4 mb-1 text-base font-semibold">Registereintrag (falls vorhanden)</h2>
+      <h2 className="mt-4 mb-1 text-base font-semibold">
+        Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV
+      </h2>
       <p>
-        Registergericht: &lt;…&gt;, Registernummer: &lt;HRB …&gt;
+        Ruslan Babenko
         <br />
-        Umsatzsteuer-ID (§ 27a UStG): &lt;DE…&gt;
+        Am Kirschgarten 3
+        <br />
+        15732 Schulzendorf
       </p>
 
-      <h2 className="mt-4 mb-1 text-base font-semibold">Verantwortlich für den Inhalt</h2>
-      <p>&lt;Name, Anschrift&gt;</p>
-
-      <h2 className="mt-4 mb-1 text-base font-semibold">EU-Streitschlichtung</h2>
+      <h2 className="mt-4 mb-1 text-base font-semibold">Hinweis zum Angebot</h2>
       <p>
-        Plattform der EU-Kommission zur Online-Streitbeilegung (OS):
-        https://ec.europa.eu/consumers/odr/. Wir sind nicht verpflichtet und nicht bereit, an einem
-        Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen. &lt;ggf.
-        anpassen&gt;
+        KEPwise ist eine Anwendung für Unternehmen (KEP-Subunternehmer) und deren Beschäftigte.
+        Zugänge werden ausschließlich durch den Administrator des jeweiligen Kundenunternehmens
+        eingerichtet; eine öffentliche Registrierung gibt es nicht. Während der laufenden
+        Pilotphase wird KEPwise unentgeltlich bereitgestellt.
+      </p>
+
+      <h2 className="mt-4 mb-1 text-base font-semibold">Streitbeilegung</h2>
+      <p>
+        Der Betreiber ist nicht verpflichtet und nicht bereit, an einem Streitbeilegungsverfahren
+        vor einer Verbraucherschlichtungsstelle teilzunehmen (§ 36 VSBG).
+      </p>
+
+      <h2 className="mt-4 mb-1 text-base font-semibold">Datenschutz</h2>
+      <p>
+        Informationen zur Verarbeitung personenbezogener Daten finden Sie in der{" "}
+        <a href="/datenschutz" className="underline">
+          Datenschutzerklärung
+        </a>
+        .
       </p>
     </main>
   );
