@@ -43,7 +43,7 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
         <p className="mb-1.5">
           Ergebnisse der KI-Funktionen sind Vorschläge und werden stets von einem Menschen
           geprüft und bestätigt. Das Kundenunternehmen kann die KI-Funktionen für das gesamte
-          Unternehmen abschalten (Einstellungen → KI) und einzelnen Beschäftigten den Zugriff
+          Unternehmen abschalten (Einstellungen → Anbindungen) und einzelnen Beschäftigten den Zugriff
           entziehen.
         </p>
         <p>

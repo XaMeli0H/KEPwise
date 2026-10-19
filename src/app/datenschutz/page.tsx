@@ -161,7 +161,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           Personendaten. Der Anbieter verwendet die Daten nicht zum
           Training seiner Modelle. Anfragen an den Assistenten werden in KEPwise 90 Tage
           protokolliert. Das Kundenunternehmen kann alle KI-Funktionen für das gesamte
-          Unternehmen abschalten (Einstellungen → KI) und den Zugriff je Beschäftigtem
+          Unternehmen abschalten (Einstellungen → Anbindungen) und den Zugriff je Beschäftigtem
           entziehen. Vor der ersten Nutzung einer KI-Funktion wird jeder Nutzer in der
           Anwendung über den Anbieter und die übermittelten Daten informiert und um Zustimmung
           gebeten; die Zustimmung kann in den Profileinstellungen widerrufen werden —
