@@ -235,12 +235,36 @@ for (const pass of PASSES) {
   const context = await browser.newContext({ viewport: { width: 430, height: 900 } });
   const page = await context.newPage();
   const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
+  // `/_vercel/*` (Speed Insights) отдаёт только сам Vercel: локально это 404 на каждой
+  // странице — 133 одинаковые находки на проход, за которыми не видно настоящих.
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    if (m.location()?.url?.includes("/_vercel/") || m.text().includes("/_vercel/")) return;
+    errors.push(m.text().slice(0, 200));
+  });
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   // Петля редиректов не даёт ни 500, ни ошибки в консоли — только десятки
   // навигаций подряд (/fleet ↔ /login у роли без автопарка, 11.09).
-  let navigations = 0;
-  page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
+  //
+  // Считаем смену адреса, а не события: роутер Next на каждой странице шлёт 2–3
+  // `framenavigated` на тот же URL, и две честные переадресации (/maintenance →
+  // /workshop/repairs → /tools у роли без мастерской) давали «9 навигаций» — 16
+  // ложных петель 19.10. Петля — возврат на уже пройденный адрес или цепочка
+  // длиннее разумной.
+  let hops = [];
+  page.on("framenavigated", (f) => {
+    if (f !== page.mainFrame()) return;
+    const u = new URL(f.url());
+    const at = u.pathname + u.search;
+    if (hops[hops.length - 1] !== at) hops.push(at);
+  });
+  // Цепочка — от первого появления проверяемого адреса: последний `framenavigated`
+  // прошлой страницы долетает уже после сброса и дал бы ложную «петлю» /tools → … → /tools.
+  const redirectLoop = (route) => {
+    const start = hops.findIndex((h) => h.split("?")[0] === route.split("?")[0]);
+    const chain = start >= 0 ? hops.slice(start) : hops;
+    return new Set(chain).size < chain.length || chain.length > 6 ? chain.join(" → ") : null;
+  };
 
   try {
     pass.before?.(org);
@@ -259,7 +283,7 @@ for (const pass of PASSES) {
 
     for (const route of targets) {
       errors.length = 0;
-      navigations = 0;
+      hops = [];
       let status = 0;
       try {
         const res = await page.goto(base + route, { waitUntil: "domcontentloaded", timeout: 45000 });
@@ -269,7 +293,8 @@ for (const pass of PASSES) {
         const text = String(e);
         if (/interrupted by another navigation/i.test(text)) {
           await page.waitForTimeout(1500);
-          if (navigations > 6) problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций, сейчас ${page.url().replace(base, "")}` });
+          const loop = redirectLoop(route);
+          if (loop) problems.push({ account: pass.label, route, kind: "петля редиректов", detail: loop.slice(0, 300) });
           continue;
         }
         problems.push({ account: pass.label, route, kind: "не открылась", detail: text.slice(0, 160) });
@@ -279,7 +304,8 @@ for (const pass of PASSES) {
       // Кабинет живёт на админском хосте (ADMIN_HOST): на клиентском обычному
       // аккаунту /platform отдаёт 404 намеренно — это не поломка.
       if (route.startsWith("/platform") && status === 404) continue;
-      if (navigations > 6) { problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций` }); continue; }
+      const loop = redirectLoop(route);
+      if (loop) { problems.push({ account: pass.label, route, kind: "петля редиректов", detail: loop.slice(0, 300) }); continue; }
       // Ожидания прохода: страница с правом должна отрисоваться на своём адресе,
       // без права — увести в другое место (а не отдать экран или 500).
       const landed = new URL(page.url()).pathname;
