@@ -105,16 +105,21 @@ export default async function EmployeesPage({
       {backToAllShown(session, sp.loc) && (
         <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} label={companyViewLabel(session, t(locale, "depotHead"), t(locale, "allLocTitle"))} />
       )}
-      {/* flex-wrap: на телефоне крупный заголовок и кнопка в одну строку не входят —
-          кнопки уходят строкой ниже, а слово не рвётся дефисом («Сотрудни-ки», 12.10).
-          Без ml-auto: ушедшая строкой ниже кнопка встаёт под заголовок слева, а не
-          висит справа над пустотой (немецкий на iPhone поменьше, 15.10). */}
+      {/* Заголовок и кнопка — в одну строку на любом языке (решение владельца 19.10):
+          до sm кнопка подписана коротко «＋ Hinzufügen» / «＋ Добавить» (как «＋ …» в
+          автопарке), полный «Mitarbeiter hinzufügen» — от sm. Раньше длинная подпись
+          (ru/pl/ro) уходила строкой ниже заголовка, а немецкая оставалась рядом.
+          flex-wrap остаётся страховкой для совсем узких экранов: слово не рвётся
+          дефисом («Сотрудни-ки», 12.10), а shrink-0 не даёт сжимать кнопку. */}
       <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2${listHide}`}>
-        <h1 className="page-title">{t(locale, "employees")}</h1>
-        <div className="flex items-center gap-1">
+        <h1 className="page-title min-w-0">{t(locale, "employees")}</h1>
+        <div className="flex shrink-0 items-center gap-1">
           {canEdit && (
             <Link href="/employees/new">
-              <Button>{t(locale, "addEmployee")}</Button>
+              <Button className="whitespace-nowrap">
+                <span className="sm:hidden">＋ {t(locale, "addShort")}</span>
+                <span className="hidden sm:inline">{t(locale, "addEmployee")}</span>
+              </Button>
             </Link>
           )}
           {/* Список в PDF (02.10) — для чтения и печати, без реквизитов. */}

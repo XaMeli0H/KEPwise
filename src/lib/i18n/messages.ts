@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    addShort: "Hinzufügen",
     aiConsentStatusGrantedNow: "Zustimmung erteilt",
     aiConsentStatusRevokedNow: "Zustimmung widerrufen",
     aiConsentNoRightHint: "Für dein Konto sind die KI-Funktionen in dieser Firma nicht freigeschaltet. Fragen zur Freischaltung beantwortet dein Administrator.",
@@ -7296,6 +7297,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    addShort: "Добавить",
     aiConsentStatusGrantedNow: "Согласие дано",
     aiConsentStatusRevokedNow: "Согласие отозвано",
     aiConsentNoRightHint: "Для твоего аккаунта ИИ-функции в этой фирме не открыты. По вопросам доступа обращайся к администратору.",
@@ -14586,6 +14588,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    addShort: "Adaugă",
     aiConsentStatusGrantedNow: "Acord dat",
     aiConsentStatusRevokedNow: "Acord retras",
     aiConsentNoRightHint: "Pentru contul tău, funcțiile AI nu sunt activate în această firmă. Pentru activare, întreabă administratorul.",
@@ -21876,6 +21879,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    addShort: "Add",
     aiConsentStatusGrantedNow: "Consent given",
     aiConsentStatusRevokedNow: "Consent revoked",
     aiConsentNoRightHint: "The AI features are not enabled for your account in this company. Your administrator can answer questions about enabling them.",
@@ -29166,6 +29170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    addShort: "Ekle",
     aiConsentStatusGrantedNow: "Onay verildi",
     aiConsentStatusRevokedNow: "Onay geri çekildi",
     aiConsentNoRightHint: "Bu şirkette hesabın için yapay zekâ işlevleri açık değil. Erişimle ilgili soruları yöneticin yanıtlar.",
@@ -36456,6 +36461,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    addShort: "Dodaj",
     aiConsentStatusGrantedNow: "Zgoda udzielona",
     aiConsentStatusRevokedNow: "Zgoda wycofana",
     aiConsentNoRightHint: "Dla Twojego konta funkcje AI w tej firmie nie są włączone. Pytania o włączenie kieruj do administratora.",
