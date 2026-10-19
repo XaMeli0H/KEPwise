@@ -233,6 +233,8 @@ export async function setEmployeeDetails(input: {
   employment_type?: EmploymentType;
   first_name?: string;
   last_name?: string;
+  /** Табельный номер (Personal-Nr.); пустая строка — снять. Уникален в фирме. */
+  employee_code?: string | null;
   phone?: string;
   /** Контактная почта (178) — не почта входа. */
   email?: string;
@@ -282,6 +284,7 @@ export async function setEmployeeDetails(input: {
     const full = [input.first_name ?? "", input.last_name ?? ""].filter(Boolean).join(" ").trim();
     if (full) patch.full_name = full;
   }
+  if (input.employee_code !== undefined) patch.employee_code = input.employee_code?.trim() || null;
   if (input.phone !== undefined) patch.phone = input.phone;
   if (input.email !== undefined) patch.email = input.email;
   if (input.personnel !== undefined) Object.assign(patch, normalizePersonnelFields(input.personnel));
@@ -488,6 +491,7 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData): 
     employment_type: read("employment_type") as EmploymentType,
     first_name: read("first_name"),
     last_name: read("last_name"),
+    employee_code: read("employee_code"),
     phone: read("phone"),
     email: read("email"),
     personnel: readPersonnelFields(read),

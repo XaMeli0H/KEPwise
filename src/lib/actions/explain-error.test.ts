@@ -9,6 +9,15 @@ describe("explainDbError — почему так нельзя", () => {
     ).toBe("errDatesConflict");
   });
 
+  it("дубль табельного номера из правки карточки — «Код уже занят», как при создании", () => {
+    expect(
+      explainDbError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "employees_org_code_uidx"',
+      }),
+    ).toBe("codeTaken");
+  });
+
   it("дубль объясняет, что такая запись уже есть", () => {
     expect(explainDbError({ code: "23505", message: "duplicate key value" })).toBe(
       "errAlreadyExists",

@@ -1176,6 +1176,13 @@ export default async function EmployeeDetailPage({
               <Input id="last_name" name="last_name" defaultValue={lastNameValue} />
             </div>
           </div>
+          {/* Табельный номер (Personal-Nr.) — вернули в карточку 19.10 по просьбе владельца:
+              раньше его задавали только при создании, и опечатку было не исправить.
+              Уникален в фирме (employees_org_code_uidx) — дубль отвечает «Код уже занят». */}
+          <div>
+            <Label htmlFor="employee_code">{t(locale, "employeeCode")}</Label>
+            <Input id="employee_code" name="employee_code" defaultValue={e.employee_code ?? ""} autoComplete="off" />
+          </div>
           {/* FLEX — не здесь, а первым вариантом в «Закреплённых турах» (04.10). */}
           {/* Км вне тура (159): «Sammelpunkt → Depot → Sammelpunkt» — одно число на
               день, без слова «дом» (15.10). Поле пустое, а не предзаполненное
@@ -1507,7 +1514,11 @@ export default async function EmployeeDetailPage({
                 )}
                 <div className="min-w-0">
                   <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
-                  {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}
+                  {e.employee_code && (
+                    <p className="text-xs text-muted-foreground">
+                      {t(locale, "employeeCode")} {e.employee_code}
+                    </p>
+                  )}
                 </div>
               </div>
               {/* «⋯» — в углу самой карточки (решение владельца 16.10): отдельной
