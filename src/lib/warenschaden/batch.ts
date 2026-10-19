@@ -199,6 +199,9 @@ export function fileErrorKey(code: unknown): string | null {
       return null;
     case "ai_none_user":
       return "aiNoAccess";
+    // Согласие человека на ИИ (272) не дано — карточка показывает причину и «Zustimmen».
+    case "ai_consent_required":
+      return "aiConsentRequired";
     case "unreadable":
       return "uhbErrUnreadable";
     case "ai_unavailable":

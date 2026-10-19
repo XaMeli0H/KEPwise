@@ -5,7 +5,8 @@ import { depotLabel } from "@/lib/auth/active-org";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, isSecondFactorPending, isDemoSession } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, hasAiConsent, isSecondFactorPending, isDemoSession } from "@/lib/auth/session";
+import { AiConsentProvider } from "@/components/ai/ai-consent-provider";
 import { createClient } from "@/lib/supabase/server";
 import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { MapkitPreload } from "@/components/maps/mapkit-preload";
@@ -236,6 +237,9 @@ export default async function AppLayout({
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
+      {/* Согласие на ИИ (272): значение из уже собранной сессии, без ожиданий; общий диалог
+          монтирует сам провайдер — рядом с «Что нового», вне оболочки (position: fixed). */}
+      <AiConsentProvider initial={hasAiConsent(session)}>
       <MapkitPreload enabled={canKepgeo} />
       <AppShell
         canEmployees={canEmployees}
@@ -365,6 +369,7 @@ export default async function AppLayout({
         canRead={Boolean(session.membership) || session.supportMode}
         presence={Boolean(session.membership)}
       />
+      </AiConsentProvider>
       </CanEditProvider>
     </I18nProvider>
   );

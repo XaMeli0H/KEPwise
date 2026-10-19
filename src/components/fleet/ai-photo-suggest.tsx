@@ -21,6 +21,7 @@ import {
 import { DAMAGE_TYPE_COLORS } from '@/components/fleet/van-damage-inspector'
 import { logAiFeedback } from '@/lib/actions/ai-feedback'
 import { useI18n } from '@/lib/i18n/context'
+import { useAiConsent } from '@/components/ai/ai-consent-provider'
 
 interface AiUsageInfo {
   count: number
@@ -76,6 +77,7 @@ export function AiPhotoSuggest({
   onPickModeChange,
 }: AiPhotoSuggestProps) {
   const { t } = useI18n()
+  const { ensure, reask } = useAiConsent()
   const [phase, setPhase] = useState<Phase>('idle')
   const [suggestions, setSuggestions] = useState<Sug[]>([])
   const [editIdx, setEditIdx] = useState<number | null>(null)
@@ -128,10 +130,12 @@ export function AiPhotoSuggest({
 
   if (hidden) return null
 
-  async function analyze(files: File[]) {
+  async function analyze(files: File[], retried = false) {
     const file = files[0]
     setNotice(null)
     setWarning(null)
+    // Согласие на ИИ (272) — до сжатия и загрузки: «Nicht jetzt» — ручная разметка как была.
+    if (!(await ensure())) return
     setSuggestions([])
     setEditIdx(null)
     setPhase('analyzing')
@@ -167,6 +171,15 @@ export function AiPhotoSuggest({
         setPhase('idle')
         setNotice(t('aiLimitReached'))
         return
+      }
+      if (res.status === 403 && !retried) {
+        // Согласие отозвано в другой вкладке: диалог снова, согласился — тот же анализ ещё раз.
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        if (data?.error === 'aiConsentRequired') {
+          setPhase('idle')
+          if (await reask()) return analyze(files, true)
+          return
+        }
       }
       if (!res.ok) {
         setPhase('idle')

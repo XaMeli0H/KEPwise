@@ -16,6 +16,8 @@ import { FileKindSelect, FileLine, field, label, primaryBtn, secondaryBtn } from
 
 const AI_ERRORS = new Set([
   "ai_none_user",
+  // Согласие человека на ИИ (272) не дано: причина у файла, кнопка «Zustimmen» ниже.
+  "ai_consent_required",
   "ai_disabled",
   "not_configured",
   "ai_limit_reached",
@@ -35,6 +37,7 @@ export function ClaimCardView({
   onConfirm,
   onAttach,
   onDismiss,
+  onConsent,
 }: {
   card: BatchClaimCard;
   people: ComplaintPerson[];
@@ -45,6 +48,8 @@ export function ClaimCardView({
   onConfirm: () => void;
   onAttach: () => void;
   onDismiss: () => void;
+  /** «Zustimmen» (272): диалог согласия и переобработка файлов карточки, которым нужен ИИ. */
+  onConsent: () => void;
 }) {
   const { t } = useI18n();
   const d = card.data;
@@ -55,6 +60,7 @@ export function ClaimCardView({
     bad.has(k) ? "border-danger" : warn ? "border-warning" : "border-border";
   const uhbRead = card.reads[0];
   const aiRefused = uhbRead?.source === "none" && AI_ERRORS.has(uhbRead.error ?? "");
+  const needsConsent = card.reads.some((r) => r.error === "ai_consent_required");
   const fileRead = new Map(card.reads.map((r) => [r.id, r]));
   // В карточке лежит полный ответ previewWarenschadenLink; batch.ts знает лишь нужное ему подмножество.
   const link = card.link as WarenschadenLinkPreview | null;
@@ -87,6 +93,11 @@ export function ClaimCardView({
         />
       </label>
       {d.parcelNumber.trim() && !card.existsId && <LinkNotice link={checking ? null : link} checking={checking} />}
+      {needsConsent && !locked && (
+        <button type="button" onClick={onConsent} disabled={busy} className={primaryBtn}>
+          {t("aiConsentAgree")}
+        </button>
+      )}
       {aiRefused && (
         <p className="text-xs text-muted-foreground">
           <Link prefetch={false} href="/warenschaden/new" className="font-medium underline">

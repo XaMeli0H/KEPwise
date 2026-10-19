@@ -55,6 +55,9 @@ export default async function ComplaintsFromPhotosPage() {
     "aiDisabledByOrg",
     // Отказ распознавания во «Все локации» (photoErrorKey, C8 08.10).
     "allLocPickToEdit",
+    // Согласие на ИИ (272): карточка ждёт с «Zustimmen», если человек сказал «Nicht jetzt».
+    "aiConsentRequired",
+    "aiConsentAgree",
     "error",
   ] as const;
   const labels: Record<string, string> = {};

@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
 import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 import { useSpeech, speak } from "./use-speech";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 import { ProposalCard, type ProposalOutcome } from "./proposal-card";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
 
@@ -89,16 +90,26 @@ export function AssistantWidget({
   const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   // Софт-клавиатура: поднимаем панель сами (iOS fixed-элементы не двигает).
   const kbInset = useKeyboardInset();
+  // Согласие на ИИ (272): до «Zustimmen» ни подсказки, ни вопрос, ни файл к модели не уходят.
+  const { consented, ensure, reask } = useAiConsent();
   // Персональные подсказки: из дневного кэша сразу, иначе фон-запрос при открытии.
   const [aiSuggestions, setAiSuggestions] = useState<string[] | null>(() =>
     typeof window === "undefined" ? null : readCachedSuggestions(userKey, locale),
   );
   const suggFetchedRef = useRef(false);
   useEffect(() => {
-    if (!open || aiSuggestions || suggFetchedRef.current) return;
+    // Подсказки уходят к модели с именем человека без клика — только после согласия;
+    // после «KI-Funktionen aktivieren» `consented` меняется, и запрос уходит отсюда же.
+    if (!open || aiSuggestions || suggFetchedRef.current || !consented) return;
     suggFetchedRef.current = true;
     fetch("/api/assistant/suggestions", { method: "POST" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        if (res.ok) return res.json();
+        // Согласие отозвано в другой вкладке: следующий раз спросим заново.
+        const data = await res.json().catch(() => null);
+        if (data?.error === "aiConsentRequired") suggFetchedRef.current = false;
+        return null;
+      })
       .then((data) => {
         const s = data?.suggestions;
         if (!Array.isArray(s) || s.length !== 3) return;
@@ -115,7 +126,7 @@ export function AssistantWidget({
       .catch(() => {
         /* остаются статичные подсказки */
       });
-  }, [open, aiSuggestions, userKey, locale]);
+  }, [open, aiSuggestions, userKey, locale, consented]);
   // Переход по вкладкам/ссылкам — панель закрывается, чтобы не загораживать
   // контент. Разговор в sessionStorage, ничего не теряется.
   // (Панель закрывает ChatLauncher — он владеет состоянием «открыто».)
@@ -136,9 +147,15 @@ export function AssistantWidget({
       .filter((m): m is ChatMessage => m !== null);
   }
 
-  async function send(text: string) {
+  async function send(text: string, retried = false) {
     const clean = text.trim();
     if (!clean || busy) return;
+    // Согласие — до того, как вопрос попал в историю: «Nicht jetzt» оставляет текст в
+    // поле и спокойную подсказку в чате, а не ошибку.
+    if (!(await ensure())) {
+      setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("aiConsentDeclinedHint") }]);
+      return;
+    }
     // Обрываем распознавание ДО очистки поля — иначе поздний onresult
     // возвращает текст обратно («текст остаётся после отправки»).
     stopSpeech();
@@ -153,6 +170,15 @@ export function AssistantWidget({
         body: JSON.stringify({ history: historyFor(next), path: pathname }),
       });
       const data = await res.json().catch(() => ({ error: "failed" }));
+      if (data.error === "aiConsentRequired" && !retried) {
+        // Гонка: отозвал в другой вкладке. Диалог снова; согласился — тот же вопрос ещё раз.
+        setEntries(entries);
+        setInput(clean);
+        setBusy(false);
+        if (await reask()) return send(clean, true);
+        setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("aiConsentDeclinedHint") }]);
+        return;
+      }
       if (!res.ok || data.error) {
         const key =
           data.error === "ai_limit_reached"
@@ -208,6 +234,12 @@ export function AssistantWidget({
       ]);
       return;
     }
+    // Фото бумаги уходит к модели — согласие (272) до отправки; «Nicht jetzt» — файл
+    // остаётся прикреплённым, категорию можно выбрать снова.
+    if (!(await ensure())) {
+      setPendingFile(file);
+      return;
+    }
     // Рекламация: Haiku извлекает поля → карточка на подтверждение.
     setEntries((cur) => [...cur, { kind: "msg", role: "user", text: `📎 ${file.name}` }]);
     setBusy(true);
@@ -229,6 +261,13 @@ export function AssistantWidget({
       fd.append("file", payload, name);
       const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({ error: "failed" }));
+      if (data.error === "aiConsentRequired") {
+        // Отозвал в другой вкладке: диалог снова, файл остаётся прикреплённым.
+        setBusy(false);
+        setPendingFile(file);
+        void reask();
+        return;
+      }
       if (!res.ok || data.error) {
         const key =
           data.error === "ai_limit_reached"
@@ -310,6 +349,20 @@ export function AssistantWidget({
                     <AppIcon name="sparkles" className="size-7" />
                   </div>
                   <p className="text-base font-semibold">{t("assistHint")}</p>
+                  {/* Без согласия (272) вместо подсказок — приглашение: кнопка открывает диалог,
+                      после «Zustimmen» эффект выше сам запрашивает персональные подсказки. */}
+                  {!consented ? (
+                    <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-2">
+                      <p className="text-xs text-muted-foreground">{t("aiConsentInvite")}</p>
+                      <button
+                        type="button"
+                        onClick={() => void ensure()}
+                        className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground"
+                      >
+                        {t("aiConsentEnable")}
+                      </button>
+                    </div>
+                  ) : (
                   <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-1.5">
                     {(aiSuggestions ?? [t("assistSuggestion1"), t("assistSuggestion2"), t("assistSuggestion3")]).map((text) => (
                       <button
@@ -323,6 +376,7 @@ export function AssistantWidget({
                       </button>
                     ))}
                   </div>
+                  )}
                 </div>
               )}
               {entries.map((e, i) =>

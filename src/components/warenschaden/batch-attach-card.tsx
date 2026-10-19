@@ -15,16 +15,20 @@ export function AttachCardView({
   onKind,
   onAttach,
   onDismiss,
+  onConsent,
 }: {
   card: BatchAttachCard;
   busy: boolean;
   onKind: (id: string, kind: WarenschadenFileKind) => void;
   onAttach: () => void;
   onDismiss: () => void;
+  /** «Zustimmen» (272): диалог согласия и переобработка файлов, которым нужен ИИ. */
+  onConsent: () => void;
 }) {
   const { t, tf } = useI18n();
   const saving = card.status === "saving";
   const locked = card.status !== "ready" || busy;
+  const needsConsent = card.reads.some((r) => r.error === "ai_consent_required");
   return (
     <div className="space-y-3 rounded-2xl bg-card p-3 shadow-sm">
       <p className="flex items-start gap-1.5 text-sm font-medium">
@@ -42,6 +46,11 @@ export function AttachCardView({
           </FileLine>
         ))}
       </ul>
+      {needsConsent && card.status === "ready" && (
+        <button type="button" onClick={onConsent} disabled={busy} className={primaryBtn}>
+          {t("aiConsentAgree")}
+        </button>
+      )}
       {card.status === "saved" && card.existing ? (
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <AppIcon name="ok" className="size-4 text-success" />

@@ -11,10 +11,12 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { cancelMaBatch, updateMaDocument } from "@/lib/actions/marktzugang";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 
 export function MaBatchRetry({ batchId }: { batchId: string }) {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const { ensure } = useAiConsent();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   return (
@@ -24,6 +26,8 @@ export function MaBatchRetry({ batchId }: { batchId: string }) {
         loading={pending}
         onClick={async () => {
           setError(null);
+          // Согласие на ИИ (272) — повтор тоже шлёт страницы к модели.
+          if (!(await ensure())) return;
           setPending(true);
           try {
             const res = await fetch("/api/marktzugang/analyze", {

@@ -1,6 +1,6 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, hasAiAccess } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
@@ -391,6 +391,9 @@ export async function POST(req: Request) {
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
+  // Согласие человека (272) — только на ветке ИИ: шаблон выше читается без него, а
+  // клиент заранее не знает, шаблон ли это, и спрашивает по этому ответу (server-first).
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   // Выключатель фирмы (216) — своей причиной: «нет ключа» отправлял бы в поддержку (/qa 03.10).
   const aiStatus = await aiOrgStatus(orgId);
   if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });

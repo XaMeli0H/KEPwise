@@ -656,6 +656,13 @@ export interface Profile {
   ui_style: "liquid" | "liquid_black";
   /** Версия заметки «Что нового», которую человек закрыл; пусто — не видел. */
   whats_new_seen: string;
+  /**
+   * Согласие на ИИ-функции (272): когда дал и когда отозвал. Отзыв дату согласия не
+   * стирает; действует, если `ai_consent_at` есть, а `ai_consent_revoked_at` пуст
+   * (`effectiveConsentAt` в src/lib/ai/consent.ts).
+   */
+  ai_consent_at: string | null;
+  ai_consent_revoked_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -2327,6 +2334,13 @@ export interface SessionContext {
    * разделы, общие на фирму (мастерская), решают, показывать ли вход — `companyModuleLevel`.
    */
   companyAccess?: Record<string, { is_owner: boolean; module_access: Record<string, unknown> | null }>;
+  /**
+   * Действующее согласие человека на ИИ-функции (272): дата или null. Из профиля;
+   * у демо-посетителя — из куки браузера. Гард `hasAiConsent` смотрит только сюда,
+   * один и тот же для всех. Необязательное — частичные сессии тестов без него
+   * читаются как «согласия нет» (fail closed).
+   */
+  aiConsentAt?: string | null;
 }
 
 /** Права человека в одном депо — для отбора локаций по модулю в общем режиме. */

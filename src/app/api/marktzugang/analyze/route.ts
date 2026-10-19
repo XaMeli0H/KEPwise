@@ -7,7 +7,7 @@
 // нет своего maxDuration. Клиенту — только коды; текст ошибок модели — в лог.
 import { createHash } from "node:crypto";
 import { companyIdOf } from "@/lib/auth/active-org";
-import { canEditModule, canWrite, editRefusalCode, getSessionContext, hasAiAccess, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, canWrite, editRefusalCode, getSessionContext, hasAiAccess, hasAiConsent, hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiOrgStatus } from "@/lib/ai/client";
@@ -60,6 +60,8 @@ export async function POST(req: Request) {
   if (session.isPlatformAdmin && session.observerMode) return fail("maAiSupportClosed", 403);
   if (!canEditModule(session, "marktzugang")) return fail(editRefusalCode(session, canWrite(session) ? "Forbidden" : "subscription_read_only"), 403);
   if (!hasAiAccess(session)) return fail("maAiNoAccess", 403);
+  // Согласие самого человека (272): страницы пакета уходят провайдеру только после него.
+  if (!hasAiConsent(session)) return fail("aiConsentRequired", 403);
   const companyId = session.company?.id ?? companyIdOf(session.organization!);
   const orgId = session.organization!.id;
   const today = todayIn(session.organization!.timezone);

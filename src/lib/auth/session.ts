@@ -9,6 +9,8 @@ import type { BillingContext, CompanyInfo, Organization, OrganizationMember, Ses
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
 import { isPickScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
 import { ActionError } from "@/lib/actions/action-error";
+import { AI_CONSENT_COOKIE, effectiveConsentAt, parseConsentCookie } from "@/lib/ai/consent";
+import { isDemoEmail } from "@/lib/demo/constants";
 
 // Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
 export { isDemoSession, assertNotDemo } from "@/lib/demo/guard";
@@ -345,6 +347,12 @@ export const getSessionContext = cache(
           .filter((m) => depots.some((d) => d.id === m.organization_id))
           .map((m) => [m.organization_id, { is_owner: m.is_owner, module_access: m.module_access ?? null }]),
       ) as Record<string, { is_owner: boolean; module_access: Record<string, unknown> | null }>,
+      // Согласие на ИИ (272): из профиля; у общего демо-аккаунта — из куки этого
+      // браузера (иначе первый посетитель согласился бы за всех, и ревьюер Apple
+      // диалога не увидел бы). Из уже прочитанного — без нового ожидания.
+      aiConsentAt: isDemoEmail(userEmail)
+        ? parseConsentCookie(cookieStore.get(AI_CONSENT_COOKIE)?.value)
+        : effectiveConsentAt(profile),
     };
   },
 );
@@ -407,6 +415,18 @@ export function hasAiAccess(session: SessionContext): boolean {
   if (!m) return false;
   if (m.is_owner || m.module_access?.admin === "edit") return true;
   return m.module_access?.ai !== "none";
+}
+
+/**
+ * Согласие самого человека на ИИ-функции (272, Apple 5.1.2(i)) — третий слой после
+ * выключателя фирмы и права `module_access.ai`. Проверяется в каждом роуте и действии,
+ * которое зовёт модель с данными пользователя (сторож `src/lib/qa/ai-consent-guard.test.ts`);
+ * клиент без согласия запрос не шлёт, а сервер без согласия не отправит — defense-in-depth.
+ * Платформенный админ в сессии поддержки — тоже человек, спрашиваем и его. Недельный отчёт
+ * платформы (псевдонимизированный, без людей) не гейтится.
+ */
+export function hasAiConsent(session: SessionContext): boolean {
+  return Boolean(session.aiConsentAt);
 }
 
 // Видимость счётчика расхода ИИ: админ/владелец всегда, остальные — по праву

@@ -13,6 +13,7 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { importAll } from "@/lib/actions/import";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { importAnalyzeErrorKey } from "@/lib/import/analyze-error";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 import { INVENTORY_WARNING_KEYS, inventoryErrorKey } from "@/lib/import/inventory-rows";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import {
@@ -299,6 +300,9 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
   // «Что в файле»: пусто — модель решает сама; иначе всё кладётся в один раздел.
   const [hint, setHint] = useState<"" | ImportHint>("");
   const [analyzing, setAnalyzing] = useState(false);
+  // Согласие на ИИ (272) — server-first: шаблон читается без ИИ, и только ответ маршрута
+  // говорит, что файл чужой и пойдёт к модели; тогда диалог и повтор разбора.
+  const { reask } = useAiConsent();
   const [result, setResult] = useState<Analyzed | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Исключённые строки: "section:index"
@@ -319,7 +323,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
     setExcluded(new Set());
   }
 
-  async function onAnalyze() {
+  async function onAnalyze(retried = false) {
     if (!files.length) return;
     setAnalyzing(true);
     reset();
@@ -337,6 +341,13 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       if (hint) fd.append("hint", hint);
       const res = await fetch("/api/import/analyze", { method: "POST", body: fd });
       const data = await res.json();
+      if (data?.error === "aiConsentRequired" && !retried) {
+        // Файл не шаблон — его прочтёт модель: спрашиваем согласие и повторяем разбор.
+        setAnalyzing(false);
+        if (await reask()) return onAnalyze(true);
+        setError(t("aiConsentRequired"));
+        return;
+      }
       if (!res.ok) {
         // Код отказа → текст; «Все локации» — «выбери локацию» (C8, 08.10).
         setError(t(importAnalyzeErrorKey(data?.error)));
@@ -560,7 +571,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             ))}
           </select>
         </label>
-        <Button onClick={onAnalyze} disabled={!files.length || analyzing} className="w-full">
+        <Button onClick={() => void onAnalyze()} disabled={!files.length || analyzing} className="w-full">
           {analyzing ? t("importAnalyzing") : t("importAnalyze")}
         </Button>
         {error && <p className="text-sm text-danger">{error}</p>}

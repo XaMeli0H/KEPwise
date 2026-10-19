@@ -3,7 +3,7 @@
 // подтверждает человек. Текстовый PDF читается шаблоном и без права на ИИ;
 // скан и фото — через Vision, и тогда гарды ИИ как у /api/assistant/complaint-photo.
 // Любой ИИ-отказ — 200 с пустой карточкой и кодом `error`: человек допишет сам.
-import { getSessionContext, canEditModule, editRefusalCode, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, editRefusalCode, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { aiOrgStatus, isProviderLimitError } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -56,6 +56,10 @@ export async function POST(req: Request) {
     if (text) return reply(text);
 
     if (!hasAiAccess(session)) return empty("ai_none_user");
+    // Согласие человека (272) — server-first (прогулка, п. 1): клиент заранее не знает,
+    // уйдёт ли файл в ИИ, поэтому причина приходит только для файлов, которым ИИ нужен;
+    // карточка показывает её и кнопку «Zustimmen» → диалог → переобработка файла.
+    if (!hasAiConsent(session)) return empty("ai_consent_required");
     const aiStatus = await aiOrgStatus(orgId);
     if (aiStatus === "off") return empty("ai_disabled");
     if (aiStatus !== "ready") return empty("not_configured");

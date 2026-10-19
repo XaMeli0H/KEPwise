@@ -4,7 +4,7 @@
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import type Anthropic from "@anthropic-ai/sdk";
 import { aiModelId, aiOrgStatus, createOrgAiClient, isProviderLimitError } from "@/lib/ai/client";
-import { getSessionContext, canAdmin, companyModuleLevel, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, canAdmin, companyModuleLevel, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -68,6 +68,8 @@ export async function POST(req: Request) {
   const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "failed" }, { status: 401 });
   if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
+  // Согласие самого человека (272): клиент диалог не показал — сервер всё равно не отправит.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
 
   // Выключатель фирмы (216) — до любых обходов ролей: админ и поддержка тоже.

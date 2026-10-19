@@ -13,6 +13,8 @@ const ANALYZE_ERROR_KEYS: Record<string, string> = {
   preview_failed: "importPreviewFailed",
   import_archive_failed: "invImpArchiveFailed",
   allLocPickToEdit: "allLocPickToEdit",
+  // Согласие на ИИ (272): мастер показывает диалог сам; текст — если человек отказался.
+  aiConsentRequired: "aiConsentRequired",
 };
 
 /** Ключ текста ошибки разбора файла; неизвестный код — «importFailed». */

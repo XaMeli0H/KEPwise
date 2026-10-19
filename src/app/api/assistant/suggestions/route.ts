@@ -2,7 +2,7 @@
 // (только доступные ему модули) → Haiku → 3 коротких вопроса. Клиент кэширует
 // результат на день (localStorage), при любой ошибке молча остаются статичные
 // подсказки. Гарды и учёт токенов — по образцу /api/assistant/complaint-photo.
-import { getSessionContext, hasModuleAccess, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -18,6 +18,9 @@ export async function POST() {
   if (!session?.organization || !hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
+  // Подсказки уходят к модели с именем человека и сводкой его данных без клика —
+  // без согласия (272) это и была бы передача данных без разрешения.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
   if (!(await aiOrgConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });

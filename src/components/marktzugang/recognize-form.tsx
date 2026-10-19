@@ -16,6 +16,7 @@ import { compressImage } from "@/lib/fleet/photo-upload";
 import { prepareUploadBody, uploadBody, uploadErrorKey } from "@/lib/storage/direct-upload";
 import { checkUploadFile, isImageFile, storageObjectName, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
 import { FileField } from "@/components/ui/file-field";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 
 /** Больше фото за раз — это уже пакет, который лучше отсканировать в PDF. */
 const MAX_PHOTOS = 10;
@@ -43,6 +44,7 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
   const leave = useLeave();
+  const { ensure, reask } = useAiConsent();
   const [files, setFiles] = useState<File[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,9 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
     if (files.length === 0 || phase !== "idle") return;
     setError(null);
     setDuplicate(null);
+    // Согласие на ИИ (272) — до загрузки: весь пакет идёт к модели, «Nicht jetzt» — файлы
+    // остаются выбранными, кнопка на месте.
+    if (!(await ensure())) return;
     setPhase("uploading");
     let path: string;
     const name = files.length > 1 ? `${files[0].name.replace(/\.[^.]+$/, "")}.pdf` : files[0].name;
@@ -118,6 +123,12 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
         return;
       }
       setPhase("idle");
+      if (json.error === "aiConsentRequired") {
+        // Отозвал в другой вкладке: диалог снова; файл уже в закрытой папке — повтор из реестра.
+        void reask();
+        setError(t("aiConsentRequired"));
+        return;
+      }
       if (json.error === "maErrDuplicateFile" && json.batchId) setDuplicate(json.batchId);
       if (json.batchId && json.error !== "maErrDuplicateFile") {
         leave.to(`/marktzugang/batches/${json.batchId}`);

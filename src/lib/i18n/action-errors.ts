@@ -158,6 +158,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "odoNotGrowing",
   "findingVerdictNotAllowed",
   "findingChangedMeanwhile",
+  // Согласие на ИИ (272): роуты и действия ИИ отказывают этим кодом, пока человек не
+  // нажал «Zustimmen»; клиент показывает диалог, а не «Ошибка».
+  "aiConsentRequired",
   "error",
 ]);
 
@@ -330,6 +333,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   warenschaden_no_driver_share: "errWarenschadenNoDriverShare",
   warenschaden_other_depot: "errWarenschadenOtherDepot",
   warenschaden_split_locked: "errWarenschadenSplitLocked",
+  // Бумага Warenschaden нужна ИИ, а согласия человека (272) нет — причина в карточке файла.
+  ai_consent_required: "aiConsentRequired",
   invalid_file_path: "errInvalidFilePath",
   invalid_month: "errInvalidMonth",
   head_only: "errHeadOnly",

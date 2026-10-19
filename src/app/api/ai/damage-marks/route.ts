@@ -1,6 +1,6 @@
 // Vision-анализ фото повреждения: guard → лимит → Claude → учёт → предложения.
 // Fail-soft: любая ошибка не мешает ручному потоку в мастере осмотра.
-import { canEditModule, editRefusalCode, getSessionContext, hasAiAccess } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { analyzeDamagePhoto, damageAiConfigured } from "@/lib/ai/damage-vision";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -21,6 +21,8 @@ export async function POST(req: Request) {
   ) {
     return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
+  // Согласие самого человека (272): фото повреждения уходит провайдеру только после него.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
   if (!(await damageAiConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });

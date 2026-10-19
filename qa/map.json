@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T22:07:35.367Z",
+  "generatedAt": "2026-10-19T00:18:08.612Z",
   "routes": [
     {
       "route": "/cards",
@@ -4823,6 +4823,18 @@
       "helper": false
     },
     {
+      "name": "setAiConsent",
+      "file": "ai-consent.ts",
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "setAiEnabled",
       "file": "organization.ts",
       "tables": [
@@ -7345,6 +7357,10 @@
     },
     {
       "file": "src/lib/ai/client.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ai/consent.ts",
       "tested": true
     },
     {

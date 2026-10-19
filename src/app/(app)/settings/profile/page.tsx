@@ -9,11 +9,15 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { PushSettingsSection } from "@/components/settings/push-settings-section";
+import { AiConsentSection } from "@/components/settings/ai-consent-section";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { changeOwnEmail } from "@/lib/actions/auth";
+import { aiOrgEnabled } from "@/lib/ai/client";
+import { consentState, type ConsentFields } from "@/lib/ai/consent";
 import { LOOK_COOKIE, lookFromProfile, parseLook } from "@/lib/appearance/look";
-import { getSessionContext, isDemoSession } from "@/lib/auth/session";
+import { getSessionContext, hasAiAccess, isDemoSession } from "@/lib/auth/session";
 import { isDemoEmail } from "@/lib/demo/constants";
+import { formatDate } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { apnsConfig } from "@/lib/push/apns-server";
@@ -43,8 +47,16 @@ export default async function SettingsProfilePage() {
   const pushKey = demo ? null : pushPublicKey();
   const nativeEnabled = !demo && apnsConfig() !== null;
   const pushAvailable = Boolean(pushKey) || nativeEnabled;
+  // Согласие на ИИ (272): у демо-посетителя — из куки (в сессии), иначе из профиля с
+  // обеими датами. Секция видна тому, у кого есть право на ИИ, и тому, у кого согласие
+  // стоит, хотя право сняли (Datenschutz обещает отзыв именно здесь).
+  const consent: ConsentFields = isDemoEmail(session.email)
+    ? { ai_consent_at: session.aiConsentAt ?? null, ai_consent_revoked_at: null }
+    : { ai_consent_at: session.profile?.ai_consent_at ?? null, ai_consent_revoked_at: session.profile?.ai_consent_revoked_at ?? null };
+  const aiAccess = hasAiAccess(session);
+  const showAiConsent = aiAccess || Boolean(consent.ai_consent_at);
   const supabase = await createClient();
-  const [{ data: factors }, pushDevicesRes, chatMutesRes] = await Promise.all([
+  const [{ data: factors }, pushDevicesRes, chatMutesRes, aiOrgOn] = await Promise.all([
     demo ? Promise.resolve({ data: null }) : supabase.auth.mfa.listFactors(),
     pushAvailable
       ? supabase
@@ -61,7 +73,13 @@ export default async function SettingsProfilePage() {
           .in("organization_id", session.companies.map((c) => c.id))
           .limit(session.companies.length)
       : Promise.resolve({ data: null }),
+    // Выключатель фирмы (216) — в той же волне: без него секция согласия предлагала бы
+    // «Zustimmen» там, где ИИ всё равно не работает.
+    showAiConsent ? aiOrgEnabled(session.organization.id) : Promise.resolve(true),
   ]);
+  const tz = session.organization.timezone;
+  const consentOn = consent.ai_consent_at ? formatDate(consent.ai_consent_at, tz, locale) : null;
+  const consentOff = consent.ai_consent_revoked_at ? formatDate(consent.ai_consent_revoked_at, tz, locale) : null;
   const pushDevices = (pushDevicesRes.data ?? []) as { id: string; user_agent: string; created_at: string; kind: string }[];
   const mutedCompanies = new Set(
     ((chatMutesRes.data ?? []) as { organization_id: string; muted: boolean }[])
@@ -101,6 +119,18 @@ export default async function SettingsProfilePage() {
             devices={pushDevices}
             thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
             companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}
+          />
+        </section>
+      )}
+      {showAiConsent && (
+        <section id="ai" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t(locale, "aiConsentTitle")}</p>
+          <AiConsentSection
+            state={consentState(consent)}
+            grantedOn={consentOn}
+            revokedOn={consentOff}
+            orgOff={!aiOrgOn}
+            canChange={aiAccess}
           />
         </section>
       )}

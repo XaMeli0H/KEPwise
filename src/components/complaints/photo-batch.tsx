@@ -27,8 +27,10 @@ import type { ComplaintKind } from "@/types/database";
 import type { ComplaintPerson } from "@/lib/complaints/people-server";
 import { AppIcon } from "@/components/ui/app-icon";
 import { DateField } from "@/components/ui/date-field";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 
-type CardStatus = "processing" | "ready" | "fail" | "saving" | "saved";
+/** `consent` — согласия на ИИ нет (272): файл ждёт карточкой с кнопкой «Zustimmen». */
+type CardStatus = "processing" | "ready" | "fail" | "saving" | "saved" | "consent";
 type Card = {
   id: string;
   fileName: string;
@@ -74,6 +76,12 @@ export function PhotoBatch({
   labels: Record<string, string>; // серверная страница передаёт готовые переводы
 }) {
   const [cards, setCards] = useState<Card[]>([]);
+  // Текущие карточки для «Zustimmen»: после диалога снимок из замыкания устарел бы.
+  const cardsRef = useRef<Card[]>([]);
+  useEffect(() => {
+    cardsRef.current = cards;
+  }, [cards]);
+  const { ensure, reask } = useAiConsent();
   const fileRef = useRef<HTMLInputElement>(null);
   // Для каких входных данных уже спрошены водитель и дубли (по id карточки) — не state:
   // эффект не должен перерисовывать сам себя.
@@ -100,6 +108,12 @@ export function PhotoBatch({
       fd.append("file", blob, blob.type === "application/pdf" ? file.name : "photo.jpg");
       const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
       const json = await res.json().catch(() => ({ error: "failed" }));
+      // Согласие отозвано в другой вкладке (272): фото остаётся карточкой с «Zustimmen».
+      if (json.error === "aiConsentRequired") {
+        patch(card.id, { status: "consent", errorKey: undefined });
+        void reask();
+        return;
+      }
       // Номер посылки не прочитался, но остальное — да: карточка строится, номер вписывает человек.
       const noParcel = json.error === "parcel_not_read" && json.extraction;
       if (!noParcel && (!res.ok || json.error)) {
@@ -152,22 +166,8 @@ export function PhotoBatch({
     }
   }
 
-  /** Выбор файлов: создаём карточки и обрабатываем пул-ом по 3. */
-  async function onPick(files: FileList | null) {
-    if (!files?.length) return;
-    const items = [...files].map((f) => ({
-      card: {
-        id: crypto.randomUUID(),
-        fileName: f.name,
-        status: "processing" as const,
-        file: f,
-        blobs: [] as Blob[],
-        previewUrls: [] as string[],
-        missing: [] as string[],
-      },
-      file: f,
-    }));
-    setCards((cur) => [...cur, ...items.map((i) => i.card)]);
+  /** Пул по 3: файлы идут параллельно. */
+  async function processAll(items: { card: Card; file: File }[]) {
     let next = 0;
     await Promise.all(
       Array.from({ length: PARALLEL }, async () => {
@@ -177,6 +177,39 @@ export function PhotoBatch({
         }
       }),
     );
+  }
+
+  /** Выбор файлов: создаём карточки и обрабатываем пул-ом по 3. */
+  async function onPick(files: FileList | null) {
+    if (!files?.length) return;
+    // Согласие на ИИ (272) — ОДИН раз на всю пачку, до первого запроса: файлы идут
+    // параллельно, N диалогов и гонка недопустимы. «Nicht jetzt» фото не теряет: они
+    // остаются карточками с кнопкой «Zustimmen».
+    const ok = await ensure();
+    const items = [...files].map((f) => ({
+      card: {
+        id: crypto.randomUUID(),
+        fileName: f.name,
+        status: ok ? ("processing" as const) : ("consent" as const),
+        file: f,
+        blobs: [] as Blob[],
+        previewUrls: [] as string[],
+        missing: [] as string[],
+      },
+      file: f,
+    }));
+    setCards((cur) => [...cur, ...items.map((i) => i.card)]);
+    if (ok) await processAll(items);
+  }
+
+  /** «Zustimmen» на карточке: диалог один, после согласия обрабатываются все ждущие файлы. */
+  async function agreeAndProcess() {
+    if (!(await ensure())) return;
+    const items = cardsRef.current
+      .filter((c): c is Card & { file: File } => c.status === "consent" && Boolean(c.file))
+      .map((c) => ({ card: c, file: c.file }));
+    for (const i of items) patch(i.card.id, { status: "processing" });
+    await processAll(items);
   }
 
   /** Подтверждение ОДНОЙ карточки: все её фото в Storage → addComplaint. */
@@ -392,6 +425,18 @@ export function PhotoBatch({
                     </span>
                   )}
                 </div>
+                {card.status === "consent" && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <span>{labels.aiConsentRequired}</span>
+                    <button
+                      type="button"
+                      onClick={() => void agreeAndProcess()}
+                      className="rounded-lg bg-accent px-2 py-1 text-xs font-medium text-accent-foreground"
+                    >
+                      {labels.aiConsentAgree}
+                    </button>
+                  </div>
+                )}
                 {card.status === "fail" && (
                   <div className="flex items-center gap-2 text-sm text-danger">
                     <span className="flex items-center gap-1">

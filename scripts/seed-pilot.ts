@@ -1140,6 +1140,10 @@ async function main() {
       id: userId,
       full_name: user.name,
       locale: "de",
+      // Согласие на ИИ (272): дано только eval@ (прогоны ассистента и обход маршрутов
+      // идут без диалога); остальным — нет, чтобы QA видел диалог первой ИИ-функции.
+      ai_consent_at: user.email === "eval@kepwise.local" ? new Date().toISOString() : null,
+      ai_consent_revoked_at: null,
     });
 
     await supabase.from("organization_members").upsert(

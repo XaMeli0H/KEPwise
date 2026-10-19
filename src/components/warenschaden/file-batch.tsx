@@ -41,6 +41,7 @@ import {
 import type { ComplaintPerson } from "@/lib/complaints/people-server";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useAiConsent } from "@/components/ai/ai-consent-provider";
 import { ClaimCardView } from "./batch-claim-card";
 import { AttachCardView } from "./batch-attach-card";
 
@@ -66,6 +67,10 @@ export function FileBatch({
 }) {
   const { t, tf, tError } = useI18n();
   const { confirm, dialog } = useConfirm();
+  // Согласие на ИИ (272) — server-first: маршрут решает про ИИ только после чтения
+  // текстового слоя, поэтому до загрузки не спрашиваем; причина `ai_consent_required`
+  // приходит в ответе, и карточка предлагает «Zustimmen» → диалог → переобработка файла.
+  const { ensure } = useAiConsent();
   const [cards, setCardsState] = useState<BatchCard[]>([]);
   // Текущие карточки для действий: снимок из замыкания мог устареть (статус уже «saving»).
   const cardsRef = useRef<BatchCard[]>([]);
@@ -78,6 +83,8 @@ export function FileBatch({
   const busy = useRef(new Set<string>());
   // Файл в памяти (сжатый) и его загрузка в бакет — по id файла. Не state: не перерисовывают экран.
   const blobs = useRef(new Map<string, Blob>());
+  // Оригиналы по id файла — для переобработки после «Zustimmen» (272).
+  const originals = useRef(new Map<string, File>());
   const uploads = useRef(new Map<string, Promise<string>>());
   const asked = useRef(new Map<string, string>());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -156,6 +163,7 @@ export function FileBatch({
   async function onPick(list: FileList | null) {
     if (!list?.length) return;
     const items = [...list].map((file) => ({ id: crypto.randomUUID(), file }));
+    for (const i of items) originals.current.set(i.id, i.file);
     setProcessing((cur) => [...cur, ...items.map((i) => ({ id: i.id, fileName: i.file.name }))]);
     const reads: FileRead[] = [];
     let next = 0;
@@ -175,6 +183,39 @@ export function FileBatch({
     const groups = groupByParcel(reads, fallbackParcel || undefined);
     const today = localToday();
     setCards((cur) => placeGroups(cur, groups, { today, existing, newKey: () => crypto.randomUUID() }));
+  }
+
+  /**
+   * «Zustimmen» на карточке (272): диалог согласия, затем файлы карточки, которым нужен
+   * ИИ, читаются заново и раскладываются по посылкам как при выборе; прежняя карточка
+   * уходит (её поля построены по пустому ответу). Карточку с ручными правками до
+   * согласия это перезапишет распознанным — человек жмёт кнопку именно за этим.
+   */
+  async function consentAndReread(key: string) {
+    const c = current(key);
+    if (!c || c.status !== "ready" || busy.current.has(key)) return;
+    if (!(await ensure())) return;
+    const pending = c.reads.filter((r) => r.error === "ai_consent_required" && originals.current.has(r.id));
+    if (!pending.length) return;
+    busy.current.add(key);
+    setProcessing((cur) => [...cur, ...pending.map((r) => ({ id: r.id, fileName: r.fileName }))]);
+    try {
+      const reread = new Map<string, FileRead | null>();
+      await Promise.all(
+        pending.map(async (r) => {
+          reread.set(r.id, await readFile(r.id, originals.current.get(r.id)!));
+          setProcessing((cur) => cur.filter((p) => p.id !== r.id));
+        }),
+      );
+      const reads = c.reads
+        .map((r) => (reread.has(r.id) ? reread.get(r.id) : r))
+        .filter((r): r is FileRead => Boolean(r));
+      const groups = groupByParcel(reads, fallbackParcel || undefined);
+      const today = localToday();
+      setCards((cur) => placeGroups(cur.filter((x) => x.key !== key), groups, { today, existing, newKey: () => crypto.randomUUID() }));
+    } finally {
+      busy.current.delete(key);
+    }
   }
 
   // Автопроверка по жалобам и водитель по плану — по готовым карточкам, с задержкой после
@@ -274,6 +315,7 @@ export function FileBatch({
   const release = (ids: string[], forget = false) => {
     for (const id of ids) {
       blobs.current.delete(id);
+      originals.current.delete(id);
       if (forget) uploads.current.delete(id);
     }
   };
@@ -440,12 +482,14 @@ export function FileBatch({
               onConfirm={() => void confirmClaim(c.key)}
               onAttach={() => void attachTo(c.key)}
               onDismiss={() => dismiss(c.key)}
+              onConsent={() => void consentAndReread(c.key)}
             />
           ) : (
             <AttachCardView
               key={c.key}
               card={c}
               busy={running}
+              onConsent={() => void consentAndReread(c.key)}
               onKind={(id, kind) =>
                 setCards((cur) =>
                   cur.map((x) => (x.key === c.key && x.type === "attach" ? { ...x, kinds: { ...x.kinds, [id]: kind } } : x)),
