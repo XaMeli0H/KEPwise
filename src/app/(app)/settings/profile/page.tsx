@@ -74,7 +74,8 @@ export default async function SettingsProfilePage() {
           .limit(session.companies.length)
       : Promise.resolve({ data: null }),
     // Выключатель фирмы (216) — в той же волне: без него секция согласия предлагала бы
-    // «Zustimmen» там, где ИИ всё равно не работает.
+    // «Zustimmen» там, где ИИ всё равно не работает. «Widerrufen» он не прячет: согласие
+    // одно на человека и действует в его других фирмах (qa/decisions.md 19.10).
     showAiConsent ? aiOrgEnabled(session.organization.id) : Promise.resolve(true),
   ]);
   const tz = session.organization.timezone;

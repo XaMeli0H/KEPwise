@@ -59,14 +59,13 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
 - [ ] В Organizer → **Distribute App → App Store Connect → Upload**. Опции:
   «Upload your app's symbols» — да; «Manage Version and Build Number» — нет
   (номер держим в проекте).
-- [ ] **`aps-environment` = `production` в архиве.** В репозитории
-  `App.entitlements` держит `development` (для сборок на телефон из Xcode); при
-  архиве с автоматической подписью Xcode подставляет `production` сам.
-  Проверить после архива: Organizer → архив → правой кнопкой → Show in Finder →
-  `Products/Applications/App.app` →
-  `codesign -d --entitlements :- App.app | grep -A1 aps-environment` → должно
-  быть `production`. Если `development` — профиль Distribution не подхватился,
-  в Signing выбрать «Automatically manage signing» заново.
+- [ ] **`aps-environment` = `production` в загруженной сборке.** В репозитории
+  `App.entitlements` держит `development` (для сборок на телефон из Xcode), и в самом
+  архиве тоже стоит `development` — архив подписан сертификатом разработчика, это
+  нормально (проверено 19.10: сборка 4). Переподпись дистрибутивным профилем и
+  `production` делает Xcode при **Upload**, локально это не видно. Проверка одна:
+  поставить сборку из TestFlight и получить push (сообщение в чат с другого аккаунта).
+  Пришёл — `production`; в логах Vercel `BadDeviceToken` на production — значит нет.
 - [ ] Загрузка прошла без письма «ITMS-91053 Missing API declaration» — иначе
   в `PrivacyInfo.xcprivacy` не хватает категории (письмо называет какой).
 - [ ] Сборка видна в TestFlight (10–30 минут). Поставить на iPhone из

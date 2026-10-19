@@ -60,8 +60,6 @@ export async function POST(req: Request) {
   if (session.isPlatformAdmin && session.observerMode) return fail("maAiSupportClosed", 403);
   if (!canEditModule(session, "marktzugang")) return fail(editRefusalCode(session, canWrite(session) ? "Forbidden" : "subscription_read_only"), 403);
   if (!hasAiAccess(session)) return fail("maAiNoAccess", 403);
-  // Согласие самого человека (272): страницы пакета уходят провайдеру только после него.
-  if (!hasAiConsent(session)) return fail("aiConsentRequired", 403);
   const companyId = session.company?.id ?? companyIdOf(session.organization!);
   const orgId = session.organization!.id;
   const today = todayIn(session.organization!.timezone);
@@ -74,6 +72,9 @@ export async function POST(req: Request) {
   const aiStatus = await aiOrgStatus(orgId);
   if (aiStatus === "off") return fail("aiDisabledByOrg", 403);
   if (aiStatus !== "ready") return fail("maAiNotConfigured", 503);
+  // Согласие самого человека (272), после выключателя фирмы (/qa 19.10): страницы пакета
+  // уходят провайдеру только после него.
+  if (!hasAiConsent(session)) return fail("aiConsentRequired", 403);
   let usage;
   try {
     usage = await getUsageStatus(orgId);

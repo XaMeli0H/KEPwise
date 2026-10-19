@@ -21,12 +21,13 @@ export async function POST(req: Request) {
   ) {
     return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
-  // Согласие самого человека (272): фото повреждения уходит провайдеру только после него.
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
   if (!(await damageAiConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
+  // Согласие самого человека (272), после настройки фирмы (/qa 19.10): фото повреждения
+  // уходит провайдеру только после него.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   let usage;
   try {
     usage = await getUsageStatus(orgId);

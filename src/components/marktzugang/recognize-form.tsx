@@ -124,7 +124,8 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
       }
       setPhase("idle");
       if (json.error === "aiConsentRequired") {
-        // Отозвал в другой вкладке: диалог снова; файл уже в закрытой папке — повтор из реестра.
+        // Отозвал в другой вкладке: диалог снова. Файл остался в `pq/` без пачки — его снимет
+        // уборка `cleanupUploads` через сутки, как любой отказ до создания пачки.
         void reask();
         setError(t("aiConsentRequired"));
         return;

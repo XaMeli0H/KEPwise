@@ -391,15 +391,16 @@ export async function POST(req: Request) {
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  // Согласие человека (272) — только на ветке ИИ: шаблон выше читается без него, а
-  // клиент заранее не знает, шаблон ли это, и спрашивает по этому ответу (server-first).
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   // Выключатель фирмы (216) — своей причиной: «нет ключа» отправлял бы в поддержку (/qa 03.10).
   const aiStatus = await aiOrgStatus(orgId);
   if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });
   if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
+  // Согласие человека (272) — только на ветке ИИ и после выключателя фирмы: шаблон выше
+  // читается без него, а фирме с выключенным ИИ согласие не нужно (/qa 19.10). Клиент
+  // заранее не знает, шаблон ли это, и спрашивает по этому ответу (server-first).
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   let usage;
   try {
     usage = await getUsageStatus(orgId);

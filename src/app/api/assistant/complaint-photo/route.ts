@@ -22,14 +22,15 @@ export async function POST(req: Request) {
   if (!session?.organization || !canEditModule(session, "claims") || !hasAiAccess(session)) {
     return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
-  // Согласие самого человека (272) — фото бумаги уходит провайдеру только после него.
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
   const aiStatus = await aiOrgStatus(orgId);
   if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });
   if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
+  // Согласие самого человека (272), после выключателя фирмы (/qa 19.10) — фото бумаги
+  // уходит провайдеру только после него.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   let usage;
   try {
     usage = await getUsageStatus(orgId);

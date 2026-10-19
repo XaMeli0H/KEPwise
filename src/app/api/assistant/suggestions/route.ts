@@ -18,13 +18,14 @@ export async function POST() {
   if (!session?.organization || !hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  // Подсказки уходят к модели с именем человека и сводкой его данных без клика —
-  // без согласия (272) это и была бы передача данных без разрешения.
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
   if (!(await aiOrgConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
+  // Подсказки уходят к модели с именем человека и сводкой его данных без клика —
+  // без согласия (272) это и была бы передача данных без разрешения. Проверка после
+  // настройки фирмы (/qa 19.10): фирме без ИИ согласие не нужно.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   let usage;
   try {
     usage = await getUsageStatus(orgId);

@@ -56,13 +56,14 @@ export async function POST(req: Request) {
     if (text) return reply(text);
 
     if (!hasAiAccess(session)) return empty("ai_none_user");
-    // Согласие человека (272) — server-first (прогулка, п. 1): клиент заранее не знает,
-    // уйдёт ли файл в ИИ, поэтому причина приходит только для файлов, которым ИИ нужен;
-    // карточка показывает её и кнопку «Zustimmen» → диалог → переобработка файла.
-    if (!hasAiConsent(session)) return empty("ai_consent_required");
     const aiStatus = await aiOrgStatus(orgId);
     if (aiStatus === "off") return empty("ai_disabled");
     if (aiStatus !== "ready") return empty("not_configured");
+    // Согласие человека (272) — после выключателя фирмы (/qa 19.10) и server-first
+    // (прогулка, п. 1): клиент заранее не знает, уйдёт ли файл в ИИ, поэтому причина
+    // приходит только для файлов, которым ИИ нужен; карточка показывает её и кнопку
+    // «Zustimmen» → диалог → переобработка файла.
+    if (!hasAiConsent(session)) return empty("ai_consent_required");
     const usage = await getUsageStatus(orgId);
     if (usage.status === "blocked") return empty("ai_limit_reached");
 

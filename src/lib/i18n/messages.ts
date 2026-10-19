@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiConsentStatusGrantedNow: "Zustimmung erteilt",
+    aiConsentStatusRevokedNow: "Zustimmung widerrufen",
+    aiConsentNoRightHint: "Für dein Konto sind die KI-Funktionen in dieser Firma nicht freigeschaltet. Fragen zur Freischaltung beantwortet dein Administrator.",
+    aiConsentOrgOffGrantedHint: "In deiner Firma hat der Administrator die KI-Funktionen ausgeschaltet. Deine Zustimmung gilt weiter für andere Firmen, in denen du arbeitest – du kannst sie hier widerrufen.",
     whatsNew5: "Unter „Einstellungen → Profil → KI-Funktionen“ siehst du, wann du zugestimmt hast, und kannst die Zustimmung jederzeit widerrufen – die nächste KI-Funktion fragt dann erneut. Der Firmenschalter des Admins und das Recht je Person bleiben wie bisher.",
     whatsNew4: "Vor der ersten KI-Funktion (Assistent, Claims aus Foto, Warenschaden aus Dateien, Schadensanalyse, Import, Marktzugang-Erkennung) fragt KEPwise einmal nach deiner Zustimmung: wer die Daten verarbeitet (Anthropic, Claude) und was übermittelt wird. Ohne „Zustimmen“ geht nichts an den Anbieter – die Funktion wartet einfach.",
     aiConsentOrgOffHint: "In deiner Firma hat der Administrator die KI-Funktionen ausgeschaltet; deine Zustimmung wird deshalb nicht benötigt.",
@@ -7292,6 +7296,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    aiConsentStatusGrantedNow: "Согласие дано",
+    aiConsentStatusRevokedNow: "Согласие отозвано",
+    aiConsentNoRightHint: "Для твоего аккаунта ИИ-функции в этой фирме не открыты. По вопросам доступа обращайся к администратору.",
+    aiConsentOrgOffGrantedHint: "В твоей фирме администратор выключил ИИ-функции. Твоё согласие по-прежнему действует в других фирмах, где ты работаешь, — здесь его можно отозвать.",
     whatsNew5: "В «Настройки → Профиль → ИИ-функции» видно, когда ты согласился, и согласие можно в любой момент отозвать — следующая ИИ-функция спросит снова. Выключатель фирмы у админа и право на человека остались как были.",
     whatsNew4: "Перед первой ИИ-функцией (ассистент, Claims по фото, Warenschaden из файлов, анализ повреждений, импорт, распознавание Marktzugang) KEPwise один раз спросит твоё согласие: кто обрабатывает данные (Anthropic, Claude) и что передаётся. Без «Согласиться» провайдеру ничего не уходит — функция просто ждёт.",
     aiConsentOrgOffHint: "В твоей фирме администратор выключил ИИ-функции, поэтому согласие сейчас не требуется.",
@@ -14578,6 +14586,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    aiConsentStatusGrantedNow: "Acord dat",
+    aiConsentStatusRevokedNow: "Acord retras",
+    aiConsentNoRightHint: "Pentru contul tău, funcțiile AI nu sunt activate în această firmă. Pentru activare, întreabă administratorul.",
+    aiConsentOrgOffGrantedHint: "În firma ta administratorul a dezactivat funcțiile AI. Acordul tău rămâne valabil în alte firme în care lucrezi – îl poți retrage aici.",
     whatsNew5: "La „Setări → Profil → Funcții AI“ vezi când ai fost de acord și poți retrage acordul oricând – următoarea funcție AI întreabă din nou. Comutatorul firmei la admin și dreptul pe persoană rămân ca înainte.",
     whatsNew4: "Înainte de prima funcție AI (asistent, Claims din foto, Warenschaden din fișiere, analiza daunelor, import, recunoaștere Marktzugang) KEPwise îți cere o singură dată acordul: cine prelucrează datele (Anthropic, Claude) și ce se transmite. Fără „Sunt de acord” nimic nu ajunge la furnizor – funcția doar așteaptă.",
     aiConsentOrgOffHint: "În firma ta administratorul a dezactivat funcțiile AI; acordul tău nu este deci necesar.",
@@ -21864,6 +21876,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    aiConsentStatusGrantedNow: "Consent given",
+    aiConsentStatusRevokedNow: "Consent revoked",
+    aiConsentNoRightHint: "The AI features are not enabled for your account in this company. Your administrator can answer questions about enabling them.",
+    aiConsentOrgOffGrantedHint: "In your company the administrator has switched off the AI features. Your consent still applies to other companies you work for – you can revoke it here.",
     whatsNew5: "Under “Settings → Profile → AI features” you can see when you agreed and withdraw your consent at any time – the next AI feature then asks again. The company switch of the admin and the per-person right stay as before.",
     whatsNew4: "Before the first AI feature (assistant, Claims from photo, Warenschaden from files, damage analysis, import, Marktzugang recognition) KEPwise asks once for your consent: who processes the data (Anthropic, Claude) and what is sent. Without “Agree” nothing goes to the provider – the feature simply waits.",
     aiConsentOrgOffHint: "The administrator of your company has switched off the AI features, so your consent is not needed.",
@@ -29150,6 +29166,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    aiConsentStatusGrantedNow: "Onay verildi",
+    aiConsentStatusRevokedNow: "Onay geri çekildi",
+    aiConsentNoRightHint: "Bu şirkette hesabın için yapay zekâ işlevleri açık değil. Erişimle ilgili soruları yöneticin yanıtlar.",
+    aiConsentOrgOffGrantedHint: "Şirketinde yönetici yapay zekâ işlevlerini kapattı. Onayın, çalıştığın diğer şirketlerde geçerli olmaya devam ediyor – burada geri çekebilirsin.",
     whatsNew5: "„Ayarlar → Profil → Yapay zekâ işlevleri“ altında ne zaman onay verdiğini görürsün ve onayı istediğin zaman geri çekebilirsin; sonraki yapay zekâ işlevi yeniden sorar. Yöneticinin firma anahtarı ve kişi bazlı yetki olduğu gibi kalır.",
     whatsNew4: "İlk yapay zekâ işlevinden önce (asistan, fotoğraftan Claims, dosyalardan Warenschaden, hasar analizi, aktarım, Marktzugang tanıma) KEPwise bir kez onayını ister: verileri kim işliyor (Anthropic, Claude) ve ne iletiliyor. „Onaylıyorum“ olmadan sağlayıcıya hiçbir şey gitmez; işlev sadece bekler.",
     aiConsentOrgOffHint: "Firmanda yönetici yapay zekâ işlevlerini kapattı; bu yüzden onayın gerekmiyor.",
@@ -36436,6 +36456,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    aiConsentStatusGrantedNow: "Zgoda udzielona",
+    aiConsentStatusRevokedNow: "Zgoda wycofana",
+    aiConsentNoRightHint: "Dla Twojego konta funkcje AI w tej firmie nie są włączone. Pytania o włączenie kieruj do administratora.",
+    aiConsentOrgOffGrantedHint: "W Twojej firmie administrator wyłączył funkcje AI. Twoja zgoda nadal obowiązuje w innych firmach, w których pracujesz – możesz ją tutaj wycofać.",
     whatsNew5: "W „Ustawienia → Profil → Funkcje AI” widzisz, kiedy wyraziłeś zgodę, i możesz ją w każdej chwili wycofać – następna funkcja AI zapyta ponownie. Przełącznik firmy u admina i uprawnienie na osobę pozostają bez zmian.",
     whatsNew4: "Przed pierwszą funkcją AI (asystent, Claims ze zdjęcia, Warenschaden z plików, analiza uszkodzeń, import, rozpoznawanie Marktzugang) KEPwise raz prosi o twoją zgodę: kto przetwarza dane (Anthropic, Claude) i co jest przekazywane. Bez „Zgadzam się” nic nie trafia do dostawcy – funkcja po prostu czeka.",
     aiConsentOrgOffHint: "W twojej firmie administrator wyłączył funkcje AI, dlatego twoja zgoda nie jest potrzebna.",

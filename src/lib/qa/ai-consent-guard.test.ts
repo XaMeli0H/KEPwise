@@ -106,20 +106,38 @@ describe("согласие человека на ИИ проверяется в 
     expect(stale, "EXEMPT называет роут, который к модели не ведёт — убери").toEqual([]);
   });
 
+  // Явный список из спека — чтобы переименование роута не прошло незамеченным.
+  const USER_ROUTES = [
+    "src/app/api/assistant/route.ts",
+    "src/app/api/assistant/suggestions/route.ts",
+    "src/app/api/assistant/complaint-photo/route.ts",
+    "src/app/api/warenschaden/document/route.ts",
+    "src/app/api/ai/damage-marks/route.ts",
+    "src/app/api/import/analyze/route.ts",
+    "src/app/api/marktzugang/analyze/route.ts",
+  ];
+
   it("семь точек ИИ пользователя названы и защищены", () => {
-    // Явный список из спека — чтобы переименование роута не прошло незамеченным.
-    const expected = [
-      "src/app/api/assistant/route.ts",
-      "src/app/api/assistant/suggestions/route.ts",
-      "src/app/api/assistant/complaint-photo/route.ts",
-      "src/app/api/warenschaden/document/route.ts",
-      "src/app/api/ai/damage-marks/route.ts",
-      "src/app/api/import/analyze/route.ts",
-      "src/app/api/marktzugang/analyze/route.ts",
-    ];
-    for (const f of expected) {
+    for (const f of USER_ROUTES) {
       const src = stripComments(readFileSync(join(ROOT, f), "utf8"));
       expect(src.includes(GUARD), `${f}: нет hasAiConsent`).toBe(true);
+    }
+  });
+
+  it("согласие спрашивается после выключателя фирмы, а не до него", () => {
+    // Порядок — часть защиты (/qa 19.10): фирма с выключенным ИИ не должна просить
+    // согласие у человека — иначе диалог «на что соглашаюсь» открывается там, где ИИ
+    // всё равно не работает. Сессия → право → статус/настройка фирмы → согласие.
+    const STATUS = /\b(?:aiOrgStatus|aiOrgConfigured|damageAiConfigured)\s*\(/;
+    for (const f of USER_ROUTES) {
+      const src = stripComments(readFileSync(join(ROOT, f), "utf8"));
+      const statusAt = src.search(STATUS);
+      const consentAt = src.indexOf(GUARD);
+      expect(statusAt, `${f}: нет проверки выключателя фирмы (aiOrgStatus/aiOrgConfigured/damageAiConfigured)`).toBeGreaterThan(-1);
+      expect(
+        consentAt,
+        `${f}: hasAiConsent стоит раньше проверки выключателя фирмы — перенеси после веток "off"/"not_configured"`,
+      ).toBeGreaterThan(statusAt);
     }
   });
 });

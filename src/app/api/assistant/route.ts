@@ -68,8 +68,6 @@ export async function POST(req: Request) {
   const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "failed" }, { status: 401 });
   if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
-  // Согласие самого человека (272): клиент диалог не показал — сервер всё равно не отправит.
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   const orgId = session.organization.id;
 
   // Выключатель фирмы (216) — до любых обходов ролей: админ и поддержка тоже.
@@ -78,6 +76,9 @@ export async function POST(req: Request) {
   if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
+  // Согласие самого человека (272) — после выключателя фирмы (/qa 19.10): клиент диалог
+  // не показал — сервер всё равно не отправит.
+  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
   let usage;
   try {
     usage = await getUsageStatus(orgId);
