@@ -85,10 +85,15 @@ export function CardForm({
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("fcNumber")}
+          {/* Обычная клавиатура, не цифровая (19.10): у карт зарядки электромобилей в номере
+              есть буквы, а `inputMode="numeric"` на iPhone их просто не давал ввести.
+              База и действие принимают любой текст; ввод — заглавными, как на самой карте. */}
           <input
             value={cardNumber}
             onChange={(e) => setCardNumber(e.target.value)}
-            inputMode="numeric"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
             className={field}
             required
           />
