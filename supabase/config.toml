@@ -262,6 +262,12 @@ otp_expiry = 3600
 subject = "Deine Einladung zu KEPwise"
 content_path = "./supabase/templates/invite.html"
 
+# Письмо «сброс пароля» («Passwort vergessen?» на входе). В облаке — тот же HTML вручную:
+# Supabase → Authentication → Email Templates → Reset password.
+[auth.email.template.recovery]
+subject = "Neues Passwort für KEPwise"
+content_path = "./supabase/templates/recovery.html"
+
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]
 # enabled = true
