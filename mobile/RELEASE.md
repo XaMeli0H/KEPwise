@@ -89,17 +89,21 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   уведомлением, KEPgeo, Туры. Без персональных данных реальных людей.
 - [ ] **App Privacy** — ответы по `ios/App/App/PrivacyInfo.xcprivacy`
   (комментарии в файле объясняют каждый пункт). «Data Used to Track You» —
-  нет. Сомнительные места — см. раздел 6.
+  нет. Спорные места раздела 6 решены 19.10: отвечаем **как в манифесте**
+  (больничные — не Health, токен APNs — Device ID, телефоны и адреса — Other
+  User Content).
 - [ ] **Age Rating** — по `appstore/age-rating.md` (ожидается 4+).
 - [ ] **Category**: Business / Productivity. **Price**: Free (доступ продаёт
   фирма по договору; покупок в приложении нет — 3.1.3(b)).
-- [ ] **Availability**: Германия обязательно; остальные страны ЕС — по
-  решению владельца (водители ставят приложение с румынских/польских/турецких
-  Apple ID — без этих стран они приложение не найдут). Либо **Unlisted
-  App Distribution** — см. `review-notes.md`.
+- [ ] **Availability**: **все страны ЕС** (решение 19.10: водители ставят
+  приложение с румынских/польских/турецких Apple ID). Публично, не Unlisted.
+- [ ] **Pricing**: Free. **Trader status (DSA): No** — пилот бесплатный, счетов
+  нет, оператор — частное лицо (решение 19.10; при первых платных договорах
+  переключить на Trader, тогда Apple публикует адрес и телефон).
 - [ ] **App Review Information**: демо-аккаунт, контакт, Notes — текст в
-  `appstore/review-notes.md`. Демо-аккаунт — обычный сотрудник, без 2FA,
-  фирма с подпиской `full`.
+  `appstore/review-notes.md`. Демо-аккаунт — обычный сотрудник **отдельной
+  демо-фирмы для Apple** (решение 19.10: завести платформенным кабинетом, подписка
+  `full`, 3–5 машин, туры, чат), без 2FA. Контактная почта — `admin@kepwise.de`.
 - [ ] **Export Compliance**: «Нет» на нестандартное шифрование — соответствует
   `ITSAppUsesNonExemptEncryption=false`.
 - [ ] **Content Rights**: своего контента третьих лиц нет.
@@ -116,8 +120,8 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   ставится из App Store и что в нём работают уведомления.
 - [ ] `/prod-check` на следующий день: ошибки APNs в логах Vercel
   (`BadDeviceToken` на production — значит сборка ушла с `development`).
-- [ ] Datenschutz: абзац про push дополнить — через Apple уходит заголовок и
-  40 знаков открытым текстом (решение В1) — **владелец**, юридический текст.
+- [x] Datenschutz: абзац про push дополнен 19.10 (APNs: заголовок и 40 знаков
+  превью читаемы для Apple; Web Push — RFC 8291).
 
 ## 5. Скачивание PDF/Excel в оболочке — проверено по коду
 

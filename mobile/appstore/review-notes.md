@@ -66,10 +66,11 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
 
 ## Остальные пункты, о которых спросят
 
-- **3.1.3(b) Enterprise Services.** Покупок в приложении нет; доступ покупает
-  фирма по договору вне App Store. Это разрешено для сервисов, продаваемых
-  организациям. В приложении не должно быть ссылок «купить/подписаться» — на
-  лендинг оболочка не ходит (стартует с `/fleet`), в описании цены нет.
+- **3.1.3(b) / оплата.** Покупок в приложении нет. На пилотной стадии (решение
+  владельца 19.10) доступ для всех фирм бесплатный, счета не выставляются, оператор —
+  частное лицо. В App Store Connect → Pricing: **Free**; статус **Trader (DSA): No** —
+  денег сервис не берёт. Когда появятся платные договоры, статус Trader и этот
+  абзац меняются. На лендинг оболочка не ходит (стартует с `/fleet`).
 - **5.1.1(v) Account deletion.** Требуется только для приложений с
   регистрацией. Здесь аккаунт создаёт работодатель; удаляет — он же
   («Команда и права»). Если ревьюер спросит — ответ: «accounts are created and
@@ -90,22 +91,20 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
 - **Геолокация.** Только «при использовании», только по запросу
   человека (кнопка «моё положение», шаг «место аварии»).
 - **Юридические страницы** (`/datenschutz`, `/impressum`,
-  `/nutzungsbedingungen`) на проде помечены «Entwurf» с плейсхолдерами —
-  осознанное решение владельца до первых продаж (AGENTS.md). Ревьюер открывает
-  Privacy Policy URL по ссылке: плашка «Entwurf — keine Rechtsberatung» и
-  `<Firma / Betreiber>` в первом абзаце — повод для вопроса по **5.1.1(i)**.
-  **Владелец** решает: заполнить реквизиты до подачи или принять риск.
-- **Datenschutz и APNs.** Страница говорит, что содержимое push
-  «verschlüsselt übermittelt (Web Push, RFC 8291)». Для приложения это не так:
-  по решению В1 (спек push, 15.10) заголовок и 40 знаков превью уходят в Apple
-  открытым текстом. Абзац надо дополнить — **владелец** (юридический текст).
+  `/nutzungsbedingungen`): 19.10 вписан оператор — частное лицо, Am Kirschgarten 3,
+  15732 Schulzendorf, `admin@kepwise.de`; плашки «Entwurf» и `<Firma / Betreiber>`
+  убраны, абзац про push говорит честно про APNs (заголовок и 40 знаков превью
+  читаемы для Apple). Ревьюер открывает Privacy Policy URL — страница должна
+  открываться без заглушек.
 
 ## Категория и рейтинг
 
 - Primary category: **Business**. Secondary: **Productivity**.
 - Age rating: **4+** — ответы анкеты в `age-rating.md`.
-- Copyright: `© 2026 <юрлицо владельца>` — **владелец**.
-- Contact (App Review): имя, телефон, e-mail — **владелец**.
+- Copyright: `© 2026 <имя владельца>` (частное лицо, фирмы пока нет — решение 19.10).
+- Contact (App Review): имя и телефон — **владелец**; e-mail — `admin@kepwise.de`.
+- Support URL / Marketing URL: `https://kepwise.de`; Privacy Policy URL:
+  `https://kepwise.de/datenschutz` (оператор и адрес вписаны 19.10, плашки «Entwurf» нет).
 
 ## Текст для поля «Notes» (английский, вставить как есть, заменив `<…>`)
 
@@ -113,8 +112,9 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
 KEPwise is a business tool for employees of parcel-delivery subcontractors in
 Germany (fleet, vehicle handover protocols, damage reports, fuel cards, HR,
 weekly tour plan, company chat, live vehicle map). Accounts are created by the
-employer's administrator; there is no public sign-up and no in-app purchase —
-companies subscribe by contract outside the app.
+employer's administrator; there is no public sign-up and no in-app purchase.
+During the current pilot phase access is free of charge for all companies — no
+payments are taken in or outside the app.
 
 Demo account (regular employee of a demo company, 2FA disabled):
   E-mail:   <demo e-mail>
@@ -131,6 +131,11 @@ Native functionality beyond the web experience:
     Mail) — e.g. Fleet → vehicle → handover protocol → PDF.
   - Offline screen with retry when the server is unreachable.
   - Camera / photo library for damage photos, documents and chat attachments.
+
+AI features (assistant, document and photo recognition) are optional: before the
+first use of any AI feature the app shows a consent dialog naming the provider
+(Anthropic, Claude) and the data that will be sent; nothing is sent before the
+user agrees, and consent can be withdrawn at any time in Settings → Profile.
 
 Only HTTPS with system TLS is used; no proprietary encryption.
 The app is iPhone-only, portrait. Supported UI languages: de, en, ru, ro, tr, pl.
