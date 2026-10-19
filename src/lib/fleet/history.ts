@@ -18,6 +18,9 @@ import { getVehicleRepairHistory, type VehicleRepairHistoryRow } from "@/lib/mai
 import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
 import type { AppIconName } from "@/components/ui/app-icon";
 
+/** Id актов в одном `.in()` снимков отчёта — как в `act-odometer.ts`. */
+const HANDOVER_IDS_PER_REQUEST = 100;
+
 const STATUS_KEY: Record<string, string> = {
   active: "active",
   at_base: "atBase",
@@ -248,12 +251,18 @@ export async function getVehicleHistory(
       .order("recorded_at", { ascending: false })
       .limit(1),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
-    supabase
-      .from("vehicle_handovers")
-      .select("id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_by")
-      .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId)
-      .eq("status", "submitted"),
+    // Передачи копятся годами (ежедневная смена водителя — сотни в год): страницами.
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_handovers")
+        .select("id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_by")
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .eq("status", "submitted")
+        .order("submitted_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     Promise.resolve(workshopView),
     // Следы «откуда число» (266) всей машины — в той же волне, что и журнал: точки Check-up и
     // ремонта сопоставляются с ними по времени (`findPointTrace`), акты — по id.
@@ -272,15 +281,29 @@ export async function getVehicleHistory(
   // Исправленный пробег акта (221) — той же волной, что и снимки отчётов.
   let actFixes = new Map<string, ActOdometerFix>();
   if (handoverIds.length) {
-    const [{ data: reportHashes }, fixes] = await Promise.all([
-      supabase
-        .from("vehicle_handover_report_hashes")
-        .select("handover_id")
-        .eq("organization_id", orgId)
-        .in("handover_id", handoverIds),
+    // Снимки — кусками по 100 id: `.in()` по тысяче актов не влезает в URL, а ответ —
+    // в тысячу строк PostgREST (снимков на акт бывает несколько).
+    const chunks: string[][] = [];
+    for (let i = 0; i < handoverIds.length; i += HANDOVER_IDS_PER_REQUEST) {
+      chunks.push(handoverIds.slice(i, i + HANDOVER_IDS_PER_REQUEST));
+    }
+    const [hashPages, fixes] = await Promise.all([
+      Promise.all(
+        chunks.map((chunk) =>
+          readAll<{ handover_id: string }>((from, to) =>
+            supabase
+              .from("vehicle_handover_report_hashes")
+              .select("handover_id")
+              .eq("organization_id", orgId)
+              .in("handover_id", chunk)
+              .order("handover_id")
+              .range(from, to),
+          ),
+        ),
+      ),
       loadActOdometerFixes(supabase, orgId, handoverIds),
     ]);
-    for (const r of reportHashes ?? []) reportedHandoverIds.add(r.handover_id as string);
+    for (const page of hashPages) for (const r of page.data) reportedHandoverIds.add(r.handover_id);
     actFixes = fixes;
   }
   // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
