@@ -4,7 +4,7 @@
 `CURRENT_PROJECT_VERSION = 5` (сборки 1–3 уходили в TestFlight 14–15.10, 4 — 19.10;
 5 — Face ID: вход и замок, спек `docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
 Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
-его сделать не может. Остальное уже в репозитории на ветке `chore/ios-appstore`.
+его сделать не может. Остальное уже в репозитории на ветке `feat/appstore-review`.
 
 ## 0. Что уже сделано в репозитории
 
@@ -125,6 +125,9 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   `appstore/review-notes.md`. Демо-аккаунт — обычный сотрудник **отдельной
   демо-фирмы для Apple** (решение 19.10: завести платформенным кабинетом, подписка
   `full`, 3–5 машин, туры, чат), без 2FA. Контактная почта — `admin@kepwise.de`.
+  В чате этой фирмы — сообщения **обычного сотрудника** (не владельца и не
+  админа): иначе ревьюер не увидит «Hide this person's messages» (1.2 block);
+  заводить прямой вставкой, как `seedChatModeration` в `scripts/seed-pilot.ts`.
 - [ ] **Export Compliance**: «Нет» на нестандартное шифрование — соответствует
   `ITSAppUsesNonExemptEncryption=false`.
 - [ ] **Content Rights**: своего контента третьих лиц нет.

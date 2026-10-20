@@ -80,13 +80,13 @@ Android; хранение чего-либо, кроме почты и парол
 | Метод | Делает | Ответ / ошибки (`code`) |
 |---|---|---|
 | `available()` | `LAContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics)`; тип биометрии | `{ available: bool, kind: "faceId" \| "touchId" }`; без биометрии — `available: false` |
-| `has()` | есть ли запись в Keychain, **без** окна (`kSecUseAuthenticationUI = kSecUseAuthenticationUIFail`; `errSecInteractionNotAllowed` = есть) | `{ stored: bool }` |
+| `has()` | есть ли запись в Keychain, **без** окна (`LAContext.interactionNotAllowed = true` в `kSecUseAuthenticationContext` — замена устаревшего `kSecUseAuthenticationUIFail`; `errSecInteractionNotAllowed` = есть) | `{ stored: bool }` |
 | `save({ account, secret })` | пустые значения — `reject("invalid")`; пишет `kSecClassGenericPassword`, service `de.kepwise.app.login`, один слот (старая запись затирается) | `{ ok: true }`; `invalid`, `failed` |
 | `read({ reason })` | `SecItemCopyMatching` с `LAContext` и `localizedReason` — окно Face ID показывает система | `{ account, secret }`; `cancelled`, `notFound` (нет записи или набор лиц сменился — запись при этом удаляется), `lockout` (биометрия заблокирована после неудач — снять можно только кодом в системе), `unavailable`, `failed` |
 | `clear()` | удаляет запись | `{ ok: true }` всегда |
 | `setLock({ enabled })` | флаг замка в `UserDefaults` (`kw.lock`, причина CA92.1 в манифесте уже есть) | `{ ok: true }` |
 | `getLock()` | флаг | `{ enabled: bool }` |
-| `unlock()` | снять крышку, если стоит (зовут `/login` и `offline.html`) | `{ ok: true }` |
+| `unlock()` | снять крышку, если стоит; зовёт только `/login` (`NativeLockSignedOut`), с любой другой страницы — `forbidden` | `{ ok: true }`; `forbidden` |
 
 Событие плагина `lockSignOut` — человек нажал «Выйти» на крышке (§ 3.2).
 
@@ -109,8 +109,15 @@ WebKit — перезагрузка с тем же мельканием (нах�
   одно число в коде) → проверка Face ID; меньше → крышка снимается.
 - **Отказ / отмена** → подпись `lockRetry` и кнопки. **`lockout`** → подпись
   «Face ID заблокирован: разблокируйте телефон кодом и нажмите „Повторить“».
-  **`unavailable`** (биометрию выключили в системе) → крышка снимается, флаг
-  замка выключается (в Профиле это видно по `available: false`).
+  **`unavailable`** (`biometryNotAvailable` / `biometryNotEnrolled` /
+  `passcodeNotSet` — биометрию для KEPwise выключили в настройках iOS или сняли
+  код телефона) → крышка **остаётся** с подписью `lock_biometry_off` («Биометрия
+  для KEPwise выключена в настройках телефона. Выйди и войди с паролем») и
+  **только** кнопкой «Выйти», без «Повторить»; флаг замка не трогается (правка
+  21.10 после финального ревью, N1: прежнее «крышка снимается, флаг выключается»
+  пускало знающего код телефона в живую сессию — выключил Face ID для KEPwise в
+  настройках и вошёл). При возврате в приложение проверка повторяется сама:
+  включили биометрию обратно — обычное окно Face ID. Флаг снимает только «Выйти».
 - **«Выйти»** → крышка снимается, флаг замка выключается, Keychain **не**
   трогается, плагин шлёт событие `lockSignOut`; если веб загружен —
   `NativeLockBoot` вызывает выход (§ 6); дополнительно оболочка грузит
@@ -133,7 +140,7 @@ WebKit — перезагрузка с тем же мельканием (нах�
   `*.lproj/InfoPlist.strings` («KEPwise использует Face ID для входа и
   разблокировки приложения» на языке локали).
 - `Localizable.strings` × 6 для крышки (заголовок, подпись после отказа,
-  подпись `lockout`, «Повторить», «Выйти») — добавить в `project.pbxproj` как
+  подпись `lockout`, подпись `lock_biometry_off`, «Повторить», «Выйти») — добавить в `project.pbxproj` как
   `PBXVariantGroup` по образцу `InfoPlist.strings`.
 - `CURRENT_PROJECT_VERSION = 5` в обеих конфигурациях; `MARKETING_VERSION` 1.0.
 - `mobile/README.md`: строка про `BiometricLogin.swift` в «Что внутри»;
@@ -154,9 +161,11 @@ WebKit — перезагрузка с тем же мельканием (нах�
   ещё не подтверждён».
 - Чистая логика в `src/lib/native/biometric.ts` с тестами рядом:
   `checkboxDefault({ available, stored })`, `shouldAutoStart({ stored,
-  hasErrorParam, alreadyTried })`, `afterLoginError({ error, pending, stored })`
-  → `"clear-silent" | "clear-and-tell" | "keep"`, коды ошибок плагина → ключи
-  i18n. Вызовы плагина — `src/lib/native/biometric-client.ts` (образец
+  hasErrorParam, hasSignoutParam, alreadyTried })`, `afterLoginError({ error,
+  pending, stored })` → `"clear-silent" | "clear-and-tell" | "keep"`, где
+  `pending` — откуда ушёл вход: `"save"` (пароль введён руками и сохранён) или
+  `"faceid"` (подставлен из Keychain); коды ошибок плагина
+  (`BIOMETRIC_ERROR_CODES`) → ключи i18n. Вызовы плагина — `src/lib/native/biometric-client.ts` (образец
   `push/native-client.ts`).
 
 ## 5. Экран входа (`/login`)
@@ -193,9 +202,10 @@ WebKit — перезагрузка с тем же мельканием (нах�
   есть; `notFound` — кнопка пропадает; `lockout` — строка `faceIdLockout`;
   `failed`/`unavailable` — строка `faceIdFailed`.
 - **Вернулись на `/login?error=…`** — разбор **до** автозапуска:
-  - `invalid_credentials` и `pending` → `clear()` молча (опечатка при первом
-    входе — человек Face ID ещё не включал);
-  - `invalid_credentials` и запись есть без `pending` → `clear()` + строка
+  - `invalid_credentials` и `pending = "save"` → `clear()` молча (опечатка при
+    первом входе — человек Face ID ещё не включал);
+  - `invalid_credentials` и `pending = "faceid"` (или запись есть без
+    `pending`) → `clear()` + строка
     `faceIdCleared` («Вход по Face ID выключен: пароль не подошёл. Войдите с
     паролем и поставьте галочку снова»);
   - любая другая ошибка → ничего не стираем, автозапуска нет.
@@ -203,8 +213,10 @@ WebKit — перезагрузка с тем же мельканием (нах�
 
 ### 5.3 `NativeLockSignedOut` на `/login`
 
-Клиентский, по образцу `NativePushSignedOut`: `unlock()` + `setLock({ enabled:
-false })` (на экране входа замка не бывает); при `?signout=1` и живой сессии —
+Клиентский, по образцу `NativePushSignedOut`: `unlock()` всегда, `setLock({
+enabled: false })` — **только гостю** (пока сессия жива, ветка `?signout=1`, флаг
+не трогаем: `/login?signout=1` мог открыть кто угодно; флаг снимется, когда после
+выхода страница придёт гостевой); при `?signout=1` и живой сессии —
 вызывает server action `signOut` один раз (страница входа у вошедшего и так
 показывает форму выхода — её и отправляем программно).
 
@@ -278,7 +290,7 @@ false })` (на экране входа замка не бывает); при `?
   стёрлось, обычная ошибка; нажал «Demo ansehen» — ничего не сохранилось; отменил
   Face ID — «Повторить» / «Выйти».
 - **Через время**: пароль сменён на другом устройстве (§ 5.2); добавили новое
-  лицо (запись стёрта системой — `notFound`); биометрию выключили (§ 3.2);
+  лицо (запись стёрта системой — `notFound`); биометрию выключили (§ 3.2: крышка с одной кнопкой «Выйти»);
   5 неудач (`lockout`); приложение выгружено из памяти (холодный старт — крышка
   до отрисовки); переустановка (Keychain жив — кнопка есть, `pending` →
   `setLock` снова при первом входе).
