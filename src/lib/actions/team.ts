@@ -639,16 +639,20 @@ export async function linkEmployeeAccount(
   if ("refused" in gate) return { ok: false, error: gate.refused };
   const session = gate;
   const orgId = session.organization!.id;
+  if (!isUuid(employeeId) || !isUuid(memberId)) return { ok: false, error: "notFound" };
   const supabase = await createClient();
 
   const { data: emp } = await supabase
     .from("employees")
-    .select("id, user_id")
+    .select("id, user_id, archived_at")
     .eq("id", employeeId)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!emp) return { ok: false, error: "notFound" };
   if (emp.user_id) return { ok: false, error: "alreadyLinked" };
+  // Те же проверки, что у grantEmployeeAccess: запись идёт служебным ключом, и
+  // архивную карточку должен отвергнуть код, а не RLS (ревью 20.10).
+  if (emp.archived_at) return { ok: false, error: "errEmployeeArchived" };
 
   const { data: member } = await supabase
     .from("organization_members")
@@ -686,6 +690,7 @@ export async function linkEmployeeAccount(
     .eq("id", employeeId)
     .eq("organization_id", orgId)
     .is("user_id", null)
+    .is("archived_at", null)
     .select("id");
   if (error) {
     // 23505 — аккаунт уже привязан к другому сотруднику (уникальный индекс).
