@@ -26,6 +26,7 @@ import { CouponsSection } from "@/components/platform/coupons-section";
 import { TwoFaResetSection } from "@/components/platform/two-fa-reset-section";
 import { DemoSection } from "@/components/platform/demo-section";
 import { CompanyLinksSection } from "@/components/platform/company-links-section";
+import { ChatReportsSection } from "@/components/platform/chat-reports-section";
 import { listAllCompanyLinks, type CompanyLinkAdminView } from "@/lib/actions/company-links";
 import { readDemoStatus } from "@/lib/demo/login-server";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
@@ -40,6 +41,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   support_end: "accessSupportEnd",
   // Чат фирмы (202): каждый заход поддержки KEPwise в чат фирмы.
   chat_read: "accessChatRead",
+  // Жалобы на сообщения (274): платформа разобрала жалобу / удалила сообщение по ней.
+  chat_report_handled: "accessChatReportHandled",
+  chat_report_delete: "accessChatReportDelete",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
   // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.
@@ -88,7 +92,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   reset_fuel_failed: "accessResetFuelFailed",
   recompute_fuel_audit: "accessRecomputeFuelAudit",
 };
-import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
+import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile, ChatReport } from "@/types/database";
 
 // «Demo jetzt neu aufbauen» (212) — server action этой страницы: сборка демо-компании
 // занимает десятки секунд, дефолтного лимита функции не хватило бы.
@@ -134,7 +138,7 @@ export default async function PlatformPage() {
   // шли ещё восемь ожиданий ступенями, и кабинет платил их сложением.
   const [
     [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }],
-    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus, { data: dayEvents }, companyLinks],
+    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus, { data: dayEvents }, companyLinks, { data: chatReportRows }],
   ] = await Promise.all([Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
@@ -224,6 +228,14 @@ export default async function PlatformPage() {
       console.error("company_links (кабинет):", e instanceof Error ? e.message : e);
       return [] as CompanyLinkAdminView[];
     }),
+    // Жалобы на сообщения чата (274) — сервисным ключом: снимок текста и
+    // автора пользовательской сессии не выдаётся (колоночные права), а
+    // платформа не участник чужих фирм. До миграции 274 — ошибка → null.
+    createAdminClient()
+      .from("company_chat_reports")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50),
   ])]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
@@ -270,13 +282,36 @@ export default async function PlatformPage() {
   // обращений и почты владельцев. Почты — по id (M8): первая страница
   // listUsers({ perPage: 1000 }) с ростом платформы теряла владельцев.
   const ownerIds = [...new Set(((owners ?? []) as { user_id: string }[]).map((o) => o.user_id))];
-  const [photoUrls, ownerAccounts] = await Promise.all([
+  const chatReports = (chatReportRows as ChatReport[] | null) ?? [];
+  const reportMessageIds = [...new Set(chatReports.flatMap((r) => (r.message_id ? [r.message_id] : [])))];
+  const reportPeopleIds = [
+    ...new Set(chatReports.flatMap((r) => [r.reporter_id, r.author_id].filter((x): x is string => Boolean(x)))),
+  ];
+  const [photoUrls, ownerAccounts, aliveMessages, reportAccounts] = await Promise.all([
     getSignedUrls(STORAGE_BUCKETS.documents, feedbackRows.flatMap((f) => f.photo_paths)),
     (async () => {
       try {
         return await emailsByUserIds(createAdminClient(), ownerIds);
       } catch {
         /* без сервисного ключа email владельца не покажем */
+        return new Map<string, AccountEmail>();
+      }
+    })(),
+    // Живо ли сообщение каждой жалобы: стёртое сроком (message_id null) или уже
+    // удалённое — без кнопки «Удалить сообщение».
+    reportMessageIds.length
+      ? createAdminClient()
+          .from("company_chat_messages")
+          .select("id")
+          .in("id", reportMessageIds)
+          .is("deleted_at", null)
+          .limit(50)
+          .then(({ data }) => new Set(((data ?? []) as { id: string }[]).map((m) => m.id)))
+      : Promise.resolve(new Set<string>()),
+    (async () => {
+      try {
+        return await emailsByUserIds(createAdminClient(), reportPeopleIds);
+      } catch {
         return new Map<string, AccountEmail>();
       }
     })(),
@@ -319,6 +354,23 @@ export default async function PlatformPage() {
   );
   const telemProvider = new Map((telemConns.data ?? []).map((c) => [c.organization_id as string, c.provider as string]));
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
+
+  // Жалобы (274): вход в чат фирмы — тем же правилом, что «Войти» в карточке
+  // (OrgRow): своя фирма или согласие на доступ у головной организации.
+  const orgById = new Map(((orgs as Organization[] | null) ?? []).map((o) => [o.id, o]));
+  const reportOrgIds = [...new Set(chatReports.map((r) => r.organization_id))];
+  const reportSupportOpen = Object.fromEntries(
+    reportOrgIds.map((id) => {
+      const o = orgById.get(id);
+      const head = o?.parent_id ? orgById.get(o.parent_id) : o;
+      const { supportEnabled } = companySupportState({
+        headSupportEnabled: head?.support_access_enabled,
+        companyOrgIds: [id],
+        pendingOrgIds: pendingReqOrgIds,
+      });
+      return [id, ownOrgIds.has(id) || supportEnabled];
+    }),
+  );
 
   // Email владельца каждой компании (для хоста).
   const ownerEmailByOrg = new Map<string, string>();
@@ -495,6 +547,20 @@ export default async function PlatformPage() {
           </ul>
         )}
       </details>
+
+      <ChatReportsSection
+        reports={chatReports.map((r) => ({ ...r, messageAlive: Boolean(r.message_id && aliveMessages.has(r.message_id)) }))}
+        orgNames={Object.fromEntries(reportOrgIds.map((id) => [id, orgName.get(id) ?? "—"]))}
+        emails={Object.fromEntries(
+          reportPeopleIds.flatMap((id) => {
+            const email = reportAccounts.get(id)?.email;
+            return email ? [[id, email]] : [];
+          }),
+        )}
+        supportOpen={reportSupportOpen}
+        demoOrgIds={reportOrgIds.filter((id) => demoOrgIds.has(id))}
+        timezone={session.organization?.timezone}
+      />
 
       {log && log.length > 0 && (
         <details className="rounded-2xl bg-card p-4 shadow-sm">

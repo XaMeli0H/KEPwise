@@ -65,6 +65,7 @@ const PUSH_ALLOWED: readonly Allowed[] = [
   ["src/components/personnel/employee-vehicle-form.tsx", "router.push(`/fleet/replace?", "вход в мастер замены"],
   ["src/components/marktzugang/document-form.tsx", "router.push(`/marktzugang/documents/${res.id}`)", "из пачки в документ: «назад» — к пачке"],
   ["src/components/auth/two-factor.tsx", "router.push(redirectTo)", "вход: история приложения начинается здесь"],
+  ["src/components/platform/chat-reports-section.tsx", 'router.push("/chat")', "кабинет → чат фирмы по жалобе: «назад» — к жалобам"],
 ];
 
 // Шторки инвентаря и правка цены открываются ссылкой с replace — и закрываются так же.
