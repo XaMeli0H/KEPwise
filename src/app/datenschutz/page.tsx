@@ -368,6 +368,17 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           mit Wirkung für die Zukunft widerrufen.
         </p>
         <p className="mb-1.5">
+          <b>Konto selbst löschen:</b> Jeder Nutzer kann sein Konto in der Anwendung selbst
+          löschen (Einstellungen → Profil → «Konto löschen», mit Passwortbestätigung). Damit
+          enden Anmeldung und Mitgliedschaften in allen Unternehmen; Anmeldedaten, zweiter
+          Faktor und Push-Registrierungen werden gelöscht. Beschäftigtendaten, Protokolle und
+          unterschriebene Nachweise bleiben beim jeweiligen Kundenunternehmen im Rahmen seiner
+          Aufbewahrungspflichten (Abschnitt 6); dort, wo das Konto Urheber aufbewahrungspflichtiger
+          Einträge ist, bleibt nur eine anonyme Kennung ohne Name und E-Mail bestehen.
+          Inhaber eines Kundenunternehmens übergeben das Unternehmen zuvor an eine andere Person
+          (über den Support).
+        </p>
+        <p className="mb-1.5">
           <b>Widerspruchsrecht (Art. 21):</b> Soweit wir Daten auf Grundlage eines berechtigten
           Interesses (Art. 6 Abs. 1 lit. f) verarbeiten, können Sie aus Gründen, die sich aus
           Ihrer besonderen Situation ergeben, jederzeit Widerspruch einlegen. Wir verarbeiten

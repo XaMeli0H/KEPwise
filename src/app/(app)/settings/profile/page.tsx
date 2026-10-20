@@ -10,6 +10,7 @@ import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { PushSettingsSection } from "@/components/settings/push-settings-section";
 import { AiConsentSection } from "@/components/settings/ai-consent-section";
+import { DeleteAccountSection } from "@/components/settings/delete-account-section";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { changeOwnEmail } from "@/lib/actions/auth";
 import { aiOrgEnabled } from "@/lib/ai/client";
@@ -143,6 +144,9 @@ export default async function SettingsProfilePage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "appearance")}</p>
         <AppearanceSettings current={look} />
       </section>
+      {/* Удаление своего аккаунта (273, Apple 5.1.1(v)) — последним: демо-аккаунт общий,
+          у платформенного админа аккаунт платформы, не сотрудника. */}
+      {!demo && !session.isPlatformAdmin && <DeleteAccountSection />}
     </SettingsShell>
   );
 }

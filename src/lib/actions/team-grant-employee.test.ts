@@ -154,7 +154,7 @@ describe("grantEmployeeAccess: только из сотрудников", () => 
     }));
     expect(rpcCalls[0]).toMatchObject({ name: "company_set_member_access", args: { p_user: NEW_USER, p_depots: ["org-a2"] } });
     // Связь пишется только в пустую карточку — гонка не перетирает чужую.
-    expect(updates[0].patch).toEqual({ user_id: NEW_USER });
+    expect(updates[0].patch).toEqual({ user_id: NEW_USER, account_self_deleted_at: null });
     expect(updates[0].filters).toEqual(
       expect.arrayContaining([["eq:id", EMP], ["eq:organization_id", "org-a2"], ["is:user_id", null]]),
     );
@@ -222,7 +222,7 @@ describe("grantEmployeeAccess: только из сотрудников", () => 
     const r = await grant({ moduleAccess: { fleet: "view" } });
     expect(r).toEqual({ ok: true, invited: true });
     expect(updates).toHaveLength(1);
-    expect(updates[0].patch).toEqual({ user_id: NEW_USER });
+    expect(updates[0].patch).toEqual({ user_id: NEW_USER, account_self_deleted_at: null });
     expect(deletedUsers).toHaveLength(0);
   });
 
@@ -245,6 +245,6 @@ describe("grantEmployeeAccess: только из сотрудников", () => 
     const r = await grant();
     expect(r).toEqual({ ok: true, invited: false });
     expect(invite).not.toHaveBeenCalled();
-    expect(updates[0].patch).toEqual({ user_id: NEW_USER });
+    expect(updates[0].patch).toEqual({ user_id: NEW_USER, account_self_deleted_at: null });
   });
 });

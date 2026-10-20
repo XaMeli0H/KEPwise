@@ -52,6 +52,17 @@ describe("getSessionContext: запасной путь при сбое Auth", ()
     expect(auth.getClaims).not.toHaveBeenCalled();
   });
 
+  // 20.10: удалённый или забаненный (удалил свой аккаунт) получает 403, а не
+  // AuthSessionMissingError — его JWT на втором устройстве не должен собирать сессию.
+  it.each([
+    ["удалён", "user_not_found"],
+    ["забанен", "user_banned"],
+  ])("пользователь %s (403 %s) → null без локальной проверки", async (_what, code) => {
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthApiError("gone", 403, code) });
+    expect(await getSessionContext()).toBeNull();
+    expect(auth.getClaims).not.toHaveBeenCalled();
+  });
+
   it("сервер упал и подпись не проверилась → null", async () => {
     auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthApiError("upstream", 502, "server_error") });
     auth.getClaims.mockResolvedValue({ data: null, error: new AuthApiError("upstream", 502, "server_error") });

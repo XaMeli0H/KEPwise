@@ -1678,6 +1678,7 @@ export default async function EmployeeDetailPage({
               linkedElsewhere={linkedElsewhere}
               unlinkedMembers={unlinkedMembers}
               canManage={canManageAccess}
+              selfDeletedAt={e.account_self_deleted_at ? formatDate(e.account_self_deleted_at, session.organization.timezone, locale) : null}
             />
           </CardBlock>
         </>

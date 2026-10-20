@@ -1772,6 +1772,11 @@ export interface Employee {
   archived_at: string | null;
   archived_by: string | null;
   archive_reason: string | null;
+  /**
+   * Человек сам удалил свой аккаунт (273): дата для строки в секции доступа.
+   * Карточка при этом остаётся у фирмы; снимается при новой выдаче доступа.
+   */
+  account_self_deleted_at: string | null;
   /** Основание ухода (146); null — работает или архивирован без основания. */
   termination_type: TerminationType | null;
   created_at: string;

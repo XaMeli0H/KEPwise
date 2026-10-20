@@ -135,6 +135,39 @@ describe("EmployeeAccessSection: аккаунт в другой локации",
   });
 });
 
+describe("EmployeeAccessSection: человек сам удалил аккаунт (273)", () => {
+  it("строка с датой видна, «Создать аккаунт» на месте", () => {
+    wrap(
+      <EmployeeAccessSection
+        employeeId="e1"
+        employeeName="Anna"
+        employeeEmail="anna@example.de"
+        linked={null}
+        unlinkedMembers={[]}
+        canManage
+        selfDeletedAt="20.10.2026"
+      />,
+    );
+    expect(screen.getByText(ru.accountSelfDeletedAt.replace("{date}", "20.10.2026"))).toBeTruthy();
+    expect(screen.getByText(`＋ ${ru.createAccountBtn}`)).toBeTruthy();
+  });
+
+  it("аккаунт привязан заново — строки нет", () => {
+    wrap(
+      <EmployeeAccessSection
+        employeeId="e1"
+        employeeName="Anna"
+        employeeEmail=""
+        linked={{ email: "anna@example.de", isActive: true, accessSummary: "" }}
+        unlinkedMembers={[]}
+        canManage
+        selfDeletedAt="20.10.2026"
+      />,
+    );
+    expect(screen.queryByText(ru.accountSelfDeletedAt.replace("{date}", "20.10.2026"))).toBeNull();
+  });
+});
+
 describe("SickLeaveRowActions: даты сохраняются по уходу с поля", () => {
   const leave = { id: "s1", starts_on: "2026-09-20", ends_on: "2026-09-25" };
 

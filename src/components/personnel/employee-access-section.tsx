@@ -21,6 +21,7 @@ export function EmployeeAccessSection({
   linkedElsewhere = null,
   unlinkedMembers,
   canManage,
+  selfDeletedAt = null,
 }: {
   employeeId: string;
   employeeName: string;
@@ -36,6 +37,11 @@ export function EmployeeAccessSection({
   linkedElsewhere?: { email: string; location: string | null } | null;
   unlinkedMembers: { memberId: string; email: string; fullName: string }[];
   canManage: boolean;
+  /**
+   * Человек сам удалил аккаунт (273): дата уже в формате локали. Карточка цела,
+   * доступа нет не по ошибке — строка говорит это кадровику; «Выдать доступ» работает.
+   */
+  selfDeletedAt?: string | null;
 }) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
@@ -108,6 +114,10 @@ export function EmployeeAccessSection({
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-2 text-sm font-medium"><AppIcon name="key" className="inline size-4 -translate-y-px" /> {t("appAccessSection")}</p>
+
+      {!linked && !linkedElsewhere && selfDeletedAt && (
+        <p className="mb-2 text-xs text-muted-foreground">{t("accountSelfDeletedAt").replace("{date}", selfDeletedAt)}</p>
+      )}
 
       {linked ? (
         <div className="space-y-1">

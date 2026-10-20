@@ -14,7 +14,9 @@ import { NativePushSignedOut } from "@/components/push/native-push-boot";
 import { ForgetMapRegions } from "@/components/kepgeo/forget-map-regions";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
-import { t, tFormat, resolveLocale, resolveRequestLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale, resolveRequestLocale, messagesFor } from "@/lib/i18n/messages";
+import { I18nProvider } from "@/lib/i18n/context";
+import { DeleteAccountButton } from "@/components/settings/delete-account-section";
 
 // /login — единственная индексируемая «витрина» до появления лендинга, поэтому
 // позиционирование в title живёт здесь (в app-разделах остаётся короткий «KEPwise»).
@@ -34,7 +36,7 @@ export const metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string; demo?: string }>;
+  searchParams: Promise<{ error?: string; next?: string; demo?: string; notice?: string }>;
 }) {
   const params = await searchParams;
 
@@ -74,6 +76,14 @@ export default async function LoginPage({
               {t(noAccessLocale, "logout")}
             </button>
           </form>
+          {/* Удалить аккаунт можно и отсюда (273): уволенному Профиль недоступен, а
+              Datenschutz обещает удаление каждому. Членств нет — остаётся учётная запись. */}
+          <div className="mt-6 border-t border-border pt-4">
+            <p className="mb-3 text-sm text-muted-foreground">{t(noAccessLocale, "deleteAccountBody")}</p>
+            <I18nProvider locale={noAccessLocale} messages={messagesFor(noAccessLocale)}>
+              <DeleteAccountButton />
+            </I18nProvider>
+          </div>
         </div>
       </div>
     );
@@ -126,6 +136,12 @@ export default async function LoginPage({
             сброса): без этой строки человек видел обычную форму входа и гадал (QA 30.09). */}
         {!showDemo && params.demo !== undefined && !params.error && (
           <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{t(locale, "errDemoNotReady")}</p>
+        )}
+        {/* Нейтральная строка после удаления аккаунта (273): не ошибка, человек сделал это сам. */}
+        {params.notice === "account_deleted" && !params.error && (
+          <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            {t(locale, "loginAccountDeletedNotice")}
+          </p>
         )}
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">

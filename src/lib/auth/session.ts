@@ -57,7 +57,12 @@ const readAuthState = cache(async (): Promise<AuthState> => {
   // не открывает — это честный выход на /login.
   let userId = user?.id ?? null;
   let email = user?.email ?? "";
-  if (!userId && userError && !isAuthSessionMissingError(userError)) {
+  // Ответ 4xx — тоже честный выход: удалённый (user_not_found) и забаненный
+  // (user_banned) получают 403, а не AuthSessionMissingError, и до 20.10 их JWT на
+  // втором устройстве ещё час собирал сессию через getClaims (ревью гардов, удаление
+  // своего аккаунта). Запасной путь — только когда сервер не ответил или 5xx.
+  const authDown = !!userError && !isAuthSessionMissingError(userError) && (userError.status === undefined || userError.status >= 500);
+  if (!userId && authDown) {
     const { data: verified } = await supabase.auth.getClaims();
     const sub = verified?.claims?.sub;
     if (typeof sub === "string" && sub) {

@@ -85,6 +85,8 @@ export function erasedEmployeePatch(actorId: string, now: string): Record<string
     // Время первых отметок (205) — туда же; триггер базы очищает его и сам по archive_reason.
     onboarding_first_marks: {},
     user_id: null,
+    // Отметка «сам удалил аккаунт» (273) — след события о стёртом человеке, туда же.
+    account_self_deleted_at: null,
     is_active: false,
     archived_at: now,
     archived_by: actorId,

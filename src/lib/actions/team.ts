@@ -594,7 +594,8 @@ export async function grantEmployeeAccess(input: {
   try {
     const { data: linked, error: linkErr } = await createAdminClient()
       .from("employees")
-      .update({ user_id: res.userId })
+      // Новый доступ снимает отметку «сам удалил аккаунт» (273).
+      .update({ user_id: res.userId, account_self_deleted_at: null })
       .eq("id", input.employeeId)
       .eq("organization_id", empOrgId)
       .is("user_id", null)
@@ -669,9 +670,19 @@ export async function linkEmployeeAccount(
   );
   if (refusal) return { ok: false, error: refusal };
 
-  const { data: updated, error } = await supabase
+  // Служебным ключом, как в grantEmployeeAccess (17.10): RLS `employees write` даёт
+  // запись только «Персоналу»/«Автопарку», а привязывает и держатель «Команды и прав»
+  // — под его сессией UPDATE молча возвращал ноль строк и «уже привязан». Карточка и
+  // член уже проверены выше клиентом сессии; гонку держит `.is("user_id", null)`.
+  let adminForLink;
+  try {
+    adminForLink = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: updated, error } = await adminForLink
     .from("employees")
-    .update({ user_id: member.user_id })
+    .update({ user_id: member.user_id, account_self_deleted_at: null })
     .eq("id", employeeId)
     .eq("organization_id", orgId)
     .is("user_id", null)

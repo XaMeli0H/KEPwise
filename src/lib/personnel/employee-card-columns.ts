@@ -61,6 +61,8 @@ export const EMPLOYEE_CARD_COLUMN_LIST = [
   "termination_type",
   "archived_at",
   "archive_reason",
+  // Человек сам удалил аккаунт (273) — строка в секции доступа
+  "account_self_deleted_at",
   // Отпуск
   "vacation_days_per_year",
   "vacation_prorated",

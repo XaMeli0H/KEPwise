@@ -71,10 +71,21 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
   частное лицо. В App Store Connect → Pricing: **Free**; статус **Trader (DSA): No** —
   денег сервис не берёт. Когда появятся платные договоры, статус Trader и этот
   абзац меняются. На лендинг оболочка не ходит (стартует с `/fleet`).
-- **5.1.1(v) Account deletion.** Требуется только для приложений с
-  регистрацией. Здесь аккаунт создаёт работодатель; удаляет — он же
-  («Команда и права»). Если ревьюер спросит — ответ: «accounts are created and
-  removed by the employer's administrator; there is no self-service sign-up».
+- **5.1.1(v) Account deletion.** С v0.91.0 (20.10) есть самостоятельное удаление:
+  Settings → Profile → «Delete account» (пароль → «Delete permanently»); та же
+  кнопка на экране «нет доступа». Вход снимается во всех фирмах, кадровая карточка
+  и журналы остаются у работодателя (statutory retention). Ответ ревьюеру, если
+  спросит: «users can delete their account in Settings → Profile; employer records
+  are retained under statutory retention (HGB/AO)».
+  **Демо-аккаунт не должен быть владельцем (Inhaber) демо-фирмы** — владельцу
+  удаление отвечает «передай фирму через поддержку», и ревьюер сочтёт функцию
+  неработающей. Платформенный кабинет делает владельцем введённый адрес, так что
+  `appreview@` почти наверняка Inhaber: завести служебного владельца и перекинуть
+  `is_owner` SQL-ом (рецепт — спек `docs/superpowers/specs/2026-10-20-self-account-deletion-design.md`).
+  **После каждого раунда ревью** аккаунт мог быть удалён ревьюером: на карточке
+  сотрудника «Создать аккаунт» на тот же адрес, пароль поставить **тот же**, что в
+  App Store Connect. Пустышка (ревьюер оставил пробег → учётная запись не стёрта,
+  а обезличена и забанена) — норма, чистить не надо.
 - **5.1.1 Data collection** — ответы анкеты App Privacy должны совпадать с
   `ios/App/App/PrivacyInfo.xcprivacy` (список там же, с комментариями).
 - **1.2 User-Generated Content** — чат фирмы: закрытый круг (сотрудники одной
@@ -136,6 +147,11 @@ AI features (assistant, document and photo recognition) are optional: before the
 first use of any AI feature the app shows a consent dialog naming the provider
 (Anthropic, Claude) and the data that will be sent; nothing is sent before the
 user agrees, and consent can be withdrawn at any time in Settings → Profile.
+
+Account deletion: Settings → Profile → "Delete account" (password confirmation).
+Login ends in all companies; the employer keeps employee records under statutory
+retention (HGB/AO). If the demo account gets deleted during review, e-mail
+admin@kepwise.de — it is restored within hours.
 
 Only HTTPS with system TLS is used; no proprietary encryption.
 The app is iPhone-only, portrait. Supported UI languages: de, en, ru, ro, tr, pl.
