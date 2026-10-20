@@ -11,6 +11,8 @@ import { demoSignIn } from "@/lib/actions/demo-auth";
 import { demoReady } from "@/lib/demo/login-server";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { NativePushSignedOut } from "@/components/push/native-push-boot";
+import { NativeLockSignedOut } from "@/components/native/native-lock-signed-out";
+import { BiometricLoginBlock } from "@/components/auth/biometric-login-block";
 import { ForgetMapRegions } from "@/components/kepgeo/forget-map-regions";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
@@ -36,9 +38,10 @@ export const metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string; demo?: string; notice?: string }>;
+  searchParams: Promise<{ error?: string; next?: string; demo?: string; notice?: string; signout?: string }>;
 }) {
   const params = await searchParams;
+  const signoutRequested = params.signout === "1";
 
   // Уже вошедшему форма не нужна: явный безопасный ?next= уважаем, иначе
   // платформенный админ без компании — в кабинет, остальные — в приложение
@@ -49,6 +52,28 @@ export default async function LoginPage({
   // Публичная страница спрашивает сессию только «вошёл ли человек». Сбой базы
   // (session_unavailable) здесь не повод для экрана ошибки — показываем как гостю.
   const session = await getSessionContext().catch(() => null);
+  // «Выйти» на крышке замка приложения (Face ID): оболочка грузит /login?signout=1.
+  // Вошедшего не уводим в приложение, а показываем форму выхода — её отправляет
+  // `NativeLockSignedOut` (спек face-id-app-lock § 5.3). Так же и при незаконченной 2FA.
+  if (signoutRequested && (session || (await isSecondFactorPending().catch(() => false)))) {
+    const outLocale = resolveLocale(session?.profile?.locale);
+    return (
+      <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
+        <NativeLockSignedOut signout />
+        <div className="rounded-3xl bg-card p-6 shadow-sm">
+          <KepwiseLogo size={36} />
+          <form action={signOut} data-signout="" className="mt-6">
+            <button
+              type="submit"
+              className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground"
+            >
+              {t(outLocale, "logout")}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
   // Пароль введён, а код 2FA нет (28.09): сессии для приложения нет, но и форма
   // пароля ему не нужна — только экран кода, с тем же безопасным ?next=.
   if (!session && (await isSecondFactorPending().catch(() => false))) {
@@ -68,7 +93,7 @@ export default async function LoginPage({
           <p role="alert" className="mt-2 break-words text-sm text-muted-foreground">
             {tFormat(noAccessLocale, "loginNoAccessBody", { email: session.email })}
           </p>
-          <form action={signOut} className="mt-6">
+          <form action={signOut} data-signout="" className="mt-6">
             <button
               type="submit"
               className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground"
@@ -124,6 +149,8 @@ export default async function LoginPage({
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       {/* В приложении на iPhone (203): значок убрать; тап по уведомлению — вход с next. */}
       <NativePushSignedOut />
+      {/* Замка на экране входа нет: крышку снять, флаг выключить (Face ID, спек § 5.3). */}
+      <NativeLockSignedOut signout={signoutRequested} />
       {/* Последний регион карты KEPgeo не переживает выход (спек 16.10, § 5.2). */}
       <ForgetMapRegions />
       <div className="rounded-3xl bg-card p-6 shadow-sm">
@@ -179,6 +206,14 @@ export default async function LoginPage({
               autoComplete="current-password"
             />
           </div>
+          {/* Face ID в приложении на iPhone: галочка «запомнить» и кнопка входа; вне приложения — пусто. */}
+          <BiometricLoginBlock
+            errorParam={params.error ?? null}
+            signoutParam={signoutRequested}
+            gated={Boolean(turnstileSiteKey)}
+            locale={locale}
+            messages={messagesFor(locale)}
+          />
           <label className="flex items-start gap-2 text-xs text-muted-foreground">
             <input type="checkbox" name="consent" required className="mt-0.5 h-4 w-4 shrink-0" />
             <span>

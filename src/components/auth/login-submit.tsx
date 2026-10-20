@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 
 /** Токен Turnstile уже в форме (или капча выключена) — можно отправлять. */
-function useTurnstileReady(gated: boolean): boolean {
+export function useTurnstileReady(gated: boolean): boolean {
   const [ready, setReady] = useState(!gated);
 
   useEffect(() => {
