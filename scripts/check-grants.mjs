@@ -45,7 +45,8 @@ function tablesAppDeletesFrom() {
     const src = readFileSync(join(ACTIONS_DIR, file), "utf8");
     // Переменные, в которых лежит служебный клиент: `const admin = createAdminClient()`.
     const adminVars = new Set(
-      [...src.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?createAdminClient\(/g)].map((m) => m[1]),
+      // Присваивание без const/let (`let admin; … admin = createAdminClient()`) — тоже служебный клиент (account.ts, 273).
+      [...src.matchAll(/(?:(?:const|let)\s+)?(\w+)\s*=\s*(?:await\s+)?createAdminClient\(/g)].map((m) => m[1]),
     );
     // И параметры помощников с типом служебного клиента: `admin: Admin`, где
     // `type Admin = ReturnType<typeof createAdminClient>` (platform-kepgeo.ts).
