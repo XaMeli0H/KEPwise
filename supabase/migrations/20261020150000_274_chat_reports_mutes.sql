@@ -46,6 +46,11 @@
 --    пожаловавшемуся не нужен ни id автора, ни кто из платформы разбирал.
 --    Платформа читает служебным ключом. Значит, `select *` под сессией —
 --    отказ: действия перечисляют колонки явно.
+--  * `body_snapshot` клиенту не выдан вовсе (находка 20.10): неразобранная
+--    жалоба хранит снимок и после стирания автора по ст. 17, и пожаловавшийся
+--    читал бы текст стёртого человека. Список «скрытых мной» отдаёт
+--    `chat_my_hidden_reports`: первая строка снимка до 80 знаков, а у стёртого
+--    автора — ни выдержки, ни имени.
 --  * Уборка жалоб старше 24 месяцев (`chat_purge_reports`) — тот же срок, что у
 --    журнала действий 202.
 --
@@ -64,6 +69,8 @@
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'handled_at', 'update') as auth_handled, -- false
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'body_snapshot', 'insert') as auth_snap_ins, -- false
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'author_id', 'select') as auth_author_sel,  -- false
+--    has_column_privilege('authenticated', 'public.company_chat_reports', 'body_snapshot', 'select') as auth_snap_sel, -- false
+--    has_function_privilege('authenticated', 'public.chat_my_hidden_reports(uuid)', 'execute') as auth_my_hidden,     -- true
 --    has_function_privilege('authenticated', 'public.chat_report_set_handled(uuid,uuid,boolean)', 'execute') as auth_handled_fn, -- false
 --    has_function_privilege('service_role', 'public.chat_report_set_handled(uuid,uuid,boolean)', 'execute') as svc_handled_fn,    -- true
 --    (select count(*) from pg_trigger where tgname = 'company_chat_reports_fill_snapshot') as fill_trigger, -- 1
@@ -235,7 +242,7 @@ for each row execute function public.chat_reports_fill_snapshot();
 
 alter table public.company_chat_reports enable row level security;
 revoke all on public.company_chat_reports from anon, authenticated;
-grant select (id, organization_id, message_id, reporter_id, reason, comment, body_snapshot,
+grant select (id, organization_id, message_id, reporter_id, reason, comment,
                attachment_count, author_name, hidden, handled_at, created_at)
   on public.company_chat_reports to authenticated;
 grant update (hidden) on public.company_chat_reports to authenticated;
@@ -448,7 +455,29 @@ $$;
 revoke all on function public.chat_purge_reports(timestamptz) from public, anon, authenticated;
 grant execute on function public.chat_purge_reports(timestamptz) to service_role;
 
--- ── 7. «Разобрано» (только service_role) ────────────────────────────────────
+-- ── 7. «Скрытые мной» для пожаловавшегося ──────────────────────────────────
+
+-- Свои жалобы со скрытием в этой компании (для «Показать снова»). Снимок
+-- целиком клиенту не выдаётся: только первая строка до 80 знаков, и ничего,
+-- если автор стёрт по ст. 17 (author_id = null).
+create or replace function public.chat_my_hidden_reports(p_company uuid)
+returns table (message_id uuid, author_name text, created_at timestamptz, excerpt text)
+language sql stable security definer set search_path = public as $$
+  select r.message_id,
+         case when r.author_id is null then null else r.author_name end,
+         r.created_at,
+         case when r.author_id is null then null
+              else left(split_part(coalesce(r.body_snapshot, ''), E'\n', 1), 80) end
+    from public.company_chat_reports r
+   where r.organization_id = p_company
+     and r.reporter_id = public.verified_uid()
+     and r.hidden and r.message_id is not null
+   order by r.created_at desc;
+$$;
+revoke all on function public.chat_my_hidden_reports(uuid) from public, anon;
+grant execute on function public.chat_my_hidden_reports(uuid) to authenticated, service_role;
+
+-- ── 8. «Разобрано» (только service_role) ────────────────────────────────────
 
 -- Платформа ставит и снимает отметку только здесь (кабинет, служебный ключ
 -- после requirePlatform). Автор к разбору уже стёрт по ст. 17 — снимок текста
@@ -480,7 +509,7 @@ $$;
 revoke all on function public.chat_report_set_handled(uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.chat_report_set_handled(uuid, uuid, boolean) to service_role;
 
--- ── 8. Удаление платформой (только service_role) ────────────────────────────
+-- ── 9. Удаление платформой (только service_role) ────────────────────────────
 
 -- По id жалобы. Сообщение уже удалено (или снято сроком) — пустой ответ, без
 -- ошибки: повторный клик в кабинете безвреден. Окна нет намеренно (см. шапку).

@@ -243,7 +243,7 @@ describe("чат: жалобы и мьют (274)", () => {
   it("политики без auth.uid()", () => {
     expect(m274).not.toMatch(/auth\.uid\(\)/);
     expect(m274).toMatch(
-      /grant select \(id, organization_id, message_id, reporter_id, reason, comment, body_snapshot,\s+attachment_count, author_name, hidden, handled_at, created_at\)\s+on public\.company_chat_reports to authenticated/,
+      /grant select \(id, organization_id, message_id, reporter_id, reason, comment,\s+attachment_count, author_name, hidden, handled_at, created_at\)\s+on public\.company_chat_reports to authenticated/,
     );
     expect(m274).toMatch(/grant update \(hidden\) on public\.company_chat_reports to authenticated/);
   });
@@ -263,5 +263,14 @@ describe("чат: жалобы и мьют (274)", () => {
     const erase = m274.slice(m274.indexOf("function public.chat_erase_user"), m274.indexOf("function public.chat_purge_reports"));
     expect(erase).toContain("handled_at is not null");
     expect(m274).not.toMatch(/grant select[^;(]*on public\.company_chat_reports/);
+  });
+  it("снимок жалобы клиенту не выдаётся — только выдержка функцией, и без неё у стёртого автора", () => {
+    expect(m274).toMatch(/create or replace function public\.chat_my_hidden_reports\(p_company uuid\)/);
+    const grant = m274.slice(m274.indexOf("grant select ("), m274.indexOf(";", m274.indexOf("grant select (")));
+    expect(grant).toContain("on public.company_chat_reports to authenticated");
+    expect(grant).not.toContain("body_snapshot");
+    const fn = m274.slice(m274.indexOf("function public.chat_my_hidden_reports"), m274.indexOf("function public.chat_report_set_handled"));
+    expect(fn).toContain("when r.author_id is null then null");
+    expect(fn).toContain("public.verified_uid()");
   });
 });
