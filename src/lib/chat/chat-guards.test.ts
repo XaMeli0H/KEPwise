@@ -273,4 +273,16 @@ describe("чат: жалобы и мьют (274)", () => {
     expect(fn).toContain("when r.author_id is null then null");
     expect(fn).toContain("public.verified_uid()");
   });
+  it("жалобы и «скрытые мной» — только участнику компании; ветки платформы в политике нет", () => {
+    expect(m274).toMatch(/chat_my_hidden_reports[\s\S]*p_company in \(select public\.chat_company_ids\(\)\)/);
+    expect(m274).not.toMatch(/is_platform_admin\(\)[\s\S]*on public\.company_chat_reports/);
+    const read = m274.slice(m274.indexOf('create policy "chat reporters read own reports"'));
+    expect(read.slice(0, read.indexOf(";"))).toContain("organization_id in (select public.chat_company_ids())");
+    expect(m274).toMatch(/char_length\(muted_name\) <= 200/);
+  });
+  it("служебный ключ (сид, платформа) вставляет жалобу: обход проверок только для service_role", () => {
+    const trg = m274.slice(m274.indexOf("function public.chat_reports_fill_snapshot"), m274.indexOf("create trigger company_chat_reports_fill_snapshot"));
+    expect(trg.match(/coalesce\(auth\.role\(\), ''\) <> 'service_role'/g)?.length).toBe(2);
+    expect(trg).toContain("m.deleted_at is null");
+  });
 });

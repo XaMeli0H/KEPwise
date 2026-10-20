@@ -20,8 +20,21 @@
 --    только `hidden` (пожаловавшийся «показать снова») и `handled_*` (платформа,
 --    служебным ключом после requirePlatform). Клиенту выдано право update лишь на
 --    колонку `hidden`; вставка — только своей жалобы и только «не разобранной».
---  * Повтор жалобы — та же строка (`unique (message_id, reporter_id)`), действие
---    делает `on conflict … do update set hidden = true`.
+--  * Повтор жалобы — та же строка (`unique (message_id, reporter_id)`). Через
+--    PostgREST `upsert` невозможен: с правами по колонкам клиенту доступен
+--    update только `hidden`, а upsert пишет все переданные колонки. Действие
+--    делает `insert`, а при `23505` — `update({ hidden: true })` своей строки.
+--  * Автор удалил свой аккаунт сам (author_id = null без стирания по ст. 17) —
+--    жалоба ведёт себя как при стёртом авторе: снимок уходит при «разобрано»,
+--    выдержки в «скрытых мной» нет. Это ожидаемо: человека больше нет.
+--  * Платформа читает и пишет жалобы только служебным ключом. Ветки
+--    «администратор платформы» в политике чтения нет: под обычной сессией он
+--    не видит чужих жалоб (кто, комментарий, имя автора) без сеанса поддержки.
+--  * Читать свои жалобы и «скрытые мной» — только пока человек участник
+--    компании: уволенный с живым токеном не видит имён и выдержек.
+--  * `npm run qa:grants` права по колонкам не видит (читает role_table_grants):
+--    единственная проверка `grant select/insert/update (…)` — запрос ПОСЛЕ ниже
+--    с `has_column_privilege`, его обязательно выполнить в облаке.
 --  * Мьют (`company_chat_mutes`) — настройка, не история: удаление строки
 --    допустимо. `muted_user_id` без внешнего ключа (бывший участник — не ошибка),
 --    `muted_name` — снимок имени при мьюте.
@@ -124,6 +137,11 @@ create index company_chat_reports_hidden_idx
   on public.company_chat_reports (reporter_id, organization_id) where hidden;
 create index company_chat_reports_created_idx
   on public.company_chat_reports (created_at desc);
+-- Каскады внешних ключей (удаление аккаунта) — по индексу, как actor_id в 202.
+create index company_chat_reports_reporter_idx
+  on public.company_chat_reports (reporter_id);
+create index company_chat_reports_handled_by_idx
+  on public.company_chat_reports (handled_by) where handled_by is not null;
 
 -- Жалоба — только дописывается. Исключения (те же, что у журнала 202):
 --  (а) hidden / handled_at / handled_by — остальное как было;
@@ -221,7 +239,9 @@ begin
   if not found then
     raise exception 'not_found' using errcode = 'P0002';
   end if;
-  if new.author_id is not distinct from new.reporter_id then
+  -- На своё сообщение не жалуются; служебный ключ (сид, инструменты платформы)
+  -- проверку участия и этого правила обходит, поиск сообщения и снимок — нет.
+  if coalesce(auth.role(), '') <> 'service_role' and new.author_id is not distinct from new.reporter_id then
     raise exception 'forbidden' using errcode = '42501';
   end if;
   -- Имена — из того же источника, что подписи ленты (chat_author_names, 202).
@@ -249,10 +269,11 @@ grant update (hidden) on public.company_chat_reports to authenticated;
 -- Вставка — только этих пяти колонок: снимок клиент не может даже назвать.
 grant insert (organization_id, message_id, reporter_id, reason, comment) on public.company_chat_reports to authenticated;
 
--- Читает свои жалобы пожаловавшийся; все — платформа (кабинет).
-create policy "chat reporters and platform read reports" on public.company_chat_reports
+-- Читает свои жалобы пожаловавшийся, пока участник компании. Платформа — только
+-- служебным ключом (см. шапку).
+create policy "chat reporters read own reports" on public.company_chat_reports
   for select to authenticated
-  using (public.is_platform_admin() or reporter_id = (select public.verified_uid()));
+  using (reporter_id = (select public.verified_uid()) and organization_id in (select public.chat_company_ids()));
 
 -- Пишет только свою жалобу в своей компании и только не разобранной.
 create policy "chat participants file own reports" on public.company_chat_reports
@@ -276,7 +297,7 @@ create table public.company_chat_mutes (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
   muted_user_id uuid not null,
-  muted_name text not null,
+  muted_name text not null check (char_length(muted_name) <= 200),
   created_at timestamptz not null default now(),
   primary key (organization_id, user_id, muted_user_id),
   check (user_id <> muted_user_id)
@@ -470,6 +491,7 @@ language sql stable security definer set search_path = public as $$
               else left(split_part(coalesce(r.body_snapshot, ''), E'\n', 1), 80) end
     from public.company_chat_reports r
    where r.organization_id = p_company
+     and p_company in (select public.chat_company_ids())
      and r.reporter_id = public.verified_uid()
      and r.hidden and r.message_id is not null
    order by r.created_at desc;
