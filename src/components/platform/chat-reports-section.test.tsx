@@ -78,7 +78,7 @@ describe("ChatReportsSection", () => {
     const items = screen.getAllByRole("listitem");
     expect(items[0].textContent).toContain("свежее");
     expect(items[1].textContent).toContain("разобранное");
-    expect(within(items[1]).getByRole("button", { name: ru.handledDone })).toBeTruthy();
+    expect(within(items[1]).getByRole("button", { name: ru.chatReportUnhandle })).toBeTruthy();
     expect(within(items[0]).getByRole("button", { name: ru.markHandled })).toBeTruthy();
   });
 
@@ -86,6 +86,32 @@ describe("ChatReportsSection", () => {
     show({ reports: [report({ messageAlive: false, message_id: null })] });
     expect(screen.queryByRole("button", { name: ru.chatReportDelete })).toBeNull();
     expect(screen.getByText(ru.chatReportMessageGone)).toBeTruthy();
+    expect(screen.queryByText(ru.chatReportMessageAlive)).toBeNull();
+  });
+
+  it("сообщение живо — «В чате»", () => {
+    show({ reports: [report()] });
+    expect(screen.getByText(ru.chatReportMessageAlive)).toBeTruthy();
+    expect(screen.queryByText(ru.chatReportMessageGone)).toBeNull();
+  });
+
+  it("отмена подтверждения — сообщение не удаляется", async () => {
+    show({ reports: [report()] });
+    fireEvent.click(screen.getByRole("button", { name: ru.chatReportDelete }));
+    expect(screen.getByText(ru.chatReportDeleteConfirm)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: ru.cancel }));
+    await waitFor(() => expect(screen.queryByText(ru.chatReportDeleteConfirm)).toBeNull());
+    expect(deleteReportedMessage).not.toHaveBeenCalled();
+  });
+
+  it("время — поясом фирмы жалобы", () => {
+    show({
+      reports: [report({ created_at: "2026-10-20T10:00:00.000Z" })],
+      timezoneByOrg: { "org-1": "America/New_York" },
+      timezone: "Europe/Berlin",
+    });
+    expect(screen.getByRole("listitem").textContent).toContain("06:00");
+    expect(screen.getByRole("listitem").textContent).not.toContain("12:00");
   });
 
   it("автор стёрт по ст. 17 — «Автор стёрт», почты нет", () => {
@@ -108,6 +134,12 @@ describe("ChatReportsSection", () => {
     show({ reports: [report()] });
     fireEvent.click(screen.getByRole("button", { name: ru.markHandled }));
     await waitFor(() => expect(markChatReportHandled).toHaveBeenCalledWith("r1", true));
+  });
+
+  it("«Вернуть» у разобранной — снимает отметку", async () => {
+    show({ reports: [report({ handled_at: "2026-10-20T12:00:00.000Z" })] });
+    fireEvent.click(screen.getByRole("button", { name: ru.chatReportUnhandle }));
+    await waitFor(() => expect(markChatReportHandled).toHaveBeenCalledWith("r1", false));
   });
 
   it("«Открыть чат фирмы» — только при открытом доступе поддержки", () => {

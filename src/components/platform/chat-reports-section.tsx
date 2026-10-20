@@ -3,8 +3,8 @@
 // Жалобы на сообщения чата в кабинете платформы (274, спек § 8 «Кабинет»):
 // последние 50, неразобранные сверху. Строка — фирма, дата, причина,
 // комментарий, снимок текста, вложения, кто пожаловался и автор (с почтами),
-// состояние сообщения. Действия: «Удалить сообщение» (подтверждение; только
-// пока сообщение живо), «Разобрано / Вернуть», «Открыть чат фирмы» (только при
+// состояние сообщения («В чате» / «уже удалено»). Действия: «Удалить
+// сообщение» (подтверждение; только пока сообщение живо), «Разобрано / Вернуть», «Открыть чат фирмы» (только при
 // открытом доступе поддержки — тем же входом, что «Войти» в карточке фирмы).
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -28,6 +28,7 @@ export function ChatReportsSection({
   emails,
   supportOpen,
   demoOrgIds,
+  timezoneByOrg,
   timezone,
 }: {
   reports: ChatReportRow[];
@@ -38,6 +39,9 @@ export function ChatReportsSection({
   supportOpen: Record<string, boolean>;
   /** Демо-фирмы: письмо владельцу о жалобе там не уходит. */
   demoOrgIds: string[];
+  /** Часовой пояс фирмы жалобы: время показывается её поясом. */
+  timezoneByOrg?: Record<string, string | null | undefined>;
+  /** Запасной пояс (кабинета), если у фирмы его нет. */
   timezone: string | null | undefined;
 }) {
   const { t } = useI18n();
@@ -68,7 +72,7 @@ export function ChatReportsSection({
               emails={emails}
               canOpenChat={Boolean(supportOpen[r.organization_id])}
               isDemo={demo.has(r.organization_id)}
-              timezone={timezone}
+              timezone={timezoneByOrg?.[r.organization_id] ?? timezone}
               confirm={confirm}
             />
           ))}
@@ -152,7 +156,7 @@ function ReportItem({
           {t("chatReportAuthor")}:{" "}
           {r.author_id ? person(r.author_name, r.author_id) : <span>{t("chatReportAuthorErased")}</span>}
         </p>
-        {!r.messageAlive && <p>{t("chatReportMessageGone")}</p>}
+        <p>{r.messageAlive ? t("chatReportMessageAlive") : t("chatReportMessageGone")}</p>
         {isDemo && <p>{t("chatReportNoEmail")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-3 pt-0.5">
@@ -175,7 +179,7 @@ function ReportItem({
           onClick={() => run(() => markChatReportHandled(r.id, !handled))}
           className="text-xs text-accent hover:underline disabled:opacity-50"
         >
-          {handled ? t("handledDone") : t("markHandled")}
+          {handled ? t("chatReportUnhandle") : t("markHandled")}
         </button>
         {canOpenChat && (
           <button
@@ -184,12 +188,16 @@ function ReportItem({
             onClick={() =>
               start(async () => {
                 // Тот же вход, что «Войти» в карточке фирмы: журнал, сессия поддержки.
-                const res = await setActiveOrg(r.organization_id, "");
-                if (!res.ok) {
-                  alert(tError(res.error));
-                  return;
+                try {
+                  const res = await setActiveOrg(r.organization_id, "");
+                  if (!res.ok) {
+                    alert(tError(res.error));
+                    return;
+                  }
+                  router.push("/chat");
+                } catch (e) {
+                  alert(tError(errorCode(e)));
                 }
-                router.push("/chat");
               })
             }
             className="text-xs text-accent hover:underline disabled:opacity-50"

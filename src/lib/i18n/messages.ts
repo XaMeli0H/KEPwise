@@ -6,8 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    whatsNew8: "In der KEPwise-App auf dem iPhone (Version 1.0 (5)): Auf dem Anmeldebildschirm das Häkchen „Mit Face ID anmelden“. Beim Start und nach 5 Minuten im Hintergrund bleibt die App bis zum Face ID gesperrt („Wiederholen“ / „Abmelden“). Unter „Profil“ gibt es den Abschnitt „Face ID“. Den Code der Zwei-Faktor-Anmeldung ersetzt Face ID nicht. Im Browser ändert sich nichts.",
-    whatsNew3: "Unter „Einstellungen → Profil → Chat: Ausgeblendet“ siehst du ausgeblendete Personen und Nachrichten – mit der Taste „Wieder anzeigen“.",
+    chatReportMessageAlive: "Im Chat",
+    chatReportUnhandle: "Zurücknehmen",
+    whatsNew8: "In der KEPwise-App auf dem iPhone ab Version 1.0 (5): Auf dem Anmeldebildschirm das Häkchen „Mit Face ID anmelden“. Beim Start und nach 5 Minuten im Hintergrund bleibt die App bis zum Face ID gesperrt („Wiederholen“ / „Abmelden“). Unter „Profil“ gibt es den Abschnitt „Face ID“. Den Code der Zwei-Faktor-Anmeldung ersetzt Face ID nicht. Im Browser ändert sich nichts.",
+    whatsNew3: "Unter „Einstellungen → Profil → Chat: Ausgeblendetes“ siehst du ausgeblendete Personen und Nachrichten – mit der Taste „Wieder anzeigen“.",
     whatsNew2: "Im selben Menü: „Nachrichten dieser Person ausblenden“. Seine Nachrichten verschwinden bei dir, zählen nicht als ungelesen, und Benachrichtigungen von dieser Person kommen nicht mehr an. Inhaber und Admin der Firma lassen sich nicht ausblenden.",
     whatsNew1: "Lange auf eine Nachricht im Chat drücken → „Melden“: Grund aus der Liste und ein Kommentar. Die Meldung sieht nur der KEPwise-Support, nicht deine Firma; die Nachricht ist bei dir sofort ausgeblendet. Löscht der Support sie, steht im Chat „Von KEPwise nach Meldung gelöscht“.",
     faceIdLockHint: "Nach 5 Minuten im Hintergrund und beim Start ist die App bis zur Freigabe mit {method} gesperrt",
@@ -7364,7 +7366,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    whatsNew8: "В приложении KEPwise на iPhone (сборка 1.0 (5)): на экране входа галочка «Входить по Face ID». При запуске и после 5 минут в фоне приложение закрыто до Face ID («Повторить» / «Выйти»). В Профиле появился раздел «Face ID». Код второго фактора Face ID не заменяет. В браузере ничего не меняется.",
+    chatReportMessageAlive: "В чате",
+    chatReportUnhandle: "Вернуть",
+    whatsNew8: "В приложении KEPwise на iPhone начиная с версии 1.0 (5): на экране входа галочка «Входить по Face ID». При запуске и после 5 минут в фоне приложение закрыто до Face ID («Повторить» / «Выйти»). В Профиле появился раздел «Face ID». Код второго фактора Face ID не заменяет. В браузере ничего не меняется.",
     whatsNew3: "В «Настройки → Профиль → Чат: скрытое» видно скрытых людей и сообщения — и кнопку «Показать снова».",
     whatsNew2: "В том же меню — «Скрыть сообщения человека»: его сообщения пропадают у тебя, не считаются непрочитанными, уведомления от него не приходят. Владельца и админа фирмы скрыть нельзя.",
     whatsNew1: "Долгое нажатие на сообщение в чате → «Пожаловаться»: причина из списка и комментарий. Жалобу видит только поддержка KEPwise, не твоя фирма; сообщение сразу скрыто у тебя. Если поддержка удалит сообщение, в чате останется «Удалено KEPwise по жалобе».",
@@ -14722,7 +14726,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    whatsNew8: "În aplicația KEPwise pe iPhone (versiunea 1.0 (5)): pe ecranul de autentificare bifa „Autentificare cu Face ID”. La pornire și după 5 minute în fundal aplicația rămâne blocată până la Face ID („Reîncearcă” / „Deconectare”). În Profil există secțiunea „Face ID”. Codul celui de-al doilea factor nu este înlocuit de Face ID. În browser nu se schimbă nimic.",
+    chatReportMessageAlive: "În chat",
+    chatReportUnhandle: "Reia",
+    whatsNew8: "În aplicația KEPwise pe iPhone, începând cu versiunea 1.0 (5): pe ecranul de autentificare bifa „Autentificare cu Face ID”. La pornire și după 5 minute în fundal aplicația rămâne blocată până la Face ID („Reîncearcă” / „Deconectare”). În Profil există secțiunea „Face ID”. Codul celui de-al doilea factor nu este înlocuit de Face ID. În browser nu se schimbă nimic.",
     whatsNew3: "La „Setări → Profil → Chat: ascunse” vezi persoanele și mesajele ascunse – cu butonul „Arată din nou”.",
     whatsNew2: "În același meniu: „Ascunde mesajele persoanei”. Mesajele ei dispar la tine, nu contează ca necitite și nu mai primești notificări de la ea. Proprietarul și adminul firmei nu pot fi ascunși.",
     whatsNew1: "Apăsare lungă pe un mesaj din chat → „Raportează”: motiv din listă și un comentariu. Raportarea o vede doar suportul KEPwise, nu firma ta; mesajul se ascunde imediat la tine. Dacă suportul îl șterge, în chat rămâne „Șters de KEPwise în urma unei raportări”.",
@@ -22080,7 +22086,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    whatsNew8: "In the KEPwise app on iPhone (build 1.0 (5)): a “Sign in with Face ID” checkbox on the sign-in screen. At launch and after 5 minutes in the background the app stays locked until Face ID (“Try again” / “Sign out”). Profile has a new “Face ID” section. Face ID doesn’t replace the two-factor code. Nothing changes in the browser.",
+    chatReportMessageAlive: "In chat",
+    chatReportUnhandle: "Reopen",
+    whatsNew8: "In the KEPwise app on iPhone, from version 1.0 (5) onwards: a “Sign in with Face ID” checkbox on the sign-in screen. At launch and after 5 minutes in the background the app stays locked until Face ID (“Try again” / “Sign out”). Profile has a new “Face ID” section. Face ID doesn’t replace the two-factor code. Nothing changes in the browser.",
     whatsNew3: "Under “Settings → Profile → Chat: hidden” you see hidden people and messages – with a “Show again” button.",
     whatsNew2: "In the same menu: “Hide this person’s messages”. Their messages disappear for you, don’t count as unread, and you get no notifications from them. The company owner and admin can’t be hidden.",
     whatsNew1: "Long-press a message in the chat → “Report”: pick a reason and add a comment. Only KEPwise support sees the report, not your company; the message is hidden for you right away. If support deletes it, the chat shows “Deleted by KEPwise after a report”.",
@@ -29438,7 +29446,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    whatsNew8: "iPhone’daki KEPwise uygulamasında (sürüm 1.0 (5)): giriş ekranında „Face ID ile giriş yap” kutusu. Açılışta ve arka planda 5 dakikadan sonra uygulama Face ID’ye kadar kilitli kalır („Tekrar dene” / „Çıkış yap”). Profilde „Face ID” bölümü var. İki adımlı doğrulama kodunun yerini Face ID almaz. Tarayıcıda hiçbir şey değişmez.",
+    chatReportMessageAlive: "Sohbette",
+    chatReportUnhandle: "Geri al",
+    whatsNew8: "iPhone’daki KEPwise uygulamasında, 1.0 (5) sürümünden itibaren: giriş ekranında „Face ID ile giriş yap” kutusu. Açılışta ve arka planda 5 dakikadan sonra uygulama Face ID’ye kadar kilitli kalır („Tekrar dene” / „Çıkış yap”). Profilde „Face ID” bölümü var. İki adımlı doğrulama kodunun yerini Face ID almaz. Tarayıcıda hiçbir şey değişmez.",
     whatsNew3: "„Ayarlar → Profil → Sohbet: gizlenenler” altında gizlenen kişileri ve mesajları görürsün – „Yeniden göster” düğmesiyle.",
     whatsNew2: "Aynı menüde: „Bu kişinin mesajlarını gizle”. Mesajları sende kaybolur, okunmamış sayılmaz ve ondan bildirim gelmez. Şirket sahibi ve yönetici gizlenemez.",
     whatsNew1: "Sohbette bir mesaja uzun bas → „Şikâyet et”: listeden bir neden ve bir yorum. Şikâyeti yalnızca KEPwise desteği görür, şirketin görmez; mesaj senin için hemen gizlenir. Destek mesajı silerse sohbette „Şikâyet üzerine KEPwise tarafından silindi” yazar.",
@@ -36796,7 +36806,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    whatsNew8: "W aplikacji KEPwise na iPhonie (wersja 1.0 (5)): na ekranie logowania pole „Loguj przez Face ID”. Przy uruchomieniu i po 5 minutach w tle aplikacja jest zablokowana do Face ID („Spróbuj ponownie” / „Wyloguj”). W Profilu jest sekcja „Face ID”. Face ID nie zastępuje kodu drugiego składnika. W przeglądarce nic się nie zmienia.",
+    chatReportMessageAlive: "Na czacie",
+    chatReportUnhandle: "Przywróć",
+    whatsNew8: "W aplikacji KEPwise na iPhonie od wersji 1.0 (5): na ekranie logowania pole „Loguj przez Face ID”. Przy uruchomieniu i po 5 minutach w tle aplikacja jest zablokowana do Face ID („Spróbuj ponownie” / „Wyloguj”). W Profilu jest sekcja „Face ID”. Face ID nie zastępuje kodu drugiego składnika. W przeglądarce nic się nie zmienia.",
     whatsNew3: "W „Ustawienia → Profil → Czat: ukryte” widzisz ukryte osoby i wiadomości – z przyciskiem „Pokaż ponownie”.",
     whatsNew2: "W tym samym menu: „Ukryj wiadomości tej osoby”. Jej wiadomości znikają u ciebie, nie liczą się jako nieprzeczytane, a powiadomienia od niej nie przychodzą. Właściciela i admina firmy nie można ukryć.",
     whatsNew1: "Przytrzymaj wiadomość na czacie → „Zgłoś”: powód z listy i komentarz. Zgłoszenie widzi tylko wsparcie KEPwise, nie twoja firma; wiadomość od razu znika u ciebie. Jeśli wsparcie ją usunie, na czacie zostaje „Usunięte przez KEPwise po zgłoszeniu”.",

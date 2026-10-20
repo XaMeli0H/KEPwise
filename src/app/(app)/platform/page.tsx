@@ -298,7 +298,9 @@ export default async function PlatformPage() {
       }
     })(),
     // Живо ли сообщение каждой жалобы: стёртое сроком (message_id null) или уже
-    // удалённое — без кнопки «Удалить сообщение».
+    // удалённое — без кнопки «Удалить сообщение». Запрос упал — null: живыми
+    // считаются все с message_id (кнопку удаления не прячем; функция базы сама
+    // ответит «уже удалено»).
     reportMessageIds.length
       ? createAdminClient()
           .from("company_chat_messages")
@@ -306,8 +308,14 @@ export default async function PlatformPage() {
           .in("id", reportMessageIds)
           .is("deleted_at", null)
           .limit(50)
-          .then(({ data }) => new Set(((data ?? []) as { id: string }[]).map((m) => m.id)))
-      : Promise.resolve(new Set<string>()),
+          .then(({ data, error }): Set<string> | null => {
+            if (error) {
+              console.error("[platform/chat-reports] alive:", error.message);
+              return null;
+            }
+            return new Set(((data ?? []) as { id: string }[]).map((m) => m.id));
+          })
+      : Promise.resolve<Set<string> | null>(new Set<string>()),
     (async () => {
       try {
         return await emailsByUserIds(createAdminClient(), reportPeopleIds);
@@ -549,7 +557,10 @@ export default async function PlatformPage() {
       </details>
 
       <ChatReportsSection
-        reports={chatReports.map((r) => ({ ...r, messageAlive: Boolean(r.message_id && aliveMessages.has(r.message_id)) }))}
+        reports={chatReports.map((r) => ({
+          ...r,
+          messageAlive: Boolean(r.message_id && (aliveMessages === null || aliveMessages.has(r.message_id))),
+        }))}
         orgNames={Object.fromEntries(reportOrgIds.map((id) => [id, orgName.get(id) ?? "—"]))}
         emails={Object.fromEntries(
           reportPeopleIds.flatMap((id) => {
@@ -559,6 +570,7 @@ export default async function PlatformPage() {
         )}
         supportOpen={reportSupportOpen}
         demoOrgIds={reportOrgIds.filter((id) => demoOrgIds.has(id))}
+        timezoneByOrg={Object.fromEntries(reportOrgIds.map((id) => [id, orgById.get(id)?.timezone]))}
         timezone={session.organization?.timezone}
       />
 
