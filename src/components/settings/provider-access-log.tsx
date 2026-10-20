@@ -21,6 +21,9 @@ const DATA_ACCESS_ACTIONS = [
   // над данными клиента (передачи между его фирмами), и админ фирмы видит его в журнале.
   "propose_company_link",
   "dissolve_company_link",
+  // Жалоба в чате (274): платформа удалила сообщение фирмы — действие над её
+  // данными. `chat_report_handled` сюда не входит: раскрыло бы факт жалобы.
+  "chat_report_delete",
 ];
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
@@ -31,6 +34,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   request_access: "accessRequestAccess",
   propose_company_link: "accessProposeCompanyLink",
   dissolve_company_link: "accessDissolveCompanyLink",
+  chat_report_delete: "accessChatReportDelete",
 };
 
 export async function ProviderAccessLog({ session, locale }: { session: OrgSessionContext; locale: Locale }) {

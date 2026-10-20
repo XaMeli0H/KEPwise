@@ -1,9 +1,8 @@
 // Жалобы на сообщения и «скрыть человека» (App Review 1.2) — чистые правила без I/O.
-import { graphemes } from "./emoji";
 import type { ChatRole } from "./rules";
 import type { ChatReportReason } from "@/types/database";
 
-export const REPORT_REASONS = ["abuse", "threat", "spam", "personal_data", "other"] as const;
+export const REPORT_REASONS = ["abuse", "threat", "spam", "personal_data", "other"] as const satisfies readonly ChatReportReason[];
 
 export const REPORT_REASON_KEYS: Record<ChatReportReason, string> = {
   abuse: "chatReportReasonAbuse",
@@ -15,8 +14,8 @@ export const REPORT_REASON_KEYS: Record<ChatReportReason, string> = {
 
 export const REPORT_DAILY_LIMIT = 20;
 export const REPORT_COMMENT_MAX = 1000;
-export const REPORT_SNAPSHOT_MAX = 4000;
-const EXCERPT_MAX = 80;
+// Снимок текста (до 4000 знаков) и выдержку для профиля строит база:
+// триггер `chat_reports_fill_snapshot` и функция `chat_my_hidden_reports` (274).
 
 interface ModTarget {
   author_id: string | null;
@@ -50,18 +49,4 @@ export function applyModeration<T extends { id: string; author_id: string | null
   return messages.filter(
     (m) => !mod.hiddenMessages.has(m.id) && !(m.author_id && mod.mutedAuthors.has(m.author_id)),
   );
-}
-
-/** Текст для жалобы: до 4000 графем, пустое — null. */
-export function reportSnapshot(body: string | null): string | null {
-  if (!body) return null;
-  const g = graphemes(body);
-  return g.length <= REPORT_SNAPSHOT_MAX ? body : g.slice(0, REPORT_SNAPSHOT_MAX).join("");
-}
-
-/** Первая непустая строка, не длиннее 80 знаков. */
-export function reportExcerpt(snapshot: string | null): string {
-  const line = (snapshot ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => l) ?? "";
-  const g = graphemes(line);
-  return g.length <= EXCERPT_MAX ? line : g.slice(0, EXCERPT_MAX).join("");
 }

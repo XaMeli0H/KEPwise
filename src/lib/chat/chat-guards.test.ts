@@ -286,3 +286,12 @@ describe("чат: жалобы и мьют (274)", () => {
     expect(trg).toContain("m.deleted_at is null");
   });
 });
+
+describe("жалоба в чате (274): журнал доступа провайдера", () => {
+  const log = readFileSync("src/components/settings/provider-access-log.tsx", "utf8");
+  it("админ фирмы видит удаление сообщения платформой, но не факт разбора жалобы", () => {
+    expect(log).toContain('"chat_report_delete"');
+    expect(log).toContain('chat_report_delete: "accessChatReportDelete"');
+    expect(log).not.toContain('"chat_report_handled"');
+  });
+});

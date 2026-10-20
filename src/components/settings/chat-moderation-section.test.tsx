@@ -49,4 +49,35 @@ describe("ChatModerationSection", () => {
     await waitFor(() => expect(unhide).toHaveBeenCalledWith("m1"));
     await waitFor(() => expect(screen.queryByText(/Привет всем/)).not.toBeInTheDocument());
   });
+
+  it("строки уже нет (errRecordGone) — строка убирается без ошибки", async () => {
+    const { ActionError } = await import("@/lib/actions/action-error");
+    list.mockResolvedValue({ muted: [{ userId: "b", name: "Боб" }], hidden: [] });
+    unmute.mockRejectedValue(new ActionError("errRecordGone"));
+    render(<ChatModerationSection timezone="Europe/Berlin" />);
+    expect(await screen.findByText("Боб")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "chatShowAgain" }));
+    await waitFor(() => expect(screen.queryByText("Боб")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("другая ошибка — строка остаётся, причина показана", async () => {
+    const { ActionError } = await import("@/lib/actions/action-error");
+    list.mockResolvedValue({ muted: [{ userId: "b", name: "Боб" }], hidden: [] });
+    unmute.mockRejectedValue(new ActionError("errNoRightsHere"));
+    render(<ChatModerationSection timezone="Europe/Berlin" />);
+    fireEvent.click(await screen.findByRole("button", { name: "chatShowAgain" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("Боб")).toBeInTheDocument();
+  });
+
+  it("пустая выдержка не рисует пустую строку", async () => {
+    list.mockResolvedValue({
+      muted: [],
+      hidden: [{ messageId: "m1", authorName: "Пётр", createdAt: "2026-10-15T10:00:00Z", excerpt: "" }],
+    });
+    const { container } = render(<ChatModerationSection timezone="Europe/Berlin" />);
+    expect(await screen.findByText(/Пётр/)).toBeInTheDocument();
+    expect(container.querySelectorAll("li > span > span")).toHaveLength(1);
+  });
 });

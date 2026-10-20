@@ -39,6 +39,12 @@ export function ChatModerationSection({ timezone }: { timezone: string }) {
         setData((d) => (d ? apply(d) : d));
       } catch (e) {
         const code = errorCode(e);
+        // Строки уже нет (вернули в другой вкладке, человек стёрт) — цель
+        // достигнута: убрать из списка без ошибки.
+        if (code === "errRecordGone") {
+          setData((d) => (d ? apply(d) : d));
+          return;
+        }
         setError(code ? tError(code) : t("error"));
       }
     });
@@ -83,7 +89,7 @@ export function ChatModerationSection({ timezone }: { timezone: string }) {
                   <span className="block text-xs text-muted-foreground">
                     {h.authorName || t("chatFormerMember")} · {formatDateTime(h.createdAt, timezone, locale)}
                   </span>
-                  <span className="block break-words">{h.excerpt}</span>
+                  {h.excerpt && <span className="block break-words">{h.excerpt}</span>}
                 </span>
                 {again(() =>
                   restore(() => unhideReportedMessage(h.messageId), (d) => ({ ...d, hidden: d.hidden.filter((x) => x.messageId !== h.messageId) })),

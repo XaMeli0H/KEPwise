@@ -203,6 +203,13 @@ export function ChatScreen(props: {
   const [lightbox, setLightbox] = useState<string | null>(null);
   const lightboxBackdrop = useBackdropDismiss(() => setLightbox(null));
   const [notice, setNotice] = useState<string | null>(null);
+  // Текст тоста-успеха («Жалоба отправлена», «Скрыт»): он рисуется нейтрально,
+  // остальные строки `notice` — ошибки.
+  const [okNotice, setOkNotice] = useState<string | null>(null);
+  const showOk = (text: string) => {
+    setOkNotice(text);
+    setNotice(text);
+  };
   const [now, setNow] = useState(() => Date.now());
 
   // Разделитель «Новые сообщения» — один раз, на момент открытия: пока человек
@@ -674,7 +681,7 @@ export function ChatScreen(props: {
     try {
       await muteChatUser(author);
       setMod((cur) => ({ ...cur, mutedAuthors: new Set([...cur.mutedAuthors, author]) }));
-      setNotice(t("chatMutedToast"));
+      showOk(t("chatMutedToast"));
     } catch (e) {
       setNotice(tError(errorCode(e)));
     }
@@ -767,7 +774,7 @@ export function ChatScreen(props: {
       <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
         <div ref={topRef} aria-hidden="true" className="h-px" />
         {loadingOlder && <p className="py-2 text-center text-xs text-muted-foreground">…</p>}
-        {!hasMore && messages.length > 0 && (
+        {!hasMore && shown.length > 0 && (
           <p className="py-3 text-center text-[11px] text-muted-foreground">{t("chatHistoryStart")}</p>
         )}
         {unreadAbove && hasMore && (
@@ -913,11 +920,16 @@ export function ChatScreen(props: {
         </div>
       )}
 
-      {notice && (
-        <p role="alert" className="mx-2 mb-1 shrink-0 rounded-2xl bg-danger/10 px-4 py-1.5 text-xs text-danger">
-          {notice}
-        </p>
-      )}
+      {notice &&
+        (notice === okNotice ? (
+          <p role="status" className="mx-2 mb-1 shrink-0 rounded-2xl bg-muted px-4 py-1.5 text-xs text-foreground">
+            {notice}
+          </p>
+        ) : (
+          <p role="alert" className="mx-2 mb-1 shrink-0 rounded-2xl bg-danger/10 px-4 py-1.5 text-xs text-danger">
+            {notice}
+          </p>
+        ))}
 
       {/* Поле ввода */}
       {/* cv-visible: меню скрепки выпадает за край панели (globals.css). */}
@@ -984,7 +996,7 @@ export function ChatScreen(props: {
             const id = reportFor.id;
             setReportFor(null);
             setMod((cur) => ({ ...cur, hiddenMessages: new Set([...cur.hiddenMessages, id]) }));
-            setNotice(t("chatReportSent"));
+            showOk(t("chatReportSent"));
           }}
         />
       )}

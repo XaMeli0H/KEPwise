@@ -53,8 +53,16 @@ function dbError(error: { message?: string | null } | null | undefined): ActionE
   return new ActionError("error");
 }
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 function isId(v: unknown): v is string {
-  return typeof v === "string" && v.length > 0 && v.length <= 64;
+  return typeof v === "string" && UUID_RE.test(v);
+}
+
+/** Лента и профиль показывают скрытое — обновить оба после записи. */
+function revalidateChat(): void {
+  revalidatePath("/chat");
+  revalidatePath("/settings/profile");
 }
 
 /**
@@ -141,6 +149,7 @@ export async function reportChatMessage(input: {
       .select("id");
     if (upd.error) throw dbError(upd.error);
     if (!upd.data?.length) throw new ActionError("errRecordGone");
+    revalidateChat();
     return { ok: true };
   }
   if (error) throw dbError(error);
@@ -153,10 +162,18 @@ export async function reportChatMessage(input: {
     );
   }
   revalidatePath("/platform");
+  revalidateChat();
   return { ok: true };
 }
 
-/** Письмо владельцу (§ 7): не из демо-фирмы и не больше 10 в час на платформу. */
+/**
+ * Письмо владельцу (§ 7): не из демо-фирмы и не больше 10 в час на платформу.
+ *
+ * Служебный (admin) клиент внутри пользовательского действия — осознанное
+ * исключение из правила «admin только после requirePlatform»: функция ничего
+ * не возвращает вызывающему, читает только жалобу его же фирмы, саму фирму и
+ * часовой счётчик писем.
+ */
 async function emailPlatform(reportId: string, companyId: string, reporterId: string): Promise<void> {
   const admin = createAdminClient();
   const since = new Date(Date.now() - HOUR_MS).toISOString();
@@ -196,7 +213,7 @@ async function emailPlatform(reportId: string, companyId: string, reporterId: st
     author: { name: row.author_name, email: row.author_id ? (emails.get(row.author_id)?.email ?? null) : null },
     cabinetUrl: adminUrl("/platform#chat-reports") ?? `${siteUrl}/platform#chat-reports`,
   });
-  const ok = await sendEmail(process.env.PLATFORM_ALERT_EMAIL ?? "admin@kepwise.de", subject, html);
+  const ok = await sendEmail(process.env.PLATFORM_ALERT_EMAIL || "admin@kepwise.de", subject, html);
   if (!ok) console.error("[chat-report] email not sent (no key or provider refused):", reportId);
 }
 
@@ -214,6 +231,7 @@ export async function unhideReportedMessage(messageId: string): Promise<{ ok: tr
     .select("id");
   if (error) throw dbError(error);
   if (!data?.length) throw new ActionError("errRecordGone");
+  revalidateChat();
   return { ok: true };
 }
 
@@ -232,10 +250,12 @@ export async function muteChatUser(mutedUserId: string): Promise<{ ok: true }> {
     organization_id: companyId,
     user_id: session.userId,
     muted_user_id: mutedUserId,
-    muted_name: person.name ?? "",
+    // Имя — до 200 графем (как подпись в профиле), в кодовых точках.
+    muted_name: Array.from(person.name ?? "").slice(0, 200).join(""),
   });
   // Уже скрыт — цель достигнута.
   if (error && error.code !== "23505") throw dbError(error);
+  revalidateChat();
   return { ok: true };
 }
 
@@ -253,6 +273,7 @@ export async function unmuteChatUser(mutedUserId: string): Promise<{ ok: true }>
     .select("muted_user_id");
   if (error) throw dbError(error);
   if (!data?.length) throw new ActionError("errRecordGone");
+  revalidateChat();
   return { ok: true };
 }
 

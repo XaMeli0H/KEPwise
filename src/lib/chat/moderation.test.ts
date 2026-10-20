@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyModeration, canMuteAuthor, canReportMessage, reportExcerpt, reportSnapshot } from "./moderation";
+import { applyModeration, canMuteAuthor, canReportMessage } from "./moderation";
 import type { ChatRole } from "./rules";
 
 describe("moderation", () => {
@@ -24,13 +24,5 @@ describe("moderation", () => {
     expect(
       applyModeration(msgs, { mutedAuthors: new Set(["b"]), hiddenMessages: new Set(["3"]) }).map((m) => m.id),
     ).toEqual(["1"]);
-  });
-  it("снимок режется по графемам до 4000, пустое — null", () => {
-    expect(reportSnapshot(null)).toBeNull();
-    expect(reportSnapshot("👨‍👩‍👧".repeat(4001))!.length).toBe("👨‍👩‍👧".repeat(4000).length);
-  });
-  it("выдержка — первая непустая строка, не длиннее 80", () => {
-    expect(reportExcerpt("\n\nпривет\nещё")).toBe("привет");
-    expect(reportExcerpt("x".repeat(100)).length).toBe(80);
   });
 });
