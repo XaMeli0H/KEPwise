@@ -22,7 +22,9 @@ function inApp(stored: boolean) {
 }
 
 const requestSubmit = vi.fn(function (this: HTMLFormElement, submitter?: HTMLElement | null) {
-  // jsdom: событие submit с submitter, без настоящей отправки.
+  // jsdom: как браузер — сначала проверка полей (провал = события нет), затем submit
+  // с submitter, без настоящей отправки.
+  if (!this.checkValidity()) return;
   const ev = new Event("submit", { bubbles: true, cancelable: true }) as SubmitEvent;
   Object.defineProperty(ev, "submitter", { value: submitter ?? null });
   this.dispatchEvent(ev);
@@ -141,7 +143,7 @@ describe("BiometricLoginBlock", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(calls("save")).toHaveLength(1);
     expect(calls("save")[0][2]).toEqual({ account: "a@b.de", secret: "geheim" });
-    expect(localStorage.getItem(PENDING_KEY)).toBe("1");
+    expect(localStorage.getItem(PENDING_KEY)).toBe("save");
     // форма ушла повторно той же кнопкой, и второй раз не перехвачена
     expect(requestSubmit).toHaveBeenCalledTimes(1);
     expect(requestSubmit.mock.calls[0][0]).toBe(screen.getByTestId("login"));
@@ -175,9 +177,9 @@ describe("BiometricLoginBlock", () => {
     expect(localStorage.getItem(PENDING_KEY)).toBeNull();
   });
 
-  it("?error=invalid_credentials и pending → clear без текста; без pending → clear и faceIdCleared", async () => {
+  it("?error=invalid_credentials: опечатка при сохранении → clear без текста; Face ID или старая запись → clear и faceIdCleared", async () => {
     inApp(true);
-    localStorage.setItem(PENDING_KEY, "1");
+    localStorage.setItem(PENDING_KEY, "save");
     const a = page({ errorParam: "invalid_credentials" });
     await settle();
     expect(calls("clear")).toHaveLength(1);
@@ -188,11 +190,88 @@ describe("BiometricLoginBlock", () => {
     a.unmount();
 
     nativePromise.mockClear();
-    page({ errorParam: "invalid_credentials" });
+    const b = page({ errorParam: "invalid_credentials" });
     await settle();
     expect(calls("clear")).toHaveLength(1);
     expect(screen.getByText("faceIdCleared")).toBeInTheDocument();
     expect(screen.queryByTestId("faceid-login")).toBeNull();
+    b.unmount();
+
+    // пароль из Keychain не подошёл (сменили в другом месте) — тоже объясняем
+    nativePromise.mockClear();
+    localStorage.setItem(PENDING_KEY, "faceid");
+    page({ errorParam: "invalid_credentials" });
+    await settle();
+    expect(calls("clear")).toHaveLength(1);
+    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(screen.getByText("faceIdCleared")).toBeInTheDocument();
+  });
+
+  it("двойной тап во время записи в Keychain — одна запись и одна отправка", async () => {
+    let finish!: () => void;
+    answers.save = () => new Promise<void>((r) => (finish = r));
+    inApp(false);
+    page();
+    await settle();
+    let second!: SubmitEvent;
+    await act(async () => {
+      submitWith("login");
+      second = submitWith("login");
+    });
+    expect(second.defaultPrevented).toBe(true);
+    await act(async () => finish());
+    await settle();
+    expect(calls("save")).toHaveLength(1);
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("отправка без кнопки (submitter = null) — как «Войти»", async () => {
+    inApp(false);
+    page();
+    await settle();
+    const form = screen.getByTestId("form") as HTMLFormElement;
+    const ev = new Event("submit", { bubbles: true, cancelable: true }) as SubmitEvent;
+    Object.defineProperty(ev, "submitter", { value: null });
+    await act(async () => {
+      form.dispatchEvent(ev);
+    });
+    await settle();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(calls("save")).toHaveLength(1);
+  });
+
+  it("повторная отправка не прошла проверку полей — следующий «Войти» снова перехвачен", async () => {
+    let finish!: () => void;
+    answers.save = () => new Promise<void>((r) => (finish = r));
+    inApp(false);
+    render(
+      <form data-testid="form">
+        <input name="email" type="email" defaultValue="a@b.de" />
+        <input name="password" type="password" defaultValue="geheim" />
+        <BiometricLoginBlock errorParam={null} signoutParam={false} locale="de" messages={{}} />
+        <input type="checkbox" name="consent" required defaultChecked />
+        <button type="submit" data-testid="login">Login</button>
+      </form>,
+    );
+    await settle();
+    const consent = (screen.getByTestId("form") as HTMLFormElement).elements.namedItem("consent") as HTMLInputElement;
+    await act(async () => {
+      submitWith("login");
+    });
+    consent.checked = false; // сняли согласие, пока шла запись
+    await act(async () => finish());
+    await settle();
+    expect(requestSubmit).toHaveBeenCalledTimes(1); // отправки не было: поле не прошло проверку
+
+    consent.checked = true;
+    answers.save = () => undefined;
+    let again!: SubmitEvent;
+    await act(async () => {
+      again = submitWith("login");
+    });
+    await settle();
+    expect(again.defaultPrevented).toBe(true);
+    expect(calls("save")).toHaveLength(2);
   });
 
   it("read вернул данные → поля заполнены, consent отмечен, requestSubmit", async () => {
@@ -206,7 +285,9 @@ describe("BiometricLoginBlock", () => {
     expect((form.elements.namedItem("password") as HTMLInputElement).value).toBe("pw-123");
     expect((form.elements.namedItem("consent") as HTMLInputElement).checked).toBe(true);
     expect(requestSubmit).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem(PENDING_KEY)).toBe("1");
+    expect(localStorage.getItem(PENDING_KEY)).toBe("faceid");
+    // Turnstile не успел и человек жмёт «Войти» сам — галочка отмечена, запись не стирается
+    expect(container.querySelector<HTMLInputElement>('input[name="faceid"]')!.checked).toBe(true);
     // запись уже в Keychain — повторно не сохраняем и не стираем
     expect(calls("save")).toHaveLength(0);
     expect(calls("clear")).toHaveLength(0);

@@ -59,7 +59,7 @@ export default async function LoginPage({
     const outLocale = resolveLocale(session?.profile?.locale);
     return (
       <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
-        <NativeLockSignedOut signout />
+        <NativeLockSignedOut signout guest={false} />
         <div className="rounded-3xl bg-card p-6 shadow-sm">
           <KepwiseLogo size={36} />
           <form action={signOut} data-signout="" className="mt-6">
@@ -150,7 +150,7 @@ export default async function LoginPage({
       {/* В приложении на iPhone (203): значок убрать; тап по уведомлению — вход с next. */}
       <NativePushSignedOut />
       {/* Замка на экране входа нет: крышку снять, флаг выключить (Face ID, спек § 5.3). */}
-      <NativeLockSignedOut signout={signoutRequested} />
+      <NativeLockSignedOut signout={signoutRequested} guest />
       {/* Последний регион карты KEPgeo не переживает выход (спек 16.10, § 5.2). */}
       <ForgetMapRegions />
       <div className="rounded-3xl bg-card p-6 shadow-sm">

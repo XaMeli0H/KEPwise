@@ -1,6 +1,6 @@
 // Клиент плагина BiometricLogin оболочки iPhone (Face ID / Touch ID). Вне приложения — «нет».
 import { callNative, hasNativePlugin, isNativeApp, onNative } from "./bridge";
-import { BIOMETRIC_PLUGIN, PENDING_KEY, type BiometricErrorCode, type BiometricKind } from "./biometric";
+import { BIOMETRIC_PLUGIN, PENDING_KEY, type BiometricErrorCode, type BiometricKind, type PendingOrigin } from "./biometric";
 
 const CODES: readonly string[] = ["cancelled", "notFound", "lockout", "unavailable", "failed", "invalid"] satisfies BiometricErrorCode[];
 
@@ -94,17 +94,20 @@ export async function onLockSignOut(cb: () => void): Promise<() => void> {
   return onNative(BIOMETRIC_PLUGIN, "lockSignOut", () => cb());
 }
 
-export function readPending(): boolean {
+/** Откуда ушёл ожидающий вход; старое значение «1» (до 20.10) считаем сохранением. */
+export function readPending(): PendingOrigin | null {
   try {
-    return localStorage.getItem(PENDING_KEY) === "1";
+    const v = localStorage.getItem(PENDING_KEY);
+    if (!v) return null;
+    return v === "faceid" ? "faceid" : "save";
   } catch {
-    return false;
+    return null;
   }
 }
 
-export function setPending(): void {
+export function setPending(origin: PendingOrigin): void {
   try {
-    localStorage.setItem(PENDING_KEY, "1");
+    localStorage.setItem(PENDING_KEY, origin);
   } catch {
     /* память устройства недоступна */
   }

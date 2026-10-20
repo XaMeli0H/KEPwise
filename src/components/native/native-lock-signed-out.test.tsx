@@ -18,11 +18,11 @@ afterEach(() => {
   submitted.mockClear();
 });
 
-function withSignoutForm(signout: boolean) {
+function withSignoutForm(signout: boolean, guest = true) {
   return render(
     <>
       <form data-signout="" ref={(f) => { if (f) f.requestSubmit = () => submitted(); }} />
-      <NativeLockSignedOut signout={signout} />
+      <NativeLockSignedOut signout={signout} guest={guest} />
     </>,
   );
 }
@@ -40,16 +40,25 @@ describe("NativeLockSignedOut", () => {
 
   it("?signout=1 — отправляет форму выхода один раз", async () => {
     inApp();
-    const r = withSignoutForm(true);
+    const r = withSignoutForm(true, false);
     await act(async () => {});
     r.rerender(
       <>
         <form data-signout="" ref={(f) => { if (f) f.requestSubmit = () => submitted(); }} />
-        <NativeLockSignedOut signout />
+        <NativeLockSignedOut signout guest={false} />
       </>,
     );
     await act(async () => {});
     expect(submitted).toHaveBeenCalledTimes(1);
+  });
+
+  it("живая сессия (guest=false) — крышку снимает, замок не выключает", async () => {
+    inApp();
+    withSignoutForm(true, false);
+    await act(async () => {});
+    const methods = nativePromise.mock.calls.map((c) => (c as unknown[])[1]);
+    expect(methods).toContain("unlock");
+    expect(methods).not.toContain("setLock");
   });
 
   it("вне приложения ничего не делает", async () => {

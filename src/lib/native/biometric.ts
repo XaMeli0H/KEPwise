@@ -1,7 +1,9 @@
 // Правила Face ID в приложении: чистая логика без DOM (клиент — biometric-client.ts).
 export const BIOMETRIC_PLUGIN = "BiometricLogin";
-/** Отметка «вход только что ушёл с сохранением в Face ID» — ждёт результата входа. */
+/** Отметка «вход только что ушёл с Face ID» — ждёт результата входа. Значение — откуда
+ *  вход: `save` (пароль введён руками и сохранён) или `faceid` (подставлен из Keychain). */
 export const PENDING_KEY = "kw-faceid:pending";
+export type PendingOrigin = "save" | "faceid";
 
 export type BiometricKind = "faceId" | "touchId";
 export type BiometricErrorCode = "cancelled" | "notFound" | "lockout" | "unavailable" | "failed" | "invalid";
@@ -16,10 +18,15 @@ export function shouldAutoStart(f: { stored: boolean; hasErrorParam: boolean; ha
   return f.stored && !f.hasErrorParam && !f.hasSignoutParam && !f.alreadyTried;
 }
 
-export function afterLoginError(f: { error: string | null; pending: boolean; stored: boolean }): "clear-silent" | "clear-and-tell" | "keep" {
+/**
+ * Вход не прошёл. Опечатка при первом сохранении (`save`) — стереть молча: человек Face ID
+ * ещё не включал. Пароль из Keychain не подошёл (`faceid` или запись без отметки) — стереть
+ * и сказать: пароль сменили, Face ID надо включить заново.
+ */
+export function afterLoginError(f: { error: string | null; pending: PendingOrigin | null; stored: boolean }): "clear-silent" | "clear-and-tell" | "keep" {
   if (f.error !== "invalid_credentials") return "keep";
-  if (f.pending) return "clear-silent";
-  if (f.stored) return "clear-and-tell";
+  if (f.pending === "save") return "clear-silent";
+  if (f.pending === "faceid" || f.stored) return "clear-and-tell";
   return "keep";
 }
 

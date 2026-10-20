@@ -75,6 +75,8 @@ function Block({ errorParam, signoutParam, gated = false }: Omit<Props, "locale"
   const rememberRef = useRef<HTMLInputElement>(null);
   /** Следующая отправка формы — наша собственная, не перехватывать. */
   const passThrough = useRef(false);
+  /** Идёт запись в Keychain — повторный тап «Войти» не отправляет форму второй раз. */
+  const saving = useRef(false);
   const autoTried = useRef(false);
   /** Автозапуск решён — окно откроется, когда блок уже в форме (нужны её поля). */
   const autoStart = useRef(false);
@@ -106,10 +108,15 @@ function Block({ errorParam, signoutParam, gated = false }: Omit<Props, "locale"
       if (email) email.value = account;
       if (password) password.value = secret;
       if (consent) consent.checked = true;
+      // Запись уже есть: если человек нажмёт «Войти» сам (Turnstile не успел), галочка
+      // должна быть отмечена, иначе ветка «без галочки» сотрёт запись.
+      setRemember(true);
       if (!(await waitForTurnstile())) return; // токена нет — человек нажмёт «Войти» сам
-      setPending();
+      setPending("faceid");
       passThrough.current = true;
       f.requestSubmit();
+      // requestSubmit синхронен; не прошёл проверку полей — флаг не должен залипнуть.
+      passThrough.current = false;
     } catch (e) {
       const code = (e as { code?: string } | null)?.code;
       if (code === "notFound") setStored(false);
@@ -174,9 +181,14 @@ function Block({ errorParam, signoutParam, gated = false }: Omit<Props, "locale"
         passThrough.current = false;
         return;
       }
+      if (saving.current) {
+        e.preventDefault();
+        return;
+      }
+      // Только «Войти» (или отправка без кнопки — Enter в поле): у «Demo ansehen» есть
+      // formAction и formNoValidate.
       const s = e.submitter as HTMLButtonElement | null;
-      // Только «Войти»: у «Demo ansehen» есть formAction и formNoValidate.
-      if (!s || s.type !== "submit" || s.formNoValidate || s.hasAttribute("formaction")) return;
+      if (s && (s.type !== "submit" || s.formNoValidate || s.hasAttribute("formaction"))) return;
       if (!rememberRef.current?.checked) {
         clearPending();
         void clearBiometric();
@@ -187,12 +199,16 @@ function Block({ errorParam, signoutParam, gated = false }: Omit<Props, "locale"
       const password = field(f, "password")?.value ?? "";
       if (!email || !password) return;
       e.preventDefault();
+      saving.current = true;
       void saveBiometric(email, password)
-        .then(() => setPending())
+        .then(() => setPending("save"))
         .catch(() => clearPending()) // не сохранилось — вход всё равно идёт, замок не включаем
         .finally(() => {
+          saving.current = false;
           passThrough.current = true;
-          f.requestSubmit(s);
+          f.requestSubmit(s ?? undefined);
+          // requestSubmit синхронен; не прошёл проверку полей — флаг не должен залипнуть.
+          passThrough.current = false;
         });
     };
     f.addEventListener("submit", onSubmit);

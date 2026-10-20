@@ -12,11 +12,13 @@ describe("biometric rules", () => {
     for (const f of [{ stored: false }, { hasErrorParam: true }, { hasSignoutParam: true }, { alreadyTried: true }])
       expect(shouldAutoStart({ stored: true, hasErrorParam: false, hasSignoutParam: false, alreadyTried: false, ...f })).toBe(false);
   });
-  it("ошибка входа: pending — тихо, запись — с объяснением, прочие — ничего", () => {
-    expect(afterLoginError({ error: "invalid_credentials", pending: true, stored: true })).toBe("clear-silent");
-    expect(afterLoginError({ error: "invalid_credentials", pending: false, stored: true })).toBe("clear-and-tell");
-    expect(afterLoginError({ error: "generic", pending: true, stored: true })).toBe("keep");
-    expect(afterLoginError({ error: null, pending: false, stored: false })).toBe("keep");
+  it("ошибка входа: опечатка при сохранении — тихо, вход по Face ID или старая запись — с объяснением, прочие — ничего", () => {
+    expect(afterLoginError({ error: "invalid_credentials", pending: "save", stored: true })).toBe("clear-silent");
+    expect(afterLoginError({ error: "invalid_credentials", pending: "faceid", stored: true })).toBe("clear-and-tell");
+    expect(afterLoginError({ error: "invalid_credentials", pending: null, stored: true })).toBe("clear-and-tell");
+    expect(afterLoginError({ error: "invalid_credentials", pending: null, stored: false })).toBe("keep");
+    expect(afterLoginError({ error: "generic", pending: "faceid", stored: true })).toBe("keep");
+    expect(afterLoginError({ error: null, pending: null, stored: false })).toBe("keep");
   });
   it("коды плагина → ключи", () => {
     expect(biometricErrorKey("lockout")).toBe("faceIdLockout");
