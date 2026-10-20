@@ -586,7 +586,10 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     },
     summaryTitle: t(locale, "toolsAnnualTraining"),
     factsTitle: t(locale, "briefingNachweisTitle"),
-    contentsTitle: t(locale, "rptContents"),
+    // Без оглавления: документ на две страницы, и строка «Teilnehmer …… 2» читалась
+    // как число участников, а не как номер страницы (вопрос владельца 20.10).
+    // Сколько людей в списке, написано словами под самой ведомостью.
+    contentsTitle: "",
     internalMark: "",
     internalShort: "",
     timelineColumns: [t(locale, "briefingFormDate"), t(locale, "status"), t(locale, "briefingFormTopics")],

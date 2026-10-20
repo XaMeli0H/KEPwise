@@ -268,7 +268,7 @@ function SummaryPage({ ctx }: { ctx: Ctx }) {
         </View>
       )}
 
-      {doc.sections.length > 0 && (
+      {doc.sections.length > 0 && doc.contentsTitle !== "" && (
         <View>
           <Label ctx={ctx}>{doc.contentsTitle}</Label>
           {doc.sections.map((sec) => (

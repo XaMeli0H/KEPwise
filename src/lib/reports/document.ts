@@ -156,6 +156,11 @@ export type ReportDocument = {
   summaryTitle: string;
   /** Подпись блока фактов на первой странице («Fahrzeug»). */
   factsTitle: string;
+  /**
+   * Подпись оглавления на первой странице («Inhalt»). Пустая строка — оглавления
+   * нет: у коротких документов с одним-двумя разделами строка «Teilnehmer …… 2»
+   * читалась как «два участника», а не «раздел на странице 2» (владелец, 20.10).
+   */
   contentsTitle: string;
   internalMark: string;
   /** Короткая пометка внутреннего раздела в имени листа Excel: «Reparaturen (intern)». */

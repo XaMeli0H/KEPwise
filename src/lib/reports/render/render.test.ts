@@ -161,6 +161,18 @@ describe("PDF", () => {
     expect(withTitles[1] - without[1]).toBe(2);
   });
 
+  // Пустая подпись оглавления — оглавления нет вовсе (Nachweis инструктажа: строка
+  // «Teilnehmer …… 2» читалась как число участников). Сравниваются операторы текста на
+  // первой странице: подпись «Inhalt» и по строке на раздел исчезают, разделы остаются.
+  it("пустая подпись оглавления — на первой странице нет ни подписи, ни строк оглавления", async () => {
+    const sections = [repairsSection(5), { id: "fuel", title: "Kraftstoff", internal: false, personal: false, blocks: [{ kind: "empty" as const, reason: "not_recorded" as const, text: "In KEPwise nicht erfasst" }] }];
+    const withToc = textOpsPerPage(await renderPdf(doc("de", "Fahrzeugakte", sections), {}));
+    const without = textOpsPerPage(await renderPdf({ ...doc("de", "Fahrzeugakte", sections), contentsTitle: "" }, {}));
+    expect(without.length).toBe(withToc.length);
+    expect(withToc[0] - without[0]).toBeGreaterThanOrEqual(1 + sections.length);
+    expect(without[1]).toBe(withToc[1]);
+  });
+
   it("повторный рендер в том же процессе не ломается (шрифты регистрируются один раз)", async () => {
     const a = await renderPdf(doc("de", "Fahrzeugakte"), {});
     const b = await renderPdf(doc("de", "Fahrzeugakte"), {});
