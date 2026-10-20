@@ -9,6 +9,7 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { FaceIdSection } from "@/components/settings/face-id-section";
+import { ChatModerationSection } from "@/components/settings/chat-moderation-section";
 import { PushSettingsSection } from "@/components/settings/push-settings-section";
 import { AiConsentSection } from "@/components/settings/ai-consent-section";
 import { DeleteAccountSection } from "@/components/settings/delete-account-section";
@@ -125,6 +126,12 @@ export default async function SettingsProfilePage() {
             thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
             companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}
           />
+        </section>
+      )}
+      {Boolean(session.membership) && !demo && (
+        <section id="chat-moderation" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "chatModerationTitle")}</p>
+          <ChatModerationSection timezone={session.organization?.timezone ?? "Europe/Berlin"} />
         </section>
       )}
       {showAiConsent && (
