@@ -20,6 +20,11 @@ import { useI18n } from "@/lib/i18n/context";
 
 type State = { kind: BiometricKind; stored: boolean; lock: boolean };
 
+async function readState(): Promise<{ stored: boolean; lock: boolean }> {
+  const [stored, lock] = await Promise.all([biometricStored(), getLock()]);
+  return { stored, lock: stored && lock };
+}
+
 export function FaceIdSection({ email }: { email: string }) {
   const { t, tf, tError } = useI18n();
   const [state, setState] = useState<State | null>(null);
@@ -33,13 +38,19 @@ export function FaceIdSection({ email }: { email: string }) {
     (async () => {
       const { available, kind } = await biometricAvailable();
       if (!available || !kind) return;
-      const [stored, lock] = await Promise.all([biometricStored(), getLock()]);
-      if (alive) setState({ kind, stored, lock: stored && lock });
+      const fresh = await readState();
+      if (alive) setState({ kind, ...fresh });
     })();
     return () => {
       alive = false;
     };
   }, []);
+
+  /** После каждого действия — снова из Keychain: ошибки плагина клиент глотает. */
+  async function reread() {
+    const fresh = await readState();
+    setState((s) => (s ? { ...s, ...fresh } : s));
+  }
 
   if (!state) return null;
   const method = methodLabel(state.kind);
@@ -50,14 +61,14 @@ export function FaceIdSection({ email }: { email: string }) {
     start(async () => {
       await clearBiometric();
       await setLock(false);
-      setState((s) => (s ? { ...s, stored: false, lock: false } : s));
+      await reread();
     });
   }
 
   function toggleLock(next: boolean) {
     start(async () => {
       await setLock(next);
-      setState((s) => (s ? { ...s, lock: next } : s));
+      await reread();
     });
   }
 
@@ -72,7 +83,9 @@ export function FaceIdSection({ email }: { email: string }) {
         return;
       }
       try {
-        await saveBiometric(email, password);
+        // Почта входа — подтверждённая сервером: prop `email` устарел, если адрес
+        // сменили на этой же странице.
+        await saveBiometric(res.email ?? email, password);
       } catch (err) {
         // Отмена системного окна — не ошибка: человек передумал.
         if ((err as { code?: string } | null)?.code !== "cancelled") setError(tf("faceIdFailed", { method }));
@@ -81,7 +94,7 @@ export function FaceIdSection({ email }: { email: string }) {
       await setLock(true);
       setPassword("");
       setAsking(false);
-      setState((s) => (s ? { ...s, stored: true, lock: true } : s));
+      await reread();
     });
   }
 

@@ -177,8 +177,8 @@ describe("публичное демо (212) — общий аккаунт не �
 });
 
 describe("checkOwnPassword — пароль перед включением Face ID (§ 7)", () => {
-  it("верный пароль — ok, ничего не меняется", async () => {
-    expect(await checkOwnPassword("pw")).toEqual({ ok: true });
+  it("верный пароль — ok и почта входа из сессии, ничего не меняется", async () => {
+    expect(await checkOwnPassword("pw")).toEqual({ ok: true, email: "old@firma.de" });
     expect(updateUser).not.toHaveBeenCalled();
     expect(adminUpdate).not.toHaveBeenCalled();
   });

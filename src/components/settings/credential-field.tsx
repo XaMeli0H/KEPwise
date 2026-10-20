@@ -63,6 +63,8 @@ export function CredentialField({
           disabled={pending || !val.trim() || (askPassword && !pw)}
           onClick={() =>
             start(async () => {
+              // `changeOwnEmail` отвечает ok и на тот же адрес — Face ID тогда не трогаем.
+              const changed = val.trim().toLowerCase() !== saved.toLowerCase();
               const r = await action(val, pw);
               setMsg({ ok: r.ok, text: r.ok ? "✓" : tError(r.error) });
               if (r.ok) {
@@ -70,7 +72,7 @@ export function CredentialField({
                 setSaved(val.trim());
               }
               if (r.ok && type === "password") setVal("");
-              if (r.ok && ownLogin && type === "email") {
+              if (r.ok && ownLogin && type === "email" && changed) {
                 const method = await dropBiometric();
                 if (method) setMsg({ ok: true, text: tf("faceIdOffEmailChanged", { method }) });
               }

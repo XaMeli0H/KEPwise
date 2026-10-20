@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const checkOwnPassword = vi.fn<(pw: string) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
+const checkOwnPassword = vi.fn<(pw: string) => Promise<{ ok: boolean; error?: string; email?: string }>>(async () => ({
+  ok: true,
+  email: "me@firma.de",
+}));
 vi.mock("@/lib/actions/auth", () => ({ checkOwnPassword: (pw: string) => checkOwnPassword(pw) }));
 
 import { FaceIdSection } from "./face-id-section";
@@ -111,5 +114,43 @@ describe("FaceIdSection", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(called("save")).toHaveLength(0);
     expect(called("setLock")).toHaveLength(0);
+  });
+
+  it("почту сменили на этой же странице — в Keychain идёт адрес, подтверждённый сервером, а не старый prop", async () => {
+    inApp({ stored: false });
+    checkOwnPassword.mockResolvedValueOnce({ ok: true, email: "neu@firma.de" });
+    render(<FaceIdSection email="alt@firma.de" />);
+    fireEvent.click(await screen.findByRole("button", { name: "faceIdEnable" }));
+    const pw = screen.getByLabelText("faceIdEnterPassword");
+    fireEvent.change(pw, { target: { value: "geheim123" } });
+    await act(async () => {
+      fireEvent.submit(pw.closest("form")!);
+    });
+    expect(called("save")[0]?.options).toEqual({ account: "neu@firma.de", secret: "geheim123" });
+  });
+
+  it("после действия состояние перечитывается из Keychain: запись не стёрлась — «включён» остаётся", async () => {
+    inApp({ stored: true, lock: true });
+    render(<FaceIdSection email="me@firma.de" />);
+    const disable = await screen.findByRole("button", { name: "faceIdDisable" });
+    // Нативная ошибка проглочена клиентом: clear «прошёл», а запись осталась.
+    const cap = (window as unknown as { Capacitor: { nativePromise: (p: string, m: string, o?: object) => Promise<unknown> } }).Capacitor;
+    const orig = cap.nativePromise;
+    cap.nativePromise = async (p2, m, o) => (m === "clear" ? undefined : orig(p2, m, o));
+    await act(async () => {
+      fireEvent.click(disable);
+    });
+    expect(screen.getByRole("button", { name: "faceIdDisable" })).toBeInTheDocument();
+  });
+
+  it("Touch ID — слово подставляется в {method}", async () => {
+    inApp({ kind: "touchId", stored: false });
+    const tf = vi.fn((key: string, params: Record<string, string | number>) => `${key}:${params.method}`);
+    const ctx = await import("@/lib/i18n/context");
+    const spy = vi.spyOn(ctx, "useI18n").mockReturnValue({ locale: "de", t: (k: string) => k, tf, tError: () => "Error" });
+    render(<FaceIdSection email="me@firma.de" />);
+    expect(await screen.findByText("faceIdTitle:Touch ID")).toBeInTheDocument();
+    expect(tf.mock.calls.every(([, p]) => p.method === "Touch ID")).toBe(true);
+    spy.mockRestore();
   });
 });

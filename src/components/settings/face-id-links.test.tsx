@@ -64,10 +64,10 @@ describe("ChangePasswordForm + Face ID", () => {
 });
 
 describe("CredentialField + Face ID", () => {
-  async function changeEmail(ownLogin: boolean) {
+  async function changeEmail(ownLogin: boolean, to = "neu@firma.de") {
     const action = vi.fn(async () => ({ ok: true }));
     render(<CredentialField label="E-Mail" type="email" initial="me@firma.de" ownLogin={ownLogin} action={action} />);
-    fireEvent.change(screen.getByDisplayValue("me@firma.de"), { target: { value: "neu@firma.de" } });
+    fireEvent.change(screen.getByDisplayValue("me@firma.de"), { target: { value: to } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "save" }));
     });
@@ -80,6 +80,14 @@ describe("CredentialField + Face ID", () => {
     expect(called("clear")).toHaveLength(1);
     expect(called("setLock").at(-1)?.options).toEqual({ enabled: false });
     expect(await screen.findByText("faceIdOffEmailChanged")).toBeInTheDocument();
+  });
+
+  it("«Сохранить» без изменения адреса (регистр, пробелы) — Face ID не трогаем", async () => {
+    inApp();
+    await changeEmail(true, " Me@Firma.de ");
+    expect(called("clear")).toHaveLength(0);
+    expect(called("setLock")).toHaveLength(0);
+    expect(screen.queryByText("faceIdOffEmailChanged")).toBeNull();
   });
 
   it("чужая почта (команда, платформа) — Face ID не трогаем", async () => {

@@ -388,12 +388,14 @@ async function confirmOwnPassword(
 // Проверить СВОЙ пароль, ничего не меняя: перед тем как положить его в Keychain
 // для входа по Face ID (Профиль, § 7 спека Face ID). Сессия человека не трогается —
 // `verifyOwnPassword` гасит свою временную. «Проверить не удалось» — отказ, не «ok».
-export async function checkOwnPassword(password: string): Promise<{ ok: boolean; error?: string }> {
+// На успех отдаём почту входа из сессии: клиент кладёт в Keychain её, а не адрес,
+// с которым страница отрисовалась (почту могли сменить на той же странице).
+export async function checkOwnPassword(password: string): Promise<{ ok: boolean; error?: string; email?: string }> {
   const session = await getSessionContext();
   if (!session?.email) return { ok: false, error: "unauthorized" };
   if (isDemoEmail(session.email) || isDemoSession(session)) return { ok: false, error: "errDemoRestricted" };
   const check = await verifyOwnPassword(session.email, password);
-  if (check === "ok") return { ok: true };
+  if (check === "ok") return { ok: true, email: session.email };
   if (check === "wrong") return { ok: false, error: "wrongPassword" };
   if (check === "rate_limited") return { ok: false, error: "loginErrorTooMany" };
   return { ok: false, error: "error" };
