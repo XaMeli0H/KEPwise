@@ -32,8 +32,20 @@
 --    служебным ключом, без окна 3 часа намеренно: оператор реагирует на жалобу
 --    тогда, когда её разбирает. Надгробие `delete_kind = 'platform'`, событие
 --    `delete_platform` в журнал 202 без исполнителя (платформа не участник фирмы).
---  * Стирание по ст. 17 (`chat_erase_user`) дополнительно обнуляет автора и снимок
---    в жалобах на его сообщения.
+--  * Стирание по ст. 17 (`chat_erase_user`) в жалобах на его сообщения обнуляет
+--    автора и имя всегда, а снимок текста — только в РАЗОБРАННЫХ жалобах. Иначе
+--    админ фирмы стиранием (нарушителя или себя) уничтожал бы улику до того, как
+--    платформа её увидела (находка безопасности 20.10). Неразобранная жалоба
+--    теряет снимок при разборе: `chat_report_set_handled` обнуляет его, если
+--    автор к тому времени стёрт. В жалобах, которые подал стираемый, — пустое
+--    `reporter_name`; `reporter_id` остаётся (аккаунт жив, по нему работает
+--    скрытие у него самого).
+--  * «Разобрано» платформа ставит и снимает только функцией
+--    `chat_report_set_handled` (служебный ключ), не прямым update.
+--  * Клиенту `select` — по колонкам, без `author_id` и `handled_by`:
+--    пожаловавшемуся не нужен ни id автора, ни кто из платформы разбирал.
+--    Платформа читает служебным ключом. Значит, `select *` под сессией —
+--    отказ: действия перечисляют колонки явно.
 --  * Уборка жалоб старше 24 месяцев (`chat_purge_reports`) — тот же срок, что у
 --    журнала действий 202.
 --
@@ -51,6 +63,9 @@
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'hidden', 'update') as auth_hidden, -- true
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'handled_at', 'update') as auth_handled, -- false
 --    has_column_privilege('authenticated', 'public.company_chat_reports', 'body_snapshot', 'insert') as auth_snap_ins, -- false
+--    has_column_privilege('authenticated', 'public.company_chat_reports', 'author_id', 'select') as auth_author_sel,  -- false
+--    has_function_privilege('authenticated', 'public.chat_report_set_handled(uuid,uuid,boolean)', 'execute') as auth_handled_fn, -- false
+--    has_function_privilege('service_role', 'public.chat_report_set_handled(uuid,uuid,boolean)', 'execute') as svc_handled_fn,    -- true
 --    (select count(*) from pg_trigger where tgname = 'company_chat_reports_fill_snapshot') as fill_trigger, -- 1
 --    has_table_privilege('authenticated', 'public.company_chat_mutes', 'delete') as auth_mute_delete,  -- true
 --    has_function_privilege('authenticated', 'public.chat_platform_delete_message(uuid)', 'execute') as auth_platform_del, -- false
@@ -109,7 +124,7 @@ create index company_chat_reports_created_idx
 --      handled_by → null при удалении сообщения или аккаунта; удаление строки
 --      при удалении организации;
 --  (в) стирание по ст. 17 (метка `kepwise.chat_erase`): author_id, author_name,
---      body_snapshot → null;
+--      body_snapshot → null, reporter_name → '' — и больше ничего;
 --  (г) уборка старше 24 месяцев (метка `kepwise.chat_events_purge`).
 create or replace function public.chat_reports_guard()
 returns trigger language plpgsql set search_path = public as $$
@@ -121,12 +136,13 @@ begin
     raise exception 'chat_report_immutable' using errcode = '42501';
   end if;
   if new.id = old.id and new.organization_id = old.organization_id
-     and new.reporter_name = old.reporter_name and new.reason = old.reason
+     and new.reason = old.reason
      and new.comment is not distinct from old.comment
      and new.attachment_count = old.attachment_count and new.created_at = old.created_at then
     -- (а) только hidden и handled_*.
     if new.message_id is not distinct from old.message_id
        and new.reporter_id is not distinct from old.reporter_id
+       and new.reporter_name = old.reporter_name
        and new.author_id is not distinct from old.author_id
        and new.author_name is not distinct from old.author_name
        and new.body_snapshot is not distinct from old.body_snapshot then
@@ -139,12 +155,14 @@ begin
        and (new.handled_by is not distinct from old.handled_by or new.handled_by is null)
        and new.handled_at is not distinct from old.handled_at
        and new.hidden = old.hidden
+       and new.reporter_name = old.reporter_name
        and new.author_id is not distinct from old.author_id
        and new.author_name is not distinct from old.author_name
        and new.body_snapshot is not distinct from old.body_snapshot then
       return new;
     end if;
-    -- (в) стирание по ст. 17: только автор и снимок обнуляются.
+    -- (в) стирание по ст. 17: автор, имя и снимок обнуляются, имя
+    -- пожаловавшегося — пустая строка; остальное как было.
     if current_setting('kepwise.chat_erase', true) = 'on'
        and new.message_id is not distinct from old.message_id
        and new.reporter_id is not distinct from old.reporter_id
@@ -153,7 +171,8 @@ begin
        and new.hidden = old.hidden
        and (new.author_id is not distinct from old.author_id or new.author_id is null)
        and (new.author_name is not distinct from old.author_name or new.author_name is null)
-       and (new.body_snapshot is not distinct from old.body_snapshot or new.body_snapshot is null) then
+       and (new.body_snapshot is not distinct from old.body_snapshot or new.body_snapshot is null)
+       and (new.reporter_name = old.reporter_name or new.reporter_name = '') then
       return new;
     end if;
   end if;
@@ -216,7 +235,10 @@ for each row execute function public.chat_reports_fill_snapshot();
 
 alter table public.company_chat_reports enable row level security;
 revoke all on public.company_chat_reports from anon, authenticated;
-grant select, update (hidden) on public.company_chat_reports to authenticated;
+grant select (id, organization_id, message_id, reporter_id, reason, comment, body_snapshot,
+               attachment_count, author_name, hidden, handled_at, created_at)
+  on public.company_chat_reports to authenticated;
+grant update (hidden) on public.company_chat_reports to authenticated;
 -- Вставка — только этих пяти колонок: снимок клиент не может даже назвать.
 grant insert (organization_id, message_id, reporter_id, reason, comment) on public.company_chat_reports to authenticated;
 
@@ -386,12 +408,18 @@ begin
 
   -- Кем он был в журнале как исполнитель — тоже его данные (страж журнала
   -- пропускает только это обнуление и только по метке этой транзакции).
-  -- То же для жалоб на его сообщения: автор, имя и снимок текста (274).
+  -- Жалобы (274): на его сообщения — автор и имя всегда, снимок текста только
+  -- в разобранных (неразобранная — улика до разбора платформой, её снимок
+  -- снимет chat_report_set_handled); в поданных им — имя пожаловавшегося.
   perform set_config('kepwise.chat_erase', 'on', true);
   update public.company_chat_message_events set actor_id = null
    where organization_id = p_company and actor_id = p_user;
-  update public.company_chat_reports set author_id = null, author_name = null, body_snapshot = null
+  update public.company_chat_reports
+     set author_id = null, author_name = null,
+         body_snapshot = case when handled_at is not null then null else body_snapshot end
    where organization_id = p_company and author_id = p_user;
+  update public.company_chat_reports set reporter_name = ''
+   where organization_id = p_company and reporter_id = p_user;
   perform set_config('kepwise.chat_erase', 'off', true);
 
   delete from public.company_chat_reads where organization_id = p_company and user_id = p_user;
@@ -420,7 +448,39 @@ $$;
 revoke all on function public.chat_purge_reports(timestamptz) from public, anon, authenticated;
 grant execute on function public.chat_purge_reports(timestamptz) to service_role;
 
--- ── 7. Удаление платформой (только service_role) ────────────────────────────
+-- ── 7. «Разобрано» (только service_role) ────────────────────────────────────
+
+-- Платформа ставит и снимает отметку только здесь (кабинет, служебный ключ
+-- после requirePlatform). Автор к разбору уже стёрт по ст. 17 — снимок текста
+-- уходит вместе с отметкой: улика больше не нужна, а хранить его основания нет.
+-- Два update: страж пропускает «только handled_*» и «только стирание» по
+-- отдельности, смешанную правку — нет.
+create or replace function public.chat_report_set_handled(p_id uuid, p_admin uuid, p_handled boolean)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_author uuid;
+begin
+  select author_id into v_author from public.company_chat_reports where id = p_id for update;
+  if not found then
+    raise exception 'not_found' using errcode = 'P0002';
+  end if;
+  if p_handled then
+    update public.company_chat_reports set handled_at = now(), handled_by = p_admin where id = p_id;
+    if v_author is null then
+      perform set_config('kepwise.chat_erase', 'on', true);
+      update public.company_chat_reports set body_snapshot = null where id = p_id;
+      perform set_config('kepwise.chat_erase', 'off', true);
+    end if;
+  else
+    update public.company_chat_reports set handled_at = null, handled_by = null where id = p_id;
+  end if;
+end;
+$$;
+revoke all on function public.chat_report_set_handled(uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.chat_report_set_handled(uuid, uuid, boolean) to service_role;
+
+-- ── 8. Удаление платформой (только service_role) ────────────────────────────
 
 -- По id жалобы. Сообщение уже удалено (или снято сроком) — пустой ответ, без
 -- ошибки: повторный клик в кабинете безвреден. Окна нет намеренно (см. шапку).
@@ -435,7 +495,7 @@ declare
 begin
   select * into v_report from public.company_chat_reports where id = p_report;
   if not found then
-    raise exception 'not_found';
+    raise exception 'not_found' using errcode = 'P0002';
   end if;
   if v_report.message_id is null then
     return '{}'::text[];

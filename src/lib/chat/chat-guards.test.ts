@@ -242,7 +242,10 @@ describe("чат: жалобы и мьют (274)", () => {
   });
   it("политики без auth.uid()", () => {
     expect(m274).not.toMatch(/auth\.uid\(\)/);
-    expect(m274).toMatch(/grant select, update \(hidden\) on public\.company_chat_reports to authenticated/);
+    expect(m274).toMatch(
+      /grant select \(id, organization_id, message_id, reporter_id, reason, comment, body_snapshot,\s+attachment_count, author_name, hidden, handled_at, created_at\)\s+on public\.company_chat_reports to authenticated/,
+    );
+    expect(m274).toMatch(/grant update \(hidden\) on public\.company_chat_reports to authenticated/);
   });
   it("снимок жалобы — из базы, клиент вставляет только пять колонок", () => {
     expect(m274).toMatch(/create trigger company_chat_reports_fill_snapshot[\s\S]*before insert/);
@@ -250,5 +253,15 @@ describe("чат: жалобы и мьют (274)", () => {
       /grant insert \(organization_id, message_id, reporter_id, reason, comment\) on public\.company_chat_reports to authenticated/,
     );
     expect(m274).not.toMatch(/grant select, insert[^;]*company_chat_reports/);
+  });
+  it("«разобрано» — только функцией служебного ключа; стирание не уничтожает улику до разбора", () => {
+    // Имена параметров обязательны: PostgREST (supabase.rpc) передаёт аргументы по имени.
+    expect(m274).toMatch(
+      /create or replace function public\.chat_report_set_handled\(p_id uuid, p_admin uuid, p_handled boolean\)/,
+    );
+    expect(m274).toMatch(/grant execute on function public\.chat_report_set_handled\(uuid, uuid, boolean\) to service_role/);
+    const erase = m274.slice(m274.indexOf("function public.chat_erase_user"), m274.indexOf("function public.chat_purge_reports"));
+    expect(erase).toContain("handled_at is not null");
+    expect(m274).not.toMatch(/grant select[^;(]*on public\.company_chat_reports/);
   });
 });
