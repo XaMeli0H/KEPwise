@@ -1,0 +1,7 @@
+/* Тексты нативной крышки-замка Face ID (BiometricLogin.swift). Язык — по языку системы. */
+"lock_title" = "KEPwise kilitli";
+"lock_reason" = "KEPwise kilidini aç";
+"lock_retry" = "Doğrulanamadı. Tekrar denensin mi?";
+"lock_lockout" = "Face ID kilitlendi: telefonun kilidini kodla aç ve „Tekrar dene“ye dokun.";
+"lock_retry_button" = "Tekrar dene";
+"lock_signout_button" = "Çıkış yap";

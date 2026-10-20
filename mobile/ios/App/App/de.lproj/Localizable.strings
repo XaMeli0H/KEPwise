@@ -1,0 +1,7 @@
+/* Тексты нативной крышки-замка Face ID (BiometricLogin.swift). Язык — по языку системы. */
+"lock_title" = "KEPwise ist gesperrt";
+"lock_reason" = "KEPwise entsperren";
+"lock_retry" = "Bestätigung fehlgeschlagen. Erneut versuchen?";
+"lock_lockout" = "Face ID ist gesperrt: Entsperre das iPhone mit deinem Code und tippe auf „Erneut versuchen“.";
+"lock_retry_button" = "Erneut versuchen";
+"lock_signout_button" = "Abmelden";

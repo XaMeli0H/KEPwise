@@ -1,0 +1,7 @@
+/* Тексты нативной крышки-замка Face ID (BiometricLogin.swift). Язык — по языку системы. */
+"lock_title" = "KEPwise is locked";
+"lock_reason" = "Unlock KEPwise";
+"lock_retry" = "Couldn’t verify. Try again?";
+"lock_lockout" = "Face ID is locked: unlock your phone with your passcode and tap “Try again”.";
+"lock_retry_button" = "Try again";
+"lock_signout_button" = "Sign out";

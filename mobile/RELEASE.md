@@ -1,7 +1,8 @@
 # Выпуск iOS-оболочки в App Store — чек-лист
 
-Версия к выпуску: **1.0 (4)** — `MARKETING_VERSION = 1.0`,
-`CURRENT_PROJECT_VERSION = 4` (сборки 1–3 уходили в TestFlight 14–15.10).
+Версия к выпуску: **1.0 (5)** — `MARKETING_VERSION = 1.0`,
+`CURRENT_PROJECT_VERSION = 5` (сборки 1–3 уходили в TestFlight 14–15.10, 4 — 19.10;
+5 — Face ID: вход и замок, спек `docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
 Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
 его сделать не может. Остальное уже в репозитории на ветке `chore/ios-appstore`.
 
@@ -12,7 +13,8 @@
 | Манифест приватности, добавлен в цель App (Resources) | `ios/App/App/PrivacyInfo.xcprivacy`, `project.pbxproj` |
 | Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`, только iPhone, портрет, `UIRequiresFullScreen` | `ios/App/App/Info.plist` |
 | Тексты разрешений на 6 языках (все три ключа в каждой локали) | `ios/App/App/*.lproj/InfoPlist.strings` |
-| Версия 1.0, build 4 в обеих конфигурациях | `project.pbxproj` |
+| Версия 1.0, build 5 в обеих конфигурациях | `project.pbxproj` |
+| Face ID: плагин `BiometricLogin` (Keychain `.biometryCurrentSet`, без запасного кода) и нативная крышка-замок; `NSFaceIDUsageDescription` в Info.plist и в 6 `InfoPlist.strings`, тексты крышки — 6 `Localizable.strings` | `ios/App/App/BiometricLogin.swift`, `project.pbxproj` |
 | Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
 | Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |
 | Заметки для ревью, ответы анкеты рейтинга | `appstore/review-notes.md`, `appstore/age-rating.md` |
@@ -50,8 +52,11 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
 - [ ] Открыть `ios/App/App.xcodeproj` в Xcode, цель App → **Signing &
   Capabilities**: команда `JL5G3GQ6ZB`, capability **Push Notifications** на
   месте, Bundle ID `de.kepwise.app` — **владелец** (нужен вход в аккаунт).
-- [ ] Проверить `Info.plist` в Xcode глазами: три usage-description, нет
-  `UIBackgroundModes`. Build = 4 (на каждую следующую загрузку +1).
+- [ ] Проверить `Info.plist` в Xcode глазами: четыре usage-description (камера,
+  геолокация, фото, Face ID), нет `UIBackgroundModes`. Build = 5 (на каждую
+  следующую загрузку +1).
+- [ ] **Face ID**: `NSFaceIDUsageDescription` в plist и во всех 6
+  `*.lproj/InfoPlist.strings`; без него первый вызов Face ID роняет приложение.
 
 ## 2. Архив и загрузка — владелец
 
@@ -71,6 +76,14 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
 - [ ] Сборка видна в TestFlight (10–30 минут). Поставить на iPhone из
   TestFlight: это уже **production**-токен APNs — проверить push с экрана
   блокировки, бейдж, тап → нужный чат, холодный старт.
+- [ ] **Face ID в сборке из TestFlight** (спек face-id-app-lock § 8), на iPhone с
+  настроенным Face ID:
+  - вход по Face ID: галочка при входе → выйти → кнопка Face ID на `/login` входит;
+  - замок после 5 минут в фоне: возврат раньше — без проверки, позже — Face ID;
+  - крышка в переключателе приложений (размытие, данных не видно);
+  - «Выйти» с крышки → `/login`, флаг замка выключен, кнопка Face ID осталась;
+  - холодный старт (смахнуть приложение) — крышка до отрисовки, без мелькания страницы;
+  - «Demo ansehen» ничего не сохраняет (после него нет ни кнопки Face ID, ни замка).
 
 ## 3. App Store Connect — владелец
 

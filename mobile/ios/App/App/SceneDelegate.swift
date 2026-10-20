@@ -10,8 +10,20 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = MainViewController()
         window?.makeKeyAndVisible()
+        // Крышка замка могла встать в viewDidLoad раньше, чем вид окна, — поднять наверх.
+        LockCover.shared.install()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+    }
+
+    // Замок Face ID: уход в фон — крышка (размытие в переключателе), возврат —
+    // проверка, если прошло LOCK_AFTER секунд, иначе крышка снимается.
+    func sceneWillResignActive(_ scene: UIScene) {
+        LockCover.shared.sceneWillResignActive()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        LockCover.shared.sceneDidBecomeActive()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

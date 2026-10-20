@@ -1,0 +1,429 @@
+import UIKit
+import WebKit
+import Security
+import LocalAuthentication
+import Capacitor
+
+// Face ID в оболочке: вход по сохранённым почте и паролю (Keychain) и замок при
+// открытии. Спек — docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md § 3.
+//
+// Политика хранения: запись читается только текущим набором лиц/пальцев
+// (.biometryCurrentSet), только на этом устройстве и только пока на нём стоит код
+// (WhenPasscodeSetThisDeviceOnly) — в бэкап не попадает. Запасного входа по коду
+// устройства нет ни при чтении, ни при проверке замка: код знает не только владелец.
+
+private let keychainService = "de.kepwise.app.login"
+private let lockKey = "kw.lock"
+// Сколько секунд в фоне прощается без повторной проверки Face ID.
+let LOCK_AFTER: TimeInterval = 300
+
+enum LockFlag {
+    static var enabled: Bool {
+        get { UserDefaults.standard.bool(forKey: lockKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lockKey) }
+    }
+}
+
+// MARK: - Плагин
+
+@objc(BiometricLoginPlugin)
+public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "BiometricLoginPlugin"
+    public let jsName = "BiometricLogin"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "has", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getLock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unlock", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func available(_ call: CAPPluginCall) {
+        let context = LAContext()
+        var error: NSError?
+        let ok = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        let kind = context.biometryType == .touchID ? "touchId" : "faceId"
+        call.resolve(["available": ok, "kind": kind])
+    }
+
+    @objc func has(_ call: CAPPluginCall) {
+        // Без окна Face ID: запись под биометрией отвечает «нужно взаимодействие»
+        // (errSecInteractionNotAllowed) — значит, она есть. interactionNotAllowed —
+        // замена устаревшего kSecUseAuthenticationUIFail с тем же смыслом.
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseAuthenticationContext as String: context
+        ]
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        call.resolve(["stored": status == errSecSuccess || status == errSecInteractionNotAllowed])
+    }
+
+    @objc func save(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        let secret = call.getString("secret") ?? ""
+        guard !account.isEmpty, !secret.isEmpty, let data = secret.data(using: .utf8) else {
+            call.reject("Empty account or secret", "invalid")
+            return
+        }
+        var acError: Unmanaged<CFError>?
+        guard let access = SecAccessControlCreateWithFlags(
+            nil,
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            .biometryCurrentSet,
+            &acError
+        ) else {
+            call.reject("Access control unavailable", "failed")
+            return
+        }
+        // Один слот: старая запись затирается.
+        Keychain.deleteAll()
+        let attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessControl as String: access
+        ]
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecSuccess {
+            call.resolve(["ok": true])
+        } else {
+            call.reject("Keychain add failed: \(status)", "failed")
+        }
+    }
+
+    @objc func read(_ call: CAPPluginCall) {
+        let reason = call.getString("reason") ?? NSLocalizedString("lock_reason", comment: "")
+        if let blocked = Self.biometryProblem() {
+            call.reject(blocked, blocked)
+            return
+        }
+        let context = LAContext()
+        context.localizedReason = reason
+        context.localizedFallbackTitle = "" // без кнопки «Ввести код»
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnAttributes as String: true,
+            kSecReturnData as String: true,
+            kSecUseAuthenticationContext as String: context
+        ]
+        // SecItemCopyMatching держит поток, пока открыто окно Face ID.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            switch status {
+            case errSecSuccess:
+                guard let item = result as? [String: Any],
+                      let account = item[kSecAttrAccount as String] as? String,
+                      let data = item[kSecValueData as String] as? Data,
+                      let secret = String(data: data, encoding: .utf8) else {
+                    call.reject("Unreadable item", "failed")
+                    return
+                }
+                call.resolve(["account": account, "secret": secret])
+            case errSecUserCanceled:
+                call.reject("Cancelled", "cancelled")
+            case errSecItemNotFound:
+                // Нет записи или набор лиц сменился — запись считается стёртой.
+                Keychain.deleteAll()
+                call.reject("Not found", "notFound")
+            case errSecAuthFailed:
+                if Self.biometryProblem() == "lockout" {
+                    call.reject("Biometry locked out", "lockout")
+                } else {
+                    call.reject("Authentication failed", "failed")
+                }
+            default:
+                call.reject("Keychain read failed: \(status)", "failed")
+            }
+        }
+    }
+
+    @objc func clear(_ call: CAPPluginCall) {
+        Keychain.deleteAll()
+        call.resolve(["ok": true])
+    }
+
+    @objc func setLock(_ call: CAPPluginCall) {
+        LockFlag.enabled = call.getBool("enabled") ?? false
+        call.resolve(["ok": true])
+    }
+
+    @objc func getLock(_ call: CAPPluginCall) {
+        call.resolve(["enabled": LockFlag.enabled])
+    }
+
+    @objc func unlock(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            LockCover.shared.hide()
+            call.resolve(["ok": true])
+        }
+    }
+
+    func emitSignOut() {
+        notifyListeners("lockSignOut", data: [:])
+    }
+
+    // "lockout" — биометрия заблокирована после неудач; "unavailable" — нет или выключена.
+    static func biometryProblem() -> String? {
+        let context = LAContext()
+        var error: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            return nil
+        }
+        if let code = error.map({ LAError.Code(rawValue: $0.code) }), code == .biometryLockout {
+            return "lockout"
+        }
+        return "unavailable"
+    }
+}
+
+private enum Keychain {
+    static func deleteAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+// MARK: - Крышка-замок
+
+// Нативная крышка поверх окна: веб-шторка опаздывает (SSR рисуется до гидратации).
+// Состояния: скрыта; «приватность» (ушли в фон — размытие в переключателе, проверка
+// не нужна); «закрыто» (нужен Face ID — снимается только успехом, «Выйти» или unlock()).
+final class LockCover: UIView {
+    static let shared = LockCover()
+
+    weak var plugin: BiometricLoginPlugin?
+    weak var webView: WKWebView?
+
+    private(set) var isShown = false
+    private var needsAuth = false
+    private var verifying = false
+    private var verifyWhenActive = false
+    private var attempt = 0
+    private var resignedAt: Date?
+
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+    private let logo = UIImageView(image: UIImage(named: "Splash"))
+    private let titleLabel = UILabel()
+    private let messageLabel = UILabel()
+    private let retryButton = UIButton(type: .system)
+    private let signOutButton = UIButton(type: .system)
+
+    private init() {
+        super.init(frame: .zero)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        backgroundColor = .clear
+
+        blur.frame = bounds
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(blur)
+
+        logo.contentMode = .scaleAspectFill
+        logo.layer.cornerRadius = 28
+        logo.clipsToBounds = true
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            logo.widthAnchor.constraint(equalToConstant: 120),
+            logo.heightAnchor.constraint(equalToConstant: 120)
+        ])
+
+        titleLabel.text = NSLocalizedString("lock_title", comment: "")
+        titleLabel.font = .preferredFont(forTextStyle: .title3)
+        titleLabel.textColor = .white
+        titleLabel.textAlignment = .center
+        titleLabel.numberOfLines = 0
+
+        messageLabel.font = .preferredFont(forTextStyle: .subheadline)
+        messageLabel.textColor = UIColor(white: 1, alpha: 0.75)
+        messageLabel.textAlignment = .center
+        messageLabel.numberOfLines = 0
+
+        var retryConfig = UIButton.Configuration.filled()
+        retryConfig.title = NSLocalizedString("lock_retry_button", comment: "")
+        retryConfig.baseBackgroundColor = UIColor(red: 0x1d / 255, green: 0x5c / 255, blue: 1, alpha: 1)
+        retryConfig.baseForegroundColor = .white
+        retryConfig.cornerStyle = .medium
+        retryConfig.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 24, bottom: 12, trailing: 24)
+        retryButton.configuration = retryConfig
+        retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+
+        signOutButton.setTitle(NSLocalizedString("lock_signout_button", comment: ""), for: .normal)
+        signOutButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        signOutButton.setTitleColor(UIColor(white: 1, alpha: 0.85), for: .normal)
+        signOutButton.addTarget(self, action: #selector(signOutTapped), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [logo, titleLabel, messageLabel, retryButton, signOutButton])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 14
+        stack.setCustomSpacing(24, after: logo)
+        stack.setCustomSpacing(24, after: messageLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        blur.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: blur.contentView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: blur.contentView.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: blur.contentView.leadingAnchor, constant: 32),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: blur.contentView.trailingAnchor, constant: -32)
+        ])
+        setControls(visible: false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    // MARK: Показ
+
+    /// verifying: true — нужна проверка Face ID (крышка не снимется без успеха);
+    /// false — только размытие при уходе в фон.
+    func show(verifying: Bool) {
+        if verifying { needsAuth = true }
+        if !isShown {
+            messageLabel.text = nil
+            setControls(visible: false)
+        }
+        isShown = true
+        install()
+    }
+
+    /// Окно появляется позже viewDidLoad — SceneDelegate зовёт это после makeKeyAndVisible.
+    func install() {
+        guard isShown, let window = Self.hostWindow() else { return }
+        if superview !== window {
+            removeFromSuperview()
+            frame = window.bounds
+            window.addSubview(self)
+        }
+        window.bringSubviewToFront(self)
+    }
+
+    func hide() {
+        isShown = false
+        needsAuth = false
+        verifying = false
+        verifyWhenActive = false
+        attempt += 1 // ответ Face ID, пришедший после снятия крышки, игнорируется
+        removeFromSuperview()
+    }
+
+    // MARK: Проверка
+
+    func verify() {
+        guard isShown, !verifying else { return }
+        needsAuth = true
+        verifying = true
+        verifyWhenActive = false
+        attempt += 1
+        let current = attempt
+        messageLabel.text = nil
+        setControls(visible: false)
+
+        let context = LAContext()
+        context.localizedFallbackTitle = "" // без кнопки «Ввести код»
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            finish(current, success: false, code: error.map { LAError.Code(rawValue: $0.code) } ?? nil)
+            return
+        }
+        context.evaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics,
+            localizedReason: NSLocalizedString("lock_reason", comment: "")
+        ) { success, err in
+            let code = (err as? LAError)?.code
+            DispatchQueue.main.async { self.finish(current, success: success, code: code) }
+        }
+    }
+
+    private func finish(_ current: Int, success: Bool, code: LAError.Code?) {
+        guard current == attempt, isShown else { return }
+        verifying = false
+        if success {
+            hide()
+            return
+        }
+        switch code {
+        case .biometryNotAvailable?, .biometryNotEnrolled?:
+            // Биометрию выключили в системе: замок снимается вместе с флагом.
+            LockFlag.enabled = false
+            hide()
+        case .systemCancel?, .appCancel?:
+            // Сцена ушла из активных (холодный старт до активации, звонок, уход
+            // в фон): проверку повторим сами, когда приложение снова станет активным.
+            // Кнопки всё равно показываем — если сцена уже активна, повтор за человеком.
+            verifyWhenActive = true
+            messageLabel.text = NSLocalizedString("lock_retry", comment: "")
+            setControls(visible: true)
+        case .biometryLockout?:
+            messageLabel.text = NSLocalizedString("lock_lockout", comment: "")
+            setControls(visible: true)
+        default:
+            messageLabel.text = NSLocalizedString("lock_retry", comment: "")
+            setControls(visible: true)
+        }
+    }
+
+    // MARK: Жизненный цикл сцены
+
+    func sceneWillResignActive() {
+        // Окно Face ID тоже уводит сцену из активных — его не считаем уходом в фон.
+        guard LockFlag.enabled, !verifying else { return }
+        if !needsAuth { resignedAt = Date() }
+        show(verifying: false)
+    }
+
+    func sceneDidBecomeActive() {
+        guard isShown, !verifying else { return }
+        if needsAuth {
+            // Закрыто: ждём «Повторить» или «Выйти» — кроме прерванной системой проверки.
+            if verifyWhenActive { verify() }
+            return
+        }
+        let away = resignedAt.map { Date().timeIntervalSince($0) } ?? 0
+        if away >= LOCK_AFTER {
+            verify()
+        } else {
+            hide()
+        }
+    }
+
+    // MARK: Кнопки
+
+    @objc private func retryTapped() {
+        verify()
+    }
+
+    @objc private func signOutTapped() {
+        hide()
+        LockFlag.enabled = false
+        // Keychain не трогаем: вход по Face ID остаётся.
+        plugin?.emitSignOut()
+        if let url = URL(string: "https://kepwise.de/login?signout=1") {
+            webView?.load(URLRequest(url: url))
+        }
+    }
+
+    private func setControls(visible: Bool) {
+        messageLabel.isHidden = !visible
+        retryButton.isHidden = !visible
+        signOutButton.isHidden = !visible
+    }
+
+    private static func hostWindow() -> UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        return windows.first(where: { $0.isKeyWindow }) ?? windows.first
+    }
+}

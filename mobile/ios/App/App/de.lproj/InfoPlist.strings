@@ -2,3 +2,4 @@
 "NSCameraUsageDescription" = "KEPwise nutzt die Kamera für Fotos von Fahrzeugschäden, Dokumenten und Chatnachrichten.";
 "NSLocationWhenInUseUsageDescription" = "KEPwise nutzt deine Position, um dich auf der KEPgeo-Karte anzuzeigen und den Unfallort einzutragen.";
 "NSPhotoLibraryUsageDescription" = "KEPwise hängt Fotos aus deiner Mediathek an Fahrzeuge, Schadensmeldungen und Chatnachrichten an.";
+"NSFaceIDUsageDescription" = "KEPwise nutzt Face ID für die Anmeldung und zum Entsperren der App.";

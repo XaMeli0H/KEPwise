@@ -14,10 +14,11 @@
 |---|---|
 | `capacitor.config.json` | Bundle ID `de.kepwise.app`, адрес сайта, разрешённые домены, `KEPwiseApp` в User-Agent |
 | `www/offline.html` | Экран «Нет соединения» с кнопкой «Повторить» (6 языков), если сайт не открылся |
-| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото; только iPhone, портрет, полный экран; без экспортного шифрования |
+| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото, Face ID; только iPhone, портрет, полный экран; без экспортного шифрования |
 | `ios/App/App/PrivacyInfo.xcprivacy` | Манифест приватности для App Store: какие API плагинов трогают UserDefaults и даты файлов, что уходит на сервер; трекинга нет |
 | `ios/App/App/App.entitlements` | `aps-environment` для push (в репозитории `development`, при архиве Xcode ставит `production`) |
 | `ios/App/App/*.lproj/InfoPlist.strings` | Тексты запросов разрешений на de/ru/ro/en/tr/pl |
+| `ios/App/App/BiometricLogin.swift` | Свой плагин `BiometricLogin`: почта и пароль для входа по Face ID в Keychain (только текущий набор лиц, только это устройство, без запасного кода) и нативная крышка-замок (`LockCover`: холодный старт, фон ≥ 5 минут, «Повторить» / «Выйти»); тексты крышки — `*.lproj/Localizable.strings` |
 | `scripts/icons.mjs` | Иконка и заставка из `kepwise-logo/NEW2/deliver` (`npm run icons`) |
 | `appstore/metadata/<lang>/` | Черновики текстов стора на 6 языках: название, подзаголовок, описание, ключевые слова, ссылки, «Что нового» |
 | `appstore/review-notes.md`, `appstore/age-rating.md` | Что сказать ревьюеру Apple (демо-аккаунт, риск 4.2), ответы анкеты рейтинга |
