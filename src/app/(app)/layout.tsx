@@ -25,6 +25,7 @@ import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
+import { NativeLockBoot } from "@/components/native/native-lock-boot";
 import { NativePushBoot } from "@/components/push/native-push-boot";
 import { NativePushCard } from "@/components/push/native-push-card";
 import { apnsConfig } from "@/lib/push/apns-server";
@@ -230,6 +231,7 @@ export default async function AppLayout({
     return (
       <I18nProvider locale={locale} messages={messagesFor(locale)}>
         <AvvGate />
+        {!isDemoEmail(session.email) && <NativeLockBoot />}
       </I18nProvider>
     );
   }
@@ -345,6 +347,8 @@ export default async function AppLayout({
       {/* Нативный push (203): тихое обновление токена, тап по уведомлению, значок на
           иконке. Клиентский, без ожиданий; вне приложения ничего не делает. */}
       {session.organization && <NativePushBoot userId={session.userId} />}
+      {/* Замок Face ID: включается после входа, «Выйти» с крышки завершает сессию. */}
+      {!isDemoEmail(session.email) && <NativeLockBoot />}
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
       {/* Сторож зависшей загрузки (10.10): логотип висит 8 с — повтор, ещё 8 с —
