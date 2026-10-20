@@ -229,6 +229,7 @@ final class LockCover: UIView {
     private var verifyWhenActive = false
     private var attempt = 0
     private var resignedAt: Date?
+    private var context: LAContext?
 
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
     private let logo = UIImageView(image: UIImage(named: "Splash"))
@@ -297,6 +298,12 @@ final class LockCover: UIView {
         setControls(visible: false)
     }
 
+    // VoiceOver не должен дотянуться до страницы под крышкой.
+    override var accessibilityViewIsModal: Bool {
+        get { true }
+        set {}
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     // MARK: Показ
@@ -316,12 +323,19 @@ final class LockCover: UIView {
     /// Окно появляется позже viewDidLoad — SceneDelegate зовёт это после makeKeyAndVisible.
     func install() {
         guard isShown, let window = Self.hostWindow() else { return }
-        if superview !== window {
+        let attached = superview !== window
+        if attached {
             removeFromSuperview()
             frame = window.bounds
             window.addSubview(self)
         }
         window.bringSubviewToFront(self)
+        if attached {
+            // Клавиатура живёт в своём окне над крышкой — убрать, чтобы в скрытую
+            // страницу нельзя было печатать.
+            window.endEditing(true)
+            UIAccessibility.post(notification: .screenChanged, argument: self)
+        }
     }
 
     func hide() {
@@ -330,6 +344,9 @@ final class LockCover: UIView {
         verifying = false
         verifyWhenActive = false
         attempt += 1 // ответ Face ID, пришедший после снятия крышки, игнорируется
+        // Окно Face ID от прерванной проверки (unlock(), «Выйти») закрыть сразу.
+        context?.invalidate()
+        context = nil
         removeFromSuperview()
     }
 
@@ -346,6 +363,7 @@ final class LockCover: UIView {
         setControls(visible: false)
 
         let context = LAContext()
+        self.context = context
         context.localizedFallbackTitle = "" // без кнопки «Ввести код»
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
@@ -364,13 +382,16 @@ final class LockCover: UIView {
     private func finish(_ current: Int, success: Bool, code: LAError.Code?) {
         guard current == attempt, isShown else { return }
         verifying = false
+        context = nil
         if success {
             hide()
             return
         }
         switch code {
-        case .biometryNotAvailable?, .biometryNotEnrolled?:
-            // Биометрию выключили в системе: замок снимается вместе с флагом.
+        case .biometryNotAvailable?, .biometryNotEnrolled?, .passcodeNotSet?:
+            // Биометрию выключили в системе (или сняли код устройства — тогда Face ID
+            // выключается вместе с ним): замок снимается вместе с флагом. Тот же набор
+            // кодов read() называет «unavailable».
             LockFlag.enabled = false
             hide()
         case .systemCancel?, .appCancel?:
@@ -381,7 +402,8 @@ final class LockCover: UIView {
             messageLabel.text = NSLocalizedString("lock_retry", comment: "")
             setControls(visible: true)
         case .biometryLockout?:
-            messageLabel.text = NSLocalizedString("lock_lockout", comment: "")
+            let key = LAContext().biometryType == .touchID ? "lock_lockout_touchid" : "lock_lockout"
+            messageLabel.text = NSLocalizedString(key, comment: "")
             setControls(visible: true)
         default:
             messageLabel.text = NSLocalizedString("lock_retry", comment: "")
