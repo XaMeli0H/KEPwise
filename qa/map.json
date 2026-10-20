@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-19T00:18:08.612Z",
+  "generatedAt": "2026-10-20T22:10:00.072Z",
   "routes": [
     {
       "route": "/cards",
@@ -2072,6 +2072,14 @@
       "helper": false
     },
     {
+      "name": "checkOwnPassword",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "clearAccidentNoPhotos",
       "file": "accidents.ts",
       "tables": [],
@@ -2740,6 +2748,24 @@
       "helper": false
     },
     {
+      "name": "deleteOwnAccount",
+      "file": "account.ts",
+      "tables": [
+        "organization_members",
+        "employees",
+        "audit_log",
+        "push_subscriptions",
+        "profiles"
+      ],
+      "ops": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "deletePlace",
       "file": "inventory.ts",
       "tables": [
@@ -2783,6 +2809,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireRepairEntry",
+      "helper": false
+    },
+    {
+      "name": "deleteReportedMessage",
+      "file": "platform.ts",
+      "tables": [
+        "company_chat_messages"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3421,6 +3457,16 @@
       "helper": false
     },
     {
+      "name": "listChatModeration",
+      "file": "chat-moderation.ts",
+      "tables": [
+        "company_chat_mutes"
+      ],
+      "ops": [],
+      "guard": "requireModeration",
+      "helper": false
+    },
+    {
       "name": "listCommandJournal",
       "file": "kepgeo-journal.ts",
       "tables": [
@@ -3512,10 +3558,19 @@
       "helper": false
     },
     {
+      "name": "markChatReportHandled",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "markFeedbackHandled",
       "file": "platform.ts",
       "tables": [
-        "feedback_messages"
+        "feedback_messages",
+        "company_chat_reports"
       ],
       "ops": [
         "update"
@@ -3715,6 +3770,18 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:moveTo",
+      "helper": false
+    },
+    {
+      "name": "muteChatUser",
+      "file": "chat-moderation.ts",
+      "tables": [
+        "company_chat_mutes"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireModeration",
       "helper": false
     },
     {
@@ -4266,6 +4333,21 @@
       "tables": [],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "reportChatMessage",
+      "file": "chat-moderation.ts",
+      "tables": [
+        "company_chat_messages",
+        "company_chat_reports",
+        "organizations"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireModeration",
       "helper": false
     },
     {
@@ -5928,6 +6010,18 @@
       "helper": false
     },
     {
+      "name": "unhideReportedMessage",
+      "file": "chat-moderation.ts",
+      "tables": [
+        "company_chat_reports"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireModeration",
+      "helper": false
+    },
+    {
       "name": "unlinkDamageAct",
       "file": "accidents.ts",
       "tables": [
@@ -5950,6 +6044,18 @@
         "update"
       ],
       "guard": "requireAdminOrRefusal",
+      "helper": false
+    },
+    {
+      "name": "unmuteChatUser",
+      "file": "chat-moderation.ts",
+      "tables": [
+        "company_chat_mutes"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireModeration",
       "helper": false
     },
     {
@@ -6527,6 +6633,11 @@
       "rls": true
     },
     {
+      "name": "company_chat_mutes",
+      "migration": "20261020150000_274_chat_reports_mutes.sql",
+      "rls": true
+    },
+    {
       "name": "company_chat_reactions",
       "migration": "20260928070000_202_company_chat.sql",
       "rls": true
@@ -6534,6 +6645,11 @@
     {
       "name": "company_chat_reads",
       "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_reports",
+      "migration": "20261020150000_274_chat_reports_mutes.sql",
       "rls": true
     },
     {
@@ -7740,6 +7856,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/chat/access-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/chat/attachments.ts",
       "tested": true
     },
@@ -7758,6 +7878,14 @@
     {
       "file": "src/lib/chat/live-client.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/chat/moderation-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/chat/moderation.ts",
+      "tested": true
     },
     {
       "file": "src/lib/chat/notify-server.ts",
@@ -7953,6 +8081,10 @@
     },
     {
       "file": "src/lib/download/client.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/email/chat-report.ts",
       "tested": true
     },
     {
@@ -9174,6 +9306,14 @@
     {
       "file": "src/lib/members/query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/native/biometric-client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/native/biometric.ts",
+      "tested": true
     },
     {
       "file": "src/lib/native/bridge.ts",
@@ -10572,8 +10712,10 @@
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",
+      "src/lib/chat/access-server.ts",
       "src/lib/chat/feed.ts",
       "src/lib/chat/live-client.ts",
+      "src/lib/chat/moderation-server.ts",
       "src/lib/chat/retention-server.ts",
       "src/lib/complaints/files-server.ts",
       "src/lib/complaints/people-server.ts",
@@ -10683,6 +10825,7 @@
       "src/lib/marktzugang/query.ts",
       "src/lib/marktzugang/recognize-server.ts",
       "src/lib/members/query.ts",
+      "src/lib/native/biometric-client.ts",
       "src/lib/org/carriers.ts",
       "src/lib/personnel/address-cases.ts",
       "src/lib/personnel/dismissal-access-server.ts",
@@ -10793,6 +10936,8 @@
       "accident_signatures",
       "accidents",
       "ai_feedback",
+      "company_chat_messages",
+      "company_chat_reports",
       "company_links",
       "coupons",
       "feedback_messages",
@@ -10815,7 +10960,6 @@
       "platform_access_requests",
       "platform_admins",
       "platform_support_sessions",
-      "profiles",
       "service_plan_items",
       "subscriptions",
       "telematics_connections",

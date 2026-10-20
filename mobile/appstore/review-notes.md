@@ -97,10 +97,13 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
 - **5.1.1 Data collection** — ответы анкеты App Privacy должны совпадать с
   `ios/App/App/PrivacyInfo.xcprivacy` (список там же, с комментариями).
 - **1.2 User-Generated Content** — чат фирмы: закрытый круг (сотрудники одной
-  фирмы), сообщения удаляет автор и админ фирмы, доступ отзывается
-  работодателем. Публичного UGC нет. Если спросят про «report/block» — честно:
-  нет кнопки «пожаловаться», есть удаление и отзыв доступа админом.
-  **Владелец** решает, нужна ли кнопка жалобы до подачи.
+  фирмы), публичного UGC нет. Есть всё, что просит 1.2: **report** — долгое
+  нажатие на чужое сообщение → «Melden» (причина + комментарий), жалоба уходит
+  оператору KEPwise (админы фирмы её не видят), сообщение сразу скрывается у
+  пожаловавшегося; **block** — «Nachrichten dieser Person ausblenden» (владельца
+  и админа фирмы скрыть нельзя); оператор реагирует и может удалить сообщение
+  (фирма видит это в журнале доступа). Отмена скрытия — Настройки → Профиль → Чат.
+  Плюс удаление автором и админом и отзыв доступа работодателем.
 - **Export compliance.** Только HTTPS/TLS системными средствами, своей
   криптографии нет → `ITSAppUsesNonExemptEncryption = false` в Info.plist,
   вопрос при загрузке не задаётся.
@@ -154,6 +157,7 @@ Native functionality beyond the web experience:
     Turn on/off: Settings → Profile → Face ID. Face ID must be enrolled on the
     test device. Face ID never replaces the second factor. The review account
     belongs to a regular company (not a demo company).
+  - Report / hide: long-press any colleague's message → "Report" (reason + comment) or "Hide this person"; reports go to the KEPwise operator, who can remove the message; undo in Settings → Profile → Chat.
   - Offline screen with retry when the server is unreachable.
   - Camera / photo library for damage photos, documents and chat attachments.
 

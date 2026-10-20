@@ -5553,6 +5553,9 @@ async function main() {
   // «Рабочее время» (232): прошлый месяц водителей с разными случаями. IMP01 не трогает.
   await seedWorktime(orgId, userIdByEmail);
 
+  // Жалоба на сообщение и «скрыть человека» (274): пять сообщений, одна жалоба, один мьют.
+  await seedChatModeration(orgId, userIdByEmail);
+
   // «Связанные фирмы» (236–238): вторая фирма с активной связкой, пара «предложено»,
   // человек в обеих, переданные машина и вещь. Demo Nord и Depot Süd не трогает.
   await seedLinkedCompanies(orgId);
@@ -6081,6 +6084,65 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
 //   • D12 — уволен 15-го: часы до 15-го, дальше его в месяце нет;
 //   • B08 — «учёт не ведётся» (оклад выше порога MiLoDokV);
 //   • IMP01 — голый: в таблице «нет записей».
+// Жалоба на сообщение и «скрыть человека» (274). Сообщения — напрямую служебным ключом;
+// снимок и имена в жалобе строит триггер БД. IMP01 не трогает.
+async function seedChatModeration(orgId: string, userIdByEmail: Map<string, string>) {
+  const petru = userIdByEmail.get("petru@kepwise.local");
+  const ciprian = userIdByEmail.get("ciprian@kepwise.local");
+  const sergiu = userIdByEmail.get("sergiu@kepwise.local");
+  if (!petru || !ciprian || !sergiu) {
+    console.warn("Chat moderation: нужные пользователи не созданы — жалоба и мьют НЕ засеяны");
+    return;
+  }
+  const { count: existing, error: existingErr } = await supabase
+    .from("company_chat_reports")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+  if (existingErr) throw new Error(`chat moderation seed: counter failed: ${existingErr.message}`);
+  if (existing) {
+    console.log("Chat moderation already seeded");
+    return;
+  }
+
+  const base = Date.now() - 3 * 60 * 60 * 1000;
+  const script: Array<[string, string]> = [
+    [petru, "Wer fährt morgen die Tour T3?"],
+    [sergiu, "Ich nehme T3, kein Problem."],
+    [ciprian, "Rampe 2 ist wieder blockiert, wer war das?"],
+    [sergiu, "Frag nicht so blöd, mach deine Arbeit."],
+    [petru, "Bitte bleibt sachlich, danke."],
+  ];
+  const rows = script.map(([author, body], i) => ({
+    id: randomUUID(),
+    organization_id: orgId,
+    author_id: author,
+    client_id: randomUUID(),
+    body,
+    created_at: new Date(base + i * 4 * 60 * 1000).toISOString(),
+  }));
+  const { error: msgErr } = await supabase.from("company_chat_messages").insert(rows);
+  if (msgErr) throw new Error(`chat moderation seed: messages failed: ${msgErr.message}`);
+
+  // Жалуется Ciprian на грубое сообщение Sergiu; он же скрыл Sergiu у себя в ленте.
+  const { error: repErr } = await supabase.from("company_chat_reports").insert({
+    organization_id: orgId,
+    message_id: rows[3].id,
+    reporter_id: ciprian,
+    reason: "abuse",
+    comment: "Это уже не первый раз",
+  });
+  if (repErr) throw new Error(`chat moderation seed: report failed: ${repErr.message}`);
+
+  const { error: muteErr } = await supabase.from("company_chat_mutes").insert({
+    organization_id: orgId,
+    user_id: ciprian,
+    muted_user_id: sergiu,
+    muted_name: "Sergiu Roadside",
+  });
+  if (muteErr) throw new Error(`chat moderation seed: mute failed: ${muteErr.message}`);
+  console.log("Inserted chat moderation: 5 messages, 1 report, 1 mute");
+}
+
 async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   if (!userIdByEmail.get("wt-office@kepwise.local")) {
     console.warn("Worktime: пользователь wt-office@kepwise.local не создан — учёт рабочего времени НЕ засеян");
