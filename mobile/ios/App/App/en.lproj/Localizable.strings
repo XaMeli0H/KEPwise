@@ -6,3 +6,4 @@
 "lock_lockout_touchid" = "Touch ID is locked: unlock your phone with your passcode and tap “Try again”.";
 "lock_retry_button" = "Try again";
 "lock_signout_button" = "Sign out";
+"lock_biometry_off" = "Biometrics for KEPwise are turned off in your phone’s settings. Sign out and sign in with your password.";

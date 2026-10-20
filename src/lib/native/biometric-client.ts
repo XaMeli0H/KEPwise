@@ -1,8 +1,15 @@
 // Клиент плагина BiometricLogin оболочки iPhone (Face ID / Touch ID). Вне приложения — «нет».
 import { callNative, hasNativePlugin, isNativeApp, onNative } from "./bridge";
-import { BIOMETRIC_PLUGIN, PENDING_KEY, type BiometricErrorCode, type BiometricKind, type PendingOrigin } from "./biometric";
+import {
+  BIOMETRIC_ERROR_CODES,
+  BIOMETRIC_PLUGIN,
+  PENDING_KEY,
+  type BiometricErrorCode,
+  type BiometricKind,
+  type PendingOrigin,
+} from "./biometric";
 
-const CODES: readonly string[] = ["cancelled", "notFound", "lockout", "unavailable", "failed", "invalid"] satisfies BiometricErrorCode[];
+const CODES: readonly string[] = BIOMETRIC_ERROR_CODES;
 
 function normaliseError(e: unknown): { code: BiometricErrorCode } {
   const code = (e as { code?: unknown } | null)?.code;

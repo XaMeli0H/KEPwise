@@ -217,6 +217,7 @@ private enum Keychain {
 // Нативная крышка поверх окна: веб-шторка опаздывает (SSR рисуется до гидратации).
 // Состояния: скрыта; «приватность» (ушли в фон — размытие в переключателе, проверка
 // не нужна); «закрыто» (нужен Face ID — снимается только успехом, «Выйти» или unlock()).
+// Биометрия выключена в системе — тоже «закрыто», но без «Повторить»: только «Выйти».
 final class LockCover: UIView {
     static let shared = LockCover()
 
@@ -395,10 +396,15 @@ final class LockCover: UIView {
         switch code {
         case .biometryNotAvailable?, .biometryNotEnrolled?, .passcodeNotSet?:
             // Биометрию выключили в системе (или сняли код устройства — тогда Face ID
-            // выключается вместе с ним): замок снимается вместе с флагом. Тот же набор
-            // кодов read() называет «unavailable».
-            LockFlag.enabled = false
-            hide()
+            // выключается вместе с ним). Крышка НЕ снимается и флаг не трогаем: кто
+            // знает код телефона, иначе выключил бы Face ID для KEPwise в настройках
+            // iOS и вошёл бы в живую сессию. Только «Выйти» (он и снимает флаг).
+            // Вернулись в приложение (например, из Настроек, включив Face ID
+            // обратно) — проверим ещё раз сами. Тот же набор кодов read() называет
+            // «unavailable».
+            verifyWhenActive = true
+            messageLabel.text = NSLocalizedString("lock_biometry_off", comment: "")
+            setControls(visible: true, retry: false)
         case .systemCancel?, .appCancel?:
             // Сцена ушла из активных (холодный старт до активации, звонок, уход
             // в фон): проверку повторим сами, когда приложение снова станет активным.
@@ -456,9 +462,9 @@ final class LockCover: UIView {
         }
     }
 
-    private func setControls(visible: Bool) {
+    private func setControls(visible: Bool, retry: Bool = true) {
         messageLabel.isHidden = !visible
-        retryButton.isHidden = !visible
+        retryButton.isHidden = !visible || !retry
         signOutButton.isHidden = !visible
     }
 

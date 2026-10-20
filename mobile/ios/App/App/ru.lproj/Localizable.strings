@@ -6,3 +6,4 @@
 "lock_lockout_touchid" = "Touch ID заблокирован: разблокируй телефон кодом и нажми „Повторить“.";
 "lock_retry_button" = "Повторить";
 "lock_signout_button" = "Выйти";
+"lock_biometry_off" = "Биометрия для KEPwise выключена в настройках телефона. Выйди и войди с паролем.";

@@ -6,3 +6,4 @@
 "lock_lockout_touchid" = "Touch ID kilitlendi: telefonun kilidini kodla aç ve „Tekrar dene“ye dokun.";
 "lock_retry_button" = "Tekrar dene";
 "lock_signout_button" = "Çıkış yap";
+"lock_biometry_off" = "KEPwise için biyometri telefon ayarlarında kapalı. Çıkış yap ve şifrenle tekrar giriş yap.";

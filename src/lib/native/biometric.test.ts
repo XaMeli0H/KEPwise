@@ -24,6 +24,10 @@ describe("biometric rules", () => {
     expect(biometricErrorKey("lockout")).toBe("faceIdLockout");
     expect(biometricErrorKey("failed")).toBe("faceIdFailed");
     expect(biometricErrorKey("cancelled")).toBeNull();
+    expect(biometricErrorKey("notFound")).toBeNull();
+    expect(biometricErrorKey("unavailable")).toBe("faceIdFailed");
+    expect(biometricErrorKey("invalid")).toBe("faceIdFailed");
+    expect(biometricErrorKey(undefined)).toBe("faceIdFailed");
   });
   it("подпись метода", () => {
     expect(methodLabel("faceId")).toBe("Face ID");

@@ -6,3 +6,4 @@
 "lock_lockout_touchid" = "Touch ID este blocat: deblochează telefonul cu codul și apasă „Încearcă din nou”.";
 "lock_retry_button" = "Încearcă din nou";
 "lock_signout_button" = "Deconectare";
+"lock_biometry_off" = "Biometria pentru KEPwise este dezactivată în setările telefonului. Deconectează-te și conectează-te cu parola.";

@@ -6,7 +6,9 @@ export const PENDING_KEY = "kw-faceid:pending";
 export type PendingOrigin = "save" | "faceid";
 
 export type BiometricKind = "faceId" | "touchId";
-export type BiometricErrorCode = "cancelled" | "notFound" | "lockout" | "unavailable" | "failed" | "invalid";
+/** Коды ошибок плагина (read/save). Неизвестный код клиент приводит к `failed`. */
+export const BIOMETRIC_ERROR_CODES = ["cancelled", "notFound", "lockout", "unavailable", "failed", "invalid"] as const;
+export type BiometricErrorCode = (typeof BIOMETRIC_ERROR_CODES)[number];
 
 /** Галочка «Входить по Face ID» включена сама: биометрия есть, записи ещё нет. */
 export function checkboxDefault(f: { available: boolean; stored: boolean }): boolean {

@@ -7,7 +7,8 @@
 	Сверка — mobile/RELEASE.md, раздел «Манифест приватности». Плагины Capacitor 8
 	своих манифестов не несут (только пустые у @capacitor/ios), поэтому их API
 	перечислены здесь, по исходникам в node_modules после `npm ci`:
-	  - UserDefaults  — @capawesome/capacitor-badge (Badge.swift: UserDefaults.standard);
+	  - UserDefaults  — @capawesome/capacitor-badge (Badge.swift: UserDefaults.standard)
+	                    и наш BiometricLogin.swift (флаг замка `kw.lock`, только своё приложение);
 	  - File timestamp — @capacitor/filesystem (IONFileStructures+Converters.swift: ctime/mtime).
 	System boot time, Disk space, Active keyboards — ни один плагин и ни один наш Swift-файл не трогает.
 	-->
