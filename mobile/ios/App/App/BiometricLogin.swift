@@ -230,6 +230,9 @@ final class LockCover: UIView {
     private var attempt = 0
     private var resignedAt: Date?
     private var context: LAContext?
+    // Тип биометрии — из контекста, у которого уже вызван canEvaluatePolicy
+    // (у свежего LAContext biometryType всегда .none).
+    private var biometryType: LABiometryType = .none
 
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
     private let logo = UIImageView(image: UIImage(named: "Splash"))
@@ -366,7 +369,9 @@ final class LockCover: UIView {
         self.context = context
         context.localizedFallbackTitle = "" // без кнопки «Ввести код»
         var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+        let canEvaluate = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        biometryType = context.biometryType
+        guard canEvaluate else {
             finish(current, success: false, code: error.map { LAError.Code(rawValue: $0.code) } ?? nil)
             return
         }
@@ -402,7 +407,7 @@ final class LockCover: UIView {
             messageLabel.text = NSLocalizedString("lock_retry", comment: "")
             setControls(visible: true)
         case .biometryLockout?:
-            let key = LAContext().biometryType == .touchID ? "lock_lockout_touchid" : "lock_lockout"
+            let key = biometryType == .touchID ? "lock_lockout_touchid" : "lock_lockout"
             messageLabel.text = NSLocalizedString(key, comment: "")
             setControls(visible: true)
         default:
