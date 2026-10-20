@@ -145,7 +145,7 @@ employer's administrator; there is no public sign-up and no in-app purchase.
 During the current pilot phase access is free of charge for all companies — no
 payments are taken in or outside the app.
 
-Demo account (regular employee of a demo company, 2FA disabled):
+Demo account (regular employee of a dedicated review company — not the public demo, 2FA disabled):
   E-mail:   <demo e-mail>
   Password: <password>
 
