@@ -162,11 +162,26 @@ public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["enabled": LockFlag.enabled])
     }
 
+    // Снять крышку можно только со страницы входа kepwise.de: там данных нет.
+    // Любая другая страница (в том числе www/offline.html — иначе авиарежим снимал
+    // бы замок без Face ID) получает отказ, крышка остаётся.
     @objc func unlock(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            guard Self.isLoginPage(self.bridge?.webView?.url) else {
+                call.reject("forbidden", "forbidden")
+                return
+            }
             LockCover.shared.hide()
             call.resolve(["ok": true])
         }
+    }
+
+    static func isLoginPage(_ url: URL?) -> Bool {
+        guard let url = url, url.scheme == "https", let host = url.host?.lowercased() else {
+            return false
+        }
+        let ourHost = host == "kepwise.de" || host.hasSuffix(".kepwise.de")
+        return ourHost && (url.path == "/login" || url.path.hasPrefix("/login/"))
     }
 
     func emitSignOut() {

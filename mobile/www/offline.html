@@ -40,9 +40,6 @@
   var btn = document.getElementById("retry");
   btn.textContent = s[2];
   btn.addEventListener("click", function () { location.href = "https://kepwise.de/fleet"; });
-  // Замок Face ID на этом экране не нужен: данных под крышкой нет, а без сети
-  // человек иначе застрял бы на крышке (BiometricLogin.swift, unlock()).
-  window.Capacitor?.Plugins?.BiometricLogin?.unlock?.().catch?.(() => {});
 </script>
 </body>
 </html>
