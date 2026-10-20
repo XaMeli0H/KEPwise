@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { CHAT_BUCKET, CHAT_PAGE_SIZE, avatarVersion, memberDisplayName } from "@/lib/chat/rules";
 import { chatAvatarRows } from "@/lib/chat/avatars-server";
+import { readChatModeration } from "@/lib/chat/moderation-server";
 import { CHAT_MESSAGE_SELECT, type ChatDirectory, type ChatFeedMessage } from "@/lib/chat/feed";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -71,8 +72,9 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
     if (logErr) throw new Error(`chat_access_log_failed: ${logErr.message}`);
   }
 
-  // Одна волна: лента, участники, своя отметка «прочитано», «горизонт» ✓✓.
-  const [feedRes, dirRes, readRes, horizonRes] = await Promise.all([
+  // Одна волна: лента, участники, своя отметка «прочитано», «горизонт» ✓✓ и
+  // что человек скрыл у себя (274). У хоста поддержки своих скрытий нет.
+  const [feedRes, dirRes, readRes, horizonRes, moderation] = await Promise.all([
     supabase
       .from("company_chat_messages")
       .select(CHAT_MESSAGE_SELECT)
@@ -88,6 +90,9 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       .eq("user_id", session.userId)
       .maybeSingle(),
     supabase.rpc("chat_read_horizon", { p_company: companyId }),
+    isSupport
+      ? Promise.resolve({ mutedAuthors: [] as string[], hiddenMessages: [] as string[] })
+      : readChatModeration(supabase, companyId, session.userId),
   ]);
   if (feedRes.error) throw new Error(`chat_feed_unavailable: ${feedRes.error.message}`);
 
@@ -164,6 +169,8 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       muted={Boolean((readRes.data as { muted?: boolean } | null)?.muted)}
       pushKey={isDemoSession(session) ? null : pushPublicKey()}
       nativePush={!isDemoSession(session) && apnsConfig() !== null}
+      moderation={moderation}
+      isDemo={isDemoSession(session)}
     />
   );
 }

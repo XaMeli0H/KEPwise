@@ -24,6 +24,9 @@ import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { depotLabel } from "@/lib/auth/active-org";
 import { ChatPushCard, ChatSwitchedBanner, useChatViewingPulse } from "./chat-push";
+import { ReportSheet } from "./report-sheet";
+import { muteChatUser } from "@/lib/actions/chat-moderation";
+import { applyModeration, canMuteAuthor, canReportMessage } from "@/lib/chat/moderation";
 import {
   deleteChatMessage,
   discardChatUpload,
@@ -52,6 +55,7 @@ import {
   onlineCount,
   onlineList,
   roleBadgeKey,
+  type ChatMessageLite,
   type ChatRole,
   type OnlineEntry,
 } from "@/lib/chat/rules";
@@ -103,6 +107,22 @@ const EMPTY_ONLINE: PresenceSnapshot = { online: [], seen: {} };
 const POLL_MS = 20_000;
 const NO_AVATARS: Record<string, string> = {};
 
+/**
+ * Открывается ли меню сообщения. Жалоба (274) — тоже повод: в `read_only` фирме
+ * без неё долгое нажатие на чужое сообщение не давало бы ничего.
+ */
+export function menuEnabled(
+  m: ChatMessageLite,
+  ctx: { canWrite: boolean; userId: string; isAdmin: boolean; now: number; canReport: boolean },
+): boolean {
+  return (
+    (ctx.canWrite && !m.deleted_at) ||
+    (ctx.canWrite && canEditMessage(m, ctx.userId, ctx.now)) ||
+    canDeleteMessage(m, ctx.userId, ctx.isAdmin, ctx.now) ||
+    ctx.canReport
+  );
+}
+
 export function ChatScreen(props: {
   companyId: string;
   companyName: string;
@@ -133,6 +153,10 @@ export function ChatScreen(props: {
   pushKey?: string | null;
   /** APNs на сервере включён — push в приложении KEPwise на iPhone. */
   nativePush?: boolean;
+  /** Что человек скрыл у себя (274): авторы под мьютом и сообщения, спрятанные жалобой. */
+  moderation: { mutedAuthors: string[]; hiddenMessages: string[] };
+  /** Публичное демо: ни жалобы, ни «скрыть человека». */
+  isDemo: boolean;
 }) {
   const { companyId, userId, timezone, directory } = props;
   const avatars = props.avatars ?? NO_AVATARS;
@@ -140,7 +164,20 @@ export function ChatScreen(props: {
   const { t, tf, tError, locale } = useI18n();
   const { confirm, dialog } = useConfirm();
 
+  // Лента в состоянии — как пришла из базы; скрытое (мьют, своя жалоба) убирает
+  // `applyModeration` на показе и в счётчиках. Фильтровать само состояние нельзя:
+  // догрузка старых идёт от `messages[0]`, и страница целиком от скрытого
+  // автора оставляла бы курсор на месте — прокрутка вверх крутилась бы впустую.
   const [messages, setMessages] = useState<ChatFeedMessage[]>(props.initial);
+  const [mod, setMod] = useState(() => ({
+    mutedAuthors: new Set(props.moderation.mutedAuthors),
+    hiddenMessages: new Set(props.moderation.hiddenMessages),
+  }));
+  const modRef = useRef(mod);
+  useEffect(() => {
+    modRef.current = mod;
+  }, [mod]);
+  const [reportFor, setReportFor] = useState<ChatFeedMessage | null>(null);
   // Push (203): пульс «читает сейчас» — поддержке KEPwise не нужен (push ей не шлём).
   const pushOn = (Boolean(props.pushKey) || Boolean(props.nativePush)) && !props.isSupport;
   useChatViewingPulse(companyId, pushOn);
@@ -178,7 +215,9 @@ export function ChatScreen(props: {
         Date.parse(props.lastReadAt) < Date.parse(props.initial[0].created_at),
     ),
   );
-  const [firstUnreadId] = useState(() => (unreadAbove ? null : firstUnread(props.initial, userId, props.lastReadAt)));
+  const [firstUnreadId] = useState(() =>
+    unreadAbove ? null : firstUnread(applyModeration(props.initial, mod), userId, props.lastReadAt),
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -417,7 +456,8 @@ export function ChatScreen(props: {
         // Своё из этой же вкладки уже стоит пузырём «отправляется» — снимаем его.
         setOutgoing((cur) => cur.filter((o) => o.clientId !== msg.client_id));
         void signImages([msg]);
-        if (e.op === "insert" && msg.author_id !== userId && !stickToBottom.current) setNewBelow((n) => n + 1);
+        const hidden = applyModeration([msg], modRef.current).length === 0;
+        if (e.op === "insert" && msg.author_id !== userId && !hidden && !stickToBottom.current) setNewBelow((n) => n + 1);
       },
       setConnected,
       props.isSupport ? {} : { presenceKey: userId },
@@ -617,8 +657,32 @@ export function ChatScreen(props: {
     }
   }
 
+  // ── Жалоба и «скрыть человека» (274) ────────────────────────────────────
+  const modCtx = (m: ChatFeedMessage) => ({
+    userId,
+    isSupport: Boolean(props.isSupport),
+    isDemo: props.isDemo,
+    authorRole: (m.author_id && supportIds.has(m.author_id) ? "support" : roles.get(m.author_id ?? "")) as ChatRole | undefined,
+  });
+
+  async function onMute(m: ChatFeedMessage) {
+    setMenuFor(null);
+    const author = m.author_id;
+    if (!author) return;
+    const name = names[author] || t("chatFormerMember");
+    if (!(await confirm(tf("chatMuteConfirm", { name }), t("chatMute")))) return;
+    try {
+      await muteChatUser(author);
+      setMod((cur) => ({ ...cur, mutedAuthors: new Set([...cur.mutedAuthors, author]) }));
+      setNotice(t("chatMutedToast"));
+    } catch (e) {
+      setNotice(tError(errorCode(e)));
+    }
+  }
+
   // ── Отрисовка ───────────────────────────────────────────────────────────
-  const feed = useMemo(() => buildFeed(messages, timezone, firstUnreadId), [messages, timezone, firstUnreadId]);
+  const shown = useMemo(() => applyModeration(messages, mod), [messages, mod]);
+  const feed = useMemo(() => buildFeed(shown, timezone, firstUnreadId), [shown, timezone, firstUnreadId]);
   const memberCount = directory.members.length;
   const kb = useKeyboardInset();
   const composerRef = useRef<HTMLDivElement>(null);
@@ -715,7 +779,7 @@ export function ChatScreen(props: {
             ↑ {t("chatUnreadAbove")}
           </button>
         )}
-        {messages.length === 0 && outgoing.length === 0 && (
+        {shown.length === 0 && outgoing.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
             <div className="flex size-14 items-center justify-center rounded-full bg-accent/15 text-accent">
               <AppIcon name="chat" className="size-7" />
@@ -775,11 +839,13 @@ export function ChatScreen(props: {
               time={formatTime(m.created_at, timezone, locale)}
               mark={readMark(m, userId, horizon)}
               imageUrls={imageUrls}
-              menu={
-                (props.canWrite && !m.deleted_at) ||
-                (props.canWrite && canEditMessage(m, userId, now)) ||
-                canDeleteMessage(m, userId, props.isAdmin, now)
-              }
+              menu={menuEnabled(m, {
+                canWrite: props.canWrite,
+                userId,
+                isAdmin: props.isAdmin,
+                now,
+                canReport: canReportMessage(m, modCtx(m)),
+              })}
               userId={userId}
               onReact={props.canWrite ? (emoji) => void react(m, emoji) : null}
               onMenu={() => {
@@ -898,6 +964,28 @@ export function ChatScreen(props: {
                 }
               : null
           }
+          onReport={
+            canReportMessage(menuFor, modCtx(menuFor))
+              ? () => {
+                  setReportFor(menuFor);
+                  setMenuFor(null);
+                }
+              : null
+          }
+          onMute={canMuteAuthor(menuFor, modCtx(menuFor)) ? () => void onMute(menuFor) : null}
+        />
+      )}
+
+      {reportFor && (
+        <ReportSheet
+          message={reportFor}
+          onClose={() => setReportFor(null)}
+          onSent={() => {
+            const id = reportFor.id;
+            setReportFor(null);
+            setMod((cur) => ({ ...cur, hiddenMessages: new Set([...cur.hiddenMessages, id]) }));
+            setNotice(t("chatReportSent"));
+          }}
         />
       )}
 
@@ -1339,11 +1427,15 @@ function MessageMenu({
   onEdit,
   onDelete,
   onReact,
+  onReport,
+  onMute,
 }: {
   onClose: () => void;
   onEdit: (() => void) | null;
   onDelete: (() => void) | null;
   onReact: ((emoji: string) => void) | null;
+  onReport: (() => void) | null;
+  onMute: (() => void) | null;
 }) {
   const { t } = useI18n();
   const backdrop = useBackdropDismiss(onClose);
@@ -1401,6 +1493,18 @@ function MessageMenu({
           <button type="button" onClick={onDelete} className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-danger">
             <AppIcon name="trash" className="size-4.5" />
             {t("delete")}
+          </button>
+        )}
+        {onReport && (
+          <button type="button" onClick={onReport} className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-border px-3 text-sm">
+            <AppIcon name="warn" className="size-4.5 text-muted-foreground" />
+            {t("chatReport")}
+          </button>
+        )}
+        {onMute && (
+          <button type="button" onClick={onMute} className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-border px-3 text-sm">
+            <AppIcon name="eye" className="size-4.5 text-muted-foreground" />
+            {t("chatMute")}
           </button>
         )}
         <button type="button" onClick={onClose} className="min-h-11 w-full rounded-full border border-border text-sm text-muted-foreground">
