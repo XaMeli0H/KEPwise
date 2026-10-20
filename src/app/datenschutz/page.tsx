@@ -289,6 +289,15 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
             Zustelladresse und Zeitpunkt, Inhalt verschlüsselt.
           </li>
         </ul>
+        <p className="mt-1.5">
+          Face ID / Touch ID (nur in der iPhone-App, nur wenn Sie es dort selbst einschalten):
+          Ihre Anmeldedaten werden ausschließlich im Schlüsselbund (Keychain) Ihres Geräts
+          gespeichert und sind nur mit Ihrer Biometrie lesbar. Sie werden nicht an unsere Server
+          oder an Dritte übertragen; die biometrischen Merkmale selbst verlassen das Gerät nie und
+          sind für uns und die App nicht zugänglich. Die gespeicherten Daten werden gelöscht, sobald
+          Sie die Funktion im Profil ausschalten, Ihre E-Mail-Adresse ändern oder das beim Anmelden
+          eingegebene Passwort nicht mehr passt. Face ID ersetzt den zweiten Faktor nicht.
+        </p>
         <p>Eine Weitergabe an Dritte zu eigenen Zwecken erfolgt nicht.</p>
       </>
     ),
