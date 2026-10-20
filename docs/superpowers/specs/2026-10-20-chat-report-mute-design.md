@@ -122,13 +122,30 @@ Apple App Review Guideline 1.2 (User-Generated Content): приложение с
     всё остальное — `raise exception 'chat_report_immutable' using errcode = '42501'`.
   - Сторож в `src/lib/qa/chat-guards.test.ts` (образец строки 156): текст
     миграции содержит `pg_trigger_depth() > 1` и `kepwise.chat_erase`.
-- RLS: `select` — `is_platform_admin()` **или** `reporter_id = verified_uid()`;
-  `insert` — `reporter_id = verified_uid() and organization_id in (select
-  chat_company_ids())`; `update` для `authenticated` — только своя строка, и
-  триггер пропускает только `hidden`; платформа пишет `handled_*` через
-  `createAdminClient()` после `requirePlatform()`.
-- Grants: `revoke all … from anon, authenticated; grant select, insert, update
-  (hidden) on … to authenticated` (после миграции — `npm run qa:grants`).
+- RLS (уточнено 21.10 по проверке безопасности и `migration-guard`): `select` —
+  только свои строки действующего участника (`reporter_id = verified_uid() and
+  organization_id in (select chat_company_ids())`), **без** ветки
+  `is_platform_admin()` — платформа читает и пишет только служебным ключом;
+  `insert` — то же условие; `update` для `authenticated` — своя строка, триггер
+  пропускает только `hidden`.
+- **Снимок строит база, не клиент**: `before insert` триггер
+  `chat_reports_fill_snapshot` игнорирует клиентские значения и берёт
+  `author_id`, `author_name`, `reporter_name`, `body_snapshot`, `attachment_count`
+  из живого сообщения и `profiles`; проверяет членство, `message_id not null`,
+  сообщение той же фирмы и не удалено, автор ≠ пожаловавшийся; ставит
+  `hidden := true`, `handled_* := null`.
+- Grants — колоночные: `insert (organization_id, message_id, reporter_id, reason,
+  comment)`, `select` без `body_snapshot`, `author_id`, `handled_by`, `reporter_name`,
+  `update (hidden)`. Через PostgREST `upsert()` невозможен (обновляет все
+  колонки) — действие делает `insert`, при `23505` — `update({ hidden: true })`.
+  `npm run qa:grants` колоночных грантов не видит — запрос ПОСЛЕ из шапки
+  миграции (`has_column_privilege`) выполняется в облаке руками.
+- Платформенные функции (только `service_role`): `chat_report_set_handled(p_id,
+  p_admin, p_handled)` — «разобрано»/«вернуть», при стёртом авторе чистит
+  `body_snapshot`; `chat_platform_delete_message(p_report)` — § 4.4.
+- `chat_my_hidden_reports(p_company)` (для `authenticated`, свои строки
+  действующего участника): список скрытых сообщений для Профиля с выдержкой
+  (первая строка, 80 знаков); после стирания автора имя и выдержка — null.
 
 ### 4.2 `company_chat_mutes` — личный мьют
 
@@ -164,9 +181,14 @@ cascade, muted_user_id uuid, muted_name text, created_at)`, первичный �
 
 ### 4.5 `chat_erase_user` — пересоздать
 
-Под меткой `kepwise.chat_erase = on` дополнительно:
-`update company_chat_reports set author_id = null, author_name = null,
-body_snapshot = null where organization_id = p_company and author_id = p_user`.
+Под меткой `kepwise.chat_erase = on` дополнительно (уточнено 21.10: админ фирмы
+не должен стиранием уничтожать улику до разбора платформой): для жалоб, где
+`author_id = p_user`, — `author_id = null, author_name = null` сразу, а
+`body_snapshot = null` только у разобранных (`handled_at is not null`); у
+неразобранных текст живёт до «Разобрано» и чистится в `chat_report_set_handled`.
+Для жалоб, где `reporter_id = p_user`, — `reporter_name = ''`. Автор, удаливший
+свой аккаунт (`author_id = null` без стирания по ст. 17), трактуется так же —
+ожидаемое поведение.
 
 ### 4.6 Уборка
 
