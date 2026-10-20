@@ -2930,7 +2930,7 @@ export interface AccidentDamageLink {
 // ===== Чат фирмы (202) =====
 
 /** Как подписано надгробие удалённого сообщения. */
-export type ChatDeleteKind = "author" | "admin" | "erasure";
+export type ChatDeleteKind = "author" | "admin" | "erasure" | "platform";
 
 /**
  * Сообщение чата компании. `organization_id` — головная организация (компания),
@@ -2978,7 +2978,47 @@ export interface ChatMessageEvent {
   organization_id: string;
   message_id: string;
   actor_id: string | null;
-  action: "edit" | "delete_author" | "delete_admin" | "erasure";
+  action: "edit" | "delete_author" | "delete_admin" | "erasure" | "delete_platform";
+  created_at: string;
+}
+
+// ===== Жалобы и личный мьют в чате (274) =====
+
+export type ChatReportReason = "abuse" | "threat" | "spam" | "personal_data" | "other";
+
+/**
+ * Жалоба на сообщение (append-only). Снимок автора и текста заполняет база
+ * при вставке (`chat_reports_fill_snapshot`), клиент пишет только
+ * organization_id, message_id, reporter_id, reason, comment. Меняются лишь
+ * `hidden` (пожаловавшийся) и `handled_*` (платформа, служебным ключом).
+ */
+export interface ChatReport {
+  id: string;
+  organization_id: string;
+  /** null — сообщение снято сроком хранения. */
+  message_id: string | null;
+  /** null — аккаунт пожаловавшегося удалён. */
+  reporter_id: string | null;
+  reporter_name: string;
+  /** null — автор стёрт по ст. 17. */
+  author_id: string | null;
+  author_name: string | null;
+  reason: ChatReportReason;
+  comment: string | null;
+  body_snapshot: string | null;
+  attachment_count: number;
+  hidden: boolean;
+  handled_at: string | null;
+  handled_by: string | null;
+  created_at: string;
+}
+
+/** Личное «скрыть человека» в чате компании — настройка, не история. */
+export interface ChatMute {
+  organization_id: string;
+  user_id: string;
+  muted_user_id: string;
+  muted_name: string;
   created_at: string;
 }
 

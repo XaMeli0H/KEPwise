@@ -217,3 +217,38 @@ describe("чат: переподключение, простой, програм
     expect(live).not.toContain("lastInputAt");
   });
 });
+
+// 274: жалоба на сообщение и личный мьют (App Review 1.2). Журнал жалоб —
+// append-only с теми же исключениями, что и журнал действий 202.
+describe("чат: жалобы и мьют (274)", () => {
+  const m274 = readFileSync(join(DIR, "20261020150000_274_chat_reports_mutes.sql"), "utf8");
+
+  it("жалобы: триггер пропускает каскады FK и стирание ст. 17", () => {
+    expect(m274).toMatch(/pg_trigger_depth\(\) > 1/);
+    expect(m274).toMatch(/kepwise\.chat_erase/);
+    expect(m274).toMatch(/kepwise\.chat_events_purge/);
+  });
+  it("непрочитанное считает тело chat_unread_counts_for, не обёртка", () => {
+    expect(m274).toContain("create or replace function public.chat_unread_counts_for");
+    expect(m274).not.toContain("create or replace function public.chat_unread_counts()");
+    expect(m274).toMatch(/company_chat_mutes[\s\S]*company_chat_reports/);
+  });
+  it("удаление платформой — только служебным ключом и без окна", () => {
+    const f = m274.slice(m274.indexOf("function public.chat_platform_delete_message"));
+    expect(f).toMatch(/grant execute on function public\.chat_platform_delete_message\(uuid\) to service_role/);
+    expect(f).not.toMatch(/interval/);
+    expect(m274).toContain("'platform'");
+    expect(m274).toContain("'delete_platform'");
+  });
+  it("политики без auth.uid()", () => {
+    expect(m274).not.toMatch(/auth\.uid\(\)/);
+    expect(m274).toMatch(/grant select, update \(hidden\) on public\.company_chat_reports to authenticated/);
+  });
+  it("снимок жалобы — из базы, клиент вставляет только пять колонок", () => {
+    expect(m274).toMatch(/create trigger company_chat_reports_fill_snapshot[\s\S]*before insert/);
+    expect(m274).toMatch(
+      /grant insert \(organization_id, message_id, reporter_id, reason, comment\) on public\.company_chat_reports to authenticated/,
+    );
+    expect(m274).not.toMatch(/grant select, insert[^;]*company_chat_reports/);
+  });
+});
