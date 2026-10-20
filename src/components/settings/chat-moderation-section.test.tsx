@@ -22,7 +22,7 @@ describe("ChatModerationSection", () => {
   it("пустой ответ — текст пустого состояния", async () => {
     list.mockResolvedValue({ muted: [], hidden: [] });
     render(<ChatModerationSection timezone="Europe/Berlin" />);
-    expect(await screen.findByText("Nichts ausgeblendet")).toBeInTheDocument();
+    expect(await screen.findByText("chatModerationEmpty")).toBeInTheDocument();
   });
 
   it("«Показать снова» зовёт unmuteChatUser и убирает строку", async () => {
@@ -30,7 +30,7 @@ describe("ChatModerationSection", () => {
     unmute.mockResolvedValue({ ok: true });
     render(<ChatModerationSection timezone="Europe/Berlin" />);
     expect(await screen.findByText("Боб")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Wieder anzeigen" }));
+    fireEvent.click(screen.getByRole("button", { name: "chatShowAgain" }));
     await waitFor(() => expect(unmute).toHaveBeenCalledWith("b"));
     await waitFor(() => expect(screen.queryByText("Боб")).not.toBeInTheDocument());
   });
@@ -44,8 +44,8 @@ describe("ChatModerationSection", () => {
     render(<ChatModerationSection timezone="Europe/Berlin" />);
     expect(await screen.findByText(/Привет всем/)).toBeInTheDocument();
     expect(screen.getByText(/15\.10\.2026|2026/)).toBeInTheDocument();
-    expect(screen.getByText(/Ehemaliges Mitglied/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Wieder anzeigen" }));
+    expect(screen.getByText(/chatFormerMember/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "chatShowAgain" }));
     await waitFor(() => expect(unhide).toHaveBeenCalledWith("m1"));
     await waitFor(() => expect(screen.queryByText(/Привет всем/)).not.toBeInTheDocument());
   });
