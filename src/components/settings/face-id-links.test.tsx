@@ -1,0 +1,91 @@
+// Связки Face ID в Профиле (§ 7): смена пароля перекладывает новый пароль в Keychain,
+// смена своей почты входа выключает вход по Face ID, чужая почта его не трогает.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+const changeOwnPassword = vi.fn(async () => ({ ok: true }) as { ok: boolean; error?: string });
+vi.mock("@/lib/actions/auth", () => ({ changeOwnPassword: () => changeOwnPassword() }));
+
+import { ChangePasswordForm } from "./change-password-form";
+import { CredentialField } from "./credential-field";
+
+let stored = true;
+const calls: { method: string; options?: object }[] = [];
+
+function inApp() {
+  vi.stubGlobal("Capacitor", {
+    isNativePlatform: () => true,
+    isPluginAvailable: (name: string) => name === "BiometricLogin",
+    nativePromise: vi.fn(async (_p: string, method: string, options?: object) => {
+      calls.push({ method, options });
+      if (method === "available") return { available: true, kind: "faceId" };
+      if (method === "has") return { stored };
+      return undefined;
+    }),
+    Plugins: { BiometricLogin: {} },
+  });
+}
+
+const called = (m: string) => calls.filter((c) => c.method === m);
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  calls.length = 0;
+  stored = true;
+});
+
+async function changePassword() {
+  render(<ChangePasswordForm email="me@firma.de" />);
+  fireEvent.click(screen.getByRole("button", { name: /changePassword/ }));
+  fireEvent.change(screen.getByPlaceholderText("currentPassword"), { target: { value: "alt123" } });
+  fireEvent.change(screen.getByPlaceholderText("newPassword"), { target: { value: "neu12345" } });
+  fireEvent.change(screen.getByPlaceholderText("repeatPassword"), { target: { value: "neu12345" } });
+  await act(async () => {
+    fireEvent.submit(screen.getByPlaceholderText("newPassword").closest("form")!);
+  });
+}
+
+describe("ChangePasswordForm + Face ID", () => {
+  it("вход по Face ID включён — новый пароль в Keychain и строка faceIdUpdated", async () => {
+    inApp();
+    await changePassword();
+    expect(called("save")[0]?.options).toEqual({ account: "me@firma.de", secret: "neu12345" });
+    expect(await screen.findByText("faceIdUpdated")).toBeInTheDocument();
+  });
+
+  it("записи нет — Keychain не трогаем, строки нет", async () => {
+    inApp();
+    stored = false;
+    await changePassword();
+    expect(called("save")).toHaveLength(0);
+    expect(screen.queryByText("faceIdUpdated")).toBeNull();
+  });
+});
+
+describe("CredentialField + Face ID", () => {
+  async function changeEmail(ownLogin: boolean) {
+    const action = vi.fn(async () => ({ ok: true }));
+    render(<CredentialField label="E-Mail" type="email" initial="me@firma.de" ownLogin={ownLogin} action={action} />);
+    fireEvent.change(screen.getByDisplayValue("me@firma.de"), { target: { value: "neu@firma.de" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "save" }));
+    });
+    expect(action).toHaveBeenCalled();
+  }
+
+  it("своя почта сменилась — запись стёрта, замок снят, сказано почему", async () => {
+    inApp();
+    await changeEmail(true);
+    expect(called("clear")).toHaveLength(1);
+    expect(called("setLock").at(-1)?.options).toEqual({ enabled: false });
+    expect(await screen.findByText("faceIdOffEmailChanged")).toBeInTheDocument();
+  });
+
+  it("чужая почта (команда, платформа) — Face ID не трогаем", async () => {
+    inApp();
+    await changeEmail(false);
+    expect(called("clear")).toHaveLength(0);
+    expect(called("setLock")).toHaveLength(0);
+  });
+});

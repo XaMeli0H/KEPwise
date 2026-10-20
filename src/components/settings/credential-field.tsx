@@ -2,16 +2,30 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { methodLabel } from "@/lib/native/biometric";
+import { biometricAvailable, biometricStored, clearBiometric, setLock } from "@/lib/native/biometric-client";
+
+/** Своя почта входа сменилась — запись Face ID со старым адресом больше не войдёт: стереть, снять замок. */
+async function dropBiometric(): Promise<string | null> {
+  if (!(await biometricStored())) return null;
+  const { kind } = await biometricAvailable();
+  await clearBiometric();
+  await setLock(false);
+  return kind ? methodLabel(kind) : "Face ID";
+}
 
 // Аккуратное поле смены логина/пароля: подпись + инпут + Сохранить + ✓/ошибка.
 // `confirmPassword` (M3, 27.09): смена почты входа спрашивает текущий пароль —
 // поле появляется, как только адрес изменён.
+// `ownLogin` — поле меняет СВОЮ почту входа (Профиль): после успеха вход по Face ID
+// в приложении выключается. Чужую почту (команда, платформа) это не касается.
 export function CredentialField({
   label,
   type,
   initial = "",
   placeholder,
   confirmPassword = false,
+  ownLogin = false,
   action,
 }: {
   label: string;
@@ -19,9 +33,10 @@ export function CredentialField({
   initial?: string;
   placeholder?: string;
   confirmPassword?: boolean;
+  ownLogin?: boolean;
   action: (value: string, currentPassword: string) => Promise<{ ok: boolean; error?: string }>;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const [val, setVal] = useState(initial);
   const [pw, setPw] = useState("");
   const [saved, setSaved] = useState(initial);
@@ -55,6 +70,10 @@ export function CredentialField({
                 setSaved(val.trim());
               }
               if (r.ok && type === "password") setVal("");
+              if (r.ok && ownLogin && type === "email") {
+                const method = await dropBiometric();
+                if (method) setMsg({ ok: true, text: tf("faceIdOffEmailChanged", { method }) });
+              }
             })
           }
           className="min-h-10 shrink-0 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground disabled:opacity-50"

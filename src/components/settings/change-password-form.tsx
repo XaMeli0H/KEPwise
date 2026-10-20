@@ -4,10 +4,26 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { changeOwnPassword } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
+import { methodLabel } from "@/lib/native/biometric";
+import { biometricAvailable, biometricStored, saveBiometric } from "@/lib/native/biometric-client";
+
+/** Вход по Face ID включён — переложить в Keychain новый пароль; вернуть «Face ID»/«Touch ID» или null. */
+async function refreshBiometric(email: string, password: string): Promise<string | null> {
+  if (!(await biometricStored())) return null;
+  const { kind } = await biometricAvailable();
+  try {
+    await saveBiometric(email, password);
+  } catch {
+    // Не вышло — старый пароль в Keychain; вход по Face ID сам сотрёт его при ошибке.
+    return null;
+  }
+  return kind ? methodLabel(kind) : "Face ID";
+}
 
 // Смена своего пароля: кнопка → текущий пароль + новый дважды (стандартный шаблон).
-export function ChangePasswordForm() {
-  const { t, tError } = useI18n();
+// `email` — для записи в Keychain: вход по Face ID после смены идёт с новым паролем.
+export function ChangePasswordForm({ email }: { email: string }) {
+  const { t, tf, tError } = useI18n();
   const [open, setOpen] = useState(false);
   const [oldPw, setOldPw] = useState("");
   const [pw1, setPw1] = useState("");
@@ -26,6 +42,7 @@ export function ChangePasswordForm() {
       >
         <AppIcon name="key" className="inline size-4 -translate-y-px" /> {t("changePassword")}
         {msg?.ok ? <span className="ml-1 text-success">✓</span> : null}
+        {msg?.ok && msg.text !== "✓" ? <span className="mt-1 block text-xs text-success">{msg.text}</span> : null}
       </button>
     );
   }
@@ -47,11 +64,12 @@ export function ChangePasswordForm() {
         setMsg({ ok: false, text: tError(res.error) });
         return;
       }
+      const method = await refreshBiometric(email, pw1);
       setOldPw("");
       setPw1("");
       setPw2("");
       setOpen(false);
-      setMsg({ ok: true, text: "✓" });
+      setMsg({ ok: true, text: method ? tf("faceIdUpdated", { method }) : "✓" });
     });
   }
 

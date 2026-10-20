@@ -8,6 +8,7 @@ import { AppearanceSettings } from "@/components/layout/appearance-settings";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { CredentialField } from "@/components/settings/credential-field";
+import { FaceIdSection } from "@/components/settings/face-id-section";
 import { PushSettingsSection } from "@/components/settings/push-settings-section";
 import { AiConsentSection } from "@/components/settings/ai-consent-section";
 import { DeleteAccountSection } from "@/components/settings/delete-account-section";
@@ -101,13 +102,15 @@ export default async function SettingsProfilePage() {
         <>
           <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
             <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
-            <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword action={changeOwnEmail} />
-            <ChangePasswordForm />
+            <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword ownLogin action={changeOwnEmail} />
+            <ChangePasswordForm email={session.email} />
           </section>
           <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
             <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
             {verifiedTotp ? <TwoFactorManage factorId={verifiedTotp.id} /> : <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />}
           </section>
+          {/* Face ID (§ 7): клиентский, вне приложения и без биометрии — пусто; сервер ничего не ждёт. */}
+          <FaceIdSection email={session.email} />
         </>
       )}
       {pushAvailable && (

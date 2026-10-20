@@ -13,6 +13,7 @@ import { ModalInert } from "@/components/layout/modal-inert";
 import { deleteOwnAccount } from "@/lib/actions/account";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { clearBiometric } from "@/lib/native/biometric-client";
 
 export function DeleteAccountSection() {
   const { t } = useI18n();
@@ -53,7 +54,12 @@ export function DeleteAccountButton() {
       } catch (err) {
         // redirect() в server action долетает исключением — его не глотаем.
         const digest = (err as { digest?: unknown } | null)?.digest;
-        if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) throw err;
+        if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) {
+          // Удаление подтверждено — запись Face ID больше не нужна. Не раньше:
+          // неверный пароль не должен стирать вход по Face ID.
+          await clearBiometric();
+          throw err;
+        }
         setError(errorCode(err) ?? "error");
       }
     });

@@ -55,7 +55,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { setInitialPassword, changeOwnPassword, changeOwnEmail, establishInviteSession } = await import("./auth");
+const { setInitialPassword, changeOwnPassword, changeOwnEmail, establishInviteSession, checkOwnPassword } = await import("./auth");
 
 beforeEach(() => {
   state.user = { id: "u1", email: "old@firma.de" };
@@ -173,5 +173,35 @@ describe("публичное демо (212) — общий аккаунт не �
     state.demoOrg = true;
     expect(await changeOwnPassword("x", "новый-пароль")).toEqual({ ok: false, error: "errDemoRestricted" });
     expect(updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("checkOwnPassword — пароль перед включением Face ID (§ 7)", () => {
+  it("верный пароль — ok, ничего не меняется", async () => {
+    expect(await checkOwnPassword("pw")).toEqual({ ok: true });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(adminUpdate).not.toHaveBeenCalled();
+  });
+
+  it("неверный пароль — wrongPassword", async () => {
+    state.passwordCheck = "wrong";
+    expect(await checkOwnPassword("pw")).toEqual({ ok: false, error: "wrongPassword" });
+  });
+
+  it("лимит попыток — loginErrorTooMany; проверка недоступна — отказ, не «ok»", async () => {
+    state.passwordCheck = "rate_limited";
+    expect(await checkOwnPassword("pw")).toEqual({ ok: false, error: "loginErrorTooMany" });
+    state.passwordCheck = "unavailable";
+    expect(await checkOwnPassword("pw")).toEqual({ ok: false, error: "error" });
+  });
+
+  it("без сессии — unauthorized", async () => {
+    state.user = null;
+    expect(await checkOwnPassword("pw")).toEqual({ ok: false, error: "unauthorized" });
+  });
+
+  it("демо-компания — errDemoRestricted", async () => {
+    state.demoOrg = true;
+    expect(await checkOwnPassword("pw")).toEqual({ ok: false, error: "errDemoRestricted" });
   });
 });
