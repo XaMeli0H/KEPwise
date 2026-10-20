@@ -14,7 +14,8 @@
 // гард отвечает `chatProviderClosed` словами. База держит то же правило сама
 // (`chat_support_company_ids`).
 import { after } from "next/server";
-import { getSessionContext, canWrite, type OrgSessionContext } from "@/lib/auth/session";
+import { canWrite } from "@/lib/auth/session";
+import { removeChatObjects, requireChatAccess } from "@/lib/chat/access-server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ActionError } from "./action-error";
@@ -32,16 +33,6 @@ import { notifyChatMessage } from "@/lib/chat/notify-server";
 import { graphemeCount, isReactionEmoji } from "@/lib/chat/emoji";
 import type { ChatMessage } from "@/types/database";
 
-type ChatSession = OrgSessionContext & { company: NonNullable<OrgSessionContext["company"]> };
-
-/** Кто вправе быть в чате этой фирмы: прямое членство, не провайдер со стороны. */
-async function requireChatAccess(): Promise<ChatSession> {
-  const session = await getSessionContext();
-  if (!session?.organization || !session.company) throw new ActionError("errSessionExpired");
-  if (!session.membership && !(session.observerMode && session.supportMode)) throw new ActionError("chatProviderClosed");
-  return session as ChatSession;
-}
-
 /** Код отказа функции базы → ключ словаря, который покажет клиент. */
 function dbError(message: string | null | undefined): ActionError {
   const code = chatErrorCode(message);
@@ -55,17 +46,6 @@ function adminClient() {
     return createAdminClient();
   } catch {
     throw new ActionError("serviceKeyMissing");
-  }
-}
-
-/** Убрать объекты бакета служебным ключом. Тихо: сироту доберёт ночная уборка. */
-async function removeChatObjects(paths: string[]): Promise<void> {
-  if (!paths.length) return;
-  try {
-    const { error } = await createAdminClient().storage.from(CHAT_BUCKET).remove(paths);
-    if (error) console.error("[chat] files not removed:", error.message);
-  } catch (e) {
-    console.error("[chat] files not removed:", e instanceof Error ? e.message : e);
   }
 }
 

@@ -1,8 +1,7 @@
 // Жалобы на сообщения и «скрыть человека» (App Review 1.2) — чистые правила без I/O.
 import { graphemes } from "./emoji";
 import type { ChatRole } from "./rules";
-// TODO(controller): ChatReportReason должен приехать из "@/types/database" (другой агент добавляет).
-export type ChatReportReason = "abuse" | "threat" | "spam" | "personal_data" | "other";
+import type { ChatReportReason } from "@/types/database";
 
 export const REPORT_REASONS = ["abuse", "threat", "spam", "personal_data", "other"] as const;
 

@@ -4,7 +4,8 @@
 //  1. Сообщения старше срока компании (`chat_retention_months`, по умолчанию
 //     12 — решение владельца 28.09, В2) удаляются целиком: строки, вложения и
 //     журнал действий переживает их (message_id → null) и уходит через
-//     24 месяца (`chat_purge_events`).
+//     24 месяца (`chat_purge_events`); жалобы на сообщения (274) — тоже
+//     через 24 месяца (`chat_purge_reports`).
 //  2. Объекты бакета без строки вложения старше суток убираются: файлы только
 //     что истёкших сообщений, брошенные загрузки («закрыл чат, не отправив») и
 //     те, что не удалось убрать сразу при удалении сообщения. Одна дорога для
@@ -24,6 +25,7 @@ const MAX_ORPHAN_BATCHES = 50;
 export async function sweepChat(now = new Date()): Promise<{
   messages: number;
   events: number;
+  reports: number;
   filesRemoved: number;
   pushRemoved: number;
   errors: number;
@@ -44,6 +46,14 @@ export async function sweepChat(now = new Date()): Promise<{
   const { data: eventsPurged, error: eventsErr } = await admin.rpc("chat_purge_events", { p_now: at });
   if (eventsErr) {
     console.error("[chat-sweep] events purge failed:", eventsErr.message);
+    errors += 1;
+  }
+
+  // Жалобы на сообщения старше 24 месяцев (274) — тот же срок и та же причина:
+  // страж append-only пропускает только удаление этой функции.
+  const { data: reportsPurged, error: reportsErr } = await admin.rpc("chat_purge_reports", { p_now: at });
+  if (reportsErr) {
+    console.error("[chat-sweep] reports purge failed:", reportsErr.message);
     errors += 1;
   }
 
@@ -70,6 +80,7 @@ export async function sweepChat(now = new Date()): Promise<{
   return {
     messages: counts.messages ?? 0,
     events: typeof eventsPurged === "number" ? eventsPurged : 0,
+    reports: typeof reportsPurged === "number" ? reportsPurged : 0,
     filesRemoved,
     pushRemoved: await sweepPushSubscriptions(admin).catch(() => {
       errors += 1;

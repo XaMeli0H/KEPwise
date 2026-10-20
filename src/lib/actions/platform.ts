@@ -19,6 +19,8 @@ import { setActiveOrgCookie as setPlaceCookie } from "@/lib/auth/active-org-cook
 import { ensureSupportSession } from "@/lib/platform/support-session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
+import { removeChatObjects } from "@/lib/chat/access-server";
+import { chatErrorCode } from "@/lib/chat/rules";
 import {
   SECRET_NAMES,
   getOrgSecret,
@@ -939,6 +941,73 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
   }
   revalidatePath("/platform");
   revalidatePath("/", "layout");
+}
+
+// Жалобы на сообщения чата (274, спек § 5). Читаем жалобу служебным ключом:
+// организация нужна для журнала доступа — фирма видит строку в «Настройках».
+async function chatReportOf(admin: ReturnType<typeof createAdminClient>, id: string) {
+  if (typeof id !== "string" || !id) throw new ActionError("errValueUnsupported");
+  const { data, error } = await admin
+    .from("company_chat_reports")
+    .select("id, organization_id, message_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) {
+    console.error("[platform/chatReport]", error.message);
+    throw new ActionError("error");
+  }
+  if (!data) throw new ActionError("errRecordGone");
+  return data as { id: string; organization_id: string; message_id: string | null };
+}
+
+// «Разобрано» — только функцией базы: она же снимает снимок стёртого автора.
+export async function markChatReportHandled(id: string, handled: boolean): Promise<void> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+  const report = await chatReportOf(admin, id);
+  const { error } = await admin.rpc("chat_report_set_handled", {
+    p_id: report.id,
+    p_admin: session.userId,
+    p_handled: handled === true,
+  });
+  if (error) {
+    console.error("[platform/markChatReportHandled]", error.message);
+    throw new ActionError(chatErrorCode(error.message) === "not_found" ? "errRecordGone" : "error");
+  }
+  await logPlatformAction(session.userId, report.organization_id, "chat_report_handled");
+  revalidatePath("/platform");
+}
+
+// Удалить сообщение по жалобе: без окна 3 часа и без членства в фирме (жалоба —
+// обращение сотрудника самой фирмы). Уже удалено — повторный клик безвреден.
+export async function deleteReportedMessage(reportId: string): Promise<{ ok: true; alreadyDeleted: boolean }> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+  const report = await chatReportOf(admin, reportId);
+  let live = false;
+  if (report.message_id) {
+    const { data, error } = await admin
+      .from("company_chat_messages")
+      .select("id, deleted_at")
+      .eq("id", report.message_id)
+      .eq("organization_id", report.organization_id)
+      .maybeSingle();
+    if (error) {
+      console.error("[platform/deleteReportedMessage]", error.message);
+      throw new ActionError("error");
+    }
+    live = Boolean(data && !(data as { deleted_at: string | null }).deleted_at);
+  }
+  if (!live) return { ok: true, alreadyDeleted: true };
+  const { data, error } = await admin.rpc("chat_platform_delete_message", { p_report: report.id });
+  if (error) {
+    console.error("[platform/deleteReportedMessage]", error.message);
+    throw new ActionError(chatErrorCode(error.message) === "not_found" ? "errRecordGone" : "error");
+  }
+  await removeChatObjects(((data as unknown[] | null) ?? []).filter((p): p is string => typeof p === "string"));
+  await logPlatformAction(session.userId, report.organization_id, "chat_report_delete");
+  revalidatePath("/platform");
+  return { ok: true, alreadyDeleted: false };
 }
 
 // Версия ИИ для ФУНКЦИИ платформы (чат/повреждения/жалобы/импорт): ставит

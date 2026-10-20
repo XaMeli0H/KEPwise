@@ -197,6 +197,19 @@ describe("notifyChatMessage", () => {
     );
   });
 
+  it("скрывший автора у себя (274) push о его сообщении не получает; мьют другого автора не мешает", async () => {
+    seed({
+      company_chat_mutes: [
+        { organization_id: COMPANY, user_id: "maria", muted_user_id: "ivan" },
+        { organization_id: COMPANY, user_id: "petr", muted_user_id: "someone-else" },
+      ],
+    });
+    await notify();
+    expect(sent.map((s) => s.endpoint).sort()).toEqual(
+      ["https://fcm.googleapis.com/fcm/send/petr", "https://fcm.googleapis.com/fcm/send/petr-old"].sort(),
+    );
+  });
+
   it("payload: «Имя: 40 знаков…» на языке получателя, без остального текста", async () => {
     await notify();
     const maria = JSON.parse(sent.find((s) => s.endpoint.endsWith("/maria"))!.payload);

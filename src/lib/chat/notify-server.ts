@@ -5,7 +5,8 @@
 //  * Получатели — действующие участники компании В МОМЕНТ рассылки (Р5):
 //    уволенный и отключённый push не получат, даже если подписка ещё жива.
 //    Кроме автора, `muted`, читающих сейчас (`viewing_at` моложе 45 с) и тех, у
-//    кого серия уже отмечена push (повтор — не раньше 15 минут, Р13). Правила —
+//    кого серия уже отмечена push (повтор — не раньше 15 минут, Р13), и тех, кто
+//    скрыл автора у себя (274). Правила —
 //    `push-rules.ts`; здесь только данные и отправка.
 //  * Отметка `last_push_at` ставится ДО отправки сравнением-и-записью
 //    (`chat_push_claim`): два сообщения подряд в двух функциях Vercel не дадут
@@ -66,7 +67,7 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
   if (company.is_demo) return;
   const authorId = msg.author_id ?? input.authorId;
 
-  const [membersRes, authorRes] = await Promise.all([
+  const [membersRes, authorRes, mutesRes] = await Promise.all([
     admin
       .from("organization_members")
       .select("user_id")
@@ -74,8 +75,17 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
       .eq("is_active", true)
       .limit(MAX_ROWS),
     admin.from("profiles").select("full_name").eq("id", authorId).maybeSingle(),
+    // Кто скрыл автора у себя (274) — им push о его сообщении не идёт.
+    admin
+      .from("company_chat_mutes")
+      .select("user_id")
+      .eq("organization_id", companyId)
+      .eq("muted_user_id", authorId)
+      .limit(MAX_ROWS),
   ]);
   if (membersRes.error) throw new Error(`push_members: ${membersRes.error.message}`);
+  if (mutesRes.error) throw new Error(`push_mutes: ${mutesRes.error.message}`);
+  const mutedBy = new Set(((mutesRes.data ?? []) as { user_id: string }[]).map((m) => m.user_id));
   const memberIds = [...new Set(((membersRes.data ?? []) as { user_id: string }[]).map((m) => m.user_id))];
   // Писать, не будучи участником, может только хост в сессии поддержки.
   const isSupport = !memberIds.includes(authorId);
@@ -117,6 +127,7 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
     reads,
     messageAt: msg.created_at,
     now: Date.now(),
+    mutedBy,
   });
   if (!recipients.length) return;
 
