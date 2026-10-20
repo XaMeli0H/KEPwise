@@ -7,17 +7,16 @@
 // «Все локации» (07.10): всё — по депо метки (список парка, сроки, отпуска уже
 // читают scopeOrgIds). Машина и срок ведут в своё депо через `/locations/open`
 // (обычной `<a>`, DashLink), праздник графика — по земле депо машины и с её именем.
-import { AppIcon } from "@/components/ui/app-icon";
 import { fleetAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { deadlineMonths, type DeadlineItem, type DeadlineKind } from "@/lib/dashboard/deadlines";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadFreeVehiclesDaily } from "@/lib/dashboard/free-vehicles-server";
 import type { FreeVehicleDay } from "@/lib/dashboard/free-vehicles";
-import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import { fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { depotLabel } from "@/lib/auth/active-org";
 import { isAllScope, locationsOpenHref, companyViewLabel } from "@/lib/auth/scope";
-import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
+import { STAGE_FILTER_ALL, STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -31,12 +30,11 @@ import { chartDayColumn, DailyChart } from "./daily-chart";
 import { LocChipHint } from "./loc-chip-hint";
 
 /** Цвет числа плитки стадии — как в макете (в работе зелёным, свободны синим, сервис жёлтым). */
-const STAGE_TONE: Record<VehicleStageFilter, string> = {
-  free: "text-accent",
+const STAGE_TONE: Record<VehicleStageFilter | typeof STAGE_FILTER_ALL, string> = {
+  all: "text-foreground",
   working: "text-success",
-  service: "text-warning",
-  in_repair: "text-danger",
-  broken: "text-danger",
+  free: "text-accent",
+  defect: "text-danger",
 };
 
 /** Короткие подписи видов срока на шкале: «HU/TÜV KW BL 43 · 14.10». */
@@ -101,21 +99,15 @@ export async function FleetDashboard({
     timeZone: "UTC",
   }).format(new Date(`${today}T12:00:00Z`));
 
-  // Плитки — те же фильтры, что на телефоне (fleetDashTiles): пять стадий и ⚡
-  // всегда, и при нуле (паритет с телефоном); один построитель адреса на две оси.
+  // Плитки — те же четыре, что на телефоне (fleetDashTiles): «Всего» и три стадии.
   const tiles: DashTile[] = fleetDashTiles(
     roster.cards,
-    roster.electricCount,
     { stage: stageFilter, electricOnly, loc: locFilter },
     {
       stage: Object.fromEntries(VEHICLE_STAGE_FILTERS.map((s) => [s, t(locale, STAGE_FILTER_LABEL_KEY[s])])) as Record<VehicleStageFilter, string>,
-      electric: t(locale, "fuelElectric"),
+      all: t(locale, "fleetFilterAll"),
     },
-  ).map((tile) =>
-    tile.key === ELECTRIC_TAG
-      ? { ...tile, small: true, icon: <AppIcon name="zap" className="size-3" /> }
-      : { ...tile, tone: STAGE_TONE[tile.key] },
-  );
+  ).map((tile) => ({ ...tile, tone: STAGE_TONE[tile.key] }));
 
   // Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у
   // него не наступает — говорим об этом у плиток и у «Свободны сегодня».

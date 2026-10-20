@@ -59,31 +59,27 @@ export const STAGE_LABEL_KEY: Record<VehicleStage, string> = {
   free: "vehicleStageFree",
 };
 
-// Фильтры списка флота: 5 понятных стадий (обе «сервисных» — один фильтр).
-export type VehicleStageFilter =
-  | "free"
-  | "working"
-  | "service"
-  | "in_repair"
-  | "broken";
+// Фильтры списка флота (решение владельца 20.10): три стадии без остатка —
+// «Дефект» (сломана или на ремонте: ехать не может), «В работе» (есть водитель),
+// «Свободна» (водителя нет). Сервис фильтром больше не является: машина с
+// просроченным ТО считается по водителю, а само ТО видно бейджем и в «ТО по
+// пробегу». Четвёртая плитка «Всего» — это отсутствие фильтра, не стадия.
+export type VehicleStageFilter = "working" | "free" | "defect";
 
-export const VEHICLE_STAGE_FILTERS: VehicleStageFilter[] = [
-  "free",
-  "working",
-  "service",
-  "in_repair",
-  "broken",
-];
+export const VEHICLE_STAGE_FILTERS: VehicleStageFilter[] = ["working", "free", "defect"];
 
-export function stageToFilter(stage: VehicleStage): VehicleStageFilter {
-  if (stage === "service_soon" || stage === "service_overdue") return "service";
-  return stage; // broken | in_repair | working | free совпадают 1:1
+/** Ключ плитки «Всего» (без фильтра) — рядом со стадиями в ряду плиток. */
+export const STAGE_FILTER_ALL = "all";
+
+export function stageToFilter(stage: VehicleStage, hasDriver: boolean): VehicleStageFilter {
+  if (stage === "broken" || stage === "in_repair") return "defect";
+  // Сервисные стадии не знают о водителе — решает он, как у working/free.
+  return hasDriver ? "working" : "free";
 }
 
+// i18n-ключи плиток-фильтров.
 export const STAGE_FILTER_LABEL_KEY: Record<VehicleStageFilter, string> = {
-  free: "vehicleStageFree",
   working: "vehicleStageWorking",
-  service: "vehicleStageServiceSoon",
-  in_repair: "vehicleStageInRepair",
-  broken: "vehicleStageBroken",
+  free: "vehicleStageFree",
+  defect: "vehicleStageDefect",
 };

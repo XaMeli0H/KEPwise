@@ -274,7 +274,7 @@ describe("serviceGroup", () => {
     expect(g).toMatchObject({ id: "service", severity: "red", count: 2 });
     expect(g!.items.map((i) => i.label)).toEqual(["B-2", "A-1"]);
     expect(g!.items[0].href).toBe("/fleet/b");
-    expect(g!.href).toBe("/fleet?stage=service");
+    expect(g!.href).toBe("/fleet");
   });
   it("красный при остатке ≤ 500 км (как стадия карточки), выше — жёлтый", () => {
     expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 500 }], "ru")?.severity).toBe("red");

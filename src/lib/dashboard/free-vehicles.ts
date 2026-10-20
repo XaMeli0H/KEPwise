@@ -38,7 +38,7 @@ export type FreeVehicleDay = {
 };
 
 /** Не на ходу независимо от водителя — на графике не считаются. */
-const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["in_repair", "broken"]);
+const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["defect"]);
 
 /**
  * Сколько машин на ходу стоит без водителя в каждый из `days` дней с `today`

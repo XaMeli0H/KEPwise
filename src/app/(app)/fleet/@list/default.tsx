@@ -27,7 +27,7 @@ import { SectionMenu } from "@/components/ui/section-menu";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS } from "@/lib/fleet/stage";
-import { ArchivedVehicleLink, ELECTRIC_TAG, listColumnShown, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import { ArchivedVehicleLink, listColumnShown, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import type { SessionContext } from "@/types/database";
 
 export default async function FleetListSlot() {
@@ -150,7 +150,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
         activeBase="/fleet/"
         filters={{
           stages: VEHICLE_STAGE_FILTERS.map((s) => ({ key: s, label: t(locale, STAGE_FILTER_LABEL_KEY[s]) })),
-          fuel: [{ key: ELECTRIC_TAG, label: t(locale, "fuelElectric") }],
+          // Чипа ⚡ с 20.10 нет (четыре плитки); адрес ?fuel=electric ещё понимается.
+          fuel: [],
           ...(all
             ? { locs: { all: t(locale, "allLocChipAll"), items: roster.locChips.map((c) => ({ key: c.id, label: c.label })) } }
             : {}),

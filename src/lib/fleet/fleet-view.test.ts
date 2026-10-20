@@ -65,7 +65,7 @@ function sessionWith(modules: Record<string, string>, extra: Partial<SessionCont
 describe("fleetTags", () => {
   it("стадия-фильтр, и «electric» для электро", () => {
     expect(fleetTags("working", "diesel")).toEqual(["working"]);
-    expect(fleetTags("service", "electric")).toEqual(["service", "electric"]);
+    expect(fleetTags("defect", "electric")).toEqual(["defect", "electric"]);
     expect(fleetTags("free", null)).toEqual(["free"]);
   });
 });
@@ -74,19 +74,19 @@ describe("fleetStageCounts", () => {
   const cards = [
     { tags: ["free"] },
     { tags: ["working", "electric"] },
-    { tags: ["service", "electric"] },
-    { tags: ["service"] },
+    { tags: ["defect", "electric"] },
+    { tags: ["defect"] },
   ];
-  it("по всему парку, а при тумблере «Электро» — по электро-срезу", () => {
-    expect(fleetStageCounts(cards, false)).toEqual({ free: 1, working: 1, service: 2, in_repair: 0, broken: 0 });
-    expect(fleetStageCounts(cards, true)).toEqual({ free: 0, working: 1, service: 1, in_repair: 0, broken: 0 });
+  it("по всему парку, а при ?fuel=electric — по электро-срезу", () => {
+    expect(fleetStageCounts(cards, false)).toEqual({ working: 1, free: 1, defect: 2 });
+    expect(fleetStageCounts(cards, true)).toEqual({ working: 1, free: 0, defect: 1 });
   });
 });
 
 describe("fleetFilterHref — две оси, как у плиток телефона", () => {
   it("стадия сохраняет ⚡, ⚡ сохраняет стадию", () => {
     expect(fleetFilterHref({ stage: null, electricOnly: true }, { stage: "free" })).toBe("/fleet?stage=free&fuel=electric");
-    expect(fleetFilterHref({ stage: "service", electricOnly: false }, { fuel: "electric" })).toBe("/fleet?stage=service&fuel=electric");
+    expect(fleetFilterHref({ stage: "defect", electricOnly: false }, { fuel: "electric" })).toBe("/fleet?stage=defect&fuel=electric");
   });
   it("null снимает только свою ось; без фильтров — корень", () => {
     expect(fleetFilterHref({ stage: "free", electricOnly: true }, { stage: null })).toBe("/fleet?fuel=electric");
@@ -103,25 +103,31 @@ describe("fleetFilterHref — ось локации («Все локации»)"
   });
 });
 
-describe("fleetDashTiles — плитки дашборда ПК", () => {
+describe("fleetDashTiles — плитки дашборда ПК (четыре, владелец 20.10)", () => {
   const labels = {
-    stage: { free: "Свободна", working: "В работе", service: "Сервис", in_repair: "Ремонт", broken: "Сломана" },
-    electric: "Электро",
+    stage: { working: "В работе", free: "Свободна", defect: "Дефект" },
+    all: "Всего",
   };
-  const cards = [{ tags: ["free"] }, { tags: ["working", "electric"] }, { tags: ["service"] }];
+  const cards = [{ tags: ["free"] }, { tags: ["working", "electric"] }, { tags: ["defect"] }];
 
-  it("порядок — пять стадий, затем ⚡; ⚡ есть и при нуле", () => {
-    const tiles = fleetDashTiles([{ tags: ["free"] }], 0, { stage: null, electricOnly: false }, labels);
-    expect(tiles.map((x) => x.key)).toEqual(["free", "working", "service", "in_repair", "broken", "electric"]);
-    expect(tiles[5]).toEqual({ key: "electric", label: "Электро", n: 0, href: "/fleet?fuel=electric", pressed: false });
+  it("порядок — «Всего», затем три стадии; всего = сумма стадий; «Всего» нажата без фильтра", () => {
+    const tiles = fleetDashTiles(cards, { stage: null, electricOnly: false }, labels);
+    expect(tiles.map((x) => x.key)).toEqual(["all", "working", "free", "defect"]);
+    expect(tiles[0]).toEqual({ key: "all", label: "Всего", n: 3, href: "/fleet", pressed: true });
+    expect(tiles.slice(1).reduce((n, x) => n + x.n, 0)).toBe(tiles[0].n);
   });
 
-  it("при ⚡: числа по электро-срезу, стадии держат ⚡, нажатая снимает свою ось", () => {
-    const tiles = fleetDashTiles(cards, 1, { stage: "working", electricOnly: true }, labels);
-    expect(tiles.map((x) => x.n)).toEqual([0, 1, 0, 0, 0, 1]);
-    expect(tiles[0].href).toBe("/fleet?stage=free&fuel=electric");
-    expect(tiles[1]).toMatchObject({ pressed: true, href: "/fleet?fuel=electric" });
-    expect(tiles[5]).toMatchObject({ pressed: true, href: "/fleet?stage=working" });
+  it("стадия выбрана: «Всего» не нажата и снимает стадию; нажатая стадия снимает себя", () => {
+    const tiles = fleetDashTiles(cards, { stage: "working", electricOnly: false }, labels);
+    expect(tiles[0]).toMatchObject({ pressed: false, href: "/fleet" });
+    expect(tiles[1]).toMatchObject({ pressed: true, href: "/fleet" });
+    expect(tiles[2]).toMatchObject({ pressed: false, href: "/fleet?stage=free" });
+  });
+
+  it("адрес ?fuel=electric ещё понимается: числа по электро-срезу, плитки держат ось", () => {
+    const tiles = fleetDashTiles(cards, { stage: null, electricOnly: true }, labels);
+    expect(tiles.map((x) => x.n)).toEqual([1, 1, 0, 0]);
+    expect(tiles[1].href).toBe("/fleet?stage=working&fuel=electric");
   });
 
   it("«Все локации» с выбранным депо: числа по его срезу, ссылки плиток держат ?loc=", () => {
@@ -130,14 +136,13 @@ describe("fleetDashTiles — плитки дашборда ПК", () => {
       { tags: ["working", "electric", "loc:S"] },
       { tags: ["free", "electric", "loc:S"] },
     ];
-    const tiles = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: "S" }, labels);
-    expect(tiles.map((x) => x.n)).toEqual([1, 1, 0, 0, 0, 2]);
-    expect(tiles[0].href).toBe("/fleet?stage=free&loc=S");
-    expect(tiles[5].href).toBe("/fleet?fuel=electric&loc=S");
+    const tiles = fleetDashTiles(locCards, { stage: null, electricOnly: false, loc: "S" }, labels);
+    expect(tiles.map((x) => x.n)).toEqual([2, 1, 1, 0]);
+    expect(tiles[2].href).toBe("/fleet?stage=free&loc=S");
     // Без депо — весь общий список, ссылки без loc.
-    const all = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: null }, labels);
-    expect(all.map((x) => x.n)).toEqual([2, 1, 0, 0, 0, 2]);
-    expect(all[0].href).toBe("/fleet?stage=free");
+    const all = fleetDashTiles(locCards, { stage: null, electricOnly: false, loc: null }, labels);
+    expect(all.map((x) => x.n)).toEqual([3, 1, 2, 0]);
+    expect(all[2].href).toBe("/fleet?stage=free");
   });
 });
 
@@ -284,11 +289,11 @@ describe("loadFleetRoster — общий режим", () => {
 
   it("плитки дашборда ПК считают машины всех депо с правом", async () => {
     const r = await loadFleetRoster(allSession());
-    const tiles = fleetDashTiles(r.cards, r.electricCount, { stage: null, electricOnly: false }, {
-      stage: { free: "", working: "", service: "", in_repair: "", broken: "" },
-      electric: "",
+    const tiles = fleetDashTiles(r.cards, { stage: null, electricOnly: false }, {
+      stage: { working: "", free: "", defect: "" },
+      all: "",
     });
-    const stageSum = tiles.filter((x) => x.key !== "electric").reduce((n, x) => n + x.n, 0);
+    const stageSum = tiles.filter((x) => x.key !== "all").reduce((n, x) => n + x.n, 0);
     // v1 (H) и v2 (S); v3 из «Nord» без права на автопарк не входит.
     expect(stageSum).toBe(2);
     expect(r.cards).toHaveLength(2);

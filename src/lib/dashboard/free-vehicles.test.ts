@@ -72,9 +72,9 @@ describe("dailyFreeVehicles — свободные машины по дням н
     expect(days.every((d) => d.vacation === 0)).toBe(true);
   });
 
-  it("«На ремонте» и «Не на ходу» не считаются ни с водителем, ни без; «Сервис» — считается", () => {
+  it("«Дефект» (ремонт или не на ходу) не считается ни с водителем, ни без; машина с просроченным ТО без водителя — свободна", () => {
     const days = run(
-      [car("r", null, "in_repair"), car("b", "a", "broken"), car("s", null, "service")],
+      [car("r", null, "defect"), car("b", "a", "defect"), car("s", null, "free")],
       [away("a", "vacation", TODAY, "2026-10-18")],
     );
     expect(days.every((d) => d.none === 1 && d.vacation === 0)).toBe(true);
@@ -132,7 +132,7 @@ describe("«сейчас N» графика и «Свободны сегодня
     { id: "v7", driver: "a", status: "out_of_service" as const, health: "green" as const },
   ];
   const awayMap = driversAwayOn(leaves, sick, TODAY);
-  const stageOf = (v: (typeof fleet)[number]) => stageToFilter(resolveVehicleStage(v.status, v.health, driverOnDuty(v.driver, awayMap)));
+  const stageOf = (v: (typeof fleet)[number]) => stageToFilter(resolveVehicleStage(v.status, v.health, driverOnDuty(v.driver, awayMap)), driverOnDuty(v.driver, awayMap));
 
   it("без машин «Сервис» числа сходятся", () => {
     const list = freeToday(fleet.map((v) => ({ id: v.id, plate: v.id, stage: stageOf(v), awayText: null })), "—");

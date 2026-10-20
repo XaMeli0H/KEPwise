@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew7: "Im Fuhrpark gibt es jetzt vier Kacheln: Gesamt · Im Einsatz · Frei · Defekt. „Defekt“ fasst „Defekt“ und „In Reparatur“ zusammen, die Zahlen gehen ohne Rest auf. Die Kacheln „Wartung fällig“ und ⚡ sind weg – Wartung siehst du weiter an der Fahrzeugkarte und unter „Wartung nach km“.",
+    fleetFilterAll: "Gesamt",
+    vehicleStageDefect: "Defekt",
     whatsNew6: "Unter „Einstellungen → Profil“ gibt es jetzt „Konto löschen“: Passwort eingeben – und die Anmeldung ist in allen Unternehmen beendet. Deine Mitarbeiterkarte, Protokolle und unterschriebenen Dokumente bleiben beim Arbeitgeber; auf der Karte steht, dass du das Konto selbst gelöscht hast. Einen neuen Zugang gibt der Arbeitgeber über „Konto erstellen“.",
     accountSelfDeletedAt: "Konto am {date} von der Person selbst gelöscht.",
     loginAccountDeletedNotice: "Dein Konto wurde gelöscht. Einen neuen Zugang kann dir dein Arbeitgeber geben.",
@@ -7304,6 +7307,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew7: "В автопарке теперь четыре плитки: Всего · В работе · Свободна · Дефект. «Дефект» объединяет «Сломана» и «На ремонте», числа сходятся без остатка. Плиток «Скоро сервис» и ⚡ больше нет — сервис по-прежнему виден на карточке машины и в «ТО по пробегу».",
+    fleetFilterAll: "Всего",
+    vehicleStageDefect: "Дефект",
     whatsNew6: "В «Настройки → Профиль» появилось «Удалить аккаунт»: вводишь пароль — и вход снят во всех фирмах. Карточка сотрудника, акты и подписанные документы остаются у работодателя; на карточке видно, что аккаунт удалил ты сам. Новый доступ работодатель выдаёт через «Создать аккаунт».",
     accountSelfDeletedAt: "Аккаунт удалён самим сотрудником {date}.",
     loginAccountDeletedNotice: "Твой аккаунт удалён. Новый доступ может выдать твой работодатель.",
@@ -14602,6 +14608,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew7: "În parc auto sunt acum patru plăci: Total · În lucru · Liberă · Defect. „Defect” reunește „Defectă” și „În reparație”, cifrele se adună fără rest. Plăcile „Service curând” și ⚡ au dispărut – service-ul se vede în continuare pe fișa vehiculului și la „Revizie după km”.",
+    fleetFilterAll: "Total",
+    vehicleStageDefect: "Defect",
     whatsNew6: "În „Setări → Profil” există acum „Ștergerea contului”: introduci parola – și accesul se încheie în toate firmele. Fișa de angajat, procesele-verbale și documentele semnate rămân la angajator; pe fișă se vede că ai șters contul chiar tu. Un acces nou îl dă angajatorul prin „Creează cont”.",
     accountSelfDeletedAt: "Cont șters chiar de persoană la {date}.",
     loginAccountDeletedNotice: "Contul tău a fost șters. Un acces nou îți poate da angajatorul.",
@@ -21900,6 +21909,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew7: "The fleet now has four tiles: Total · In use · Free · Defect. “Defect” combines “Defective” and “In repair”, the numbers add up exactly. The “Service soon” and ⚡ tiles are gone – service is still shown on the vehicle card and under “Service by km”.",
+    fleetFilterAll: "Total",
+    vehicleStageDefect: "Defect",
     whatsNew6: "Settings → Profile now has “Delete account”: enter your password – and your login ends in all companies. Your employee card, protocols and signed documents stay with the employer; the card shows that you deleted the account yourself. The employer grants a new access via “Create account”.",
     accountSelfDeletedAt: "Account deleted by the person themselves on {date}.",
     loginAccountDeletedNotice: "Your account has been deleted. Your employer can grant you a new access.",
@@ -29198,6 +29210,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew7: "Filoda artık dört kutucuk var: Toplam · Görevde · Boşta · Arızalı. „Arızalı”, „Arızalı” ve „Tamirde”yi birleştirir, sayılar tam olarak toplanır. „Bakım yakında” ve ⚡ kutucukları kaldırıldı – bakım hâlâ araç kartında ve „Km’ye göre bakım” altında görünür.",
+    fleetFilterAll: "Toplam",
+    vehicleStageDefect: "Arızalı",
     whatsNew6: "„Ayarlar → Profil” altında artık „Hesabı sil” var: şifreni gir – tüm şirketlerdeki girişin sona erer. Çalışan kartın, tutanaklar ve imzalı belgeler işverende kalır; kartta hesabı kendin sildiğin görünür. Yeni erişimi işveren „Hesap oluştur” ile verir.",
     accountSelfDeletedAt: "Hesap {date} tarihinde kişinin kendisi tarafından silindi.",
     loginAccountDeletedNotice: "Hesabın silindi. Yeni erişimi işverenin verebilir.",
@@ -36496,6 +36511,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew7: "We flocie są teraz cztery kafelki: Razem · W pracy · Wolny · Usterka. „Usterka” łączy „Uszkodzony” i „W naprawie”, liczby sumują się bez reszty. Kafelki „Serwis wkrótce” i ⚡ zniknęły – serwis nadal widać na karcie pojazdu i w „Serwis wg km”.",
+    fleetFilterAll: "Razem",
+    vehicleStageDefect: "Usterka",
     whatsNew6: "W „Ustawienia → Profil” jest teraz „Usuń konto”: wpisujesz hasło – i logowanie kończy się we wszystkich firmach. Karta pracownika, protokoły i podpisane dokumenty zostają u pracodawcy; na karcie widać, że konto usunąłeś sam. Nowy dostęp pracodawca nadaje przez „Utwórz konto”.",
     accountSelfDeletedAt: "Konto usunięte przez samą osobę {date}.",
     loginAccountDeletedNotice: "Twoje konto zostało usunięte. Nowy dostęp może nadać pracodawca.",

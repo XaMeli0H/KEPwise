@@ -38,6 +38,8 @@ import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
   resolveVehicleStage,
   stageToFilter,
+  STAGE_FILTER_ALL,
+  type VehicleStage,
   VEHICLE_STAGE_FILTERS,
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
@@ -107,7 +109,7 @@ export function fleetTags(stage: VehicleStageFilter, fuelType: VehicleFuelType |
  * электро-срезу: числа на чипах совпадают с тем, что видно в списке.
  */
 export function fleetStageCounts(cards: { tags: string[] }[], electricOnly: boolean): Record<VehicleStageFilter, number> {
-  const counts: Record<VehicleStageFilter, number> = { free: 0, working: 0, service: 0, in_repair: 0, broken: 0 };
+  const counts: Record<VehicleStageFilter, number> = { working: 0, free: 0, defect: 0 };
   for (const c of cards) {
     if (electricOnly && !c.tags.includes(ELECTRIC_TAG)) continue;
     for (const s of VEHICLE_STAGE_FILTERS) if (c.tags.includes(s)) counts[s]++;
@@ -152,9 +154,9 @@ export function fleetFilterHref(
   return `/fleet${s ? `?${s}` : ""}`;
 }
 
-/** Плитка-фильтр дашборда ПК: стадия или ⚡ («electric»). */
+/** Плитка-фильтр дашборда ПК: «Всего» (без фильтра) или стадия. */
 export type FleetDashTile = {
-  key: VehicleStageFilter | typeof ELECTRIC_TAG;
+  key: VehicleStageFilter | typeof STAGE_FILTER_ALL;
   label: string;
   n: number;
   href: string;
@@ -162,38 +164,32 @@ export type FleetDashTile = {
 };
 
 /**
- * Плитки дашборда ПК — те же фильтры, что плитки телефона: пять стадий в
- * порядке `VEHICLE_STAGE_FILTERS`, затем ⚡ — всегда, и при нуле (паритет с
- * телефоном). Числа стадий — по электро-срезу при ⚡; адреса — `fleetFilterHref`
- * по двум осям; нажатая плитка снимает свою ось.
+ * Плитки дашборда ПК — те же четыре, что на телефоне (владелец 20.10): «Всего»
+ * (число парка; нажата, пока стадия не выбрана, клик снимает стадию), затем три
+ * стадии в порядке `VEHICLE_STAGE_FILTERS`. Всего = В работе + Свободна + Дефект.
+ * Плитки ⚡ больше нет; адрес `?fuel=electric` по-прежнему понимается (числа по
+ * электро-срезу), но сам его никто не ставит.
  *
  * «Все локации»: выбранное депо (`current.loc`) — срез для чисел (как плитки
  * телефона и чипы колонки), и адреса плиток его держат; без депо — весь общий список.
  */
 export function fleetDashTiles(
   cards: { tags: string[] }[],
-  electricCount: number,
   current: { stage: VehicleStageFilter | null; electricOnly: boolean; loc?: string | null },
-  labels: { stage: Record<VehicleStageFilter, string>; electric: string },
+  labels: { stage: Record<VehicleStageFilter, string>; all: string },
 ): FleetDashTile[] {
   if (current.loc) {
     const tag = locTag(current.loc);
     cards = cards.filter((c) => c.tags.includes(tag));
-    electricCount = cards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length;
   }
   const counts = fleetStageCounts(cards, current.electricOnly);
+  const total = current.electricOnly ? cards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length : cards.length;
   return [
+    { key: STAGE_FILTER_ALL, label: labels.all, n: total, href: fleetFilterHref(current, { stage: null }), pressed: current.stage === null },
     ...VEHICLE_STAGE_FILTERS.map((stage) => {
       const pressed = current.stage === stage;
       return { key: stage, label: labels.stage[stage], n: counts[stage], href: fleetFilterHref(current, { stage: pressed ? null : stage }), pressed };
     }),
-    {
-      key: ELECTRIC_TAG,
-      label: labels.electric,
-      n: electricCount,
-      href: fleetFilterHref(current, { fuel: current.electricOnly ? null : "electric" }),
-      pressed: current.electricOnly,
-    },
   ];
 }
 
@@ -344,16 +340,17 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     employeeRows.filter((e) => assignedIds.has(e.id)),
   );
 
-  // Стадия-фильтр машины = схлопнутая стадия (обе сервисных → «service»).
-  const stageOf = (v: Vehicle): VehicleStageFilter =>
-    stageToFilter(
-      resolveVehicleStage(
-        v.status,
-        healthMap.get(v.id)?.health_status ?? "green",
-        driverOnDuty(v.assigned_employee_id, away),
-        hasServiceBase(v.last_service_odometer),
-      ),
+  // Стадия машины (шесть, для бейджа и «ТО по пробегу») и её плитка-фильтр
+  // (три: дефект / в работе / свободна — сервисная стадия решается по водителю).
+  const stage6Of = (v: Vehicle): VehicleStage =>
+    resolveVehicleStage(
+      v.status,
+      healthMap.get(v.id)?.health_status ?? "green",
+      driverOnDuty(v.assigned_employee_id, away),
+      hasServiceBase(v.last_service_odometer),
     );
+  const stageOf = (v: Vehicle): VehicleStageFilter =>
+    stageToFilter(stage6Of(v), driverOnDuty(v.assigned_employee_id, away));
 
   // По цифрам госномера (решение владельца 01.10): машину ищут по номеру на
   // табличке, а не по внутреннему номеру программы.
@@ -439,7 +436,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     })),
     today,
     service: serviceRows(
-      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stageOf(v) })),
+      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stage6Of(v) })),
       new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),
     ).map((s) => ({ ...s, orgId: orgOf.get(s.id) ?? orgId })),
     locChips: all ? scopeChips(session.depots.filter((d) => inScope.has(d.id)), perDepot, headLabel) : [],

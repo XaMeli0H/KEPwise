@@ -95,10 +95,6 @@ export default async function FleetPage({
   const locFilter = all && roster.locChips.some((c) => c.id === sp.loc) ? sp.loc! : null;
   // Срез локации — основа и для чисел плиток: они совпадают с тем, что в списке.
   const locCards = locFilter ? roster.cards.filter((c) => c.tags.includes(locTag(locFilter))) : roster.cards;
-  const electricCount = locFilter
-    ? locCards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length
-    : roster.electricCount;
-
   const cards = locCards.filter(
     (c) =>
       (!stageFilter || c.tags.includes(stageFilter)) &&
@@ -192,12 +188,19 @@ export default async function FleetPage({
         </p>
       )}
 
-      {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2). С колонкой на ПК
-          плитки скрыты — те же чипы-фильтры стоят в колонке (владелец 04.10).
-          Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален
-          стадиям (фуел-фильтр) и комбинируется с ними. На ПК плитки — обзор
-          справа от колонки: клик меняет адрес, колонка на корне идёт за ним. */}
-      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs${listHide}`}>
+      {/* Фильтры (владелец 20.10): четыре плитки в ряд — «Всего» (число парка, нажата
+          без фильтра, тап снимает стадию) и три стадии без остатка: В работе · Свободна ·
+          Дефект. С колонкой на ПК плитки скрыты — те же чипы стоят в колонке (04.10).
+          На ПК плитки — обзор справа от колонки: клик меняет адрес, колонка идёт за ним. */}
+      <div className={`mb-4 grid grid-cols-4 gap-2 text-center text-xs${listHide}`}>
+        <Link replace
+          href={buildHref({ stage: null })}
+          aria-pressed={!stageFilter}
+          className={`rounded-xl p-2 shadow-sm ${!stageFilter ? "bg-accent/15 ring-1 ring-accent" : "bg-card"}`}
+        >
+          <p className="font-semibold">{electricOnly ? locCards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length : locCards.length}</p>
+          <p className="text-muted-foreground">{t(locale, "fleetFilterAll")}</p>
+        </Link>
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
@@ -216,25 +219,6 @@ export default async function FleetPage({
             </Link>
           );
         })}
-        <Link replace
-          href={buildHref({ fuel: electricOnly ? null : "electric" })}
-          aria-pressed={electricOnly}
-          className={`rounded-xl p-2 shadow-sm ${
-            electricOnly ? "bg-success/15 ring-1 ring-success" : "bg-card"
-          }`}
-        >
-          <p className={`font-semibold ${electricOnly ? "text-success" : ""}`}>
-            {electricCount}
-          </p>
-          <p
-            className={`inline-flex items-center gap-0.5 ${
-              electricOnly ? "text-success" : "text-muted-foreground"
-            }`}
-          >
-            <AppIcon name="zap" className="size-3" />
-            {t(locale, "fuelElectric")}
-          </p>
-        </Link>
       </div>
 
       <FleetSearchList

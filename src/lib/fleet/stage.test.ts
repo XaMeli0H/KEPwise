@@ -28,16 +28,18 @@ describe("resolveVehicleStage — приоритет операционка > с
   });
 });
 
-describe("stageToFilter — две сервисных стадии в один фильтр", () => {
-  it("service_soon и service_overdue → service", () => {
-    expect(stageToFilter("service_soon")).toBe("service");
-    expect(stageToFilter("service_overdue")).toBe("service");
+describe("stageToFilter — три плитки без остатка (владелец 20.10)", () => {
+  it("сломана и на ремонте → «дефект», водитель не важен", () => {
+    expect(stageToFilter("broken", true)).toBe("defect");
+    expect(stageToFilter("in_repair", false)).toBe("defect");
   });
-  it("остальные стадии маппятся 1:1", () => {
-    expect(stageToFilter("broken")).toBe("broken");
-    expect(stageToFilter("in_repair")).toBe("in_repair");
-    expect(stageToFilter("working")).toBe("working");
-    expect(stageToFilter("free")).toBe("free");
+  it("сервисные стадии решаются по водителю, как working/free", () => {
+    expect(stageToFilter("service_soon", true)).toBe("working");
+    expect(stageToFilter("service_overdue", false)).toBe("free");
+  });
+  it("working и free — 1:1 с водителем", () => {
+    expect(stageToFilter("working", true)).toBe("working");
+    expect(stageToFilter("free", false)).toBe("free");
   });
 });
 

@@ -282,8 +282,8 @@ describe("fleetAttentionGroups", () => {
     // ТО по пробегу: строка автопарка со своим депо — тоже вход в депо.
     const service = groups.find((x) => x.id === "service")!;
     expect(service.items[0].href).toBe("/locations/open?org=S&to=%2Ffleet%2Fv3");
-    // Заголовок «ТО» — /fleet?stage=service: открыт в общем режиме, ведёт как есть (IS1).
-    expect(service.href).toBe("/fleet?stage=service");
+    // Заголовок «ТО» — /fleet (плитки «Сервис» с 20.10 нет): открыт в общем режиме, ведёт как есть (IS1).
+    expect(service.href).toBe("/fleet");
   });
 
   it("общий режим: «нет Zulassung» H (2) и S (5) — в группе 7", async () => {
