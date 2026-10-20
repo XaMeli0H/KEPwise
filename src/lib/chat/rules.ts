@@ -46,6 +46,7 @@ export function canDeleteMessage(m: ChatMessageLite, userId: string, isAdmin: bo
 /** Ключ словаря для надгробия. */
 export function tombstoneKey(kind: string | null | undefined): string {
   if (kind === "admin") return "chatDeletedByAdmin";
+  if (kind === "platform") return "chatDeletedByPlatform";
   if (kind === "erasure") return "chatDeletedErased";
   return "chatDeleted";
 }

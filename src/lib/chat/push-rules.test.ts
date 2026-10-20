@@ -174,3 +174,18 @@ describe("адрес подписки — только push-сервис бра�
     42,
   ])("не пускаем %s", (e) => expect(isPushServiceEndpoint(e)).toBe(false));
 });
+
+describe("push: скрытый автор", () => {
+  it("скрывший автора push не получает", () => {
+    expect(
+      pickPushRecipients({
+        memberIds: ["u1", "u2"],
+        authorId: "a",
+        reads: new Map(),
+        messageAt: new Date().toISOString(),
+        now: Date.now(),
+        mutedBy: new Set(["u2"]),
+      }),
+    ).toEqual(["u1"]);
+  });
+});

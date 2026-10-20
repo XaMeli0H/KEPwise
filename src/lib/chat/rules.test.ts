@@ -48,6 +48,7 @@ describe("надгробия и отметки", () => {
     expect(tombstoneKey("admin")).toBe("chatDeletedByAdmin");
     expect(tombstoneKey("erasure")).toBe("chatDeletedErased");
     expect(tombstoneKey(null)).toBe("chatDeleted");
+    expect(tombstoneKey("platform")).toBe("chatDeletedByPlatform");
   });
   it("✓ — отправлено, ✓✓ — кто-то дочитал; у чужого и удалённого отметки нет", () => {
     const m = { author_id: ME, created_at: ago(5), deleted_at: null };

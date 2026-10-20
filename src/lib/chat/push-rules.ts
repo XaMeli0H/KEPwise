@@ -31,7 +31,7 @@ const ms = (iso: string | null | undefined): number | null => {
   return Number.isFinite(v) ? v : null;
 };
 
-export type PushSkipReason = "author" | "muted" | "viewing" | "read" | "series";
+export type PushSkipReason = "author" | "muted_author" | "muted" | "viewing" | "read" | "series";
 
 /**
  * Решение по одному человеку. `null` — слать; иначе причина, почему нет.
@@ -44,9 +44,12 @@ export function pushSkipReason(input: {
   read: PushReadState | null | undefined;
   messageAt: string;
   now: number;
+  /** Скрыл ли этот человек автора («скрыть человека»). */
+  mutedAuthor?: boolean;
 }): PushSkipReason | null {
   const { userId, authorId, read, now } = input;
   if (authorId && userId === authorId) return "author";
+  if (input.mutedAuthor) return "muted_author";
   if (!read) return null; // ни разу не открывал чат и не получал push — первая серия
   if (read.muted) return "muted";
   const viewing = ms(read.viewing_at);
@@ -70,6 +73,8 @@ export function pickPushRecipients(input: {
   reads: Map<string, PushReadState>;
   messageAt: string;
   now: number;
+  /** Кто скрыл автора — им push не идёт. */
+  mutedBy?: Set<string>;
 }): string[] {
   const out: string[] = [];
   for (const userId of new Set(input.memberIds)) {
@@ -79,6 +84,7 @@ export function pickPushRecipients(input: {
       read: input.reads.get(userId),
       messageAt: input.messageAt,
       now: input.now,
+      mutedAuthor: input.mutedBy?.has(userId) ?? false,
     });
     if (reason === null) out.push(userId);
   }
