@@ -3,7 +3,9 @@
 // могут закрыться ремонтом, поэтому только снапшот гарантированно показывает
 // то же самое, что было подписано. С 23.10 у каждой ноги замены свой снапшот
 // под своим id (возврат, сдача донором, выдача) — роут отдаёт снапшот по id акта.
-// ?download=1 отдаёт как файл.
+// ?download=1 отдаёт как файл. ?original=1 — подписанный оригинал общего акта замены,
+// если старый акт разложили на отдельные (scripts/split-combined-handover-acts.ts):
+// разложенный лежит под `<id>.html`, оригинал переехал в `<id>.orig.html` с прежним хэшем.
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -49,11 +51,14 @@ export async function GET(
   const companyOrgs = [
     ...new Set([...session.depots.map((d) => d.id), ...(session.company?.id ? [session.company.id] : [])]),
   ].filter((id) => id !== orgId);
-  let { data: blob } = await supabase.storage.from("reports").download(`${orgId}/${reportId}.html`);
+  const url = new URL(request.url);
+  const original = url.searchParams.get("original") === "1";
+  const fileName = original ? `${reportId}.orig.html` : `${reportId}.html`;
+  let { data: blob } = await supabase.storage.from("reports").download(`${orgId}/${fileName}`);
   let admin: ReturnType<typeof createAdminClient> | null = null;
   for (const other of companyOrgs) {
     if (blob) break;
-    const path = `${other}/${reportId}.html`;
+    const path = `${other}/${fileName}`;
     ({ data: blob } = await supabase.storage.from("reports").download(path));
     if (blob) break;
     try {
@@ -66,9 +71,8 @@ export async function GET(
   }
   if (!blob) return new NextResponse("not found", { status: 404 });
 
-  const url = new URL(request.url);
   const download = url.searchParams.get("download") === "1";
-  const filename = `kepwise-handover-${reportId.slice(0, 8)}.html`;
+  const filename = `kepwise-handover-${reportId.slice(0, 8)}${original ? "-original" : ""}.html`;
   const snapshot = await blob.text();
   // Онлайн-просмотр: впрыскиваем кнопки «Поделиться»/«←» поверх снапшота;
   // скачиваемый файл остаётся чистым (как подписан).

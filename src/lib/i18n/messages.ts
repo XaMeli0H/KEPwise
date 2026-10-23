@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    handoverReportOpenOriginal: "Original öffnen",
+    handoverReportReissued: "Neu erstellt am {date} aus dem gemeinsamen Protokoll des Fahrzeugwechsels vom {original}. Das unterschriebene Original bleibt unverändert gespeichert.",
     whatsNew8: "Schadensskizze: Vorne und hinten steht jetzt das echte Kennzeichen des Fahrzeugs auf dem Nummernschild – mit blauem EU-Streifen, wie am Auto. So siehst du beim Übergabe- oder Schadensprotokoll sofort, welches Fahrzeug gemeint ist.",
     whatsNew7: "Fahrzeugkarte: Der eigene Block „Übergaben“ ist weg – Übergabe und Rückgabe stehen jetzt als Zeilen in der „Historie“ des Fahrzeugs (Pfeil, „Depot → Name · Kilometerstand“, Protokoll per Symbol). Dort korrigiert der Administrator auch einen Tippfehler im Kilometerstand des Protokolls.",
     chatReportMessageAlive: "Im Chat",
@@ -7360,6 +7362,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    handoverReportOpenOriginal: "Открыть оригинал",
+    handoverReportReissued: "Составлен заново {date} из общего акта замены машины от {original}. Подписанный оригинал хранится без изменений.",
     whatsNew8: "Схема повреждений: спереди и сзади на номерном знаке теперь стоит настоящий госномер машины — с синей полосой ЕС, как на самой машине. При передаче или осмотре сразу видно, о какой машине речь.",
     whatsNew7: "Карточка машины: отдельного блока «Передачи» больше нет — выдача и возврат стоят строками в «Истории» машины (стрелка, «Депо → Имя · пробег», акт по значку). Там же администратор исправляет опечатку пробега акта.",
     chatReportMessageAlive: "В чате",
@@ -14714,6 +14718,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    handoverReportOpenOriginal: "Deschide originalul",
+    handoverReportReissued: "Întocmit din nou la {date} din procesul-verbal comun al schimbului de vehicul din {original}. Originalul semnat rămâne stocat neschimbat.",
     whatsNew8: "Schița daunelor: în față și în spate, pe plăcuță apare acum numărul real de înmatriculare al vehiculului – cu banda albastră UE, ca pe mașină. La predare sau constatare vezi imediat despre ce vehicul este vorba.",
     whatsNew7: "Fișa vehiculului: blocul separat „Predări” a dispărut – predarea și returnarea apar ca rânduri în „Istoricul” vehiculului (săgeată, „Depou → Nume · kilometraj”, procesul-verbal prin pictogramă). Tot acolo administratorul corectează o greșeală de kilometraj din proces-verbal.",
     chatReportMessageAlive: "În chat",
@@ -22068,6 +22074,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    handoverReportOpenOriginal: "Open original",
+    handoverReportReissued: "Re-created on {date} from the joint vehicle replacement report of {original}. The signed original remains stored unchanged.",
     whatsNew8: "Damage sketch: the front and rear number plates now show the vehicle’s real licence plate – with the blue EU strip, like on the vehicle itself. During a handover or inspection you see at once which vehicle it is.",
     whatsNew7: "Vehicle card: the separate “Handovers” block is gone – handover and return now appear as rows in the vehicle “History” (arrow, “Depot → Name · odometer”, report via icon). That is also where the administrator corrects a typo in a report’s odometer.",
     chatReportMessageAlive: "In chat",
@@ -29422,6 +29430,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    handoverReportOpenOriginal: "Orijinali aç",
+    handoverReportReissued: "{date} tarihinde, {original} tarihli ortak araç değişimi tutanağından yeniden oluşturuldu. İmzalı orijinal değiştirilmeden saklanır.",
     whatsNew8: "Hasar krokisi: önde ve arkada plaka alanında artık aracın gerçek plakası yazıyor – mavi AB şeridiyle, araçtaki gibi. Teslim veya hasar tespitinde hangi araç olduğunu hemen görürsün.",
     whatsNew7: "Araç kartı: ayrı „Teslimler“ bloğu kalktı – teslim ve iade artık aracın „Geçmiş“ bölümünde satır olarak duruyor (ok, „Depo → Ad · kilometre“, tutanak simgeyle). Yönetici tutanaktaki kilometre yazım hatasını da orada düzeltir.",
     chatReportMessageAlive: "Sohbette",
@@ -36776,6 +36786,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    handoverReportOpenOriginal: "Otwórz oryginał",
+    handoverReportReissued: "Sporządzono ponownie {date} ze wspólnego protokołu wymiany pojazdu z {original}. Podpisany oryginał pozostaje zapisany bez zmian.",
     whatsNew8: "Szkic uszkodzeń: z przodu i z tyłu na tablicy stoi teraz prawdziwy numer rejestracyjny pojazdu – z niebieskim paskiem UE, jak na aucie. Przy przekazaniu lub oględzinach od razu widać, o który pojazd chodzi.",
     whatsNew7: "Karta pojazdu: osobnego bloku „Przekazania” już nie ma – wydanie i zwrot są teraz wierszami w „Historii” pojazdu (strzałka, „Depot → Imię · przebieg”, protokół pod ikoną). Tam też administrator poprawia literówkę w przebiegu protokołu.",
     chatReportMessageAlive: "Na czacie",

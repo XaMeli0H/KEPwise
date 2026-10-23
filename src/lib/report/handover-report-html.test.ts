@@ -77,3 +77,21 @@ describe("акт передачи: источник пробега", () => {
     expect(none).not.toContain("von Hand");
   });
 });
+
+describe("акт передачи: перевыпуск из общего акта замены", () => {
+  it("внизу — когда и из чего составлен, и ссылка на подписанный оригинал", () => {
+    const { html } = buildHandoverReportFile("de", {
+      ...base,
+      signatures: both,
+      reissued: { reissuedOnStr: "23.10.26, 22:10", originalDateStr: "09.09.26, 14:02", originalHref: "/fleet/v1/handover-report/h1?original=1" },
+    });
+    expect(html).toContain("Neu erstellt am 23.10.26, 22:10 aus dem gemeinsamen Protokoll des Fahrzeugwechsels vom 09.09.26, 14:02");
+    expect(html).toContain('href="/fleet/v1/handover-report/h1?original=1"');
+    expect(html).toContain("Original öffnen");
+  });
+
+  it("обычный акт пометки не несёт", () => {
+    const { html } = buildHandoverReportFile("de", { ...base, signatures: both });
+    expect(html).not.toContain("Neu erstellt");
+  });
+});

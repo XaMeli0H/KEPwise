@@ -74,6 +74,12 @@ export interface HandoverReportFile {
    */
   signatures: { name: string; dataUrl: string; signedAtStr: string; roleKey: string }[]
   sessionId: string
+  /**
+   * Акт составлен заново из общего акта замены, подписанного до 23.10 (разбор старых
+   * актов по решению владельца 23.10): внизу — когда и из чего составлен, и ссылка на
+   * подписанный оригинал. Оригинал при этом не меняется, у него свой хэш в журнале.
+   */
+  reissued?: { reissuedOnStr: string; originalDateStr: string; originalHref: string | null }
 }
 
 function odometerTraceText(locale: Locale, trace: TraceSource | undefined): string {
@@ -81,6 +87,13 @@ function odometerTraceText(locale: Locale, trace: TraceSource | undefined): stri
   if (trace.source === 'telematics') return ` (${esc(t(locale, 'odoTraceTelematics'))})`
   if (trace.telematicsKm == null) return ''
   return ` (${esc(interpolate(t(locale, 'odoTraceManual'), { km: formatNumber(trace.telematicsKm, locale) }))})`
+}
+
+function reissuedNote(locale: Locale, r: HandoverReportFile['reissued']): string {
+  if (!r) return ''
+  const text = esc(tFormat(locale, 'handoverReportReissued', { date: r.reissuedOnStr, original: r.originalDateStr }))
+  const link = r.originalHref ? ` <a href="${esc(r.originalHref)}">${esc(t(locale, 'handoverReportOpenOriginal'))}</a>` : ''
+  return `<div class="kv reissued" style="margin-top:18px;font-size:12px;color:#667085">${text}${link}</div>`
 }
 
 export function handoverReportTitle(locale: Locale, kind: HandoverReportKind): string {
@@ -120,7 +133,8 @@ export function buildHandoverReportFile(
           `<div class="sig">${s.dataUrl ? `<img src="${esc(s.dataUrl)}" alt="">` : ''}` +
           `<span>${esc(t(locale, s.roleKey))}: ${esc(s.name)} · ${esc(s.signedAtStr)}</span></div>`,
       )
-      .join('')
+      .join('') +
+    reissuedNote(locale, d.reissued)
   const filename = reportFilename(d.kind === 'issue' ? 'handover' : 'return', d.plate, d.dateStr)
   const html = baseDoc(
     locale,
