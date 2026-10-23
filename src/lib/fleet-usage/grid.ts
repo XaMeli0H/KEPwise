@@ -58,7 +58,6 @@ export interface UsageCell {
 export interface UsageVehicle {
   id: string;
   plate: string;
-  fleetNumber: string;
   /** Первый день в парке: in_fleet_since, иначе дата заведения. */
   fromDay: string;
   /** Дата заведения подставлена за пустое «в парке с» — примечание «ab Anlage im System». */

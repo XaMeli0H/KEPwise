@@ -8,6 +8,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import { useLeave } from '@/components/layout/use-leave'
 import { useI18n } from '@/lib/i18n/context'
+import { formatDate } from '@/lib/i18n/datetime'
 import {
   replaceDriverVehicle,
   getEmployeeCurrentVehicle,
@@ -16,7 +17,7 @@ import {
   type VehicleReplaceInfo,
 } from '@/lib/actions/vehicle-handover-actions'
 import { compressImage, uploadDamageBlob } from '@/lib/fleet/photo-upload'
-import { compareFleetNumbers } from '@/lib/fleet/sort'
+import { comparePlates } from '@/lib/fleet/sort'
 import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 import { PhotoPicker, type PendingPhoto } from '@/components/fleet/photo-picker'
@@ -32,12 +33,15 @@ import type { DamageMark } from '@/types/vehicle-inspection'
 export interface ReplaceDriverOption {
   id: string
   full_name: string
-  currentVehicleFleetNumber: string | null
+  /** Госномер нынешней машины — внутренний номер парка в списке не показываем (23.10). */
+  currentVehiclePlate: string | null
+  /** YYYY-MM-DD последней передачи нынешней машины — в скобках после госномера. */
+  lastHandoverOn?: string | null
 }
 
 export interface ReplaceVehicleOption {
   id: string
-  fleet_number: string
+  /** Внутренний номер парка людям не показываем и не ищем по нему (23.10); страница может не передавать. */
   plate_number: string
   make: string
   model: string
@@ -46,6 +50,8 @@ export interface ReplaceVehicleOption {
   occupantId: string | null
   /** Ответственный сегодня в отпуске / отсутствует — готовая подпись (05.10). */
   occupantAway?: string | null
+  /** YYYY-MM-DD последней передачи этой машины — подсказкой под строкой (23.10). */
+  lastHandoverOn?: string | null
 }
 
 interface LegState {
@@ -95,7 +101,7 @@ export function VehicleReplaceWizard({
   returnTo,
   timezone,
 }: VehicleReplaceWizardProps) {
-  const { t, tf, tError } = useI18n()
+  const { t, tf, tError, locale } = useI18n()
   const leave = useLeave()
   // fixed* приходят из query-параметров и могут не резолвиться в переданных
   // списках (сотрудник не is_driver/архивирован, машина архивная — реальный
@@ -302,14 +308,21 @@ export function VehicleReplaceWizard({
 
   const vehicleOptions: ComboboxOption[] = vehicles
     .filter((v) => v.id !== oldInfo?.vehicle?.id)
-    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+    .sort((a, b) => comparePlates(a.plate_number, b.plate_number))
     .map((v) => ({
       value: v.id,
-      label: `№ ${v.fleet_number} · ${v.plate_number} · ${v.make} ${v.model}`,
-      searchText: `${v.fleet_number} ${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
-      hint: v.occupantName
-        ? `${t('replaceOccupiedBy')}: ${v.occupantName}${v.occupantAway ? ` · ${v.occupantAway}` : ''}`
-        : undefined,
+      // Госномер и модель: внутренний номер парка в передачах не показываем и не ищем (23.10).
+      label: `${v.plate_number} · ${v.make} ${v.model}`,
+      searchText: `${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
+      hint:
+        [
+          v.occupantName
+            ? `${t('replaceOccupiedBy')}: ${v.occupantName}${v.occupantAway ? ` · ${v.occupantAway}` : ''}`
+            : null,
+          v.lastHandoverOn ? tf('handoverLastOn', { date: formatDate(v.lastHandoverOn, null, locale) }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
     }))
 
   return (
@@ -355,7 +368,7 @@ export function VehicleReplaceWizard({
               // это его же машина, и сервер такую замену отклонит.
               <option key={e.id} value={e.id} disabled={e.id === vehicle?.occupantId}>
                 {e.full_name}
-                {e.currentVehicleFleetNumber ? ` — № ${e.currentVehicleFleetNumber}` : ''}
+                {e.currentVehiclePlate ? ` — ${e.currentVehiclePlate}` : ''}
               </option>
             ))}
           </select>
@@ -393,12 +406,19 @@ export function VehicleReplaceWizard({
       {oldInfo?.vehicle && (
         <div className={sectionCls}>
           <h3 className="mb-2 text-sm font-semibold">
-            {t('replaceOldVehicleCard')} — № {oldInfo.vehicle.fleet_number} · {oldInfo.vehicle.plate_number}
+            {t('replaceOldVehicleCard')} — {oldInfo.vehicle.plate_number}
+            {/* Дата последней передачи — в скобках у машины, не в списке водителей (23.10). */}
+            {employee?.lastHandoverOn && (
+              <span className="font-normal text-muted-foreground">
+                {' '}({tf('handoverLastOn', { date: formatDate(employee.lastHandoverOn, null, locale) })})
+              </span>
+            )}
           </h3>
           {oldDamageChecked || oldDamageMarks.length > 0 ? (
             <>
               <MarksList marks={oldInfo.openMarks} readonly />
               <DamageMarksEditor
+                plateNumber={oldInfo.vehicle.plate_number}
                 marks={oldDamageMarks}
                 onChange={setOldDamageMarks}
                 existingMarks={oldInfo.openMarks}
@@ -406,7 +426,7 @@ export function VehicleReplaceWizard({
             </>
           ) : (
             <>
-              <DamageMarksEditor marks={oldInfo.openMarks} readonly withList={false} />
+              <DamageMarksEditor marks={oldInfo.openMarks} readonly withList={false} plateNumber={oldInfo.vehicle.plate_number} />
               <MarksList marks={oldInfo.openMarks} readonly />
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <input
@@ -477,12 +497,18 @@ export function VehicleReplaceWizard({
       {vehicleId && newInfo?.vehicle && (
         <div className={sectionCls}>
           <h3 className="mb-2 text-sm font-semibold">
-            {t('replaceNewVehicleCard')} — № {newInfo.vehicle.fleet_number} · {newInfo.vehicle.plate_number}
+            {t('replaceNewVehicleCard')} — {newInfo.vehicle.plate_number}
+            {vehicle?.lastHandoverOn && (
+              <span className="font-normal text-muted-foreground">
+                {' '}({tf('handoverLastOn', { date: formatDate(vehicle.lastHandoverOn, null, locale) })})
+              </span>
+            )}
           </h3>
           {newDamageChecked || newDamageMarks.length > 0 ? (
             <>
               <MarksList marks={newInfo.openMarks} readonly />
               <DamageMarksEditor
+                plateNumber={newInfo.vehicle.plate_number}
                 marks={newDamageMarks}
                 onChange={setNewDamageMarks}
                 existingMarks={newInfo.openMarks}
@@ -490,7 +516,7 @@ export function VehicleReplaceWizard({
             </>
           ) : (
             <>
-              <DamageMarksEditor marks={newInfo.openMarks} readonly withList={false} />
+              <DamageMarksEditor marks={newInfo.openMarks} readonly withList={false} plateNumber={newInfo.vehicle.plate_number} />
               <MarksList marks={newInfo.openMarks} readonly />
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <input

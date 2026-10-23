@@ -10,7 +10,8 @@ import { VEHICLE_SECTIONS, type VehicleSectionId } from "./params";
 /** Что вшить в документ: построитель только перечисляет, загрузка — в задаче вложений. */
 export type ImageRequest =
   | { key: string; bucket: "damage-photos" | "signatures"; path: string; kind: "photo" | "signature" }
-  | { key: string; kind: "sketch"; view: string; markIds: string[] };
+  // plate — госномер на табличке схемы (23.10), как на экране и в актах.
+  | { key: string; kind: "sketch"; view: string; markIds: string[]; plate?: string | null };
 
 export type BuildContext = {
   tr: (key: string, params?: Record<string, string | number>) => string;

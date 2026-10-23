@@ -136,7 +136,7 @@ export function UsageBoard({
             return (
               <li key={r.vehicle.id} className="flex items-center justify-between gap-2 px-3 py-2">
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{r.vehicle.plate || `#${r.vehicle.fleetNumber}`}</p>
+                  <p className="truncate font-medium">{r.vehicle.plate}</p>
                   <p className="text-xs text-muted-foreground">
                     {c?.editable
                       ? c.source
@@ -210,7 +210,7 @@ export function UsageBoard({
             {grid.rows.map((r) => (
               <tr key={r.vehicle.id} className="border-b border-border/60">
                 <th scope="row" className="sticky left-0 z-10 whitespace-nowrap bg-[var(--card)] px-2 py-1 text-left font-medium">
-                  {r.vehicle.plate || `#${r.vehicle.fleetNumber}`}
+                  {r.vehicle.plate}
                 </th>
                 {r.cells.map((c) => (
                   <td key={c.day} className="p-0.5 text-center">

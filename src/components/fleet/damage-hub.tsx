@@ -132,6 +132,8 @@ function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: st
 interface DamageHubProps {
   vehicleId: string
   orgId: string
+  /** Госномер — рисуется на табличках схемы (23.10). */
+  plateNumber?: string | null
   openMarks: HubMark[]
   history: HubHistoryEntry[]
   drivers: DriverOption[]
@@ -171,7 +173,7 @@ interface DamageHubProps {
   readOnlyReason?: 'rights' | 'subscription'
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, accidentId = null, repairAccidentId = null, preselectMarkIds, initialScreen = 'hub', readOnly = false, readOnlyReason = 'rights' }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, plateNumber = null, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, accidentId = null, repairAccidentId = null, preselectMarkIds, initialScreen = 'hub', readOnly = false, readOnlyReason = 'rights' }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(readOnly ? 'hub' : initialScreen)
@@ -210,6 +212,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
     return (
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <InspectionWizard
+          plateNumber={plateNumber}
           vehicleId={vehicleId}
           orgId={orgId}
           drivers={drivers}
@@ -242,7 +245,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <DamageMarksEditor marks={openMarks} readonly withList={false} />
+        <DamageMarksEditor marks={openMarks} readonly withList={false} plateNumber={plateNumber} />
         <div className="mb-2 mt-2 flex items-center justify-between text-sm text-muted-foreground">
           <span>{t('dmgOpenDamages')}</span>
           <span>{openMarks.length}</span>

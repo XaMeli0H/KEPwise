@@ -558,7 +558,7 @@ export async function getFindings(orgId: string, period: Period): Promise<Findin
   return data;
 }
 
-export type VehicleLabel = { fleet_number: string; plate_number: string };
+export type VehicleLabel = { plate_number: string };
 /**
  * Подпись карты — её НОМЕР, и только он: метка «KURIER 2» убрана из продукта решением
  * владельца 21.09 (номер она дублировала, смысла не несла и мешала читать строку).
@@ -582,7 +582,7 @@ export async function getSubjectLabels(
   const cards = [...new Set(cardIds)];
   const [vehicleRows, cardRows] = await Promise.all([
     vehicles.length
-      ? supabase.from("vehicles").select("id, fleet_number, plate_number").eq("organization_id", orgId).in("id", vehicles)
+      ? supabase.from("vehicles").select("id, plate_number").eq("organization_id", orgId).in("id", vehicles)
       : Promise.resolve({ data: [] as (VehicleLabel & { id: string })[], error: null }),
     cards.length
       ? supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId).in("id", cards)
@@ -591,7 +591,7 @@ export async function getSubjectLabels(
   failed("vehicles", vehicleRows.error);
   failed("cards", cardRows.error);
   const out: SubjectLabels = {
-    vehicles: new Map((vehicleRows.data ?? []).map((v) => [v.id, { fleet_number: v.fleet_number, plate_number: v.plate_number }])),
+    vehicles: new Map((vehicleRows.data ?? []).map((v) => [v.id, { plate_number: v.plate_number }])),
     cards: new Map((cardRows.data ?? []).map((c) => [c.id, { card_number: c.card_number }])),
   };
   // Машина и карта из ДРУГОЙ локации компании: находки с 230 общие на фирму, а машина и
@@ -602,7 +602,7 @@ export async function getSubjectLabels(
     vehicles: vehicles.filter((id) => !out.vehicles.has(id)),
     cards: cards.filter((id) => !out.cards.has(id)),
   });
-  for (const [id, v] of rest.vehicles) out.vehicles.set(id, { fleet_number: v.fleet_number, plate_number: v.plate_number });
+  for (const [id, v] of rest.vehicles) out.vehicles.set(id, { plate_number: v.plate_number });
   for (const [id, c] of rest.cards) out.cards.set(id, { card_number: c.card_number });
   return out;
 }

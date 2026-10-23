@@ -18,7 +18,7 @@ import { RecomputeRetry } from "./recompute-retry";
 import { Input, Label, Select } from "@/components/ui/input";
 
 /** `location` — имя другой локации компании (201): машина депо; своя локация — null. */
-export type VehicleOption = { id: string; fleet_number: string; plate_number: string; location?: string | null; is_archived?: boolean };
+export type VehicleOption = { id: string; plate_number: string; location?: string | null; is_archived?: boolean };
 
 type Open = "none" | "override" | "void";
 

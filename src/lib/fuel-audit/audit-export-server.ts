@@ -27,7 +27,7 @@ const FINDING_COLUMNS =
 /** По столько идентификаторов в один `in(...)`: длинный адрес PostgREST отвергает целиком. */
 const ID_CHUNK = 100;
 
-export type VehicleLabelRow = { fleet_number: string; plate_number: string };
+export type VehicleLabelRow = { plate_number: string };
 export type CardLabelRow = { card_number: string; label: string };
 
 export type AuditExportData = {
@@ -95,7 +95,7 @@ export async function loadAuditExport(
 
   const [vehicleRows, cardRows, txRows] = await Promise.all([
     vehicleIds.length
-      ? db.from("vehicles").select("id, fleet_number, plate_number").eq("organization_id", orgId).in("id", vehicleIds)
+      ? db.from("vehicles").select("id, plate_number").eq("organization_id", orgId).in("id", vehicleIds)
       : Promise.resolve({ data: [] as (VehicleLabelRow & { id: string })[], error: null }),
     cardIds.length
       ? db.from("fuel_cards").select("id, card_number, label").eq("organization_id", orgId).in("id", cardIds)
@@ -152,7 +152,7 @@ export async function loadAuditExport(
   const vehicles = new Map(
     ((vehicleRows.data ?? []) as (VehicleLabelRow & { id: string })[]).map((v) => [
       v.id,
-      { fleet_number: v.fleet_number, plate_number: v.plate_number },
+      { plate_number: v.plate_number },
     ]),
   );
   const cards = new Map(
@@ -173,7 +173,7 @@ export async function loadAuditExport(
     cards: cardIds.filter((id) => !cards.has(id)),
     employees: employeeIds.filter((id) => !known.has(id)),
   });
-  for (const [id, v] of rest.vehicles) vehicles.set(id, { fleet_number: v.fleet_number, plate_number: v.plate_number });
+  for (const [id, v] of rest.vehicles) vehicles.set(id, { plate_number: v.plate_number });
   for (const [id, c] of rest.cards) cards.set(id, { card_number: c.card_number, label: c.label });
   for (const e of rest.employees.values()) people.push({ id: e.id, full_name: e.full_name, archive_reason: e.archive_reason });
 

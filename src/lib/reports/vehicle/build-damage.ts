@@ -134,7 +134,7 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
       const sketches: ImageRef[] = [];
       for (const view of [...new Set(marks.map((m) => m.view))]) {
         const key = `sketch:${insp.id}:${view}`;
-        images.push({ kind: "sketch", key, view, markIds: marks.filter((m) => m.view === view).map((m) => m.id) });
+        images.push({ kind: "sketch", key, view, markIds: marks.filter((m) => m.view === view).map((m) => m.id), plate: data.vehicle.plate_number });
         sketches.push({ key, caption: viewLabel(ctx, view) });
       }
       if (sketches.length) blocks.push({ kind: "images", images: sketches });

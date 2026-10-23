@@ -25,7 +25,6 @@ export const OVERVIEW_ROW_LIMIT = 8;
 export type OvVehicle = {
   vehicleId: string;
   plateNumber: string;
-  fleetNumber: string;
   organizationId: string;
   locationLabel: string;
   make: string;
@@ -54,11 +53,12 @@ export function manyLocations(vehicles: Pick<OvVehicle, "organizationId" | "is_a
 }
 
 /**
- * Вторая часть подписи машины: «№ 12 · Nord». Одна на «Регламент» и «Обзор» (255): номер
- * парка уникален в депо, а не в фирме, поэтому главная подпись — госномер.
+ * Вторая часть подписи машины: локация, и только когда локаций больше одной. Одна на
+ * «Регламент» и «Обзор» (255). Номера парка в подписи больше нет (решение владельца
+ * 23.10): людям он не показывается, машину узнают по госномеру.
  */
-export function vehicleSubLabel(v: Pick<OvVehicle, "fleetNumber" | "locationLabel">, many: boolean): string {
-  return [v.fleetNumber ? `№ ${v.fleetNumber}` : "", many ? v.locationLabel : ""].filter(Boolean).join(" · ");
+export function vehicleSubLabel(v: Pick<OvVehicle, "locationLabel">, many: boolean): string {
+  return many ? v.locationLabel : "";
 }
 
 export type RepairRow = {

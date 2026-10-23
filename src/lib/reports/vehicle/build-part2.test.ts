@@ -398,7 +398,7 @@ describe("документ целиком", () => {
     const { document } = buildVehicleDossier(dossierFixture(), base, ctxFixture());
     expect([document.summaryTitle, document.factsTitle, document.internalShort, document.photoUnavailable]).toEqual(["rptSummary", "rptFactsTitle", "rptInternalShort", "rptPhotoUnavailable"]);
     expect(document.timelineColumns).toEqual(["rptColDate", "rptColType", "rptColText"]);
-    expect(document.subjectShort).toBe("B-KP 1001 · № K-001");
+    expect(document.subjectShort).toBe("B-KP 1001");
   });
   it("период в шапке: вся история или границы", () => {
     const whole = buildVehicleDossier(dossierFixture(), base, ctxFixture()).document;

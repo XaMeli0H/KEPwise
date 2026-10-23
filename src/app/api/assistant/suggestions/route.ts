@@ -69,7 +69,8 @@ export async function POST() {
           // места в подсказке — «просрочил ТО на 134 441 км» у машины, про
           // сервис которой мы ничего не знаем (прод, 23.09). Правило то же, что
           // у статуса и ленты напоминаний: нет базы — нет сигнала.
-          .select("fleet_number, km_until_service")
+          // Машину называем госномером (23.10): номер парка людям не показываем.
+          .select("plate_number, km_until_service")
           .eq("organization_id", orgId)
           .gt("last_service_odometer", 0)
           .lte("km_until_service", 2000)
@@ -80,7 +81,7 @@ export async function POST() {
         total: total ?? 0,
         inRepair: inRepair ?? 0,
         serviceSoon: (soon ?? []).map((v) => ({
-          fleetNumber: String(v.fleet_number),
+          plate: String(v.plate_number),
           km: Number(v.km_until_service),
         })),
       };
@@ -116,7 +117,7 @@ export async function POST() {
       const [{ data: myVehicle }, { data: myTours }] = await Promise.all([
         supabase
           .from("vehicles")
-          .select("fleet_number")
+          .select("plate_number")
           .eq("organization_id", orgId)
           .eq("assigned_employee_id", me.id)
           .eq("is_archived", false)
@@ -130,7 +131,7 @@ export async function POST() {
       facts.me = {
         isDriver: Boolean(me.is_driver),
         isFlex: Boolean(me.is_flex),
-        vehicleFleetNumber: myVehicle ? String(myVehicle.fleet_number) : null,
+        vehiclePlate: myVehicle ? String(myVehicle.plate_number) : null,
         tourNumbers: (myTours ?? []).map((t) => String(t.tour_number)),
       };
     }

@@ -14,9 +14,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
+import { formatDate } from "@/lib/i18n/datetime";
 import { handOverVehicle, getVehicleReplaceInfo } from "@/lib/actions/vehicle-handover-actions";
 import { compressImage, uploadDamageBlob } from "@/lib/fleet/photo-upload";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { DamageMarksEditor, MarksList } from "@/components/fleet/van-damage-inspector";
 import { SignaturePad } from "@/components/fleet/signature-pad";
 import { PhotoPicker, type PendingPhoto } from "@/components/fleet/photo-picker";
@@ -37,11 +38,15 @@ export interface HandoverDriverOption {
   full_name: string;
   /** Для возврата: машина, которая за ним числится. */
   vehicleId?: string | null;
+  /** Для возврата: её госномер — в строке списка (внутренний номер парка не показываем, 23.10). */
+  vehiclePlate?: string | null;
+  /** YYYY-MM-DD последней передачи этой машины — в скобках после госномера. */
+  lastHandoverOn?: string | null;
 }
 
 export interface HandoverVehicleOption {
   id: string;
-  fleet_number: string;
+  /** Внутренний номер парка людям не показываем и не ищем по нему (23.10); страница может не передавать. */
   plate_number: string;
   make: string;
   model: string;
@@ -50,6 +55,8 @@ export interface HandoverVehicleOption {
   holderId?: string | null;
   /** Статус машины: «Сломана» / «В ремонте» (открытый ремонт держит именно их) — предупреждаем при выдаче. */
   status?: string;
+  /** YYYY-MM-DD последней передачи — подсказкой под строкой списка (23.10). */
+  lastHandoverOn?: string | null;
 }
 
 const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
@@ -95,7 +102,7 @@ export function HandoverWizard({
   /** Часовой пояс компании — для времени показания в подписи. */
   timezone?: string | null;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
   const leave = useLeave();
   const isIssue = mode === "issue";
 
@@ -240,11 +247,13 @@ export function HandoverWizard({
 
   const vehicleOptions: ComboboxOption[] = vehicles
     .slice()
-    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+    .sort((a, b) => comparePlates(a.plate_number, b.plate_number))
     .map((v) => ({
       value: v.id,
-      label: `№ ${v.fleet_number} · ${v.plate_number} · ${v.make} ${v.model}`,
-      searchText: `${v.fleet_number} ${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
+      // Госномер и модель: внутренний номер парка в передачах не показываем и не ищем (23.10).
+      label: `${v.plate_number} · ${v.make} ${v.model}`,
+      searchText: `${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
+      hint: v.lastHandoverOn ? tf("handoverLastOn", { date: formatDate(v.lastHandoverOn, null, locale) }) : undefined,
     }));
 
   // Пустые списки объясняем точно: «нет свободных машин» и «все водители уже с
@@ -282,6 +291,9 @@ export function HandoverWizard({
         {employees.map((e) => (
           <option key={e.id} value={e.id}>
             {e.full_name}
+            {/* Возврат: чья машина — видно до выбора (23.10). Дата последней передачи — в
+                блоке машины ниже, в скобках после госномера (решение владельца 23.10). */}
+            {!isIssue && e.vehiclePlate ? ` — ${e.vehiclePlate}` : ""}
           </option>
         ))}
       </select>
@@ -315,6 +327,23 @@ export function HandoverWizard({
               </p>
             )}
           </div>
+          {/* Выбранная машина — тем же блоком, что при возврате: госномер, в скобках дата
+              последней передачи, под ним марка и модель (23.10). */}
+          {vehicle && (
+            <div className={sectionCls}>
+              <p className="text-sm font-semibold">
+                {vehicle.plate_number}
+                {vehicle.lastHandoverOn && (
+                  <span className="font-normal text-muted-foreground">
+                    {" "}({tf("handoverLastOn", { date: formatDate(vehicle.lastHandoverOn, null, locale) })})
+                  </span>
+                )}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {vehicle.make} {vehicle.model}
+              </p>
+            </div>
+          )}
           {driverPicker}
         </>
       ) : (
@@ -323,8 +352,18 @@ export function HandoverWizard({
           {vehicle && (
             <>
               <div className={sectionCls}>
+                {/* Дата последней передачи — здесь, в скобках после госномера, а не в списке
+                    водителей (решение владельца 23.10): список короче, дата у машины. */}
                 <p className="text-sm font-semibold">
-                  № {vehicle.fleet_number} · {vehicle.plate_number}
+                  {vehicle.plate_number}
+                  {(employee?.lastHandoverOn ?? vehicle.lastHandoverOn) && (
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      ({tf("handoverLastOn", {
+                        date: formatDate((employee?.lastHandoverOn ?? vehicle.lastHandoverOn) as string, null, locale),
+                      })})
+                    </span>
+                  )}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {vehicle.make} {vehicle.model}
@@ -370,6 +409,7 @@ export function HandoverWizard({
             <>
               <MarksList marks={openMarks} readonly />
               <DamageMarksEditor
+                plateNumber={vehicle.plate_number}
                 marks={newMarks}
                 onChange={setNewMarks}
                 existingMarks={openMarks}
@@ -377,7 +417,7 @@ export function HandoverWizard({
             </>
           ) : (
             <>
-              <DamageMarksEditor marks={openMarks} readonly withList={false} />
+              <DamageMarksEditor marks={openMarks} readonly withList={false} plateNumber={vehicle.plate_number} />
               <MarksList marks={openMarks} readonly />
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <input

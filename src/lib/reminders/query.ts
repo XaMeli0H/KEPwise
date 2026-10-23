@@ -600,7 +600,7 @@ export const getReminders = cache(
     supabase
       .from("vehicles")
       .select(
-        "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km, vehicle_class, status",
+        "id, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km, vehicle_class, status",
       )
       .eq("organization_id", orgId)
       .eq("is_archived", false),

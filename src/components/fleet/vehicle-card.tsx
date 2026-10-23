@@ -38,10 +38,12 @@ export function VehicleCard({
    * `<Link>`. Без него — карточка `/fleet/<id>`, как всегда.
    */
   href?: string;
-  /** «Все локации»: плашка локации у номера — «№ 4» бывает в каждом депо. */
+  /** «Все локации»: плашка локации под госномером (депо машины). */
   locationLabel?: string;
 }) {
-  const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
+  // Номер парка людям не показываем (23.10): без марки (машина из импорта) заголовок —
+  // госномер; прочерк вместо него выглядел пустой карточкой.
+  const brand = vehicle.make?.toUpperCase() || vehicle.plate_number;
   // Пока первое ТО не внесено, счётчика нет вовсе (решение владельца 22.09): иначе
   // машина из импорта показывала бы «до ТО», посчитанное от нулевого пробега.
   const showService =
@@ -136,14 +138,13 @@ export function VehicleCard({
           <p className="truncate text-lg font-extrabold tracking-wide text-foreground">
             {vehicle.plate_number}
           </p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            № {vehicle.fleet_number}
-            {locationLabel && (
-              <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 font-medium text-foreground/80">
+          {locationLabel && (
+            <p className="truncate text-[11px] text-muted-foreground">
+              <span className="rounded-full bg-muted px-1.5 py-0.5 font-medium text-foreground/80">
                 {locationLabel}
               </span>
-            )}
-          </p>
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-end gap-4 text-right">
           <div>

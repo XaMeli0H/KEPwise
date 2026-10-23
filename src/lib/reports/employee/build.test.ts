@@ -67,8 +67,8 @@ describe("штрафы", () => {
     const data = employeeFixture({ fines: [fine(), fine({ id: "f2", amount: 40, paid_on: "2026-05-30" })] });
     const section = buildFines(data, paramsFixture(["fines"]), ctx);
     expect(rowsOf(section).map((r) => [r[0], r[1], r[2], r[4], r[5], r[6]])).toEqual([
-      ["2026-05-10", "fineKindSpeed", "B-KP 1001 · № K-001", "Bußgeldstelle Berlin", "AZ-1", "fineStDriverKnown"],
-      ["2026-05-10", "fineKindSpeed", "B-KP 1001 · № K-001", "Bußgeldstelle Berlin", "AZ-1", "finePaid"],
+      ["2026-05-10", "fineKindSpeed", "B-KP 1001", "Bußgeldstelle Berlin", "AZ-1", "fineStDriverKnown"],
+      ["2026-05-10", "fineKindSpeed", "B-KP 1001", "Bußgeldstelle Berlin", "AZ-1", "finePaid"],
     ]);
     // Сумма — сырым числом: строка валюты зависит от языка документа, смысл — нет.
     expect(tables(section)[0].rows.map((r) => (r[3] as NumCell).n)).toEqual([60, 40]);
@@ -93,7 +93,7 @@ describe("ДТП", () => {
   });
   it("дата, машина, вина, статус и день сообщения страховой", () => {
     const section = buildAccidents(data, paramsFixture(["accidents"]), ctx);
-    expect(rowsOf(section)).toEqual([["2026-04-02", "B-KP 1001 · № K-001", "accFaultOurs", "accStReported", "2026-04-03"]]);
+    expect(rowsOf(section)).toEqual([["2026-04-02", "B-KP 1001", "accFaultOurs", "accStReported", "2026-04-03"]]);
   });
   it("вторую сторону не печатает и говорит об этом прямо", () => {
     const section = buildAccidents(data, paramsFixture(["accidents"]), ctx);
@@ -114,7 +114,7 @@ describe("машины, карты и передачи", () => {
   });
   it("закрепление без записанного начала не выдумывает дату", () => {
     const section = buildHandovers(data, paramsFixture(["handovers"]), ctx);
-    expect(rowsOf(section, 0)).toEqual([["B-KP 1001 · № K-001", "rptStartNotRecorded", "ongoing"]]);
+    expect(rowsOf(section, 0)).toEqual([["B-KP 1001", "rptStartNotRecorded", "ongoing"]]);
   });
   it("без галочки имён вторая сторона — «Водитель N», с галочкой — имя", () => {
     const withNames = buildHandovers(data, paramsFixture(["handovers"], { showNames: true }), ctxFixture(true));

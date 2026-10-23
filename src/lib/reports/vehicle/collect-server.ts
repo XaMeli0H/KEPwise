@@ -84,7 +84,7 @@ export async function collectVehicleDossier(
   if (scope.orgIds.length === 0) return null;
   const { data: vehicle, error: vehicleError } = await db
     .from("vehicles")
-    .select("id, organization_id, fleet_number, plate_number, make, model, year, vin, current_odometer, status, fuel_type, assigned_employee_id, is_archived, archived_at, created_at")
+    .select("id, organization_id, plate_number, make, model, year, vin, current_odometer, status, fuel_type, assigned_employee_id, is_archived, archived_at, created_at")
     .eq("id", params.vehicleId)
     .in("organization_id", scope.orgIds)
     .maybeSingle();

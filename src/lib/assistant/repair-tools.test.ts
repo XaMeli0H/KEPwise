@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const VEHICLE = {
   id: "veh-1",
-  fleet_number: "KEP-12",
   plate_number: "B-KE 1212",
   make: "Ford",
   model: "Transit",
@@ -117,7 +116,7 @@ describe("схемы инструментов ремонта", () => {
 describe("propose_add_repair", () => {
   it("предложение несёт createRepair-вход и честно говорит «Сломана»", async () => {
     const r = await build("propose_add_repair", {
-      vehicle: "KEP-12",
+      vehicle: "B-KE 1212",
       odometer: 84300,
       description: "Стучит подвеска",
       cause: "accident",
@@ -135,12 +134,12 @@ describe("propose_add_repair", () => {
   });
 
   it("причина не названа или чужая — breakdown («Ремонт»)", async () => {
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "x", cause: "scheduled" });
+    const r = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84210, description: "x", cause: "scheduled" });
     expect(r.ok && r.proposal.payload.cause).toBe("breakdown");
   });
 
   it.each(["maintenance", "wear"])("новая причина %s (263) доходит до payload и подписана на карточке", async (cause) => {
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "x", cause });
+    const r = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84210, description: "x", cause });
     expect(r.ok && r.proposal.payload.cause).toBe(cause);
     const label = cause === "maintenance" ? "Обслуживание" : "Износ";
     expect(r.ok && r.proposal.fields.map((f) => f.value)).toContain(label);
@@ -148,25 +147,25 @@ describe("propose_add_repair", () => {
 
   it("пробег ниже текущего пробега машины — переспрашиваем с числами, а не показываем карточку, которая не запишется", async () => {
     // База ответила бы repair_odometer_below_current (248, repair_create) уже после нажатия.
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84209, description: "Стук" });
+    const r = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84209, description: "Стук" });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload: odometer/) });
     expect((r as { error: string }).error).toContain("84209");
     expect((r as { error: string }).error).toContain("84210");
     // Равный текущему — можно (правило базы: «не ниже»).
-    expect((await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210, description: "Стук" })).ok).toBe(true);
+    expect((await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84210, description: "Стук" })).ok).toBe(true);
   });
 
   it("у машины уже есть открытый ремонт — карточка предупреждает теми же словами, что форма; завести можно", async () => {
     // Открытые ремонты — из функции базы `vehicle_open_repairs`, а не из таблицы `repairs`:
     // диспетчер с одним «Автопарком» таблицу не читает (repairsRows пуст), а предупреждение обязано быть.
     rpcResult = { data: [{ id: "r1", description: "Сцепление", status: "in_progress" }], error: null };
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
+    const r = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84300, description: "Стук" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.fields.map((f) => f.value)).toContain("У машины уже есть открытый ремонт. Завести ещё один всё равно можно.");
     // Без открытых ремонтов предупреждения нет.
     rpcResult = { data: [], error: null };
-    const clean = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84300, description: "Стук" });
+    const clean = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84300, description: "Стук" });
     expect(clean.ok && clean.proposal.fields.some((f) => f.value.includes("уже есть открытый ремонт"))).toBe(false);
   });
 
@@ -177,7 +176,7 @@ describe("propose_add_repair", () => {
     [{ odometer: "много", description: "x" }],
     [{ odometer: 10, description: "   " }],
   ])("кривой ввод %j — отказ invalid_payload", async (bad) => {
-    const r = await build("propose_add_repair", { vehicle: "KEP-12", ...bad });
+    const r = await build("propose_add_repair", { vehicle: "B-KE 1212", ...bad });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^invalid_payload/) });
   });
 
@@ -188,7 +187,7 @@ describe("propose_add_repair", () => {
 });
 
 describe("propose_record_done_work", () => {
-  const ok = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 80000, description: "Замена лампочки", cause: "maintenance" };
+  const ok = { vehicle: "B-KE 1212", occurredOn: "2026-09-30", odometer: 80000, description: "Замена лампочки", cause: "maintenance" };
 
   it("минимальная запись: без запчастей, статус не меняется, пробег из прошлого допустим", async () => {
     const r = await build("propose_record_done_work", ok);
@@ -253,7 +252,7 @@ describe("propose_record_done_work", () => {
 
 describe("propose_report_breakdown — псевдоним создания ремонта", () => {
   it("один createRepair-вход: пробег машины, причина из reason, без targetStatus", async () => {
-    const r = await build("propose_report_breakdown", { vehicle: "KEP-12", reason: "accident", comment: "Помят бампер", targetStatus: "in_maintenance" });
+    const r = await build("propose_report_breakdown", { vehicle: "B-KE 1212", reason: "accident", comment: "Помят бампер", targetStatus: "in_maintenance" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.proposal.action).toBe("report_breakdown");
@@ -268,7 +267,7 @@ describe("propose_report_breakdown — псевдоним создания ре�
   });
 
   it("без комментария описание — слово причины на языке человека; scheduled → breakdown", async () => {
-    const r = await build("propose_report_breakdown", { vehicle: "KEP-12", reason: "scheduled" });
+    const r = await build("propose_report_breakdown", { vehicle: "B-KE 1212", reason: "scheduled" });
     expect(r.ok && r.proposal.payload).toMatchObject({ cause: "breakdown", description: "Поломка" });
   });
 });
@@ -276,7 +275,7 @@ describe("propose_report_breakdown — псевдоним создания ре�
 describe("propose_start_repair / propose_complete_repair", () => {
   it("старт: берёт единственный новый ремонт → setRepairStage in_progress", async () => {
     repairsRows = [{ id: "r1", description: "Тормоза", status: "new", occurred_on: "2026-10-01" }];
-    const r = await build("propose_start_repair", { vehicle: "KEP-12" });
+    const r = await build("propose_start_repair", { vehicle: "B-KE 1212" });
     expect(r.ok && r.proposal.action).toBe("start_repair");
     expect(r.ok && r.proposal.payload).toEqual({ id: "r1", stage: "in_progress" });
     expect(r.ok && r.proposal.fields.map((f) => f.value).join(" | ")).toContain("На ремонте");
@@ -284,7 +283,7 @@ describe("propose_start_repair / propose_complete_repair", () => {
 
   it("старт: нового ремонта нет (есть только в работе) — no_new_repair", async () => {
     repairsRows = [{ id: "r1", description: "Тормоза", status: "in_progress", occurred_on: "2026-10-01" }];
-    expect(await build("propose_start_repair", { vehicle: "KEP-12" })).toEqual({ ok: false, error: "no_new_repair" });
+    expect(await build("propose_start_repair", { vehicle: "B-KE 1212" })).toEqual({ ok: false, error: "no_new_repair" });
   });
 
   it("завершение: только из «В работе»; поля завершения собраны", async () => {
@@ -293,7 +292,7 @@ describe("propose_start_repair / propose_complete_repair", () => {
       { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" },
     ];
     const r = await build("propose_complete_repair", {
-      vehicle: "KEP-12",
+      vehicle: "B-KE 1212",
       occurredOn: "2026-10-10",
       finishedOdometer: 84500,
       serviceName: "ATU",
@@ -320,13 +319,13 @@ describe("propose_start_repair / propose_complete_repair", () => {
 
   it("завершение без параметров — пустой completion, ремонт найден", async () => {
     repairsRows = [{ id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" }];
-    const r = await build("propose_complete_repair", { vehicle: "KEP-12" });
+    const r = await build("propose_complete_repair", { vehicle: "B-KE 1212" });
     expect(r.ok && r.proposal.payload).toEqual({ id: "r2", stage: "done", completion: {} });
   });
 
   it("завершение: нет ремонта в работе — no_in_progress_repair", async () => {
     repairsRows = [{ id: "r1", description: "Тормоза", status: "new", occurred_on: "2026-10-01" }];
-    expect(await build("propose_complete_repair", { vehicle: "KEP-12" })).toEqual({
+    expect(await build("propose_complete_repair", { vehicle: "B-KE 1212" })).toEqual({
       ok: false,
       error: "no_in_progress_repair",
     });
@@ -337,9 +336,9 @@ describe("propose_start_repair / propose_complete_repair", () => {
       { id: "r1", description: "Тормоза", status: "in_progress", occurred_on: "2026-10-01" },
       { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" },
     ];
-    const amb = await build("propose_complete_repair", { vehicle: "KEP-12" });
+    const amb = await build("propose_complete_repair", { vehicle: "B-KE 1212" });
     expect(!amb.ok && amb.error).toMatch(/^repair_ambiguous: .*Тормоза.*Сцепление/);
-    const one = await build("propose_complete_repair", { vehicle: "KEP-12", description: "сцепл" });
+    const one = await build("propose_complete_repair", { vehicle: "B-KE 1212", description: "сцепл" });
     expect(one.ok && (one.proposal.payload as { id: string }).id).toBe("r2");
   });
 
@@ -349,7 +348,7 @@ describe("propose_start_repair / propose_complete_repair", () => {
     [{ workWarrantyUntil: "потом" }],
   ])("кривой ввод завершения %j — invalid_payload", async (bad) => {
     repairsRows = [{ id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" }];
-    expect(await build("propose_complete_repair", { vehicle: "KEP-12", ...bad })).toMatchObject({
+    expect(await build("propose_complete_repair", { vehicle: "B-KE 1212", ...bad })).toMatchObject({
       ok: false,
       error: expect.stringMatching(/^invalid_payload/),
     });
@@ -383,7 +382,7 @@ describe("M5: число, которое есть, но не разобрано,
 
   it("завершение: «84 500» принято; стоимость работы (16.10) в payload не попадает, даже если модель её прислала", async () => {
     repairsRows = [done];
-    const r = await build("propose_complete_repair", { vehicle: "KEP-12", laborCost: "1 200,50", finishedOdometer: "84 500" });
+    const r = await build("propose_complete_repair", { vehicle: "B-KE 1212", laborCost: "1 200,50", finishedOdometer: "84 500" });
     expect(r.ok && r.proposal.payload).toMatchObject({ completion: { finishedOdometer: 84500 } });
     expect(r.ok && (r.proposal.payload as { completion: Record<string, unknown> }).completion).not.toHaveProperty("laborCost");
   });
@@ -394,21 +393,21 @@ describe("M5: число, которое есть, но не разобрано,
     [{ occurredOn: "10.10.2026" }, "occurredOn"],
   ])("завершение: %j — invalid_payload с именем поля, ремонт не нужен", async (bad, field) => {
     repairsRows = [];
-    const r = await build("propose_complete_repair", { vehicle: "KEP-12", ...bad });
+    const r = await build("propose_complete_repair", { vehicle: "B-KE 1212", ...bad });
     expect(!r.ok && r.error).toMatch(new RegExp("^invalid_payload: " + field));
   });
 
   it("add_repair: дробный пробег и строка-мусор — invalid_payload; «84 210» принято", async () => {
-    const bad = await build("propose_add_repair", { vehicle: "KEP-12", odometer: 84210.5, description: "x" });
+    const bad = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: 84210.5, description: "x" });
     expect(!bad.ok && bad.error).toMatch(/^invalid_payload: odometer/);
-    const junk = await build("propose_add_repair", { vehicle: "KEP-12", odometer: "около ста тысяч", description: "x" });
+    const junk = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: "около ста тысяч", description: "x" });
     expect(!junk.ok && junk.error).toMatch(/^invalid_payload: odometer/);
-    const ok = await build("propose_add_repair", { vehicle: "KEP-12", odometer: "84 210", description: "x" });
+    const ok = await build("propose_add_repair", { vehicle: "B-KE 1212", odometer: "84 210", description: "x" });
     expect(ok.ok && ok.proposal.payload.odometer).toBe(84210);
   });
 
   it("record_done_work: стоимость работы (16.10) не принимается и в payload не попадает", async () => {
-    const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "wear" };
+    const base = { vehicle: "B-KE 1212", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "wear" };
     const ok = await build("propose_record_done_work", { ...base, laborCost: "0,5" });
     expect(ok.ok).toBe(true);
     expect(ok.ok && ok.proposal.payload).not.toHaveProperty("laborCost");
@@ -583,7 +582,7 @@ describe("B7: итоговый пробег не ниже пробега рем�
   ];
   it("ниже пробега ремонта — invalid_payload с обоими числами, карточки нет", async () => {
     repairsRows = inWork(84300);
-    const r = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84000 });
+    const r = await build("propose_complete_repair", { vehicle: "B-KE 1212", finishedOdometer: 84000 });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toMatch(/^invalid_payload: finishedOdometer/);
     expect(!r.ok && r.error).toContain("84300");
@@ -591,23 +590,23 @@ describe("B7: итоговый пробег не ниже пробега рем�
   });
   it("равный пробегу ремонта и больший — проходят", async () => {
     repairsRows = inWork(84300);
-    const same = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84300 });
+    const same = await build("propose_complete_repair", { vehicle: "B-KE 1212", finishedOdometer: 84300 });
     expect(same.ok).toBe(true);
-    const more = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 84301 });
+    const more = await build("propose_complete_repair", { vehicle: "B-KE 1212", finishedOdometer: 84301 });
     expect(more.ok && (more.proposal.payload as { completion: unknown }).completion).toEqual({ finishedOdometer: 84301 });
   });
   it("итоговый пробег не назван или у ремонта пробега нет — проверки нет", async () => {
     repairsRows = inWork(84300);
-    expect((await build("propose_complete_repair", { vehicle: "KEP-12" })).ok).toBe(true);
+    expect((await build("propose_complete_repair", { vehicle: "B-KE 1212" })).ok).toBe(true);
     repairsRows = inWork(null);
-    expect((await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 5 })).ok).toBe(true);
+    expect((await build("propose_complete_repair", { vehicle: "B-KE 1212", finishedOdometer: 5 })).ok).toBe(true);
   });
   it("ремонт сначала находится: при неоднозначности отвечаем списком, а не пробегом чужого ремонта", async () => {
     repairsRows = [
       { id: "r1", description: "Тормоза", status: "in_progress", occurred_on: "2026-10-01", odometer: 90000 },
       { id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02", odometer: 100 },
     ];
-    const r = await build("propose_complete_repair", { vehicle: "KEP-12", finishedOdometer: 500 });
+    const r = await build("propose_complete_repair", { vehicle: "B-KE 1212", finishedOdometer: 500 });
     expect(!r.ok && r.error).toMatch(/^repair_ambiguous/);
   });
 });
@@ -674,7 +673,7 @@ describe("A15: длинное сообщение класса 42 не разби
 });
 
 describe("Round 2 C: флаги и даты на этапе предложения", () => {
-  const base = { vehicle: "KEP-12", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "maintenance" };
+  const base = { vehicle: "B-KE 1212", occurredOn: "2026-09-30", odometer: 1, description: "d", cause: "maintenance" };
   const TODAY = "2026-10-11";
   const buildT = (name: string, input: Record<string, unknown>) => buildProposal(name, input, ORG, "ru", TODAY);
 
@@ -698,7 +697,7 @@ describe("Round 2 C: флаги и даты на этапе предложени
 
   it("завершение: флаг-мусор отказывает ДО поиска ремонта", async () => {
     repairsRows = [];
-    const r = await buildT("propose_complete_repair", { vehicle: "KEP-12", underWarranty: "возможно" });
+    const r = await buildT("propose_complete_repair", { vehicle: "B-KE 1212", underWarranty: "возможно" });
     expect(!r.ok && r.error).toMatch(/^invalid_payload: underWarranty/);
   });
 
@@ -713,9 +712,9 @@ describe("Round 2 C: флаги и даты на этапе предложени
 
   it("завершение: дата работы из будущего отвергается; гарантия «до» в будущем — нормально", async () => {
     repairsRows = [{ id: "r2", description: "Сцепление", status: "in_progress", occurred_on: "2026-10-02" }];
-    const fut = await buildT("propose_complete_repair", { vehicle: "KEP-12", occurredOn: "2027-01-01" });
+    const fut = await buildT("propose_complete_repair", { vehicle: "B-KE 1212", occurredOn: "2027-01-01" });
     expect(!fut.ok && fut.error).toMatch(/^invalid_payload: occurredOn/);
-    const ok = await buildT("propose_complete_repair", { vehicle: "KEP-12", workWarrantyUntil: "2027-01-01" });
+    const ok = await buildT("propose_complete_repair", { vehicle: "B-KE 1212", workWarrantyUntil: "2027-01-01" });
     expect(ok.ok).toBe(true);
   });
 });

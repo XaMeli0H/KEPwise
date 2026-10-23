@@ -15,6 +15,7 @@
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { comparePlates } from "@/lib/fleet/sort";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -55,8 +56,9 @@ const ICONS: { key: ServicePlanIcon; labelKey: string }[] = [
 const inputCls = "min-h-10 rounded-xl border border-border bg-card px-3 text-sm";
 
 type Vehicle = VehicleLite & {
-  fleet_number: string;
-  /** Номер парка и депо (255) — мелко под госномером. */
+  /** Подпись строки — госномер; внутренний номер парка людям не показываем (23.10). */
+  plate_number: string;
+  /** Депо (255) — мелко под госномером. */
   sub_label?: string;
   /** Показание трекера машины (только когда оно есть). */
   prefill?: OdometerPrefill;
@@ -232,7 +234,7 @@ export function ServicePlanBoard({
                       const pb = pointOf.get(`${b.id}:${item.id}`);
                       const ra = pa?.skipped_at ? 2 : pa?.last_done_odometer != null ? 1 : 0;
                       const rb = pb?.skipped_at ? 2 : pb?.last_done_odometer != null ? 1 : 0;
-                      return ra - rb || a.fleet_number.localeCompare(b.fleet_number);
+                      return ra - rb || comparePlates(a.plate_number, b.plate_number);
                     })
                     .map((v) => (
                       <PointRow
@@ -397,7 +399,7 @@ function PointRow({
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border py-2 first:border-t-0">
       <span className="min-w-16 text-sm font-medium">
-        {vehicle.fleet_number}
+        {vehicle.plate_number}
         {vehicle.sub_label && (
           <span className="block text-xs font-normal text-muted-foreground">{vehicle.sub_label}</span>
         )}

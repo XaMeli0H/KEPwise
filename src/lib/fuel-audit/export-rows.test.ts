@@ -13,7 +13,7 @@ const row = (o: Partial<TransactionListRow> = {}): TransactionListRow => ({
   voided_at: null, void_reason: "", vehicle_override_id: null, override_note: "",
   doc_statement_id: null, doc_net_amount: null, doc_gross_amount: null,
   station:{ short_name: "Wildau", name_raw: "Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau" },
-  vehicle: { fleet_number: "2002", plate_number: "B-DT 2002" }, employee: { full_name: "Mihai Ionescu" }, ...o,
+  vehicle: { plate_number: "B-DT 2002" }, employee: { full_name: "Mihai Ionescu" }, ...o,
 });
 
 describe("transactionSheet", () => {
@@ -24,12 +24,12 @@ describe("transactionSheet", () => {
     );
     expect(s.headers).toHaveLength(s.rows[0].length);
     expect(s.rows[0]).toEqual([
-      "DT(2026-08-20T15:16:00Z)", "482682", "Mihai Ionescu", "B-DT 2002", "2002", "Wildau",
+      "DT(2026-08-20T15:16:00Z)", "482682", "Mihai Ionescu", "B-DT 2002", "Wildau",
       "fuelDiesel", 63.1, "fuelLitersUnit", 140.55, 1.7719, 111.81, "", "",
     ]);
-    expect(s.rows[1][8]).toBe("fuelKwh");
+    expect(s.rows[1][7]).toBe("fuelKwh");
     // Аннулированная строка в выгрузке есть — иначе список файла не сходится с экраном.
-    expect(s.rows[1][13]).toBe("fuelExportVoided");
+    expect(s.rows[1][12]).toBe("fuelExportVoided");
   });
 
   it("аннулированная строка называет ПРИЧИНУ отдельной колонкой (решение 55)", () => {
@@ -40,11 +40,11 @@ describe("transactionSheet", () => {
       ],
       l,
     );
-    expect(s.rows[0][13]).toBe("Doppelbuchung Hoyer");
+    expect(s.rows[0][12]).toBe("Doppelbuchung Hoyer");
     // Причины нет (строка старше правила) — хотя бы слово, а не пустая ячейка рядом со статусом.
-    expect(s.rows[1][13]).toBe("fuelExportVoided");
+    expect(s.rows[1][12]).toBe("fuelExportVoided");
     // Живая строка колонку не занимает.
-    expect(transactionSheet([row()], l).rows[0][13]).toBe("");
+    expect(transactionSheet([row()], l).rows[0][12]).toBe("");
   });
 
   it("без галочки «Имена водителей» в файле «Водитель N» (решение 47)", () => {
@@ -64,11 +64,10 @@ describe("transactionSheet", () => {
     );
     expect(s.rows[0][2]).toBe("");
     expect(s.rows[0][3]).toBe("");
-    expect(s.rows[0][4]).toBe("");
     // null, а не 0: ноль в Excel читается как «бесплатно» и попадает в сумму столбца.
+    expect(s.rows[0][9]).toBeNull();
     expect(s.rows[0][10]).toBeNull();
-    expect(s.rows[0][11]).toBeNull();
-    expect(s.rows[0][12]).toBe("fuelResolutionNoHolder");
+    expect(s.rows[0][11]).toBe("fuelResolutionNoHolder");
   });
 });
 

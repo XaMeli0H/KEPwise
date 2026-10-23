@@ -48,7 +48,7 @@ export function parseQuery(raw: string | null | undefined): string {
 
 export type SearchableRow = Pick<FuelTransaction, "card_number_raw" | "card_label_raw"> & {
   station: { short_name: string; name_raw: string } | null;
-  vehicle: { fleet_number: string; plate_number: string } | null;
+  vehicle: { plate_number: string } | null;
   employee: { full_name: string } | null;
 };
 
@@ -63,7 +63,7 @@ function squash(value: string): string {
 
 /**
  * Совпадение строки с поиском (спек § 7, экран 1). Ищем по тому, чем человек называет
- * заправку вслух: номер и метка карты, водитель, номер в парке и госномер машины,
+ * заправку вслух: номер и метка карты, водитель, госномер машины,
  * короткое и полное имя станции. Подстрока без учёта регистра и без учёта пробелов —
  * фамилию и «B-KE 1234» набирают по куску, а не целиком.
  *
@@ -77,7 +77,6 @@ export function matchesQuery(row: SearchableRow, query: string): boolean {
     row.card_number_raw,
     row.card_label_raw,
     row.employee?.full_name,
-    row.vehicle?.fleet_number,
     row.vehicle?.plate_number,
     row.station?.short_name,
     row.station?.name_raw,

@@ -78,7 +78,7 @@ function rowFor(table: string, op: string, one: boolean): unknown {
   if (table === "accidents") return accidentRow;
   if (table === "accident_damage_inspections") return linkInsertEmpty ? [] : [{ id: "link-1" }];
   if (op === "insert") return one ? { id: "insp-1" } : null;
-  if (table === "vehicles") return { id: "v1", fleet_number: "101", plate_number: "B-KW 101" };
+  if (table === "vehicles") return { id: "v1", plate_number: "B-KW 101" };
   if (table === "employees") return { id: "e1", full_name: "Petru" };
   if (table === "organizations") return { timezone: "Europe/Berlin" };
   return one ? null : [];

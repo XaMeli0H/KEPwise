@@ -9,7 +9,7 @@ const NO_INC = { incidents: false, sickLeave: true, personal: true };
 describe("parseEmployeeDossierParams", () => {
   it("минимум — сотрудник: вся история, PDF, без имён, язык по умолчанию, ни одного раздела", () => {
     expect(parseEmployeeDossierParams(q(`employee=${E}`), "ru", ALL)).toEqual({
-      employeeId: E, period: { from: null, to: null }, locale: "ru", format: "pdf",
+      employeeId: E, period: { from: null, to: null }, locale: "de", format: "pdf",
       showNames: false, sections: [],
     });
   });
@@ -38,7 +38,8 @@ describe("parseEmployeeDossierParams", () => {
   });
   it("язык только из шести", () => {
     const p = parseEmployeeDossierParams(q(`employee=${E}&locale=fr`), "pl", ALL);
-    expect("error" in p ? null : p.locale).toBe("pl");
+    // Досье всегда по-немецки (23.10): ни язык из адреса, ни язык человека его не меняют.
+    expect("error" in p ? null : p.locale).toBe("de");
   });
   it("реестр разделов: внутренние — штрафы и ДТП; личным помечено всё, кроме инструктажей", () => {
     expect(EMPLOYEE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["fines", "accidents"]);

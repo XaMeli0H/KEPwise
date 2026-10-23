@@ -111,9 +111,14 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "Показание одометра. «Laufleistung» — про общий износ машины, а не про цифру на приборе.",
   },
   {
-    key: "handoverReportTitle",
-    de: "Übergabeprotokoll",
-    why: "Акт передачи автомобиля — устоявшееся название документа в Германии.",
+    key: "handoverReportTitleIssue",
+    de: "Fahrzeugübergabeprotokoll",
+    why: "Акт выдачи автомобиля — устоявшееся название документа в Германии (с 23.10 выдача и возврат — разные акты).",
+  },
+  {
+    key: "handoverReportTitleReturn",
+    de: "Fahrzeugrückgabeprotokoll",
+    why: "Акт возврата автомобиля — парный документ к Übergabeprotokoll; «Rücknahme» — слово про товар, не про машину.",
   },
   {
     key: "replaceVehicleTitle",

@@ -83,7 +83,7 @@ vi.mock("@/lib/fleet/damage-view", () => ({
   getOpenVehicleDamageMarksForReport: async () => [],
 }));
 vi.mock("@/lib/report/photo-data-urls", () => ({ photoDataUrls: async () => [] }));
-vi.mock("@/lib/report/handover-report-html", () => ({ buildReplacementReportFile: () => ({ html: "<html></html>" }) }));
+vi.mock("@/lib/report/handover-report-html", () => ({ buildHandoverReportFile: () => ({ html: "<html></html>" }) }));
 vi.mock("@/lib/auth/session", () => ({
   getSessionContext: async () => ({
     userId: "u1",

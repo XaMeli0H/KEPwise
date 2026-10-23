@@ -8,7 +8,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { readAll } from "@/lib/supabase/paged";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import type {
   Repair,
   RepairPart,
@@ -53,8 +53,6 @@ export type RepairVehicle = {
   status: VehicleStatus;
   /** Архивная (в т.ч. переданная в связанную фирму): ремонт на ней завести нельзя. Имя — как колонка базы. */
   is_archived: boolean;
-  /** Номер парка (255). Уникален в депо, не в фирме — подписью строки служит госномер. */
-  fleetNumber: string;
 };
 
 /** Машины, на которых можно завести ремонт (выбор машины в формах): без архивных. */
@@ -73,8 +71,6 @@ type RepairVehicleRow = {
   current_odometer: number;
   status: VehicleStatus;
   is_archived: boolean;
-  /** Нет в ответе функции до миграции 255. */
-  fleet_number?: string | null;
 };
 
 /**
@@ -102,9 +98,8 @@ async function fetchRepairVehicles(supabase: Supabase, companyId: string): Promi
       currentOdometer: Number(v.current_odometer),
       status: v.status,
       is_archived: Boolean(v.is_archived),
-      fleetNumber: v.fleet_number ?? "",
     }))
-    .sort((a, b) => compareFleetNumbers(a.plateNumber, b.plateNumber));
+    .sort((a, b) => comparePlates(a.plateNumber, b.plateNumber));
 }
 
 export type RepairListItem = Repair & {

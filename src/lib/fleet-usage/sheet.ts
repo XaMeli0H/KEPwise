@@ -40,7 +40,7 @@ export function buildUsageSheet(input: SheetInput): UsageSheet {
   const shareCol = 2 + input.calendar.length;
   const rows: SheetCell[][] = input.grid.rows.map((r, i) => [
     i + 1,
-    r.vehicle.plate || `#${r.vehicle.fleetNumber}`,
+    r.vehicle.plate,
     ...r.cells.map((c) => (c.code ? `${c.code}${c.source === "plan" ? "*" : ""}` : null)),
     ...USAGE_CODES.map((k) => (r.counted ? round2(r.shares[k]) : null)),
   ]);

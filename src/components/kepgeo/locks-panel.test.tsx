@@ -24,7 +24,7 @@ const { LocksPanel } = await import("./locks-panel");
 const ru = messagesFor("ru");
 
 const pt = (n: number, driver: string | null): MapPoint => ({
-  vehicleId: `v${n}`, externalId: `veh_${n}`, plate: `B-KW ${n}`, fleetNumber: null, driverName: driver,
+  vehicleId: `v${n}`, externalId: `veh_${n}`, plate: `B-KW ${n}`, driverName: driver,
   lat: 52.5, lon: 13.4, courseDeg: null, speedKmh: 0, state: "parked", silentLong: false,
   at: "2026-09-30T09:00:00Z", ageMin: 60, unmatched: null, ignition: false,
   telemetry: { relay: false, powerV: null, fuelPercent: null, chargePercent: null, charging: null, online: true, lastUpdateAt: null, odometerKm: null, blockedByScheduleAt: null, can: null },

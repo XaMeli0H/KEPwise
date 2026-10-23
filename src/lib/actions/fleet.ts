@@ -101,7 +101,8 @@ export type VehicleFormInput = {
 };
 
 // Один сотрудник не может быть закреплён за двумя активными авто. Возвращает
-// fleet_number занятого авто (или null, если свободен). excludeVehicleId — текущее
+// Занятое авто — id и госномер (или null, если свободен): госномер идёт в код отказа
+// DRIVER_OCCUPIED::<госномер>, который форма показывает человеку (23.10). excludeVehicleId — текущее
 // редактируемое авто, чтобы его собственное назначение не считалось конфликтом.
 // Используется только внутри этого файла (createVehicle) — не экспортируем:
 // экспорт из "use server" файла становится публичным action-id без гарда.
@@ -110,16 +111,16 @@ async function findDriverConflict(
   orgId: string,
   employeeId: string,
   excludeVehicleId?: string,
-): Promise<string | null> {
+): Promise<{ id: string; plate_number: string } | null> {
   let q = supabase
     .from("vehicles")
-    .select("fleet_number")
+    .select("id, plate_number")
     .eq("organization_id", orgId)
     .eq("assigned_employee_id", employeeId)
     .eq("is_archived", false);
   if (excludeVehicleId) q = q.neq("id", excludeVehicleId);
   const { data } = await q.limit(1).maybeSingle();
-  return (data?.fleet_number as string) ?? null;
+  return data ? { id: data.id as string, plate_number: data.plate_number as string } : null;
 }
 
 /** Текущий пробег машины (производная от журнала, триггер 157); null — машины нет. */
@@ -244,7 +245,7 @@ export async function createVehicle(
 
   if (input.assigned_employee_id) {
     const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id);
-    if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ}` };
+    if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ.plate_number}` };
   }
   // Потолок показания — ДО вставки: иначе машина заводится, а точка отказывает, и
   // человек видит «не сохранено» у уже созданной машины.
@@ -708,7 +709,7 @@ export async function archiveVehicle(vehicleId: string) {
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("assigned_employee_id, fleet_number")
+    .select("assigned_employee_id, plate_number")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .single();
@@ -762,7 +763,8 @@ export async function archiveVehicle(vehicleId: string) {
       vehicle_id: vehicleId,
       kind: "replacement_suggested",
       // Язык того, кто вывел машину, а не английская строка на всех локалях (L7).
-      title: `${t(resolveLocale(session.profile?.locale), "replacementSuggested")} · № ${vehicle.fleet_number}`,
+      // Машина — госномером: номер парка людям не показываем (23.10).
+      title: `${t(resolveLocale(session.profile?.locale), "replacementSuggested")} · ${vehicle.plate_number}`,
       body: t(resolveLocale(session.profile?.locale), "replacementHint"),
     });
   }

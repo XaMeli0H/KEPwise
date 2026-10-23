@@ -76,7 +76,7 @@ describe("buildBoard — пусто", () => {
   });
   it("импорт: 36 туров без ответственного — все flex, не дыры; машина из vehicles.tour_id", () => {
     const tours = Array.from({ length: 36 }, (_, i) => tour(`t${i}`, String(6400 + i), null));
-    const b = buildBoard(input({ tours, vehicles: [{ id: "v1", fleet_number: "12", plate_number: "B-KEP 1012", assigned_employee_id: null, tour_id: "t0" }] }));
+    const b = buildBoard(input({ tours, vehicles: [{ id: "v1", plate_number: "B-KEP 1012", assigned_employee_id: null, tour_id: "t0" }] }));
     expect(b.no_owner_tours).toBe(36);
     expect(b.counters[0].holes).toBe(0);
     expect(b.counters[0].flex_open).toBe(36);
@@ -588,14 +588,11 @@ describe("пары стажёра в листе тура (QA F4, F5)", () => {
 
 describe("vehicleLabel", () => {
   it("госномер, а не номер программы (04.10)", () => {
-    expect(vehicleLabel({ fleet_number: "37", plate_number: "B-KEP 1005" })).toBe("B-KEP 1005");
+    expect(vehicleLabel({ plate_number: "B-KEP 1005" })).toBe("B-KEP 1005");
   });
-  it("без госномера — «#номер программы», пробелы не считаются номером", () => {
-    expect(vehicleLabel({ fleet_number: "37", plate_number: "  " })).toBe("#37");
-    expect(vehicleLabel({ fleet_number: "37", plate_number: null })).toBe("#37");
-  });
-  it("нет ничего — пусто", () => {
-    expect(vehicleLabel({ fleet_number: "", plate_number: null })).toBeNull();
+  it("без госномера — пусто, номер программы не подставляется (23.10); пробелы не считаются номером", () => {
+    expect(vehicleLabel({ plate_number: "  " })).toBeNull();
+    expect(vehicleLabel({ plate_number: null })).toBeNull();
   });
 });
 

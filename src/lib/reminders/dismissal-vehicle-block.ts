@@ -14,7 +14,6 @@ import type { Reminder } from "./query";
 
 export type DueDismissalVehicleRow = {
   plate_number: string | null;
-  fleet_number: string | number | null;
   employees: { id: string; full_name: string | null } | { id: string; full_name: string | null }[] | null;
 };
 
@@ -49,7 +48,8 @@ export function dismissalVehicleReminders(rows: readonly DueDismissalVehicleRow[
     // Связь «многие к одному» приходит объектом, типы без схемы обещают массив.
     const e = Array.isArray(r.employees) ? (r.employees[0] ?? null) : r.employees;
     if (!e?.id) continue;
-    const plate = r.plate_number?.trim() ? r.plate_number.trim() : String(r.fleet_number ?? "?");
+    // Госномер — единственное имя машины для людей (23.10); пустой — «?», но строку не прячем.
+    const plate = r.plate_number?.trim() || "?";
     const entry = byEmployee.get(e.id) ?? { name: e.full_name ?? "", plates: [] };
     entry.plates.push(plate);
     byEmployee.set(e.id, entry);

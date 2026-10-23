@@ -18,12 +18,12 @@ const { messagesFor } = await import("@/lib/i18n/messages");
 
 const de = messagesFor("de");
 const employees = [
-  { id: "e1", full_name: "Andrian Cealic", currentVehicleFleetNumber: "1" },
-  { id: "e2", full_name: "Ivan Kulaksyz", currentVehicleFleetNumber: null },
+  { id: "e1", full_name: "Andrian Cealic", currentVehiclePlate: "KW BL 10", lastHandoverOn: "2026-10-12" },
+  { id: "e2", full_name: "Ivan Kulaksyz", currentVehiclePlate: null },
 ];
 const vehicles = [
-  { id: "v1", fleet_number: "1", plate_number: "KW BL 10", make: "Mercedes-Benz", model: "Sprinter", occupantName: "Andrian Cealic", occupantId: "e1" },
-  { id: "v2", fleet_number: "2", plate_number: "KW BL 11", make: "Mercedes-Benz", model: "Sprinter", occupantName: null, occupantId: null },
+  { id: "v1", plate_number: "KW BL 10", make: "Mercedes-Benz", model: "Sprinter", occupantName: "Andrian Cealic", occupantId: "e1" },
+  { id: "v2", plate_number: "KW BL 11", make: "Mercedes-Benz", model: "Sprinter", occupantName: null, occupantId: null },
 ];
 
 function view() {
@@ -51,5 +51,20 @@ describe("VehicleReplaceWizard", () => {
       screen.getAllByRole("option").find((o) => o.textContent?.startsWith(name)) as HTMLOptionElement;
     expect(option("Andrian Cealic").disabled).toBe(true);
     expect(option("Ivan Kulaksyz").disabled).toBe(false);
+  });
+
+  it("водитель в списке — с госномером, без номера парка и без даты (23.10)", () => {
+    view();
+    const option = screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Andrian Cealic"))!;
+    expect(option.textContent).toBe("Andrian Cealic — KW BL 10");
+    expect(option.textContent).not.toContain("№");
+  });
+
+  it("машина в списке — госномером и моделью, без номера парка (23.10)", async () => {
+    view();
+    fireEvent.focus(screen.getByPlaceholderText(de.repairVehicleSearch));
+    const row = await screen.findByText((_, el) => el?.tagName === "BUTTON" && /KW BL 11/.test(el.textContent ?? ""));
+    expect(row.textContent).toContain("KW BL 11 · Mercedes-Benz Sprinter");
+    expect(row.textContent).not.toContain("№");
   });
 });

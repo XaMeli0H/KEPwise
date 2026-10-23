@@ -95,7 +95,6 @@ type VehicleRow = {
   id: string;
   organization_id: string;
   plate_number: string;
-  fleet_number: string;
   in_fleet_since: string | null;
   created_at: string;
   archived_at: string | null;
@@ -181,7 +180,7 @@ export async function loadUsage(session: SessionContext, month: string): Promise
     readAll<VehicleRow>((a, b) =>
       admin
         .from("vehicles")
-        .select("id, organization_id, plate_number, fleet_number, in_fleet_since, created_at, archived_at, is_archived, assigned_employee_id, status")
+        .select("id, organization_id, plate_number, in_fleet_since, created_at, archived_at, is_archived, assigned_employee_id, status")
         .in("organization_id", orgIds)
         .order("created_at")
         .order("id")
@@ -217,7 +216,6 @@ export async function loadUsage(session: SessionContext, month: string): Promise
     all.push({
       id: v.id,
       plate: v.plate_number,
-      fleetNumber: v.fleet_number,
       fromDay: v.in_fleet_since ?? dateIn(v.created_at, tz),
       fromCreated,
       untilDay: v.archived_at ? dateIn(v.archived_at, tz) : null,

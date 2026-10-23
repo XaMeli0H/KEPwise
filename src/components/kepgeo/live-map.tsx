@@ -153,8 +153,8 @@ function showPhoto(el: HTMLElement, path: string, url: string, freshUrl: string,
 }
 
 /**
- * Фото закреплённого водителя вместо номера (254). Пока картинка не загрузилась и когда
- * загрузиться не смогла — метка прежняя, с номером: пустого кружка на карте не бывает.
+ * Фото закреплённого водителя вместо госномера (254). Пока картинка не загрузилась и когда
+ * загрузиться не смогла — метка прежняя, с госномером: пустого кружка на карте не бывает.
  */
 function attachPhoto(el: HTMLElement, path: string, freshUrl: string, label: string) {
   const known = loadedPhotos.get(path);
@@ -170,6 +170,11 @@ function attachPhoto(el: HTMLElement, path: string, freshUrl: string, label: str
   probe.src = freshUrl;
 }
 
+/** Госномер на метке: лишние пробелы и дефисы схлопнуты, чтобы пилюля не разъезжалась. */
+function compactPlate(plate: string): string {
+  return plate.replace(/[\s-]+/g, " ").trim();
+}
+
 function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
@@ -179,9 +184,11 @@ function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   el.dataset.state = p.unmatched ? "unknown" : look;
   if (picked) el.dataset.on = "1";
   el.style.setProperty("--kg", color);
-  // Подпись — номер парка, у чужой точки — госномер провайдера.
-  const label = p.fleetNumber ?? p.plate;
+  // Подпись — госномер (внутренний номер парка людям не показываем, 23.10);
+  // у чужой точки — госномер провайдера. Пилюля тянется по тексту.
+  const label = compactPlate(p.plate);
   el.textContent = label;
+  el.style.whiteSpace = "nowrap";
   el.setAttribute("aria-label", p.plate);
   // Едущая машина смотрит по курсу; у стоящей курс — с последней поездки,
   // поэтому стрелка только у едущих.

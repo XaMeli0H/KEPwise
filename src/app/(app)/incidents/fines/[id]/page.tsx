@@ -317,7 +317,7 @@ export default async function FinePage({
             <FineForm
               vehicles={lookup.vehicles.map((v) => ({
                 id: v.id,
-                label: [v.plate_number, v.fleet_number].filter(Boolean).join(" · "),
+                label: v.plate_number,
                 archived: v.is_archived,
               }))}
               people={lookup.people.map((p) => ({

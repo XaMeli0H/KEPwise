@@ -76,7 +76,7 @@ import { vehiclesHeldBy } from "@/lib/personnel/held-vehicles-server";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { AddressFields } from "@/components/personnel/address-fields";
@@ -345,10 +345,10 @@ export default async function EmployeeDetailPage({
       getHandoverHistory(readableOrgIds, { employeeId: id }, undefined, session.organization),
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
+        .select("id, plate_number, assigned_employee_id, employee:employees(full_name)")
         .eq("organization_id", orgId)
         .eq("is_archived", false)
-        .order("fleet_number"),
+        .order("plate_number"),
       // Туры: селект закрепления (несколько на сотрудника; на туре — один человек).
       supabase
         .from("tours")
@@ -957,13 +957,11 @@ export default async function EmployeeDetailPage({
       })()
     : null;
 
-  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
-  (orgVehicles ?? []).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number as string, b.fleet_number as string),
-  );
+  // Машину зовут по госномеру (23.10): порядок — по его цифрам, как в списке парка.
+  (orgVehicles ?? []).sort((a, b) => comparePlates(a.plate_number, b.plate_number));
   const vehicleOptions = (orgVehicles ?? []).map((v) => ({
     id: v.id as string,
-    label: `${v.fleet_number} · ${v.plate_number}`,
+    label: v.plate_number,
     occupiedBy:
       v.assigned_employee_id && v.assigned_employee_id !== id
         ? ((v.employee as unknown as { full_name: string } | null)?.full_name ?? null)

@@ -69,9 +69,10 @@ export default async function InspectionPage({
 
   const cards: FleetCard[] = shown.map((r) => ({
     key: r.vehicleId,
-    // Ищем по всему, что человек видит на карточке: госномер, парковый номер,
-    // марка, модель и фамилия водителя — он чаще помнит человека, чем номер.
-    haystack: [r.plateNumber, r.fleetNumber, r.make, r.model, r.driverName]
+    // Ищем по всему, что человек видит на карточке: госномер, марка, модель и
+    // фамилия водителя — он чаще помнит человека, чем номер. Номера парка на
+    // экране нет (решение владельца 23.10) — и в поиске его нет.
+    haystack: [r.plateNumber, r.make, r.model, r.driverName]
       .filter(Boolean)
       .join(" ")
       .toLowerCase(),
@@ -86,11 +87,14 @@ export default async function InspectionPage({
             <span className="text-xs font-normal text-muted-foreground"> · {[r.make, r.model].filter(Boolean).join(" ")}</span>
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            № {r.fleetNumber}
-            {r.driverName ? ` · ${r.driverName}` : ""}
-            {r.lastInspectedOn
-              ? ` · ${t(locale, "inspectionLast")}: ${formatDate(r.lastInspectedOn, null, locale)}`
-              : ` · ${t(locale, "inspectionNever")}`}
+            {[
+              r.driverName,
+              r.lastInspectedOn
+                ? `${t(locale, "inspectionLast")}: ${formatDate(r.lastInspectedOn, null, locale)}`
+                : t(locale, "inspectionNever"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 text-xs">

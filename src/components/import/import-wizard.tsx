@@ -117,8 +117,8 @@ function rowText(
   const p = (v: unknown) => (v == null || v === "" ? null : String(v));
   switch (sectionKey) {
     case "vehicles":
+      // Первым — госномер: внутренний номер парка людям не показываем (23.10).
       return [
-        p(row.fleet_number) ?? p(row.plate_number),
         p(row.plate_number),
         [p(row.make), p(row.model)].filter(Boolean).join(" "),
         p(row.year),

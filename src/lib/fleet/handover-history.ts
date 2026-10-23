@@ -91,7 +91,7 @@ export async function getHandoverHistory(
       : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
     supabase
       .from("vehicles")
-      .select("id, fleet_number, plate_number")
+      .select("id, plate_number")
       .in("organization_id", orgIds)
       .in("id", vehicleIds),
     loadActOdometerState(supabase, orgIds, rows.map((r) => r.id)),
@@ -103,9 +103,8 @@ export async function getHandoverHistory(
     ),
   ]);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
-  const labelById = new Map(
-    (vehicles ?? []).map((v) => [v.id, `№ ${v.fleet_number} · ${v.plate_number}`]),
-  );
+  // Машина — госномером: внутренний номер парка в передачах не показываем (23.10).
+  const labelById = new Map((vehicles ?? []).map((v) => [v.id, v.plate_number]));
 
   return rows.map((r) => {
     const issued = Boolean(r.to_employee_id);

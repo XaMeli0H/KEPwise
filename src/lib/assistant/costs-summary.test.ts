@@ -54,8 +54,8 @@ beforeEach(() => {
   tables = {
     vehicles: {
       data: [
-        { id: "v1", fleet_number: "KEP-01", plate_number: "B-KW 1", current_odometer: 103000, year: 2022, fuel_type: "diesel" },
-        { id: "v2", fleet_number: "KEP-02", plate_number: "B-KW 2", current_odometer: 500, year: 2024, fuel_type: "electric" },
+        { id: "v1", plate_number: "B-KW 1", current_odometer: 103000, year: 2022, fuel_type: "diesel" },
+        { id: "v2", plate_number: "B-KW 2", current_odometer: 500, year: 2024, fuel_type: "electric" },
       ],
       error: null,
     },
@@ -110,7 +110,7 @@ describe("vehicle_costs_summary — топливо по заправкам", () 
     const r = await executeReadTool("vehicle_costs_summary", {}, "depot");
     expect(r.ok).toBe(true);
     const rows = (r as { ok: true; json: Record<string, unknown>[] }).json;
-    const v1 = rows.find((x) => x.fleet === "KEP-01");
+    const v1 = rows.find((x) => x.plate === "B-KW 1");
     expect(v1).toMatchObject({
       kmTracked: 102000, // весь журнал: 1000 → 103000
       fuelLiters: 300, // 80 + 70 + 60 + 90; AdBlue в литры топлива не идёт
@@ -126,7 +126,7 @@ describe("vehicle_costs_summary — топливо по заправкам", () 
   it("нет показаний пробега — расхода нет (null), литры есть; нет цен — суммы нет (null), а не ноль", async () => {
     const r = await executeReadTool("vehicle_costs_summary", {}, "depot");
     const rows = (r as { ok: true; json: Record<string, unknown>[] }).json;
-    expect(rows.find((x) => x.fleet === "KEP-02")).toMatchObject({
+    expect(rows.find((x) => x.plate === "B-KW 2")).toMatchObject({
       fuelLiters: 200, fuelNetAmount: null, fuelKm: null, fuelPer100km: null, kmTracked: null,
     });
   });
@@ -145,12 +145,12 @@ describe("fuel_trends — по заправкам, старые месяцы —
   it("ряд основного топлива: литры, км и расход по заправкам; AdBlue в ряд не идёт", async () => {
     const r = await executeReadTool("fuel_trends", { months: 3 }, "depot");
     expect(r.ok).toBe(true);
-    const v1 = trendsOf(r).find((t) => t.vehicle === "KEP-01");
+    const v1 = trendsOf(r).find((t) => t.vehicle === "B-KW 1");
     expect(v1?.months.map((m) => m.periodMonth)).toEqual(["2026-08", "2026-09"]);
     expect(v1?.months[0]).toMatchObject({ liters: 150, km: 1500, lPer100: 10, source: "transactions", deltaPct: null });
     expect(v1?.months[1]).toMatchObject({ liters: 150, km: 1500, lPer100: 10, source: "transactions", deltaPct: 0 });
     // Электромашина без показаний: месяц есть, расхода нет; единица — кВт·ч.
-    const v2 = trendsOf(r).find((t) => t.vehicle === "KEP-02");
+    const v2 = trendsOf(r).find((t) => t.vehicle === "B-KW 2");
     expect(v2?.unit).toBe("kWh");
     expect(v2?.months).toEqual([expect.objectContaining({ periodMonth: "2026-09", liters: 200, km: null, lPer100: null })]);
   });
@@ -165,7 +165,7 @@ describe("fuel_trends — по заправкам, старые месяцы —
       ],
       error: null,
     };
-    const r = await executeReadTool("fuel_trends", { months: 4, vehicle: "KEP-01" }, "depot");
+    const r = await executeReadTool("fuel_trends", { months: 4, vehicle: "B-KW 1" }, "depot");
     const txCall = calls.find((c) => c.table === "fuel_transactions");
     expect(txCall?.filters).toContainEqual(["eq", "organization_id", "head"]);
     expect(txCall?.filters).toContainEqual(["is", "voided_at", null]);

@@ -333,7 +333,7 @@ export async function moveManyToLocation(
 export type MoveImpact = {
   /** Сколько объектов из выбранных реально можно двинуть. */
   movable: number;
-  /** У скольких машин сменится номер парка / у скольких людей очистится табельный. */
+  /** У скольких людей очистится табельный. У машин всегда 0: номер парка людям не показываем (23.10). */
   numberChanges: number;
   /** Сколько топливных карт снимется с держателей. */
   cardsReleased: number;
@@ -357,24 +357,15 @@ export async function moveImpactPreview(
   if (!picked.length) return empty;
 
   if (kind === "vehicle") {
-    // Номера выбранных и номера целевой локации: пересечение — это те, кому
-    // номер сменят. Выборки ограничены самим списком (≤50), поэтому страницами
-    // их гонять не нужно.
+    // Поедут только машины, прошедшие проверку активной локацией, — их и считаем.
+    // Выборка ограничена самим списком (≤50), страницами её гонять не нужно. Смену
+    // номера парка больше не предсказываем (23.10): номер служебный, людям не виден.
     const { data: mine } = await supabase
       .from("vehicles")
-      .select("id, fleet_number")
+      .select("id")
       .in("id", picked)
       .eq("organization_id", sourceOrgId);
-    // Поедут только машины, прошедшие проверку активной локацией, — их и считаем.
-    const movable = (mine ?? []).length;
-    const numbers = (mine ?? []).map((v) => v.fleet_number as string).filter(Boolean);
-    if (!numbers.length) return { ...empty, movable };
-    const { data: taken } = await supabase
-      .from("vehicles")
-      .select("fleet_number")
-      .eq("organization_id", targetId)
-      .in("fleet_number", numbers);
-    return { ...empty, movable, numberChanges: (taken ?? []).length };
+    return { ...empty, movable: (mine ?? []).length };
   }
 
   const { data: mine } = await supabase

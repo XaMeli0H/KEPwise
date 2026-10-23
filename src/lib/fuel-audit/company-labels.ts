@@ -14,7 +14,8 @@ import type { createClient } from "@/lib/supabase/server";
 
 type Db = Pick<Awaited<ReturnType<typeof createClient>>, "rpc">;
 
-export type CompanyVehicleLabel = { id: string; fleet_number: string; plate_number: string };
+/** Функция отдаёт и номер по программе, но подпись — только госномер (23.10). */
+export type CompanyVehicleLabel = { id: string; plate_number: string };
 export type CompanyEmployeeLabel = { id: string; full_name: string; archive_reason: string | null };
 export type CompanyCardLabel = { id: string; card_number: string; label: string };
 export type CompanyLabels = {
@@ -72,7 +73,7 @@ export async function companyLabels(
 type LabelledRow = {
   vehicle_id: string | null;
   employee_id: string | null;
-  vehicle: { fleet_number: string; plate_number: string } | null;
+  vehicle: { plate_number: string } | null;
   employee: { full_name: string } | null;
 };
 
@@ -91,7 +92,7 @@ export function applyLabels<T extends Partial<LabelledRow>>(rows: T[], labels: C
     if (!vehicle && !employee) return r;
     return {
       ...r,
-      ...(vehicle ? { vehicle: { fleet_number: vehicle.fleet_number, plate_number: vehicle.plate_number } } : {}),
+      ...(vehicle ? { vehicle: { plate_number: vehicle.plate_number } } : {}),
       ...(employee ? { employee: { full_name: employee.full_name } } : {}),
     };
   });

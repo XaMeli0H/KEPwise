@@ -50,7 +50,6 @@ import { downloadBlob } from "@/lib/download/client";
 
 export interface HistoryVehicle {
   plate: string;
-  fleetNumber: string | null;
   driverName: string | null;
   vehicleId: string | null;
   lat: number;
@@ -314,7 +313,7 @@ export function HistoryPanel({
 
   return (
     <div className="space-y-3 px-1 pt-1">
-      {/* Шапка: к списку, номер, парк-номер, водитель. */}
+      {/* Шапка: к списку, госномер, водитель (номер парка людям не показываем, 23.10). */}
       <div>
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm text-accent">
           <AppIcon name="chevron" className="size-4 rotate-90" />
@@ -322,7 +321,6 @@ export function HistoryPanel({
         </button>
         <h2 className="mt-1 flex items-baseline gap-2 text-lg font-semibold">
           {vehicle?.plate ?? externalId}
-          {vehicle?.fleetNumber && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{vehicle.fleetNumber}</span>}
         </h2>
         <p className="text-sm text-muted-foreground">
           {t("kgHistTitle")}

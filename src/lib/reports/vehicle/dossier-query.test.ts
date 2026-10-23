@@ -5,7 +5,7 @@ import { parseDossierParams, VEHICLE_SECTIONS } from "./params";
 
 const VEH = "5b0c1f7e-2a4d-4c8e-9f10-1234567890ab";
 const base = {
-  vehicleId: VEH, periodMode: "all" as const, from: "", to: "", locale: "ru" as const,
+  vehicleId: VEH, periodMode: "all" as const, from: "", to: "", locale: "de" as const,
   format: "pdf" as const, attachments: "sketches" as const, names: false, sections: ["timeline", "damage"] as const,
 };
 
@@ -13,7 +13,7 @@ describe("адрес выгрузки из формы", () => {
   it("читается маршрутом ровно так, как выбрано", () => {
     const p = parseDossierParams(new URLSearchParams(dossierQuery({ ...base, sections: [...base.sections] }, VEHICLE_SECTIONS)), "de");
     expect(p).toEqual({
-      vehicleId: VEH, period: { from: null, to: null }, locale: "ru", format: "pdf",
+      vehicleId: VEH, period: { from: null, to: null }, locale: "de", format: "pdf",
       attachments: "sketches", showNames: false, sections: ["timeline", "damage"],
     });
   });

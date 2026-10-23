@@ -51,13 +51,18 @@ export function HandoverMenu() {
           role="menu"
           className="absolute left-0 right-0 top-full z-20 mt-1 rounded-2xl border border-border bg-card p-1.5 shadow-lg"
         >
+          {/* Выдача — зелёная стрелка вправо, забор — красная влево, замена — две стрелки:
+              человек различает действие по значку, не читая (23.10). */}
           <Link role="menuitem" className={item} href="/fleet/handover?mode=issue">
+            <AppIcon name="arrowRight" className="size-4 shrink-0 text-success" />
             {t("handoverIssue")}
           </Link>
           <Link role="menuitem" className={item} href="/fleet/handover?mode=return">
+            <AppIcon name="arrowLeft" className="size-4 shrink-0 text-danger" />
             {t("handoverReturn")}
           </Link>
           <Link role="menuitem" className={item} href="/fleet/replace">
+            <AppIcon name="swap" className="size-4 shrink-0 text-muted-foreground" />
             {t("replaceVehicleTitle")}
           </Link>
         </div>

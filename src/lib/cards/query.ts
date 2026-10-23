@@ -300,7 +300,7 @@ export type CardRefuel = Pick<
   | "doc_statement_id" | "doc_net_amount"
 > & {
   station: { short_name: string; name_raw: string } | null;
-  vehicle: { fleet_number: string; plate_number: string } | null;
+  vehicle: { plate_number: string } | null;
   /**
    * Карточку заправки можно открыть отсюда. До 230 заправка карты депо могла лежать в
    * головной локации и открывалась только там; с 230 топливо одно на фирму, и функция

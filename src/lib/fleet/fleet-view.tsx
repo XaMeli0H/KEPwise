@@ -64,7 +64,6 @@ export type FleetRosterCard = FleetCard & { tags: string[]; orgId: string };
 /** Списанная машина — строка архива (ссылка в колонке; на странице ещё и действия). */
 export type ArchivedVehicleRow = {
   id: string;
-  fleet_number: string;
   plate_number: string;
   make: string;
   model: string;
@@ -220,9 +219,13 @@ export function ArchivedVehicleLink({ row, tz, locale }: { row: ArchivedVehicleR
     <>
       <p className="truncate text-sm font-extrabold tracking-wide">{row.plate_number}</p>
       <p className="truncate text-xs text-muted-foreground">
-        {[row.make, row.model].filter(Boolean).join(" ")} · № {row.fleet_number}
-        {row.archived_at ? ` · ${formatDate(row.archived_at, tz, locale)}` : ""}
-        {row.locationLabel ? ` · ${row.locationLabel}` : ""}
+        {[
+          [row.make, row.model].filter(Boolean).join(" "),
+          row.archived_at ? formatDate(row.archived_at, tz, locale) : "",
+          row.locationLabel ?? "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
     </>
   );
@@ -263,7 +266,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     .select("*")
     .in("organization_id", orgIds)
     .eq("is_archived", false)
-    .order("fleet_number");
+    .order("plate_number");
 
   // Локации компании для подписи фото — в волну (перф 16.10): ответ кэшируется на запрос,
   // и employeePhotoSignedUrls после волны не ходит за ним отдельной ступенью. Не падает.
@@ -290,7 +293,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       ),
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, archived_at, assigned_employee_id, organization_id")
+        .select("id, plate_number, make, model, archived_at, assigned_employee_id, organization_id")
         .in("organization_id", orgIds)
         .eq("is_archived", true)
         .order("archived_at", { ascending: false }),
@@ -384,7 +387,6 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   const cards: FleetRosterCard[] = allVehicles.map((v) => ({
     key: v.id,
     haystack: [
-      v.fleet_number,
       v.plate_number,
       v.make,
       v.model,

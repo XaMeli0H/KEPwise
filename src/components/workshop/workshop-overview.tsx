@@ -260,7 +260,7 @@ function SectionLink({ href, children }: { href: string; children: ReactNode }) 
   );
 }
 
-/** Подпись машины: госномер крупно, рядом «№ парка · локация» — как в «Регламенте» после 255. */
+/** Подпись машины: госномер крупно, рядом локация (`vehicleSubLabel`) — как в «Регламенте» после 255. */
 function Vehicle({ plate, sub }: { plate: string; sub: string }) {
   return (
     <span className="font-semibold">

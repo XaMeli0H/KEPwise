@@ -8,6 +8,8 @@
 // Выбор акта — чистая функция: её проверяет тест, а не глаз на живых данных.
 import { createClient } from "@/lib/supabase/server";
 import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
+import { dateIn } from "@/lib/i18n/datetime";
+import { readAll } from "@/lib/supabase/paged";
 
 type ActRow = {
   id: string;
@@ -74,7 +76,8 @@ export async function getIssueActForReturn(
 
   return {
     handoverId: act.id,
-    issuedOn: (act.submitted_at ?? "").slice(0, 10),
+    // День по поясу фирмы, не UTC-срез: ночью по Берлину срез давал вчерашнюю дату (23.10).
+    issuedOn: act.submitted_at ? dateIn(act.submitted_at) : "",
     odometerKm: (act as unknown as { odometer_km: number }).odometer_km,
     correctedKm: fixes.get(act.id)?.correctKm ?? null,
     note: (act as unknown as { note: string | null }).note,
@@ -149,13 +152,57 @@ export async function getIssueActsForPairs(
   for (const { pair, act } of picked) {
     out.set(pair.employeeId, {
       handoverId: act.id,
-      issuedOn: (act.submitted_at ?? "").slice(0, 10),
+      issuedOn: act.submitted_at ? dateIn(act.submitted_at) : "",
       odometerKm: act.odometer_km,
       correctedKm: fixes.get(act.id)?.correctKm ?? null,
       note: act.note,
       signerNames: namesByAct.get(act.id) ?? [],
       reportUrl: `/fleet/${pair.vehicleId}/handover-report/${act.id}`,
     });
+  }
+  return out;
+}
+
+/**
+ * Дата последнего подписанного акта по каждой машине — любой стороны, выдача или возврат.
+ * Мастера показывают её в скобках у машины и у водителя (23.10): «когда в последний раз
+ * с ней что-то оформляли» — быстрый ориентир, не искать по истории. Нет акта — нет даты.
+ */
+export async function getLastHandoverDates(
+  orgId: string,
+  vehicleIds: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!vehicleIds.length) return out;
+  const supabase = await createClient();
+  // Актов у фирмы со временем больше тысячи: читаем целиком (readAll), кусками машин по
+  // 100 — `.in()` по сотням id не влезает в URL. Иначе у давно не передававшейся машины
+  // дата пропадала бы молча (ревью стыков 23.10).
+  const CHUNK = 100;
+  for (let i = 0; i < vehicleIds.length; i += CHUNK) {
+    const chunk = vehicleIds.slice(i, i + CHUNK);
+    const { data: rows, error } = await readAll<{ vehicle_id: string; submitted_at: string }>((from, to) =>
+      supabase
+        .from("vehicle_handovers")
+        .select("vehicle_id, submitted_at")
+        .eq("organization_id", orgId)
+        .in("vehicle_id", chunk)
+        .eq("status", "submitted")
+        .not("submitted_at", "is", null)
+        .order("submitted_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    );
+    // Без даты список всё равно верен — не роняем мастер.
+    if (error) {
+      console.error("[last-handover] dates:", error.message);
+      return out;
+    }
+    // Строки идут от свежих к старым — первая по машине и есть последняя передача.
+    // День по поясу фирмы (dateIn), не UTC-срез — сторож utc-dates.test.
+    for (const r of rows) {
+      if (!out.has(r.vehicle_id)) out.set(r.vehicle_id, dateIn(r.submitted_at));
+    }
   }
   return out;
 }

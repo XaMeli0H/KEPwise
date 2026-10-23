@@ -134,7 +134,6 @@ function mapVehicle(v: FleetRow, photoUrl: string | null): MapVehicle {
   return {
     id: v.id,
     plate_number: v.plate_number,
-    fleet_number: v.fleet_number,
     driver_name: v.driver_name,
     driver_photo_path: v.driver_photo_path ?? null,
     driver_photo_url: photoUrl,

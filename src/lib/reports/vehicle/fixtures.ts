@@ -13,7 +13,7 @@ export const fixturePeople: PersonRow[] = [
 export function dossierFixture(over: Partial<VehicleDossierData> = {}): VehicleDossierData {
   return {
     vehicle: {
-      id: "veh", organization_id: "org1", fleet_number: "K-001", plate_number: "B-KP 1001", make: "Mercedes-Benz",
+      id: "veh", organization_id: "org1", plate_number: "B-KP 1001", make: "Mercedes-Benz",
       model: "Sprinter", year: 2021, vin: "WDB9066331S000001", current_odometer: 84000, status: "active",
       fuel_type: "diesel", assigned_employee_id: null, is_archived: false, archived_at: null, created_at: "2025-01-01T09:00:00Z",
     },

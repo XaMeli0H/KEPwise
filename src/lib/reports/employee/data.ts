@@ -52,7 +52,7 @@ export type BriefingRow = {
   signed_at: string | null; cycle_months: number;
 };
 
-export type VehicleLabelRow = { id: string; fleet_number: string; plate_number: string };
+export type VehicleLabelRow = { id: string; plate_number: string };
 export type CardLabelRow = { id: string; card_number: string };
 export type TourRow = { id: string; tour_number: string; zone: string | null; is_active: boolean };
 
@@ -69,7 +69,7 @@ export type EmployeeDossierData = {
   locationNames: Map<string, string>;
   /** Люди для имён: вторая сторона передач и сам сотрудник. */
   people: PersonRow[];
-  /** Машины компании для подписи «№ 12 · B-KE 1234» в штрафах, ДТП и передачах. */
+  /** Машины компании для подписи госномером («B-KE 1234») в штрафах, ДТП и передачах. */
   vehicles: VehicleLabelRow[];
   cards: CardLabelRow[];
   /** Машины, закреплённые за человеком сейчас. */

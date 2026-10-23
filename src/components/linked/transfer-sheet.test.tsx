@@ -96,14 +96,15 @@ describe("TransferSheet — машина", () => {
     expect(screen.getByText(/Трекер остаётся в KEPgeo/)).toBeTruthy();
   });
 
-  it("одинаковый номер парка не рисуется как «1 → 1»", async () => {
+  it("перенумерацию парка людям не называем (23.10): ни «1 → 1», ни «остаётся прежним»", async () => {
     vehiclePreview.mockResolvedValue({
       ...basePreview(),
-      changes: { ...basePreview().changes, fleet_number_before: "1", fleet_number_after: "1" },
+      changes: { ...basePreview().changes, fleet_number_before: "1", fleet_number_after: "5" },
     });
     vehicleSheet();
-    expect(await screen.findByText("Номер в парке остаётся прежним: 1")).toBeTruthy();
-    expect(screen.queryByText(/1 → 1/)).toBeNull();
+    expect(await screen.findByText(/Я понимаю, что передаю/)).toBeTruthy();
+    expect(screen.queryByText(/Номер в парке/)).toBeNull();
+    expect(screen.queryByText(/1 → 5/)).toBeNull();
   });
 
   it("при отказах — текст «что сделать», кнопка закрыта даже с галочкой", async () => {
@@ -125,7 +126,8 @@ describe("TransferSheet — машина", () => {
     });
     vehicleSheet();
     expect(await screen.findByText(/прежняя карточка машины оживёт/)).toBeTruthy();
-    expect(screen.getByText("Номер в парке остаётся прежним: 5")).toBeTruthy();
+    // Номер парка людям не показываем (23.10) — и при возврате о нём ни слова.
+    expect(screen.queryByText(/Номер в парке/)).toBeNull();
     expect(screen.getByText(/снова открыты: 2/)).toBeTruthy();
     // Тур и отметки дней не обещаем.
     expect(screen.queryByText(/восстанов/i)).toBeNull();

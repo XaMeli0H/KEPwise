@@ -24,7 +24,7 @@ export type AssistantTool = {
 const vehicleRef = {
   vehicle: {
     type: "string",
-    description: "Номер парка (fleet_number, напр. B-01) или госномер — как назвал пользователь",
+    description: "Госномер машины (plate_number, напр. B-KEP 1001) — как назвал пользователь",
   },
 } as const;
 
@@ -34,14 +34,14 @@ export const TOOLS: AssistantTool[] = [
     name: "list_vehicles",
     module: "fleet",
     mode: "read",
-    description: "Список активных авто: номер парка, госномер, марка/модель, статус, пробег.",
+    description: "Список активных авто: госномер, марка/модель, статус, пробег.",
     input_schema: { type: "object", properties: {} },
   },
   {
     name: "get_vehicle",
     module: "fleet",
     mode: "read",
-    description: "Карточка одного авто по номеру парка или госномеру: статус, пробег, открытые задачи.",
+    description: "Карточка одного авто по госномеру: статус, пробег, открытые задачи.",
     input_schema: { type: "object", properties: { ...vehicleRef }, required: ["vehicle"] },
   },
   {

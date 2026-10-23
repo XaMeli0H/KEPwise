@@ -38,7 +38,7 @@ const finding = (o: Partial<FindingRow> = {}): FindingRow =>
 
 const row = (o: Partial<FindingRow> = {}, driver = "rptWordDriver 1") => ({
   finding: finding(o),
-  vehicle: { fleet_number: "2002", plate_number: "B-DT 2002" },
+  vehicle: { plate_number: "B-DT 2002" },
   card: { card_number: "482682", label: "KURIER 2" },
   driver,
 });
@@ -50,32 +50,32 @@ describe("findingSheet", () => {
     // Название правила — ключ словаря, а не «A1».
     expect(s.rows[0][2]).toBe("auditRuleTwoInRow");
     expect(s.rows[0]).not.toContain("A1");
-    // Госномер и номер в парке — разными колонками (07.10).
+    // Машина — только госномер (23.10): номера по программе в файле нет.
     expect(s.rows[0][5]).toBe("B-DT 2002");
-    expect(s.rows[0][6]).toBe("2002");
+    expect(s.rows[0]).not.toContain("2002");
   });
 
   it("имя водителя берётся как есть: обезличивание сделано до листа (решение 47)", () => {
-    expect(findingSheet([row({}, "Mihai Ionescu")], l).rows[0][8]).toBe("Mihai Ionescu");
-    expect(findingSheet([row({}, "rptWordDriver 1")], l).rows[0][8]).toBe("rptWordDriver 1");
+    expect(findingSheet([row({}, "Mihai Ionescu")], l).rows[0][7]).toBe("Mihai Ionescu");
+    expect(findingSheet([row({}, "rptWordDriver 1")], l).rows[0][7]).toBe("rptWordDriver 1");
   });
 
   it("у неразобранной находки колонка «когда разобрали» пустая, а не дата появления", () => {
     const s = findingSheet([row()], l);
-    expect(s.rows[0][11]).toBe("T(2026-09-16T08:00:00Z)");
-    expect(s.rows[0][12]).toBe("");
+    expect(s.rows[0][10]).toBe("T(2026-09-16T08:00:00Z)");
+    expect(s.rows[0][11]).toBe("");
   });
 
   it("разобранная и ушедшая находки подписаны своими словами", () => {
     const checked = findingSheet([row({ status: "checked", status_at: "2026-09-18T10:00:00Z" })], l).rows[0];
-    expect(checked[9]).toBe("auditVerdictOk");
-    expect(checked[12]).toBe("T(2026-09-18T10:00:00Z)");
+    expect(checked[8]).toBe("auditVerdictOk");
+    expect(checked[11]).toBe("T(2026-09-18T10:00:00Z)");
     // «Больше не срабатывает» сильнее статуса разбора — как и на экране.
-    expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][9]).toBe("auditGoneBadge");
+    expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][8]).toBe("auditGoneBadge");
   });
 
   it("старые решения читаются как «В порядке»: explained и checked дают ту же подпись, что ok", () => {
-    const status = (st: string) => findingSheet([row({ status: st as FindingRow["status"] })], l).rows[0][9];
+    const status = (st: string) => findingSheet([row({ status: st as FindingRow["status"] })], l).rows[0][8];
     expect(status("ok")).toBe("auditVerdictOk");
     expect(status("explained")).toBe("auditVerdictOk");
     expect(status("checked")).toBe("auditVerdictOk");

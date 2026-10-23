@@ -133,7 +133,6 @@ export default async function AccidentsPage({
   for (const p of photoRes.data) photosOf.set(p.accident_id, (photosOf.get(p.accident_id) ?? 0) + 1);
 
   const plateOf = new Map(lookup.vehicles.map((v) => [v.id, v.plate_number]));
-  const fleetNumberOf = new Map(lookup.vehicles.map((v) => [v.id, v.fleet_number]));
   const nameOf = new Map(lookup.people.map((p) => [p.id, p.full_name]));
 
   // Сужение по машине (из карточки машины). Чипы его НЕ снимают: это область
@@ -209,7 +208,6 @@ export default async function AccidentsPage({
       // называет именно его.
       haystack: [
         plate,
-        fleetNumberOf.get(r.vehicle_id),
         driverName,
         r.location_text,
         r.other_plate,

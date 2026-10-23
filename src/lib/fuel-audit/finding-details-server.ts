@@ -216,7 +216,7 @@ export async function readFindingRows(session: OrgSessionContext, f: DetailFindi
 // ── «Подробнее» ──────────────────────────────────────────────────────────────
 
 /** Машина для показа; `location` — имя ДРУГОЙ локации компании, своя — null. */
-export type VehicleView = { id: string; plate: string; fleet: string; location: string | null; here: boolean };
+export type VehicleView = { id: string; plate: string; location: string | null; here: boolean };
 
 export type RefuelView = {
   id: string;
@@ -258,7 +258,7 @@ const num = (v: number | string | null): number | null => (v === null || v === u
 async function vehicleViews(scope: CompanyScope, here: string, ids: readonly string[]): Promise<Map<string, VehicleView>> {
   const out = new Map<string, VehicleView>();
   for (const part of chunks([...new Set(ids)], IDS_PER_QUERY)) {
-    const { data, error } = await scope.db.from("vehicles").select("id, fleet_number, plate_number, organization_id")
+    const { data, error } = await scope.db.from("vehicles").select("id, plate_number, organization_id")
       .in("id", part).in("organization_id", scope.orgIds);
     failed("vehicles", error);
     for (const v of data ?? []) {
@@ -266,7 +266,6 @@ async function vehicleViews(scope: CompanyScope, here: string, ids: readonly str
       out.set(v.id, {
         id: v.id,
         plate: v.plate_number,
-        fleet: v.fleet_number,
         here: v.organization_id === here,
         location: v.organization_id === here ? null : (place?.name ?? ""),
       });

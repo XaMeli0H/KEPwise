@@ -12,6 +12,7 @@
 // не перевели на `veh_N`. Номер печатают обе стороны, он у машины один, и по
 // нему сшивка работает без этого долга.
 
+import { comparePlates } from "@/lib/fleet/sort";
 import { parseCan, type VehicleCan } from "./can";
 
 /**
@@ -42,7 +43,6 @@ export const LONG_SILENCE_HOURS = 72;
 export interface MapVehicle {
   id: string;
   plate_number: string;
-  fleet_number: string | null;
   /** Кто за рулём сейчас; null — машина без водителя. */
   driver_name: string | null;
   /**
@@ -131,7 +131,6 @@ export interface MapPoint {
   vehicleId: string | null;
   externalId: string;
   plate: string;
-  fleetNumber: string | null;
   driverName: string | null;
   /** Фото закреплённого водителя для метки; оба поля заданы вместе или оба пусты. */
   driverPhotoPath?: string | null;
@@ -328,7 +327,6 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
       // Свой номер главнее чужого: на карте человек ищет машину в том виде, в
       // каком она записана у нас.
       plate: v?.plate_number ?? r.plate,
-      fleetNumber: v?.fleet_number ?? null,
       driverName: v?.driver_name ?? null,
       driverPhotoPath: (v?.driver_photo_url && v.driver_photo_path) || null,
       driverPhotoUrl: (v?.driver_photo_path && v.driver_photo_url) || null,
@@ -351,7 +349,8 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
     // Точки без машины — после всех своих: человек ищет свой парк, а не чужие номера.
     if ((a.unmatched === null) !== (b.unmatched === null)) return a.unmatched === null ? -1 : 1;
     if (rank[a.state] !== rank[b.state]) return rank[a.state] - rank[b.state];
-    return compareFleet(a.fleetNumber, b.fleetNumber) || a.plate.localeCompare(b.plate);
+    // По цифрам госномера, как в «Автопарке» (23.10: номера парка на карте больше нет).
+    return comparePlates(a.plate, b.plate);
   });
 
   const withoutPosition = active
@@ -360,17 +359,9 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
       vehicle,
       reason: (byKey.get(plateKey(vehicle.plate_number))?.length ?? 0) > 1 ? ("fleet_dup" as const) : ("none" as const),
     }))
-    .sort((a, b) => compareFleet(a.vehicle.fleet_number, b.vehicle.fleet_number) || a.vehicle.plate_number.localeCompare(b.vehicle.plate_number));
+    .sort((a, b) => comparePlates(a.vehicle.plate_number, b.vehicle.plate_number));
 
   return { points, withoutPosition, unknownCount: points.filter((p) => p.unmatched !== null).length };
-}
-
-/** Номера парка вида «B-07»: сравниваем по-человечески, машины без номера — в конец. */
-function compareFleet(a: string | null, b: string | null): number {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a.localeCompare(b, undefined, { numeric: true });
 }
 
 /**
@@ -380,11 +371,11 @@ function compareFleet(a: string | null, b: string | null): number {
  * пересоздаётся лишь тот, у кого сменился вид.
  */
 export function markerSignature(
-  p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg" | "driverPhotoPath"> & { silentLong?: boolean },
+  p: Pick<MapPoint, "state" | "unmatched" | "plate" | "courseDeg" | "driverPhotoPath"> & { silentLong?: boolean },
   picked: boolean,
 ): string {
   const arrow = p.state === "moving" && p.courseDeg !== null && !p.unmatched ? Math.round(p.courseDeg) : "";
   // Фото — по пути, не по ссылке: подпись ссылки меняется, а вид метки нет.
   const photo = p.unmatched ? "" : (p.driverPhotoPath ?? "");
-  return [p.unmatched ? "u" : pointLook(p), p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0, photo].join("|");
+  return [p.unmatched ? "u" : pointLook(p), p.plate, arrow, picked ? 1 : 0, photo].join("|");
 }

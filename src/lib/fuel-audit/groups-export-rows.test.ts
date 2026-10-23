@@ -5,7 +5,6 @@ const l = { t: (k: string) => k };
 
 const vehicle = (o: Partial<GroupExportVehicle> = {}): GroupExportVehicle => ({
   id: "v1",
-  fleetNumber: "2002",
   plateNumber: "B-DT 2002",
   make: "Mercedes-Benz",
   model: "Sprinter",
@@ -45,7 +44,7 @@ describe("boundWithin", () => {
 
 describe("groupSheet", () => {
   it("строка на группу: подпись словами, число машин, медиана и граница", () => {
-    const s = groupSheet([vehicle(), vehicle({ id: "v2", fleetNumber: "2003" })], stats, l);
+    const s = groupSheet([vehicle(), vehicle({ id: "v2", plateNumber: "B-DT 2003" })], stats, l);
     expect(s.headers).toHaveLength(s.rows[0].length);
     expect(s.rows).toHaveLength(1);
     expect(s.rows[0]).toEqual(["Mercedes-Benz Sprinter · typeVan · fuelDiesel", 2, 11.2, 13.5, "fuelPer100"]);
@@ -79,36 +78,36 @@ describe("vehicleSheet", () => {
   it("строка на машину с расходом, водителем и группой", () => {
     const s = vehicleSheet([vehicle()], stats, l);
     expect(s.headers).toHaveLength(s.rows[0].length);
-    // Госномер и номер в парке — разными колонками (07.10).
+    // Машина — только госномер (23.10): номера по программе в файле нет.
     expect(s.rows[0][1]).toBe("B-DT 2002");
-    expect(s.rows[0][2]).toBe("2002");
-    expect(s.rows[0][4]).toBe("rptWordDriver 1");
-    expect(s.rows[0][5]).toBe(12.4);
+    expect(s.rows[0]).not.toContain("2002");
+    expect(s.rows[0][3]).toBe("rptWordDriver 1");
+    expect(s.rows[0][4]).toBe(12.4);
   });
 
   it("выше границы группы — помечена; ниже — пустая ячейка, а не «нет»", () => {
-    expect(vehicleSheet([vehicle({ consumption: 14 })], stats, l).rows[0][8]).toBe("yes");
-    expect(vehicleSheet([vehicle({ consumption: 10 })], stats, l).rows[0][8]).toBe("");
+    expect(vehicleSheet([vehicle({ consumption: 14 })], stats, l).rows[0][7]).toBe("yes");
+    expect(vehicleSheet([vehicle({ consumption: 10 })], stats, l).rows[0][7]).toBe("");
   });
 
   it("группа из 5 машин — колонка «выше границы» молчит, как молчит аудит", () => {
-    expect(vehicleSheet([vehicle({ consumption: 99 })], smallStats, l).rows[0][8]).toBe("");
+    expect(vehicleSheet([vehicle({ consumption: 99 })], smallStats, l).rows[0][7]).toBe("");
   });
 
   it("сомнительный одометр в сравнение не идёт: расход посчитан по мусору", () => {
     const s = vehicleSheet([vehicle({ consumption: 99, odoDoubt: true })], stats, l);
-    expect(s.rows[0][8]).toBe("");
-    expect(s.rows[0][9]).toBe("yes");
+    expect(s.rows[0][7]).toBe("");
+    expect(s.rows[0][8]).toBe("yes");
   });
 
   it("расход по части периода помечен «≈» — как на экране", () => {
-    expect(vehicleSheet([vehicle({ estimated: true })], stats, l).rows[0][7]).toBe("≈");
-    expect(vehicleSheet([vehicle()], stats, l).rows[0][7]).toBe("");
+    expect(vehicleSheet([vehicle({ estimated: true })], stats, l).rows[0][6]).toBe("≈");
+    expect(vehicleSheet([vehicle()], stats, l).rows[0][6]).toBe("");
   });
 
   it("считать не из чего — пустая ячейка расхода, и машина не «выше границы»", () => {
     const s = vehicleSheet([vehicle({ consumption: null })], stats, l);
-    expect(s.rows[0][5]).toBeNull();
-    expect(s.rows[0][8]).toBe("");
+    expect(s.rows[0][4]).toBeNull();
+    expect(s.rows[0][7]).toBe("");
   });
 });

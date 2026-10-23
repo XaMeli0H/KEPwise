@@ -65,9 +65,10 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
   }
 
   const v = data.vehicle;
-  const subject = [v.make, v.model, v.plate_number, v.fleet_number ? `№ ${v.fleet_number}` : null].filter(Boolean).join(" · ");
-  // Шапка страниц разделов: госномер и номер в парке, без марки и модели.
-  const subjectShort = [v.plate_number, v.fleet_number ? `№ ${v.fleet_number}` : null].filter(Boolean).join(" · ") || subject;
+  // Машину называет госномер (23.10): внутренний номер парка в досье не печатаем.
+  const subject = [v.make, v.model, v.plate_number].filter(Boolean).join(" · ");
+  // Шапка страниц разделов: только госномер, без марки и модели.
+  const subjectShort = v.plate_number || subject;
   const firstDate = [v.created_at, ...data.assignments.map((a) => a.assigned_at)].sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const p = params.period;
   const document: ReportDocument = {
@@ -116,7 +117,7 @@ export function requestFor(key: string, data: VehicleDossierData): ImageRequest 
     }
     case "sketch": {
       const markIds = data.marks.filter((m) => m.inspection_id === id && m.view === view).map((m) => m.id);
-      return markIds.length ? { kind: "sketch", key, view, markIds } : null;
+      return markIds.length ? { kind: "sketch", key, view, markIds, plate: data.vehicle.plate_number } : null;
     }
     default:
       return null;

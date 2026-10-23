@@ -33,7 +33,6 @@ export default async function VehicleHistoryPage({
 
   const sub = [
     [data.vehicle.make, data.vehicle.model].filter(Boolean).join(" "),
-    `№ ${data.vehicle.fleet_number}`,
     data.currentDriver ?? "",
   ]
     .filter(Boolean)

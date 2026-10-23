@@ -17,7 +17,7 @@ export interface CardGroupRow {
   card_id: string | null;
   occurred_at: string;
   employee?: { full_name: string } | null;
-  vehicle?: { fleet_number: string; plate_number: string } | null;
+  vehicle?: { plate_number: string } | null;
   product?: FuelProduct;
 }
 

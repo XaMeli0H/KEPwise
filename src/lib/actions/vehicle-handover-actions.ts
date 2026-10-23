@@ -19,9 +19,9 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import { orgDateStr } from "@/lib/report/report-date";
-import { resolveLocale } from "@/lib/i18n/messages";
 import { statusWasHeld } from "@/lib/fleet/status-hold";
-import { buildReplacementReportFile } from "@/lib/report/handover-report-html";
+import { buildHandoverReportFile } from "@/lib/report/handover-report-html";
+import { REPORT_LOCALE } from "@/lib/report/report-locale";
 import type {
   HandoverPhotoInput,
   HandoverReason,
@@ -515,6 +515,11 @@ async function createHandoverLeg(
   return { id: handover.id, ...(statusHeld ? { statusHeld: true } : {}), ...(trace ? { trace } : {}) };
 }
 
+/** Марка и модель под госномером в акте; пусто — акт называет машину одним госномером. */
+function vehicleDisplayName(v: { make: string | null; model: string | null }): string | null {
+  return [v.make, v.model].filter(Boolean).join(" ").trim() || null;
+}
+
 async function legReportPhotos(supabase: Supabase, photos: HandoverPhotoInput[] | undefined) {
   return photoDataUrls(supabase, (photos ?? []).map((p, i) => ({ num: i + 1, path: p.photoPath })));
 }
@@ -581,7 +586,7 @@ export async function replaceDriverVehicle(
 
   const { data: currentVehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number")
+    .select("id, plate_number, make, model")
     .eq("organization_id", orgId)
     .eq("assigned_employee_id", employeeId)
     .eq("is_archived", false)
@@ -589,7 +594,7 @@ export async function replaceDriverVehicle(
 
   const { data: targetVehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, assigned_employee_id, is_archived")
+    .select("id, plate_number, make, model, assigned_employee_id, is_archived")
     .eq("id", newVehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -734,67 +739,96 @@ export async function replaceDriverVehicle(
   });
 
   {
-    const locale = resolveLocale(session.profile?.locale);
+    // Акты — всегда по-немецки (REPORT_LOCALE), и на каждую ногу замены — СВОЙ документ
+    // (решение владельца 23.10): возврат прежней машины, сдача донором, выдача новой.
+    // До этого один общий снимок лежал под id всех ног, и водитель получал акт, где его
+    // сдача и приём стояли вперемешку.
+    const locale = REPORT_LOCALE;
     const { data: org } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
     const stamp = orgDateStr(locale, org?.timezone ?? null);
+    const common = {
+      orgName: session.organization.name,
+      dateStr: stamp,
+      performedByName: session.profile?.full_name || "—",
+      reason,
+      reasonNote,
+    };
+    const driverSig = { name: signature.name.trim(), dataUrl: signature.dataUrl, signedAtStr: stamp, roleKey: "handoverRoleDriver" };
+    const companySig = {
+      name: companySignature.name.trim(),
+      dataUrl: companySignature.dataUrl,
+      signedAtStr: stamp,
+      roleKey: "handoverRoleCompany",
+    };
+    // Строка «часть замены» связывает два отдельных акта — только когда ног две.
+    const replacement =
+      currentVehicle && oldHandoverId ? { fromPlate: currentVehicle.plate_number, toPlate: targetVehicle.plate_number } : null;
 
-    const legs = [];
     if (currentVehicle && oldVehicle && oldHandoverId) {
       const [openMarks, photos] = await Promise.all([
         getOpenVehicleDamageMarksForReport(orgId, currentVehicle.id),
         legReportPhotos(supabase, oldVehicle.photos),
       ]);
-      legs.push({
-        kind: "return" as const,
-        vehicleLabel: `${currentVehicle.fleet_number} · ${currentVehicle.plate_number}`,
+      const file = buildHandoverReportFile(locale, {
+        ...common,
+        kind: "return",
+        plate: currentVehicle.plate_number,
+        vehicleName: vehicleDisplayName(currentVehicle),
+        driverName: employee.full_name,
         odometerKm: Math.round(oldVehicle.odometerKm),
         odometerTrace: oldTrace,
         note: oldVehicle.note?.trim() || null,
         openMarks,
         photos,
+        replacement,
+        signatures: [driverSig, companySig],
+        sessionId: oldHandoverId,
       });
+      await storeReportSnapshotForAll(supabase, orgId, [oldHandoverId], file.html);
     }
+
     const [openMarksNew, photosNew] = await Promise.all([
       getOpenVehicleDamageMarksForReport(orgId, targetVehicle.id),
       legReportPhotos(supabase, newVehicle.photos),
     ]);
-    legs.push({
-      kind: "receive" as const,
-      vehicleLabel: `${targetVehicle.fleet_number} · ${targetVehicle.plate_number}`,
+
+    // Прежний водитель занятой машины сдаёт её своим актом: его на месте нет, поэтому
+    // подпись одна — фирмы, и акт говорит об этом прямо, а не выглядит недоподписанным.
+    if (donorHandoverId) {
+      const file = buildHandoverReportFile(locale, {
+        ...common,
+        kind: "return",
+        plate: targetVehicle.plate_number,
+        vehicleName: vehicleDisplayName(targetVehicle),
+        driverName: donorName ?? "—",
+        odometerKm: Math.round(newVehicle.odometerKm),
+        note: null,
+        openMarks: openMarksNew,
+        photos: [],
+        replacement: null,
+        driverAbsent: true,
+        signatures: [companySig],
+        sessionId: donorHandoverId,
+      });
+      await storeReportSnapshotForAll(supabase, orgId, [donorHandoverId], file.html);
+    }
+
+    const file = buildHandoverReportFile(locale, {
+      ...common,
+      kind: "issue",
+      plate: targetVehicle.plate_number,
+      vehicleName: vehicleDisplayName(targetVehicle),
+      driverName: employee.full_name,
       odometerKm: Math.round(newVehicle.odometerKm),
       odometerTrace: newResult.trace,
       note: newVehicle.note?.trim() || null,
       openMarks: openMarksNew,
       photos: photosNew,
-    });
-
-    const file = buildReplacementReportFile(locale, {
-      orgName: session.organization.name,
-      dateStr: stamp,
-      driverName: employee.full_name,
-      donorName,
-      performedByName: session.profile?.full_name || "—",
-      reason,
-      reasonNote,
-      legs,
-      signatures: [
-        {
-          name: signature.name.trim(),
-          dataUrl: signature.dataUrl,
-          signedAtStr: stamp,
-          roleKey: "handoverRoleDriver",
-        },
-        {
-          name: companySignature.name.trim(),
-          dataUrl: companySignature.dataUrl,
-          signedAtStr: stamp,
-          roleKey: "handoverRoleCompany",
-        },
-      ],
+      replacement,
+      signatures: [driverSig, companySig],
       sessionId: newResult.id,
     });
-    const ids = [newResult.id, oldHandoverId, donorHandoverId].filter((x): x is string => Boolean(x));
-    await storeReportSnapshotForAll(supabase, orgId, ids, file.html);
+    await storeReportSnapshotForAll(supabase, orgId, [newResult.id], file.html);
   }
 
   revalidatePath("/fleet");
@@ -859,7 +893,7 @@ export async function handOverVehicle(
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, assigned_employee_id, is_archived")
+    .select("id, plate_number, make, model, assigned_employee_id, is_archived")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -915,7 +949,8 @@ export async function handOverVehicle(
   });
 
   {
-    const locale = resolveLocale(session.profile?.locale);
+    // Акт всегда по-немецки (REPORT_LOCALE): это документ для немецкого рынка, а не экран.
+    const locale = REPORT_LOCALE;
     const { data: org } = await supabase
       .from("organizations")
       .select("timezone")
@@ -926,25 +961,22 @@ export async function handOverVehicle(
       getOpenVehicleDamageMarksForReport(orgId, vehicle.id),
       legReportPhotos(supabase, leg.photos),
     ]);
-    const file = buildReplacementReportFile(locale, {
+    const file = buildHandoverReportFile(locale, {
       orgName: session.organization.name,
       dateStr: stamp,
+      kind: mode === "issue" ? "issue" : "return",
+      plate: vehicle.plate_number,
+      vehicleName: vehicleDisplayName(vehicle),
       driverName: employee.full_name,
-      donorName: null,
       performedByName: session.profile?.full_name || "—",
       reason,
       reasonNote: reason === "other" ? reasonNote : null,
-      legs: [
-        {
-          kind: mode === "issue" ? ("receive" as const) : ("return" as const),
-          vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-          odometerKm: Math.round(leg.odometerKm),
-          odometerTrace: result.trace,
-          note: leg.note?.trim() || null,
-          openMarks,
-          photos,
-        },
-      ],
+      odometerKm: Math.round(leg.odometerKm),
+      odometerTrace: result.trace,
+      note: leg.note?.trim() || null,
+      openMarks,
+      photos,
+      replacement: null,
       signatures: [
         {
           name: driverSignature.name.trim(),
@@ -971,7 +1003,7 @@ export async function handOverVehicle(
 }
 
 export interface EmployeeCurrentVehicleInfo {
-  vehicle: { id: string; fleet_number: string; plate_number: string; current_odometer: number } | null;
+  vehicle: { id: string; plate_number: string; current_odometer: number } | null;
   prefill?: OdometerPrefill;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
 }
@@ -985,7 +1017,7 @@ export async function getEmployeeCurrentVehicle(employeeId: string): Promise<Emp
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, current_odometer")
+    .select("id, plate_number, current_odometer")
     .eq("organization_id", orgId)
     .eq("assigned_employee_id", employeeId)
     .eq("is_archived", false)
@@ -1000,7 +1032,7 @@ export async function getEmployeeCurrentVehicle(employeeId: string): Promise<Emp
 }
 
 export interface VehicleReplaceInfo {
-  vehicle: { id: string; fleet_number: string; plate_number: string; current_odometer: number } | null;
+  vehicle: { id: string; plate_number: string; current_odometer: number } | null;
   occupantName: string | null;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
   prefill?: OdometerPrefill;
@@ -1017,7 +1049,7 @@ export async function getVehicleReplaceInfo(vehicleId: string): Promise<VehicleR
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, current_odometer, assigned_employee_id")
+    .select("id, plate_number, current_odometer, assigned_employee_id")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .eq("is_archived", false)
@@ -1042,7 +1074,6 @@ export async function getVehicleReplaceInfo(vehicleId: string): Promise<VehicleR
     prefill: prefills[vehicle.id],
     vehicle: {
       id: vehicle.id,
-      fleet_number: vehicle.fleet_number,
       plate_number: vehicle.plate_number,
       current_odometer: vehicle.current_odometer,
     },

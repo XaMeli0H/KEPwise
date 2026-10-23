@@ -35,7 +35,7 @@ function fakeDb(tables: Record<string, Record<string, unknown>[]>) {
 }
 
 const V = (id: string, org: string, extra: Record<string, unknown> = {}) => ({
-  id, organization_id: org, fleet_number: id.toUpperCase(), plate_number: `B-${id}`, make: "Mercedes", model: "Sprinter",
+  id, organization_id: org, plate_number: `B-${id}`, make: "Mercedes", model: "Sprinter",
   is_archived: false, archived_at: null, ...extra,
 });
 
@@ -63,9 +63,9 @@ describe("машины для досье", () => {
       import_row_snapshots: [],
     });
     const [active, archived] = await loadReportVehicles(db, ["org-a"]);
-    expect(active).toMatchObject({ id: "b2", archivedAt: null, label: "B-b2 · № B2", organizationId: "org-a" });
+    expect(active).toMatchObject({ id: "b2", archivedAt: null, label: "B-b2", organizationId: "org-a" });
     expect(active.search).toContain("b2");
-    expect(archived).toMatchObject({ id: "z9", archivedAt: "2026-05-01T10:00:00Z", label: "Mercedes Sprinter · B-z9 · № Z9" });
+    expect(archived).toMatchObject({ id: "z9", archivedAt: "2026-05-01T10:00:00Z", label: "Mercedes Sprinter · B-z9" });
   });
 
   it("архив без даты (is_archived) всё равно архив", async () => {

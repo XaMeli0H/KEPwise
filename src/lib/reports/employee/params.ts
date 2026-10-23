@@ -5,7 +5,8 @@
 // акте передачи и в Nachweis инструктажа, и вшивать их в личное дело незачем. Поэтому
 // в параметрах нет `attachments`, а галочка имён управляет именами ДРУГИХ людей
 // (вторая сторона передачи): имя самого человека в его же деле стоит всегда.
-import { LOCALES, type Locale } from "@/lib/i18n/messages";
+import type { Locale } from "@/lib/i18n/messages";
+import { REPORT_LOCALE } from "@/lib/report/report-locale";
 import type { ReportPeriod } from "@/lib/reports/period";
 
 export type EmployeeSectionId =
@@ -72,7 +73,8 @@ function isIsoDate(v: string): boolean {
 
 export function parseEmployeeDossierParams(
   q: URLSearchParams,
-  fallbackLocale: Locale,
+  // Язык человека больше не влияет: досье всегда по-немецки (23.10); параметр оставлен ради вызовов.
+  _fallbackLocale: Locale,
   rights: EmployeeDossierRights,
 ): EmployeeDossierParams | { error: "employee" | "period" | "format" } {
   const employeeId = q.get("employee") ?? "";
@@ -82,8 +84,10 @@ export function parseEmployeeDossierParams(
   if ((from && !isIsoDate(from)) || (to && !isIsoDate(to)) || (from && to && from > to)) return { error: "period" };
   const fmt = q.get("format") ?? "pdf";
   if (fmt !== "pdf" && fmt !== "xlsx") return { error: "format" };
-  const loc = q.get("locale");
-  const locale = (LOCALES as string[]).includes(loc ?? "") ? (loc as Locale) : fallbackLocale;
+  // Досье — документ для немецкого рынка (решение владельца 23.10): собирается по-немецки,
+  // какой бы язык ни стоял у человека и что бы ни пришло в `locale` адреса. Экран выбора
+  // разделов остаётся на языке пользователя — он не часть документа.
+  const locale: Locale = REPORT_LOCALE;
   const wanted = new Set((q.get("sections") ?? "").split(",").filter(Boolean));
   // Права режут список ЗДЕСЬ, а не в построителе: раздел без права не должен доехать
   // ни до сборщика (лишний запрос чужих данных), ни до журнала выгрузки.

@@ -29,7 +29,6 @@ function vehicle(
   const vehicleType = o.vehicleType ?? "van";
   return {
     id: `v${n}`,
-    fleetNumber: `200${n}`,
     plateNumber: `B-DT 200${n}`,
     driverName: o.driverName ?? null,
     make,

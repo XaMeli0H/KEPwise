@@ -216,12 +216,9 @@ export function BulkMoveBar({
 
                   {impact && (
                     <div className="mb-3 space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                      {impact.numberChanges > 0 && (
-                        <p>
-                          {fill(t(kind === "vehicle" ? "bulkImpactFleetNumbers" : "bulkImpactCodes"), {
-                            n: impact.numberChanges,
-                          })}
-                        </p>
+                      {/* Номер парка людям не показываем (23.10) — о его смене у машин не предупреждаем. */}
+                      {impact.numberChanges > 0 && kind !== "vehicle" && (
+                        <p>{fill(t("bulkImpactCodes"), { n: impact.numberChanges })}</p>
                       )}
                       {impact.cardsReleased > 0 && <p>{fill(t("bulkImpactCards"), { n: impact.cardsReleased })}</p>}
                       {impact.tourBlocked.map((b) => (

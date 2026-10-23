@@ -69,7 +69,7 @@ export function safeName(s: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
-export function reportFilename(kind: 'damage' | 'repair' | 'handover', vehicleLabel: string, dateStr: string): string {
+export function reportFilename(kind: 'damage' | 'repair' | 'handover' | 'return', vehicleLabel: string, dateStr: string): string {
   return `kepwise-${kind}-${safeName(vehicleLabel)}-${safeName(dateStr)}.html`
 }
 
@@ -168,12 +168,12 @@ export function baseDoc(
 <footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}${sha256 ? ` · SHA-256 ${esc(sha256)}` : ''}</footer>${chromeHtml}</body></html>`
 }
 
-export function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
+export function sketchBlocks(locale: Locale, marks: DamageMark[], plate?: string | null): string {
   const numbered = marks.map((mark, i) => ({ mark, num: i + 1 }))
   return ALL_VIEWS.filter((v) => marks.some((m) => m.view === v))
     .map(
       (v) =>
-        `<div class="sketch"><p>${esc(t(locale, VIEW_LABEL_KEYS[v]))}</p>${renderSketchSvg(v, numbered)}</div>`,
+        `<div class="sketch"><p>${esc(t(locale, VIEW_LABEL_KEYS[v]))}</p>${renderSketchSvg(v, numbered, plate)}</div>`,
     )
     .join('')
 }
@@ -216,7 +216,7 @@ export function buildInspectionReportFile(
     `<div class="kv"><b>${t(locale, 'dmgEstimateLabel')}:</b> ${d.estimate != null ? `${d.estimate} €` : '—'}${d.estimateNote ? ` (${esc(d.estimateNote)})${trNote(locale, d.estimateNoteTr)}` : ''}</div>` +
     `<h2>${t(locale, 'damagesLabel')} (${d.marks.length})</h2>` +
     marksTable(locale, d.marks) +
-    sketchBlocks(locale, d.marks) +
+    sketchBlocks(locale, d.marks, d.vehicleLabel) +
     `<h2>${t(locale, 'dmgStepSignatures')}</h2>` +
     d.signatures
       .map(
@@ -251,7 +251,7 @@ export function buildRepairReportFile(
     (d.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(d.note)}${trNote(locale, d.noteTr)}</div>` : '') +
     `<h2>${t(locale, 'dmgBodyRepair')} (${d.items.length})</h2>` +
     marksTable(locale, marks, `<th>${t(locale, 'dmgColStatus')}</th>`, (i) => esc(d.items[i].resolutionLabel)) +
-    sketchBlocks(locale, marks) +
+    sketchBlocks(locale, marks, d.vehicleLabel) +
     photosBlock(locale, d.photos)
   const filename = reportFilename('repair', d.vehicleLabel, d.dateStr)
   const html = baseDoc(

@@ -7,7 +7,9 @@ export function vehicleLabel(data: EmployeeDossierData, vehicleId: string | null
   if (!vehicleId) return "—";
   const v = data.vehicles.find((x) => x.id === vehicleId);
   if (!v) return "—";
-  return [v.plate_number, v.fleet_number ? `№ ${v.fleet_number}` : null].filter(Boolean).join(" · ");
+  // Только госномер (23.10): внутренний номер парка — учётная цифра программы, в досье
+  // и актах ей не место.
+  return v.plate_number || "—";
 }
 
 export function cardLabel(data: EmployeeDossierData, cardId: string | null): string {

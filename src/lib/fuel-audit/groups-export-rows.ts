@@ -11,7 +11,6 @@ import type { FuelProduct } from "@/types/database";
 
 export type GroupExportVehicle = {
   id: string;
-  fleetNumber: string;
   plateNumber: string;
   make: string;
   model: string;
@@ -125,12 +124,12 @@ export function vehicleSheet(
 ): Sheet {
   return {
     headers: [
-      l.t("fuelExportColGroup"), l.t("vehicle"), l.t("fleetNumber"), l.t("vehicleType"), l.t("driver"),
+      l.t("fuelExportColGroup"), l.t("vehicle"), l.t("vehicleType"), l.t("driver"),
       l.t("fuelExportColConsumption"), l.t("fuelExportColUnit"), l.t("fuelExportColEstimated"),
       l.t("fuelExportColAboveBound"), l.t("fuelExportColOdoDoubt"),
     ],
     rows: [...vehicles]
-      // По госномеру, как в списках на экране (номер в парке — отдельной колонкой, 07.10).
+      // По госномеру, как в списках на экране (23.10: номер по программе в файле не нужен).
       .sort((a, b) => a.plateNumber.localeCompare(b.plateNumber, undefined, { numeric: true }) || a.id.localeCompare(b.id))
       .map((v) => {
         const bound = v.groupKey ? (stats.get(v.groupKey)?.bound ?? null) : null;
@@ -140,7 +139,6 @@ export function vehicleSheet(
         return [
           v.groupKey ? groupLabel(v, l) : l.t("fuelExportNoGroup"),
           v.plateNumber,
-          v.fleetNumber,
           l.t(v.vehicleTypeKey),
           v.driver,
           v.consumption,

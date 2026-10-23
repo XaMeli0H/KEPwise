@@ -42,7 +42,7 @@ export function compositionSig(
 ): string {
   const p = points.map((x) => [x.externalId, x.vehicleId ?? "", x.unmatched ?? "", x.plate].join("\u001f")).sort();
   const f = fleet
-    .map((v) => [v.id, v.plate_number, v.fleet_number ?? "", v.driver_name ?? "", v.driver_photo_path ?? "", v.is_archived ? 1 : 0].join("\u001f"))
+    .map((v) => [v.id, v.plate_number, v.driver_name ?? "", v.driver_photo_path ?? "", v.is_archived ? 1 : 0].join("\u001f"))
     .sort();
   return `${points.length}.${fleet.length}.${fnv1a(`${p.join("\u001e")}\u001d${f.join("\u001e")}`)}`;
 }

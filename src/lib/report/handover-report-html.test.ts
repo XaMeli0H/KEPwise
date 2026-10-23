@@ -1,36 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { buildReplacementReportFile } from "./handover-report-html";
+import { buildHandoverReportFile } from "./handover-report-html";
 
 const base = {
   orgName: "KEP Pilot",
   dateStr: "09.09.2026",
+  kind: "issue" as const,
+  plate: "B-KEP 1001",
+  vehicleName: "Mercedes-Benz Sprinter",
   driverName: "Ute Berg",
-  donorName: null,
   performedByName: "Admin",
   reason: "reassignment" as const,
   reasonNote: null,
-  legs: [
-    {
-      kind: "receive" as const,
-      vehicleLabel: "B-KEP 1001",
-      odometerKm: 120000,
-      note: null,
-      openMarks: [],
-      photos: [],
-    },
-  ],
+  odometerKm: 120000,
+  note: null,
+  openMarks: [],
+  photos: [],
+  replacement: null,
   sessionId: "s-1",
 };
+const both = [
+  { name: "Ute Berg", dataUrl: "", signedAtStr: "09.09.2026", roleKey: "handoverRoleDriver" },
+  { name: "Admin", dataUrl: "", signedAtStr: "09.09.2026", roleKey: "handoverRoleCompany" },
+];
 
 describe("акт передачи", () => {
   it("печатает обе подписи и подписывает, кто есть кто", () => {
-    const { html } = buildReplacementReportFile("de", {
-      ...base,
-      signatures: [
-        { name: "Ute Berg", dataUrl: "", signedAtStr: "09.09.2026", roleKey: "handoverRoleDriver" },
-        { name: "Admin", dataUrl: "", signedAtStr: "09.09.2026", roleKey: "handoverRoleCompany" },
-      ],
-    });
+    const { html } = buildHandoverReportFile("de", { ...base, signatures: both });
     expect(html).toContain("Ute Berg");
     expect(html).toContain("Admin");
     // Без подписи роли две строки выглядят как две попытки расписаться.
@@ -38,25 +33,41 @@ describe("акт передачи", () => {
     expect(html).toContain("Übergeber");
   });
 
-  it("одна подпись — как было у замены", () => {
-    const { html } = buildReplacementReportFile("de", {
+  it("одна подпись — у сдачи без водителя, и акт говорит об этом прямо", () => {
+    const { html } = buildHandoverReportFile("de", {
       ...base,
-      signatures: [
-        { name: "Ute Berg", dataUrl: "", signedAtStr: "09.09.2026", roleKey: "handoverRoleDriver" },
-      ],
+      kind: "return",
+      driverAbsent: true,
+      signatures: [both[1]],
     });
-    expect(html).toContain("Ute Berg");
-    expect(html).not.toContain("Übergeber");
+    expect(html).toContain("Admin");
+    expect(html).toContain("nicht anwesend");
+  });
+
+  it("выдача и возврат — разные документы с разными заголовками (23.10)", () => {
+    const issue = buildHandoverReportFile("de", { ...base, signatures: both });
+    const ret = buildHandoverReportFile("de", { ...base, kind: "return", signatures: both });
+    expect(issue.html).toContain("<h1>Fahrzeugübergabeprotokoll — B-KEP 1001</h1>");
+    expect(ret.html).toContain("<h1>Fahrzeugrückgabeprotokoll — B-KEP 1001</h1>");
+    expect(issue.filename).toMatch(/^kepwise-handover-/);
+    expect(ret.filename).toMatch(/^kepwise-return-/);
+  });
+
+  it("машина названа госномером, без номера парка; часть замены — строкой «откуда → куда»", () => {
+    const { html } = buildHandoverReportFile("de", {
+      ...base,
+      replacement: { fromPlate: "B-KEP 1000", toPlate: "B-KEP 1001" },
+      signatures: both,
+    });
+    expect(html).toContain("B-KEP 1001 · Mercedes-Benz Sprinter");
+    expect(html).not.toContain("№");
+    expect(html).toContain("Rückgabe B-KEP 1000 → Übergabe B-KEP 1001");
   });
 });
 
 describe("акт передачи: источник пробега", () => {
   const withTrace = (odometerTrace?: { source: "telematics" | "manual"; telematicsKm: number | null; telematicsAt: string | null }) =>
-    buildReplacementReportFile("de", {
-      ...base,
-      legs: [{ ...base.legs[0], odometerTrace }],
-      signatures: [],
-    }).html;
+    buildHandoverReportFile("de", { ...base, odometerTrace, signatures: [] }).html;
 
   it("с трекера — пометка; вручную при известном показании — число трекера; без следа — ничего", () => {
     expect(withTrace({ source: "telematics", telematicsKm: 120000, telematicsAt: "2026-09-09T08:00:00Z" })).toContain("vom Tracker");

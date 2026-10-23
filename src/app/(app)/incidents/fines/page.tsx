@@ -112,7 +112,6 @@ export default async function FinesPage({
   if (finesRes.error) throw new Error(finesRes.error.message);
 
   const plateOf = new Map(lookup.vehicles.map((v) => [v.id, v.plate_number]));
-  const fleetNumberOf = new Map(lookup.vehicles.map((v) => [v.id, v.fleet_number]));
   const nameOf = new Map(lookup.people.map((p) => [p.id, p.full_name]));
 
   // Сужение из карточки машины, карточки сотрудника и статистики по водителям.
@@ -181,9 +180,9 @@ export default async function FinesPage({
     const status = fineStatus(r);
     return {
       key: r.id,
-      // Ищут по тому, что лежит в письме: номер машины, номер дела, имя
-      // водителя и название органа (спек § 4.2).
-      haystack: [plate, fleetNumberOf.get(r.vehicle_id), r.case_number, driverName, r.authority]
+      // Ищут по тому, что лежит в письме: госномер, номер дела, имя
+      // водителя и название органа (спек § 4.2). Номера парка нет (23.10).
+      haystack: [plate, r.case_number, driverName, r.authority]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),

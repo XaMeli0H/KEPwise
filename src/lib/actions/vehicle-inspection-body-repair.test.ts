@@ -46,7 +46,7 @@ function fakeDb() {
 }
 
 function rowFor(table: string, op: string, one: boolean): unknown {
-  if (table === "vehicles") return { id: "v1", fleet_number: "101", plate_number: "B-KW 101", current_odometer: 84_000 };
+  if (table === "vehicles") return { id: "v1", plate_number: "B-KW 101", current_odometer: 84_000 };
   if (table === "vehicle_damage_marks") {
     return [
       {

@@ -53,7 +53,7 @@ describe("история: упавший кусок — «Повторить»",
         locale="ru"
         timezone="Europe/Berlin"
         externalId="veh_1"
-        vehicle={{ plate: "B-KW 1", fleetNumber: null, driverName: null, vehicleId: null, lat: 52.5, lon: 13.4, at: null, lastUpdateAt: null, online: true }}
+        vehicle={{ plate: "B-KW 1", driverName: null, vehicleId: null, lat: 52.5, lon: 13.4, at: null, lastUpdateAt: null, online: true }}
         connected
         today="2026-09-27"
         canOpenVehicle={false}

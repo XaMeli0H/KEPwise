@@ -29,8 +29,7 @@ export interface BoardEmployee {
 
 export interface BoardVehicle {
   id: string;
-  fleet_number: string;
-  /** Госномер: его и пишем в Tourenplanung (просьба владельца 04.10). */
+  /** Госномер: его и пишем в Tourenplanung (просьба владельца 04.10; с 23.10 номер по программе не показываем нигде). */
   plate_number: string | null;
   assigned_employee_id: string | null;
   tour_id: string | null;
@@ -111,18 +110,17 @@ export interface TourCell {
   /**
    * Машина: по водителю дня, иначе по vehicles.tour_id. Госномер, а не номер
    * программы — на стене и в выгрузке машину узнают по номеру на кузове
-   * (04.10); без госномера — «#» и номер программы.
+   * (04.10); без госномера — пусто (23.10: номер программы людям не показываем).
    */
   vehicle_label: string | null;
   /** Та же машина ссылкой — сравнивать по ней, а не по подписи (поиск водителя для ДТП). */
   vehicle_id: string | null;
 }
 
-/** Подпись машины в Tourenplanung: госномер, без него — «#номер программы». */
-export function vehicleLabel(v: Pick<BoardVehicle, "fleet_number" | "plate_number">): string | null {
+/** Подпись машины в Tourenplanung: госномер; без него — пусто (23.10). */
+export function vehicleLabel(v: Pick<BoardVehicle, "plate_number">): string | null {
   const plate = v.plate_number?.trim();
-  if (plate) return plate;
-  return v.fleet_number ? `#${v.fleet_number}` : null;
+  return plate ? plate : null;
 }
 
 export interface TourRow {

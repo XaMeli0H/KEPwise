@@ -52,7 +52,7 @@ export const DATASETS: Dataset[] = [
     module: "fleet",
     purpose: "Машины парка: состояние, пробег, закреплённый водитель, остаток до планового ТО.",
     columns:
-      "id uuid, fleet_number text, plate_number text, make text, model text, year int, " +
+      "id uuid, fleet_number text (служебный номер, людям НЕ показывать — машину называй госномером plate_number), plate_number text, make text, model text, year int, " +
       "vehicle_class text (N1|N2|N3|M1|other), fuel_type text (diesel|petrol|electric), " +
       "status text (active|at_base|in_maintenance|out_of_service|reserved), " +
       "current_odometer int, tank_liters int, avg_fuel_consumption numeric, " +
@@ -101,7 +101,7 @@ export const DATASETS: Dataset[] = [
       "Закрыт ли месяц аудита — инструментом list_fuel_audit_months.",
     columns:
       "vehicle_id uuid (null — заправки, не привязанные к машине фирмы: в сумму месяца они входят), " +
-      "fleet_number text, plate_number text, month date (первое число месяца; месяц — по местному времени заправки), " +
+      "fleet_number text (служебный, людям не показывать — машину называй по plate_number), plate_number text, month date (первое число месяца; месяц — по местному времени заправки), " +
       "product text (diesel|petrol|electric|adblue|other), liters numeric (у electric это кВт·ч), " +
       "net_amount numeric (сумма нетто по договорной цене; только по заправкам с известной ценой, null — цены нет ни у одной), " +
       "fills int (число заправок). " +

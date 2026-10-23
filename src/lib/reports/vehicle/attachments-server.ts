@@ -22,7 +22,7 @@ async function loadOne(db: AdminDb, companyOrgIds: string[], r: ImageRequest, ma
   if (r.kind === "sketch") {
     const view = asVehicleView(r.view);
     if (!view) return null;
-    return { mime: "image/png", data: await svgToPng(renderSketchSvg(view, sketchMarks(marks, r.markIds)), SKETCH_WIDTH) };
+    return { mime: "image/png", data: await svgToPng(renderSketchSvg(view, sketchMarks(marks, r.markIds), r.plate ?? null), SKETCH_WIDTH) };
   }
   if (!isCompanyStoragePath(r.path, companyOrgIds)) return null;
   const { data, error } = await db.storage.from(r.bucket).download(r.path);

@@ -33,7 +33,6 @@ const row = (over: Partial<StoredPosition> = {}): StoredPosition => ({
 const veh = (over: Partial<MapVehicle> = {}): MapVehicle => ({
   id: "v1",
   plate_number: "B-KEP 1011",
-  fleet_number: "B-07",
   driver_name: "Ion Popescu",
   ...over,
 });
@@ -133,7 +132,6 @@ describe("сшивка при чтении", () => {
     expect(points[0].vehicleId).toBe("v1");
     expect(points[0].plate).toBe("B-KEP 1011"); // наш вид записи, не чужой
     expect(points[0].driverName).toBe("Ion Popescu");
-    expect(points[0].fleetNumber).toBe("B-07");
     expect(points[0].unmatched).toBeNull();
   });
 
@@ -148,7 +146,7 @@ describe("сшивка при чтении", () => {
   it("дубль номера в парке: обе машины без точки, точка — с причиной", () => {
     const data = buildMapData(
       [row({ vehicle_id: null })],
-      [veh(), veh({ id: "v2", plate_number: "B KEP 1011", fleet_number: "B-08" })],
+      [veh(), veh({ id: "v2", plate_number: "B KEP 1011" })],
       NOW,
     );
     expect(data.points[0].unmatched).toBe("fleet_dup");
@@ -170,7 +168,7 @@ describe("сшивка при чтении", () => {
   });
 
   it("машины без точки перечислены отдельно, а не пропадают", () => {
-    const { withoutPosition } = buildMapData([row()], [veh(), veh({ id: "v2", plate_number: "B-KEP 2022", fleet_number: "B-09" })], NOW);
+    const { withoutPosition } = buildMapData([row()], [veh(), veh({ id: "v2", plate_number: "B-KEP 2022" })], NOW);
     expect(withoutPosition.map((w) => w.vehicle.id)).toEqual(["v2"]);
     expect(withoutPosition[0].reason).toBe("none");
   });
@@ -231,9 +229,9 @@ describe("сшивка при чтении", () => {
         row({ external_id: "veh_1", plate: "B-A 1", vehicle_id: "a", moving: true, ignition: true }),
       ],
       [
-        veh({ id: "a", plate_number: "B-A 1", fleet_number: "B-10" }),
-        veh({ id: "b", plate_number: "B-B 2", fleet_number: "B-02" }),
-        veh({ id: "c", plate_number: "B-C 3", fleet_number: "B-03" }),
+        veh({ id: "a", plate_number: "B-A 1" }),
+        veh({ id: "b", plate_number: "B-B 2" }),
+        veh({ id: "c", plate_number: "B-C 3" }),
       ],
       NOW,
     );
@@ -245,19 +243,19 @@ describe("сшивка при чтении", () => {
     ]);
   });
 
-  it("номера парка сравниваются по-человечески: B-2 раньше B-10", () => {
+  it("госномера сравниваются по цифрам: B-B 2 раньше B-A 10 (23.10: номера парка на карте нет)", () => {
     const data = buildMapData(
-      [row({ external_id: "veh_1", vehicle_id: "a", plate: "B-A 1" }), row({ external_id: "veh_2", vehicle_id: "b", plate: "B-B 2" })],
-      [veh({ id: "a", plate_number: "B-A 1", fleet_number: "B-10" }), veh({ id: "b", plate_number: "B-B 2", fleet_number: "B-2" })],
+      [row({ external_id: "veh_1", vehicle_id: "a", plate: "B-A 10" }), row({ external_id: "veh_2", vehicle_id: "b", plate: "B-B 2" })],
+      [veh({ id: "a", plate_number: "B-A 10" }), veh({ id: "b", plate_number: "B-B 2" })],
       NOW,
     );
-    expect(data.points.map((p) => p.fleetNumber)).toEqual(["B-2", "B-10"]);
+    expect(data.points.map((p) => p.plate)).toEqual(["B-B 2", "B-A 10"]);
   });
 });
 
 // Аудит 27.09: минутное обновление пересоздавало все маркеры парка.
 describe("подпись маркера — пересоздаём только изменившийся вид", () => {
-  const base = { state: "parked" as const, unmatched: null, fleetNumber: "12", plate: "B-KW 1", courseDeg: 90 };
+  const base = { state: "parked" as const, unmatched: null, plate: "B-KW 1", courseDeg: 90 };
   it("новые координаты и курс стоящей машины — вид тот же, маркер только переезжает", () => {
     expect(markerSignature({ ...base, courseDeg: 180 }, false)).toBe(markerSignature(base, false));
   });
@@ -265,7 +263,7 @@ describe("подпись маркера — пересоздаём только 
     const s = markerSignature(base, false);
     expect(markerSignature({ ...base, state: "moving" }, false)).not.toBe(s);
     expect(markerSignature(base, true)).not.toBe(s);
-    expect(markerSignature({ ...base, fleetNumber: "13" }, false)).not.toBe(s);
+    expect(markerSignature({ ...base, plate: "B-KW 2" }, false)).not.toBe(s);
     const moving = { ...base, state: "moving" as const };
     expect(markerSignature({ ...moving, courseDeg: 10 }, false)).not.toBe(markerSignature(moving, false));
   });
@@ -320,7 +318,7 @@ describe("вид точки и чип списка — без «нет связ�
     expect(pointChip({ state: "moving", silentLong: false })).toBe("moving");
   });
   it("маркер перерисовывается, когда стоящая машина переходит в «давно без данных»", () => {
-    const base = { state: "parked" as const, unmatched: null, fleetNumber: "12", plate: "B-KW 1", courseDeg: 90 };
+    const base = { state: "parked" as const, unmatched: null, plate: "B-KW 1", courseDeg: 90 };
     expect(markerSignature({ ...base, silentLong: true }, false)).not.toBe(markerSignature({ ...base, silentLong: false }, false));
   });
 });

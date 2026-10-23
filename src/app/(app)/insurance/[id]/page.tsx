@@ -79,21 +79,21 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
   if (p.vehicle_id) {
     const { data: v } = await supabase
       .from("vehicles")
-      .select("fleet_number, plate_number")
+      .select("plate_number")
       .eq("id", p.vehicle_id)
       .eq("organization_id", orgId)
       .maybeSingle();
-    if (v) vehicleLabel = `${v.fleet_number} · ${v.plate_number}`;
+    if (v) vehicleLabel = v.plate_number;
   }
 
   // Список машин нужен форме правки: область полиса можно сменить на «машина».
   const { data: fleet } = canEdit
     ? await supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number")
+        .select("id, plate_number")
         .eq("organization_id", orgId)
         .eq("is_archived", false)
-        .order("fleet_number")
+        .order("plate_number")
     : { data: null };
 
   const info = insuranceKindInfo(p.kind);
@@ -196,7 +196,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
             <PolicyForm
               vehicles={(fleet ?? []).map((v) => ({
                 id: v.id,
-                label: `${v.fleet_number} · ${v.plate_number}`,
+                label: v.plate_number,
               }))}
               policy={{
                 id: p.id,

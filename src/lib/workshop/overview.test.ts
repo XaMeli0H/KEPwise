@@ -23,7 +23,6 @@ function vehicle(id: string, over: Partial<OvVehicle> = {}): OvVehicle {
   return {
     vehicleId: id,
     plateNumber: `B-KW ${id}`,
-    fleetNumber: "",
     organizationId: "org-1",
     locationLabel: "Nord",
     make: "Mercedes-Benz",
@@ -79,15 +78,14 @@ function point(vehicleId: string, itemId: string, over: Partial<VehicleServicePo
 }
 
 describe("vehicleSubLabel", () => {
-  it("номер парка и локация — только когда локаций больше одной", () => {
-    expect(vehicleSubLabel(vehicle("1", { fleetNumber: "12" }), false)).toBe("№ 12");
-    expect(vehicleSubLabel(vehicle("1", { fleetNumber: "12" }), true)).toBe("№ 12 · Nord");
+  it("локация — только когда локаций больше одной; номера парка в подписи нет (23.10)", () => {
+    expect(vehicleSubLabel(vehicle("1"), true)).toBe("Nord");
     expect(vehicleSubLabel(vehicle("1"), false)).toBe("");
   });
 });
 
 describe("repairRows", () => {
-  const vehicles = [vehicle("v1"), vehicle("v2", { organizationId: "org-2", locationLabel: "Süd", fleetNumber: "7" })];
+  const vehicles = [vehicle("v1"), vehicle("v2", { organizationId: "org-2", locationLabel: "Süd" })];
 
   it("только открытые; «В работе» выше «Новых», внутри этапа — давно открытые сверху", () => {
     const rows = repairRows(
@@ -124,14 +122,14 @@ describe("repairRows", () => {
     ]);
   });
 
-  it("подпись машины: госномер, № парка и локация при нескольких локациях; архивная машина остаётся", () => {
+  it("подпись машины: госномер и локация при нескольких локациях; архивная машина остаётся", () => {
     const rows = repairRows(
       [repair("a", { vehicle_id: "v2" }), repair("b", { vehicle_id: "gone" })],
       [...vehicles, vehicle("gone", { is_archived: true, plateNumber: "B-OLD 1" })],
       TODAY,
       TZ,
     );
-    expect(rows[0]).toMatchObject({ plate: "B-KW v2", sub: "№ 7 · Süd", stage: "new", description: "Bremsen" });
+    expect(rows[0]).toMatchObject({ plate: "B-KW v2", sub: "Süd", stage: "new", description: "Bremsen" });
     expect(rows[1].plate).toBe("B-OLD 1");
   });
 });
@@ -154,14 +152,14 @@ describe("manyLocations", () => {
     const b = serviceBlock({
       items: [planItem("oil")],
       vehicles: [
-        vehicle("a", { currentOdometer: 110_800, fleetNumber: "3" }),
+        vehicle("a", { currentOdometer: 110_800 }),
         vehicle("old", { organizationId: "org-2", is_archived: true }),
       ],
       points: [point("a", "oil")],
       repairs: [],
       today: TODAY,
     });
-    expect(b.rows[0].sub).toBe("№ 3");
+    expect(b.rows[0].sub).toBe("");
   });
 });
 

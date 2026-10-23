@@ -24,6 +24,7 @@ import type {
 import { decimatePoints, DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { useI18n } from '@/lib/i18n/context'
 import { sketchForView, type SketchShape } from '@/components/fleet/van-sketch/paths'
+import { plateLayout, type PlateLayout } from '@/components/fleet/van-sketch/plate'
 import {
   computeZoomedViewBox,
   formatViewBox,
@@ -108,6 +109,8 @@ interface DamageMarksEditorProps {
   onAddPhoto?: (index: number, file: File) => void
   photoPreviews?: Record<number, string>
   photoStatuses?: Record<number, PhotoStatus>
+  /** Госномер машины — рисуется на табличках спереди и сзади «как в жизни» (23.10). */
+  plateNumber?: string | null
 }
 
 /** Статус загрузки фото метки — для наглядной индикации в списке. */
@@ -124,6 +127,7 @@ export function DamageMarksEditor({
   onAddPhoto,
   photoPreviews,
   photoStatuses,
+  plateNumber = null,
 }: DamageMarksEditorProps) {
   const { t } = useI18n()
   const [activeView, setActiveView] = useState<VehicleView>('front')
@@ -241,6 +245,7 @@ export function DamageMarksEditor({
 
       <div className={withList ? 'mb-4' : ''}>
         <VehicleSvgView
+          plateNumber={plateNumber}
           previewMarks={previewMarks}
           onPickPoint={onPickPoint}
           view={activeView}
@@ -412,6 +417,38 @@ function ShapeEl({ shape, ...props }: { shape: SketchShape } & Record<string, un
   return <path {...shapeProps(shape)} {...props} />
 }
 
+/** Немецкая табличка с госномером поверх прямоугольника номера на схеме (23.10). */
+const PLATE_FONT = "'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif"
+
+function PlateEl({ layout }: { layout: PlateLayout }) {
+  const { box, strip, stars, d, text, seals } = layout
+  return (
+    <g pointerEvents="none" aria-label={layout.value}>
+      <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={box.rx} fill="#ffffff" stroke="#111827" strokeWidth={1} />
+      <rect x={strip.x} y={strip.y} width={strip.w} height={strip.h} rx={box.rx} fill="#003399" />
+      <rect x={strip.x + strip.w - box.rx} y={strip.y} width={box.rx} height={strip.h} fill="#003399" />
+      {stars.points.map((p, k) => (
+        <circle key={k} cx={p.x} cy={p.y} r={stars.r} fill="#ffcc00" />
+      ))}
+      <text x={d.x} y={d.y} fontSize={d.fontSize} textAnchor="middle" fill="#ffffff" fontWeight={700} fontFamily={PLATE_FONT}>
+        D
+      </text>
+      <text x={text.district.x} y={text.y} fontSize={text.fontSize} fill="#111827" fontWeight={700} fontFamily={PLATE_FONT} letterSpacing={0.2}>
+        {text.district.value}
+      </text>
+      {text.rest && (
+        <text x={text.rest.x} y={text.y} fontSize={text.fontSize} fill="#111827" fontWeight={700} fontFamily={PLATE_FONT} letterSpacing={0.2}>
+          {text.rest.value}
+        </text>
+      )}
+      {/* Печать и наклейка HU между кодом округа и буквами. */}
+      {seals.map((c, k) => (
+        <circle key={k} cx={c.x} cy={c.y} r={c.r} fill={k === 0 ? "#2563eb" : "#16a34a"} stroke="#ffffff" strokeWidth={0.3} />
+      ))}
+    </g>
+  )
+}
+
 function svgPointFromClient(svg: SVGSVGElement, clientX: number, clientY: number): SketchPoint {
   const pt = svg.createSVGPoint()
   pt.x = clientX
@@ -440,6 +477,7 @@ interface VehicleSvgViewProps {
   pendingLineStart: PendingLineStart | null
   draftStroke: SketchPoint[] | null
   draftZoneRef: React.MutableRefObject<{ zoneId: string; label: string } | null>
+  plateNumber?: string | null
   setPendingLineStart: (v: PendingLineStart | null) => void
   setDraftStroke: (v: SketchPoint[] | null) => void
   addMark: (mark: DamageMark) => void
@@ -462,6 +500,7 @@ function VehicleSvgView({
   setDraftStroke,
   addMark,
   removeMark,
+  plateNumber = null,
 }: VehicleSvgViewProps) {
   const { t } = useI18n()
   const svgRef = useRef<SVGSVGElement>(null)
@@ -637,7 +676,11 @@ function VehicleSvgView({
 
   const body = (
     <>
-      {data.decor.map((decor, i) => (
+      {data.decor.map((decor, i) => {
+        // Табличка с настоящим госномером (23.10): белое поле, синяя полоса ЕС, номер.
+        const plate = decor.plate ? plateLayout(decor.shape, plateNumber) : null
+        if (plate) return <PlateEl key={`decor-${i}`} layout={plate} />
+        return (
         <ShapeEl
           key={`decor-${i}`}
           shape={decor.shape}
@@ -653,7 +696,8 @@ function VehicleSvgView({
           strokeLinecap="round"
           pointerEvents="none"
         />
-      ))}
+        )
+      })}
 
       {data.panels.map((panel) => (
         <ShapeEl

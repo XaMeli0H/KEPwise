@@ -12,7 +12,7 @@
 // Политики чужих таблиц не расширяем: построчное право на сотрудников открыло бы их
 // реквизиты целиком (решение владельца 20.09). Вместо этого — узкая функция, которая
 // отдаёт РОВНО то, что нужно экрану, и ничего больше:
-//   • машины: id, plate_number, fleet_number, is_archived;
+//   • машины: id, plate_number, is_archived;
 //   • люди: id, full_name, archived_at — БЕЗ РЕКВИЗИТОВ: IBAN, налоговый номер,
 //     страховая и документы в этот путь не попадают по построению;
 //   • закрепления и дни плана — только ради подсказки водителя.
@@ -38,7 +38,6 @@ import type { SessionContext } from "@/types/database";
 export interface IncidentVehicle {
   id: string;
   plate_number: string;
-  fleet_number: string;
   is_archived: boolean;
 }
 
@@ -132,7 +131,7 @@ export async function incidentsLookup(session: SessionContext | null): Promise<I
     readAll<IncidentVehicle>((a, b) =>
       db
         .from("vehicles")
-        .select("id, plate_number, fleet_number, is_archived")
+        .select("id, plate_number, is_archived")
         .eq("organization_id", orgId)
         .order("plate_number")
         .order("id")
@@ -186,7 +185,7 @@ export async function suggestDriverAt(
   const [vehicleRes, spansRes, sinceRes, elsewhere] = await Promise.all([
     db
       .from("vehicles")
-      .select("id, fleet_number, assigned_employee_id")
+      .select("id, assigned_employee_id")
       .eq("id", vehicleId)
       .eq("organization_id", orgId)
       .maybeSingle(),

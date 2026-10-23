@@ -8,7 +8,8 @@ import { damageDateStr } from "@/lib/fleet/damage-date";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, canEditModule, hasModuleAccess } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { t } from "@/lib/i18n/messages";
+import { REPORT_LOCALE } from "@/lib/report/report-locale";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
   backfillInspectionNoteTranslations,
@@ -99,12 +100,14 @@ export async function GET(
   // у зрителя она откажет, а перевод DeepL на каждом открытии — трата ключа.
   const canBackfill = canEditModule(session, "inspection") || canEditModule(session, "fleet");
   const orgId = session.organization.id;
-  const locale = resolveLocale(session.profile?.locale);
+  // Акт собирается по-немецки независимо от языка зрителя (REPORT_LOCALE, 23.10):
+  // то же, что лежит снимком, — иначе пересобранный и подписанный отличались бы языком.
+  const locale = REPORT_LOCALE;
   const supabase = await createClient();
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("fleet_number, plate_number")
+    .select("plate_number")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -112,7 +115,8 @@ export async function GET(
 
   // Пояс фирмы, не сервера (M7, 27.09): на Vercel сервер живёт в UTC.
   const dateStr = (iso: string) => damageDateStr(iso, locale, session.organization!.timezone);
-  const vehicleLabel = `${vehicle.fleet_number} · ${vehicle.plate_number}`;
+  // Только госномер: внутренний номер парка в документах не нужен (23.10).
+  const vehicleLabel = vehicle.plate_number;
   const orgName = session.organization.name;
 
   const url = new URL(request.url);

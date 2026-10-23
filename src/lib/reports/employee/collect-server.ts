@@ -150,7 +150,7 @@ export async function collectEmployeeDossier(
   const [vehicles, cards, tours, currentVehicles, leaves, sick, fines, accidents, assignments, handovers, cardHandovers, documents, briefings] =
     await Promise.all([
       // Подписи машин и карт — по всей компании: машина из штрафа могла переехать.
-      page((f, t) => db.from("vehicles").select("id, fleet_number, plate_number").in("organization_id", companyOrgIds).order("fleet_number").order("id").range(f, t)),
+      page((f, t) => db.from("vehicles").select("id, plate_number").in("organization_id", companyOrgIds).order("plate_number").order("id").range(f, t)),
       page((f, t) => db.from("fuel_cards").select("id, card_number").in("organization_id", companyOrgIds).order("card_number").order("id").range(f, t)),
       page((f, t) => db.from("tours").select("id, tour_number, zone, is_active").eq("organization_id", org).eq("assigned_employee_id", eid).order("tour_number").order("id").range(f, t)),
       page((f, t) => db.from("vehicles").select("id").eq("organization_id", org).eq("assigned_employee_id", eid).eq("is_archived", false).order("id").range(f, t)),

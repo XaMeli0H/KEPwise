@@ -82,10 +82,10 @@ export async function loadPeriod(
     readAll((a, b) =>
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, assigned_employee_id, tour_id")
+        .select("id, plate_number, assigned_employee_id, tour_id")
         .eq("organization_id", orgId)
         .eq("is_archived", false)
-        .order("fleet_number")
+        .order("plate_number")
         .order("id")
         .range(a, b),
     ),

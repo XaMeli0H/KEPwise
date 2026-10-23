@@ -41,7 +41,7 @@ export function VehicleForm({
   vehicle?: Vehicle;
   /** Только выпадающий список водителей — реквизиты сотрудника сюда не тянем. */
   employees: { id: string; full_name: string }[];
-  /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
+  /** employeeId -> госномер авто, за которым он уже закреплён (без текущего). */
   occupiedBy?: Record<string, string>;
   /** У машины есть открытый ремонт: статус держит он (триггер 248), форма его не меняет. */
   statusHeld?: boolean;
@@ -204,13 +204,8 @@ export function VehicleForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-3">
-        {/* Номер в парке выдаёт БД (1, 2, 3… по порядку добавления) и не меняется. */}
-        <div>
-          <Label>{t("fleetNumber")}</Label>
-          <p className="flex min-h-11 items-center rounded-xl border border-border bg-muted px-3 text-sm text-muted-foreground">
-            {vehicle ? `№ ${vehicle.fleet_number}` : t("fleetNumberAuto")}
-          </p>
-        </div>
+        {/* Номер парка выдаёт БД молча (триггер 063); людям его не показываем
+            (решение владельца 23.10) — машину узнают по госномеру. */}
         <div>
           <Label htmlFor="plate_number">{t("plateNumber")}</Label>
           <Input id="plate_number" name="plate_number" defaultValue={vehicle?.plate_number} required />

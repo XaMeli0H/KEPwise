@@ -7,7 +7,7 @@ const V = "3f1c2a8e-7b1d-4c2e-9a10-000000000001";
 describe("parseDossierParams", () => {
   it("минимум — машина: вся история, PDF, без вложений, без имён, язык по умолчанию, ни одного раздела", () => {
     expect(parseDossierParams(q(`vehicle=${V}`), "ru")).toEqual({
-      vehicleId: V, period: { from: null, to: null }, locale: "ru", format: "pdf",
+      vehicleId: V, period: { from: null, to: null }, locale: "de", format: "pdf",
       attachments: "none", showNames: false, sections: [],
     });
   });
@@ -35,7 +35,8 @@ describe("parseDossierParams", () => {
   });
   it("язык только из шести", () => {
     const p = parseDossierParams(q(`vehicle=${V}&locale=fr`), "pl");
-    expect("error" in p ? null : p.locale).toBe("pl");
+    // Досье всегда по-немецки (23.10): ни язык из адреса, ни язык человека его не меняют.
+    expect("error" in p ? null : p.locale).toBe("de");
   });
   it("реестр разделов: внутренние — ДТП, штрафы, ремонты и топливо; личные — водители, повреждения, ДТП и штрафы", () => {
     expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["accidents", "fines", "repairs", "fuel"]);

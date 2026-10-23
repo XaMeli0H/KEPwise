@@ -166,7 +166,6 @@ const point = (over: Partial<MapPoint> = {}): MapPoint =>
     vehicleId: "v1",
     externalId: "veh_1",
     plate: "B-KP 1",
-    fleetNumber: "01",
     driverName: "Anna",
     driverPhotoPath: null,
     driverPhotoUrl: null,
@@ -182,7 +181,7 @@ const point = (over: Partial<MapPoint> = {}): MapPoint =>
     ...over,
   }) as MapPoint;
 
-const POINTS = [point(), point({ vehicleId: "v2", externalId: "veh_2", plate: "B-KP 2", fleetNumber: "02", lat: 52.51 })];
+const POINTS = [point(), point({ vehicleId: "v2", externalId: "veh_2", plate: "B-KP 2", lat: 52.51 })];
 const OWNER = { userId: "u1", orgId: "org-1", scope: "org" };
 
 type Props = ComponentProps<typeof LiveMap>;

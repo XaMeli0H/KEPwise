@@ -23,6 +23,11 @@ export interface SketchDecor {
   solid?: boolean
   /** переопределение толщины линии (шина колеса) */
   strokeWidth?: number
+  /**
+   * Номерной знак (23.10): сюда рисуется настоящий госномер машины в немецком
+   * оформлении — синяя полоса ЕС слева и номер. Есть только у видов спереди и сзади.
+   */
+  plate?: boolean
 }
 
 export interface SketchPanel {
@@ -221,8 +226,8 @@ const FRONT: SketchViewData = {
     { tier: 'faint', shape: path('M 290 215 L 350 215 M 290 222 L 350 222') },
     // бампер: верхняя кромка
     { tier: 'detail', shape: path('M 222 240 L 418 240') },
-    // номерной знак
-    { tier: 'detail', shape: rect(291, 248, 58, 16, 2) },
+    // номерной знак в пропорции настоящего (520×110) — госномер рисуется поверх (plate)
+    { tier: 'detail', shape: rect(272, 245, 96, 20, 1.5), plate: true },
     // противотуманки
     { tier: 'detail', shape: rect(234, 252, 24, 12, 4) },
     { tier: 'detail', shape: rect(382, 252, 24, 12, 4) },
@@ -293,8 +298,8 @@ const REAR: SketchViewData = {
     // фонари
     { tier: 'detail', shape: rect(207, 150, 14, 52, 4) },
     { tier: 'detail', shape: rect(419, 150, 14, 52, 4) },
-    // номер на левой двери
-    { tier: 'detail', shape: rect(264, 210, 52, 14, 2) },
+    // номер на левой двери в пропорции настоящего — госномер рисуется поверх (plate)
+    { tier: 'detail', shape: rect(226, 206, 86, 18, 1.5), plate: true },
     // бампер со ступенькой
     { tier: 'detail', shape: path('M 196 250 L 204 250 M 436 250 L 444 250') },
     { tier: 'detail', shape: path('M 260 264 L 260 256 M 380 264 L 380 256') },

@@ -45,7 +45,10 @@ export function EmployeeHistorySection({
               // Ошибочная запись приглушена целиком: и подпись, и сумма — иначе
               // снятый штраф читается в ленте как настоящий.
               <li key={i} className={`flex gap-3 ${e.voided ? "opacity-60" : ""}`}>
-                <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                <AppIcon
+                  name={e.icon}
+                  className={`mt-0.5 size-5 shrink-0 ${e.tone === "success" ? "text-success" : e.tone === "danger" ? "text-danger" : "text-muted-foreground"}`}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className={`truncate font-medium ${e.voided ? "line-through" : ""}`}>{e.title}</p>

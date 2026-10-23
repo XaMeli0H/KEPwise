@@ -2,13 +2,14 @@
 // canExportReports: у человека с одним правом «Отчёты» обычный клиент машин не видит.
 // Граница — только фильтры здесь: каждый запрос ограничен разрешёнными локациями
 // (reportOrgIdsForUser — право в каждой локации). Ничего из адреса страницы в выборку не попадает.
+import { comparePlates } from "@/lib/fleet/sort";
 import { readAll } from "@/lib/supabase/paged";
 import type { AdminDb } from "./collect-server";
 
 export type ReportVehicleOption = {
   id: string;
   organizationId: string;
-  /** «марка модель · госномер · № в парке» — как подзаголовок экрана. */
+  /** «марка модель · госномер» — как подзаголовок экрана; номер парка не показываем (23.10). */
   label: string;
   search: string;
   archived: boolean;
@@ -20,7 +21,6 @@ export type ReportVehicleOption = {
 type VehicleRow = {
   id: string;
   organization_id: string;
-  fleet_number: string;
   plate_number: string;
   make: string | null;
   model: string | null;
@@ -44,13 +44,15 @@ export async function loadReportVehicles(db: AdminDb, orgIds: string[]): Promise
   const { data: vehicles, error } = await readAll<VehicleRow>((f, t) =>
     db
       .from("vehicles")
-      .select("id, organization_id, fleet_number, plate_number, make, model, is_archived, archived_at")
+      .select("id, organization_id, plate_number, make, model, is_archived, archived_at")
       .in("organization_id", orgIds)
-      .order("fleet_number")
+      .order("plate_number")
       .order("id")
       .range(f, t),
   );
   if (error) throw new Error(`report vehicles: ${error.message}`);
+  // Порядок показа — по цифрам госномера (23.10), как в списке «Автопарк»; `.order` выше — только для страниц.
+  vehicles.sort((a, b) => comparePlates(a.plate_number, b.plate_number));
 
   const isArchived = (v: VehicleRow) => Boolean(v.is_archived || v.archived_at);
   const archivedIds = vehicles.filter(isArchived).map((v) => v.id);
@@ -99,13 +101,13 @@ export async function loadReportVehicles(db: AdminDb, orgIds: string[]): Promise
     return {
       id: v.id,
       organizationId: v.organization_id,
-      label: [makeModel, v.plate_number, `№ ${v.fleet_number}`].filter(Boolean).join(" · "),
-      search: `${v.fleet_number} ${v.plate_number} ${v.make ?? ""} ${v.model ?? ""}`.toLowerCase(),
+      label: [makeModel, v.plate_number].filter(Boolean).join(" · "),
+      search: `${v.plate_number} ${v.make ?? ""} ${v.model ?? ""}`.toLowerCase(),
       archived: isArchived(v),
       archivedAt: v.archived_at,
       importRolledBack: rolledBack.has(v.id),
     };
   });
-  // Сортировка устойчива: внутри групп остаётся порядок по № в парке.
+  // Сортировка устойчива: внутри групп остаётся порядок по госномеру.
   return options.sort((a, b) => Number(a.archived) - Number(b.archived));
 }

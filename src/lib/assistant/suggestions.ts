@@ -43,13 +43,13 @@ const TOOL: Anthropic.Tool = {
 export type SuggestionFacts = {
   userName: string | null;
   modules: string[];
-  fleet?: { total: number; inRepair: number; serviceSoon: { fleetNumber: string; km: number }[] };
+  fleet?: { total: number; inRepair: number; serviceSoon: { plate: string; km: number }[] };
   onVacationToday?: number;
   openComplaints?: number;
   me?: {
     isDriver: boolean;
     isFlex: boolean;
-    vehicleFleetNumber: string | null;
+    vehiclePlate: string | null;
     tourNumbers: string[];
   };
 };

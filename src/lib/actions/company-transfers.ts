@@ -299,7 +299,7 @@ async function transferOneVehicle(
   vehicleId: string,
   targetOrgId: string,
   acknowledged: unknown,
-): Promise<{ targetId: string; isReturn: boolean; fleetNumber: string }> {
+): Promise<{ targetId: string; isReturn: boolean }> {
   if (acknowledged !== true) throw new ActionError("lnkAckRequired");
   const session = await requireTransferEdit("fleet");
   const supabase = await createClient();
@@ -341,7 +341,8 @@ async function transferOneVehicle(
 
   await auditBoth(session, [session.organization.id, result.target_org], "vehicle", vehicleId, { ...result });
   revalidatePath("/", "layout");
-  return { targetId: result.target_id, isReturn: Boolean(result.is_return), fleetNumber: result.fleet_number ?? "" };
+  // Номер парка у получателя наружу не отдаём (23.10): людям он не показывается.
+  return { targetId: result.target_id, isReturn: Boolean(result.is_return) };
 }
 
 type OwnMember = { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> };
@@ -388,7 +389,7 @@ export async function transferVehicleToCompany(
   vehicleId: string,
   targetOrgId: string,
   acknowledged: true,
-): Promise<{ targetId: string; isReturn: boolean; fleetNumber: string }> {
+): Promise<{ targetId: string; isReturn: boolean }> {
   // `await` — чтобы карта приложения (qa:map) видела делегирование гарда.
   return await transferOneVehicle(vehicleId, targetOrgId, acknowledged);
 }

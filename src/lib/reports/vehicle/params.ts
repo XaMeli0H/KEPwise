@@ -1,6 +1,7 @@
 // Параметры досье машины из адреса выгрузки (спек § 5.1, § 6.2). Всё, что пришло
 // из URL, проверяется здесь: кривое — ошибка, неизвестное — отбрасывается.
-import { LOCALES, type Locale } from "@/lib/i18n/messages";
+import type { Locale } from "@/lib/i18n/messages";
+import { REPORT_LOCALE } from "@/lib/report/report-locale";
 import type { ReportPeriod } from "@/lib/reports/period";
 
 export type VehicleSectionId =
@@ -70,7 +71,9 @@ function isIsoDate(v: string): boolean {
 
 export function parseDossierParams(
   q: URLSearchParams,
-  fallbackLocale: Locale,
+  // Язык человека больше не влияет: досье всегда по-немецки (23.10); параметр оставлен ради вызовов.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _fallbackLocale: Locale,
 ): DossierParams | { error: "vehicle" | "period" | "format" | "sections" } {
   const vehicleId = q.get("vehicle") ?? "";
   if (!UUID.test(vehicleId)) return { error: "vehicle" };
@@ -79,8 +82,10 @@ export function parseDossierParams(
   if ((from && !isIsoDate(from)) || (to && !isIsoDate(to)) || (from && to && from > to)) return { error: "period" };
   const fmt = q.get("format") ?? "pdf";
   if (fmt !== "pdf" && fmt !== "xlsx") return { error: "format" };
-  const loc = q.get("locale");
-  const locale = (LOCALES as string[]).includes(loc ?? "") ? (loc as Locale) : fallbackLocale;
+  // Досье — документ для немецкого рынка (решение владельца 23.10): собирается по-немецки,
+  // какой бы язык ни стоял у человека и что бы ни пришло в `locale` адреса. Экран выбора
+  // разделов остаётся на языке пользователя — он не часть документа.
+  const locale: Locale = REPORT_LOCALE;
   const att = q.get("attachments");
   // Excel вложений не несёт: уровень сбрасывается, а не остаётся обманчивым.
   const attachments: AttachmentLevel = fmt === "xlsx" ? "none" : att === "sketches" || att === "all" ? att : "none";

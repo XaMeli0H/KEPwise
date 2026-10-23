@@ -5,7 +5,7 @@ const names = { what: "Fahrzeugakte", company: "Sigma Spedition GmbH" };
 
 describe("dossierFileName", () => {
   it("Что – номер машины – Фирма – Дата", () => {
-    expect(dossierFileName({ subject: "Mercedes-Benz Sprinter · B-KEP 1016 · № 16" }, "pdf", "2026-09-15", names)).toBe(
+    expect(dossierFileName({ subject: "Mercedes-Benz Sprinter · B-KEP 1016" }, "pdf", "2026-09-15", names)).toBe(
       "Fahrzeugakte – B-KEP 1016 – Sigma Spedition GmbH – 15.09.2026.pdf",
     );
   });

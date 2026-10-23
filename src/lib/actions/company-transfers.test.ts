@@ -326,7 +326,7 @@ describe("transferVehicleToCompany", () => {
         { id: "d2", storage_path: `${folder}transfer-${key}-2-b-warranty.pdf` },
       ],
     });
-    expect(r).toEqual({ targetId: newId, isReturn: false, fleetNumber: "7" });
+    expect(r).toEqual({ targetId: newId, isReturn: false });
     expect(removeCalls).toEqual([]);
     expect(audits.map((a) => a.organizationId).sort()).toEqual([ORG_A, ORG_B].sort());
     for (const a of audits) {

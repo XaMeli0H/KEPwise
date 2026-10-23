@@ -11,7 +11,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { addDays } from "./period";
 import type { Period } from "./period";
 import type { ResolveContext } from "./resolve";
@@ -28,7 +28,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const TX_COLUMNS =
   "id, provider, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, doc_statement_id, doc_net_amount, doc_gross_amount, " +
   "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
-  "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(fleet_number, plate_number), " +
+  // Только госномер (23.10): номер по программе людям нигде не показываем.
+  "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(plate_number), " +
   "employee:employees!fuel_transactions_employee_id_fkey(full_name)";
 
 /**
@@ -48,7 +49,7 @@ export type TransactionListRow = Pick<
   | "doc_statement_id" | "doc_net_amount" | "doc_gross_amount"
 > & {
   station: { short_name: string; name_raw: string } | null;
-  vehicle: { fleet_number: string; plate_number: string } | null;
+  vehicle: { plate_number: string } | null;
   employee: { full_name: string } | null;
 };
 
@@ -202,8 +203,8 @@ export async function getLastStatement(orgId: string): Promise<StatementRow | nu
  * Неархивные машины КОМПАНИИ для ручной привязки (201): топливо общее на фирму, а машина
  * может стоять в любом депо. Читаем функцией `fuel_company_vehicles` (право записи «Топливо»
  * в компании): таблица машин депо отсюда по RLS не видна. `orgId` — ТЕКУЩАЯ локация, а не
- * голова: своя локация — первой, у машин других локаций — имя локации, иначе две «№ 12»
- * разных депо не различить. `on` — день заправки (230): машина, ушедшая в архив в этот день
+ * голова: своя локация — первой, у машин других локаций — имя локации, иначе не видно,
+ * что машина стоит в другом депо. `on` — день заправки (230): машина, ушедшая в архив в этот день
  * или позже, тоже в списке — сентябрь сверяют в октябре, машину к тому времени могли вернуть.
  */
 export async function getVehicleOptions(orgId: string, on?: string | null): Promise<VehicleOptionRow[]> {
@@ -217,21 +218,20 @@ export async function getVehicleOptions(orgId: string, on?: string | null): Prom
  * `is_archived` — машина уже в архиве, но ушла туда в день заправки или позже (230, `p_on`):
  * выбор её показывает с пометкой, чтобы «вернули в октябре» не читалось как ошибка списка.
  */
-export type VehicleOptionRow = { id: string; fleet_number: string; plate_number: string; location: string | null; is_archived: boolean };
+export type VehicleOptionRow = { id: string; plate_number: string; location: string | null; is_archived: boolean };
 
 /**
- * Ответ `fuel_company_vehicles` → список формы. Номер парка в базе — текст, и порядок БД даёт
- * «1, 10, 11, 2»: в выпадающем списке из сорока машин свою не найти, сортируем по-человечески.
+ * Ответ `fuel_company_vehicles` → список формы. Подпись — госномер (23.10: номер по программе
+ * людям не показываем), порядок — `comparePlates`: в списке из сорока машин свою ищут по номеру.
  * Своя локация первой, внутри локации архивные — после действующих.
  */
 export function vehicleOptionsFrom(orgId: string, raw: unknown): VehicleOptionRow[] {
   const rows = Array.isArray(raw)
-    ? (raw as { id: string; fleet_number: string; plate_number: string; organization_id: string; location: string | null; is_archived?: boolean | null }[])
+    ? (raw as { id: string; plate_number: string; organization_id: string; location: string | null; is_archived?: boolean | null }[])
     : [];
   return rows
     .map((v) => ({
       id: v.id,
-      fleet_number: v.fleet_number,
       plate_number: v.plate_number,
       location: v.organization_id === orgId ? null : (v.location ?? ""),
       is_archived: v.is_archived === true,
@@ -239,7 +239,7 @@ export function vehicleOptionsFrom(orgId: string, raw: unknown): VehicleOptionRo
     .sort((a, b) => Number(a.location !== null) - Number(b.location !== null) ||
       (a.location ?? "").localeCompare(b.location ?? "") ||
       Number(a.is_archived) - Number(b.is_archived) ||
-      compareFleetNumbers(a.fleet_number, b.fleet_number));
+      comparePlates(a.plate_number, b.plate_number));
 }
 
 /** Журналу выписок нужен ещё автор загрузки; экрану импорта он не нужен, там колонок меньше. */

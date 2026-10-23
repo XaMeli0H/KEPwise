@@ -44,7 +44,6 @@ const VEHICLE_TYPE_KEY: Record<VehicleType, string> = {
 type VehicleRow = {
   id: string;
   organization_id: string;
-  fleet_number: string;
   plate_number: string;
   make: string;
   model: string;
@@ -108,12 +107,12 @@ export async function loadGroupsExport(
     readAll<VehicleRow>((from, to) =>
       scope.db
         .from("vehicles")
-        .select("id, organization_id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
+        .select("id, organization_id, plate_number, make, model, vehicle_type, fuel_type")
         .in("organization_id", scope.orgIds)
         // Архивная машина — история, а не парк: её расход сдвинул бы медиану группы,
         // в которой её больше нет.
         .eq("is_archived", false)
-        .order("fleet_number")
+        .order("plate_number")
         .order("id")
         .range(from, to),
     ),
@@ -242,7 +241,6 @@ export async function loadGroupsExport(
         : consumptionForPeriod(buildIntervals(points, rowsByVehicle.get(v.id) ?? []), product, periodFromAt, periodToAt);
     return {
       id: v.id,
-      fleetNumber: v.fleet_number,
       plateNumber: v.plate_number,
       make: v.make,
       model: v.model,

@@ -33,7 +33,7 @@ import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onb
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
 import { orderRoster } from "@/lib/personnel/roster-order";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
@@ -316,7 +316,8 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     toursByEmp.set(tr.assigned_employee_id, [...(toursByEmp.get(tr.assigned_employee_id) ?? []), tr.tour_number]);
   }
   const tourLabel = (id: string) => {
-    const list = (toursByEmp.get(id) ?? []).sort(compareFleetNumbers);
+    // Номера туров — по числу («2» раньше «10»); comparePlates это даёт и для чистых чисел.
+    const list = (toursByEmp.get(id) ?? []).sort(comparePlates);
     // Только номера туров, без слова «Тур» (решение владельца 01.10).
     return list.length ? list.join(", ") : null;
   };

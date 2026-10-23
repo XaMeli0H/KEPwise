@@ -6,7 +6,7 @@ import type { PersonRow } from "@/lib/reports/people";
 import type { FuelProduct, RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
 
 export type VehicleRow = {
-  id: string; organization_id: string; fleet_number: string; plate_number: string;
+  id: string; organization_id: string; plate_number: string;
   make: string; model: string; year: number | null; vin: string | null; current_odometer: number;
   status: string; fuel_type: "diesel" | "petrol" | "electric"; assigned_employee_id: string | null;
   is_archived: boolean; archived_at: string | null; created_at: string;

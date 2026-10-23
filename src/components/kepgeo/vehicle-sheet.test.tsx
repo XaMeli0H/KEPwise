@@ -26,7 +26,7 @@ const { VehicleSheet } = await import("./vehicle-sheet");
 const ru = messagesFor("ru");
 
 const point = (relay: boolean | null, blockedByScheduleAt: string | null = null): MapPoint => ({
-  vehicleId: "v1", externalId: "veh_1", plate: "B-KW 1", fleetNumber: null, driverName: null,
+  vehicleId: "v1", externalId: "veh_1", plate: "B-KW 1", driverName: null,
   lat: 52.5, lon: 13.4, courseDeg: null, speedKmh: 0, state: "parked", silentLong: false,
   at: "2026-09-26T09:00:00Z", ageMin: 60, unmatched: null, ignition: false,
   telemetry: { relay, powerV: null, fuelPercent: null, chargePercent: null, charging: null, online: true, lastUpdateAt: null, odometerKm: null, blockedByScheduleAt, can: null },

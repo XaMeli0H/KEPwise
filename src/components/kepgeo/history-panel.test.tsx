@@ -40,7 +40,7 @@ function show() {
         locale="ru"
         timezone="Europe/Berlin"
         externalId="veh_4"
-        vehicle={{ plate: "KW BL 21", fleetNumber: "4", driverName: "Gheorghe Grecu", vehicleId: "v4", lat: 52.5, lon: 13.4, at: null, lastUpdateAt: null, online: true } as never}
+        vehicle={{ plate: "KW BL 21", driverName: "Gheorghe Grecu", vehicleId: "v4", lat: 52.5, lon: 13.4, at: null, lastUpdateAt: null, online: true } as never}
         connected
         today="2026-10-01"
         canOpenVehicle={false}

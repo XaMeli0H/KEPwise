@@ -27,6 +27,8 @@ export type AppIconName =
   | "camera"
   | "image"
   | "arrowOut"
+  | "arrowRight"
+  | "arrowLeft"
   | "arrowIn"
   | "swap"
   | "chart"
@@ -247,6 +249,20 @@ const PATHS: Record<AppIconName, ReactNode> = {
     <>
       <path d="M17 7 7 17" />
       <path d="M17 17H7V7" />
+    </>
+  ),
+  // Передача машины (23.10): выдача — стрелка вправо (зелёная), забор — влево (красная),
+  // замена — две стрелки `swap`. Цвет задаёт className, здесь только форма.
+  arrowRight: (
+    <>
+      <path d="M4 12h16" />
+      <path d="m14 6 6 6-6 6" />
+    </>
+  ),
+  arrowLeft: (
+    <>
+      <path d="M20 12H4" />
+      <path d="m10 6-6 6 6 6" />
     </>
   ),
   swap: (

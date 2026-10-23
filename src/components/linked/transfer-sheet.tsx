@@ -533,13 +533,9 @@ function vehicleLines(p: VehicleTransferPreview, t: T, tf: Tf, locale: Locale): 
   count("lnkStDocs", s.documents_staying);
   count("lnkStTasks", s.tasks);
 
+  // Перенумерацию парка при переезде людям не называем (23.10): внутренний номер
+  // машины нигде не виден, и строка «Номер в парке: 1 → 5» только путала бы.
   const changes: string[] = [];
-  if (p.is_return && c.fleet_number_after) changes.push(tf("lnkChFleetBack", { after: c.fleet_number_after }));
-  else if (c.fleet_number_after && c.fleet_number_before && c.fleet_number_after === c.fleet_number_before) {
-    // Тот же номер: «1 → 1» выглядит ошибкой, говорим прямо.
-    changes.push(tf("lnkChFleetBack", { after: c.fleet_number_after }));
-  } else if (c.fleet_number_after && c.fleet_number_before) changes.push(tf("lnkChFleetTo", { before: c.fleet_number_before, after: c.fleet_number_after }));
-  else if (c.fleet_number_before) changes.push(tf("lnkChFleet", { before: c.fleet_number_before }));
   if (c.tour_cleared) changes.push(t("lnkChTour"));
   if (c.day_marks_removed.length > 0) {
     const list = c.day_marks_removed

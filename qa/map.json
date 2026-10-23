@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-20T22:10:00.072Z",
+  "generatedAt": "2026-10-23T20:52:19.177Z",
   "routes": [
     {
       "route": "/cards",
@@ -9668,6 +9668,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/report/report-locale.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/report/sketch-svg.ts",
       "tested": false
     },
@@ -10849,6 +10853,7 @@
       "src/lib/report/damage-report-html.ts",
       "src/lib/report/photo-data-urls.ts",
       "src/lib/report/report-date.ts",
+      "src/lib/report/report-locale.ts",
       "src/lib/report/sketch-svg.ts",
       "src/lib/reports/audit-server.ts",
       "src/lib/reports/document.ts",

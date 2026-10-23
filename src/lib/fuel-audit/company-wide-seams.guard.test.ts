@@ -144,18 +144,19 @@ describe("S7/T1: подписи машины, водителя и карты и�
   it("пустое встраивание дочитывается, встроенное RLS не трогается", () => {
     const rows = [
       { vehicle_id: "v1", employee_id: "e1", vehicle: null, employee: null },
-      { vehicle_id: "v2", employee_id: null, vehicle: { fleet_number: "2", plate_number: "B-2" }, employee: null },
+      { vehicle_id: "v2", employee_id: null, vehicle: { plate_number: "B-2" }, employee: null },
     ];
     expect(missingLabelIds(rows)).toEqual({ vehicles: ["v1"], employees: ["e1"] });
     const labels = parseCompanyLabels({
+      // Функция отдаёт и fleet_number — подпись его не берёт (23.10).
       vehicles: [{ id: "v1", fleet_number: "12", plate_number: "S-12" }, { id: "v2", fleet_number: "X", plate_number: "X" }],
       employees: [{ id: "e1", full_name: "Anna", archive_reason: null }],
       cards: [],
     });
     const out = applyLabels(rows, labels);
-    expect(out[0].vehicle).toEqual({ fleet_number: "12", plate_number: "S-12" });
+    expect(out[0].vehicle).toEqual({ plate_number: "S-12" });
     expect(out[0].employee).toEqual({ full_name: "Anna" });
-    expect(out[1].vehicle).toEqual({ fleet_number: "2", plate_number: "B-2" });
+    expect(out[1].vehicle).toEqual({ plate_number: "B-2" });
   });
 
   it("мусорный ответ функции — пустые подписи, а не падение страницы", () => {
@@ -186,11 +187,12 @@ describe("S7/T1: подписи машины, водителя и карты и�
     const q = read("src/lib/fuel-audit/query.ts");
     expect(between(q, "export async function getVehicleOptions(", "export type VehicleOptionRow")).toContain('rpc("fuel_company_vehicles"');
     const opts = vehicleOptionsFrom("main", [
-      { id: "b", fleet_number: "12", plate_number: "S-12", organization_id: "sued", location: "Depot Süd" },
-      { id: "a", fleet_number: "10", plate_number: "B-10", organization_id: "main", location: "GLS" },
-      { id: "c", fleet_number: "2", plate_number: "B-2", organization_id: "main", location: "GLS" },
+      // Порядок — по госномеру (23.10, `comparePlates`): B-2 раньше B-10.
+      { id: "b", plate_number: "S-12", organization_id: "sued", location: "Depot Süd" },
+      { id: "a", plate_number: "B-10", organization_id: "main", location: "GLS" },
+      { id: "c", plate_number: "B-2", organization_id: "main", location: "GLS" },
       // 230: ушла в архив в день заправки или позже — в списке, но после действующих.
-      { id: "d", fleet_number: "1", plate_number: "B-1", organization_id: "main", location: "GLS", is_archived: true },
+      { id: "d", plate_number: "B-1", organization_id: "main", location: "GLS", is_archived: true },
     ]);
     expect(opts.map((o) => o.id)).toEqual(["c", "a", "d", "b"]);
     expect(opts[3].location).toBe("Depot Süd");

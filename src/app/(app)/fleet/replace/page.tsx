@@ -10,6 +10,7 @@ import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { AppIcon } from "@/components/ui/app-icon";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { VehicleReplaceWizard } from "@/components/fleet/vehicle-replace-wizard";
+import { getLastHandoverDates } from "@/lib/fleet/last-handover";
 import type { HandoverReason } from "@/types/vehicle-handover";
 
 const REASONS = new Set<HandoverReason>([
@@ -46,10 +47,10 @@ export default async function ReplaceVehiclePage({
       .order("full_name"),
     supabase
       .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
+      .select("id, plate_number, make, model, assigned_employee_id")
       .eq("organization_id", orgId)
       .eq("is_archived", false)
-      .order("fleet_number"),
+      .order("plate_number"),
     getDriverOccupancy(orgId),
     // Чья машина стоит из-за отпуска (05.10) — её и отдают подменному на это время.
     loadDriversAway(session, today),
@@ -58,11 +59,19 @@ export default async function ReplaceVehiclePage({
   const awayLabel = (employeeId: string | null) => (employeeId ? driverAwayText(away.get(employeeId), today, locale) : null);
 
   const nameByEmployeeId = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
+  // Дата последней передачи — в скобках у машины и у водителя (23.10).
+  const lastHandover = await getLastHandoverDates(
+    orgId,
+    (vehicles ?? []).map((v) => v.id),
+  );
+  const vehicleIdByEmployee = new Map(
+    (vehicles ?? []).filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id as string, v.id]),
+  );
 
   return (
     <div className="space-y-4">
       <h1 className="split-lead page-title">
-        <AppIcon name="key" className="inline size-5 -translate-y-px" /> {t(locale, "replaceVehicleTitle")}
+        <AppIcon name="swap" className="inline size-5 -translate-y-px" /> {t(locale, "replaceVehicleTitle")}
       </h1>
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <VehicleReplaceWizard
@@ -72,11 +81,11 @@ export default async function ReplaceVehiclePage({
           employees={(employees ?? []).map((e) => ({
             id: e.id,
             full_name: e.full_name,
-            currentVehicleFleetNumber: occupiedBy[e.id] ?? null,
+            currentVehiclePlate: occupiedBy[e.id] ?? null,
+            lastHandoverOn: lastHandover.get(vehicleIdByEmployee.get(e.id) ?? "") ?? null,
           }))}
           vehicles={(vehicles ?? []).map((v) => ({
             id: v.id,
-            fleet_number: v.fleet_number,
             plate_number: v.plate_number,
             make: v.make,
             model: v.model,
@@ -85,6 +94,7 @@ export default async function ReplaceVehiclePage({
               : null,
             occupantId: v.assigned_employee_id ?? null,
             occupantAway: awayLabel(v.assigned_employee_id),
+            lastHandoverOn: lastHandover.get(v.id) ?? null,
           }))}
           fixedEmployeeId={sp.employee || undefined}
           fixedVehicleId={sp.vehicle || undefined}

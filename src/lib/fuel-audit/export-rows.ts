@@ -36,7 +36,7 @@ function personName(r: TransactionListRow, l: ExportLabels): string {
 export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): Sheet {
   return {
     headers: [
-      l.t("fuelExportColDateTime"), l.t("fcNumber"), l.t("driver"), l.t("vehicle"), l.t("fleetNumber"),
+      l.t("fuelExportColDateTime"), l.t("fcNumber"), l.t("driver"), l.t("vehicle"),
       l.t("fuelStation"), l.t("fuelPriceProduct"), l.t("fuelExportColQuantity"), l.t("fuelExportColUnit"),
       l.t("fuelTotalGrossPump"), l.t("fuelExportColNetPrice"), l.t("fuelTotalNet"), l.t("fuelExportColStatus"),
       l.t("fuelExportColVoided"),
@@ -47,10 +47,8 @@ export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): S
         l.formatDateTime(r.occurred_at),
         r.card_number_raw,
         personName(r, l),
-        // Машина — госномер, номер в парке — своей колонкой (07.10): в одной ячейке «№ · госномер»
-        // по нему не отфильтровать и не отсортировать.
+        // Машина — госномер, и только он (23.10): номер по программе людям не показываем.
         r.vehicle?.plate_number ?? "",
-        r.vehicle?.fleet_number ?? "",
         // Короткое имя станции — то же, что во всех списках: заданное или составленное.
         stationLabel(r.station),
         l.t(productLabelKey(r.product)),

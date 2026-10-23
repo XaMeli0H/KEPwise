@@ -56,7 +56,6 @@ export type OpenTaskRow = {
   due_date: string | null;
   assigned_to: string | null;
   co_assigned_to: string | null;
-  fleet_number: string;
   plate_number: string;
   make: string;
   model: string;
@@ -67,7 +66,6 @@ export type DoneTaskRow = {
   vehicle_id: string;
   title: string;
   done_at: string | null;
-  fleet_number: string;
   plate_number: string;
 };
 
@@ -76,7 +74,7 @@ export async function getDoneVehicleTasks(orgId: string, limit = 20): Promise<Do
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_tasks")
-    .select("id, vehicle_id, title, done_at, vehicle:vehicles(fleet_number, plate_number)")
+    .select("id, vehicle_id, title, done_at, vehicle:vehicles(plate_number)")
     .eq("organization_id", orgId)
     .eq("status", "done")
     .order("done_at", { ascending: false })
@@ -86,13 +84,12 @@ export async function getDoneVehicleTasks(orgId: string, limit = 20): Promise<Do
     vehicle_id: string;
     title: string;
     done_at: string | null;
-    vehicle: { fleet_number: string; plate_number: string } | null;
+    vehicle: { plate_number: string } | null;
   }[]) ?? []).map((r) => ({
     id: r.id,
     vehicle_id: r.vehicle_id,
     title: r.title,
     done_at: r.done_at,
-    fleet_number: r.vehicle?.fleet_number ?? "",
     plate_number: r.vehicle?.plate_number ?? "",
   }));
 }
@@ -102,7 +99,7 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_tasks")
-    .select("id, vehicle_id, title, due_date, assigned_to, co_assigned_to, vehicle:vehicles(fleet_number, plate_number, make, model)")
+    .select("id, vehicle_id, title, due_date, assigned_to, co_assigned_to, vehicle:vehicles(plate_number, make, model)")
     .eq("organization_id", orgId)
     .eq("status", "open");
   return ((data as unknown as {
@@ -112,7 +109,7 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
     due_date: string | null;
     assigned_to: string | null;
     co_assigned_to: string | null;
-    vehicle: { fleet_number: string; plate_number: string; make: string; model: string } | null;
+    vehicle: { plate_number: string; make: string; model: string } | null;
   }[]) ?? []).map((r) => ({
     id: r.id,
     vehicle_id: r.vehicle_id,
@@ -120,7 +117,6 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
     due_date: r.due_date,
     assigned_to: r.assigned_to ?? null,
     co_assigned_to: r.co_assigned_to ?? null,
-    fleet_number: r.vehicle?.fleet_number ?? "",
     plate_number: r.vehicle?.plate_number ?? "",
     make: r.vehicle?.make ?? "",
     model: r.vehicle?.model ?? "",

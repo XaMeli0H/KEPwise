@@ -67,15 +67,9 @@ export async function getMoveHistory(
 
   return (data ?? []).map((row) => {
     const p = (row.payload ?? {}) as Record<string, unknown>;
+    // Смену номера парка (fleet_number_changed в payload) в истории больше не показываем
+    // (решение владельца 23.10): номер служебный, людям его не называем.
     const parts: string[] = [];
-    if (p.fleet_number_changed === true && typeof p.fleet_number_before === "string") {
-      parts.push(
-        tFormat(locale, "historyMovedFleetNumber", {
-          before: p.fleet_number_before,
-          after: typeof p.fleet_number === "string" ? p.fleet_number : "—",
-        }),
-      );
-    }
     // Табельный номер: `employee_code_before` появился в 174. У переездов,
     // случившихся раньше, его нет — говорим только факт очистки.
     if (p.code_cleared === true) {

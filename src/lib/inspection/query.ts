@@ -2,7 +2,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at";
 import { todayIn } from "@/lib/i18n/datetime";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
@@ -21,7 +21,6 @@ export type VehicleInspectionRow = VehicleInspection & { authorName: string; dri
 
 export type InspectionRow = {
   vehicleId: string;
-  fleetNumber: string;
   plateNumber: string;
   make: string;
   model: string;
@@ -60,10 +59,10 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
     await Promise.all([
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
+        .select("id, plate_number, make, model, assigned_employee_id")
         .eq("organization_id", orgId)
         .eq("is_archived", false)
-        .order("fleet_number"),
+        .order("plate_number"),
       // Журнал обходов растёт годами: страницами (L8, 27.09), иначе за тысячей
       // строк «последний обход» части машин молча пропадал. Аннулированные по
       // ошибке (191) срок не двигают.
@@ -94,8 +93,8 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       vehiclesWithReadingThisMonth(orgId, tz),
     ]);
   const interval = org?.inspection_interval_months ?? INSPECTION_INTERVAL_MONTHS;
-  // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
-  (vehicles ?? []).sort((a, b) => compareFleetNumbers(a.fleet_number as string, b.fleet_number as string));
+  // Порядок — по цифрам госномера, как в «Автопарке» (23.10: номер парка людям не показываем).
+  (vehicles ?? []).sort((a, b) => comparePlates(a.plate_number as string, b.plate_number as string));
 
   // Последний осмотр на авто (список уже отсортирован по дате убыв.); перенос срока
   // огнетушителя при передаче из связанной фирмы обходом не считается.
@@ -109,7 +108,6 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
     const nextDue = nextInspectionDue(last, interval);
     return {
       vehicleId: v.id,
-      fleetNumber: v.fleet_number,
       plateNumber: v.plate_number,
       make: v.make,
       model: v.model,

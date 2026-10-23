@@ -27,7 +27,6 @@ const point = (over: Partial<MapPoint> = {}): MapPoint => ({
   vehicleId: "v1",
   externalId: "veh_1",
   plate: "B-KP 1",
-  fleetNumber: "01",
   driverName: "Anna",
   driverPhotoPath: null,
   driverPhotoUrl: null,
@@ -58,7 +57,6 @@ const point = (over: Partial<MapPoint> = {}): MapPoint => ({
 const vehicle = (over: Partial<MapVehicle> = {}): MapVehicle => ({
   id: "v1",
   plate_number: "B-KP 1",
-  fleet_number: "01",
   driver_name: "Anna",
   driver_photo_path: null,
   is_archived: false,

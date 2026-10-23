@@ -4,6 +4,7 @@
 // метки рисуются вне трансформа.
 
 import { sketchForView, type SketchDecor, type SketchShape } from '@/components/fleet/van-sketch/paths'
+import { plateLayout } from '@/components/fleet/van-sketch/plate'
 import type { DamageMark, DamageType, VehicleView } from '@/types/vehicle-inspection'
 
 const STROKE = '#3c4453'
@@ -33,6 +34,32 @@ function shapeAttrs(shape: SketchShape): string {
 
 function shapeTag(shape: SketchShape): string {
   return shape.kind === 'path' ? 'path' : shape.kind
+}
+
+const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+
+/** Табличка с настоящим госномером (23.10): полоса ЕС со звёздами и D, печати, номер. */
+const PLATE_FONT = "'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif"
+
+function plateSvg(d: SketchDecor, plate: string | null | undefined): string | null {
+  const l = d.plate ? plateLayout(d.shape, plate) : null
+  if (!l) return null
+  const stars = l.stars.points.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${l.stars.r}" fill="#ffcc00"/>`).join('')
+  const seals = l.seals
+    .map((c, k) => `<circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="${k === 0 ? '#2563eb' : '#16a34a'}" stroke="#ffffff" stroke-width="0.3"/>`)
+    .join('')
+  const txt = (x: number, value: string) =>
+    `<text x="${x}" y="${l.text.y}" font-size="${l.text.fontSize}" fill="#111827" font-weight="700" letter-spacing="0.2" font-family="${PLATE_FONT}">${escXml(value)}</text>`
+  return (
+    `<rect x="${l.box.x}" y="${l.box.y}" width="${l.box.w}" height="${l.box.h}" rx="${l.box.rx}" fill="#ffffff" stroke="#111827" stroke-width="1"/>` +
+    `<rect x="${l.strip.x}" y="${l.strip.y}" width="${l.strip.w}" height="${l.strip.h}" rx="${l.box.rx}" fill="#003399"/>` +
+    `<rect x="${l.strip.x + l.strip.w - l.box.rx}" y="${l.strip.y}" width="${l.box.rx}" height="${l.strip.h}" fill="#003399"/>` +
+    stars +
+    `<text x="${l.d.x}" y="${l.d.y}" font-size="${l.d.fontSize}" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="${PLATE_FONT}">D</text>` +
+    txt(l.text.district.x, l.text.district.value) +
+    (l.text.rest ? txt(l.text.rest.x, l.text.rest.value) : '') +
+    seals
+  )
 }
 
 function decorSvg(d: SketchDecor): string {
@@ -70,10 +97,15 @@ function markSvg(mark: DamageMark, num: number): string {
 }
 
 /** SVG одного вида с метками (номера — глобальные, передаются с метками). */
-export function renderSketchSvg(view: VehicleView, marks: { mark: DamageMark; num: number }[]): string {
+export function renderSketchSvg(
+  view: VehicleView,
+  marks: { mark: DamageMark; num: number }[],
+  /** Госномер машины — на табличках спереди и сзади (23.10); без него — пустой прямоугольник. */
+  plate?: string | null,
+): string {
   const { data, mirrored } = sketchForView(view)
   const [, , vbWidth] = data.viewBox.split(' ').map(Number)
-  const decor = data.decor.map(decorSvg).join('')
+  const decor = data.decor.map((d) => plateSvg(d, plate) ?? decorSvg(d)).join('')
   const body = mirrored
     ? `<g transform="translate(${vbWidth},0) scale(-1,1)">${decor}</g>`
     : `<g>${decor}</g>`

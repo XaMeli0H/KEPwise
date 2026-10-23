@@ -8,7 +8,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { dateIn } from "@/lib/i18n/datetime";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
-import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
+import { actKmText, loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { loadVehicleOdometerTraces } from "@/lib/fleet/odometer-trace-server";
 import { findPointTrace, recordTrace } from "@/lib/fleet/odometer-trace-match";
 import type { TraceSource } from "@/lib/telematics/odometer-prefill";
@@ -33,6 +33,8 @@ export type VehicleHistoryEvent = {
   sort: string; // ISO для сортировки (desc)
   date: string; // YYYY-MM-DD для показа
   icon: AppIconName;
+  /** Цвет значка: выдача — зелёный, возврат — красный (23.10); без тона — серый, как у всех. */
+  tone?: "success" | "danger";
   title: string;
   detail: string;
   /** Кто выполнил действие (profiles.full_name) — рендерится с иконкой user. */
@@ -49,13 +51,16 @@ export type VehicleHistoryEvent = {
    * Рисует `OdometerTraceBadge` — тем же ключом, что журнал пробега и карточки процессов.
    */
   trace?: TraceSource;
+  /** Акт передачи за этой строкой (23.10: блок «Передачи» слит в историю) — ключ карандаша исправления. */
+  handoverId?: string;
+  /** У акта есть живая точка журнала пробега — админ может исправить опечатку (221). */
+  odometerCorrectable?: boolean;
 };
 
 export type VehicleHistory = {
   vehicle: {
     id: string;
     plate_number: string;
-    fleet_number: string;
     make: string;
     model: string;
   };
@@ -171,7 +176,7 @@ export async function getVehicleHistory(
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, plate_number, fleet_number, make, model, assigned_employee_id")
+    .select("id, plate_number, make, model, assigned_employee_id")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .single();
@@ -280,6 +285,7 @@ export async function getVehicleHistory(
   const reportedHandoverIds = new Set<string>();
   // Исправленный пробег акта (221) — той же волной, что и снимки отчётов.
   let actFixes = new Map<string, ActOdometerFix>();
+  let actCorrectable = new Set<string>();
   if (handoverIds.length) {
     // Снимки — кусками по 100 id: `.in()` по тысяче актов не влезает в URL, а ответ —
     // в тысячу строк PostgREST (снимков на акт бывает несколько).
@@ -301,10 +307,11 @@ export async function getVehicleHistory(
           ),
         ),
       ),
-      loadActOdometerFixes(supabase, orgId, handoverIds),
+      loadActOdometerState(supabase, orgId, handoverIds),
     ]);
     for (const page of hashPages) for (const r of page.data) reportedHandoverIds.add(r.handover_id);
-    actFixes = fixes;
+    actFixes = fixes.fixes;
+    actCorrectable = fixes.correctable;
   }
   // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
   const authors = await authorNames(supabase, [
@@ -470,8 +477,10 @@ export async function getVehicleHistory(
     events.push({
       sort: at,
       date: day(at, tz),
-      icon: "key",
-      title: t(locale, "handoverHistoryEntry"),
+      // Направление значком (23.10): выдана водителю — стрелка вправо, вернулась в депо — влево.
+      icon: h.to_employee_id ? "arrowRight" : "arrowLeft",
+      tone: h.to_employee_id ? "success" : "danger",
+      title: t(locale, h.to_employee_id ? "handoverWasIssued" : "handoverWasReturned"),
       // Акт с опечаткой в пробеге: «подписанное → верное» и причина (221). Сам акт и его
       // PDF не меняются, иначе подписи стояли бы под числом, которого не подписывали.
       detail: (() => {
@@ -486,6 +495,8 @@ export async function getVehicleHistory(
         : undefined,
       // След акта — под его id, как в карточке акта и его отчёте.
       trace: recordTrace(traces, "handover", h.id as string),
+      handoverId: h.id as string,
+      odometerCorrectable: actCorrectable.has(h.id as string),
     });
   }
 
@@ -495,7 +506,6 @@ export async function getVehicleHistory(
     vehicle: {
       id: vehicle.id as string,
       plate_number: vehicle.plate_number as string,
-      fleet_number: vehicle.fleet_number as string,
       make: vehicle.make as string,
       model: vehicle.model as string,
     },

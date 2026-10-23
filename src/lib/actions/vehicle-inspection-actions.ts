@@ -12,6 +12,7 @@ import {
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { REPORT_LOCALE } from "@/lib/report/report-locale";
 import { translateNote } from "@/lib/i18n/deepl";
 import {
   buildInspectionReportFile,
@@ -238,7 +239,7 @@ export async function submitVehicleInspection(
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number")
+    .select("id, plate_number")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -360,7 +361,8 @@ export async function submitVehicleInspection(
   }
 
   {
-    const locale = resolveLocale(session.profile?.locale);
+    // Акт осмотра — всегда по-немецки (REPORT_LOCALE, 23.10): документ, не экран.
+    const locale = REPORT_LOCALE;
     const { data: org } = await supabase
       .from("organizations")
       .select("timezone")
@@ -383,7 +385,8 @@ export async function submitVehicleInspection(
     const file = buildInspectionReportFile(locale, {
       photos,
       orgName: session.organization.name,
-      vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+      // Только госномер: внутренний номер парка в документах не нужен (23.10).
+      vehicleLabel: vehicle.plate_number,
       dateStr: stamp,
       inspectorName: session.profile?.full_name ?? "—",
       culpritName,
@@ -455,7 +458,7 @@ export async function createBodyRepair(
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, current_odometer")
+    .select("id, plate_number, current_odometer")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -575,11 +578,13 @@ export async function createBodyRepair(
         path: (markRowById.get(i.markId) as { photo_url?: string | null } | undefined)?.photo_url,
       })),
     );
-    const file = buildRepairReportFile(locale, {
+    // Акт ремонта — по-немецки (REPORT_LOCALE, 23.10); запись в Мастерской выше — на языке
+    // того, кто её сделал.
+    const file = buildRepairReportFile(REPORT_LOCALE, {
       photos,
       orgName: session.organization.name,
-      vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-      dateStr: orgDateStr(locale, org?.timezone ?? null),
+      vehicleLabel: vehicle.plate_number,
+      dateStr: orgDateStr(REPORT_LOCALE, org?.timezone ?? null),
       performedBy: session.profile?.full_name ?? "—",
       actualCost: actualCost ?? null,
       items: effectiveItems.map((i) => {
@@ -596,7 +601,7 @@ export async function createBodyRepair(
             damageType: (m.damage_type ?? null) as never,
             points: m.points,
           },
-          resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
+          resolutionLabel: t(REPORT_LOCALE, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
         };
       }),
       note: note?.trim() || null,

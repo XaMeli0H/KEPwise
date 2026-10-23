@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const VEHICLE = {
   id: "veh-1",
-  fleet_number: "KEP-12",
   plate_number: "B-KE 1212",
   make: "Ford",
   model: "Transit",
@@ -43,8 +42,8 @@ vi.mock("@/lib/vehicle-tasks/names", () => ({ taskPeopleNames }));
 vi.mock("@/lib/vehicle-tasks/query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/vehicle-tasks/query")>()),
   getOpenVehicleTasks: async () => [
-    { id: "t1", vehicle_id: "veh-1", title: "Reifen", due_date: null, assigned_to: "A", co_assigned_to: "B", fleet_number: "KEP-12" },
-    { id: "t2", vehicle_id: "veh-1", title: "Putzen", due_date: null, assigned_to: null, co_assigned_to: null, fleet_number: "KEP-12" },
+    { id: "t1", vehicle_id: "veh-1", title: "Reifen", due_date: null, assigned_to: "A", co_assigned_to: "B", plate_number: "B-KE 1212" },
+    { id: "t2", vehicle_id: "veh-1", title: "Putzen", due_date: null, assigned_to: null, co_assigned_to: null, plate_number: "B-KE 1212" },
   ],
 }));
 
@@ -61,15 +60,15 @@ describe("list_vehicle_tasks", () => {
     const r = await executeReadTool("list_vehicle_tasks", {}, "org-1");
     expect(r.ok).toBe(true);
     expect((r as { json: unknown }).json).toEqual([
-      { fleet: "KEP-12", title: "Reifen", due: null, assignees: ["Anna", "Boris"] },
-      { fleet: "KEP-12", title: "Putzen", due: null, assignees: [] },
+      { plate: "B-KE 1212", title: "Reifen", due: null, assignees: ["Anna", "Boris"] },
+      { plate: "B-KE 1212", title: "Putzen", due: null, assignees: [] },
     ]);
     expect(taskPeopleNames).toHaveBeenCalledWith("org-1", expect.arrayContaining([expect.objectContaining({ id: "t1" })]));
   });
 });
 
 describe("propose_create_vehicle_task", () => {
-  const build = () => buildProposal("propose_create_vehicle_task", { vehicle: "KEP-12", title: "Reifen", taskType: "tires" }, "org-1", "ru");
+  const build = () => buildProposal("propose_create_vehicle_task", { vehicle: "B-KE 1212", title: "Reifen", taskType: "tires" }, "org-1", "ru");
   const toField = async () => {
     const r = await build();
     expect(r.ok).toBe(true);

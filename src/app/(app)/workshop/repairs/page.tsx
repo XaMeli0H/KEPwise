@@ -9,7 +9,7 @@ import { canWrite, getSessionContext, hasModuleAccess, type OrgSessionContext } 
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { isUuid } from "@/lib/fuel-audit/validate";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import {
@@ -47,7 +47,7 @@ type SP = {
   recorded?: string;
 };
 
-type PlanVehicle = VehicleLite & { fleet_number: string; sub_label?: string };
+type PlanVehicle = VehicleLite & { plate_number: string; sub_label?: string };
 
 export default async function WorkshopRepairsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await getSessionContext();
@@ -352,21 +352,20 @@ async function PlanTab({
 
   const items = must("items", itemsRes);
   // Архивные (они приходят ради подписи в списке ремонтов) в регламент не идут. Подпись
-  // строки — госномер: номер парка уникален в депо, а не в фирме, и один список на фирму
-  // показал бы две «четвёрки». Номер парка и депо идут рядом (255), чтобы машину узнали
-  // так же, как её зовут в «Автопарке».
+  // строки — госномер: номер парка людям больше не показываем (23.10). Депо идёт рядом (255), чтобы машину узнали так же,
+  // как её зовут в «Автопарке». Порядок — по цифрам госномера, как в списке парка.
   const many = manyLocations(fleet);
   const vehicles: PlanVehicle[] = repairPickerVehicles(fleet)
     .map((v) => ({
       id: v.vehicleId,
-      fleet_number: v.plateNumber,
+      plate_number: v.plateNumber,
       sub_label: vehicleSubLabel(v, many),
       make: v.make,
       model: v.model,
       year: v.year,
       current_odometer: v.currentOdometer,
     }))
-    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
+    .sort((a, b) => comparePlates(a.plate_number, b.plate_number));
   const points = must("points", pointsRes);
   const boardVehicles = vehicles.map((v) => ({ ...v, prefill: prefills[v.id] }));
 

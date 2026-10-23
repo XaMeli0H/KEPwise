@@ -791,7 +791,6 @@ export function KepgeoScreen({
                 historyPoint
                   ? {
                       plate: historyPoint.plate,
-                      fleetNumber: historyPoint.fleetNumber,
                       driverName: historyPoint.driverName,
                       vehicleId: historyPoint.unmatched ? null : historyPoint.vehicleId,
                       lat: historyPoint.lat,
@@ -865,7 +864,6 @@ export function KepgeoScreen({
               <div key={w.vehicle.id} className="bg-card rounded-2xl p-3 opacity-70">
                 <div className="flex items-baseline gap-2">
                   <span className="text-[15.5px] font-semibold">{w.vehicle.plate_number}</span>
-                  {w.vehicle.fleet_number && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{w.vehicle.fleet_number}</span>}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {w.reason === "fleet_dup" ? t("kgFleetDup") : t("kgNoTracker")}
@@ -1116,7 +1114,6 @@ function PointRow({
       <button type="button" onClick={() => onPick(p.externalId)} className={`block w-full text-left ${picked ? "pr-20" : ""}`}>
         <div className="flex items-baseline gap-2">
           <span className="text-[15.5px] font-semibold">{p.plate}</span>
-          {p.fleetNumber && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{p.fleetNumber}</span>}
           {/* Поднятое реле видно из списка: не надо раскрывать каждую, чтобы найти запертую. */}
           {relayUp && <AppIcon name="lock" className="size-3.5 shrink-0 self-center text-danger" />}
           {p.unmatched && (

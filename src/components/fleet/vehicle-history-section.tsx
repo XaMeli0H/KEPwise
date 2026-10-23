@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { OdometerTraceBadge } from "@/components/fleet/odometer-trace-badge";
+import { ActOdometerFix } from "@/components/fleet/act-odometer-fix";
 import type { VehicleHistoryEvent } from "@/lib/fleet/history";
 
 const PREVIEW_COUNT = 5;
@@ -12,6 +13,10 @@ const PREVIEW_COUNT = 5;
  * Секция «История» в карточке авто: 5 последних событий (обходы, смены водителя,
  * повреждения, ремонты, пробег — с автором), остальные раскрываются кнопкой.
  * События приходят с сервера уже локализованными.
+ *
+ * С 23.10 (решение владельца) отдельного блока «Передачи» в карточке нет: акты выдачи и
+ * возврата — строки этой же ленты (стрелка направления, «Депо → имя», ссылка на акт), а
+ * карандаш исправления пробега акта (221, только админ) стоит у такой строки справа.
  */
 export function VehicleHistorySection({
   events,
@@ -20,6 +25,7 @@ export function VehicleHistorySection({
   showReportLinks,
   reportLinkAriaLabel,
   emptyLabel,
+  canCorrect = false,
 }: {
   events: VehicleHistoryEvent[];
   title: string;
@@ -31,6 +37,8 @@ export function VehicleHistorySection({
   reportLinkAriaLabel: string;
   /** Что показать вместо списка при нуле событий — «Записей пока нет», не прочерк. */
   emptyLabel: string;
+  /** Право исправить пробег акта — только админ фирмы (владелец 05.10; гард действия тот же). */
+  canCorrect?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? events : events.slice(0, PREVIEW_COUNT);
@@ -43,9 +51,14 @@ export function VehicleHistorySection({
       ) : (
         <>
           <ul className="space-y-3">
-            {shown.map((e, i) => (
-              <li key={i} className="flex gap-3">
-                <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+            {shown.map((e, i) => {
+              const withPencil = Boolean(canCorrect && e.handoverId && e.odometerCorrectable);
+              const row = (
+              <div className={`flex gap-3 ${withPencil ? "pr-11" : ""}`}>
+                <AppIcon
+                  name={e.icon}
+                  className={`mt-0.5 size-5 shrink-0 ${e.tone === "success" ? "text-success" : e.tone === "danger" ? "text-danger" : "text-muted-foreground"}`}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">
@@ -89,8 +102,16 @@ export function VehicleHistorySection({
                     </p>
                   )}
                 </div>
-              </li>
-            ))}
+              </div>
+              );
+              // Карандаш лежит поверх правого края строки (место под него — pr-11 выше);
+              // обёртка внутри <li>, чтобы список оставался валидным HTML.
+              return (
+                <li key={i}>
+                  {withPencil ? <ActOdometerFix handoverId={e.handoverId!}>{row}</ActOdometerFix> : row}
+                </li>
+              );
+            })}
           </ul>
           {!expanded && events.length > PREVIEW_COUNT && (
             <button

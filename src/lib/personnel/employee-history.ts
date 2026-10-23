@@ -62,6 +62,8 @@ export interface EmployeeHistoryEvent {
   /** YYYY-MM-DD — что показать справа в строке. */
   date: string;
   icon: AppIconName;
+  /** Цвет значка: выдача — зелёный, возврат — красный (23.10); без тона — серый. */
+  tone?: "success" | "danger";
   title: string;
   detail: string;
   /**
@@ -266,7 +268,9 @@ export function employeeHistory(
     events.push({
       sort: h.date,
       date: h.date,
-      icon: "truck",
+      // Направление значком (23.10): выдана — стрелка вправо, возвращена — влево.
+      icon: h.direction === "issued" ? "arrowRight" : "arrowLeft",
+      tone: h.direction === "issued" ? "success" : "danger",
       title: t(locale, h.direction === "issued" ? "handoverWasIssued" : "handoverWasReturned"),
       // Исправленный пробег акта (221): «подписанное → верное» и пометка — акт не меняется.
       detail: [

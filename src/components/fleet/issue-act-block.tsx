@@ -6,6 +6,7 @@
 // «выдали тогда-то на таком-то пробеге», а разворачивают его, когда спор.
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
+import { formatDate } from "@/lib/i18n/datetime";
 import type { IssueActSummary } from "@/lib/fleet/last-handover";
 
 export function IssueActBlock({ act }: { act: IssueActSummary | null }) {
@@ -23,7 +24,7 @@ export function IssueActBlock({ act }: { act: IssueActSummary | null }) {
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm">
         <span className="font-semibold">{t("handoverIssueAct")}</span>
         <span className="text-muted-foreground">
-          {act.issuedOn} ·{" "}
+          {formatDate(act.issuedOn, null, locale)} ·{" "}
           {/* Пробег акта исправлен (221): подписанное зачёркнуто, рядом верное. */}
           {act.correctedKm != null ? (
             <>

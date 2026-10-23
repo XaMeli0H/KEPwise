@@ -105,7 +105,7 @@ beforeEach(() => {
 
 describe("вывод из парка (H2)", () => {
   it("без предложенной замены водитель снимается и с колонки, как в журнале", async () => {
-    rows.vehicles = { assigned_employee_id: "e1", fleet_number: "7" };
+    rows.vehicles = { assigned_employee_id: "e1", plate_number: "B-KW 7" };
     rows["rpc:replacement"] = null;
     await archiveVehicle("v1");
     const [upd] = updatesOf("vehicles");
@@ -115,7 +115,7 @@ describe("вывод из парка (H2)", () => {
   });
 
   it("с предложенной заменой имя остаётся «ожидает пересадки»", async () => {
-    rows.vehicles = { assigned_employee_id: "e1", fleet_number: "7" };
+    rows.vehicles = { assigned_employee_id: "e1", plate_number: "B-KW 7" };
     rows["rpc:replacement"] = "v2";
     await archiveVehicle("v1");
     const [upd] = updatesOf("vehicles");
@@ -127,7 +127,7 @@ describe("возврат в парк (H2, M4)", () => {
   it("водитель уже ездит на другой машине — снимается, индекс 025 не роняет возврат", async () => {
     rows.vehicles = { id: "v1", is_archived: true, assigned_employee_id: "e1" };
     rows.employees = { is_active: true };
-    rows["vehicles:busy"] = { fleet_number: "9" };
+    rows["vehicles:busy"] = { id: "v9" };
     const r = await restoreVehicle("v1");
     expect(r).toEqual({ ok: true });
     expect(updatesOf("vehicles")[0].payload).toMatchObject({ is_archived: false, assigned_employee_id: null });

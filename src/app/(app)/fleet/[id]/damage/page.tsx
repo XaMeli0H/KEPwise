@@ -135,7 +135,7 @@ export default async function VehicleDamagePage({
   // Машина. Запрос один и тот же, различается только клиент.
   const { data: vehicle } = await db
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
+    .select("id, plate_number, make, model, assigned_employee_id")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -425,7 +425,7 @@ export default async function VehicleDamagePage({
   return (
     <div className="space-y-4">
       <h1 className="split-lead page-title">
-        <AppIcon name="wrench" className="inline size-5 -translate-y-px" /> {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
+        <AppIcon name="wrench" className="inline size-5 -translate-y-px" /> {t(locale, "damageInspection")} — {vehicle.plate_number}
       </h1>
       {accidentLink && canIncidents && (
         // Человек пришёл сюда из ДТП и должен видеть это на каждом шаге: акт
@@ -477,6 +477,7 @@ export default async function VehicleDamagePage({
           не привяжется, и обещать связь, чтобы потом показать `linkFailed`
           после подписей, — худший из возможных порядков. */}
       <DamageHub
+        plateNumber={vehicle.plate_number}
         vehicleId={id}
         orgId={orgId}
         openMarks={openMarks}

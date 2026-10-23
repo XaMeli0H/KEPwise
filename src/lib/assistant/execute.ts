@@ -45,7 +45,7 @@ import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import { getMaState, instanceLabel } from "@/lib/marktzugang/query";
 import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { MODULE_KEYS, type ComplaintKind, type ComplaintStatus, type FuelProduct, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
@@ -94,20 +94,15 @@ async function logQuery(
 
 async function resolveVehicle(orgId: string, ref: string) {
   const supabase = await createClient();
-  const needle = ref.trim().toLowerCase();
-  const plain = needle.replace(/[\s-]/g, "");
+  // Машину называют госномером (решение владельца 23.10): номер парка людям больше
+  // не показывается, поэтому по нему и не ищем.
+  const plain = ref.trim().toLowerCase().replace(/[\s-]/g, "");
   const { data } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, status, current_odometer, assigned_employee_id")
+    .select("id, plate_number, make, model, status, current_odometer, assigned_employee_id")
     .eq("organization_id", orgId)
     .eq("is_archived", false);
-  return (
-    (data ?? []).find(
-      (v) =>
-        v.fleet_number.toLowerCase() === needle ||
-        v.plate_number.toLowerCase().replace(/[\s-]/g, "") === plain,
-    ) ?? null
-  );
+  return (data ?? []).find((v) => v.plate_number.toLowerCase().replace(/[\s-]/g, "") === plain) ?? null;
 }
 
 /** Один сотрудник по подстроке имени; неоднозначность возвращаем списком имён. */
@@ -511,16 +506,16 @@ export async function executeReadTool(
         // driver — чтобы ассистент видел, кто на машине (свободна/занята).
         const { data } = await supabase
           .from("vehicles")
-          .select("fleet_number, plate_number, make, model, status, current_odometer, driver:employees!vehicles_assigned_employee_id_fkey(full_name)")
+          .select("plate_number, make, model, status, current_odometer, driver:employees!vehicles_assigned_employee_id_fkey(full_name)")
           .eq("organization_id", orgId)
           .eq("is_archived", false)
-          .order("fleet_number")
+          .order("plate_number")
           .limit(MAX_ROWS);
-        // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+        // Порядок — по цифрам госномера, как в списке «Автопарк» (23.10).
         return {
           ok: true,
           json: (data ?? [])
-            .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+            .sort((a, b) => comparePlates(a.plate_number, b.plate_number))
             .map(({ driver, ...v }) => ({
               ...v,
               driver: (driver as unknown as { full_name: string } | null)?.full_name ?? null,
@@ -541,7 +536,6 @@ export async function executeReadTool(
         return {
           ok: true,
           json: {
-            fleet: v.fleet_number,
             plate: v.plate_number,
             make: v.make,
             model: v.model,
@@ -559,7 +553,6 @@ export async function executeReadTool(
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((r) => ({
-            fleet: r.fleetNumber,
             plate: r.plateNumber,
             last: r.lastInspectedOn,
             due: r.due,
@@ -641,11 +634,11 @@ export async function executeReadTool(
         }
         const { data: vehicleRows, error: vehiclesError } = await supabase
           .from("vehicles")
-          .select("id, fleet_number, fuel_type")
+          .select("id, plate_number, fuel_type")
           .eq("organization_id", orgId)
           .eq("is_archived", false);
         if (vehiclesError) return { ok: false, error: `vehicles: ${vehiclesError.message}` };
-        const vehicles = ((vehicleRows ?? []) as { id: string; fleet_number: string; fuel_type: VehicleFuelType }[])
+        const vehicles = ((vehicleRows ?? []) as { id: string; plate_number: string; fuel_type: VehicleFuelType }[])
           .filter((v) => !vehicleFilter || v.id === vehicleFilter);
         // Месяцы с заправками — из выписок, старые месяцы без заправок — из прежнего месячного
         // учёта; километры и расход — тем же расчётом, что досье машины (monthlyFuelFor).
@@ -670,7 +663,7 @@ export async function executeReadTool(
                 // расход такого месяца друг на друга ровно не делятся.
                 estimated: r.estimated === true,
               }));
-            const trend = fuelTrend(v.fleet_number, rows);
+            const trend = fuelTrend(v.plate_number, rows);
             // Единица машины — рядом с её рядом чисел: литры и кВт·ч не одно и то же.
             const electric = isElectric(v.fuel_type);
             return { ...trend, fuelType: v.fuel_type, unit: electric ? "kWh" : "l", per100Unit: electric ? "kWh/100km" : "l/100km" };
@@ -693,7 +686,7 @@ export async function executeReadTool(
         return {
           ok: true,
           json: rows.map((x) => ({
-            fleet: x.fleet_number,
+            plate: x.plate_number,
             title: x.title,
             due: x.due_date,
             assignees: assigneeNamesOf(x, nameById),
@@ -828,12 +821,12 @@ export async function executeReadTool(
         // чтобы убыточность считалась на километр, а не по абсолютным суммам.
         const { data: vehicleRows, error: vehiclesError } = await supabase
           .from("vehicles")
-          .select("id, fleet_number, plate_number, current_odometer, year, fuel_type")
+          .select("id, plate_number, current_odometer, year, fuel_type")
           .eq("organization_id", orgId)
           .eq("is_archived", false);
         if (vehiclesError) return { ok: false, error: `vehicles: ${vehiclesError.message}` };
         const vehicles = (vehicleRows ?? []) as {
-          id: string; fleet_number: string; plate_number: string; current_odometer: number | null;
+          id: string; plate_number: string; current_odometer: number | null;
           year: number | null; fuel_type: VehicleFuelType;
         }[];
         const tzFuel = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
@@ -936,7 +929,6 @@ export async function executeReadTool(
               const kmTracked =
                 readings.length >= 2 ? Math.max(...readings) - Math.min(...readings) : null;
               return {
-                fleet: v.fleet_number,
                 plate: v.plate_number,
                 year: v.year,
                 odometer: v.current_odometer,
@@ -1530,7 +1522,7 @@ export async function buildProposal(
     if (!vehicle) return { ok: false, error: "vehicle_not_found" };
   }
   const vehicleField = vehicle
-    ? [{ label: L("assistVehicle"), value: `${vehicle.fleet_number} · ${vehicle.plate_number}` }]
+    ? [{ label: L("assistVehicle"), value: vehicle.plate_number }]
     : [];
 
   switch (name) {
@@ -1812,7 +1804,7 @@ export async function buildProposal(
       }
       // Дубликат по госномеру — отказ до карточки. Номер парка выдаёт БД сама.
       const dup = await resolveVehicle(orgId, plateNumber);
-      if (dup) return { ok: false, error: `vehicle_already_exists: ${dup.fleet_number}` };
+      if (dup) return { ok: false, error: `vehicle_already_exists: ${dup.plate_number}` };
       const fuelType = ["diesel", "petrol", "electric"].includes(String(input.fuelType))
         ? (String(input.fuelType) as "diesel" | "petrol" | "electric")
         : "diesel";
@@ -1830,7 +1822,6 @@ export async function buildProposal(
             { label: L("assistVehicle"), value: `${make} ${model}${year ? ` · ${year}` : ""}` },
             { label: L("fuelType"), value: `${fuelType} · ${vehicleClass}` },
             ...(odometer ? [{ label: L("assistOdometer"), value: `${odometer} km` }] : []),
-            { label: L("fleetNumber"), value: L("fleetNumberAuto") },
           ],
           payload: {
             plate_number: plateNumber,

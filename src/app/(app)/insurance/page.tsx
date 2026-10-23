@@ -44,7 +44,7 @@ export default async function InsurancePage({
       .order("kind"),
     supabase
       .from("vehicles")
-      .select("id, plate_number, fleet_number")
+      .select("id, plate_number")
       .eq("organization_id", orgId)
       .eq("is_archived", false)
       .order("plate_number"),
@@ -52,7 +52,7 @@ export default async function InsurancePage({
 
   const rows = (policies as InsurancePolicy[] | null) ?? [];
   const plateById = new Map(
-    (vehicles ?? []).map((v) => [v.id, `${v.fleet_number} · ${v.plate_number}`]),
+    (vehicles ?? []).map((v) => [v.id, v.plate_number]),
   );
 
   // В реестре — полисы фирмы и флотский (12.09). Полисы отдельных машин
@@ -74,7 +74,7 @@ export default async function InsurancePage({
         <PolicyForm
           vehicles={(vehicles ?? []).map((v) => ({
             id: v.id,
-            label: `${v.fleet_number} · ${v.plate_number}`,
+            label: v.plate_number,
           }))}
           defaultVehicleId={defaultVehicleId}
         />

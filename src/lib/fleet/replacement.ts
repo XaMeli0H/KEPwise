@@ -1,11 +1,10 @@
 // src/lib/fleet/replacement.ts
 import { createClient } from "@/lib/supabase/server";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import type { VehicleType } from "@/types/database";
 
 export type FreeVehicle = {
   id: string;
-  fleet_number: string;
   plate_number: string;
   make: string;
   model: string;
@@ -23,16 +22,14 @@ export async function getFreeVehicles(
   const supabase = await createClient();
   let q = supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, vehicle_type")
+    .select("id, plate_number, make, model, vehicle_type")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .is("assigned_employee_id", null)
     .in("status", ["active", "at_base", "reserved"])
-    .order("fleet_number");
+    .order("plate_number");
   if (opts?.excludeVehicleId) q = q.neq("id", opts.excludeVehicleId);
   const { data } = await q;
-  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
-  return ((data as FreeVehicle[]) ?? []).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
-  );
+  // По цифрам госномера, как в «Автопарке» (23.10: номер парка людям не показываем).
+  return ((data as FreeVehicle[]) ?? []).sort((a, b) => comparePlates(a.plate_number, b.plate_number));
 }

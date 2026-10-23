@@ -143,13 +143,13 @@ export async function routedReminders(
       mayReceiveDismissalVehicleReminder(session)
         ? supabase
             .from("vehicles")
-            .select("plate_number, fleet_number, employees!inner(id, full_name)")
+            .select("plate_number, employees!inner(id, full_name)")
             .eq("organization_id", orgId)
             .eq("is_archived", false)
             .is("employees.archived_at", null)
             .not("employees.termination_type", "is", null)
             .lt("employees.employed_until", today)
-            .order("fleet_number")
+            .order("plate_number")
         : Promise.resolve({ data: null }),
     ]);
   const members: RoutingMember[] = (memberRows ?? []).map((m) => ({

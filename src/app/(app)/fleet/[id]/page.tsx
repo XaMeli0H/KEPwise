@@ -40,8 +40,6 @@ import type { DriverAway } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
-import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
-import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { OpenRepairBlock } from "@/components/fleet/open-repair-block";
@@ -122,9 +120,6 @@ export default async function VehicleDetailPage({
   // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
   // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
   const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
-  // Передачи: RLS актов пускает только «Автопарк» — механику с одной «Мастерской»
-  // блок отвечал бы «Передач пока не было», а оглавление обещало пункт (R-2, 04.10).
-  const canSeeHandovers = isAdmin(session) || hasModuleAccess(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
   // Право на мастерскую — по фирме, не по активному членству (спек: «одно правило прав»). Считается
   // в той же волне, что и остальное; сбой хелпера права не роняет карточку — ремонтные пункты
@@ -151,7 +146,6 @@ export default async function VehicleDetailPage({
     { data: fineRows, error: finesError },
     { count: accidentCount, error: accidentsError },
     { data: policyRows },
-    handovers,
     history,
     rights,
     openRepairs,
@@ -214,7 +208,6 @@ export default async function VehicleDetailPage({
           .eq("organization_id", orgId)
           .in("scope", ["fleet", "vehicle"])
       : Promise.resolve({ data: null }),
-    canSeeHandovers ? getHandoverHistory(orgId, { vehicleId: id }, undefined, session.organization) : Promise.resolve([]),
     getVehicleHistory(session.organization, id, locale, session.organization.timezone, workshopRights.then((r) => r.view)),
     workshopRights,
     // Открытые ремонты (блок «Открытый ремонт»): функция базы, её видят и «Автопарк», и «Мастерская».
@@ -348,7 +341,7 @@ export default async function VehicleDetailPage({
     v.replacement_suggested_vehicle_id
       ? supabase
           .from("vehicles")
-          .select("fleet_number, plate_number, make, model")
+          .select("plate_number, make, model")
           .eq("id", v.replacement_suggested_vehicle_id)
           .eq("organization_id", orgId)
           .maybeSingle()
@@ -617,7 +610,6 @@ export default async function VehicleDetailPage({
   // (без права — без блока и без пункта); подписи — заголовки самих блоков.
   const toc: CardTocItem[] = [
     { id: "veh-tasks", label: t(locale, "vehicleTasks") },
-    ...(canSeeHandovers ? [{ id: "veh-handovers", label: t(locale, "handoverHistoryTitle") }] : []),
     ...(planShown ? [{ id: "veh-plan", label: t(locale, "servicePlan") }] : []),
     ...(canSeeIncidents ? [{ id: "veh-incidents", label: t(locale, "incidents") }] : []),
     ...(canSeeInsurance ? [{ id: "veh-insurance", label: t(locale, "insTitle") }] : []),
@@ -642,7 +634,7 @@ export default async function VehicleDetailPage({
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
-                    {v.make?.toUpperCase() || v.fleet_number}
+                    {v.make?.toUpperCase() || v.plate_number}
                   </p>
                   {/* Модель · год · исполнение — год виден и без модели. */}
                   {(v.model || v.year || v.trim) && (
@@ -651,7 +643,6 @@ export default async function VehicleDetailPage({
                     </p>
                   )}
                   <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
-                  <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
                   {awayTo ? (
                     <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                       <AppIcon name="swap" className="mr-1 inline size-3 translate-y-px" />
@@ -792,7 +783,7 @@ export default async function VehicleDetailPage({
               <p className="mt-2 font-extrabold tracking-wide">
                 {replacement.plate_number}
                 <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  {[replacement.make, replacement.model].filter(Boolean).join(" ")} · № {replacement.fleet_number}
+                  {[replacement.make, replacement.model].filter(Boolean).join(" ")}
                 </span>
               </p>
               <Link
@@ -816,13 +807,6 @@ export default async function VehicleDetailPage({
             </div>
           </CardBlock>
 
-          {canSeeHandovers && (
-            <CardBlock id="veh-handovers">
-              <div className="mb-4">
-                <HandoverHistorySection rows={handovers} locale={locale} show="employee" canCorrect={isAdmin(session) && canWrite(session)} />
-              </div>
-            </CardBlock>
-          )}
         </>
       }
       right={
@@ -916,6 +900,8 @@ export default async function VehicleDetailPage({
                   emptyLabel={t(locale, "historyNone")}
                   showReportLinks={hasModuleAccess(session, "fleet")}
                   reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
+                  // Акты передачи — строки этой ленты (23.10); карандаш исправления пробега — только админу.
+                  canCorrect={isAdmin(session) && canWrite(session)}
                 />
               </div>
             </CardBlock>

@@ -102,7 +102,7 @@ export default async function InspectionRecordPage({
       <div>
         <h1 className="text-lg font-extrabold tracking-wide">{v.plate_number}</h1>
         <p className="text-sm text-muted-foreground">
-          {[v.make, v.model].filter(Boolean).join(" ")} · № {v.fleet_number}
+          {[v.make, v.model].filter(Boolean).join(" ")}
         </p>
       </div>
 
@@ -167,7 +167,7 @@ export default async function InspectionRecordPage({
         {openMarks.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t(locale, "inspNoDamages")}</p>
         ) : (
-          <DamageMarksEditor marks={openMarks} readonly />
+          <DamageMarksEditor marks={openMarks} readonly plateNumber={v.plate_number} />
         )}
       </section>
 

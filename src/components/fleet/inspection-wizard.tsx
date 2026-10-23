@@ -24,6 +24,8 @@ export type DriverOption = CulpritOption
 interface InspectionWizardProps {
   vehicleId: string
   orgId: string
+  /** Госномер — на табличках схемы (23.10). */
+  plateNumber?: string | null
   drivers: DriverOption[]
   /** Текущий водитель машины — подставляется виновником по умолчанию, можно сменить в списке. */
   defaultCulpritId?: string
@@ -44,6 +46,7 @@ const sectionCls = 'rounded-2xl border border-border p-4'
 export function InspectionWizard({
   vehicleId,
   orgId,
+  plateNumber = null,
   drivers,
   defaultCulpritId,
   inspectorName,
@@ -167,6 +170,7 @@ export function InspectionWizard({
     <div className="space-y-4">
       <div className={sectionCls}>
         <DamageMarksEditor
+          plateNumber={plateNumber}
           marks={marks}
           onChange={setMarks}
           existingMarks={existingMarks}

@@ -90,7 +90,6 @@ export function analyticsHref(period: Period, tab: GroupTab = "model", cmp: Comp
 
 export type AnalyticsVehicle = {
   id: string;
-  fleetNumber: string;
   plateNumber: string;
   /** Водитель периода (`periodDrivers`) — подпись машины вместо номера по программе (07.10). */
   driverName: string | null;
@@ -160,7 +159,6 @@ const SERIES_HALVES = 24;
 type VehicleRow = {
   id: string;
   organization_id: string;
-  fleet_number: string;
   plate_number: string;
   make: string;
   model: string;
@@ -377,13 +375,13 @@ export async function getAnalytics(
       readAll<VehicleRow>((from, to) =>
         scope.db
           .from("vehicles")
-          .select("id, organization_id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
+          .select("id, organization_id, plate_number, make, model, vehicle_type, fuel_type")
           // Парк всей компании (решение владельца 2): локации — из `companyScope`.
           .in("organization_id", scope.orgIds)
           // Архивная машина — история, а не парк: её расход сдвинул бы медиану группы,
           // в которой её больше нет.
           .eq("is_archived", false)
-          .order("fleet_number")
+          .order("plate_number")
           .order("id")
           .range(from, to),
       ),
@@ -445,7 +443,6 @@ export async function getAnalytics(
     const c = consumptionCurrent.get(v.id);
     return {
       id: v.id,
-      fleetNumber: v.fleet_number,
       plateNumber: v.plate_number,
       driverName: driverId ? (nameByDriver.get(driverId) ?? null) : null,
       make: v.make,

@@ -16,7 +16,6 @@ import {
 const veh = (over: Partial<UsageVehicle> = {}): UsageVehicle => ({
   id: "v1",
   plate: "K-AB 1",
-  fleetNumber: "1",
   fromDay: "2020-01-01",
   fromCreated: false,
   untilDay: null,

@@ -5,10 +5,10 @@ import { reminderDetail } from "./detail";
 
 describe("«увольнение ждёт возврата машины» (17.10)", () => {
   const rows = [
-    { plate_number: "B-KW 101", fleet_number: 1, employees: { id: "e1", full_name: "Anna Muster" } },
-    { plate_number: "B-KW 102", fleet_number: 2, employees: [{ id: "e1", full_name: "Anna Muster" }] },
-    { plate_number: " ", fleet_number: 7, employees: { id: "e2", full_name: "Ion Pop" } },
-    { plate_number: "B-KW 103", fleet_number: 3, employees: null },
+    { plate_number: "B-KW 101", employees: { id: "e1", full_name: "Anna Muster" } },
+    { plate_number: "B-KW 102", employees: [{ id: "e1", full_name: "Anna Muster" }] },
+    { plate_number: " ", employees: { id: "e2", full_name: "Ion Pop" } },
+    { plate_number: "B-KW 103", employees: null },
   ];
 
   it("одна красная строка на человека, со всеми его машинами и ссылкой в карточку", () => {
@@ -24,8 +24,8 @@ describe("«увольнение ждёт возврата машины» (17.10
       severity: "red",
       actionRequired: true,
     });
-    // Госномера нет — номер парка, а не пустота.
-    expect(out[1].detailParams).toEqual({ plate: "7" });
+    // Госномера нет — «?», а не пустота и не номер парка (23.10: его людям не показываем).
+    expect(out[1].detailParams).toEqual({ plate: "?" });
   });
 
   it("подпись переводится по языку зрителя", () => {

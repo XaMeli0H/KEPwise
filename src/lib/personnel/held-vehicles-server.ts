@@ -24,7 +24,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 export interface HeldVehicles {
-  /** Госномера (или номер парка, если госномера нет), по номеру парка. */
+  /** Госномера (пустой — «?»), по цифрам госномера. Номер парка людям не называем (23.10). */
   plates: string[];
   /** Не прочитали. Вызывающий НЕ считает это «машин нет». */
   error: string | null;
@@ -33,15 +33,15 @@ export interface HeldVehicles {
 export async function vehiclesHeldBy(db: AdminClient, orgId: string, employeeId: string): Promise<HeldVehicles> {
   const { data, error } = await db
     .from("vehicles")
-    .select("id, plate_number, fleet_number")
+    .select("id, plate_number")
     .eq("organization_id", orgId)
     .eq("assigned_employee_id", employeeId)
     .eq("is_archived", false)
-    .order("fleet_number");
+    .order("plate_number");
   if (error) return { plates: [], error: error.message };
-  const rows = (data ?? []) as { plate_number: string | null; fleet_number: string | number | null }[];
+  const rows = (data ?? []) as { plate_number: string | null }[];
   return {
-    plates: rows.map((v) => (v.plate_number?.trim() ? v.plate_number.trim() : String(v.fleet_number ?? "?"))),
+    plates: rows.map((v) => v.plate_number?.trim() || "?"),
     error: null,
   };
 }

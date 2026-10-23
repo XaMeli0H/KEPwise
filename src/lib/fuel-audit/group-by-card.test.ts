@@ -9,7 +9,7 @@ const row = (over: Partial<CardGroupRow> = {}): CardGroupRow => ({
   card_id: "c1",
   occurred_at: "2026-08-17T09:01:00Z",
   employee: { full_name: "Ion Popescu" },
-  vehicle: { fleet_number: "2", plate_number: "B-KEP 1002" },
+  vehicle: { plate_number: "B-KEP 1002" },
   ...over,
 });
 

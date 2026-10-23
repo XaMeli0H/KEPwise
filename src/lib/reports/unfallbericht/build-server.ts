@@ -343,7 +343,8 @@ export async function buildUnfallberichtFile(
     if (!numbered.some((m) => m.mark.view === view)) continue;
     sketches.push({
       label: t("de", VIEW_LABEL_KEYS[view]),
-      png: await svgToPng(renderSketchSvg(view, numbered), SKETCH_WIDTH),
+      // Госномер на табличке схемы (23.10) — как в актах и на экране.
+      png: await svgToPng(renderSketchSvg(view, numbered, vehicle?.plate_number ?? null), SKETCH_WIDTH),
     });
   }
   const [driverSig, otherSig] = await Promise.all([
