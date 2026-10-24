@@ -536,7 +536,7 @@ export default async function HomePage() {
                 </figure>
                 <div className="w-full min-w-0">
                   <ReportPreview
-                    src={shot("damage-report.png")}
+                    src={shot("handover-report.png")}
                     alt={t.handover.title}
                     expandLabel={t.handover.expand}
                     collapseLabel={t.handover.collapse}

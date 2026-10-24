@@ -163,46 +163,68 @@ export async function getIssueActsForPairs(
   return out;
 }
 
+/** Когда машину в последний раз проверяли: подписанный акт передачи или подписанный осмотр повреждений. */
+export interface LastCheck {
+  /** YYYY-MM-DD по поясу фирмы. */
+  on: string;
+  kind: "handover" | "inspection";
+}
+
+/** Из двух дат — более поздняя; при равенстве акт важнее осмотра (там и схема, и подписи). */
+export function laterCheck(handoverOn: string | null | undefined, inspectionOn: string | null | undefined): LastCheck | null {
+  if (handoverOn && (!inspectionOn || handoverOn >= inspectionOn)) return { on: handoverOn, kind: "handover" };
+  if (inspectionOn) return { on: inspectionOn, kind: "inspection" };
+  return null;
+}
+
 /**
- * Дата последнего подписанного акта по каждой машине — любой стороны, выдача или возврат.
- * Мастера показывают её в скобках у машины и у водителя (23.10): «когда в последний раз
- * с ней что-то оформляли» — быстрый ориентир, не искать по истории. Нет акта — нет даты.
+ * Дата последней проверки по каждой машине: последний подписанный акт передачи (любой
+ * стороны) или последний подписанный осмотр повреждений — что позже. Мастера показывают
+ * её в скобках у машины (23.10, уточнено 24.10): человек смотрит схему и сразу видит,
+ * когда машину в последний раз осматривали. У новой машины без акта тогда есть хотя бы
+ * дата осмотра. Нет ни того ни другого — нет даты.
  */
-export async function getLastHandoverDates(
-  orgId: string,
-  vehicleIds: string[],
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+export async function getLastCheckDates(orgId: string, vehicleIds: string[]): Promise<Map<string, LastCheck>> {
+  const out = new Map<string, LastCheck>();
   if (!vehicleIds.length) return out;
   const supabase = await createClient();
-  // Актов у фирмы со временем больше тысячи: читаем целиком (readAll), кусками машин по
-  // 100 — `.in()` по сотням id не влезает в URL. Иначе у давно не передававшейся машины
-  // дата пропадала бы молча (ревью стыков 23.10).
-  const CHUNK = 100;
-  for (let i = 0; i < vehicleIds.length; i += CHUNK) {
-    const chunk = vehicleIds.slice(i, i + CHUNK);
-    const { data: rows, error } = await readAll<{ vehicle_id: string; submitted_at: string }>((from, to) =>
-      supabase
-        .from("vehicle_handovers")
-        .select("vehicle_id, submitted_at")
-        .eq("organization_id", orgId)
-        .in("vehicle_id", chunk)
-        .eq("status", "submitted")
-        .not("submitted_at", "is", null)
-        .order("submitted_at", { ascending: false })
-        .order("id")
-        .range(from, to),
-    );
-    // Без даты список всё равно верен — не роняем мастер.
-    if (error) {
-      console.error("[last-handover] dates:", error.message);
-      return out;
+  const latest = async (table: "vehicle_handovers" | "vehicle_damage_inspections"): Promise<Map<string, string>> => {
+    const byVehicle = new Map<string, string>();
+    // Строк со временем больше тысячи: читаем целиком (readAll), кусками машин по 100 —
+    // `.in()` по сотням id не влезает в URL. Иначе у давно не проверявшейся машины дата
+    // пропадала бы молча (ревью стыков 23.10).
+    const CHUNK = 100;
+    for (let i = 0; i < vehicleIds.length; i += CHUNK) {
+      const chunk = vehicleIds.slice(i, i + CHUNK);
+      const { data: rows, error } = await readAll<{ vehicle_id: string; submitted_at: string }>((from, to) =>
+        supabase
+          .from(table)
+          .select("vehicle_id, submitted_at")
+          .eq("organization_id", orgId)
+          .in("vehicle_id", chunk)
+          .eq("status", "submitted")
+          .not("submitted_at", "is", null)
+          .order("submitted_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      );
+      // Без даты список всё равно верен — не роняем мастер.
+      if (error) {
+        console.error(`[last-check] ${table}:`, error.message);
+        return byVehicle;
+      }
+      // Строки идут от свежих к старым — первая по машине и есть последняя.
+      // День по поясу фирмы (dateIn), не UTC-срез — сторож utc-dates.test.
+      for (const r of rows) {
+        if (!byVehicle.has(r.vehicle_id)) byVehicle.set(r.vehicle_id, dateIn(r.submitted_at));
+      }
     }
-    // Строки идут от свежих к старым — первая по машине и есть последняя передача.
-    // День по поясу фирмы (dateIn), не UTC-срез — сторож utc-dates.test.
-    for (const r of rows) {
-      if (!out.has(r.vehicle_id)) out.set(r.vehicle_id, dateIn(r.submitted_at));
-    }
+    return byVehicle;
+  };
+  const [handovers, inspections] = await Promise.all([latest("vehicle_handovers"), latest("vehicle_damage_inspections")]);
+  for (const id of vehicleIds) {
+    const check = laterCheck(handovers.get(id), inspections.get(id));
+    if (check) out.set(id, check);
   }
   return out;
 }

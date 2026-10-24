@@ -115,11 +115,11 @@ export default async function WarenschadenPage({
                   { label: t(locale, "uhbFromFiles"), href: "/warenschaden/from-files", icon: "file" as const },
                 ]
               : []),
-            { label: t(locale, "exportExcel"), href: `/api/warenschaden/export?month=${month}`, icon: "chart" as const },
+            { label: t(locale, "exportExcel"), href: `/api/warenschaden/export?month=${month}`, icon: "excel" as const },
             {
               label: t(locale, "exportPdf"),
               href: `/api/warenschaden/export?month=${month}&format=pdf`,
-              icon: "chart" as const,
+              icon: "pdf" as const,
             },
           ]}
         />

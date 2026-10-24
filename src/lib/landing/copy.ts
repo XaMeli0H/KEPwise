@@ -82,7 +82,8 @@ export interface LandingCopy {
     title: string;
     text: string;
     bullets: string[];
-    signers: [string, string, string];
+    /** Кто подписывает акт: водитель и представитель фирмы (с 23.10 ровно двое, свидетеля нет). */
+    signers: [string, string];
     /** Подпись под телефоном с мастером возврата. */
     shotCaption: string;
     expand: string;
@@ -281,7 +282,7 @@ const de: LandingCopy = {
         icon: "users",
         title: "Der Neue ist Montag einsatzbereit",
         bullets: [
-          "Einarbeitungsliste Ihrer Firma — 13 Punkte, jeder mit Datum und Namen",
+          "Einarbeitungsliste Ihrer Firma — jeder Punkt mit Datum und Namen, pro Position ein- oder ausschaltbar",
           "Praktikum und Vertrag sind zwei Daten: Urlaub zählt ab dem Vertrag",
           "Sie sehen auf einen Blick, bei wem noch etwas fehlt",
         ],
@@ -329,12 +330,12 @@ const de: LandingCopy = {
     title: "Ausgeben, zurücknehmen, tauschen — jedes Mal mit Protokoll.",
     text: "Jede Fahrzeugübergabe wird zum unterschriebenen Übergabeprotokoll: Kilometerstand, Schäden, Fotos, Unterschriften. Schluss mit „das war ich nicht“.",
     bullets: [
-      "Ausgeben, zurücknehmen, tauschen — jedes Mal dasselbe unterschriebene Protokoll",
+      "Ausgeben, zurücknehmen, tauschen — jedes Mal ein eigenes unterschriebenes Protokoll, immer auf Deutsch, egal in welcher Sprache Ihr Team die App nutzt",
       "Ein Kratzer, den niemand dokumentiert hat, ist bei der Rückgabe Ihrer — samt Selbstbeteiligung",
       "Bei der Rücknahme liegt das Protokoll der Ausgabe daneben — kein Streit aus dem Gedächtnis",
       "Abgeschickt heißt unveränderbar: 10 Jahre digital gesichert, griffbereit bei jeder Prüfung",
     ],
-    signers: ["Fahrer", "Prüfer", "Zeuge"],
+    signers: ["Fahrer", "Übergeber"],
     shotCaption: "Rücknahme Schritt für Schritt",
     expand: "Vollständiges Protokoll ansehen",
     collapse: "Protokoll einklappen",
@@ -404,7 +405,7 @@ const de: LandingCopy = {
       "Rechte pro Modul und Mitarbeiter: Jeder sieht nur, was er braucht",
       "Zugang mit einem Klick entziehen — etwa wenn jemand das Team verlässt",
       "Lückenlose Historie: Jede Änderung bleibt nachvollziehbar",
-      "Zwei-Faktor-Anmeldung schützt sensible Bereiche",
+      "Zwei-Faktor-Anmeldung für jedes Konto — einmal eingeschaltet, geht ohne Code nichts mehr",
       "DSGVO-konform, gehostet in Frankfurt — Ihre Daten bleiben in Deutschland",
       "Unterschriebene Protokolle lassen sich nicht mehr löschen — auch nicht von innen",
       "Geht ein Disponent, geht die Excel-Datei nicht mit: die Daten bleiben in der Firma, der Zugang ist mit einem Klick weg.",
@@ -445,7 +446,7 @@ const de: LandingCopy = {
     title: "Aus der Praxis — nicht aus dem Labor",
     text: "Gebaut von Leuten, die selbst Touren disponieren: KEPwise läuft jeden Tag in einem echten KEP-Subunternehmen — mit denselben Fahrzeugen, Fahrern und Fristen wie bei Ihnen. Was im Betrieb nicht funktioniert, kommt gar nicht erst in die App.",
     metrics: [
-      { value: "0", label: "verpasste HU-Termine seit Einführung — bei 36 Fahrzeugen" },
+      { value: "0", label: "verpasste HU-Termine seit Einführung — bei 48 Fahrzeugen" },
       { value: "10", label: "Jahre digital gesicherte Protokolle" },
       { value: "6", label: "Sprachen im Team" },
     ],
@@ -615,7 +616,7 @@ const ru: LandingCopy = {
         icon: "users",
         title: "Новичок готов к работе в понедельник",
         bullets: [
-          "Лист приёма вашей фирмы — 13 пунктов, у каждого дата и кто отметил",
+          "Лист приёма вашей фирмы — у каждого пункта дата и кто отметил, по должностям включается и выключается",
           "Стажировка и договор — две разные даты: отпуск идёт от договора",
           "Сразу видно, у кого чего не хватает",
         ],
@@ -663,12 +664,12 @@ const ru: LandingCopy = {
     title: "Выдали, забрали, заменили — и каждый раз есть акт.",
     text: "Любая передача машины превращается в подписанный Übergabeprotokoll: пробег, повреждения, фото, подписи. Конец разговорам «это не я».",
     bullets: [
-      "Выдали, забрали, заменили — каждый раз один и тот же подписанный акт",
+      "Выдали, забрали, заменили — каждый раз отдельный подписанный акт, всегда на немецком, на каком бы языке ни работала команда",
       "Царапина, которую никто не задокументировал, при возврате станет вашей — вместе с Selbstbeteiligung",
       "При возврате рядом лежит акт выдачи — не спор по памяти",
       "Отправлен — значит неизменяем: 10 лет в цифре, под рукой при любой проверке",
     ],
-    signers: ["Водитель", "Проверяющий", "Свидетель"],
+    signers: ["Водитель", "Принимающий"],
     shotCaption: "Возврат по шагам",
     expand: "Показать акт полностью",
     collapse: "Свернуть акт",
@@ -738,7 +739,7 @@ const ru: LandingCopy = {
       "Права по модулям и сотрудникам: каждый видит только своё",
       "Доступ отзывается в один клик — например, когда человек уходит",
       "Полная история: каждое изменение можно отследить",
-      "Двухфакторный вход защищает чувствительные разделы",
+      "Двухфакторный вход для любого аккаунта — включил, и без кода не откроется ничего",
       "Соответствие DSGVO, хостинг во Франкфурте — данные остаются в Германии",
       "Подписанные акты уже нельзя удалить — в том числе изнутри",
       "Уходит диспетчер — Excel с ним не уходит: данные остаются в фирме, доступ снимается одним кликом.",
@@ -779,7 +780,7 @@ const ru: LandingCopy = {
     title: "Из практики — не из лаборатории",
     text: "Сделано теми, кто сам расставляет туры: KEPwise каждый день работает в реальном KEP-субподряде — с такими же машинами, водителями и сроками, как у вас. Что не работает в живой смене, в приложение не попадает.",
     metrics: [
-      { value: "0", label: "пропущенных сроков HU с момента запуска — при 36 машинах" },
+      { value: "0", label: "пропущенных сроков HU с момента запуска — при 48 машинах" },
       { value: "10", label: "лет актов, сохранённых в цифре" },
       { value: "6", label: "языков в команде" },
     ],
@@ -949,7 +950,7 @@ const ro: LandingCopy = {
         icon: "users",
         title: "Noul angajat e gata de lucru luni",
         bullets: [
-          "Lista de integrare a firmei — 13 puncte, fiecare cu dată și cu cine a bifat",
+          "Lista de integrare a firmei — fiecare punct cu dată și cu cine a bifat, activabilă pe funcții",
           "Practica și contractul sunt două date diferite: concediul curge de la contract",
           "Se vede dintr-o privire cui îi mai lipsește ceva",
         ],
@@ -997,12 +998,12 @@ const ro: LandingCopy = {
     title: "Predat, preluat, schimbat — de fiecare dată cu proces-verbal.",
     text: "Orice predare de vehicul devine un Übergabeprotokoll semnat: kilometraj, daune, foto, semnături. Gata cu „nu am fost eu“.",
     bullets: [
-      "Predat, preluat, schimbat — de fiecare dată același proces-verbal semnat",
+      "Predat, preluat, schimbat — de fiecare dată un proces-verbal semnat separat, mereu în germană, indiferent de limba în care lucrează echipa",
       "O zgârietură pe care n-a documentat-o nimeni devine a dvs. la predare — împreună cu Selbstbeteiligung",
       "La preluare aveți alături procesul-verbal al predării — fără dispute din memorie",
       "Trimis înseamnă neschimbabil: 10 ani în digital, la îndemână la orice control",
     ],
-    signers: ["Șofer", "Inspector", "Martor"],
+    signers: ["Șofer", "Predător"],
     shotCaption: "Preluarea pas cu pas",
     expand: "Vezi procesul-verbal complet",
     collapse: "Restrânge documentul",
@@ -1072,7 +1073,7 @@ const ro: LandingCopy = {
       "Drepturi pe module și angajați: fiecare vede doar ce îi trebuie",
       "Accesul se revocă cu un clic — de exemplu când cineva pleacă",
       "Istoric complet: fiecare modificare poate fi urmărită",
-      "Autentificarea în doi pași protejează zonele sensibile",
+      "Autentificare în doi pași pentru orice cont — odată activată, fără cod nu se deschide nimic",
       "Conform GDPR, găzduit la Frankfurt — datele rămân în Germania",
       "Procesele-verbale semnate nu mai pot fi șterse — nici din interior",
       "Pleacă un dispecer, fișierul Excel nu pleacă cu el: datele rămân în firmă, accesul se retrage dintr-un clic.",
@@ -1113,7 +1114,7 @@ const ro: LandingCopy = {
     title: "Din practică — nu din laborator",
     text: "Construit de oameni care dispecerizează ei înșiși tururi: KEPwise rulează zilnic la un subcontractor KEP real — cu aceleași vehicule, șoferi și termene ca la dvs. Ce nu funcționează în tura reală nici nu ajunge în aplicație.",
     metrics: [
-      { value: "0", label: "termene HU ratate de la implementare — la 36 de vehicule" },
+      { value: "0", label: "termene HU ratate de la implementare — la 48 de vehicule" },
       { value: "10", label: "ani de procese-verbale păstrate digital" },
       { value: "6", label: "limbi în echipă" },
     ],
@@ -1282,7 +1283,7 @@ const en: LandingCopy = {
         icon: "users",
         title: "The new driver is ready on Monday",
         bullets: [
-          "Your firm's onboarding list — 13 items, each with a date and a name",
+          "Your firm's onboarding list — every item with a date and a name, switchable per job role",
           "Internship and contract are two dates: leave counts from the contract",
           "You see at a glance who is still missing something",
         ],
@@ -1330,12 +1331,12 @@ const en: LandingCopy = {
     title: "Hand out, take back, swap — every time with a protocol.",
     text: "Every vehicle handover becomes a signed Übergabeprotokoll: odometer, damage, photos, signatures. No more „that wasn't me“.",
     bullets: [
-      "Hand out, take back, swap — every time the same signed protocol",
+      "Hand out, take back, swap — a separate signed protocol every time, always in German, whatever language your team uses",
       "A scratch nobody documented becomes yours at handback — Selbstbeteiligung included",
       "On return the issue protocol sits right there — no argument from memory",
       "Submitted means unchangeable: kept digitally for 10 years, at hand for any audit",
     ],
-    signers: ["Driver", "Inspector", "Witness"],
+    signers: ["Driver", "Handed over by"],
     shotCaption: "Return, step by step",
     expand: "View the full protocol",
     collapse: "Collapse the protocol",
@@ -1405,7 +1406,7 @@ const en: LandingCopy = {
       "Permissions per module and employee: everyone sees only what they need",
       "Revoke access in one click — for example when someone leaves",
       "Complete history: every change stays traceable",
-      "Two-factor sign-in protects sensitive areas",
+      "Two-factor sign-in for any account — once on, nothing opens without the code",
       "GDPR-compliant, hosted in Frankfurt — your data stays in Germany",
       "Signed protocols can no longer be deleted — not even from the inside",
       "When a dispatcher leaves, the Excel file does not leave with them: the data stays in the company, access is gone with one click.",
@@ -1446,7 +1447,7 @@ const en: LandingCopy = {
     title: "From practice — not from a lab",
     text: "Built by people who dispatch tours themselves: KEPwise runs every day in a real KEP subcontractor — with the same vans, drivers and deadlines as yours. What does not work on a live shift never makes it into the app.",
     metrics: [
-      { value: "0", label: "missed HU deadlines since rollout — across 36 vehicles" },
+      { value: "0", label: "missed HU deadlines since rollout — across 48 vehicles" },
       { value: "10", label: "years of protocols kept digitally" },
       { value: "6", label: "languages in the team" },
     ],
@@ -1615,7 +1616,7 @@ const tr: LandingCopy = {
         icon: "users",
         title: "Yeni gelen pazartesi işe hazır",
         bullets: [
-          "Firmanızın işe alım listesi — 13 madde, her birinde tarih ve kimin işaretlediği",
+          "Firmanızın işe alım listesi — her maddede tarih ve kimin işaretlediği, pozisyona göre açılıp kapanır",
           "Staj ve sözleşme iki ayrı tarih: izin sözleşmeden itibaren işler",
           "Kimde ne eksik olduğu tek bakışta görünür",
         ],
@@ -1663,12 +1664,12 @@ const tr: LandingCopy = {
     title: "Ver, geri al, değiştir — her seferinde tutanakla.",
     text: "Her araç devri imzalı bir Übergabeprotokoll'e dönüşür: kilometre, hasarlar, fotoğraflar, imzalar. „Ben yapmadım“ tartışması biter.",
     bullets: [
-      "Ver, geri al, değiştir — her seferinde aynı imzalı tutanak",
+      "Ver, geri al, değiştir — her seferinde ayrı imzalı bir tutanak, ekibiniz hangi dili kullanırsa kullansın her zaman Almanca",
       "Kimsenin kayda geçirmediği bir çizik, iadede sizin olur — Selbstbeteiligung dâhil",
       "Geri alırken verme tutanağı hemen yanınızda — hafızadan tartışma yok",
       "Gönderildi demek değiştirilemez demek: 10 yıl dijital, her denetimde elinizin altında",
     ],
-    signers: ["Şoför", "Kontrolör", "Tanık"],
+    signers: ["Şoför", "Teslim eden"],
     shotCaption: "Adım adım geri alma",
     expand: "Tutanağın tamamını gör",
     collapse: "Tutanağı kapat",
@@ -1738,7 +1739,7 @@ const tr: LandingCopy = {
       "Modül ve çalışan bazında yetkiler: herkes yalnızca ihtiyacını görür",
       "Erişim tek tıkla geri alınır — örneğin biri ayrıldığında",
       "Eksiksiz geçmiş: her değişiklik izlenebilir",
-      "İki adımlı giriş hassas bölümleri korur",
+      "Her hesap için iki adımlı giriş — bir kez açıldı mı kodsuz hiçbir şey açılmaz",
       "GDPR uyumlu, Frankfurt'ta barındırılır — verileriniz Almanya'da kalır",
       "İmzalanmış tutanaklar artık silinemez — içeriden bile",
       "Bir sevkiyatçı ayrıldığında Excel dosyası onunla gitmez: veriler firmada kalır, erişim tek tıkla kapanır.",
@@ -1779,7 +1780,7 @@ const tr: LandingCopy = {
     title: "Sahadan — laboratuvardan değil",
     text: "Turları kendisi planlayan insanlar tarafından yapıldı: KEPwise her gün gerçek bir KEP taşeronunda çalışıyor — sizinkiyle aynı araçlar, şoförler ve sürelerle. Gerçek vardiyada işe yaramayan şey uygulamaya hiç girmiyor.",
     metrics: [
-      { value: "0", label: "kullanıma alındığından beri kaçan HU tarihi — 36 araçta" },
+      { value: "0", label: "kullanıma alındığından beri kaçan HU tarihi — 48 araçta" },
       { value: "10", label: "yıl dijital saklanan tutanak" },
       { value: "6", label: "ekipteki dil" },
     ],
@@ -1948,7 +1949,7 @@ const pl: LandingCopy = {
         icon: "users",
         title: "Nowy jest gotowy do pracy w poniedziałek",
         bullets: [
-          "Lista przyjęcia waszej firmy — 13 punktów, każdy z datą i nazwiskiem",
+          "Lista przyjęcia waszej firmy — każdy punkt z datą i nazwiskiem, włączana według stanowisk",
           "Praktyka i umowa to dwie różne daty: urlop liczy się od umowy",
           "Od razu widać, komu czego brakuje",
         ],
@@ -1996,12 +1997,12 @@ const pl: LandingCopy = {
     title: "Wydać, odebrać, wymienić — za każdym razem z protokołem.",
     text: "Każde przekazanie pojazdu staje się podpisanym Übergabeprotokoll: przebieg, uszkodzenia, zdjęcia, podpisy. Koniec z „to nie ja“.",
     bullets: [
-      "Wydać, odebrać, wymienić — za każdym razem ten sam podpisany protokół",
+      "Wydać, odebrać, wymienić — za każdym razem osobny podpisany protokół, zawsze po niemiecku, niezależnie od języka zespołu",
       "Rysa, której nikt nie udokumentował, przy zwrocie staje się wasza — razem z Selbstbeteiligung",
       "Przy odbiorze obok leży protokół wydania — żadnych sporów z pamięci",
       "Wysłany znaczy niezmienny: 10 lat cyfrowo, pod ręką przy każdej kontroli",
     ],
-    signers: ["Kierowca", "Kontroler", "Świadek"],
+    signers: ["Kierowca", "Przekazujący"],
     shotCaption: "Odbiór krok po kroku",
     expand: "Zobacz pełny protokół",
     collapse: "Zwiń protokół",
@@ -2071,7 +2072,7 @@ const pl: LandingCopy = {
       "Uprawnienia per moduł i pracownik: każdy widzi tylko to, czego potrzebuje",
       "Dostęp odbierzesz jednym kliknięciem — np. gdy ktoś odchodzi",
       "Pełna historia: każdą zmianę można prześledzić",
-      "Logowanie dwuskładnikowe chroni wrażliwe sekcje",
+      "Logowanie dwuskładnikowe dla każdego konta — raz włączone, bez kodu nic się nie otworzy",
       "Zgodne z RODO, hosting we Frankfurcie — dane zostają w Niemczech",
       "Podpisanych protokołów nie da się już usunąć — nawet od środka",
       "Odchodzi dyspozytor — plik Excel z nim nie odchodzi: dane zostają w firmie, dostęp znika jednym kliknięciem.",
@@ -2112,7 +2113,7 @@ const pl: LandingCopy = {
     title: "Z praktyki — nie z laboratorium",
     text: "Zbudowane przez ludzi, którzy sami układają trasy: KEPwise działa codziennie u prawdziwego podwykonawcy KEP — z tymi samymi busami, kierowcami i terminami co u was. Co nie działa na żywej zmianie, w ogóle nie trafia do aplikacji.",
     metrics: [
-      { value: "0", label: "przegapionych terminów HU od wdrożenia — przy 36 pojazdach" },
+      { value: "0", label: "przegapionych terminów HU od wdrożenia — przy 48 pojazdach" },
       { value: "10", label: "lat protokołów zabezpieczonych cyfrowo" },
       { value: "6", label: "języków w zespole" },
     ],

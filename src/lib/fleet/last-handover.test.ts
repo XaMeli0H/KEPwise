@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickIssueAct } from "./last-handover";
+import { laterCheck, pickIssueAct } from "./last-handover";
 
 const act = (id: string, submitted_at: string, to: string | null) => ({
   id,
@@ -32,5 +32,17 @@ describe("pickIssueAct", () => {
 
   it("нет актов — нечего показывать", () => {
     expect(pickIssueAct([], "emp-1")).toBeNull();
+  });
+});
+
+describe("laterCheck — когда машину в последний раз проверяли", () => {
+  it("акт позже осмотра — акт; осмотр позже — осмотр; при равенстве — акт", () => {
+    expect(laterCheck("2026-10-20", "2026-09-01")).toEqual({ on: "2026-10-20", kind: "handover" });
+    expect(laterCheck("2026-09-01", "2026-10-20")).toEqual({ on: "2026-10-20", kind: "inspection" });
+    expect(laterCheck("2026-10-20", "2026-10-20")).toEqual({ on: "2026-10-20", kind: "handover" });
+  });
+  it("новая машина без акта — хотя бы дата осмотра; нет ничего — null", () => {
+    expect(laterCheck(null, "2026-10-05")).toEqual({ on: "2026-10-05", kind: "inspection" });
+    expect(laterCheck(undefined, undefined)).toBeNull();
   });
 });

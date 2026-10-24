@@ -131,12 +131,12 @@ export default async function FuelTransactionsPage({
               {
                 label: t(locale, "exportExcelPeriod"),
                 href: exportHref,
-                icon: "chart",
+                icon: "excel",
               },
               {
                 label: t(locale, "exportPdfPeriod"),
                 href: `${exportHref}&format=pdf`,
-                icon: "chart",
+                icon: "pdf",
               },
               { label: t(locale, "fuelStatementsTitle"), href: "/fuel/transactions/statements", icon: "list" },
             ]}

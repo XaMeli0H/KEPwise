@@ -34,7 +34,7 @@ function labels(mode: "issue" | "return") {
             full_name: "Ivan Kulaksyz",
             vehicleId: mode === "return" ? "v2" : null,
             vehiclePlate: mode === "return" ? "KW BL 11" : null,
-            lastHandoverOn: mode === "return" ? "2026-10-12" : null,
+            lastCheck: mode === "return" ? { on: "2026-10-12", kind: "handover" as const } : null,
           },
         ]}
         vehicles={vehicles}
@@ -70,7 +70,7 @@ describe("HandoverWizard", () => {
         <HandoverWizard
           mode="return"
           orgId="o1"
-          employees={[{ id: "e2", full_name: "Ivan Kulaksyz", vehicleId: "v2", vehiclePlate: "KW BL 11", lastHandoverOn: "2026-10-12" }]}
+          employees={[{ id: "e2", full_name: "Ivan Kulaksyz", vehicleId: "v2", vehiclePlate: "KW BL 11", lastCheck: { on: "2026-10-12", kind: "handover" as const } }]}
           vehicles={vehicles}
           performerName="Chef"
           fixedEmployeeId={fixedEmployeeId}

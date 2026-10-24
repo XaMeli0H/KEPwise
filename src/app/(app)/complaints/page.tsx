@@ -76,8 +76,8 @@ export default async function ComplaintsPage({
             ...(aiPossible && aiKey
               ? [{ label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "camera" as const }]
               : []),
-            { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "chart" as const },
-            { label: t(locale, "exportPdf"), href: "/api/complaints/export?format=pdf", icon: "chart" as const },
+            { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "excel" as const },
+            { label: t(locale, "exportPdf"), href: "/api/complaints/export?format=pdf", icon: "pdf" as const },
           ]}
         />
       </div>

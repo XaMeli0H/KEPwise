@@ -121,22 +121,14 @@ async function resolveShots(): Promise<Shot[]> {
   // это 6 локалей × ~600 КБ в репозитории при каждой пересъёмке.
   // «Витринный» фургон и новичок с онбордингом 4/8 — стабильные идентификаторы
   // из seed-demo.ts (fleet_number выдаёт БД, поэтому машину ищем по знаку).
-  const [{ data: heroVan }, { data: damageVan }] = await Promise.all([
-    supabase
-      .from("vehicles")
-      .select("id")
-      .eq("organization_id", org.id)
-      .eq("plate_number", "B-DT 2001")
-      .maybeSingle(),
-    supabase
-      .from("vehicles")
-      .select("id")
-      .eq("organization_id", org.id)
-      .eq("plate_number", "B-DT 2003")
-      .maybeSingle(),
-  ]);
-  if (!heroVan || !damageVan) {
-    throw new Error(`Демо-данные неполные (нет B-DT 2001 или B-DT 2003) — прогони scripts/seed-demo.ts`);
+  const { data: heroVan } = await supabase
+    .from("vehicles")
+    .select("id")
+    .eq("organization_id", org.id)
+    .eq("plate_number", "B-DT 2001")
+    .maybeSingle();
+  if (!heroVan) {
+    throw new Error("Демо-данные неполные (нет B-DT 2001) — прогони scripts/seed-demo.ts");
   }
 
   // Именинник: сид по флагу DEMO_BIRTHDAY_TODAY ставит день рождения F-03 на
@@ -148,15 +140,28 @@ async function resolveShots(): Promise<Shot[]> {
     .eq("employee_code", "F-03")
     .maybeSingle();
 
-  const { data: damageInsp } = await supabase
-    .from("vehicle_damage_inspections")
+  // Подписанный акт выдачи B-DT 2003 — у неё открытые повреждения, и акт получается со
+  // схемой и метками; его снимок кладёт seed-demo.ts.
+  const { data: actVan } = await supabase
+    .from("vehicles")
     .select("id")
     .eq("organization_id", org.id)
-    .eq("vehicle_id", damageVan.id)
-    .eq("status", "submitted")
+    .eq("plate_number", "B-DT 2003")
     .maybeSingle();
-  if (!damageInsp) {
-    throw new Error("Нет поданного осмотра повреждений — прогони scripts/seed-demo.ts");
+  const { data: heroAct } = actVan
+    ? await supabase
+        .from("vehicle_handovers")
+        .select("id, vehicle_id")
+        .eq("organization_id", org.id)
+        .eq("vehicle_id", actVan.id)
+        .eq("status", "submitted")
+        .not("to_employee_id", "is", null)
+        .order("submitted_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+  if (!heroAct) {
+    throw new Error("Нет подписанного акта выдачи B-DT 2003 — прогони scripts/seed-demo.ts");
   }
 
   // Продающий набор: показываем весь функционал, ничего тревожного не
@@ -244,11 +249,12 @@ async function resolveShots(): Promise<Shot[]> {
     { route: "/fleet/handover?mode=return", filename: "handover.png", pickFirstOption: true },
     { route: "/settings/telematics", filename: "telematics.png", scrollToKey: "telemMatchTitle" },
     ...(birthdayEmp ? [{ route: `/employees/${birthdayEmp.id}`, filename: "birthday.png" }] : []),
-    // Полный отчёт о повреждениях (схема, виновник, оценка, 3 подписи) —
-    // витрина для лендинга. Самостоятельный HTML, вне app-shell.
+    // Настоящий Übergabeprotokoll витринного фургона (24.10): секция «Übergabe»
+    // лендинга говорит об акте передачи — и показывает его, а не отчёт о повреждениях
+    // с тремя подписями. Снимок кладёт seed-demo.ts. Самостоятельный HTML, вне app-shell.
     {
-      route: `/fleet/${damageVan.id}/damage/report/${damageInsp.id}`,
-      filename: "damage-report.png",
+      route: `/fleet/${heroAct.vehicle_id}/handover-report/${heroAct.id}`,
+      filename: "handover-report.png",
       plain: true,
       fullPage: true,
     },

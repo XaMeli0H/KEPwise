@@ -30,7 +30,7 @@ import type { OdometerPrefill } from "@/lib/telematics/odometer-prefill";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import type { HandoverMode, HandoverPhotoInput, HandoverReason } from "@/types/vehicle-handover";
-import type { IssueActSummary } from "@/lib/fleet/last-handover";
+import type { IssueActSummary, LastCheck } from "@/lib/fleet/last-handover";
 import type { DamageMark } from "@/types/vehicle-inspection";
 
 export interface HandoverDriverOption {
@@ -41,7 +41,8 @@ export interface HandoverDriverOption {
   /** Для возврата: её госномер — в строке списка (внутренний номер парка не показываем, 23.10). */
   vehiclePlate?: string | null;
   /** YYYY-MM-DD последней передачи этой машины — в скобках после госномера. */
-  lastHandoverOn?: string | null;
+  /** Когда машину в последний раз проверяли: акт или осмотр повреждений (24.10). */
+  lastCheck?: LastCheck | null;
 }
 
 export interface HandoverVehicleOption {
@@ -56,7 +57,8 @@ export interface HandoverVehicleOption {
   /** Статус машины: «Сломана» / «В ремонте» (открытый ремонт держит именно их) — предупреждаем при выдаче. */
   status?: string;
   /** YYYY-MM-DD последней передачи — подсказкой под строкой списка (23.10). */
-  lastHandoverOn?: string | null;
+  /** Когда машину в последний раз проверяли: акт или осмотр повреждений (24.10). */
+  lastCheck?: LastCheck | null;
 }
 
 const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
@@ -136,6 +138,9 @@ export function HandoverWizard({
   // выбранный водитель разъезжаются на одном лишнем рендере.
   const vehicleId = isIssue ? pickedVehicleId : (employee?.vehicleId ?? "");
   const vehicle = vehicles.find((v) => v.id === vehicleId);
+  // «последняя передача 04.04.2026» или «последний осмотр 12.09.2026» — что было позже.
+  const lastCheckText = (c: LastCheck) =>
+    tf(c.kind === "inspection" ? "inspectionLastOn" : "handoverLastOn", { date: formatDate(c.on, null, locale) });
 
   // Пробег подсказываем последним известным — водителю остаётся поправить
   // последние цифры, а не набирать шесть подряд на телефоне.
@@ -253,7 +258,6 @@ export function HandoverWizard({
       // Госномер и модель: внутренний номер парка в передачах не показываем и не ищем (23.10).
       label: `${v.plate_number} · ${v.make} ${v.model}`,
       searchText: `${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
-      hint: v.lastHandoverOn ? tf("handoverLastOn", { date: formatDate(v.lastHandoverOn, null, locale) }) : undefined,
     }));
 
   // Пустые списки объясняем точно: «нет свободных машин» и «все водители уже с
@@ -333,10 +337,8 @@ export function HandoverWizard({
             <div className={sectionCls}>
               <p className="text-sm font-semibold">
                 {vehicle.plate_number}
-                {vehicle.lastHandoverOn && (
-                  <span className="font-normal text-muted-foreground">
-                    {" "}({tf("handoverLastOn", { date: formatDate(vehicle.lastHandoverOn, null, locale) })})
-                  </span>
+                {vehicle.lastCheck && (
+                  <span className="font-normal text-muted-foreground"> ({lastCheckText(vehicle.lastCheck)})</span>
                 )}
               </p>
               <p className="text-sm text-muted-foreground">
@@ -356,12 +358,9 @@ export function HandoverWizard({
                     водителей (решение владельца 23.10): список короче, дата у машины. */}
                 <p className="text-sm font-semibold">
                   {vehicle.plate_number}
-                  {(employee?.lastHandoverOn ?? vehicle.lastHandoverOn) && (
+                  {(employee?.lastCheck ?? vehicle.lastCheck) && (
                     <span className="font-normal text-muted-foreground">
-                      {" "}
-                      ({tf("handoverLastOn", {
-                        date: formatDate((employee?.lastHandoverOn ?? vehicle.lastHandoverOn) as string, null, locale),
-                      })})
+                      {" "}({lastCheckText((employee?.lastCheck ?? vehicle.lastCheck) as LastCheck)})
                     </span>
                   )}
                 </p>

@@ -20,6 +20,10 @@ import { compatModel, recordedPayload } from "../src/lib/workshop/seed-shapes";
 import { courierDemoRows, demoWorkDays } from "../src/lib/demo/courier-days";
 import { COMPLAINT_WORKING_DAYS, endOfDayIn } from "../src/lib/complaints/deadline";
 import { addWorkingDays } from "../src/lib/scheduling/working-days";
+import { createHash } from "node:crypto";
+import { buildHandoverReportFile } from "../src/lib/report/handover-report-html";
+import { orgDateStr } from "../src/lib/report/report-date";
+import { REPORT_LOCALE } from "../src/lib/report/report-locale";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -1721,76 +1725,178 @@ async function main() {
     }
   }
 
-  // --- Передача авто: выдача и возврат с подписями ----------------------
+  // --- Передача авто: выдача с подписями ----------------------------------
+  // Идемпотентно по машине (24.10): у каждой из трёх витринных машин — свой подписанный
+  // акт выдачи нынешнему водителю. B-DT 2003 с открытыми повреждениями даёт лендингу
+  // акт со схемой и метками (handover-report.png).
   {
-    const { count: hCount } = await supabase
+    const { data: vans } = await supabase
+      .from("vehicles")
+      .select("id, plate_number, current_odometer, assigned_employee_id")
+      .eq("organization_id", orgId)
+      .in("plate_number", ["B-DT 2001", "B-DT 2002", "B-DT 2003"]);
+    const { data: existing } = await supabase
       .from("vehicle_handovers")
-      .select("*", { count: "exact", head: true })
-      .eq("organization_id", orgId);
-    if (!hCount) {
-      const { data: vans } = await supabase
-        .from("vehicles")
-        .select("id, plate_number, current_odometer, assigned_employee_id")
-        .eq("organization_id", orgId)
-        .order("plate_number");
-      const hero = vans?.find((v) => v.plate_number === "B-DT 2001");
-      const second = vans?.find((v) => v.plate_number === "B-DT 2002");
-      if (hero && second) {
-        const acts = [
-          {
-            organization_id: orgId, vehicle_id: hero.id,
-            from_employee_id: null, to_employee_id: hero.assigned_employee_id,
-            odometer_km: (hero.current_odometer as number) - 3400,
-            reason: "reassignment", reason_note: null, note: "",
-            status: "submitted", created_by: userId,
-            submitted_at: new Date(Date.now() - 62 * 86400000).toISOString(),
-            fuel_percent: 82, fuel_liters: null, reading_source: "manual",
-          },
-          {
-            organization_id: orgId, vehicle_id: second.id,
-            from_employee_id: null, to_employee_id: second.assigned_employee_id,
-            odometer_km: (second.current_odometer as number) - 1800,
-            reason: "scheduled", reason_note: null, note: "",
-            status: "submitted", created_by: userId,
-            submitted_at: new Date(Date.now() - 21 * 86400000).toISOString(),
-            fuel_percent: 64, fuel_liters: null, reading_source: "manual",
-          },
-        ];
-        const { data: made, error: hErr } = await supabase
-          .from("vehicle_handovers")
-          .insert(acts)
-          .select("id, vehicle_id, to_employee_id");
-        if (hErr) throw hErr;
-
-        // Подписи: водитель принял, представитель фирмы выдал. Росчерк-SVG →
-        // PNG в бакет signatures по боевому пути ${orgId}/${handoverId}/${role}.png.
-        const WAVES: Record<string, string> = {
-          driver_to: "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72",
-          company: "M 18 95 C 66 138, 112 34, 158 102 S 238 138, 288 62 S 358 98, 386 90",
+      .select("vehicle_id")
+      .eq("organization_id", orgId)
+      .eq("status", "submitted");
+    const has = new Set((existing ?? []).map((h) => h.vehicle_id as string));
+    const plan: Record<string, { daysAgo: number; kmBack: number; reason: string; fuel: number }> = {
+      "B-DT 2001": { daysAgo: 62, kmBack: 3400, reason: "reassignment", fuel: 82 },
+      "B-DT 2002": { daysAgo: 21, kmBack: 1800, reason: "scheduled", fuel: 64 },
+      "B-DT 2003": { daysAgo: 9, kmBack: 600, reason: "reassignment", fuel: 71 },
+    };
+    const acts = (vans ?? [])
+      .filter((v) => v.assigned_employee_id && !has.has(v.id) && plan[v.plate_number as string])
+      .map((v) => {
+        const p = plan[v.plate_number as string];
+        return {
+          organization_id: orgId, vehicle_id: v.id,
+          from_employee_id: null, to_employee_id: v.assigned_employee_id,
+          odometer_km: Math.max(0, ((v.current_odometer as number) ?? 0) - p.kmBack),
+          reason: p.reason, reason_note: null, note: "",
+          status: "submitted", created_by: userId,
+          submitted_at: new Date(Date.now() - p.daysAgo * 86400000).toISOString(),
+          fuel_percent: p.fuel, fuel_liters: null, reading_source: "manual",
         };
-        for (const act of made ?? []) {
-          const driver = employees?.find((e) => e.id === act.to_employee_id);
-          for (const role of ["driver_to", "company"] as const) {
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVES[role]}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
-            const png = await sharp(Buffer.from(svg)).png().toBuffer();
-            const path = `${orgId}/${act.id}/${role}.png`;
-            const up = await supabase.storage
-              .from("signatures")
-              .upload(path, png, { contentType: "image/png", upsert: true });
-            if (up.error) throw up.error;
-            const { error: sErr } = await supabase.from("vehicle_handover_signatures").insert({
-              organization_id: orgId,
-              handover_id: act.id,
-              role,
-              signer_employee_id: role === "driver_to" ? (driver?.id ?? null) : null,
-              signer_name: role === "driver_to" ? (driver?.full_name ?? "—") : "Demo Admin",
-              signature_path: path,
-            });
-            if (sErr) throw sErr;
-          }
+      });
+    if (acts.length) {
+      const { data: made, error: hErr } = await supabase
+        .from("vehicle_handovers")
+        .insert(acts)
+        .select("id, vehicle_id, to_employee_id");
+      if (hErr) throw hErr;
+
+      // Подписи: водитель принял, представитель фирмы выдал. Росчерк-SVG →
+      // PNG в бакет signatures по боевому пути ${orgId}/${handoverId}/${role}.png.
+      const WAVES: Record<string, string> = {
+        driver_to: "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72",
+        company: "M 18 95 C 66 138, 112 34, 158 102 S 238 138, 288 62 S 358 98, 386 90",
+      };
+      for (const act of made ?? []) {
+        const driver = employees?.find((e) => e.id === act.to_employee_id);
+        for (const role of ["driver_to", "company"] as const) {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVES[role]}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+          const png = await sharp(Buffer.from(svg)).png().toBuffer();
+          const path = `${orgId}/${act.id}/${role}.png`;
+          const up = await supabase.storage
+            .from("signatures")
+            .upload(path, png, { contentType: "image/png", upsert: true });
+          if (up.error) throw up.error;
+          const { error: sErr } = await supabase.from("vehicle_handover_signatures").insert({
+            organization_id: orgId,
+            handover_id: act.id,
+            role,
+            signer_employee_id: role === "driver_to" ? (driver?.id ?? null) : null,
+            signer_name: role === "driver_to" ? (driver?.full_name ?? "—") : "Demo Admin",
+            signature_path: path,
+          });
+          if (sErr) throw sErr;
         }
-        console.log("Seeded", made?.length ?? 0, "signed vehicle handovers");
       }
+      console.log("Seeded", made?.length ?? 0, "signed vehicle handovers");
+    }
+  }
+
+  // --- Снимки актов передачи (24.10) ----------------------------------------
+  // Лендинг показывает настоящий Übergabeprotokoll (handover-report.png), а роут акта
+  // отдаёт только сохранённый снимок. Собираем его тем же сборщиком, что и боевой код,
+  // для каждого подписанного акта демо-фирмы без строки в журнале хэшей — идемпотентно.
+  {
+    const { data: acts } = await supabase
+      .from("vehicle_handovers")
+      .select("id, vehicle_id, from_employee_id, to_employee_id, odometer_km, note, reason, reason_note, submitted_at")
+      .eq("organization_id", orgId)
+      .eq("status", "submitted");
+    const { data: hashed } = await supabase.from("vehicle_handover_report_hashes").select("handover_id").eq("organization_id", orgId);
+    const done = new Set((hashed ?? []).map((h) => h.handover_id as string));
+    const pending = (acts ?? []).filter((a) => !done.has(a.id as string));
+    if (pending.length) {
+      const { data: orgRow } = await supabase.from("organizations").select("name, timezone").eq("id", orgId).single();
+      const { data: vans } = await supabase.from("vehicles").select("id, plate_number, make, model").eq("organization_id", orgId);
+      const { data: sigs } = await supabase
+        .from("vehicle_handover_signatures")
+        .select("handover_id, role, signer_name, signature_path, signed_at")
+        .in("handover_id", pending.map((a) => a.id as string));
+      const tz = (orgRow?.timezone as string | null) ?? null;
+      // Открытые повреждения машины — как в боевом акте: метки подписанных осмотров
+      // минус закрытые ремонтом.
+      const { data: inspRows } = await supabase
+        .from("vehicle_damage_inspections")
+        .select("vehicle_id, status, marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points)")
+        .eq("organization_id", orgId)
+        .eq("status", "submitted");
+      const { data: repairRows } = await supabase
+        .from("vehicle_damage_repairs")
+        .select("items:vehicle_damage_repair_items(mark_id)")
+        .eq("organization_id", orgId);
+      const closedMarks = new Set(
+        ((repairRows ?? []) as unknown as { items: { mark_id: string }[] }[]).flatMap((r) => (r.items ?? []).map((i) => i.mark_id)),
+      );
+      type InspRow = { vehicle_id: string; marks: { id: string; view: string; zone_id: string; label: string; damage_type: string | null; mark_kind: string; points: unknown }[] };
+      const openMarksOf = (vehicleId: string) =>
+        ((inspRows ?? []) as unknown as InspRow[])
+          .filter((i) => i.vehicle_id === vehicleId)
+          .flatMap((i) => i.marks ?? [])
+          .filter((m) => !closedMarks.has(m.id))
+          .map((m) => ({
+            view: m.view as "front",
+            zoneId: m.zone_id,
+            label: m.label,
+            damageType: (m.damage_type as "scratch" | null) ?? null,
+            markKind: m.mark_kind as "point",
+            points: (m.points as { x: number; y: number }[] | null) ?? null,
+          }));
+      for (const act of pending) {
+        const van = vans?.find((v) => v.id === act.vehicle_id);
+        if (!van) continue;
+        const signedAt = new Date(act.submitted_at as string);
+        const dateStr = orgDateStr(REPORT_LOCALE, tz, signedAt);
+        const signatures: { name: string; dataUrl: string; signedAtStr: string; roleKey: string }[] = [];
+        const own = (sigs ?? []).filter((x) => x.handover_id === act.id);
+        for (const sg of [...own.filter((x) => x.role !== "company"), ...own.filter((x) => x.role === "company")]) {
+          const { data: blob } = await supabase.storage.from("signatures").download(sg.signature_path as string);
+          if (!blob) continue;
+          signatures.push({
+            name: sg.signer_name as string,
+            dataUrl: `data:image/png;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
+            signedAtStr: dateStr,
+            roleKey: sg.role === "company" ? "handoverRoleCompany" : "handoverRoleDriver",
+          });
+        }
+        const driverId = (act.to_employee_id ?? act.from_employee_id) as string | null;
+        const driver = employees?.find((e) => e.id === driverId);
+        const file = buildHandoverReportFile(REPORT_LOCALE, {
+          orgName: (orgRow?.name as string) ?? DEMO_ORG_NAME,
+          dateStr,
+          kind: act.to_employee_id ? "issue" : "return",
+          plate: van.plate_number as string,
+          vehicleName: [van.make, van.model].filter(Boolean).join(" ").trim() || null,
+          driverName: driver?.full_name ?? "—",
+          performedByName: "Demo Admin",
+          reason: act.reason as "reassignment",
+          reasonNote: (act.reason_note as string | null) ?? null,
+          odometerKm: act.odometer_km as number,
+          note: (act.note as string | null) || null,
+          openMarks: openMarksOf(act.vehicle_id as string),
+          photos: [],
+          replacement: null,
+          signatures,
+          sessionId: act.id as string,
+        });
+        const body = Buffer.from(file.html, "utf8");
+        const up = await supabase.storage
+          .from("reports")
+          .upload(`${orgId}/${act.id}.html`, body, { contentType: "text/html; charset=utf-8", upsert: true });
+        if (up.error) throw up.error;
+        const { error: hErr } = await supabase.from("vehicle_handover_report_hashes").insert({
+          organization_id: orgId,
+          handover_id: act.id,
+          report_html_sha256: createHash("sha256").update(body).digest("hex"),
+        });
+        if (hErr) throw hErr;
+      }
+      console.log("Seeded", pending.length, "handover report snapshots");
     }
   }
 

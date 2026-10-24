@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
 import { HandoverWizard } from "@/components/fleet/handover-wizard";
-import { getIssueActsForPairs, getLastHandoverDates } from "@/lib/fleet/last-handover";
+import { getIssueActsForPairs, getLastCheckDates } from "@/lib/fleet/last-handover";
 import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import type { HandoverMode } from "@/types/vehicle-handover";
@@ -67,7 +67,7 @@ export default async function HandoverPage({
   // пробег и повреждения с тем, что было при выдаче.
   // Показания трекера читаются в той же волне (независимы от актов выдачи).
   // Дата последней передачи у каждой машины — в скобках в списках (23.10).
-  const [issueActs, prefills, lastHandover] = await Promise.all([
+  const [issueActs, prefills, lastCheck] = await Promise.all([
     mode === "return"
       ? getIssueActsForPairs(
           orgId,
@@ -80,7 +80,7 @@ export default async function HandoverPage({
       session.organization,
       listedVehicles.map((v) => ({ id: v.id, currentOdometer: v.current_odometer })),
     ),
-    getLastHandoverDates(
+    getLastCheckDates(
       orgId,
       listedVehicles.map((v) => v.id),
     ),
@@ -110,7 +110,7 @@ export default async function HandoverPage({
               full_name: e.full_name,
               vehicleId,
               vehiclePlate: vehicleId ? (plateById.get(vehicleId) ?? null) : null,
-              lastHandoverOn: vehicleId ? (lastHandover.get(vehicleId) ?? null) : null,
+              lastCheck: vehicleId ? (lastCheck.get(vehicleId) ?? null) : null,
             };
           })}
           issueActs={Object.fromEntries(issueActs)}
@@ -127,7 +127,7 @@ export default async function HandoverPage({
             current_odometer: v.current_odometer,
             holderId: (v.assigned_employee_id as string | null) ?? null,
             status: v.status as string,
-            lastHandoverOn: lastHandover.get(v.id) ?? null,
+            lastCheck: lastCheck.get(v.id) ?? null,
           }))}
         />
       </div>

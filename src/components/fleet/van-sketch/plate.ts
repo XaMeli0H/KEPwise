@@ -25,10 +25,10 @@ export function platePresentation(plate: string): string {
   return plate.trim().replace(/-/g, ' ').replace(/\s+/g, ' ')
 }
 
-/** Ширина строки узким жирным шрифтом ≈ 0.55 кегля на знак (пробел — 0.3). */
+/** Ширина строки узким жирным шрифтом ≈ 0.55 кегля на знак (пробел — 0.3, широкие M и W — 0.75). */
 function textWidth(s: string, fontSize: number): number {
   let w = 0
-  for (const ch of s) w += ch === ' ' ? 0.3 : 0.55
+  for (const ch of s) w += ch === ' ' ? 0.3 : 'MW'.includes(ch) ? 0.75 : 0.55
   return w * fontSize
 }
 
@@ -61,7 +61,7 @@ export function plateLayout(shape: SketchShape, plate: string | null | undefined
   const areaW = w - stripW - padX * 2
 
   let fontSize = Math.round(h * 0.7 * 10) / 10
-  const gapFor = (fs: number) => (rest ? fs * 0.4 : 0)
+  const gapFor = (fs: number) => (rest ? fs * 0.6 : 0)
   const total = (fs: number) => textWidth(district, fs) + gapFor(fs) + (rest ? textWidth(rest, fs) : 0)
   if (total(fontSize) > areaW) fontSize = Math.round((fontSize * areaW) / total(fontSize) * 10) / 10
   const used = total(fontSize)

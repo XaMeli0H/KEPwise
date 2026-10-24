@@ -18,6 +18,7 @@ import {
 } from '@/lib/actions/vehicle-handover-actions'
 import { compressImage, uploadDamageBlob } from '@/lib/fleet/photo-upload'
 import { comparePlates } from '@/lib/fleet/sort'
+import type { LastCheck } from '@/lib/fleet/last-handover'
 import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 import { PhotoPicker, type PendingPhoto } from '@/components/fleet/photo-picker'
@@ -36,7 +37,8 @@ export interface ReplaceDriverOption {
   /** Госномер нынешней машины — внутренний номер парка в списке не показываем (23.10). */
   currentVehiclePlate: string | null
   /** YYYY-MM-DD последней передачи нынешней машины — в скобках после госномера. */
-  lastHandoverOn?: string | null
+  /** Когда машину в последний раз проверяли: акт или осмотр повреждений (24.10). */
+  lastCheck?: LastCheck | null
 }
 
 export interface ReplaceVehicleOption {
@@ -51,7 +53,8 @@ export interface ReplaceVehicleOption {
   /** Ответственный сегодня в отпуске / отсутствует — готовая подпись (05.10). */
   occupantAway?: string | null
   /** YYYY-MM-DD последней передачи этой машины — подсказкой под строкой (23.10). */
-  lastHandoverOn?: string | null
+  /** Когда машину в последний раз проверяли: акт или осмотр повреждений (24.10). */
+  lastCheck?: LastCheck | null
 }
 
 interface LegState {
@@ -145,6 +148,9 @@ export function VehicleReplaceWizard({
 
   const employee = employees.find((e) => e.id === employeeId) ?? null
   const vehicle = vehicles.find((v) => v.id === vehicleId) ?? null
+  // «последняя передача 04.04.2026» или «последний осмотр 12.09.2026» — что было позже.
+  const lastCheckText = (c: LastCheck) =>
+    tf(c.kind === 'inspection' ? 'inspectionLastOn' : 'handoverLastOn', { date: formatDate(c.on, null, locale) })
 
   useEffect(() => {
     if (!employeeId) return
@@ -314,15 +320,11 @@ export function VehicleReplaceWizard({
       // Госномер и модель: внутренний номер парка в передачах не показываем и не ищем (23.10).
       label: `${v.plate_number} · ${v.make} ${v.model}`,
       searchText: `${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
-      hint:
-        [
-          v.occupantName
-            ? `${t('replaceOccupiedBy')}: ${v.occupantName}${v.occupantAway ? ` · ${v.occupantAway}` : ''}`
-            : null,
-          v.lastHandoverOn ? tf('handoverLastOn', { date: formatDate(v.lastHandoverOn, null, locale) }) : null,
-        ]
-          .filter(Boolean)
-          .join(' · ') || undefined,
+      // Даты последней проверки в списке нет (решение владельца 24.10): она в скобках у
+      // выбранной машины, где рядом схема повреждений.
+      hint: v.occupantName
+        ? `${t('replaceOccupiedBy')}: ${v.occupantName}${v.occupantAway ? ` · ${v.occupantAway}` : ''}`
+        : undefined,
     }))
 
   return (
@@ -408,10 +410,8 @@ export function VehicleReplaceWizard({
           <h3 className="mb-2 text-sm font-semibold">
             {t('replaceOldVehicleCard')} — {oldInfo.vehicle.plate_number}
             {/* Дата последней передачи — в скобках у машины, не в списке водителей (23.10). */}
-            {employee?.lastHandoverOn && (
-              <span className="font-normal text-muted-foreground">
-                {' '}({tf('handoverLastOn', { date: formatDate(employee.lastHandoverOn, null, locale) })})
-              </span>
+            {employee?.lastCheck && (
+              <span className="font-normal text-muted-foreground"> ({lastCheckText(employee.lastCheck)})</span>
             )}
           </h3>
           {oldDamageChecked || oldDamageMarks.length > 0 ? (
@@ -498,10 +498,8 @@ export function VehicleReplaceWizard({
         <div className={sectionCls}>
           <h3 className="mb-2 text-sm font-semibold">
             {t('replaceNewVehicleCard')} — {newInfo.vehicle.plate_number}
-            {vehicle?.lastHandoverOn && (
-              <span className="font-normal text-muted-foreground">
-                {' '}({tf('handoverLastOn', { date: formatDate(vehicle.lastHandoverOn, null, locale) })})
-              </span>
+            {vehicle?.lastCheck && (
+              <span className="font-normal text-muted-foreground"> ({lastCheckText(vehicle.lastCheck)})</span>
             )}
           </h3>
           {newDamageChecked || newDamageMarks.length > 0 ? (

@@ -10,7 +10,7 @@ import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { AppIcon } from "@/components/ui/app-icon";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { VehicleReplaceWizard } from "@/components/fleet/vehicle-replace-wizard";
-import { getLastHandoverDates } from "@/lib/fleet/last-handover";
+import { getLastCheckDates } from "@/lib/fleet/last-handover";
 import type { HandoverReason } from "@/types/vehicle-handover";
 
 const REASONS = new Set<HandoverReason>([
@@ -59,8 +59,8 @@ export default async function ReplaceVehiclePage({
   const awayLabel = (employeeId: string | null) => (employeeId ? driverAwayText(away.get(employeeId), today, locale) : null);
 
   const nameByEmployeeId = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
-  // Дата последней передачи — в скобках у машины и у водителя (23.10).
-  const lastHandover = await getLastHandoverDates(
+  // Дата последней проверки (акт или осмотр, что позже) — в скобках у машины и у водителя (24.10).
+  const lastCheck = await getLastCheckDates(
     orgId,
     (vehicles ?? []).map((v) => v.id),
   );
@@ -82,7 +82,7 @@ export default async function ReplaceVehiclePage({
             id: e.id,
             full_name: e.full_name,
             currentVehiclePlate: occupiedBy[e.id] ?? null,
-            lastHandoverOn: lastHandover.get(vehicleIdByEmployee.get(e.id) ?? "") ?? null,
+            lastCheck: lastCheck.get(vehicleIdByEmployee.get(e.id) ?? "") ?? null,
           }))}
           vehicles={(vehicles ?? []).map((v) => ({
             id: v.id,
@@ -94,7 +94,7 @@ export default async function ReplaceVehiclePage({
               : null,
             occupantId: v.assigned_employee_id ?? null,
             occupantAway: awayLabel(v.assigned_employee_id),
-            lastHandoverOn: lastHandover.get(v.id) ?? null,
+            lastCheck: lastCheck.get(v.id) ?? null,
           }))}
           fixedEmployeeId={sp.employee || undefined}
           fixedVehicleId={sp.vehicle || undefined}
