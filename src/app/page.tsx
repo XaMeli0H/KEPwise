@@ -14,6 +14,7 @@ import {
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
 import { ReportPreview } from "@/components/landing/report-preview";
+import { APP_STORE_URL } from "@/lib/site";
 import { PriceCalculator } from "@/components/landing/price-calculator";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Reveal } from "@/components/landing/reveal";
@@ -127,7 +128,7 @@ export default async function HomePage() {
           aria-hidden
           className="pointer-events-none absolute -right-32 top-4 size-[480px] rounded-full bg-[#2563eb]/20 blur-3xl"
         />
-        <div className="mx-auto grid max-w-6xl gap-12 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:py-24">
+        <div className="mx-auto grid max-w-6xl gap-12 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.25fr_1fr] lg:items-center lg:py-24">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-300">
               {t.hero.eyebrow}
@@ -142,18 +143,36 @@ export default async function HomePage() {
             <p className="mt-5 max-w-[48ch] text-base leading-relaxed text-slate-400 sm:text-lg">
               {t.hero.subtitle}
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-2.5">
               <a
                 href={SHOW_PRICING ? "#start" : "#preis"}
-                className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
+                className="inline-block rounded-full bg-[#2563eb] px-6 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
               >
                 {t.hero.cta}
               </a>
               <a
                 href={demoHref}
-                className="inline-block rounded-full border border-white/25 bg-white/5 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10"
+                className="inline-block rounded-full border border-white/25 bg-white/5 px-6 py-3.5 text-base font-semibold text-white hover:bg-white/10"
               >
                 {LANDING_WHATSAPP ? t.hero.ctaWhatsApp : t.hero.ctaEmail}
+              </a>
+              {/* Приложение для iPhone (решение владельца 24.10): кнопка в ряду с WhatsApp, в
+                  стиле страницы — яблоко и две строки, как на современных сайтах, а не
+                  чужеродный значок. Ведёт на страницу в App Store. */}
+              <a
+                href={APP_STORE_URL}
+                target="_blank"
+                rel="noopener"
+                aria-label={t.hero.appStore}
+                className="inline-flex h-[52px] items-center gap-2 rounded-full border border-white/25 bg-white/5 pl-4 pr-5 text-white hover:bg-white/10"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0 fill-current">
+                  <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+                </svg>
+                <span className="flex flex-col leading-none">
+                  <span className="text-[11px] font-medium text-slate-300">{t.hero.appStoreTop}</span>
+                  <span className="mt-0.5 text-lg font-semibold tracking-tight">App Store</span>
+                </span>
               </a>
             </div>
             {/* Условия сразу под кнопкой: «30 дней» без оговорки — обещание,

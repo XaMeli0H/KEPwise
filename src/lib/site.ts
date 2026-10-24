@@ -3,6 +3,9 @@
 // это kepwise.de, старый kepwise.vercel.app лишь отдаёт 308 сюда).
 export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://kepwise.de";
 
+/** Приложение KEPwise для iPhone в App Store (одобрено 23.10.2026, id из App Store Connect). */
+export const APP_STORE_URL = "https://apps.apple.com/app/id6822888608";
+
 /**
  * Разделы приложения, закрытые для краулеров (robots.ts): без сессии все
  * отдают 307 на /login. Каждый каталог `src/app/(app)` обязан быть здесь —
