@@ -18,19 +18,24 @@ describe("разбор старых общих актов замены", () => {
       row("other", "aaa", "2026-10-01T10:00:00Z", "org-2"),
     ]);
     expect(groups).toEqual([
-      { orgId: "org-1", sha256: "aaa", handoverIds: ["ret", "iss"], snapshotAt: "2026-10-01T10:00:01Z" },
+      { orgId: "org-1", sha256: "aaa", handoverIds: ["ret", "iss"], doneIds: [], snapshotAt: "2026-10-01T10:00:01Z" },
     ]);
     expect(skipped).toEqual([]);
   });
 
-  it("акт с двумя строками в журнале уже перевыпускали — его не трогаем", () => {
+  it("нога с двумя строками в журнале уже перевыпущена — группа доделывает только остальные", () => {
     const { groups, skipped } = combinedGroups([
       row("ret", "aaa"),
       row("iss", "aaa"),
       row("iss", "ccc", "2026-10-23T10:00:00Z"),
     ]);
-    expect(groups).toEqual([]);
+    expect(groups).toEqual([{ orgId: "org-1", sha256: "aaa", handoverIds: ["ret"], doneIds: ["iss"], snapshotAt: "2026-10-01T10:00:00Z" }]);
     expect(skipped).toEqual(["iss"]);
+  });
+
+  it("группа, где все ноги уже перевыпущены, в работу не идёт", () => {
+    const { groups } = combinedGroups([row("ret", "aaa"), row("iss", "aaa"), row("ret", "bbb", "2026-10-23T10:00:00Z"), row("iss", "ccc", "2026-10-23T10:00:00Z")]);
+    expect(groups).toEqual([]);
   });
 
   it("ноги: возврат водителя, сдача донором без его подписи, выдача — со строкой замены у двух своих", () => {

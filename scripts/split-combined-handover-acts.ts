@@ -13,11 +13,20 @@
 //      и пишет в журнал хэшей вторую строку с хэшем нового файла. Оригинал с экрана
 //      открывается через `?original=1` на том же адресе акта.
 //
+// --all дополнительно перевыпускает по-немецки ОДИНОЧНЫЕ старые акты (выдача/возврат), чей
+// снимок на другом языке (`<html lang="…">` не `de`): тот же сборщик, пометка «aus dem am …
+// unterschriebenen Protokoll». Акты, уже немецкие, не трогает.
+//
 // Без --apply — только отчёт, что нашлось и что получится; --out <dir> складывает туда
 // готовые HTML для глаз. Ничего не удаляет; упал на полпути — оригинал на месте либо под
-// старым ключом, либо под `.orig.html`, повторный запуск продолжит с того же места.
+// старым ключом, либо под `.orig.html`, повторный запуск продолжит с той же ноги (вторая
+// строка в журнале хэшей = нога готова).
 //
-//   npx tsx scripts/split-combined-handover-acts.ts [--env .env.local] [--org <uuid>] [--out <dir>] [--apply]
+// Проверка после заливки — по метаданным объекта (размер и ETag из базы хранилища), не
+// скачиванием: облачный Storage отдаёт файлы через CDN, и сразу после замены скачивание
+// возвращает старую копию из кэша (24.10: так остановился первый прогон на проде).
+//
+//   npx tsx scripts/split-combined-handover-acts.ts [--env .env.local] [--org <uuid>] [--out <dir>] [--all] [--apply]
 //
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -31,13 +40,14 @@ import type { DamageMark, DamageType, MarkKind, SketchPoint, VehicleView } from 
 import type { HandoverReason } from "../src/types/vehicle-handover";
 import type { TraceSource } from "../src/lib/telematics/odometer-prefill";
 
-type Args = { env: string; org: string | null; out: string | null; apply: boolean };
+type Args = { env: string; org: string | null; out: string | null; apply: boolean; all: boolean };
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { env: ".env.local", org: null, out: null, apply: false };
+  const a: Args = { env: ".env.local", org: null, out: null, apply: false, all: false };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     if (v === "--apply") a.apply = true;
+    else if (v === "--all") a.all = true;
     else if (v === "--env") a.env = argv[++i];
     else if (v === "--org") a.org = argv[++i];
     else if (v === "--out") a.out = argv[++i];
@@ -58,10 +68,44 @@ function loadEnv(file: string) {
 }
 
 const sha256 = (buf: Buffer | string) => createHash("sha256").update(buf).digest("hex");
+const md5 = (buf: Buffer) => createHash("md5").update(buf).digest("hex");
 
 async function downloadBuffer(sb: SupabaseClient, bucket: string, path: string): Promise<Buffer | null> {
   const { data } = await sb.storage.from(bucket).download(path);
   return data ? Buffer.from(await data.arrayBuffer()) : null;
+}
+
+/**
+ * Что лежит под ключом — по метаданным из базы хранилища (`list`), минуя CDN: размер и
+ * ETag (MD5 содержимого при обычной заливке). Нет объекта — null.
+ */
+async function objectMeta(sb: SupabaseClient, bucket: string, path: string): Promise<{ size: number | null; etag: string | null } | null> {
+  const slash = path.lastIndexOf("/");
+  const folder = path.slice(0, slash);
+  const name = path.slice(slash + 1);
+  const { data, error } = await sb.storage.from(bucket).list(folder, { search: name, limit: 100 });
+  if (error) throw new Error(`list ${bucket}/${folder}: ${error.message}`);
+  const row = (data ?? []).find((o) => o.name === name);
+  if (!row) return null;
+  const meta = (row.metadata ?? {}) as { size?: number; eTag?: string };
+  const etag = typeof meta.eTag === "string" ? meta.eTag.replace(/"/g, "").toLowerCase() : null;
+  return { size: typeof meta.size === "number" ? meta.size : null, etag };
+}
+
+/** Залитый файл совпадает с тем, что хотели залить: размер обязателен, MD5 — если ETag его несёт. */
+async function uploadedMatches(sb: SupabaseClient, bucket: string, path: string, body: Buffer): Promise<string | null> {
+  const meta = await objectMeta(sb, bucket, path);
+  if (!meta) return "object not found after upload";
+  if (meta.size != null && meta.size !== body.length) return `size ${meta.size} ≠ ${body.length}`;
+  if (meta.etag && /^[0-9a-f]{32}$/.test(meta.etag) && meta.etag !== md5(body)) return `etag ${meta.etag} ≠ md5 ${md5(body)}`;
+  if (meta.size == null && !meta.etag) return "no size/etag in metadata";
+  return null;
+}
+
+/** Язык снимка — из `<html lang="…">`; нет атрибута — считаем чужим (старые акты его несли всегда). */
+function snapshotLang(html: Buffer): string | null {
+  const m = /<html[^>]*\blang="([a-zA-Z-]+)"/.exec(html.subarray(0, 400).toString("utf8"));
+  return m ? m[1].toLowerCase() : null;
 }
 
 type HandoverRow = {
@@ -91,6 +135,7 @@ async function main() {
   const sb = createClient(url, key, { auth: { persistSession: false } });
   console.log(`${args.apply ? "APPLY" : "DRY RUN"} · ${url}${args.org ? ` · org ${args.org}` : ""}`);
 
+  const locale = REPORT_LOCALE;
   // 1. Журнал хэшей целиком (таблица маленькая: строка на акт), постранично на всякий случай.
   const hashRows: HashRow[] = [];
   for (let from = 0; ; from += 1000) {
@@ -106,25 +151,56 @@ async function main() {
     hashRows.push(...((data ?? []) as HashRow[]));
     if (!data || data.length < 1000) break;
   }
-  const { groups, skipped } = combinedGroups(hashRows);
-  console.log(`hash rows: ${hashRows.length} · combined acts: ${groups.length} · already reissued (skipped): ${skipped.length}`);
+  const { groups: combined, skipped } = combinedGroups(hashRows);
+  type Job = { orgId: string; sha256: string; handoverIds: string[]; doneIds: string[]; snapshotAt: string; single: boolean };
+  const jobs: Job[] = combined.map((g) => ({ ...g, single: false }));
+
+  // --all: одиночные акты на другом языке — по одной строке в журнале и вне групп замены.
+  let singlesChecked = 0;
+  if (args.all) {
+    const inGroups = new Set(combined.flatMap((g) => [...g.handoverIds, ...g.doneIds]));
+    const count = new Map<string, number>();
+    for (const r of hashRows) count.set(r.handover_id, (count.get(r.handover_id) ?? 0) + 1);
+    const single = hashRows.filter((r) => count.get(r.handover_id) === 1 && !inGroups.has(r.handover_id));
+    for (const r of single) {
+      singlesChecked++;
+      const orig = await downloadBuffer(sb, "reports", `${r.organization_id}/${r.handover_id}.orig.html`);
+      const snapshot = orig ?? (await downloadBuffer(sb, "reports", `${r.organization_id}/${r.handover_id}.html`));
+      if (!snapshot) {
+        console.warn(`[single ${r.handover_id}] no snapshot — skipped`);
+        continue;
+      }
+      if (sha256(snapshot) !== r.report_html_sha256) {
+        console.warn(`[single ${r.handover_id}] snapshot hash ≠ journal — skipped`);
+        continue;
+      }
+      if (snapshotLang(snapshot) === locale) continue;
+      jobs.push({ orgId: r.organization_id, sha256: r.report_html_sha256, handoverIds: [r.handover_id], doneIds: [], snapshotAt: r.created_at, single: true });
+    }
+  }
+  console.log(
+    `hash rows: ${hashRows.length} · combined acts: ${combined.length} · legs already reissued: ${skipped.length}` +
+      (args.all ? ` · single acts checked: ${singlesChecked}, not German: ${jobs.length - combined.length}` : ""),
+  );
+  const groups = jobs;
   if (!groups.length) return;
 
-  const locale = REPORT_LOCALE;
   let done = 0;
   let failed = 0;
   for (const g of groups) {
-    const tag = `[${g.orgId.slice(0, 8)} · ${g.sha256.slice(0, 10)}]`;
+    const tag = `[${g.orgId.slice(0, 8)} · ${g.sha256.slice(0, 10)}${g.single ? " · single" : ""}]`;
+    const allIds = [...g.handoverIds, ...g.doneIds];
     try {
-      // 2. Ноги и всё, что к ним относится.
+      // 2. Ноги и всё, что к ним относится (готовые ноги тоже читаем: без них не собрать
+      //    строку «Rückgabe … → Übergabe …» у оставшихся).
       const { data: legsRaw, error: legsErr } = await sb
         .from("vehicle_handovers")
         .select("id, organization_id, vehicle_id, from_employee_id, to_employee_id, odometer_km, note, reason, reason_note, status, created_by, submitted_at, created_at")
-        .in("id", g.handoverIds)
+        .in("id", allIds)
         .eq("organization_id", g.orgId);
       if (legsErr) throw new Error(legsErr.message);
       const legs = (legsRaw ?? []) as HandoverRow[];
-      if (legs.length !== g.handoverIds.length) throw new Error(`legs in db: ${legs.length}, in journal: ${g.handoverIds.length}`);
+      if (legs.length !== allIds.length) throw new Error(`legs in db: ${legs.length}, in journal: ${allIds.length}`);
       if (legs.some((l) => l.status !== "submitted")) throw new Error("a leg is not submitted");
 
       const vehicleIds = [...new Set(legs.map((l) => l.vehicle_id))];
@@ -133,9 +209,9 @@ async function main() {
         sb.from("organizations").select("id, name, timezone").eq("id", g.orgId).single(),
         sb.from("vehicles").select("id, plate_number, make, model").in("id", vehicleIds),
         sb.from("employees").select("id, full_name").in("id", employeeIds),
-        sb.from("vehicle_handover_signatures").select("handover_id, role, signer_name, signature_path, signed_at").in("handover_id", g.handoverIds),
-        sb.from("vehicle_handover_photos").select("handover_id, photo_path, created_at").in("handover_id", g.handoverIds).order("created_at", { ascending: true }),
-        sb.from("odometer_reading_traces").select("record_id, source, telematics_km, telematics_at").eq("process", "handover").in("record_id", g.handoverIds),
+        sb.from("vehicle_handover_signatures").select("handover_id, role, signer_name, signature_path, signed_at").in("handover_id", allIds),
+        sb.from("vehicle_handover_photos").select("handover_id, photo_path, created_at").in("handover_id", allIds).order("created_at", { ascending: true }),
+        sb.from("odometer_reading_traces").select("record_id, source, telematics_km, telematics_at").eq("process", "handover").in("record_id", allIds),
         sb
           .from("vehicle_damage_inspections")
           .select("id, vehicle_id, status, marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, created_at)")
@@ -160,15 +236,15 @@ async function main() {
         ]),
       );
 
-      // 3. Оригинал: один и тот же файл под каждым id, хэш обязан совпасть с журналом.
+      // 3. Оригинал каждой ноги, хэш обязан совпасть с журналом. Лежит либо под основным
+      //    ключом (ещё не трогали), либо уже под `.orig.html` (прошлый запуск остановился
+      //    после переноса — под основным ключом тогда может быть и новый акт).
       const originals = new Map<string, Buffer>();
       for (const id of g.handoverIds) {
-        const main = await downloadBuffer(sb, "reports", `${g.orgId}/${id}.html`);
         const orig = await downloadBuffer(sb, "reports", `${g.orgId}/${id}.orig.html`);
-        const candidate = orig ?? main;
+        const candidate = orig ?? (await downloadBuffer(sb, "reports", `${g.orgId}/${id}.html`));
         if (!candidate) throw new Error(`no snapshot for ${id}`);
         if (sha256(candidate) !== g.sha256) throw new Error(`snapshot hash mismatch for ${id} (${orig ? ".orig" : "main"})`);
-        if (orig && main && sha256(main) !== g.sha256) throw new Error(`${id}: already split but journal has one row — inspect by hand`);
         originals.set(id, candidate);
       }
 
@@ -187,7 +263,7 @@ async function main() {
 
       type Built = { leg: HandoverRow; plan: LegPlan; html: string; sha: string; summary: string };
       const built: Built[] = [];
-      for (const leg of legs) {
+      for (const leg of legs.filter((l) => g.handoverIds.includes(l.id))) {
         const p = planById.get(leg.id)!;
         const vehicle = vehicleById.get(leg.vehicle_id);
         if (!vehicle) throw new Error(`vehicle ${leg.vehicle_id} missing`);
@@ -260,7 +336,12 @@ async function main() {
           driverAbsent: p.driverAbsent || undefined,
           signatures,
           sessionId: leg.id,
-          reissued: { reissuedOnStr, originalDateStr: dateStr, originalHref: `/fleet/${leg.vehicle_id}/handover-report/${leg.id}?original=1` },
+          reissued: {
+            reissuedOnStr,
+            originalDateStr: dateStr,
+            originalHref: `/fleet/${leg.vehicle_id}/handover-report/${leg.id}?original=1`,
+            from: g.single ? "single" : "combined",
+          },
         });
         built.push({
           leg,
@@ -271,7 +352,7 @@ async function main() {
         });
       }
 
-      console.log(`\n${tag} ${orgName} · signed ${legs[0].submitted_at ?? legs[0].created_at}`);
+      console.log(`\n${tag} ${orgName} · signed ${legs[0].submitted_at ?? legs[0].created_at}${g.doneIds.length ? ` · already done: ${g.doneIds.length}` : ""}`);
       for (const b of built) console.log(`  ${b.leg.id}  ${b.summary}`);
       if (args.out) {
         mkdirSync(args.out, { recursive: true });
@@ -281,25 +362,26 @@ async function main() {
 
       if (!args.apply) continue;
 
-      // 4. Применение, нога за ногой: оригинал → .orig.html (проверка хэшем), новый →
-      //    <id>.html (проверка хэшем), строка в журнал. Любой сбой — стоп: оригинал цел.
+      // 4. Применение, нога за ногой: оригинал → .orig.html, новый → <id>.html, строка в
+      //    журнал. Проверка — по метаданным объекта (CDN после замены ещё отдаёт старое).
+      //    Любой сбой — стоп: оригинал цел.
       for (const b of built) {
         const id = b.leg.id;
         const origPath = `${g.orgId}/${id}.orig.html`;
         const mainPath = `${g.orgId}/${id}.html`;
         const original = originals.get(id)!;
-        const existingOrig = await downloadBuffer(sb, "reports", origPath);
-        if (!existingOrig) {
+        if (!(await objectMeta(sb, "reports", origPath))) {
           const up = await sb.storage.from("reports").upload(origPath, original, { contentType: "text/html; charset=utf-8", upsert: false });
           if (up.error) throw new Error(`upload original ${id}: ${up.error.message}`);
         }
-        const check = await downloadBuffer(sb, "reports", origPath);
-        if (!check || sha256(check) !== g.sha256) throw new Error(`original copy of ${id} does not verify — stop`);
+        const origProblem = await uploadedMatches(sb, "reports", origPath, original);
+        if (origProblem) throw new Error(`original copy of ${id} does not verify (${origProblem}) — stop`);
 
-        const upNew = await sb.storage.from("reports").upload(mainPath, Buffer.from(b.html, "utf8"), { contentType: "text/html; charset=utf-8", upsert: true });
+        const body = Buffer.from(b.html, "utf8");
+        const upNew = await sb.storage.from("reports").upload(mainPath, body, { contentType: "text/html; charset=utf-8", upsert: true });
         if (upNew.error) throw new Error(`upload split act ${id}: ${upNew.error.message}`);
-        const checkNew = await downloadBuffer(sb, "reports", mainPath);
-        if (!checkNew || sha256(checkNew) !== b.sha) throw new Error(`split act of ${id} does not verify — stop`);
+        const newProblem = await uploadedMatches(sb, "reports", mainPath, body);
+        if (newProblem) throw new Error(`split act of ${id} does not verify (${newProblem}) — stop`);
 
         const ins = await sb.from("vehicle_handover_report_hashes").insert({ organization_id: g.orgId, handover_id: id, report_html_sha256: b.sha });
         if (ins.error) throw new Error(`journal row for ${id}: ${ins.error.message}`);

@@ -83,11 +83,21 @@ describe("акт передачи: перевыпуск из общего акт
     const { html } = buildHandoverReportFile("de", {
       ...base,
       signatures: both,
-      reissued: { reissuedOnStr: "23.10.26, 22:10", originalDateStr: "09.09.26, 14:02", originalHref: "/fleet/v1/handover-report/h1?original=1" },
+      reissued: { reissuedOnStr: "23.10.26, 22:10", originalDateStr: "09.09.26, 14:02", originalHref: "/fleet/v1/handover-report/h1?original=1", from: "combined" },
     });
     expect(html).toContain("Neu erstellt am 23.10.26, 22:10 aus dem gemeinsamen Protokoll des Fahrzeugwechsels vom 09.09.26, 14:02");
     expect(html).toContain('href="/fleet/v1/handover-report/h1?original=1"');
     expect(html).toContain("Original öffnen");
+  });
+
+  it("одиночный акт на другом языке — пометка без слов про замену", () => {
+    const { html } = buildHandoverReportFile("de", {
+      ...base,
+      signatures: both,
+      reissued: { reissuedOnStr: "24.10.26, 01:00", originalDateStr: "09.09.26, 14:02", originalHref: null, from: "single" },
+    });
+    expect(html).toContain("Neu erstellt am 24.10.26, 01:00 aus dem am 09.09.26, 14:02 unterschriebenen Protokoll");
+    expect(html).not.toContain("Fahrzeugwechsels vom");
   });
 
   it("обычный акт пометки не несёт", () => {

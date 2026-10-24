@@ -20,7 +20,7 @@ describe("госномер на схеме (23.10)", () => {
     expect(VAN_SKETCH.top.decor.some((d) => d.plate)).toBe(false);
   });
 
-  it("раскладка: полоса ЕС со звёздами слева, код округа, печати, буквы; длинный номер ужимается в поле", () => {
+  it("раскладка: полоса ЕС со звёздами слева, код округа, буквы без печатей между ними; длинный номер ужимается в поле", () => {
     const shape = VAN_SKETCH.front.decor.find((d) => d.plate)!.shape;
     const rect = shape as { x: number; w: number };
     const l = plateLayout(shape, "B-KEP 1003")!;
@@ -28,7 +28,7 @@ describe("госномер на схеме (23.10)", () => {
     expect(l.stars.points).toHaveLength(12);
     expect(l.text.district.value).toBe("B");
     expect(l.text.rest?.value).toBe("KEP 1003");
-    expect(l.seals).toHaveLength(2);
+    expect("seals" in l).toBe(false);
     expect(l.text.district.x).toBeGreaterThan(l.strip.x + l.strip.w);
     const long = plateLayout(shape, "MOL-AB 12345E")!;
     expect(long.text.fontSize).toBeLessThan(l.text.fontSize);

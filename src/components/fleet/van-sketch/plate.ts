@@ -1,5 +1,6 @@
 // Госномер на схеме фургона (23.10, «как в жизни»): немецкая табличка — синяя полоса ЕС
-// с кольцом звёзд и буквой D, код округа, место под печать и наклейку HU, буквы и цифры.
+// с кольцом звёзд и буквой D, код округа, буквы и цифры. Печать и наклейку HU между кодом
+// округа и буквами убрали 24.10 (решение владельца): на мелкой схеме они ложились на буквы.
 // Чистая геометрия без React: одна раскладка для интерактивной схемы и для SVG актов.
 
 import type { SketchShape } from './paths'
@@ -15,8 +16,6 @@ export interface PlateLayout {
   d: { x: number; y: number; fontSize: number }
   /** Текст: код округа слева, остальное справа, общий кегль (уже ужатый под поле). */
   text: { fontSize: number; y: number; district: { x: number; value: string }; rest: { x: number; value: string } | null }
-  /** Печать и наклейка HU между кодом округа и буквами (две точки одна над другой). */
-  seals: { x: number; y: number; r: number }[]
   /** Как номер читается целиком (для aria-label). */
   value: string
 }
@@ -53,7 +52,7 @@ export function plateLayout(shape: SketchShape, plate: string | null | undefined
   const stars = { points, r: Math.max(0.35, stripW * 0.055) }
   const d = { x: ringCx, y: y + h * 0.9, fontSize: Math.max(2.5, h * 0.3) }
 
-  // Код округа — до первого пробела; между ним и буквами — печать и наклейка HU.
+  // Код округа — до первого пробела; дальше буквы и цифры через обычный пробел.
   const sp = value.indexOf(' ')
   const district = sp > 0 ? value.slice(0, sp) : value
   const rest = sp > 0 ? value.slice(sp + 1).trim() : ''
@@ -62,7 +61,7 @@ export function plateLayout(shape: SketchShape, plate: string | null | undefined
   const areaW = w - stripW - padX * 2
 
   let fontSize = Math.round(h * 0.7 * 10) / 10
-  const gapFor = (fs: number) => (rest ? fs * 0.75 : 0)
+  const gapFor = (fs: number) => (rest ? fs * 0.4 : 0)
   const total = (fs: number) => textWidth(district, fs) + gapFor(fs) + (rest ? textWidth(rest, fs) : 0)
   if (total(fontSize) > areaW) fontSize = Math.round((fontSize * areaW) / total(fontSize) * 10) / 10
   const used = total(fontSize)
@@ -70,12 +69,6 @@ export function plateLayout(shape: SketchShape, plate: string | null | undefined
   const districtEnd = start + textWidth(district, fontSize)
   const gap = gapFor(fontSize)
   const textY = y + h * 0.76
-  const seals = rest
-    ? [
-        { x: districtEnd + gap / 2, y: y + h * 0.32, r: Math.max(0.6, h * 0.11) },
-        { x: districtEnd + gap / 2, y: y + h * 0.66, r: Math.max(0.6, h * 0.11) },
-      ]
-    : []
 
   return {
     box: { x, y, w, h, rx },
@@ -88,7 +81,6 @@ export function plateLayout(shape: SketchShape, plate: string | null | undefined
       district: { x: start, value: district },
       rest: rest ? { x: districtEnd + gap, value: rest } : null,
     },
-    seals,
     value,
   }
 }

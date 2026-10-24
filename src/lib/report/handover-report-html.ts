@@ -75,11 +75,12 @@ export interface HandoverReportFile {
   signatures: { name: string; dataUrl: string; signedAtStr: string; roleKey: string }[]
   sessionId: string
   /**
-   * Акт составлен заново из общего акта замены, подписанного до 23.10 (разбор старых
-   * актов по решению владельца 23.10): внизу — когда и из чего составлен, и ссылка на
-   * подписанный оригинал. Оригинал при этом не меняется, у него свой хэш в журнале.
+   * Акт составлен заново из старого (решение владельца 23.10): из общего акта замены
+   * (`combined`) или из одиночного акта на другом языке (`single`). Внизу — когда и из
+   * чего составлен, и ссылка на подписанный оригинал. Оригинал не меняется, у него свой
+   * хэш в журнале.
    */
-  reissued?: { reissuedOnStr: string; originalDateStr: string; originalHref: string | null }
+  reissued?: { reissuedOnStr: string; originalDateStr: string; originalHref: string | null; from: 'combined' | 'single' }
 }
 
 function odometerTraceText(locale: Locale, trace: TraceSource | undefined): string {
@@ -91,7 +92,8 @@ function odometerTraceText(locale: Locale, trace: TraceSource | undefined): stri
 
 function reissuedNote(locale: Locale, r: HandoverReportFile['reissued']): string {
   if (!r) return ''
-  const text = esc(tFormat(locale, 'handoverReportReissued', { date: r.reissuedOnStr, original: r.originalDateStr }))
+  const key = r.from === 'single' ? 'handoverReportReissuedSingle' : 'handoverReportReissued'
+  const text = esc(tFormat(locale, key, { date: r.reissuedOnStr, original: r.originalDateStr }))
   const link = r.originalHref ? ` <a href="${esc(r.originalHref)}">${esc(t(locale, 'handoverReportOpenOriginal'))}</a>` : ''
   return `<div class="kv reissued" style="margin-top:18px;font-size:12px;color:#667085">${text}${link}</div>`
 }

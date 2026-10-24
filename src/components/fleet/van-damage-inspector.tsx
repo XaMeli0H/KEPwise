@@ -421,7 +421,7 @@ function ShapeEl({ shape, ...props }: { shape: SketchShape } & Record<string, un
 const PLATE_FONT = "'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif"
 
 function PlateEl({ layout }: { layout: PlateLayout }) {
-  const { box, strip, stars, d, text, seals } = layout
+  const { box, strip, stars, d, text } = layout
   return (
     <g pointerEvents="none" aria-label={layout.value}>
       <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={box.rx} fill="#ffffff" stroke="#111827" strokeWidth={1} />
@@ -441,10 +441,6 @@ function PlateEl({ layout }: { layout: PlateLayout }) {
           {text.rest.value}
         </text>
       )}
-      {/* Печать и наклейка HU между кодом округа и буквами. */}
-      {seals.map((c, k) => (
-        <circle key={k} cx={c.x} cy={c.y} r={c.r} fill={k === 0 ? "#2563eb" : "#16a34a"} stroke="#ffffff" strokeWidth={0.3} />
-      ))}
     </g>
   )
 }

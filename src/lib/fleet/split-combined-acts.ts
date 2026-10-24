@@ -21,15 +21,19 @@ export interface HashRow {
 export interface CombinedGroup {
   orgId: string;
   sha256: string;
+  /** Ноги, которым ещё нужен свой акт (в журнале одна строка — оригинал). */
   handoverIds: string[];
+  /** Ноги, уже получившие свой акт (в журнале вторая строка). */
+  doneIds: string[];
   /** Момент записи снимка — им отсекаем повреждения и ремонты «на момент акта». */
   snapshotAt: string;
 }
 
 /**
- * Группы ног, делящих один файл: один sha256 у двух и более актов одной организации.
- * Акт, у которого в журнале больше одной строки, уже перевыпускали (или это не
- * старый общий акт) — такую группу не трогаем, её пропускает вызывающий по `skipped`.
+ * Группы ног, делящих один файл: один sha256 у ПЕРВОЙ строки журнала двух и более актов
+ * одной организации. Вторая строка у акта — его уже перевыпустили (новый файл со своим
+ * хэшем): такая нога в `doneIds`, и повторный запуск её не трогает, а остальные ноги той
+ * же группы доделывает — скрипт мог остановиться посреди группы.
  */
 export function combinedGroups(rows: HashRow[]): { groups: CombinedGroup[]; skipped: string[] } {
   const rowsByHandover = new Map<string, HashRow[]>();
@@ -40,18 +44,23 @@ export function combinedGroups(rows: HashRow[]): { groups: CombinedGroup[]; skip
   }
   const byKey = new Map<string, CombinedGroup>();
   const skipped = new Set<string>();
-  for (const r of rows) {
-    if ((rowsByHandover.get(r.handover_id)?.length ?? 0) > 1) {
-      skipped.add(r.handover_id);
-      continue;
-    }
-    const key = `${r.organization_id}:${r.report_html_sha256}`;
-    const g = byKey.get(key) ?? { orgId: r.organization_id, sha256: r.report_html_sha256, handoverIds: [], snapshotAt: r.created_at };
-    g.handoverIds.push(r.handover_id);
-    if (r.created_at > g.snapshotAt) g.snapshotAt = r.created_at;
+  for (const [handoverId, list] of rowsByHandover) {
+    const first = [...list].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    const done = list.length > 1;
+    if (done) skipped.add(handoverId);
+    const key = `${first.organization_id}:${first.report_html_sha256}`;
+    const g = byKey.get(key) ?? {
+      orgId: first.organization_id,
+      sha256: first.report_html_sha256,
+      handoverIds: [],
+      doneIds: [],
+      snapshotAt: first.created_at,
+    };
+    (done ? g.doneIds : g.handoverIds).push(handoverId);
+    if (first.created_at > g.snapshotAt) g.snapshotAt = first.created_at;
     byKey.set(key, g);
   }
-  const groups = [...byKey.values()].filter((g) => g.handoverIds.length > 1);
+  const groups = [...byKey.values()].filter((g) => g.handoverIds.length + g.doneIds.length > 1 && g.handoverIds.length > 0);
   return { groups, skipped: [...skipped].sort() };
 }
 

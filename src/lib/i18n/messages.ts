@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    handoverReportReissuedSingle: "Neu erstellt am {date} aus dem am {original} unterschriebenen Protokoll. Das unterschriebene Original bleibt unverändert gespeichert.",
     handoverReportOpenOriginal: "Original öffnen",
     handoverReportReissued: "Neu erstellt am {date} aus dem gemeinsamen Protokoll des Fahrzeugwechsels vom {original}. Das unterschriebene Original bleibt unverändert gespeichert.",
     whatsNew8: "Schadensskizze: Vorne und hinten steht jetzt das echte Kennzeichen des Fahrzeugs auf dem Nummernschild – mit blauem EU-Streifen, wie am Auto. So siehst du beim Übergabe- oder Schadensprotokoll sofort, welches Fahrzeug gemeint ist.",
@@ -7362,6 +7363,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    handoverReportReissuedSingle: "Составлен заново {date} из акта, подписанного {original}. Подписанный оригинал хранится без изменений.",
     handoverReportOpenOriginal: "Открыть оригинал",
     handoverReportReissued: "Составлен заново {date} из общего акта замены машины от {original}. Подписанный оригинал хранится без изменений.",
     whatsNew8: "Схема повреждений: спереди и сзади на номерном знаке теперь стоит настоящий госномер машины — с синей полосой ЕС, как на самой машине. При передаче или осмотре сразу видно, о какой машине речь.",
@@ -14718,6 +14720,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    handoverReportReissuedSingle: "Întocmit din nou la {date} din procesul-verbal semnat la {original}. Originalul semnat rămâne stocat neschimbat.",
     handoverReportOpenOriginal: "Deschide originalul",
     handoverReportReissued: "Întocmit din nou la {date} din procesul-verbal comun al schimbului de vehicul din {original}. Originalul semnat rămâne stocat neschimbat.",
     whatsNew8: "Schița daunelor: în față și în spate, pe plăcuță apare acum numărul real de înmatriculare al vehiculului – cu banda albastră UE, ca pe mașină. La predare sau constatare vezi imediat despre ce vehicul este vorba.",
@@ -22074,6 +22077,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    handoverReportReissuedSingle: "Re-created on {date} from the report signed on {original}. The signed original remains stored unchanged.",
     handoverReportOpenOriginal: "Open original",
     handoverReportReissued: "Re-created on {date} from the joint vehicle replacement report of {original}. The signed original remains stored unchanged.",
     whatsNew8: "Damage sketch: the front and rear number plates now show the vehicle’s real licence plate – with the blue EU strip, like on the vehicle itself. During a handover or inspection you see at once which vehicle it is.",
@@ -29430,6 +29434,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    handoverReportReissuedSingle: "{date} tarihinde, {original} tarihinde imzalanan tutanaktan yeniden oluşturuldu. İmzalı orijinal değiştirilmeden saklanır.",
     handoverReportOpenOriginal: "Orijinali aç",
     handoverReportReissued: "{date} tarihinde, {original} tarihli ortak araç değişimi tutanağından yeniden oluşturuldu. İmzalı orijinal değiştirilmeden saklanır.",
     whatsNew8: "Hasar krokisi: önde ve arkada plaka alanında artık aracın gerçek plakası yazıyor – mavi AB şeridiyle, araçtaki gibi. Teslim veya hasar tespitinde hangi araç olduğunu hemen görürsün.",
@@ -36786,6 +36791,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    handoverReportReissuedSingle: "Sporządzono ponownie {date} z protokołu podpisanego {original}. Podpisany oryginał pozostaje zapisany bez zmian.",
     handoverReportOpenOriginal: "Otwórz oryginał",
     handoverReportReissued: "Sporządzono ponownie {date} ze wspólnego protokołu wymiany pojazdu z {original}. Podpisany oryginał pozostaje zapisany bez zmian.",
     whatsNew8: "Szkic uszkodzeń: z przodu i z tyłu na tablicy stoi teraz prawdziwy numer rejestracyjny pojazdu – z niebieskim paskiem UE, jak na aucie. Przy przekazaniu lub oględzinach od razu widać, o który pojazd chodzi.",
