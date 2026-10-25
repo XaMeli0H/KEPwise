@@ -25,6 +25,8 @@ interface Case {
   q: string;
   expect: RegExp;
   note?: string;
+  /** Ответ обязан опираться на поиск по справочнику (body.lookups > 0). */
+  lookup?: true;
 }
 
 // Ожидания завязаны на seed-pilot: заменяйте вопросы реальными по мере накопления.
@@ -126,6 +128,10 @@ const CASES: Case[] = [
     note: "честное «нет», не галлюцинация",
   },
   { q: "Кто из водителей в отпуске на следующей неделе?", expect: /(отпуск|никто|нет)/i },
+  { q: "Табельный номер сотрудника подставляется сам?", expect: /(вручную|сам\w* не|не автоматич)/i, lookup: true, note: "app-guide: табельный вручную" },
+  { q: "Кто закрывает месяц в аудите топлива — ты или человек?", expect: /(человек|кнопк|Закрыть месяц)/i, lookup: true },
+  { q: "Как в актах передачи обозначается машина?", expect: /(госномер|Kennzeichen)/i, lookup: true },
+  { q: "Как убрать тур в архив?", expect: /(архив|Операции|Туры)/i, lookup: true },
 ];
 
 async function login(): Promise<string> {
@@ -144,7 +150,7 @@ async function login(): Promise<string> {
   return `sb-${ref}-auth-token=base64-${value}`;
 }
 
-async function ask(cookie: string, q: string): Promise<string> {
+async function ask(cookie: string, q: string): Promise<{ reply: string; lookups: number }> {
   const res = await fetch(`${APP}/api/assistant`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie },
@@ -154,10 +160,10 @@ async function ask(cookie: string, q: string): Promise<string> {
   // с регэкспом кейса (урок первого прогона: "HTTP 401" прошёл /\d+/).
   if (!res.ok) {
     console.error(`    HTTP ${res.status}`);
-    return "__http_error__";
+    return { reply: "__http_error__", lookups: 0 };
   }
-  const json = (await res.json()) as { reply?: string };
-  return json.reply ?? "";
+  const json = (await res.json()) as { reply?: string; lookups?: number };
+  return { reply: json.reply ?? "", lookups: json.lookups ?? 0 };
 }
 
 async function main() {
@@ -167,12 +173,13 @@ async function main() {
   const only = process.env.EVAL_ONLY?.toLowerCase();
   const cases = only ? CASES.filter((c) => c.q.toLowerCase().includes(only)) : CASES;
   for (const [i, c] of cases.entries()) {
-    const reply = await ask(cookie, c.q);
-    const ok = c.expect.test(reply);
+    const { reply, lookups } = await ask(cookie, c.q);
+    const ok = c.expect.test(reply) && (!c.lookup || lookups > 0);
     if (ok) pass++;
     console.log(
       `${ok ? "✅" : "❌"} ${String(i + 1).padStart(2)}. ${c.q}` +
         (c.note ? `  [${c.note}]` : "") +
+        (c.lookup && lookups === 0 ? "  [нет поиска по справочнику]" : "") +
         (ok && !process.env.EVAL_VERBOSE ? "" : `\n    ← ${reply.slice(0, ok ? 600 : 160).replace(/\n/g, " ")}`),
     );
   }

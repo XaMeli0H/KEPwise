@@ -151,7 +151,9 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           beim Assistenten Ihre Frage und die zur Beantwortung nötigen Daten des eigenen
           Unternehmens (Fahrzeuge, Beschäftigte einschließlich aktueller Abwesenheiten und
           laufender Krankmeldungen, Touren, Tanken, Schäden, Beanstandungen, Fristen; nicht:
-          Inhalte des Firmenchats); bei der Schadensanalyse die Schadensfotos; bei
+          Inhalte des Firmenchats). Ohne erteilte Zustimmung arbeitet der Assistent im Modus
+          ohne Unternehmensdaten: übermittelt werden dann nur Ihre Frage und Auszüge aus der
+          Programmhilfe, keine Namen und keine Daten des Unternehmens. Bei der Schadensanalyse die Schadensfotos; bei
           Beanstandungen und Warenschäden aus Foto das Foto bzw. die Datei einschließlich des
           darauf lesbaren Empfängernamens und der Anschrift; beim Datenimport der Inhalt der
           hochgeladenen Datei (Text, PDF, Bilder — kann personenbezogene Daten der
