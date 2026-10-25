@@ -526,7 +526,7 @@ describe("M6: vehicle_costs_summary", () => {
     expect(done).not.toContain("возвращается на базу");
   });
   it("раздел в ответах называется как в навигации — «Мастерская», а не «Ремонт»", () => {
-    const p = systemPrompt({ locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
+    const p = systemPrompt({ mode: "full", locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
     const at = p.indexOf("Разделы называй");
     expect(at).toBeGreaterThan(-1);
     const style = p.slice(at, at + 400);
@@ -641,7 +641,7 @@ describe("A14: двойные кавычки и знак $ в запросе а�
     }
   });
   it("промпт называет правило модели", () => {
-    const p = systemPrompt({ locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
+    const p = systemPrompt({ mode: "full", locale: "ru", orgName: "F", userName: "U", today: "2026-10-11", dataCatalog: "", toolNames: [] });
     expect(p).toContain("двойные кавычки");
     expect(p).toContain("snake_case");
   });
@@ -725,18 +725,18 @@ describe("Round 2 B: инструкции про ремонт строятся �
   const workshopNames = ["propose_add_repair", "propose_start_repair", "propose_complete_repair"];
 
   it("только автопарк: есть propose_report_breakdown, трёх мастерских имён нет", () => {
-    const p = systemPrompt({ ...base, toolNames: namesFor({ fleet: "edit" }) });
+    const p = systemPrompt({ ...base, mode: "full", toolNames: namesFor({ fleet: "edit" }) });
     expect(p).toContain("propose_report_breakdown");
     for (const n of workshopNames) expect(p).not.toContain(n);
   });
 
   it("мастерская: все названы", () => {
-    const p = systemPrompt({ ...base, toolNames: namesFor({ maintenance: "edit" }) });
+    const p = systemPrompt({ ...base, mode: "full", toolNames: namesFor({ maintenance: "edit" }) });
     for (const n of [...workshopNames, "propose_report_breakdown", "propose_record_done_work"]) expect(p).toContain(n);
   });
 
   it("без прав на ремонт: ни одного имени", () => {
-    const p = systemPrompt({ ...base, toolNames: namesFor({ claims: "edit" }) });
+    const p = systemPrompt({ ...base, mode: "full", toolNames: namesFor({ claims: "edit" }) });
     for (const n of [...workshopNames, "propose_report_breakdown", "propose_record_done_work"]) expect(p).not.toContain(n);
   });
 });

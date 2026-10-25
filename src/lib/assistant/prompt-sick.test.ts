@@ -7,9 +7,9 @@ const base = { locale: "ru", orgName: "Firma", userName: "U", today: "2026-10-03
 
 describe("systemPrompt — больничные у аккаунта платформы", () => {
   it("аккаунту платформы прямо сказано, что больничные закрыты", () => {
-    expect(systemPrompt({ ...base, sickHidden: true })).toMatch(/БОЛЬНИЧНЫЕ ТЕБЕ ЗАКРЫТЫ/);
+    expect(systemPrompt({ ...base, mode: "full", sickHidden: true })).toMatch(/БОЛЬНИЧНЫЕ ТЕБЕ ЗАКРЫТЫ/);
   });
   it("обычному человеку оговорки нет", () => {
-    expect(systemPrompt({ ...base, sickHidden: false })).not.toMatch(/БОЛЬНИЧНЫЕ ТЕБЕ ЗАКРЫТЫ/);
+    expect(systemPrompt({ ...base, mode: "full", sickHidden: false })).not.toMatch(/БОЛЬНИЧНЫЕ ТЕБЕ ЗАКРЫТЫ/);
   });
 });

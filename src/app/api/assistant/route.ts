@@ -135,6 +135,7 @@ export async function POST(req: Request) {
     {
       type: "text",
       text: systemPrompt({
+        mode: "full",
         locale,
         orgName: session.organization.name,
         userName: session.profile?.full_name ?? "",
