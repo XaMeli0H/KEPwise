@@ -71,3 +71,17 @@ export function historyForMode(mode: "full" | "guide", history: ChatMessage[]): 
     },
   ];
 }
+
+/**
+ * Вопрос «как устроено» (как / где / почему / что будет…) на шести языках. Для таких
+ * вопросов маршрут принуждает первый ход к guide_lookup: 25.10 Haiku на проде ответил
+ * «не нашёл в справочнике, спроси иначе», не вызвав поиск ни разу, — инструкция в промпте
+ * «СНАЧАЛА вызови guide_lookup» для него оказалась не правилом, а пожеланием. Ложное
+ * срабатывание на вопросе про данные («где сейчас машина …») стоит один дешёвый вызов.
+ */
+const GUIDE_QUESTION =
+  /(^|[\s«"(])(как|где|куда|почему|зачем|что\s+(такое|значит|будет|делать|если)|можно\s+ли|wie|wo|wohin|warum|wieso|was\s+(ist|passiert|bedeutet)|cum|unde|de\s+ce|ce\s+(este|se\s+întâmplă|înseamnă)|how|where|why|what\s+(is|happens|does)|nasıl|nerede|neden|ne\s+olur|jak|gdzie|dlaczego|co\s+(to|się|oznacza))(?=[\s?,.!:;»")]|$)/iu;
+
+export function isGuideQuestion(text: string): boolean {
+  return GUIDE_QUESTION.test(text.trim());
+}

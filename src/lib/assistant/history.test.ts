@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { trimHistory, historyForMode, maskPathIds, modeFor, MAX_HISTORY } from "./history";
+import { trimHistory, historyForMode, isGuideQuestion, maskPathIds, modeFor, MAX_HISTORY } from "./history";
 import type { ChatMessage } from "./chat-types";
 
 const msg = (i: number): ChatMessage => ({
@@ -90,4 +90,27 @@ describe("maskPathIds", () => {
     expect(maskPathIds("/tourenplanung?view=day")).toBe("/tourenplanung?view=day");
     expect(maskPathIds("/employees/4711?tab=docs")).toBe("/employees/…?tab=docs");
   });
+});
+
+describe("isGuideQuestion: вопрос «как устроено» — поиск по справочнику обязателен", () => {
+  it.each([
+    "Как убрать тур в архив?",
+    "Что будет, если водитель не вернул машину?",
+    "Где посмотреть штрафы по водителю?",
+    "почему машина показана как сломана",
+    "Wie trage ich Urlaub ein?",
+    "Was ist Abfahrtkontrolle?",
+    "Cum adaug un angajat?",
+    "How do I archive a tour?",
+    "Nasıl izin eklerim?",
+    "Jak dodać pracownika?",
+  ])("%s → true", (q) => {
+    expect(isGuideQuestion(q)).toBe(true);
+  });
+  it.each(["Сколько у нас машин?", "Кто завтра свободен?", "Мой автомобиль KW BL 54 в порядке?", "Покажи штрафы Müller", ""])(
+    "%s → false",
+    (q) => {
+      expect(isGuideQuestion(q)).toBe(false);
+    },
+  );
 });

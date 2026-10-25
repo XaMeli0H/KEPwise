@@ -19,7 +19,7 @@ import { toolOffered, toolsForMode } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext, type PromptMode } from "@/lib/assistant/prompt";
-import { historyForMode, maskPathIds, modeFor, trimHistory } from "@/lib/assistant/history";
+import { historyForMode, isGuideQuestion, maskPathIds, modeFor, trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
@@ -277,6 +277,13 @@ export async function POST(req: Request) {
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
   };
 
+  // Вопрос «как устроено» — первый ход принудительно к guide_lookup (25.10: Haiku на проде
+  // сказал «не нашёл в справочнике», не вызвав поиск ни разу; промптовое «СНАЧАЛА вызови»
+  // для него не правило). Дальше — tool_choice auto, как обычно. Берём последний вопрос
+  // человека из сырой истории: в режиме без данных история уже склеена в одно сообщение.
+  const lastQuestion = rawHistory.filter((m) => m.role === "user").at(-1)?.content ?? "";
+  const forceGuide = isGuideQuestion(lastQuestion) && toolOffered(tools, "guide_lookup");
+
   try {
     // Последнее сообщение — результаты инструментов, на которые модель ещё не ответила.
     let pendingResults = false;
@@ -289,6 +296,7 @@ export async function POST(req: Request) {
         system,
         tools: toolDefs,
         messages,
+        ...(turn === 0 && forceGuide ? { tool_choice: { type: "tool" as const, name: "guide_lookup" } } : {}),
       });
       turns++;
       addUsage(res.usage);
