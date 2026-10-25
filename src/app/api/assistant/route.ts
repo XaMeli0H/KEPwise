@@ -15,7 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
-import { toolsForMode } from "@/lib/assistant/tools";
+import { toolOffered, toolsForMode } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext, type PromptMode } from "@/lib/assistant/prompt";
@@ -172,13 +172,14 @@ export async function POST(req: Request) {
     role: m.role,
     content: m.content,
   }));
-  // В режиме «guide» propose_* не предложены — список остаётся пустым по построению.
+  // В режиме «guide» propose_* не предложены, а непредложенное сервер не исполняет
+  // (toolOffered в цикле) — список остаётся пустым.
   const proposals: AssistantProposal[] = [];
   // Запросы к данным доезжают до клиента ради «показать, как посчитано».
   // Владелец принимает решения по этим числам; возможность проверить одно из
   // них решает вопрос доверия ко всем остальным.
   const queries: { sql: string; rowCount: number }[] = [];
-  // Сколько раз модель искала в справочнике за ход — в ответ и в строку учёта.
+  // Сколько раз модель искала в справочнике за запрос (все ходы цикла) — в ответ и в учёт.
   let lookups = 0;
   let replyText = "";
   let inTok = 0;
@@ -214,6 +215,17 @@ export async function POST(req: Request) {
       messages.push({ role: "assistant", content: res.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const tu of toolUses) {
+        // Исполняем только то, что сами предложили модели: назови она чужое имя
+        // (run_query в режиме «guide»), данные фирмы ушли бы провайдеру без согласия.
+        if (!toolOffered(tools, tu.name)) {
+          results.push({
+            type: "tool_result",
+            tool_use_id: tu.id,
+            content: "error: tool_not_offered",
+            is_error: true,
+          });
+          continue;
+        }
         const input = (tu.input ?? {}) as Record<string, unknown>;
         if (tu.name.startsWith("propose_")) {
           const built = await buildProposal(tu.name, input, orgId, locale, todayIn(session.organization.timezone), session.organization.timezone);

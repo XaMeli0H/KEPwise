@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { GUIDE_LOOKUP_TOOL, filterTools, TOOLS, toolsForMode, toolsForUser } from "./tools";
+import { GUIDE_LOOKUP_TOOL, filterTools, TOOLS, toolOffered, toolsForMode, toolsForUser } from "./tools";
 import type { ModuleAccess } from "@/types/database";
 
 const none: ModuleAccess = {};
@@ -82,5 +82,14 @@ describe("guide_lookup", () => {
   it("схема: query обязателен, limit 1..5", () => {
     expect(GUIDE_LOOKUP_TOOL.input_schema.required).toEqual(["query"]);
     expect(GUIDE_LOOKUP_TOOL.input_schema.properties).toHaveProperty("section");
+  });
+});
+
+describe("toolOffered", () => {
+  it("пускает только имена из набора, отправленного модели", () => {
+    const guide = toolsForMode("guide", none, true);
+    expect(toolOffered(guide, "guide_lookup")).toBe(true);
+    expect(toolOffered(guide, "run_query")).toBe(false);
+    expect(toolOffered(guide, "propose_add_repair")).toBe(false);
   });
 });

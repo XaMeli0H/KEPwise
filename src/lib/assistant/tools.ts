@@ -719,6 +719,15 @@ export function toolsForUser(access: ModuleAccess, adminBypass: boolean): Assist
   ];
 }
 
+/**
+ * Предложен ли инструмент модели в этом запросе. Модель может назвать в tool_use любое
+ * имя — сервер исполняет только то, что сам отдал ей в `tools`: иначе граница режима
+ * «guide» (без согласия — без данных фирмы) держалась бы на дисциплине модели.
+ */
+export function toolOffered(tools: AssistantTool[], name: string): boolean {
+  return tools.some((t) => t.name === name);
+}
+
 /** Набор по режиму промпта: «guide» — только справочник, «full» — всё по правам. */
 export function toolsForMode(
   mode: PromptMode,

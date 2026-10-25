@@ -8,4 +8,8 @@ describe("isPromptTooLongError", () => {
     expect(isPromptTooLongError(new Error("credit balance is too low"))).toBe(false);
     expect(isPromptTooLongError(null)).toBe(false);
   });
+
+  it("узнаёт формулировку Bedrock", () => {
+    expect(isPromptTooLongError(Object.assign(new Error("400 Input is too long for requested model."), { status: 400 }))).toBe(true);
+  });
 });

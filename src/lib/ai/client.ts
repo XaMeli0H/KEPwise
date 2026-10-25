@@ -124,14 +124,15 @@ export function isProviderLimitError(message: string): boolean {
 
 /**
  * Anthropic отказал: системный промпт + история + инструменты не влезли в окно модели
- * («400 … prompt is too long: N tokens > M maximum»). Это не лимит денег и не сбой сети —
+ * (Anthropic: «400 … prompt is too long: N tokens > M maximum»; Bedrock: «Input is too long
+ * for requested model»). Это не лимит денег и не сбой сети —
  * клиенту свой код `prompt_too_long`, а не общее «Не получилось». Только 400: та же фраза
  * в теле 5xx — уже не про длину.
  */
 export function isPromptTooLongError(e: unknown): boolean {
   if (!(e instanceof Error)) return false;
   const status = (e as { status?: unknown }).status;
-  return status === 400 && /prompt is too long/i.test(e.message);
+  return status === 400 && /prompt is too long|input is too long for requested model/i.test(e.message);
 }
 
 export type AiOrgStatus = "ready" | "off" | "unconfigured";

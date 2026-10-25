@@ -8,7 +8,7 @@ export interface AiUsageLogEntry {
   outputTokens: number;
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
-  /** Чат ассистента: сколько раз модель искала в справочнике (guide_lookup) за ход. */
+  /** Чат ассистента: сколько раз модель искала в справочнике (guide_lookup) за запрос (все ходы цикла). */
   lookups?: number;
 }
 
