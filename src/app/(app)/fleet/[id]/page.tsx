@@ -54,7 +54,8 @@ import type { StockPartOption } from "@/lib/workshop/repair-ui";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import { getSignedUrls } from "@/lib/storage/client";
-import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
@@ -356,9 +357,9 @@ export default async function VehicleDetailPage({
           .order("tour_number")
       : Promise.resolve({ data: null }),
     getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths),
-    // Фото водителя — служебным ключом после гарда, по его папке под локациями компании:
-    // после переезда файл лежит под старой локацией (employeePhotoSignedUrls).
-    driver ? employeePhotoSignedUrls(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
+    // Фото водителя — постоянный адрес (25.10), сверка его папки под локациями компании:
+    // после переезда файл лежит под старой локацией (employeePhotoHrefs).
+    driver ? employeePhotoHrefs(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
     // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
     v.assigned_employee_id ? loadDriversAway(session, today) : Promise.resolve(new Map<string, DriverAway>()),
     // Показание трекера для пробега в форме ремонта — только когда шторка открыта.
@@ -688,10 +689,7 @@ export default async function VehicleDetailPage({
                 <div key={f.label} className={`min-w-0 ${f.wideHidden ? "lg:hidden" : ""}`}>
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
                   <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
-                    {f.photoUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />
-                    )}
+                    {f.photoUrl && <PhotoImg src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />}
                     <span className="min-w-0 break-words">{f.value}</span>
                   </dd>
                 </div>

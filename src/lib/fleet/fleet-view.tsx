@@ -43,7 +43,7 @@ import {
   VEHICLE_STAGE_FILTERS,
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
-import { companyOrgIdsOf, employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import { loadDriversAway } from "@/lib/fleet/driver-away-server";
 import { driverOnDuty } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
@@ -269,7 +269,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     .order("plate_number");
 
   // Локации компании для подписи фото — в волну (перф 16.10): ответ кэшируется на запрос,
-  // и employeePhotoSignedUrls после волны не ходит за ним отдельной ступенью. Не падает.
+  // и employeePhotoHrefs после волны не ходит за ним отдельной ступенью. Не падает.
   void companyOrgIdsOf(organization);
   // «Сегодня» — в поясе фирмы до волны: от него зависят отсутствия ответственных.
   const today = todayIn(organization.timezone);
@@ -335,10 +335,10 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   const assignedIds = new Set(
     ((vehicles as Vehicle[] | null) ?? []).map((v) => v.assigned_employee_id).filter(Boolean),
   );
-  // Служебным ключом после гарда, по папке водителя под локациями компании: после
-  // переезда фото лежит под старой локацией (employeePhotoSignedUrls). В общем
+  // Постоянные адреса фото (25.10, employeePhotoHrefs): сверка папки водителя под
+  // локациями компании — после переезда фото лежит под старой локацией. В общем
   // режиме строки — только сотрудники депо из scopeOrgIds, той же компании.
-  const photoUrls = await employeePhotoSignedUrls(
+  const photoUrls = await employeePhotoHrefs(
     organization,
     employeeRows.filter((e) => assignedIds.has(e.id)),
   );

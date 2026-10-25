@@ -12,6 +12,7 @@
 import "server-only";
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { employeePhotoHref } from "./photo-href";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isCompanyEmployeePath, type EmployeeFileFolder } from "@/lib/personnel/employee-paths";
 
@@ -74,99 +75,28 @@ export async function employeeFileSignedUrls(
 }
 
 /**
- * Подписанные ссылки на фото МНОГИХ сотрудников (списки штата, автопарк, карточка машины).
- * Фото после переезда человека лежит под папкой старой локации, и пользовательский клиент
- * (политика Storage по текущей локации) его не подписывал — в списках фото пропадало.
- * Подписывает служебный ключ, но только путь в папке `employees` ИМЕННО этого сотрудника
- * под локациями компании. Вызывающий обязан уже пройти гард страницы и прочитать строки
- * сотрудников ПОЛЬЗОВАТЕЛЬСКИМ клиентом — сюда приходят только их id и пути.
+ * Постоянные адреса фото сотрудников (25.10) — на смену подписанным ссылкам в
+ * страницах: `/employees/<id>/photo?v=…` не меняется между рендерами и
+ * экземплярами, и браузер держит фото в кэше сутки (маршрут
+ * `employees/[id]/photo/route.ts`). До 25.10 страницы подписывали фото сами и
+ * держали подписи в памяти процесса (T-3, 04.10) — на Vercel у каждого
+ * экземпляра она своя, и фото всё равно качались заново. Сверка папки та же, что
+ * у сканов (`employeeFileSignedUrls`): путь не этого сотрудника под локациями
+ * компании адреса не получает — страница покажет инициалы, а не битую картинку.
+ * Ключ ответа — путь файла.
  */
-export async function employeePhotoSignedUrls(
+export async function employeePhotoHrefs(
   org: OrgLike,
   rows: { id: string; photo_path: string | null | undefined }[],
-  now: number = Date.now(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const withPhoto = rows.filter((r): r is { id: string; photo_path: string } => Boolean(r.photo_path));
   if (!withPhoto.length) return out;
   const orgIds = await companyOrgIdsOf(org);
-  const allowed = [
-    ...new Set(
-      withPhoto.filter((r) => isCompanyEmployeePath(r.photo_path, orgIds, r.id, "employees")).map((r) => r.photo_path),
-    ),
-  ];
-  if (!allowed.length) return out;
-  // Сначала — из памяти процесса: ссылка, которой ещё жить дольше запаса,
-  // отдаётся прежней (см. `PHOTO_URL_REUSE_MS`). Подписываем только недостающие.
-  const missing: string[] = [];
-  for (const path of allowed) {
-    const cached = photoUrlCache.get(path);
-    if (cached && cached.exp - now > PHOTO_URL_REUSE_MS) out.set(path, cached.url);
-    else missing.push(path);
-  }
-  if (!missing.length) return out;
-  try {
-    const { data } = await createAdminClient()
-      .storage.from(STORAGE_BUCKETS.documents)
-      .createSignedUrls(missing, PHOTO_URL_TTL_S);
-    for (const item of data ?? []) {
-      if (item.path && item.signedUrl) {
-        out.set(item.path, item.signedUrl);
-        rememberPhotoUrl(item.path, item.signedUrl, now);
-      }
-    }
-  } catch {
-    // Без ключа — без фото: список покажет инициалы.
+  for (const r of withPhoto) {
+    if (isCompanyEmployeePath(r.photo_path, orgIds, r.id, "employees")) out.set(r.photo_path, employeePhotoHref(r.id, r.photo_path));
   }
   return out;
-}
-
-/** Срок подписи фото, секунд (как было: 60 минут). */
-export const PHOTO_URL_TTL_S = 3600;
-/** Ссылку отдаём из памяти, пока ей жить дольше этого запаса (15 минут). */
-export const PHOTO_URL_REUSE_MS = 15 * 60_000;
-/** Потолок записей в памяти: сверх него самые старые забываются. */
-export const PHOTO_URL_CACHE_MAX = 5000;
-
-// Подписанные ссылки на фото — в памяти процесса, по пути файла (T-3, 04.10).
-// Колонка списка на ПК обновляется раз в 10 минут и при возврате на вкладку;
-// новая подпись — новый URL, и браузер качал 60 фото заново при каждом
-// обновлении (2–5 МБ впустую). Один и тот же URL между обновлениями браузер
-// берёт из своего кэша. Память — ТОЛЬКО после проверки `isCompanyEmployeePath`
-// (выше): путь, не прошедший гард, сюда не попадает, а ключ — путь файла, так
-// что чужая фирма чужую ссылку не получит (её путь у неё гард не пропустит).
-const photoUrlCache = new Map<string, { url: string; exp: number }>();
-
-function rememberPhotoUrl(path: string, url: string, now: number) {
-  // Map хранит порядок вставки: при переполнении забываем самые старые.
-  photoUrlCache.delete(path);
-  photoUrlCache.set(path, { url, exp: now + PHOTO_URL_TTL_S * 1000 });
-  if (photoUrlCache.size > PHOTO_URL_CACHE_MAX) {
-    for (const key of photoUrlCache.keys()) {
-      photoUrlCache.delete(key);
-      if (photoUrlCache.size <= PHOTO_URL_CACHE_MAX) break;
-    }
-  }
-}
-
-/**
- * Когда истекает самая ранняя из ссылок на эти пути — по памяти процесса (ссылки
- * из `employeePhotoSignedUrls` только что туда легли, свежие или прежние). Пути
- * без записи — с худшим сроком, какой могла отдать память (`PHOTO_URL_REUSE_MS`).
- * null — путей нет. Нужно экрану, который держит ссылки дольше одного рендера.
- */
-export function photoUrlsExpireAt(paths: Iterable<string>, now: number = Date.now()): number | null {
-  let min: number | null = null;
-  for (const path of paths) {
-    const exp = photoUrlCache.get(path)?.exp ?? now + PHOTO_URL_REUSE_MS;
-    if (min === null || exp < min) min = exp;
-  }
-  return min;
-}
-
-/** Только для тестов: забыть все запомненные ссылки. */
-export function resetPhotoUrlCacheForTests() {
-  photoUrlCache.clear();
 }
 
 /**

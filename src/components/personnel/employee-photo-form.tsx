@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { setEmployeePhoto, removeEmployeePhoto } from "@/lib/actions/employee-photo";
 import { Button } from "@/components/ui/button";
 import { useUploadErrorText } from "@/components/ui/direct-upload-form";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { useI18n } from "@/lib/i18n/context";
 import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { checkUploadFile, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
@@ -114,8 +115,7 @@ export function EmployeePhotoForm({
   return (
     <div className="flex gap-3 border-b border-border pb-4">
       {currentUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={currentUrl} alt={fullName} className="size-16 shrink-0 rounded-full object-cover" />
+        <PhotoImg src={currentUrl} alt={fullName} loading="eager" className="size-16 shrink-0 rounded-full object-cover" />
       ) : (
         <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-muted text-lg font-semibold text-muted-foreground">
           {initials(fullName)}

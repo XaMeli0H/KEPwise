@@ -30,7 +30,7 @@ const fxCalls: unknown[] = [];
 vi.mock("@/lib/inspection/extinguisher-query", () => ({
   getFxDuesByVehicle: async (ids: unknown) => (fxCalls.push(ids), new Map()),
 }));
-vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: async () => new Map(), companyOrgIdsOf: async () => [] }));
+vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoHrefs: async () => new Map(), companyOrgIdsOf: async () => [] }));
 vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => new Map() }));
 
 import { resolveLocale, t } from "@/lib/i18n/messages";

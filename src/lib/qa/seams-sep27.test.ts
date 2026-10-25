@@ -10,7 +10,7 @@ import { APP_GUIDE } from "@/lib/assistant/app-guide";
 const read = (f: string) => readFileSync(f, "utf8");
 
 describe("фото сотрудника после переезда", () => {
-  it("списки подписывают фото через employeePhotoSignedUrls (служебный ключ, локации компании)", () => {
+  it("списки берут адрес фото через employeePhotoHrefs (сверка папки под локациями компании)", () => {
     // Списки сотрудников и парка с 03.10 собирают общие загрузчики
     // (`roster-view.tsx`, `fleet-view.tsx`): их зовут и страница, и колонка ПК.
     for (const f of [
@@ -19,14 +19,16 @@ describe("фото сотрудника после переезда", () => {
       "src/app/(app)/fleet/[id]/page.tsx",
     ]) {
       const src = read(f);
-      expect(src, f).toContain("employeePhotoSignedUrls(");
+      // С 25.10 — постоянный адрес `/employees/<id>/photo` вместо подписанной ссылки:
+      // та же сверка папки, но браузер держит фото в кэше.
+      expect(src, f).toContain("employeePhotoHrefs(");
       expect(src, f).not.toMatch(/getSignedUrls\([^)]*photo_path/);
     }
   });
 
-  it("подпись — только папка employees ЭТОГО сотрудника под локациями компании", () => {
+  it("адрес фото — только папка employees ЭТОГО сотрудника под локациями компании", () => {
     const src = read("src/lib/personnel/sick-notes-server.ts");
-    const fn = src.slice(src.indexOf("export async function employeePhotoSignedUrls"));
+    const fn = src.slice(src.indexOf("export async function employeePhotoHrefs"));
     expect(fn).toContain('isCompanyEmployeePath(r.photo_path, orgIds, r.id, "employees")');
   });
 

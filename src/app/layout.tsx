@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import { NativeLinks } from "@/components/native/native-links";
 import { CookieNotice } from "@/components/layout/cookie-notice";
 import { HistoryLedger } from "@/components/layout/history-ledger";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -146,6 +147,9 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <ServiceWorkerRegistrar />
+        {/* В приложении KEPwise ссылки «в новой вкладке» открываются на месте или через
+            «Поделиться», а не в Safari без сессии (25.10). Вне приложения — ничего. */}
+        <NativeLinks />
         {/* Книга истории вкладки для «назад» без Navigation API (WebKit до iOS 26.2) — первой,
             чтобы её обёртки истории встали раньше эффектов страниц. */}
         <HistoryLedger />

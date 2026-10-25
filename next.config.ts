@@ -105,6 +105,18 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Картинки из public/, которые меняются только под новым именем или с новым
+        // `?v=` (логотипы марок, значки PWA, эскиз повреждений): год в кэше браузера.
+        // По умолчанию Next отдаёт public/ с max-age=0, и телефон перед каждым показом
+        // переспрашивал сервер по каждому логотипу — значки «вплывали» (25.10).
+        source: "/:prefix(brand|icons)/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/damage-sketch.:ext(svg|png)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

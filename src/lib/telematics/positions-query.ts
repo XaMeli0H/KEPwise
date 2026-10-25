@@ -12,7 +12,7 @@ import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isCompanyEmployeePath } from "@/lib/personnel/employee-paths";
-import { companyOrgIdsOf, employeePhotoSignedUrls, photoUrlsExpireAt } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import { denyReasonFromMessage, type KepgeoDenyReason } from "./kepgeo";
 import { hasKepgeoKey } from "./kepgeo-key";
 import { compositionSig } from "./kepgeo-live";
@@ -151,9 +151,11 @@ export async function readKepgeoMap(org: { id: string; parent_id?: string | null
   // Локации компании (сверка папки фото) — в той же волне, что точки и парк
   // (React cache): подпись фото после волны берёт готовый ответ, без ступени.
   const [{ rows, fleet }] = await Promise.all([readMapRows(org.id), companyOrgIdsOf(org)]);
-  // Фото закреплённых водителей (254). Без фото в парке функция выходит сразу, без запросов;
-  // до миграции в облаке колонок нет — `?? null`, и метки остаются с номером.
-  const photoUrls = await employeePhotoSignedUrls(
+  // Фото закреплённых водителей (254) — постоянные адреса (25.10): не протухают, и
+  // браузер держит их в кэше, так что метки не перекачивают фото при обновлении.
+  // Без фото в парке функция выходит сразу, без запросов; до миграции в облаке
+  // колонок нет — `?? null`, и метки остаются с номером.
+  const photoUrls = await employeePhotoHrefs(
     org,
     fleet.flatMap((v) => (v.driver_id && v.driver_photo_path ? [{ id: v.driver_id, photo_path: v.driver_photo_path }] : [])),
   );
@@ -162,7 +164,8 @@ export async function readKepgeoMap(org: { id: string; parent_id?: string | null
   return {
     ...data,
     compositionSig: compositionSig(data.points, vehicles),
-    photosExpireAt: photoUrlsExpireAt(photoUrls.keys()),
+    // Адреса фото не истекают: полный рендер нужен только при смене состава.
+    photosExpireAt: null,
   };
 }
 

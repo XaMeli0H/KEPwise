@@ -50,7 +50,8 @@ import { ScrollToHash } from "@/components/ui/scroll-to-hash";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
 import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
-import { employeeFileSignedUrls, sickNoteSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { employeeFileSignedUrls, employeePhotoHrefs, sickNoteSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 import { roundDays } from "@/lib/personnel/card-form";
 import { MoveToLocation } from "@/components/locations/move-to-location";
@@ -505,7 +506,7 @@ export default async function EmployeeDetailPage({
     // не дала бы (ночной аудит 27.09, S2-M2). Путь сверяется с папкой именно
     // этого сотрудника под локациями компании.
     e.photo_path
-      ? employeeFileSignedUrls(companyOrg, id, "employees", [e.photo_path]).then((m) => m[e.photo_path!] ?? null)
+      ? employeePhotoHrefs(companyOrg, [{ id, photo_path: e.photo_path }]).then((m) => m.get(e.photo_path!) ?? null)
       : null,
     docFilePaths.length
       ? employeeFileSignedUrls(companyOrg, id, "employee-docs", docFilePaths)
@@ -1505,8 +1506,13 @@ export default async function EmployeeDetailPage({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 {photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photoUrl} alt={e.full_name} className="size-24 shrink-0 rounded-full object-cover" />
+                  <PhotoImg
+                    src={photoUrl}
+                    alt={e.full_name}
+                    loading="eager"
+                    className="size-24 shrink-0 rounded-full object-cover"
+                    brokenView={<InitialsAvatar name={e.full_name} seed={e.id} size={96} />}
+                  />
                 ) : (
                   <InitialsAvatar name={e.full_name} seed={e.id} size={96} />
                 )}

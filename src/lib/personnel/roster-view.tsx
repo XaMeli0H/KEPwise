@@ -39,12 +39,13 @@ import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/p
 import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
 import { addDays } from "@/lib/tourenplanung/week";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
-import { companyOrgIdsOf, employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { companyOrgIdsOf, employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import { isMobileDevice } from "@/lib/layout/desktop";
 import type { Employee, EmployeeDocument, SessionContext } from "@/types/database";
 import type { EmployeeCard, EmployeeStatus } from "@/components/personnel/employee-search-list";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
 
 export type RosterStatus = EmployeeStatus;
@@ -193,7 +194,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   const plateOrgIds = all ? orgIds.filter((id) => fleetScope.has(id)) : [orgId];
 
   // Локации компании для подписи фото — в волну (перф 16.10): ответ кэшируется на запрос,
-  // и employeePhotoSignedUrls после волны не ходит за ним отдельной ступенью. Не падает.
+  // и employeePhotoHrefs после волны не ходит за ним отдельной ступенью. Не падает.
   void companyOrgIdsOf(organization);
   const [
     { data: employees },
@@ -288,7 +289,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   // локациями компании: после переезда файл лежит под старой локацией, и подпись
   // пользовательским клиентом его не находила.
   // В общем режиме строки — только сотрудники депо из scopeOrgIds, той же компании.
-  const photoUrls = await employeePhotoSignedUrls(organization, people);
+  const photoUrls = await employeePhotoHrefs(organization, people);
   const active = people.filter((e) => !e.archived_at);
   const archived = people.filter((e) => e.archived_at);
 
@@ -428,14 +429,12 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     const body = (
       <>
         {e.photo_path && photoUrls.get(e.photo_path) ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={photoUrls.get(e.photo_path)}
+          // Фото за экраном не качаются заранее (T-3): раскладку это не меняет.
+          <PhotoImg
+            src={photoUrls.get(e.photo_path)!}
             alt={e.full_name}
-            // Фото за экраном не качаются заранее (T-3): раскладку это не меняет.
-            loading="lazy"
-            decoding="async"
             className={`size-12 shrink-0 rounded-full object-cover ${birthday ? "ring-2 ring-amber-400/70" : ""}`}
+            brokenView={<InitialsAvatar name={e.full_name} seed={e.id} size={48} />}
           />
         ) : (
           <InitialsAvatar name={e.full_name} seed={e.id} size={48} />

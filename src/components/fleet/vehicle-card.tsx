@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Vehicle, VehicleHealth } from "@/types/database";
 import { StageBadge } from "@/components/fleet/stage-badge";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -98,16 +99,14 @@ export function VehicleCard({
         {driverName ? (
           <>
             {driverPhotoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <PhotoImg
                 src={driverPhotoUrl}
                 alt={driverName}
                 className="size-9 shrink-0 rounded-full object-cover"
+                brokenView={<DriverInitials name={driverName} />}
               />
             ) : (
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
-                {initials(driverName)}
-              </span>
+              <DriverInitials name={driverName} />
             )}
             <span className="min-w-0 truncate text-muted-foreground">
               {driverName}
@@ -185,5 +184,13 @@ export function VehicleCard({
     <Link prefetch={false} href={target} className={cardClass}>
       {body}
     </Link>
+  );
+}
+
+function DriverInitials({ name }: { name: string }) {
+  return (
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+      {initials(name)}
+    </span>
   );
 }
