@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { filterTools, TOOLS } from "./tools";
+import { GUIDE_LOOKUP_TOOL, filterTools, TOOLS, toolsForMode, toolsForUser } from "./tools";
 import type { ModuleAccess } from "@/types/database";
 
 const none: ModuleAccess = {};
@@ -69,5 +69,18 @@ describe("туры за машиной не закрепляются", () => {
   it("нет инструмента привязки тура к авто", () => {
     expect(TOOLS.some((t) => t.name === "propose_assign_tour")).toBe(false);
     expect(TOOLS.some((t) => /тур\S* к авто/i.test(t.description))).toBe(false);
+  });
+});
+
+describe("guide_lookup", () => {
+  it("есть у любого пользователя ассистента и один в режиме guide", () => {
+    expect(toolsForUser({}, false).map((t) => t.name)).toContain("guide_lookup");
+    expect(toolsForUser({ fleet: "view" }, false).map((t) => t.name)).toContain("guide_lookup");
+    expect(toolsForMode("guide", { fleet: "edit", hr: "edit" }, true)).toEqual([GUIDE_LOOKUP_TOOL]);
+    expect(toolsForMode("full", {}, true).length).toBeGreaterThan(5);
+  });
+  it("схема: query обязателен, limit 1..5", () => {
+    expect(GUIDE_LOOKUP_TOOL.input_schema.required).toEqual(["query"]);
+    expect(GUIDE_LOOKUP_TOOL.input_schema.properties).toHaveProperty("section");
   });
 });

@@ -4,6 +4,7 @@
 // docs/superpowers/specs/2026-07-06-voice-assistant-design.md).
 
 import type { ModuleAccess, ModuleKey } from "@/types/database";
+import type { PromptMode } from "./prompt";
 
 export type AssistantTool = {
   name: string;
@@ -676,11 +677,55 @@ export const LIST_REMINDERS_TOOL: AssistantTool = {
 };
 
 /**
- * Весь набор инструментов человека: модульные по правам + два с собственными
- * правилами (run_query — каталог витрин, list_reminders — своя лента).
+ * Поиск по справочнику приложения. Данных фирмы не читает, права не нужны —
+ * как run_query и list_reminders, живёт отдельно от TOOLS. Справочник больше
+ * не лежит в системном промпте: модель ищет по нему этим инструментом.
+ */
+export const GUIDE_LOOKUP_TOOL: AssistantTool = {
+  name: "guide_lookup",
+  module: "chat",
+  mode: "read",
+  description:
+    "Поиск по справочнику KEPwise: как устроен экран, где найти, какое правило действует. Возвращает куски текста с названием раздела и маршрутом. Данных фирмы не содержит.",
+  input_schema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description:
+          "2–5 ключевых слов по-русски или термин интерфейса по-немецки; можно добавить маршрут экрана",
+      },
+      section: {
+        type: "string",
+        description: "id или название раздела из оглавления (можно и маршрут экрана)",
+      },
+      limit: { type: "integer", minimum: 1, maximum: 5, description: "Сколько кусков вернуть, 1–5" },
+    },
+    required: ["query"],
+  },
+};
+
+/**
+ * Весь набор инструментов человека: модульные по правам + три с собственными
+ * правилами (run_query — каталог витрин, list_reminders — своя лента,
+ * guide_lookup — справочник).
  */
 export function toolsForUser(access: ModuleAccess, adminBypass: boolean): AssistantTool[] {
-  return [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL, LIST_REMINDERS_TOOL];
+  return [
+    ...filterTools(TOOLS, access, adminBypass),
+    RUN_QUERY_TOOL,
+    LIST_REMINDERS_TOOL,
+    GUIDE_LOOKUP_TOOL,
+  ];
+}
+
+/** Набор по режиму промпта: «guide» — только справочник, «full» — всё по правам. */
+export function toolsForMode(
+  mode: PromptMode,
+  access: ModuleAccess,
+  adminBypass: boolean,
+): AssistantTool[] {
+  return mode === "guide" ? [GUIDE_LOOKUP_TOOL] : toolsForUser(access, adminBypass);
 }
 
 /**

@@ -22,6 +22,7 @@ import { addDays } from "@/lib/fuel-audit/period";
 import { chunk } from "@/lib/fuel-audit/recompute-diff";
 import { fuelConsumption } from "@/lib/reports/vehicle/fuel";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
+import { lookupGuide } from "./guide-index";
 import { assigneeNamesOf, getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { fleetTaskAssignees } from "@/lib/vehicle-tasks/assignees";
 import { taskPeopleNames } from "@/lib/vehicle-tasks/names";
@@ -953,6 +954,9 @@ export async function executeReadTool(
             .slice(0, MAX_ROWS),
         };
       }
+      case "guide_lookup":
+        // Справочник — статичный индекс в памяти, базы не касаемся.
+        return { ok: true, json: lookupGuide(input) };
       case "list_reminders": {
         // Та же лента, что у колокольчика и /reminders: маршрутизация по
         // ответственным, больничные — только тому, у кого есть на них право,
