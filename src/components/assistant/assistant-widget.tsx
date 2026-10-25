@@ -90,8 +90,17 @@ export function AssistantWidget({
   const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   // Софт-клавиатура: поднимаем панель сами (iOS fixed-элементы не двигает).
   const kbInset = useKeyboardInset();
-  // Согласие на ИИ (272): до «Zustimmen» ни подсказки, ни вопрос, ни файл к модели не уходят.
+  // Согласие на ИИ (272): без «Zustimmen» вопрос уходит в режиме справочника — модель
+  // видит только его и справочник программы; персональные подсказки и файл — лишь с согласием.
   const { consented, ensure, reask } = useAiConsent();
+  // Согласие отозвали, пока панель жива (Профиль в другой вкладке, повторный диалог):
+  // разговор чистим. Ответы полного режима содержат данные фирмы, а история целиком
+  // уходит провайдеру со следующим вопросом — уже в режиме без данных.
+  const prevConsentedRef = useRef(consented);
+  useEffect(() => {
+    if (prevConsentedRef.current && !consented) setEntries([]);
+    prevConsentedRef.current = consented;
+  }, [consented]);
   // Персональные подсказки: из дневного кэша сразу, иначе фон-запрос при открытии.
   const [aiSuggestions, setAiSuggestions] = useState<string[] | null>(() =>
     typeof window === "undefined" ? null : readCachedSuggestions(userKey, locale),
@@ -147,15 +156,11 @@ export function AssistantWidget({
       .filter((m): m is ChatMessage => m !== null);
   }
 
-  async function send(text: string, retried = false) {
+  async function send(text: string) {
     const clean = text.trim();
     if (!clean || busy) return;
-    // Согласие — до того, как вопрос попал в историю: «Nicht jetzt» оставляет текст в
-    // поле и спокойную подсказку в чате, а не ошибку.
-    if (!(await ensure())) {
-      setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("aiConsentDeclinedHint") }]);
-      return;
-    }
+    // Согласие здесь не спрашиваем: без него сервер отвечает по справочнику программы,
+    // данные фирмы к модели не уходят.
     // Обрываем распознавание ДО очистки поля — иначе поздний onresult
     // возвращает текст обратно («текст остаётся после отправки»).
     stopSpeech();
@@ -170,15 +175,6 @@ export function AssistantWidget({
         body: JSON.stringify({ history: historyFor(next), path: pathname }),
       });
       const data = await res.json().catch(() => ({ error: "failed" }));
-      if (data.error === "aiConsentRequired" && !retried) {
-        // Гонка: отозвал в другой вкладке. Диалог снова; согласился — тот же вопрос ещё раз.
-        setEntries(entries);
-        setInput(clean);
-        setBusy(false);
-        if (await reask()) return send(clean, true);
-        setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("aiConsentDeclinedHint") }]);
-        return;
-      }
       if (!res.ok || data.error) {
         const key =
           data.error === "ai_limit_reached"
@@ -187,6 +183,8 @@ export function AssistantWidget({
               ? "aiDisabledByOrg"
               : data.error === "provider_limit"
               ? "aiProviderLimit"
+              : data.error === "prompt_too_long"
+              ? "assistPromptTooLong"
               : "assistError";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
         return;
@@ -332,15 +330,31 @@ export function AssistantWidget({
             }`}
             style={kbInset > 0 ? { maxHeight: `calc(100dvh - ${kbInset + 24}px)` } : undefined}
           >
-            <div className="flex items-center justify-between border-b border-border px-4 py-2">
-              <p className="text-sm font-semibold"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t("assistTitle")}</p>
-              <button
-                type="button"
-                onClick={() => setEntries([])}
-                className="text-xs text-muted-foreground hover:underline"
-              >
-                {t("assistNewChat")}
-              </button>
+            <div className="border-b border-border px-4 py-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t("assistTitle")}</p>
+                <button
+                  type="button"
+                  onClick={() => setEntries([])}
+                  className="text-xs text-muted-foreground hover:underline"
+                >
+                  {t("assistNewChat")}
+                </button>
+              </div>
+              {/* Режим без данных фирмы: человек должен видеть, что ИИ знает только
+                  справочник, и одним касанием перейти в полный режим. */}
+              {!consented && (
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className="min-w-0 text-[11px] leading-snug text-muted-foreground">{t("assistGuideModeNote")}</p>
+                  <button
+                    type="button"
+                    onClick={() => void ensure()}
+                    className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground"
+                  >
+                    {t("assistGuideModeEnable")}
+                  </button>
+                </div>
+              )}
             </div>
             <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto p-3">
               {entries.length === 0 && (
@@ -349,22 +363,13 @@ export function AssistantWidget({
                     <AppIcon name="sparkles" className="size-7" />
                   </div>
                   <p className="text-base font-semibold">{t("assistHint")}</p>
-                  {/* Без согласия (272) вместо подсказок — приглашение: кнопка открывает диалог,
-                      после «Zustimmen» эффект выше сам запрашивает персональные подсказки. */}
-                  {!consented ? (
-                    <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-2">
-                      <p className="text-xs text-muted-foreground">{t("aiConsentInvite")}</p>
-                      <button
-                        type="button"
-                        onClick={() => void ensure()}
-                        className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground"
-                      >
-                        {t("aiConsentEnable")}
-                      </button>
-                    </div>
-                  ) : (
+                  {/* Без согласия (272) — общие подсказки по справочнику: персональные зовут
+                      модель с именем человека. После «Zustimmen» эффект выше запросит свои. */}
                   <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-1.5">
-                    {(aiSuggestions ?? [t("assistSuggestion1"), t("assistSuggestion2"), t("assistSuggestion3")]).map((text) => (
+                    {(!consented
+                      ? [t("assistGuideSuggestion1"), t("assistGuideSuggestion2"), t("assistGuideSuggestion3")]
+                      : (aiSuggestions ?? [t("assistSuggestion1"), t("assistSuggestion2"), t("assistSuggestion3")])
+                    ).map((text) => (
                       <button
                         key={text}
                         type="button"
@@ -376,7 +381,6 @@ export function AssistantWidget({
                       </button>
                     ))}
                   </div>
-                  )}
                 </div>
               )}
               {entries.map((e, i) =>
