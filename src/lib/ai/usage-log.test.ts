@@ -13,7 +13,7 @@ describe("formatAiUsageLog", () => {
         cacheCreationTokens: 31000,
       }),
     ).toBe(
-      "[ai-usage] feature=chat model=claude-haiku-4-5 in=40299 out=436 cache_read=120000 cache_write=31000",
+      "[ai-usage] feature=chat model=claude-haiku-4-5 in=40299 out=436 cache_read=120000 cache_write=31000 lookups=0",
     );
   });
 
@@ -26,7 +26,12 @@ describe("formatAiUsageLog", () => {
         outputTokens: 2000,
       }),
     ).toBe(
-      "[ai-usage] feature=import model=claude-opus-4-6 in=12345 out=2000 cache_read=0 cache_write=0",
+      "[ai-usage] feature=import model=claude-opus-4-6 in=12345 out=2000 cache_read=0 cache_write=0 lookups=0",
     );
+  });
+
+  it("строка учёта несёт число поисков по справочнику", () => {
+    expect(formatAiUsageLog({ feature: "chat", model: "m", inputTokens: 1, outputTokens: 2, lookups: 3 })).toContain(" lookups=3");
+    expect(formatAiUsageLog({ feature: "chat", model: "m", inputTokens: 1, outputTokens: 2 })).toContain(" lookups=0");
   });
 });

@@ -3,23 +3,30 @@
 // Образец гардов: src/app/api/ai/damage-marks/route.ts.
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import type Anthropic from "@anthropic-ai/sdk";
-import { aiModelId, aiOrgStatus, createOrgAiClient, isProviderLimitError } from "@/lib/ai/client";
+import {
+  aiModelId,
+  aiOrgStatus,
+  createOrgAiClient,
+  isPromptTooLongError,
+  isProviderLimitError,
+} from "@/lib/ai/client";
 import { getSessionContext, canAdmin, companyModuleLevel, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
-import { toolsForUser } from "@/lib/assistant/tools";
+import { toolsForMode } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
-import { systemPrompt, volatileContext } from "@/lib/assistant/prompt";
+import { systemPrompt, volatileContext, type PromptMode } from "@/lib/assistant/prompt";
 import { trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
 
 export const maxDuration = 60;
-const MAX_TURNS = 6;
+// Режим «guide» тратит ходы на поиск по справочнику (guide_lookup) — запас на 2–3 поиска.
+const MAX_TURNS = 8;
 
 function textOf(content: Anthropic.ContentBlock[]): string {
   return content
@@ -76,9 +83,12 @@ export async function POST(req: Request) {
   if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
-  // Согласие самого человека (272) — после выключателя фирмы (/qa 19.10): клиент диалог
-  // не показал — сервер всё равно не отправит.
-  if (!hasAiConsent(session)) return Response.json({ error: "aiConsentRequired" }, { status: 403 });
+  // РЕЖИМ ЧАТА — по согласию самого человека (272), после выключателя фирмы (/qa 19.10).
+  // Есть согласие — «full»: данные фирмы, run_query, записи по правам. Нет — «guide»:
+  // только справочник по программе (guide_lookup), без данных фирмы и людей, — им
+  // провайдеру уходит лишь вопрос человека. Отказа «aiConsentRequired» здесь больше нет:
+  // объяснить, как работает программа, можно и без согласия на данные.
+  const mode: PromptMode = hasAiConsent(session) ? "full" : "guide";
   let usage;
   try {
     usage = await getUsageStatus(orgId);
@@ -120,11 +130,11 @@ export async function POST(req: Request) {
   const workshopLevel = companyModuleLevel(session, "maintenance");
   const toolAccess = { ...access, ...(workshopLevel ? { maintenance: workshopLevel } : {}) };
   const adminBypass = canAdmin(session);
-  // run_query и list_reminders добавляются ПОСЛЕ фильтра: права у них не
-  // модульные (каталог витрин / своя лента) — см. toolsForUser.
+  // «guide» — один guide_lookup; «full» — модульные по правам, а run_query, list_reminders
+  // и guide_lookup добавляются ПОСЛЕ фильтра: права у них не модульные — см. toolsForUser.
   // Провайдеру больничные закрыты самой базой (038): инструмент, который их
   // пишет, ему не предлагаем — иначе карточка «вот что запишу» кончалась отказом.
-  const tools = toolsForUser(toolAccess, adminBypass).filter(
+  const tools = toolsForMode(mode, toolAccess, adminBypass).filter(
     (tool) => !(session.isPlatformAdmin && /sick_leave/.test(tool.name)),
   );
   const anthropic = await createOrgAiClient(orgId);
@@ -135,7 +145,7 @@ export async function POST(req: Request) {
     {
       type: "text",
       text: systemPrompt({
-        mode: "full",
+        mode,
         locale,
         orgName: session.organization.name,
         userName: session.profile?.full_name ?? "",
@@ -144,11 +154,11 @@ export async function POST(req: Request) {
         // Инструкции про ремонт называют только инструменты, которые роли реально предложены.
         toolNames: tools.map((tool) => tool.name),
         // Стабилен для пользователя, поэтому попадает в кэшируемый блок вместе
-        // с промптом; меняется только когда меняют права.
-        dataCatalog: catalogText(
-          datasetsFor(access, adminBypass),
-          closedModulesFor(access, adminBypass),
-        ),
+        // с промптом; меняется только когда меняют права. Без согласия витрин нет.
+        dataCatalog:
+          mode === "full"
+            ? catalogText(datasetsFor(access, adminBypass), closedModulesFor(access, adminBypass))
+            : "",
       }),
       cache_control: { type: "ephemeral" },
     },
@@ -162,11 +172,14 @@ export async function POST(req: Request) {
     role: m.role,
     content: m.content,
   }));
+  // В режиме «guide» propose_* не предложены — список остаётся пустым по построению.
   const proposals: AssistantProposal[] = [];
   // Запросы к данным доезжают до клиента ради «показать, как посчитано».
   // Владелец принимает решения по этим числам; возможность проверить одно из
   // них решает вопрос доверия ко всем остальным.
   const queries: { sql: string; rowCount: number }[] = [];
+  // Сколько раз модель искала в справочнике за ход — в ответ и в строку учёта.
+  let lookups = 0;
   let replyText = "";
   let inTok = 0;
   let outTok = 0;
@@ -230,6 +243,7 @@ export async function POST(req: Request) {
             aiAccess: hasAiAccess(session),
             viewer: session,
           });
+          if (tu.name === "guide_lookup") lookups++;
           if (tu.name === "run_query" && r.ok) {
             const j = r.json as { sql?: string; row_count?: number };
             if (typeof j?.sql === "string") {
@@ -281,6 +295,7 @@ export async function POST(req: Request) {
       outputTokens: outTok,
       cacheReadTokens: cacheRead,
       cacheCreationTokens: cacheWrite,
+      lookups,
     });
 
     // Учёт: один диалоговый ход = один conversation, токены суммарные за цикл.
@@ -296,9 +311,16 @@ export async function POST(req: Request) {
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
-    return Response.json({ reply: replyText, proposals, queries });
+    return Response.json({ reply: replyText, proposals, queries, lookups });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
+    // Порядок важен. Сначала «промпт не влез»: это 400 нашего запроса, его не лечит ни
+    // ожидание, ни деньги, и авто-обращение «лимит провайдера» по нему было бы ложной
+    // тревогой (текст ответа мог бы задеть шаблон лимита — «too many tokens»). Затем лимит
+    // провайдера, и только потом общее «failed».
+    if (isPromptTooLongError(e)) {
+      return Response.json({ error: "prompt_too_long" }, { status: 503 });
+    }
     // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное
     // «ИИ временно недоступен», платформенному админу — авто-обращение.
     const msg = e instanceof Error ? e.message : "";
