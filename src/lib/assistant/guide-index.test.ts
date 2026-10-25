@@ -93,6 +93,11 @@ describe("guide-index: поиск", () => {
     { q: "Urlaub eintragen Mitarbeiter", text: /отпуск|Urlaub/i },
     { q: "Fahrzeugkontrolle Frist", route: "/inspection", text: /Fahrzeugkontrolle/i },
     { q: "обход /inspection", route: "/inspection", text: /./ },
+    // Короткие запросы с частым глаголом: глагола в нужном куске нет, а раздел есть.
+    { q: "где посмотреть штрафы по водителю", title: /Штраф/i, text: /./ },
+    { q: "где посмотреть ремонты машины", title: /Ремонт/i, text: /./ },
+    { q: "как поменять пароль входа", title: /ПАРОЛ/, text: /./ },
+    { q: "где скачать выписку Hoyer", title: /Выписк/i, text: /./ },
   ];
   it.each(cases)("$q → нужный кусок в первых трёх", (c) => {
     const { hits } = lookupGuide({ query: c.q });
@@ -174,9 +179,11 @@ describe("guide-index: подсказки режима без данных", () 
     const { hits } = lookupGuide({ query: q });
     expect(hits.slice(0, 3).some((h) => h.route === "/inspection"), hits.map((h) => `${h.title} ${h.route ?? ""}`).join(" | ")).toBe(true);
   });
-  it("«Где включить полный режим?» — ответ из блока режима в промпте, не случайные разделы", () => {
+  it("«Где включить полный режим?» — одна строка «Как сделать», не случайные разделы", () => {
     const { hits } = lookupGuide({ query: "Где включить полный режим?" });
     expect(hits.filter((h) => /ДОЛЖНОСТ|Команда и права|Карточка документа/.test(h.title)).map((h) => h.title)).toEqual([]);
+    expect(hits.map((h) => h.title)).toHaveLength(1);
+    expect(hits[0].title).toMatch(/КАК СДЕЛАТЬ/);
   });
 });
 

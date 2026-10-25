@@ -327,7 +327,7 @@ export function guideSectionText(idOrTitle: string): string {
 // запроса (без `?…`) совпадает с маршрутом раздела или родителя — ×2. Порог: кусок в
 // выдаче, только если его счёт не меньше 25 % лучшего — хвост слабых совпадений по одному
 // частому слову модели не помогает, а уводит её в соседний раздел — и только если в нём
-// есть обычные слова запроса (покрытие, см. lookupGuide). Структуры строятся один раз
+// лучшее покрытие слов запроса из достижимого (см. lookupGuide). Структуры строятся один раз
 // при загрузке модуля. Разделы, которые и так стоят в системном промпте
 // (GUIDE_INLINE_SECTIONS), в выдачу не попадают — вместе с детьми.
 
@@ -462,16 +462,18 @@ export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total:
   const scopeSection = typeof input.section === "string" ? sectionByAny(input.section) : null;
   const queryRoutes = terms.filter((t) => t.startsWith("/"));
 
-  // Покрытие: кусок должен содержать все обычные слова короткого запроса (до трёх групп) и
-  // не меньше двух третей длинного. Иначе «Где включить полный режим?» находил «полный месяц»
-  // в отпусках и «полный админ» в правах — по одному слову из трёх, и порог 25 % их не
-  // отсекал: все такие куски одного веса. Редкие слова (≤ RARE_DF кусков) в требование не
-  // входят — они только поднимают счёт: «eintragen» в справочнике один раз и не там, где
+  // Покрытие ОТНОСИТЕЛЬНОЕ: сколько обычных групп запроса есть в куске; в выдаче — только
+  // куски с лучшим покрытием, какого достиг хоть один кусок. Есть кусок со всеми словами
+  // («Где включить полный режим?» → «КАК СДЕЛАТЬ») — шум по одному-двум словам («полный
+  // месяц» в отпусках, «полный админ» в правах) отсекается, хотя по счёту он того же веса и
+  // порог 25 % его не режет. Нет такого куска — побеждают лучшие частичные: в «где
+  // посмотреть штрафы водителя» глагола «посмотреть» в разделе штрафов нет, и требование
+  // «все слова» (правило до 25.10) давало пусто. Редкие слова (≤ RARE_DF кусков) в покрытие
+  // не входят — только поднимают счёт: «eintragen» в справочнике один раз и не там, где
   // отпуск, а «Urlaub eintragen Mitarbeiter» обязан найти отпуск.
   const groupDf = (g: string[]) => Math.max(...g.map((t) => DF.get(t) ?? 0));
   const common = groups.filter((g) => groupDf(g) > RARE_DF);
-  const need = common.length <= 3 ? common.length : Math.ceil((common.length * 2) / 3);
-  const all: { doc: Doc; score: number }[] = [];
+  const all: { doc: Doc; score: number; covered: number }[] = [];
   for (const doc of DOCS) {
     if (scopeSection && !doc.scope.has(scopeSection.id)) continue;
     let score = 0;
@@ -484,14 +486,18 @@ export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total:
       score += (idf(t) * f * (K1 + 1)) / (f + K1 * (1 - B + (B * doc.len) / AVG_LEN));
     }
     if (score <= 0 || matched === 0) continue;
-    if (common.filter((g) => g.some((t) => doc.tf.has(t))).length < need) continue;
+    const covered = common.filter((g) => g.some((t) => doc.tf.has(t))).length;
     if (terms.some((t) => doc.titleTerms.has(t))) score *= 2;
     if (queryRoutes.some((r) => doc.routes.has(r))) score *= 2;
-    all.push({ doc, score });
+    all.push({ doc, score, covered });
   }
-  all.sort((a, b) => b.score - a.score);
-  const best = all[0]?.score ?? 0;
-  const scored = all.filter((x) => x.score >= best * MIN_SCORE_SHARE);
+  const bestCovered = Math.max(0, ...all.map((x) => x.covered));
+  // Длинному запросу (больше трёх групп) прощается одно слово от лучшего: модель пишет 4–5
+  // ключевых слов, и «сверки со счётом экран месяца» отвечается куском без «экрана».
+  const minCovered = common.length > 3 ? bestCovered - 1 : bestCovered;
+  const covering = all.filter((x) => x.covered >= minCovered).sort((a, b) => b.score - a.score);
+  const best = covering[0]?.score ?? 0;
+  const scored = covering.filter((x) => x.score >= best * MIN_SCORE_SHARE);
 
   const hits: GuideHit[] = [];
   let size = 0;
