@@ -298,7 +298,169 @@ export function guideSection(idOrTitle: string): GuideSection | null {
   return byId.get(q) ?? byId.get(q.toLowerCase()) ?? byTitle.get(q.toLowerCase()) ?? null;
 }
 
+/**
+ * Раздел первого уровня целиком: свой текст и тексты детей по порядку документа, через
+ * пустую строку. Так в промпт кладутся GUIDE_INLINE_SECTIONS — `text` раздела первого уровня
+ * кончается на первом дочернем заголовке, и без детей («СОГЛАСИЕ ЧЕЛОВЕКА НА ИИ») они
+ * пропали бы и из промпта, и из поиска. У раздела второго уровня — только его текст.
+ */
+export function guideSectionFullText(idOrTitle: string): string {
+  const s = guideSection(idOrTitle);
+  if (!s) return "";
+  return [s, ...GUIDE.sections.filter((c) => c.parent === s.id)].map((x) => x.text).join("\n\n");
+}
+
 /** Текст раздела или пустая строка, если такого нет. */
 export function guideSectionText(idOrTitle: string): string {
   return guideSection(idOrTitle)?.text ?? "";
+}
+
+// ─── Поиск ───────────────────────────────────────────────────────────────────
+//
+// BM25 (k1 = 1.2, b = 0.75) по кускам. Слово: нижний регистр, «ё» → «е»; кириллица —
+// первые 5 букв (грубый стемминг: «отпуск», «отпуска», «отпуском» — одно слово);
+// латиница, цифры и маршруты (`/fuel/audit`) — целиком; короче 3 знаков — отбрасываем.
+// Усиления: слово запроса есть в названии раздела или его родителя — ×2; маршрут из
+// запроса совпадает с маршрутом раздела или родителя — ×2. Структуры строятся один раз
+// при загрузке модуля. Разделы, которые и так стоят в системном промпте
+// (GUIDE_INLINE_SECTIONS), в выдачу не попадают — вместе с детьми.
+
+export type GuideHit = { section: string; title: string; route: string | null; text: string; score: number };
+export type GuideLookupInput = { query?: unknown; section?: unknown; limit?: unknown };
+
+/** Разделы первого уровня, которые целиком стоят в промпте; сравнение — `title.startsWith`. */
+export const GUIDE_INLINE_SECTIONS = ["ЧТО УМЕЮ Я САМ", "АССИСТЕНТ И ДАННЫЕ ФИРМЫ"] as const;
+
+const K1 = 1.2;
+const B = 0.75;
+const MAX_HITS_TEXT = 20_000;
+
+const TOKEN = /\/[a-z][\w\-/…?=&.]*|[\p{L}\p{N}]+/gu;
+
+function term(raw: string): string | null {
+  let w = raw.toLowerCase().replace(/ё/g, "е");
+  if (w.startsWith("/")) return w.replace(/[.…/]+$/, "") || null;
+  if (w.length < 3) return null;
+  if (/[а-я]/.test(w)) w = w.slice(0, 5);
+  return w;
+}
+
+function guideTerms(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(TOKEN)) {
+    const t = term(m[0]);
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+// Синонимы — только в запросе: слово остаётся и добавляет русскую основу. Термины
+// интерфейса справочник и так пишет по-немецки (Fahrzeugkontrolle, Warenschaden), а
+// обиходные слова — по-русски, хотя человек спрашивает их по-немецки: «Urlaub» → отпуск,
+// «Mitarbeiter» → сотрудник, «Frist» → срок; «Fahrzeugkontrolle» → обход — так экран
+// называют в тексте. Пополнять, когда немецкий вопрос не находит своего раздела.
+const SYNONYMS: Record<string, string[]> = {
+  urlaub: ["отпус"],
+  mitarbeiter: ["сотру"],
+  frist: ["срок"],
+  fahrzeugkontrolle: ["обход"],
+};
+
+function queryTerms(query: string): string[] {
+  return [...new Set(guideTerms(query).flatMap((t) => [t, ...(SYNONYMS[t] ?? [])]))];
+}
+
+const routePath = (r: string | null) => (r ? r.split("?")[0].replace(/[.…/]+$/, "") : null);
+
+type Doc = { chunk: GuideChunk; tf: Map<string, number>; len: number; titleTerms: Set<string>; routes: Set<string>; scope: Set<string> };
+
+const isInline = (s: GuideSection | undefined) => !!s && GUIDE_INLINE_SECTIONS.some((t) => s.title.startsWith(t));
+
+const DOCS: Doc[] = GUIDE.chunks.flatMap((chunk) => {
+  const own = byId.get(chunk.section)!;
+  const parent = own.parent ? byId.get(own.parent) : undefined;
+  if (isInline(own) || isInline(parent)) return [];
+  const tf = new Map<string, number>();
+  const terms = guideTerms(chunk.text);
+  for (const t of terms) tf.set(t, (tf.get(t) ?? 0) + 1);
+  const titleTerms = new Set(guideTerms(`${own.title} ${parent?.title ?? ""}`));
+  const routes = new Set([routePath(own.route), routePath(parent?.route ?? null)].filter((r): r is string => !!r));
+  const scope = new Set([own.id, ...(parent ? [parent.id] : [])]);
+  return [{ chunk, tf, len: terms.length, titleTerms, routes, scope }];
+});
+const AVG_LEN = DOCS.reduce((n, d) => n + d.len, 0) / Math.max(DOCS.length, 1);
+const DF = new Map<string, number>();
+for (const d of DOCS) for (const t of d.tf.keys()) DF.set(t, (DF.get(t) ?? 0) + 1);
+
+function idf(t: string): number {
+  const df = DF.get(t) ?? 0;
+  return Math.log(1 + (DOCS.length - df + 0.5) / (df + 0.5));
+}
+
+// Маршрут → раздел: сначала первый уровень, потом второй — «/settings» у хаба «НАСТРОЙКИ»,
+// а не у абзаца о его части, «/marktzugang» — у раздела, а не у вкладки «Обзор».
+const byRoute = new Map<string, GuideSection>();
+for (const level of [1, 2] as const)
+  for (const s of GUIDE.sections) if (s.level === level && s.route && !byRoute.has(s.route)) byRoute.set(s.route, s);
+
+/** Раздел по id, названию (без учёта регистра) или маршруту (точно, «/fuel/audit»). */
+function sectionByAny(v: string): GuideSection | null {
+  return guideSection(v) ?? byRoute.get(v.trim()) ?? null;
+}
+
+function clampLimit(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return 3;
+  return Math.min(5, Math.max(1, Math.trunc(n)));
+}
+
+/** Куски справочника под вопрос: лучшие `limit` (1..5, по умолчанию 3), не больше 20 000 знаков. */
+export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total: number } {
+  const query = typeof input.query === "string" ? input.query : "";
+  const terms = queryTerms(query);
+  if (!terms.length) return { hits: [], total: 0 };
+  const limit = clampLimit(input.limit);
+  const scopeSection = typeof input.section === "string" ? sectionByAny(input.section) : null;
+  const queryRoutes = terms.filter((t) => t.startsWith("/"));
+
+  const scored: { doc: Doc; score: number }[] = [];
+  for (const doc of DOCS) {
+    if (scopeSection && !doc.scope.has(scopeSection.id)) continue;
+    let score = 0;
+    for (const t of terms) {
+      const f = doc.tf.get(t);
+      if (!f) continue;
+      score += (idf(t) * f * (K1 + 1)) / (f + K1 * (1 - B + (B * doc.len) / AVG_LEN));
+    }
+    if (score <= 0) continue;
+    if (terms.some((t) => doc.titleTerms.has(t))) score *= 2;
+    if (queryRoutes.some((r) => doc.routes.has(r))) score *= 2;
+    scored.push({ doc, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+
+  const hits: GuideHit[] = [];
+  let size = 0;
+  for (const { doc, score } of scored.slice(0, limit)) {
+    if (hits.length && size + doc.chunk.text.length > MAX_HITS_TEXT) break;
+    size += doc.chunk.text.length;
+    const { section, title, route, text } = doc.chunk;
+    hits.push({ section, title, route, text, score: Math.round(score * 100) / 100 });
+  }
+  return { hits, total: scored.length };
+}
+
+/**
+ * Оглавление для промпта: разделы первого уровня и под ними, с отступом в два пробела,
+ * дети с маршрутом. Строка — «название — маршрут»; id печатается только у раздела без
+ * маршрута («название — id»): lookup_guide принимает и маршрут, а id ради маршрутных
+ * разделов съедал треть оглавления. Детей без маршрута нет — полный двухуровневый список
+ * 14,5 тысячи знаков. Одинаковые названия («Карточка») различает родитель над ними.
+ */
+export function guideToc(): string {
+  const line = (s: GuideSection) => `${s.title} — ${s.route ?? s.id}`;
+  return GUIDE.sections
+    .filter((s) => s.level === 1 || s.route)
+    .map((s) => (s.level === 2 ? `  ${line(s)}` : line(s)))
+    .join("\n");
 }
