@@ -152,7 +152,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           Unternehmens (Fahrzeuge, Beschäftigte einschließlich aktueller Abwesenheiten und
           laufender Krankmeldungen, Touren, Tanken, Schäden, Beanstandungen, Fristen; nicht:
           Inhalte des Firmenchats; ohne erteilte Zustimmung arbeitet der Assistent im Modus
-          ohne Unternehmensdaten – dann werden nur Ihre Frage und Auszüge aus der Programmhilfe
+          ohne Unternehmensdaten — dann werden nur Ihre Fragen aus diesem Gespräch und Auszüge aus der Programmhilfe
           übermittelt, keine Namen und keine Daten des Unternehmens); bei der Schadensanalyse
           die Schadensfotos; bei Beanstandungen und Warenschäden aus Foto das Foto bzw. die Datei einschließlich des
           darauf lesbaren Empfängernamens und der Anschrift; beim Datenimport der Inhalt der
