@@ -14,7 +14,7 @@ const src = readFileSync("src/app/api/assistant/route.ts", "utf8");
 
 describe("ассистент: инструменты по праву фирмы, витрины — по активной локации", () => {
   it("инструменты получают расширенные права", () => {
-    expect(src).toMatch(/toolsForUser\(toolAccess,/);
+    expect(src).toMatch(/toolsFor(?:User|Mode)\((?:mode, )?toolAccess,/);
   });
 
   it("каталог витрин и run_query — права активной локации", () => {

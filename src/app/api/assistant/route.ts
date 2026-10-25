@@ -19,7 +19,7 @@ import { toolOffered, toolsForMode } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext, type PromptMode } from "@/lib/assistant/prompt";
-import { historyForMode, trimHistory } from "@/lib/assistant/history";
+import { historyForMode, maskPathIds, modeFor, trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
@@ -27,6 +27,14 @@ import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types"
 export const maxDuration = 60;
 // Режим «guide» тратит ходы на поиск по справочнику (guide_lookup) — запас на 2–3 поиска.
 const MAX_TURNS = 8;
+// Бюджет времени при maxDuration = 60: после 45 с новых ходов с инструментами не начинаем,
+// а просим модель ответить по уже найденному (tool_choice: none). Обрыв функции Vercel на
+// 60-й секунде = токены всех ходов оплачены провайдеру, но не учтены в лимите фирмы, а
+// человек не получил ничего.
+const DEADLINE_MS = 45_000;
+// Sonnet 5 думает по умолчанию, и размышление съедало 1024 токена целиком — ответ
+// приходил пустым (25.10). Запас на размышление и сам ответ — в обоих вызовах.
+const MAX_TOKENS = 4096;
 
 function textOf(content: Anthropic.ContentBlock[]): string {
   return content
@@ -72,6 +80,7 @@ function moveCacheMarker(messages: Anthropic.MessageParam[]): void {
 }
 
 export async function POST(req: Request) {
+  const started = Date.now();
   const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "failed" }, { status: 401 });
   if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
@@ -87,8 +96,9 @@ export async function POST(req: Request) {
   // Есть согласие — «full»: данные фирмы, run_query, записи по правам. Нет — «guide»:
   // только справочник по программе (guide_lookup), без данных фирмы и людей, — им
   // провайдеру уходит лишь вопрос человека. Отказа «aiConsentRequired» здесь больше нет:
-  // объяснить, как работает программа, можно и без согласия на данные.
-  const mode: PromptMode = hasAiConsent(session) ? "full" : "guide";
+  // объяснить, как работает программа, можно и без согласия на данные. Окончательный
+  // режим — после разбора тела (modeFor): клиент без согласия в шапке получает «guide».
+  const consent = hasAiConsent(session);
   let usage;
   try {
     usage = await getUsageStatus(orgId);
@@ -106,9 +116,12 @@ export async function POST(req: Request) {
   // Клиент думает, что согласие есть, а его уже отозвали (другая вкладка): в его
   // истории ответы полного режима с данными фирмы. Модель не зовём — клиент очистит
   // разговор и спросит согласие заново.
-  if (body?.fullMode === true && mode === "guide") {
+  if (body?.fullMode === true && !consent) {
     return Response.json({ error: "consent_revoked" }, { status: 409 });
   }
+  // Согласие дали в другой вкладке, а этот клиент ещё в режиме без данных (fullMode:
+  // false) — отвечаем без данных: шапка «Без данных фирмы» не врёт. Без поля — по согласию.
+  const mode: PromptMode = modeFor(consent, body?.fullMode);
   const rawHistory = Array.isArray(body?.history)
     ? body.history.filter(
         (m): m is ChatMessage =>
@@ -172,7 +185,13 @@ export async function POST(req: Request) {
     },
     {
       type: "text",
-      text: volatileContext(typeof body?.path === "string" ? body.path.slice(0, 200) : "/"),
+      // Без согласия id в пути (карточка сотрудника, машины) — «…»: уходит только раздел.
+      text: volatileContext(
+        (() => {
+          const path = typeof body?.path === "string" ? body.path.slice(0, 200) : "/";
+          return mode === "guide" ? maskPathIds(path) : path;
+        })(),
+      ),
     },
   ];
 
@@ -195,30 +214,94 @@ export async function POST(req: Request) {
   let cacheRead = 0;
   let cacheWrite = 0;
 
+  let stopReason: string | null = null;
+  let turns = 0;
+  const toolDefs = tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.input_schema as Anthropic.Tool["input_schema"],
+  }));
+  const addUsage = (u: Anthropic.Usage) => {
+    inTok += effectiveInputTokens(u);
+    outTok += u.output_tokens;
+    cacheRead += u.cache_read_input_tokens ?? 0;
+    cacheWrite += u.cache_creation_input_tokens ?? 0;
+  };
+  // Финальный ответ без инструментов: после предложений, по дедлайну и когда ходы кончились
+  // на результатах инструментов. Инструменты запрещены через tool_choice, но остаются в
+  // запросе: они — часть кэшируемого префикса, убрать их = промахнуться мимо кэша и заново
+  // оплатить ~30K токенов.
+  const finalReply = async () => {
+    moveCacheMarker(messages);
+    const final = await anthropic.messages.create({
+      model: aiModelId(MODEL),
+      max_tokens: MAX_TOKENS,
+      system,
+      tools: toolDefs,
+      tool_choice: { type: "none" },
+      messages,
+    });
+    turns++;
+    addUsage(final.usage);
+    stopReason = final.stop_reason;
+    replyText = textOf(final.content) || replyText;
+  };
+  // Учёт пишется при любом исходе, где провайдер уже отработал: токены оплачены.
+  let usageRecorded = false;
+  const recordUsage = async () => {
+    if (usageRecorded) return;
+    usageRecorded = true;
+    // Диагностика кэша: cache_read=0 при повторных запросах = кэш сломан
+    // (кто-то добавил волатильное в промпт/инструменты) — см. prompt.ts.
+    logAiUsage({
+      feature: "chat",
+      model: MODEL,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      cacheReadTokens: cacheRead,
+      cacheCreationTokens: cacheWrite,
+      lookups,
+    });
+
+    // Учёт: один диалоговый ход = один conversation, токены суммарные за цикл.
+    const supabase = await createClient();
+    const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
+      org_id: orgId,
+      in_tokens: inTok,
+      out_tokens: outTok,
+      feature: "chat",
+      model: MODEL,
+      cache_read_tokens: cacheRead,
+      cache_creation_tokens: cacheWrite,
+    });
+    if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
+  };
+
   try {
+    // Последнее сообщение — результаты инструментов, на которые модель ещё не ответила.
+    let pendingResults = false;
     for (let turn = 0; turn < MAX_TURNS; turn++) {
+      if (turn > 0 && Date.now() - started > DEADLINE_MS) break;
       moveCacheMarker(messages);
       const res = await anthropic.messages.create({
         model: aiModelId(MODEL),
-        max_tokens: 1024,
+        max_tokens: MAX_TOKENS,
         system,
-        tools: tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.input_schema as Anthropic.Tool["input_schema"],
-        })),
+        tools: toolDefs,
         messages,
       });
-      inTok += effectiveInputTokens(res.usage);
-      outTok += res.usage.output_tokens;
-      cacheRead += res.usage.cache_read_input_tokens ?? 0;
-      cacheWrite += res.usage.cache_creation_input_tokens ?? 0;
+      turns++;
+      addUsage(res.usage);
+      stopReason = res.stop_reason;
       replyText = textOf(res.content) || replyText;
 
       const toolUses = res.content.filter(
         (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
       );
-      if (res.stop_reason !== "tool_use" || toolUses.length === 0) break;
+      if (res.stop_reason !== "tool_use" || toolUses.length === 0) {
+        pendingResults = false;
+        break;
+      }
 
       messages.push({ role: "assistant", content: res.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
@@ -279,61 +362,27 @@ export async function POST(req: Request) {
         }
       }
       messages.push({ role: "user", content: results });
+      pendingResults = true;
 
-      // Есть предложения — финальный текст (инструменты запрещены через
-      // tool_choice, но остаются в запросе: они — часть кэшируемого префикса,
-      // убрать их = промахнуться мимо кэша и заново оплатить ~30K токенов).
-      if (proposals.length > 0) {
-        moveCacheMarker(messages);
-        const final = await anthropic.messages.create({
-          model: aiModelId(MODEL),
-          max_tokens: 512,
-          system,
-          tools: tools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            input_schema: t.input_schema as Anthropic.Tool["input_schema"],
-          })),
-          tool_choice: { type: "none" },
-          messages,
-        });
-        inTok += effectiveInputTokens(final.usage);
-        outTok += final.usage.output_tokens;
-        cacheRead += final.usage.cache_read_input_tokens ?? 0;
-        cacheWrite += final.usage.cache_creation_input_tokens ?? 0;
-        replyText = textOf(final.content) || replyText;
-        break;
-      }
+      // Есть предложения — дальше только финальный текст.
+      if (proposals.length > 0) break;
     }
+    // Предложения, дедлайн или кончились ходы — модель ещё не ответила на результаты.
+    if (pendingResults) await finalReply();
 
-    // Диагностика кэша: cache_read=0 при повторных запросах = кэш сломан
-    // (кто-то добавил волатильное в промпт/инструменты) — см. prompt.ts.
-    logAiUsage({
-      feature: "chat",
-      model: MODEL,
-      inputTokens: inTok,
-      outputTokens: outTok,
-      cacheReadTokens: cacheRead,
-      cacheCreationTokens: cacheWrite,
-      lookups,
-    });
+    await recordUsage();
 
-    // Учёт: один диалоговый ход = один conversation, токены суммарные за цикл.
-    const supabase = await createClient();
-    const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
-      org_id: orgId,
-      in_tokens: inTok,
-      out_tokens: outTok,
-      feature: "chat",
-      model: MODEL,
-      cache_read_tokens: cacheRead,
-      cache_creation_tokens: cacheWrite,
-    });
-    if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
+    // Пустой ответ — не тишина: клиент покажет «не получилось», а не пустой пузырь.
+    if (replyText.trim() === "" && proposals.length === 0) {
+      console.error("[api/assistant] empty reply", { stopReason, turns });
+      return Response.json({ error: "failed" }, { status: 502 });
+    }
 
     return Response.json({ reply: replyText, proposals, queries, lookups });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
+    // Ходы до сбоя оплачены провайдеру — в лимит фирмы они попадают и при ошибке.
+    if (inTok > 0 || outTok > 0) await recordUsage().catch(() => {});
     // Порядок важен. Сначала «промпт не влез»: это 400 нашего запроса, его не лечит ни
     // ожидание, ни деньги, и авто-обращение «лимит провайдера» по нему было бы ложной
     // тревогой (текст ответа мог бы задеть шаблон лимита — «too many tokens»). Затем лимит
