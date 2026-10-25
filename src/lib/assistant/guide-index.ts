@@ -17,8 +17,12 @@
 // Добавлены 24.10, когда базовых не хватило на 15 000 (без них не делились «Рабочее
 // время» — 50 тыс., «Отчёты» — 41 тыс., Мастерская, Топливо, ДТП, Compliance…):
 // - первый уровень: `Раздел Название /маршрут` (вход в Compliance);
-// - второй уровень: пункт `- Обычное название: /маршрут`, `- Название (/маршрут)`,
-//   `- Название /маршрут` (≤ 40 знаков, без кавычек и двоеточия внутри);
+// - второй уровень: пункт `- Обычное название: /маршрут`, `- Название (/маршрут)` (≤ 40
+//   знаков, без кавычек и двоеточия внутри) и `- Название /маршрут` — только у названия
+//   обычным регистром в 1–3 слова; маршрут посреди фразы («- QR НА НАКЛЕЙКЕ ведёт на /i/…»)
+//   заголовком не делает;
+//   экранная строка с пометкой даты в скобках (`СВОЯ ПОЧТА ВХОДА И ПАРОЛЬ (/settings, с 27.09)`)
+//   — второй уровень: это абзац о части экрана, а не сам экран;
 //   пункт с заглавной вводной фразой `- ОТКУДА ЧАСЫ. …`, `- КТО В МЕСЯЦЕ: …`, `- … — …`;
 //   строка с заглавной вводной фразой `МЕТКА МАШИНЫ НА КАРТЕ: …`, `ДАННЫЕ ШИНЫ CAN (с 26.09). …`
 //   (одно слово — только с `:` или ` —`: `СРОК: …`, `ТОПЛИВО — …`);
@@ -28,6 +32,10 @@
 // Раздел второго уровня тянется до следующего заголовка любого уровня; `text`
 // раздела первого уровня — только его собственный текст до первого дочернего
 // заголовка. Текст до первого заголовка — раздел «Введение» (id `intro`).
+// id — из пути маршрута без запроса (`/kepgeo?tab=events` → `kepgeo`); путь занят, а запрос
+// был — из названия (`/tourenplanung?view=day` → `den-kurerov-flex`); без маршрута — из
+// названия. Сначала id раздают разделам первого уровня, потом второго: `settings` — у хаба.
+// Куски не пересекают границу раздела: у каждого раздела свои, короткий раздел — один кусок.
 // Если тест 15 000 знаков упал — расширяй правило заголовка здесь, а не правь справочник.
 
 import { APP_GUIDE } from "./app-guide";
@@ -51,8 +59,17 @@ const H1_RULE = /^═══\s*(.+?)\s*═══\s*$/;
 const H1_SCREEN = new RegExp(`^([${CAPS}][${CAPS} «»·,&/–—-]{2,}?) \\(${ROUTE}`);
 const H1_SECTION = /^Раздел ([^/\n]{1,60}?) (\/[a-z][^\s,;:)]*)/;
 const H2_LIST = new RegExp(`^- ([${CAPS}«][${CAPS} «»·,&/–—-]{2,}?|«[^»]{2,}») (?:\\(${ROUTE}|— ${ROUTE})`);
-// Пункт списка с обычным названием и маршрутом: «- Ремонты: /workshop/repairs», «- Список штрафов (/incidents/fines)».
-const H2_LIST_ROUTE = /^- ([А-ЯЁA-Z][^/()«»:—\n]{1,40}?)(?::| —|:? —)? \(?(\/[a-z][^\s,;:)]*)/;
+// Пункт списка с обычным названием и маршрутом сразу после двоеточия или в скобках:
+// «- Ремонты: /workshop/repairs», «- Список штрафов (/incidents/fines)». Маршрут посреди
+// фразы («- QR НА НАКЛЕЙКЕ ведёт на /i/…») заголовком не делает.
+const H2_LIST_ROUTE = /^- ([А-ЯЁA-Z][^/()«»:—\n]{1,40}?)(?: \(|: )(\/[a-z][^\s,;:)]*)/;
+// Маршрут сразу за названием через пробел — только у короткого названия обычным регистром
+// (1–3 слова, первое с заглавной): «- Обход /compliance-management/briefings/…/round».
+// Без этого правила раздел Compliance — один кусок на 22 тысячи знаков.
+const H2_LIST_BARE = /^- ([А-ЯЁA-Z][а-яёa-z]+(?: [A-Za-zÄÖÜäöüßА-Яа-яЁё]+){0,2}) (\/[a-z][^\s,;:)]*)/;
+// Маршрут с пометкой даты внутри скобок («СВОЯ ПОЧТА ВХОДА И ПАРОЛЬ (/settings, с 27.09).») —
+// абзац о части экрана, а не сам экран: второй уровень, маршрут своему хабу не перебивает.
+const ROUTE_WITH_DATE = /^[^(]*\(\/[^\s,;)]*, с \d{2}\.\d{2}/;
 // Заглавное название, а маршрут в скобках не первым: «МЕСЯЧНЫЙ ЛИСТ КУРЬЕРОВ («Лист» → …, /tourenplanung?…».
 const H2_SCREEN_LATE = new RegExp(`^([${CAPS}][${CAPS} «»·,&/–—-]{2,}?) \\(«[^)\\n]*?(/[a-z][^\\s,;:)]*)`);
 const H2_LIST_CAPS = new RegExp(`^- («?[${CAPS}][${CAPS} «»·,&/–-]{4,}?»?)(?:[.:]| —| \\()`);
@@ -106,7 +123,7 @@ function matchHeading(line: string, prev: string): Heading | null {
   }
   m = H2_LIST.exec(line);
   if (m) return { level: 2, title: unquote(m[1]), route: m[2] ?? m[3] };
-  m = H2_LIST_ROUTE.exec(line);
+  m = H2_LIST_ROUTE.exec(line) ?? H2_LIST_BARE.exec(line);
   if (m) return { level: 2, title: m[1].trim(), route: m[2] };
   m = H2_LIST_CAPS.exec(line);
   if (m && balanced(m[1])) return { level: 2, title: unquote(m[1]), route: null };
@@ -115,7 +132,7 @@ function matchHeading(line: string, prev: string): Heading | null {
   // слове или запятой («… ДНИ» → «ВЫБИРАЮТСЯ ЧИПАМИ (с 25.09): …»), это перенос фразы.
   if (/[А-ЯЁA-ZÄÖÜ,–-]$/.test(prev.trimEnd())) return null;
   m = H1_SCREEN.exec(line);
-  if (m) return { level: 1, title: m[1].trim(), route: m[2] };
+  if (m) return { level: ROUTE_WITH_DATE.test(line) ? 2 : 1, title: m[1].trim(), route: m[2] };
   m = H1_SECTION.exec(line);
   if (m) return { level: 1, title: m[1].trim(), route: m[2] };
   m = H2_SCREEN_LATE.exec(line);
@@ -141,9 +158,6 @@ function slug(s: string): string {
   return latin.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-function baseId(h: Heading): string {
-  return (h.route ? slug(h.route) : "") || slug(h.title) || "section";
-}
 
 function splitChunks(text: string): string[] {
   const blocks: string[] = [];
@@ -181,106 +195,92 @@ function splitChunks(text: string): string[] {
       buf.push(line);
       n += line.length + 1;
     }
-    if (buf.length) out.push(buf.join("\n"));
+    // Короткий хвост окна — к предыдущему окну (≤ 5 000 + 300, в пределах 7 000).
+    if (buf.length && n < MIN_CHUNK && out.length) out[out.length - 1] += "\n" + buf.join("\n");
+    else if (buf.length) out.push(buf.join("\n"));
   }
   return out;
 }
 
-type Piece = { section: GuideSection; text: string };
-
 /**
- * Куски по разделам. Внутри раздела мелкое уже склеено, и меньше 300 знаков остаётся
- * только раздел, который сам по себе короткий (шапка «═══ ОСТАЛЬНЫЕ РАЗДЕЛЫ ═══», одна
- * строка «- «Компания» (/settings/company)…»). Такой кусок клеится к СЛЕДУЮЩЕМУ (шапка
- * вводит то, что идёт за ней; у последнего — к предыдущему), а принадлежит склейка
- * разделу, чьего текста в ней больше всего: так у куска честное название для поиска.
+ * Куски по разделам; через границу раздела ничего не клеится — у каждого раздела свои
+ * куски, с его названием и маршрутом. Короткий раздел (шапка «═══ ОСТАЛЬНЫЕ РАЗДЕЛЫ ═══»,
+ * строка «- «Компания» (/settings/company)…») остаётся одним куском меньше 300 знаков.
  */
 function buildChunks(sections: GuideSection[]): GuideChunk[] {
-  const groups: Piece[][] = sections.flatMap((section) =>
-    splitChunks(section.text).map((text) => [{ section, text }]),
+  return sections.flatMap((s) =>
+    splitChunks(s.text).map((text, i) => ({ id: `${s.id}#${i + 1}`, section: s.id, title: s.title, route: s.route, text })),
   );
-  const size = (g: Piece[]) => g.reduce((n, p) => n + p.text.length + 1, -1);
-  for (let i = 0; i < groups.length; i++) {
-    if (size(groups[i]) >= MIN_CHUNK) continue;
-    if (i + 1 < groups.length && size(groups[i]) + size(groups[i + 1]) < MAX_CHUNK) {
-      groups[i + 1] = [...groups[i], ...groups[i + 1]];
-      groups.splice(i--, 1);
-    } else if (i > 0 && size(groups[i - 1]) + size(groups[i]) < MAX_CHUNK) {
-      groups[i - 1] = [...groups[i - 1], ...groups[i]];
-      groups.splice(i--, 1);
-      i--;
-    }
-  }
-
-  const counter = new Map<string, number>();
-  return groups.map((g) => {
-    const owner = g.reduce((a, b) => (b.text.length > a.text.length ? b : a)).section;
-    const n = (counter.get(owner.id) ?? 0) + 1;
-    counter.set(owner.id, n);
-    return {
-      id: `${owner.id}#${n}`,
-      section: owner.id,
-      title: owner.title,
-      route: owner.route,
-      text: g.map((p) => p.text).join("\n"),
-    };
-  });
 }
 
-export function parseGuide(guide: string): { sections: GuideSection[]; chunks: GuideChunk[] } {
-  const sections: GuideSection[] = [];
-  const used = new Map<string, number>();
-  const uniqueId = (base: string) => {
-    const n = (used.get(base) ?? 0) + 1;
-    used.set(base, n);
-    return n === 1 ? base : `${base}-${n}`;
-  };
+type Draft = { heading: Heading; parent: Draft | null; lines: string[] };
 
-  let current: GuideSection | null = null;
-  let currentL1: GuideSection | null = null;
-  let buf: string[] = [];
-  const flush = () => {
-    if (current) current.text = buf.join("\n").trim();
-    buf = [];
-  };
-  const open = (s: GuideSection) => {
-    sections.push(s);
-    current = s;
-  };
+export function parseGuide(guide: string): { sections: GuideSection[]; chunks: GuideChunk[] } {
+  const intro = (): Draft => ({ heading: { level: 1, title: "Введение", route: null }, parent: null, lines: [] });
+  const drafts: Draft[] = [];
+  let current: Draft | null = null;
+  let currentL1: Draft | null = null;
 
   let prev = "";
   for (const line of guide.split("\n")) {
     const h = classify(line, prev);
     prev = line;
     if (!h) {
-      if (!current && line.trim()) open({ id: uniqueId("intro"), title: "Введение", route: null, level: 1, parent: null, text: "" });
-      buf.push(line);
+      if (!current && line.trim()) drafts.push((current = intro()));
+      current?.lines.push(line);
       continue;
     }
-    flush();
+    // Подзаголовок до первого заголовка первого уровня — ребёнок введения.
     if (h.level === 2 && !currentL1) {
-      // Подзаголовок до первого заголовка первого уровня — ребёнок введения.
-      currentL1 = sections.find((s) => s.id === "intro") ?? null;
-      if (!currentL1) {
-        open({ id: uniqueId("intro"), title: "Введение", route: null, level: 1, parent: null, text: "" });
-        currentL1 = current;
-      }
+      currentL1 = drafts[0] ?? null;
+      if (!currentL1) drafts.push((currentL1 = intro()));
     }
-    const s: GuideSection = {
-      id: uniqueId(baseId(h)),
-      title: h.title,
-      route: h.route,
-      level: h.level,
-      parent: h.level === 2 ? currentL1!.id : null,
-      text: "",
-    };
-    open(s);
-    if (h.level === 1) currentL1 = s;
-    buf.push(line);
+    current = { heading: h, parent: h.level === 2 ? currentL1 : null, lines: [line] };
+    drafts.push(current);
+    if (h.level === 1) currentL1 = current;
   }
-  flush();
 
+  // id: сначала разделы первого уровня, потом второго — тогда «settings» достаётся хабу
+  // «НАСТРОЙКИ (/settings)», а не абзацу о его части, стоящему выше по тексту.
+  const used = new Set<string>();
+  const ids = new Map<Draft, string>();
+  const claim = (base: string) => {
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return id;
+  };
+  for (const level of [1, 2] as const) {
+    for (const d of drafts) {
+      if (d.heading.level !== level) continue;
+      if (d === drafts[0] && d.heading.title === "Введение" && !d.heading.route) {
+        ids.set(d, claim("intro"));
+        continue;
+      }
+      ids.set(d, claim(baseId(d.heading, used)));
+    }
+  }
+
+  const sections: GuideSection[] = drafts.map((d) => ({
+    id: ids.get(d)!,
+    title: d.heading.title,
+    route: d.heading.route,
+    level: d.heading.level,
+    parent: d.parent ? ids.get(d.parent)! : null,
+    text: d.lines.join("\n").trim(),
+  }));
   return { sections, chunks: buildChunks(sections) };
+}
+
+/**
+ * Основа id: путь маршрута без запроса (`/fuel/audit` → `fuel-audit`). Если путь уже занят,
+ * а у маршрута был запрос (`/tourenplanung?view=day` при хабе `/tourenplanung`) — название
+ * (`den-kurerov-flex`): «tourenplanung-2» ничего не говорит. Без маршрута — название.
+ */
+function baseId(h: Heading, used: Set<string>): string {
+  const path = h.route ? slug(h.route.split("?")[0]) : "";
+  if (path && !(used.has(path) && h.route!.includes("?"))) return path;
+  return slug(h.title) || path || "section";
 }
 
 export const GUIDE = parseGuide(APP_GUIDE);
