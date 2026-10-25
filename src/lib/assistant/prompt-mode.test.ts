@@ -38,4 +38,11 @@ describe("systemPrompt: два режима", () => {
     expect(guide).toContain("Включить полный режим");
     expect(guide).toContain("KI-Funktionen");
   });
+  it("в режиме без данных раздел о данных заранее помечен как описание полного режима", () => {
+    const note = guide.indexOf("ниже описывает ПОЛНЫЙ режим");
+    const heading = guide.indexOf("═══ АССИСТЕНТ И ДАННЫЕ ФИРМЫ");
+    expect(note).toBeGreaterThan(-1);
+    expect(heading).toBeGreaterThan(note);
+    expect(full).not.toContain("ниже описывает ПОЛНЫЙ режим");
+  });
 });
