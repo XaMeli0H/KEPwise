@@ -8,7 +8,7 @@
 // app-guide.ts попадает в индекс без отдельной правки.
 //
 // Правила заголовков (держит guide-index.test.ts: ≥ 40 разделов, ни один не длиннее
-// 15 000 знаков, куски 300–7 000). Базовые — из плана:
+// 15 000 знаков, куски ≤ 7 000; короткие куски — только целые короткие разделы). Базовые — из плана:
 // - первый уровень: `═══ НАЗВАНИЕ ═══` и строка `НАЗВАНИЕ (/маршрут…` с начала строки,
 //   где НАЗВАНИЕ — заглавные буквы, цифры, пробелы и «»·,&/–—- (≥ 3 знаков);
 // - второй уровень: пункт списка `- НАЗВАНИЕ (/маршрут…` или `- НАЗВАНИЕ — /маршрут`
@@ -320,12 +320,19 @@ export function guideSectionText(idOrTitle: string): string {
 // BM25 (k1 = 1.2, b = 0.75) по кускам. Слово: нижний регистр, «ё» → «е»; кириллица —
 // первые 5 букв (грубый стемминг: «отпуск», «отпуска», «отпуском» — одно слово);
 // латиница, цифры и маршруты (`/fuel/audit`) — целиком; короче 3 знаков — отбрасываем.
+// Служебные слова (STOP_WORDS: «что», «как», «такое», «wie», «ist», «the»…) не входят ни в
+// индекс, ни в запрос и не дают усиления по названию: иначе «что такое Blockchain»
+// находило разделы по «такое», а «как настроить SAP» — «КАК ВОЙТИ».
 // Усиления: слово запроса есть в названии раздела или его родителя — ×2; маршрут из
-// запроса совпадает с маршрутом раздела или родителя — ×2. Структуры строятся один раз
+// запроса (без `?…`) совпадает с маршрутом раздела или родителя — ×2. Порог: кусок в
+// выдаче, только если его счёт не меньше 25 % лучшего — хвост слабых совпадений по одному
+// частому слову модели не помогает, а уводит её в соседний раздел — и только если в нём
+// есть обычные слова запроса (покрытие, см. lookupGuide). Структуры строятся один раз
 // при загрузке модуля. Разделы, которые и так стоят в системном промпте
 // (GUIDE_INLINE_SECTIONS), в выдачу не попадают — вместе с детьми.
 
-export type GuideHit = { section: string; title: string; route: string | null; text: string; score: number };
+// Счёт — внутренний: в tool_result он модели не нужен, а лишние числа она пересказывает.
+export type GuideHit = { section: string; title: string; route: string | null; text: string };
 export type GuideLookupInput = { query?: unknown; section?: unknown; limit?: unknown };
 
 /** Разделы первого уровня, которые целиком стоят в промпте; сравнение — `title.startsWith`. */
@@ -334,13 +341,33 @@ export const GUIDE_INLINE_SECTIONS = ["ЧТО УМЕЮ Я САМ", "АССИСТ
 const K1 = 1.2;
 const B = 0.75;
 const MAX_HITS_TEXT = 20_000;
+const MIN_SCORE_SHARE = 0.25;
+// Слово запроса, которое встречается не больше чем в RARE_DF кусках, покрытия не требует.
+const RARE_DF = 3;
+
+// Служебные слова ru/de/en — сравниваются до стемминга, в нижнем регистре, «ё» → «е».
+const STOP_WORDS = new Set(
+  (
+    // ru
+    "что это эта этот эти как где такое такой такая такие так сам сама само сами есть или для при про " +
+    "уже еще можно нужно надо мне меня мой моя мое мои его она они оно вот там тут когда если чтобы " +
+    "тоже также только все весь вся был была были быть будет кто чем чего почему зачем какой какая " +
+    "какое какие свой своя свои чтоб либо через над под же ведь разве " +
+    // de
+    "wie was ist ich der die das und ein eine einen einem einer wo wer kann man mit für von den dem des " +
+    "auf aus bei mich mein meine sich sind nicht auch oder wird werden habe hat wann warum welche gibt " +
+    "zu es im am an um bitte " +
+    // en
+    "the is a an of and or to in on for how what where who why can do does my it this that with be are"
+  ).split(" "),
+);
 
 const TOKEN = /\/[a-z][\w\-/…?=&.]*|[\p{L}\p{N}]+/gu;
 
 function term(raw: string): string | null {
   let w = raw.toLowerCase().replace(/ё/g, "е");
   if (w.startsWith("/")) return w.replace(/[.…/]+$/, "") || null;
-  if (w.length < 3) return null;
+  if (w.length < 3 || STOP_WORDS.has(w)) return null;
   if (/[а-я]/.test(w)) w = w.slice(0, 5);
   return w;
 }
@@ -364,13 +391,24 @@ const SYNONYMS: Record<string, string[]> = {
   mitarbeiter: ["сотру"],
   frist: ["срок"],
   fahrzeugkontrolle: ["обход"],
+  // Немецкое имя процесса (глоссарий): справочник зовёт экран «Fahrzeugkontrolle» и «обход».
+  abfahrtkontrolle: ["обход", "fahrzeugkontrolle"],
 };
 
-function queryTerms(query: string): string[] {
-  return [...new Set(guideTerms(query).flatMap((t) => [t, ...(SYNONYMS[t] ?? [])]))];
-}
-
 const routePath = (r: string | null) => (r ? r.split("?")[0].replace(/[.…/]+$/, "") : null);
+
+/**
+ * Слова запроса группами: слово и его равноценные формы — синонимы и маршрут без `?…`
+ * (`/tourenplanung?view=day` встречается в тексте как есть, а маршруты разделов в индексе
+ * без параметров — иначе усиление по маршруту не срабатывало бы). Группа «есть в куске»,
+ * если в нём есть любая её форма.
+ */
+function queryGroups(query: string): string[][] {
+  return [...new Set(guideTerms(query))].map((t) => {
+    const path = t.startsWith("/") ? routePath(t) : null;
+    return [...new Set([t, ...(path && path !== t ? [path] : []), ...(SYNONYMS[t] ?? [])])];
+  });
+}
 
 type Doc = { chunk: GuideChunk; tf: Map<string, number>; len: number; titleTerms: Set<string>; routes: Set<string>; scope: Set<string> };
 
@@ -417,35 +455,51 @@ function clampLimit(v: unknown): number {
 /** Куски справочника под вопрос: лучшие `limit` (1..5, по умолчанию 3), не больше 20 000 знаков. */
 export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total: number } {
   const query = typeof input.query === "string" ? input.query : "";
-  const terms = queryTerms(query);
+  const groups = queryGroups(query);
+  const terms = [...new Set(groups.flat())];
   if (!terms.length) return { hits: [], total: 0 };
   const limit = clampLimit(input.limit);
   const scopeSection = typeof input.section === "string" ? sectionByAny(input.section) : null;
   const queryRoutes = terms.filter((t) => t.startsWith("/"));
 
-  const scored: { doc: Doc; score: number }[] = [];
+  // Покрытие: кусок должен содержать все обычные слова короткого запроса (до трёх групп) и
+  // не меньше двух третей длинного. Иначе «Где включить полный режим?» находил «полный месяц»
+  // в отпусках и «полный админ» в правах — по одному слову из трёх, и порог 25 % их не
+  // отсекал: все такие куски одного веса. Редкие слова (≤ RARE_DF кусков) в требование не
+  // входят — они только поднимают счёт: «eintragen» в справочнике один раз и не там, где
+  // отпуск, а «Urlaub eintragen Mitarbeiter» обязан найти отпуск.
+  const groupDf = (g: string[]) => Math.max(...g.map((t) => DF.get(t) ?? 0));
+  const common = groups.filter((g) => groupDf(g) > RARE_DF);
+  const need = common.length <= 3 ? common.length : Math.ceil((common.length * 2) / 3);
+  const all: { doc: Doc; score: number }[] = [];
   for (const doc of DOCS) {
     if (scopeSection && !doc.scope.has(scopeSection.id)) continue;
     let score = 0;
+    // Сколько слов запроса нашлось в куске; служебные в terms не попадают (term()).
+    let matched = 0;
     for (const t of terms) {
       const f = doc.tf.get(t);
       if (!f) continue;
+      matched++;
       score += (idf(t) * f * (K1 + 1)) / (f + K1 * (1 - B + (B * doc.len) / AVG_LEN));
     }
-    if (score <= 0) continue;
+    if (score <= 0 || matched === 0) continue;
+    if (common.filter((g) => g.some((t) => doc.tf.has(t))).length < need) continue;
     if (terms.some((t) => doc.titleTerms.has(t))) score *= 2;
     if (queryRoutes.some((r) => doc.routes.has(r))) score *= 2;
-    scored.push({ doc, score });
+    all.push({ doc, score });
   }
-  scored.sort((a, b) => b.score - a.score);
+  all.sort((a, b) => b.score - a.score);
+  const best = all[0]?.score ?? 0;
+  const scored = all.filter((x) => x.score >= best * MIN_SCORE_SHARE);
 
   const hits: GuideHit[] = [];
   let size = 0;
-  for (const { doc, score } of scored.slice(0, limit)) {
+  for (const { doc } of scored.slice(0, limit)) {
     if (hits.length && size + doc.chunk.text.length > MAX_HITS_TEXT) break;
     size += doc.chunk.text.length;
     const { section, title, route, text } = doc.chunk;
-    hits.push({ section, title, route, text, score: Math.round(score * 100) / 100 });
+    hits.push({ section, title, route, text });
   }
   return { hits, total: scored.length };
 }
@@ -453,7 +507,7 @@ export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total:
 /**
  * Оглавление для промпта: разделы первого уровня и под ними, с отступом в два пробела,
  * дети с маршрутом. Строка — «название — маршрут»; id печатается только у раздела без
- * маршрута («название — id»): lookup_guide принимает и маршрут, а id ради маршрутных
+ * маршрута («название — id»): guide_lookup принимает и маршрут, а id ради маршрутных
  * разделов съедал треть оглавления. Детей без маршрута нет — полный двухуровневый список
  * 14,5 тысячи знаков. Одинаковые названия («Карточка») различает родитель над ними.
  */

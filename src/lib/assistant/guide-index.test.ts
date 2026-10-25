@@ -25,7 +25,7 @@ describe("guide-index: разделы", () => {
     expect(guideSectionText("АССИСТЕНТ И ДАННЫЕ ФИРМЫ")).toContain("Steuer-ID");
     expect(guideSectionText("нет такого")).toBe("");
   });
-  it("куски в границах 300–7 000 знаков и знают раздел", () => {
+  it("куски не длиннее 7 000 знаков, короткие — только целые разделы, и знают раздел", () => {
     const sizes = GUIDE.chunks.map((c) => c.text.length);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(7_000);
     // Короче 300 бывает только раздел, который целиком такой короткий: через границу не клеим.
@@ -76,7 +76,7 @@ describe("guide-index: поиск", () => {
   const cases: { q: string; route?: string; title?: RegExp; text: RegExp }[] = [
     { q: "как оформить отпуск сотруднику", text: /отпуск/i },
     { q: "обход машины Abfahrtkontrolle срок", route: "/inspection", text: /Fahrzeugkontrolle|обход/i },
-    { q: "табельный номер подставляется сам", text: /табельн/i },
+    { q: "табельный номер подставляется сам", text: /вручную/i },
     { q: "как убрать тур в архив", route: "/daily/tours", text: /архив/i },
     { q: "больничный без даты окончания", text: /без даты окончания/i },
     { q: "печать наклеек P-touch", route: "/inventory/labels", text: /наклейк/i },
@@ -137,5 +137,55 @@ describe("guide-index: поиск", () => {
     expect(ids.size).toBeGreaterThan(1);
     const { hits } = lookupGuide({ query: "согласие Zustimmen отозвать", limit: 5 });
     expect(hits.filter((h) => ids.has(h.section)).map((h) => h.section)).toEqual([]);
+  });
+  it("в выдаче нет внутреннего счёта", () => {
+    const { hits } = lookupGuide({ query: "отпуск" });
+    expect(hits.length).toBeGreaterThan(0);
+    for (const h of hits) expect(Object.keys(h).sort()).toEqual(["route", "section", "text", "title"]);
+  });
+});
+
+describe("guide-index: стоп-слова и порог", () => {
+  it("запрос из одних служебных слов — пусто", () => {
+    expect(lookupGuide({ query: "что это такое, как где" })).toEqual({ hits: [], total: 0 });
+    expect(lookupGuide({ query: "wie ist das" })).toEqual({ hits: [], total: 0 });
+    expect(lookupGuide({ query: "what is the" })).toEqual({ hits: [], total: 0 });
+  });
+  it("незнакомое слово среди служебных — пусто, а не случайные разделы", () => {
+    expect(lookupGuide({ query: "что такое Blockchain" }).hits).toHaveLength(0);
+  });
+  it("вопрос не по программе не тянет раздел о входе", () => {
+    const { hits } = lookupGuide({ query: "как настроить интеграцию SAP" });
+    expect(hits.filter((h) => /КАК ВОЙТИ/.test(h.title)).map((h) => h.title)).toEqual([]);
+  });
+});
+
+describe("guide-index: подсказки режима без данных", () => {
+  // Ровно в форме кнопок welcome-экрана (assistGuideSuggest*) и их немецкие формы.
+  it.each([
+    { q: "Как оформить отпуск?", text: /отпуск/i },
+    { q: "Wie trage ich Urlaub ein?", text: /отпуск|Urlaub/i },
+  ])("$q → кусок про отпуск", ({ q, text }) => {
+    const { hits } = lookupGuide({ query: q });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.some((h) => text.test(h.text)), hits.map((h) => h.title).join(" | ")).toBe(true);
+  });
+  it.each(["Что такое Abfahrtkontrolle?", "Was ist Abfahrtkontrolle?"])("%s → /inspection в первых трёх", (q) => {
+    const { hits } = lookupGuide({ query: q });
+    expect(hits.slice(0, 3).some((h) => h.route === "/inspection"), hits.map((h) => `${h.title} ${h.route ?? ""}`).join(" | ")).toBe(true);
+  });
+  it("«Где включить полный режим?» — ответ из блока режима в промпте, не случайные разделы", () => {
+    const { hits } = lookupGuide({ query: "Где включить полный режим?" });
+    expect(hits.filter((h) => /ДОЛЖНОСТ|Команда и права|Карточка документа/.test(h.title)).map((h) => h.title)).toEqual([]);
+  });
+});
+
+describe("guide-index: маршрут с параметрами в запросе", () => {
+  it("/tourenplanung?view=day находит раздел tourenplanung и усиливает его", () => {
+    const { hits, total } = lookupGuide({ query: "/tourenplanung?view=day" });
+    expect(total).toBeGreaterThan(0);
+    const routeOf = (h: { route: string | null; section: string }) =>
+      (h.route ?? guideSection(guideSection(h.section)?.parent ?? "")?.route ?? "").split("?")[0];
+    expect(routeOf(hits[0])).toBe("/tourenplanung");
   });
 });
