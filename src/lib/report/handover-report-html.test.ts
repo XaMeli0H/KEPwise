@@ -105,3 +105,14 @@ describe("акт передачи: перевыпуск из общего акт
     expect(html).not.toContain("Neu erstellt");
   });
 });
+
+describe("акт в приложении на iPhone", () => {
+  it("не прячет заголовок под статус-бар: viewport-fit=cover и отступ по safe area", () => {
+    // 25.10: на iPhone 18 Pro Max шапка акта уходила под часы и «остров» — WebView
+    // приложения тянется под статус-бар (contentInset: never), а у акта отступ был 28px.
+    const { html } = buildHandoverReportFile("de", { ...base, signatures: both });
+    expect(html).toContain("viewport-fit=cover");
+    expect(html).toMatch(/body\s*\{[^}]*env\(safe-area-inset-top\)/);
+    expect(html).toMatch(/\.noprint\s*\{[^}]*env\(safe-area-inset-bottom\)/);
+  });
+});

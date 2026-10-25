@@ -141,12 +141,14 @@ export function baseDoc(
 ): string {
   const chromeHtml = chrome ? reportChromeHtml(locale, chrome) : ''
   return `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="only light"><title>${esc(title)}</title>
 <style>
   :root { color-scheme: only light; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; padding: 28px; max-width: 800px; margin: 0 auto; font-size: 14px; }
+  /* В приложении на iPhone WebView тянется под статус-бар и «остров» (contentInset: never):
+     без viewport-fit=cover и safe-area шапка акта пряталась под часы (25.10, iPhone 18 Pro Max). */
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; padding: 28px; padding-top: max(28px, calc(env(safe-area-inset-top) + 16px)); padding-bottom: calc(28px + env(safe-area-inset-bottom)); max-width: 800px; margin: 0 auto; font-size: 14px; }
   h1 { font-size: 19px; margin-bottom: 2px; }
   .sub { color: #667085; font-size: 13px; margin-bottom: 16px; }
   h2 { font-size: 14px; margin: 18px 0 8px; }
@@ -161,7 +163,7 @@ export function baseDoc(
   .sig img { height: 64px; border: 1px solid #d9dde3; border-radius: 8px; background: #fff; display: block; }
   .sig span { font-size: 12px; color: #667085; }
   footer { margin-top: 22px; font-size: 11px; color: #98a2b3; border-top: 1px solid #eef0f3; padding-top: 8px; }
-  .noprint { position: fixed; right: 16px; bottom: 16px; }
+  .noprint { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
   .noprint button { border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; padding: 11px 16px; cursor: pointer; box-shadow: 0 4px 14px rgba(37,99,235,.35); }
   @media print { body { padding: 0; } .noprint { display: none; } }
 </style></head><body>${body}

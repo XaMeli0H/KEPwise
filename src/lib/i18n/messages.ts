@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew4: "Übergabeprotokolle und Berichte verstecken ihre Überschrift in der iPhone-App nicht mehr unter der Statusleiste: oben bleibt Platz für Uhr und Dynamic Island, die Tasten „←“ und „Teilen“ stehen über dem Home-Balken.",
     assistGuideSuggestion3: "Wo schalte ich den vollen Modus ein?",
     assistGuideSuggestion2: "Was ist die Abfahrtkontrolle?",
     assistGuideSuggestion1: "Wie beantrage ich Urlaub?",
@@ -7368,6 +7369,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew4: "Акты передачи и отчёты в приложении для iPhone больше не прячут заголовок под статус-бар: сверху остаётся место под часы и «остров», кнопки «←» и «Поделиться» стоят над полоской Home.",
     assistGuideSuggestion3: "Где включить полный режим?",
     assistGuideSuggestion2: "Что такое Abfahrtkontrolle?",
     assistGuideSuggestion1: "Как оформить отпуск?",
@@ -14730,6 +14732,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew4: "Procesele-verbale și rapoartele din aplicația pentru iPhone nu-și mai ascund titlul sub bara de stare: sus rămâne loc pentru ceas și Dynamic Island, iar butoanele „←” și „Partajează” stau deasupra barei Home.",
     assistGuideSuggestion3: "Unde activez modul complet?",
     assistGuideSuggestion2: "Ce este Abfahrtkontrolle?",
     assistGuideSuggestion1: "Cum îmi iau concediu?",
@@ -22092,6 +22095,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew4: "Handover reports and other reports in the iPhone app no longer hide their heading under the status bar: there is room at the top for the clock and the Dynamic Island, and the “←” and “Share” buttons sit above the Home bar.",
     assistGuideSuggestion3: "Where do I turn on full mode?",
     assistGuideSuggestion2: "What is the Abfahrtkontrolle?",
     assistGuideSuggestion1: "How do I request vacation?",
@@ -29454,6 +29458,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew4: "iPhone uygulamasında teslim tutanakları ve raporlar başlığını artık durum çubuğunun altına saklamıyor: üstte saat ve Dynamic Island için yer kalıyor, „←“ ve „Paylaş“ düğmeleri Home çubuğunun üstünde duruyor.",
     assistGuideSuggestion3: "Tam modu nerede açarım?",
     assistGuideSuggestion2: "Abfahrtkontrolle nedir?",
     assistGuideSuggestion1: "Nasıl izin talep ederim?",
@@ -36816,6 +36821,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew4: "Protokoły przekazania i raporty w aplikacji na iPhone nie chowają już nagłówka pod paskiem stanu: u góry zostaje miejsce na zegar i Dynamic Island, a przyciski „←” i „Udostępnij” stoją nad paskiem Home.",
     assistGuideSuggestion3: "Gdzie włączyć pełny tryb?",
     assistGuideSuggestion2: "Co to jest Abfahrtkontrolle?",
     assistGuideSuggestion1: "Jak złożyć wniosek o urlop?",
