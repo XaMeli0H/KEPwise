@@ -208,6 +208,9 @@ export async function POST(req: Request) {
   const queries: { sql: string; rowCount: number }[] = [];
   // Сколько раз модель искала в справочнике за запрос (все ходы цикла) — в ответ и в учёт.
   let lookups = 0;
+  // Что именно модель спрашивала у справочника: как `queries` для SQL — чтобы видеть
+  // на проде, почему ответ «не нашёл» (25.10: Haiku искал, но отвечал «справочник не говорит»).
+  const guideQueries: { query: string; section: string | null; total: number; titles: string[] }[] = [];
   let replyText = "";
   let inTok = 0;
   let outTok = 0;
@@ -354,7 +357,16 @@ export async function POST(req: Request) {
             aiAccess: hasAiAccess(session),
             viewer: session,
           });
-          if (tu.name === "guide_lookup") lookups++;
+          if (tu.name === "guide_lookup") {
+            lookups++;
+            const j = r.ok ? (r.json as { total?: number; hits?: { title: string }[] }) : null;
+            guideQueries.push({
+              query: typeof input.query === "string" ? input.query.slice(0, 120) : "",
+              section: typeof input.section === "string" ? input.section.slice(0, 80) : null,
+              total: j?.total ?? 0,
+              titles: (j?.hits ?? []).map((h) => h.title.slice(0, 60)),
+            });
+          }
           if (tu.name === "run_query" && r.ok) {
             const j = r.json as { sql?: string; row_count?: number };
             if (typeof j?.sql === "string") {
@@ -386,7 +398,7 @@ export async function POST(req: Request) {
       return Response.json({ error: "failed" }, { status: 502 });
     }
 
-    return Response.json({ reply: replyText, proposals, queries, lookups });
+    return Response.json({ reply: replyText, proposals, queries, lookups, guideQueries });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
     // Ходы до сбоя оплачены провайдеру — в лимит фирмы они попадают и при ошибке.

@@ -492,10 +492,15 @@ export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total:
     all.push({ doc, score, covered });
   }
   const bestCovered = Math.max(0, ...all.map((x) => x.covered));
-  // Длинному запросу (больше трёх групп) прощается одно слово от лучшего: модель пишет 4–5
-  // ключевых слов, и «сверки со счётом экран месяца» отвечается куском без «экрана».
-  const minCovered = common.length > 3 ? bestCovered - 1 : bestCovered;
-  const covering = all.filter((x) => x.covered >= minCovered).sort((a, b) => b.score - a.score);
+  // Одно слово от лучшего покрытия прощается ЛЮБОМУ запросу: модель дописывает к вопросу
+  // лишнее слово («тур архив удалить»), и при строгом «как у лучшего» выигрывали куски,
+  // где есть все три слова по разу, а раздел «ТУРЫ» без «удалить» выпадал (прод 25.10).
+  // Полное покрытие по-прежнему в плюсе — множителем к счёту, а не фильтром.
+  const minCovered = Math.max(0, bestCovered - 1);
+  const covering = all
+    .filter((x) => x.covered >= minCovered)
+    .map((x) => ({ ...x, score: x.score * (1 + x.covered / Math.max(1, common.length)) }))
+    .sort((a, b) => b.score - a.score);
   const best = covering[0]?.score ?? 0;
   const scored = covering.filter((x) => x.score >= best * MIN_SCORE_SHARE);
 
@@ -519,8 +524,10 @@ export function lookupGuide(input: GuideLookupInput): { hits: GuideHit[]; total:
  */
 export function guideToc(): string {
   const line = (s: GuideSection) => `${s.title} — ${s.route ?? s.id}`;
+  // Раздел без маршрута и без собственного текста (заголовок-обложка вроде «ОСТАЛЬНЫЕ РАЗДЕЛЫ»)
+  // в оглавление не попадает: модель передавала его id в `section` и получала пусто (25.10).
   return GUIDE.sections
-    .filter((s) => s.level === 1 || s.route)
+    .filter((s) => (s.level === 1 || s.route) && (s.route || s.text.trim().length >= 300))
     .map((s) => (s.level === 2 ? `  ${line(s)}` : line(s)))
     .join("\n");
 }
