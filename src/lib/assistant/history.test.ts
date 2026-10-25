@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { trimHistory, MAX_HISTORY } from "./history";
+import { trimHistory, historyForMode, MAX_HISTORY } from "./history";
 import type { ChatMessage } from "./chat-types";
 
 const msg = (i: number): ChatMessage => ({
@@ -23,5 +23,22 @@ describe("trimHistory", () => {
 
   it("пустая история — пустой результат", () => {
     expect(trimHistory([])).toEqual([]);
+  });
+});
+
+describe("historyForMode", () => {
+  it("guide оставляет только реплики человека и их порядок", () => {
+    const h = [msg(0), msg(1), msg(2), msg(3), msg(4)];
+    expect(historyForMode("guide", h)).toEqual([msg(0), msg(2), msg(4)]);
+  });
+
+  it("full возвращает историю без изменений", () => {
+    const h = [msg(0), msg(1), msg(2)];
+    expect(historyForMode("full", h)).toEqual(h);
+  });
+
+  it("пустая история остаётся пустой в обоих режимах", () => {
+    expect(historyForMode("guide", [])).toEqual([]);
+    expect(historyForMode("full", [])).toEqual([]);
   });
 });

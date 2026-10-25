@@ -10,3 +10,12 @@ export function trimHistory(history: ChatMessage[]): ChatMessage[] {
   if (firstUser > 0) out = out.slice(firstUser);
   return out;
 }
+
+/**
+ * История по режиму чата. «guide» (нет согласия на ИИ): только реплики человека —
+ * ответы полного режима могли нести данные фирмы (имена, цифры), а без согласия
+ * провайдеру уходит лишь то, что человек набрал сам. «full» — без изменений.
+ */
+export function historyForMode(mode: "full" | "guide", history: ChatMessage[]): ChatMessage[] {
+  return mode === "guide" ? history.filter((m) => m.role === "user") : history;
+}

@@ -19,7 +19,7 @@ import { toolOffered, toolsForMode } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext, type PromptMode } from "@/lib/assistant/prompt";
-import { trimHistory } from "@/lib/assistant/history";
+import { historyForMode, trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
@@ -101,8 +101,14 @@ export async function POST(req: Request) {
   }
 
   const body = (await req.json().catch(() => null)) as
-    | { history?: ChatMessage[]; path?: string }
+    | { history?: ChatMessage[]; path?: string; fullMode?: boolean }
     | null;
+  // Клиент думает, что согласие есть, а его уже отозвали (другая вкладка): в его
+  // истории ответы полного режима с данными фирмы. Модель не зовём — клиент очистит
+  // разговор и спросит согласие заново.
+  if (body?.fullMode === true && mode === "guide") {
+    return Response.json({ error: "consent_revoked" }, { status: 409 });
+  }
   const rawHistory = Array.isArray(body?.history)
     ? body.history.filter(
         (m): m is ChatMessage =>
@@ -113,7 +119,9 @@ export async function POST(req: Request) {
           m.content.length <= 4000,
       )
     : [];
-  const history = trimHistory(rawHistory);
+  // Без согласия к провайдеру уходит только то, что человек набрал сам — ответы
+  // полного режима могут нести данные фирмы.
+  const history = historyForMode(mode, trimHistory(rawHistory));
   if (history.length === 0 || history[history.length - 1].role !== "user") {
     return Response.json({ error: "failed" }, { status: 400 });
   }

@@ -70,13 +70,23 @@ export function AssistantWidget({
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
+  // Согласие на ИИ (272): без «Zustimmen» вопрос уходит в режиме справочника — модель
+  // видит только его и справочник программы; персональные подсказки и файл — лишь с согласием.
+  const { consented, ensure, reask } = useAiConsent();
   // Ленивая загрузка из sessionStorage: содержимое рендерится только в открытой
   // панели (после гидрации), расхождения SSR/клиент не возникает.
   const [entries, setEntries] = useState<Entry[]>(() => {
     if (typeof window === "undefined") return [];
     try {
       const raw = sessionStorage.getItem(STORE_KEY);
-      return raw ? (JSON.parse(raw) as Entry[]) : [];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as Entry[] | { mode?: string; entries?: Entry[] };
+      // Старый формат — голый массив (режима тогда ещё не было: только полный).
+      const stored = Array.isArray(parsed) ? { mode: "full", entries: parsed } : parsed;
+      // Разговор полного режима, а согласие уже отозвано (другая вкладка, потом
+      // перезагрузка): его ответы несут данные фирмы — не поднимаем, начинаем с пустого.
+      if (stored.mode === "full" && !consented) return [];
+      return Array.isArray(stored.entries) ? stored.entries : [];
     } catch {
       return []; // приватный режим — начинаем с пустого
     }
@@ -90,9 +100,6 @@ export function AssistantWidget({
   const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   // Софт-клавиатура: поднимаем панель сами (iOS fixed-элементы не двигает).
   const kbInset = useKeyboardInset();
-  // Согласие на ИИ (272): без «Zustimmen» вопрос уходит в режиме справочника — модель
-  // видит только его и справочник программы; персональные подсказки и файл — лишь с согласием.
-  const { consented, ensure, reask } = useAiConsent();
   // Согласие отозвали, пока панель жива (Профиль в другой вкладке, повторный диалог):
   // разговор чистим. Ответы полного режима содержат данные фирмы, а история целиком
   // уходит провайдеру со следующим вопросом — уже в режиме без данных.
@@ -141,12 +148,16 @@ export function AssistantWidget({
   // (Панель закрывает ChatLauncher — он владеет состоянием «открыто».)
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORE_KEY, JSON.stringify(entries));
+      // Режим рядом с разговором — по нему при загрузке видно, нёс ли он данные фирмы.
+      sessionStorage.setItem(
+        STORE_KEY,
+        JSON.stringify({ mode: consented ? "full" : "guide", entries }),
+      );
     } catch {
       /* ignore */
     }
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [entries]);
+  }, [entries, consented]);
 
   function historyFor(list: Entry[]): ChatMessage[] {
     return list
@@ -156,7 +167,7 @@ export function AssistantWidget({
       .filter((m): m is ChatMessage => m !== null);
   }
 
-  async function send(text: string) {
+  async function send(text: string, retried = false, base: Entry[] = entries) {
     const clean = text.trim();
     if (!clean || busy) return;
     // Согласие здесь не спрашиваем: без него сервер отвечает по справочнику программы,
@@ -164,7 +175,7 @@ export function AssistantWidget({
     // Обрываем распознавание ДО очистки поля — иначе поздний onresult
     // возвращает текст обратно («текст остаётся после отправки»).
     stopSpeech();
-    const next: Entry[] = [...entries, { kind: "msg", role: "user", text: clean }];
+    const next: Entry[] = [...base, { kind: "msg", role: "user", text: clean }];
     setEntries(next);
     setInput("");
     setBusy(true);
@@ -172,9 +183,22 @@ export function AssistantWidget({
       const res = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history: historyFor(next), path: pathname }),
+        // fullMode — что думает панель: разошлось с сервером (согласие отозвали в
+        // другой вкладке) — 409 без вызова модели, история с данными не уходит.
+        body: JSON.stringify({ history: historyFor(next), path: pathname, fullMode: consented }),
       });
       const data = await res.json().catch(() => ({ error: "failed" }));
+      if (data.error === "consent_revoked" && !retried) {
+        // Разговор полного режима чистим, вопрос возвращаем в поле. Повтор — один раз,
+        // с пустой базой: замыкание ещё держит старый разговор.
+        setEntries([]);
+        setInput(clean);
+        setBusy(false);
+        // reask() сразу сбрасывает consented (провайдер), ещё до ответа в диалоге.
+        if (await reask()) return send(clean, true, []);
+        setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("aiConsentDeclinedHint") }]);
+        return;
+      }
       if (!res.ok || data.error) {
         const key =
           data.error === "ai_limit_reached"
@@ -349,7 +373,7 @@ export function AssistantWidget({
                   <button
                     type="button"
                     onClick={() => void ensure()}
-                    className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground"
+                    className="relative shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground before:absolute before:inset-x-0 before:-top-1 before:-bottom-4 before:content-['']"
                   >
                     {t("assistGuideModeEnable")}
                   </button>

@@ -29478,7 +29478,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     assistGuideSuggestion2: "Abfahrtkontrolle nedir?",
     assistGuideSuggestion1: "Nasıl izin talep ederim?",
     assistGuideModeEnable: "Tam modu aç",
-    assistGuideModeNote: "Firma verisi olmadan: Yapay zekâ yalnızca sorunu ve uygulama kılavuzunu görür.",
+    assistGuideModeNote: "Firma verisi olmadan: Yapay zekâ yalnızca sorduğun soruyu ve uygulama kılavuzunu görür.",
     assistPromptTooLong: "Konuşma çok uzadı. “Yeni sohbet”e dokun ve tekrar sor.",
     aiConsentDetailsHide: "Daralt",
     aiConsentDetails: "Tam olarak ne gönderilir",
