@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { systemPrompt } from "./prompt";
 import { APP_GUIDE } from "./app-guide";
+import { t } from "@/lib/i18n/messages";
 
 const base = { locale: "ru", orgName: "Firma Test GmbH", userName: "Ion Test", today: "2026-10-24", dataCatalog: "КАТАЛОГ-ВИТРИН-МАРКЕР", toolNames: ["guide_lookup", "run_query"] };
 
@@ -44,5 +45,27 @@ describe("systemPrompt: два режима", () => {
     expect(note).toBeGreaterThan(-1);
     expect(heading).toBeGreaterThan(note);
     expect(full).not.toContain("ниже описывает ПОЛНЫЙ режим");
+  });
+  it("полный режим держит правила EU AI Act и запрет достраивать по аналогии", () => {
+    expect(full).toContain("EU AI Act");
+    expect(full).toContain("НИКОГДА не достраивай");
+  });
+  it("режим без данных: история — только вопросы, ответ на последний", () => {
+    expect(guide).toContain("В истории — только вопросы человека без твоих ответов");
+    expect(guide).toContain("отвечай на последний, предыдущие — лишь контекст");
+    expect(full).not.toContain("В истории — только вопросы человека");
+  });
+  it("вопросы о режиме — по блоку режима, без поиска", () => {
+    expect(guide).toContain("Вопросы о режиме, согласии и о том, что ты видишь и умеешь сейчас, — отвечай по этому блоку, без поиска по справочнику");
+  });
+  it("кнопка полного режима названа так, как её видит человек на своём языке", () => {
+    const de = systemPrompt({ ...base, locale: "de", mode: "guide" });
+    expect(de).toContain(`«${t("de", "assistGuideModeEnable")}»`);
+    expect(guide).toContain(`«${t("ru", "assistGuideModeEnable")}»`);
+  });
+  it("найденное, но не отвечающее на вопрос — считается ненайденным", () => {
+    for (const p of [full, guide]) {
+      expect(p).toContain("Нашлось, но куски не отвечают на вопрос — считай, что не нашёл");
+    }
   });
 });
