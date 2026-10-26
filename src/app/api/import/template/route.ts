@@ -28,7 +28,7 @@ function placeSuggestions(places: PlaceLabels): string[] {
 
 /**
  * Списки-подсказки из данных самой организации: её марки и модели, госномера и
- * водители. Пустой парк — не беда: марки и годы всё равно предложит базовый
+ * сотрудники. Пустой парк — не беда: марки и годы всё равно предложит базовый
  * список, а имена клиент впишет и они появятся в следующем шаблоне.
  */
 async function suggestionsFor(
@@ -39,7 +39,10 @@ async function suggestionsFor(
   const supabase = await createClient();
   // Лист «Bußgelder» — история: в ней машины и люди, которых в парке и штате уже нет.
   const vehicleQuery = supabase.from("vehicles").select("make, model, plate_number").eq("organization_id", orgId);
-  const employeeQuery = supabase.from("employees").select("full_name").eq("organization_id", orgId).eq("is_driver", true);
+  // Все сотрудники, не только водители: штраф или карта бывают и на офис, а
+  // импорт сопоставляет имя с любым сотрудником (employeeMap, incidentsLookup) —
+  // список-подсказка не должен быть уже того, что примет запись.
+  const employeeQuery = supabase.from("employees").select("full_name").eq("organization_id", orgId);
   const [catalog, vehicles, employees] = await Promise.all([
     listVehicleCatalog(supabase),
     withArchived ? vehicleQuery : vehicleQuery.eq("is_archived", false),
