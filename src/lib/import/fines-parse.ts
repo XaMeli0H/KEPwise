@@ -14,7 +14,7 @@ import { LOCALES, t } from "@/lib/i18n/messages";
 import type { FineKind } from "@/types/database";
 
 /** Единая нормализация для сравнения: регистр, диакритика, ß, пробелы. */
-function fold(s: string): string {
+export function fold(s: string): string {
   return s
     .toLowerCase()
     .replace(/ß/g, "ss")

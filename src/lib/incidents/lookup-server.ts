@@ -43,6 +43,8 @@ export interface IncidentVehicle {
 
 export interface IncidentPerson {
   id: string;
+  first_name: string;
+  last_name: string;
   full_name: string;
   archived_at: string | null;
 }
@@ -140,7 +142,7 @@ export async function incidentsLookup(session: SessionContext | null): Promise<I
     readAll<IncidentPerson>((a, b) =>
       db
         .from("employees")
-        .select("id, full_name, archived_at")
+        .select("id, first_name, last_name, full_name, archived_at")
         .eq("organization_id", orgId)
         .order("full_name")
         .order("id")
@@ -558,5 +560,32 @@ export async function incidentsFileUrls(
   for (const item of data ?? []) {
     if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
   }
+  return map;
+}
+
+/**
+ * Периоды работы сотрудников фирмы — для импорта штрафов («был ли человек принят
+ * в день нарушения»). СЛУЖЕБНЫЙ клиент по той же причине, что и `incidentsLookup`:
+ * политика `employment_periods read` знает только hr и scheduling, и человек с
+ * одним правом `incidents` получил бы ноль строк — то есть «никто не работал».
+ * Отдаём только даты и id, без реквизитов; запрос несёт organization_id сессии.
+ */
+export async function incidentsEmploymentPeriods(
+  session: SessionContext | null,
+): Promise<Map<string, { starts_on: string; ends_on: string | null }[]>> {
+  const s = requireIncidents(session);
+  const db = createAdminClient();
+  const res = await readAll<{ employee_id: string; starts_on: string; ends_on: string | null }>((a, b) =>
+    db
+      .from("employment_periods")
+      .select("employee_id, starts_on, ends_on")
+      .eq("organization_id", s.organization.id)
+      .order("employee_id")
+      .order("starts_on")
+      .range(a, b),
+  );
+  if (res.error) throw new ActionError("lookupFailed");
+  const map = new Map<string, { starts_on: string; ends_on: string | null }[]>();
+  for (const p of res.data) map.set(p.employee_id, [...(map.get(p.employee_id) ?? []), p]);
   return map;
 }

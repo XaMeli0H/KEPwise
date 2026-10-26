@@ -1,4 +1,5 @@
 // src/lib/import/schema.ts — shared shapes for import candidates (client + server).
+import type { FinePlanNote } from "./fines-rows";
 import type {
   EmploymentType,
   FuelCardStatus,
@@ -253,7 +254,7 @@ export type FineCandidate = Dup & {
   status?: string;
   status_on?: string;
   note?: string;
-  plan?: unknown; // FinePlanNote — Task 5
+  plan?: FinePlanNote;
 };
 
 /** Что будет со строкой «Inventar» — пометка предпросмотра. Ключи кодов — inventory-rows.ts. */
