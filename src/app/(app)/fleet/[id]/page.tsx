@@ -34,13 +34,17 @@ import { formatKm, serviceTone, vehicleKeyTiles } from "@/lib/fleet/key-tiles";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { VehicleServicePlan, servicePlanShown } from "@/components/workshop/vehicle-service-plan";
-import { todayIn, formatDate } from "@/lib/i18n/datetime";
+import { todayIn, formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { loadDriversAway } from "@/lib/fleet/driver-away-server";
 import type { DriverAway } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
-import { getVehicleHistory } from "@/lib/fleet/history";
+import { getVehicleHistory, incidentHistoryEvents, type VehicleHistoryAccident, type VehicleHistoryFine } from "@/lib/fleet/history";
+import { fineStatus } from "@/lib/incidents/fine-status";
+import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
+import { accidentStatus } from "@/lib/incidents/accident-status";
+import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
 import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { OpenRepairBlock } from "@/components/fleet/open-repair-block";
 import { VehicleRepairSheet } from "@/components/fleet/vehicle-repair-sheet";
@@ -59,7 +63,7 @@ import { PhotoImg } from "@/components/ui/photo-img";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
-import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
+import { fineBucket } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
 import { getVehicleFxDue } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
@@ -148,7 +152,7 @@ export default async function VehicleDetailPage({
     planItems,
     planPoints,
     { data: fineRows, error: finesError },
-    { count: accidentCount, error: accidentsError },
+    { data: accidentRows, error: accidentsError },
     { data: policyRows },
     history,
     rights,
@@ -188,23 +192,27 @@ export default async function VehicleDetailPage({
     canSeeIncidents
       ? supabase
           .from("fines")
-          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history")
+          .select(
+            "id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history, " +
+              "occurred_at, kind, amount, case_number",
+          )
           .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
           .order("occurred_at", { ascending: false })
           .range(0, 499)
       : Promise.resolve({ data: null, error: null }),
-    // ДТП машины — чистым `count` без строк: в карточке нужно только число, а
-    // данные второй стороны на этот экран не выносятся вовсе. Помеченные
-    // ошибочными не считаем: они остаются в истории, но из счётчиков выпадают.
+    // ДТП машины — строками для раскрытия и ленты истории (26.10); данных второй
+    // стороны и места здесь нет — их место в карточке ДТП. Ошибочные остаются в
+    // ленте помеченными, из счётчика выпадают. Потолок — как у штрафов.
     canSeeIncidents
       ? supabase
           .from("accidents")
-          .select("id", { count: "exact", head: true })
+          .select("id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at")
           .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
-          .is("voided_at", null)
-      : Promise.resolve({ count: null, error: null }),
+          .order("occurred_at", { ascending: false })
+          .range(0, 499)
+      : Promise.resolve({ data: null, error: null }),
     canSeeInsurance
       ? supabase
           .from("insurance_policies")
@@ -316,13 +324,20 @@ export default async function VehicleDetailPage({
   // «штрафов нет», и человек на него сошлётся.
   // История (276) открытой не считается: перенесённое дело — не очередь. Её
   // число — отдельной строкой, чтобы прошлое машины было видно, а не спрятано.
-  const fineList = (fineRows as (FineStatusInput & { is_history: boolean })[] | null) ?? [];
+  const fineList = (fineRows as VehicleHistoryFine[] | null) ?? [];
+  const totalFines = finesError ? "—" : String(fineList.filter((f) => !f.voided_at).length);
   const openFines = finesError
     ? "—"
     : String(fineList.filter((f) => !f.is_history && fineBucket(f) !== "closed").length);
-  const historyFines = finesError ? 0 : fineList.filter((f) => f.is_history && !f.voided_at).length;
   // То же правило для ДТП: не посчитали — «—», а не «0».
-  const accidentsLabel = accidentsError ? "—" : String(accidentCount ?? 0);
+  const accidentList = (accidentRows as VehicleHistoryAccident[] | null) ?? [];
+  const accidentsLabel = accidentsError ? "—" : String(accidentList.filter((a) => !a.voided_at).length);
+  // Штрафы и ДТП — в ту же ленту истории по дате нарушения (26.10, владелец).
+  const historyEvents = history
+    ? [...history.events, ...incidentHistoryEvents(fineList, accidentList, locale, session.organization.timezone)].sort(
+        (a, b) => (b.sort ?? "").localeCompare(a.sort ?? ""),
+      )
+    : [];
 
   // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
   const today = todayIn(session.organization.timezone);
@@ -836,45 +851,105 @@ export default async function VehicleDetailPage({
               «штрафов нет», хотя человек просто не видит строк (спек § 6). */}
           {canSeeIncidents && (
             <CardBlock id="veh-incidents">
-              <div className="mb-4">
-                <Link
-                  href={`/incidents/fines?vehicle=${id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-                >
-                  <span className="text-sm font-medium tabular-nums">
-                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-                    {tFormat(locale, "fineOpenCount", { n: openFines })}
-                  </span>
-                  <span className="text-sm text-muted-foreground">›</span>
-                </Link>
-                {/* История (276) — своей ссылкой: число на карточке и число в списке
-                    совпадают (F15), а не «3 открытых» → список на 41 строку. */}
-                {historyFines > 0 && (
+              {/* Строки раскрываются в сами дела (владелец 26.10), как у сотрудника:
+                  свежие сверху, каждое — ссылкой на карточку, история помечена.
+                  Список целиком — последней строкой, в разделе штрафов. */}
+              <div className="mb-4 rounded-2xl bg-card shadow-sm">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 p-4">
+                    <span className="text-sm font-medium tabular-nums">
+                      <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                      {tFormat(locale, "fineTotalOpenCount", { n: totalFines, open: openFines })}
+                    </span>
+                    <span className="text-sm text-muted-foreground transition group-open:rotate-90">›</span>
+                  </summary>
+                  {fineList.length > 0 && (
+                    <ul className="border-t border-border">
+                      {fineList.map((f) => (
+                        <li key={f.id} className="border-b border-border last:border-b-0">
+                          <Link
+                            prefetch={false}
+                            href={`/incidents/fines/${f.id}`}
+                            className={`block px-4 py-2.5 ${f.voided_at ? "opacity-60" : ""}`}
+                          >
+                            <p className="flex items-baseline justify-between gap-3 text-sm">
+                              <span className="min-w-0 truncate font-medium">
+                                {formatDate(f.occurred_at, session.organization!.timezone, locale)}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  {" · "}
+                                  {t(locale, FINE_KIND_KEY[f.kind])}
+                                </span>
+                              </span>
+                              {f.amount != null && (
+                                <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">
+                                  {formatNumber(f.amount, locale, 2)} €
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {f.case_number ? `${f.case_number} · ` : ""}
+                              {t(locale, FINE_STATUS_KEY[fineStatus(f)])}
+                              {f.is_history ? ` · ${t(locale, "fineChipHistory")}` : ""}
+                            </p>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <Link
                     prefetch={false}
-                    href={`/incidents/fines?vehicle=${id}&history=1`}
-                    className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                    href={`/incidents/fines?vehicle=${id}`}
+                    className="flex min-h-11 items-center justify-between gap-3 border-t border-border px-4 text-sm text-muted-foreground"
                   >
-                    <span className="text-sm text-muted-foreground tabular-nums">
-                      {tFormat(locale, "fineHistoryCount", { n: String(historyFines) })}
-                    </span>
-                    <span className="text-sm text-muted-foreground">›</span>
+                    <span>{t(locale, "fineOpenInList")}</span>
+                    <span>›</span>
                   </Link>
-                )}
+                </details>
               </div>
               {/* ДТП машины — по тому же правилу, что и штрафы: без права «ДТП и штрафы»
                   строки нет вовсе, а не «ДТП: 0» (спек § 6, находка A2). */}
-              <div className="mb-4">
-                <Link
-                  href={`/incidents/accidents?vehicle=${id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-                >
-                  <span className="text-sm font-medium tabular-nums">
-                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-                    {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
-                  </span>
-                  <span className="text-sm text-muted-foreground">›</span>
-                </Link>
+              <div className="mb-4 rounded-2xl bg-card shadow-sm">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 p-4">
+                    <span className="text-sm font-medium tabular-nums">
+                      <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                      {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
+                    </span>
+                    <span className="text-sm text-muted-foreground transition group-open:rotate-90">›</span>
+                  </summary>
+                  {accidentList.length > 0 && (
+                    <ul className="border-t border-border">
+                      {accidentList.map((a) => (
+                        <li key={a.id} className="border-b border-border last:border-b-0">
+                          <Link
+                            prefetch={false}
+                            href={`/incidents/accidents/${a.id}`}
+                            className={`block px-4 py-2.5 ${a.voided_at ? "opacity-60" : ""}`}
+                          >
+                            <p className="truncate text-sm font-medium">
+                              {formatDate(a.occurred_at, session.organization!.timezone, locale)}
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {" · "}
+                                {t(locale, ACCIDENT_FAULT_KEY[a.fault as keyof typeof ACCIDENT_FAULT_KEY])}
+                              </span>
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)])}
+                            </p>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Link
+                    prefetch={false}
+                    href={`/incidents/accidents?vehicle=${id}`}
+                    className="flex min-h-11 items-center justify-between gap-3 border-t border-border px-4 text-sm text-muted-foreground"
+                  >
+                    <span>{t(locale, "accOpenInList")}</span>
+                    <span>›</span>
+                  </Link>
+                </details>
               </div>
             </CardBlock>
           )}
@@ -913,9 +988,9 @@ export default async function VehicleDetailPage({
             <CardBlock id="veh-history">
               <div className="mb-4">
                 <VehicleHistorySection
-                  events={history.events}
+                  events={historyEvents}
                   title={t(locale, "vehicleHistory")}
-                  showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
+                  showAllLabel={tFormat(locale, "historyShowAll", { count: historyEvents.length })}
                   emptyLabel={t(locale, "historyNone")}
                   showReportLinks={hasModuleAccess(session, "fleet")}
                   reportLinkAriaLabel={t(locale, "historyReportLinkAria")}

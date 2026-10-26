@@ -5,7 +5,12 @@
 import { isFuelEntryTag } from "@/lib/fuel/month-point";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { dateIn } from "@/lib/i18n/datetime";
+import { dateIn, formatNumber } from "@/lib/i18n/datetime";
+import { fineStatus, type FineStatusInput } from "@/lib/incidents/fine-status";
+import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
+import { accidentStatus, type AccidentStatusInput } from "@/lib/incidents/accident-status";
+import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
+import type { FineKind } from "@/types/database";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
@@ -153,6 +158,60 @@ export function repairHistoryEvents(
     reportUrl: workshopView && r.status === "done" ? `/workshop/repairs/${r.id}/report` : undefined,
     reportLabel: t(locale, "repairActOpen"),
   }));
+}
+
+export type VehicleHistoryFine = FineStatusInput & {
+  id: string;
+  occurred_at: string;
+  kind: FineKind;
+  amount: number | null;
+  case_number: string;
+  is_history: boolean;
+};
+
+export type VehicleHistoryAccident = AccidentStatusInput & {
+  id: string;
+  occurred_at: string;
+  fault: string;
+};
+
+/**
+ * Штрафы и ДТП машины — строками той же ленты (владелец 26.10, как у сотрудника с
+ * 20.09). Чистая функция: строки грузит карточка машины под правом «ДТП и штрафы»
+ * (у кого права нет — строк нет вовсе, а не «ноль»), лента сама их не ищет. Сумм
+ * второй стороны и места здесь нет — их место в карточке дела, ссылка рядом.
+ */
+export function incidentHistoryEvents(
+  fines: VehicleHistoryFine[],
+  accidents: VehicleHistoryAccident[],
+  locale: Locale,
+  tz?: string | null,
+): VehicleHistoryEvent[] {
+  const events: VehicleHistoryEvent[] = [];
+  for (const f of fines) {
+    const amount = f.amount != null ? `${formatNumber(f.amount, locale, 2)} €` : "";
+    events.push({
+      sort: f.occurred_at,
+      date: day(f.occurred_at, tz),
+      icon: "euro",
+      title: tFormat(locale, "empHistFine", { kind: t(locale, FINE_KIND_KEY[f.kind]) }),
+      detail: [amount, f.case_number ?? "", t(locale, FINE_STATUS_KEY[fineStatus(f)]), f.is_history ? t(locale, "fineChipHistory") : ""]
+        .filter(Boolean)
+        .join(" · "),
+      href: `/incidents/fines/${f.id}`,
+    });
+  }
+  for (const a of accidents) {
+    events.push({
+      sort: a.occurred_at,
+      date: day(a.occurred_at, tz),
+      icon: "crash",
+      title: tFormat(locale, "empHistAccident", { fault: t(locale, ACCIDENT_FAULT_KEY[a.fault as keyof typeof ACCIDENT_FAULT_KEY]) }),
+      detail: t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)]),
+      href: `/incidents/accidents/${a.id}`,
+    });
+  }
+  return events;
 }
 
 export async function getVehicleHistory(
