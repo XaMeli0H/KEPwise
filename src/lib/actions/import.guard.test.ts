@@ -132,6 +132,20 @@ describe("откат импорта: штрафы — одним вызовом 
   });
 });
 
+describe("импорт штрафов: слитая строка сама не создаётся", () => {
+  const fines = body(src, "importFinesSection");
+
+  it("строка, которую клиент видел как merged_away, пропускается, даже если сервер считает её получателем", () => {
+    expect(fines).toContain('const mergedOnClient = rows[i].plan?.code === "merged_away"');
+    // Гейт стоит в том же условии, что ведёт к skipped++, ДО вставки.
+    const gate = fines.indexOf("|| mergedOnClient");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(fines.indexOf('.from("fines")'));
+    // Получатель (клиентский план create/duplicate) гейтом не задет.
+    expect(fines).not.toMatch(/mergedOnClient[^\n]*mergedFrom/);
+  });
+});
+
 describe("импорт штрафов: вернутый галочкой дубль создаётся", () => {
   const fines = body(src, "importFinesSection");
 

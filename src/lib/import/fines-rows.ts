@@ -234,7 +234,7 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
       if (!warnings.includes(w)) warnings.push(w);
     };
     // Нарушение «из будущего» — вероятно, опечатка в году; строку создаём, но показываем.
-    if (day > ctx.importDay) warn("date_in_future");
+    if (day > ctx.importDay) warn("occurred_in_future");
 
     const viol = parseViolation(clean(r.violation));
     if (clean(r.violation) && (!viol.fullyRecognized || viol.kind === "other")) {

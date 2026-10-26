@@ -291,10 +291,11 @@ describe("planFineRows", () => {
     expect(out[1].insert?.note).toContain("Frühere Zustellungen: gestern");
   });
 
-  it("нарушение после дня импорта — предупреждение date_in_future, строка создаётся", () => {
+  it("нарушение после дня импорта — предупреждение occurred_in_future, строка создаётся", () => {
     const r = one({ occurred_on: "2027-02-01" });
     expect(r.note.action).toBe("create");
-    expect(r.note.warnings).toContain("date_in_future");
+    expect(r.note.warnings).toContain("occurred_in_future");
+    expect(r.note.warnings).not.toContain("date_in_future");
   });
 
   it("архивация считается по дню фирмы, а не по UTC", () => {

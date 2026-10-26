@@ -218,6 +218,7 @@ const FINE_WARNING_KEY: Record<string, string> = {
   time_text: "finesImpWarnTimeText",
   date_before_offence: "finesImpWarnDateBefore",
   date_in_future: "finesImpWarnDateFuture",
+  occurred_in_future: "finesImpWarnOccurredFuture",
   paid_without_amount: "finesImpWarnPaidNoAmount",
   estimated_date: "finesImpWarnEstimated",
 };
@@ -273,7 +274,7 @@ function FineRowText({ row, t, tf }: { row: FineCandidate; t: Translate; tf: Tra
     ) : (
       amount
     ),
-    plan && !fineSkipped(row) && (
+    plan && (!fineSkipped(row) || plan.code === "duplicate") && (
       <span key="outcome" className="font-medium text-muted-foreground">
         {t(FINE_OUTCOME_KEY[plan.outcome] ?? "fineStReceived")}
       </span>

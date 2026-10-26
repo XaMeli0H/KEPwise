@@ -1779,7 +1779,11 @@ async function importFinesSection(
     // слита) — всегда пропуск.
     const reEnabledDuplicate =
       r.note.action === "skip" && r.note.code === "duplicate" && rows[i].plan?.code === "duplicate" && !!r.insert;
-    if ((r.note.action !== "create" && !reEnabledDuplicate) || !r.insert) {
+    // Слитый повтор клиент видел слитым (`merged_away`) и отправил ради заметки получателя.
+    // Если получателя в запросе нет (галочку сняли), сервер пересобрал бы из оставшихся
+    // слитых новую группу и записал бы одну из них сама по себе — этого человек не выбирал.
+    const mergedOnClient = rows[i].plan?.code === "merged_away";
+    if ((r.note.action !== "create" && !reEnabledDuplicate) || !r.insert || mergedOnClient) {
       out.skipped++;
       continue;
     }

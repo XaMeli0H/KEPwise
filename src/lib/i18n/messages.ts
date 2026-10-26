@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    finesImpWarnOccurredFuture: "Tatdatum liegt in der Zukunft — Jahreszahl prüfen",
     fineFilterAmountRemove: "Filter „Betrag fehlt“ entfernen",
     fineLocation: "Ort des Verstoßes",
     fineSpeedExcess: "Überschreitung, km/h",
@@ -7418,6 +7419,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    finesImpWarnOccurredFuture: "Дата нарушения в будущем — проверь год",
     fineFilterAmountRemove: "Убрать фильтр «без суммы»",
     fineLocation: "Место нарушения",
     fineSpeedExcess: "Превышение, км/ч",
@@ -14830,6 +14832,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    finesImpWarnOccurredFuture: "Data abaterii este în viitor — verifică anul",
     fineFilterAmountRemove: "Elimină filtrul „fără sumă”",
     fineLocation: "Locul încălcării",
     fineSpeedExcess: "Depășire, km/h",
@@ -22242,6 +22245,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    finesImpWarnOccurredFuture: "Offence date is in the future — check the year",
     fineFilterAmountRemove: "Remove the “amount missing” filter",
     fineLocation: "Place of violation",
     fineSpeedExcess: "Excess, km/h",
@@ -29654,6 +29658,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    finesImpWarnOccurredFuture: "İhlal tarihi gelecekte — yılı kontrol et",
     fineFilterAmountRemove: "“Tutar eksik” filtresini kaldır",
     fineLocation: "İhlal yeri",
     fineSpeedExcess: "Aşım, km/sa",
@@ -37066,6 +37071,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    finesImpWarnOccurredFuture: "Data wykroczenia jest w przyszłości — sprawdź rok",
     fineFilterAmountRemove: "Usuń filtr „brak kwoty”",
     fineLocation: "Miejsce wykroczenia",
     fineSpeedExcess: "Przekroczenie, km/h",
