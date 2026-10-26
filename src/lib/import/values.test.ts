@@ -54,6 +54,12 @@ describe("parseBool", () => {
 });
 
 describe("coerceCell", () => {
+  it("время из Excel (Date на эпохе) в текстовой колонке — HH:MM, обычная дата — дата", () => {
+    const col = column("fines", "occurred_time");
+    expect(coerceCell(col, new Date(Date.UTC(1899, 11, 30, 9, 37)))).toEqual({ value: "09:37" });
+    expect(coerceCell(col, new Date(Date.UTC(2024, 1, 27)))).toEqual({ value: "2024-02-27" });
+  });
+
   it("дата в текстовой колонке становится датой словами, а не String(Date)", () => {
     const col = { key: "note", labelKey: "note", type: "text" } as never;
     expect(coerceCell(col, new Date(Date.UTC(2026, 6, 15)))).toEqual({ value: "2026-07-15" });

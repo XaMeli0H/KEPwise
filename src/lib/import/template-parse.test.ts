@@ -452,4 +452,16 @@ describe("лист «Bußgelder»", () => {
     expect(parsed?.issues).toEqual([]);
     expect(parsed?.result.fines[0]).toMatchObject({ driver: "?", amount: "Fragebogen", plate: "-" });
   });
+
+  it("ячейка времени Excel (Date на эпохе) даёт «09:37», а не дату 1899", async () => {
+    // Генератор пишет значения строкой, поэтому ячейку-время кладём в книгу сами, как Excel.
+    const buf = await filled({
+      fines: [{ occurred_on: "03.11.2021", occurred_time: new Date(Date.UTC(1899, 11, 30, 9, 37)) as unknown as string }],
+    }, (wb) => {
+      // Как в Excel: у вставленной ячейки формат времени, поэтому читается Date, а не доля суток.
+      wb.getWorksheet(t("de", "finesTplSheet"))!.getCell(3, 3).numFmt = "h:mm";
+    });
+    const parsed = await parseTemplateWorkbook(buf);
+    expect(parsed?.result.fines[0].occurred_time).toBe("09:37");
+  });
 });

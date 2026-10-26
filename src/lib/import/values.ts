@@ -278,6 +278,11 @@ export function coerceCell(col: TemplateColumn, raw: Raw): Coerced {
       // Google Sheets превращает «15.07.2026» в заметке в дату; String(Date)
       // писал в базу «Wed Jul 15 2026 00:00:00 GMT+0000 (…)». Дата в текстовой
       // колонке — это дата словами: 2026-07-15.
+      // Ячейка «9:37» из Excel приходит Date на эпохе (1899-12-30): берём время, а не дату.
+      if (raw instanceof Date && raw.getUTCFullYear() <= 1900) {
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return { value: canonicalText(col.key, `${pad(raw.getUTCHours())}:${pad(raw.getUTCMinutes())}`) };
+      }
       if (raw instanceof Date) return { value: canonicalText(col.key, raw.toISOString().slice(0, 10)) };
       return { value: canonicalText(col.key, String(raw).trim()) };
     case "number": {
