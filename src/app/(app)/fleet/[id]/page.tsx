@@ -112,6 +112,9 @@ export default async function VehicleDetailPage({
   const supabase = await createClient();
   const orgId = session.organization.id;
   const companyId = session.company?.id ?? orgId;
+  // Штрафы и ДТП машины — по всем локациям компании, которые человек видит: письмо
+  // заводят в головной, а машина числится в депо (26.10, Sigma).
+  const readableOrgIds = [...new Set([orgId, ...session.depots.map((d) => d.id)])];
   // Штрафы машины видит только право «ДТП и штрафы»: без него строки не читаются
   // (RLS), и счётчик показал бы ноль там, где штрафов три. Поэтому не строка с
   // нулём, а отсутствие строки (спек § 6, находка A2).
@@ -186,7 +189,7 @@ export default async function VehicleDetailPage({
       ? supabase
           .from("fines")
           .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history")
-          .eq("organization_id", orgId)
+          .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
           .order("occurred_at", { ascending: false })
           .range(0, 499)
@@ -198,7 +201,7 @@ export default async function VehicleDetailPage({
       ? supabase
           .from("accidents")
           .select("id", { count: "exact", head: true })
-          .eq("organization_id", orgId)
+          .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
           .is("voided_at", null)
       : Promise.resolve({ count: null, error: null }),

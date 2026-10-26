@@ -32,6 +32,7 @@ import { coordPair, dateOrNull, driverSourceOf, isFutureMoment, momentToUtcIso }
 import {
   assertOwnEmployee,
   assertOwnVehicle,
+  incidentsOrgIds,
   incidentsPolicies,
   suggestDriverAt,
   requireIncidentsEdit,
@@ -254,14 +255,14 @@ export async function createAccident(form: FormData): Promise<string> {
   const tz = session.organization.timezone;
   const vehicleId = String(form.get("vehicle_id") ?? "").trim();
   if (!vehicleId) throw new ActionError("vehicle_required");
-  await assertOwnVehicle(orgId, vehicleId);
+  await assertOwnVehicle(incidentsOrgIds(session), vehicleId);
   const occurredAt = momentToUtcIso(String(form.get("occurred_at") ?? ""), tz);
   // Будущий момент — опечатка (M3, 27.09): ДТП «через год» выпадало из сроков
   // страховой, а дата сообщения страховой отказывала как «раньше ДТП».
   if (isFutureMoment(occurredAt)) throw new ActionError("date_in_future");
 
   const driverId = String(form.get("driver_id") ?? "").trim() || null;
-  if (driverId) await assertOwnEmployee(orgId, driverId);
+  if (driverId) await assertOwnEmployee(incidentsOrgIds(session), driverId);
   const source = driverId ? driverSourceOf(form) : null;
   const { lat, lng } = coordPair(form);
 
@@ -402,7 +403,7 @@ export async function setAccidentDriver(
   // Источник приходит из браузера вместе с выбором: чужое значение не прошло бы
   // check-constraint, и человек увидел бы «Ошибка» вместо понятного отказа.
   if (employeeId && !DRIVER_SOURCES.includes(source)) throw new ActionError("invalid_field");
-  if (employeeId) await assertOwnEmployee(orgId, employeeId);
+  if (employeeId) await assertOwnEmployee(incidentsOrgIds(session), employeeId);
   const supabase = await createClient();
   // Прежний водитель нужен ради его карточки: ДТП уезжает из ЕГО ленты истории,
   // и без пересбора она показывала бы чужое происшествие ещё долго.

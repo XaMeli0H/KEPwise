@@ -80,23 +80,35 @@ function requireIncidents(session: SessionContext | null): OrgSessionContext {
  * сделал бы из проверки публичный эндпоинт с `orgId` из браузера — то есть
  * способ перебором выяснить, какой фирме принадлежит машина.
  */
-export async function assertOwnVehicle(orgId: string, vehicleId: string) {
+/**
+ * Локации, в которых раздел ищет машины и людей: своя и депо компании, которые
+ * человек видит (`session.depots`). Фирма с несколькими локациями (26.10, Sigma)
+ * ведёт штрафы в головной, а машины и водители числятся по депо — с одной
+ * локацией импорт писал «Нет в парке» и «Нет в списке сотрудников» на всё
+ * подряд, а форма штрафа не давала выбрать машину соседнего депо. Сам штраф
+ * остаётся в локации, где его завели.
+ */
+export function incidentsOrgIds(s: OrgSessionContext): string[] {
+  return [...new Set([s.organization.id, ...(s.depots ?? []).map((d) => d.id)])];
+}
+
+export async function assertOwnVehicle(orgIds: string[], vehicleId: string) {
   const { data } = await createAdminClient()
     .from("vehicles")
     .select("id")
     .eq("id", vehicleId)
-    .eq("organization_id", orgId)
+    .in("organization_id", orgIds)
     .maybeSingle();
   if (!data) throw new ActionError("vehicle_not_found");
 }
 
 /** То же для сотрудника и по той же причине (`employees select` знает только hr/fleet). */
-export async function assertOwnEmployee(orgId: string, employeeId: string) {
+export async function assertOwnEmployee(orgIds: string[], employeeId: string) {
   const { data } = await createAdminClient()
     .from("employees")
     .select("id")
     .eq("id", employeeId)
-    .eq("organization_id", orgId)
+    .in("organization_id", orgIds)
     .maybeSingle();
   if (!data) throw new ActionError("employee_not_found");
 }
@@ -126,7 +138,7 @@ export async function requireIncidentsRead(): Promise<OrgSessionContext> {
 
 export async function incidentsLookup(session: SessionContext | null): Promise<IncidentsLookup> {
   const s = requireIncidents(session);
-  const orgId = s.organization.id;
+  const orgIds = incidentsOrgIds(s);
   const db = createAdminClient();
 
   const [vehicles, people] = await Promise.all([
@@ -134,7 +146,7 @@ export async function incidentsLookup(session: SessionContext | null): Promise<I
       db
         .from("vehicles")
         .select("id, plate_number, is_archived")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .order("plate_number")
         .order("id")
         .range(a, b),
@@ -143,7 +155,7 @@ export async function incidentsLookup(session: SessionContext | null): Promise<I
       db
         .from("employees")
         .select("id, first_name, last_name, full_name, archived_at")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .order("full_name")
         .order("id")
         .range(a, b),
@@ -579,7 +591,7 @@ export async function incidentsEmploymentPeriods(
     db
       .from("employment_periods")
       .select("employee_id, starts_on, ends_on")
-      .eq("organization_id", s.organization.id)
+      .in("organization_id", incidentsOrgIds(s))
       .order("employee_id")
       .order("starts_on")
       .range(a, b),
