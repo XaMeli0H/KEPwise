@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-23T20:52:19.177Z",
+  "generatedAt": "2026-10-26T15:57:43.838Z",
   "routes": [
     {
       "route": "/cards",
@@ -476,7 +476,8 @@
       "modules": [
         "fleet",
         "fuel",
-        "inventory"
+        "inventory",
+        "incidents"
       ],
       "redirects": true
     },
@@ -545,7 +546,9 @@
     {
       "route": "/incidents/fines",
       "file": "src/app/(app)/incidents/fines/page.tsx",
-      "params": [],
+      "params": [
+        "amount"
+      ],
       "modules": [
         "incidents"
       ],
@@ -7540,6 +7543,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/assistant/guide-index.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/assistant/history.ts",
       "tested": true
     },
@@ -8296,6 +8303,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/split-combined-acts.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/stage.ts",
       "tested": true
     },
@@ -8741,6 +8752,18 @@
     },
     {
       "file": "src/lib/import/extract.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/fines-parse.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/fines-rows.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/fines-server.ts",
       "tested": false
     },
     {
@@ -9473,6 +9496,10 @@
     },
     {
       "file": "src/lib/personnel/photo-crop.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/photo-href.ts",
       "tested": true
     },
     {
@@ -10792,6 +10819,7 @@
       "src/lib/import/archive-writer.ts",
       "src/lib/import/export-rows.ts",
       "src/lib/import/extract.ts",
+      "src/lib/import/fines-server.ts",
       "src/lib/import/inventory-server.ts",
       "src/lib/import/logo.ts",
       "src/lib/import/schema.ts",

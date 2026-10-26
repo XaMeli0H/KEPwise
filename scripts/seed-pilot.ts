@@ -4428,6 +4428,13 @@ async function main() {
           voided_by: null as string | null,
           void_reason: null as string | null,
           note: "",
+          // 275: снимки письма и признаки переноса из таблицы — тем же набором ключей.
+          plate_text: "",
+          driver_name: "",
+          location: "",
+          speed_excess_kmh: null as number | null,
+          secondary_kind: null as string | null,
+          estimated_dates: [] as string[],
         };
 
         const rows: Record<string, unknown>[] = [
@@ -4614,6 +4621,62 @@ async function main() {
           });
         }
 
+        // 11. Штраф на машину не из парка (перенос из таблицы): номер текстом,
+        //     водитель текстом, дата переотправки приблизительная.
+        rows.push({
+          ...base,
+          authority: "",
+          case_number: "",
+          vehicle_id: null,
+          plate_text: "B KW 9999",
+          driver_name: "Popescu A.",
+          occurred_at: momentAgo(25, "10:40"),
+          kind: "parking",
+          amount: 25,
+          location: "Alexanderplatz 1, 10178 Berlin",
+          forwarded_on: fineDay(-18),
+          estimated_dates: ["forwarded_on"],
+          note: "Aus Tabelle übernommen",
+        });
+        // 12. «Нужна сумма»: корзина «к оплате» (водитель текстом, без исходов),
+        //     а суммы в письме нет.
+        rows.push({
+          ...base,
+          authority: "",
+          case_number: "",
+          vehicle_id: vans[0].id,
+          driver_name: "Ionescu M.",
+          occurred_at: momentAgo(8, "15:15"),
+          kind: "speed",
+          amount: null,
+        });
+        // 13. Двойное нарушение: основное — скорость (+21 км/ч), второе — телефон.
+        rows.push({
+          ...base,
+          authority: "",
+          case_number: "",
+          vehicle_id: vans[3].id,
+          driver_id: vans[3].assigned_employee_id as string,
+          driver_source: "assignment",
+          occurred_at: momentAgo(10, "09:05"),
+          kind: "speed",
+          secondary_kind: "phone",
+          speed_excess_kmh: 21,
+          amount: 160,
+        });
+        // 14. Дата оплаты приблизительная (из таблицы взят только факт «оплачен»).
+        rows.push({
+          ...base,
+          authority: "",
+          case_number: "",
+          vehicle_id: vans[4].id,
+          occurred_at: momentAgo(60, "12:30"),
+          kind: "parking",
+          amount: 40,
+          paid_on: fineDay(-35),
+          estimated_dates: ["paid_on"],
+        });
+
         const { data: madeFines, error: fineErr } = await supabase
           .from("fines")
           .insert(rows)
@@ -4654,8 +4717,9 @@ async function main() {
           );
         }
         console.log(
-          `Inserted ${madeFines?.length ?? 0} fines: 2 «нужен водитель» (1 просрочен), 2 у органа, 2 к оплате, ` +
-            `${(madeFines?.length ?? 0) - 6} закрытых (оплата, ошибочный, машина в архиве, водитель в архиве), 1 скан`,
+          `Inserted ${madeFines?.length ?? 0} fines: 2 «нужен водитель» (1 просрочен), 3 у органа (1 без машины в парке), ` +
+            `4 к оплате (1 «нужна сумма», 1 двойное нарушение), ` +
+            `${(madeFines?.length ?? 0) - 9} закрытых (оплата, ошибочный, машина в архиве, водитель в архиве, оплата с неточной датой), 1 скан`,
         );
       }
     }
