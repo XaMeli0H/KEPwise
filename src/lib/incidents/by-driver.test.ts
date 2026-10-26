@@ -5,6 +5,8 @@ const f = (p: Partial<Parameters<typeof fineStatsByDriver>[0][number]>) => ({
   driver_id: "e1" as string | null,
   driver_source: "assignment" as const,
   driver_unresolved: false,
+  driver_name: "",
+  secondary_kind: null as "speed" | "parking" | "phone" | "distance" | "red_light" | "other" | null,
   occurred_at: "2026-06-15T10:00:00Z",
   kind: "speed" as const,
   amount: 60 as number | null,
@@ -86,5 +88,19 @@ describe("статистика по водителям", () => {
       "Europe/Berlin",
     );
     expect(row).toMatchObject({ count: 1, amount: 0 });
+  });
+  it("текстовые водители группируются по нормализованному имени", () => {
+    const rows = [
+      f({ driver_id: null, driver_name: "Deutzer R.", amount: 40 }),
+      f({ driver_id: null, driver_name: "deutzer r.", amount: 15 }),
+      f({ driver_id: null, driver_name: "", amount: 10 }),
+    ];
+    const stats = fineStatsByDriver(rows, "2026-01-01", "2026-12-31", "Europe/Berlin");
+    expect(stats.find((s) => s.driverName === "Deutzer R.")).toMatchObject({ driverId: null, count: 2, amount: 55 });
+    expect(stats.find((s) => !s.driverId && !s.driverName)).toMatchObject({ count: 1 });
+  });
+  it("byKind считает и второй вид", () => {
+    const [row] = fineStatsByDriver([f({ kind: "speed", secondary_kind: "phone" })], "2026-01-01", "2026-12-31", "Europe/Berlin");
+    expect(row.byKind).toMatchObject({ speed: 1, phone: 1 });
   });
 });

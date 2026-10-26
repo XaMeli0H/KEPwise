@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fineDeadlines, suggestHearingDue } from "./fine-deadlines";
+import { fineDeadlines, suggestHearingDue, suggestPaymentDue } from "./fine-deadlines";
 
 const open = {
   hearing_due_on: null,
@@ -43,13 +43,13 @@ describe("сроки штрафа", () => {
       ).toEqual([]);
     }
   });
-  it("оплату гасят paid_on, appealed_on и voided_at, но НЕ forwarded_on", () => {
+  it("оплату гасят paid_on, appealed_on и voided_at, и forwarded_on (штраф переписан на водителя)", () => {
     expect(
       fineDeadlines(
         { ...open, payment_due_on: "2026-09-21", forwarded_on: "2026-09-10" },
         "2026-09-20",
       ),
-    ).toHaveLength(1);
+    ).toEqual([]);
     expect(
       fineDeadlines({ ...open, payment_due_on: "2026-09-21", paid_on: "2026-09-19" }, "2026-09-20"),
     ).toEqual([]);
@@ -85,5 +85,20 @@ describe("подсказка срока ответа", () => {
   });
   it("без даты получения подсказывать нечего", () => {
     expect(suggestHearingDue(null)).toBeNull();
+  });
+});
+
+describe("оплата: гашение и подсказка срока", () => {
+  it("переотправка водителю гасит срок оплаты", () => {
+    expect(
+      fineDeadlines({ ...open, payment_due_on: "2026-01-10", forwarded_on: "2026-01-02" }, "2026-01-20"),
+    ).toEqual([]);
+  });
+  it("срок оплаты по закону: до 55 € — 7 дней, иначе или без суммы — 28", () => {
+    expect(suggestPaymentDue("2026-03-01", 35)).toBe("2026-03-08");
+    expect(suggestPaymentDue("2026-03-01", 55)).toBe("2026-03-08");
+    expect(suggestPaymentDue("2026-03-01", 60)).toBe("2026-03-29");
+    expect(suggestPaymentDue("2026-03-01", null)).toBe("2026-03-29");
+    expect(suggestPaymentDue(null, 35)).toBeNull();
   });
 });

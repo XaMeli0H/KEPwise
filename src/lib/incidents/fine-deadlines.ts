@@ -7,6 +7,9 @@
 //     (Halterhaftung) ответа не бывает вовсе, и пустой срок там — норма.
 //   • Оплата — payment_due_on.
 //
+// Оплату гасит и forwarded_on: «переотправлен водителю» значит штраф переписан
+// на водителя, фирме платить нечего (спек § 7.4).
+//
 // Гасить срок любой из дат исхода обязательно: иначе оплаченный парковочный штраф
 // краснеет вечно, и человек ставит ложную «передачу в орган», чтобы замолчало.
 //
@@ -36,6 +39,13 @@ export const FINE_SOON_DAYS = 3;
 /** Anhörungsbogen: семь дней с получения — подсказка при вводе, не расчёт срока. */
 export const HEARING_HINT_DAYS = 7;
 
+/** Срок оплаты по закону: предупреждение (Verwarnung) — неделя. */
+export const PAYMENT_DUE_VERWARNUNG_DAYS = 7;
+/** Срок оплаты по закону: Bußgeldbescheid — две недели на возражение плюс запас, 28 дней. */
+export const PAYMENT_DUE_BESCHEID_DAYS = 28;
+/** Предупреждение выносится на сумму не выше 55 €. */
+export const VERWARNUNG_MAX_AMOUNT = 55;
+
 /** Дней между календарными датами YYYY-MM-DD. Отрицательное — срок прошёл. */
 export function daysBetween(from: string, to: string): number {
   const a = Date.parse(`${from}T00:00:00Z`);
@@ -55,6 +65,22 @@ export function suggestHearingDue(receivedOn: string | null | undefined): string
   const t = Date.parse(`${receivedOn}T00:00:00Z`);
   if (Number.isNaN(t)) return null;
   return new Date(t + HEARING_HINT_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Подсказка «до какого числа платить»: сумма ≤ 55 € — предупреждение, +7 дней;
+ * больше или суммы нет — Bescheid, +28. Арифметика та же, что у
+ * `suggestHearingDue`: полночь UTC, без пояса. Даты получения нет — null.
+ */
+export function suggestPaymentDue(receivedOn: string | null, amount: number | null): string | null {
+  if (!receivedOn) return null;
+  const t = Date.parse(`${receivedOn}T00:00:00Z`);
+  if (Number.isNaN(t)) return null;
+  const days =
+    amount != null && amount <= VERWARNUNG_MAX_AMOUNT
+      ? PAYMENT_DUE_VERWARNUNG_DAYS
+      : PAYMENT_DUE_BESCHEID_DAYS;
+  return new Date(t + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**
@@ -79,8 +105,9 @@ export function fineDeadlines(f: FineDeadlineInput, today: string): FineDeadline
     }
   }
 
-  // Отправленный ответ оплату не гасит: орган ответит, и платить всё равно придётся.
-  if (f.payment_due_on && !closed) {
+  // Ответ органу оплату не гасит (орган ответит, платить придётся), а вот
+  // переотправка водителю гасит: штраф переписан на него.
+  if (f.payment_due_on && !closed && !f.forwarded_on) {
     const daysLeft = daysBetween(today, f.payment_due_on);
     if (daysLeft <= FINE_SOON_DAYS) {
       out.push({

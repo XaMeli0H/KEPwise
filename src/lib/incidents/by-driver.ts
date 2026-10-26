@@ -9,6 +9,7 @@
 // Ошибочные штрафы (voided_at) исключаются: они остаются в истории, но расходом
 // фирмы и «счётом» водителя не являются (спек § 4.1, находка A6).
 import { todayIn } from "@/lib/i18n/datetime";
+import { normRef } from "@/lib/import/duplicates";
 
 /**
  * Вид нарушения и происхождение водителя. Общий реестр типов штрафа
@@ -22,8 +23,11 @@ export interface FineForStats {
   driver_id: string | null;
   driver_source: FineDriverSource | null;
   driver_unresolved: boolean;
+  /** Водитель текстом письма, когда сотрудник не привязан. */
+  driver_name: string;
   occurred_at: string;
   kind: FineKind;
+  secondary_kind: FineKind | null;
   amount: number | null;
   charged_to_driver: boolean;
   charged_amount: number | null;
@@ -33,6 +37,8 @@ export interface FineForStats {
 export interface DriverFineStats {
   /** `null` — строки без названного водителя, одной группой. */
   driverId: string | null;
+  /** Первое встреченное написание текстового водителя; null у привязанных и у безымянной группы. */
+  driverName: string | null;
   count: number;
   amount: number;
   chargedAmount: number;
@@ -67,11 +73,15 @@ export function fineStatsByDriver(
     if (day < from || day > to) continue;
     // Пустой ключ — общая группа «водитель не назван»: и «не установлен, платит
     // фирма», и ещё не разобранные письма. Строка с суммой есть, спросить не с кого.
-    const key = f.driver_id ?? "";
+    // Текстовый водитель из импорта группируется по нормализованному имени:
+    // «Deutzer R.» и «deutzer r.» — один человек.
+    const name = f.driver_name.trim();
+    const key = f.driver_id ?? (name ? normRef(name) : "");
     let row = by.get(key);
     if (!row) {
       row = {
         driverId: f.driver_id,
+        driverName: !f.driver_id && name ? name : null,
         count: 0,
         amount: 0,
         chargedAmount: 0,
@@ -84,6 +94,7 @@ export function fineStatsByDriver(
     row.amount += f.amount ?? 0;
     if (f.charged_to_driver) row.chargedAmount += f.charged_amount ?? 0;
     row.byKind[f.kind]++;
+    if (f.secondary_kind) row.byKind[f.secondary_kind]++;
     if (f.driver_source === "current") row.currentSourceCount++;
   }
   // Сумма вниз, при равенстве — число штрафов, при равенстве — идентификатор:
@@ -92,6 +103,6 @@ export function fineStatsByDriver(
     (a, b) =>
       b.amount - a.amount ||
       b.count - a.count ||
-      (a.driverId ?? "").localeCompare(b.driverId ?? ""),
+      (a.driverId ?? a.driverName ?? "").localeCompare(b.driverId ?? b.driverName ?? ""),
   );
 }

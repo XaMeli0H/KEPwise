@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fineStatus, fineBucket } from "./fine-status";
+import { fineStatus, fineBucket, fineNeedsAmount } from "./fine-status";
 
 const base = {
   voided_at: null,
@@ -8,6 +8,7 @@ const base = {
   forwarded_on: null,
   driver_id: null,
   driver_unresolved: false,
+  driver_name: "",
 };
 
 describe("fineStatus", () => {
@@ -56,5 +57,19 @@ describe("fineBucket (чипы списка)", () => {
     ];
     const counts = rows.map(fineBucket);
     expect(new Set(counts).size).toBe(4);
+  });
+});
+
+describe("текстовый водитель и «нужна сумма»", () => {
+  it("водитель только текстом считается названным", () => {
+    expect(fineStatus({ ...base, driver_name: "Deutzer R." })).toBe("driver_known");
+    expect(fineBucket({ ...base, driver_name: "Deutzer R." })).toBe("to_pay");
+    expect(fineBucket({ ...base })).toBe("needs_driver");
+  });
+  it("нужна сумма — только в корзине «к оплате»", () => {
+    expect(fineNeedsAmount({ ...base, driver_name: "X", amount: null })).toBe(true);
+    expect(fineNeedsAmount({ ...base, driver_name: "X", forwarded_on: "2026-01-01", amount: null })).toBe(false);
+    expect(fineNeedsAmount({ ...base, amount: null })).toBe(false);
+    expect(fineNeedsAmount({ ...base, driver_name: "X", amount: 10 })).toBe(false);
   });
 });

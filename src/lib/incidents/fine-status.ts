@@ -29,6 +29,12 @@ export interface FineStatusInput {
   appealed_on: string | null;
   forwarded_on: string | null;
   driver_id: string | null;
+  /**
+   * Водитель так, как он написан в письме, когда сотрудник не привязан (импорт).
+   * Обязательное поле: забытый вызов должен падать в tsc, а не молча считать
+   * «водитель не назван». Непустой текст — тоже названный водитель.
+   */
+  driver_name: string;
   /** «Водитель не установлен, платит фирма» — штатный исход, а не пустота. */
   driver_unresolved: boolean;
 }
@@ -46,7 +52,7 @@ export function fineStatus(f: FineStatusInput): FineStatus {
   if (f.paid_on) return "paid";
   if (f.appealed_on) return "appealed";
   if (f.forwarded_on) return "forwarded";
-  if (f.driver_id) return "driver_known";
+  if (f.driver_id || f.driver_name.trim()) return "driver_known";
   if (f.driver_unresolved) return "driver_unresolved";
   return "received";
 }
@@ -65,8 +71,17 @@ export type FineBucket = "needs_driver" | "awaiting_authority" | "to_pay" | "clo
 export function fineBucket(f: FineStatusInput): FineBucket {
   if (f.voided_at || f.paid_on) return "closed";
   if (f.forwarded_on || f.appealed_on) return "awaiting_authority";
-  if (!f.driver_id && !f.driver_unresolved) return "needs_driver";
+  if (!f.driver_id && !f.driver_name.trim() && !f.driver_unresolved) return "needs_driver";
   return "to_pay";
+}
+
+/**
+ * «Нужна сумма» — вопрос только корзины «к оплате» (спек § 7.3): у штрафа, где
+ * сначала нужен водитель или который уже ушёл органу/водителю, пустая сумма
+ * не требует действия, и красить её значило бы врать про очередь.
+ */
+export function fineNeedsAmount(f: FineStatusInput & { amount: number | null }): boolean {
+  return fineBucket(f) === "to_pay" && f.amount == null;
 }
 
 /** Поле исхода → ключ подписи кнопки. Порядок — как на карточке. */
