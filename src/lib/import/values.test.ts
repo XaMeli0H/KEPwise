@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { t } from "@/lib/i18n/messages";
 import { coerceCell, looksWrong, parseBool, parseDate, parseNumber, splitFullName } from "./values";
-import { templateSheet } from "./template-schema";
+import { templateSheet, type TemplateSheetKey } from "./template-schema";
 
-const column = (sheet: "employees" | "vehicles" | "cards", key: string) =>
+const column = (sheet: TemplateSheetKey, key: string) =>
   templateSheet(sheet)!.columns.find((c) => c.key === key)!;
 
 describe("parseNumber", () => {
