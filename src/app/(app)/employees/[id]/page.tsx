@@ -91,8 +91,12 @@ import { formatAddress, triStateValue } from "@/lib/personnel/personnel-fields";
 import { countryName } from "@/lib/personnel/licence";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
-import { formatDate, formatDays, todayIn } from "@/lib/i18n/datetime";
-import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
+import { formatDate, formatDays, formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { fineBucket, fineStatus, type FineStatusInput } from "@/lib/incidents/fine-status";
+import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
+import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
+import { accidentStatus } from "@/lib/incidents/accident-status";
+import type { FineKind } from "@/types/database";
 import { authorNames } from "@/lib/auth/authors";
 import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
@@ -405,7 +409,13 @@ export default async function EmployeeDetailPage({
       canSeeIncidents
         ? supabase
             .from("fines")
-            .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history")
+            // Раскрытие строки показывает сами штрафы (владелец 26.10): номер машины —
+            // вложением, как у ДТП, иначе проданный фургон остался бы без номера;
+            // без права на парк вложение пустое — берём номер из письма.
+            .select(
+              "id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history, " +
+                "occurred_at, kind, amount, case_number, plate_text, vehicle:vehicles(plate_number)",
+            )
             .in("organization_id", readableOrgIds)
             .eq("driver_id", id)
             .order("occurred_at", { ascending: false })
@@ -487,7 +497,21 @@ export default async function EmployeeDetailPage({
   const fineList = (fineRows as EmployeeHistoryFine[] | null) ?? [];
   const accidentList = (accidentRows as AccidentHistoryRow[] | null) ?? [];
   // Не посчитали — «—», а не «0 открытых»: ноль прочтут как факт «штрафов нет».
-  const incidentFines = (incidentFineRows as (FineStatusInput & { is_history: boolean })[] | null) ?? [];
+  type IncidentFineRow = FineStatusInput & {
+    id: string;
+    is_history: boolean;
+    occurred_at: string;
+    kind: FineKind;
+    amount: number | null;
+    case_number: string;
+    plate_text: string;
+    vehicle: { plate_number: string } | { plate_number: string }[] | null;
+  };
+  const incidentFines = (incidentFineRows as IncidentFineRow[] | null) ?? [];
+  const finePlate = (f: IncidentFineRow) => {
+    const v = Array.isArray(f.vehicle) ? f.vehicle[0] : f.vehicle;
+    return v?.plate_number || f.plate_text || "—";
+  };
   // Одной строкой (владелец 26.10): сколько штрафов у человека всего (работа и
   // история, без ошибочных) и сколько из них открытых — работа, не закрытая.
   const totalFines = incidentFinesError ? "—" : String(incidentFines.filter((f) => !f.voided_at).length);
@@ -1738,31 +1762,109 @@ export default async function EmployeeDetailPage({
               Без права «ДТП и штрафы» блока нет вовсе, а не «0 открытых» (спек § 6). */}
           {canSeeIncidents && (
             <CardBlock id="emp-incidents">
-              <div className="mb-4">
-                <Link
-                  prefetch={false}
-                  href={`/incidents/fines?driver=${id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-                >
-                  <span className="text-sm font-medium tabular-nums">
-                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-                    {tFormat(locale, "fineTotalOpenCount", { n: totalFines, open: openFines })}
-                  </span>
-                  <span className="text-sm text-muted-foreground">›</span>
-                </Link>
+              {/* Строка раскрывается в сами штрафы (владелец 26.10): свежие сверху,
+                  каждый — ссылкой на карточку, история помечена. Список целиком —
+                  последней строкой, в разделе штрафов. */}
+              <div className="mb-4 rounded-2xl bg-card shadow-sm">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 p-4">
+                    <span className="text-sm font-medium tabular-nums">
+                      <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                      {tFormat(locale, "fineTotalOpenCount", { n: totalFines, open: openFines })}
+                    </span>
+                    <span className="text-sm text-muted-foreground transition group-open:rotate-90">›</span>
+                  </summary>
+                  {incidentFines.length > 0 && (
+                    <ul className="border-t border-border">
+                      {incidentFines.map((f) => (
+                        <li key={f.id} className="border-b border-border last:border-b-0">
+                          <Link
+                            prefetch={false}
+                            href={`/incidents/fines/${f.id}`}
+                            className={`block px-4 py-2.5 ${f.voided_at ? "opacity-60" : ""}`}
+                          >
+                            <p className="flex items-baseline justify-between gap-3 text-sm">
+                              <span className="min-w-0 truncate font-medium">
+                                {finePlate(f)}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  {" · "}
+                                  {formatDate(f.occurred_at, session.organization!.timezone, locale)}
+                                </span>
+                              </span>
+                              {f.amount != null && (
+                                <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">
+                                  {formatNumber(f.amount, locale, 2)} €
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {t(locale, FINE_KIND_KEY[f.kind])}
+                              {f.case_number ? ` · ${f.case_number}` : ""}
+                              {" · "}
+                              {t(locale, FINE_STATUS_KEY[fineStatus(f)])}
+                              {f.is_history ? ` · ${t(locale, "fineChipHistory")}` : ""}
+                            </p>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Link
+                    prefetch={false}
+                    href={`/incidents/fines?driver=${id}`}
+                    className="flex min-h-11 items-center justify-between gap-3 border-t border-border px-4 text-sm text-muted-foreground"
+                  >
+                    <span>{t(locale, "fineOpenInList")}</span>
+                    <span>›</span>
+                  </Link>
+                </details>
               </div>
-              <div className="mb-4">
-                <Link
-                  prefetch={false}
-                  href={`/incidents/accidents?driver=${id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-                >
-                  <span className="text-sm font-medium tabular-nums">
-                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-                    {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
-                  </span>
-                  <span className="text-sm text-muted-foreground">›</span>
-                </Link>
+              {/* ДТП — тем же раскрытием: строки уже загружены для ленты истории
+                  (за всё время), вина в заголовке, как там. */}
+              <div className="mb-4 rounded-2xl bg-card shadow-sm">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 p-4">
+                    <span className="text-sm font-medium tabular-nums">
+                      <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                      {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
+                    </span>
+                    <span className="text-sm text-muted-foreground transition group-open:rotate-90">›</span>
+                  </summary>
+                  {accidentList.length > 0 && (
+                    <ul className="border-t border-border">
+                      {accidentList.map((a) => (
+                        <li key={a.id} className="border-b border-border last:border-b-0">
+                          <Link
+                            prefetch={false}
+                            href={`/incidents/accidents/${a.id}`}
+                            className={`block px-4 py-2.5 ${a.voided_at ? "opacity-60" : ""}`}
+                          >
+                            <p className="truncate text-sm font-medium">
+                              {accidentPlate(a) ?? "—"}
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {" · "}
+                                {formatDate(a.occurred_at, session.organization!.timezone, locale)}
+                              </span>
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {t(locale, ACCIDENT_FAULT_KEY[a.fault])}
+                              {" · "}
+                              {t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)])}
+                            </p>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Link
+                    prefetch={false}
+                    href={`/incidents/accidents?driver=${id}`}
+                    className="flex min-h-11 items-center justify-between gap-3 border-t border-border px-4 text-sm text-muted-foreground"
+                  >
+                    <span>{t(locale, "accOpenInList")}</span>
+                    <span>›</span>
+                  </Link>
+                </details>
               </div>
             </CardBlock>
           )}
