@@ -28,6 +28,19 @@
 --      (voided_*), а не стираются — след правки обязан остаться (прогулка п. 2);
 --   9. витрина ai.fines видит новые поля; прежние колонки на месте.
 --
+-- Защита отката от подлога. Откат удаляет строки мимо fines_guard_delete, поэтому
+-- «строка из импорта» должна быть фактом, а не словом того, кто её завёл:
+--   • удаляются и аннулируются только строки, у которых автор — тот, кто загрузил
+--     файл, а created_at лежит в окне загрузки (от её начала до часа после
+--     окончания). Иначе любой с правом incidents мог завести штраф с датой оплаты
+--     и придуманным import_run_id и стереть его откатом мимо fine_has_outcome;
+--   • лист загрузки проверяется: откат вызывается только для 'fines' или
+--     составного листа с fines, и при наличии права на этот лист;
+--   • created_at, created_by и import_run_id (кроме сброса в null — это делает
+--     FK on delete set null) после вставки не меняются: fines_origin_guard.
+-- rolled_back_at здесь не смотрим: приложение занимает откат (claim_import_rollback)
+-- до вызова функции.
+--
 -- updated_at по-прежнему ставит триггер из 162, руками не пишем.
 -- Применяется один раз; повтор безопасен (if not exists / create or replace).
 
@@ -67,7 +80,7 @@ comment on column public.fines.plate_text is
 comment on column public.fines.driver_name is
   '275: водитель как назван в файле импорта; в driver_id сам не превращается, сотрудника назначает человек.';
 comment on column public.fines.estimated_dates is
-  '275: какие из forwarded_on/paid_on/appealed_on выставлены приблизительно, а не взяты из документа.';
+  '275: какие из forwarded_on/paid_on/appealed_on выставлены приблизительно, а не взяты из документа. Дубли check не отвергает — пишущий обязан убрать их сам.';
 comment on column public.fines.import_run_id is
   '275: загрузка импорта, из которой пришла строка; по ней работает import_rollback_fines.';
 
@@ -137,8 +150,10 @@ begin
   if current_setting('kepwise.org_delete', true) = 'on' then
     return old;
   end if;
-  -- Откат загрузки импорта. Флаг ставит только import_rollback_fines, а она уже
-  -- отобрала строки без исходов и без файлов; из PostgREST set_config недостижим.
+  -- Откат загрузки импорта. Флаг ставит только import_rollback_fines, а она
+  -- отобрала нетронутые строки своей загрузки (автор, окно, без файлов); исходы,
+  -- скопированные из таблицы, удаляются вместе со строкой. Из PostgREST
+  -- set_config недостижим.
   if current_setting('kepwise.import_rollback', true) = 'on' then
     return old;
   end if;
@@ -154,6 +169,30 @@ end;
 $$;
 revoke all on function public.fines_guard_delete() from public, anon, authenticated;
 
+-- ═══ 5а. Происхождение строки неизменно ═══════════════════════════════════════
+-- Сброс import_run_id в null разрешён: его делает FK on delete set null, когда
+-- удаляют запись загрузки.
+create or replace function public.fines_origin_guard()
+returns trigger language plpgsql
+security definer set search_path = public
+as $$
+begin
+  if new.created_at <> old.created_at
+     or new.created_by is distinct from old.created_by
+     or (new.import_run_id is distinct from old.import_run_id
+         and new.import_run_id is not null) then
+    raise exception 'fine_origin_immutable' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.fines_origin_guard() from public, anon, authenticated;
+
+drop trigger if exists fines_origin_guard on public.fines;
+create trigger fines_origin_guard
+  before update on public.fines
+  for each row execute function public.fines_origin_guard();
+
 -- ═══ 6. Откат загрузки штрафов ════════════════════════════════════════════════
 -- Удаляется только нетронутое: updated_at = created_at (после вставки строку не
 -- правили — триггер 162 двигает updated_at при любой правке) и нет файлов.
@@ -167,11 +206,16 @@ set search_path = public
 as $$
 declare
   v_org uuid;
+  r public.import_runs;
   v_deleted integer;
   v_voided integer;
 begin
-  select r.organization_id into v_org from public.import_runs r where r.id = p_run_id;
-  if v_org is null or not (v_org in (select public.edit_org_ids('incidents'))) then
+  select * into r from public.import_runs where id = p_run_id;
+  v_org := r.organization_id;
+  if v_org is null
+     or not (v_org in (select public.edit_org_ids('incidents')))
+     or not public.can_use_import_sheet(v_org, r.sheet)
+     or not (r.sheet = 'fines' or r.sheet ~ '^mixed(_[a-z]+)*_fines(_[a-z]+)*$') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -181,6 +225,9 @@ begin
     delete from public.fines
      where import_run_id = p_run_id
        and organization_id = v_org
+       and created_by = r.uploaded_by
+       and created_at >= r.created_at
+       and created_at <= coalesce(r.finished_at, r.created_at) + interval '1 hour'
        and updated_at = created_at
        and not exists (select 1 from public.fine_files ff where ff.fine_id = fines.id)
     returning 1
@@ -194,10 +241,16 @@ begin
            void_reason = 'Import-Rollback ' || to_char(now(), 'DD.MM.YYYY')
      where import_run_id = p_run_id
        and organization_id = v_org
+       and created_by = r.uploaded_by
+       and created_at >= r.created_at
+       and created_at <= coalesce(r.finished_at, r.created_at) + interval '1 hour'
        and voided_at is null
     returning 1
   )
   select count(*)::integer into v_voided from v;
+
+  -- Флаг живёт до конца транзакции — гасим сразу, как kepwise.renumber в 162.
+  perform set_config('kepwise.import_rollback', 'off', true);
 
   return query select v_deleted, v_voided;
 end;
