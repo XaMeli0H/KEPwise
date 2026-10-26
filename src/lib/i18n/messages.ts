@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew8: "In der Import-Vorlage schlägt die Spalte „Fahrer“ jetzt alle Mitarbeitenden vor, nicht nur Fahrer – ein Bußgeld oder eine Tankkarte kann auch aufs Büro laufen.",
     whatsNew7: "Im Urlaubskalender rutscht der Hinweis mit den Namen an Montag und Sonntag nicht mehr aus dem Bildschirm.",
     whatsNew6: "Eine Bußgeld-Ladung lässt sich im Import-Verlauf zurücknehmen: unberührte Zeilen werden gelöscht, bereits bearbeitete als fehlerhaft markiert. Der Verlauf steht jetzt auch dem Recht „Unfälle und Bußgelder“ offen.",
     whatsNew5: "Die Zahlungsfrist trägt sich beim Anlegen selbst ein: 7 Tage ab Zustellung bis 55 € (Verwarnungsgeld), 28 Tage darüber. Der Status „Ans Amt weitergeleitet“ heißt jetzt „An Fahrer weitergeleitet“ und beendet beide Fristen — der Firma bleibt nichts mehr zu zahlen.",
@@ -7422,6 +7423,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew8: "В шаблоне импорта колонка «Водитель» теперь предлагает всех сотрудников, а не только водителей: штраф или карта бывают и на офис.",
     whatsNew7: "В календаре отпусков подсказка с именами у понедельника и воскресенья больше не уезжает за край экрана.",
     whatsNew6: "Загрузку штрафов можно откатить в истории загрузок: нетронутые строки удаляются, уже правленные помечаются ошибочными. История теперь открыта и праву «ДТП и штрафы».",
     whatsNew5: "Срок оплаты при заведении подставляется сам: 7 дней от получения до 55 € (Verwarnungsgeld), 28 дней выше. Статус «Передан в ведомство» теперь называется «Переотправлен водителю» и гасит оба срока: фирме платить больше нечего.",
@@ -14838,6 +14840,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew8: "În șablonul de import, coloana „Șofer” propune acum toți angajații, nu doar șoferii: o amendă sau un card pot fi și pe birou.",
     whatsNew7: "În calendarul concediilor, indiciul cu nume de luni și duminică nu mai iese din ecran.",
     whatsNew6: "O încărcare de amenzi se poate anula din istoricul importurilor: rândurile neatinse sunt șterse, cele deja editate sunt marcate ca eronate. Istoricul e deschis acum și dreptului „Accidente și amenzi”.",
     whatsNew5: "Termenul de plată se completează singur la creare: 7 zile de la primire până la 55 € (Verwarnungsgeld), 28 de zile peste. Statusul „Transmis autorității” se numește acum „Transmis șoferului” și stinge ambele termene: firma nu mai are nimic de plătit.",
@@ -22254,6 +22257,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew8: "In the import template, the Driver column now suggests all employees, not just drivers: a fine or a fuel card can belong to office staff too.",
     whatsNew7: "In the vacation calendar, the name tooltip on Monday and Sunday no longer slides off the screen.",
     whatsNew6: "A fines upload can be rolled back in the import history: untouched rows are deleted, already edited ones are marked as erroneous. The history is now open to the “Accidents and fines” right as well.",
     whatsNew5: "The payment deadline fills itself in when you create a fine: 7 days from receipt up to €55 (Verwarnungsgeld), 28 days above. The status “Forwarded to the authority” is now “Forwarded to driver” and ends both deadlines: the company has nothing left to pay.",
@@ -29670,6 +29674,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew8: "İçe aktarma şablonunda „Sürücü” sütunu artık yalnızca sürücüleri değil tüm çalışanları öneriyor: ceza veya kart ofis çalışanına da ait olabilir.",
     whatsNew7: "İzin takviminde pazartesi ve pazar günlerindeki isim ipucu artık ekrandan taşmıyor.",
     whatsNew6: "Bir ceza yüklemesi içe aktarma geçmişinden geri alınabilir: dokunulmamış satırlar silinir, düzenlenmiş olanlar hatalı olarak işaretlenir. Geçmiş artık „Kazalar ve cezalar” yetkisine de açık.",
     whatsNew5: "Ödeme süresi oluştururken kendiliğinden dolar: 55 €’ya kadar tebliğden itibaren 7 gün (Verwarnungsgeld), üzerinde 28 gün. „Kuruma iletildi” durumu artık „Sürücüye iletildi” ve iki süreyi de kapatır: firmanın ödeyecek bir şeyi kalmaz.",
@@ -37086,6 +37091,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew8: "W szablonie importu kolumna „Kierowca” podpowiada teraz wszystkich pracowników, nie tylko kierowców: mandat lub karta mogą dotyczyć też biura.",
     whatsNew7: "W kalendarzu urlopów podpowiedź z nazwiskami przy poniedziałku i niedzieli nie wyjeżdża już poza ekran.",
     whatsNew6: "Wgranie mandatów można cofnąć w historii importów: nietknięte wiersze są usuwane, już edytowane oznaczane jako błędne. Historia jest teraz dostępna także dla uprawnienia „Wypadki i mandaty”.",
     whatsNew5: "Termin płatności wpisuje się sam przy zakładaniu: 7 dni od doręczenia do 55 € (Verwarnungsgeld), 28 dni powyżej. Status „Przekazano do urzędu” nazywa się teraz „Przekazano kierowcy” i kończy oba terminy: firma nie ma już nic do zapłaty.",
