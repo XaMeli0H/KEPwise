@@ -13,7 +13,7 @@ import {
 
 describe("template sheets", () => {
   it("covers the four directions the client fills in", () => {
-    expect(TEMPLATE_SHEETS.map((s) => s.key)).toEqual(["employees", "vehicles", "cards", "inventory"]);
+    expect(TEMPLATE_SHEETS.map((s) => s.key)).toEqual(["employees", "vehicles", "cards", "inventory", "fines"]);
   });
 
   it("has a stable version for the marker sheet", () => {
@@ -70,6 +70,8 @@ describe("template sheets", () => {
       cards: ["card_number"],
       // «Inventar»: номер может быть пустым (выдаст программа), название — нет.
       inventory: ["name"],
+      // «Bußgelder»: строка без даты нарушения не опознаётся.
+      fines: ["occurred_on"],
     });
   });
 
@@ -151,6 +153,8 @@ describe("template sheets", () => {
       "vehicles.driver_ref:drivers",
       "cards.holder_ref:drivers",
       "inventory.place:places",
+      "fines.plate:plates",
+      "fines.driver:drivers",
     ]);
   });
 
@@ -264,5 +268,22 @@ describe("поля сущностей и колонки шаблона", () => {
       (f) => !columns.has(f) && !columns.has(alias[f] ?? f) && !excluded.has(f),
     );
     expect(forgotten, `поле есть в базе, но не проведено через импорт`).toEqual([]);
+  });
+});
+
+describe("лист штрафов", () => {
+  it("лист штрафов: ровно одна обязательная колонка — дата", () => {
+    const sheet = TEMPLATE_SHEETS.find((s) => s.key === "fines")!;
+    expect(sheet.columns.filter((c) => c.required).map((c) => c.key)).toEqual(["occurred_on"]);
+    expect(sheet.columns.every((c) => c.type !== "enum")).toBe(true);
+  });
+
+  it("немецкие шапки — как в таблице фирм, буква в букву", () => {
+    const sheet = TEMPLATE_SHEETS.find((s) => s.key === "fines")!;
+    const de = (key: string) => messages.de[sheet.columns.find((c) => c.key === key)!.labelKey];
+    expect(["case_number", "violation", "location", "occurred_on", "occurred_time", "plate", "driver", "amount", "status", "status_on"].map(de)).toEqual([
+      "Aktenzeichen", "Verstoßart", "Ort", "Datum", "Uhrzeit", "Kennzeichen", "Fahrer", "Bußgeld", "Status", "Versand Datum",
+    ]);
+    expect(messages.de[sheet.titleKey]).toBe("Bußgelder");
   });
 });

@@ -24,6 +24,7 @@ export const IMPORT_SECTIONS = [
   "leaves",
   "damages",
   "inventory",
+  "fines",
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
@@ -235,6 +236,26 @@ export type InventoryCandidate = Dup & {
   plan?: InventoryPlanNote;
 };
 
+/**
+ * Строка листа «Bußgelder» ровно как в файле: сумма и статус — текст («40,00 €»,
+ * «?», «Fragebogen»), время — «9:37». Разбирает и решает судьбу строки импорт
+ * (fines-parse.ts, план строки — Task 5), результат ложится в `plan`.
+ */
+export type FineCandidate = Dup & {
+  occurred_on?: string;
+  occurred_time?: string;
+  case_number?: string;
+  violation?: string;
+  location?: string;
+  plate?: string;
+  driver?: string;
+  amount?: string | number;
+  status?: string;
+  status_on?: string;
+  note?: string;
+  plan?: unknown; // FinePlanNote — Task 5
+};
+
 /** Что будет со строкой «Inventar» — пометка предпросмотра. Ключи кодов — inventory-rows.ts. */
 export type InventoryPlanNote = {
   action: "create" | "update" | "error";
@@ -255,6 +276,7 @@ export type AnalyzeResult = {
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
   inventory: InventoryCandidate[];
+  fines: FineCandidate[];
 };
 
 /**
@@ -262,7 +284,7 @@ export type AnalyzeResult = {
  * его показывает клиентский предпросмотр, а `template-parse.ts` тянет exceljs.
  */
 export type TemplateIssue = {
-  sheet: "employees" | "vehicles" | "cards" | "inventory";
+  sheet: "employees" | "vehicles" | "cards" | "inventory" | "fines";
   /** Номер строки в файле — тот же, что видит клиент в Excel. */
   row: number;
   column: string;
@@ -302,4 +324,5 @@ export type ImportPayload = {
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
   inventory: InventoryCandidate[];
+  fines?: FineCandidate[];
 };

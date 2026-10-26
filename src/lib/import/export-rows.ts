@@ -478,5 +478,8 @@ export async function exportRows(
     out.inventory = (await inventoryRows(supabase, inventory)).map(inventoryExportRow);
   }
 
+  // «Bußgelder» — лист-вход: история штрафов в шаблон не выгружается.
+  if (wants("fines")) out.fines = [];
+
   return out;
 }

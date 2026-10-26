@@ -33,6 +33,7 @@ describe("buildTemplateWorkbook", () => {
       t("de", "fleet"),
       t("de", "fcTitle"),
       t("de", "inventory"),
+      t("de", "finesTplSheet"),
       t("de", "tplHelp"),
       MARKER_SHEET,
     ]);
@@ -117,6 +118,7 @@ describe("buildTemplateWorkbook", () => {
       vehicles: t("pl", "fleet"),
       cards: t("pl", "fcTitle"),
       inventory: t("pl", "inventory"),
+      fines: t("pl", "finesTplSheet"),
     });
   });
   it("writes one data validation per enum column, without overlapping ranges", async () => {

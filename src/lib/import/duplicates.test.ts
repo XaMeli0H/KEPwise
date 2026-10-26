@@ -26,6 +26,7 @@ const base: AnalyzeResult = {
   leaves: [],
   damages: [],
   inventory: [],
+  fines: [],
 };
 
 describe("markDuplicates", () => {

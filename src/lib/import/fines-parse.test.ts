@@ -81,6 +81,7 @@ describe("parseFineStatus", () => {
       expect(parseFineStatus(t(locale, "fineForwarded")).outcome).toBe("forwarded");
       expect(parseFineStatus(t(locale, "fineAppealed")).outcome).toBe("appealed");
       expect(parseFineStatus(t(locale, "fineStReceived")).outcome).toBe("received");
+      expect(parseFineStatus(t(locale, "fineTplPaidByDriver")).outcome).toBe("paid_by_driver");
     }
   });
 });

@@ -409,3 +409,47 @@ describe("parseTemplateWorkbook", () => {
     expect(parsed?.issues).toEqual([]);
   });
 });
+
+describe("лист «Bußgelder»", () => {
+  const row = {
+    occurred_on: "03.11.2021",
+    occurred_time: "9:37",
+    case_number: "TH9913-014828-21/8",
+    violation: "Geschwindigkeitsüberschreitung",
+    location: "Jena BAB 4",
+    plate: "M VV 5821",
+    driver: "Ionel Coban",
+    amount: "25,00 Eur",
+    status: "Bezahlt",
+    status_on: "",
+  };
+
+  it("строки листа доезжают до result.fines как есть, дата — ISO", async () => {
+    const buf = await buildTemplateWorkbook("de", {}, ["fines"], { fines: [row] });
+    const parsed = await parseTemplateWorkbook(buf);
+    expect(parsed?.issues).toEqual([]);
+    expect(parsed?.result.fines).toHaveLength(1);
+    expect(parsed?.result.fines[0]).toMatchObject({
+      ...Object.fromEntries(Object.entries(row).filter(([key]) => key !== "status_on")), // пустая ячейка в кандидата не попадает
+      occurred_on: "2021-11-03",
+    });
+    expect(parsed?.result.fines[0]).not.toHaveProperty("status_on");
+    expect(parsed?.result.fines[0].amount).toBe("25,00 Eur");
+  });
+
+  it("строка без даты — issue required", async () => {
+    const buf = await buildTemplateWorkbook("de", {}, ["fines"], { fines: [{ ...row, occurred_on: "" }] });
+    const parsed = await parseTemplateWorkbook(buf);
+    expect(parsed?.result.fines).toEqual([]);
+    expect(parsed?.issues).toContainEqual({ sheet: "fines", row: 3, column: "occurred_on", reason: "required" });
+  });
+
+  it("проверка опечаток не трогает штрафы: «Kennzeichen» с мусором остаётся как есть", async () => {
+    const buf = await buildTemplateWorkbook("de", {}, ["fines"], {
+      fines: [{ ...row, driver: "?", amount: "Fragebogen", plate: "-" }],
+    });
+    const parsed = await parseTemplateWorkbook(buf);
+    expect(parsed?.issues).toEqual([]);
+    expect(parsed?.result.fines[0]).toMatchObject({ driver: "?", amount: "Fragebogen", plate: "-" });
+  });
+});

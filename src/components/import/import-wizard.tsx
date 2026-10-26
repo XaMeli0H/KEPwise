@@ -89,6 +89,7 @@ const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   leaves: "importSecLeaves",
   damages: "importSecDamages",
   inventory: "invImportSection",
+  fines: "importSecFines",
 };
 
 /** Куда вести из отчёта, чтобы поправить запись после импорта. */
@@ -106,6 +107,7 @@ const SECTION_ICON: Record<ImportSection, AppIconName> = {
   leaves: "calendar",
   damages: "wrench",
   inventory: "package",
+  fines: "file",
 };
 
 /** Компактная строка предпросмотра — все ключевые поля одной строкой. */
@@ -185,6 +187,8 @@ function rowText(
         .filter(Boolean)
         .join(" · ");
     }
+    case "fines":
+      return [p(row.occurred_on), p(row.plate), p(row.driver), p(row.amount)].filter(Boolean).join(" · ");
   }
 }
 
@@ -485,7 +489,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       // Памятка «дозаполнить»: что из импортируемого осталось с пустыми полями
       const todo: string[] = [];
       for (const s of IMPORT_SECTIONS) {
-        for (const row of payload[s]) {
+        for (const row of payload[s] ?? []) {
           const { missing } = row as Annotated;
           if (missing?.length) {
             const ref = rowText(s, row as Record<string, unknown>).split(" · ")[0];

@@ -7,7 +7,7 @@
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 
 /** Листы шаблона: по одному на направление, которое клиент заполняет отдельно. */
-export type TemplateSheetKey = "employees" | "vehicles" | "cards" | "inventory";
+export type TemplateSheetKey = "employees" | "vehicles" | "cards" | "inventory" | "fines";
 
 export type TemplateColumnType = "text" | "number" | "date" | "bool" | "enum";
 
@@ -425,11 +425,47 @@ const INVENTORY_COLUMNS: TemplateColumn[] = [
   { key: "note", labelKey: "invTplNote", type: "text", width: 30 },
 ];
 
+/**
+ * «Bußgelder»: клиент переносит свою таблицу штрафов колонка в колонку, без
+ * нашей предобработки, — шапки совпадают с их заголовками (Aktenzeichen,
+ * Verstoßart, Ort, Datum, Uhrzeit, Kennzeichen, Fahrer, Bußgeld, Status,
+ * Versand Datum). Всё распознавание — при импорте (fines-parse.ts), поэтому
+ * сумма и статус — текст: «40,00 €», «?», «Fragebogen» доезжают нетронутыми.
+ * Лист — только вход, выгрузки строк нет.
+ */
+const FINE_COLUMNS: TemplateColumn[] = [
+  RECORD_ID,
+  { key: "occurred_on", labelKey: "finesTplDate", type: "date", required: true, width: 14 },
+  { key: "occurred_time", labelKey: "finesTplTime", type: "text", width: 10 },
+  { key: "case_number", labelKey: "fineCaseNumber", type: "text", width: 24 },
+  {
+    key: "violation",
+    labelKey: "finesTplViolation",
+    type: "text",
+    width: 28,
+    legacyLabels: ["Verstößart", "Verstoss", "Verstoßart"],
+  },
+  { key: "location", labelKey: "finesTplLocation", type: "text", width: 22 },
+  { key: "plate", labelKey: "finesTplPlate", type: "text", width: 16, suggest: "plates", legacyLabels: ["Kennz."] },
+  { key: "driver", labelKey: "driver", type: "text", width: 22, suggest: "drivers", legacyLabels: ["Fahrer/in"] },
+  { key: "amount", labelKey: "finesTplAmount", type: "text", width: 14 },
+  { key: "status", labelKey: "finesTplStatus", type: "text", width: 18 },
+  {
+    key: "status_on",
+    labelKey: "finesTplStatusOn",
+    type: "date",
+    width: 14,
+    legacyLabels: ["Datum Status", "Versanddatum"],
+  },
+  { key: "note", labelKey: "note", type: "text", width: 30 },
+];
+
 export const TEMPLATE_SHEETS: TemplateSheet[] = [
   { key: "employees", titleKey: "employees", columns: EMPLOYEE_COLUMNS },
   { key: "vehicles", titleKey: "fleet", columns: VEHICLE_COLUMNS },
   { key: "cards", titleKey: "fcTitle", columns: CARD_COLUMNS },
   { key: "inventory", titleKey: "inventory", columns: INVENTORY_COLUMNS },
+  { key: "fines", titleKey: "finesTplSheet", columns: FINE_COLUMNS },
 ];
 
 /**

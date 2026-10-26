@@ -25,6 +25,8 @@ export function allowedImportSections(session: SessionContext): ImportSection[] 
     ...(canEditModule(session, "inspection") || canEditModule(session, "fleet") ? (["damages"] as const) : []),
     // «Инвентарь» (225): лист шаблона — по праву правки раздела.
     ...(canEditModule(session, "inventory") ? (["inventory"] as const) : []),
+    // «Bußgelder»: история штрафов фирмы — по праву правки «ДТП и штрафы».
+    ...(canEditModule(session, "incidents") ? (["fines"] as const) : []),
   ];
 }
 

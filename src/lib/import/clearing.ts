@@ -102,6 +102,8 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
   // «Инвентарь» (225): пустая ячейка не стирает ничего (спек 6.1 п. 2). Вещь
   // правят в карточке — там журнал правки и Inventursperre.
   inventory: {},
+  // «Bußgelder»: пустая ячейка ничего не стирает; лист — только вход.
+  fines: {},
 };
 
 /**

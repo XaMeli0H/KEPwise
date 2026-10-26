@@ -156,6 +156,7 @@ function emptyResult(): AnalyzeResult {
     leaves: [],
     damages: [],
     inventory: [],
+    fines: [],
   };
 }
 
@@ -233,8 +234,9 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
       }
 
       for (const [key, value] of Object.entries(candidate)) {
-        // Проверки опечаток знают сотрудников и машины: «модель» вещи — не модель фургона.
-        if (sheet.key === "inventory") break;
+        // Проверки опечаток знают сотрудников и машины: «модель» вещи — не модель фургона,
+        // а штрафы разбирает импорт (fines-parse.ts).
+        if (sheet.key === "inventory" || sheet.key === "fines") break;
         if (key !== "row" && !Array.isArray(value) && looksWrong(key, value)) {
           issues.push({ sheet: sheet.key, row: r, column: key, reason: "suspect" });
         }
@@ -267,6 +269,8 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
         result.vehicles.push(candidate);
       } else if (sheet.key === "inventory") {
         result.inventory.push(candidate);
+      } else if (sheet.key === "fines") {
+        result.fines.push(candidate);
       } else {
         result.cards.push(candidate);
       }

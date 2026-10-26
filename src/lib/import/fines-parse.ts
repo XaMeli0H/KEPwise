@@ -67,12 +67,13 @@ export function parseViolation(text: string): ParsedViolation {
 export type FineStatusOutcome = "received" | "forwarded" | "paid" | "paid_by_driver" | "appealed";
 export type ParsedFineStatus = { outcome: FineStatusOutcome; dateFromText: string | null; recognized: boolean };
 
-/** Ключи словаря с подписями статусов нашего шаблона. «paid_by_driver» добавит задача с ключом fineTplPaidByDriver. */
-export const STATUS_LABEL_KEYS: Record<Exclude<FineStatusOutcome, "paid_by_driver">, string> = {
+/** Ключи словаря с подписями статусов нашего шаблона. */
+export const STATUS_LABEL_KEYS: Record<FineStatusOutcome, string> = {
   received: "fineStReceived",
   forwarded: "fineForwarded",
   paid: "finePaid",
   appealed: "fineAppealed",
+  paid_by_driver: "fineTplPaidByDriver",
 };
 
 // Подписи нашего шаблона во всех локалях → исход (выгрузили и загрузили обратно).

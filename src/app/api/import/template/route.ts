@@ -31,21 +31,19 @@ function placeSuggestions(places: PlaceLabels): string[] {
  * водители. Пустой парк — не беда: марки и годы всё равно предложит базовый
  * список, а имена клиент впишет и они появятся в следующем шаблоне.
  */
-async function suggestionsFor(orgId: string, places: PlaceLabels | null): Promise<TemplateSuggestions> {
+async function suggestionsFor(
+  orgId: string,
+  places: PlaceLabels | null,
+  withArchived = false,
+): Promise<TemplateSuggestions> {
   const supabase = await createClient();
+  // Лист «Bußgelder» — история: в ней машины и люди, которых в парке и штате уже нет.
+  const vehicleQuery = supabase.from("vehicles").select("make, model, plate_number").eq("organization_id", orgId);
+  const employeeQuery = supabase.from("employees").select("full_name").eq("organization_id", orgId).eq("is_driver", true);
   const [catalog, vehicles, employees] = await Promise.all([
     listVehicleCatalog(supabase),
-    supabase
-      .from("vehicles")
-      .select("make, model, plate_number")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
-    supabase
-      .from("employees")
-      .select("full_name")
-      .eq("organization_id", orgId)
-      .is("archived_at", null)
-      .eq("is_driver", true),
+    withArchived ? vehicleQuery : vehicleQuery.eq("is_archived", false),
+    withArchived ? employeeQuery : employeeQuery.is("archived_at", null),
   ]);
   const clean = (values: (string | null)[]) =>
     [...new Set(values.map((v) => v?.trim()).filter((v): v is string => Boolean(v)))];
@@ -85,7 +83,7 @@ export async function GET(req: Request) {
   const places = sheets.includes("inventory") ? await loadPlaceLabels(session) : null;
   const buffer = await buildTemplateWorkbook(
     locale,
-    await suggestionsFor(orgId, places),
+    await suggestionsFor(orgId, places, sheets.includes("fines")),
     sheets,
     // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
     await exportRows(
@@ -115,4 +113,5 @@ const SHEET_FILE_WORD: Record<TemplateSheetKey, string> = {
   vehicles: "importSecVehicles",
   cards: "fcTitle",
   inventory: "inventory",
+  fines: "finesTplSheet",
 };

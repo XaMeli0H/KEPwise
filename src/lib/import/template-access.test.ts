@@ -28,7 +28,7 @@ describe("templateSheetsFor — гард шаблона импорта (спек
   it("без ?sheet — только свои листы, не все", () => {
     expect(templateSheetsFor(session({ access: { fuel: "edit" } }), null)).toEqual(["cards"]);
     expect(templateSheetsFor(session({ access: { fleet: "edit", hr: "edit" } }), null)).toEqual(["employees", "vehicles"]);
-    expect(templateSheetsFor(session({ owner: true }), null)).toEqual(["employees", "vehicles", "cards", "inventory"]);
+    expect(templateSheetsFor(session({ owner: true }), null)).toEqual(["employees", "vehicles", "cards", "inventory", "fines"]);
   });
 
   it("неизвестный ?sheet — свои листы, как без параметра", () => {
@@ -48,6 +48,7 @@ describe("templateSheetsFor — гард шаблона импорта (спек
       "vehicles",
       "cards",
       "inventory",
+      "fines",
     ]);
   });
 
@@ -66,5 +67,14 @@ describe("templateSheetsFor — гард шаблона импорта (спек
 
   it("мастер и маршрут — одно правило", () => {
     expect(allowedImportSections(session({ access: { fuel: "edit", scheduling: "edit" } }))).toEqual(["cards", "leaves"]);
+  });
+});
+
+describe("allowedImportSections — штрафы", () => {
+  it("лист штрафов — по праву правки «ДТП и штрафы»", () => {
+    expect(allowedImportSections(session({ access: { incidents: "edit" } }))).toContain("fines");
+    expect(allowedImportSections(session({ access: { incidents: "view" } }))).not.toContain("fines");
+    expect(templateSheetsFor(session({ access: { incidents: "edit" } }), "fines")).toEqual(["fines"]);
+    expect(templateSheetsFor(session({ access: { fleet: "edit" } }), "fines")).toBeNull();
   });
 });
