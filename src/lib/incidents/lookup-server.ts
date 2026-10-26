@@ -81,15 +81,40 @@ function requireIncidents(session: SessionContext | null): OrgSessionContext {
  * способ перебором выяснить, какой фирме принадлежит машина.
  */
 /**
- * Локации, в которых раздел ищет машины и людей: своя и депо компании, которые
- * человек видит (`session.depots`). Фирма с несколькими локациями (26.10, Sigma)
- * ведёт штрафы в головной, а машины и водители числятся по депо — с одной
- * локацией импорт писал «Нет в парке» и «Нет в списке сотрудников» на всё
- * подряд, а форма штрафа не давала выбрать машину соседнего депо. Сам штраф
- * остаётся в локации, где его завели.
+ * Локации, в которых раздел ищет машины и людей: своя и те депо компании, где у
+ * человека есть право «ДТП и штрафы» (владелец, админ или incidents view/edit).
+ * Фирма с несколькими локациями (26.10, Sigma) ведёт штрафы в головной, а машины
+ * и водители числятся по депо — с одной локацией импорт писал «Нет в парке» и
+ * «Нет в списке сотрудников» на всё подряд, а форма штрафа не давала выбрать
+ * машину соседнего депо. Сам штраф остаётся в локации, где его завели.
+ *
+ * Не просто `session.depots`: это список локаций, где человек СОСТОИТ, без прав,
+ * а чтение здесь идёт служебным ключом — право в одной локации не должно открывать
+ * имена и номера соседней, где у человека только автопарк (то же правило, что у
+ * досье: reportOrgIdsForUser). Членства читаются по user_id сессии и только в её
+ * депо; сбой базы — только своя локация, а не угадывание границы. Провайдер-
+ * наблюдатель ограничен организацией открытой сессии поддержки.
  */
-export function incidentsOrgIds(s: OrgSessionContext): string[] {
-  return [...new Set([s.organization.id, ...(s.depots ?? []).map((d) => d.id)])];
+export async function incidentsOrgIds(s: OrgSessionContext): Promise<string[]> {
+  const own = s.organization.id;
+  if (s.isPlatformAdmin && s.observerMode) return [own];
+  const depotIds = (s.depots ?? []).map((d) => d.id).filter((id) => id !== own);
+  if (!depotIds.length) return [own];
+  const { data, error } = await createAdminClient()
+    .from("organization_members")
+    .select("organization_id, is_owner, module_access")
+    .eq("user_id", s.userId)
+    .eq("is_active", true)
+    .in("organization_id", depotIds);
+  if (error) return [own];
+  const rows = (data ?? []) as { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> | null }[];
+  const allowed = rows
+    .filter((m) => {
+      const level = m.module_access?.incidents;
+      return m.is_owner || m.module_access?.admin === "edit" || level === "view" || level === "edit";
+    })
+    .map((m) => m.organization_id);
+  return [own, ...depotIds.filter((id) => allowed.includes(id))];
 }
 
 export async function assertOwnVehicle(orgIds: string[], vehicleId: string) {
@@ -138,7 +163,7 @@ export async function requireIncidentsRead(): Promise<OrgSessionContext> {
 
 export async function incidentsLookup(session: SessionContext | null): Promise<IncidentsLookup> {
   const s = requireIncidents(session);
-  const orgIds = incidentsOrgIds(s);
+  const orgIds = await incidentsOrgIds(s);
   const db = createAdminClient();
 
   const [vehicles, people] = await Promise.all([
@@ -587,11 +612,12 @@ export async function incidentsEmploymentPeriods(
 ): Promise<Map<string, { starts_on: string; ends_on: string | null }[]>> {
   const s = requireIncidents(session);
   const db = createAdminClient();
+  const orgIds = await incidentsOrgIds(s);
   const res = await readAll<{ employee_id: string; starts_on: string; ends_on: string | null }>((a, b) =>
     db
       .from("employment_periods")
       .select("employee_id, starts_on, ends_on")
-      .in("organization_id", incidentsOrgIds(s))
+      .in("organization_id", orgIds)
       .order("employee_id")
       .order("starts_on")
       .range(a, b),

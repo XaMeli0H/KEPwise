@@ -127,14 +127,14 @@ export async function createFine(form: FormData): Promise<string> {
   const session = await requireIncidentsEdit();
   const orgId = session.organization.id;
   const values = fineFields(form, orgId, session.organization.timezone);
-  if (values.vehicle_id) await assertOwnVehicle(incidentsOrgIds(session), values.vehicle_id);
+  if (values.vehicle_id) await assertOwnVehicle(await incidentsOrgIds(session), values.vehicle_id);
 
   const driverId = String(form.get("driver_id") ?? "").trim() || null;
   const unresolved = String(form.get("driver_unresolved") ?? "") === "1";
   // «Не установлен» и названный водитель исключают друг друга — то же правило
   // стоит check-constraint'ом в базе, но человеку объяснить должны мы.
   if (driverId && unresolved) throw new ActionError("driver_conflict");
-  if (driverId) await assertOwnEmployee(incidentsOrgIds(session), driverId);
+  if (driverId) await assertOwnEmployee(await incidentsOrgIds(session), driverId);
   const source = driverId ? driverSourceOf(form) : null;
 
   const supabase = await createClient();
@@ -167,7 +167,7 @@ export async function updateFine(id: string, form: FormData) {
   const session = await requireIncidentsEdit();
   const orgId = session.organization.id;
   const values = fineFields(form, orgId, session.organization.timezone);
-  if (values.vehicle_id) await assertOwnVehicle(incidentsOrgIds(session), values.vehicle_id);
+  if (values.vehicle_id) await assertOwnVehicle(await incidentsOrgIds(session), values.vehicle_id);
   const supabase = await createClient();
 
   const { data: before } = await supabase
@@ -252,7 +252,7 @@ export async function setFineDriver(
   // Источник приходит из браузера вместе с выбором: чужое значение не прошло бы
   // check-constraint, и человек увидел бы «Ошибка» вместо понятного отказа.
   if (employeeId && !DRIVER_SOURCES.includes(source)) throw new ActionError("invalid_field");
-  if (employeeId) await assertOwnEmployee(incidentsOrgIds(session), employeeId);
+  if (employeeId) await assertOwnEmployee(await incidentsOrgIds(session), employeeId);
   const supabase = await createClient();
   // Прежний водитель нужен ради его карточки: штраф уезжает из ЕГО ленты
   // истории, и без пересбора она показывала бы чужой штраф ещё долго.
