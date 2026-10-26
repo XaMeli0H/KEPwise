@@ -9,6 +9,12 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { aiOrgStatus } from "@/lib/ai/client";
 import { ImportWizard } from "@/components/import/import-wizard";
 
+// Импорт штрафов за годы (сотни строк: сопоставление, запись, архив) идёт server action
+// этой страницы и дольше обычного лимита функции. `maxDuration` страницы действует и на
+// её server actions (docs: route-segment-config/maxDuration), иначе Vercel оборвал бы
+// запись посреди партии.
+export const maxDuration = 300;
+
 export default async function ImportPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");

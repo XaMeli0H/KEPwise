@@ -122,7 +122,8 @@ export function buildFines(data: VehicleDossierData, params: DossierParams, ctx:
     rows: rows.map((f) => [
       ctx.date(f.occurred_at),
       ctx.tr(FINE_KIND_KEY[f.kind as keyof typeof FINE_KIND_KEY] ?? "fineKindOther"),
-      f.driver_id ? ctx.people.name(f.driver_id) : "—",
+      // Нет привязанного сотрудника — имя из письма; «платит фирма» (driver_unresolved) именем не бывает.
+      f.driver_id ? ctx.people.name(f.driver_id) : (!f.driver_unresolved && f.driver_name) || "—",
       money(isVoided(f) ? null : f.amount),
       f.authority || "—",
       f.case_number || "—",

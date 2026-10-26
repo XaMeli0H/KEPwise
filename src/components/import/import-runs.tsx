@@ -45,6 +45,7 @@ const SHEET_KEY: Record<string, string> = {
   vehicles: "importSecVehicles",
   cards: "importSecCards",
   inventory: "invImportSheet",
+  fines: "importSecFines",
   mixed: "importSheetMixed",
 };
 

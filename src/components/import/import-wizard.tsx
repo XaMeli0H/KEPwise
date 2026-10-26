@@ -26,6 +26,7 @@ import {
   type FineCandidate,
   type InventoryCandidate,
 } from "@/lib/import/schema";
+import { payloadRowsFor } from "@/lib/import/wizard-payload";
 import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
 import { coerceCell, looksWrong } from "@/lib/import/values";
 import { MISSING_FIELD_LABEL_KEYS } from "@/lib/import/completeness";
@@ -228,6 +229,16 @@ const fineBlocked = (row: unknown) => {
 };
 const fineSkipped = (row: unknown) => (row as FineCandidate).plan?.action === "skip";
 
+/** Исход дела после импорта — показываем в строке, чтобы статус из таблицы не оказался сюрпризом. */
+const FINE_OUTCOME_KEY: Record<string, string> = {
+  received: "fineStReceived",
+  forwarded: "fineForwarded",
+  paid: "finePaid",
+  paid_by_driver: "fineTplPaidByDriver",
+  appealed: "fineAppealed",
+  company: "fineStDriverUnresolved",
+};
+
 const fineWarnBadge = "mx-1 rounded-md bg-warning/15 px-1.5 py-0.5 font-medium text-warning";
 
 /** Дата · номер · водитель · нарушение · сумма — с пометками, к чему привязалось. */
@@ -261,6 +272,11 @@ function FineRowText({ row, t, tf }: { row: FineCandidate; t: Translate; tf: Tra
       </span>
     ) : (
       amount
+    ),
+    plan && !fineSkipped(row) && (
+      <span key="outcome" className="font-medium text-muted-foreground">
+        {t(FINE_OUTCOME_KEY[plan.outcome] ?? "fineStReceived")}
+      </span>
     ),
   ].filter(Boolean);
   return (
@@ -601,8 +617,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       const payload = Object.fromEntries(
         IMPORT_SECTIONS.map((s) => [
           s,
-          result[s]
-            .filter((_, i) => !excluded.has(`${s}:${i}`))
+          payloadRowsFor<unknown>(s, result[s], excluded)
             .map((row) => {
               if (!keepEmptied) return row;
               // Отказались стирать — снимаем пометку, строка обновится обычным

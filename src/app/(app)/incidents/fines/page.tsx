@@ -197,7 +197,8 @@ export default async function FinesPage({
     const plate = (r.vehicle_id ? plateOf.get(r.vehicle_id) : null) ?? (r.plate_text || "—");
     // Водитель не из списка — имя из письма, без пометки источника.
     const linkedName = r.driver_id ? (nameOf.get(r.driver_id) ?? null) : null;
-    const driverName = linkedName ?? (r.driver_name || null);
+    // Фирма в колонке «водитель» (driver_unresolved) — не водитель: показываем «не установлен».
+    const driverName = linkedName ?? (!r.driver_unresolved && r.driver_name ? r.driver_name : null);
     const due = deadlinesOf.get(r.id)?.[0] ?? null;
     const status = fineStatus(r);
     return {
@@ -294,7 +295,7 @@ export default async function FinesPage({
                 if (stateFilter) q.set("state", stateFilter);
                 return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
               })()}
-              aria-label={t(locale, "fineFilterPeriodRemove")}
+              aria-label={t(locale, "fineFilterAmountRemove")}
               className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 hover:underline"
             >
               {t(locale, "fineNoAmountCount")}

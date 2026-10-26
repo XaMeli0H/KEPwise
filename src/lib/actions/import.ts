@@ -1770,11 +1770,15 @@ async function importFinesSection(
   }
   const vehicleIds = new Set<string>();
   const driverIds = new Set<string>();
-  for (const r of plan) {
-    // Дубль по плану — «skip», но мастер исключает его по умолчанию: раз строка
-    // пришла в запросе, человек сам вернул её галочкой (спек § 6.4) — создаём.
-    // Остальные причины пропуска (нет даты, нет номера, слита) остаются пропуском.
-    const reEnabledDuplicate = r.note.action === "skip" && r.note.code === "duplicate" && !!r.insert;
+  for (const [i, r] of plan.entries()) {
+    // Дубль по плану — «skip», но мастер исключает его по умолчанию: вернула его
+    // галочка (спек § 6.4) — создаём. Выбор человека виден только тогда, когда клиент
+    // САМ видел строку дублем (`rows[i].plan.code`): дубль, которого он не видел (второй
+    // клик «Импорт» после таймаута — первая запись уже легла), остаётся пропуском, иначе
+    // повтор клика удвоил бы дела. Остальные причины пропуска (нет даты, нет номера,
+    // слита) — всегда пропуск.
+    const reEnabledDuplicate =
+      r.note.action === "skip" && r.note.code === "duplicate" && rows[i].plan?.code === "duplicate" && !!r.insert;
     if ((r.note.action !== "create" && !reEnabledDuplicate) || !r.insert) {
       out.skipped++;
       continue;

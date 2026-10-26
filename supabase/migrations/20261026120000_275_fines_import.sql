@@ -316,14 +316,16 @@ comment on function public.import_rollback_fines(uuid) is
 
 -- ═══ 7. Витрина ассистента ════════════════════════════════════════════════════
 -- Прежние колонки в прежнем порядке, новые — в конце. Номер — из машины, а если
--- машины в парке нет, из письма; водитель — сотрудник, а если не назначен, имя из файла.
+-- машины в парке нет, из письма; водитель — сотрудник, а если не назначен, имя из файла —
+-- кроме «не установлен, платит фирма» (driver_unresolved): там в driver_name стоит название
+-- фирмы, и ассистент назвал бы фирму водителем.
 create or replace view ai.fines with (security_barrier = true) as
 select
   f.kind,
   f.amount,
   f.occurred_at,
   coalesce(v.plate_number, f.plate_text) as plate_number,
-  coalesce(e.full_name, nullif(f.driver_name, '')) as driver,
+  coalesce(e.full_name, case when not f.driver_unresolved then nullif(f.driver_name, '') end) as driver,
   (f.driver_id is not null and f.driver_source = 'manual') as driver_confirmed,
   f.received_on,
   f.hearing_due_on,

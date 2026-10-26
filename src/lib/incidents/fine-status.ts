@@ -40,6 +40,16 @@ export interface FineStatusInput {
 }
 
 /**
+ * Водитель назван: привязан сотрудник или в письме стоит человеческое имя. При
+ * `driver_unresolved` текст в `driver_name` — название фирмы («Sigma Logistik»,
+ * импорт), а не водитель: такая строка «не установлен, платит фирма», и называть
+ * её «водитель известен» значило бы спрятать её из чипа «Водитель не установлен».
+ */
+function hasNamedDriver(f: Pick<FineStatusInput, "driver_id" | "driver_name" | "driver_unresolved">): boolean {
+  return !!f.driver_id || (!f.driver_unresolved && f.driver_name.trim() !== "");
+}
+
+/**
  * Статус по датам, порядок — из спека § 4.1.
  *
  * `appealed_on` вместе с `paid_on` — законный путь (обжаловали, проиграли,
@@ -52,7 +62,7 @@ export function fineStatus(f: FineStatusInput): FineStatus {
   if (f.paid_on) return "paid";
   if (f.appealed_on) return "appealed";
   if (f.forwarded_on) return "forwarded";
-  if (f.driver_id || f.driver_name.trim()) return "driver_known";
+  if (hasNamedDriver(f)) return "driver_known";
   if (f.driver_unresolved) return "driver_unresolved";
   return "received";
 }
@@ -75,7 +85,7 @@ export type FineBucket = "needs_driver" | "awaiting_authority" | "to_pay" | "clo
 export function fineBucket(f: FineStatusInput): FineBucket {
   if (f.voided_at || f.paid_on) return "closed";
   if (f.forwarded_on || f.appealed_on) return "awaiting_authority";
-  if (!f.driver_id && !f.driver_name.trim() && !f.driver_unresolved) return "needs_driver";
+  if (!hasNamedDriver(f) && !f.driver_unresolved) return "needs_driver";
   return "to_pay";
 }
 

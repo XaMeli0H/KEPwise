@@ -278,6 +278,22 @@ describe("штраф под новую схему: без машины, опла
     expect(calls).toEqual([]);
   });
 
+  it("правка оплаченного штрафа с пустой суммой — отказ amount_required_to_pay, база не тронута", async () => {
+    ROW = { ...BASE_ROW, paid_on: "2026-06-13", amount: 60 };
+    const form = fineForm();
+    form.set("amount", "");
+    await expect(updateFine("f1", form)).rejects.toMatchObject({ digest: "amount_required_to_pay" });
+    expect(writes).toEqual([]);
+  });
+
+  it("правка неоплаченного штрафа с пустой суммой проходит", async () => {
+    ROW = { ...BASE_ROW, paid_on: null, amount: 60 };
+    const form = fineForm();
+    form.set("amount", "");
+    await updateFine("f1", form);
+    expect(writes.some((w) => w.op === "update")).toBe(true);
+  });
+
   it("правка не пишет driver_name", async () => {
     const form = fineForm();
     form.set("driver_name", "Кто-то");

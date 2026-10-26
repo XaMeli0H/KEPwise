@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fineFilterAmountRemove: "Filter „Betrag fehlt“ entfernen",
     fineLocation: "Ort des Verstoßes",
     fineSpeedExcess: "Überschreitung, km/h",
     fineSecondaryKind: "Zweiter Verstoß",
@@ -7417,6 +7418,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fineFilterAmountRemove: "Убрать фильтр «без суммы»",
     fineLocation: "Место нарушения",
     fineSpeedExcess: "Превышение, км/ч",
     fineSecondaryKind: "Второе нарушение",
@@ -14828,6 +14830,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fineFilterAmountRemove: "Elimină filtrul „fără sumă”",
     fineLocation: "Locul încălcării",
     fineSpeedExcess: "Depășire, km/h",
     fineSecondaryKind: "A doua încălcare",
@@ -22239,6 +22242,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fineFilterAmountRemove: "Remove the “amount missing” filter",
     fineLocation: "Place of violation",
     fineSpeedExcess: "Excess, km/h",
     fineSecondaryKind: "Second violation",
@@ -29650,6 +29654,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fineFilterAmountRemove: "“Tutar eksik” filtresini kaldır",
     fineLocation: "İhlal yeri",
     fineSpeedExcess: "Aşım, km/sa",
     fineSecondaryKind: "İkinci ihlal",
@@ -37061,6 +37066,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fineFilterAmountRemove: "Usuń filtr „brak kwoty”",
     fineLocation: "Miejsce wykroczenia",
     fineSpeedExcess: "Przekroczenie, km/h",
     fineSecondaryKind: "Drugie wykroczenie",

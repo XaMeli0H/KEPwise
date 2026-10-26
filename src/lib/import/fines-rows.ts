@@ -5,6 +5,7 @@
 // иначе то, что человек подтвердил, и то, что записано, разойдутся. Правила — спек
 // docs/superpowers/specs/2026-10-26-fines-import-design.md § 6.0–6.4, решения 10–12.
 // Результат выровнен со входом: строка i плана — строка i файла.
+import { todayIn } from "@/lib/i18n/datetime";
 import { fineNeedsAmount } from "@/lib/incidents/fine-status";
 import { momentToUtcIso } from "@/lib/incidents/form-input";
 import type { FineKind, FineStatusDateField } from "@/types/database";
@@ -46,7 +47,23 @@ export type FinePlanNote = {
   driver: "linked" | "text" | "ambiguous" | "later_hire" | "company" | "none";
   mergedFrom?: number;
   amountMissing: boolean;
+  /** Чем кончится дело после импорта (по статусу из таблицы) — чтобы предпросмотр показал исход, а не только сумму. */
+  outcome: FineOutcome;
 };
+
+export type FineOutcome = "received" | "forwarded" | "paid" | "paid_by_driver" | "appealed" | "company";
+
+/** Исход дела по тому, что будет записано: оплата сильнее отправки, «платит фирма» — когда статуса нет. */
+export function fineOutcomeOf(
+  f: Pick<FineInsert, "paid_on" | "charged_to_driver" | "appealed_on" | "forwarded_on" | "driver_unresolved"> | null,
+): FineOutcome {
+  if (!f) return "received";
+  if (f.paid_on) return f.charged_to_driver ? "paid_by_driver" : "paid";
+  if (f.appealed_on) return "appealed";
+  if (f.forwarded_on) return "forwarded";
+  if (f.driver_unresolved) return "company";
+  return "received";
+}
 
 export interface FineInsert {
   organization_id: string;
@@ -82,6 +99,12 @@ export function planNote(r: FineRowResult): FinePlanNote {
 
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 const ddmmyyyy = (iso: string) => iso.split("-").reverse().join(".");
+// Дату из таблицы в заметке показываем как немецкую (dd.mm.yyyy), если она прочиталась;
+// не прочиталась — оставляем текст человека как есть, ничего не выдумывая.
+const shownDate = (raw: unknown) => {
+  const d = parseFineDate(raw);
+  return d ? ddmmyyyy(d) : clean(raw);
+};
 const NO_DRIVER = /^[?\-–]*$/;
 const DRIVER_LABEL = /^(?:(?:fahrer(?:\/in)?|name)\s*:\s*|fahrer\s+)/i; // «Fahrer: Sigma» — подпись поля, не часть имени
 
@@ -115,9 +138,11 @@ function employedOn(
   p: FineRowContext["people"][number],
   day: string,
   periods: FineRowContext["periods"],
+  tz: string,
 ): boolean {
   const list = periods.get(p.id);
-  if (!list || list.length === 0) return !(p.archived_at && p.archived_at.slice(0, 10) < day);
+  // День архивации — по часовому поясу фирмы: ночью по Берлину UTC-срез даёт вчера.
+  if (!list || list.length === 0) return !(p.archived_at && todayIn(tz, new Date(p.archived_at)) < day);
   return list.some((x) => x.starts_on <= day && (x.ends_on === null || day <= x.ends_on));
 }
 
@@ -142,7 +167,7 @@ function matchDriver(
   if (ids.size === 0) return { kind: "text", driverId: null, unresolved: false, name: value };
   if (ids.size > 1) return { kind: "ambiguous", driverId: null, unresolved: false, name: value };
   const person = ctx.people.find((p) => p.id === [...ids][0])!;
-  return employedOn(person, day, ctx.periods)
+  return employedOn(person, day, ctx.periods, ctx.tz)
     ? { kind: "linked", driverId: person.id, unresolved: false, name: value }
     : { kind: "later_hire", driverId: null, unresolved: false, name: value };
 }
@@ -188,7 +213,7 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     const vehicle: FinePlanNote["vehicle"] =
       vehicleIds.length === 1 ? "linked" : vehicleIds.length > 1 ? "ambiguous" : "text";
     const skip = (code: NonNullable<FinePlanNote["code"]>, extra: Partial<FinePlanNote> = {}): FineRowResult => ({
-      note: { action: "skip", code, warnings: [], vehicle, driver: "none", amountMissing: false, ...extra },
+      note: { action: "skip", code, warnings: [], vehicle, driver: "none", amountMissing: false, outcome: "received", ...extra },
       insert: null,
       sourceRows: [rowNo(i)],
     });
@@ -208,6 +233,8 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     const warn = (w: string) => {
       if (!warnings.includes(w)) warnings.push(w);
     };
+    // Нарушение «из будущего» — вероятно, опечатка в году; строку создаём, но показываем.
+    if (day > ctx.importDay) warn("date_in_future");
 
     const viol = parseViolation(clean(r.violation));
     if (clean(r.violation) && (!viol.fullyRecognized || viol.kind === "other")) {
@@ -247,7 +274,7 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     if (field && PAID.includes(outcome) && amount === null) {
       warn("paid_without_amount");
       tableDateHandled = true;
-      if (clean(r.status_on)) dateLines.push(`Datum in Tabelle: ${clean(r.status_on)}`);
+      if (clean(r.status_on)) dateLines.push(`Datum in Tabelle: ${shownDate(r.status_on)}`);
       if (st.recognized && statusText) statusLines.push(`Status in Tabelle: ${statusText}`);
     } else if (field) {
       // Дата: из текста статуса — точная; из колонки — точная для «отправлено/обжаловано»
@@ -255,23 +282,24 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
       const tableDate = parseFineDate(r.status_on);
       const candidates: { date: string | null; shown: string; exact: boolean }[] = [
         { date: st.dateFromText, shown: st.dateFromText ? ddmmyyyy(st.dateFromText) : "", exact: true },
-        { date: tableDate, shown: clean(r.status_on), exact: !PAID.includes(outcome) },
+        { date: tableDate, shown: shownDate(r.status_on), exact: !PAID.includes(outcome) },
       ];
-      const pick = candidates.find((c) => c.date);
       let date: string | null = null;
       let exact = false;
-      if (pick?.date) {
-        if (pick.date < day) {
-          warn("date_before_offence");
-          dateLines.push(`Datum in Tabelle: ${pick.shown}`);
-        } else if (pick.date > ctx.importDay) {
-          warn("date_in_future");
-          dateLines.push(`Datum in Tabelle: ${pick.shown}`);
-        } else {
-          date = pick.date;
-          exact = pick.exact;
-          tableDateHandled = pick.date === tableDate;
+      // Прочитанная дата может не подойти (раньше нарушения / в будущем) — тогда пробуем
+      // следующую, колонку «дата статуса», и только потом сдаёмся оценкой. Отвергнутая
+      // дата не пропадает: предупреждение на строке и её значение в заметке.
+      for (const c of candidates) {
+        if (!c.date) continue;
+        if (c.date < day || c.date > ctx.importDay) {
+          warn(c.date < day ? "date_before_offence" : "date_in_future");
+          if (!dateLines.includes(`Datum in Tabelle: ${c.shown}`)) dateLines.push(`Datum in Tabelle: ${c.shown}`);
+          continue;
         }
+        date = c.date;
+        exact = c.exact;
+        tableDateHandled = c.date === tableDate;
+        break;
       }
       dates[field] = date ?? ctx.importDay;
       if (!date || !exact) {
@@ -286,7 +314,7 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
 
     // Ничего из таблицы не теряем: дата, которой статус не воспользовался, уходит в заметку.
     if (clean(r.status_on) && !tableDateHandled && !dateLines.length) {
-      dateLines.push(`Datum in Tabelle: ${clean(r.status_on)}`);
+      dateLines.push(`Datum in Tabelle: ${shownDate(r.status_on)}`);
     }
 
     // Слияние: даты прежних строк уходят в заметку получателя.
@@ -294,9 +322,8 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     if (group) {
       const earlier = group
         .slice(0, -1)
-        .map((j) => parseFineDate(rows[j].status_on))
-        .filter((d): d is string => !!d)
-        .map(ddmmyyyy);
+        .map((j) => shownDate(rows[j].status_on))
+        .filter(Boolean);
       if (earlier.length) earlierLines.push(`Frühere Zustellungen: ${earlier.join(", ")}`);
     }
 
@@ -343,6 +370,7 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
         driver: driver.kind,
         ...(group ? { mergedFrom: group.length } : {}),
         amountMissing: fineNeedsAmount({ ...insert, voided_at: null }),
+        outcome: fineOutcomeOf(insert),
       },
       insert,
       sourceRows: group ? group.map(rowNo) : [rowNo(i)],

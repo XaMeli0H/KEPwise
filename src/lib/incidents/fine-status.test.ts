@@ -35,6 +35,12 @@ describe("fineStatus", () => {
 });
 
 describe("fineBucket (чипы списка)", () => {
+  it("фирма в driver_name при driver_unresolved — «не установлен», а не «водитель известен»", () => {
+    const company = { ...base, driver_unresolved: true, driver_name: "Sigma Logistik" };
+    expect(fineStatus(company)).toBe("driver_unresolved");
+    expect(fineBucket(company)).toBe("to_pay");
+  });
+
   it("«нужен водитель» исключает driver_unresolved", () => {
     expect(fineBucket({ ...base, driver_unresolved: true })).not.toBe("needs_driver");
   });

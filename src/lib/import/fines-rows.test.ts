@@ -105,7 +105,7 @@ describe("planFineRows", () => {
 
   it("Bezahlt при сумме «?» → paid_on не ставится, предупреждение paid_without_amount, note содержит «Status in Tabelle: Bezahlt»", () => {
     const r = one({ status: "Bezahlt", amount: "?", status_on: "2026-07-10" });
-    expect(r.insert?.note).toContain("Datum in Tabelle: 2026-07-10");
+    expect(r.insert?.note).toContain("Datum in Tabelle: 10.07.2026");
     expect(r.insert?.paid_on).toBeNull();
     expect(r.insert?.charged_to_driver).toBe(false);
     expect(r.note.warnings).toContain("paid_without_amount");
@@ -121,7 +121,7 @@ describe("planFineRows", () => {
     const r = one({ status: "Versandt", status_on: "2026-06-01" });
     expect(r.note.warnings).toContain("date_before_offence");
     expect(r.insert).toMatchObject({ forwarded_on: "2026-10-26", estimated_dates: ["forwarded_on"] });
-    expect(r.insert?.note).toContain("Datum in Tabelle: 2026-06-01");
+    expect(r.insert?.note).toContain("Datum in Tabelle: 01.06.2026");
   });
 
   it("дата из будущего отбрасывается", () => {
@@ -238,8 +238,8 @@ describe("planFineRows", () => {
   });
 
   it("неузнанный или пустой статус с датой — дата не теряется", () => {
-    expect(one({ status: "komisch", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 2026-07-10");
-    expect(one({ status: "", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 2026-07-10");
+    expect(one({ status: "komisch", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 10.07.2026");
+    expect(one({ status: "", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 10.07.2026");
   });
 
   it("«?», «- -» и «? ?» в колонке водителя — водителя нет", () => {
@@ -268,5 +268,38 @@ describe("planFineRows", () => {
     const f = one({ status: "Versandt", status_on: "abc" });
     expect(f.insert).toMatchObject({ forwarded_on: "2026-10-26", estimated_dates: ["forwarded_on"] });
     expect(JSON.stringify(f)).toContain("Datum in Tabelle: abc");
+  });
+
+  it("outcome в плане: оплата, оплата за водителя, отправка, фирма, без статуса", () => {
+    expect(one({ status: "Bezahlt", status_on: "2026-07-10" }).note.outcome).toBe("paid");
+    expect(one({ status: "Privat Bezahlt", amount: 50, status_on: "2026-07-05" }).note.outcome).toBe("paid_by_driver");
+    expect(one({ status: "Versandt", status_on: "2026-07-10" }).note.outcome).toBe("forwarded");
+    expect(one({ driver: "Sigma" }).note.outcome).toBe("company");
+    expect(one({}).note.outcome).toBe("received");
+    expect(one({ occurred_on: "" }).note.outcome).toBe("received");
+  });
+
+  it("дата в тексте статуса отвергнута — берётся дата из колонки", () => {
+    const r = one({ status: "Bezahlt am 01.01.2020", status_on: "2026-07-10", amount: 35 });
+    expect(r.insert?.paid_on).toBe("2026-07-10");
+    expect(r.insert?.note).toContain("Datum in Tabelle: 01.01.2020");
+  });
+
+  it("нечитаемая дата в заметке остаётся текстом, а у слитых строк — тоже", () => {
+    expect(one({ status: "Versandt", status_on: "abc" }).insert?.note).toContain("Datum in Tabelle: abc");
+    const out = planFineRows([row({ status: "Versandt", status_on: "gestern" }), row({ status: "Bezahlt", status_on: "2026-07-20" })], ctx());
+    expect(out[1].insert?.note).toContain("Frühere Zustellungen: gestern");
+  });
+
+  it("нарушение после дня импорта — предупреждение date_in_future, строка создаётся", () => {
+    const r = one({ occurred_on: "2027-02-01" });
+    expect(r.note.action).toBe("create");
+    expect(r.note.warnings).toContain("date_in_future");
+  });
+
+  it("архивация считается по дню фирмы, а не по UTC", () => {
+    // 2026-07-01T23:30Z — в Берлине уже 02.07: нарушение 01.07 сотрудник ещё застал.
+    const c = ctx({ people: [person("e1", "Rudolf", "Deutzer", "2026-07-01T23:30:00Z")], periods: new Map() });
+    expect(one({ driver: "Deutzer R.", occurred_on: "2026-07-02" }, c).note.driver).toBe("linked");
   });
 });

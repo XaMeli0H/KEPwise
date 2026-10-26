@@ -171,12 +171,15 @@ export async function updateFine(id: string, form: FormData) {
 
   const { data: before } = await supabase
     .from("fines")
-    .select("vehicle_id, forwarded_on, voided_at, amount, driver_id, import_run_id, kind, secondary_kind")
+    .select("vehicle_id, forwarded_on, paid_on, voided_at, amount, driver_id, import_run_id, kind, secondary_kind")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!before) throw new ActionError("fine_not_found");
   if (before.voided_at) throw new ActionError("fine_voided");
+  // Оплаченный штраф без суммы не бывает (§ 7.3, как в setFineStatusDate): правка формы
+  // с пустым полем «Сумма» молча превратила бы «оплачен 35 €» в «оплачен, суммы нет».
+  if (before.paid_on && values.amount == null) throw new ActionError("amount_required_to_pay");
   // Не та машина правится, пока ответ органу не ушёл (спек § 7): после отправки
   // Anhörungsbogen смена машины рассинхронила бы переписку с записью.
   // Замок — только для заведённых вручную и только на смену УЖЕ привязанной

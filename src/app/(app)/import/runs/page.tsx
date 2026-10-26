@@ -25,7 +25,9 @@ export default async function ImportRunsPage() {
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel") ||
     hasModuleAccess(session, "hr") ||
-    hasModuleAccess(session, "inventory");
+    hasModuleAccess(session, "inventory") ||
+    // Лист «Bußgelder»: загрузившему штрафы нужен архив и откат своей загрузки.
+    hasModuleAccess(session, "incidents");
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);

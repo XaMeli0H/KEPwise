@@ -138,6 +138,8 @@ describe("импорт штрафов: вернутый галочкой дуб�
   it("дубль по плану создаётся (строка в запросе — выбор человека), прочие skip остаются", () => {
     expect(fines).toContain('r.note.action === "skip" && r.note.code === "duplicate"');
     expect(fines).toContain("reEnabledDuplicate");
+    // Явный выбор: клиент сам видел дубль. Дубль, которого он не видел, остаётся пропуском.
+    expect(fines).toContain('rows[i].plan?.code === "duplicate"');
     // Только duplicate: никакой общей ветки «любой skip с вставкой».
     expect(fines).not.toMatch(/note\.code !== "(no_date|plate_required|merged_away)"/);
   });

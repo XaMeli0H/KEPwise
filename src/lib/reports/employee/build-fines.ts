@@ -41,7 +41,8 @@ export function buildFines(data: EmployeeDossierData, params: EmployeeDossierPar
     rows: rows.map((f) => [
       ctx.date(f.occurred_at),
       ctx.tr(FINE_KIND_KEY[f.kind as keyof typeof FINE_KIND_KEY] ?? "fineKindOther"),
-      vehicleLabel(data, f.vehicle_id),
+      // Машины нет в парке (импорт старых штрафов) — номер из письма.
+      vehicleLabel(data, f.vehicle_id) !== "—" ? vehicleLabel(data, f.vehicle_id) : f.plate_text || "—",
       moneyCell(ctx, f.voided_at ? null : f.amount),
       f.authority || "—",
       f.case_number || "—",

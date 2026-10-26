@@ -267,7 +267,7 @@ export default async function FinePage({
           }}
           disabled={!editable}
         />
-        {!fine.driver_id && fine.driver_name && (
+        {!fine.driver_id && !fine.driver_unresolved && fine.driver_name && (
           <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">{fine.driver_name}</span>
             <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
