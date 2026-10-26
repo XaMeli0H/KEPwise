@@ -153,3 +153,35 @@ describe("stripLegalForm", () => {
     expect(stripLegalForm("Sigma Logistik UG (haftungsbeschränkt)")).toBe("Sigma Logistik");
   });
 });
+
+describe("исправления после ревью", () => {
+  it("отрицание оплаты не даёт paid", () => {
+    for (const text of ["unbezahlt", "Nicht bezahlt", "noch nicht bezahlt", "offen"]) {
+      expect(parseFineStatus(text)).toMatchObject({ outcome: "received", recognized: false });
+    }
+  });
+  it("одно «Privat» — оплатил водитель", () => {
+    expect(parseFineStatus("Privat")).toMatchObject({ outcome: "paid_by_driver", recognized: true });
+    expect(parseFineStatus("Privat bezahlt").outcome).toBe("paid_by_driver");
+  });
+  it("мелкие написания статуса", () => {
+    expect(parseFineStatus("Bezahlt  ").outcome).toBe("paid");
+    expect(parseFineStatus("email").outcome).toBe("forwarded");
+  });
+  it("«Überschreitung» без скорости — не скорость", () => {
+    expect(parseViolation("Überschreitung der Höchstparkdauer").kind).toBe("parking");
+    expect(parseViolation("Geschwindigkeitsüberschreitung(14 km/h)")).toMatchObject({ kind: "speed", speedExcessKmh: 14 });
+  });
+  it("дата: точка в конце, пробелы у точек, серийное число", () => {
+    expect(parseFineDate("15.02.2022.")).toBe("2022-02-15");
+    expect(parseFineDate("15. 02. 2022")).toBe("2022-02-15");
+    expect(parseFineDate(44501)).toBe("2021-11-01");
+  });
+  it("время и суммы", () => {
+    expect(parseOccurredTime("2:10").time).toBe("02:10");
+    expect(parseOccurredTime("13:22 Uhr")).toEqual({ time: "13:22", note: null });
+    expect(parseFineAmount("43,5 €").amount).toBe(43.5);
+    expect(parseFineAmount("128,50 €").amount).toBe(128.5);
+    expect(plateKey("KWBL 40")).toBe("KWBL40");
+  });
+});

@@ -29,7 +29,7 @@ function fold(s: string): string {
 // Признаки вида нарушения (уже без диакритики). Порядок не важен: вид
 // определяет позиция первого совпадения в тексте, а не место в таблице.
 const VIOLATION_PATTERNS: Array<[Exclude<FineKind, "other">, RegExp]> = [
-  ["speed", /geschwindigkeit|uberschreitung|km ?\/ ?h/], // скорость
+  ["speed", /geschwindigkeit|\d\s*km ?\/ ?h/], // скорость: «Überschreitung» одна не в счёт (Höchstparkdauer)
   ["parking", /park|abschlepp/], // парковка и эвакуация
   ["phone", /handy|telefon|elektronisch|gera(?:e)?t/], // телефон в руках
   ["red_light", /rot ?licht|rote ampel/], // красный свет
@@ -76,14 +76,18 @@ export const STATUS_LABEL_KEYS: Record<Exclude<FineStatusOutcome, "paid_by_drive
 };
 
 // Подписи нашего шаблона во всех локалях → исход (выгрузили и загрузили обратно).
+let labelTable: Map<string, FineStatusOutcome> | null = null; // строим при первом обращении
 function statusLabelTable(): Map<string, FineStatusOutcome> {
+  if (labelTable) return labelTable;
   const map = new Map<string, FineStatusOutcome>();
   for (const [outcome, key] of Object.entries(STATUS_LABEL_KEYS)) {
     for (const locale of LOCALES) map.set(fold(t(locale, key)), outcome as FineStatusOutcome);
   }
+  labelTable = map;
   return map;
 }
 
+const NOT_PAID = /\b(?:nicht|un)\s*bezah|\boffen\b/; // «unbezahlt», «noch nicht bezahlt», «offen» — оплаты не было
 const NO_STATUS = /^(?:[?-]*|warten|bearbeitung)$/; // пусто, «?», «-», ждём ответа
 const STATUS_PAID = /bezah?lt|bezhlt|ubernommen|erledigt/; // оплачен (с опечатками)
 const STATUS_PRIVATE = /privat/; // оплатил сам водитель
@@ -100,9 +104,11 @@ export function parseFineStatus(text: string): ParsedFineStatus {
   if (NO_STATUS.test(s)) return { outcome: "received", dateFromText: null, recognized: true };
   const label = statusLabelTable().get(s);
   if (label) return { outcome: label, dateFromText: null, recognized: true };
+  if (NOT_PAID.test(s)) return { outcome: "received", dateFromText: null, recognized: false };
   if (STATUS_PAID.test(s)) return done(STATUS_PRIVATE.test(s) ? "paid_by_driver" : "paid");
   if (STATUS_APPEALED.test(s)) return done("appealed");
   if (STATUS_FORWARDED.test(s)) return done("forwarded");
+  if (STATUS_PRIVATE.test(s)) return done("paid_by_driver"); // одно «Privat» фирмы пишут про оплату водителем
   return { outcome: "received", dateFromText: null, recognized: false };
 }
 
@@ -135,8 +141,10 @@ export function parseFineDate(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const clean = raw
     .replace(/[`'’´‘]/g, "")
-    .trim()
-    .replace(/\.{2,}/g, ".");
+    .replace(/\s*\.\s*/g, ".") // «15. 02. 2022»
+    .replace(/\.{2,}/g, ".")
+    .replace(/\.$/, "") // «15.02.2022.»
+    .trim();
   return clean ? parseDate(clean) : null;
 }
 
