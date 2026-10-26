@@ -464,4 +464,13 @@ describe("лист «Bußgelder»", () => {
     const parsed = await parseTemplateWorkbook(buf);
     expect(parsed?.result.fines[0].occurred_time).toBe("09:37");
   });
+
+  it("нечитаемая дата не теряется: уходит в план строки текстом, без issue", async () => {
+    const buf = await buildTemplateWorkbook("de", {}, ["fines"], {
+      fines: [{ ...row, occurred_on: "08..11.2021", status_on: "abc" }],
+    });
+    const parsed = await parseTemplateWorkbook(buf);
+    expect(parsed?.issues).toEqual([]);
+    expect(parsed?.result.fines[0]).toMatchObject({ occurred_on: "08..11.2021", status_on: "abc" });
+  });
 });

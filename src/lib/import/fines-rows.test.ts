@@ -260,4 +260,13 @@ describe("planFineRows", () => {
     const out = planFineRows([row({ row: 7 }), row({ case_number: "B", row: 9 })], ctx());
     expect(out.map((o) => o.sourceRows)).toEqual([[7], [9]]);
   });
+
+  it("дата с двойной точкой читается планом; нечитаемая дата отправки — оценка и заметка", () => {
+    const r = one({ occurred_on: "08..11.2021" });
+    expect(r.note.action).toBe("create");
+    expect(r.insert?.occurred_at).toContain("2021-11-08");
+    const f = one({ status: "Versandt", status_on: "abc" });
+    expect(f.insert).toMatchObject({ forwarded_on: "2026-10-26", estimated_dates: ["forwarded_on"] });
+    expect(JSON.stringify(f)).toContain("Datum in Tabelle: abc");
+  });
 });

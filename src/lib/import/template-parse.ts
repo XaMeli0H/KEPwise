@@ -224,6 +224,10 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
           // план строки (inventory-rows.ts) сделает из него ошибку строки, а не
           // молча «Прочее» (спек 6.1 п. 2: неизвестный вид — ошибка).
           candidate[col.key] = String(raw).trim();
+        } else if (error && sheet.key === "fines" && col.type === "date") {
+          // Дату штрафа не теряем: «08..11.2021» план строки (fines-rows.ts) прочитает
+          // сам или пропустит строку с причиной и заметкой «Datum in Tabelle».
+          candidate[col.key] = String(raw).trim();
         } else if (error) issues.push({ sheet: sheet.key, row: r, column: col.key, reason: "value" });
         else if (value !== undefined) candidate[col.key] = value;
       }
