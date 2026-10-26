@@ -225,6 +225,10 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // Возврат в работу не помеченного штрафа: соседняя вкладка успела снять пометку.
   fine_not_voided: "errRecordGone",
   vehicle_locked: "errFineVehicleLocked",
+  vehicle_or_plate_required: "errFineVehicleOrPlate",
+  amount_required_to_pay: "errFineAmountRequired",
+  secondary_kind_same: "errFineSecondarySame",
+  invalid_speed: "errValueUnsupported",
   date_in_future: "errDateInFuture",
   date_before_offence: "errDateBeforeOffence",
   driver_conflict: "errFineDriverConflict",

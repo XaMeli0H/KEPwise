@@ -17,7 +17,13 @@ let canEdit = false;
 let hasAccess = false;
 
 /** Строка, которую заглушка отдаёт на любой запрос: свой штраф своей фирмы. */
-const ROW = { id: "f1", vehicle_id: "v1", occurred_at: "2026-06-12T21:50:00Z", voided_at: null };
+const BASE_ROW = {
+  id: "f1", vehicle_id: "v1", occurred_at: "2026-06-12T21:50:00Z", voided_at: null,
+  amount: 60, estimated_dates: [] as string[], import_run_id: null, forwarded_on: null, driver_id: null,
+};
+let ROW: Record<string, unknown> = { ...BASE_ROW };
+/** Что ушло в insert/update — чтобы проверять не только «дошло», но и «что записано». */
+const writes: { op: string; payload: Record<string, unknown> }[] = [];
 
 function fakeDb() {
   return {
@@ -29,8 +35,8 @@ function fakeDb() {
       let one = false;
       const builder = {
         select: () => { record("select"); return builder; },
-        insert: () => { record("insert"); return builder; },
-        update: () => { record("update"); return builder; },
+        insert: (p: Record<string, unknown>) => { record("insert"); writes.push({ op: "insert", payload: p }); return builder; },
+        update: (p: Record<string, unknown>) => { record("update"); writes.push({ op: "update", payload: p }); return builder; },
         delete: () => { record("delete"); return builder; },
         eq: () => builder,
         is: () => builder,
@@ -113,6 +119,8 @@ function fineForm(): FormData {
 
 beforeEach(() => {
   calls.length = 0;
+  writes.length = 0;
+  ROW = { ...BASE_ROW };
   storageCalls.length = 0;
   canEdit = false;
   hasAccess = false;
@@ -205,5 +213,76 @@ describe("с правом правки действие доходит до ба
   it("возврат в работу доходит до базы", async () => {
     await unvoidFine("f1");
     expect(calls.some((c) => c.table === "fines" && c.op === "update")).toBe(true);
+  });
+});
+
+describe("штраф под новую схему: без машины, оплата с суммой, неточные даты", () => {
+  beforeEach(() => {
+    hasAccess = true;
+    canEdit = true;
+  });
+
+  it("без машины и без номера по письму — отказ vehicle_or_plate_required", async () => {
+    const form = fineForm();
+    form.set("vehicle_id", "");
+    await expect(createFine(form)).rejects.toMatchObject({ digest: "vehicle_or_plate_required" });
+    expect(calls).toEqual([]);
+  });
+
+  it("номер по письму без машины — сохраняется с vehicle_id null", async () => {
+    const form = fineForm();
+    form.set("vehicle_id", "");
+    form.set("plate_text", "  B-XY 123 ");
+    form.set("driver_name", " Иван Петров ");
+    await createFine(form);
+    const ins = writes.find((w) => w.op === "insert")!;
+    expect(ins.payload).toMatchObject({ plate_text: "B-XY 123", driver_name: "Иван Петров" });
+    expect(ins.payload.vehicle_id ?? null).toBeNull();
+  });
+
+  it("«Оплачен» без суммы — отказ amount_required_to_pay, база не тронута", async () => {
+    ROW = { ...BASE_ROW, amount: null };
+    await expect(setFineStatusDate("f1", "paid_on", "2026-06-13")).rejects.toMatchObject({
+      digest: "amount_required_to_pay",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("дата исхода снимает своё имя из estimated_dates", async () => {
+    ROW = { ...BASE_ROW, estimated_dates: ["paid_on", "forwarded_on"] };
+    await setFineStatusDate("f1", "paid_on", "2026-06-13");
+    const upd = writes.find((w) => w.op === "update")!;
+    expect(upd.payload).toMatchObject({ paid_on: "2026-06-13", estimated_dates: ["forwarded_on"] });
+  });
+
+  it("перенесённый штраф (import_run_id) с forwarded_on — машину менять можно", async () => {
+    ROW = { ...BASE_ROW, import_run_id: "run1", forwarded_on: "2026-06-14" };
+    const form = fineForm();
+    form.set("vehicle_id", "v2");
+    await updateFine("f1", form);
+    expect(writes.some((w) => w.op === "update")).toBe(true);
+  });
+
+  it("ручной штраф с forwarded_on — смена машины по-прежнему vehicle_locked", async () => {
+    ROW = { ...BASE_ROW, forwarded_on: "2026-06-14" };
+    const form = fineForm();
+    form.set("vehicle_id", "v2");
+    await expect(updateFine("f1", form)).rejects.toMatchObject({ digest: "vehicle_locked" });
+    expect(writes).toEqual([]);
+  });
+
+  it("второе нарушение равно первому — отказ secondary_kind_same", async () => {
+    const form = fineForm();
+    form.set("secondary_kind", "speed");
+    await expect(createFine(form)).rejects.toMatchObject({ digest: "secondary_kind_same" });
+    expect(calls).toEqual([]);
+  });
+
+  it("правка не пишет driver_name", async () => {
+    const form = fineForm();
+    form.set("driver_name", "Кто-то");
+    await updateFine("f1", form);
+    const upd = writes.find((w) => w.op === "update")!;
+    expect("driver_name" in upd.payload).toBe(false);
   });
 });

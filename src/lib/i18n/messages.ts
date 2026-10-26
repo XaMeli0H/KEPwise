@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errFineSecondarySame: "Zweiter Verstoß darf nicht dem ersten gleichen",
+    errFineAmountRequired: "Zum Abschließen zuerst den Betrag eintragen",
+    errFineVehicleOrPlate: "Fahrzeug wählen oder Kennzeichen laut Schreiben eintragen",
     importRollbackFinesVoided: "Bußgelder als fehlerhaft markiert: {n}",
     importRollbackFinesDeleted: "Bußgelder gelöscht: {n}",
     fineNeedsAmount: "Betrag fehlt",
@@ -7403,6 +7406,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    errFineSecondarySame: "Второе нарушение не может совпадать с первым",
+    errFineAmountRequired: "Чтобы закрыть штраф, сначала впиши сумму",
+    errFineVehicleOrPlate: "Выбери машину или впиши номер по письму",
     importRollbackFinesVoided: "Штрафов помечено ошибочными: {n}",
     importRollbackFinesDeleted: "Штрафов удалено: {n}",
     fineNeedsAmount: "Нужна сумма",
@@ -14800,6 +14806,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    errFineSecondarySame: "A doua abatere nu poate fi la fel cu prima",
+    errFineAmountRequired: "Pentru a închide amenda, scrie mai întâi suma",
+    errFineVehicleOrPlate: "Alege vehiculul sau scrie numărul din scrisoare",
     importRollbackFinesVoided: "Amenzi marcate ca greșite: {n}",
     importRollbackFinesDeleted: "Amenzi șterse: {n}",
     fineNeedsAmount: "Lipsește suma",
@@ -22197,6 +22206,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    errFineSecondarySame: "The second offence cannot be the same as the first",
+    errFineAmountRequired: "To close the fine, enter the amount first",
+    errFineVehicleOrPlate: "Choose a vehicle or enter the plate from the letter",
     importRollbackFinesVoided: "Fines marked as erroneous: {n}",
     importRollbackFinesDeleted: "Fines deleted: {n}",
     fineNeedsAmount: "Amount missing",
@@ -29594,6 +29606,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    errFineSecondarySame: "İkinci ihlal birincisiyle aynı olamaz",
+    errFineAmountRequired: "Cezayı kapatmak için önce tutarı gir",
+    errFineVehicleOrPlate: "Araç seç veya yazıdaki plakayı gir",
     importRollbackFinesVoided: "Hatalı işaretlenen cezalar: {n}",
     importRollbackFinesDeleted: "Silinen cezalar: {n}",
     fineNeedsAmount: "Tutar eksik",
@@ -36991,6 +37006,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    errFineSecondarySame: "Drugie wykroczenie nie może być takie samo jak pierwsze",
+    errFineAmountRequired: "Aby zamknąć mandat, najpierw wpisz kwotę",
+    errFineVehicleOrPlate: "Wybierz pojazd lub wpisz numer z pisma",
     importRollbackFinesVoided: "Mandaty oznaczone jako błędne: {n}",
     importRollbackFinesDeleted: "Usunięte mandaty: {n}",
     fineNeedsAmount: "Brak kwoty",

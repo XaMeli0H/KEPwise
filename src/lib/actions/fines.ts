@@ -38,6 +38,8 @@ import type { FineDriverSource, FineKind, FineStatusDateField } from "@/types/da
 
 const MAX_NOTE = 2000;
 const MAX_TEXT = 200;
+const MAX_PLATE = 32;
+const MAX_DRIVER_NAME = 120;
 const KINDS: FineKind[] = ["speed", "parking", "phone", "distance", "red_light", "other"];
 const STATUS_FIELDS: FineStatusDateField[] = ["forwarded_on", "paid_on", "appealed_on"];
 const DRIVER_SOURCES: FineDriverSource[] = ["plan", "assignment", "current", "manual"];
@@ -61,12 +63,33 @@ function fineFields(form: FormData, orgId: string, tz: string) {
   const text = (name: string) => String(form.get(name) ?? "").trim();
   const kind = text("kind") as FineKind;
   if (!KINDS.includes(kind)) throw new ActionError("invalid_kind");
-  const vehicleId = text("vehicle_id");
-  if (!vehicleId) throw new ActionError("vehicle_required");
+  // Машина из парка ИЛИ номер по письму: чужая машина (не из парка) тоже штраф
+  // фирмы — письмо пришло на неё (спек § 7.1). Нет ни того, ни другого — отказ.
+  const vehicleId = text("vehicle_id") || null;
+  const plateText = text("plate_text").slice(0, MAX_PLATE);
+  if (!vehicleId && !plateText) throw new ActionError("vehicle_or_plate_required");
+
+  const speedRaw = text("speed_excess_kmh");
+  let speed: number | null = null;
+  if (speedRaw) {
+    speed = /^\d+$/.test(speedRaw) ? Number.parseInt(speedRaw, 10) : NaN;
+    if (!Number.isInteger(speed) || speed <= 0) throw new ActionError("invalid_speed");
+  }
+  const secondaryRaw = text("secondary_kind");
+  let secondary: FineKind | null = null;
+  if (secondaryRaw) {
+    if (!KINDS.includes(secondaryRaw as FineKind)) throw new ActionError("invalid_kind");
+    if (secondaryRaw === kind) throw new ActionError("secondary_kind_same");
+    secondary = secondaryRaw as FineKind;
+  }
 
   return {
     organization_id: orgId,
     vehicle_id: vehicleId,
+    plate_text: plateText,
+    location: text("location").slice(0, MAX_TEXT),
+    speed_excess_kmh: speed,
+    secondary_kind: secondary,
     occurred_at: momentToUtcIso(text("occurred_at"), tz),
     kind,
     amount: parseAmount(text("amount")),
@@ -89,7 +112,7 @@ function fineFields(form: FormData, orgId: string, tz: string) {
  * оплаченный штраф ещё висит «не оплачен» у того, кто только что его закрыл.
  * Водителей может быть двое: при смене человека устаревают обе карточки.
  */
-function revalidateFine(id: string, vehicleId?: string | null, ...driverIds: (string | null)[]) {
+function revalidateFine(id: string, vehicleId: string | null | undefined, ...driverIds: (string | null)[]) {
   revalidatePath("/incidents/fines");
   revalidatePath(`/incidents/fines/${id}`);
   revalidatePath("/incidents/fines/by-driver");
@@ -103,7 +126,7 @@ export async function createFine(form: FormData): Promise<string> {
   const session = await requireIncidentsEdit();
   const orgId = session.organization.id;
   const values = fineFields(form, orgId, session.organization.timezone);
-  await assertOwnVehicle(orgId, values.vehicle_id);
+  if (values.vehicle_id) await assertOwnVehicle(orgId, values.vehicle_id);
 
   const driverId = String(form.get("driver_id") ?? "").trim() || null;
   const unresolved = String(form.get("driver_unresolved") ?? "") === "1";
@@ -118,6 +141,9 @@ export async function createFine(form: FormData): Promise<string> {
     .from("fines")
     .insert({
       ...values,
+      // Имя водителя «по письму» — только при заведении: правка его не трогает,
+      // иначе перенесённое имя затёрлось бы пустым полем формы.
+      driver_name: String(form.get("driver_name") ?? "").trim().slice(0, MAX_DRIVER_NAME),
       driver_id: driverId,
       driver_source: source,
       driver_unresolved: unresolved,
@@ -129,7 +155,7 @@ export async function createFine(form: FormData): Promise<string> {
   if (!id) throw new ActionError("notSaved");
   await trackAction(session, "createFine", "ok");
   revalidatePath("/incidents/fines");
-  revalidatePath(`/fleet/${values.vehicle_id}`);
+  if (values.vehicle_id) revalidatePath(`/fleet/${values.vehicle_id}`);
   // Карточка названного водителя устарела в ту же секунду: в его ленте истории
   // появилась строка, которой там не было.
   if (driverId) revalidatePath(`/employees/${driverId}`);
@@ -140,12 +166,12 @@ export async function updateFine(id: string, form: FormData) {
   const session = await requireIncidentsEdit();
   const orgId = session.organization.id;
   const values = fineFields(form, orgId, session.organization.timezone);
-  await assertOwnVehicle(orgId, values.vehicle_id);
+  if (values.vehicle_id) await assertOwnVehicle(orgId, values.vehicle_id);
   const supabase = await createClient();
 
   const { data: before } = await supabase
     .from("fines")
-    .select("vehicle_id, forwarded_on, voided_at, amount, driver_id")
+    .select("vehicle_id, forwarded_on, voided_at, amount, driver_id, import_run_id, kind, secondary_kind")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -153,7 +179,15 @@ export async function updateFine(id: string, form: FormData) {
   if (before.voided_at) throw new ActionError("fine_voided");
   // Не та машина правится, пока ответ органу не ушёл (спек § 7): после отправки
   // Anhörungsbogen смена машины рассинхронила бы переписку с записью.
-  if (before.vehicle_id !== values.vehicle_id && before.forwarded_on) {
+  // Замок — только для заведённых вручную и только на смену УЖЕ привязанной
+  // машины: перенесённый штраф (import_run_id) мог привязаться неверно, а
+  // привязка к пустому месту ничего не рассинхронизирует.
+  if (
+    !before.import_run_id &&
+    before.vehicle_id &&
+    before.vehicle_id !== values.vehicle_id &&
+    before.forwarded_on
+  ) {
     throw new ActionError("vehicle_locked");
   }
 
@@ -183,6 +217,10 @@ export async function updateFine(id: string, form: FormData) {
   }
   await trackAction(session, "updateFine", "ok");
   revalidateFine(id, values.vehicle_id, before.driver_id as string | null);
+  // Прежняя машина тоже устарела, если штраф переехал.
+  if (before.vehicle_id && before.vehicle_id !== values.vehicle_id) {
+    revalidatePath(`/fleet/${before.vehicle_id}`);
+  }
 }
 
 /** Подсказка для формы: отдельный экшен, чтобы экран не ходил за ней целиком. */
@@ -226,6 +264,7 @@ export async function setFineDriver(
       driver_id: employeeId,
       driver_source: employeeId ? source : null,
       driver_unresolved: unresolved,
+      // driver_name (имя по письму) намеренно не пишем: остаётся как было.
     })
     .eq("id", id)
     .eq("organization_id", orgId)
@@ -234,7 +273,7 @@ export async function setFineDriver(
   if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "setFineDriver", "ok");
-  revalidateFine(id, data[0].vehicle_id as string, employeeId, (before?.driver_id as string | null) ?? null);
+  revalidateFine(id, data[0].vehicle_id as string | null, employeeId, (before?.driver_id as string | null) ?? null);
   revalidatePath("/employees");
 }
 
@@ -261,7 +300,7 @@ export async function setFineStatusDate(
 
   const { data: before } = await supabase
     .from("fines")
-    .select(`id, vehicle_id, driver_id, occurred_at, voided_at, ${field}`)
+    .select(`id, vehicle_id, driver_id, occurred_at, voided_at, amount, estimated_dates, ${field}`)
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -269,6 +308,10 @@ export async function setFineStatusDate(
   if (before.voided_at) throw new ActionError("fine_voided");
 
   const date = value === null ? null : dateOrNull(value);
+  // «Оплачен» без суммы — штраф закрыт, а расход фирмы неизвестен.
+  if (field === "paid_on" && date && (before as { amount: number | null }).amount == null) {
+    throw new ActionError("amount_required_to_pay");
+  }
   if (date) {
     const tz = session.organization.timezone;
     // «Сегодня» — в поясе фирмы: в 00:30 по Берлину UTC ещё вчера, и дата оплаты,
@@ -280,7 +323,13 @@ export async function setFineStatusDate(
 
   const { data, error } = await supabase
     .from("fines")
-    .update({ [field]: date })
+    // Поставленная или снятая вручную дата больше не «примерная» (из импорта).
+    .update({
+      [field]: date,
+      estimated_dates: (((before as { estimated_dates?: string[] | null }).estimated_dates) ?? []).filter(
+        (d) => d !== field,
+      ),
+    })
     .eq("id", id)
     .eq("organization_id", orgId)
     .is("voided_at", null)
@@ -299,7 +348,7 @@ export async function setFineStatusDate(
     });
   }
   await trackAction(session, "setFineStatusDate", "ok");
-  revalidateFine(id, before.vehicle_id as string, before.driver_id as string | null);
+  revalidateFine(id, before.vehicle_id as string | null, before.driver_id as string | null);
 }
 
 /**
@@ -323,7 +372,7 @@ export async function setFineCharge(id: string, form: FormData) {
   if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "setFineCharge", "ok");
-  revalidateFine(id, data[0].vehicle_id as string, data[0].driver_id as string | null);
+  revalidateFine(id, data[0].vehicle_id as string | null, data[0].driver_id as string | null);
 }
 
 /** Ошибочный штраф помечается, а не живёт вечно и не стирается (находка A6). */
@@ -353,7 +402,7 @@ export async function voidFine(id: string, reason: string) {
     payload: {}, // причина лежит в строке, журнал читают все
   });
   await trackAction(session, "voidFine", "ok");
-  revalidateFine(id, data[0].vehicle_id as string, data[0].driver_id as string | null);
+  revalidateFine(id, data[0].vehicle_id as string | null, data[0].driver_id as string | null);
 }
 
 /**
@@ -393,7 +442,7 @@ export async function unvoidFine(id: string) {
     payload: {}, // ни сумм, ни имён: журнал читает любой член фирмы
   });
   await trackAction(session, "unvoidFine", "ok");
-  revalidateFine(id, data[0].vehicle_id as string, data[0].driver_id as string | null);
+  revalidateFine(id, data[0].vehicle_id as string | null, data[0].driver_id as string | null);
 }
 
 /** Удаление — только у записи без файлов и без единой даты исхода (страж в 162). */
@@ -423,7 +472,7 @@ export async function deleteFine(id: string) {
   }
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "deleteFine", "ok");
-  revalidateFine(id, row.vehicle_id as string, row.driver_id as string | null);
+  revalidateFine(id, row.vehicle_id as string | null, row.driver_id as string | null);
 }
 
 /** Скан постановления, Anhörungsbogen, ответ органа — несколько на штраф. */
