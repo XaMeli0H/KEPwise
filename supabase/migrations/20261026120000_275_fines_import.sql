@@ -1,0 +1,242 @@
+-- 275. Штрафы: перенос истории фирмы листом «Bußgeld» в импорте.
+--
+-- Спек: docs/superpowers/specs/2026-10-26-fines-import-design.md, § 4 и § 6.4.
+--
+-- Фирма приносит штрафы за годы, а не только по машинам, что сегодня в парке:
+-- машину продали, фирма сменила название, письмо пришло на номер, которого у нас
+-- уже нет. Поэтому штраф теперь может жить без vehicle_id — номер из письма
+-- остаётся строкой (plate_text), и это единственная связь с машиной (решение 2).
+-- Привязку к машине не придумываем: нет совпадения — нет связи, а не «похожая».
+--
+-- Что меняется:
+--   1. fines.vehicle_id становится nullable; check требует машину ИЛИ номер из
+--      письма — штраф «ни о чём» заводить нельзя (прогулка п. 1);
+--   2. снимки письма: plate_text, driver_name, location — как написано в
+--      документе. Водитель в карточке сотрудника может смениться или уйти, а
+--      письмо осталось прежним; имя из файла хранится отдельно и не подставляется
+--      в driver_id само (решение 3);
+--   3. speed_excess_kmh и secondary_kind — вторичная причина и превышение скорости
+--      из письма. secondary_kind не равен kind: иначе это одно и то же нарушение;
+--   4. estimated_dates — ПОИМЁННО, какие из дат исхода выставлены приблизительно
+--      (в файле нет точной даты оплаты — ставим дату письма и помечаем). Булевый
+--      флаг на всю строку не годился: оплата точная, а пересылка угадана;
+--   5. import_run_id — из какой загрузки пришла строка; нужен откату (решение 6);
+--   6. import_runs.sheet знает 'fines', право на лист — правка модуля incidents;
+--   7. fines_guard_delete пропускает удаление внутри import_rollback_fines;
+--   8. import_rollback_fines — откат загрузки штрафов: строки, до которых никто не
+--      дотронулся и у которых нет файлов, удаляются, остальные аннулируются
+--      (voided_*), а не стираются — след правки обязан остаться (прогулка п. 2);
+--   9. витрина ai.fines видит новые поля; прежние колонки на месте.
+--
+-- updated_at по-прежнему ставит триггер из 162, руками не пишем.
+-- Применяется один раз; повтор безопасен (if not exists / create or replace).
+
+begin;
+set local lock_timeout = '5s';
+
+-- ═══ 1. Колонки ═══════════════════════════════════════════════════════════════
+alter table public.fines alter column vehicle_id drop not null;
+
+alter table public.fines
+  add column if not exists plate_text text not null default '',
+  add column if not exists driver_name text not null default '',
+  add column if not exists location text not null default '',
+  add column if not exists speed_excess_kmh integer,
+  add column if not exists secondary_kind text,
+  add column if not exists estimated_dates text[] not null default '{}',
+  add column if not exists import_run_id uuid references public.import_runs (id) on delete set null;
+
+alter table public.fines drop constraint if exists fines_secondary_kind_check;
+alter table public.fines add constraint fines_secondary_kind_check
+  check (secondary_kind in ('speed', 'parking', 'phone', 'distance', 'red_light', 'other'));
+alter table public.fines drop constraint if exists fines_secondary_differs;
+alter table public.fines add constraint fines_secondary_differs
+  check (secondary_kind is null or secondary_kind <> kind);
+alter table public.fines drop constraint if exists fines_speed_excess_check;
+alter table public.fines add constraint fines_speed_excess_check
+  check (speed_excess_kmh is null or speed_excess_kmh > 0);
+alter table public.fines drop constraint if exists fines_estimated_dates_check;
+alter table public.fines add constraint fines_estimated_dates_check
+  check (estimated_dates <@ array['forwarded_on', 'paid_on', 'appealed_on']::text[]);
+alter table public.fines drop constraint if exists fines_vehicle_or_plate;
+alter table public.fines add constraint fines_vehicle_or_plate
+  check (vehicle_id is not null or length(btrim(plate_text)) > 0);
+
+comment on column public.fines.plate_text is
+  '275: номер машины как он написан в письме; единственная связь со штрафом, когда машины нет в парке (vehicle_id null).';
+comment on column public.fines.driver_name is
+  '275: водитель как назван в файле импорта; в driver_id сам не превращается, сотрудника назначает человек.';
+comment on column public.fines.estimated_dates is
+  '275: какие из forwarded_on/paid_on/appealed_on выставлены приблизительно, а не взяты из документа.';
+comment on column public.fines.import_run_id is
+  '275: загрузка импорта, из которой пришла строка; по ней работает import_rollback_fines.';
+
+-- ═══ 2. Индексы ═══════════════════════════════════════════════════════════════
+create index if not exists fines_org_driver_name_idx
+  on public.fines (organization_id, lower(driver_name)) where driver_name <> '';
+create index if not exists fines_org_run_idx
+  on public.fines (organization_id, import_run_id) where import_run_id is not null;
+
+-- ═══ 3. Лист загрузки ═════════════════════════════════════════════════════════
+alter table public.import_runs
+  drop constraint if exists import_runs_sheet_check;
+alter table public.import_runs
+  add constraint import_runs_sheet_check
+  check (
+    sheet in ('employees', 'vehicles', 'cards', 'inventory', 'fines', 'mixed')
+    or sheet ~ '^mixed(_(cards|employees|fines|inventory|vehicles)){2,5}$'
+  );
+
+-- ═══ 4. Право на лист ═════════════════════════════════════════════════════════
+-- Штрафы пишет тот, кто вправе править «ДТП и штрафы» (incidents), а не кадровик.
+create or replace function public.can_use_import_sheet(p_org uuid, p_sheet text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_sheet = 'employees' then public.current_user_can_edit_module(p_org, 'hr')
+    when p_sheet = 'vehicles' then public.current_user_can_edit_module(p_org, 'fleet')
+    when p_sheet = 'cards' then public.current_user_can_edit_module(p_org, 'fuel')
+    when p_sheet = 'inventory' then p_org in (select public.edit_org_ids('inventory'))
+    when p_sheet = 'fines' then p_org in (select public.edit_org_ids('incidents'))
+    -- Загрузки до 225: состав неизвестен — самое строгое из возможного (106).
+    when p_sheet = 'mixed' then public.current_user_can_edit_module(p_org, 'hr')
+    -- Книга с несколькими листами: право на каждый лист из имени.
+    when p_sheet ~ '^mixed(_(cards|employees|fines|inventory|vehicles)){2,5}$' then coalesce((
+      select bool_and(case part
+          when 'employees' then public.current_user_can_edit_module(p_org, 'hr')
+          when 'vehicles' then public.current_user_can_edit_module(p_org, 'fleet')
+          when 'cards' then public.current_user_can_edit_module(p_org, 'fuel')
+          when 'inventory' then p_org in (select public.edit_org_ids('inventory'))
+          when 'fines' then p_org in (select public.edit_org_ids('incidents'))
+          else false
+        end)
+        from unnest(string_to_array(substr(p_sheet, 7), '_')) as part
+    ), false)
+    else false
+  end;
+$$;
+
+revoke all on function public.can_use_import_sheet(uuid, text) from public, anon;
+grant execute on function public.can_use_import_sheet(uuid, text) to authenticated;
+
+comment on function public.can_use_import_sheet(uuid, text) is
+  '275: право на лист загрузки импорта. fines — правка модуля incidents; inventory — «Инвентаря»; mixed_<листы> — право на каждый лист книги; старый mixed — кадровое (106).';
+
+-- ═══ 5. Страж удаления ════════════════════════════════════════════════════════
+-- Все ветки 162 сохранены; добавлен только пропуск для отката импорта.
+create or replace function public.fines_guard_delete()
+returns trigger language plpgsql
+security definer set search_path = public
+as $$
+begin
+  -- Удаление ФИРМЫ целиком (164): см. комментарий в 162.
+  if current_setting('kepwise.org_delete', true) = 'on' then
+    return old;
+  end if;
+  -- Откат загрузки импорта. Флаг ставит только import_rollback_fines, а она уже
+  -- отобрала строки без исходов и без файлов; из PostgREST set_config недостижим.
+  if current_setting('kepwise.import_rollback', true) = 'on' then
+    return old;
+  end if;
+  if old.forwarded_on is not null or old.paid_on is not null
+     or old.appealed_on is not null or old.voided_at is not null then
+    raise exception 'fine_has_outcome' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.fine_files f where f.fine_id = old.id) then
+    raise exception 'fine_has_files' using errcode = '42501';
+  end if;
+  return old;
+end;
+$$;
+revoke all on function public.fines_guard_delete() from public, anon, authenticated;
+
+-- ═══ 6. Откат загрузки штрафов ════════════════════════════════════════════════
+-- Удаляется только нетронутое: updated_at = created_at (после вставки строку не
+-- правили — триггер 162 двигает updated_at при любой правке) и нет файлов.
+-- Всё остальное из этой загрузки аннулируется: человек уже работал со штрафом,
+-- стирать его правки нельзя. Уже аннулированные не трогаем.
+create or replace function public.import_rollback_fines(p_run_id uuid)
+returns table (deleted integer, voided integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_org uuid;
+  v_deleted integer;
+  v_voided integer;
+begin
+  select r.organization_id into v_org from public.import_runs r where r.id = p_run_id;
+  if v_org is null or not (v_org in (select public.edit_org_ids('incidents'))) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  perform set_config('kepwise.import_rollback', 'on', true);
+
+  with d as (
+    delete from public.fines
+     where import_run_id = p_run_id
+       and organization_id = v_org
+       and updated_at = created_at
+       and not exists (select 1 from public.fine_files ff where ff.fine_id = fines.id)
+    returning 1
+  )
+  select count(*)::integer into v_deleted from d;
+
+  with v as (
+    update public.fines
+       set voided_at = now(),
+           voided_by = auth.uid(),
+           void_reason = 'Import-Rollback ' || to_char(now(), 'DD.MM.YYYY')
+     where import_run_id = p_run_id
+       and organization_id = v_org
+       and voided_at is null
+    returning 1
+  )
+  select count(*)::integer into v_voided from v;
+
+  return query select v_deleted, v_voided;
+end;
+$$;
+
+revoke all on function public.import_rollback_fines(uuid) from public, anon;
+grant execute on function public.import_rollback_fines(uuid) to authenticated;
+
+comment on function public.import_rollback_fines(uuid) is
+  '275: откат загрузки штрафов — нетронутые строки без файлов удаляются, остальные аннулируются (voided_*).';
+
+-- ═══ 7. Витрина ассистента ════════════════════════════════════════════════════
+-- Прежние колонки в прежнем порядке, новые — в конце. Номер — из машины, а если
+-- машины в парке нет, из письма; водитель — сотрудник, а если не назначен, имя из файла.
+create or replace view ai.fines as
+select
+  f.kind,
+  f.amount,
+  f.occurred_at,
+  coalesce(v.plate_number, f.plate_text) as plate_number,
+  coalesce(e.full_name, nullif(f.driver_name, '')) as driver,
+  (f.driver_id is not null and f.driver_source = 'manual') as driver_confirmed,
+  f.received_on,
+  f.hearing_due_on,
+  f.payment_due_on,
+  f.forwarded_on,
+  f.paid_on,
+  f.appealed_on,
+  f.charged_to_driver,
+  f.charged_amount,
+  f.location,
+  f.speed_excess_kmh,
+  f.secondary_kind
+from public.fines f
+left join public.vehicles v on v.id = f.vehicle_id
+left join public.employees e on e.id = f.driver_id
+where f.organization_id = ai.require_org('incidents')
+  and f.voided_at is null;
+
+grant select on ai.fines to ai_reader;
+
+commit;

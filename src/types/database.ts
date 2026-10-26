@@ -2718,6 +2718,7 @@ export type ImportSheet =
   | "vehicles"
   | "cards"
   | "inventory"
+  | "fines"
   | "mixed"
   | `mixed_${string}`;
 
@@ -2771,10 +2772,14 @@ export type FineDriverSource = "plan" | "assignment" | "current" | "manual";
 /** Даты исхода, каждая ставится своей кнопкой и отменяется очисткой. */
 export type FineStatusDateField = "forwarded_on" | "paid_on" | "appealed_on";
 
+/** Какая дата исхода выставлена приблизительно (миграция 275). */
+export type FineEstimatedDate = FineStatusDateField;
+
 export interface Fine {
   id: string;
   organization_id: string;
-  vehicle_id: string;
+  /** null — машины нет в парке (импорт истории); тогда номер в plate_text. */
+  vehicle_id: string | null;
   occurred_at: string;
   kind: FineKind;
   amount: number | null;
@@ -2797,6 +2802,14 @@ export interface Fine {
   voided_by: string | null;
   void_reason: string | null;
   note: string;
+  /** Снимки письма (275): номер, водитель и место как написаны в документе. */
+  plate_text: string;
+  driver_name: string;
+  location: string;
+  speed_excess_kmh: number | null;
+  secondary_kind: FineKind | null;
+  estimated_dates: FineEstimatedDate[];
+  import_run_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
