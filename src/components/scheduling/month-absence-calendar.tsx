@@ -166,8 +166,15 @@ export function MonthAbsenceCalendar({
               {/* Счётчик людей — только в день, который списывается: в выходной
                   работать некому, и цифра там только шумит. */}
               {c.counts && <span className="text-[10px]">{c.count}</span>}
-              {/* Hover (desktop) / focus on tap (mobile) → who is absent that day. */}
-              <div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 hidden -translate-x-1/2 group-hover:block group-focus:block">
+              {/* Hover (desktop) / focus on tap (mobile) → who is absent that day.
+                  Подсказка шире ячейки: у крайних столбцов она растёт внутрь
+                  календаря, иначе на телефоне имена понедельника уезжают за
+                  левый край экрана, а воскресенья — за правый (26.10). */}
+              <div
+                className={`pointer-events-none absolute bottom-full z-50 mb-1 hidden group-hover:block group-focus:block ${
+                  i % 7 <= 1 ? "left-0" : i % 7 >= 5 ? "right-0" : "left-1/2 -translate-x-1/2"
+                }`}
+              >
                 <div className="max-w-[60vw] whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-left shadow-lg">
                   <p className="mb-0.5 text-[10px] font-medium text-muted-foreground">
                     {c.day}.{pad(month + 1)} · {c.count}
