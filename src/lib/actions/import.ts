@@ -1771,7 +1771,11 @@ async function importFinesSection(
   const vehicleIds = new Set<string>();
   const driverIds = new Set<string>();
   for (const r of plan) {
-    if (r.note.action !== "create" || !r.insert) {
+    // Дубль по плану — «skip», но мастер исключает его по умолчанию: раз строка
+    // пришла в запросе, человек сам вернул её галочкой (спек § 6.4) — создаём.
+    // Остальные причины пропуска (нет даты, нет номера, слита) остаются пропуском.
+    const reEnabledDuplicate = r.note.action === "skip" && r.note.code === "duplicate" && !!r.insert;
+    if ((r.note.action !== "create" && !reEnabledDuplicate) || !r.insert) {
       out.skipped++;
       continue;
     }

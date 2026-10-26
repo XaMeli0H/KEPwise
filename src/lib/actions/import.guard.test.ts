@@ -131,3 +131,14 @@ describe("откат импорта: штрафы — одним вызовом 
     expect(fines).toBeGreaterThan(claim);
   });
 });
+
+describe("импорт штрафов: вернутый галочкой дубль создаётся", () => {
+  const fines = body(src, "importFinesSection");
+
+  it("дубль по плану создаётся (строка в запросе — выбор человека), прочие skip остаются", () => {
+    expect(fines).toContain('r.note.action === "skip" && r.note.code === "duplicate"');
+    expect(fines).toContain("reEnabledDuplicate");
+    // Только duplicate: никакой общей ветки «любой skip с вставкой».
+    expect(fines).not.toMatch(/note\.code !== "(no_date|plate_required|merged_away)"/);
+  });
+});

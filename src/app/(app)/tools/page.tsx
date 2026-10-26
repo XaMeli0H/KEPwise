@@ -85,7 +85,7 @@ export default async function ToolsPage() {
         )}
         {showReportsHub(session) && <HubRow href="/reports" icon="chart" label={t(locale, "reportsNav")} />}
         {/* Импорт: лист «Инвентарь» в шаблоне — по праву правки «Инвентаря» (225). */}
-        {(admin || canFuel || canEditModule(session, "inventory")) && (
+        {(admin || canFuel || canEditModule(session, "inventory") || canEditModule(session, "incidents")) && (
           <HubRow href="/import" icon="import" label={t(locale, "importNav")} />
         )}
         {session.isPlatformAdmin && (

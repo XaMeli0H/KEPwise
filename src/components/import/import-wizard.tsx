@@ -293,7 +293,8 @@ function FinesSummary({ rows, t, tf }: { rows: FineCandidate[]; t: Translate; tf
           total: String(rows.length),
           vehicles: String(count((p) => p.vehicle === "linked")),
           drivers: String(count((p) => p.driver === "linked")),
-          noAmount: String(count((p) => p.amountMissing)),
+          // Только строки, которые будут записаны: пропущенные и слитые «без суммы» не считаем.
+          noAmount: String(count((p) => p.action === "create" && p.amountMissing)),
           dups: String(count((p) => p.code === "duplicate")),
           merged: String(count((p) => !!p.mergedFrom)),
           noDate: String(count((p) => p.code === "no_date")),

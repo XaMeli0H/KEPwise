@@ -78,3 +78,9 @@ describe("allowedImportSections — штрафы", () => {
     expect(templateSheetsFor(session({ access: { fleet: "edit" } }), "fines")).toBeNull();
   });
 });
+
+describe("мастер /import: только штрафы для редактора «ДТП и штрафы»", () => {
+  it("с правом incidents: edit видит один лист — fines", () => {
+    expect(allowedImportSections(session({ access: { incidents: "edit" } }))).toEqual(["fines"]);
+  });
+});

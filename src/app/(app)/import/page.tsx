@@ -20,7 +20,9 @@ export default async function ImportPage() {
     // «Инвентарь» (225): лист «Inventar» грузит и тот, у кого только этот раздел, —
     // но с правом ПРАВКИ (M14): с одним просмотром здесь нечего делать, мастер
     // был бы пуст, а ссылка в «Инструментах» и так требует правку.
-    canEditModule(session, "inventory");
+    canEditModule(session, "inventory") ||
+    // Лист «Bußgelder» (штрафы): тот, у кого только «ДТП и штрафы» с правкой.
+    canEditModule(session, "incidents");
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
