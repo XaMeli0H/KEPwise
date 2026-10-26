@@ -86,6 +86,24 @@ export function isMobileDevice(h: {
   return /Android.+Mobile|iPhone|iPod|Windows Phone|Mobi/i.test(ua);
 }
 
+// Планшет: iPad (в Safari — «Macintosh» с мультитачем) и Android-планшет («Android» без
+// «Mobile»). На нём раскладка ПК в ЛЮБОЙ ориентации (решение владельца 26.10): вертикальный
+// iPad — 820–834 px, и по одной ширине он получал бы растянутый телефон. Чистая функция —
+// для тестов; PAD_SCRIPT — та же проверка строкой для <script> в оболочке (ставит
+// `data-pad` на <html> до первой отрисовки, вариант `lg:` в globals.css его читает).
+export function isPadDevice(ua: string, maxTouchPoints = 0): boolean {
+  if (/iPad/.test(ua)) return true;
+  if (/Macintosh/.test(ua) && maxTouchPoints > 1) return true;
+  return /Android/.test(ua) && !/Mobile/.test(ua);
+}
+
+export const PAD_ATTR = "data-pad";
+
+export const PAD_SCRIPT =
+  '(function(){try{var u=navigator.userAgent,t=navigator.maxTouchPoints||0;' +
+  'if(/iPad/.test(u)||(/Macintosh/.test(u)&&t>1)||(/Android/.test(u)&&!/Mobile/.test(u)))' +
+  'document.documentElement.setAttribute("data-pad","");}catch(e){}})();';
+
 /** «Назад» в разделах с колонкой ведёт на уровень выше, а не по истории браузера:
  *  `/employees/<id>` → `/employees`, `/fleet/<id>/damage` → `/fleet/<id>`,
  *  `/employees/new` → `/employees`. Корень раздела возвращает себя. */

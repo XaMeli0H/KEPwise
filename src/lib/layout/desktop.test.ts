@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, canGoBackFrom, isMobileDevice, isWidePage, splitSectionOf, parentPath, upwardPath } from "./desktop";
+import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, PAD_ATTR, PAD_SCRIPT, canGoBackFrom, isMobileDevice, isPadDevice, isWidePage, splitSectionOf, parentPath, upwardPath } from "./desktop";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -196,5 +196,47 @@ describe("upwardPath — «назад», когда истории нет (сс�
       if (up !== null && !known.has(toPattern(up))) bad.push(`${route} → ${up}`);
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe("isPadDevice — планшет: раскладка ПК в любой ориентации", () => {
+  it("iPad: по токену iPad или по «Macintosh» с мультитачем (Safari на iPadOS)", () => {
+    expect(isPadDevice(IPAD_MOBILE_TOKEN, 5)).toBe(true);
+    expect(isPadDevice(IPAD_DESKTOP_UA, 5)).toBe(true);
+    // Настоящий Mac: тот же UA, но без касаний — не планшет.
+    expect(isPadDevice(IPAD_DESKTOP_UA, 0)).toBe(false);
+  });
+  it("Android-планшет — да, телефоны и ПК — нет", () => {
+    expect(isPadDevice(ANDROID_TABLET, 5)).toBe(true);
+    expect(isPadDevice(SAMSUNG_TABLET, 5)).toBe(true);
+    expect(isPadDevice(IPHONE, 5)).toBe(false);
+    expect(isPadDevice(ANDROID_PHONE, 5)).toBe(false);
+    expect(isPadDevice(SAMSUNG_PHONE, 5)).toBe(false);
+    expect(isPadDevice(FIREFOX_ANDROID, 5)).toBe(false);
+    expect(isPadDevice(WINDOWS_CHROME, 10)).toBe(false);
+  });
+  it("PAD_SCRIPT повторяет isPadDevice и ставит атрибут на <html>", () => {
+    const run = (userAgent: string, maxTouchPoints: number) => {
+      const attrs: Record<string, string> = {};
+      const fn = new Function(
+        "navigator",
+        "document",
+        PAD_SCRIPT,
+      );
+      fn({ userAgent, maxTouchPoints }, { documentElement: { setAttribute: (k: string, v: string) => { attrs[k] = v; } } });
+      return PAD_ATTR in attrs;
+    };
+    for (const [ua, touch] of [
+      [IPAD_MOBILE_TOKEN, 5], [IPAD_DESKTOP_UA, 5], [IPAD_DESKTOP_UA, 0], [ANDROID_TABLET, 5],
+      [IPHONE, 5], [ANDROID_PHONE, 5], [WINDOWS_CHROME, 0], [SAMSUNG_TABLET, 5], [FIREFOX_ANDROID, 5],
+    ] as const) {
+      expect(run(ua, touch), ua).toBe(isPadDevice(ua, touch));
+    }
+  });
+  it("вариант lg в globals.css читает тот же атрибут", () => {
+    const css = readFileSync(join(__dirname, "../../app/globals.css"), "utf8");
+    expect(css).toContain(`html[${PAD_ATTR}] & { @slot; }`);
+    // Меню 256 только у планшета в вертикали (окно уже 1024); ПК — 336 (решение 26.10).
+    expect(css).toMatch(/@media \(max-width: 1023\.98px\) \{\s*html\[data-pad\] \.app-sidebar \{\s*width: 256px;/);
   });
 });

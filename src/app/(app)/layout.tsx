@@ -39,7 +39,7 @@ import { NavProgress } from "@/components/layout/nav-progress";
 import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
 import { AppearanceSync } from "@/components/layout/appearance-sync";
 import { isDemoEmail } from "@/lib/demo/constants";
-import { isMobileDevice } from "@/lib/layout/desktop";
+import { isMobileDevice, PAD_SCRIPT } from "@/lib/layout/desktop";
 import {
   LEGACY_STYLE_COOKIE,
   LEGACY_THEME_COOKIE,
@@ -243,6 +243,10 @@ export default async function AppLayout({
           монтирует сам провайдер — рядом с «Что нового», вне оболочки (position: fixed). */}
       <AiConsentProvider initial={hasAiConsent(session)}>
       <MapkitPreload enabled={canKepgeo} />
+      {/* Планшет (iPad): метка data-pad на <html> до отрисовки оболочки — раскладка ПК в любой
+          ориентации (вариант `lg:` в globals.css). Только здесь, не в корне: лендинг и вход
+          остаются своей вёрсткой. */}
+      <script dangerouslySetInnerHTML={{ __html: PAD_SCRIPT }} />
       <AppShell
         canEmployees={canEmployees}
         canFleet={canFleet}

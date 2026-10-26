@@ -5,6 +5,17 @@
    тёмном iPhone красило плашки ошибок тёмным (разведка 10.10). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Планшет (iPad в любой ориентации, решение владельца 26.10): `lg:` срабатывает и по
+   ширине, и по атрибуту `data-pad` на <html> — его ставит PAD_SCRIPT
+   (src/lib/layout/desktop.ts) в оболочке до первой отрисовки. Вертикальный iPad
+   (820–834 px) получает меню слева и крупный шрифт, а не растянутый телефон.
+   `xl:` (колонка «список + карточка») остаётся только по ширине: на 820 ей нет места.
+   Сырые правила `@media (min-width: 1024px)` ниже имеют двойника `html[data-pad]`. */
+@custom-variant lg {
+  @media (width >= 64rem) { @slot; }
+  html[data-pad] & { @slot; }
+}
+
 /* Оформление (244, спек Liquid Glass): переменные светлого (:root) и тёмного (.dark).
    Класс .dark ставит скрипт в <head> по режиму «Авто / Светлая / Тёмная»
    (src/lib/appearance/look.ts); тёмный вариант — data-style на <html>:
@@ -106,6 +117,9 @@ body {
   html:has(.app-root) {
     font-size: 17px;
   }
+}
+html[data-pad]:has(.app-root) {
+  font-size: 17px;
 }
 @media (min-width: 1280px) {
   html:has(.app-root) {
@@ -386,6 +400,14 @@ html:has(.app-root) .chat-text {
   background: var(--card);
   border-right: 1px solid var(--border);
 }
+/* Планшет вертикально (data-pad, окно уже 1024): меню 256 вместо 336 — на 820 px
+   контенту иначе оставалось 484 px, и кнопки шапки раздела переносились на две
+   строки. Настоящий ПК и планшет горизонтально остаются на 336 (решение владельца 26.10). */
+@media (max-width: 1023.98px) {
+  html[data-pad] .app-sidebar {
+    width: 256px;
+  }
+}
 [data-style^="liquid"] .app-sidebar {
   background: color-mix(in srgb, var(--card) 70%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
@@ -471,6 +493,13 @@ html:has(.app-root) .chat-text {
     margin-right: 0.75rem;
     margin-bottom: -0.25rem;
   }
+}
+html[data-pad] .desk-back:has(+ .page-in > * > .page-lead:first-child:not(:empty)) {
+  float: left;
+  position: relative;
+  z-index: 1;
+  margin-right: 0.75rem;
+  margin-bottom: -0.25rem;
 }
 
 
@@ -775,6 +804,7 @@ html:has(.app-root) .chat-text {
 @media (min-width: 1024px) {
   .kg-full > .desk-back { display: flex; }
 }
+html[data-pad] .kg-full > .desk-back { display: flex; }
 
 /* Маркер машины: кружок цвета состояния с номером парка; едущая — стрелка по курсу. */
 .kg-marker {
