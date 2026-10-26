@@ -29655,7 +29655,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fineSecondaryKind: "İkinci ihlal",
     fineDriverNameText: "Yazıdaki sürücü",
     finePlateText: "Yazıdaki plaka",
-    fineNoAmountCount: "Tutarsız",
+    fineNoAmountCount: "Tutar yok",
     fineAmountRequiredToPay: "Kapatmak için tutarı girin",
     fineImportedLine: "{date} tarihinde tablodan aktarıldı",
     fineDateEstimated: "tarih = içe aktarma tarihi",

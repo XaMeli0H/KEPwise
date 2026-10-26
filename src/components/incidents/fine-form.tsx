@@ -213,7 +213,13 @@ export function FineForm({
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="kind">{t("fineKind")}</Label>
-          <Select id="kind" name="kind" value={kind} onChange={(e) => setKind(e.target.value as FineKind)}>
+          <Select id="kind" name="kind" value={kind} onChange={(e) => {
+              const next = e.target.value as FineKind;
+              setKind(next);
+              // Второе нарушение не может совпасть с первым — сбрасываем.
+              if (secondary === next) setSecondary("");
+            }}
+          >
             {FINE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {t(FINE_KIND_KEY[k])}
@@ -244,13 +250,13 @@ export function FineForm({
           >
             <option value="">—</option>
             {FINE_KINDS.map((k) => (
-              <option key={k} value={k}>
+              <option key={k} value={k} disabled={k === kind}>
                 {t(FINE_KIND_KEY[k])}
               </option>
             ))}
           </Select>
         </div>
-        {(kind === "speed" || secondary === "speed") && (
+        {(kind === "speed" || secondary === "speed" || (fine?.speed_excess_kmh ?? null) != null) && (
           <div>
             <Label htmlFor="speed_excess_kmh">{t("fineSpeedExcess")}</Label>
             <Input

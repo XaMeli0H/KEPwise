@@ -61,7 +61,8 @@ export function inListScope(
   if (s.vehicleId && r.vehicle_id !== s.vehicleId) return false;
   if (s.driverId && r.driver_id !== s.driverId) return false;
   if (s.noDriver && r.driver_id !== null) return false;
-  if (s.name && normRef(r.driver_name ?? "") !== normRef(s.name)) return false;
+  // Только строки БЕЗ привязанного сотрудника: импорт хранит driver_name и у привязанных.
+  if (s.name && (r.driver_id !== null || normRef(r.driver_name ?? "") !== normRef(s.name))) return false;
   if (s.period) {
     if (r.voided_at) return false;
     const day = todayIn(tz, new Date(r.occurred_at));

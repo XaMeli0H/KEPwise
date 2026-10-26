@@ -75,7 +75,8 @@ export function fineStatsByDriver(
     // фирма», и ещё не разобранные письма. Строка с суммой есть, спросить не с кого.
     // Текстовый водитель из импорта группируется по нормализованному имени:
     // «Deutzer R.» и «deutzer r.» — один человек.
-    const name = f.driver_name.trim();
+    // «Не установлен, платит фирма»: driver_name там — название фирмы, не водитель.
+    const name = f.driver_unresolved ? "" : f.driver_name.trim();
     const key = f.driver_id ?? (name ? normRef(name) : "");
     let row = by.get(key);
     if (!row) {

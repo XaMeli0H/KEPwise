@@ -151,7 +151,7 @@ export default async function FinePage({
       ? [{ label: t(locale, "fineSecondaryKind"), value: t(locale, FINE_KIND_KEY[fine.secondary_kind]) }]
       : []),
     ...(fine.speed_excess_kmh != null
-      ? [{ label: t(locale, "fineSpeedExcess"), value: `${fine.speed_excess_kmh} km/h` }]
+      ? [{ label: t(locale, "fineSpeedExcess"), value: String(fine.speed_excess_kmh) }]
       : []),
     ...(fine.location ? [{ label: t(locale, "fineLocation"), value: fine.location }] : []),
     ...(fine.amount != null ? [{ label: t(locale, "chargeAmount"), value: euro(fine.amount) }] : []),

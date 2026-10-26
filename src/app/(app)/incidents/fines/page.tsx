@@ -286,7 +286,21 @@ export default async function FinesPage({
               {t(locale, "fineFilterDriver")}: {driverNameParam}
             </span>
           )}
-          {amountMissing && <span className="rounded-full bg-muted px-2 py-0.5">{t(locale, "fineNoAmountCount")}</span>}
+          {amountMissing && (
+            <Link
+              replace
+              href={(() => {
+                const q = listScopeQuery(scope);
+                if (stateFilter) q.set("state", stateFilter);
+                return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
+              })()}
+              aria-label={t(locale, "fineFilterPeriodRemove")}
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 hover:underline"
+            >
+              {t(locale, "fineNoAmountCount")}
+              <span aria-hidden>✕</span>
+            </Link>
+          )}
           {driverId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
               {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}

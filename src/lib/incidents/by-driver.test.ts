@@ -103,4 +103,19 @@ describe("статистика по водителям", () => {
     const [row] = fineStatsByDriver([f({ kind: "speed", secondary_kind: "phone" })], "2026-01-01", "2026-12-31", "Europe/Berlin");
     expect(row.byKind).toMatchObject({ speed: 1, phone: 1 });
   });
+
+  it("«не установлен, платит фирма» с названием фирмы в driver_name остаётся в безымянной группе", () => {
+    const rows = fineStatsByDriver(
+      [
+        f({ driver_id: null, driver_source: null, driver_unresolved: true, driver_name: "Hoyer GmbH" }),
+        f({ driver_id: null, driver_source: null, driver_unresolved: false, driver_name: "Testov T." }),
+      ],
+      "2026-01-01",
+      "2026-12-31",
+      "Europe/Berlin",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.driverName === null)).toMatchObject({ driverId: null, count: 1 });
+    expect(rows.find((r) => r.driverName === "Testov T.")).toMatchObject({ count: 1 });
+  });
 });

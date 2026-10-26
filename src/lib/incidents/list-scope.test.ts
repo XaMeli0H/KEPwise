@@ -69,6 +69,8 @@ describe("область списка штрафов и ДТП (F15)", () => {
     expect(inListScope({ ...row({ driver_id: null }), driver_name: "testov t." }, s, TZ)).toBe(true);
     expect(inListScope({ ...row({ driver_id: null }), driver_name: "Ivanov I." }, s, TZ)).toBe(false);
     expect(inListScope(row({ driver_id: null }), s, TZ)).toBe(false);
+    // Привязанный к сотруднику штраф с тем же driver_name — не «текстовый водитель».
+    expect(inListScope({ ...row({ driver_id: "d1" }), driver_name: "Testov T." }, s, TZ)).toBe(false);
     expect(listScopeQuery(listScopeFromSearch({ name: "Testov T." })).toString()).toBe("name=Testov+T.");
   });
 
