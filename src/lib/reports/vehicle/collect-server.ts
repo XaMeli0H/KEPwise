@@ -150,7 +150,7 @@ export async function collectVehicleDossier(
       ? page((f, t) => db.from("accidents").select("id, occurred_at, driver_id, fault, insurer_reported_on, settled_on, report_path, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_at").order("id").range(f, t))
       : none,
     wantIncidents("fines")
-      ? page((f, t) => db.from("fines").select("id, occurred_at, kind, amount, authority, case_number, driver_id, driver_unresolved, forwarded_on, paid_on, appealed_on, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_at").order("id").range(f, t))
+      ? page((f, t) => db.from("fines").select("id, occurred_at, kind, amount, authority, case_number, driver_id, driver_name, driver_unresolved, forwarded_on, paid_on, appealed_on, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_at").order("id").range(f, t))
       : none,
   ]);
 

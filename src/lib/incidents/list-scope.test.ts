@@ -63,4 +63,16 @@ describe("область списка штрафов и ДТП (F15)", () => {
     expect(listScopeQuery(s, "period").toString()).toBe("vehicle=v1&driver=d1");
     expect(listScopeQuery(listScopeFromSearch({ driver: "none" })).toString()).toBe("driver=none");
   });
+
+  it("?name= — водитель текстом: сравнение без регистра и пробелов, адрес держит имя", () => {
+    const s = listScopeFromSearch({ name: " Testov  T. " });
+    expect(inListScope({ ...row({ driver_id: null }), driver_name: "testov t." }, s, TZ)).toBe(true);
+    expect(inListScope({ ...row({ driver_id: null }), driver_name: "Ivanov I." }, s, TZ)).toBe(false);
+    expect(inListScope(row({ driver_id: null }), s, TZ)).toBe(false);
+    expect(listScopeQuery(listScopeFromSearch({ name: "Testov T." })).toString()).toBe("name=Testov+T.");
+  });
+
+  it("штраф без машины в парке (vehicle_id null) проходит область без машины", () => {
+    expect(inListScope(row({ vehicle_id: null as unknown as string }), listScopeFromSearch({}), TZ)).toBe(true);
+  });
 });

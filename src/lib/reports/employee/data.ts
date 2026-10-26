@@ -19,9 +19,9 @@ export type LeaveRow = { id: string; leave_type: string; status: string; starts_
 export type SickLeaveRow = { id: string; starts_on: string; ends_on: string | null; note: string };
 
 export type FineRow = {
-  id: string; vehicle_id: string; occurred_at: string; kind: string; amount: number | null;
+  id: string; vehicle_id: string | null; occurred_at: string; kind: string; amount: number | null;
   authority: string; case_number: string; forwarded_on: string | null; paid_on: string | null;
-  appealed_on: string | null; driver_id: string | null; driver_unresolved: boolean;
+  appealed_on: string | null; driver_id: string | null; driver_name: string; driver_unresolved: boolean;
   voided_at: string | null; void_reason: string | null;
 };
 

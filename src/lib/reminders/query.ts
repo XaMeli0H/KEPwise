@@ -700,7 +700,9 @@ export const getReminders = cache(
   const finesP = early(
     readAll<{
       id: string;
-      vehicle_id: string;
+      /** null — машины нет в парке (импорт истории): тогда номер в plate_text. */
+      vehicle_id: string | null;
+      plate_text: string;
       hearing_due_on: string | null;
       payment_due_on: string | null;
       forwarded_on: string | null;
@@ -711,7 +713,7 @@ export const getReminders = cache(
       supabase
         .from("fines")
         .select(
-          "id, vehicle_id, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
+          "id, vehicle_id, plate_text, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
         )
         .eq("organization_id", orgId)
         .is("voided_at", null)
@@ -1178,7 +1180,7 @@ export const getReminders = cache(
   ]);
   const archivedIds = [
     ...new Set([
-      ...fineRowsEarly.data.map((f) => f.vehicle_id),
+      ...fineRowsEarly.data.map((f) => f.vehicle_id).filter((id): id is string => id !== null),
       ...accidentRowsEarly.data.map((a) => a.vehicle_id),
     ]),
   ].filter((id) => !liveIds.has(id));
@@ -1508,7 +1510,10 @@ export const getReminders = cache(
     ...fineReminders({
       fines: fineRows.data.map((f) => ({
         ...f,
-        plate: fleetById.get(f.vehicle_id) ?? archivedPlates.get(f.vehicle_id) ?? "",
+        plate:
+          (f.vehicle_id ? (fleetById.get(f.vehicle_id) ?? archivedPlates.get(f.vehicle_id)) : undefined) ??
+          f.plate_text ??
+          "",
       })),
       today: todayLocal,
     }),

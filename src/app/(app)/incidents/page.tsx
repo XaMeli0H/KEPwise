@@ -13,6 +13,7 @@ import { HubLink } from "@/components/ui/hub-link";
 type FineLite = {
   id: string;
   driver_id: string | null;
+  driver_name: string;
   driver_unresolved: boolean;
   hearing_due_on: string | null;
   payment_due_on: string | null;
@@ -50,7 +51,7 @@ export default async function IncidentsPage() {
       supabase
         .from("fines")
         .select(
-          "id, driver_id, driver_unresolved, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
+          "id, driver_id, driver_name, driver_unresolved, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
         )
         .eq("organization_id", orgId)
         .is("voided_at", null)

@@ -94,7 +94,7 @@ export type VehicleAccidentRow = {
 /** Штраф машины (решение 28.09). */
 export type VehicleFineRow = {
   id: string; occurred_at: string; kind: string; amount: number | null; authority: string; case_number: string;
-  driver_id: string | null; driver_unresolved: boolean; forwarded_on: string | null; paid_on: string | null;
+  driver_id: string | null; driver_name: string; driver_unresolved: boolean; forwarded_on: string | null; paid_on: string | null;
   appealed_on: string | null; voided_at: string | null;
 };
 /** Переезд между локациями: from/to — id организаций из ответа move_vehicle_to_location. */

@@ -31,7 +31,7 @@ import type { Fine, FineFile } from "@/types/database";
  */
 
 const FINE_COLUMNS =
-  "id, vehicle_id, occurred_at, kind, amount, authority, case_number, received_on, hearing_due_on, " +
+  "id, vehicle_id, plate_text, driver_name, location, speed_excess_kmh, secondary_kind, estimated_dates, import_run_id, occurred_at, kind, amount, authority, case_number, received_on, hearing_due_on, " +
   "payment_due_on, driver_id, driver_source, driver_unresolved, forwarded_on, paid_on, appealed_on, " +
   "charged_to_driver, charged_amount, voided_at, void_reason, note, " +
   // Ответственный — тот, кто завёл штраф; отменивший — отдельной строкой (05.10).
@@ -132,7 +132,11 @@ export default async function FinePage({
     authorNames(supabase, [fine.created_by, fine.voided_by]),
   ]);
 
-  const plate = lookup.vehicles.find((v) => v.id === fine.vehicle_id)?.plate_number ?? "—";
+  // Машины нет в парке (импорт истории) — номер из письма, с пометкой.
+  const plate =
+    (fine.vehicle_id ? lookup.vehicles.find((v) => v.id === fine.vehicle_id)?.plate_number : null) ??
+    (fine.plate_text || "—");
+
   const status = fineStatus(fine);
   const due = fineDeadlines(fine, todayIn(tz));
   const euro = (n: number) => `${formatNumber(n, locale, 2)} €`;
@@ -143,6 +147,13 @@ export default async function FinePage({
 
   const facts: { label: string; value: string }[] = [
     { label: t(locale, "fineKind"), value: t(locale, FINE_KIND_KEY[fine.kind]) },
+    ...(fine.secondary_kind
+      ? [{ label: t(locale, "fineSecondaryKind"), value: t(locale, FINE_KIND_KEY[fine.secondary_kind]) }]
+      : []),
+    ...(fine.speed_excess_kmh != null
+      ? [{ label: t(locale, "fineSpeedExcess"), value: `${fine.speed_excess_kmh} km/h` }]
+      : []),
+    ...(fine.location ? [{ label: t(locale, "fineLocation"), value: fine.location }] : []),
     ...(fine.amount != null ? [{ label: t(locale, "chargeAmount"), value: euro(fine.amount) }] : []),
     ...(fine.authority ? [{ label: t(locale, "fineAuthority"), value: fine.authority }] : []),
     ...(fine.case_number ? [{ label: t(locale, "fineCaseNumber"), value: fine.case_number }] : []),
@@ -181,7 +192,14 @@ export default async function FinePage({
       <section className={`rounded-2xl bg-card p-4 shadow-sm ${voided ? "opacity-60" : ""}`}>
         <div className="mb-2 flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-lg font-semibold">{plate}</h1>
+            <h1 className="text-lg font-semibold">
+              {plate}
+              {!fine.vehicle_id && (
+                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 align-middle text-[11px] font-medium text-muted-foreground">
+                  {t(locale, "fineVehicleNotInFleet")}
+                </span>
+              )}
+            </h1>
             <p className="text-xs text-muted-foreground">{formatDateTime(fine.occurred_at, tz, locale)}</p>
             {/* Ответственный — тот, кто завёл штраф (решение владельца 05.10). */}
             <AuthorLine
@@ -220,6 +238,12 @@ export default async function FinePage({
           ))}
         </dl>
 
+        {fine.import_run_id && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {tFormat(locale, "fineImportedLine", { date: formatDate(fine.created_at, tz, locale) })}
+          </p>
+        )}
+
         {fine.note && <p className="mt-3 text-sm text-muted-foreground">{fine.note}</p>}
       </section>
 
@@ -243,6 +267,14 @@ export default async function FinePage({
           }}
           disabled={!editable}
         />
+        {!fine.driver_id && fine.driver_name && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">{fine.driver_name}</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              {t(locale, "fineDriverNotInList")}
+            </span>
+          </p>
+        )}
       </section>
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -255,6 +287,9 @@ export default async function FinePage({
             appealed_on: fine.appealed_on,
           }}
           canEdit={editable}
+          amountMissing={fine.amount == null}
+          // Даты исходов, проставленные при переносе из таблицы датой импорта, а не письма.
+          estimated={fine.estimated_dates ?? []}
         />
       </section>
 
@@ -327,7 +362,11 @@ export default async function FinePage({
               }))}
               fine={{
                 id: fine.id,
-                vehicle_id: fine.vehicle_id,
+                vehicle_id: fine.vehicle_id ?? "",
+                plate_text: fine.plate_text,
+                location: fine.location,
+                speed_excess_kmh: fine.speed_excess_kmh,
+                secondary_kind: fine.secondary_kind,
                 occurred_at: momentInTz(fine.occurred_at, tz),
                 kind: fine.kind,
                 amount: fine.amount,

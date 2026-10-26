@@ -16,7 +16,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addFineFile, createFine, updateFine } from "@/lib/actions/fines";
-import { suggestHearingDue } from "@/lib/incidents/fine-deadlines";
+import { suggestHearingDue, suggestPaymentDue } from "@/lib/incidents/fine-deadlines";
 import { FINE_KIND_KEY, FINE_KINDS } from "@/lib/incidents/fine-labels";
 import { localToday } from "@/lib/i18n/local-date";
 import { DriverSuggestion, type PersonOption } from "@/components/incidents/driver-suggestion";
@@ -36,6 +36,11 @@ export interface VehicleOption {
 export interface FineFormValues {
   id: string;
   vehicle_id: string;
+  /** Снимки письма: правка шлёт их обратно, иначе первая же правка импортированного штрафа их сотрёт. */
+  plate_text: string;
+  location: string;
+  speed_excess_kmh: number | null;
+  secondary_kind: FineKind | null;
   /** Локальная минута в поясе фирмы: «2026-06-12T23:50». */
   occurred_at: string;
   kind: FineKind;
@@ -71,6 +76,13 @@ export function FineForm({
   // Тронутый руками срок подсказка больше не двигает: в письме он может стоять
   // любым, и перезатирать введённое значит спорить с бумагой.
   const touched = useRef(Boolean(fine?.hearing_due_on));
+  const [kind, setKind] = useState<FineKind>(fine?.kind ?? "other");
+  const [secondary, setSecondary] = useState<FineKind | "">(fine?.secondary_kind ?? "");
+  const [amount, setAmount] = useState(fine?.amount == null ? "" : String(fine.amount));
+  const [paymentDue, setPaymentDue] = useState(fine?.payment_due_on ?? "");
+  // Срок оплаты подсказываем только при заведении и пока его не тронули руками:
+  // в письме он может стоять любым.
+  const paymentTouched = useRef(Boolean(fine));
   const [error, setError] = useState<string | null>(null);
   const scanPicker = useDirectFile("image_or_pdf", "scan");
 
@@ -78,6 +90,12 @@ export function FineForm({
     if (!isHearing || touched.current) return;
     setHearingDue(suggestHearingDue(receivedOn) ?? "");
   }, [isHearing, receivedOn]);
+
+  useEffect(() => {
+    if (fine || paymentTouched.current) return;
+    const parsed = Number.parseFloat(amount.replace(",", "."));
+    setPaymentDue(suggestPaymentDue(receivedOn || null, Number.isFinite(parsed) ? parsed : null) ?? "");
+  }, [fine, receivedOn, amount]);
 
   const val = (v: string | number | null | undefined) => (v == null ? "" : String(v));
   const active = vehicles.filter((v) => !v.archived);
@@ -134,7 +152,6 @@ export function FineForm({
           name="vehicle_id"
           value={vehicleId}
           onChange={(e) => setVehicleId(e.target.value)}
-          required
         >
           <option value="">—</option>
           {active.map((v) => (
@@ -154,6 +171,16 @@ export function FineForm({
             </optgroup>
           )}
         </Select>
+        {/* Номер как в письме — когда машины нет в парке. Машина выбрана, а
+            снимок уже есть (импорт) — шлём его скрытым, чтобы правка не стёрла. */}
+        {vehicleId === "" ? (
+          <div className="mt-2">
+            <Label htmlFor="plate_text">{t("finePlateText")}</Label>
+            <Input id="plate_text" name="plate_text" defaultValue={val(fine?.plate_text)} />
+          </div>
+        ) : (
+          <input type="hidden" name="plate_text" value={val(fine?.plate_text)} />
+        )}
       </div>
 
       <div>
@@ -176,13 +203,17 @@ export function FineForm({
         <div className="rounded-xl border border-border p-3">
           <p className="mb-2 text-sm font-semibold">{t("driver")}</p>
           <DriverSuggestion people={people} vehicleId={vehicleId || null} occurredAt={occurredAt} />
+          <div className="mt-2">
+            <Label htmlFor="driver_name">{t("fineDriverNameText")}</Label>
+            <Input id="driver_name" name="driver_name" />
+          </div>
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="kind">{t("fineKind")}</Label>
-          <Select id="kind" name="kind" defaultValue={fine?.kind ?? "other"}>
+          <Select id="kind" name="kind" value={kind} onChange={(e) => setKind(e.target.value as FineKind)}>
             {FINE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {t(FINE_KIND_KEY[k])}
@@ -192,16 +223,56 @@ export function FineForm({
         </div>
         <div>
           <Label htmlFor="amount">{t("chargeAmount")} (€)</Label>
-          <Input id="amount" name="amount" inputMode="decimal" defaultValue={val(fine?.amount)} />
+          <Input
+            id="amount"
+            name="amount"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <Label htmlFor="authority">{t("fineAuthority")}</Label>
-          <Input id="authority" name="authority" defaultValue={val(fine?.authority)} />
+          <Label htmlFor="secondary_kind">{t("fineSecondaryKind")}</Label>
+          <Select
+            id="secondary_kind"
+            name="secondary_kind"
+            value={secondary}
+            onChange={(e) => setSecondary(e.target.value as FineKind | "")}
+          >
+            <option value="">—</option>
+            {FINE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {t(FINE_KIND_KEY[k])}
+              </option>
+            ))}
+          </Select>
         </div>
-        <div>
+        {(kind === "speed" || secondary === "speed") && (
+          <div>
+            <Label htmlFor="speed_excess_kmh">{t("fineSpeedExcess")}</Label>
+            <Input
+              id="speed_excess_kmh"
+              name="speed_excess_kmh"
+              inputMode="numeric"
+              defaultValue={val(fine?.speed_excess_kmh)}
+            />
+          </div>
+        )}
+      </div>
+
+      <div>
+        <Label htmlFor="location">{t("fineLocation")}</Label>
+        <Input id="location" name="location" defaultValue={val(fine?.location)} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        {/* Орган в форме больше не вводят, но колонка живая: правка шлёт
+            прежнее значение, иначе `updateFine` затёр бы его пустым. */}
+        <input type="hidden" name="authority" value={val(fine?.authority)} />
+        <div className="col-span-2">
           <Label htmlFor="case_number">{t("fineCaseNumber")}</Label>
           <Input id="case_number" name="case_number" defaultValue={val(fine?.case_number)} />
         </div>
@@ -256,7 +327,11 @@ export function FineForm({
           id="payment_due_on"
           name="payment_due_on"
           type="date"
-          defaultValue={val(fine?.payment_due_on)}
+          value={paymentDue}
+          onChange={(e) => {
+            paymentTouched.current = true;
+            setPaymentDue(e.target.value);
+          }}
         />
       </div>
 

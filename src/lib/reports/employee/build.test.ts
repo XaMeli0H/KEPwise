@@ -58,7 +58,7 @@ describe("отсутствия", () => {
 const fine = (over: Partial<FineRow> = {}): FineRow => ({
   id: "f1", vehicle_id: "veh", occurred_at: "2026-05-10T08:00:00Z", kind: "speed", amount: 60,
   authority: "Bußgeldstelle Berlin", case_number: "AZ-1", forwarded_on: null, paid_on: null,
-  appealed_on: null, driver_id: "emp", driver_unresolved: false, voided_at: null, void_reason: null,
+  appealed_on: null, driver_id: "emp", driver_name: "", driver_unresolved: false, voided_at: null, void_reason: null,
   ...over,
 });
 

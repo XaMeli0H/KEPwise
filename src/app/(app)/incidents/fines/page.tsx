@@ -9,7 +9,7 @@ import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import { inListScope, listPeriodWindow, listScopeFromSearch, listScopeQuery } from "@/lib/incidents/list-scope";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
-import { fineBucket, fineStatus, type FineBucket } from "@/lib/incidents/fine-status";
+import { fineBucket, fineNeedsAmount, fineStatus, type FineBucket } from "@/lib/incidents/fine-status";
 import { fineDeadlines, type FineDeadline } from "@/lib/incidents/fine-deadlines";
 import { FINE_KIND_KEY, FINE_SOURCE_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
@@ -27,7 +27,12 @@ import type { FineDriverSource, FineKind } from "@/types/database";
 /** Ровно те колонки, которые рисует строка и по которым считаются чипы. */
 interface FineRow {
   id: string;
-  vehicle_id: string;
+  vehicle_id: string | null;
+  plate_text: string;
+  driver_name: string;
+  secondary_kind: FineKind | null;
+  location: string;
+  estimated_dates: string[];
   occurred_at: string;
   kind: FineKind;
   amount: number | null;
@@ -45,7 +50,7 @@ interface FineRow {
 }
 
 const COLUMNS =
-  "id, vehicle_id, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
+  "id, vehicle_id, plate_text, driver_name, secondary_kind, location, estimated_dates, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
   "driver_unresolved, forwarded_on, paid_on, appealed_on, hearing_due_on, payment_due_on, voided_at";
 
 const BUCKETS: FineBucket[] = ["needs_driver", "awaiting_authority", "to_pay", "closed"];
@@ -69,7 +74,7 @@ function deadlineText(d: FineDeadline, locale: Locale, tz: string): string {
 export default async function FinesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; name?: string; amount?: string; from?: string; to?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -122,12 +127,17 @@ export default async function FinesPage({
   // `driver=none` — строка «Водитель не установлен» из статистики: там у неё
   // нет идентификатора, и без отдельного значения её имя вело бы в полный
   // список, а человек решил бы, что нажал мимо.
-  const { vehicleId, driverId, noDriver, period } = scope;
+  const { vehicleId, driverId, noDriver, name: driverNameParam, period } = scope;
+  const amountMissing = sp.amount === "missing";
   const driverParam = noDriver ? "none" : driverId;
   const scoped = finesRes.data.filter((r) => inListScope(r, scope, tz));
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
-  const shown = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
+  const byState = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
+  // «Без суммы» — отдельный срез поверх чипов: штраф без суммы живёт в корзине
+  // «к оплате», и чип сам по себе не отделяет его от тех, где сумма уже есть.
+  const shown = amountMissing ? byState.filter((r) => fineNeedsAmount(r)) : byState;
+  const noAmount = scoped.filter((r) => fineNeedsAmount(r)).length;
 
   // Счётчики сверху (спек § 4.2). «Просрочено» — хоть один красный срок;
   // «Anhörungsbogen ≤ 3 дн.» — живой срок ответа, который ещё не наступил.
@@ -140,7 +150,16 @@ export default async function FinesPage({
   const hrefWith = (state: FineBucket | null) => {
     const q = listScopeQuery(scope);
     if (state) q.set("state", state);
+    if (amountMissing) q.set("amount", "missing");
     return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
+  };
+
+  // Счётчик «Без суммы» ведёт на тот же список в области экрана, но без чипа:
+  // штраф без суммы бывает только в «к оплате», и чип лишь сузил бы срез.
+  const hrefWithAmountMissing = () => {
+    const q = listScopeQuery(scope);
+    q.set("amount", "missing");
+    return `/incidents/fines?${q}`;
   };
 
   const chips: { key: FineBucket | null; label: string; n: number; cls: string }[] = [
@@ -174,15 +193,18 @@ export default async function FinesPage({
   const euro = (n: number) => `${formatNumber(n, locale, 2)} €`;
 
   const cards: FleetCard[] = shown.map((r) => {
-    const plate = plateOf.get(r.vehicle_id) ?? "—";
-    const driverName = r.driver_id ? (nameOf.get(r.driver_id) ?? null) : null;
+    // Машины нет в парке — номер из письма (снимок `plate_text`).
+    const plate = (r.vehicle_id ? plateOf.get(r.vehicle_id) : null) ?? (r.plate_text || "—");
+    // Водитель не из списка — имя из письма, без пометки источника.
+    const linkedName = r.driver_id ? (nameOf.get(r.driver_id) ?? null) : null;
+    const driverName = linkedName ?? (r.driver_name || null);
     const due = deadlinesOf.get(r.id)?.[0] ?? null;
     const status = fineStatus(r);
     return {
       key: r.id,
       // Ищут по тому, что лежит в письме: госномер, номер дела, имя
       // водителя и название органа (спек § 4.2). Номера парка нет (23.10).
-      haystack: [plate, r.case_number, driverName, r.authority]
+      haystack: [plate, r.plate_text, r.case_number, driverName, r.driver_name, r.location, r.authority]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
@@ -199,14 +221,20 @@ export default async function FinesPage({
                 {plate}
                 <span className="text-xs font-normal text-muted-foreground"> · {formatDate(r.occurred_at, tz, locale)}</span>
               </span>
-              {r.amount != null && <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{euro(r.amount)}</span>}
+              {fineNeedsAmount(r) ? (
+                <span className="shrink-0 whitespace-nowrap text-xs font-medium text-warning">{t(locale, "fineNeedsAmount")}</span>
+              ) : (
+                r.amount != null && <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{euro(r.amount)}</span>
+              )}
             </p>
             <p className="truncate text-xs text-muted-foreground">
               {t(locale, FINE_KIND_KEY[r.kind])}
+              {r.secondary_kind ? ` + ${t(locale, FINE_KIND_KEY[r.secondary_kind])}` : ""}
+              {r.location ? ` · ${r.location}` : ""}
               {/* Имя без пометки источника выглядит увереннее, чем оно есть;
                   пустое поле читается как «мы не знаем», а не «никто не ехал». */}
               {driverName
-                ? ` · ${driverName}${r.driver_source ? ` (${t(locale, FINE_SOURCE_KEY[r.driver_source])})` : ""}`
+                ? ` · ${driverName}${linkedName && r.driver_source ? ` (${t(locale, FINE_SOURCE_KEY[r.driver_source])})` : ""}`
                 : r.driver_unresolved
                   ? ` · ${t(locale, "fineStDriverUnresolved")}`
                   : ` · ${t(locale, "noDriver")}`}
@@ -245,7 +273,7 @@ export default async function FinesPage({
 
       {/* Пустой список под фильтром читается как «штрафов нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}
-      {(vehicleId || driverParam || period) && (
+      {(vehicleId || driverParam || driverNameParam || period || amountMissing) && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {vehicleId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
@@ -253,6 +281,12 @@ export default async function FinesPage({
             </span>
           )}
           {noDriver && <span className="rounded-full bg-muted px-2 py-0.5">{t(locale, "fineFilterNoDriver")}</span>}
+          {driverNameParam && (
+            <span className="rounded-full bg-muted px-2 py-0.5">
+              {t(locale, "fineFilterDriver")}: {driverNameParam}
+            </span>
+          )}
+          {amountMissing && <span className="rounded-full bg-muted px-2 py-0.5">{t(locale, "fineNoAmountCount")}</span>}
           {driverId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
               {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
@@ -266,6 +300,7 @@ export default async function FinesPage({
               href={(() => {
                 const q = listScopeQuery(scope, "period");
                 if (stateFilter) q.set("state", stateFilter);
+                if (amountMissing) q.set("amount", "missing");
                 return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
               })()}
               aria-label={t(locale, "fineFilterPeriodRemove")}
@@ -292,6 +327,16 @@ export default async function FinesPage({
         <span>
           {t(locale, "fineHearingSoon")}:{" "}
           <span className={hearingSoon ? "font-semibold text-warning" : ""}>{hearingSoon}</span>
+        </span>
+        <span>
+          {t(locale, "fineNoAmountCount")}:{" "}
+          {noAmount > 0 ? (
+            <Link replace href={hrefWithAmountMissing()} className="font-semibold text-warning hover:underline">
+              {noAmount}
+            </Link>
+          ) : (
+            <span>0</span>
+          )}
         </span>
       </p>
 
@@ -323,7 +368,7 @@ export default async function FinesPage({
         placeholder={t(locale, "fineSearchHint")}
         // «Штрафов нет» — только когда их правда нет. Под фильтром пусто по
         // другой причине, и общий текст сбивал бы с толку.
-        empty={stateFilter || vehicleId || driverParam || period ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
+        empty={stateFilter || vehicleId || driverParam || driverNameParam || period || amountMissing ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
         noResults={t(locale, "nothingFound")}
       />
     </div>

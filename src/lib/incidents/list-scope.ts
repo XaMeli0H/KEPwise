@@ -10,6 +10,7 @@
 // ошибочные (voided) не входят. Без периода список ведёт себя как прежде:
 // ошибочные видны серыми — это история, а не расход.
 import { todayIn } from "@/lib/i18n/datetime";
+import { normRef } from "@/lib/import/duplicates";
 import { isFineDate, shiftDay } from "./period";
 
 export interface ListPeriod {
@@ -35,28 +36,32 @@ export interface ListScope {
   /** Конкретный водитель; `noDriver` — строки без водителя (`driver=none`). */
   driverId: string | null;
   noDriver: boolean;
+  /** Водитель, названный в письме текстом (нет в списке): `?name=`. */
+  name: string | null;
   period: ListPeriod | null;
 }
 
-export function listScopeFromSearch(sp: { vehicle?: string; driver?: string; from?: string; to?: string }): ListScope {
+export function listScopeFromSearch(sp: { vehicle?: string; driver?: string; name?: string; from?: string; to?: string }): ListScope {
   const driverParam = sp.driver?.trim() || null;
   const noDriver = driverParam === "none";
   return {
     vehicleId: sp.vehicle?.trim() || null,
     driverId: noDriver ? null : driverParam,
     noDriver,
+    name: sp.name?.trim() || null,
     period: listPeriodFromSearch(sp),
   };
 }
 
 export function inListScope(
-  r: { vehicle_id: string; driver_id: string | null; occurred_at: string; voided_at: string | null },
+  r: { vehicle_id: string | null; driver_id: string | null; driver_name?: string | null; occurred_at: string; voided_at: string | null },
   s: ListScope,
   tz: string,
 ): boolean {
   if (s.vehicleId && r.vehicle_id !== s.vehicleId) return false;
   if (s.driverId && r.driver_id !== s.driverId) return false;
   if (s.noDriver && r.driver_id !== null) return false;
+  if (s.name && normRef(r.driver_name ?? "") !== normRef(s.name)) return false;
   if (s.period) {
     if (r.voided_at) return false;
     const day = todayIn(tz, new Date(r.occurred_at));
@@ -71,6 +76,7 @@ export function listScopeQuery(s: ListScope, drop?: "period"): URLSearchParams {
   if (s.vehicleId) q.set("vehicle", s.vehicleId);
   if (s.noDriver) q.set("driver", "none");
   else if (s.driverId) q.set("driver", s.driverId);
+  if (s.name) q.set("name", s.name);
   if (s.period && drop !== "period") {
     q.set("from", s.period.from);
     q.set("to", s.period.to);

@@ -185,7 +185,7 @@ export default async function VehicleDetailPage({
     canSeeIncidents
       ? supabase
           .from("fines")
-          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_unresolved")
+          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved")
           .eq("organization_id", orgId)
           .eq("vehicle_id", id)
           .order("occurred_at", { ascending: false })

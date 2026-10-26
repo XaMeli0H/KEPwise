@@ -25,10 +25,16 @@ export function StatusDateButtons({
   fineId,
   values,
   canEdit,
+  amountMissing,
+  estimated = [],
 }: {
   fineId: string;
   values: Record<FineStatusDateField, string | null>;
   canEdit: boolean;
+  /** Суммы нет: «оплачен» без неё не ставится (action откажет `amount_required_to_pay`). */
+  amountMissing: boolean;
+  /** Даты исходов, поставленные датой импорта, а не письма. */
+  estimated?: FineStatusDateField[];
 }) {
   const { t, tError, locale } = useI18n();
   const router = useRouter();
@@ -51,16 +57,22 @@ export function StatusDateButtons({
     <div className="space-y-2">
       {FINE_STATUS_FIELDS.map(({ field, labelKey }) => {
         const value = values[field] ?? "";
+        const payBlocked = field === "paid_on" && amountMissing;
         return (
           <div key={field} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-40 flex-1 text-sm">{t(labelKey)}</span>
+            <span className="min-w-40 flex-1 text-sm">
+              {t(labelKey)}
+              {value && estimated.includes(field) && (
+                <span className="text-xs text-muted-foreground"> · {t("fineDateEstimated")}</span>
+              )}
+            </span>
             {canEdit ? (
               <>
                 <Input
                   type="date"
                   aria-label={t(labelKey)}
                   value={value}
-                  disabled={pending}
+                  disabled={pending || (payBlocked && !value)}
                   className="w-40"
                   onChange={(e) => save(field, e.target.value || null)}
                 />
@@ -72,7 +84,7 @@ export function StatusDateButtons({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={pending}
+                    disabled={pending || payBlocked}
                     onClick={() => save(field, localToday())}
                   >
                     {t("today")}
@@ -85,6 +97,9 @@ export function StatusDateButtons({
               <span className="text-sm text-muted-foreground">
                 {value ? formatDate(value, null, locale) : "—"}
               </span>
+            )}
+            {canEdit && payBlocked && !value && (
+              <p className="basis-full text-xs text-warning">{t("fineAmountRequiredToPay")}</p>
             )}
           </div>
         );

@@ -27,7 +27,7 @@ const accident = (over: Partial<VehicleAccidentRow> = {}): VehicleAccidentRow =>
 });
 const fine = (over: Partial<VehicleFineRow> = {}): VehicleFineRow => ({
   id: "f1", occurred_at: "2026-06-01T10:00:00Z", kind: "speeding", amount: 70, authority: "Stadt Berlin",
-  case_number: "AZ-1", driver_id: "b", driver_unresolved: false, forwarded_on: null, paid_on: null,
+  case_number: "AZ-1", driver_id: "b", driver_name: "", driver_unresolved: false, forwarded_on: null, paid_on: null,
   appealed_on: null, voided_at: null, ...over,
 });
 

@@ -61,7 +61,7 @@ export default async function FinesByDriverPage({
       supabase
         .from("fines")
         .select(
-          "driver_id, driver_source, driver_unresolved, occurred_at, kind, amount, charged_to_driver, charged_amount, voided_at",
+          "driver_id, driver_name, secondary_kind, driver_source, driver_unresolved, occurred_at, kind, amount, charged_to_driver, charged_amount, voided_at",
         )
         .eq("organization_id", orgId)
         .gte("occurred_at", `${shiftDay(period.from, -1)}T00:00:00Z`)
@@ -80,9 +80,11 @@ export default async function FinesByDriverPage({
   // Три группы по убыванию достоверности: действующие сотрудники, затем ушедшие
   // (их штрафы никуда не делись — спек § 7), и в самом низу письма без названного
   // водителя: сумма есть, спросить не с кого.
-  const active = stats.filter((r) => r.driverId && !person.get(r.driverId)?.archived_at);
+  // Водитель текстом из письма (нет в списке сотрудников) стоит среди действующих
+  // с пометкой: он назван, спросить есть с кого, но карточки у него нет.
+  const active = stats.filter((r) => (r.driverId && !person.get(r.driverId)?.archived_at) || (!r.driverId && r.driverName));
   const archived = stats.filter((r) => r.driverId && person.get(r.driverId)?.archived_at);
-  const unnamed = stats.filter((r) => !r.driverId);
+  const unnamed = stats.filter((r) => !r.driverId && !r.driverName);
 
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
   const money = (v: number) => (v > 0 ? `${formatNumber(v, locale, 2)} €` : "—");
@@ -102,12 +104,12 @@ export default async function FinesByDriverPage({
   // на телефоне уезжала за край.
   const maxAmount = Math.max(0, ...stats.map((r) => r.amount));
   const barTone = (r: (typeof stats)[number]) => {
-    if (!r.driverId) return "bg-muted-foreground/60";
+    if (!r.driverId && !r.driverName) return "bg-muted-foreground/60";
     const share = maxAmount > 0 ? r.amount / maxAmount : 0;
     return share >= 0.66 ? "bg-danger" : share >= 0.33 ? "bg-warning" : "bg-accent";
   };
   const row = (r: (typeof stats)[number], name: string) => (
-    <li key={r.driverId ?? "none"}>
+    <li key={r.driverId ?? r.driverName ?? "none"}>
       {/* «Водитель не установлен» — такая же ссылка, как имя: список принимает
           `driver=none`. Без неё строка, по которой чаще всего и хотят
           посмотреть, что там за штрафы, осталась бы единственной некликабельной. */}
@@ -115,11 +117,11 @@ export default async function FinesByDriverPage({
           строк в списке — одно и то же. */}
       <Link
         prefetch={false}
-        href={`/incidents/fines?driver=${r.driverId ?? "none"}&from=${period.from}&to=${period.to}`}
+        href={`/incidents/fines?${r.driverId ? `driver=${r.driverId}` : r.driverName ? `name=${encodeURIComponent(r.driverName)}` : "driver=none"}&from=${period.from}&to=${period.to}`}
         className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition duration-100 hover:ring-1 hover:ring-accent/40 active:scale-[0.99]"
       >
-        {r.driverId ? (
-          <InitialsAvatar name={name} seed={r.driverId} size={40} />
+        {r.driverId || r.driverName ? (
+          <InitialsAvatar name={name} seed={r.driverId ?? r.driverName ?? name} size={40} />
         ) : (
           <span
             aria-hidden
@@ -130,7 +132,14 @@ export default async function FinesByDriverPage({
         )}
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate font-semibold">{name}</span>
+            <span className="min-w-0 truncate font-semibold">
+              {name}
+              {!r.driverId && r.driverName && (
+                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 align-middle text-[11px] font-medium text-muted-foreground">
+                  {t(locale, "fineDriverNotInList")}
+                </span>
+              )}
+            </span>
             {/* Сумма не переносится: «160,00» и «€» на разных строках читались как две цифры. */}
             <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{money(r.amount)}</span>
           </div>
@@ -140,10 +149,10 @@ export default async function FinesByDriverPage({
               style={{ width: `${maxAmount > 0 ? Math.max(4, Math.round((r.amount / maxAmount) * 100)) : 4}%` }}
             />
           </div>
-          <p className={`text-xs tabular-nums ${r.driverId ? "text-muted-foreground" : "text-warning"}`}>
+          <p className={`text-xs tabular-nums ${r.driverId || r.driverName ? "text-muted-foreground" : "text-warning"}`}>
             {t(locale, "fineStatCount")}: {r.count}
             {r.chargedAmount > 0 ? ` · ${t(locale, "fineStatCharged")}: ${money(r.chargedAmount)}` : ""}
-            {!r.driverId ? ` — ${t(locale, "fineAssignDriverHint")}` : ""}
+            {!r.driverId && !r.driverName ? ` — ${t(locale, "fineAssignDriverHint")}` : ""}
           </p>
           {kinds(r.byKind) && <p className="text-[11px] text-muted-foreground">{kinds(r.byKind)}</p>}
           {/* Строки, подставленные нынешним водителем, слабее остальных: журнала
@@ -259,7 +268,7 @@ export default async function FinesByDriverPage({
         </p>
       ) : (
         <ul className="space-y-2">
-          {active.map((r) => row(r, person.get(r.driverId as string)?.full_name ?? "—"))}
+          {active.map((r) => row(r, r.driverId ? (person.get(r.driverId)?.full_name ?? "—") : (r.driverName ?? "—")))}
           {archived.length > 0 && (
             <li className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t(locale, "fineArchivedDrivers")}

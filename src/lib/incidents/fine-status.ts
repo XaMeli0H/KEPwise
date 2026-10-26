@@ -67,6 +67,10 @@ export type FineBucket = "needs_driver" | "awaiting_authority" | "to_pay" | "clo
  * Порядок проверок и есть решение спека § 4.2: чип «нужен водитель» исключает и
  * `driver_unresolved` (штатный исход «платит фирма»), и `forwarded_on` (ответ
  * «Fahrer nicht feststellbar» органу уже отправлен) — оба отпадают раньше.
+ *
+ * Дата `forwarded_on` покрывает оба случая: «Fahrer nicht feststellbar» органу
+ * и переотправку штрафа водителю. В обоих срок оплаты для фирмы погашается
+ * (см. `fineDeadlines`), поэтому корзина общая — «Переотправлен».
  */
 export function fineBucket(f: FineStatusInput): FineBucket {
   if (f.voided_at || f.paid_on) return "closed";
