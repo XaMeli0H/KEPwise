@@ -589,3 +589,17 @@ export async function incidentsEmploymentPeriods(
   for (const p of res.data) map.set(p.employee_id, [...(map.get(p.employee_id) ?? []), p]);
   return map;
 }
+
+/**
+ * Название головной организации — для импорта штрафов («Name der Firma» в колонке
+ * водителя). Служебный клиент: член депо не обязательно член головной, и обычный
+ * клиент не увидел бы её строку. Только `name`, только по `parent_id` сессии.
+ */
+export async function incidentsHeadOrgName(session: SessionContext | null): Promise<string | null> {
+  const s = requireIncidents(session);
+  const parentId = (s.organization as { parent_id?: string | null }).parent_id;
+  if (!parentId) return null;
+  const { data, error } = await createAdminClient().from("organizations").select("name").eq("id", parentId).maybeSingle();
+  if (error) throw new ActionError("lookupFailed");
+  return (data as { name: string } | null)?.name ?? null;
+}

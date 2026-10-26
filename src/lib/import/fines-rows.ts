@@ -5,7 +5,6 @@
 // иначе то, что человек подтвердил, и то, что записано, разойдутся. Правила — спек
 // docs/superpowers/specs/2026-10-26-fines-import-design.md § 6.0–6.4, решения 10–12.
 // Результат выровнен со входом: строка i плана — строка i файла.
-import type { Locale } from "@/lib/i18n/locales";
 import { fineNeedsAmount } from "@/lib/incidents/fine-status";
 import { momentToUtcIso } from "@/lib/incidents/form-input";
 import type { FineKind, FineStatusDateField } from "@/types/database";
@@ -37,7 +36,6 @@ export interface FineRowContext {
   existingFallbackKeys: Set<string>;
   importDay: string;
   tz: string;
-  locale: Locale;
 }
 
 export type FinePlanNote = {
@@ -85,6 +83,7 @@ export function planNote(r: FineRowResult): FinePlanNote {
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 const ddmmyyyy = (iso: string) => iso.split("-").reverse().join(".");
 const NO_DRIVER = /^[?\-–]*$/;
+const DRIVER_LABEL = /^(?:(?:fahrer(?:\/in)?|name)\s*:\s*|fahrer\s+)/i; // «Fahrer: Sigma» — подпись поля, не часть имени
 
 /** Ключ запасного сравнения дубля, когда у дела нет номера. Общий для плана и загрузчика. */
 export function fineFallbackKey(day: string, plate: string, amount: number | null): string {
@@ -107,8 +106,8 @@ function isCompany(value: string, orgNames: string[]): boolean {
     const c = fold(stripLegalForm(n));
     if (!c) return false;
     if (v === c) return true;
-    const w = firstWord(v);
-    return w.length >= 4 && w === firstWord(c);
+    // Одно слово, равное первому слову фирмы: «Sigma». «Sigma R.» — уже человек.
+    return !v.includes(" ") && v.length >= 4 && v === firstWord(c);
   });
 }
 
@@ -135,7 +134,8 @@ function matchDriver(
   ctx: FineRowContext,
   nameIndex: Map<string, Set<string>>,
 ): DriverPlan {
-  if (NO_DRIVER.test(value)) return { kind: "none", driverId: null, unresolved: false, name: "" };
+  value = value.replace(DRIVER_LABEL, "").trim();
+  if (NO_DRIVER.test(value.replace(/\s+/g, ""))) return { kind: "none", driverId: null, unresolved: false, name: "" };
   if (isCompany(value, ctx.orgNames)) return { kind: "company", driverId: null, unresolved: true, name: value };
   const ids = new Set<string>();
   for (const k of driverNameKeys(value)) for (const id of nameIndex.get(k) ?? []) ids.add(id);
@@ -169,7 +169,9 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
   rows.forEach((r, i) => {
     const c = normRef(clean(r.case_number));
     const p = plateKey(clean(r.plate));
-    if (c && p) groups.set(`${c}|${p}`, [...(groups.get(`${c}|${p}`) ?? []), i]);
+    // В группу идут только строки, которые будут созданы: без даты или номера строка
+    // получает свой пропуск и не стирает дело.
+    if (c && p && parseFineDate(r.occurred_on)) groups.set(`${c}|${p}`, [...(groups.get(`${c}|${p}`) ?? []), i]);
   });
   const mergedAway = new Set<number>();
   const receiverOf = new Map<number, number[]>();
@@ -197,26 +199,31 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     if (!plateKey(plate)) return skip("plate_required");
 
     const warnings: string[] = [];
-    const lines: string[] = [];
+    const violLines: string[] = [];
+    const statusLines: string[] = [];
+    const amountLines: string[] = [];
+    const timeLines: string[] = [];
+    const dateLines: string[] = [];
+    const earlierLines: string[] = [];
     const warn = (w: string) => {
       if (!warnings.includes(w)) warnings.push(w);
     };
 
     const viol = parseViolation(clean(r.violation));
     if (clean(r.violation) && (!viol.fullyRecognized || viol.kind === "other")) {
-      lines.push(`Verstoßart in Tabelle: ${clean(r.violation)}`);
+      violLines.push(`Verstoßart in Tabelle: ${clean(r.violation)}`);
       if (!viol.fullyRecognized) warn("violation_unknown");
     }
 
     const { amount, note: amountNote } = parseFineAmount(r.amount);
     if (amountNote) {
       warn("amount_text");
-      lines.push(`Betrag in Tabelle: ${amountNote}`);
+      amountLines.push(`Betrag in Tabelle: ${amountNote}`);
     }
     const time = parseTime(r.occurred_time);
     if (time.note) {
       warn("time_text");
-      lines.push(`Uhrzeit in Tabelle: ${time.note}`);
+      timeLines.push(`Uhrzeit in Tabelle: ${time.note}`);
     }
 
     const driver = matchDriver(clean(r.driver), day, ctx, nameIndex);
@@ -227,8 +234,9 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
     const outcome = st.outcome;
     if (!st.recognized) {
       warn("status_unknown");
-      if (statusText) lines.push(`Status in Tabelle: ${statusText}`);
+      if (statusText) statusLines.push(`Status in Tabelle: ${statusText}`);
     }
+    let tableDateHandled = false;
     const dates: Partial<Record<FineStatusDateField, string>> = {};
     const estimated: FineStatusDateField[] = [];
     let charged = false;
@@ -238,7 +246,9 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
 
     if (field && PAID.includes(outcome) && amount === null) {
       warn("paid_without_amount");
-      if (st.recognized && statusText) lines.push(`Status in Tabelle: ${statusText}`);
+      tableDateHandled = true;
+      if (clean(r.status_on)) dateLines.push(`Datum in Tabelle: ${clean(r.status_on)}`);
+      if (st.recognized && statusText) statusLines.push(`Status in Tabelle: ${statusText}`);
     } else if (field) {
       // Дата: из текста статуса — точная; из колонки — точная для «отправлено/обжаловано»
       // и приблизительная для оплаты (там это дата письма, не оплаты).
@@ -253,13 +263,14 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
       if (pick?.date) {
         if (pick.date < day) {
           warn("date_before_offence");
-          lines.push(`Datum in Tabelle: ${pick.shown}`);
+          dateLines.push(`Datum in Tabelle: ${pick.shown}`);
         } else if (pick.date > ctx.importDay) {
           warn("date_in_future");
-          lines.push(`Datum in Tabelle: ${pick.shown}`);
+          dateLines.push(`Datum in Tabelle: ${pick.shown}`);
         } else {
           date = pick.date;
           exact = pick.exact;
+          tableDateHandled = pick.date === tableDate;
         }
       }
       dates[field] = date ?? ctx.importDay;
@@ -273,6 +284,11 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
       }
     }
 
+    // Ничего из таблицы не теряем: дата, которой статус не воспользовался, уходит в заметку.
+    if (clean(r.status_on) && !tableDateHandled && !dateLines.length) {
+      dateLines.push(`Datum in Tabelle: ${clean(r.status_on)}`);
+    }
+
     // Слияние: даты прежних строк уходят в заметку получателя.
     const group = receiverOf.get(i);
     if (group) {
@@ -281,11 +297,11 @@ export function planFineRows(rows: FineCandidate[], ctx: FineRowContext): FineRo
         .map((j) => parseFineDate(rows[j].status_on))
         .filter((d): d is string => !!d)
         .map(ddmmyyyy);
-      if (earlier.length) lines.push(`Frühere Zustellungen: ${earlier.join(", ")}`);
+      if (earlier.length) earlierLines.push(`Frühere Zustellungen: ${earlier.join(", ")}`);
     }
 
     const userNote = clean(r.note);
-    const note = [userNote, ...lines].filter(Boolean).join("\n");
+    const note = [userNote, ...violLines, ...statusLines, ...amountLines, ...timeLines, ...dateLines, ...earlierLines].filter(Boolean).join("\n");
 
     const insert: FineInsert = {
       organization_id: ctx.organizationId,

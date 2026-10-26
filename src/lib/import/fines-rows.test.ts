@@ -21,7 +21,6 @@ function ctx(over: Partial<FineRowContext> = {}): FineRowContext {
     existingFallbackKeys: new Set(),
     importDay: "2026-10-26",
     tz: "Europe/Berlin",
-    locale: "de",
     ...over,
   };
 }
@@ -105,7 +104,8 @@ describe("planFineRows", () => {
   });
 
   it("Bezahlt при сумме «?» → paid_on не ставится, предупреждение paid_without_amount, note содержит «Status in Tabelle: Bezahlt»", () => {
-    const r = one({ status: "Bezahlt", amount: "?" });
+    const r = one({ status: "Bezahlt", amount: "?", status_on: "2026-07-10" });
+    expect(r.insert?.note).toContain("Datum in Tabelle: 2026-07-10");
     expect(r.insert?.paid_on).toBeNull();
     expect(r.insert?.charged_to_driver).toBe(false);
     expect(r.note.warnings).toContain("paid_without_amount");
@@ -127,6 +127,7 @@ describe("planFineRows", () => {
   it("дата из будущего отбрасывается", () => {
     const r = one({ status: "Versandt", status_on: "2027-01-01" });
     expect(r.note.warnings).toContain("date_in_future");
+    expect(r.insert).toMatchObject({ forwarded_on: "2026-10-26", estimated_dates: ["forwarded_on"] });
   });
 
   it("строка без даты → skip no_date", () => {
@@ -165,6 +166,7 @@ describe("planFineRows", () => {
   it("дело уже есть в базе → duplicate (skip по умолчанию)", () => {
     const r = one({ case_number: "a-1" }, ctx({ existingCaseKeys: new Set(["A-1"]) }));
     expect(r.note).toMatchObject({ action: "skip", code: "duplicate" });
+    expect(r.insert).not.toBeNull();
   });
 
   it("пустой номер дела: дубль по дню+номеру+сумме", () => {
@@ -182,7 +184,8 @@ describe("planFineRows", () => {
   it("время-доля суток из ячейки читается как HH:MM", () => {
     const a = one({ occurred_time: "0.5" });
     const b = one({ occurred_time: "12:00" });
-    expect(a.insert?.occurred_at).toBe(b.insert?.occurred_at);
+    expect(a.insert?.occurred_at).toBe("2026-07-01T10:00:00.000Z"); // 12:00 CEST
+    expect(b.insert?.occurred_at).toBe(a.insert?.occurred_at);
   });
 
   it("amountMissing только для корзины «к оплате»", () => {
@@ -193,5 +196,68 @@ describe("planFineRows", () => {
   it("результат выровнен со входом, пользовательская заметка идёт первой", () => {
     const out = planFineRows([row({ note: "Мой текст", violation: "Unbekannt" })], ctx());
     expect(out[0].insert?.note.split("\n")[0]).toBe("Мой текст");
+  });
+
+  it("«Fahrer: Sigma» — подпись снята, это фирма", () => {
+    const r = one({ driver: "Fahrer: Sigma" });
+    expect(r.note.driver).toBe("company");
+    expect(r.insert?.driver_name).toBe("Sigma");
+  });
+
+  it("«Sigma R.» при сотруднике Robert Sigma — человек, а не фирма", () => {
+    const c = ctx({ people: [person("s1", "Robert", "Sigma")], periods: new Map() });
+    const r = one({ driver: "Sigma R." }, c);
+    expect(r.note.driver).toBe("linked");
+    expect(r.insert?.driver_id).toBe("s1");
+  });
+
+  it("две организации в orgNames: узнаётся и головная", () => {
+    const c = ctx({ orgNames: ["Depot Nord GmbH", "Sigma Logistik GmbH"] });
+    expect(one({ driver: "Depot Nord" }, c).note.driver).toBe("company");
+    expect(one({ driver: "Sigma Logistik" }, c).note.driver).toBe("company");
+  });
+
+  it("дело с последней строкой без даты: первая создаётся, вторая no_date", () => {
+    const out = planFineRows([row(), row({ occurred_on: "" })], ctx());
+    expect(out[0].note.action).toBe("create");
+    expect(out[0].note.mergedFrom).toBeUndefined();
+    expect(out[1].note).toMatchObject({ action: "skip", code: "no_date" });
+  });
+
+  it("порядок строк заметки", () => {
+    const r = one({
+      note: "N",
+      violation: "Unbekannt",
+      status: "komisch",
+      amount: "abc",
+      occurred_time: "spät",
+      status_on: "kein Datum",
+    });
+    const lines = r.insert!.note.split("\n").map((l) => l.split(":")[0]);
+    expect(lines).toEqual(["N", "Verstoßart in Tabelle", "Status in Tabelle", "Betrag in Tabelle", "Uhrzeit in Tabelle", "Datum in Tabelle"]);
+  });
+
+  it("неузнанный или пустой статус с датой — дата не теряется", () => {
+    expect(one({ status: "komisch", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 2026-07-10");
+    expect(one({ status: "", status_on: "2026-07-10" }).insert?.note).toContain("Datum in Tabelle: 2026-07-10");
+  });
+
+  it("«?», «- -» и «? ?» в колонке водителя — водителя нет", () => {
+    for (const d of ["?", "-", "? ?", "- -"]) expect(one({ driver: d }).note.driver).toBe("none");
+  });
+
+  it("сотрудник без периодов, архивный до дня нарушения — later_hire", () => {
+    const c = ctx({ people: [person("e1", "Rudolf", "Deutzer", "2026-01-01T00:00:00Z")], periods: new Map() });
+    expect(one({ driver: "Deutzer R." }, c).note.driver).toBe("later_hire");
+  });
+
+  it("estimated_dates без повторов", () => {
+    const out = planFineRows([row({ status: "Versandt" })], ctx());
+    expect(new Set(out[0].insert!.estimated_dates).size).toBe(out[0].insert!.estimated_dates.length);
+  });
+
+  it("sourceRows неслитой строки — её номер в файле", () => {
+    const out = planFineRows([row({ row: 7 }), row({ case_number: "B", row: 9 })], ctx());
+    expect(out.map((o) => o.sourceRows)).toEqual([[7], [9]]);
   });
 });

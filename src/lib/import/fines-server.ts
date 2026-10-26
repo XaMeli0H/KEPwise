@@ -8,8 +8,8 @@
 // Ошибка чтения — исключение: план по неполному списку дел завёл бы дубли.
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
-import { resolveLocale } from "@/lib/i18n/locales";
-import { incidentsEmploymentPeriods, incidentsLookup } from "@/lib/incidents/lookup-server";
+import { ActionError } from "@/lib/actions/action-error";
+import { incidentsEmploymentPeriods, incidentsHeadOrgName, incidentsLookup } from "@/lib/incidents/lookup-server";
 import type { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { normRef } from "./duplicates";
@@ -20,9 +20,10 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 export async function loadFinesContext(supabase: Db, session: OrgSessionContext): Promise<FineRowContext> {
   const org = session.organization;
   const tz = org.timezone || "Europe/Berlin";
-  const [lookup, periods, fines] = await Promise.all([
+  const [lookup, periods, headName, fines] = await Promise.all([
     incidentsLookup(session),
     incidentsEmploymentPeriods(session),
+    incidentsHeadOrgName(session),
     readAll<{
       case_number: string;
       occurred_at: string;
@@ -39,7 +40,7 @@ export async function loadFinesContext(supabase: Db, session: OrgSessionContext)
         .range(from, to),
     ),
   ]);
-  if (fines.error) throw new Error(`fines import existing: ${fines.error.message}`);
+  if (fines.error) throw new ActionError("lookupFailed");
 
   const plateById = new Map(lookup.vehicles.map((v) => [v.id, v.plate_number]));
   const existingCaseKeys = new Set<string>();
@@ -52,10 +53,9 @@ export async function loadFinesContext(supabase: Db, session: OrgSessionContext)
     existingFallbackKeys.add(fineFallbackKey(todayIn(tz, new Date(f.occurred_at)), plate, amount));
   }
 
-  // Головной организации в сессии нет — берём только название своей.
   return {
     organizationId: org.id,
-    orgNames: [org.name],
+    orgNames: headName ? [org.name, headName] : [org.name],
     vehicles: lookup.vehicles,
     people: lookup.people,
     periods,
@@ -63,6 +63,5 @@ export async function loadFinesContext(supabase: Db, session: OrgSessionContext)
     existingFallbackKeys,
     importDay: todayIn(tz),
     tz,
-    locale: resolveLocale(session.profile?.locale),
   };
 }
