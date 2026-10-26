@@ -40,7 +40,13 @@ import type { DriverAway } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
-import { getVehicleHistory, incidentHistoryEvents, type VehicleHistoryAccident, type VehicleHistoryFine } from "@/lib/fleet/history";
+import {
+  getVehicleHistory,
+  incidentDriverName,
+  incidentHistoryEvents,
+  type VehicleHistoryAccident,
+  type VehicleHistoryFine,
+} from "@/lib/fleet/history";
 import { fineStatus } from "@/lib/incidents/fine-status";
 import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
 import { accidentStatus } from "@/lib/incidents/accident-status";
@@ -193,8 +199,10 @@ export default async function VehicleDetailPage({
       ? supabase
           .from("fines")
           .select(
+            // Водитель — вложением по ключу (26.10): без права на сотрудников оно пустое,
+            // тогда имя из письма (driver_name).
             "id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history, " +
-              "occurred_at, kind, amount, case_number",
+              "occurred_at, kind, amount, case_number, driver:employees(full_name)",
           )
           .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
@@ -207,7 +215,7 @@ export default async function VehicleDetailPage({
     canSeeIncidents
       ? supabase
           .from("accidents")
-          .select("id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at")
+          .select("id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at, driver:employees(full_name)")
           .in("organization_id", readableOrgIds)
           .eq("vehicle_id", id)
           .order("occurred_at", { ascending: false })
@@ -887,6 +895,7 @@ export default async function VehicleDetailPage({
                               )}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
+                              {incidentDriverName(f) ? `${incidentDriverName(f)} · ` : ""}
                               {f.case_number ? `${f.case_number} · ` : ""}
                               {t(locale, FINE_STATUS_KEY[fineStatus(f)])}
                               {f.is_history ? ` · ${t(locale, "fineChipHistory")}` : ""}
@@ -934,6 +943,7 @@ export default async function VehicleDetailPage({
                               </span>
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
+                              {incidentDriverName(a) ? `${incidentDriverName(a)} · ` : ""}
                               {t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)])}
                             </p>
                           </Link>

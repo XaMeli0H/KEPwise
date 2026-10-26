@@ -160,6 +160,9 @@ export function repairHistoryEvents(
   }));
 }
 
+/** Вложение сотрудника по ключу: PostgREST типизирует как массив, приезжает объект. */
+type DriverEmbed = { full_name: string | null } | { full_name: string | null }[] | null;
+
 export type VehicleHistoryFine = FineStatusInput & {
   id: string;
   occurred_at: string;
@@ -167,13 +170,29 @@ export type VehicleHistoryFine = FineStatusInput & {
   amount: number | null;
   case_number: string;
   is_history: boolean;
+  driver?: DriverEmbed;
 };
 
 export type VehicleHistoryAccident = AccidentStatusInput & {
   id: string;
   occurred_at: string;
   fault: string;
+  driver?: DriverEmbed;
 };
+
+/**
+ * Кто нарушил (владелец 26.10): привязанный сотрудник, а без него — имя из письма.
+ * «Не установлен, платит фирма» (driver_unresolved) — не водитель: там в driver_name
+ * стоит название фирмы. Без права на сотрудников вложение пустое — тогда имя из письма.
+ */
+export function incidentDriverName(
+  r: { driver?: DriverEmbed; driver_name?: string; driver_unresolved?: boolean },
+): string {
+  const d = Array.isArray(r.driver) ? r.driver[0] : r.driver;
+  if (d?.full_name) return d.full_name;
+  if (r.driver_unresolved) return "";
+  return (r.driver_name ?? "").trim();
+}
 
 /**
  * Штрафы и ДТП машины — строками той же ленты (владелец 26.10, как у сотрудника с
@@ -195,7 +214,13 @@ export function incidentHistoryEvents(
       date: day(f.occurred_at, tz),
       icon: "euro",
       title: tFormat(locale, "empHistFine", { kind: t(locale, FINE_KIND_KEY[f.kind]) }),
-      detail: [amount, f.case_number ?? "", t(locale, FINE_STATUS_KEY[fineStatus(f)]), f.is_history ? t(locale, "fineChipHistory") : ""]
+      detail: [
+        incidentDriverName(f),
+        amount,
+        f.case_number ?? "",
+        t(locale, FINE_STATUS_KEY[fineStatus(f)]),
+        f.is_history ? t(locale, "fineChipHistory") : "",
+      ]
         .filter(Boolean)
         .join(" · "),
       href: `/incidents/fines/${f.id}`,
@@ -207,7 +232,7 @@ export function incidentHistoryEvents(
       date: day(a.occurred_at, tz),
       icon: "crash",
       title: tFormat(locale, "empHistAccident", { fault: t(locale, ACCIDENT_FAULT_KEY[a.fault as keyof typeof ACCIDENT_FAULT_KEY]) }),
-      detail: t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)]),
+      detail: [incidentDriverName(a), t(locale, ACCIDENT_STATUS_KEY[accidentStatus(a)])].filter(Boolean).join(" · "),
       href: `/incidents/accidents/${a.id}`,
     });
   }
