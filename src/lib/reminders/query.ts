@@ -718,6 +718,8 @@ export const getReminders = cache(
         .eq("organization_id", orgId)
         .is("voided_at", null)
         .is("paid_on", null)
+        // История (276) не напоминает: перенесённые дела — не работа.
+        .eq("is_history", false)
         .order("id")
         .range(from, to),
     ),

@@ -7,7 +7,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { setFineCharge } from "@/lib/actions/fines";
+import { setFineCharge, setFineHistory } from "@/lib/actions/fines";
 import { incidentsFileUrls, incidentsLookup } from "@/lib/incidents/lookup-server";
 import { fineStatus } from "@/lib/incidents/fine-status";
 import { fineDeadlines } from "@/lib/incidents/fine-deadlines";
@@ -31,7 +31,7 @@ import type { Fine, FineFile } from "@/types/database";
  */
 
 const FINE_COLUMNS =
-  "id, vehicle_id, plate_text, driver_name, location, speed_excess_kmh, secondary_kind, estimated_dates, import_run_id, occurred_at, kind, amount, authority, case_number, received_on, hearing_due_on, " +
+  "id, vehicle_id, plate_text, driver_name, location, speed_excess_kmh, secondary_kind, estimated_dates, import_run_id, is_history, occurred_at, kind, amount, authority, case_number, received_on, hearing_due_on, " +
   "payment_due_on, driver_id, driver_source, driver_unresolved, forwarded_on, paid_on, appealed_on, " +
   "charged_to_driver, charged_amount, voided_at, void_reason, note, " +
   // Ответственный — тот, кто завёл штраф; отменивший — отдельной строкой (05.10).
@@ -47,6 +47,8 @@ const EVENT_KEY: Record<string, string> = {
   fine_status_cleared: "fineEvtStatusCleared",
   fine_voided: "fineEvtVoided",
   fine_unvoided: "fineEvtUnvoided",
+  fine_history_on: "fineEvtHistoryOn",
+  fine_history_off: "fineEvtHistoryOff",
 };
 
 /**
@@ -186,6 +188,14 @@ export default async function FinePage({
             {t(locale, "authorVoided")}: {(fine.voided_by && authors.get(fine.voided_by)) || "—"}
             {fine.voided_at ? ` · ${formatDateTime(fine.voided_at, tz, locale)}` : ""}
           </span>
+        </p>
+      )}
+
+      {/* История (276): перенесённое дело — вне рабочего списка и напоминаний.
+          Говорим это сразу, иначе «переотправлен» без срока читается как долг. */}
+      {fine.is_history && (
+        <p className="rounded-xl bg-muted p-2 text-xs text-muted-foreground">
+          <span className="font-medium">{t(locale, "fineChipHistory")}</span> · {t(locale, "fineHistoryHint")}
         </p>
       )}
 
@@ -411,6 +421,18 @@ export default async function FinePage({
 
       {canEdit && !voided && (
         <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+          {/* Обратный путь у истории: старый долг возвращают в работу, случайно
+              заведённое руками — убирают в историю. */}
+          <form
+            action={async () => {
+              "use server";
+              await setFineHistory(fine.id, !fine.is_history);
+            }}
+          >
+            <SubmitButton variant="secondary" className="w-full">
+              {t(locale, fine.is_history ? "fineHistoryToWork" : "fineHistoryToHistory")}
+            </SubmitButton>
+          </form>
           <VoidDialog fineId={fine.id} />
           {files.length === 0 && !fine.forwarded_on && !fine.paid_on && !fine.appealed_on && (
             <DeleteFineButton fineId={fine.id} />

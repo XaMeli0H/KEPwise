@@ -55,6 +55,8 @@ export default async function IncidentsPage() {
         )
         .eq("organization_id", orgId)
         .is("voided_at", null)
+        // История (276) в подписи хаба не считается: это не очередь.
+        .eq("is_history", false)
         .order("id")
         .range(a, b)
         .overrideTypes<FineLite[], { merge: false }>(),

@@ -332,7 +332,9 @@ export const DATASETS: Dataset[] = [
       "location text (место нарушения; может быть пусто), speed_excess_kmh int (превышение скорости в км/ч, только для " +
       "speed; null иначе), secondary_kind text (второе нарушение в том же письме, те же значения, что у kind; null — одно), " +
       "received_on date, hearing_due_on date, payment_due_on date, " +
-      "forwarded_on date, paid_on date (null — не оплачен), appealed_on date, charged_to_driver bool, charged_amount numeric",
+      "forwarded_on date, paid_on date (null — не оплачен), appealed_on date, charged_to_driver bool, charged_amount numeric, " +
+      "is_history bool (true — дело перенесено из старой таблицы как история: не долг и не очередь, в рабочем списке его нет; " +
+      "вопросы «что к оплате / что открыто» — только по is_history = false)",
   },
   {
     name: "ai.accidents",

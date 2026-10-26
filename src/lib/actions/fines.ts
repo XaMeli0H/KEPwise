@@ -378,6 +378,36 @@ export async function setFineCharge(id: string, form: FormData) {
   revalidateFine(id, data[0].vehicle_id as string | null, data[0].driver_id as string | null);
 }
 
+/**
+ * История ↔ работа (276). Перенесённое дело можно вернуть в работу (старый
+ * долг, который всё же надо закрыть) и наоборот. Правка двигает updated_at —
+ * откат загрузки такую строку аннулирует, а не удалит: её трогали.
+ */
+export async function setFineHistory(id: string, history: boolean) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("fines")
+    .update({ is_history: history })
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .select("id, vehicle_id, driver_id");
+  if (error) throwFineDbError(error.message);
+  if (!data?.length) throw new ActionError("fine_not_found");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "fine",
+    entityId: id,
+    action: history ? "fine_history_on" : "fine_history_off",
+    payload: {}, // ни сумм, ни имён: журнал читает любой член фирмы
+  });
+  await trackAction(session, "setFineHistory", "ok");
+  revalidateFine(id, data[0].vehicle_id as string | null, data[0].driver_id as string | null);
+  revalidatePath("/incidents");
+}
+
 /** Ошибочный штраф помечается, а не живёт вечно и не стирается (находка A6). */
 export async function voidFine(id: string, reason: string) {
   const session = await requireIncidentsEdit();

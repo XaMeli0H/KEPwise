@@ -185,7 +185,7 @@ export default async function VehicleDetailPage({
     canSeeIncidents
       ? supabase
           .from("fines")
-          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved")
+          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history")
           .eq("organization_id", orgId)
           .eq("vehicle_id", id)
           .order("occurred_at", { ascending: false })
@@ -311,9 +311,13 @@ export default async function VehicleDetailPage({
 
   // Не посчитали — говорим «—», а не «0 открытых»: ноль читается как факт
   // «штрафов нет», и человек на него сошлётся.
+  // История (276) открытой не считается: перенесённое дело — не очередь. Её
+  // число — отдельной строкой, чтобы прошлое машины было видно, а не спрятано.
+  const fineList = (fineRows as (FineStatusInput & { is_history: boolean })[] | null) ?? [];
   const openFines = finesError
     ? "—"
-    : String(((fineRows as FineStatusInput[] | null) ?? []).filter((f) => fineBucket(f) !== "closed").length);
+    : String(fineList.filter((f) => !f.is_history && fineBucket(f) !== "closed").length);
+  const historyFines = finesError ? 0 : fineList.filter((f) => f.is_history && !f.voided_at).length;
   // То же правило для ДТП: не посчитали — «—», а не «0».
   const accidentsLabel = accidentsError ? "—" : String(accidentCount ?? 0);
 
@@ -840,6 +844,20 @@ export default async function VehicleDetailPage({
                   </span>
                   <span className="text-sm text-muted-foreground">›</span>
                 </Link>
+                {/* История (276) — своей ссылкой: число на карточке и число в списке
+                    совпадают (F15), а не «3 открытых» → список на 41 строку. */}
+                {historyFines > 0 && (
+                  <Link
+                    prefetch={false}
+                    href={`/incidents/fines?vehicle=${id}&history=1`}
+                    className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                  >
+                    <span className="text-sm text-muted-foreground tabular-nums">
+                      {tFormat(locale, "fineHistoryCount", { n: String(historyFines) })}
+                    </span>
+                    <span className="text-sm text-muted-foreground">›</span>
+                  </Link>
+                )}
               </div>
               {/* ДТП машины — по тому же правилу, что и штрафы: без права «ДТП и штрафы»
                   строки нет вовсе, а не «ДТП: 0» (спек § 6, находка A2). */}

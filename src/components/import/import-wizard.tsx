@@ -458,6 +458,9 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
   // Опустевшая ячейка в строке нашей выгрузки стирает значение. По умолчанию
   // так и есть — но человек, собравший файл из кусков, может это отключить.
   const [keepEmptied, setKeepEmptied] = useState(false);
+  // Лист «Bußgelder» — история, не работа (276): по умолчанию да, перенос
+  // таблицы фирмы не должен превращаться в 600 открытых дел.
+  const [finesHistory, setFinesHistory] = useState(true);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   // «Дозаполнить вручную»: импортированные строки с пустыми полезными полями
   const [fillLater, setFillLater] = useState<string[]>([]);
@@ -629,6 +632,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             }),
         ]),
       ) as unknown as ImportPayload;
+      payload.finesHistory = finesHistory;
       // Памятка «дозаполнить»: что из импортируемого осталось с пустыми полями
       const todo: string[] = [];
       for (const s of IMPORT_SECTIONS) {
@@ -813,7 +817,20 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                   <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
                   {t(SECTION_TITLE_KEY[s])} ({active}/{rows.length})
                 </summary>
-                {s === "fines" && <FinesSummary rows={rows as FineCandidate[]} t={t} tf={tf} />}
+                {s === "fines" && (
+                  <>
+                    <FinesSummary rows={rows as FineCandidate[]} t={t} tf={tf} />
+                    <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        className="size-4 rounded"
+                        checked={finesHistory}
+                        onChange={(ev) => setFinesHistory(ev.target.checked)}
+                      />
+                      {t("finesImpHistory")}
+                    </label>
+                  </>
+                )}
                 <ul className="mt-2">
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
@@ -1002,6 +1019,12 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                     </>
                   ) : null}{" "}
                   · {t("importSkipped")}: {sec.skipped}
+                  {s === "fines" && finesHistory && sec.inserted > 0 ? (
+                    <>
+                      {" · "}
+                      {tf("finesImpHistoryDone", { n: String(sec.inserted) })}
+                    </>
+                  ) : null}
                 </p>
                 {sec.created && sec.created.length > 0 && SECTION_HREF[s] && (
                   // После записи правки идут в карточке — даём туда прямой путь.

@@ -1754,6 +1754,8 @@ async function importFinesSection(
   session: OrgSessionContext,
   rows: FineCandidate[],
   archive: { runId: string | null | undefined; seq: () => number },
+  /** История, не работа (276): вне рабочего списка и напоминаний. */
+  history: boolean,
 ): Promise<SectionSummary> {
   const out = section();
   const runOrgId = session.organization.id;
@@ -1794,7 +1796,7 @@ async function importFinesSection(
         .join(" · ");
     const { data, error } = await supabase
       .from("fines")
-      .insert({ ...ins, import_run_id: archive.runId ?? null })
+      .insert({ ...ins, import_run_id: archive.runId ?? null, is_history: history })
       .select("id");
     if (error || !data?.length) {
       if (error) console.error("[import] fines insert:", error.message);
@@ -1981,7 +1983,7 @@ export async function importAll(
 
   if (finesRows.length) {
     summary.fines = canEditModule(session, "incidents")
-      ? await importFinesSection(supabase, session, finesRows, archive)
+      ? await importFinesSection(supabase, session, finesRows, archive, payload.finesHistory !== false)
       : denied(finesRows);
   }
 

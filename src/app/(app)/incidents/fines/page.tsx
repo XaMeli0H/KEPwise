@@ -47,11 +47,12 @@ interface FineRow {
   hearing_due_on: string | null;
   payment_due_on: string | null;
   voided_at: string | null;
+  is_history: boolean;
 }
 
 const COLUMNS =
   "id, vehicle_id, plate_text, driver_name, secondary_kind, location, estimated_dates, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
-  "driver_unresolved, forwarded_on, paid_on, appealed_on, hearing_due_on, payment_due_on, voided_at";
+  "driver_unresolved, forwarded_on, paid_on, appealed_on, hearing_due_on, payment_due_on, voided_at, is_history";
 
 const BUCKETS: FineBucket[] = ["needs_driver", "awaiting_authority", "to_pay", "closed"];
 
@@ -74,7 +75,16 @@ function deadlineText(d: FineDeadline, locale: Locale, tz: string): string {
 export default async function FinesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; name?: string; amount?: string; from?: string; to?: string }>;
+  searchParams: Promise<{
+    state?: string;
+    vehicle?: string;
+    driver?: string;
+    name?: string;
+    amount?: string;
+    from?: string;
+    to?: string;
+    history?: string;
+  }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -130,7 +140,16 @@ export default async function FinesPage({
   const { vehicleId, driverId, noDriver, name: driverNameParam, period } = scope;
   const amountMissing = sp.amount === "missing";
   const driverParam = noDriver ? "none" : driverId;
-  const scoped = finesRes.data.filter((r) => inListScope(r, scope, tz));
+  const inScope = finesRes.data.filter((r) => inListScope(r, scope, tz));
+
+  // История (276): перенесённые дела — не работа. Список показывает либо работу,
+  // либо историю (`history=1`), и внутри каждой — те же корзины и счётчики:
+  // бухгалтер находит неоплаченные среди 622 перенесённых тем же чипом «к оплате».
+  // Исключение — период из «По водителям»: та статистика считает историю вместе с
+  // работой, и список по её ссылке обязан показать то же число (F15).
+  const historyOn = sp.history === "1";
+  const historyCount = inScope.filter((r) => r.is_history).length;
+  const scoped = period ? inScope : inScope.filter((r) => r.is_history === historyOn);
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
   const byState = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
@@ -147,10 +166,11 @@ export default async function FinesPage({
     deadlinesOf.get(r.id)?.some((d) => d.kind === "hearing" && d.daysLeft >= 0),
   ).length;
 
-  const hrefWith = (state: FineBucket | null) => {
+  const hrefWith = (state: FineBucket | null, history = historyOn) => {
     const q = listScopeQuery(scope);
     if (state) q.set("state", state);
     if (amountMissing) q.set("amount", "missing");
+    if (history) q.set("history", "1");
     return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
   };
 
@@ -159,6 +179,7 @@ export default async function FinesPage({
   const hrefWithAmountMissing = () => {
     const q = listScopeQuery(scope);
     q.set("amount", "missing");
+    if (historyOn) q.set("history", "1");
     return `/incidents/fines?${q}`;
   };
 
@@ -189,6 +210,10 @@ export default async function FinesPage({
       cls: "text-success",
     },
   ];
+  // Переключатель «История» — под корзинами, не среди них: это другой набор
+  // дел, а не ещё одна корзина. В периоде из «По водителям» его нет: там история
+  // уже внутри. Нет истории и не в ней — переключателя тоже нет.
+  const showHistoryToggle = !period && (historyCount > 0 || historyOn);
 
   const euro = (n: number) => `${formatNumber(n, locale, 2)} €`;
 
@@ -250,6 +275,7 @@ export default async function FinesPage({
             )}
             <span className="mt-1.5 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
               {t(locale, FINE_STATUS_KEY[status])}
+              {r.is_history ? ` · ${t(locale, "fineChipHistory")}` : ""}
             </span>
           </div>
         </Link>
@@ -274,8 +300,19 @@ export default async function FinesPage({
 
       {/* Пустой список под фильтром читается как «штрафов нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}
-      {(vehicleId || driverParam || driverNameParam || period || amountMissing) && (
+      {(vehicleId || driverParam || driverNameParam || period || amountMissing || historyOn) && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {historyOn && (
+            <Link
+              replace
+              href={hrefWith(stateFilter, false)}
+              aria-label={t(locale, "fineHistoryToWork")}
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 hover:underline"
+            >
+              {t(locale, "fineChipHistory")}
+              <span aria-hidden>✕</span>
+            </Link>
+          )}
           {vehicleId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
               {t(locale, "fineFilterVehicle")}: {plateOf.get(vehicleId) ?? "—"}
@@ -293,6 +330,7 @@ export default async function FinesPage({
               href={(() => {
                 const q = listScopeQuery(scope);
                 if (stateFilter) q.set("state", stateFilter);
+                if (historyOn) q.set("history", "1");
                 return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
               })()}
               aria-label={t(locale, "fineFilterAmountRemove")}
@@ -316,6 +354,7 @@ export default async function FinesPage({
                 const q = listScopeQuery(scope, "period");
                 if (stateFilter) q.set("state", stateFilter);
                 if (amountMissing) q.set("amount", "missing");
+                if (historyOn) q.set("history", "1");
                 return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
               })()}
               aria-label={t(locale, "fineFilterPeriodRemove")}
@@ -378,12 +417,30 @@ export default async function FinesPage({
         })}
       </div>
 
+      {showHistoryToggle && (
+        <Link
+          replace
+          href={hrefWith(stateFilter, !historyOn)}
+          aria-pressed={historyOn}
+          className={`flex min-h-11 items-center justify-between rounded-xl px-3 text-sm shadow-sm ${
+            historyOn ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
+          }`}
+        >
+          <span>{t(locale, "fineChipHistory")}</span>
+          <span className="tabular-nums text-muted-foreground">{historyCount}</span>
+        </Link>
+      )}
+
       <FleetSearchList
         cards={cards}
         placeholder={t(locale, "fineSearchHint")}
         // «Штрафов нет» — только когда их правда нет. Под фильтром пусто по
         // другой причине, и общий текст сбивал бы с толку.
-        empty={stateFilter || vehicleId || driverParam || driverNameParam || period || amountMissing ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
+        empty={
+          stateFilter || vehicleId || driverParam || driverNameParam || period || amountMissing || historyOn
+            ? t(locale, "fineNoneForFilter")
+            : t(locale, "fineNone")
+        }
         noResults={t(locale, "nothingFound")}
       />
     </div>

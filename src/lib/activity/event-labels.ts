@@ -123,6 +123,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   setFineDriver: "actSetFineDriver",
   setFineStatusDate: "actSetFineStatusDate",
   setFineCharge: "actSetFineCharge",
+  setFineHistory: "actSetFineHistory",
   voidFine: "actVoidFine",
   // Обратный путь у пометки: ошиблись, пометив ошибочным, — возвращаем в работу.
   unvoidFine: "actUnvoidFine",

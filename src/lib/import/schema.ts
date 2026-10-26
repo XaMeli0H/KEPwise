@@ -326,4 +326,10 @@ export type ImportPayload = {
   damages: DamageCandidate[];
   inventory: InventoryCandidate[];
   fines?: FineCandidate[];
+  /**
+   * Лист «Bußgelder» — история, а не работа (276). Умолчание true: старый клиент
+   * без поля и перенос таблицы фирмы — всегда история; галочку снимают, когда
+   * грузят текущие дела.
+   */
+  finesHistory?: boolean;
 };

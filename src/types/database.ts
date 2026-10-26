@@ -2810,6 +2810,8 @@ export interface Fine {
   secondary_kind: FineKind | null;
   estimated_dates: FineEstimatedDate[];
   import_run_id: string | null;
+  /** История, не работа (276): перенесённое дело вне рабочего списка и напоминаний. */
+  is_history: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;

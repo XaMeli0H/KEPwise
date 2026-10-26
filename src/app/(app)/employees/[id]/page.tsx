@@ -92,7 +92,7 @@ import { countryName } from "@/lib/personnel/licence";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import { formatDate, formatDays, todayIn } from "@/lib/i18n/datetime";
-import { monthsBack } from "@/lib/incidents/period";
+import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { authorNames } from "@/lib/auth/authors";
 import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
@@ -268,6 +268,8 @@ export default async function EmployeeDetailPage({
     { data: orgTours },
     { data: fineRows },
     { data: accidentRows },
+    { data: incidentFineRows, error: incidentFinesError },
+    { count: driverAccidentCount, error: driverAccidentsError },
     warenschaden,
     healthRes,
     { data: cardHandoverRows },
@@ -357,13 +359,13 @@ export default async function EmployeeDetailPage({
         .eq("organization_id", orgId)
         .eq("is_active", true)
         .order("tour_number"),
-      // Штрафы за скользящие 12 месяцев — строками для общей ленты истории.
-      // Ошибочные (`voided_at`) из запроса больше НЕ отсекаем: в ленте они
-      // остаются как след («штраф был, оказался ошибкой»), но помечены — счётом
-      // водителя они по-прежнему не являются, счёт живёт в разделе штрафов.
-      // Начало окна — день, посчитанный в поясе фирмы; отсечка идёт по 00:00 UTC
-      // этого дня, то есть захватывает лишний час-два берлинской ночи — для
-      // скользящего окна в год это незаметно, а суток экран не теряет.
+      // Штрафы — строками для общей ленты истории, за всё время (26.10, владелец):
+      // перенесённая история (276) лежит в той же хронологии по дате нарушения, а
+      // не только за последние 12 месяцев, как было с 20.09 по 26.10. Лента сама
+      // сворачивает длинный список («показать все N»).
+      // Ошибочные (`voided_at`) из запроса НЕ отсекаем: в ленте они остаются как
+      // след («штраф был, оказался ошибкой»), но помечены — счётом водителя они
+      // по-прежнему не являются, счёт живёт в разделе штрафов.
       canSeeIncidents
         ? readAll<EmployeeHistoryFine>((a, b) =>
             supabase
@@ -371,13 +373,12 @@ export default async function EmployeeDetailPage({
               .select("id, occurred_at, kind, amount, case_number, voided_at")
               .in("organization_id", readableOrgIds)
               .eq("driver_id", id)
-              .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
               .order("occurred_at", { ascending: false })
               .order("id")
               .range(a, b),
           )
         : Promise.resolve({ data: [] as EmployeeHistoryFine[], error: null }),
-      // ДТП за то же скользящее окно и по тому же праву, что штрафы: до 20.09
+      // ДТП за всё время и по тому же праву, что штрафы: до 20.09
       // лента показывала штрафы и молчала о ДТП, и карточка водителя, разбившего
       // машину, выглядела чище карточки того, кто переплатил за парковку.
       // Ошибочные (`voided_at`) остаются как след — они помечены статусом.
@@ -393,12 +394,31 @@ export default async function EmployeeDetailPage({
               )
               .in("organization_id", readableOrgIds)
               .eq("driver_id", id)
-              .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
               .order("occurred_at", { ascending: false })
               .order("id")
               .range(a, b),
           )
         : Promise.resolve({ data: [] as AccidentHistoryRow[], error: null }),
+      // Блок «ДТП и штрафы» — как на карточке машины: открытые письма считаем по
+      // строкам (статус — вывод из дат, не колонка), история (276) — отдельно.
+      // Потолок 500 на человека щедрый, без границы сторож растущих таблиц не пустит.
+      canSeeIncidents
+        ? supabase
+            .from("fines")
+            .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_name, driver_unresolved, is_history")
+            .in("organization_id", readableOrgIds)
+            .eq("driver_id", id)
+            .order("occurred_at", { ascending: false })
+            .range(0, 499)
+        : Promise.resolve({ data: null, error: null }),
+      canSeeIncidents
+        ? supabase
+            .from("accidents")
+            .select("id", { count: "exact", head: true })
+            .in("organization_id", readableOrgIds)
+            .eq("driver_id", id)
+            .is("voided_at", null)
+        : Promise.resolve({ count: null, error: null }),
       // Warenschaden — по тем же локациям компании, что штрафы и ДТП. Сбой чтения не
       // роняет карточку: раздел скажет «не удалось загрузить», а не «требований нет».
       canSeeWarenschaden
@@ -466,6 +486,15 @@ export default async function EmployeeDetailPage({
   // массив, и в ленте этих строк просто нет. Это «не видно», а не «ноль».
   const fineList = (fineRows as EmployeeHistoryFine[] | null) ?? [];
   const accidentList = (accidentRows as AccidentHistoryRow[] | null) ?? [];
+  // Не посчитали — «—», а не «0 открытых»: ноль прочтут как факт «штрафов нет».
+  const incidentFines = (incidentFineRows as (FineStatusInput & { is_history: boolean })[] | null) ?? [];
+  // Одной строкой (владелец 26.10): сколько штрафов у человека всего (работа и
+  // история, без ошибочных) и сколько из них открытых — работа, не закрытая.
+  const totalFines = incidentFinesError ? "—" : String(incidentFines.filter((f) => !f.voided_at).length);
+  const openFines = incidentFinesError
+    ? "—"
+    : String(incidentFines.filter((f) => !f.is_history && fineBucket(f) !== "closed").length);
+  const accidentsLabel = driverAccidentsError ? "—" : String(driverAccidentCount ?? 0);
 
 
   type MemberRow = {
@@ -1464,6 +1493,7 @@ export default async function EmployeeDetailPage({
     { id: "emp-briefings", label: t(locale, "empBriefingsTitle") },
     { id: "emp-access", label: t(locale, "appAccessSection") },
     { id: "emp-history", label: t(locale, "empHistory") },
+    ...(canSeeIncidents ? [{ id: "emp-incidents", label: t(locale, "incidents") }] : []),
     ...(canSeeWarenschaden ? [{ id: "emp-warenschaden", label: t(locale, "uhbEmpSection") }] : []),
     { id: "emp-docs", label: t(locale, "documents") },
     { id: "emp-absence", label: t(locale, "sickLeaves") },
@@ -1702,6 +1732,40 @@ export default async function EmployeeDetailPage({
               />
             </div>
           </CardBlock>
+
+          {/* ДТП и штрафы человека — тот же блок, что у машины: открытые письма
+              со ссылкой на список по водителю, число ДТП, история (276) рядом.
+              Без права «ДТП и штрафы» блока нет вовсе, а не «0 открытых» (спек § 6). */}
+          {canSeeIncidents && (
+            <CardBlock id="emp-incidents">
+              <div className="mb-4">
+                <Link
+                  prefetch={false}
+                  href={`/incidents/fines?driver=${id}`}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                >
+                  <span className="text-sm font-medium tabular-nums">
+                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                    {tFormat(locale, "fineTotalOpenCount", { n: totalFines, open: openFines })}
+                  </span>
+                  <span className="text-sm text-muted-foreground">›</span>
+                </Link>
+              </div>
+              <div className="mb-4">
+                <Link
+                  prefetch={false}
+                  href={`/incidents/accidents?driver=${id}`}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                >
+                  <span className="text-sm font-medium tabular-nums">
+                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                    {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
+                  </span>
+                  <span className="text-sm text-muted-foreground">›</span>
+                </Link>
+              </div>
+            </CardBlock>
+          )}
 
           {canSeeWarenschaden ? (
             <CardBlock id="emp-warenschaden">
