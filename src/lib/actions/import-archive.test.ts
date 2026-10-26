@@ -22,6 +22,8 @@ const rpcs: { fn: string; args: Row }[] = [];
 let hiddenSnapshots: number | null = 0;
 /** import_run_hidden_snapshots отвечает ошибкой (сбой запроса). */
 let rpcError = false;
+/** import_rollback_fines отвечает ошибкой. */
+let finesRpcError = false;
 const writes: { table: string; op: string; filters: [string, unknown][] }[] = [];
 
 function builder(table: string, opts: { admin: boolean }) {
@@ -88,6 +90,11 @@ function fakeDb(admin = false) {
       if (fn === "import_run_hidden_snapshots") {
         return rpcError ? { data: null, error: { message: "boom" } } : { data: hiddenSnapshots, error: null };
       }
+      if (fn === "import_rollback_fines") {
+        return finesRpcError
+          ? { data: null, error: { message: "boom" } }
+          : { data: [{ deleted: 2, voided: 1 }], error: null };
+      }
       if (fn === "inventory_delete_item") {
         tables.inventory_items = tables.inventory_items.filter((r) => r.id !== args.p_item);
         return { data: null, error: null };
@@ -143,6 +150,7 @@ const { rollbackImport, previewRollback } = await import("./import-archive");
 beforeEach(() => {
   hiddenSnapshots = 0;
   rpcError = false;
+  finesRpcError = false;
   hiddenIds = new Set();
   deleteRefused = new Set();
   rpcs.length = 0;
@@ -413,5 +421,47 @@ describe("rollbackImport — сотрудник с аккаунтом", () => {
     const res = await rollbackImport(RUN);
     expect(res.keptWithAccount).toBe(0);
     expect(tables.employees[0].archived_at).toBeTruthy();
+  });
+});
+
+describe("rollbackImport — «Bußgelder»", () => {
+  const FINE_A = "88888888-8888-4888-8888-888888888888";
+  const FINE_B = "99999999-9999-4999-8999-999999999999";
+  beforeEach(() => {
+    tables.import_runs[0].sheet = "fines";
+    tables.import_row_snapshots = [
+      { run_id: RUN, table_name: "fines", record_id: FINE_A, before: null, seq: 0 },
+      { run_id: RUN, table_name: "fines", record_id: FINE_B, before: null, seq: 1 },
+    ];
+    tables.fines = [
+      { id: FINE_A, organization_id: DEPOT, updated_at: new Date().toISOString() },
+      { id: FINE_B, organization_id: DEPOT, updated_at: new Date().toISOString() },
+    ];
+  });
+
+  it("предпросмотр считает строки штрафов в архив", async () => {
+    const preview = await previewRollback(RUN);
+    expect(preview).toMatchObject({ restore: 0, archive: 2, block: null });
+  });
+
+  it("откат зовёт import_rollback_fines один раз, после заявки; числа уходят в результат", async () => {
+    const res = await rollbackImport(RUN);
+    const calls = rpcs.filter((r) => r.fn === "import_rollback_fines");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toEqual({ p_run_id: RUN });
+    expect(rpcs.findIndex((r) => r.fn === "claim_import_rollback")).toBeLessThan(
+      rpcs.findIndex((r) => r.fn === "import_rollback_fines"),
+    );
+    expect(res).toMatchObject({ finesDeleted: 2, finesVoided: 1, archived: 3, errors: [] });
+    // Строки штрафов поимённо откат не трогает.
+    expect(writes.filter((w) => w.table === "fines")).toEqual([]);
+  });
+
+  it("ошибка базы — в список ошибок объяснённым ключом, не сырым текстом", async () => {
+    finesRpcError = true;
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0]).not.toContain("boom");
+    expect(res.finesDeleted).toBe(0);
   });
 });

@@ -90,3 +90,44 @@ describe("откат импорта: «возвращено» считает т�
     expect(rollback).toContain("ROW_MISSING_KEY");
   });
 });
+
+describe("импорт: лист «Bußgelder»", () => {
+  const all = body(src, "importAll");
+
+  it("без права «ДТП и штрафы» раздел отказывается кодом и в базу не идёт", () => {
+    expect(all).toMatch(/summary\.fines\s*=\s*canEditModule\(session, "incidents"\)\s*\?\s*await importFinesSection\([^)]*\)\s*:\s*denied\(finesRows\)/);
+  });
+
+  it("штрафы без архива загрузки не пишем — остановка ДО первой записи, как у инвентаря", () => {
+    const guard = all.indexOf('finesRows.length && canEditModule(session, "incidents") && !archive.runId');
+    expect(guard).toBeGreaterThan(-1);
+    expect(all.slice(guard, guard + 200)).toContain('ActionError("import_archive_failed")');
+    expect(guard).toBeLessThan(all.indexOf("summary.employees"));
+  });
+
+  it("старый клиент без fines — пустой список", () => {
+    expect(all).toContain("Array.isArray(payload.fines)");
+  });
+
+  it("раздел пересчитывает план на сервере и вставляет по одной строке, снимок — после каждой", () => {
+    const fines = body(src, "importFinesSection");
+    expect(fines).toContain("planFineRows(");
+    expect(fines).toContain("loadFinesContext(");
+    expect(fines).toMatch(/\.insert\(\{[^}]*import_run_id: archive\.runId \?\? null/);
+    expect(fines).not.toMatch(/\.insert\(\s*(rows|creates|batch)/);
+    expect(fines).toContain('snapshotCreated(supabase, archive.runId, runOrgId, "fines"');
+    expect(fines).toContain("explainDbError(");
+    expect(fines).not.toContain("created_by");
+  });
+});
+
+describe("откат импорта: штрафы — одним вызовом базы", () => {
+  const rollback = archiveSrc.slice(archiveSrc.indexOf("export async function rollbackImport"));
+
+  it("import_rollback_fines вызывается после заявки на откат", () => {
+    const claim = rollback.indexOf('"claim_import_rollback"');
+    const fines = rollback.indexOf('"import_rollback_fines"');
+    expect(claim).toBeGreaterThan(-1);
+    expect(fines).toBeGreaterThan(claim);
+  });
+});

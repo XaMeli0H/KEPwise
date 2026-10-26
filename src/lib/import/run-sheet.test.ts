@@ -30,6 +30,21 @@ describe("runSheetFor — имя загрузки по листам, котор�
     expect(runSheetFor(["inventory"], rights("inventory"))).toEqual({ sheet: "inventory", storeFile: true });
   });
 
+  it("только «Bußgelder» → fines, файл хранится", () => {
+    expect(runSheetFor(["fines"], rights("incidents"))).toEqual({ sheet: "fines", storeFile: true });
+  });
+
+  it("кадры + штрафы у человека с одним правом «ДТП и штрафы» → fines, кадровый исходник не хранится", () => {
+    expect(runSheetFor(["employees", "fines"], rights("incidents"))).toEqual({ sheet: "fines", storeFile: false });
+  });
+
+  it("штрафы в составном имени — по алфавиту", () => {
+    expect(runSheetFor(["vehicles", "fines"], rights("fleet", "incidents"))).toEqual({
+      sheet: "mixed_fines_vehicles",
+      storeFile: true,
+    });
+  });
+
   it("писать нечего — загрузки нет", () => {
     expect(runSheetFor(["employees"], rights("fleet"))).toEqual({ sheet: null, storeFile: false });
     expect(runSheetFor([], rights("hr"))).toEqual({ sheet: null, storeFile: false });
@@ -45,6 +60,11 @@ describe("runMatchesPayload", () => {
   it("свой лист, которого нет в имени загрузки, — не подходит", () => {
     expect(runMatchesPayload("employees", ["employees", "inventory"])).toBe(false);
     expect(runMatchesPayload("mixed_employees_vehicles", ["vehicles", "employees"])).toBe(true);
+  });
+
+  it("составное имя со штрафами принимает payload со штрафами", () => {
+    expect(runMatchesPayload("mixed_fines_vehicles", ["fines"])).toBe(true);
+    expect(runMatchesPayload("fines", ["fines", "vehicles"])).toBe(false);
   });
 
   it("старый mixed (до 225) не принимает снимки инвентаря", () => {

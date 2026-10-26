@@ -53,6 +53,8 @@ const MODULE_BY_TABLE = {
   // «Инвентарь» (225): вещи и места, заведённые листом «Inventar».
   inventory_items: "inventory",
   inventory_places: "inventory",
+  // «Bußgelder» (275): штрафы, заведённые листом; откат — import_rollback_fines.
+  fines: "incidents",
 } as const;
 
 /**
@@ -173,6 +175,10 @@ export interface RollbackResult {
   keptWithVehicle?: number;
   /** Сотрудники, которых откат НЕ увёл в архив: после импорта им выдан аккаунт входа. */
   keptWithAccount?: number;
+  /** Штрафы, которые откат удалил (без файлов, истории и статуса) — «Bußgelder». */
+  finesDeleted?: number;
+  /** Штрафы, которые откат аннулировал: у них уже есть следы работы. */
+  finesVoided?: number;
 }
 
 async function loadRun(runId: string) {
@@ -382,6 +388,25 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   if (!claimed) throw new ActionError("already_rolled_back");
 
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
+  // Штрафы — одним вызовом базы, СРАЗУ после заявки: функция требует свежую заявку
+  // этого же человека (окно 10 минут). Решение «удалить или аннулировать» — за базой
+  // (275), поэтому строки `fines` ниже поимённо не архивируются.
+  let finesDeleted = 0;
+  let finesVoided = 0;
+  let finesArchived = 0;
+  const earlyErrors: string[] = [];
+  if (plan.archive.some((r) => r.table === "fines")) {
+    const { data: finesRes, error: finesErr } = await supabase.rpc("import_rollback_fines", { p_run_id: runId });
+    if (finesErr) {
+      console.error("[import rollback] fines:", finesErr.message);
+      earlyErrors.push(explainDbError(finesErr));
+    } else {
+      const first = Array.isArray(finesRes) ? finesRes[0] : finesRes;
+      finesDeleted = Number(first?.deleted ?? 0);
+      finesVoided = Number(first?.voided ?? 0);
+      finesArchived = finesDeleted + finesVoided;
+    }
+  }
   // Откат возвращает сотрудникам прежние маршрут и километры вне тура и гасит туры,
   // заведённые импортом, — оба числа ожидаемого пробега (§ 5.7, решение 44). Считаем по
   // плану, а не по факту записи: пересчёт «выстрелил и забыл», и лишний прогон дешевле
@@ -389,10 +414,10 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   const routeTouched = [...plan.restore, ...plan.archive].some(
     (r) => r.table === "employees" || r.table === "tours",
   );
-  const errors: string[] = [];
+  const errors: string[] = [...earlyErrors];
   let statusKept = 0;
   let restored = 0;
-  let archived = 0;
+  let archived = finesArchived;
   // Возврат снимка карты меняет держателя — а держателя заправок резолвер читает ТОЛЬКО по
   // журналу передач (решение контролёра 23). Без записи карта показывала бы одного человека,
   // журнал — другого, а заправки остались бы за вторым.
@@ -915,7 +940,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       entityType: "import_run",
       entityId: runId,
       action: "rollback",
-      payload: { restored, archived, errors: errors.length, kept, inCount, keptWithVehicle, keptWithAccount },
+      payload: { restored, archived, errors: errors.length, kept, inCount, keptWithVehicle, keptWithAccount, finesDeleted, finesVoided },
     });
   } catch (e) {
     // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
@@ -928,7 +953,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   syncTankLitersLater(session.organization.id, { userId: session.userId, email: session.email ?? "" });
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors, kept, inCount, statusKept, keptWithVehicle, keptWithAccount };
+  return { restored, archived, errors, kept, inCount, statusKept, keptWithVehicle, keptWithAccount, finesDeleted, finesVoided };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */

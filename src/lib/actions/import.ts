@@ -60,6 +60,8 @@ import {
   type RoomToCreate,
 } from "@/lib/import/inventory-rows";
 import { loadInventoryContext } from "@/lib/import/inventory-server";
+import { planFineRows } from "@/lib/import/fines-rows";
+import { loadFinesContext } from "@/lib/import/fines-server";
 import { inventoryOrgId } from "@/lib/inventory/org";
 import { RUN_SECTION_MODULE, runMatchesPayload, type RunSection } from "@/lib/import/run-sheet";
 import type {
@@ -72,6 +74,7 @@ import type {
   DamageCandidate,
   FuelCardCandidate,
   InventoryCandidate,
+  FineCandidate,
 } from "@/lib/import/schema";
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
@@ -1733,6 +1736,74 @@ async function importInventorySection(
   return out;
 }
 
+/**
+ * Лист «Bußgelder» (спек 2026-10-26, § 6.5). План строк пересчитывается здесь по
+ * текущей базе (клиентскому `plan` не верим): между разбором и записью дело могли
+ * завести руками.
+ *
+ *   • штраф вставляется ПО ОДНОМУ: разнородные строки в пачке PostgREST дополнил
+ *     бы NULL там, где ключа нет (AGENTS.md). `created_by` ставит триггер 275;
+ *     `import_run_id` база принимает, пока загрузка не закончена и она этого же
+ *     человека;
+ *   • после каждой вставки — отметка «создано» в архиве: откат (import_rollback_fines)
+ *     найдёт строки по ней;
+ *   • текст ошибки базы наружу не идёт — только объяснённый ключ (explainDbError).
+ */
+async function importFinesSection(
+  supabase: Db,
+  session: OrgSessionContext,
+  rows: FineCandidate[],
+  archive: { runId: string | null | undefined; seq: () => number },
+): Promise<SectionSummary> {
+  const out = section();
+  const runOrgId = session.organization.id;
+  const locale = resolveLocale(session.profile?.locale);
+  let plan: ReturnType<typeof planFineRows>;
+  try {
+    plan = planFineRows(rows, await loadFinesContext(supabase, session));
+  } catch (e) {
+    // Без полного списка дел план завёл бы дубли.
+    console.error("[import] fines context:", e);
+    out.errors.push(t(locale, "importPreviewFailed"));
+    out.skipped += rows.length;
+    return out;
+  }
+  const vehicleIds = new Set<string>();
+  const driverIds = new Set<string>();
+  for (const r of plan) {
+    if (r.note.action !== "create" || !r.insert) {
+      out.skipped++;
+      continue;
+    }
+    const ins = r.insert;
+    const label = ins.case_number || ins.plate_text || todayIn(session.organization.timezone, new Date(ins.occurred_at));
+    const { data, error } = await supabase
+      .from("fines")
+      .insert({ ...ins, import_run_id: archive.runId ?? null })
+      .select("id");
+    if (error || !data?.length) {
+      if (error) console.error("[import] fines insert:", error.message);
+      out.errors.push(`${label}: ${t(locale, explainDbError(error ?? { message: "no permission" }))}`);
+      out.skipped++;
+      continue;
+    }
+    const id = data[0].id as string;
+    out.inserted++;
+    out.created?.push({ id, label });
+    if (ins.vehicle_id) vehicleIds.add(ins.vehicle_id);
+    if (ins.driver_id) driverIds.add(ins.driver_id);
+    const snapErr = await snapshotCreated(supabase, archive.runId, runOrgId, "fines", id, archive.seq());
+    if (snapErr) out.errors.push(`${label}: ${snapErr}`);
+  }
+  if (out.inserted) {
+    revalidatePath("/incidents/fines");
+    revalidatePath("/incidents/fines/by-driver");
+    for (const v of vehicleIds) revalidatePath(`/fleet/${v}`);
+    for (const d of driverIds) revalidatePath(`/employees/${d}`);
+  }
+  return out;
+}
+
 /** Единый коммит всех подтверждённых разделов в порядке зависимостей. */
 /**
  * Загрузка, к которой можно писать снимки этого payload.
@@ -1787,6 +1858,9 @@ export async function importAll(
   // Старый клиент присылает payload без листа «Inventar».
   const inventoryRows = Array.isArray(payload.inventory) ? payload.inventory : [];
   payload = { ...payload, inventory: inventoryRows };
+  // То же для «Bußgelder» (275).
+  const finesRows = Array.isArray(payload.fines) ? payload.fines : [];
+  payload = { ...payload, fines: finesRows };
   // Лист загрузки сверяем с содержимым payload. Иначе кадровые снимки —
   // целые строки employees с IBAN, налоговым номером и адресом — можно было
   // положить в загрузку с листом 'vehicles', а её читает любой, у кого есть
@@ -1796,6 +1870,9 @@ export async function importAll(
   // завёлся или не подходит к файлу — останавливаемся ДО первой записи, с
   // причиной, а не идём молча без возможности вернуть.
   if (inventoryRows.length && canEditModule(session, "inventory") && !archive.runId) {
+    throw new ActionError("import_archive_failed");
+  }
+  if (finesRows.length && canEditModule(session, "incidents") && !archive.runId) {
     throw new ActionError("import_archive_failed");
   }
   // Привязка заправок производна от закреплений и журнала передач (спек § 5.1).
@@ -1885,6 +1962,12 @@ export async function importAll(
     summary.inventory = canEditModule(session, "inventory")
       ? await importInventorySection(supabase, session, inventoryRows, archive)
       : denied(inventoryRows);
+  }
+
+  if (finesRows.length) {
+    summary.fines = canEditModule(session, "incidents")
+      ? await importFinesSection(supabase, session, finesRows, archive)
+      : denied(finesRows);
   }
 
   // Файл поменял, кто за какой машиной, или кому выдана карта — заправки обязаны

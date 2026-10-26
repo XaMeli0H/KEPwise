@@ -26,6 +26,8 @@ import { logAiUsage } from "@/lib/ai/usage-log";
 import type { ImportSheet } from "@/types/database";
 import { planInventoryRows, planNote } from "@/lib/import/inventory-rows";
 import { loadInventoryContext } from "@/lib/import/inventory-server";
+import { planFineRows, planNote as planFineNote } from "@/lib/import/fines-rows";
+import { loadFinesContext } from "@/lib/import/fines-server";
 import { runSheetFor, type RunSection } from "@/lib/import/run-sheet";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
@@ -196,6 +198,7 @@ async function parseTemplates(
       employees: [...acc.result.employees, ...p.result.employees],
       cards: [...acc.result.cards, ...p.result.cards],
       inventory: [...acc.result.inventory, ...p.result.inventory],
+      fines: [...acc.result.fines, ...p.result.fines],
     },
   }));
 }
@@ -279,7 +282,8 @@ export async function POST(req: Request) {
     (!canEditModule(session, "fleet") &&
       !canEditModule(session, "fuel") &&
       !canEditModule(session, "hr") &&
-      !canEditModule(session, "inventory"))
+      !canEditModule(session, "inventory") &&
+      !canEditModule(session, "incidents"))
   ) {
     return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
@@ -354,10 +358,21 @@ export async function POST(req: Request) {
         return Response.json({ error: "preview_failed" }, { status: 502 });
       }
     }
+    // «Bußgelder»: что будет с каждой строкой (создать / пропустить / слить). Тот же
+    // план пересчитает запись; здесь он только для глаз.
+    if (result.fines.length && canEditModule(session, "incidents")) {
+      try {
+        const plan = planFineRows(result.fines, await loadFinesContext(supabase, session));
+        result.fines = result.fines.map((row, i) => ({ ...row, plan: planFineNote(plan[i]) }));
+      } catch (e) {
+        console.error("[import analyze] fines plan failed:", e);
+        return Response.json({ error: "preview_failed" }, { status: 502 });
+      }
+    }
     // Лист загрузки — по листам, которые человек вправе ПИСАТЬ (их и запишет
     // importAll), а не по содержимому файла: иначе кадровик с выгрузкой админа,
     // где есть Inventar, терял бы откат своих строк (разбор 06.10, I1/I2).
-    const present = (["cards", "employees", "inventory", "vehicles"] as RunSection[]).filter(
+    const present = (["cards", "employees", "fines", "inventory", "vehicles"] as RunSection[]).filter(
       (s) => result[s].length > 0,
     );
     const run = runSheetFor(present, (module) => canEditModule(session, module));
@@ -368,6 +383,9 @@ export async function POST(req: Request) {
     // сразу, а не после того, как человек разберёт предпросмотр. Только тому,
     // кто инвентарь и пишет: у остальных эти строки importAll всё равно отклонит.
     if (result.inventory.length && canEditModule(session, "inventory") && !runId) {
+      return Response.json({ error: "import_archive_failed" }, { status: 409 });
+    }
+    if (result.fines.length && canEditModule(session, "incidents") && !runId) {
       return Response.json({ error: "import_archive_failed" }, { status: 409 });
     }
     return Response.json({

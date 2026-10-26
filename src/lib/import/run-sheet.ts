@@ -21,6 +21,8 @@ import type { ImportSheet } from "@/types/database";
 export const RUN_SECTION_MODULE = {
   cards: "fuel",
   employees: "hr",
+  // «Bußgelder» (275): штрафы — модуль «ДТП и штрафы».
+  fines: "incidents",
   inventory: "inventory",
   vehicles: "fleet",
 } as const;
@@ -28,7 +30,7 @@ export const RUN_SECTION_MODULE = {
 export type RunSection = keyof typeof RUN_SECTION_MODULE;
 
 /** Листы по алфавиту — так их перечисляет составное имя `mixed_…`. */
-const ORDER: RunSection[] = ["cards", "employees", "inventory", "vehicles"];
+const ORDER: RunSection[] = ["cards", "employees", "fines", "inventory", "vehicles"];
 
 export interface RunSheetPlan {
   /** Лист загрузки; null — писать человеку нечего, загрузку не заводим. */
