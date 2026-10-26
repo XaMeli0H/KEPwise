@@ -36,10 +36,17 @@
 --     и придуманным import_run_id и стереть его откатом мимо fine_has_outcome;
 --   • лист загрузки проверяется: откат вызывается только для 'fines' или
 --     составного листа с fines, и при наличии права на этот лист;
---   • created_at, created_by и import_run_id (кроме сброса в null — это делает
---     FK on delete set null) после вставки не меняются: fines_origin_guard.
--- rolled_back_at здесь не смотрим: приложение занимает откат (claim_import_rollback)
--- до вызова функции.
+--   • created_at, created_by и import_run_id после вставки не меняются
+--     (fines_origin_guard); сброс created_by и import_run_id в null разрешён —
+--     это делают FK on delete set null при удалении аккаунта и записи загрузки.
+--   • происхождение при вставке штампуется базой (fines_origin_stamp): из-под
+--     пользователя created_at и created_by принудительно now() и auth.uid(), а
+--     import_run_id принимается только от СВОЕЙ незавершённой загрузки. Иначе
+--     «строку из импорта» можно было подделать руками, подобрав время и автора.
+--     Приложение пишет finish_import_run ПОСЛЕ вставки всех секций, поэтому
+--     закрытая загрузка новых строк уже не принимает;
+--   • откат одноразовый: функция вызывается только после claim_import_rollback,
+--     который ставит rolled_back_at/by; требуем свою заявку не старше 10 минут.
 --
 -- updated_at по-прежнему ставит триггер из 162, руками не пишем.
 -- Применяется один раз; повтор безопасен (if not exists / create or replace).
@@ -170,15 +177,17 @@ $$;
 revoke all on function public.fines_guard_delete() from public, anon, authenticated;
 
 -- ═══ 5а. Происхождение строки неизменно ═══════════════════════════════════════
--- Сброс import_run_id в null разрешён: его делает FK on delete set null, когда
--- удаляют запись загрузки.
+-- Сброс import_run_id и created_by в null разрешён: его делает FK on delete set
+-- null, когда удаляют запись загрузки или аккаунт автора (273). Строка без автора
+-- никогда не совпадёт с r.uploaded_by, так что откат это не затрагивает.
 create or replace function public.fines_origin_guard()
 returns trigger language plpgsql
 security definer set search_path = public
 as $$
 begin
   if new.created_at <> old.created_at
-     or new.created_by is distinct from old.created_by
+     or (new.created_by is distinct from old.created_by
+         and new.created_by is not null)
      or (new.import_run_id is distinct from old.import_run_id
          and new.import_run_id is not null) then
     raise exception 'fine_origin_immutable' using errcode = '42501';
@@ -192,6 +201,39 @@ drop trigger if exists fines_origin_guard on public.fines;
 create trigger fines_origin_guard
   before update on public.fines
   for each row execute function public.fines_origin_guard();
+
+-- ═══ 5б. Штамп происхождения при вставке ═══════════════════════════════════════
+-- Из-под пользователя (auth.uid() не null) время и автор принудительные; сид и
+-- служебные записи без auth.uid() сохраняют явные значения. Загрузка должна быть
+-- той же фирмы, того же автора, не завершённой и не откаченной.
+create or replace function public.fines_origin_stamp()
+returns trigger language plpgsql
+security definer set search_path = public
+as $$
+begin
+  if auth.uid() is not null then
+    new.created_at := now();
+    new.created_by := auth.uid();
+  end if;
+  if new.import_run_id is not null and not exists (
+    select 1 from public.import_runs r
+     where r.id = new.import_run_id
+       and r.organization_id = new.organization_id
+       and r.uploaded_by = new.created_by
+       and r.finished_at is null
+       and r.rolled_back_at is null
+  ) then
+    raise exception 'fine_import_run_invalid' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.fines_origin_stamp() from public, anon, authenticated;
+
+drop trigger if exists fines_origin_stamp on public.fines;
+create trigger fines_origin_stamp
+  before insert on public.fines
+  for each row execute function public.fines_origin_stamp();
 
 -- ═══ 6. Откат загрузки штрафов ════════════════════════════════════════════════
 -- Удаляется только нетронутое: updated_at = created_at (после вставки строку не
@@ -216,6 +258,13 @@ begin
      or not (v_org in (select public.edit_org_ids('incidents')))
      or not public.can_use_import_sheet(v_org, r.sheet)
      or not (r.sheet = 'fines' or r.sheet ~ '^mixed(_[a-z]+)*_fines(_[a-z]+)*$') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  -- Только после своей заявки (claim_import_rollback ставит rolled_back_at/by) и
+  -- не позже чем через 10 минут: откат одноразовый, повторить его нельзя.
+  if r.rolled_back_at is null
+     or r.rolled_back_by is distinct from auth.uid()
+     or r.rolled_back_at <= now() - interval '10 minutes' then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
