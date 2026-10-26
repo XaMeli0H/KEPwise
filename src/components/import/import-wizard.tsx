@@ -5,7 +5,7 @@
 // топливо / отпуска / повреждения) → человек снимает галочки с лишнего →
 // один коммит пишет всё в порядке зависимостей.
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition, type ReactNode } from "react";
 import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import {
   type ImportSummary,
   type ImportPayload,
   type TemplateIssue,
+  type FineCandidate,
   type InventoryCandidate,
 } from "@/lib/import/schema";
 import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
@@ -188,14 +189,139 @@ function rowText(
         .join(" · ");
     }
     case "fines":
+      // Предпросмотр рисует строку штрафа сам (FineRowText): в ней бейджи.
       return [p(row.occurred_on), p(row.plate), p(row.driver), p(row.amount)].filter(Boolean).join(" · ");
   }
+}
+
+const FINE_VEHICLE_KEY: Record<string, string> = {
+  text: "finesImpVehicleText",
+  ambiguous: "finesImpVehicleAmbiguous",
+};
+const FINE_DRIVER_KEY: Record<string, string> = {
+  text: "finesImpDriverText",
+  later_hire: "finesImpDriverLater",
+  ambiguous: "finesImpDriverAmbiguous",
+  company: "finesImpDriverCompany",
+};
+const FINE_CODE_KEY: Record<string, string> = {
+  no_date: "finesImpNoDate",
+  plate_required: "finesImpPlateRequired",
+  duplicate: "finesImpDuplicate",
+  merged_away: "finesImpMergedAway",
+};
+const FINE_WARNING_KEY: Record<string, string> = {
+  status_unknown: "finesImpWarnStatusUnknown",
+  violation_unknown: "finesImpWarnViolationUnknown",
+  amount_text: "finesImpWarnAmountText",
+  time_text: "finesImpWarnTimeText",
+  date_before_offence: "finesImpWarnDateBefore",
+  date_in_future: "finesImpWarnDateFuture",
+  paid_without_amount: "finesImpWarnPaidNoAmount",
+  estimated_date: "finesImpWarnEstimated",
+};
+
+/** Строка штрафа, которую импорт не возьмёт: план сказал «пропустить». Дубль можно вернуть галочкой. */
+const fineBlocked = (row: unknown) => {
+  const plan = (row as FineCandidate).plan;
+  return plan?.action === "skip" && plan.code !== "duplicate";
+};
+const fineSkipped = (row: unknown) => (row as FineCandidate).plan?.action === "skip";
+
+const fineWarnBadge = "mx-1 rounded-md bg-warning/15 px-1.5 py-0.5 font-medium text-warning";
+
+/** Дата · номер · водитель · нарушение · сумма — с пометками, к чему привязалось. */
+function FineRowText({ row, t, tf }: { row: FineCandidate; t: Translate; tf: TranslateF }) {
+  const plan = row.plan;
+  const clip = (v: string) => (v.length > 40 ? `${v.slice(0, 39)}…` : v);
+  const violation = clip(String(row.violation ?? "").trim());
+  const amount = String(row.amount ?? "").trim();
+  const vehicleKey = plan && FINE_VEHICLE_KEY[plan.vehicle];
+  const driverKey = plan && FINE_DRIVER_KEY[plan.driver];
+  const plate = String(row.plate ?? "").trim();
+  const driver = String(row.driver ?? "").trim();
+  const parts: ReactNode[] = [
+    String(row.occurred_on ?? "").trim(),
+    plate && (
+      <span key="plate">
+        {plate}
+        {vehicleKey && <span className={fineWarnBadge}>{t(vehicleKey)}</span>}
+      </span>
+    ),
+    driver && (
+      <span key="driver">
+        {driver}
+        {driverKey && <span className={fineWarnBadge}>{t(driverKey)}</span>}
+      </span>
+    ),
+    violation,
+    plan?.amountMissing ? (
+      <span key="amount" className={fineWarnBadge}>
+        {t("fineNeedsAmount")}
+      </span>
+    ) : (
+      amount
+    ),
+  ].filter(Boolean);
+  return (
+    <>
+      {plan?.mergedFrom ? (
+        <span className="mr-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 font-medium text-accent">
+          {tf("finesImpMerged", { n: String(plan.mergedFrom) })}
+        </span>
+      ) : null}
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " · "}
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** Сводка над списком штрафов + поимённо строки, которые пропадут без правки файла. */
+function FinesSummary({ rows, t, tf }: { rows: FineCandidate[]; t: Translate; tf: TranslateF }) {
+  const plans = rows.map((r) => r.plan);
+  const count = (f: (p: NonNullable<FineCandidate["plan"]>) => boolean) =>
+    plans.filter((p) => p && f(p)).length;
+  const lost = rows.filter((r) => r.plan?.code === "no_date" || r.plan?.code === "plate_required");
+  return (
+    <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <p>
+        {tf("finesImpSummary", {
+          total: String(rows.length),
+          vehicles: String(count((p) => p.vehicle === "linked")),
+          drivers: String(count((p) => p.driver === "linked")),
+          noAmount: String(count((p) => p.amountMissing)),
+          dups: String(count((p) => p.code === "duplicate")),
+          merged: String(count((p) => !!p.mergedFrom)),
+          noDate: String(count((p) => p.code === "no_date")),
+        })}
+      </p>
+      {lost.length > 0 && (
+        <ul className="space-y-0.5 text-danger">
+          {lost.map((r, i) => (
+            <li key={i}>
+              {[r.case_number, r.plate, r.driver]
+                .map((v) => String(v ?? "").trim())
+                .filter(Boolean)
+                .join(" · ") || "—"}
+              {" — "}
+              {t(FINE_CODE_KEY[r.plan?.code ?? ""] ?? "")}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** Строка «Inventar», которую импорт не возьмёт: план сказал «ошибка». */
 const inventoryBlocked = (row: unknown) => (row as InventoryCandidate).plan?.action === "error";
 
 type Translate = (key: string) => string;
+type TranslateF = (key: string, vars: Record<string, string>) => string;
 
 const ISSUE_REASON_KEY: Record<TemplateIssue["reason"], string> = {
   required: "tplIssueRequired",
@@ -362,7 +488,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       const pre = new Set<string>();
       for (const s of IMPORT_SECTIONS) {
         analyzed[s].forEach((row, i) => {
-          if ((row as { duplicate?: boolean }).duplicate || inventoryBlocked(row)) pre.add(`${s}:${i}`);
+          if ((row as { duplicate?: boolean }).duplicate || inventoryBlocked(row) || fineSkipped(row)) pre.add(`${s}:${i}`);
         });
       }
       setExcluded(pre);
@@ -670,6 +796,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                   <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
                   {t(SECTION_TITLE_KEY[s])} ({active}/{rows.length})
                 </summary>
+                {s === "fines" && <FinesSummary rows={rows as FineCandidate[]} t={t} tf={tf} />}
                 <ul className="mt-2">
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
@@ -686,7 +813,8 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                       vehicle_ref: fillVehicle,
                     } = row as Annotated;
                     const plan = s === "inventory" ? (row as InventoryCandidate).plan : undefined;
-                    const blocked = dup || plan?.action === "error";
+                    const finePlan = s === "fines" ? (row as FineCandidate).plan : undefined;
+                    const blocked = dup || plan?.action === "error" || fineBlocked(row);
                     return (
                       <li
                         key={key}
@@ -728,7 +856,19 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                               {t("importWillUpdate")}
                             </span>
                           )}
-                          {rowText(s, row as Record<string, unknown>, t)}
+                          {s === "fines" ? (
+                            <FineRowText row={row as FineCandidate} t={t} tf={tf} />
+                          ) : (
+                            rowText(s, row as Record<string, unknown>, t)
+                          )}
+                          {finePlan?.code && (
+                            <span className="mt-0.5 block text-danger">{t(FINE_CODE_KEY[finePlan.code])}</span>
+                          )}
+                          {finePlan?.warnings.map((w) => (
+                            <span key={w} className="mt-0.5 block text-warning">
+                              {t(FINE_WARNING_KEY[w] ?? w)}
+                            </span>
+                          ))}
                           {fill && fill.length > 0 && fillKept && fillKept.length > 0 && (
                             <span className="mt-0.5 block text-muted-foreground">
                               {tf("importFillKept", {

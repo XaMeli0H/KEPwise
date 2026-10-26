@@ -111,7 +111,10 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
               // Люди с закреплённой машиной остаются в штате (17.10): машина — только актом.
               (result.keptWithVehicle ? `. ${tf("importRollbackKeptVehicle", { count: result.keptWithVehicle })}` : "") +
               // Сотрудники с аккаунтом тоже остаются: доступ выдан через карточку, откат его не трогает.
-              (result.keptWithAccount ? `. ${tf("importRollbackKeptAccount", { count: result.keptWithAccount })}` : ""),
+              (result.keptWithAccount ? `. ${tf("importRollbackKeptAccount", { count: result.keptWithAccount })}` : "") +
+              // Штрафы: непривязанные удалены, привязанные к делу помечены ошибочными.
+              (result.finesDeleted ? `. ${tf("importRollbackFinesDeleted", { n: result.finesDeleted })}` : "") +
+              (result.finesVoided ? `. ${tf("importRollbackFinesVoided", { n: result.finesVoided })}` : ""),
         );
       } catch (e) {
         setMessage(tError(errorCode(e)));

@@ -1776,7 +1776,10 @@ async function importFinesSection(
       continue;
     }
     const ins = r.insert;
-    const label = ins.case_number || ins.plate_text || todayIn(session.organization.timezone, new Date(ins.occurred_at));
+    const label =
+      [ins.case_number, ins.plate_text, todayIn(session.organization.timezone, new Date(ins.occurred_at))]
+        .filter(Boolean)
+        .join(" · ");
     const { data, error } = await supabase
       .from("fines")
       .insert({ ...ins, import_run_id: archive.runId ?? null })
