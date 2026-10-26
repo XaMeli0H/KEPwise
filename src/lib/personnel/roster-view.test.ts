@@ -166,20 +166,30 @@ describe("employeesDashTiles / summaryForLoc", () => {
   it("без локации — как прежде: числа сводки, адреса без ?loc=", () => {
     const tiles = employeesDashTiles({ cards, summary }, { status: "sick", loc: null }, { label, total: "all" });
     expect(tiles.map((x) => [x.label, x.n, x.href, x.pressed])).toEqual([
+      ["all", 3, "/employees", false],
       ["available", 1, "/employees?status=available", false],
       ["vacation", 1, "/employees?status=vacation", false],
       ["onSick", 1, "/employees", true],
-      ["all", 3, "/employees", false],
     ]);
   });
 
   it("с локацией — числа её среза, ?loc= в каждом адресе (и у «всего»)", () => {
     const tiles = employeesDashTiles({ cards, summary }, { status: "sick", loc: "H" }, { label, total: "all" });
     expect(tiles.map((x) => [x.label, x.n, x.href, x.pressed])).toEqual([
+      ["all", 2, "/employees?loc=H", false],
       ["available", 1, "/employees?status=available&loc=H", false],
       ["vacation", 0, "/employees?status=vacation&loc=H", false],
       ["onSick", 1, "/employees?loc=H", true],
-      ["all", 2, "/employees?loc=H", false],
+    ]);
+  });
+
+  it("«всего» — первой, белым и нажата без фильтра; цвета статусов из сводки", () => {
+    const tiles = employeesDashTiles({ cards, summary }, { status: null, loc: null }, { label, total: "all" });
+    expect(tiles.map((x) => [x.label, x.pressed, x.tone])).toEqual([
+      ["all", true, "text-foreground"],
+      ["available", false, "text-success"],
+      ["vacation", false, "text-warning"],
+      ["onSick", false, "text-danger"],
     ]);
   });
 

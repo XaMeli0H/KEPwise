@@ -164,11 +164,20 @@ export default async function EmployeesPage({
       {/* Today's availability — tap to filter the roster, tap again to clear.
           С колонкой на ПК эти плитки спрятаны: те же счётчики-фильтры стоят
           плитками дашборда (05.10). */}
-      <div className={`grid grid-cols-3 gap-2${listHide}`}>
+      <div className={`grid grid-cols-4 gap-2${listHide}`}>
         {/* С колонкой то же пояснение стоит в ней — на ПК не дублируем. */}
         {session.isPlatformAdmin && (
-          <p className={`w-full text-xs text-muted-foreground${column ? " xl:hidden" : ""}`}>{t(locale, "sickProviderBlocked")}</p>
+          <p className={`col-span-4 text-xs text-muted-foreground${column ? " xl:hidden" : ""}`}>{t(locale, "sickProviderBlocked")}</p>
         )}
+        {/* «Всего» первой и нажата без фильтра — как в автопарке (владелец 26.10). */}
+        <Link replace
+          href={employeesFilterHref({ status: statusFilter, loc: locFilter }, { status: null })}
+          aria-pressed={!statusFilter}
+          className={`rounded-2xl p-3 text-center shadow-sm ${!statusFilter ? "bg-accent/10 ring-1 ring-accent" : "bg-card"}`}
+        >
+          <p className="text-2xl font-semibold text-foreground">{locCards.length}</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "dashTotal")}</p>
+        </Link>
         {summary.map((s) => {
           const isActive = statusFilter === s.status;
           return (

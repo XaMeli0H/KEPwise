@@ -172,6 +172,16 @@ export type FleetDashTile = {
  * «Все локации»: выбранное депо (`current.loc`) — срез для чисел (как плитки
  * телефона и чипы колонки), и адреса плиток его держат; без депо — весь общий список.
  */
+/** Цвет числа плитки парка — как у сотрудников (решение владельца 26.10): «всего» белым,
+ *  в работе зелёным, свободна оранжевым (как «отпуск»), дефект красным. Телефон и дашборд ПК
+ *  читают одну карту. */
+export const FLEET_STAGE_TONE: Record<VehicleStageFilter | typeof STAGE_FILTER_ALL, string> = {
+  all: "text-foreground",
+  working: "text-success",
+  free: "text-warning",
+  defect: "text-danger",
+};
+
 export function fleetDashTiles(
   cards: { tags: string[] }[],
   current: { stage: VehicleStageFilter | null; electricOnly: boolean; loc?: string | null },

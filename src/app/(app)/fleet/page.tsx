@@ -32,6 +32,7 @@ import {
   fleetStageCounts,
   listColumnShown,
   loadFleetRoster,
+  FLEET_STAGE_TONE,
 } from "@/lib/fleet/fleet-view";
 import { FleetDashboard } from "@/components/dashboard/fleet-dashboard";
 import { warmAttention } from "@/lib/dashboard/attention-server";
@@ -192,14 +193,16 @@ export default async function FleetPage({
           без фильтра, тап снимает стадию) и три стадии без остатка: В работе · Свободна ·
           Дефект. С колонкой на ПК плитки скрыты — те же чипы стоят в колонке (04.10).
           На ПК плитки — обзор справа от колонки: клик меняет адрес, колонка идёт за ним. */}
-      <div className={`mb-4 grid grid-cols-4 gap-2 text-center text-xs${listHide}`}>
+      {/* Вид плиток — как у сотрудников (владелец 26.10): крупное число в цвете стадии
+          (FLEET_STAGE_TONE), подпись под ним. */}
+      <div className={`mb-4 grid grid-cols-4 gap-2 text-center${listHide}`}>
         <Link replace
           href={buildHref({ stage: null })}
           aria-pressed={!stageFilter}
-          className={`rounded-xl p-2 shadow-sm ${!stageFilter ? "bg-accent/15 ring-1 ring-accent" : "bg-card"}`}
+          className={`rounded-2xl p-3 shadow-sm ${!stageFilter ? "bg-accent/10 ring-1 ring-accent" : "bg-card"}`}
         >
-          <p className="font-semibold">{electricOnly ? locCards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length : locCards.length}</p>
-          <p className="text-muted-foreground">{t(locale, "fleetFilterAll")}</p>
+          <p className={`text-2xl font-semibold ${FLEET_STAGE_TONE.all}`}>{electricOnly ? locCards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length : locCards.length}</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "fleetFilterAll")}</p>
         </Link>
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
@@ -208,12 +211,12 @@ export default async function FleetPage({
               key={stage}
               href={buildHref({ stage: active ? null : stage })}
               aria-pressed={active}
-              className={`rounded-xl p-2 shadow-sm ${
-                active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
+              className={`rounded-2xl p-3 shadow-sm ${
+                active ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
               }`}
             >
-              <p className="font-semibold">{stageCounts[stage]}</p>
-              <p className="text-muted-foreground">
+              <p className={`text-2xl font-semibold ${FLEET_STAGE_TONE[stage]}`}>{stageCounts[stage]}</p>
+              <p className="text-xs text-muted-foreground">
                 {t(locale, STAGE_FILTER_LABEL_KEY[stage])}
               </p>
             </Link>

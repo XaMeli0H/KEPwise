@@ -235,8 +235,9 @@ describe("isPadDevice — планшет: раскладка ПК в любой 
   });
   it("вариант lg в globals.css читает тот же атрибут", () => {
     const css = readFileSync(join(__dirname, "../../app/globals.css"), "utf8");
-    expect(css).toContain(`html[${PAD_ATTR}] & { @slot; }`);
-    // Меню 256 только у планшета в вертикали (окно уже 1024); ПК — 336 (решение 26.10).
-    expect(css).toMatch(/@media \(max-width: 1023\.98px\) \{\s*html\[data-pad\] \.app-sidebar \{\s*width: 256px;/);
+    // :where — иначе ветка планшета перебивала бы `xl:` (сломанный обзор на iPad 13", 26.10).
+    expect(css).toContain(`:where(html[${PAD_ATTR}]) & { @slot; }`);
+    // Меню 256 на всём, что уже 1536 (планшет в обеих ориентациях, ноутбук); широкий ПК — 336 (решение 26.10).
+    expect(css).toMatch(/@media \(max-width: 1535\.98px\) \{\s*\.app-sidebar \{\s*width: 256px;/);
   });
 });

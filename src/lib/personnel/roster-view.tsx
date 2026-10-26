@@ -134,12 +134,14 @@ export function employeesDashTiles(
 ): { label: string; n: number; href: string; pressed: boolean; tone?: string }[] {
   const tag = current.loc ? locTag(current.loc) : null;
   const total = tag ? roster.cards.filter((c) => c.tags.includes(tag)).length : roster.cards.length;
+  // «Всего» — первой и нажата без фильтра, как у автопарка (владелец 26.10): всего белым,
+  // доступно зелёным, отпуск оранжевым, больничный красным.
   return [
+    { label: labels.total, n: total, href: employeesFilterHref(current, { status: null }), pressed: current.status === null, tone: "text-foreground" },
     ...summaryForLoc(roster, current.loc).map((s) => {
       const pressed = current.status === s.status;
       return { label: labels.label(s.key), n: s.n, href: employeesFilterHref(current, { status: pressed ? null : s.status }), pressed, tone: s.cls };
     }),
-    { label: labels.total, n: total, href: employeesFilterHref(current, { status: null }), pressed: false },
   ];
 }
 

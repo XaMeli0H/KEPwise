@@ -13,10 +13,10 @@ import { deadlineMonths, type DeadlineItem, type DeadlineKind } from "@/lib/dash
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadFreeVehiclesDaily } from "@/lib/dashboard/free-vehicles-server";
 import type { FreeVehicleDay } from "@/lib/dashboard/free-vehicles";
-import { fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import { FLEET_STAGE_TONE, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { depotLabel } from "@/lib/auth/active-org";
 import { isAllScope, locationsOpenHref, companyViewLabel } from "@/lib/auth/scope";
-import { STAGE_FILTER_ALL, STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
+import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -28,14 +28,6 @@ import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles, type DashTile } from "./tiles";
 import { chartDayColumn, DailyChart } from "./daily-chart";
 import { LocChipHint } from "./loc-chip-hint";
-
-/** Цвет числа плитки стадии — как в макете (в работе зелёным, свободны синим, сервис жёлтым). */
-const STAGE_TONE: Record<VehicleStageFilter | typeof STAGE_FILTER_ALL, string> = {
-  all: "text-foreground",
-  working: "text-success",
-  free: "text-accent",
-  defect: "text-danger",
-};
 
 /** Короткие подписи видов срока на шкале: «HU/TÜV KW BL 43 · 14.10». */
 const KIND_KEY: Record<DeadlineKind, string> = {
@@ -107,7 +99,7 @@ export async function FleetDashboard({
       stage: Object.fromEntries(VEHICLE_STAGE_FILTERS.map((s) => [s, t(locale, STAGE_FILTER_LABEL_KEY[s])])) as Record<VehicleStageFilter, string>,
       all: t(locale, "fleetFilterAll"),
     },
-  ).map((tile) => ({ ...tile, tone: STAGE_TONE[tile.key] }));
+  ).map((tile) => ({ ...tile, tone: FLEET_STAGE_TONE[tile.key] }));
 
   // Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у
   // него не наступает — говорим об этом у плиток и у «Свободны сегодня».

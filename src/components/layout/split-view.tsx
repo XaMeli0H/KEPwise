@@ -17,14 +17,15 @@ import { useSplitBackHref } from "@/components/layout/split-origin";
 import { DesktopBackBar } from "@/components/layout/desktop-back-bar";
 import { DesktopRefresh } from "@/components/layout/desktop-refresh";
 
-/** Ширина колонки списка: сотрудники — 420 px; автопарк шире (карточка машины
- *  с логотипом, водителем, номером и пробегом в 420 px тесна — просьба владельца
- *  04.10): 460 px на ноутбуке 1280 и 560 px от 1440, чтобы карточке справа
- *  оставалось не меньше телефонных ~480 px. */
+/** Ширина колонки списка. От 1536 (2xl): сотрудники 420 px, автопарк 560 px (карточка
+ *  машины с логотипом, водителем, номером и пробегом в 420 px тесна — просьба владельца
+ *  04.10). На 1280–1535 (13" iPad горизонтально, ноутбук) колонка уже — 380/420 px, а меню
+ *  256 (globals.css): иначе дашборду справа оставалось ~470 px, и плитки с блоками ломались
+ *  в два ряда (владелец 26.10: «дашборд выглядит ужасно»). */
 export type SplitListWidth = "default" | "wide";
 const LIST_WIDTH: Record<SplitListWidth, string> = {
-  default: "xl:w-[420px]",
-  wide: "xl:w-[460px] min-[1440px]:w-[560px]",
+  default: "xl:w-[380px] 2xl:w-[420px]",
+  wide: "xl:w-[420px] 2xl:w-[560px]",
 };
 
 export function SplitView({ list, children, listWidth = "default" }: { list: React.ReactNode; children: React.ReactNode; listWidth?: SplitListWidth }) {
