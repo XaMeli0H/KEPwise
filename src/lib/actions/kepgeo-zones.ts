@@ -2,7 +2,15 @@
 
 // Зоны KEPgeo (спек 2026-09-26, § 4 «Зоны», этап 5): круги на карте фирмы.
 // Зоны живут у провайдера (Traccar через Telematic), в нашей базе их нет — тут
-// только гард, вызов `/v1/zones` и журнал команд.
+// гард, вызов `/v1/zones` и журнал команд. Исключение — тип места (дом, депо,
+// мастерская…): провайдер его не знает и знать не должен, он живёт в нашей
+// таблице `kepgeo_zone_kinds` (277). Читается и пишется сервисным ключом ПОСЛЕ
+// гарда (депо не член компании, политик записи нет) и всегда с явным
+// `organization_id = connOrgId` — сервисный ключ RLS обходит. Тип провайдеру не
+// уходит (`providerBody`). Смена только типа — не команда провайдеру и не строка
+// журнала (спек 2026-10-27, § 3.6): в журнал идёт то, что случилось с зоной у
+// провайдера. Запись типа после зоны может не удаться — тогда `kindSaved:false`,
+// а зона не откатывается: тип можно поставить повторно правкой.
 //
 // С 28.09 (решение владельца) зона действует для ВСЕХ машин компании: выбора
 // машин нет, привязку «машина — зона» ставит сам Telematic (при создании
@@ -31,7 +39,7 @@ import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { KepgeoApiError } from "@/lib/telematics/kepgeo";
 import { firmContext, isDepotScope, scopePositions, toActionError, type FirmContext } from "@/lib/telematics/kepgeo-guard";
-import { parseZones, validateZoneInput, type KepgeoZone, type ZoneInput } from "@/lib/telematics/kepgeo-zones";
+import { isZoneKind, parseZones, validateZoneInput, zoneGeometryChanged, type KepgeoZone, type KepgeoZoneKind, type ZoneInput } from "@/lib/telematics/kepgeo-zones";
 import { trimMessage } from "@/lib/telematics/sync-server";
 import type { KepgeoCommandOutcome } from "@/types/database";
 
@@ -56,9 +64,49 @@ export async function listZones(): Promise<KepgeoZone[]> {
   } catch (e) {
     throw toActionError(e);
   }
-  if (!isDepotScope(orgId, ctx.connOrgId)) return zones;
+  const kinds = await readZoneKinds(ctx.connOrgId, zones.map((z) => z.id));
+  const withKinds = zones.map((z) => ({ ...z, kind: kinds.get(z.id) ?? null }));
+  if (!isDepotScope(orgId, ctx.connOrgId)) return withKinds;
   const own = new Set((await scopePositions(orgId, ctx.connOrgId)).map((p) => p.external_id));
-  return zones.map((z) => ({ ...z, vehicleIds: z.vehicleIds.filter((id) => own.has(id)) }));
+  return withKinds.map((z) => ({ ...z, vehicleIds: z.vehicleIds.filter((id) => own.has(id)) }));
+}
+
+/** Типы зон компании по id; нет строки — нет записи в карте. Сбой чтения — пусто (зоны важнее типа), в лог. */
+async function readZoneKinds(connOrgId: string, zoneIds: string[]): Promise<Map<string, KepgeoZoneKind>> {
+  const out = new Map<string, KepgeoZoneKind>();
+  if (zoneIds.length === 0) return out;
+  const { data, error } = await createAdminClient()
+    .from("kepgeo_zone_kinds")
+    .select("zone_id, kind")
+    .eq("organization_id", connOrgId)
+    .in("zone_id", zoneIds);
+  if (error) {
+    console.error("[kepgeo zones] read kinds failed", error.message);
+    return out;
+  }
+  for (const row of (data ?? []) as { zone_id: string; kind: string }[]) {
+    if (isZoneKind(row.kind)) out.set(row.zone_id, row.kind);
+  }
+  return out;
+}
+
+/** Записать тип зоны (upsert). `false` при ошибке — зона у провайдера уже сохранена, откатывать нечего. */
+async function writeZoneKind(connOrgId: string, zoneId: string, kind: KepgeoZoneKind): Promise<boolean> {
+  const { error } = await createAdminClient()
+    .from("kepgeo_zone_kinds")
+    .upsert({ organization_id: connOrgId, zone_id: zoneId, kind }, { onConflict: "organization_id,zone_id" });
+  if (error) {
+    console.error("[kepgeo zones] write kind failed", zoneId, error.message);
+    return false;
+  }
+  return true;
+}
+
+/** Тело для провайдера — без типа: Telematic знает только имя, центр и радиус. */
+function providerBody(v: ZoneInput): Omit<ZoneInput, "kind"> {
+  const { kind: _kind, ...rest } = v;
+  void _kind;
+  return rest;
 }
 
 /** Активная организация — гард `firmContext` без неё не возвращается; типу это надо сказать. */
@@ -125,28 +173,37 @@ function refuse(r: { status: number; body: Record<string, unknown> | null }): vo
   if (r.status === 504) throw new ActionError("kgErrNoAnswer");
 }
 
-export async function createZone(input: ZoneInput): Promise<KepgeoZone> {
+export async function createZone(input: ZoneInput): Promise<{ zone: KepgeoZone; kindSaved: boolean }> {
   const v = validateZoneInput(input);
   if (!v.ok) throw new ActionError(v.code);
   const ctx = await writeContext();
-  const zone = await loggedZone(ctx, `create ${v.value.name} r=${v.value.radiusM}`, async () => {
-    const r = await ctx.call("POST", "/v1/zones", v.value);
+  const created = await loggedZone(ctx, `create ${v.value.name} r=${v.value.radiusM} kind=${v.value.kind}`, async () => {
+    const r = await ctx.call("POST", "/v1/zones", providerBody(v.value));
     refuse(r);
-    const created = parseZones([r.body])[0];
-    // Провайдер ответил 201 без тела — список подтянет её при следующем чтении.
-    return created ?? { id: "", ...v.value, vehicleIds: [] };
+    // Контракт Telematic: 201 с телом. Без тела (не должно быть) — зоны с id нет, тип не к чему привязать.
+    return parseZones([r.body])[0];
   });
-  return zone;
+  if (!created) return { zone: { ...providerBody(v.value), id: "", vehicleIds: [], kind: null }, kindSaved: false };
+  const kindSaved = await writeZoneKind(ctx.connOrgId, created.id, v.value.kind);
+  return { zone: { ...created, kind: kindSaved ? v.value.kind : null }, kindSaved };
 }
 
-export async function updateZone(id: string, input: ZoneInput): Promise<void> {
+export async function updateZone(
+  id: string,
+  input: ZoneInput,
+  prev: Pick<KepgeoZone, "name" | "lat" | "lon" | "radiusM">,
+): Promise<{ kindSaved: boolean }> {
   const v = validateZoneInput(input);
   if (!v.ok) throw new ActionError(v.code);
   const zid = zoneId(id);
   const ctx = await writeContext();
-  await loggedZone(ctx, `update ${v.value.name} r=${v.value.radiusM}`, async () => {
-    refuse(await ctx.call("PUT", `/v1/zones/${zid}`, v.value));
-  });
+  // Менялся только тип — провайдеру и журналу нечего сообщать (§ 3.6).
+  if (zoneGeometryChanged(prev, v.value)) {
+    await loggedZone(ctx, `update ${v.value.name} r=${v.value.radiusM} kind=${v.value.kind}`, async () => {
+      refuse(await ctx.call("PUT", `/v1/zones/${zid}`, providerBody(v.value)));
+    });
+  }
+  return { kindSaved: await writeZoneKind(ctx.connOrgId, id.trim(), v.value.kind) };
 }
 
 export async function deleteZone(id: string): Promise<void> {
@@ -155,4 +212,12 @@ export async function deleteZone(id: string): Promise<void> {
   await loggedZone(ctx, `delete ${id}`, async () => {
     refuse(await ctx.call("DELETE", `/v1/zones/${zid}`));
   });
+  // Зона у провайдера стёрта; строка типа без зоны — мусор. Сбой не роняет удаление.
+  const { error } = await createAdminClient()
+    .from("kepgeo_zone_kinds")
+    .delete()
+    .eq("organization_id", ctx.connOrgId)
+    .eq("zone_id", id.trim())
+    .select("zone_id");
+  if (error) console.error("[kepgeo zones] delete kind failed", id, error.message);
 }

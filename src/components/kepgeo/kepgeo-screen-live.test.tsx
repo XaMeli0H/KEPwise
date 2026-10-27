@@ -2,23 +2,35 @@
 // `/api/kepgeo/live` обновляют экран сами, без `router.refresh()`. Полный рендер —
 // только при смене состава, истекающих ссылках фото, ответе другой фирмы или
 // области (чужая выборка не показывается никогда) и при 401/403.
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
+import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import type { MapPoint } from "@/lib/telematics/map";
 import type { KepgeoMap, KepgeoStatus } from "@/lib/telematics/positions-query";
 
 const refresh = vi.fn();
+// Адрес экрана: вкладку «Зоны» тест открывает через `?tab=zones`.
+let searchParams = new URLSearchParams();
 // Роутер Next — один на приложение: опрос живёт в эффекте с ним в зависимостях.
 const router = { refresh };
 vi.mock("next/navigation", () => ({
   usePathname: () => "/kepgeo",
   useRouter: () => router,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => searchParams,
 }));
 vi.mock("@/lib/actions/kepgeo", () => ({ refreshPositionsNow: vi.fn(), unblockVehicle: vi.fn() }));
+// Зоны экран читает сам (спек 2026-10-27, § 5.4): один раз после монтирования.
+const depotZone: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" };
+const listZones = vi.fn(async (): Promise<KepgeoZone[]> => [depotZone]);
+vi.mock("@/lib/actions/kepgeo-zones", () => ({
+  listZones: () => listZones(),
+  createZone: vi.fn(),
+  updateZone: vi.fn(),
+  deleteZone: vi.fn(),
+}));
 const useMyPosition = vi.fn((enabled: boolean, opts?: { cameraOnEntry?: boolean }) => {
   void enabled;
   void opts;
@@ -44,7 +56,14 @@ vi.mock("@/lib/ui/use-sheet-drag", () => ({
   }),
 }));
 // Карта MapKit в тесте не нужна: смотрим список машин и решения опроса.
-vi.mock("./live-map", () => ({ LiveMap: () => null }));
+// Пропсы карты пишем: черновик зоны экран отдаёт ей через `zones`.
+const liveMapProps = vi.fn();
+vi.mock("./live-map", () => ({
+  LiveMap: (p: unknown) => {
+    liveMapProps(p);
+    return null;
+  },
+}));
 // В приложении `next/dynamic` — реализация app router (Suspense только при
 // `loading` или ssr:false); vitest без подмены берёт версию pages router.
 vi.mock("next/dynamic", async () => {
@@ -133,7 +152,7 @@ function respond(code: number, body: unknown) {
   fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } }));
 }
 
-const screenEl = (map: KepgeoMap, st: KepgeoStatus = status()) => (
+const screenEl = (map: KepgeoMap, st: KepgeoStatus = status(), orgId = "org-1", editZones = false) => (
     <I18nProvider locale="ru" messages={ru}>
       <KepgeoScreen
         locale="ru"
@@ -148,11 +167,11 @@ const screenEl = (map: KepgeoMap, st: KepgeoStatus = status()) => (
         canCommand={false}
         canUnblock={false}
         canOpenVehicle={false}
-        hasZoneEditRight={false}
-        canEditZones={false}
+        hasZoneEditRight={editZones}
+        canEditZones={editZones}
         isDepot={false}
         userId="u1"
-        orgId="org-1"
+        orgId={orgId}
         scope="org"
       />
     </I18nProvider>
@@ -180,6 +199,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  searchParams = new URLSearchParams();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -436,3 +456,77 @@ describe("KEPgeo: панель шторки грузится — страниц�
     expect(screen.getByText("vehicle-sheet")).toBeInTheDocument();
   });
 });
+
+describe("KEPgeo: место машины в строке списка (спек 2026-10-27, § 3.4)", () => {
+  const parkedBody = () =>
+    liveBody({ points: [point({ state: "parked", at: "2026-10-16T10:00:25Z", ageMin: 0 })] });
+
+  it("стоит в зоне — «Depot Nord · с …» вместо «стоит с …»; зоны читаются один раз за два рендера опроса", async () => {
+    respond(200, parkedBody());
+    const { rerender } = render(screenEl(MAP));
+    await flush();
+    // Второй рендер: свежий рендер страницы, опрос снова на месте.
+    rerender(screenEl({ ...MAP }, status({ syncedAt: "2026-10-16T10:00:31Z", serverNow: "2026-10-16T10:00:41Z" })));
+    await flush();
+    expect(screen.getByText("Depot Nord")).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(ru.kgStateParked.split("{")[0].trim()))).not.toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${ru.kgSinceTime.split("{")[0]}`))).toBeInTheDocument();
+    expect(listZones).toHaveBeenCalledTimes(1);
+  });
+
+  it("поиск по имени зоны находит машину в ней", async () => {
+    respond(200, parkedBody());
+    await renderScreen();
+    await act(async () => {
+      const input = screen.getByRole("searchbox") as HTMLInputElement;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, "depot");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(screen.getByText("B-KP 1")).toBeInTheDocument();
+  });
+
+  it("отказ провайдера — зон нет, строка как раньше", async () => {
+    listZones.mockRejectedValueOnce(new Error("kgErrProvider"));
+    respond(200, parkedBody());
+    await renderScreen();
+    expect(screen.queryByText("Depot Nord")).not.toBeInTheDocument();
+    expect(screen.getByText(new RegExp(ru.kgStateParked.split("{")[0].trim()))).toBeInTheDocument();
+  });
+
+  it("сменил фирму без перемонтирования — зоны прежней не остаются, читаются заново", async () => {
+    respond(200, parkedBody());
+    const { rerender } = render(screenEl(MAP));
+    await flush();
+    expect(screen.getByText("Depot Nord")).toBeInTheDocument();
+    // Связанная фирма: у неё зон нет. Переход на /kepgeo — тот же экран, другие пропсы.
+    listZones.mockResolvedValueOnce([]);
+    rerender(screenEl({ ...MAP }, status({ syncedAt: "2026-10-16T10:00:31Z", serverNow: "2026-10-16T10:00:41Z" }), "org-2"));
+    await flush();
+    expect(listZones).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Depot Nord")).not.toBeInTheDocument();
+  });
+
+  it("сменил фирму посреди «Новой зоны» — формы и черновика на карте прежней фирмы нет", async () => {
+    respond(200, parkedBody());
+    searchParams = new URLSearchParams("tab=zones");
+    const { rerender } = render(screenEl(MAP, status(), "org-1", true));
+    await flush();
+    // Панель зон — ленивый кусок: ждём, пока догрузится.
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(ru.kgZoneNew) }));
+    await flush();
+    expect(screen.getByRole("button", { name: ru.save })).toBeInTheDocument();
+    const lastZones = () => (liveMapProps.mock.lastCall?.[0] as { zones: { draft: unknown; pick: boolean } }).zones;
+    expect(lastZones().draft).not.toBeNull();
+    expect(lastZones().pick).toBe(true);
+
+    listZones.mockResolvedValueOnce([]);
+    rerender(screenEl({ ...MAP }, status({ syncedAt: "2026-10-16T10:00:31Z", serverNow: "2026-10-16T10:00:41Z" }), "org-2", true));
+    await flush();
+    expect(screen.queryByRole("button", { name: ru.save })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(ru.kgZoneNew) })).toBeInTheDocument();
+    expect(lastZones().draft).toBeNull();
+    expect(lastZones().pick).toBe(false);
+  });
+});
+

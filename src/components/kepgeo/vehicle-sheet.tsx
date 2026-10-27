@@ -25,16 +25,18 @@
 //    обработчике нажатия.
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { blockVehicle, refreshVehicle, unblockVehicle } from "@/lib/actions/kepgeo";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { KepgeoBlockResult } from "@/lib/telematics/kepgeo";
 import { canFuelText, canRows, cardOdometer, fuelNeedsTank, isRepeatTooSoon, refusalKey, refusalTone, relayState, routeLinks, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
+import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
 import { lastCommandAt } from "@/lib/telematics/command-memory";
+import { ZonePlace } from "./zone-kind";
 
 
 type Busy = "refresh" | "block" | "unblock" | null;
@@ -43,6 +45,7 @@ type Note = { tone: "ok" | "info" | "warn" | "err"; text: string } | null;
 
 export function VehicleSheet({
   p,
+  zone,
   time,
   canCommand,
   canUnblock,
@@ -55,6 +58,8 @@ export function VehicleSheet({
   onOpenHistory,
 }: {
   p: MapPoint;
+  /** Зона, в которой стоит машина (`zoneOfPoint`); null — вне зон или зон нет. */
+  zone: KepgeoZone | null;
   time: (iso: string | null) => string;
   /** Право «изменять» + подписка пишет + не наблюдатель: все команды. */
   canCommand: boolean;
@@ -305,6 +310,13 @@ export function VehicleSheet({
 
       {/* Телеметрия: две колонки, «—» там, где провайдер не знает. */}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+        {/* «Место» (спек 2026-10-27, § 3.5): значок и имя зоны цветом типа; вне
+            зон — серое «вне зон». Во всю ширину: пары строк ниже не сдвигаются. */}
+        <Row
+          className="col-span-2"
+          label={t("kgRowPlace")}
+          node={zone ? <ZonePlace zone={zone} className="max-w-full font-medium" /> : <span className="text-muted-foreground">{t("kgOutsideZones")}</span>}
+        />
         <Row label={t("kgRowSpeed")} value={p.speedKmh != null ? tf("kgSpeed", { v: Math.round(p.speedKmh) }) : dash} />
         <Row label={t(odo?.labelKey ?? "kgRowOdometer")} value={odo ? `${nf.format(odo.km)} km` : dash} />
         {tm.chargePercent != null || (tm.fuelPercent == null && tm.charging != null) ? (
@@ -425,11 +437,11 @@ export function VehicleSheet({
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, node, className }: { label: string; className?: string } & ({ value: string; node?: never } | { node: ReactNode; value?: never })) {
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className ?? ""}`}>
       <dt className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">{label}</dt>
-      <dd className="truncate text-foreground">{value}</dd>
+      <dd className="truncate text-foreground">{node ?? value}</dd>
     </div>
   );
 }

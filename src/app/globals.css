@@ -889,6 +889,43 @@ html:not(.dark) .kg-marker-photo > b {
   background: #34d399; border: 2px solid #0d1220;
   box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.25);
 }
+/* Подпись зоны над кругом (спек 2026-10-27, § 3.2): «значок · имя · число машин».
+   Стиль меток: тёмное стекло 92 %, обводка и текст цветом типа (--kind, ставит
+   live-map.tsx). Число — цветом текста темы, моноширинно. Нажатий не берёт:
+   нажатие проходит сквозь подпись в метку машины под ней. */
+.kg-zone-label {
+  --kind: #9aa7bd;
+  display: inline-flex; align-items: center; gap: 4px;
+  box-sizing: border-box; height: 22px; padding: 0 8px 0 6px;
+  border-radius: 999px;
+  background: rgba(13, 18, 32, 0.92);
+  border: 1.5px solid var(--kind);
+  color: var(--kind);
+  font: 600 10.5px/19px var(--font-geist-sans), "Geist", system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
+}
+.kg-zone-label > svg { width: 12px; height: 12px; flex: none; }
+.kg-zone-label > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.kg-zone-label > b {
+  font: 600 10.5px/19px var(--font-geist-mono), "Geist Mono", ui-monospace, Menlo, monospace;
+  color: var(--foreground);
+}
+.kg-zone-label > b::before { content: "·"; margin-right: 4px; color: var(--kind); }
+/* Светлая тема: белое стекло, как у меток. Светлые цвета типов (амбра, лайм,
+   голубой) на белом дают 3–4:1 — текст и значок темнее цвета типа на четверть
+   (≥ 5:1 у всех шести), обводка остаётся цветом типа. Та же формула — у
+   zoneKindTextColor (zone-kind.tsx) для места в строке списка: меняешь здесь —
+   меняй и там. */
+html:not(.dark) .kg-zone-label {
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
+  color: color-mix(in srgb, var(--kind) 75%, #000);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.18), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+html:not(.dark) .kg-zone-label > b::before { color: inherit; }
 /* Точки истории (этап 3): старт зелёный, финиш красный, «сейчас» синий — цвет через --kg. */
 .kg-hist-dot {
   --kg: #2563eb;

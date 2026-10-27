@@ -41,6 +41,7 @@ function show(props: { relay?: boolean | null; scheduledAt?: string; canCommand:
     <I18nProvider locale="ru" messages={ru}>
       <VehicleSheet
         p={point(props.relay === undefined ? false : props.relay, props.scheduledAt ?? null)}
+        zone={null}
         time={(iso) => iso ?? "—"}
         canCommand={props.canCommand}
         canUnblock={props.canUnblock}
@@ -214,7 +215,8 @@ describe("топливо: расчётные литры и «не указан �
       <I18nProvider locale="ru" messages={ru}>
         <VehicleSheet
           p={{ ...base, unmatched, telemetry: { ...base.telemetry, fuelPercent: can?.fuelPercent ?? null, can } }}
-          time={(iso) => iso ?? "—"}
+          zone={null}
+        time={(iso) => iso ?? "—"}
           canCommand={false}
           canUnblock={false}
           readOnly={false}

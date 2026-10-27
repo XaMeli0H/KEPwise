@@ -4,6 +4,7 @@
 // сводки по парку. Всё, что здесь, тестируется без базы и без Telematic.
 import { buildCsv } from "@/lib/export/csv";
 import type { Cell } from "@/lib/export/workbook";
+import { metersBetween } from "./geo";
 
 // ── Зоны ─────────────────────────────────────────────────────────────────────
 
@@ -14,6 +15,40 @@ export const ZONE_RADIUS_MAX_M = 100_000;
 export const ZONE_RADIUS_DEFAULT_M = 300;
 export const ZONE_NAME_MAX = 80;
 
+/** Тип места (спек 2026-10-27, § 3.1): у провайдера типа нет, он живёт у нас. */
+export const KEPGEO_ZONE_KINDS = ["depot", "workshop", "home", "parking", "customer", "other"] as const;
+export type KepgeoZoneKind = (typeof KEPGEO_ZONE_KINDS)[number];
+
+export function isZoneKind(v: unknown): v is KepgeoZoneKind {
+  return typeof v === "string" && (KEPGEO_ZONE_KINDS as readonly string[]).includes(v);
+}
+
+/** Радиус «дома» по умолчанию, м. */
+export const HOME_RADIUS_DEFAULT_M = 60;
+/** Круги больше этого радиуса на общей карте не закрашиваем (только обводка). */
+export const ZONE_FILL_MAX_RADIUS_M = 1000;
+/** Радиусы, различающиеся не больше чем на столько, считаются равными. */
+export const SAME_RADIUS_TOLERANCE_M = 10;
+
+/** Цвета типов по темам — § 3.1 спека. */
+export const ZONE_KIND_COLORS: Record<KepgeoZoneKind, { dark: string; light: string }> = {
+  depot: { dark: "#a78bfa", light: "#7c3aed" },
+  workshop: { dark: "#fbbf24", light: "#d97706" },
+  home: { dark: "#f472b6", light: "#db2777" },
+  parking: { dark: "#a3e635", light: "#65a30d" },
+  customer: { dark: "#38bdf8", light: "#0284c7" },
+  other: { dark: "#9aa7bd", light: "#64748b" },
+};
+
+export const ZONE_KIND_LABEL_KEY: Record<KepgeoZoneKind, string> = {
+  depot: "kgZoneKindDepot",
+  workshop: "kgZoneKindWorkshop",
+  home: "kgZoneKindHome",
+  parking: "kgZoneKindParking",
+  customer: "kgZoneKindCustomer",
+  other: "kgZoneKindOther",
+};
+
 export interface KepgeoZone {
   id: string;
   name: string;
@@ -22,10 +57,17 @@ export interface KepgeoZone {
   radiusM: number;
   /** Машины (veh_N), для которых зона действует. */
   vehicleIds: string[];
+  /** Тип места; null — типа ещё нет (читается как «другое», см. zoneKindOf). */
+  kind: KepgeoZoneKind | null;
+}
+
+export function zoneKindOf(z: Pick<KepgeoZone, "kind">): KepgeoZoneKind {
+  return z.kind ?? "other";
 }
 
 export interface ZoneInput {
   name: string;
+  kind: KepgeoZoneKind;
   lat: number;
   lon: number;
   radiusM: number;
@@ -63,7 +105,7 @@ export function validateZoneInput(raw: unknown): ZoneValidation {
   if (!isZoneRadius(o.radiusM)) return { ok: false, code: "kgZoneBadRadius" };
   return {
     ok: true,
-    value: { name, lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
+    value: { name, kind: isZoneKind(o.kind) ? o.kind : "other", lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
   };
 }
 
@@ -77,7 +119,7 @@ export function parseZone(raw: unknown): KepgeoZone | null {
   const radiusM = finite(o.radiusM);
   if (!id || lat === null || lon === null || radiusM === null) return null;
   const vehicleIds = Array.isArray(o.vehicleIds) ? o.vehicleIds.filter((v): v is string => typeof v === "string") : [];
-  return { id, name: typeof o.name === "string" ? o.name : "", lat, lon, radiusM, vehicleIds };
+  return { id, name: typeof o.name === "string" ? o.name : "", lat, lon, radiusM, vehicleIds, kind: null };
 }
 
 /** `GET /v1/zones` — `{zones:[…]}` по контракту; голый массив тоже принимаем. */
@@ -85,6 +127,76 @@ export function parseZones(body: unknown): KepgeoZone[] {
   const list = Array.isArray(body) ? body : body && typeof body === "object" ? (body as { zones?: unknown }).zones : null;
   if (!Array.isArray(list)) return [];
   return list.map(parseZone).filter((z): z is KepgeoZone => z !== null);
+}
+
+// ── Внутри ли зоны ───────────────────────────────────────────────────────────
+
+export interface ZonePoint {
+  lat: number;
+  lon: number;
+  /** Не наш трекер/дубль — в зоны не попадает. */
+  unmatched: unknown;
+  driverName: string | null;
+  /** Давно без данных (> 72 ч): место есть, в счётчик не входит. */
+  silentLong?: boolean;
+}
+
+function nameWords(s: string): string[] {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3);
+}
+
+/**
+ * Зона, в которой стоит точка (спек § 4): внутри при d ≤ radiusM; из нескольких —
+ * меньший радиус; при равных (±10 м) — зона с фамилией водителя в имени, иначе
+ * первая по имени.
+ */
+export function zoneOfPoint(p: ZonePoint, zones: readonly KepgeoZone[]): KepgeoZone | null {
+  if (p.unmatched) return null;
+  const inside = zones.filter((z) => metersBetween(p, z) <= z.radiusM);
+  if (inside.length === 0) return null;
+  const minR = Math.min(...inside.map((z) => z.radiusM));
+  const tied = inside.filter((z) => z.radiusM - minR <= SAME_RADIUS_TOLERANCE_M);
+  if (tied.length === 1) return tied[0];
+  const words = p.driverName ? nameWords(p.driverName) : [];
+  if (words.length > 0) {
+    const hit = tied.filter((z) => {
+      const zw = nameWords(z.name);
+      return words.some((w) => zw.includes(w));
+    });
+    if (hit.length > 0) return [...hit].sort((a, b) => a.name.localeCompare(b.name))[0];
+  }
+  return [...tied].sort((a, b) => a.name.localeCompare(b.name))[0];
+}
+
+/** Сколько машин в каждой зоне (ключ — id зоны); «давно без данных» не считаем, нули опускаем. */
+export function zoneCounts(points: readonly ZonePoint[], zones: readonly KepgeoZone[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const p of points) {
+    if (p.silentLong === true) continue;
+    const z = zoneOfPoint(p, zones);
+    if (z) out.set(z.id, (out.get(z.id) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * Изменилось ли то, что хранит провайдер (имя/центр/радиус); один лишь тип — нет.
+ * `next` уже прошёл `validateZoneInput` (имя обрезано, радиус округлён), поэтому
+ * `prev` нормализуем так же: зона провайдера с «Depot » или 312,4 м иначе при
+ * смене одного типа «изменилась бы» и ушла бы лишним PUT.
+ */
+export function zoneGeometryChanged(prev: Pick<KepgeoZone, "name" | "lat" | "lon" | "radiusM">, next: ZoneInput): boolean {
+  return (
+    prev.name.trim().slice(0, ZONE_NAME_MAX) !== next.name ||
+    prev.lat !== next.lat ||
+    prev.lon !== next.lon ||
+    Math.round(prev.radiusM) !== next.radiusM
+  );
 }
 
 /** Зум, при котором круг заданного радиуса занимает примерно треть экрана карты. */

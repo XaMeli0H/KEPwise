@@ -37,6 +37,11 @@ export type AppIconName =
   | "pencil"
   | "file"
   | "wrench"
+  | "warehouse"
+  | "house"
+  | "parking"
+  | "store"
+  | "pin"
   | "trash"
   | "key"
   | "lock"
@@ -74,6 +79,75 @@ export type AppIconName =
   | "crash"
   | "excel"
   | "pdf";
+
+// Значки, которые нужны и вне React — в DOM-подписи зоны на карте MapKit
+// (live-map.tsx строит элементы сам). Формы хранятся данными, из них строятся
+// и React-узел (PATHS), и SVG-элемент (`appIconElement`) — одна разметка на оба.
+type Shape = readonly ["path" | "rect" | "circle", Readonly<Record<string, string | number>>];
+const SHAPES = {
+  wrench: [
+    ["path", { d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" }],
+  ],
+  warehouse: [
+    ["path", { d: "M22 8.35V20a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8.35A1 1 0 0 1 2.63 7.42l9-3.6a1 1 0 0 1 .74 0l9 3.6A1 1 0 0 1 22 8.35Z" }],
+    ["path", { d: "M6 21v-9h12v9" }],
+    ["path", { d: "M6 16h12" }],
+  ],
+  house: [
+    ["path", { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" }],
+    ["path", { d: "M3 10a2 2 0 0 1 .71-1.53l7-5.95a2 2 0 0 1 2.58 0l7 5.95A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }],
+  ],
+  parking: [
+    ["rect", { width: 18, height: 18, x: 3, y: 3, rx: 2 }],
+    ["path", { d: "M9 17V7h4a3 3 0 0 1 0 6H9" }],
+  ],
+  store: [
+    ["path", { d: "m2 7 1.5-4h17L22 7" }],
+    ["path", { d: "M2 7a3.33 3.33 0 0 0 6.67 0 3.33 3.33 0 0 0 6.66 0A3.33 3.33 0 0 0 22 7" }],
+    ["path", { d: "M4 10.5V21h16V10.5" }],
+    ["path", { d: "M10 21v-5h4v5" }],
+  ],
+  pin: [
+    ["path", { d: "M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0" }],
+    ["circle", { cx: 12, cy: 10, r: 3 }],
+  ],
+} satisfies Partial<Record<AppIconName, readonly Shape[]>>;
+
+/** Значки, которые строятся и как DOM-элемент (`appIconElement`). */
+export type DomIconName = keyof typeof SHAPES;
+
+function shapesNode(list: readonly Shape[]): ReactNode {
+  return (
+    <>
+      {list.map(([Tag, attrs], i) => (
+        <Tag key={i} {...attrs} />
+      ))}
+    </>
+  );
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** Тот же значок, что `<AppIcon>`, но DOM-элементом — для разметки вне React. */
+export function appIconElement(name: DomIconName, strokeWidth = 1.8): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": String(strokeWidth),
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }))
+    svg.setAttribute(k, v);
+  for (const [tag, attrs] of SHAPES[name] as readonly Shape[]) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    svg.appendChild(el);
+  }
+  return svg;
+}
 
 const PATHS: Record<AppIconName, ReactNode> = {
   // Чат фирмы (202): пузырь сообщения.
@@ -339,9 +413,12 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <path d="M16 17H8" />
     </>
   ),
-  wrench: (
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-  ),
+  wrench: shapesNode(SHAPES.wrench),
+  warehouse: shapesNode(SHAPES.warehouse),
+  house: shapesNode(SHAPES.house),
+  parking: shapesNode(SHAPES.parking),
+  store: shapesNode(SHAPES.store),
+  pin: shapesNode(SHAPES.pin),
   trash: (
     <>
       <path d="M3 6h18" />

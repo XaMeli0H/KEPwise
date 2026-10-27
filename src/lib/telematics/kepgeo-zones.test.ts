@@ -12,6 +12,13 @@ import {
   summaryRange,
   summaryTotals,
   validateZoneInput,
+  isZoneKind,
+  parseZone,
+  zoneCounts,
+  zoneGeometryChanged,
+  zoneKindOf,
+  zoneOfPoint,
+  type ZonePoint,
   zonedMidnight,
   ZONE_RADIUS_MAX_M,
   ZONE_RADIUS_MIN_M,
@@ -20,7 +27,7 @@ import {
 describe("validateZoneInput", () => {
   it("принимает нормальную зону и округляет радиус до метра", () => {
     const r = validateZoneInput({ name: "  Depot Nord ", lat: 52.5, lon: 13.4, radiusM: 300.4 });
-    expect(r).toEqual({ ok: true, value: { name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300 } });
+    expect(r).toEqual({ ok: true, value: { name: "Depot Nord", kind: "other", lat: 52.5, lon: 13.4, radiusM: 300 } });
   });
   it("имя обязательно, координаты — на Земле, радиус — в пределах Telematic", () => {
     expect(validateZoneInput({ name: "  ", lat: 1, lon: 1, radiusM: 100 })).toEqual({ ok: false, code: "kgZoneNameRequired" });
@@ -46,8 +53,8 @@ describe("parseZones", () => {
     ];
     const a = parseZones({ zones: raw });
     expect(a).toEqual([
-      { id: "z1", name: "Hof", lat: 52.5, lon: 13.4, radiusM: 250, vehicleIds: ["veh_1"] },
-      { id: "2", name: "Ohne", lat: 52.6, lon: 13.5, radiusM: 100, vehicleIds: [] },
+      { id: "z1", name: "Hof", lat: 52.5, lon: 13.4, radiusM: 250, vehicleIds: ["veh_1"], kind: null },
+      { id: "2", name: "Ohne", lat: 52.6, lon: 13.5, radiusM: 100, vehicleIds: [], kind: null },
     ]);
     expect(parseZones(raw)).toEqual(a);
     expect(parseZones(null)).toEqual([]);
@@ -190,5 +197,61 @@ describe("zoomForRadius — подлёт к зоне на общей карте"
     expect(small).toBeGreaterThan(big);
     expect(zoomForRadius(1, 52.5)).toBe(17);
     expect(zoomForRadius(100_000_000, 52.5)).toBe(8);
+  });
+});
+
+describe("места", () => {
+  const depot = { id: "1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" as const };
+  const home = { ...depot, id: "2", name: "Zuhause · Müller", radiusM: 60, kind: "home" as const };
+  const home2 = { ...home, id: "3", name: "Zuhause · Schmidt" };
+  const pt = (over: Partial<ZonePoint>): ZonePoint => ({ lat: 52.5, lon: 13.4, unmatched: null, driverName: null, ...over });
+  const pointAtDistance = (z: { lat: number; lon: number }, m: number) => ({ lat: z.lat + m / 111_195, lon: z.lon });
+
+  it("parseZone: kind null; validateZoneInput: незнакомый kind → other", () => {
+    expect(parseZone({ id: "1", name: "A", lat: 1, lon: 1, radiusM: 100 })?.kind).toBeNull();
+    const base = { name: "A", lat: 1, lon: 1, radiusM: 100 };
+    expect(validateZoneInput({ ...base, kind: "garage" })).toMatchObject({ ok: true, value: { kind: "other" } });
+    expect(validateZoneInput(base)).toMatchObject({ ok: true, value: { kind: "other" } });
+    expect(validateZoneInput({ ...base, kind: "home" })).toMatchObject({ ok: true, value: { kind: "home" } });
+  });
+  it("isZoneKind и zoneKindOf", () => {
+    expect(isZoneKind("parking")).toBe(true);
+    expect(isZoneKind("garage")).toBe(false);
+    expect(zoneKindOf({ kind: null })).toBe("other");
+    expect(zoneKindOf({ kind: "depot" })).toBe("depot");
+  });
+  it("zoneOfPoint: на границе внутри, на метр дальше — вне", () => {
+    expect(zoneOfPoint(pt(pointAtDistance(depot, 299.5)), [depot])?.id).toBe("1");
+    expect(zoneOfPoint(pt(pointAtDistance(depot, 301)), [depot])).toBeNull();
+  });
+  it("zoneOfPoint: вложенные — меньший радиус", () => expect(zoneOfPoint(pt({}), [depot, home])?.id).toBe("2"));
+  it("zoneOfPoint: равные радиусы — по фамилии водителя", () => {
+    expect(zoneOfPoint(pt({ driverName: "Anna Schmidt" }), [home, home2])?.id).toBe("3");
+    expect(zoneOfPoint(pt({ driverName: "Томас Мюллер" }), [home2, home])?.id).toBe("2");
+    expect(zoneOfPoint(pt({ driverName: "Jürgen Muller" }), [home2, home])?.id).toBe("2");
+  });
+  it("zoneOfPoint: unmatched → null; пустые зоны → null", () => {
+    expect(zoneOfPoint(pt({ unmatched: { reason: "dup" } }), [depot])).toBeNull();
+    expect(zoneOfPoint(pt({}), [])).toBeNull();
+  });
+  it("zoneCounts: silentLong не считается, нули не возвращаются", () => {
+    const m = zoneCounts([pt({}), pt({ silentLong: true }), pt({ lat: 53 })], [depot]);
+    expect(m.get("1")).toBe(1);
+    expect(m.size).toBe(1);
+  });
+  it("zoneGeometryChanged: только kind — false; радиус — true", () => {
+    const next = { name: depot.name, lat: depot.lat, lon: depot.lon, radiusM: depot.radiusM, kind: "home" as const };
+    expect(zoneGeometryChanged(depot, next)).toBe(false);
+    expect(zoneGeometryChanged(depot, { ...next, radiusM: 301 })).toBe(true);
+  });
+  it("zoneGeometryChanged: prev с пробелом в имени и дробным радиусом против нормализованного next — false", () => {
+    const prev = { name: "Depot ", lat: 52.5, lon: 13.4, radiusM: 312.4 };
+    const v = validateZoneInput({ ...prev, kind: "depot" });
+    expect(v.ok).toBe(true);
+    if (!v.ok) return;
+    expect(v.value).toMatchObject({ name: "Depot", radiusM: 312 });
+    expect(zoneGeometryChanged(prev, v.value)).toBe(false);
+    expect(zoneGeometryChanged(prev, { ...v.value, name: "Depot 2" })).toBe(true);
+    expect(zoneGeometryChanged(prev, { ...v.value, radiusM: 313 })).toBe(true);
   });
 });

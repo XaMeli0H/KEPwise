@@ -13,6 +13,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { createDriver } from "./driver";
+import { metersBetween } from "./geo";
 import { canOdometerUpdates, type LastTelematicsPoint } from "./logic";
 import { KEPGEO_TIMEOUT_MS, KepgeoApiError } from "./kepgeo";
 import type { VehicleCan } from "./can";
@@ -84,14 +85,8 @@ export function carryKnownRelay(
 /** Радиус «то же место» у стоящей машины: дрожание GPS на стоянке — десятки метров. */
 export const SAME_PLACE_M = 150;
 
-/** Расстояние по поверхности Земли в метрах (гаверсинус). */
-export function metersBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+// Перенесено в geo.ts (нужно и логике зон); здесь остаётся для прежних сайтов вызова.
+export { metersBetween };
 
 /** Прежняя точка машины — то, что нужно, чтобы не стереть момент остановки. */
 export interface PrevPoint {

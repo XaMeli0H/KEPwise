@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-26T15:57:43.838Z",
+  "generatedAt": "2026-10-27T21:54:42.008Z",
   "routes": [
     {
       "route": "/cards",
@@ -489,7 +489,8 @@
         "fleet",
         "fuel",
         "hr",
-        "inventory"
+        "inventory",
+        "incidents"
       ],
       "redirects": true
     },
@@ -547,7 +548,8 @@
       "route": "/incidents/fines",
       "file": "src/app/(app)/incidents/fines/page.tsx",
       "params": [
-        "amount"
+        "amount",
+        "history"
       ],
       "modules": [
         "incidents"
@@ -2922,8 +2924,12 @@
     {
       "name": "deleteZone",
       "file": "kepgeo-zones.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "kepgeo_zone_kinds"
+      ],
+      "ops": [
+        "delete"
+      ],
       "guard": "делегирует:writeContext",
       "helper": false
     },
@@ -3532,6 +3538,7 @@
       "name": "listZones",
       "file": "kepgeo-zones.ts",
       "tables": [
+        "kepgeo_zone_kinds",
         "kepgeo_command_log"
       ],
       "ops": [
@@ -5112,6 +5119,18 @@
     },
     {
       "name": "setFineDriver",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setFineHistory",
       "file": "fines.ts",
       "tables": [
         "fines"
@@ -6908,6 +6927,11 @@
     {
       "name": "kepgeo_command_log",
       "migration": "20260926010000_183_kepgeo_card.sql",
+      "rls": true
+    },
+    {
+      "name": "kepgeo_zone_kinds",
+      "migration": "20261027120000_277_kepgeo_zone_kinds.sql",
       "rls": true
     },
     {
@@ -8835,6 +8859,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/import/wizard-payload.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/incidents/accident-deadlines.ts",
       "tested": true
     },
@@ -10153,6 +10181,10 @@
     {
       "file": "src/lib/telematics/fleet-match-query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/telematics/geo.ts",
+      "tested": true
     },
     {
       "file": "src/lib/telematics/hosts.ts",

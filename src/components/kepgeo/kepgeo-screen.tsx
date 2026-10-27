@@ -32,6 +32,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { refreshPositionsNow } from "@/lib/actions/kepgeo";
+import { listZones } from "@/lib/actions/kepgeo-zones";
 import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/user-input";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useMyLocation, useMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
@@ -42,7 +43,7 @@ import { agoParts } from "@/lib/telematics/ago";
 import type { TrackPoint } from "@/lib/telematics/kepgeo-history";
 import type { EventsRange } from "@/lib/telematics/kepgeo-events";
 import { KEPGEO_SHOWN_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
-import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
+import { zoneCounts, zoneOfPoint, zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
 import { pointChip, pointLook, type MapPoint, type PointChip } from "@/lib/telematics/map";
 import { needsFullRefresh, withRenderedPhotos, type KepgeoLiveResponse, type KepgeoLiveScope } from "@/lib/telematics/kepgeo-live";
@@ -52,7 +53,9 @@ import { deviceOf } from "@/lib/activity/names";
 import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
 import { KepgeoTabs } from "./kepgeo-tabs";
-import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
+import type { MapFocus, TrackOverlay, ZonesDraftOverlay, ZonesOverlay } from "./live-map";
+import { pointStateParts } from "./point-state";
+import { ZonePlace } from "./zone-kind";
 
 // Панели шторки (спек speed § 5.5) — отдельными кусками: грузятся, когда их
 // открыли, а карта и список машин приходят первыми. SSR остаётся: по прямой
@@ -523,9 +526,65 @@ export function KepgeoScreen({
     [navigate],
   );
 
-  // ── Зоны: слой на общей карте ──────────────────────────────────────────
-  const [zonesOverlay, setZonesOverlay] = useState<ZonesOverlay | null>(null);
+  // ── Зоны: слой на общей карте и место машины ───────────────────────────
+  // Зоны читает экран (спек 2026-10-27, § 5.4): один раз после монтирования, на
+  // клиенте — не в серверном рендере (вызов провайдера удлинил бы первый байт),
+  // и только когда подключено и можно спрашивать провайдера (наблюдатель без
+  // поддержки — нет). Отказ — зон нет, карта и список как раньше; на «Машинах»
+  // строки об этом нет (там уже пилюля свежести). Таймера нет: зоны меняются редко.
+  // Сменили связанную фирму или локацию — переход на /kepgeo без перемонтирования:
+  // зоны прежней не показываем ни кадра и читаем заново (ключ — фирма и область;
+  // состояние из пропсов, без эффекта). Ответ, пришедший после смены, не применяется.
+  const zonesKey = `${orgId}:${scope}`;
+  const [zones, setZones] = useState<KepgeoZone[] | null>(null);
+  // Код отказа чтения — строка с «Повторить» во вкладке «Зоны» (на «Машинах» её нет).
+  const [zonesError, setZonesError] = useState<string | null>(null);
+  const [zonesFor, setZonesFor] = useState(zonesKey);
+  // Черновик и выбор центра — тоже прежней фирмы: сбрасываем вместе со списком,
+  // а панель (с формой) перемонтируется по тому же ключу.
+  const [zonesDraft, setZonesDraft] = useState<ZonesDraftOverlay | null>(null);
   const [zonePickAt, setZonePickAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
+  if (zonesFor !== zonesKey) {
+    setZonesFor(zonesKey);
+    setZones(null);
+    setZonesError(null);
+    setZonesDraft(null);
+    setZonePickAt(null);
+  }
+  const zonesKeyNow = useRef(zonesKey);
+  useEffect(() => {
+    zonesKeyNow.current = zonesKey;
+  }, [zonesKey]);
+  const reloadZones = useCallback(async () => {
+    const key = zonesKeyNow.current;
+    try {
+      const list = await listZones();
+      if (zonesKeyNow.current !== key) return;
+      setZones(list);
+      setZonesError(null);
+    } catch (e) {
+      if (zonesKeyNow.current !== key) return;
+      // Прежний список (после записи) оставляем; первого не было — пусто.
+      setZones((z) => z ?? []);
+      setZonesError(errorCode(e) ?? "kgErrProvider");
+    }
+  }, []);
+  const zonesAsked = useRef<string | null>(null);
+  const zonesAllowed = status.connected && canRefresh;
+  useEffect(() => {
+    if (zonesAsked.current === zonesKey || !zonesAllowed) return;
+    zonesAsked.current = zonesKey;
+    void reloadZones();
+  }, [zonesAllowed, zonesKey, reloadZones]);
+  // Место и счётчики — по всему видимому парку (`map.points`), не по списку
+  // после чипов и поиска: чип «Едут» не меняет чисел в подписях зон (§ 4).
+  const zoneByPoint = useMemo(() => {
+    const out = new Map<string, KepgeoZone | null>();
+    if (!zones || zones.length === 0) return out;
+    for (const p of map.points) out.set(p.externalId, zoneOfPoint(p, zones));
+    return out;
+  }, [map.points, zones]);
+  const zoneCountById = useMemo(() => (zones && zones.length > 0 ? zoneCounts(map.points, zones) : new Map<string, number>()), [map.points, zones]);
   const onZoneMapClick = useCallback((lat: number, lon: number) => setZonePickAt({ lat, lon, at: Date.now() }), []);
   const onFocusZone = useCallback(
     (z: KepgeoZone) => {
@@ -542,7 +601,18 @@ export function KepgeoScreen({
     },
     [animateToFraction],
   );
-  const zonesOnMap = currentTab === "zones" ? zonesOverlay : null;
+  // Слой отдаётся всегда; черновик и выбор центра — только с вкладки «Зоны».
+  const onZonesTab = currentTab === "zones";
+  const zonesOnMap: ZonesOverlay = useMemo(
+    () => ({
+      zones: zones ?? [],
+      counts: zoneCountById,
+      draft: onZonesTab ? (zonesDraft?.draft ?? null) : null,
+      pick: onZonesTab ? Boolean(zonesDraft?.pick) : false,
+      onZonesTab,
+    }),
+    [zones, zoneCountById, zonesDraft, onZonesTab],
+  );
 
   // ── История: трек на общей карте ───────────────────────────────────────
   const [track, setTrack] = useState<{ id: string | null; points: TrackPoint[] | null }>({ id: view.history, points: null });
@@ -568,13 +638,17 @@ export function KepgeoScreen({
 
   // ── Список машин ───────────────────────────────────────────────────────
   const q = query.trim().toLowerCase();
-  const matches = (plate: string, driver: string | null) =>
-    !q || plate.toLowerCase().includes(q) || (driver ?? "").toLowerCase().includes(q);
+  // Ищет и по имени зоны (§ 3.4): набрал «Werkstatt» — машины в мастерской.
+  const matches = (plate: string, driver: string | null, zoneName?: string | null) =>
+    !q || plate.toLowerCase().includes(q) || (driver ?? "").toLowerCase().includes(q) || (zoneName ?? "").toLowerCase().includes(q);
 
   const points = useMemo(
-    () => map.points.filter((p) => filter !== "none" && (filter === "all" || filter === pointChip(p)) && matches(p.plate, p.driverName)),
+    () =>
+      map.points.filter(
+        (p) => filter !== "none" && (filter === "all" || filter === pointChip(p)) && matches(p.plate, p.driverName, zoneByPoint.get(p.externalId)?.name),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [map.points, filter, q],
+    [map.points, filter, q, zoneByPoint],
   );
   // До первого удачного обмена «без трекера» — не диагноз, а отсутствие
   // данных: список и счётчик появляются только после первого синка.
@@ -840,6 +914,7 @@ export function KepgeoScreen({
               <PointRow
                 key={p.externalId}
                 p={p}
+                zone={zoneByPoint.get(p.externalId) ?? null}
                 picked={picked === p.externalId}
                 onPick={onPick}
                 time={time}
@@ -906,14 +981,18 @@ export function KepgeoScreen({
           {status.connected && visited.has("zones") && (
             <div hidden={currentTab !== "zones"}>
               <ZonesPanel
+                key={zonesKey}
                 locale={locale}
                 hasEditRight={hasZoneEditRight}
                 canEdit={canEditZones}
                 readOnly={readOnly}
                 canRead={canRefresh}
                 depot={isDepot}
+                zones={zones}
+                loadError={zonesError}
+                onReload={reloadZones}
                 pickedAt={zonePickAt}
-                onOverlay={setZonesOverlay}
+                onOverlay={setZonesDraft}
                 onFocusZone={onFocusZone}
                 onPickMode={onZonePickMode}
               />
@@ -1057,6 +1136,7 @@ function EmptyCard({ title, text, children }: { title: string; text?: string; ch
 
 function PointRow({
   p,
+  zone,
   picked,
   onPick,
   time,
@@ -1073,6 +1153,8 @@ function PointRow({
   onOpenHistory,
 }: {
   p: MapPoint;
+  /** Зона, в которой стоит машина; null — вне зон или зон нет. */
+  zone: KepgeoZone | null;
   picked: boolean;
   onPick: (id: string) => void;
   time: (iso: string | null) => string;
@@ -1092,15 +1174,10 @@ function PointRow({
 }) {
   // Слов «нет связи» здесь нет и не будет (решение владельца 28.09): стоящая
   // машина — «стоит с …», молчащий трекер — серое «нет свежих данных с …».
+  // В зоне (спек 2026-10-27, § 3.4) — «[значок] Depot Nord · с 17:30»: место
+  // цветом типа, хвост прежним цветом состояния; едущая — без места.
   const look = pointLook(p);
-  const stateText =
-    look === "moving"
-      ? `${t("kgStateMoving")}${p.speedKmh != null ? ` · ${tf("kgSpeed", { v: Math.round(p.speedKmh) })}` : ""}`
-      : look === "parked"
-        ? tf("kgStateParked", { time: time(p.at) })
-        : p.at
-          ? tf("kgStateStale", { time: time(p.at) })
-          : t("kgStateNoFix");
+  const { place, text } = pointStateParts(p, zone, { t, tf, time });
   const stateColor = look === "moving" ? "text-success" : look === "parked" ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground";
   const reason =
     p.unmatched === "fleet_dup" ? t("kgFleetDup") : p.unmatched === "provider_dup" ? t("kgProviderDup") : p.unmatched === "unknown" ? t("kgUnknownHint") : null;
@@ -1123,7 +1200,10 @@ function PointRow({
           )}
         </div>
         <p className="mt-0.5 text-sm">
-          <span className={`font-medium ${stateColor}`}>{stateText}</span>
+          {place && <ZonePlace zone={place} className="font-medium" />}
+          {place && " · "}
+          {/* Вне зон — строка как раньше (жирное состояние); в зоне жирное — место. */}
+          <span className={place ? stateColor : `font-medium ${stateColor}`}>{text}</span>
           {!p.unmatched && <span className="text-muted-foreground"> · {p.driverName ?? t("noDriver")}</span>}
         </p>
         {reason && <p className="mt-0.5 text-xs text-muted-foreground">{reason}</p>}
@@ -1131,6 +1211,7 @@ function PointRow({
       {picked && (
         <VehicleSheet
           p={p}
+          zone={zone}
           time={time}
           canCommand={canCommand}
           canUnblock={canUnblock}

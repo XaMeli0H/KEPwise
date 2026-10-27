@@ -7,8 +7,8 @@
 // «Все машины компании»; связки «машина — зона» ставит Telematic сам.
 //
 // Правила:
-//  - зоны живут у провайдера: после каждой записи список перечитывается
-//    действием `listZones`, а не правится в памяти вслепую;
+//  - зоны живут у провайдера: после каждой записи экран перечитывает список
+//    (`onReload` → `listZones`), а не правит его в памяти вслепую;
 //  - без права «KEPgeo: изменять» экран только показывает — кнопок нет, есть
 //    подпись, кто меняет зоны; при read_only подписки — своя подпись;
 //  - проверка ввода (имя, центр, радиус 50 м – 100 км) — та же функция, что на
@@ -17,35 +17,58 @@
 //
 // С 27.09 — вкладка шторки над картой (/kepgeo?tab=zones), своей карты у
 // вкладки нет: круги, черновик и выбор центра рисует общая карта раздела
-// (слой `ZonesOverlay` в live-map.tsx). Панель отдаёт наверх, что рисовать
-// (`onOverlay`), и получает оттуда нажатие на карту (`pickedAt`). Список зон
-// читается действием при первом открытии вкладки (раньше — страницей).
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { createZone, deleteZone, listZones, updateZone } from "@/lib/actions/kepgeo-zones";
+// (слой `ZonesOverlay` в live-map.tsx). Панель отдаёт наверх черновик
+// (`onOverlay`), и получает оттуда нажатие на карту (`pickedAt`).
+//
+// С 27.10 (спек 2026-10-27, § 3.6, § 5.3–5.4) — тип места:
+//  - список зон держит экран (он нужен карте с первого кадра): панель получает
+//    `zones`, `loadError` и `onReload`, сама провайдера не спрашивает; после
+//    каждой записи и по «Повторить» зовёт `onReload`;
+//  - в форме — шесть плиток «Что это за место», у новой зоны — «Другое»;
+//    «Дом» при нетронутом радиусе ставит 60 м (тронул радиус — не меняем; у
+//    правки радиус уже задан человеком и считается тронутым);
+//  - поменял только тип — действие к провайдеру не ходит, примечание «Тип
+//    сохранён»; тип не записался (`kindSaved:false`) — зона есть, форма
+//    закрыта, предупреждение «открой правку и выбери снова»;
+//  - зона без строки типа (`kind === null`) у того, кто может править, —
+//    подсказка «Укажи тип места», ведёт в правку; осознанное «Другое» — без неё.
+import { useEffect, useState, useTransition } from "react";
+import { createZone, deleteZone, updateZone } from "@/lib/actions/kepgeo-zones";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/locales";
+import { useDarkTheme } from "@/lib/maps/mapkit-client";
 import {
+  HOME_RADIUS_DEFAULT_M,
+  KEPGEO_ZONE_KINDS,
   radiusFromSlider,
   radiusLabel,
   RADIUS_SLIDER_MAX,
   sliderFromRadius,
   validateZoneInput,
+  ZONE_KIND_LABEL_KEY,
   ZONE_NAME_MAX,
   ZONE_RADIUS_DEFAULT_M,
   ZONE_RADIUS_MAX_M,
   ZONE_RADIUS_MIN_M,
+  zoneGeometryChanged,
+  zoneKindOf,
   type KepgeoZone,
+  type KepgeoZoneKind,
 } from "@/lib/telematics/kepgeo-zones";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
-import type { ZonesOverlay } from "./live-map";
+import type { ZonesDraftOverlay } from "./live-map";
+import { ZoneKindIcon, zoneKindColor } from "./zone-kind";
 
 interface Form {
   id: string | null;
   name: string;
+  kind: KepgeoZoneKind;
   radiusM: number;
+  /** Радиус трогали (ползунок или число) — «Дом» его больше не меняет. */
+  radiusTouched: boolean;
   lat: number | null;
   lon: number | null;
 }
@@ -61,6 +84,9 @@ export function ZonesPanel({
   readOnly,
   canRead = true,
   depot = false,
+  zones: zonesProp,
+  loadError: loadErrorProp,
+  onReload,
   pickedAt,
   onOverlay,
   onFocusZone,
@@ -76,23 +102,30 @@ export function ZonesPanel({
   canRead?: boolean;
   /** Активная организация — депо: зоны только смотрит (их меняет компания). */
   depot?: boolean;
+  /** Зоны экрана; null — список ещё не пришёл. */
+  zones: KepgeoZone[] | null;
+  /** Код отказа последнего чтения списка (тогда `zones` — прежние или пусто). */
+  loadError: string | null;
+  /** Перечитать список у провайдера (экран; сам не бросает). */
+  onReload: () => Promise<void>;
   /** Нажатие на общую карту в режиме выбора центра; меняется `at` — новое нажатие. */
   pickedAt: { lat: number; lon: number; at: number } | null;
-  /** Что рисовать на общей карте. */
-  onOverlay: (overlay: ZonesOverlay) => void;
+  /** Черновик и режим выбора для общей карты (сами зоны экран рисует сам). */
+  onOverlay: (overlay: ZonesDraftOverlay) => void;
   /** Подлететь к зоне на общей карте. */
   onFocusZone: (zone: KepgeoZone) => void;
   /** Режим «укажи на карте» включили/выключили — экран опускает шторку. */
   onPickMode?: (on: boolean) => void;
 }) {
   const { t, tf, tError } = useI18n();
-  // null — список ещё не пришёл. Наблюдатель без поддержки не спрашивает вовсе.
-  const [zones, setZones] = useState<KepgeoZone[] | null>(canRead ? null : []);
-  const [loadError, setLoadError] = useState<string | null>(canRead ? null : "kgObserverSupportOnly");
+  const dark = useDarkTheme();
+  // Наблюдатель без поддержки не спрашивает вовсе: пустой список и своя строка.
+  const zones = canRead ? zonesProp : [];
+  const loadError = canRead ? loadErrorProp : "kgObserverSupportOnly";
   const [form, setForm] = useState<Form | null>(null);
   const [pick, setPick] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [note, setNote] = useState<Note>(canRead ? null : { tone: "err", text: tError("kgObserverSupportOnly") });
+  const [note, setNote] = useState<Note>(null);
   const [busy, startBusy] = useTransition();
   const num = (n: number, digits: number) => formatNumber(n, locale, digits);
 
@@ -106,67 +139,37 @@ export function ZonesPanel({
     }
   }
 
-  // Первое открытие вкладки — список у провайдера (один раз; дальше — после
-  // записей). Отказ — строка и «Повторить» (аудит 27.09): раньше вкладка
-  // оставалась пустой до перезагрузки страницы.
-  const load = useCallback(() => {
-    listZones().then(
-      (list) => {
-        setZones(list);
-        setLoadError(null);
-      },
-      (e: unknown) => {
-        const code = errorCode(e) ?? "kgErrProvider";
-        setZones([]);
-        setLoadError(code);
-        setNote({ tone: "err", text: tError(code) });
-      },
-    );
-  }, [tError]);
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current || !canRead) return;
-    started.current = true;
-    load();
-  }, [canRead, load]);
+  // Отказ чтения — строка и «Повторить» (аудит 27.09); перечитывает экран.
   const retryLoad = () => {
-    setZones(null);
-    setLoadError(null);
     setNote(null);
-    load();
+    startBusy(async () => {
+      await onReload();
+    });
   };
 
-  // Что рисует общая карта: круги, черновик, режим выбора.
+  // Что рисует общая карта: черновик цветом выбранного типа и режим выбора.
   const draftLat = form?.lat ?? null;
   const draftLon = form?.lon ?? null;
   const draftR = form?.radiusM ?? null;
+  const draftKind = form?.kind ?? "other";
   const pickOn = pick && canEdit && form !== null;
   useEffect(() => {
     onOverlay({
-      zones: zones ?? [],
-      draft: draftR === null ? null : { lat: draftLat ?? Number.NaN, lon: draftLon ?? Number.NaN, radiusM: draftR },
+      draft: draftR === null ? null : { lat: draftLat ?? Number.NaN, lon: draftLon ?? Number.NaN, radiusM: draftR, kind: draftKind },
       pick: pickOn,
     });
-  }, [zones, draftLat, draftLon, draftR, pickOn, onOverlay]);
+  }, [draftLat, draftLon, draftR, draftKind, pickOn, onOverlay]);
 
   useEffect(() => {
     onPickMode?.(pickOn);
   }, [pickOn, onPickMode]);
 
-  const reload = async () => {
-    try {
-      setZones(await listZones());
-    } catch (e) {
-      setNote({ tone: "err", text: tError(errorCode(e)) });
-    }
-  };
-
-  const run = (work: () => Promise<string>) => {
+  // Работа отдаёт примечание; после неё (и после отказа) список перечитывает экран.
+  const run = (work: () => Promise<NonNullable<Note>>) => {
     startBusy(async () => {
       try {
-        const okText = await work();
-        setNote({ tone: "ok", text: okText });
-        await reload();
+        setNote(await work());
+        await onReload();
       } catch (e) {
         setNote({ tone: "err", text: tError(errorCode(e)) });
       }
@@ -174,12 +177,13 @@ export function ZonesPanel({
   };
 
   const startCreate = () => {
-    setForm({ id: null, name: "", radiusM: ZONE_RADIUS_DEFAULT_M, lat: null, lon: null });
+    setForm({ id: null, name: "", kind: "other", radiusM: ZONE_RADIUS_DEFAULT_M, radiusTouched: false, lat: null, lon: null });
     setPick(true);
     setNote(null);
   };
   const startEdit = (z: KepgeoZone) => {
-    setForm({ id: z.id, name: z.name, radiusM: z.radiusM, lat: z.lat, lon: z.lon });
+    // Радиус провайдера бывает дробным (312,4 м) — в поле целые метры, как и пишем.
+    setForm({ id: z.id, name: z.name, kind: zoneKindOf(z), radiusM: Math.round(z.radiusM), radiusTouched: true, lat: z.lat, lon: z.lon });
     setPick(false);
     onFocusZone(z);
     setNote(null);
@@ -195,23 +199,30 @@ export function ZonesPanel({
       setNote({ tone: "err", text: t("kgZoneNoCenter") });
       return;
     }
-    const v = validateZoneInput({ name: form.name, lat: form.lat, lon: form.lon, radiusM: form.radiusM });
+    const v = validateZoneInput({ name: form.name, kind: form.kind, lat: form.lat, lon: form.lon, radiusM: form.radiusM });
     if (!v.ok) {
       setNote({ tone: "err", text: t(v.code) });
       return;
     }
     const id = form.id;
+    // prev — зона, как её отдал провайдер: по ней действие решает, ходить ли с PUT.
+    // Зоны в списке уже нет (удалили в вебе) — считаем, что менялось всё.
+    const editing = id ? zones?.find((z) => z.id === id) : undefined;
+    const prev = editing ?? { name: "", lat: Number.NaN, lon: Number.NaN, radiusM: Number.NaN };
     run(async () => {
       if (id) {
-        await updateZone(id, v.value);
+        const r = await updateZone(id, v.value, prev);
         setForm(null);
         setPick(false);
-        return t("kgZoneSaved");
+        // Геометрия записана, тип — нет: своя строка, не «создана» (правка, не создание).
+        if (!r.kindSaved) return { tone: "err", text: t("kgZoneKindNotSaved") };
+        const onlyKind = !zoneGeometryChanged(prev, v.value) && editing?.kind !== v.value.kind;
+        return { tone: "ok", text: t(onlyKind ? "kgZoneKindSaved" : "kgZoneSaved") };
       }
-      await createZone(v.value);
+      const r = await createZone(v.value);
       setForm(null);
       setPick(false);
-      return t("kgZoneCreated");
+      return r.kindSaved ? { tone: "ok", text: t("kgZoneCreated") } : { tone: "err", text: t("kgZoneKindFailed") };
     });
   };
 
@@ -220,9 +231,13 @@ export function ZonesPanel({
     run(async () => {
       await deleteZone(z.id);
       if (form?.id === z.id) cancelForm();
-      return t("kgZoneDeleted");
+      return { tone: "ok", text: t("kgZoneDeleted") };
     });
   };
+
+  // «Дом» при нетронутом радиусе — 60 м (§ 3.6); остальные типы радиус не трогают.
+  const pickKind = (kind: KepgeoZoneKind) =>
+    setForm((f) => (f ? { ...f, kind, radiusM: kind === "home" && !f.radiusTouched ? HOME_RADIUS_DEFAULT_M : f.radiusM } : f));
 
   return (
     <div className="space-y-3 px-1 pt-1">
@@ -236,8 +251,11 @@ export function ZonesPanel({
           {note.text}
         </p>
       )}
+      {loadError && (
+        <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tError(loadError)}</p>
+      )}
 
-      {/* Форма зоны: имя, радиус (ползунок + точное число), центр с карты. */}
+      {/* Форма зоны: имя, тип места, радиус (ползунок + точное число), центр с карты. */}
       {form && canEdit && (
         <form
           className="space-y-3 rounded-2xl bg-card p-4 shadow-sm"
@@ -259,6 +277,31 @@ export function ZonesPanel({
               autoComplete="off"
             />
           </label>
+          <div className="space-y-1.5">
+            <span className="block text-xs text-muted-foreground">{t("kgZoneKind")}</span>
+            <div className="grid grid-cols-3 gap-1.5 lg:grid-cols-6">
+              {KEPGEO_ZONE_KINDS.map((k) => {
+                const on = form.kind === k;
+                const color = zoneKindColor(k, dark);
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => pickKind(k)}
+                    className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 text-xs ${on ? "font-semibold" : "border-border bg-background"}`}
+                    style={on ? { borderColor: color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` } : undefined}
+                  >
+                    <span style={{ color }} aria-hidden>
+                      <ZoneKindIcon kind={k} className="size-4" />
+                    </span>
+                    <span className="leading-tight">{t(ZONE_KIND_LABEL_KEY[k])}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">{t("kgZoneKindHint")}</p>
+          </div>
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>{t("kgZoneRadius")}</span>
@@ -270,7 +313,7 @@ export function ZonesPanel({
               min={0}
               max={RADIUS_SLIDER_MAX}
               value={sliderFromRadius(form.radiusM)}
-              onChange={(e) => setForm((f) => (f ? { ...f, radiusM: radiusFromSlider(Number(e.target.value)) } : f))}
+              onChange={(e) => setForm((f) => (f ? { ...f, radiusM: radiusFromSlider(Number(e.target.value)), radiusTouched: true } : f))}
               className="w-full accent-blue-500"
               aria-label={t("kgZoneRadius")}
             />
@@ -281,9 +324,11 @@ export function ZonesPanel({
                 inputMode="numeric"
                 min={ZONE_RADIUS_MIN_M}
                 max={ZONE_RADIUS_MAX_M}
-                step={10}
+                // Шаг 1, не 10: радиус зоны из веба провайдера (312 м) иначе не
+                // проходит проверку браузера, и «Сохранить» молча не срабатывает.
+                step={1}
                 value={form.radiusM}
-                onChange={(e) => setForm((f) => (f ? { ...f, radiusM: Number(e.target.value) } : f))}
+                onChange={(e) => setForm((f) => (f ? { ...f, radiusM: Number(e.target.value), radiusTouched: true } : f))}
                 className={`${field} max-w-36`}
                 aria-label={t("kgZoneRadius")}
               />
@@ -324,7 +369,7 @@ export function ZonesPanel({
 
       {zones === null && <p className="py-4 text-center text-sm text-muted-foreground">{t("kgHistLoading")}</p>}
       {canRead && loadError && (
-        <Button type="button" variant="secondary" onClick={retryLoad}>
+        <Button type="button" variant="secondary" onClick={retryLoad} loading={busy}>
           <AppIcon name="refresh" className="size-4" /> {t("errorBoundaryRetry")}
         </Button>
       )}
@@ -338,20 +383,38 @@ export function ZonesPanel({
 
       <ul className="space-y-2">
         {(zones ?? []).map((z) => {
+          const kind = zoneKindOf(z);
+          const color = zoneKindColor(kind, dark);
           return (
             <li key={z.id} data-zone={z.id} className="space-y-2 rounded-2xl bg-card p-3">
               <div className="flex items-start gap-2">
-                <button type="button" className="block min-w-0 flex-1 text-left" onClick={() => onFocusZone(z)}>
-                  <div className="flex items-baseline gap-2">
-                    <span className="truncate text-[15.5px] font-semibold">{z.name || "—"}</span>
-                    <span className="shrink-0 rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{radiusLabel(z.radiusM, num)}</span>
-                  </div>
-                  {/* Зона — для всех машин компании (28.09): выбора нет, и чипов тоже. */}
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <AppIcon name="truck" className="size-3.5 shrink-0" />
-                    {t("kgZoneAllVehicles")}
-                  </p>
-                </button>
+                {/* Значок типа в круге его цвета; под именем — тип · радиус · все машины (28.09). */}
+                <span
+                  aria-hidden
+                  className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full"
+                  style={{ color, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
+                >
+                  <ZoneKindIcon kind={kind} className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <button type="button" className="block w-full min-w-0 text-left" onClick={() => onFocusZone(z)}>
+                    <span className="block truncate text-[15.5px] font-semibold">{z.name || "—"}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {`${t(ZONE_KIND_LABEL_KEY[kind])} · ${radiusLabel(z.radiusM, num)} · ${t("kgZoneAllVehicles")}`}
+                    </span>
+                  </button>
+                  {/* Строки типа нет (зона старая или из веба KEPgeo) — подсказка тому, кто может править. */}
+                  {z.kind === null && canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => startEdit(z)}
+                      disabled={busy}
+                      className="mt-1 inline-flex min-h-8 items-center text-xs font-medium text-accent underline underline-offset-2"
+                    >
+                      {t("kgZoneKindMissing")}
+                    </button>
+                  )}
+                </div>
                 {canEdit && (
                   <span className="flex shrink-0 gap-1">
                     <button type="button" onClick={() => startEdit(z)} disabled={busy} aria-label={t("edit")} className="grid size-9 place-items-center rounded-full hover:bg-foreground/10">

@@ -6,6 +6,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Suspense, type ComponentProps } from "react";
 import type { MapPoint } from "@/lib/telematics/map";
+import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { MapGarage } from "./map-garage";
 import { heldOwner, IDLE_RELEASE_MS, releaseMap } from "@/lib/maps/held-map";
 
@@ -48,15 +49,31 @@ class Padding {
   ) {}
 }
 class Annotation {
+  static CollisionMode = { Rectangle: "rectangle", Circle: "circle" };
   element: HTMLElement;
+  displayPriority: number;
   constructor(
     public coordinate: Coordinate,
     factory: () => HTMLElement,
+    public options: Record<string, unknown> = {},
   ) {
     this.element = factory();
+    this.displayPriority = options.displayPriority as number;
   }
 }
 class Overlay {}
+class Style {
+  constructor(public options: Record<string, unknown> = {}) {}
+}
+class CircleOverlay extends Overlay {
+  constructor(
+    public coordinate: Coordinate,
+    public radius: number,
+    public options: { style: Style },
+  ) {
+    super();
+  }
+}
 const made: FakeMap[] = [];
 class FakeMap {
   element: HTMLDivElement;
@@ -145,9 +162,9 @@ beforeEach(() => {
     CoordinateRegion,
     Padding,
     Annotation,
-    CircleOverlay: Overlay,
+    CircleOverlay,
     PolylineOverlay: Overlay,
-    Style: class {},
+    Style,
     FeatureVisibility: { Hidden: "hidden", Adaptive: "adaptive" },
     PointOfInterestFilter: { excludingAllCategories: {} },
   };
@@ -264,7 +281,7 @@ describe("LiveMap: карта живёт между вкладками", () => {
       <Shell
         onKepgeo
         picked="veh_1"
-        zones={{ zones: [{ id: "z1", name: "Depot", lat: 52.5, lon: 13.4, radiusM: 200 } as never], draft: { lat: 52.4, lon: 13.3, radiusM: 100 }, pick: false }}
+        zones={{ zones: [{ id: "z1", name: "Depot", lat: 52.5, lon: 13.4, radiusM: 200 } as never], draft: { lat: 52.4, lon: 13.3, radiusM: 100, kind: "other" }, pick: false, counts: new Map(), onZonesTab: true }}
       />,
     );
     await flush();
@@ -368,7 +385,7 @@ describe("LiveMap: карта живёт между вкладками", () => {
       if (sleeping) throw pending;
       return null;
     }
-    const zones = { zones: [{ id: "z1", name: "Depot", lat: 52.5, lon: 13.4, radiusM: 200 } as never], draft: null, pick: false };
+    const zones = { zones: [{ id: "z1", name: "Depot", lat: 52.5, lon: 13.4, radiusM: 200 } as never], draft: null, pick: false, counts: new Map<string, number>(), onZonesTab: true };
     const page = (suspend: boolean) => (
       <>
         <MapGarage />
@@ -398,7 +415,7 @@ describe("LiveMap: карта живёт между вкладками", () => {
   });
 
   it("карта построена заново с открытой вкладкой «Зоны» — зоны вписываются в новую карту", async () => {
-    const zones = { zones: [{ id: "z1", name: "Depot", lat: 50.1, lon: 8.7, radiusM: 200 } as never], draft: null, pick: false };
+    const zones = { zones: [{ id: "z1", name: "Depot", lat: 50.1, lon: 8.7, radiusM: 200 } as never], draft: null, pick: false, counts: new Map<string, number>(), onZonesTab: true };
     render(<Shell onKepgeo zones={zones} />);
     await flush();
     const canvas = document.createElement("canvas");
@@ -568,5 +585,126 @@ describe("LiveMap: карта живёт между вкладками", () => {
     r.unmount();
     expect(made[0].destroyed).toBe(true);
     expect(heldOwner()).toBeNull();
+  });
+});
+
+// ── Зоны на карте (спек 2026-10-27, §§ 3.2, 3.3, 5.5) ─────────────────────
+describe("LiveMap: зоны — круги всегда, подписи со счётом поверх меток", () => {
+  const depot: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 200, vehicleIds: [], kind: "depot" };
+  const overlay = (over: Partial<NonNullable<Props["zones"]>> = {}): NonNullable<Props["zones"]> => ({
+    zones: [depot],
+    counts: new Map(),
+    draft: null,
+    pick: false,
+    onZonesTab: false,
+    ...over,
+  });
+  const labels = (m: FakeMap) => m.annotations.filter((a) => a.element.classList.contains("kg-zone-label"));
+  const circles = (m: FakeMap) => m.overlays.filter((o): o is CircleOverlay => o instanceof CircleOverlay);
+
+  it("подпись: значок, имя и число машин; нажатия не перехватывает; столкновения — прямоугольником, ниже меток", async () => {
+    render(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 2]]) })} />);
+    await flush();
+    const [ann] = labels(made[0]);
+    expect(ann).toBeDefined();
+    expect(ann.element.textContent).toContain("Depot Nord");
+    expect(ann.element.querySelector("svg")).not.toBeNull();
+    expect(ann.element.querySelector("b")?.textContent).toBe("2");
+    expect(ann.element.style.pointerEvents).toBe("none");
+    expect(ann.element.classList.contains("kg-anchor")).toBe(false);
+    expect(ann.options).toMatchObject({ enabled: false, calloutEnabled: false, collisionMode: "rectangle", displayPriority: 502 });
+    // Северная точка круга: низ пилюли касается круга.
+    expect(ann.coordinate.latitude).toBeCloseTo(52.5 + 200 / 111_320, 9);
+    expect(ann.coordinate.longitude).toBe(13.4);
+  });
+
+  it("меняется только число машин — та же аннотация, число и приоритет обновлены на месте", async () => {
+    const r = render(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 2]]) })} />);
+    await flush();
+    const [ann] = labels(made[0]);
+    r.rerender(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 3]]) })} />);
+    await flush();
+    expect(labels(made[0])).toEqual([ann]);
+    expect(ann.element.querySelector("b")?.textContent).toBe("3");
+    expect(ann.displayPriority).toBe(503);
+    // Машин не осталось — подпись без числа, та же аннотация.
+    r.rerender(<Shell onKepgeo zones={overlay()} />);
+    await flush();
+    expect(labels(made[0])).toEqual([ann]);
+    expect(ann.element.querySelector("b")).toBeNull();
+    expect(ann.element.textContent).toContain("Depot Nord");
+  });
+
+  it("переименовали зону — подпись пересоздана", async () => {
+    const r = render(<Shell onKepgeo zones={overlay()} />);
+    await flush();
+    const [ann] = labels(made[0]);
+    r.rerender(<Shell onKepgeo zones={overlay({ zones: [{ ...depot, name: "Depot Süd" }] })} />);
+    await flush();
+    const after = labels(made[0]);
+    expect(after).toHaveLength(1);
+    expect(after[0]).not.toBe(ann);
+    expect(after[0].element.textContent).toContain("Depot Süd");
+  });
+
+  it("круги — на вкладке «Машины» тоже, цветом типа; большой круг там только обводкой, во вкладке «Зоны» — с заливкой", async () => {
+    const big = { ...depot, id: "z2", radiusM: 2000 };
+    const r = render(<Shell onKepgeo zones={overlay({ zones: [depot, big] })} />);
+    await flush();
+    const styleOf = (id: string) => circles(made[0]).find((c) => c.radius === (id === "z1" ? 200 : 2000))!.options.style.options;
+    expect(circles(made[0])).toHaveLength(2);
+    expect(styleOf("z1")).toMatchObject({ fillColor: "#7c3aed", fillOpacity: 0.16, strokeColor: "#7c3aed" });
+    expect(styleOf("z2")).toMatchObject({ fillOpacity: 0 });
+    r.rerender(<Shell onKepgeo zones={overlay({ zones: [depot, big], onZonesTab: true })} />);
+    await flush();
+    expect(styleOf("z2")).toMatchObject({ fillOpacity: 0.16 });
+  });
+
+  it("тёмная тема — круг цветом типа для тёмной темы", async () => {
+    dark = true;
+    render(<Shell onKepgeo zones={overlay()} />);
+    await flush();
+    expect(circles(made[0])[0].options.style.options).toMatchObject({ fillColor: "#a78bfa", strokeColor: "#a78bfa" });
+  });
+
+  it("черновик — пунктир цветом выбранного типа", async () => {
+    render(<Shell onKepgeo zones={overlay({ zones: [], onZonesTab: true, draft: { lat: 52.4, lon: 13.3, radiusM: 100, kind: "workshop" } })} />);
+    await flush();
+    const d = circles(made[0]).find((c) => c.radius === 100)!;
+    expect(d.options.style.options).toMatchObject({ strokeColor: "#d97706", lineDash: [6, 4] });
+  });
+
+  it("подписи стоят после меток и снова поднимаются наверх, когда метку пересоздали", async () => {
+    const r = render(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 1]]) })} />);
+    await flush();
+    const last = (m: FakeMap) => m.annotations[m.annotations.length - 1];
+    expect(last(made[0]).element.classList.contains("kg-zone-label")).toBe(true);
+    // Выбор машины пересоздаёт её метку — она ушла в конец; подпись снова последняя.
+    r.rerender(<Shell onKepgeo picked="veh_1" zones={overlay({ counts: new Map([["z1", 1]]) })} />);
+    await flush();
+    expect(markerButtons(made[0]).some((b) => b.dataset.on === "1")).toBe(true);
+    expect(last(made[0]).element.classList.contains("kg-zone-label")).toBe(true);
+  });
+
+  it("вкладка «Машины» камеру к зонам не уводит; вписать все зоны — только при открытии вкладки «Зоны»", async () => {
+    const far = { ...depot, lat: 50.1, lon: 8.7 };
+    const r = render(<Shell onKepgeo zones={overlay({ zones: [far] })} />);
+    await flush();
+    expect(made[0].region.center.latitude).not.toBeCloseTo(50.1, 0);
+    r.rerender(<Shell onKepgeo zones={overlay({ zones: [far], onZonesTab: true })} />);
+    await flush();
+    expect(made[0].region.center.latitude).toBeCloseTo(50.1, 0);
+  });
+
+  it("в гараже подписей нет; на возврате — снова на месте, по одной", async () => {
+    const r = render(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 2]]) })} />);
+    await flush();
+    r.rerender(<Shell onKepgeo={false} />);
+    await flush();
+    expect(labels(made[0])).toHaveLength(0);
+    r.rerender(<Shell onKepgeo zones={overlay({ counts: new Map([["z1", 2]]) })} />);
+    await flush();
+    expect(labels(made[0])).toHaveLength(1);
+    expect(labels(made[0])[0].element.querySelector("b")?.textContent).toBe("2");
   });
 });

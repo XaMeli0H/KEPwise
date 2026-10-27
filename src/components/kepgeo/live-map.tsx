@@ -7,9 +7,10 @@
 // Загрузка, токен и повторы при сбое — в `@/lib/maps/mapkit-client`; логотип и
 // «Rechtliches» Apple рисует сам, и по условиям Apple они должны быть видны.
 //
-// С 27.09 это ЕДИНСТВЕННАЯ карта раздела: зоны (круги, выбор центра) и трек
-// истории рисуются оверлеями поверх неё, пока открыта их вкладка шторки, —
-// карта не пересоздаётся при переключении разделов. Шторка закрывает низ
+// С 27.09 это ЕДИНСТВЕННАЯ карта раздела: зоны и трек истории рисуются
+// оверлеями поверх неё — карта не пересоздаётся при переключении разделов.
+// Круги зон и их подписи с числом машин — всегда (спек 2026-10-27, § 5.5);
+// черновик и выбор центра — пока открыта вкладка «Зоны», трек — пока открыта история. Шторка закрывает низ
 // карты, но не меняет её размер: полёты и «уместить всех» учитывают высоту
 // шторки отступом (`bottomInset`), который меняется только после отпускания
 // шторки, не на каждом кадре. Масштабы («не дальше 15») — в единицах MapLibre,
@@ -22,7 +23,7 @@
 // карты читают экран, который держит карту СЕЙЧАС (`held.handlers.current`).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
-import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
+import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, type KepgeoZone, type KepgeoZoneKind } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
 import { boundsOf, NO_PAD, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
@@ -39,6 +40,8 @@ import { useGeoDenied, type MyPosition } from "@/lib/maps/my-location";
 import { claimMap, returnMap, type HeldMap, type MapHandlers, type ReleaseReason } from "@/lib/maps/held-map";
 import { lastUserInputAt } from "@/lib/activity/user-input";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
+import { appIconElement } from "@/components/ui/app-icon";
+import { ZONE_KIND_ICON, zoneKindColor } from "./zone-kind";
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
 const REGION_SAVE_MS = 1_000;
@@ -90,14 +93,26 @@ export interface ZoneDraft {
   lat: number;
   lon: number;
   radiusM: number;
+  /** Тип места из формы — цвет черновика. */
+  kind: KepgeoZoneKind;
 }
 
-/** Слой зон — пока открыта вкладка «Зоны». */
+/** Слой зон: экран отдаёт его всегда (спек 2026-10-27, § 5.4–5.5). */
 export interface ZonesOverlay {
   zones: KepgeoZone[];
+  /** Машин в зоне (ключ — id зоны), по всему видимому парку; нулей нет. */
+  counts: Map<string, number>;
   /** Круг, который сейчас правят/создают; `lat/lon` NaN — центра ещё нет. */
   draft: ZoneDraft | null;
   /** Нажатие на карту задаёт центр черновика. */
+  pick: boolean;
+  /** Открыта вкладка «Зоны». */
+  onZonesTab: boolean;
+}
+
+/** Что отдаёт наверх панель зон: черновик и режим выбора центра. */
+export interface ZonesDraftOverlay {
+  draft: ZoneDraft | null;
   pick: boolean;
 }
 
@@ -212,8 +227,81 @@ function dot(color: string, label: string): HTMLElement {
   return el;
 }
 
-function circleStyle(fill: string, fillOpacity: number, stroke: string, dashed = false): mapkit.Style {
-  return new mapkit.Style({ fillColor: fill, fillOpacity, strokeColor: stroke, lineWidth: 2, ...(dashed ? { lineDash: [6, 4] } : {}) });
+function circleStyle(fill: string, fillOpacity: number, stroke: string, { dashed = false, strokeOpacity = 1 } = {}): mapkit.Style {
+  return new mapkit.Style({ fillColor: fill, fillOpacity, strokeColor: stroke, strokeOpacity, lineWidth: 2, ...(dashed ? { lineDash: [6, 4] } : {}) });
+}
+
+/** Заливка круга зоны (спек § 3.2): 16 %; на «Машинах» круг больше 1 км — только обводка. */
+const ZONE_FILL = 0.16;
+
+function zoneCircleStyle(z: KepgeoZone, onZonesTab: boolean, dark: boolean): mapkit.Style {
+  const color = zoneKindColor(zoneKindOf(z), dark);
+  const fill = onZonesTab || z.radiusM <= ZONE_FILL_MAX_RADIUS_M ? ZONE_FILL : 0;
+  return circleStyle(color, fill, color, { strokeOpacity: 0.7 });
+}
+
+/** Подпись пересоздаётся только при смене этого отпечатка; число машин меняется на месте. */
+function zoneLabelSignature(z: KepgeoZone): string {
+  return [z.id, z.name, zoneKindOf(z)].join("|");
+}
+
+/** Число машин в подписи: `<b>` только при count > 0 (ноль — подпись без числа). */
+function setZoneLabelCount(el: HTMLElement, count: number) {
+  let b = el.querySelector("b");
+  if (count <= 0) {
+    b?.remove();
+    return;
+  }
+  if (!b) {
+    b = document.createElement("b");
+    el.appendChild(b);
+  }
+  b.textContent = String(count);
+}
+
+/**
+ * Пилюля «значок · имя · число» над кругом зоны (спек § 3.2). Нажатий не
+ * перехватывает: нажатие сквозь подпись попадает в метку машины под ней.
+ */
+function zoneLabelElement(z: KepgeoZone, count: number, dark: boolean): HTMLElement {
+  const kind = zoneKindOf(z);
+  const el = document.createElement("div");
+  el.className = "kg-zone-label";
+  el.dataset.kind = kind;
+  el.style.setProperty("--kind", zoneKindColor(kind, dark));
+  el.style.pointerEvents = "none";
+  el.appendChild(appIconElement(ZONE_KIND_ICON[kind]));
+  const name = document.createElement("span");
+  name.textContent = z.name;
+  el.appendChild(name);
+  setZoneLabelCount(el, count);
+  return el;
+}
+
+/** Приоритет подписи: ниже меток машин (1000), выше у зон, где машин больше. */
+function zoneLabelPriority(count: number): number {
+  return 500 + Math.min(count, 400);
+}
+
+/** Северная точка круга — низ пилюли касается круга сверху. */
+function zoneLabelCoordinate(z: KepgeoZone): mapkit.Coordinate {
+  return new mapkit.Coordinate(z.lat + z.radiusM / M_PER_DEG, z.lon);
+}
+
+/**
+ * Аннотация подписи. Обёртка — сам элемент реального размера, НЕ `kg-anchor`
+ * (centeredAnnotation): у того прямоугольник 0×0, и столкновения подписей
+ * между собой не работали бы. MapKit ставит элемент нижней серединой в точку.
+ */
+function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number): mapkit.Annotation {
+  return new mapkit.Annotation(zoneLabelCoordinate(z), () => el, {
+    enabled: false,
+    calloutEnabled: false,
+    animates: false,
+    collisionMode: mapkit.Annotation.CollisionMode.Rectangle,
+    displayPriority: zoneLabelPriority(count),
+    anchorOffset: new DOMPoint(0, 0),
+  });
 }
 
 function circle(lat: number, lon: number, radiusM: number, style: mapkit.Style): mapkit.CircleOverlay {
@@ -304,6 +392,7 @@ export function LiveMap({
   const entryDone = useRef(false);
   const zonesFitted = useRef(false);
   const zoneOverlays = useRef<mapkit.Overlay[]>([]);
+  const zoneLabels = useRef<globalThis.Map<string, { ann: mapkit.Annotation; el: HTMLElement; sig: string }>>(new globalThis.Map());
   const draftOverlay = useRef<mapkit.Overlay | null>(null);
   const draftPin = useRef<mapkit.Annotation | null>(null);
   const trackOverlays = useRef<mapkit.Overlay[]>([]);
@@ -447,6 +536,8 @@ export function LiveMap({
       held.current = null;
       map.current = null;
       zoneOverlays.current = [];
+      // Подписи returnMap уже снял с карты (чужие аннотации) — забываем и мы.
+      zoneLabels.current = new globalThis.Map();
       draftOverlay.current = null;
       draftPin.current = null;
       trackOverlays.current = [];
@@ -673,11 +764,19 @@ export function LiveMap({
     if (map.current) applyKepgeoTheme(map.current, dark);
   }, [dark, ready]);
 
+  const raiseZoneLabels = (m: mapkit.Map) => {
+    const anns = [...zoneLabels.current.values()].map((x) => x.ann);
+    if (anns.length === 0) return;
+    m.removeAnnotations(anns);
+    m.addAnnotations(anns);
+  };
+
   // Маркеры: пересоздаём только изменившиеся (подпись вида), остальные двигаем.
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     const seen = new Set<string>();
+    let recreated = false;
     for (const p of points) {
       seen.add(p.externalId);
       const sig = markerSignature(p, picked === p.externalId);
@@ -703,6 +802,7 @@ export function LiveMap({
       const ann = centeredAnnotation(p.lat, p.lon, el);
       m.addAnnotation(ann);
       markers.current.set(id, { ann, sig });
+      recreated = true;
     }
     for (const [id, { ann }] of markers.current) {
       if (!seen.has(id)) {
@@ -718,6 +818,10 @@ export function LiveMap({
       // Шторка закрывает низ карты: парк должен уместиться над ней.
       fitBounds(m, boundsOf(points)!, 14, false);
     }
+    // Подписи зон — поверх меток (спек § 3.3, § 5.5): MapKit рисует аннотации
+    // в порядке DOM, и пересозданная метка встала бы над подписью. Поэтому после
+    // каждого пересоздания меток подписи снимаются и ставятся заново — в конец.
+    if (recreated) raiseZoneLabels(m);
     // Метки первой порции стоят — пометка для замера скорости (Task 9).
     box.current?.setAttribute("data-kw-map-ready", "1");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -773,14 +877,20 @@ export function LiveMap({
   }, [focus]);
 
   // ── Зоны ───────────────────────────────────────────────────────────────
+  // Круги — всегда, цветом типа (спек § 3.2); вкладка «Зоны» — заливка у
+  // больших кругов и «вписать все зоны» при открытии.
   const zoneList = zones?.zones ?? null;
+  const zoneCounts = zones?.counts ?? null;
+  const onZonesTab = Boolean(zones?.onZonesTab);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     m.removeOverlays(zoneOverlays.current);
-    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, circleStyle("#2563eb", 0.18, "#60a5fa")));
+    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, zoneCircleStyle(z, onZonesTab, dark)));
     m.addOverlays(zoneOverlays.current);
-    if (!zoneList) {
+    if (!onZonesTab || !zoneList) {
+      // Подлёт ко всем зонам — только при открытии вкладки «Зоны»: на «Машинах»
+      // он уводил бы камеру входа от «меня» (спек § 5.5).
       zonesFitted.current = false;
       return;
     }
@@ -789,12 +899,47 @@ export function LiveMap({
     zonesFitted.current = true;
     fitBounds(m, zonesBounds(zoneList)!, 14, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, zoneList]);
+  }, [ready, zoneList, onZonesTab, dark]);
+
+  // Подписи зон: пересоздаём по отпечатку (имя, тип), число машин и место —
+  // на месте. Новые встают в конец — над метками машин (порядок DOM, § 5.5).
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const seen = new Set<string>();
+    const added: mapkit.Annotation[] = [];
+    for (const z of zoneList ?? []) {
+      seen.add(z.id);
+      const count = zoneCounts?.get(z.id) ?? 0;
+      const sig = zoneLabelSignature(z);
+      const prev = zoneLabels.current.get(z.id);
+      if (prev && prev.sig === sig) {
+        setZoneLabelCount(prev.el, count);
+        prev.el.style.setProperty("--kind", zoneKindColor(zoneKindOf(z), dark));
+        prev.ann.displayPriority = zoneLabelPriority(count);
+        prev.ann.coordinate = zoneLabelCoordinate(z);
+        continue;
+      }
+      if (prev) m.removeAnnotation(prev.ann);
+      const el = zoneLabelElement(z, count, dark);
+      const ann = zoneLabelAnnotation(z, el, count);
+      added.push(ann);
+      zoneLabels.current.set(z.id, { ann, el, sig });
+    }
+    for (const [id, { ann }] of zoneLabels.current) {
+      if (!seen.has(id)) {
+        m.removeAnnotation(ann);
+        zoneLabels.current.delete(id);
+      }
+    }
+    if (added.length) m.addAnnotations(added);
+  }, [ready, zoneList, zoneCounts, dark]);
 
   const draft = zones?.draft ?? null;
   const draftLat = draft?.lat;
   const draftLon = draft?.lon;
   const draftR = draft?.radiusM;
+  const draftKind = draft?.kind ?? "other";
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
@@ -802,7 +947,8 @@ export function LiveMap({
     draftOverlay.current = null;
     const has = draftLat !== undefined && draftLon !== undefined && draftR !== undefined && Number.isFinite(draftLat) && Number.isFinite(draftLon);
     if (has) {
-      draftOverlay.current = m.addOverlay(circle(draftLat, draftLon, draftR, circleStyle("#10b981", 0.22, "#34d399", true)));
+      const color = zoneKindColor(draftKind, dark);
+      draftOverlay.current = m.addOverlay(circle(draftLat, draftLon, draftR, circleStyle(color, ZONE_FILL, color, { dashed: true })));
       if (!draftPin.current) {
         const el = document.createElement("i");
         el.className = "kg-zone-pin";
@@ -814,7 +960,7 @@ export function LiveMap({
       m.removeAnnotation(draftPin.current);
       draftPin.current = null;
     }
-  }, [ready, draftLat, draftLon, draftR]);
+  }, [ready, draftLat, draftLon, draftR, draftKind, dark]);
 
   // Центр черновика только что задан и он за кадром — подъехать.
   useEffect(() => {
