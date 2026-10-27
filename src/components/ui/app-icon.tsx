@@ -40,7 +40,7 @@ export type AppIconName =
   | "warehouse"
   | "house"
   | "parking"
-  | "store"
+  | "building"
   | "pin"
   | "trash"
   | "key"
@@ -101,11 +101,18 @@ const SHAPES = {
     ["rect", { width: 18, height: 18, x: 3, y: 3, rx: 2 }],
     ["path", { d: "M9 17V7h4a3 3 0 0 1 0 6H9" }],
   ],
-  store: [
-    ["path", { d: "m2 7 1.5-4h17L22 7" }],
-    ["path", { d: "M2 7a3.33 3.33 0 0 0 6.67 0 3.33 3.33 0 0 0 6.66 0A3.33 3.33 0 0 0 22 7" }],
-    ["path", { d: "M4 10.5V21h16V10.5" }],
-    ["path", { d: "M10 21v-5h4v5" }],
+  building: [
+    ["rect", { width: 16, height: 20, x: 4, y: 2, rx: 2 }],
+    ["path", { d: "M9 22v-4h6v4" }],
+    ["path", { d: "M8 6h.01" }],
+    ["path", { d: "M12 6h.01" }],
+    ["path", { d: "M16 6h.01" }],
+    ["path", { d: "M8 10h.01" }],
+    ["path", { d: "M12 10h.01" }],
+    ["path", { d: "M16 10h.01" }],
+    ["path", { d: "M8 14h.01" }],
+    ["path", { d: "M12 14h.01" }],
+    ["path", { d: "M16 14h.01" }],
   ],
   pin: [
     ["path", { d: "M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0" }],
@@ -417,7 +424,7 @@ const PATHS: Record<AppIconName, ReactNode> = {
   warehouse: shapesNode(SHAPES.warehouse),
   house: shapesNode(SHAPES.house),
   parking: shapesNode(SHAPES.parking),
-  store: shapesNode(SHAPES.store),
+  building: shapesNode(SHAPES.building),
   pin: shapesNode(SHAPES.pin),
   trash: (
     <>

@@ -16,8 +16,20 @@ export const ZONE_RADIUS_DEFAULT_M = 300;
 export const ZONE_NAME_MAX = 80;
 
 /** Тип места (спек 2026-10-27, § 3.1): у провайдера типа нет, он живёт у нас. */
-export const KEPGEO_ZONE_KINDS = ["depot", "workshop", "home", "parking", "customer", "other"] as const;
+export const KEPGEO_ZONE_KINDS = ["depot", "workshop", "home", "parking", "office", "other"] as const;
 export type KepgeoZoneKind = (typeof KEPGEO_ZONE_KINDS)[number];
+
+/**
+ * Тип из базы или ввода → тип кода. «customer» (клиент) жил в v0.102.0 до
+ * замены на «office» (владелец 27.10, тот же вечер): строки, успевшие его
+ * получить, читаются офисом, а не пропадают в «без типа».
+ */
+const LEGACY_ZONE_KINDS: Readonly<Record<string, KepgeoZoneKind>> = { customer: "office" };
+
+export function zoneKindFrom(raw: unknown): KepgeoZoneKind | null {
+  if (isZoneKind(raw)) return raw;
+  return typeof raw === "string" ? (LEGACY_ZONE_KINDS[raw] ?? null) : null;
+}
 
 export function isZoneKind(v: unknown): v is KepgeoZoneKind {
   return typeof v === "string" && (KEPGEO_ZONE_KINDS as readonly string[]).includes(v);
@@ -36,7 +48,7 @@ export const ZONE_KIND_COLORS: Record<KepgeoZoneKind, { dark: string; light: str
   workshop: { dark: "#fbbf24", light: "#d97706" },
   home: { dark: "#f472b6", light: "#db2777" },
   parking: { dark: "#a3e635", light: "#65a30d" },
-  customer: { dark: "#38bdf8", light: "#0284c7" },
+  office: { dark: "#22d3ee", light: "#0891b2" },
   other: { dark: "#9aa7bd", light: "#64748b" },
 };
 
@@ -45,7 +57,7 @@ export const ZONE_KIND_LABEL_KEY: Record<KepgeoZoneKind, string> = {
   workshop: "kgZoneKindWorkshop",
   home: "kgZoneKindHome",
   parking: "kgZoneKindParking",
-  customer: "kgZoneKindCustomer",
+  office: "kgZoneKindOffice",
   other: "kgZoneKindOther",
 };
 
@@ -105,7 +117,7 @@ export function validateZoneInput(raw: unknown): ZoneValidation {
   if (!isZoneRadius(o.radiusM)) return { ok: false, code: "kgZoneBadRadius" };
   return {
     ok: true,
-    value: { name, kind: isZoneKind(o.kind) ? o.kind : "other", lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
+    value: { name, kind: zoneKindFrom(o.kind) ?? "other", lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
   };
 }
 

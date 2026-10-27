@@ -11,7 +11,7 @@ export const ZONE_KIND_ICON: Record<KepgeoZoneKind, DomIconName> = {
   workshop: "wrench",
   home: "house",
   parking: "parking",
-  customer: "store",
+  office: "building",
   other: "pin",
 };
 

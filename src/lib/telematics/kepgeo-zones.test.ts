@@ -13,6 +13,7 @@ import {
   summaryTotals,
   validateZoneInput,
   isZoneKind,
+  zoneKindFrom,
   parseZone,
   zoneCounts,
   zoneGeometryChanged,
@@ -214,6 +215,19 @@ describe("места", () => {
     expect(validateZoneInput(base)).toMatchObject({ ok: true, value: { kind: "other" } });
     expect(validateZoneInput({ ...base, kind: "home" })).toMatchObject({ ok: true, value: { kind: "home" } });
   });
+  it("«клиент» из v0.102.0 читается офисом, незнакомое — без типа", () => {
+    expect(zoneKindFrom("customer")).toBe("office");
+    expect(zoneKindFrom("office")).toBe("office");
+    expect(zoneKindFrom("garage")).toBeNull();
+    expect(zoneKindFrom(null)).toBeNull();
+    expect(isZoneKind("customer")).toBe(false);
+  });
+
+  it("validateZoneInput: «customer» от старого клиента → office", () => {
+    const v = validateZoneInput({ name: "Büro", kind: "customer", lat: 52.5, lon: 13.4, radiusM: 100 });
+    expect(v.ok && v.value.kind).toBe("office");
+  });
+
   it("isZoneKind и zoneKindOf", () => {
     expect(isZoneKind("parking")).toBe(true);
     expect(isZoneKind("garage")).toBe(false);

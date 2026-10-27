@@ -39,7 +39,7 @@ import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { KepgeoApiError } from "@/lib/telematics/kepgeo";
 import { firmContext, isDepotScope, scopePositions, toActionError, type FirmContext } from "@/lib/telematics/kepgeo-guard";
-import { isZoneKind, parseZones, validateZoneInput, zoneGeometryChanged, type KepgeoZone, type KepgeoZoneKind, type ZoneInput } from "@/lib/telematics/kepgeo-zones";
+import { parseZones, validateZoneInput, zoneGeometryChanged, type KepgeoZone, type KepgeoZoneKind, type ZoneInput, zoneKindFrom } from "@/lib/telematics/kepgeo-zones";
 import { trimMessage } from "@/lib/telematics/sync-server";
 import type { KepgeoCommandOutcome } from "@/types/database";
 
@@ -85,7 +85,8 @@ async function readZoneKinds(connOrgId: string, zoneIds: string[]): Promise<Map<
     return out;
   }
   for (const row of (data ?? []) as { zone_id: string; kind: string }[]) {
-    if (isZoneKind(row.kind)) out.set(row.zone_id, row.kind);
+    const kind = zoneKindFrom(row.kind);
+    if (kind) out.set(row.zone_id, kind);
   }
   return out;
 }
