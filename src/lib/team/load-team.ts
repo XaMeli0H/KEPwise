@@ -11,6 +11,8 @@ import { checkTarget } from "@/lib/team/grant-limits";
 import { dismissedWithOpenAccess } from "@/lib/team/dismissed-access";
 import { kepgeoFlagFor } from "@/lib/telematics/positions-query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
+import { chatAvatarRows } from "@/lib/chat/avatars-server";
+import { employeePhotoHref } from "@/lib/personnel/photo-href";
 import type { ModuleAccess, OrganizationMember, Profile, SessionContext } from "@/types/database";
 
 export type TeamMember = OrganizationMember & { depotIds: string[] };
@@ -20,6 +22,8 @@ export type TeamData = {
   inactive: TeamMember[];
   profileById: Map<string, Profile>;
   employeeByUserId: Map<string, { id: string; full_name: string }>;
+  /** user_id → адрес фото из карточки сотрудника (27.10): то же фото и правило, что в чате. */
+  photoHrefByUserId: Map<string, string>;
   dismissedOpen: Set<string>;
   emailById: Map<string, string>;
   acceptedById: Map<string, boolean>;
@@ -83,7 +87,7 @@ export async function loadTeam(session: SessionContext): Promise<{ error: string
 
   // Профили, привязки к сотрудникам, почты и ответственные — одной волной (L, 27.09).
   const userIds = allRows.map((r) => r.user_id);
-  const [{ data: profileRows }, { data: linkedEmployees }, accounts, responsibilities] = await Promise.all([
+  const [{ data: profileRows }, { data: linkedEmployees }, accounts, responsibilities, avatars] = await Promise.all([
     supabase.from("profiles").select("*").in("id", userIds),
     // Привязки к сотрудникам: user_id → сотрудник (для метки «Сотрудник: {name}»),
     // по всем депо компании.
@@ -105,6 +109,9 @@ export async function loadTeam(session: SessionContext): Promise<{ error: string
     })(),
     // Ответственные — у активной локации (как на вкладке «Ответственные»).
     getResponsibilities(org.id),
+    // Фото людей — из карточек сотрудников, служебным ключом по правилу чата (владелец
+    // 17.10: фото коллег видят все роли). Без ключа — пустая карта, список покажет инициалы.
+    chatAvatarRows(org, userIds),
   ]);
   const respByMember = new Map<string, string[]>();
   for (const r of responsibilities) respByMember.set(r.member_id, [...(respByMember.get(r.member_id) ?? []), r.category]);
@@ -116,6 +123,7 @@ export async function loadTeam(session: SessionContext): Promise<{ error: string
     employeeByUserId: new Map(
       (linkedEmployees ?? []).map((e) => [e.user_id as string, { id: e.id as string, full_name: e.full_name as string }]),
     ),
+    photoHrefByUserId: new Map([...avatars].map(([userId, a]) => [userId, employeePhotoHref(a.employeeId, a.photoPath)])),
     // Уволен, а вход открыт (197): метка только если ни одной действующей записи
     // в компании у аккаунта нет — переехавшему в другую локацию вход нужен.
     dismissedOpen: dismissedWithOpenAccess(

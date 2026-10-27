@@ -17,6 +17,8 @@ import {
   stockBalance,
   stockValue,
   olderThanAYear,
+  equipmentSummary,
+  type UvvState,
 } from "./logic";
 
 /** Элемент совместимости как его пишет сервер: ключи по planKey, годы необязательны. */
@@ -289,5 +291,24 @@ describe("liveChecks — отменённые проверки UVV в расчё
     expect(liveChecks(rows)).toEqual([]);
     expect(uvvState(liveChecks(rows), 12, "2026-10-12", "2026-09-01").kind).toBe("first_due");
     expect(uvvState(liveChecks(rows), 12, "2026-10-12", "2025-01-01").kind).toBe("overdue");
+  });
+});
+
+describe("equipmentSummary — плитки над оборудованием (27.10)", () => {
+  const eq = (status: "active" | "retired", purchase_cost: number | null, kind: UvvState["kind"]) => ({ status, purchase_cost, uvv: { kind } });
+
+  it("считает стоимость и проверки только по несписанным, без цены — отдельно", () => {
+    const s = equipmentSummary([
+      eq("active", 2100, "ok"),
+      eq("active", 587, "due_soon"),
+      eq("active", null, "overdue"),
+      eq("active", 167.5, "none"),
+      eq("retired", 9000, "overdue"),
+    ]);
+    expect(s).toEqual({ value: 2854.5, unpriced: 1, checksDue: 2 });
+  });
+
+  it("пустой список — нули, а не ошибка", () => {
+    expect(equipmentSummary([])).toEqual({ value: 0, unpriced: 0, checksDue: 0 });
   });
 });

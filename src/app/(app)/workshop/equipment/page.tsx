@@ -2,8 +2,10 @@
 import { redirect } from "next/navigation";
 import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { getEquipmentList } from "@/lib/workshop/query";
+import { equipmentSummary } from "@/lib/workshop/logic";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { EquipmentSection } from "@/components/workshop/equipment-section";
@@ -24,6 +26,10 @@ export default async function WorkshopEquipmentPage() {
   // «Сегодня» в поясе фирмы: до двух ночи по Берлину UTC — ещё вчера (L, 27.09). По нему же
   // форма проверки ставит дату по умолчанию и не пускает будущую — как и сервер.
   const today = todayIn(session.organization.timezone);
+  // Плитки как у склада (владелец 27.10): во что вложено и сколько проверок ждут.
+  // Списанное не считается; предмет без цены входит нулём — говорим сколько таких,
+  // иначе «0 €» при полном цехе читается как «ничего не куплено».
+  const summary = equipmentSummary(equipment);
 
   return (
     <div className="space-y-3">
@@ -33,6 +39,25 @@ export default async function WorkshopEquipmentPage() {
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-2xl bg-card p-3 shadow-sm">
+          <p className="text-xs text-muted-foreground">{t(locale, "wsEquipmentValue")}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums">
+            {formatNumber(summary.value, locale, 0)} <span className="text-base font-normal">€</span>
+          </p>
+          {summary.unpriced > 0 && (
+            <p className="mt-0.5 text-xs text-warning">
+              {tFormat(locale, "wsEquipmentValueUnpriced", { n: String(summary.unpriced) })}
+            </p>
+          )}
+        </div>
+        <div className="rounded-2xl bg-card p-3 shadow-sm">
+          <p className="text-xs text-muted-foreground">{t(locale, "wsEquipmentChecksDue")}</p>
+          <p className={`mt-1 text-2xl font-bold tabular-nums ${summary.checksDue > 0 ? "text-danger" : "text-success"}`}>
+            {summary.checksDue}
+          </p>
+        </div>
+      </div>
       <EquipmentSection equipment={equipment} canEdit={canEdit} locale={locale} today={today} />
     </div>
   );

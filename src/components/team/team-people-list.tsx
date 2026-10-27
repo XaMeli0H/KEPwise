@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
+import { PhotoImg } from "@/components/ui/photo-img";
 import { useI18n } from "@/lib/i18n/context";
 
 /** Строка человека — всё посчитано на сервере, здесь только поиск и вид. */
@@ -12,6 +13,8 @@ export type TeamPersonRow = {
   name: string;
   email: string | null;
   isOwner: boolean;
+  /** Фото из карточки сотрудника (27.10); нет карточки или фото — круг с инициалами. */
+  photoHref: string | null;
   /** Готовая подпись под именем: роль/доступ · отвечает: … */
   subline: string;
   chips: { label: string; tone: "accent" | "warn" | "danger" }[];
@@ -63,7 +66,16 @@ export function TeamPeopleList({ rows, hint }: { rows: TeamPersonRow[]; hint: st
                   r.muted ? "border-dashed border-border" : "border-border"
                 }`}
               >
-                <InitialsAvatar name={r.name} seed={r.userId} size={40} muted={r.muted} />
+                {r.photoHref ? (
+                  <PhotoImg
+                    src={r.photoHref}
+                    alt={r.name}
+                    className={`size-10 shrink-0 rounded-full object-cover ${r.muted ? "opacity-50" : ""}`}
+                    brokenView={<InitialsAvatar name={r.name} seed={r.userId} size={40} muted={r.muted} />}
+                  />
+                ) : (
+                  <InitialsAvatar name={r.name} seed={r.userId} size={40} muted={r.muted} />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-semibold">
                     {r.name}

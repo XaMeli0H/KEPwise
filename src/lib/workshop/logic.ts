@@ -252,3 +252,25 @@ export function uvvState(
   if (daysUntil(nextCheckOn, today) <= UVV_WARN_DAYS) return { kind: "due_soon", lastPassedOn, defectOn, nextCheckOn };
   return { kind: "ok", lastPassedOn, defectOn, nextCheckOn };
 }
+
+/** Что видно в плитках над списком оборудования (27.10) — как «стоимость / ниже минимума» у склада. */
+export type EquipmentSummary = {
+  /** Сумма цен покупки несписанных предметов; без цены — нулём. */
+  value: number;
+  /** Несписанные без цены покупки — в сумму не вошли. */
+  unpriced: number;
+  /** Несписанные, чья UVV-проверка просрочена, с замечаниями, первая не сделана или срок в 30 дней. */
+  checksDue: number;
+};
+
+/** Списанное в итог не входит: ни в стоимость, ни в проверки — как в блоке обзора. */
+export function equipmentSummary(
+  rows: { status: "active" | "retired"; purchase_cost: number | null; uvv: { kind: UvvState["kind"] } }[],
+): EquipmentSummary {
+  const active = rows.filter((r) => r.status === "active");
+  return {
+    value: active.reduce((sum, r) => sum + (r.purchase_cost ?? 0), 0),
+    unpriced: active.filter((r) => r.purchase_cost == null).length,
+    checksDue: active.filter((r) => ["overdue", "defect_open", "first_due", "due_soon"].includes(r.uvv.kind)).length,
+  };
+}

@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew6: "In „Team und Rechte“ zeigt die Liste der Personen jetzt Fotos: dasselbe Foto wie in der Mitarbeiterkarte, wenn das Konto mit einem Mitarbeiter verknüpft ist – wie im Chat. Ohne Foto bleibt der farbige Kreis mit Initialen.",
+    whatsNew5: "Über der Geräteliste in der Werkstatt stehen jetzt zwei Kacheln wie im Lager: „Gerätewert“ – die Summe der Kaufpreise aller nicht ausgemusterten Geräte (ohne Preis zählt null, darunter steht, wie viele das sind) – und „UVV-Prüfungen fällig“: überfällig, offene Mängel, erste Prüfung steht aus oder Termin in 30 Tagen. Null ist grün, mehr ist rot.",
+    wsEquipmentChecksDue: "UVV-Prüfungen fällig",
+    wsEquipmentValueUnpriced: "Ohne Preis: {n} Geräte – nicht in der Summe.",
+    wsEquipmentValue: "Gerätewert",
     accOpenInList: "Alle in der Unfallliste",
     fineOpenInList: "Alle in der Bußgeldliste",
     fineTotalOpenCount: "Bußgelder: {n} · offen: {open}",
@@ -7432,6 +7437,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew6: "В «Команде и правах» у людей теперь фото: то же, что в карточке сотрудника, если аккаунт привязан к сотруднику — как в чате. Без фото остаётся цветной круг с инициалами.",
+    whatsNew5: "Над списком оборудования в мастерской теперь две плитки, как на складе: «Стоимость оборудования» — сумма цен покупки несписанных предметов (без цены входят нулём, под суммой написано, сколько таких) — и «UVV-проверки ждут»: просрочено, замечания не закрыты, первая проверка не сделана или срок в 30 дней. Ноль зелёным, больше красным.",
+    wsEquipmentChecksDue: "UVV-проверки ждут",
+    wsEquipmentValueUnpriced: "Без цены: {n} ед. — в сумму не входят.",
+    wsEquipmentValue: "Стоимость оборудования",
     accOpenInList: "Все в списке ДТП",
     fineOpenInList: "Все в списке штрафов",
     fineTotalOpenCount: "Штрафов: {n} · открытых: {open}",
@@ -14858,6 +14868,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew6: "În „Echipă și drepturi”, lista persoanelor arată acum fotografii: aceeași ca în fișa angajatului, dacă contul e legat de un angajat – ca în chat. Fără fotografie rămâne cercul colorat cu inițiale.",
+    whatsNew5: "Deasupra listei de echipamente din atelier sunt acum două plăcuțe, ca în stoc: „Valoare echipamente” – suma prețurilor de cumpărare ale echipamentelor nescoase din uz (fără preț intră cu zero, sub sumă scrie câte sunt) – și „Verificări UVV scadente”: depășite, observații deschise, prima verificare nefăcută sau termen în 30 de zile. Zero e verde, mai mult e roșu.",
+    wsEquipmentChecksDue: "Verificări UVV scadente",
+    wsEquipmentValueUnpriced: "Fără preț: {n} buc. – nu intră în sumă.",
+    wsEquipmentValue: "Valoare echipamente",
     accOpenInList: "Toate în lista de accidente",
     fineOpenInList: "Toate în lista de amenzi",
     fineTotalOpenCount: "Amenzi: {n} · deschise: {open}",
@@ -22284,6 +22299,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew6: "In “Team and rights” the list of people now shows photos: the same photo as in the employee card when the account is linked to an employee – like in chat. Without a photo the coloured circle with initials stays.",
+    whatsNew5: "Above the equipment list in the workshop there are now two tiles, like in stock: “Equipment value” – the sum of purchase prices of all non-retired items (no price counts as zero, and the line below says how many) – and “UVV checks due”: overdue, open issues, first check pending or due within 30 days. Zero is green, more is red.",
+    wsEquipmentChecksDue: "UVV checks due",
+    wsEquipmentValueUnpriced: "Without price: {n} items – not in the total.",
+    wsEquipmentValue: "Equipment value",
     accOpenInList: "All in the accidents list",
     fineOpenInList: "All in the fines list",
     fineTotalOpenCount: "Fines: {n} · open: {open}",
@@ -29710,6 +29730,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew6: "„Ekip ve haklar“ bölümünde kişilerin listesinde artık fotoğraf var: hesap bir çalışana bağlıysa çalışan kartındaki fotoğraf – sohbetteki gibi. Fotoğraf yoksa baş harfli renkli daire kalır.",
+    whatsNew5: "Atölyedeki ekipman listesinin üstünde artık depodaki gibi iki kutu var: „Ekipman değeri“ – hizmetten çıkarılmamış ekipmanların satın alma fiyatlarının toplamı (fiyatsız olanlar sıfır sayılır, altında kaç tane olduğu yazar) – ve „UVV kontrolleri bekliyor“: süresi geçmiş, açık kusurlar, ilk kontrol yapılmamış veya 30 gün içinde dolacak. Sıfır yeşil, fazlası kırmızı.",
+    wsEquipmentChecksDue: "UVV kontrolleri bekliyor",
+    wsEquipmentValueUnpriced: "Fiyatsız: {n} adet – toplama dahil değil.",
+    wsEquipmentValue: "Ekipman değeri",
     accOpenInList: "Tümü kaza listesinde",
     fineOpenInList: "Tümü ceza listesinde",
     fineTotalOpenCount: "Cezalar: {n} · açık: {open}",
@@ -37136,6 +37161,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew6: "W „Zespole i uprawnieniach” lista osób pokazuje teraz zdjęcia: to samo, co w karcie pracownika, jeśli konto jest powiązane z pracownikiem – jak na czacie. Bez zdjęcia zostaje kolorowe kółko z inicjałami.",
+    whatsNew5: "Nad listą sprzętu w warsztacie są teraz dwa kafelki, jak w magazynie: „Wartość sprzętu” – suma cen zakupu niewycofanego sprzętu (bez ceny liczy się zero, pod sumą napisano, ile takich jest) – i „Przeglądy UVV do wykonania”: zaległe, otwarte uwagi, brak pierwszego przeglądu lub termin w ciągu 30 dni. Zero na zielono, więcej na czerwono.",
+    wsEquipmentChecksDue: "Przeglądy UVV do wykonania",
+    wsEquipmentValueUnpriced: "Bez ceny: {n} szt. – nie wchodzą do sumy.",
+    wsEquipmentValue: "Wartość sprzętu",
     accOpenInList: "Wszystkie na liście wypadków",
     fineOpenInList: "Wszystkie na liście mandatów",
     fineTotalOpenCount: "Mandaty: {n} · otwarte: {open}",

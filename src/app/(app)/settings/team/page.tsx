@@ -82,6 +82,7 @@ export default async function TeamSettingsPage() {
       name: profile?.full_name || email || t(locale, "teamMemberNoName"),
       email,
       isOwner: m.is_owner,
+      photoHref: team.photoHrefByUserId.get(m.user_id) ?? null,
       subline: parts.join(" · "),
       chips,
       muted: !accepted,
