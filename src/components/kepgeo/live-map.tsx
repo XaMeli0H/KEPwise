@@ -300,6 +300,18 @@ function zoneLabelCoordinate(z: KepgeoZone, compact: boolean): mapkit.Coordinate
  * (centeredAnnotation): у того прямоугольник 0×0, и столкновения подписей
  * между собой не работали бы. MapKit ставит элемент нижней серединой в точку.
  */
+/** Высота пилюли подписи (globals.css .kg-zone-label: height 22px). */
+const ZONE_LABEL_H = 22;
+
+/**
+ * Якорь подписи. MapKit ставит элемент нижней серединой в точку: над кругом так и нужно
+ * (низ пилюли касается круга), а в компактном режиме значок должен сидеть РОВНО на центре
+ * зоны — сдвигаем на половину высоты вниз (находка владельца 29.10: «оно не в центре»).
+ */
+function zoneLabelAnchor(compact: boolean): DOMPoint {
+  return new DOMPoint(0, compact ? ZONE_LABEL_H / 2 : 0);
+}
+
 function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number, compact: boolean): mapkit.Annotation {
   return new mapkit.Annotation(zoneLabelCoordinate(z, compact), () => el, {
     enabled: false,
@@ -307,7 +319,7 @@ function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number, comp
     animates: false,
     collisionMode: mapkit.Annotation.CollisionMode.Rectangle,
     displayPriority: zoneLabelPriority(count),
-    anchorOffset: new DOMPoint(0, 0),
+    anchorOffset: zoneLabelAnchor(compact),
   });
 }
 
@@ -706,6 +718,7 @@ export function LiveMap({
         for (const { el, ann, zone } of zoneLabels.current.values()) {
           el.classList.toggle("is-compact", compact);
           ann.coordinate = zoneLabelCoordinate(zone, compact);
+          ann.anchorOffset = zoneLabelAnchor(compact);
         }
         for (const o of zoneOverlays.current) o.visible = !compact;
       }
@@ -961,6 +974,7 @@ export function LiveMap({
         prev.el.classList.toggle("is-compact", compact);
         prev.ann.displayPriority = zoneLabelPriority(count);
         prev.ann.coordinate = zoneLabelCoordinate(z, compact);
+        prev.ann.anchorOffset = zoneLabelAnchor(compact);
         zoneLabels.current.set(z.id, { ...prev, zone: z });
         continue;
       }
