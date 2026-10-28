@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/actions/kepgeo", () => ({ refreshPositionsNow: vi.fn(), unblockVehicle: vi.fn() }));
 // Зоны экран читает сам (спек 2026-10-27, § 5.4): один раз после монтирования.
-const depotZone: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" };
+const depotZone: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot", icon: null, color: null };
 const listZones = vi.fn(async (): Promise<KepgeoZone[]> => [depotZone]);
 vi.mock("@/lib/actions/kepgeo-zones", () => ({
   listZones: () => listZones(),
@@ -530,3 +530,39 @@ describe("KEPgeo: место машины в строке списка (спек
   });
 });
 
+
+describe("KEPgeo на ПК (владелец 27.10, «как в Локаторе»): колонка слева вместо шторки", () => {
+  const mq = (matches: boolean) =>
+    vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList);
+
+  afterEach(() => {
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("ПК: ручки шторки и высоты от жеста нет, карта получает отступ под колонку, кнопки «весь парк» нет", async () => {
+    window.matchMedia = mq(true);
+    respond(200, liveBody());
+    render(screenEl(MAP));
+    await flush();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: ru.kepgeoNav });
+    expect(panel.getAttribute("style")).toBeNull();
+    const last = liveMapProps.mock.lastCall?.[0] as { leftInset?: number; bottomInset: number };
+    expect(last.leftInset).toBe(400);
+    expect(last.bottomInset).toBe(0);
+    expect(screen.queryByRole("button", { name: ru.kepgeoFitAll })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ru.kgLocate })).toBeInTheDocument();
+  });
+
+  it("телефон: всё как было — ручка, высота шторки, «весь парк», без отступа слева", async () => {
+    window.matchMedia = mq(false);
+    respond(200, liveBody());
+    render(screenEl(MAP));
+    await flush();
+    expect(screen.getByRole("slider")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: ru.kepgeoNav }).getAttribute("style")).toContain("height");
+    const last = liveMapProps.mock.lastCall?.[0] as { leftInset?: number };
+    expect(last.leftInset).toBe(0);
+    expect(screen.getByRole("button", { name: ru.kepgeoFitAll })).toBeInTheDocument();
+  });
+});

@@ -811,6 +811,14 @@ html[data-pad] .desk-back:has(+ .page-in > * > .page-lead:first-child:not(:empty
   .kg-full > .desk-back { display: flex; }
 }
 html[data-pad] .kg-full > .desk-back { display: flex; }
+/* ПК и планшет (27.10, «как в Локаторе»): шторка карты стоит панелью слева на всю
+   высоту (классы lg:* в kepgeo-screen.tsx). Высоту и сдвиг ей на телефоне ставит
+   use-sheet-drag прямо в style — здесь их гасим, иначе сохранённая высота шторки
+   (sessionStorage) и первый замер обрезали бы панель. */
+@media (min-width: 1024px) {
+  .kg-full .kg-panel { height: auto !important; transform: none !important; }
+}
+html[data-pad] .kg-full .kg-panel { height: auto !important; transform: none !important; }
 
 /* Маркер машины: кружок цвета состояния с номером парка; едущая — стрелка по курсу. */
 .kg-marker {

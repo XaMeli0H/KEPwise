@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { pointStateParts } from "./point-state";
 
-const zone: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" };
+const zone: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot", icon: null, color: null };
 const f = {
   t: (k: string) => k,
   tf: (k: string, p: Record<string, string | number>) => `${k}:${p.time ?? p.v}`,

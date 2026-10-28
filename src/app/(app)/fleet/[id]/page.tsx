@@ -426,11 +426,18 @@ export default async function VehicleDetailPage({
   // `wideHidden` — факт, который на ПК уже стоит крупной плиткой (`vehicleKeyTiles`):
   // в шапке его прячем от lg, чтобы число не дублировалось (владелец 05.10). На телефоне
   // плиток нет — там факт остаётся. Условие то же, что у плитки: нет плитки — факт виден.
-  const facts: { label: string; value: string; accent?: string; photoUrl?: string | null; wideHidden?: boolean }[] = [
+  // Водитель — ссылка на карточку сотрудника (просьба владельца 27.10). Правило то же,
+  // что у гарда /employees/[id]: админ, «Сотрудники» или «Автопарк». Без права — текст,
+  // иначе ссылка вела бы в редирект на домашнюю страницу.
+  const canOpenEmployee = isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
+  const facts: { label: string; value: string; accent?: string; photoUrl?: string | null; wideHidden?: boolean; href?: string }[] = [
     {
       label: t(locale, "driver"),
       value: [driverName || t(locale, "noDriver"), driverAwayLabel].filter(Boolean).join(" · "),
       photoUrl: driverPhotoUrl,
+      // Ссылка — только на найденного сотрудника: id без карточки (архив, другая
+      // локация) подписан «Нет водителя», и вести ему некуда.
+      ...(driver && canOpenEmployee ? { href: `/employees/${driver.id}` } : {}),
     },
     {
       label: t(locale, "status"),
@@ -718,9 +725,20 @@ export default async function VehicleDetailPage({
               {facts.map((f) => (
                 <div key={f.label} className={`min-w-0 ${f.wideHidden ? "lg:hidden" : ""}`}>
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-                  <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
-                    {f.photoUrl && <PhotoImg src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />}
-                    <span className="min-w-0 break-words">{f.value}</span>
+                  <dd className={`text-sm font-semibold ${f.accent ?? ""}`}>
+                    {f.href ? (
+                      // Вид тот же, что у строки без ссылки (владелец 27.10: «кнопку не меняй»),
+                      // меняется только то, что по нажатию открывается карточка сотрудника.
+                      <Link href={f.href} prefetch={false} className="flex items-start gap-1.5">
+                        {f.photoUrl && <PhotoImg src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />}
+                        <span className="min-w-0 break-words">{f.value}</span>
+                      </Link>
+                    ) : (
+                      <span className="flex items-start gap-1.5">
+                        {f.photoUrl && <PhotoImg src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />}
+                        <span className="min-w-0 break-words">{f.value}</span>
+                      </span>
+                    )}
                   </dd>
                 </div>
               ))}

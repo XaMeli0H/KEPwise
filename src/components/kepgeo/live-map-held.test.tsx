@@ -590,7 +590,7 @@ describe("LiveMap: карта живёт между вкладками", () => {
 
 // ── Зоны на карте (спек 2026-10-27, §§ 3.2, 3.3, 5.5) ─────────────────────
 describe("LiveMap: зоны — круги всегда, подписи со счётом поверх меток", () => {
-  const depot: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 200, vehicleIds: [], kind: "depot" };
+  const depot: KepgeoZone = { id: "z1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 200, vehicleIds: [], kind: "depot", icon: null, color: null };
   const overlay = (over: Partial<NonNullable<Props["zones"]>> = {}): NonNullable<Props["zones"]> => ({
     zones: [depot],
     counts: new Map(),

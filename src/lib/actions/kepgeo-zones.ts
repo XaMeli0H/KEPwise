@@ -11,6 +11,9 @@
 // журнала (спек 2026-10-27, § 3.6): в журнал идёт то, что случилось с зоной у
 // провайдера. Запись типа после зоны может не удаться — тогда `kindSaved:false`,
 // а зона не откатывается: тип можно поставить повторно правкой.
+// С 27.10 (278) в той же строке — значок и цвет «Другого»: читаются и пишутся
+// вместе с типом одним upsert, у других типов там null; смена только вида —
+// тоже не команда провайдеру.
 //
 // С 28.09 (решение владельца) зона действует для ВСЕХ машин компании: выбора
 // машин нет, привязку «машина — зона» ставит сам Telematic (при создании
@@ -39,7 +42,16 @@ import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { KepgeoApiError } from "@/lib/telematics/kepgeo";
 import { firmContext, isDepotScope, scopePositions, toActionError, type FirmContext } from "@/lib/telematics/kepgeo-guard";
-import { parseZones, validateZoneInput, zoneGeometryChanged, type KepgeoZone, type KepgeoZoneKind, type ZoneInput, zoneKindFrom } from "@/lib/telematics/kepgeo-zones";
+import {
+  parseZones,
+  validateZoneInput,
+  zoneGeometryChanged,
+  zoneKindFrom,
+  zoneOtherColorFrom,
+  zoneOtherIconFrom,
+  type KepgeoZone,
+  type ZoneInput,
+} from "@/lib/telematics/kepgeo-zones";
 import { trimMessage } from "@/lib/telematics/sync-server";
 import type { KepgeoCommandOutcome } from "@/types/database";
 
@@ -64,38 +76,55 @@ export async function listZones(): Promise<KepgeoZone[]> {
   } catch (e) {
     throw toActionError(e);
   }
-  const kinds = await readZoneKinds(ctx.connOrgId, zones.map((z) => z.id));
-  const withKinds = zones.map((z) => ({ ...z, kind: kinds.get(z.id) ?? null }));
+  const looks = await readZoneLooks(ctx.connOrgId, zones.map((z) => z.id));
+  const withKinds = zones.map((z) => ({ ...z, ...(looks.get(z.id) ?? NO_LOOK) }));
   if (!isDepotScope(orgId, ctx.connOrgId)) return withKinds;
   const own = new Set((await scopePositions(orgId, ctx.connOrgId)).map((p) => p.external_id));
   return withKinds.map((z) => ({ ...z, vehicleIds: z.vehicleIds.filter((id) => own.has(id)) }));
 }
 
-/** Типы зон компании по id; нет строки — нет записи в карте. Сбой чтения — пусто (зоны важнее типа), в лог. */
-async function readZoneKinds(connOrgId: string, zoneIds: string[]): Promise<Map<string, KepgeoZoneKind>> {
-  const out = new Map<string, KepgeoZoneKind>();
+type ZoneLookRow = Pick<KepgeoZone, "kind" | "icon" | "color">;
+const NO_LOOK: ZoneLookRow = { kind: null, icon: null, color: null };
+
+/**
+ * Вид зон компании по id (тип, а у «Другого» — значок и цвет); нет строки — нет
+ * записи в карте. Незнакомые значения — null. Сбой чтения — пусто (зоны важнее
+ * вида), в лог.
+ */
+async function readZoneLooks(connOrgId: string, zoneIds: string[]): Promise<Map<string, ZoneLookRow>> {
+  const out = new Map<string, ZoneLookRow>();
   if (zoneIds.length === 0) return out;
-  const { data, error } = await createAdminClient()
-    .from("kepgeo_zone_kinds")
-    .select("zone_id, kind")
-    .eq("organization_id", connOrgId)
-    .in("zone_id", zoneIds);
-  if (error) {
-    console.error("[kepgeo zones] read kinds failed", error.message);
+  type LookRow = { zone_id: string; kind: string; icon?: string | null; color?: string | null };
+  const admin = createAdminClient();
+  const read = (columns: string) => admin.from("kepgeo_zone_kinds").select(columns).eq("organization_id", connOrgId).in("zone_id", zoneIds);
+  let res = await read("zone_id, kind, icon, color");
+  if (res.error) {
+    // Колонок значка и цвета ещё нет (код приехал раньше миграции 278) — типы
+    // не должны пропасть вместе с ними: читаем без вида (ночное ревью 28.10).
+    console.error("[kepgeo zones] read looks failed, retry kinds only", res.error.message);
+    res = await read("zone_id, kind");
+  }
+  if (res.error) {
+    console.error("[kepgeo zones] read kinds failed", res.error.message);
     return out;
   }
-  for (const row of (data ?? []) as { zone_id: string; kind: string }[]) {
+  for (const row of (res.data ?? []) as unknown as LookRow[]) {
     const kind = zoneKindFrom(row.kind);
-    if (kind) out.set(row.zone_id, kind);
+    if (!kind) continue;
+    const other = kind === "other";
+    out.set(row.zone_id, { kind, icon: other ? zoneOtherIconFrom(row.icon) : null, color: other ? zoneOtherColorFrom(row.color) : null });
   }
   return out;
 }
 
-/** Записать тип зоны (upsert). `false` при ошибке — зона у провайдера уже сохранена, откатывать нечего. */
-async function writeZoneKind(connOrgId: string, zoneId: string, kind: KepgeoZoneKind): Promise<boolean> {
+/** Записать вид зоны (upsert). `false` при ошибке — зона у провайдера уже сохранена, откатывать нечего. */
+async function writeZoneLook(connOrgId: string, zoneId: string, v: ZoneInput): Promise<boolean> {
   const { error } = await createAdminClient()
     .from("kepgeo_zone_kinds")
-    .upsert({ organization_id: connOrgId, zone_id: zoneId, kind }, { onConflict: "organization_id,zone_id" });
+    .upsert(
+      { organization_id: connOrgId, zone_id: zoneId, kind: v.kind, icon: v.icon ?? null, color: v.color ?? null },
+      { onConflict: "organization_id,zone_id" },
+    );
   if (error) {
     console.error("[kepgeo zones] write kind failed", zoneId, error.message);
     return false;
@@ -103,11 +132,14 @@ async function writeZoneKind(connOrgId: string, zoneId: string, kind: KepgeoZone
   return true;
 }
 
-/** Тело для провайдера — без типа: Telematic знает только имя, центр и радиус. */
-function providerBody(v: ZoneInput): Omit<ZoneInput, "kind"> {
-  const { kind: _kind, ...rest } = v;
-  void _kind;
-  return rest;
+/** Тело для провайдера — без вида: Telematic знает только имя, центр и радиус. */
+function providerBody(v: ZoneInput): Pick<ZoneInput, "name" | "lat" | "lon" | "radiusM"> {
+  return { name: v.name, lat: v.lat, lon: v.lon, radiusM: v.radiusM };
+}
+
+/** Вид для журнала команд: тип, а у «Другого» — ещё значок и цвет. */
+function lookLog(v: ZoneInput): string {
+  return v.kind === "other" ? `kind=other icon=${v.icon ?? "-"} color=${v.color ?? "-"}` : `kind=${v.kind}`;
 }
 
 /** Активная организация — гард `firmContext` без неё не возвращается; типу это надо сказать. */
@@ -178,15 +210,16 @@ export async function createZone(input: ZoneInput): Promise<{ zone: KepgeoZone; 
   const v = validateZoneInput(input);
   if (!v.ok) throw new ActionError(v.code);
   const ctx = await writeContext();
-  const created = await loggedZone(ctx, `create ${v.value.name} r=${v.value.radiusM} kind=${v.value.kind}`, async () => {
+  const created = await loggedZone(ctx, `create ${v.value.name} r=${v.value.radiusM} ${lookLog(v.value)}`, async () => {
     const r = await ctx.call("POST", "/v1/zones", providerBody(v.value));
     refuse(r);
     // Контракт Telematic: 201 с телом. Без тела (не должно быть) — зоны с id нет, тип не к чему привязать.
     return parseZones([r.body])[0];
   });
-  if (!created) return { zone: { ...providerBody(v.value), id: "", vehicleIds: [], kind: null }, kindSaved: false };
-  const kindSaved = await writeZoneKind(ctx.connOrgId, created.id, v.value.kind);
-  return { zone: { ...created, kind: kindSaved ? v.value.kind : null }, kindSaved };
+  if (!created) return { zone: { ...providerBody(v.value), id: "", vehicleIds: [], ...NO_LOOK }, kindSaved: false };
+  const kindSaved = await writeZoneLook(ctx.connOrgId, created.id, v.value);
+  const look: ZoneLookRow = kindSaved ? { kind: v.value.kind, icon: v.value.icon ?? null, color: v.value.color ?? null } : NO_LOOK;
+  return { zone: { ...created, ...look }, kindSaved };
 }
 
 export async function updateZone(
@@ -198,13 +231,13 @@ export async function updateZone(
   if (!v.ok) throw new ActionError(v.code);
   const zid = zoneId(id);
   const ctx = await writeContext();
-  // Менялся только тип — провайдеру и журналу нечего сообщать (§ 3.6).
+  // Менялся только вид (тип, значок, цвет) — провайдеру и журналу нечего сообщать (§ 3.6).
   if (zoneGeometryChanged(prev, v.value)) {
-    await loggedZone(ctx, `update ${v.value.name} r=${v.value.radiusM} kind=${v.value.kind}`, async () => {
+    await loggedZone(ctx, `update ${v.value.name} r=${v.value.radiusM} ${lookLog(v.value)}`, async () => {
       refuse(await ctx.call("PUT", `/v1/zones/${zid}`, providerBody(v.value)));
     });
   }
-  return { kindSaved: await writeZoneKind(ctx.connOrgId, id.trim(), v.value.kind) };
+  return { kindSaved: await writeZoneLook(ctx.connOrgId, id.trim(), v.value) };
 }
 
 export async function deleteZone(id: string): Promise<void> {

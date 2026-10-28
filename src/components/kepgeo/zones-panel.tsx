@@ -32,6 +32,10 @@
 //    закрыта, предупреждение «открой правку и выбери снова»;
 //  - зона без строки типа (`kind === null`) у того, кто может править, —
 //    подсказка «Укажи тип места», ведёт в правку; осознанное «Другое» — без неё.
+//
+// С 27.10 (278) у «Другого» под плитками — «Значок» (11) и «Цвет» (7): ушёл с
+// «Другого» — ряды скрыты и выбор не сохраняется; правка «Другого» открывается
+// с его значком и цветом; смена только вида — тот же путь, что смена типа.
 import { useEffect, useState, useTransition } from "react";
 import { createZone, deleteZone, updateZone } from "@/lib/actions/kepgeo-zones";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -54,18 +58,31 @@ import {
   ZONE_RADIUS_MIN_M,
   zoneGeometryChanged,
   zoneKindOf,
+  sameZoneLook,
+  ZONE_OTHER_COLOR_DEFAULT,
+  ZONE_OTHER_COLOR_KEYS,
+  ZONE_OTHER_COLOR_LABEL_KEY,
+  ZONE_OTHER_COLORS,
+  ZONE_OTHER_ICON_DEFAULT,
+  ZONE_OTHER_ICON_LABEL_KEY,
+  ZONE_OTHER_ICONS,
   type KepgeoZone,
   type KepgeoZoneKind,
+  type ZoneOtherColor,
+  type ZoneOtherIcon,
 } from "@/lib/telematics/kepgeo-zones";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import type { ZonesDraftOverlay } from "./live-map";
-import { ZoneKindIcon, zoneKindColor } from "./zone-kind";
+import { ZoneIcon, zoneColor } from "./zone-kind";
 
 interface Form {
   id: string | null;
   name: string;
   kind: KepgeoZoneKind;
+  /** Значок и цвет «Другого» (278); у других типов в форме держатся, но не уходят. */
+  icon: ZoneOtherIcon;
+  color: ZoneOtherColor;
   radiusM: number;
   /** Радиус трогали (ползунок или число) — «Дом» его больше не меняет. */
   radiusTouched: boolean;
@@ -152,13 +169,18 @@ export function ZonesPanel({
   const draftLon = form?.lon ?? null;
   const draftR = form?.radiusM ?? null;
   const draftKind = form?.kind ?? "other";
+  const draftIcon = form?.icon ?? null;
+  const draftColor = form?.color ?? null;
   const pickOn = pick && canEdit && form !== null;
   useEffect(() => {
     onOverlay({
-      draft: draftR === null ? null : { lat: draftLat ?? Number.NaN, lon: draftLon ?? Number.NaN, radiusM: draftR, kind: draftKind },
+      draft:
+        draftR === null
+          ? null
+          : { lat: draftLat ?? Number.NaN, lon: draftLon ?? Number.NaN, radiusM: draftR, kind: draftKind, icon: draftIcon, color: draftColor },
       pick: pickOn,
     });
-  }, [draftLat, draftLon, draftR, draftKind, pickOn, onOverlay]);
+  }, [draftLat, draftLon, draftR, draftKind, draftIcon, draftColor, pickOn, onOverlay]);
 
   useEffect(() => {
     onPickMode?.(pickOn);
@@ -177,13 +199,19 @@ export function ZonesPanel({
   };
 
   const startCreate = () => {
-    setForm({ id: null, name: "", kind: "other", radiusM: ZONE_RADIUS_DEFAULT_M, radiusTouched: false, lat: null, lon: null });
+    setForm({ id: null, name: "", kind: "other", icon: ZONE_OTHER_ICON_DEFAULT, color: ZONE_OTHER_COLOR_DEFAULT, radiusM: ZONE_RADIUS_DEFAULT_M, radiusTouched: false, lat: null, lon: null });
     setPick(true);
     setNote(null);
   };
   const startEdit = (z: KepgeoZone) => {
     // Радиус провайдера бывает дробным (312,4 м) — в поле целые метры, как и пишем.
-    setForm({ id: z.id, name: z.name, kind: zoneKindOf(z), radiusM: Math.round(z.radiusM), radiusTouched: true, lat: z.lat, lon: z.lon });
+    setForm({
+      id: z.id,
+      name: z.name,
+      kind: zoneKindOf(z),
+      icon: z.icon ?? ZONE_OTHER_ICON_DEFAULT,
+      color: z.color ?? ZONE_OTHER_COLOR_DEFAULT,
+      radiusM: Math.round(z.radiusM), radiusTouched: true, lat: z.lat, lon: z.lon });
     setPick(false);
     onFocusZone(z);
     setNote(null);
@@ -199,7 +227,8 @@ export function ZonesPanel({
       setNote({ tone: "err", text: t("kgZoneNoCenter") });
       return;
     }
-    const v = validateZoneInput({ name: form.name, kind: form.kind, lat: form.lat, lon: form.lon, radiusM: form.radiusM });
+    // Значок и цвет validateZoneInput оставит только у «Другого».
+    const v = validateZoneInput({ name: form.name, kind: form.kind, icon: form.icon, color: form.color, lat: form.lat, lon: form.lon, radiusM: form.radiusM });
     if (!v.ok) {
       setNote({ tone: "err", text: t(v.code) });
       return;
@@ -212,17 +241,26 @@ export function ZonesPanel({
     run(async () => {
       if (id) {
         const r = await updateZone(id, v.value, prev);
-        setForm(null);
         setPick(false);
-        // Геометрия записана, тип — нет: своя строка, не «создана» (правка, не создание).
+        // Геометрия записана, вид — нет: форма остаётся открытой с выбранным видом,
+        // повтор — одним «Сохранить» (ночное ревью 28.10); своя строка, не «создана».
         if (!r.kindSaved) return { tone: "err", text: t("kgZoneKindNotSaved") };
-        const onlyKind = !zoneGeometryChanged(prev, v.value) && editing?.kind !== v.value.kind;
+        setForm(null);
+        // Поменялся только вид (тип, значок, цвет) — «Тип сохранён».
+        const onlyKind = !zoneGeometryChanged(prev, v.value) && editing !== undefined && !sameZoneLook(editing, v.value);
         return { tone: "ok", text: t(onlyKind ? "kgZoneKindSaved" : "kgZoneSaved") };
       }
       const r = await createZone(v.value);
-      setForm(null);
       setPick(false);
-      return r.kindSaved ? { tone: "ok", text: t("kgZoneCreated") } : { tone: "err", text: t("kgZoneKindFailed") };
+      if (r.kindSaved || !r.zone.id) {
+        setForm(null);
+        return r.kindSaved ? { tone: "ok", text: t("kgZoneCreated") } : { tone: "err", text: t("kgZoneKindFailed") };
+      }
+      // Зона у провайдера есть, вид не записался: форма переоткрывается правкой этой
+      // зоны с выбранным видом — повторное «Сохранить» запишет только вид, а не
+      // создаст вторую зону.
+      setForm({ id: r.zone.id, name: v.value.name, kind: v.value.kind, icon: form.icon, color: form.color, radiusM: v.value.radiusM, radiusTouched: true, lat: v.value.lat, lon: v.value.lon });
+      return { tone: "err", text: t("kgZoneKindFailed") };
     });
   };
 
@@ -282,7 +320,9 @@ export function ZonesPanel({
             <div className="grid grid-cols-3 gap-1.5 lg:grid-cols-6">
               {KEPGEO_ZONE_KINDS.map((k) => {
                 const on = form.kind === k;
-                const color = zoneKindColor(k, dark);
+                // Плитка «Другое» — уже в выбранном виде.
+                const look = k === "other" ? { kind: k, icon: form.icon, color: form.color } : { kind: k, icon: null, color: null };
+                const color = zoneColor(look, dark);
                 return (
                   <button
                     key={k}
@@ -293,7 +333,7 @@ export function ZonesPanel({
                     style={on ? { borderColor: color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` } : undefined}
                   >
                     <span style={{ color }} aria-hidden>
-                      <ZoneKindIcon kind={k} className="size-4" />
+                      <ZoneIcon zone={look} className="size-4" />
                     </span>
                     <span className="leading-tight">{t(ZONE_KIND_LABEL_KEY[k])}</span>
                   </button>
@@ -302,6 +342,56 @@ export function ZonesPanel({
             </div>
             <p className="text-xs text-muted-foreground">{t("kgZoneKindHint")}</p>
           </div>
+          {/* Вид «Другого» (278): значок и цвет — только у этого типа. */}
+          {form.kind === "other" && (
+            <>
+              <div className="space-y-1.5" role="group" aria-label={t("kgZoneIcon")}>
+                <span className="block text-xs text-muted-foreground">{t("kgZoneIcon")}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ZONE_OTHER_ICONS.map((ic) => {
+                    const on = form.icon === ic;
+                    const color = ZONE_OTHER_COLORS[form.color][dark ? "dark" : "light"];
+                    return (
+                      <button
+                        key={ic}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={t(ZONE_OTHER_ICON_LABEL_KEY[ic])}
+                        title={t(ZONE_OTHER_ICON_LABEL_KEY[ic])}
+                        onClick={() => setForm((f) => (f ? { ...f, icon: ic } : f))}
+                        className={`grid size-11 place-items-center rounded-xl border ${on ? "border-2" : "border-border bg-background"}`}
+                        style={on ? { borderColor: color, color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` } : undefined}
+                      >
+                        <ZoneIcon zone={{ kind: "other", icon: ic, color: form.color }} className="size-5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1.5" role="group" aria-label={t("kgZoneColor")}>
+                <span className="block text-xs text-muted-foreground">{t("kgZoneColor")}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ZONE_OTHER_COLOR_KEYS.map((c) => {
+                    const on = form.color === c;
+                    const color = ZONE_OTHER_COLORS[c][dark ? "dark" : "light"];
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={t(ZONE_OTHER_COLOR_LABEL_KEY[c])}
+                        title={t(ZONE_OTHER_COLOR_LABEL_KEY[c])}
+                        onClick={() => setForm((f) => (f ? { ...f, color: c } : f))}
+                        className={`grid size-11 place-items-center rounded-full border-2 ${on ? "border-foreground" : "border-transparent"}`}
+                      >
+                        <span aria-hidden className="size-7 rounded-full" style={{ backgroundColor: color }} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>{t("kgZoneRadius")}</span>
@@ -384,7 +474,7 @@ export function ZonesPanel({
       <ul className="space-y-2">
         {(zones ?? []).map((z) => {
           const kind = zoneKindOf(z);
-          const color = zoneKindColor(kind, dark);
+          const color = zoneColor(z, dark);
           return (
             <li key={z.id} data-zone={z.id} className="space-y-2 rounded-2xl bg-card p-3">
               <div className="flex items-start gap-2">
@@ -394,7 +484,7 @@ export function ZonesPanel({
                   className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full"
                   style={{ color, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
                 >
-                  <ZoneKindIcon kind={kind} className="size-4" />
+                  <ZoneIcon zone={z} className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <button type="button" className="block w-full min-w-0 text-left" onClick={() => onFocusZone(z)}>

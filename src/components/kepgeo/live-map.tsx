@@ -23,7 +23,7 @@
 // карты читают экран, который держит карту СЕЙЧАС (`held.handlers.current`).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
-import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, type KepgeoZone, type KepgeoZoneKind } from "@/lib/telematics/kepgeo-zones";
+import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, zoneLook, type KepgeoZone, type KepgeoZoneKind, type ZoneOtherColor, type ZoneOtherIcon } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
 import { boundsOf, NO_PAD, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
@@ -41,7 +41,7 @@ import { claimMap, returnMap, type HeldMap, type MapHandlers, type ReleaseReason
 import { lastUserInputAt } from "@/lib/activity/user-input";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 import { appIconElement } from "@/components/ui/app-icon";
-import { ZONE_KIND_ICON, zoneKindColor } from "./zone-kind";
+import { zoneColor } from "./zone-kind";
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
 const REGION_SAVE_MS = 1_000;
@@ -95,6 +95,9 @@ export interface ZoneDraft {
   radiusM: number;
   /** Тип места из формы — цвет черновика. */
   kind: KepgeoZoneKind;
+  /** Значок и цвет «Другого» из формы (278): черновик — цветом выбора. */
+  icon?: ZoneOtherIcon | null;
+  color?: ZoneOtherColor | null;
 }
 
 /** Слой зон: экран отдаёт его всегда (спек 2026-10-27, § 5.4–5.5). */
@@ -235,14 +238,15 @@ function circleStyle(fill: string, fillOpacity: number, stroke: string, { dashed
 const ZONE_FILL = 0.16;
 
 function zoneCircleStyle(z: KepgeoZone, onZonesTab: boolean, dark: boolean): mapkit.Style {
-  const color = zoneKindColor(zoneKindOf(z), dark);
+  const color = zoneColor(z, dark);
   const fill = onZonesTab || z.radiusM <= ZONE_FILL_MAX_RADIUS_M ? ZONE_FILL : 0;
   return circleStyle(color, fill, color, { strokeOpacity: 0.7 });
 }
 
 /** Подпись пересоздаётся только при смене этого отпечатка; число машин меняется на месте. */
 function zoneLabelSignature(z: KepgeoZone): string {
-  return [z.id, z.name, zoneKindOf(z)].join("|");
+  const look = zoneLook(z);
+  return [z.id, z.name, zoneKindOf(z), look.icon].join("|");
 }
 
 /** Число машин в подписи: `<b>` только при count > 0 (ноль — подпись без числа). */
@@ -268,9 +272,9 @@ function zoneLabelElement(z: KepgeoZone, count: number, dark: boolean): HTMLElem
   const el = document.createElement("div");
   el.className = "kg-zone-label";
   el.dataset.kind = kind;
-  el.style.setProperty("--kind", zoneKindColor(kind, dark));
+  el.style.setProperty("--kind", zoneColor(z, dark));
   el.style.pointerEvents = "none";
-  el.appendChild(appIconElement(ZONE_KIND_ICON[kind]));
+  el.appendChild(appIconElement(zoneLook(z).icon));
   const name = document.createElement("span");
   name.textContent = z.name;
   el.appendChild(name);
@@ -327,6 +331,7 @@ export function LiveMap({
   onPick,
   locateAt,
   bottomInset,
+  leftInset = 0,
   zones,
   track,
   focus,
@@ -349,6 +354,8 @@ export function LiveMap({
   locateAt: { lat: number; lon: number; at: number } | null;
   /** Высота шторки в px — закрытая ею часть карты (обновляется после отпускания). */
   bottomInset: number;
+  /** ПК: ширина колонки списка слева (px) — карта вписывает парк и ставит логотип Apple правее неё. */
+  leftInset?: number;
   zones: ZonesOverlay | null;
   track: TrackOverlay | null;
   focus: MapFocus | null;
@@ -453,7 +460,7 @@ export function LiveMap({
    */
   const frame = (m: mapkit.Map, fit: boolean, side = 40): { box: { w: number; h: number }; pad: Pad } => {
     const el = m.element as HTMLElement;
-    const b = { w: el.clientWidth, h: Math.max(1, el.clientHeight - m.padding.bottom) };
+    const b = { w: Math.max(1, el.clientWidth - m.padding.left), h: Math.max(1, el.clientHeight - m.padding.bottom) };
     return { box: b, pad: fit ? { top: 90, right: side, bottom: 24, left: side } : NO_PAD };
   };
 
@@ -574,7 +581,7 @@ export function LiveMap({
     const back = restore.current;
     restore.current = null;
     if (back) {
-      m.padding = new mapkit.Padding(0, 0, next, 0);
+      m.padding = new mapkit.Padding(0, 0, next, leftInset);
       const scale = paddedSpanScale(visible, back.visibleH);
       const { center, span } = back.region;
       m.setRegionAnimated(
@@ -588,18 +595,25 @@ export function LiveMap({
       return;
     }
     const prev = m.padding.bottom;
-    if (next === prev) {
+    if (next === prev && m.padding.left === leftInset) {
       h.visibleH = visible;
       return;
     }
+    const prevLeft = m.padding.left;
     const rect = el.getBoundingClientRect();
-    const center = m.convertPointOnPageToCoordinate(new DOMPoint(rect.left + rect.width / 2, rect.top + (boxH - next) / 2));
+    // Центр — середина той части, что останется видимой: справа от колонки ПК и над шторкой.
+    const center = m.convertPointOnPageToCoordinate(
+      new DOMPoint(rect.left + leftInset + (rect.width - leftInset) / 2, rect.top + (boxH - next) / 2),
+    );
     const span = m.region.span;
-    m.padding = new mapkit.Padding(0, 0, next, 0);
+    m.padding = new mapkit.Padding(0, 0, next, leftInset);
     const scale = paddedSpanScale(visible, h.visibleH ?? boxH - prev);
+    // По долготе — то же правило: видимая ширина сменилась (колонка появилась или
+    // ушла на границе 1024 px) — размах следом, чтобы масштаб не прыгал.
+    const lonScale = paddedSpanScale(Math.max(1, rect.width - leftInset), Math.max(1, rect.width - prevLeft));
     h.visibleH = visible;
-    m.setRegionAnimated(new mapkit.CoordinateRegion(center, new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta)), false);
-  }, [ready, bottomInset]);
+    m.setRegionAnimated(new mapkit.CoordinateRegion(center, new mapkit.CoordinateSpan(span.latitudeDelta * scale, span.longitudeDelta * lonScale)), false);
+  }, [ready, bottomInset, leftInset]);
 
   // Видимая высота — вместе с камерой: камеру MapKit держит под текущий размер,
   // значит и высоту, под которую посчитан размах, надо знать текущую (карта
@@ -742,7 +756,13 @@ export function LiveMap({
     let frame = 0;
     const sync = () => {
       frame = 0;
-      const covered = el.getBoundingClientRect().bottom - sheetEl.getBoundingClientRect().top;
+      const box = el.getBoundingClientRect();
+      const sheet = sheetEl.getBoundingClientRect();
+      // ПК: та же секция стоит колонкой слева на всю высоту и карту снизу не
+      // закрывает — иначе «перекрыто» равнялось бы всей высоте, и логотип Apple
+      // с «Rechtliches» уезжал бы за верхний край (ночное ревью 28.10). Шторка —
+      // только то, что лежит по всей ширине карты.
+      const covered = sheet.width >= box.width * 0.9 ? box.bottom - sheet.top : 0;
       el.style.setProperty("--kg-sheet", `${Math.max(0, Math.round(covered))}px`);
     };
     const schedule = () => {
@@ -915,7 +935,7 @@ export function LiveMap({
       const prev = zoneLabels.current.get(z.id);
       if (prev && prev.sig === sig) {
         setZoneLabelCount(prev.el, count);
-        prev.el.style.setProperty("--kind", zoneKindColor(zoneKindOf(z), dark));
+        prev.el.style.setProperty("--kind", zoneColor(z, dark));
         prev.ann.displayPriority = zoneLabelPriority(count);
         prev.ann.coordinate = zoneLabelCoordinate(z);
         continue;
@@ -940,6 +960,8 @@ export function LiveMap({
   const draftLon = draft?.lon;
   const draftR = draft?.radiusM;
   const draftKind = draft?.kind ?? "other";
+  const draftIcon = draft?.icon ?? null;
+  const draftColor = draft?.color ?? null;
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
@@ -947,7 +969,7 @@ export function LiveMap({
     draftOverlay.current = null;
     const has = draftLat !== undefined && draftLon !== undefined && draftR !== undefined && Number.isFinite(draftLat) && Number.isFinite(draftLon);
     if (has) {
-      const color = zoneKindColor(draftKind, dark);
+      const color = zoneColor({ kind: draftKind, icon: draftIcon, color: draftColor }, dark);
       draftOverlay.current = m.addOverlay(circle(draftLat, draftLon, draftR, circleStyle(color, ZONE_FILL, color, { dashed: true })));
       if (!draftPin.current) {
         const el = document.createElement("i");
@@ -960,7 +982,7 @@ export function LiveMap({
       m.removeAnnotation(draftPin.current);
       draftPin.current = null;
     }
-  }, [ready, draftLat, draftLon, draftR, draftKind, dark]);
+  }, [ready, draftLat, draftLon, draftR, draftKind, draftIcon, draftColor, dark]);
 
   // Центр черновика только что задан и он за кадром — подъехать.
   useEffect(() => {

@@ -37,6 +37,7 @@ import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/use
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useMyLocation, useMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
 import { isHeldFor, releaseMap } from "@/lib/maps/held-map";
+import { useDesktopLayout } from "@/lib/layout/use-desktop";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
@@ -104,6 +105,8 @@ const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
 
 /** Синк старше этого — жёлтая строка «данные не обновлялись с …». */
 const SYNC_STALE_MS = STALE_AFTER_MS;
+/** Ширина колонки списка на ПК (px): та же в классе `lg:w-[400px]` панели и в отступе карты. */
+const DESKTOP_PANEL_PX = 400;
 const SHEET_STORAGE_KEY = "kepgeo.sheet.v1";
 const BODY_ID = "kg-sheet-body";
 
@@ -214,8 +217,21 @@ export function KepgeoScreen({
   const sheetRef = useRef<HTMLElement>(null);
   const peekRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const sheet = useSheetDrag({ areaRef, sheetRef, scrollRef: bodyRef, peekRef, storageKey: SHEET_STORAGE_KEY });
-  const { animateToFraction } = sheet;
+  // ПК и планшет (владелец 27.10, «как в Локаторе»): карта во всю область, список —
+  // панелью слева на всю высоту, без шторки и свайпов. Разметка одна на оба случая:
+  // панель — та же <section>, высоту ей на ПК ставит CSS (`.kg-panel`), а жесты
+  // и высота шторки здесь просто не подключаются (`enabled: false` — хук не пишет
+  // высоту в style и не ловит касания по списку: на iPad они мешали бы прокрутке).
+  const desktop = useDesktopLayout();
+  const sheet = useSheetDrag({ areaRef, sheetRef, scrollRef: bodyRef, peekRef, storageKey: SHEET_STORAGE_KEY, enabled: !desktop });
+  // На ПК высоту панели не двигаем: все «подними/опусти шторку» — пустые.
+  const sheetAnimate = sheet.animateToFraction;
+  const animateToFraction = useCallback(
+    (fraction: number) => {
+      if (!desktop) sheetAnimate(fraction);
+    },
+    [desktop, sheetAnimate],
+  );
   // Высота шторки для решений в обработчиках — без перерисовки обработчиков.
   const sheetState = useRef({ height: sheet.height, area: sheet.areaHeight, collapsed: sheet.collapsed });
   useEffect(() => {
@@ -702,6 +718,38 @@ export function KepgeoScreen({
 
   const onList = currentTab === "map" && !view.history;
 
+  // Кнопки карты (обновить · весь парк · где я): на телефоне — над шторкой, на ПК —
+  // в правом нижнем углу карты (владелец 27.10). Одна разметка, два места.
+  const mapButtons = (
+    <>
+      {canRefresh && status.connected && !readOnly && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing}
+          aria-label={t("kgRefresh")}
+          className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95 disabled:opacity-60"
+        >
+          <AppIcon name="refresh" className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
+        </button>
+      )}
+      {/* «Весь парк» — только на телефоне (владелец 27.10: на ПК не нужна). */}
+      {status.connected && !desktop && (
+        <button
+          type="button"
+          onClick={() => setFitAllAt(Date.now())}
+          aria-label={t("kepgeoFitAll")}
+          className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95"
+        >
+          <AppIcon name="truck" className="size-5" />
+        </button>
+      )}
+      <button type="button" onClick={onLocate} aria-label={t("kgLocate")} className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95">
+        <AppIcon name="target" className="size-5" />
+      </button>
+    </>
+  );
+
   return (
     // Оболочка на /kepgeo отдаёт main без полей и колонкой на всю высоту
     // (app-shell.tsx, fullBleed): плашки «Что нового» и праздников остаются
@@ -715,7 +763,9 @@ export function KepgeoScreen({
             picked={picked}
             onPick={onMarkerPick}
             locateAt={locateAt}
-            bottomInset={sheet.height ?? 0}
+            // На ПК шторки снизу нет — панель слева, карта под ней не прячется.
+            bottomInset={desktop ? 0 : (sheet.height ?? 0)}
+            leftInset={desktop ? DESKTOP_PANEL_PX : 0}
             zones={zonesOnMap}
             track={trackOnMap}
             focus={focus}
@@ -733,7 +783,7 @@ export function KepgeoScreen({
 
       {/* Свежесть — одна пилюля сверху по центру. */}
       {/* top-11: прежде под атрибуцией OSM; у Apple логотип внизу — отступ оставлен. */}
-      <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4 lg:left-[400px] lg:top-4">
         <SyncPill status={status} timezone={timezone} locale={locale} updating={updating} />
         {/* Режим «укажи центр зоны» — подсказка на самой карте. */}
         {zonesOnMap?.pick && (
@@ -743,48 +793,30 @@ export function KepgeoScreen({
           </span>
         )}
       </div>
+      {desktop && <div className="app-sheet-float absolute bottom-4 right-4 z-[5] flex flex-col gap-2">{mapButtons}</div>}
 
       {/* Шторка. Высоту ставит use-sheet-drag (px); до замера — половина области. */}
+      {/* ПК (lg / планшет): та же секция стоит колонкой слева вплотную к меню, на всю
+          высоту, 24rem (владелец 27.10: «склей с левой панелью, чтобы заодно было»);
+          высоту и transform шторки гасит `.kg-panel` в globals.css. */}
       <section
         ref={sheetRef}
-        className="app-sheet absolute inset-x-0 bottom-0 z-[6] flex flex-col rounded-t-3xl"
-        style={{ height: sheet.height ?? "50%" }}
+        className="app-sheet kg-panel absolute inset-x-0 bottom-0 z-[6] flex flex-col rounded-t-3xl lg:inset-x-auto lg:left-0 lg:top-0 lg:bottom-0 lg:w-[400px] lg:rounded-none lg:border-r lg:border-border"
+        style={desktop ? undefined : { height: sheet.height ?? "50%" }}
         aria-label={t("kepgeoNav")}
-        onClickCapture={sheet.onClickCapture}
+        onClickCapture={desktop ? undefined : sheet.onClickCapture}
       >
-        {/* Круглые кнопки — над шторкой и едут вместе с ней. */}
-        <div className="app-sheet-float absolute bottom-full right-3 mb-3 flex flex-col gap-2">
-          {canRefresh && status.connected && !readOnly && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              aria-label={t("kgRefresh")}
-              className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95 disabled:opacity-60"
-            >
-              <AppIcon name="refresh" className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
-            </button>
-          )}
-          {status.connected && (
-            <button
-              type="button"
-              onClick={() => setFitAllAt(Date.now())}
-              aria-label={t("kepgeoFitAll")}
-              className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95"
-            >
-              <AppIcon name="truck" className="size-5" />
-            </button>
-          )}
-          <button type="button" onClick={onLocate} aria-label={t("kgLocate")} className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95">
-            <AppIcon name="target" className="size-5" />
-          </button>
-        </div>
+        {/* Круглые кнопки — над шторкой и едут вместе с ней (телефон). На ПК ту же
+            группу рисует область карты справа внизу; здесь её нет, чтобы кнопки не
+            задваивались для читалки экрана. */}
+        {!desktop && <div className="app-sheet-float absolute bottom-full right-3 mb-3 flex flex-col gap-2">{mapButtons}</div>}
 
         {/* Шапка: тянется вверх-вниз (указатель), листается вбок (лента вкладок и чипов). */}
-        <div className="shrink-0 select-none [touch-action:pan-x]" {...sheet.headerHandlers}>
-          <div ref={peekRef} className="pb-2">
+        <div className="shrink-0 select-none [touch-action:pan-x]" {...(desktop ? {} : sheet.headerHandlers)}>
+          <div ref={peekRef} className="pb-2 lg:pt-3">
             <div
               role="slider"
+              hidden={desktop}
               tabIndex={0}
               aria-label={t("kgSheetHandle")}
               aria-orientation="vertical"

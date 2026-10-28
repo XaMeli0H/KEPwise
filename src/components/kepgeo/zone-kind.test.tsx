@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { KEPGEO_ZONE_KINDS, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
-import { ZONE_KIND_ICON, ZonePlace, zoneKindColor, zoneKindTextColor } from "./zone-kind";
+import { ZONE_KIND_ICON, ZonePlace, zoneColor, zoneKindColor, zoneKindTextColor, zoneTextColor } from "./zone-kind";
 
 afterEach(cleanup);
 
@@ -15,6 +15,8 @@ const zone = (kind: KepgeoZone["kind"]): KepgeoZone => ({
   radiusM: 60,
   vehicleIds: [],
   kind,
+  icon: null,
+  color: null,
 });
 
 describe("значки типов места", () => {
@@ -47,5 +49,19 @@ describe("значки типов места", () => {
   it("зона без типа читается как «другое»", () => {
     const { container } = render(<ZonePlace zone={zone(null)} />);
     expect(container.querySelector("svg")).not.toBeNull();
+  });
+
+  it("«Другое» — выбранный цвет (278); у типов выбор не действует", () => {
+    const fuel = { ...zone("other"), icon: "fuel" as const, color: "red" as const };
+    expect(zoneColor(fuel, true)).toBe("#f87171");
+    expect(zoneColor(fuel, false)).toBe("#dc2626");
+    expect(zoneTextColor(fuel, false)).toBe("color-mix(in srgb, #dc2626 75%, #000)");
+    expect(zoneColor({ ...fuel, kind: "depot" }, true)).toBe(zoneKindColor("depot", true));
+    expect(zoneColor(zone("other"), false)).toBe(zoneKindColor("other", false));
+  });
+
+  it("ZonePlace «Другого» рисует выбранный значок", () => {
+    const { container } = render(<ZonePlace zone={{ ...zone("other"), icon: "flag", color: "teal" }} />);
+    expect(container.querySelector("svg")?.innerHTML).toContain("M4 15s1-1 4-1");
   });
 });

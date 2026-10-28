@@ -15,6 +15,7 @@
 // канал открывается в простое и прибавляет сразу.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useDesktopLayout } from "@/lib/layout/use-desktop";
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
@@ -54,6 +55,9 @@ export function ChatLauncher({
   const counts = useChatUnread(userId);
   const unread = companyId ? (counts[companyId] ?? 0) : 0;
   const onChat = pathname === "/chat" || pathname.startsWith("/chat/");
+  // На карте KEPgeo на ПК угол карты занят её кнопками (владелец 27.10): синей кнопки нет.
+  const desktop = useDesktopLayout();
+  const hidden = onChat || (desktop && pathname === "/kepgeo");
 
   // Переход — лепестки сворачиваются, панель ассистента закрывается.
   const [prevPath, setPrevPath] = useState(pathname);
@@ -114,12 +118,12 @@ export function ChatLauncher({
       {assistantOn && (
         <AssistantWidget
           userKey={userKey}
-          open={assistantOpen && !onChat}
+          open={assistantOpen && !hidden}
           onClose={() => setAssistantOpen(false)}
           scopeNote={assistantScopeNote}
         />
       )}
-      {!onChat && (
+      {!hidden && (
         <div className="chat-launcher pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg lg:inset-x-auto lg:right-0 lg:mx-0 lg:w-auto lg:max-w-none">
           {expanded && (
             // Тап мимо лепестков — свернуть.

@@ -19,6 +19,13 @@ import {
   zoneGeometryChanged,
   zoneKindOf,
   zoneOfPoint,
+  zoneLook,
+  sameZoneLook,
+  ZONE_KIND_COLORS,
+  ZONE_KIND_ICON,
+  ZONE_OTHER_COLORS,
+  ZONE_OTHER_COLOR_KEYS,
+  ZONE_OTHER_ICONS,
   type ZonePoint,
   zonedMidnight,
   ZONE_RADIUS_MAX_M,
@@ -28,7 +35,7 @@ import {
 describe("validateZoneInput", () => {
   it("принимает нормальную зону и округляет радиус до метра", () => {
     const r = validateZoneInput({ name: "  Depot Nord ", lat: 52.5, lon: 13.4, radiusM: 300.4 });
-    expect(r).toEqual({ ok: true, value: { name: "Depot Nord", kind: "other", lat: 52.5, lon: 13.4, radiusM: 300 } });
+    expect(r).toEqual({ ok: true, value: { name: "Depot Nord", kind: "other", icon: null, color: null, lat: 52.5, lon: 13.4, radiusM: 300 } });
   });
   it("имя обязательно, координаты — на Земле, радиус — в пределах Telematic", () => {
     expect(validateZoneInput({ name: "  ", lat: 1, lon: 1, radiusM: 100 })).toEqual({ ok: false, code: "kgZoneNameRequired" });
@@ -54,8 +61,8 @@ describe("parseZones", () => {
     ];
     const a = parseZones({ zones: raw });
     expect(a).toEqual([
-      { id: "z1", name: "Hof", lat: 52.5, lon: 13.4, radiusM: 250, vehicleIds: ["veh_1"], kind: null },
-      { id: "2", name: "Ohne", lat: 52.6, lon: 13.5, radiusM: 100, vehicleIds: [], kind: null },
+      { id: "z1", name: "Hof", lat: 52.5, lon: 13.4, radiusM: 250, vehicleIds: ["veh_1"], kind: null, icon: null, color: null },
+      { id: "2", name: "Ohne", lat: 52.6, lon: 13.5, radiusM: 100, vehicleIds: [], kind: null, icon: null, color: null },
     ]);
     expect(parseZones(raw)).toEqual(a);
     expect(parseZones(null)).toEqual([]);
@@ -202,7 +209,7 @@ describe("zoomForRadius — подлёт к зоне на общей карте"
 });
 
 describe("места", () => {
-  const depot = { id: "1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" as const };
+  const depot = { id: "1", name: "Depot Nord", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "depot" as const, icon: null, color: null };
   const home = { ...depot, id: "2", name: "Zuhause · Müller", radiusM: 60, kind: "home" as const };
   const home2 = { ...home, id: "3", name: "Zuhause · Schmidt" };
   const pt = (over: Partial<ZonePoint>): ZonePoint => ({ lat: 52.5, lon: 13.4, unmatched: null, driverName: null, ...over });
@@ -267,5 +274,54 @@ describe("места", () => {
     expect(zoneGeometryChanged(prev, v.value)).toBe(false);
     expect(zoneGeometryChanged(prev, { ...v.value, name: "Depot 2" })).toBe(true);
     expect(zoneGeometryChanged(prev, { ...v.value, radiusM: 313 })).toBe(true);
+  });
+});
+
+describe("вид «Другого»: значок и цвет (278)", () => {
+  const base = { name: "A", lat: 1, lon: 1, radiusM: 100 };
+
+  it("справочники: 11 значков (булавка первой), 7 цветов (серый первым)", () => {
+    expect(ZONE_OTHER_ICONS).toHaveLength(11);
+    expect(ZONE_OTHER_ICONS[0]).toBe("pin");
+    expect(ZONE_OTHER_COLOR_KEYS).toEqual(["grey", "red", "orange", "yellow", "teal", "indigo", "fuchsia"]);
+    expect(ZONE_OTHER_COLORS.grey).toEqual(ZONE_KIND_COLORS.other);
+  });
+
+  it("validateZoneInput: значок и цвет только у «Другого» и только из списка", () => {
+    expect(validateZoneInput({ ...base, kind: "other", icon: "fuel", color: "red" })).toMatchObject({ ok: true, value: { icon: "fuel", color: "red" } });
+    expect(validateZoneInput({ ...base, kind: "depot", icon: "fuel", color: "red" })).toMatchObject({ ok: true, value: { icon: null, color: null } });
+    expect(validateZoneInput({ ...base, kind: "other", icon: "rocket", color: "beige" })).toMatchObject({ ok: true, value: { icon: null, color: null } });
+    expect(validateZoneInput({ ...base, kind: "other", icon: 7, color: {} })).toMatchObject({ ok: true, value: { icon: null, color: null } });
+    expect(validateZoneInput({ ...base, kind: "other", color: "toString" })).toMatchObject({ ok: true, value: { color: null } });
+    // Незнакомый тип читается «Другим» — и выбор сохраняется.
+    expect(validateZoneInput({ ...base, kind: "garage", icon: "flag", color: "teal" })).toMatchObject({ ok: true, value: { kind: "other", icon: "flag", color: "teal" } });
+  });
+
+  it("zoneLook: типы — значок и цвет типа, выбор у них игнорируется", () => {
+    expect(zoneLook({ kind: "depot", icon: "fuel", color: "red" })).toEqual({ icon: ZONE_KIND_ICON.depot, color: ZONE_KIND_COLORS.depot });
+    expect(zoneLook({ kind: "home" })).toEqual({ icon: "house", color: ZONE_KIND_COLORS.home });
+  });
+
+  it("zoneLook: «Другое» и зона без типа — выбранное, иначе булавка и серый", () => {
+    expect(zoneLook({ kind: "other", icon: null, color: null })).toEqual({ icon: "pin", color: ZONE_OTHER_COLORS.grey });
+    expect(zoneLook({ kind: null })).toEqual({ icon: "pin", color: ZONE_OTHER_COLORS.grey });
+    expect(zoneLook({ kind: "other", icon: "coffee", color: "fuchsia" })).toEqual({ icon: "coffee", color: ZONE_OTHER_COLORS.fuchsia });
+    expect(zoneLook({ kind: "other", icon: "store", color: null })).toEqual({ icon: "store", color: ZONE_OTHER_COLORS.grey });
+  });
+
+  it("sameZoneLook: умолчания равны явным, у типов значок/цвет не важны", () => {
+    expect(sameZoneLook({ kind: "other", icon: null, color: null }, { kind: "other", icon: "pin", color: "grey" })).toBe(true);
+    expect(sameZoneLook({ kind: "other", icon: "pin", color: "grey" }, { kind: "other", icon: "pin", color: "red" })).toBe(false);
+    expect(sameZoneLook({ kind: "depot", icon: null, color: null }, { kind: "depot", icon: "fuel", color: "red" })).toBe(true);
+    expect(sameZoneLook({ kind: null }, { kind: "other" })).toBe(false);
+  });
+
+  it("счёт и «в какой зоне» от вида не зависят", () => {
+    const z1 = { id: "1", name: "Tanke", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: [], kind: "other" as const, icon: "fuel" as const, color: "red" as const };
+    const pt: ZonePoint = { lat: 52.5, lon: 13.4, unmatched: null, driverName: null };
+    expect(zoneOfPoint(pt, [z1])?.id).toBe("1");
+    expect(zoneCounts([pt, pt], [z1]).get("1")).toBe(2);
+    const next = validateZoneInput({ ...z1, icon: "coffee", color: "teal" });
+    expect(next.ok && zoneGeometryChanged(z1, next.value)).toBe(false);
   });
 });

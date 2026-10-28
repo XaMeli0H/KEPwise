@@ -2,6 +2,7 @@
 // разбор ответов `/v1/zones` и `/v1/summary`, проверка ввода зоны, пресеты
 // периода в поясе фирмы и CSV
 // сводки по парку. Всё, что здесь, тестируется без базы и без Telematic.
+import type { DomIconName } from "@/components/ui/app-icon";
 import { buildCsv } from "@/lib/export/csv";
 import type { Cell } from "@/lib/export/workbook";
 import { metersBetween } from "./geo";
@@ -52,6 +53,103 @@ export const ZONE_KIND_COLORS: Record<KepgeoZoneKind, { dark: string; light: str
   other: { dark: "#9aa7bd", light: "#64748b" },
 };
 
+/** Значок типа места (рисуется и в React, и DOM-подписью на карте). */
+export const ZONE_KIND_ICON: Record<KepgeoZoneKind, DomIconName> = {
+  depot: "warehouse",
+  workshop: "wrench",
+  home: "house",
+  parking: "parking",
+  office: "building",
+  other: "pin",
+};
+
+/**
+ * Вид «Другого» (владелец 27.10, миграция 278): человек сам выбирает значок и
+ * цвет, чтобы различать свои места. У остальных типов вид задан типом, и
+ * выбор не хранится. Имена значков — те же, что у `AppIcon`; «pin» — по
+ * умолчанию. Справочник живёт здесь, а не в CHECK (как и тип, 277).
+ */
+export const ZONE_OTHER_ICONS = ["pin", "fuel", "zap", "droplets", "package", "store", "flag", "coffee", "shield", "truck", "warn"] as const satisfies readonly DomIconName[];
+export type ZoneOtherIcon = (typeof ZONE_OTHER_ICONS)[number];
+export const ZONE_OTHER_ICON_DEFAULT: ZoneOtherIcon = "pin";
+
+export const ZONE_OTHER_ICON_LABEL_KEY: Record<ZoneOtherIcon, string> = {
+  pin: "kgZoneIconPin",
+  fuel: "kgZoneIconFuel",
+  zap: "kgZoneIconCharge",
+  droplets: "kgZoneIconWash",
+  package: "kgZoneIconParcel",
+  store: "kgZoneIconShop",
+  flag: "kgZoneIconMeet",
+  coffee: "kgZoneIconBreak",
+  shield: "kgZoneIconCheck",
+  truck: "kgZoneIconLoading",
+  warn: "kgZoneIconDanger",
+};
+
+/** Цвета «Другого» по темам; серый — по умолчанию (тот же, что у типа «Другое»). */
+export const ZONE_OTHER_COLORS = {
+  grey: { dark: "#9aa7bd", light: "#64748b" },
+  red: { dark: "#f87171", light: "#dc2626" },
+  orange: { dark: "#fb923c", light: "#ea580c" },
+  yellow: { dark: "#facc15", light: "#ca8a04" },
+  teal: { dark: "#2dd4bf", light: "#0d9488" },
+  indigo: { dark: "#818cf8", light: "#4f46e5" },
+  fuchsia: { dark: "#e879f9", light: "#c026d3" },
+} as const satisfies Record<string, { dark: string; light: string }>;
+export type ZoneOtherColor = keyof typeof ZONE_OTHER_COLORS;
+export const ZONE_OTHER_COLOR_KEYS = Object.keys(ZONE_OTHER_COLORS) as ZoneOtherColor[];
+export const ZONE_OTHER_COLOR_DEFAULT: ZoneOtherColor = "grey";
+
+export const ZONE_OTHER_COLOR_LABEL_KEY: Record<ZoneOtherColor, string> = {
+  grey: "kgZoneColorGrey",
+  red: "kgZoneColorRed",
+  orange: "kgZoneColorOrange",
+  yellow: "kgZoneColorYellow",
+  teal: "kgZoneColorTeal",
+  indigo: "kgZoneColorIndigo",
+  fuchsia: "kgZoneColorFuchsia",
+};
+
+/** Значок «Другого» из базы или ввода; незнакомое — null. */
+export function zoneOtherIconFrom(raw: unknown): ZoneOtherIcon | null {
+  return typeof raw === "string" && (ZONE_OTHER_ICONS as readonly string[]).includes(raw) ? (raw as ZoneOtherIcon) : null;
+}
+
+/** Цвет «Другого» из базы или ввода; незнакомое — null. */
+export function zoneOtherColorFrom(raw: unknown): ZoneOtherColor | null {
+  return typeof raw === "string" && Object.prototype.hasOwnProperty.call(ZONE_OTHER_COLORS, raw) ? (raw as ZoneOtherColor) : null;
+}
+
+export interface ZoneLook {
+  icon: DomIconName;
+  color: { dark: string; light: string };
+}
+
+/**
+ * Как рисовать зону — один ответ для карты, списка и строки машины: у типов —
+ * значок и цвет типа, у «Другого» (и зоны без типа) — выбранные, иначе булавка
+ * и серый.
+ */
+export function zoneLook(z: { kind: KepgeoZoneKind | null; icon?: ZoneOtherIcon | null; color?: ZoneOtherColor | null }): ZoneLook {
+  const kind = zoneKindOf(z);
+  if (kind !== "other") return { icon: ZONE_KIND_ICON[kind], color: ZONE_KIND_COLORS[kind] };
+  return {
+    icon: z.icon ?? ZONE_OTHER_ICON_DEFAULT,
+    color: ZONE_OTHER_COLORS[z.color ?? ZONE_OTHER_COLOR_DEFAULT],
+  };
+}
+
+/** Один и тот же ли вид у зоны и ввода (тип, а у «Другого» — значок и цвет с умолчаниями). */
+export function sameZoneLook(
+  a: { kind: KepgeoZoneKind | null; icon?: ZoneOtherIcon | null; color?: ZoneOtherColor | null },
+  b: { kind: KepgeoZoneKind | null; icon?: ZoneOtherIcon | null; color?: ZoneOtherColor | null },
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (zoneKindOf(a) !== "other") return true;
+  return (a.icon ?? ZONE_OTHER_ICON_DEFAULT) === (b.icon ?? ZONE_OTHER_ICON_DEFAULT) && (a.color ?? ZONE_OTHER_COLOR_DEFAULT) === (b.color ?? ZONE_OTHER_COLOR_DEFAULT);
+}
+
 export const ZONE_KIND_LABEL_KEY: Record<KepgeoZoneKind, string> = {
   depot: "kgZoneKindDepot",
   workshop: "kgZoneKindWorkshop",
@@ -71,6 +169,10 @@ export interface KepgeoZone {
   vehicleIds: string[];
   /** Тип места; null — типа ещё нет (читается как «другое», см. zoneKindOf). */
   kind: KepgeoZoneKind | null;
+  /** Значок «Другого» (278); null — по умолчанию или тип не «Другое». */
+  icon: ZoneOtherIcon | null;
+  /** Цвет «Другого» (278); null — по умолчанию или тип не «Другое». */
+  color: ZoneOtherColor | null;
 }
 
 export function zoneKindOf(z: Pick<KepgeoZone, "kind">): KepgeoZoneKind {
@@ -80,6 +182,9 @@ export function zoneKindOf(z: Pick<KepgeoZone, "kind">): KepgeoZoneKind {
 export interface ZoneInput {
   name: string;
   kind: KepgeoZoneKind;
+  /** Только у «Другого»; у остальных типов `validateZoneInput` даёт null. */
+  icon?: ZoneOtherIcon | null;
+  color?: ZoneOtherColor | null;
   lat: number;
   lon: number;
   radiusM: number;
@@ -115,9 +220,13 @@ export function validateZoneInput(raw: unknown): ZoneValidation {
   if (!name) return { ok: false, code: "kgZoneNameRequired" };
   if (!isCoord(o.lat, o.lon)) return { ok: false, code: "kgZoneBadCoords" };
   if (!isZoneRadius(o.radiusM)) return { ok: false, code: "kgZoneBadRadius" };
+  const kind = zoneKindFrom(o.kind) ?? "other";
+  // Значок и цвет — только у «Другого» и только из справочника; иначе null (278).
+  const icon = kind === "other" ? zoneOtherIconFrom(o.icon) : null;
+  const color = kind === "other" ? zoneOtherColorFrom(o.color) : null;
   return {
     ok: true,
-    value: { name, kind: zoneKindFrom(o.kind) ?? "other", lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
+    value: { name, kind, icon, color, lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
   };
 }
 
@@ -131,7 +240,7 @@ export function parseZone(raw: unknown): KepgeoZone | null {
   const radiusM = finite(o.radiusM);
   if (!id || lat === null || lon === null || radiusM === null) return null;
   const vehicleIds = Array.isArray(o.vehicleIds) ? o.vehicleIds.filter((v): v is string => typeof v === "string") : [];
-  return { id, name: typeof o.name === "string" ? o.name : "", lat, lon, radiusM, vehicleIds, kind: null };
+  return { id, name: typeof o.name === "string" ? o.name : "", lat, lon, radiusM, vehicleIds, kind: null, icon: null, color: null };
 }
 
 /** `GET /v1/zones` — `{zones:[…]}` по контракту; голый массив тоже принимаем. */
@@ -197,7 +306,8 @@ export function zoneCounts(points: readonly ZonePoint[], zones: readonly KepgeoZ
 }
 
 /**
- * Изменилось ли то, что хранит провайдер (имя/центр/радиус); один лишь тип — нет.
+ * Изменилось ли то, что хранит провайдер (имя/центр/радиус); один лишь вид
+ * (тип, значок, цвет) — нет.
  * `next` уже прошёл `validateZoneInput` (имя обрезано, радиус округлён), поэтому
  * `prev` нормализуем так же: зона провайдера с «Depot » или 312,4 м иначе при
  * смене одного типа «изменилась бы» и ушла бы лишним PUT.

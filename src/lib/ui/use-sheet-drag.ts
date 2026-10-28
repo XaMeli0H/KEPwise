@@ -57,6 +57,12 @@ export interface SheetDragOptions {
   defaultFraction?: number;
   /** Зазор сверху при полной высоте. */
   topGapPx?: number;
+  /**
+   * false — шторки нет (ПК/планшет: список стоит колонкой, высоту ставит CSS):
+   * высота в style не пишется, жесты по телу не ловятся. Замер области и
+   * границы считаются по-прежнему — их читают обработчики экрана.
+   */
+  enabled?: boolean;
 }
 
 export interface SheetDrag {
@@ -121,7 +127,7 @@ interface Gesture {
 }
 
 export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
-  const { areaRef, sheetRef, scrollRef, peekRef, storageKey, defaultFraction = 0.5, topGapPx = 8 } = opts;
+  const { areaRef, sheetRef, scrollRef, peekRef, storageKey, defaultFraction = 0.5, topGapPx = 8, enabled = true } = opts;
   const [height, setHeight] = useState<number | null>(null);
   const [bounds, setBounds] = useState<SheetBounds | null>(null);
   const [areaHeight, setAreaHeight] = useState(0);
@@ -177,13 +183,13 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       heightRef.current = h;
       if (!isCollapsed(h, b) && lastOpenRef.current === null) lastOpenRef.current = h;
       setHeight(h);
-      if (sheet) sheet.style.height = `${h}px`;
+      if (sheet && enabled) sheet.style.height = `${h}px`;
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(area);
     return () => ro.disconnect();
-  }, [areaRef, peekRef, sheetRef, storageKey, defaultFraction, topGapPx]);
+  }, [areaRef, peekRef, sheetRef, storageKey, defaultFraction, topGapPx, enabled]);
 
   // ── Кадр: только transform ───────────────────────────────────────────────
   const paint = useCallback(() => {
@@ -437,7 +443,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
   // ── Список: касания (прокрутка родная, шторка — только у верха) ─────────
   useEffect(() => {
     const body = scrollRef.current;
-    if (!body) return;
+    if (!body || !enabled) return;
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
         if (gesture.current?.source === "touch") end(true);
@@ -498,7 +504,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       body.removeEventListener("touchend", onEnd);
       body.removeEventListener("touchcancel", onEnd);
     };
-  }, [scrollRef, begin, move, end]);
+  }, [scrollRef, begin, move, end, enabled]);
 
   useEffect(
     () => () => {

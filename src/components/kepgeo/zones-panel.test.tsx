@@ -5,7 +5,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
-import { HOME_RADIUS_DEFAULT_M, KEPGEO_ZONE_KINDS, ZONE_KIND_LABEL_KEY, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
+import {
+  HOME_RADIUS_DEFAULT_M,
+  KEPGEO_ZONE_KINDS,
+  ZONE_KIND_LABEL_KEY,
+  ZONE_OTHER_COLOR_KEYS,
+  ZONE_OTHER_ICONS,
+  type KepgeoZone,
+} from "@/lib/telematics/kepgeo-zones";
 
 const createZone = vi.fn();
 const updateZone = vi.fn();
@@ -30,6 +37,8 @@ const zone = (over: Partial<KepgeoZone> = {}): KepgeoZone => ({
   radiusM: 300,
   vehicleIds: [],
   kind: "depot",
+  icon: null,
+  color: null,
   ...over,
 });
 
@@ -109,7 +118,7 @@ describe("KEPgeo: панель зон — тип места", () => {
     await flush();
     expect(updateZone).toHaveBeenCalledWith(
       "z1",
-      { name: "Hof", kind: "workshop", lat: 52.5, lon: 13.4, radiusM: 120 },
+      { name: "Hof", kind: "workshop", icon: null, color: null, lat: 52.5, lon: 13.4, radiusM: 120 },
       z,
     );
     expect(onReload).toHaveBeenCalled();
@@ -138,7 +147,7 @@ describe("KEPgeo: панель зон — тип места", () => {
     expect(screen.getByRole("status")).toHaveTextContent(ru.kgZoneSaved);
   });
 
-  it("updateZone → {kindSaved:false}: форма закрыта, onReload вызван, строка kgZoneKindNotSaved (не «создана»)", async () => {
+  it("updateZone → {kindSaved:false}: форма остаётся открытой с выбором, onReload вызван, строка kgZoneKindNotSaved; повтор одним «Сохранить»", async () => {
     updateZone.mockResolvedValueOnce({ kindSaved: false });
     const { onReload } = panel({ zones: [zone()] });
     fireEvent.click(screen.getByRole("button", { name: ru.edit }));
@@ -150,10 +159,17 @@ describe("KEPgeo: панель зон — тип места", () => {
     expect(status).toHaveTextContent(msg.kgZoneKindNotSaved);
     expect(status).not.toHaveTextContent(ru.kgZoneKindFailed);
     expect(status.className).toMatch(/warning/);
+    // Форма не закрылась, выбранный тип на месте — второе «Сохранить» повторяет запись вида.
+    expect(screen.getByRole("button", { name: ru.save })).toBeInTheDocument();
+    expect(tile("parking")).toHaveAttribute("aria-pressed", "true");
+    updateZone.mockResolvedValueOnce({ kindSaved: true });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(updateZone).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: ru.save })).not.toBeInTheDocument();
   });
 
-  it("createZone → {kindSaved:false}: форма закрыта, onReload вызван, строка kgZoneKindFailed, кнопки «Сохранить» нет", async () => {
+  it("createZone → {kindSaved:false}: зона создана, форма переоткрыта правкой с выбором, строка kgZoneKindFailed; повтор не создаёт дубль", async () => {
     createZone.mockResolvedValueOnce({ zone: zone({ id: "z9", kind: null }), kindSaved: false });
     const p = panel();
     fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.kgZoneNew) }));
@@ -162,12 +178,20 @@ describe("KEPgeo: панель зон — тип места", () => {
     p.rerenderPick({ lat: 52.1, lon: 13.2, at: 1 });
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await flush();
-    expect(createZone).toHaveBeenCalledWith({ name: "Hof", kind: "home", lat: 52.1, lon: 13.2, radiusM: HOME_RADIUS_DEFAULT_M });
+    expect(createZone).toHaveBeenCalledWith({ name: "Hof", kind: "home", icon: null, color: null, lat: 52.1, lon: 13.2, radiusM: HOME_RADIUS_DEFAULT_M });
     expect(p.onReload).toHaveBeenCalled();
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(ru.kgZoneKindFailed);
     expect(status.className).toMatch(/warning/);
-    expect(screen.queryByRole("button", { name: ru.save })).not.toBeInTheDocument();
+    // Зона у провайдера уже есть: форма переоткрыта правкой «z9» с выбором, и
+    // повторное «Сохранить» идёт в updateZone, а не создаёт вторую зону.
+    expect(screen.getByRole("button", { name: ru.save })).toBeInTheDocument();
+    expect(tile("home")).toHaveAttribute("aria-pressed", "true");
+    updateZone.mockResolvedValueOnce({ kindSaved: true });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(createZone).toHaveBeenCalledTimes(1);
+    expect(updateZone).toHaveBeenCalledWith("z9", expect.objectContaining({ kind: "home" }), expect.anything());
   });
 
   it("зона с kind null и canEdit: подсказка kgZoneKindMissing ведёт в правку; с kind 'other' подсказки нет", () => {
@@ -213,3 +237,87 @@ describe("KEPgeo: панель зон — тип места", () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("KEPgeo: панель зон — значок и цвет «Другого» (278)", () => {
+  const iconBtn = (name: string) => screen.getByRole("button", { name });
+  const iconGroup = () => screen.queryByRole("group", { name: ru.kgZoneIcon });
+  const colorGroup = () => screen.queryByRole("group", { name: ru.kgZoneColor });
+
+  it("у «Другого» — 11 значков и 7 цветов, по умолчанию булавка и серый; ушёл с «Другого» — рядов нет", () => {
+    panel();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.kgZoneNew) }));
+    const icons = iconGroup()!.querySelectorAll("button");
+    const colors = colorGroup()!.querySelectorAll("button");
+    expect(icons).toHaveLength(ZONE_OTHER_ICONS.length);
+    expect(colors).toHaveLength(ZONE_OTHER_COLOR_KEYS.length);
+    for (const b of [...icons, ...colors]) {
+      expect(b).toHaveAttribute("type", "button");
+      expect(b.getAttribute("aria-label")).toBeTruthy();
+      expect(b.className).toMatch(/size-11/);
+    }
+    expect(iconBtn(ru.kgZoneIconPin)).toHaveAttribute("aria-pressed", "true");
+    expect(iconBtn(ru.kgZoneColorGrey)).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(tile("depot"));
+    expect(iconGroup()).toBeNull();
+    expect(colorGroup()).toBeNull();
+  });
+
+  it("создание «Другого» со значком и цветом; черновик на карте — в выбранном виде", async () => {
+    createZone.mockResolvedValueOnce({ zone: zone({ id: "z9", kind: "other", icon: "fuel", color: "red" }), kindSaved: true });
+    const p = panel();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.kgZoneNew) }));
+    fireEvent.change(screen.getByPlaceholderText(ru.kgZoneNamePlaceholder), { target: { value: "Aral" } });
+    fireEvent.click(iconBtn(ru.kgZoneIconFuel));
+    fireEvent.click(iconBtn(ru.kgZoneColorRed));
+    expect(iconBtn(ru.kgZoneIconFuel)).toHaveAttribute("aria-pressed", "true");
+    expect(iconBtn(ru.kgZoneIconPin)).toHaveAttribute("aria-pressed", "false");
+    expect(p.onOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ draft: expect.objectContaining({ kind: "other", icon: "fuel", color: "red" }) }));
+    p.rerenderPick({ lat: 52.1, lon: 13.2, at: 1 });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(createZone).toHaveBeenCalledWith({ name: "Aral", kind: "other", icon: "fuel", color: "red", lat: 52.1, lon: 13.2, radiusM: 300 });
+  });
+
+  it("выбрал значок у «Другого», потом другой тип — значок и цвет не уходят", async () => {
+    createZone.mockResolvedValueOnce({ zone: zone({ id: "z9" }), kindSaved: true });
+    const p = panel();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.kgZoneNew) }));
+    fireEvent.change(screen.getByPlaceholderText(ru.kgZoneNamePlaceholder), { target: { value: "Hof" } });
+    fireEvent.click(iconBtn(ru.kgZoneIconBreak));
+    fireEvent.click(tile("depot"));
+    p.rerenderPick({ lat: 52.1, lon: 13.2, at: 1 });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(createZone).toHaveBeenCalledWith(expect.objectContaining({ kind: "depot", icon: null, color: null }));
+  });
+
+  it("правка «Другого» открывается с его значком и цветом; смена только цвета — «Тип сохранён»", async () => {
+    updateZone.mockResolvedValueOnce({ kindSaved: true });
+    const z = zone({ kind: "other", icon: "store", color: "teal", name: "Rewe" });
+    panel({ zones: [z] });
+    fireEvent.click(screen.getByRole("button", { name: ru.edit }));
+    expect(iconBtn(ru.kgZoneIconShop)).toHaveAttribute("aria-pressed", "true");
+    expect(iconBtn(ru.kgZoneColorTeal)).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(iconBtn(ru.kgZoneColorIndigo));
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(updateZone).toHaveBeenCalledWith("z1", expect.objectContaining({ kind: "other", icon: "store", color: "indigo" }), z);
+    expect(screen.getByRole("status")).toHaveTextContent(ru.kgZoneKindSaved);
+  });
+
+  it("правка «Другого» без значка (по умолчанию) без изменений — обычное «сохранено», не «тип»", async () => {
+    updateZone.mockResolvedValueOnce({ kindSaved: true });
+    panel({ zones: [zone({ kind: "other" })] });
+    fireEvent.click(screen.getByRole("button", { name: ru.edit }));
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await flush();
+    expect(screen.getByRole("status")).toHaveTextContent(ru.kgZoneSaved);
+  });
+
+  it("строка списка «Другого» — выбранным значком", () => {
+    const { container } = panel({ zones: [zone({ kind: "other", icon: "flag", color: "red" })] });
+    const badge = container.querySelector("li [aria-hidden] svg");
+    expect(badge?.innerHTML).toContain("M4 15s1-1 4-1");
+  });
+});
+
