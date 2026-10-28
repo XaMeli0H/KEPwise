@@ -3,7 +3,7 @@
 // не приходят — их отсекает запрос.
 import { cents, repairTotal } from "@/lib/maintenance/calc";
 
-type PartCost = { quantity: number; unit_price: number; removed_at: string | null; price_known?: boolean };
+type PartCost = { quantity: number; unit_price: number; removed_at: string | null; price_known?: boolean; line_total?: number | null };
 
 export type VehicleRepairStats = {
   year: number;

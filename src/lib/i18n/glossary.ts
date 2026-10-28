@@ -61,6 +61,11 @@ export const GLOSSARY_UNTRANSLATED: GlossaryUntranslated[] = [
 
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
+    key: "wsLotsTitle",
+    de: "Zugängen",
+    why: "Партия на складе запчастей (279) — это Zugang («Bestand nach Zugängen», «Zugang vom 27.10.»): «Charge» — производственная партия изготовителя, «Los» — лот аукциона; мастер по ним склад не опознает.",
+  },
+  {
     key: "empExtraKm",
     de: "Sammelpunkt → Depot → Sammelpunkt",
     why: "Км водителя помимо тура (решение владельца 15.10): поле называется «Sammelpunkt → Depot → Sammelpunkt» на всех языках и намеренно не говорит «Wohnort» / «дом» — куда водитель ставит машину на ночь, карточка напрямую не пишет.",
@@ -342,6 +347,11 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
+  {
+    word: "Charge",
+    instead: "Zugang",
+    why: "Партия на складе Werkstatt — Zugang (279); Charge — производственная партия изготовителя, не приход на склад.",
+  },
   {
     word: "Einarbeitung",
     instead: "Erstunterweisung (инструктаж) или Onboarding (чек-лист приёма)",

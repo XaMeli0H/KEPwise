@@ -15,6 +15,8 @@ import { cents, partLineCost, repairTotal } from "@/lib/maintenance/calc";
 import { formatQty, type StockPartOption } from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import type { RepairPartSource, WorkshopItemUnit } from "@/types/database";
+import type { TakeSegment } from "@/lib/workshop/lots";
+import { segmentLabel } from "@/lib/workshop/segment-label";
 import { AddOneOffPartForm } from "./add-one-off-part-form";
 import { AddStockPartSheet } from "./add-stock-part-sheet";
 import { fieldCls } from "./repair-done-fields";
@@ -27,8 +29,12 @@ export type PartView = {
   quantity: number;
   unit: WorkshopItemUnit;
   unitPrice: number;
+  /** Точная сумма строки (279): по партиям у запчасти со склада. */
+  lineTotal: number;
   priceKnown: boolean;
   removedAt: string | null;
+  /** Из каких партий собралась строка (279); пусто у разовой покупки. */
+  segments: TakeSegment[];
 };
 
 export function RepairParts({
@@ -73,11 +79,13 @@ export function RepairParts({
   const removed = parts.filter((p) => p.removedAt);
   // Сумма печатных строк: итог равен сумме того, что напечатано (каждая строка — до центов).
   // То же правило у списка, статистики, досье и выгрузки — `repairTotal`.
-  const lineTotal = (p: PartView) => partLineCost({ quantity: p.quantity, unit_price: p.unitPrice });
+  const lineTotal = (p: PartView) => partLineCost({ quantity: p.quantity, unit_price: p.unitPrice, line_total: p.lineTotal });
   const total = repairTotal(
     labor,
-    live.map((p) => ({ quantity: p.quantity, unit_price: p.unitPrice, removed_at: null })),
+    live.map((p) => ({ quantity: p.quantity, unit_price: p.unitPrice, line_total: p.lineTotal, removed_at: null })),
   );
+  // Состав под строкой — когда партий больше одной или часть без партии: иначе «3 × 2,83 € = 8,50 €» читается как ошибка.
+  const showSegments = (p: PartView) => p.segments.length > 1 || p.segments.some((s) => s.lotId === null);
   const partsCost = cents(total - cents(labor));
   const unknownCount = live.filter((p) => !p.priceKnown).length;
   const money = (n: number) => `${formatNumber(cents(n), locale, 2)} €`;
@@ -123,6 +131,11 @@ export function RepairParts({
           )}
         </div>
       </div>
+      {showSegments(p) && (
+        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+          {p.segments.map((s) => segmentLabel(s, { tf, locale, unit: t(WS_UNIT_KEY[p.unit]) })).join(" + ")}
+        </p>
+      )}
       {!isRemoved && (canRemove || (canSetPrice && !p.priceKnown)) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {canSetPrice && !p.priceKnown && priceFor !== p.id && (

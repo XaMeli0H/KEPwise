@@ -46,6 +46,8 @@ const oil: StockPartOption = {
   category: "fluids",
   balance: 3,
   lastUnitPrice: null,
+  nextLot: null,
+  nextLotAfter: null,
   compatibleModels: [],
 };
 

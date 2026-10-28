@@ -21,10 +21,13 @@ import {
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { PurchaseForm } from "@/components/workshop/purchase-form";
-import { ReverseReceiptButton } from "@/components/workshop/reverse-receipt-button";
+import { PurchaseMenu } from "@/components/workshop/purchase-menu";
+import { DeletePurchaseForm } from "@/components/workshop/delete-purchase-form";
+import { RestorePurchaseButton } from "@/components/workshop/restore-purchase-button";
+import { lotTakenSummary } from "@/lib/workshop/lots";
 
 type Param = string | string[] | undefined;
-type SP = { year?: Param; supplier?: Param; q?: Param; add?: Param; item?: Param };
+type SP = { year?: Param; supplier?: Param; q?: Param; add?: Param; item?: Param; edit?: Param; delete?: Param };
 
 /** Параметр адреса — одна строка: повтор (`?q=a&q=b`) Next отдаёт массивом, и `.trim()` на нём падал бы. */
 const one = (v: Param): string | undefined => (typeof v === "string" ? v : undefined);
@@ -43,13 +46,15 @@ const flow = (r: PurchaseRow): FlowMove => ({
   reverses_id: null,
 });
 
-function href(p: { year?: number; supplier?: string; q?: string; add?: boolean; item?: string }): string {
+function href(p: { year?: number; supplier?: string; q?: string; add?: boolean; item?: string; edit?: string; delete?: string }): string {
   const sp = new URLSearchParams();
   if (p.year) sp.set("year", String(p.year));
   if (p.supplier !== undefined) sp.set("supplier", p.supplier);
   if (p.q) sp.set("q", p.q);
   if (p.add) sp.set("add", "1");
   if (p.item) sp.set("item", p.item);
+  if (p.edit) sp.set("edit", p.edit);
+  if (p.delete) sp.set("delete", p.delete);
   const s = sp.toString();
   return s ? `/workshop/purchases?${s}` : "/workshop/purchases";
 }
@@ -58,10 +63,12 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
   // Право, адрес и журнал — одной волной; без права RLS отдаст пусто, решение ниже уведёт.
-  const [rights, rawSp, data] = await Promise.all([
+  // Адрес — первым: от него зависит, читать ли ссылки «движение → ремонт» (три лишних чтения
+  // только для ?edit= / ?delete=); право и журнал — одной волной.
+  const rawSp = await searchParams;
+  const [rights, data] = await Promise.all([
     workshopPageRights(session),
-    searchParams,
-    getPurchases(workshopCompanyId(session)),
+    getPurchases(workshopCompanyId(session), { refs: Boolean(one(rawSp.edit) || one(rawSp.delete)) }),
   ]);
   const sp = {
     year: one(rawSp.year),
@@ -69,6 +76,8 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
     q: one(rawSp.q),
     add: one(rawSp.add),
     item: one(rawSp.item),
+    edit: one(rawSp.edit),
+    delete: one(rawSp.delete),
   };
   if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
@@ -100,20 +109,28 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
   const supplierParam = sp.supplier;
   const supplierFilter = supplierParam !== undefined && suppliers.some((s) => s.key === supplierParam) ? supplierParam : undefined;
   const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
-  const list = purchases
+  const listAll = purchases
     .filter(inYear)
     .filter((r) => supplierFilter === undefined || supplierKey(r.supplier) === supplierFilter)
     .filter((r) => !q || `${r.itemName} ${r.partNumber}`.toLowerCase().includes(q));
+  // Удалённые (280, решение владельца) — внизу свёрнутым блоком с «Восстановить».
+  const list = listAll.filter((r) => !r.reversed);
+  const deleted = listAll.filter((r) => r.reversed);
   const filtered = supplierFilter !== undefined || Boolean(q);
 
   const activeItems = data.items.filter((i) => !i.archived_at);
   const lastSupplierOf = (itemId: string) => valid.find((r) => r.itemId === itemId && r.supplier)?.supplier ?? "";
   const unitLabel = (r: PurchaseRow) => t(locale, WS_UNIT_KEY[r.unit]);
   const money = (n: number) => `${formatNumber(n, locale, 2)} €`;
-  // Отмена прихода, который уже израсходован: остаток уйдёт в минус — говорим до нажатия.
-  const shortfallLabel = (r: PurchaseRow): string | null => {
-    const after = Math.round(((data.balances[r.itemId] ?? 0) - r.quantity) * 100) / 100;
-    return after < 0 ? `${formatQty(after, locale)} ${unitLabel(r)}` : null;
+  // «⋯» → «Изменить» / «Удалить» (279): форму и подтверждение рисует страница по адресу.
+  // Из закупки уже списывали — предупреждение с ремонтами ДО подтверждения.
+  const editTarget = canEdit && !readOnly && sp.edit ? purchases.find((r) => r.id === sp.edit && !r.reversed) : undefined;
+  const deleteId = canEdit && !readOnly ? sp.delete : undefined;
+  const repairLabel = (r: { vehicleLabel: string | null; occurredOn: string }) =>
+    `${r.vehicleLabel ?? t(locale, "wsMoveToRepair")} (${formatDate(r.occurredOn, tz, locale)})`;
+  const takenOf = (r: PurchaseRow) => {
+    const s = lotTakenSummary(r.id, data.takes, data.partByMovement);
+    return s.quantity > 0 ? s : null;
   };
 
   return (
@@ -142,7 +159,29 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
         </p>
       )}
 
-      {canEdit && sp.add === "1" && (
+      {editTarget && (
+        <PurchaseForm
+          items={[]}
+          orgToday={today}
+          suppliers={supplierSuggestions(valid.map(flow))}
+          closeHref={href({ year, supplier: supplierFilter, q })}
+          edit={{
+            movementId: editTarget.id,
+            itemName: editTarget.itemName,
+            unit: editTarget.unit,
+            quantity: editTarget.quantity,
+            unitPrice: editTarget.unitPrice,
+            occurredOn: editTarget.occurredOn,
+            supplier: editTarget.supplier,
+            isAdjustment: editTarget.isAdjustment,
+            note: editTarget.note,
+            takenQty: takenOf(editTarget)?.quantity ?? 0,
+            takenRepairs: (takenOf(editTarget)?.repairs ?? []).map(repairLabel),
+          }}
+        />
+      )}
+
+      {canEdit && sp.add === "1" && !editTarget && (
         <PurchaseForm
           items={activeItems.map((i) => ({
             id: i.id,
@@ -249,7 +288,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
             </button>
           </form>
 
-          {list.length === 0 ? (
+          {list.length === 0 && deleted.length === 0 ? (
             <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
               <p className="text-sm text-muted-foreground">
                 {filtered ? t(locale, "nothingFound") : tFormat(locale, "wsPurchasesEmptyYear", { year })}
@@ -262,7 +301,27 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
             </div>
           ) : (
             <ul className="space-y-2">
-              {list.map((r) => {
+              {list.map((r) => row(r))}
+            </ul>
+          )}
+
+          {deleted.length > 0 && (
+            <details className="group overflow-hidden rounded-2xl bg-card shadow-sm">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+                {t(locale, "wsDeletedPurchases")} · {deleted.length}
+                <span className="ml-auto text-xs transition group-open:rotate-90">›</span>
+              </summary>
+              <ul className="space-y-2 px-4 pb-4">{deleted.map((r) => row(r))}</ul>
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  function row(r: PurchaseRow) {
+    {
+      {
                 const sum = lineTotal(flow(r));
                 const delta = r.reversed ? undefined : deltas.get(r.id);
                 const qty = `${formatQty(r.quantity, locale)} ${unitLabel(r)}`;
@@ -282,6 +341,15 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                           {formatDate(r.occurredOn, tz, locale)}
                           {` · ${r.supplier || t(locale, "wsSupplierNone")}`}
                           {r.authorName ? ` · ${r.authorName}` : ""}
+                          {r.restoredOn && ` · ${tFormat(locale, "wsRestoredInfo", { date: formatDate(r.restoredOn, tz, locale) })}`}
+                          {!r.reversed && r.usage !== "untouched" && (
+                            <>
+                              {" · "}
+                              {r.usage === "exhausted"
+                                ? t(locale, "wsLotAllUsed")
+                                : tFormat(locale, "wsLotLeft", { left: formatQty(r.remaining, locale), total: formatQty(r.quantity, locale) })}
+                            </>
+                          )}
                         </p>
                         {r.note && <p className="mt-0.5 truncate text-xs text-muted-foreground/80">{r.note}</p>}
                         {r.reversed && (
@@ -294,7 +362,8 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                           </p>
                         )}
                       </div>
-                      <div className="shrink-0 text-right">
+                      <div className="flex shrink-0 items-start gap-1">
+                      <div className="text-right">
                         <p className={`text-sm font-semibold tabular-nums ${r.reversed ? "line-through" : ""}`}>
                           {sum == null ? t(locale, "wsPriceNotSet") : money(sum)}
                         </p>
@@ -310,23 +379,38 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                           </p>
                         )}
                       </div>
-                    </div>
-                    {canEdit && !r.reversed && (
-                      <div className="mt-2 flex flex-wrap justify-end">
-                        <ReverseReceiptButton
-                          movementId={r.id}
-                          quantityLabel={qty}
-                          shortfall={shortfallLabel(r)}
+                      {canEdit && !r.reversed && !readOnly && (
+                        <PurchaseMenu
+                          editHref={href({ year, supplier: supplierFilter, q, edit: r.id })}
+                          deleteHref={href({ year, supplier: supplierFilter, q, delete: r.id })}
                         />
+                      )}
                       </div>
+                    </div>
+                    {r.reversed && canEdit && !readOnly && (
+                      <div className="mt-2 flex justify-end">
+                        <RestorePurchaseButton movementId={r.id} />
+                      </div>
+                    )}
+                    {deleteId === r.id && !r.reversed && canEdit && (
+                      <DeletePurchaseForm
+                        movementId={r.id}
+                        quantityLabel={qty}
+                        taken={(() => {
+                          const tk = takenOf(r);
+                          return tk
+                            ? {
+                                quantity: `${formatQty(tk.quantity, locale)} ${unitLabel(r)}`,
+                                repairs: tk.repairs.map((x) => ({ href: `/workshop/repairs/${x.repairId}`, label: repairLabel(x) })),
+                              }
+                            : null;
+                        })()}
+                        closeHref={href({ year, supplier: supplierFilter, q })}
+                      />
                     )}
                   </li>
                 );
-              })}
-            </ul>
-          )}
-        </>
-      )}
-    </div>
-  );
+      }
+    }
+  }
 }

@@ -23,7 +23,7 @@
 // карты читают экран, который держит карту СЕЙЧАС (`held.handlers.current`).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
-import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, zoneLook, type KepgeoZone, type KepgeoZoneKind, type ZoneOtherColor, type ZoneOtherIcon } from "@/lib/telematics/kepgeo-zones";
+import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, zoneLabelCompact, zoneLook, type KepgeoZone, type KepgeoZoneKind, type ZoneOtherColor, type ZoneOtherIcon } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
 import { boundsOf, NO_PAD, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
@@ -267,10 +267,10 @@ function setZoneLabelCount(el: HTMLElement, count: number) {
  * Пилюля «значок · имя · число» над кругом зоны (спек § 3.2). Нажатий не
  * перехватывает: нажатие сквозь подпись попадает в метку машины под ней.
  */
-function zoneLabelElement(z: KepgeoZone, count: number, dark: boolean): HTMLElement {
+function zoneLabelElement(z: KepgeoZone, count: number, dark: boolean, compact: boolean): HTMLElement {
   const kind = zoneKindOf(z);
   const el = document.createElement("div");
-  el.className = "kg-zone-label";
+  el.className = compact ? "kg-zone-label is-compact" : "kg-zone-label";
   el.dataset.kind = kind;
   el.style.setProperty("--kind", zoneColor(z, dark));
   el.style.pointerEvents = "none";
@@ -692,6 +692,9 @@ export function LiveMap({
     const onEnd = () => {
       pending = fromMapkitRegion(m.region);
       timer ??= setTimeout(save, REGION_SAVE_MS);
+      // Подписи зон: далеко — только значок, ближе — имя и число (решение владельца 28.10).
+      const compact = zoneLabelCompact(m.region.span.latitudeDelta);
+      for (const { el } of zoneLabels.current.values()) el.classList.toggle("is-compact", compact);
     };
     m.addEventListener("region-change-end", onEnd);
     return () => {
@@ -941,7 +944,7 @@ export function LiveMap({
         continue;
       }
       if (prev) m.removeAnnotation(prev.ann);
-      const el = zoneLabelElement(z, count, dark);
+      const el = zoneLabelElement(z, count, dark, zoneLabelCompact(m.region.span.latitudeDelta));
       const ann = zoneLabelAnnotation(z, el, count);
       added.push(ann);
       zoneLabels.current.set(z.id, { ann, el, sig });

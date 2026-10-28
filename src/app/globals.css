@@ -915,6 +915,9 @@ html:not(.dark) .kg-marker-photo > b {
   box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
 }
 .kg-zone-label > svg { width: 12px; height: 12px; flex: none; }
+/* Отдалили карту (zoneLabelCompact): только значок — кружок без имени и числа. */
+.kg-zone-label.is-compact { padding: 0 4px; }
+.kg-zone-label.is-compact > span, .kg-zone-label.is-compact > b { display: none; }
 .kg-zone-label > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .kg-zone-label > b {
   font: 600 10.5px/19px var(--font-geist-mono), "Geist Mono", ui-monospace, Menlo, monospace;

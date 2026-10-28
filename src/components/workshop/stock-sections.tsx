@@ -30,7 +30,7 @@ export function StockSections({
    * буквальные ключи в `t("…")`, и опечатка в пропе прошла бы мимо него —
    * человек увидел бы сырой ключ вместо текста.
    */
-  emptyLabelKey?: "wsNoItems" | "wsNoItemsForModel";
+  emptyLabelKey?: "wsNoItems" | "wsNoItemsForModel" | "wsUnpricedEmpty";
   canEdit: boolean;
   orgToday: string;
   /** Прежние поставщики фирмы — подсказки в приходе быстрой шторки. */

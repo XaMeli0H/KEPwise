@@ -729,7 +729,7 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
       const clutch = await create(sprinter1, M_CLUTCH, "breakdown");
       await stage(clutch, "in_progress");
       await stockPart(clutch, "KS-SPR-19", 3); // на складе пришло 2 → остаток −1
-      await stockPart(clutch, "OIL-5W30", 7.5); // литры, цена — последнего прихода (7,35)
+      await stockPart(clutch, "OIL-5W30", 7.5); // литры; цена — по партиям «сначала старые» (279)
       await stockPart(clutch, "DM-01", 1); // приход без цены → price_known = false
       await call<string>("repair_add_one_off_part", {
         p_repair: clutch,
@@ -2415,8 +2415,8 @@ async function main() {
         receipts: [{ ago: 30, quantity: 6, price: null as number | null }],
       },
     ];
-    // История цен для будущих «закупок»: у масла и колодок есть приходы по разным
-    // ценам и датам; ремонт берёт цену ПОСЛЕДНЕГО прихода по дате (масло — 7,35).
+    // История цен для «закупок»: у масла и колодок есть приходы по разным ценам и датам —
+    // партии (279): списание берёт сначала старую партию, стоимость склада — по партиям.
     const PRICE_HISTORY: { part: string; ago: number; quantity: number; price: number }[] = [
       { part: "OIL-5W30", ago: 150, quantity: 10, price: 6.2 },
       { part: "OIL-5W30", ago: 20, quantity: 10, price: 7.35 },

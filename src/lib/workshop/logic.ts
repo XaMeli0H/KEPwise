@@ -104,16 +104,6 @@ export function itemFitsVehicle(
   });
 }
 
-/** Оценка стоимости остатков: Σ balance × последняя закупочная цена (без цены — 0). */
-export function stockValue(
-  rows: { balance: number; lastUnitPrice: number | null }[],
-): number {
-  return rows.reduce(
-    (sum, r) => sum + (r.lastUnitPrice != null && r.balance > 0 ? r.balance * r.lastUnitPrice : 0),
-    0,
-  );
-}
-
 /** Ключ модели для URL и сравнения: «mercedesbenz|sprinter» (ключи `planKey`, 246). */
 export function modelKey(m: Pick<CompatibleModel, "make_key" | "model_key">): string {
   return `${m.make_key}|${m.model_key}`;

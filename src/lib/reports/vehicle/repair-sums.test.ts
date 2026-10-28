@@ -1,7 +1,7 @@
 // Суммы раздела «Ремонты и расходы» досье: одно правило для плитки сводки и строк раздела.
 import { describe, expect, it } from "vitest";
 import type { RepairPartRow, RepairRow } from "./data";
-import { partLineTotal, repairSums, round2 } from "./repair-sums";
+import { approxUnitPrice, partLineTotal, repairSums, round2 } from "./repair-sums";
 
 const repair = (id: string, over: Partial<RepairRow> = {}): RepairRow => ({
   id,
@@ -73,5 +73,22 @@ describe("round2", () => {
   it("до центов", () => {
     expect(round2(0.1 + 0.2)).toBe(0.3);
     expect(round2(1.006)).toBe(1.01);
+  });
+});
+
+describe("repairSums — сумма строки по партиям (279)", () => {
+  it("строка 3 × 2,83 с line_total 8,50 даёт 8,50 в parts", () => {
+    const r = repair("r1");
+    const sums = repairSums([r], [part("r1", { quantity: 3, unit_price: 2.83, line_total: 8.5 })]);
+    expect(sums.parts).toBe(8.5);
+    expect(partLineTotal({ quantity: 3, unit_price: 2.83, line_total: 8.5 })).toBe(8.5);
+  });
+});
+
+describe("approxUnitPrice — пометка «~» у округлённой цены (279)", () => {
+  it("3 × 2,83 при line_total 8,50 — цена приблизительная; 2 × 5,00 = 10,00 — нет", () => {
+    expect(approxUnitPrice({ quantity: 3, unit_price: 2.83, line_total: 8.5 })).toBe(true);
+    expect(approxUnitPrice({ quantity: 2, unit_price: 5, line_total: 10 })).toBe(false);
+    expect(approxUnitPrice({ quantity: 2, unit_price: 5 })).toBe(false);
   });
 });

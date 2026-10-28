@@ -16,7 +16,7 @@ type AdminDb = ReturnType<typeof createAdminClient>;
 
 const ID_CHUNK = 150;
 
-type PartRow = { repair_id: string; quantity: number | string; unit_price: number | string; removed_at: string | null; price_known: boolean };
+type PartRow = { repair_id: string; quantity: number | string; unit_price: number | string; removed_at: string | null; price_known: boolean; line_total: number | string | null };
 
 function chunks<T>(list: T[], size = ID_CHUNK): T[][] {
   const out: T[][] = [];
@@ -62,7 +62,7 @@ export async function readRepairsForOrgs(db: AdminDb, orgIds: string[]): Promise
       readAll<PartRow>((from, to) =>
         db
           .from("repair_parts")
-          .select("repair_id, quantity, unit_price, removed_at, price_known")
+          .select("repair_id, quantity, unit_price, removed_at, price_known, line_total")
           .in("organization_id", orgIds)
           .in("repair_id", ids)
           .order("id")
@@ -70,10 +70,10 @@ export async function readRepairsForOrgs(db: AdminDb, orgIds: string[]): Promise
       ).then((r) => must("parts", r)),
     ),
   );
-  const byRepair = new Map<string, { quantity: number; unit_price: number; removed_at: string | null; price_known: boolean }[]>();
+  const byRepair = new Map<string, { quantity: number; unit_price: number; removed_at: string | null; price_known: boolean; line_total: number | null }[]>();
   for (const p of partPages.flat()) {
     const cur = byRepair.get(p.repair_id) ?? [];
-    cur.push({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), removed_at: p.removed_at, price_known: p.price_known });
+    cur.push({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), removed_at: p.removed_at, price_known: p.price_known, line_total: p.line_total == null ? null : Number(p.line_total) });
     byRepair.set(p.repair_id, cur);
   }
   return list.map((r) => {

@@ -362,6 +362,61 @@ export async function reverseReceipt(input: {
 
 // ── Оборудование ────────────────────────────────────────────────────────────
 
+/**
+ * «Изменить» закупку (279): поставщик и заметка правятся на месте, дата / количество / цена /
+ * вид — сторно старой + новая строка (replaces_id); разборы переносятся и ремонты
+ * пересчитываются внутри функции базы. Валидация полей — как у `addMovement`.
+ */
+export async function editPurchase(input: {
+  movementId: string;
+  occurredOn: string;
+  quantity: number;
+  unitPrice: number | null;
+  supplier?: string;
+  isAdjustment: boolean;
+  note?: string;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const session = await requireWorkshopEdit();
+  const movementId = rowId(input.movementId);
+  const occurredOn = pastDate(input.occurredOn, session.organization.timezone);
+  const quantity = movementQuantity(input.quantity);
+  if (quantity === null) return { ok: false, error: "errAmountInvalid" };
+  const unitPrice = movementPrice(input.unitPrice);
+  if (unitPrice === false) return { ok: false, error: "errAmountInvalid" };
+  const isAdjustment = input.isAdjustment === true;
+  const supplier = isAdjustment ? "" : supplierOf(input.supplier);
+  if (supplier === false) return { ok: false, error: "wsErrSupplierLong" };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("workshop_purchase_edit", {
+    p_old: movementId,
+    p_payload: {
+      occurred_on: occurredOn,
+      quantity,
+      unit_price: unitPrice,
+      supplier,
+      note: typeof input.note === "string" ? input.note.trim().slice(0, TEXT_MAX) : "",
+      is_adjustment: isAdjustment,
+    },
+  });
+  if (error) return { ok: false, error: dbError(error) };
+  revalidatePath("/workshop", "layout");
+  return { ok: true, id: String(data) };
+}
+
+/**
+ * «Восстановить» удалённую закупку (280): новая строка-копия со ссылкой на удалённую; партия
+ * разбирается как обычный приход и сама покрывает списания, оставшиеся без закупки.
+ */
+export async function restorePurchase(movementId: string): Promise<{ ok: boolean; error?: string }> {
+  await requireWorkshopEdit();
+  const id = rowId(movementId);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("workshop_purchase_restore", { p_old: id });
+  if (error) return { ok: false, error: dbError(error) };
+  revalidatePath("/workshop", "layout");
+  return { ok: true };
+}
+
 export type EquipmentInput = {
   name: string;
   description?: string;

@@ -749,6 +749,10 @@ export interface RepairPart {
   unit_price: number;
   /** false — цену при списании не знали; дописывается один раз. */
   price_known: boolean;
+  /** Сумма строки (279): точная по партиям у запчасти со склада, quantity × unit_price иначе. */
+  line_total: number;
+  /** Цена дописана человеком (279): покрытие, правка и удаление партии её не трогают. */
+  price_manual: boolean;
   created_by: string;
   created_at: string;
   removed_at: string | null;
@@ -862,6 +866,22 @@ export interface WorkshopMovement {
   is_adjustment: boolean;
   /** Сторно (252): это списание отменяет ошибочный приход с таким id. */
   reverses_id: string | null;
+  /** Правка закупки (279): эта строка заменяет приход с таким id (у него есть сторно `replaced`). */
+  replaces_id: string | null;
+}
+
+/** Разбор склада по партиям (279): из какой партии сколько ушло движением. Append-only, пишет только база. */
+export interface WorkshopLotTake {
+  id: string;
+  company_id: string;
+  item_id: string;
+  /** Партия — приход без ремонта. */
+  lot_id: string;
+  /** Расход или сторно (take) либо возврат из ремонта (return). */
+  movement_id: string;
+  quantity: number;
+  direction: "take" | "return";
+  created_at: string;
 }
 
 export interface WorkshopEquipment {

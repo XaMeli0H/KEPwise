@@ -181,7 +181,7 @@ export async function collectVehicleDossier(
     drIds.length ? page((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", drIds).order("id").range(f, t)) : none,
     // Живые запчасти ремонтов (убранные — `removed_at` — в документ не идут); граница — организация
     // машины и id её ремонтов (запчасть переезжает вместе с ремонтом, 249).
-    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, quantity, unit, unit_price, price_known").eq("organization_id", org).in("repair_id", rIds).is("removed_at", null).order("created_at").order("id").range(f, t)) : none,
+    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, quantity, unit, unit_price, price_known, line_total").eq("organization_id", org).in("repair_id", rIds).is("removed_at", null).order("created_at").order("id").range(f, t)) : none,
     page((f, t) => db.from("service_plan_items").select("*").eq("company_id", scope.companyId).order("title").order("id").range(f, t)),
     page((f, t) => db.from("employees").select("id, full_name, archive_reason").in("organization_id", companyOrgIds).order("id").range(f, t)),
     vehicle.is_archived

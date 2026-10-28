@@ -596,3 +596,15 @@ export function buildSummaryCsv(
 export function summaryFileName(since: string, until: string): string {
   return `kepgeo-${since}_${until}.csv`;
 }
+
+/**
+ * Подпись зоны при отдалении (решение владельца 28.10): пока в кадре больше этого по широте
+ * (≈17 км север–юг — Берлин целиком), у зон видны только значки; ближе — значок, имя и число
+ * машин. Иначе над городом подписи наползают друг на друга и закрывают метки машин.
+ */
+export const ZONE_LABEL_COMPACT_SPAN_DEG = 0.15;
+
+/** Компактная подпись (только значок) при видимом охвате карты `latitudeDelta` градусов. */
+export function zoneLabelCompact(latitudeDelta: number): boolean {
+  return latitudeDelta >= ZONE_LABEL_COMPACT_SPAN_DEG;
+}

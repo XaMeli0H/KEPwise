@@ -53,8 +53,10 @@ export function RepairCard({
     quantity: p.quantity,
     unit: p.unit,
     unitPrice: p.unit_price,
+    lineTotal: p.lineTotal,
     priceKnown: p.price_known,
     removedAt: p.removed_at,
+    segments: p.segments,
   }));
   // Дата под точкой трека — последний вход ремонта в этап (после шага назад и повторного
   // завершения это новая дата; правка «edited» этапом не считается).

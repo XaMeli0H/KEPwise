@@ -846,7 +846,7 @@ export async function executeReadTool(
           readAll((from, to) =>
             supabase
               .from("repair_parts")
-              .select("repair_id, quantity, unit_price, price_known")
+              .select("repair_id, quantity, unit_price, price_known, line_total")
               .eq("organization_id", orgId)
               .is("removed_at", null)
               .order("id")
@@ -885,7 +885,7 @@ export async function executeReadTool(
             continue;
           }
           // То же правило, что у экранов, досье и выгрузки (`@/lib/maintenance/calc`): строка — до центов.
-          const line = partLineCost({ quantity: Number(p.quantity) || 0, unit_price: Number(p.unit_price) || 0 });
+          const line = partLineCost({ quantity: Number(p.quantity) || 0, unit_price: Number(p.unit_price) || 0, line_total: p.line_total == null ? null : Number(p.line_total) });
           partsByRepair.set(p.repair_id, cents((partsByRepair.get(p.repair_id) ?? 0) + line));
         }
         const costOf = (list: { id: string; labor_cost: unknown }[]) =>

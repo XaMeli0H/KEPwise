@@ -12,8 +12,16 @@ import type { RepairPartRow, RepairRow } from "./data";
 /** Тот же помощник, что у экранов ремонта: одно правило округления. */
 export const round2 = cents;
 
-/** Сумма строки запчасти: количество × цена за единицу. */
-export const partLineTotal = (p: Pick<RepairPartRow, "quantity" | "unit_price">) => partLineCost(p);
+/** Сумма строки запчасти: точная по партиям (`line_total`, 279), иначе количество × цена за единицу. */
+export const partLineTotal = (p: Pick<RepairPartRow, "quantity" | "unit_price" | "line_total">) => partLineCost(p);
+
+/**
+ * Цена за единицу округлена для показа, а сумма точная по партиям (1 × 2,50 + 2 × 3,00 = 8,50,
+ * а 3 × 2,83 = 8,49): в печати такую цену помечаем «~», иначе строка читается как
+ * арифметическая ошибка.
+ */
+export const approxUnitPrice = (p: Pick<RepairPartRow, "quantity" | "unit_price" | "line_total">): boolean =>
+  Math.abs(cents(p.quantity * p.unit_price) - partLineTotal(p)) >= 0.005;
 
 export type RepairSums = {
   /** Ремонты в сумме (без отменённых). */

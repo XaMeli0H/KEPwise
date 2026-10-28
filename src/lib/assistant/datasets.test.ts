@@ -73,16 +73,16 @@ describe("каталог витрин", () => {
     }
   });
 
-  it("у админа доступны все двадцать шесть", () => {
+  it("у админа доступны все двадцать семь", () => {
     const all = datasetsFor({}, true);
-    expect(all).toHaveLength(26);
+    expect(all).toHaveLength(27);
     expect(all).toHaveLength(DATASETS.length);
     expect(closedModulesFor({}, true)).toEqual([]);
   });
 
   it("права читаются как у инструментов: view и edit открывают, отсутствие — нет", () => {
     const names = datasetsFor({ fuel: "view", maintenance: "edit" }, false).map((d) => d.name);
-    expect(names).toEqual(["ai.fuel_fills", "ai.fuel", "ai.fuel_cards", "ai.repairs", "ai.stock", "ai.equipment"]);
+    expect(names).toEqual(["ai.fuel_fills", "ai.fuel", "ai.fuel_cards", "ai.repairs", "ai.stock", "ai.stock_lots", "ai.equipment"]);
   });
 
   it("в тексте только доступные витрины, закрытых имён нет", () => {
@@ -153,7 +153,7 @@ describe("каталог витрин", () => {
   it("у полного доступа закрытых разделов нет и упоминания о них тоже", () => {
     const access = full();
     const text = catalogText(datasetsFor(access, false), closedModulesFor(access, false));
-    expect(datasetsFor(access, false)).toHaveLength(26);
+    expect(datasetsFor(access, false)).toHaveLength(27);
     expect(text).not.toContain("ЗАКРЫТЫЕ РАЗДЕЛЫ");
   });
 });

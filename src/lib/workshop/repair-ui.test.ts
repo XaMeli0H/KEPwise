@@ -12,6 +12,8 @@ const opt = (over: Partial<StockPartOption>): StockPartOption => ({
   category: "other",
   balance: 5,
   lastUnitPrice: null,
+  nextLot: null,
+  nextLotAfter: null,
   compatibleModels: [],
   ...over,
 });

@@ -189,8 +189,21 @@ export const DATASETS: Dataset[] = [
       "part_number text, min_quantity numeric (0 — минимум не задан), stock numeric (приходы минус расходы), " +
       "below_minimum bool (остаток ниже заданного минимума), " +
       "negative_stock bool (остаток в минусе: расход записан, а прихода ещё нет), " +
-      "last_price numeric (цена последнего прихода; null — цены нет), " +
-      "stock_value numeric (остаток × последняя цена; 0 при минусе или без цены)",
+      "last_price numeric (цена последнего прихода — справка; списание по ней не идёт), " +
+      "stock_value numeric (Σ остаток партии × её цена, 279; партии без цены и минус не входят), " +
+      "unpriced_stock numeric (остаток в партиях без цены — в stock_value его нет)",
+  },
+  {
+    name: "ai.stock_lots",
+    module: "maintenance",
+    purpose:
+      "Партии склада с остатком (279): что лежит, с какой закупки и почём; списание в ремонт идёт «сначала старые» " +
+      "(по lot_date). Стоимость склада = сумма remaining_value.",
+    columns:
+      "name text, part_number text, unit text (pcs|set|liter), lot_date date (дата прихода), supplier text, " +
+      "is_adjustment bool (начальный остаток / корректировка, не закупка), quantity numeric (пришло), " +
+      "remaining numeric (осталось в партии), unit_price numeric (null — цены нет), " +
+      "remaining_value numeric (remaining × unit_price; 0 без цены)",
   },
   {
     name: "ai.equipment",

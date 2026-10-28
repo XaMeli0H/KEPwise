@@ -2,6 +2,7 @@
 // в формате отчётов в истории, как передачи авто»). Собирается на лету из базы, а не из
 // снимка: завершённый ремонт закрыт (253), его данные меняются только через шаг назад и
 // повторное завершение — тогда и акт должен показать новое. Чистая функция, без I/O.
+import { approxUnitPrice } from "@/lib/reports/vehicle/repair-sums";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { RepairDetail } from "@/lib/maintenance/query";
@@ -72,7 +73,7 @@ export function buildRepairActHtml(
         `<tr><td>${i + 1}</td><td>${esc(p.name)}${p.part_number ? `<br><span style="color:#667085">${esc(p.part_number)}</span>` : ""}</td>` +
         `<td>${esc(source)}</td>` +
         `<td style="text-align:right;white-space:nowrap">${esc(formatQty(Number(p.quantity), locale))} ${esc(tr(WS_UNIT_KEY[p.unit]))}</td>` +
-        `<td style="text-align:right;white-space:nowrap">${p.price_known ? esc(money(Number(p.unit_price), locale)) : esc(tr("repairPartPriceUnknown"))}</td>` +
+        `<td style="text-align:right;white-space:nowrap">${p.price_known ? esc((approxUnitPrice({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), line_total: p.lineTotal }) ? "~" : "") + money(Number(p.unit_price), locale)) : esc(tr("repairPartPriceUnknown"))}</td>` +
         `<td style="text-align:right;white-space:nowrap">${p.price_known ? esc(money(p.lineTotal, locale)) : "—"}</td></tr>`
       );
     })

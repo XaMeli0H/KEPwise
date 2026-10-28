@@ -59,3 +59,13 @@ describe("hasServiceBase", () => {
     expect(hasServiceBase(25_000)).toBe(true);
   });
 });
+
+describe("partLineCost — сумма по партиям (279)", () => {
+  it("предпочитает line_total: 3 × 2,83 с line_total 8,50 → 8,50, а не 8,49", () => {
+    expect(partLineCost({ quantity: 3, unit_price: 2.83, line_total: 8.5 })).toBe(8.5);
+  });
+  it("без line_total — как раньше, количество × цена", () => {
+    expect(partLineCost({ quantity: 3, unit_price: 2.83 })).toBe(8.49);
+    expect(partLineCost({ quantity: 3, unit_price: 2.83, line_total: null })).toBe(8.49);
+  });
+});

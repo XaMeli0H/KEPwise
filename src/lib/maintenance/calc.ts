@@ -8,8 +8,14 @@ export function cents(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-/** Сумма строки запчасти: количество × цена, до центов. */
-export function partLineCost(p: { quantity: number; unit_price: number }): number {
+/**
+ * Сумма строки запчасти, до центов. С 279 у запчасти со склада сумма точная по партиям
+ * (`line_total`), а `unit_price` округлена для показа: 1 × 2,50 + 2 × 3,00 = 8,50, а
+ * 3 × 2,83 дало бы 8,49. Есть `line_total` — берём её; нет (старые строки, разовая покупка
+ * без колонки в выборке) — количество × цена.
+ */
+export function partLineCost(p: { quantity: number; unit_price: number; line_total?: number | null }): number {
+  if (p.line_total != null) return cents(Number(p.line_total));
   return cents((p.quantity || 0) * (p.unit_price || 0));
 }
 
@@ -23,7 +29,7 @@ export function partLineCost(p: { quantity: number; unit_price: number }): numbe
  */
 export function repairTotal(
   laborCost: number,
-  parts: { quantity: number; unit_price: number; removed_at: string | null }[],
+  parts: { quantity: number; unit_price: number; removed_at: string | null; line_total?: number | null }[],
 ): number {
   return cents(parts.reduce((sum, p) => (p.removed_at ? sum : sum + partLineCost(p)), cents(laborCost || 0)));
 }

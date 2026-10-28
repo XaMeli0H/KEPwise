@@ -61,10 +61,12 @@ const unknown = {
   quantity: 1,
   unit: "pcs" as const,
   unitPrice: 0,
+  lineTotal: 0,
   priceKnown: false,
   removedAt: null,
+  segments: [],
 };
-const known = { ...unknown, id: "22222222-2222-4222-8222-222222222222", name: "Масло", unit: "liter" as const, quantity: 4.3, unitPrice: 10, priceKnown: true };
+const known = { ...unknown, id: "22222222-2222-4222-8222-222222222222", name: "Масло", unit: "liter" as const, quantity: 4.3, unitPrice: 10, lineTotal: 43, priceKnown: true };
 
 describe("RepairParts", () => {
   const view = () =>
@@ -141,7 +143,7 @@ describe("RepairParts", () => {
   });
 
   it("итог — сумма напечатанных строк: 2 × (0,5 × 0,99) = 1,00 €, как в списке и статистике", () => {
-    const half = { ...known, quantity: 0.5, unitPrice: 0.99 };
+    const half = { ...known, quantity: 0.5, unitPrice: 0.99, lineTotal: 0.5 };
     render(
       wrap(
         <RepairParts repairId="r1" stage="done" parts={[half, { ...half, id: "55555555-5555-4555-8555-555555555555" }]} labor={0} canChange canRemove stock={[]} vehicle={null} />,
@@ -160,6 +162,8 @@ const oil: StockPartOption = {
   category: "fluids",
   balance: 10,
   lastUnitPrice: 5,
+  nextLot: { unitPrice: 5, remaining: 10 },
+  nextLotAfter: null,
   compatibleModels: [],
 };
 const lamp: StockPartOption = { ...oil, id: "44444444-4444-4444-8444-444444444444", name: "Лампа H7", unit: "pcs" };

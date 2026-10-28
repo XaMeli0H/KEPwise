@@ -117,6 +117,8 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
       category: i.category,
       balance: i.balance,
       lastUnitPrice: i.lastUnitPrice,
+      nextLot: i.nextLot,
+      nextLotAfter: i.nextLotAfter,
       compatibleModels: i.compatible_models,
     }));
   }

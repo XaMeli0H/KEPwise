@@ -167,6 +167,9 @@ const RAISED: [string, string][] = [
   ["repair_recorded_no_step_back", "repairErrRecordedNoStepBack"],
   ["repair_has_stock_history", "repairErrHasStockHistory"],
   ["repair_done_closed", "repairErrDoneClosed"],
+  // 279: закупку уже удалили или заменили в другой вкладке/сессии.
+  ["workshop_purchase_gone", "wsErrPurchaseGone"],
+  ["workshop_item_archived", "wsErrItemArchived"],
   ["vehicle_status_held_by_repair", "repairErrStatusHeld"],
   ["repair_vehicle_org_mismatch", "repairErrInternal"],
   ["workshop_part_other_company", "repairErrInternal"],

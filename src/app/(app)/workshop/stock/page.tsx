@@ -9,7 +9,8 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
-import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
+import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock } from "@/lib/workshop/logic";
+import { stockValueFromLots } from "@/lib/workshop/lots";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { formatQty } from "@/lib/workshop/repair-ui";
@@ -26,7 +27,7 @@ const LOW_ID = "ws-stock-low";
 export default async function WorkshopStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ model?: string; archived?: string; add?: string; low?: string }>;
+  searchParams: Promise<{ model?: string; archived?: string; add?: string; low?: string; unpriced?: string }>;
 }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
@@ -58,15 +59,21 @@ export default async function WorkshopStockPage({
     ).values(),
   ].sort((a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`));
   const model = filterModels.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
+  // `?unpriced=1` — с подписи «Без цены» под стоимостью: только позиции, у которых лежат
+  // партии без цены (их остаток в стоимость не входит; цену дописывают через «Редактировать»).
+  const onlyUnpriced = sp.unpriced === "1" && !showArchived;
   const base = showArchived ? archivedItems : items;
-  const visible = base.filter((i) => itemMatchesModelKey(i, model ? modelKey(model) : ""));
+  const visible = base
+    .filter((i) => itemMatchesModelKey(i, model ? modelKey(model) : ""))
+    .filter((i) => !onlyUnpriced || i.unpricedQty > 0);
   // В «ниже минимума» и в закупку идут и позиции с остатком в минусе (расход есть, прихода нет).
   const low = items.filter((i) => needsRestock(i.balance, i.min_quantity));
   const lowCount = low.length;
-  const value = stockValue(items);
-  // Позиции с остатком, у которых цены нет ни в одном приходе, входят в стоимость нулём —
-  // говорим сколько их, иначе «0 €» при полном складе читается как пустой склад.
-  const unpriced = items.filter((i) => i.balance > 0 && i.lastUnitPrice == null).length;
+  // Стоимость склада — по партиям (279): Σ остаток партии × её цена, а не остаток × последняя цена.
+  const value = stockValueFromLots(items.flatMap((i) => i.lots));
+  // Позиции, у которых лежат партии без цены, входят в стоимость нулём — говорим сколько их,
+  // иначе «0 €» при полном складе читается как пустой склад; подпись ведёт к ним.
+  const unpriced = items.filter((i) => i.unpricedQty > 0).length;
 
   // Новая позиция склада — отдельным экраном, а сохранение возвращает к списку.
   if (canEdit && sp.add) {
@@ -112,7 +119,9 @@ export default async function WorkshopStockPage({
             {formatNumber(value, locale, 0)} <span className="text-base font-normal">€</span>
           </p>
           {unpriced > 0 && (
-            <p className="mt-0.5 text-xs text-warning">{tFormat(locale, "wsStockValueUnpriced", { n: unpriced })}</p>
+            <Link href="/workshop/stock?unpriced=1" prefetch={false} className="mt-0.5 block text-xs text-warning underline-offset-2 hover:underline">
+              {tFormat(locale, "wsStockValueUnpriced", { n: unpriced })}
+            </Link>
           )}
         </div>
         <div className="rounded-2xl bg-card p-3 shadow-sm">
@@ -162,6 +171,15 @@ export default async function WorkshopStockPage({
         </p>
       )}
 
+      {onlyUnpriced && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-warning/10 p-3 text-sm">
+          <span className="font-medium">{t(locale, "wsUnpricedTitle")} · {visible.length}</span>
+          <Link href="/workshop/stock" prefetch={false} className="shrink-0 text-sm font-medium text-accent">
+            {t(locale, "repairFilterReset")}
+          </Link>
+        </div>
+      )}
+
       <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
 
       {/* Под фильтром по модели пустой список — это не «склад пуст». */}
@@ -170,7 +188,7 @@ export default async function WorkshopStockPage({
         canEdit={canEdit}
         orgToday={todayIn(session.organization.timezone)}
         suppliers={suppliers}
-        emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
+        emptyLabelKey={onlyUnpriced ? "wsUnpricedEmpty" : model ? "wsNoItemsForModel" : "wsNoItems"}
       />
 
       {archivedItems.length > 0 && (

@@ -1,6 +1,8 @@
 // Форма «＋ Закупка» (252): позиция — одно поле со списком склада, дальше как приход в
 // карточке позиции. После сохранения форма остаётся открытой с той же датой и поставщиком:
 // счёт из восьми строк — это восемь закупок подряд, и набирать поставщика восемь раз незачем.
+// Режим правки (279, `edit`): та же форма с текущими значениями, позиция текстом (не та позиция —
+// удалить и внести заново); количество ниже уже списанного — предупреждение, не отказ.
 "use client";
 
 import { useState } from "react";
@@ -10,17 +12,32 @@ import { useLeave } from "@/components/layout/use-leave";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { addMovement } from "@/lib/actions/workshop";
+import { addMovement, editPurchase } from "@/lib/actions/workshop";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { olderThanAYear } from "@/lib/workshop/logic";
-import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
+import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { WorkshopItemUnit } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
 import { DateField } from "@/components/ui/date-field";
 
 export type PurchaseFormItem = { id: string; name: string; partNumber: string; unit: WorkshopItemUnit; lastSupplier: string };
+
+/** Правка закупки: текущие значения и что из неё уже списано. */
+export type PurchaseEdit = {
+  movementId: string;
+  itemName: string;
+  unit: WorkshopItemUnit;
+  quantity: number;
+  unitPrice: number | null;
+  occurredOn: string;
+  supplier: string;
+  isAdjustment: boolean;
+  note: string;
+  takenQty: number;
+  takenRepairs: string[];
+};
 
 export function PurchaseForm({
   items,
@@ -28,6 +45,7 @@ export function PurchaseForm({
   orgToday,
   suppliers,
   closeHref,
+  edit,
 }: {
   /** Активные позиции склада (в архивную не закупают). */
   items: PurchaseFormItem[];
@@ -35,19 +53,20 @@ export function PurchaseForm({
   orgToday: string;
   suppliers: string[];
   closeHref: string;
+  edit?: PurchaseEdit;
 }) {
-  const { t, tf, tError } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
   const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const first = items.find((i) => i.id === initialItemId);
   const [itemId, setItemId] = useState(first?.id ?? "");
-  const [quantity, setQuantity] = useState("");
-  const [unitPrice, setUnitPrice] = useState("");
-  const [occurredOn, setOccurredOn] = useState(orgToday);
-  const [supplier, setSupplier] = useState(first?.lastSupplier ?? "");
-  const [isAdjustment, setIsAdjustment] = useState(false);
-  const [note, setNote] = useState("");
+  const [quantity, setQuantity] = useState(edit ? String(edit.quantity) : "");
+  const [unitPrice, setUnitPrice] = useState(edit?.unitPrice != null ? String(edit.unitPrice) : "");
+  const [occurredOn, setOccurredOn] = useState(edit?.occurredOn ?? orgToday);
+  const [supplier, setSupplier] = useState(edit?.supplier ?? first?.lastSupplier ?? "");
+  const [isAdjustment, setIsAdjustment] = useState(edit?.isAdjustment ?? false);
+  const [note, setNote] = useState(edit?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
   // Год последней записанной закупки: список под формой показывает один год, и закупка
@@ -64,11 +83,11 @@ export function PurchaseForm({
     else leave.back(closeHref, { refresh: saved > 0 });
   };
 
-  const item = items.find((i) => i.id === itemId);
+  const item = edit ? { id: "", name: edit.itemName, partNumber: "", unit: edit.unit, lastSupplier: "" } : items.find((i) => i.id === itemId);
   const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground";
   const label = "block space-y-1 text-xs text-muted-foreground";
 
-  if (items.length === 0) {
+  if (!edit && items.length === 0) {
     return (
       <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm text-muted-foreground">{t("wsPurchaseNoItems")}</p>
@@ -92,9 +111,12 @@ export function PurchaseForm({
     if (next?.lastSupplier && !supplier.trim()) setSupplier(next.lastSupplier);
   };
 
+  // Правка: количество ниже уже списанного — лишние списания останутся без закупки (279).
+  const q = Number(quantity);
+  const shrink = edit && q > 0 && q < edit.takenQty ? Math.round((edit.takenQty - q) * 100) / 100 : 0;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const q = Number(quantity);
     if (!item) {
       setError(t("wsPurchasePickItem"));
       return;
@@ -115,6 +137,23 @@ export function PurchaseForm({
     setError(null);
     start(async () => {
       try {
+        if (edit) {
+          const r = await editPurchase({
+            movementId: edit.movementId,
+            quantity: q,
+            unitPrice: unitPrice === "" ? null : Number(unitPrice),
+            occurredOn,
+            note,
+            supplier: isAdjustment ? undefined : supplier,
+            isAdjustment,
+          });
+          if (!r.ok) {
+            setError(tError(r.error));
+            return;
+          }
+          leave.back(closeHref, { refresh: true });
+          return;
+        }
         const r = await addMovement({
           itemId: item.id,
           kind: "in",
@@ -147,13 +186,21 @@ export function PurchaseForm({
 
   return (
     <form onSubmit={submit} noValidate className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-      <p className="text-base font-semibold">{t("wsPurchaseNewTitle")}</p>
-      <div className={label}>
-        <span>{t("wsPurchaseItem")}</span>
-        <div className="text-foreground">
-          <Combobox options={options} value={itemId} onChange={pickItem} placeholder={t("repairStockSearch")} />
+      <p className="text-base font-semibold">{t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")}</p>
+      {edit ? (
+        <div className={label}>
+          <span>{t("wsPurchaseItem")}</span>
+          <p className="text-sm font-medium text-foreground">{edit.itemName}</p>
+          <p className="text-xs text-muted-foreground">{t("wsPurchaseEditItemHint")}</p>
         </div>
-      </div>
+      ) : (
+        <div className={label}>
+          <span>{t("wsPurchaseItem")}</span>
+          <div className="text-foreground">
+            <Combobox options={options} value={itemId} onChange={pickItem} placeholder={t("repairStockSearch")} />
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className={label}>
           {t("wsMoveQuantity")}
@@ -181,6 +228,14 @@ export function PurchaseForm({
           />
         </label>
       </div>
+      {shrink > 0 && edit && (
+        <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 p-2 text-xs">
+          {tf("wsPurchaseEditShrink", {
+            qty: `${formatQty(shrink, locale)} ${t(WS_UNIT_KEY[edit.unit])}`,
+            repairs: edit.takenRepairs.join(", ") || "—",
+          })}
+        </p>
+      )}
       <label className={label}>
         {t("repairDate")}
         <DateField value={occurredOn} max={orgToday} onChange={(e) => setOccurredOn(e.target.value)} className={field} />
@@ -222,7 +277,7 @@ export function PurchaseForm({
           className="inline-flex min-h-12 flex-[2] items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
         >
           {pending && <Spinner />}
-          {t("wsPurchaseSave")}
+          {t(edit ? "save" : "wsPurchaseSave")}
         </button>
       </div>
     </form>

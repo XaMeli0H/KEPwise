@@ -16,6 +16,8 @@ import {
   zoneKindFrom,
   parseZone,
   zoneCounts,
+  zoneLabelCompact,
+  ZONE_LABEL_COMPACT_SPAN_DEG,
   zoneGeometryChanged,
   zoneKindOf,
   zoneOfPoint,
@@ -323,5 +325,16 @@ describe("вид «Другого»: значок и цвет (278)", () => {
     expect(zoneCounts([pt, pt], [z1]).get("1")).toBe(2);
     const next = validateZoneInput({ ...z1, icon: "coffee", color: "teal" });
     expect(next.ok && zoneGeometryChanged(z1, next.value)).toBe(false);
+  });
+});
+
+describe("zoneLabelCompact — подпись зоны при отдалении (28.10)", () => {
+  it("весь Берлин в кадре (0,5° по широте) — только значок; район (0,05°) — имя и число", () => {
+    expect(zoneLabelCompact(0.5)).toBe(true);
+    expect(zoneLabelCompact(0.05)).toBe(false);
+  });
+  it("порог ZONE_LABEL_COMPACT_SPAN_DEG включительно — компактно", () => {
+    expect(zoneLabelCompact(ZONE_LABEL_COMPACT_SPAN_DEG)).toBe(true);
+    expect(zoneLabelCompact(ZONE_LABEL_COMPACT_SPAN_DEG - 0.001)).toBe(false);
   });
 });

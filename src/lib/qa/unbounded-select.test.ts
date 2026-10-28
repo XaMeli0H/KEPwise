@@ -21,7 +21,7 @@ import { execSync } from "node:child_process";
 
 /** Таблицы, у которых нет естественного потолка строк на организацию. */
 const GROWING = [
-  "leaves", "sick_leaves", "fuel_entries", "workshop_movements", "audit_log",
+  "leaves", "sick_leaves", "fuel_entries", "workshop_movements", "workshop_lot_takes", "audit_log",
   "vehicle_odometer_entries", "vehicle_status_events", "employee_documents",
   "vehicle_documents", "import_row_snapshots", "ai_query_log", "complaints",
   "repairs", "vehicle_inspections", "vehicle_handovers", "workshop_equipment_checks",

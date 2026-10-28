@@ -19,6 +19,7 @@ import type {
 import { OPEN_STAGES, type RepairStage } from "@/lib/workshop/repair-stage";
 import { repairStatsByYear, repairsOfYear, unknownPriceCount, type VehicleRepairStats } from "@/lib/workshop/repair-stats";
 import { cents, partLineCost, repairTotal } from "./calc";
+import { takeSegments, type LotSource, type TakeSegment } from "@/lib/workshop/lots";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -131,9 +132,9 @@ export type RepairFilters = {
   warrantyValidOn?: string;
 };
 
-type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null; price_known: boolean };
+type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null; price_known: boolean; line_total: number | null };
 
-const PART_COST_COLUMNS = "repair_id, quantity, unit_price, removed_at, price_known";
+const PART_COST_COLUMNS = "repair_id, quantity, unit_price, removed_at, price_known, line_total";
 
 /**
  * Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`.
@@ -175,7 +176,7 @@ export async function getCompanyRepairs(
   const byRepair = new Map<string, PartCostRow[]>();
   for (const p of parts) {
     const cur = byRepair.get(p.repair_id) ?? [];
-    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price) });
+    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price), line_total: p.line_total == null ? null : Number(p.line_total) });
     byRepair.set(p.repair_id, cur);
   }
   const vMap = new Map(vehicles.map((v) => [v.vehicleId, v]));
@@ -282,7 +283,70 @@ async function readPartsFor(supabase: Supabase, companyId: string, repairIds: st
   return pages.flat();
 }
 
-export type RepairPartRow = RepairPart & { lineTotal: number };
+export type RepairPartRow = RepairPart & {
+  lineTotal: number;
+  /** Состав по партиям (279): из каких закупок и почём; пусто у разовой покупки и до покрытия. */
+  segments: TakeSegment[];
+};
+
+/**
+ * Состав строк ремонта по партиям (279): расход каждой запчасти → разборы → партии.
+ * Три коротких выборки по id; таблицы растущие — через `readAll`.
+ */
+async function partSegments(supabase: Supabase, companyId: string, partIds: string[]): Promise<Map<string, TakeSegment[]>> {
+  const out = new Map<string, TakeSegment[]>();
+  if (partIds.length === 0) return out;
+  const { data: outs } = must("part movements", await readAll((from, to) =>
+    supabase
+      .from("workshop_movements")
+      .select("id, repair_part_id, quantity")
+      .eq("company_id", companyId)
+      .eq("kind", "out")
+      .in("repair_part_id", partIds)
+      .order("id")
+      .range(from, to),
+  ));
+  const moves = (outs ?? []) as { id: string; repair_part_id: string; quantity: number | string }[];
+  if (moves.length === 0) return out;
+  const { data: takeRows } = must("part takes", await readAll((from, to) =>
+    supabase
+      .from("workshop_lot_takes")
+      .select("id, lot_id, movement_id, quantity, direction")
+      .eq("company_id", companyId)
+      .in("movement_id", moves.map((m) => m.id))
+      .order("created_at")
+      .order("id")
+      .range(from, to),
+  ));
+  const takes = ((takeRows ?? []) as { id: string; lot_id: string; movement_id: string; quantity: number | string; direction: "take" | "return" }[])
+    .map((t) => ({ ...t, quantity: Number(t.quantity) }));
+  const lotIds = [...new Set(takes.map((t) => t.lot_id))];
+  const lots = new Map<string, LotSource>();
+  if (lotIds.length) {
+    const { data: lotRows } = must("part lots", await readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("id, quantity, unit_price, occurred_on, created_at, supplier, is_adjustment")
+        .eq("company_id", companyId)
+        .in("id", lotIds)
+        .order("id")
+        .range(from, to),
+    ));
+    for (const l of (lotRows ?? []) as { id: string; quantity: number | string; unit_price: number | string | null; occurred_on: string; created_at: string; supplier: string; is_adjustment: boolean }[]) {
+      lots.set(l.id, {
+        id: l.id,
+        quantity: Number(l.quantity),
+        unit_price: l.unit_price == null ? null : Number(l.unit_price),
+        occurred_on: l.occurred_on,
+        created_at: l.created_at,
+        supplier: l.supplier ?? "",
+        is_adjustment: Boolean(l.is_adjustment),
+      });
+    }
+  }
+  for (const m of moves) out.set(m.repair_part_id, takeSegments({ id: m.id, quantity: Number(m.quantity) }, takes, lots));
+  return out;
+}
 
 export type RepairResetRow = RepairServiceReset & { itemTitle: string };
 
@@ -363,6 +427,12 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     for (const i of items ?? []) itemTitles.set(i.id as string, (i.title as string) ?? "");
   }
   const eventList = (events.data ?? []) as RepairStageEvent[];
+  // Состав по партиям — только у запчастей со склада (разовая покупка партий не имеет).
+  const segmentsByPart = await partSegments(
+    supabase,
+    companyId,
+    ((parts.data ?? []) as RepairPart[]).filter((p) => p.source === "stock").map((p) => p.id),
+  );
   const authors = await authorNames(supabase, [
     (repair as Repair).recorded_by,
     ...eventList.map((e) => e.actor_id),
@@ -373,7 +443,9 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     ...p,
     quantity: Number(p.quantity),
     unit_price: Number(p.unit_price),
-    lineTotal: partLineCost({ quantity: Number(p.quantity), unit_price: Number(p.unit_price) }),
+    line_total: Number(p.line_total),
+    lineTotal: partLineCost({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), line_total: Number(p.line_total) }),
+    segments: segmentsByPart.get(p.id) ?? [],
   }));
   const labor = Number((repair as Repair).labor_cost);
   const total = repairTotal(labor, partRows);
@@ -484,7 +556,7 @@ export async function getVehicleRepairStats(
   const byRepair = new Map<string, PartCostRow[]>();
   for (const p of parts) {
     const cur = byRepair.get(p.repair_id) ?? [];
-    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price) });
+    cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price), line_total: p.line_total == null ? null : Number(p.line_total) });
     byRepair.set(p.repair_id, cur);
   }
   return repairStatsByYear(list, byRepair, year);

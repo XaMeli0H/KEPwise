@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addStockPart } from "@/lib/actions/repairs";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -201,8 +202,20 @@ export function AddStockPartSheet({
                 required
               />
             </label>
-            {picked.lastUnitPrice == null && (
+            {/* Цена — партии, которая уйдёт первой (279): механик видит то, что получит, а не «последнюю цену». */}
+            {picked.nextLot == null ? (
               <p className="text-xs text-muted-foreground">{t("repairStockNoPrice")}</p>
+            ) : picked.nextLot.unitPrice == null ? (
+              <p className="text-xs text-warning">{t("repairStockNextLotUnpriced")}</p>
+            ) : (
+              <p className="text-xs tabular-nums text-muted-foreground">
+                {tf("repairStockNextLot", {
+                  price: formatNumber(picked.nextLot.unitPrice, locale, 2),
+                  qty: num(picked.nextLot.remaining),
+                  unit: t(WS_UNIT_KEY[picked.unit]),
+                })}
+                {picked.nextLotAfter != null && `, ${tf("repairStockNextLotAfter", { next: formatNumber(picked.nextLotAfter, locale, 2) })}`}
+              </p>
             )}
             {negative && (
               <p role="alert" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">

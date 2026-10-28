@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27T23:18:48.546Z",
+  "generatedAt": "2026-10-28T21:10:50.421Z",
   "routes": [
     {
       "route": "/cards",
@@ -1292,7 +1292,8 @@
       "file": "src/app/(app)/workshop/stock/page.tsx",
       "params": [
         "archived",
-        "low"
+        "low",
+        "unpriced"
       ],
       "modules": [
         "maintenance"
@@ -3066,6 +3067,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireChatAccess",
+      "helper": false
+    },
+    {
+      "name": "editPurchase",
+      "file": "workshop.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -7416,6 +7425,11 @@
       "rls": true
     },
     {
+      "name": "workshop_lot_takes",
+      "migration": "20261028120000_279_workshop_lots_fifo.sql",
+      "rls": true
+    },
+    {
       "name": "workshop_movements",
       "migration": "20260831220000_079_workshop.sql",
       "rls": true
@@ -10560,6 +10574,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/workshop/lots.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/not-reverted-flash.ts",
       "tested": true
     },
@@ -10622,6 +10640,10 @@
     {
       "file": "src/lib/workshop/seed-shapes.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/workshop/segment-label.ts",
+      "tested": false
     },
     {
       "file": "src/lib/workshop/service-plan.ts",
@@ -10998,6 +11020,7 @@
       "src/lib/workshop/overview-server.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/workshop/repair-cause.ts",
+      "src/lib/workshop/segment-label.ts",
       "src/lib/workshop/service-point-record.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"

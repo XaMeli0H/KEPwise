@@ -20,8 +20,12 @@ export type StockPartOption = {
   category: WorkshopItemCategory;
   /** Остаток на момент загрузки страницы; база всё равно пустит в минус. */
   balance: number;
-  /** Последняя цена прихода; null — прихода с ценой не было, запчасть пойдёт «цена неизвестна». */
+  /** Последняя цена прихода — справка; списание идёт по партиям (279). */
   lastUnitPrice: number | null;
+  /** Партия, которая уйдёт первой (279): её цена и остаток; null — партий с остатком нет. */
+  nextLot: { unitPrice: number | null; remaining: number } | null;
+  /** Цена следующей партии с остатком — «дальше по …». */
+  nextLotAfter: number | null;
   compatibleModels: CompatibleModel[];
 };
 

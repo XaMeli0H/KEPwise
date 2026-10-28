@@ -325,6 +325,8 @@ export default async function VehicleDetailPage({
     category: i.category,
     balance: i.balance,
     lastUnitPrice: i.lastUnitPrice,
+    nextLot: i.nextLot,
+    nextLotAfter: i.nextLotAfter,
     compatibleModels: i.compatible_models,
   }));
 

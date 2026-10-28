@@ -74,6 +74,12 @@ export function ReceiptExtras({
           })}
         </p>
       )}
+      {/* Без цены партия уйдёт в ремонт «цена неизвестна» (279) — сказать до сохранения, а не после. */}
+      {unitPrice === "" && quantity !== "" && (
+        <p className="text-xs text-warning" aria-live="polite">
+          {t("wsReceiptNoPriceHint")}
+        </p>
+      )}
       <div role="group" aria-label={t("wsReceiptKind")} className="flex gap-1 rounded-full bg-muted p-1">
         <button type="button" aria-pressed={!isAdjustment} onClick={() => onAdjustment(false)} className={seg(!isAdjustment)}>
           {t("wsReceiptPurchase")}

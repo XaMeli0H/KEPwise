@@ -15,7 +15,6 @@ import {
   modelKey,
   lastReceiptPrice,
   stockBalance,
-  stockValue,
   olderThanAYear,
   equipmentSummary,
   type UvvState,
@@ -168,18 +167,6 @@ describe("itemFitsVehicle", () => {
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2023))).toBe(false);
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", 2020))).toBe(true);
     expect(itemFitsVehicle(ranged, v("Ford", "Transit", null))).toBe(true);
-  });
-});
-
-describe("stockValue", () => {
-  it("sums balance × last price, skipping unpriced and negative rows", () => {
-    expect(
-      stockValue([
-        { balance: 10, lastUnitPrice: 2.5 },
-        { balance: 4, lastUnitPrice: null },
-        { balance: -2, lastUnitPrice: 100 },
-      ]),
-    ).toBe(25);
   });
 });
 

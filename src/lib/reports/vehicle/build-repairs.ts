@@ -13,7 +13,7 @@ import { REPAIR_STAGE_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { emptyBlock, emptyReason, kmCell, numCell, sectionShell, type BuildContext } from "./context";
 import type { RepairRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
-import { partLineTotal, repairSums, round2 } from "./repair-sums";
+import { approxUnitPrice, partLineTotal, repairSums, round2 } from "./repair-sums";
 
 /** Этап ремонта словами (общие подписи экрана ремонтов). */
 export const repairStatusText = (ctx: BuildContext, status: string) =>
@@ -60,8 +60,10 @@ export function buildRepairs(data: VehicleDossierData, params: DossierParams, ct
     // остаются у самого ремонта, иначе сумма колонки в Excel посчитала бы запчасти дважды.
     for (const x of live) {
       const unit = ctx.tr(WS_UNIT_KEY[x.unit]);
+      // Сумма по партиям (279) не равна количество × округлённая цена — цену помечаем «~».
+      const approx = approxUnitPrice(x) ? "~" : "";
       const line = x.price_known
-        ? `– ${x.name} · ${ctx.number(x.quantity, 2)} ${unit} × ${ctx.money(x.unit_price)} = ${ctx.money(partLineTotal(x))}`
+        ? `– ${x.name} · ${ctx.number(x.quantity, 2)} ${unit} × ${approx}${ctx.money(x.unit_price)} = ${ctx.money(partLineTotal(x))}`
         : `– ${x.name} · ${ctx.number(x.quantity, 2)} ${unit} · ${ctx.tr("repairPartPriceUnknown")}`;
       rows.push(["", line, "", "", "", "", "", ""]);
     }
