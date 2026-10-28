@@ -287,9 +287,12 @@ function zoneLabelPriority(count: number): number {
   return 500 + Math.min(count, 400);
 }
 
-/** Северная точка круга — низ пилюли касается круга сверху. */
-function zoneLabelCoordinate(z: KepgeoZone): mapkit.Coordinate {
-  return new mapkit.Coordinate(z.lat + z.radiusM / M_PER_DEG, z.lon);
+/**
+ * Куда ставить подпись: вблизи — северная точка круга (низ пилюли касается круга сверху);
+ * при отдалении — центр зоны, значок стоит на месте зоны и при зуме не «летает» вокруг круга.
+ */
+function zoneLabelCoordinate(z: KepgeoZone, compact: boolean): mapkit.Coordinate {
+  return compact ? new mapkit.Coordinate(z.lat, z.lon) : new mapkit.Coordinate(z.lat + z.radiusM / M_PER_DEG, z.lon);
 }
 
 /**
@@ -297,8 +300,8 @@ function zoneLabelCoordinate(z: KepgeoZone): mapkit.Coordinate {
  * (centeredAnnotation): у того прямоугольник 0×0, и столкновения подписей
  * между собой не работали бы. MapKit ставит элемент нижней серединой в точку.
  */
-function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number): mapkit.Annotation {
-  return new mapkit.Annotation(zoneLabelCoordinate(z), () => el, {
+function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number, compact: boolean): mapkit.Annotation {
+  return new mapkit.Annotation(zoneLabelCoordinate(z, compact), () => el, {
     enabled: false,
     calloutEnabled: false,
     animates: false,
@@ -308,8 +311,8 @@ function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number): map
   });
 }
 
-function circle(lat: number, lon: number, radiusM: number, style: mapkit.Style): mapkit.CircleOverlay {
-  return new mapkit.CircleOverlay(new mapkit.Coordinate(lat, lon), radiusM, { style, enabled: false });
+function circle(lat: number, lon: number, radiusM: number, style: mapkit.Style, visible = true): mapkit.CircleOverlay {
+  return new mapkit.CircleOverlay(new mapkit.Coordinate(lat, lon), radiusM, { style, enabled: false, visible });
 }
 
 /** Прямоугольник, в котором лежат все круги зон. */
@@ -399,7 +402,9 @@ export function LiveMap({
   const entryDone = useRef(false);
   const zonesFitted = useRef(false);
   const zoneOverlays = useRef<mapkit.Overlay[]>([]);
-  const zoneLabels = useRef<globalThis.Map<string, { ann: mapkit.Annotation; el: HTMLElement; sig: string }>>(new globalThis.Map());
+  const zoneLabels = useRef<globalThis.Map<string, { ann: mapkit.Annotation; el: HTMLElement; sig: string; zone: KepgeoZone }>>(new globalThis.Map());
+  // Компактный режим зон (далеко: значок в центре, круга нет) — по текущему охвату карты.
+  const zoneCompact = useRef(false);
   const draftOverlay = useRef<mapkit.Overlay | null>(null);
   const draftPin = useRef<mapkit.Annotation | null>(null);
   const trackOverlays = useRef<mapkit.Overlay[]>([]);
@@ -692,9 +697,18 @@ export function LiveMap({
     const onEnd = () => {
       pending = fromMapkitRegion(m.region);
       timer ??= setTimeout(save, REGION_SAVE_MS);
-      // Подписи зон: далеко — только значок, ближе — имя и число (решение владельца 28.10).
+      // Зоны: далеко — значок в центре зоны без круга, вблизи — круг и подпись над ним
+      // (решение владельца 28–29.10). Меняем только при смене режима: переставлять
+      // координаты на каждом движении незачем.
       const compact = zoneLabelCompact(m.region.span.latitudeDelta);
-      for (const { el } of zoneLabels.current.values()) el.classList.toggle("is-compact", compact);
+      if (compact !== zoneCompact.current) {
+        zoneCompact.current = compact;
+        for (const { el, ann, zone } of zoneLabels.current.values()) {
+          el.classList.toggle("is-compact", compact);
+          ann.coordinate = zoneLabelCoordinate(zone, compact);
+        }
+        for (const o of zoneOverlays.current) o.visible = !compact;
+      }
     };
     m.addEventListener("region-change-end", onEnd);
     return () => {
@@ -909,7 +923,10 @@ export function LiveMap({
     const m = map.current;
     if (!m || !ready) return;
     m.removeOverlays(zoneOverlays.current);
-    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, zoneCircleStyle(z, onZonesTab, dark)));
+    // Далеко — кругов нет, зона = значок в центре (zoneLabelCompact).
+    zoneCompact.current = zoneLabelCompact(m.region.span.latitudeDelta);
+    const showCircles = !zoneCompact.current;
+    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, zoneCircleStyle(z, onZonesTab, dark), showCircles));
     m.addOverlays(zoneOverlays.current);
     if (!onZonesTab || !zoneList) {
       // Подлёт ко всем зонам — только при открытии вкладки «Зоны»: на «Машинах»
@@ -931,6 +948,8 @@ export function LiveMap({
     if (!m || !ready) return;
     const seen = new Set<string>();
     const added: mapkit.Annotation[] = [];
+    const compact = zoneLabelCompact(m.region.span.latitudeDelta);
+    zoneCompact.current = compact;
     for (const z of zoneList ?? []) {
       seen.add(z.id);
       const count = zoneCounts?.get(z.id) ?? 0;
@@ -939,15 +958,17 @@ export function LiveMap({
       if (prev && prev.sig === sig) {
         setZoneLabelCount(prev.el, count);
         prev.el.style.setProperty("--kind", zoneColor(z, dark));
+        prev.el.classList.toggle("is-compact", compact);
         prev.ann.displayPriority = zoneLabelPriority(count);
-        prev.ann.coordinate = zoneLabelCoordinate(z);
+        prev.ann.coordinate = zoneLabelCoordinate(z, compact);
+        zoneLabels.current.set(z.id, { ...prev, zone: z });
         continue;
       }
       if (prev) m.removeAnnotation(prev.ann);
-      const el = zoneLabelElement(z, count, dark, zoneLabelCompact(m.region.span.latitudeDelta));
-      const ann = zoneLabelAnnotation(z, el, count);
+      const el = zoneLabelElement(z, count, dark, compact);
+      const ann = zoneLabelAnnotation(z, el, count, compact);
       added.push(ann);
-      zoneLabels.current.set(z.id, { ann, el, sig });
+      zoneLabels.current.set(z.id, { ann, el, sig, zone: z });
     }
     for (const [id, { ann }] of zoneLabels.current) {
       if (!seen.has(id)) {

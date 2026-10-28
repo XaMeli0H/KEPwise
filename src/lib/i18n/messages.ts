@@ -6,7 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    whatsNew5: "KEPgeo: weit herausgezoomt zeigen Zonen nur ihr Symbol; näher heran erscheinen Name und Zahl der Fahrzeuge – die Karte bleibt über der Stadt lesbar.",
+    whatsNew5: "KEPgeo: weit herausgezoomt ist jede Zone nur ein Symbol in ihrer Mitte – ohne Kreis und Name, und es springt beim Zoomen nicht mehr. Nah herangezoomt erscheinen Kreis, Name und Zahl der Fahrzeuge wie bisher.",
     wsRestoredInfo: "Wiederhergestellt am {date}",
     wsRestore: "Wiederherstellen",
     wsDeletedPurchases: "Gelöscht",
@@ -7493,7 +7493,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    whatsNew5: "KEPgeo: при отдалении у зон виден только значок; ближе появляются имя и число машин — карта над городом остаётся читаемой.",
+    whatsNew5: "KEPgeo: при отдалении каждая зона — один значок в её центре, без круга и имени, и при зуме он больше не прыгает. Приблизил вплотную — появляются круг, имя и число машин, как раньше.",
     wsRestoredInfo: "Восстановлена {date}",
     wsRestore: "Восстановить",
     wsDeletedPurchases: "Удалённые",
@@ -14980,7 +14980,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    whatsNew5: "KEPgeo: la depărtare zonele arată doar simbolul; mai aproape apar numele și numărul de mașini – harta rămâne lizibilă deasupra orașului.",
+    whatsNew5: "KEPgeo: la depărtare fiecare zonă e doar un simbol în centrul ei – fără cerc și nume, și nu mai sare la zoom. Apropiat de tot, apar cercul, numele și numărul de mașini ca înainte.",
     wsRestoredInfo: "Restaurată la {date}",
     wsRestore: "Restaurează",
     wsDeletedPurchases: "Șterse",
@@ -22467,7 +22467,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    whatsNew5: "KEPgeo: zoomed out, zones show only their icon; closer in, the name and vehicle count appear – the map stays readable over the city.",
+    whatsNew5: "KEPgeo: zoomed out, each zone is just one icon at its centre – no circle, no name, and it no longer jumps while zooming. Zoomed in close, the circle, name and vehicle count appear as before.",
     wsRestoredInfo: "Restored on {date}",
     wsRestore: "Restore",
     wsDeletedPurchases: "Deleted",
@@ -29954,7 +29954,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    whatsNew5: "KEPgeo: uzaklaştırınca bölgelerde yalnızca simge görünür; yaklaşınca ad ve araç sayısı çıkar – harita şehir üzerinde okunur kalır.",
+    whatsNew5: "KEPgeo: uzaklaştırınca her bölge merkezinde tek bir simge – çember ve ad yok, yakınlaştırırken artık zıplamıyor. İyice yaklaşınca çember, ad ve araç sayısı eskisi gibi görünür.",
     wsRestoredInfo: "{date} tarihinde geri yüklendi",
     wsRestore: "Geri yükle",
     wsDeletedPurchases: "Silinenler",
@@ -37441,7 +37441,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    whatsNew5: "KEPgeo: po oddaleniu strefy pokazują tylko ikonę; po przybliżeniu pojawia się nazwa i liczba aut – mapa nad miastem pozostaje czytelna.",
+    whatsNew5: "KEPgeo: po oddaleniu każda strefa to jedna ikona w jej środku – bez okręgu i nazwy, i nie skacze już przy przybliżaniu. Po mocnym przybliżeniu pojawiają się okrąg, nazwa i liczba aut jak dotąd.",
     wsRestoredInfo: "Przywrócono {date}",
     wsRestore: "Przywróć",
     wsDeletedPurchases: "Usunięte",

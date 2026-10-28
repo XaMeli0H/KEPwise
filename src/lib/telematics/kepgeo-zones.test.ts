@@ -328,10 +328,11 @@ describe("вид «Другого»: значок и цвет (278)", () => {
   });
 });
 
-describe("zoneLabelCompact — подпись зоны при отдалении (28.10)", () => {
-  it("весь Берлин в кадре (0,5° по широте) — только значок; район (0,05°) — имя и число", () => {
+describe("zoneLabelCompact — зона при отдалении (28–29.10)", () => {
+  it("весь Берлин (0,5°) и несколько районов (0,1°) — значок в центре; вплотную (0,03°) — круг и имя", () => {
     expect(zoneLabelCompact(0.5)).toBe(true);
-    expect(zoneLabelCompact(0.05)).toBe(false);
+    expect(zoneLabelCompact(0.1)).toBe(true);
+    expect(zoneLabelCompact(0.03)).toBe(false);
   });
   it("порог ZONE_LABEL_COMPACT_SPAN_DEG включительно — компактно", () => {
     expect(zoneLabelCompact(ZONE_LABEL_COMPACT_SPAN_DEG)).toBe(true);
