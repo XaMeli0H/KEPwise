@@ -1,7 +1,7 @@
 // Склад секциями по категориям: каждая — со своей иконкой, внутри плотные
 // строки (название · совместимые модели · остаток). Позиция ниже минимума
 // подсвечена и показывает «есть / надо». Тап по строке открывает шторку
-// быстрых действий (списание без ремонта / приход). Остаток в минусе — бейдж
+// быстрых действий (списание без ремонта / приход, «Изменить», «Удалить»). Остаток в минусе — бейдж
 // «остаток не сходится».
 "use client";
 
@@ -14,7 +14,7 @@ import { shownCategory, WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@
 import { AppIcon } from "@/components/ui/app-icon";
 import { StockQuickSheet } from "@/components/workshop/stock-quick-sheet";
 import type { StockItemRow } from "@/lib/workshop/query";
-import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
+import { WORKSHOP_ITEM_CATEGORIES, type CompatibleModel } from "@/types/database";
 
 export function StockSections({
   items,
@@ -22,7 +22,10 @@ export function StockSections({
   canEdit,
   orgToday,
   suppliers = [],
+  models = [],
 }: {
+  /** Модели парка — галочки совместимости в «Изменить» шторки позиции. */
+  models?: CompatibleModel[];
   items: StockItemRow[];
   /**
    * Что писать, когда список пуст: под фильтром по модели — свой текст.
@@ -125,6 +128,7 @@ export function StockSections({
           item={openItem}
           orgToday={orgToday}
           suppliers={suppliers}
+          models={models}
           onClose={() => setOpenItem(null)}
         />
       )}

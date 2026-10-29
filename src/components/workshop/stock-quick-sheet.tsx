@@ -1,6 +1,7 @@
 // Шторка быстрых действий по позиции склада: свободное списание (без машины, с
 // обязательной причиной — на машину запчасть уходит внутри ремонта) и приход. Рутина в два тапа, без захода
-// в карточку; карточка остаётся для истории и правки.
+// в карточку; карточка остаётся для истории. С 29.10 (владелец) здесь же «Изменить» —
+// форма позиции на месте шторки — и «Удалить», только при остатке 0 (DeleteStockItem).
 "use client";
 
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
@@ -18,13 +19,20 @@ import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { StockItemRow } from "@/lib/workshop/query";
 import type { WorkshopMovementKind } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
+import { StockItemForm } from "./stock-item-form";
+import { DeleteStockItem } from "./delete-stock-item";
+import { AppIcon } from "@/components/ui/app-icon";
+import type { CompatibleModel } from "@/types/database";
 
 export function StockQuickSheet({
   item,
   orgToday,
   suppliers = [],
+  models = [],
   onClose,
 }: {
+  /** Модели парка — галочки совместимости в «Изменить». */
+  models?: CompatibleModel[];
   /** Прежние поставщики фирмы — подсказки в приходе. */
   suppliers?: string[];
   item: StockItemRow;
@@ -44,6 +52,7 @@ export function StockQuickSheet({
   const [supplier, setSupplier] = useState(item.lastSupplier ?? "");
   const [isAdjustment, setIsAdjustment] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const field = "min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base";
 
@@ -100,11 +109,25 @@ export function StockQuickSheet({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 h-[100dvh] z-[90] flex items-end justify-center bg-black/50" {...backdrop}>
+    <div className="fixed inset-0 h-[100dvh] z-[90] flex items-end justify-center bg-black/50 lg:items-center lg:p-4" {...backdrop}>
       <div
-        className="w-full max-w-lg rounded-t-3xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg"
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.name}
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg lg:max-h-[90dvh] lg:rounded-3xl"
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border lg:hidden" aria-hidden />
+
+        {editing ? (
+          <StockItemForm
+            models={models}
+            item={item}
+            title={t("wsEditItemTitle")}
+            onCancel={() => setEditing(false)}
+            onDone={onClose}
+          />
+        ) : (
+        <>
 
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <p className="min-w-0 flex-1 truncate text-base font-semibold">{item.name}</p>
@@ -198,12 +221,26 @@ export function StockQuickSheet({
           </button>
         </form>
 
+        <div className="mt-4 grid grid-cols-2 items-start gap-2 border-t border-border pt-4">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-medium"
+          >
+            <AppIcon name="pencil" className="size-4.5 shrink-0" />
+            {t("edit")}
+          </button>
+          <DeleteStockItem itemId={item.id} name={item.name} balance={item.balance} onDone={onClose} />
+        </div>
+
         <Link prefetch="auto"
           href={`/workshop/stock/${item.id}`}
-          className="mt-3 block py-2 text-center text-sm font-medium text-accent"
+          className="mt-2 block py-2 text-center text-sm font-medium text-accent"
         >
           {t("wsOpenCard")} ›
         </Link>
+        </>
+        )}
       </div>
     </div>,
     document.body,

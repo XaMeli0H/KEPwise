@@ -14,6 +14,8 @@ import { planKey } from "@/lib/workshop/service-plan";
 import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
 import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "./action-error";
+import { readAll } from "@/lib/supabase/paged";
+import { stockBalance } from "@/lib/workshop/logic";
 import { explainDbError } from "./explain-error";
 import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
 import type {
@@ -219,6 +221,44 @@ export async function archiveStockItem(id: string): Promise<{ ok: boolean; error
     .select("id");
   if (error) return { ok: false, error: dbError(error) };
   // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
+  revalidatePath("/workshop", "layout");
+  return { ok: true };
+}
+
+/**
+ * «Удалить» позицию (29.10, решение владельца): только когда на складе 0. Удаление — это
+ * архив: журнал движений и партии остаются (append-only история), вернуть позицию можно
+ * из «Архив» внизу склада. Остаток считаем здесь по журналу, а не верим кнопке: между
+ * открытием шторки и нажатием могли записать приход.
+ */
+export async function deleteStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireWorkshopEdit();
+  rowId(id);
+  const companyId = workshopCompanyId(session);
+  const supabase = await createClient();
+  // Журнал — растущая таблица: PostgREST молча отдаёт не больше 1000 строк.
+  const { data: moves, error: readError } = await readAll<{ kind: WorkshopMovementKind; quantity: number }>(
+    (from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("kind, quantity")
+        .eq("item_id", id)
+        .eq("company_id", companyId)
+        .order("id")
+        .range(from, to),
+  );
+  if (readError) return { ok: false, error: dbError(readError) };
+  const balance = stockBalance(moves.map((m) => ({ kind: m.kind, quantity: Number(m.quantity) })));
+  if (balance !== 0) return { ok: false, error: "wsErrItemNotEmpty" };
+  const { data: changed, error } = await supabase
+    .from("workshop_items")
+    .update({ archived_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("company_id", companyId)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «удалено» (L, 27.09).
   if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };

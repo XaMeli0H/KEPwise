@@ -22,6 +22,7 @@ import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { MovementForm } from "@/components/workshop/movement-form";
 import { ArchiveItemButton } from "@/components/workshop/archive-item-button";
+import { DeleteStockItem } from "@/components/workshop/delete-stock-item";
 
 /** « (2019–2022)», « (ab 2019)» — без года ограничение не показываем. */
 function yearsSuffix(from?: number, to?: number): string {
@@ -198,6 +199,7 @@ export default async function WorkshopStockItemPage({
 
       {editTarget && (
         <PurchaseForm
+          sheet
           items={[]}
           orgToday={todayIn(session.organization.timezone)}
           suppliers={suppliers}
@@ -396,7 +398,13 @@ export default async function WorkshopStockItemPage({
           </summary>
           <div className="mt-3 space-y-3">
             <StockItemForm models={models} item={item} />
-            <ArchiveItemButton itemId={item.id} archived={!!item.archived_at} />
+            {/* «Удалить» — только при остатке 0 (29.10, решение владельца), под капотом архив;
+                архивную позицию — вернуть. */}
+            {item.archived_at ? (
+              <ArchiveItemButton itemId={item.id} archived />
+            ) : (
+              <DeleteStockItem itemId={item.id} name={item.name} balance={balance} />
+            )}
           </div>
         </details>
       )}

@@ -16,7 +16,6 @@ import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { nextPartNumbers } from "@/lib/workshop/part-number";
-import { FocusScreen } from "@/components/ui/focus-screen";
 import { LeaveButton } from "@/components/layout/leave-button";
 import { ModelFilter } from "@/components/workshop/model-filter";
 import { ScrollIntoView } from "@/components/workshop/scroll-into-view";
@@ -74,23 +73,6 @@ export default async function WorkshopStockPage({
   // Позиции, у которых лежат партии без цены, входят в стоимость нулём — говорим сколько их,
   // иначе «0 €» при полном складе читается как пустой склад; подпись ведёт к ним.
   const unpriced = items.filter((i) => i.unpricedQty > 0).length;
-
-  // Новая позиция склада — отдельным экраном, а сохранение возвращает к списку.
-  if (canEdit && sp.add) {
-    return (
-      <FocusScreen title={t(locale, "wsAddItem")}>
-        <div className="rounded-2xl bg-card p-4 shadow-sm">
-          {/* Артикул по умолчанию — следующий номер категории по всем позициям фирмы, архив тоже:
-              номер архивной позиции не выдаётся второй раз. */}
-          <StockItemForm
-            models={models}
-            nextPartNumbers={nextPartNumbers([...items, ...archivedItems].map((i) => i.part_number))}
-            returnTo="/workshop/stock"
-          />
-        </div>
-      </FocusScreen>
-    );
-  }
 
   return (
     <div className="space-y-3">
@@ -188,8 +170,23 @@ export default async function WorkshopStockPage({
         canEdit={canEdit}
         orgToday={todayIn(session.organization.timezone)}
         suppliers={suppliers}
+        models={models}
         emptyLabelKey={onlyUnpriced ? "wsUnpricedEmpty" : model ? "wsNoItemsForModel" : "wsNoItems"}
       />
+
+      {/* Новая позиция — окном поверх списка (29.10, владелец: «и в добавлении позиции тоже»);
+          сохранение и «Отмена» — шаг назад к списку. Артикул по умолчанию — следующий номер
+          категории по всем позициям фирмы, архив тоже: номер архивной позиции не выдаётся
+          второй раз. */}
+      {canEdit && sp.add && (
+        <StockItemForm
+          sheet
+          title={t(locale, "wsAddItem")}
+          models={models}
+          nextPartNumbers={nextPartNumbers([...items, ...archivedItems].map((i) => i.part_number))}
+          returnTo="/workshop/stock"
+        />
+      )}
 
       {archivedItems.length > 0 && (
         <p className="text-center">

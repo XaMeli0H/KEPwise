@@ -161,6 +161,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
 
       {editTarget && (
         <PurchaseForm
+          sheet
           items={[]}
           orgToday={today}
           suppliers={supplierSuggestions(valid.map(flow))}
@@ -183,6 +184,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
 
       {canEdit && sp.add === "1" && !editTarget && (
         <PurchaseForm
+          sheet
           items={activeItems.map((i) => ({
             id: i.id,
             name: i.name,

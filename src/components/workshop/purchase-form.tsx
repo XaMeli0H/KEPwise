@@ -5,7 +5,7 @@
 // удалить и внести заново); количество ниже уже списанного — предупреждение, не отказ.
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLeave } from "@/components/layout/use-leave";
@@ -21,6 +21,7 @@ import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { WorkshopItemUnit } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
 import { DateField } from "@/components/ui/date-field";
+import { FormSheet } from "@/components/ui/form-sheet";
 
 export type PurchaseFormItem = { id: string; name: string; partNumber: string; unit: WorkshopItemUnit; lastSupplier: string };
 
@@ -46,6 +47,7 @@ export function PurchaseForm({
   suppliers,
   closeHref,
   edit,
+  sheet = false,
 }: {
   /** Активные позиции склада (в архивную не закупают). */
   items: PurchaseFormItem[];
@@ -54,6 +56,11 @@ export function PurchaseForm({
   suppliers: string[];
   closeHref: string;
   edit?: PurchaseEdit;
+  /**
+   * Всплывающим окном поверх списка (29.10, владелец: форма над списком толкала его вниз).
+   * Тап по затемнению — то же, что «Отмена» / «Готово».
+   */
+  sheet?: boolean;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const router = useRouter();
@@ -85,11 +92,22 @@ export function PurchaseForm({
 
   const item = edit ? { id: "", name: edit.itemName, partNumber: "", unit: edit.unit, lastSupplier: "" } : items.find((i) => i.id === itemId);
   const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground";
+
   const label = "block space-y-1 text-xs text-muted-foreground";
+  // В окне карточка-подложка не нужна: фон даёт само окно.
+  const wrap = (node: ReactNode) =>
+    sheet ? (
+      <FormSheet label={t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")} onClose={pending ? undefined : close}>
+        {node}
+      </FormSheet>
+    ) : (
+      node
+    );
+  const box = sheet ? "" : "rounded-2xl bg-card p-4 shadow-sm";
 
   if (!edit && items.length === 0) {
-    return (
-      <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+    return wrap(
+      <div className={`space-y-2 ${box}`}>
         <p className="text-sm text-muted-foreground">{t("wsPurchaseNoItems")}</p>
         <Link href="/workshop/stock?add=1" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
           {t("wsAddItem")} ›
@@ -184,8 +202,8 @@ export function PurchaseForm({
     });
   };
 
-  return (
-    <form onSubmit={submit} noValidate className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+  return wrap(
+    <form onSubmit={submit} noValidate className={`space-y-3 ${box}`}>
       <p className="text-base font-semibold">{t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")}</p>
       {edit ? (
         <div className={label}>

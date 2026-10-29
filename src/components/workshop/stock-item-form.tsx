@@ -17,6 +17,7 @@ import {
   type CompatSelection,
 } from "@/lib/workshop/logic";
 import { Spinner } from "@/components/ui/spinner";
+import { FormSheet } from "@/components/ui/form-sheet";
 import {
   WORKSHOP_ITEM_CATEGORIES,
   WORKSHOP_ITEM_UNITS,
@@ -45,6 +46,9 @@ export function StockItemForm({
   nextPartNumbers,
   onDone,
   returnTo,
+  title,
+  onCancel,
+  sheet = false,
 }: {
   models: CompatibleModel[];
   item?: WorkshopItem;
@@ -55,8 +59,17 @@ export function StockItemForm({
    */
   nextPartNumbers?: Partial<Record<WorkshopItemCategory, string>>;
   onDone?: () => void;
-  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  /** Куда уйти после записи — когда форма открыта отдельным экраном или окном. */
   returnTo?: string;
+  /** Заголовок над полями (в окне и в шторке позиции). */
+  title?: string;
+  /** Кнопка «Отмена» рядом с «Сохранить» — шторка позиции возвращается к действиям. */
+  onCancel?: () => void;
+  /**
+   * Всплывающим окном поверх списка (29.10): «Отмена» и тап по затемнению — шаг назад
+   * к `returnTo`, как после записи.
+   */
+  sheet?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -150,8 +163,11 @@ export function StockItemForm({
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
 
-  return (
+  const cancel = onCancel ?? (sheet && returnTo ? () => leave.back(returnTo) : undefined);
+
+  const form = (
     <form onSubmit={submit} className="space-y-2">
+      {title && <p className="pb-1 text-base font-semibold">{title}</p>}
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("wsItemName")}
         <input value={name} onChange={(e) => setName(e.target.value)} className={field} required />
@@ -239,15 +255,34 @@ export function StockItemForm({
         <input value={note} onChange={(e) => setNote(e.target.value)} className={field} />
       </label>
       {error && <p className="text-sm text-danger">{error}</p>}
-      <button
-        type="submit"
-        disabled={pending}
-        aria-busy={pending || undefined}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
-      >
-        {pending && <Spinner />}
-        {t("save")}
-      </button>
+      <div className="flex gap-2">
+        {cancel && (
+          <button
+            type="button"
+            onClick={cancel}
+            disabled={pending}
+            className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-medium disabled:opacity-50"
+          >
+            {t("cancel")}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+          className="inline-flex min-h-11 flex-[2] items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+        >
+          {pending && <Spinner />}
+          {t("save")}
+        </button>
+      </div>
     </form>
+  );
+
+  if (!sheet) return form;
+  return (
+    <FormSheet label={title ?? t(item ? "wsEditItemTitle" : "wsAddItem")} onClose={pending ? undefined : cancel}>
+      {form}
+    </FormSheet>
   );
 }
