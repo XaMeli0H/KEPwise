@@ -1,6 +1,6 @@
 // Строка полиса в реестре: главное видно сразу, подробности — по нажатию.
 import Link from "next/link";
-import { insuranceKindInfo } from "@/lib/insurance/kinds";
+import { insuranceKindInfo, policyTitle } from "@/lib/insurance/kinds";
 import { displayStatus } from "@/lib/insurance/coverage";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
@@ -32,10 +32,7 @@ export function PolicyRow({
 }) {
   const status = displayStatus(policy, today);
   const info = insuranceKindInfo(policy.kind);
-  const title =
-    policy.kind === "other" && policy.kind_note
-      ? policy.kind_note
-      : t(locale, info?.labelKey ?? "optionOther");
+  const title = policyTitle(policy.kind, policy.kind_note, t(locale, info?.labelKey ?? "optionOther"));
 
   // Заказчик требует больше, чем покрывает полис — это надо видеть сразу,
   // не открывая: с таким покрытием договор формально нарушен.

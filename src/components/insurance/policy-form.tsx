@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { useLeave } from "@/components/layout/use-leave";
 import { useI18n } from "@/lib/i18n/context";
 import { createInsurancePolicy, updateInsurancePolicy } from "@/lib/actions/insurance";
-import { kindsForScope, type InsuranceScope } from "@/lib/insurance/kinds";
+import { KIND_NOTE_MAX, kindsForScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 
@@ -134,12 +134,20 @@ export function PolicyForm({
         {hint && <p className="mt-1 text-[11px] text-muted-foreground">{t(hint)}</p>}
       </div>
 
-      {kind === "other" && (
-        <div>
-          <Label htmlFor="kind_note">{t("insKindOtherName")}</Label>
-          <Input id="kind_note" name="kind_note" defaultValue={val(policy?.kind_note)} required />
-        </div>
-      )}
+      {/* Уточнение (29.10): у «Прочего» — название, у остальных — приписка в названии,
+          чтобы несколько полисов одного вида различались прямо в списке. */}
+      <div>
+        <Label htmlFor="kind_note">{t(kind === "other" ? "insKindOtherName" : "insKindNote")}</Label>
+        <Input
+          id="kind_note"
+          name="kind_note"
+          defaultValue={val(policy?.kind_note)}
+          maxLength={KIND_NOTE_MAX}
+          required={kind === "other"}
+          placeholder={kind === "other" ? undefined : t("insKindNotePlaceholder")}
+        />
+        {kind !== "other" && <p className="mt-1 text-[11px] text-muted-foreground">{t("insKindNoteHint")}</p>}
+      </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -173,6 +181,8 @@ export function PolicyForm({
           <Input id="required_coverage" name="required_coverage" inputMode="decimal" defaultValue={val(policy?.required_coverage)} />
         </div>
       </div>
+      {/* 29.10: смысл трёх полей забыли и в фирме — объясняем прямо под ними. */}
+      <p className="-mt-1 text-[11px] text-muted-foreground">{t("insRequiredCoverageHint")}</p>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -195,10 +205,12 @@ export function PolicyForm({
           <Input id="expires_on" name="expires_on" type="date" defaultValue={val(policy?.expires_on)} />
         </div>
       </div>
+      <p className="-mt-1 text-[11px] text-muted-foreground">{t("insExpiresHint")}</p>
 
       <div>
         <Label htmlFor="main_due_on">{t("insMainDue")}</Label>
         <Input id="main_due_on" name="main_due_on" type="date" defaultValue={val(policy?.main_due_on)} />
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("insMainDueHint")}</p>
       </div>
 
       <div>

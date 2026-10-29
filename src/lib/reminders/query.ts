@@ -1468,13 +1468,17 @@ export const getReminders = cache(
     const plate = p.scope === "vehicle" && p.vehicle_id ? fleetById.get(p.vehicle_id) : undefined;
     const subject = plate ?? (kindKey ? "" : (p.kind_note as string));
     const subjectKey = plate ? undefined : (kindKey ?? undefined);
+    // Уточнение вида (29.10): «Betriebshaftpflicht – Büro» — иначе три полиса одного вида
+    // в ленте неотличимы. Вид переводится у зрителя, приписка — как написали.
+    const note = !plate && kindKey && p.kind_note ? String(p.kind_note).trim() : "";
 
     for (const d of policyDeadlines(p, today)) {
       out.push({
         key: `policy-${d.kind}-${p.id}`,
         category: "insurance",
         title: subject,
-        titleKey: subjectKey,
+        titleKey: note ? "insTitleWithNote" : subjectKey,
+        ...(note && kindKey ? { titleParams: { kind: { key: kindKey }, note } } : {}),
         detail: "",
         detailKey: d.kind === "notice" ? "insNoticeDue" : "insPolicyExpires",
         detailDate: d.date,

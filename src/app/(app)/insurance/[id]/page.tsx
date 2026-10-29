@@ -8,7 +8,8 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { insuranceKindInfo } from "@/lib/insurance/kinds";
+import { insuranceKindInfo, policyTitle } from "@/lib/insurance/kinds";
+import { nextMainDue } from "@/lib/insurance/deadlines";
 import { currentPremium, displayStatus, premiumPerYear } from "@/lib/insurance/coverage";
 import { PremiumHistory } from "@/components/insurance/premium-history";
 import { PolicyFiles } from "@/components/insurance/policy-files";
@@ -97,8 +98,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
     : { data: null };
 
   const info = insuranceKindInfo(p.kind);
-  const title =
-    p.kind === "other" && p.kind_note ? p.kind_note : t(locale, info?.labelKey ?? "optionOther");
+  const title = policyTitle(p.kind, p.kind_note, t(locale, info?.labelKey ?? "optionOther"));
   const now = currentPremium(premiumRows);
   const euro = (n: number) => `${n.toLocaleString(locale, { maximumFractionDigits: 2 })} €`;
 
@@ -117,7 +117,10 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
     ...(p.deductible != null ? [{ label: t(locale, "deductible"), value: euro(p.deductible) }] : []),
     ...(p.starts_on ? [{ label: t(locale, "insStartsOn"), value: formatDate(p.starts_on, tz, locale) }] : []),
     ...(p.expires_on ? [{ label: t(locale, "expiresOn"), value: formatDate(p.expires_on, tz, locale) }] : []),
-    ...(p.main_due_on ? [{ label: t(locale, "insMainDue"), value: formatDate(p.main_due_on, tz, locale) }] : []),
+    // Hauptfälligkeit — годовая: показываем ближайшую, а не ту, что вписали когда-то (29.10).
+    ...(p.main_due_on
+      ? [{ label: t(locale, "insMainDue"), value: formatDate(nextMainDue(p.main_due_on, todayIn(tz)) ?? p.main_due_on, tz, locale) }]
+      : []),
     ...(p.notice_months != null
       ? [{ label: t(locale, "insNoticeMonths"), value: String(p.notice_months) }]
       : []),

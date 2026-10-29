@@ -4,7 +4,7 @@
 // подходящий — свой, а если своего нет, то флотский, и тогда честно написано,
 // что он на весь парк.
 import Link from "next/link";
-import { insuranceKindInfo } from "@/lib/insurance/kinds";
+import { insuranceKindInfo, policyTitle } from "@/lib/insurance/kinds";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { InsurancePolicy } from "@/types/database";
 
@@ -36,10 +36,7 @@ export function VehicleCoverage({
   }
 
   const info = insuranceKindInfo(policy.kind);
-  const title =
-    policy.kind === "other" && policy.kind_note
-      ? policy.kind_note
-      : t(locale, info?.labelKey ?? "optionOther");
+  const title = policyTitle(policy.kind, policy.kind_note, t(locale, info?.labelKey ?? "optionOther"));
 
   return (
     <Link prefetch={false}

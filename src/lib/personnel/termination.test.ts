@@ -12,9 +12,11 @@ describe("termination", () => {
     for (const k of TERMINATION_TYPES) expect(TERMINATION_DE_TERM[k]).toBe(t("de", TERMINATION_KEY[k]));
   });
 
-  it("принимает только три основания — пустое, чужое и не-строку отбрасывает", () => {
+  it("принимает только четыре основания — пустое, чужое и не-строку отбрасывает", () => {
     expect(isTerminationType("employer")).toBe(true);
     expect(isTerminationType("mutual_agreement")).toBe(true);
+    // 281 (29.10): стажировка кончилась без трудового договора.
+    expect(isTerminationType("internship_end")).toBe(true);
     expect(isTerminationType("")).toBe(false);
     expect(isTerminationType("fired")).toBe(false);
     expect(isTerminationType(null)).toBe(false);

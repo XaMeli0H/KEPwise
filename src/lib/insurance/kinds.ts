@@ -80,3 +80,18 @@ export function isInsuranceKind(value: unknown): value is InsuranceKind {
 export function kindFitsScope(kind: string, scope: InsuranceScope): boolean {
   return BY_KIND.get(kind as InsuranceKind)?.scopes.includes(scope) ?? false;
 }
+
+/** Длина уточнения к виду полиса: это короткая метка в названии, не заметка. */
+export const KIND_NOTE_MAX = 60;
+
+/**
+ * Название полиса в списках и карточке (29.10, заказ: несколько Betriebshaftpflicht —
+ * офис, Werkstatt, общая). У «Прочего» уточнение и есть название; у остальных видов —
+ * короткая приписка через тире: «Betriebshaftpflicht – Büro». Без уточнения — вид как раньше.
+ * `kindLabel` — уже переведённое имя вида: функция без словаря, годится и серверу, и клиенту.
+ */
+export function policyTitle(kind: string, kindNote: string | null | undefined, kindLabel: string): string {
+  const note = kindNote?.trim();
+  if (!note) return kindLabel;
+  return kind === "other" ? note : `${kindLabel} – ${note}`;
+}

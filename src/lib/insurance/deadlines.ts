@@ -25,11 +25,15 @@ export interface PolicyDeadlineInput {
  * 28 февраля, и ошибка здесь стоит года подписки. Переполнение короткого месяца
  * прижимаем к его последнему дню — так же считают и сами страховые.
  */
-export function noticeDeadline(policy: PolicyDeadlineInput): string | null {
+export function noticeDeadline(policy: PolicyDeadlineInput, today?: string): string | null {
   if (!policy.main_due_on || policy.notice_months == null || policy.notice_months <= 0) {
     return null;
   }
-  const [y, m, d] = policy.main_due_on.split("-").map(Number);
+  // Hauptfälligkeit — годовая дата: после продления вписанная остаётся в прошлом, а
+  // считаем от ближайшей следующей (29.10, вопрос кадровика «обновлять каждый год?» — нет).
+  const due = today ? nextMainDue(policy.main_due_on, today) : policy.main_due_on;
+  if (!due) return null;
+  const [y, m, d] = due.split("-").map(Number);
   if (!y || !m || !d) return null;
 
   const target = m - policy.notice_months; // 1..12 без нормализации
@@ -39,6 +43,25 @@ export function noticeDeadline(policy: PolicyDeadlineInput): string | null {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const day = Math.min(d, lastDay);
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Ближайшая Hauptfälligkeit, не раньше сегодняшнего дня. Человек вписывает дату один раз
+ * (обычно первую годовщину или ту, что в полисе), а договор продлевается сам каждый год —
+ * переписывать её ежегодно не нужно. Дата в будущем возвращается как есть. 29 февраля в
+ * невисокосный год прижимается к 28-му, как это делают страховые.
+ */
+export function nextMainDue(mainDue: string, today: string): string | null {
+  const [y, m, d] = mainDue.split("-").map(Number);
+  const [ty] = today.split("-").map(Number);
+  if (!y || !m || !d || !ty) return null;
+  if (mainDue >= today) return mainDue;
+  const at = (year: number) => {
+    const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    return `${year}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
+  };
+  const thisYear = at(ty);
+  return thisYear >= today ? thisYear : at(ty + 1);
 }
 
 /** Дней между двумя датами в формате YYYY-MM-DD. Отрицательное — срок прошёл. */
@@ -88,7 +111,7 @@ export function policyDeadlines(policy: PolicyDeadlineInput, today: string): Pol
     }
   }
 
-  const notice = noticeDeadline(policy);
+  const notice = noticeDeadline(policy, today);
   if (notice) {
     const daysLeft = daysBetween(today, notice);
     if (daysLeft >= 0 && daysLeft <= NOTICE_SOON_DAYS) {

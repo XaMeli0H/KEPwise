@@ -6,6 +6,7 @@ export const TERMINATION_KEY: Record<TerminationType, string> = {
   employer: "terminationEmployer",
   employee: "terminationEmployee",
   mutual_agreement: "terminationMutual",
+  internship_end: "terminationInternshipEnd",
 };
 
 /**
@@ -17,6 +18,7 @@ export const TERMINATION_DE_TERM: Record<TerminationType, string> = {
   employer: "Kündigung durch AG (Arbeitgeber)",
   employee: "Kündigung durch AN (Arbeitnehmer)",
   mutual_agreement: "Aufhebungsvereinbarung",
+  internship_end: "Ende des Praktikums",
 };
 
 /** Значение из формы или запроса — только из списка; всё остальное не основание. */

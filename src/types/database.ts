@@ -1842,8 +1842,9 @@ export interface EmployeeVacationYear {
 }
 
 // Основание ухода сотрудника (146): Kündigung durch AG / AN, Aufhebungsvereinbarung.
-export type TerminationType = "employer" | "employee" | "mutual_agreement";
-export const TERMINATION_TYPES: TerminationType[] = ["employer", "employee", "mutual_agreement"];
+// internship_end (281, 29.10): стажировка кончилась, а договора не было — не Kündigung.
+export type TerminationType = "employer" | "employee" | "mutual_agreement" | "internship_end";
+export const TERMINATION_TYPES: TerminationType[] = ["employer", "employee", "mutual_agreement", "internship_end"];
 
 export interface EmployeeDocument {
   id: string;

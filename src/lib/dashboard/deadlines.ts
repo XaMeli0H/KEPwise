@@ -107,7 +107,7 @@ export function deadlineItems(input: {
     else if (p.expires_on && inWindow(p.expires_on)) items.push({ ...base, date: p.expires_on, kind: "policyEnd" });
     // Прошедший последний день расторжения не показываем: договор уже продлился,
     // делать нечего — лента о нём тоже молчит.
-    const notice = noticeDeadline(p);
+    const notice = noticeDeadline(p, today);
     if (notice && inWindow(notice)) items.push({ ...base, date: notice, kind: "policyNotice" });
   }
 

@@ -15,7 +15,7 @@ import {
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
-import { isInsuranceKind, kindFitsScope, type InsuranceScope } from "@/lib/insurance/kinds";
+import { KIND_NOTE_MAX, isInsuranceKind, kindFitsScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { parseAmount } from "@/lib/insurance/amount";
 
 const MAX_NOTE = 2000;
@@ -58,7 +58,9 @@ function policyFields(form: FormData, orgId: string) {
     scope,
     vehicle_id: vehicleId,
     kind,
-    kind_note: kind === "other" ? text("kind_note") || null : null,
+    // Уточнение вида (29.10): у «Прочего» это название, у остальных — приписка в названии
+    // («Betriebshaftpflicht – Büro»). Короткая метка, не заметка.
+    kind_note: text("kind_note").slice(0, KIND_NOTE_MAX) || null,
     insurer: text("insurer"),
     policy_number: text("policy_number"),
     broker: text("broker"),
