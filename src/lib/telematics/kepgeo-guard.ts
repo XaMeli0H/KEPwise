@@ -9,6 +9,7 @@ import {
   hasModuleEditRight,
   refuseEdit,
 } from "@/lib/auth/session";
+import { isAllScope, scopeGrantsEdit, scopeOrgIds as sessionScopeOrgIds } from "@/lib/auth/scope";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createKepgeoCall,
@@ -49,6 +50,33 @@ export interface VehicleContext {
 export type GuardLevel = "view" | "edit" | "undo";
 
 /**
+ * Чьими машинами человек командует с этого экрана. Обычная локация — только своими
+ * (право проверено по ней). «Hauptstandort» (29.10, владелец: общее KEPgeo в основной) —
+ * машинами всех депо, где есть право «KEPgeo»; для записи — где оно «изменять»
+ * именно в депо машины: право головной чужое депо не открывает.
+ */
+export function kepgeoOrgIds(session: SessionContext, level: GuardLevel): string[] {
+  const ids = sessionScopeOrgIds(session, "kepgeo");
+  if (level === "view" || !isAllScope(session)) return ids;
+  return ids.filter((id) => scopeGrantsEdit(session, id, "kepgeo"));
+}
+
+/**
+ * Гард уровня. `perVehicle` — действие, которое ПОСЛЕ гарда сверяет каждую машину с её
+ * депо (команда машине, массовый ночной график): в «Hauptstandort» ему хватает права
+ * «изменять» хотя бы в одном депо. Всем прочим действиям фирмы (зоны, настройки) —
+ * право в активной организации, как всегда: иначе «изменять» в одном депо открыло бы
+ * из «Hauptstandort» правку того, что принадлежит всей фирме (ревью безопасности 29.10).
+ */
+function assertLevel(session: SessionContext, level: GuardLevel, perVehicle: boolean): void {
+  if (level === "view") return;
+  const may =
+    perVehicle && isAllScope(session) ? kepgeoOrgIds(session, level).length > 0 : hasModuleEditRight(session, "kepgeo");
+  if (!may) throw refuseEdit(session);
+  if (level === "edit") assertCanWrite(session);
+}
+
+/**
  * Наблюдатель платформы без сессии поддержки: чтение точек из базы — да,
  * запросы к провайдеру от имени фирмы (адрес, ETA, история, события, график) —
  * нет: они тратят её лимит. Отказ — своим кодом, а не «нет прав, выдаёт
@@ -68,10 +96,7 @@ export async function vehicleContext(externalId: string, level: GuardLevel): Pro
   // Наблюдатель платформы без сессии поддержки: чтение точек — да, любые
   // запросы к провайдеру от имени фирмы (адрес, ETA, команды) — нет.
   if (!canQueryProvider(session)) throw new ActionError(OBSERVER_DENIED);
-  if (level !== "view") {
-    if (!hasModuleEditRight(session, "kepgeo")) throw refuseEdit(session);
-    if (level === "edit") assertCanWrite(session);
-  }
+  assertLevel(session, level, true);
   if (typeof externalId !== "string" || !externalId || externalId.length > 64) throw new ActionError("notFound");
 
   const connOrgId = session.company?.id ?? session.organization.id;
@@ -84,17 +109,22 @@ export async function vehicleContext(externalId: string, level: GuardLevel): Pro
       .select("provider, enabled, config")
       .eq("organization_id", connOrgId)
       .maybeSingle(),
-    // Машина — из точек АКТИВНОЙ организации: ровно то, что человек видит на
-    // экране. Депо не командует машинами соседнего депо, даже зная veh_N.
+    // Машина — из точек того, что человек видит на экране: активная организация,
+    // в «Hauptstandort» — депо с правом «KEPgeo». Депо не командует машинами
+    // соседнего депо, даже зная veh_N. `limit(1)`: ключ уникален в организации,
+    // а организаций в общем виде несколько.
     admin
       .from("vehicle_positions")
       .select("organization_id, external_id, plate, vehicle_id, lat, lon")
-      .eq("organization_id", session.organization.id)
+      .in("organization_id", kepgeoOrgIds(session, "view"))
       .eq("external_id", externalId)
+      .limit(1)
       .maybeSingle(),
   ]);
   if (!conn || !conn.enabled || conn.provider !== "kepgeo") throw new ActionError("kgErrNotConnected");
   if (!row) throw new ActionError("notFound");
+  // Машину видно, а «изменять» в её депо нет: отказ правом, а не «не найдена».
+  if (level !== "view" && !kepgeoOrgIds(session, level).includes(row.organization_id as string)) throw refuseEdit(session);
 
   const commands = createKepgeoCommands(
     (conn.config ?? {}) as TelematicsConfig,
@@ -175,15 +205,17 @@ export interface FirmContext {
  * трекеры). Те же уровни, что у `vehicleContext`; `timeoutMs` — чтение
  * истории может быть долгим, но команд тут нет.
  */
-export async function firmContext(level: GuardLevel, timeoutMs?: number): Promise<FirmContext> {
+export async function firmContext(
+  level: GuardLevel,
+  timeoutMs?: number,
+  /** Только для действий, что затем сверяют каждую машину с правом в её депо (saveSchedules). */
+  opts: { perVehicle?: boolean } = {},
+): Promise<FirmContext> {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Unauthorized");
   if (!hasModuleAccess(session, "kepgeo")) throw new ActionError("Forbidden");
   if (!canQueryProvider(session)) throw new ActionError(OBSERVER_DENIED);
-  if (level !== "view") {
-    if (!hasModuleEditRight(session, "kepgeo")) throw refuseEdit(session);
-    if (level === "edit") assertCanWrite(session);
-  }
+  assertLevel(session, level, opts.perVehicle === true);
   const connOrgId = session.company?.id ?? session.organization.id;
   if (!(await kepgeoEnabledFor(connOrgId))) throw new ActionError("Forbidden");
   const { data: conn } = await createAdminClient()

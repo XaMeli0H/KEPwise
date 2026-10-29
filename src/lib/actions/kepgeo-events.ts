@@ -19,7 +19,7 @@
 
 import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { firmContext, scopePositions, toActionError, type FirmContext, type PositionRow } from "@/lib/telematics/kepgeo-guard";
+import { firmContext, kepgeoOrgIds, scopePositions, toActionError, type FirmContext, type GuardLevel, type PositionRow } from "@/lib/telematics/kepgeo-guard";
 import {
   EVENTS_LIMIT,
   isEventsRange,
@@ -126,12 +126,15 @@ export interface SchedulesResult {
   running: boolean;
 }
 
-/** Машины активной организации — `external_id` → строка (для журнала и фильтра). */
-async function orgRows(ctx: FirmContext): Promise<Map<string, PositionRow>> {
+/**
+ * Машины активной организации — `external_id` → строка (для журнала и фильтра).
+ * В «Hauptstandort» — всех депо с правом «KEPgeo» (для записи — «изменять» в депо машины).
+ */
+async function orgRows(ctx: FirmContext, level: GuardLevel): Promise<Map<string, PositionRow>> {
   const { data } = await createAdminClient()
     .from("vehicle_positions")
     .select("organization_id, external_id, plate, vehicle_id, lat, lon")
-    .eq("organization_id", ctx.session.organization!.id);
+    .in("organization_id", kepgeoOrgIds(ctx.session, level));
   return new Map(((data ?? []) as PositionRow[]).map((r) => [r.external_id, r]));
 }
 
@@ -142,7 +145,7 @@ async function orgRows(ctx: FirmContext): Promise<Map<string, PositionRow>> {
 export async function listSchedules(): Promise<SchedulesResult> {
   const ctx = await firmContext("view", READ_TIMEOUT_MS);
   const [rows, body] = await Promise.all([
-    orgRows(ctx),
+    orgRows(ctx, "view"),
     ctx.call("GET", "/v1/schedules").then(
       (r) => r.body,
       (e: unknown) => {
@@ -172,11 +175,12 @@ export async function saveSchedules(externalIds: string[], input: ScheduleInput 
   if (!Array.isArray(externalIds) || externalIds.length === 0 || externalIds.length > 500) throw new ActionError("notFound");
   const checked = input === null ? null : validateSchedule(input);
   if (checked && !checked.ok) throw new ActionError("kgPlanInvalid");
-  const ctx = await firmContext(input === null ? "undo" : "edit");
+  // perVehicle: каждая машина ниже сверяется с правом в её депо (orgRows по уровню).
+  const ctx = await firmContext(input === null ? "undo" : "edit", undefined, { perVehicle: true });
   const schedule: NightSchedule | null =
     checked && checked.ok ? { enabled: true, tz: ctx.session.organization?.timezone || "Europe/Berlin", ...checked.value } : null;
 
-  const rows = await orgRows(ctx);
+  const rows = await orgRows(ctx, input === null ? "undo" : "edit");
   const asked = [...new Set(externalIds.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))];
   const own = asked.filter((id) => rows.has(id));
   const foreign: BulkResult[] = asked.filter((id) => !rows.has(id)).map((id) => ({ vehicleId: id, ok: false, reason: "not-found" }));

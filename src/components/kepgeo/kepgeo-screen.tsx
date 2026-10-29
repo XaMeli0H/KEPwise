@@ -140,6 +140,7 @@ export function KepgeoScreen({
   userId,
   orgId,
   scope,
+  depotNames,
 }: {
   locale: Locale;
   timezone: string | null;
@@ -178,6 +179,11 @@ export function KepgeoScreen({
   /** Чья карта — ключ последнего региона камеры на устройстве. */
   userId: string;
   orgId: string;
+  /**
+   * Имена депо точек — только на карте «Hauptstandort» (29.10), собранной из нескольких
+   * депо: лист машины говорит, из какой она локации. В обычной локации — пусто.
+   */
+  depotNames?: Record<string, string>;
   /** Область рендера: ответ опроса из другой области (или фирмы) не показываем. */
   scope: KepgeoLiveScope;
 }) {
@@ -954,6 +960,8 @@ export function KepgeoScreen({
                 tf={tf}
                 canOpenVehicle={canOpenVehicle}
                 canEditVehicle={canEditVehicle}
+                activeOrgId={orgId}
+                depotName={(p.orgId && depotNames?.[p.orgId]) || null}
                 canCommand={canCommand}
                 canUnblock={canUnblock}
                 readOnly={readOnly}
@@ -1176,6 +1184,8 @@ function PointRow({
   tf,
   canOpenVehicle,
   canEditVehicle = false,
+  activeOrgId,
+  depotName,
   canCommand,
   canUnblock,
   readOnly,
@@ -1195,6 +1205,8 @@ function PointRow({
   canOpenVehicle: boolean;
   /** Может править машины автопарка — для ссылки «Указать объём бака» в листе. */
   canEditVehicle?: boolean;
+  activeOrgId: string;
+  depotName: string | null;
   canCommand: boolean;
   canUnblock: boolean;
   readOnly: boolean;
@@ -1251,6 +1263,8 @@ function PointRow({
           canQuery={canQuery}
           canOpenVehicle={canOpenVehicle}
           canEditVehicle={canEditVehicle}
+          activeOrgId={activeOrgId}
+          depotName={depotName}
           onOpenEvents={onOpenEvents}
           onOpenActions={onOpenActions}
           onOpenHistory={onOpenHistory}

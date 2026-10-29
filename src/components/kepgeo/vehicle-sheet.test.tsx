@@ -260,3 +260,44 @@ describe("топливо: расчётные литры и «не указан �
   });
 });
 
+
+// 29.10 (владелец) — карта «Hauptstandort» собрана из всех депо: лист называет локацию
+// машины, а карточку машины другого депо открывает входом в это депо (карточка
+// принадлежит одной локации; прямой `/fleet/<id>` из головной её не найдёт).
+describe("карта «Hauptstandort»: машина другого депо", () => {
+  function showDepot(orgId: string | null, depotName: string | null) {
+    return render(
+      <I18nProvider locale="ru" messages={ru}>
+        <VehicleSheet
+          p={{ ...point(false), orgId }}
+          zone={null}
+          time={(iso) => iso ?? "—"}
+          canCommand={false}
+          canUnblock={false}
+          readOnly={false}
+          canOpenVehicle
+          activeOrgId="head"
+          depotName={depotName}
+          onOpenEvents={onOpenEvents}
+          onOpenActions={onOpenActions}
+          onOpenHistory={onOpenHistory}
+        />
+      </I18nProvider>,
+    );
+  }
+
+  it("называет локацию и ведёт в карточку через вход в депо", () => {
+    showDepot("depot-a", "Berlin Nord");
+    expect(screen.getByText(ru.kgRowDepot)).toBeInTheDocument();
+    expect(screen.getByText("Berlin Nord")).toBeInTheDocument();
+    openMenu();
+    expect(menuItem(ru.kgOpenVehicle)).toHaveAttribute("href", "/locations/open?org=depot-a&to=%2Ffleet%2Fv1");
+  });
+
+  it("своя машина — прямая ссылка, строки локации нет", () => {
+    showDepot("head", null);
+    expect(screen.queryByText(ru.kgRowDepot)).toBeNull();
+    openMenu();
+    expect(menuItem(ru.kgOpenVehicle)).toHaveAttribute("href", "/fleet/v1");
+  });
+});

@@ -25,6 +25,7 @@
 //    обработчике нажатия.
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import Link from "next/link";
+import { locationsOpenHref } from "@/lib/auth/scope";
 import { useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { blockVehicle, refreshVehicle, unblockVehicle } from "@/lib/actions/kepgeo";
@@ -56,8 +57,17 @@ export function VehicleSheet({
   onOpenEvents,
   onOpenActions,
   onOpenHistory,
+  activeOrgId,
+  depotName,
 }: {
   p: MapPoint;
+  /**
+   * Активная организация экрана. Машина другого депо (карта «Hauptstandort», 29.10)
+   * открывается входом в её депо: карточка принадлежит одной локации.
+   */
+  activeOrgId?: string;
+  /** Имя депо машины — только на карте из нескольких депо; иначе строки нет. */
+  depotName?: string | null;
   /** Зона, в которой стоит машина (`zoneOfPoint`); null — вне зон или зон нет. */
   zone: KepgeoZone | null;
   time: (iso: string | null) => string;
@@ -79,6 +89,9 @@ export function VehicleSheet({
   onOpenHistory: (externalId: string) => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
+  // Машина другого депо — обычной ссылкой через `/locations/open` (GET меняет локацию;
+  // `<Link>` предзагрузил бы его и молча переключил депо — сторож locations-open-links).
+  const otherDepot = p.orgId && activeOrgId && p.orgId !== activeOrgId ? p.orgId : null;
   const [busy, setBusy] = useState<Busy>(null);
   const [note, setNote] = useState<Note>(null);
   const [confirm, setConfirm] = useState<"block" | "unblock" | null>(null);
@@ -292,9 +305,15 @@ export function VehicleSheet({
                       </button>
                       {/* Без права на автопарк ссылка вела бы на редирект обратно сюда. */}
                       {showVehicle && (
-                        <Link role="menuitem" href={`/fleet/${p.vehicleId}`} prefetch={false} className={`${item} border-t border-border`} onClick={close}>
-                          <AppIcon name="truck" className="size-4.5 shrink-0" /> {t("kgOpenVehicle")}
-                        </Link>
+                        otherDepot ? (
+                          <a role="menuitem" href={locationsOpenHref(otherDepot, `/fleet/${p.vehicleId}`)} className={`${item} border-t border-border`} onClick={close}>
+                            <AppIcon name="truck" className="size-4.5 shrink-0" /> {t("kgOpenVehicle")}
+                          </a>
+                        ) : (
+                          <Link role="menuitem" href={`/fleet/${p.vehicleId}`} prefetch={false} className={`${item} border-t border-border`} onClick={close}>
+                            <AppIcon name="truck" className="size-4.5 shrink-0" /> {t("kgOpenVehicle")}
+                          </Link>
+                        )
                       )}
                     </>
                   )}
@@ -310,6 +329,7 @@ export function VehicleSheet({
 
       {/* Телеметрия: две колонки, «—» там, где провайдер не знает. */}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+        {depotName && <Row className="col-span-2" label={t("kgRowDepot")} value={depotName} />}
         {/* «Место» (спек 2026-10-27, § 3.5): значок и имя зоны цветом типа; вне
             зон — серое «вне зон». Во всю ширину: пары строк ниже не сдвигаются. */}
         <Row
@@ -335,9 +355,15 @@ export function VehicleSheet({
             {showVehicle && canEditVehicle && (
               <>
                 {" "}
-                <Link href={`/fleet/${p.vehicleId}?edit=1`} prefetch={false} className="underline underline-offset-2">
-                  {t("kgFuelNoTankFix")}
-                </Link>
+                {otherDepot ? (
+                  <a href={locationsOpenHref(otherDepot, `/fleet/${p.vehicleId}?edit=1`)} className="underline underline-offset-2">
+                    {t("kgFuelNoTankFix")}
+                  </a>
+                ) : (
+                  <Link href={`/fleet/${p.vehicleId}?edit=1`} prefetch={false} className="underline underline-offset-2">
+                    {t("kgFuelNoTankFix")}
+                  </Link>
+                )}
               </>
             )}
           </p>

@@ -91,6 +91,20 @@ export function scopeOrgIds(session: SessionContext, module: string): string[] {
   return scope.orgIds.filter((id) => grants(scope.access[id], module));
 }
 
+/**
+ * Право «изменять» модуль в одном депо общего вида — владелец, admin=edit или
+ * уровень edit именно там. Нужен действиям «Hauptstandort», которые пишут в
+ * чужое депо (KEPgeo: команда машине депо, 29.10): право головной тут не в счёт.
+ * Обычный режим — false: там решает право активной организации.
+ */
+export function scopeGrantsEdit(session: Pick<SessionContext, "scope">, orgId: string, module: string): boolean {
+  const scope = session.scope;
+  if (!scope?.all) return false;
+  const a = scope.access[orgId];
+  if (!a) return false;
+  return a.is_owner || a.module_access?.admin === "edit" || a.module_access?.[module] === "edit";
+}
+
 /** Депо метки, выпавшие из отбора по модулю (нет права) — чтобы экран о них сказал. */
 export function scopeGaps(session: SessionContext, module: string): DepotInfo[] {
   const scope = session.scope;

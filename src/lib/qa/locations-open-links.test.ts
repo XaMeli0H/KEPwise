@@ -112,6 +112,8 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/fleet/fleet-view.tsx": ["self", "src/components/fleet/vehicle-card.tsx"],
     "src/lib/personnel/roster-view.tsx": ["self"],
     "src/lib/reminders/scope-href.ts": ["src/app/(app)/reminders/page.tsx"],
+    // KEPgeo «Hauptstandort» (29.10): карточка машины другого депо из листа на общей карте.
+    "src/components/kepgeo/vehicle-sheet.tsx": ["self"],
     // Push огнетушителя: адрес уходит в уведомление, тап открывает его sw.js полным переходом.
     "src/lib/inspection/fx-reminders-server.ts": ["push"],
   };

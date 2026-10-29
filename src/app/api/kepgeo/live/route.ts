@@ -25,7 +25,7 @@ import { createClient } from "@/lib/supabase/server";
 import { KEPGEO_PRESENCE_PATH, freshnessStamp, liveRequestIsActive } from "@/lib/telematics/positions-cadence";
 import { kepgeoFlagRead, readKepgeoLive, readKepgeoStatus } from "@/lib/telematics/positions-query";
 import type { KepgeoLiveResponse } from "@/lib/telematics/kepgeo-live";
-import { isAllScope } from "@/lib/auth/scope";
+import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
@@ -42,7 +42,8 @@ export async function GET(req: Request) {
   const [enabled, status, live] = await Promise.all([
     kepgeoFlagRead(connOrgId),
     readKepgeoStatus(connOrgId, withMessage),
-    readKepgeoLive(org),
+    // Те же организации, что у страницы: в «Hauptstandort» — все депо с правом «KEPgeo».
+    readKepgeoLive(org, undefined, scopeOrgIds(session, "kepgeo")),
   ]);
   // Сбой базы — не «выключено»: 403 освободил бы карту и увёл со страницы;
   // 503 экран просто пропускает до следующего опроса.

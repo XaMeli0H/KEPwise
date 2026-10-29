@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { canEditModule, canWrite, getSessionContext, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { isAllScope } from "@/lib/auth/scope";
+import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
 import { todayIn } from "@/lib/i18n/datetime";
-import { resolveLocale } from "@/lib/i18n/messages";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { depotLabel } from "@/lib/auth/active-org";
 import { kepgeoEnabledFor, readKepgeoMap, readKepgeoStatus } from "@/lib/telematics/positions-query";
 import { canQueryProvider, isDepotScope, scopePositions } from "@/lib/telematics/kepgeo-guard";
 import { KepgeoScreen } from "@/components/kepgeo/kepgeo-screen";
@@ -54,7 +55,9 @@ export default async function KepgeoPage() {
   const [enabled, status, map, scope] = await Promise.all([
     kepgeoEnabledFor(connOrgId),
     readKepgeoStatus(connOrgId, isEditor),
-    readKepgeoMap(session.organization),
+    // «Hauptstandort» (29.10, владелец): карта — машины всех депо, где у человека есть
+    // право «KEPgeo»; в обычной локации — только её. Список — из сессии, не из запроса.
+    readKepgeoMap(session.organization, undefined, scopeOrgIds(session, "kepgeo")),
     scopePositions(orgId, connOrgId),
   ]);
   if (!enabled) {
@@ -62,6 +65,12 @@ export default async function KepgeoPage() {
     redirect(home === "/kepgeo" ? "/tools" : home);
   }
   const canRead = canQueryProvider(session);
+  // Карта «Hauptstandort» собрана из нескольких депо — лист машины назовёт её локацию.
+  const mapOrgIds = new Set(scopeOrgIds(session, "kepgeo"));
+  const depotNames =
+    mapOrgIds.size > 1
+      ? Object.fromEntries(session.depots.filter((d) => mapOrgIds.has(d.id)).map((d) => [d.id, depotLabel(d, t(locale, "depotHead"))]))
+      : undefined;
   const depot = isDepotScope(orgId, connOrgId);
 
   return (
@@ -91,6 +100,7 @@ export default async function KepgeoPage() {
       orgId={orgId}
       // Область рендера: ответ живого опроса из другой (общий вид в соседней вкладке) не показывается.
       scope={isAllScope(session) ? "all" : "org"}
+      depotNames={depotNames}
     />
   );
 }

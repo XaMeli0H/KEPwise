@@ -14,10 +14,25 @@ const fleet = [
 ];
 const rows = fleet.map((v, i) => ({ external_id: `veh_${i + 1}`, plate: v.plate_number, vehicle_id: v.id, lat: 52.5, lon: 13.4, course_deg: null, speed_kmh: 0, ignition: false, moving: false, fixed_at: "2026-10-16T09:00:00Z" }));
 
+// Карта по нескольким организациям (29.10, «Hauptstandort»): точки — одним `in`, парк —
+// RPC на каждую. По умолчанию — одна организация ORG, как у обычной локации.
+const DEPOT = "22222222-2222-4222-8222-222222222222";
+let byOrg: Record<string, { rows: typeof rows; fleet: typeof fleet }> = {};
+const asked: { in: string[][]; rpc: string[] } = { in: [], rpc: [] };
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: rows }) }) }) }),
-    rpc: async () => ({ data: fleet }),
+    from: () => ({
+      select: () => ({
+        in: (_col: string, ids: string[]) => {
+          asked.in.push(ids);
+          return { order: async () => ({ data: ids.flatMap((id) => byOrg[id]?.rows ?? (id === ORG ? rows : [])) }) };
+        },
+      }),
+    }),
+    rpc: async (_fn: string, a: { p_org: string }) => {
+      asked.rpc.push(a.p_org);
+      return { data: byOrg[a.p_org]?.fleet ?? (a.p_org === ORG ? fleet : []) };
+    },
   }),
 }));
 let flagRow: { data: unknown; error: { message: string } | null } = { data: null, error: null };
@@ -39,6 +54,32 @@ describe("readKepgeoLive — путь фото только после свер�
     expect(byId.get("v3")?.driverPhotoPath).toBeNull();
     expect(byId.get("v4")?.driverPhotoPath).toBeNull();
     expect(points.every((p) => p.driverPhotoUrl === null)).toBe(true);
+  });
+});
+
+describe("карта «Hauptstandort» — машины всех депо", () => {
+  it("точки и парк читаются по каждой организации, у точки — её депо", async () => {
+    byOrg = {
+      [ORG]: { rows: [], fleet: [] },
+      [DEPOT]: {
+        rows: [{ ...rows[0], external_id: "veh_9", plate: "B-DP 9", vehicle_id: "d9" }],
+        fleet: [{ id: "d9", plate_number: "B-DP 9", driver_name: "Eva", driver_id: null, driver_photo_path: null as unknown as string, is_archived: false }],
+      },
+    };
+    asked.in = [];
+    asked.rpc = [];
+    const { points } = await readKepgeoLive({ id: ORG, parent_id: null }, new Date("2026-10-16T10:00:00Z"), [ORG, DEPOT]);
+    expect(asked.in).toEqual([[ORG, DEPOT]]);
+    expect(asked.rpc.sort()).toEqual([ORG, DEPOT].sort());
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatchObject({ vehicleId: "d9", orgId: DEPOT, driverName: "Eva", unmatched: null });
+    byOrg = {};
+  });
+
+  it("без списка — только своя организация (обычная локация)", async () => {
+    asked.in = [];
+    await readKepgeoLive({ id: ORG, parent_id: null }, new Date("2026-10-16T10:00:00Z"));
+    expect(asked.in).toEqual([[ORG]]);
   });
 });
 

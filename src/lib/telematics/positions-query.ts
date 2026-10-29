@@ -112,21 +112,25 @@ export interface KepgeoMap extends MapData {
 }
 
 /** Точки и парк организации под правами человека — одной волной. */
-async function readMapRows(orgId: string): Promise<{ rows: StoredPosition[]; fleet: FleetRow[] }> {
+async function readMapRows(orgIds: readonly string[]): Promise<{ rows: StoredPosition[]; fleet: FleetRow[] }> {
   const supabase = await createClient();
   // Строк — по одной на машину провайдера (крон держит последнюю точку), то есть
   // не больше парка: таблица не растёт со временем, `readAll` не нужен.
-  const [{ data: rows }, { data: fleetData }] = await Promise.all([
+  // Организаций обычно одна (активная); в «Hauptstandort» — все депо, где у
+  // человека есть право «KEPgeo» (29.10, владелец: «общее KEPgeo в основной»).
+  // Права решает RLS (179/180) и сама RPC парка: id приходят из сессии, не из запроса.
+  const [{ data: rows }, ...fleets] = await Promise.all([
     supabase
       .from("vehicle_positions")
       .select(
-        "external_id, plate, vehicle_id, lat, lon, course_deg, speed_kmh, ignition, moving, fixed_at, relay, power_v, fuel_percent, charge_percent, charging, online, last_update_at, odometer_km, blocked_by_schedule_at, can",
+        "organization_id, external_id, plate, vehicle_id, lat, lon, course_deg, speed_kmh, ignition, moving, fixed_at, relay, power_v, fuel_percent, charge_percent, charging, online, last_update_at, odometer_km, blocked_by_schedule_at, can",
       )
-      .eq("organization_id", orgId)
+      .in("organization_id", [...orgIds])
       .order("external_id"),
-    supabase.rpc("kepgeo_fleet", { p_org: orgId }),
+    ...orgIds.map((id) => supabase.rpc("kepgeo_fleet", { p_org: id })),
   ]);
-  return { rows: (rows ?? []) as StoredPosition[], fleet: (fleetData ?? []) as FleetRow[] };
+  const fleet = fleets.flatMap((f, i) => ((f.data ?? []) as FleetRow[]).map((v) => ({ ...v, organization_id: orgIds[i] })));
+  return { rows: (rows ?? []) as StoredPosition[], fleet };
 }
 
 /** Строка парка для сшивки; `photoUrl` — ссылка на фото или null. */
@@ -138,6 +142,7 @@ function mapVehicle(v: FleetRow, photoUrl: string | null): MapVehicle {
     driver_photo_path: v.driver_photo_path ?? null,
     driver_photo_url: photoUrl,
     is_archived: Boolean(v.is_archived),
+    ...(v.organization_id ? { organization_id: v.organization_id } : {}),
   };
 }
 
@@ -147,10 +152,14 @@ function mapVehicle(v: FleetRow, photoUrl: string | null): MapVehicle {
  * Организация нужна целиком (с `parent_id`): фото водителя, переехавшего между
  * локациями, лежит под папкой старой, и без компании путь молча не пройдёт сверку.
  */
-export async function readKepgeoMap(org: { id: string; parent_id?: string | null }, now = new Date()): Promise<KepgeoMap> {
+export async function readKepgeoMap(
+  org: { id: string; parent_id?: string | null },
+  now = new Date(),
+  orgIds: readonly string[] = [org.id],
+): Promise<KepgeoMap> {
   // Локации компании (сверка папки фото) — в той же волне, что точки и парк
   // (React cache): подпись фото после волны берёт готовый ответ, без ступени.
-  const [{ rows, fleet }] = await Promise.all([readMapRows(org.id), companyOrgIdsOf(org)]);
+  const [{ rows, fleet }] = await Promise.all([readMapRows(orgIds), companyOrgIdsOf(org)]);
   // Фото закреплённых водителей (254) — постоянные адреса (25.10): не протухают, и
   // браузер держит их в кэше, так что метки не перекачивают фото при обновлении.
   // Без фото в парке функция выходит сразу, без запросов; до миграции в облаке
@@ -177,8 +186,9 @@ export async function readKepgeoMap(org: { id: string; parent_id?: string | null
 export async function readKepgeoLive(
   org: { id: string; parent_id?: string | null },
   now = new Date(),
+  scopeIds: readonly string[] = [org.id],
 ): Promise<{ points: MapPoint[]; compositionSig: string }> {
-  const [{ rows, fleet }, orgIds] = await Promise.all([readMapRows(org.id), companyOrgIdsOf(org)]);
+  const [{ rows, fleet }, orgIds] = await Promise.all([readMapRows(scopeIds), companyOrgIdsOf(org)]);
   // Путь вместо ссылки — только чтобы сшивка оставила путь у точки (она держит
   // путь и ссылку парой); сама ссылка из ответа убирается ниже. Путь — лишь тот,
   // что прошёл бы сверку папки при подписи на странице (фото именно этого

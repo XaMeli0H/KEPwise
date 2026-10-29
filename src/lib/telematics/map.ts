@@ -53,10 +53,14 @@ export interface MapVehicle {
   driver_photo_url?: string | null;
   /** Машина в архиве: точку не сшиваем, но и «проверь номер» не говорим. */
   is_archived?: boolean;
+  /** Организация машины (депо): в «Hauptstandort» карта собрана из нескольких депо. */
+  organization_id?: string;
 }
 
 /** Строка `vehicle_positions` в том виде, в каком её читает карта. */
 export interface StoredPosition {
+  /** Чья точка (депо машины; трекер без машины — компании). Нет — точка одной организации. */
+  organization_id?: string;
   external_id: string;
   plate: string;
   vehicle_id: string | null;
@@ -129,6 +133,11 @@ export type UnmatchedReason = "fleet_dup" | "provider_dup" | "unknown" | "archiv
 
 export interface MapPoint {
   vehicleId: string | null;
+  /**
+   * Организация точки — депо машины. Карта «Hauptstandort» собрана из всех депо, и
+   * карточка машины чужого депо открывается входом в него (`locationsOpenHref`).
+   */
+  orgId?: string | null;
   externalId: string;
   plate: string;
   driverName: string | null;
@@ -323,6 +332,7 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
     const heard = ageMinutes(laterOf(r.fixed_at, r.last_update_at ?? null), now);
     points.push({
       vehicleId: v?.id ?? null,
+      orgId: v?.organization_id ?? r.organization_id ?? null,
       externalId: r.external_id,
       // Свой номер главнее чужого: на карте человек ищет машину в том виде, в
       // каком она записана у нас.

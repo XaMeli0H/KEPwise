@@ -11,6 +11,7 @@ const ctx = {
 };
 vi.mock("@/lib/telematics/kepgeo-guard", () => ({
   firmContext: async () => ctx,
+  kepgeoOrgIds: () => ["org1"],
   logged: vi.fn(),
   scopePositions: vi.fn(),
   toActionError: (e: unknown) => e,
@@ -28,7 +29,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) =>
       table === "vehicle_positions"
-        ? { select: () => ({ eq: async () => ({ data: rows }) }) }
+        ? { select: () => ({ in: async () => ({ data: rows }) }) }
         : {
             insert: (list: { external_id: string }[]) => ({
               select: async () => ({ data: list.map((r) => ({ id: `log_${r.external_id}`, external_id: r.external_id })), error: null }),
