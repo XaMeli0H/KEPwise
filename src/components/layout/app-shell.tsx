@@ -19,6 +19,9 @@ import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { DashButton } from "@/components/layout/dash-button";
 import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
+import { edgeSwipeBackAllowed } from "@/lib/layout/edge-swipe";
+import { isNativeApp } from "@/lib/native/bridge";
+import { isStandalone } from "@/lib/pwa/install";
 import { registerShellRefresh } from "@/components/layout/use-leave";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { MapGarage } from "@/components/kepgeo/map-garage";
@@ -166,9 +169,19 @@ export function AppShell({
   }, [activeOrgId, observerMode, supportAccessEnabled, minsLeft, supportExpiresAt]);
 
   // Свайп от левого края вправо → назад (как в Telegram/iOS). Edge-свайп, чтобы
-  // не конфликтовать с горизонтальной прокруткой чипов внутри страницы.
+  // не конфликтовать с горизонтальной прокруткой чипов внутри страницы. Только на
+  // экране «Домой»: в приложении и во вкладке браузера «назад» от края даёт система,
+  // и наш жест делал второй шаг назад (29.10, src/lib/layout/edge-swipe.ts).
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
   function onTouchStart(e: React.TouchEvent) {
+    const standalone = isStandalone(
+      window.matchMedia?.("(display-mode: standalone)").matches ?? false,
+      (navigator as Navigator & { standalone?: boolean }).standalone,
+    );
+    if (!edgeSwipeBackAllowed({ nativeApp: isNativeApp(), standalone })) {
+      touch.current = null;
+      return;
+    }
     const p = e.touches[0];
     touch.current = { x: p.clientX, y: p.clientY, t: Date.now() };
   }
