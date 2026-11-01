@@ -2,11 +2,12 @@
 // Claude → учёт → строки. Файл приходит НЕ телом запроса (лимит Vercel 4.5 МБ), а путём:
 // браузер уже положил его в documents/<фирма>/workshop/invoices/<имя>, сервер читает
 // служебным ключом. Fail-soft: ошибка не мешает ручной закупке.
-import { getSessionContext, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasAiAccess, hasAiConsent, hasOrgContext } from "@/lib/auth/session";
 import { hasWorkshopEditRight, workshopCompanyId } from "@/lib/workshop/require-server";
-import { hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
+import { invoiceFolder } from "@/lib/workshop/invoice";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { analyzeInvoice, type InvoiceFileInput } from "@/lib/ai/invoice-vision";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -30,7 +31,8 @@ export async function POST(req: Request) {
   if (!hasOrgContext(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  if (!(await hasWorkshopEditRight(session))) {
+  if (!(await hasWorkshopEditRight(session)) || !canWrite(session)) {
+    // canWrite: в режиме read_only счёт провести всё равно не дадут — не жжём на него токены ИИ.
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const orgId = session.organization.id;
@@ -63,9 +65,10 @@ export async function POST(req: Request) {
   if (paths.length === 0) return Response.json({ error: "no_file" }, { status: 400 });
   if (paths.length > 3) return Response.json({ error: "too_large" }, { status: 413 });
 
-  // Путь обязан лежать в папке счетов ЭТОЙ фирмы — иначе через чужой путь читали бы чужой файл.
-  const prefix = `${workshopCompanyId(session)}/workshop/invoices/`;
-  if (!paths.every((p) => p.startsWith(prefix) && !p.includes(".."))) {
+  // Путь обязан лежать в папке счетов ЭТОЙ фирмы, ровно одним сегментом (как при загрузке и в
+  // actions): иначе через чужой путь читали бы чужой файл. Та же проверка, что isOwnedObjectPath.
+  const folder = invoiceFolder(workshopCompanyId(session));
+  if (!paths.every((p) => isOwnedObjectPath(p, folder))) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
 

@@ -201,6 +201,25 @@ describe("реальные счета LKQ/Stahlgruber (как их отдаёт 
     expect(r.diff).toBe(0);
   });
 
+  // Rechnung accuzentrale: колонки Einzelpreis/Gesamtpreis + блок Zwischensumme/MwSt/Endsumme.
+  it("батарея Exide: нетто 157,56, НДС 29,94, брутто 187,50; дата с точками", () => {
+    const inv = normalizeInvoice({
+      supplier: "accuzentrale Gera GmbH",
+      invoice_number: "2026-12103504",
+      invoice_date: "28.10.2026",
+      prices_are_gross: false,
+      totals: { net: "157,56", vat: "29,94", gross: "187,50" },
+      lines: [
+        { description: "EXIDE EK960 AGM Pb Starterbatterie 12V 96Ah/C20 - 850A(EN)", part_number: "11000050", quantity: 1, unit: "Stck", unit_price: "157,56", line_total: "157,56", is_goods: true, category_guess: "electrical" },
+      ],
+    });
+    expect(inv.invoiceDate).toBe("2026-10-28");
+    expect(inv.totals).toEqual({ net: 157.56, vat: 29.94, gross: 187.5 });
+    expect(inv.lines[0]).toMatchObject({ quantity: 1, unit: "pcs", unitPriceNet: 157.56, lineTotalNet: 157.56, categoryGuess: "electrical" });
+    // «Stck» (вариант написания «Stk») распознан как штуки, без флага расхождения.
+    expect(inv.lines[0].unitMismatch).toBe(false);
+  });
+
   // Артикул с пробелами/точками находит позицию склада по нормализованному совпадению.
   it("артикул «538 0807 10» и «897.690» сопоставляются с позицией по нормализации", () => {
     const stock: MatchItem[] = [
