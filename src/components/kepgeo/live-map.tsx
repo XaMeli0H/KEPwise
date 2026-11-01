@@ -243,10 +243,16 @@ function zoneCircleStyle(z: KepgeoZone, onZonesTab: boolean, dark: boolean): map
   return circleStyle(color, fill, color, { strokeOpacity: 0.7 });
 }
 
-/** Подпись пересоздаётся только при смене этого отпечатка; число машин меняется на месте. */
-function zoneLabelSignature(z: KepgeoZone): string {
+/**
+ * Подпись пересоздаётся только при смене этого отпечатка; число машин меняется на месте.
+ * Режим (компактный/полный) — тоже часть отпечатка: MapKit меряет DOM-элемент аннотации
+ * один раз при создании (`sizeForElement`) и дальше центрирует по той ширине. Переключать
+ * класс на живом элементе нельзя — значок вставал на полширины пилюли левее центра зоны
+ * (находка владельца 01.11, в приложении при зуме).
+ */
+function zoneLabelSignature(z: KepgeoZone, compact: boolean): string {
   const look = zoneLook(z);
-  return [z.id, z.name, zoneKindOf(z), look.icon].join("|");
+  return [z.id, z.name, zoneKindOf(z), look.icon, compact ? "c" : "f"].join("|");
 }
 
 /** Число машин в подписи: `<b>` только при count > 0 (ноль — подпись без числа). */
@@ -325,6 +331,11 @@ function zoneLabelAnnotation(z: KepgeoZone, el: HTMLElement, count: number, comp
 
 function circle(lat: number, lon: number, radiusM: number, style: mapkit.Style, visible = true): mapkit.CircleOverlay {
   return new mapkit.CircleOverlay(new mapkit.Coordinate(lat, lon), radiusM, { style, enabled: false, visible });
+}
+
+/** Показать/скрыть круги зон. Вынесено из компонента: мутация объектов MapKit — вне реактивной области. */
+function setOverlaysVisible(overlays: readonly mapkit.Overlay[], visible: boolean): void {
+  for (const o of overlays) o.visible = visible;
 }
 
 /** Прямоугольник, в котором лежат все круги зон. */
@@ -415,8 +426,11 @@ export function LiveMap({
   const zonesFitted = useRef(false);
   const zoneOverlays = useRef<mapkit.Overlay[]>([]);
   const zoneLabels = useRef<globalThis.Map<string, { ann: mapkit.Annotation; el: HTMLElement; sig: string; zone: KepgeoZone }>>(new globalThis.Map());
-  // Компактный режим зон (далеко: значок в центре, круга нет) — по текущему охвату карты.
-  const zoneCompact = useRef(false);
+  // Компактный режим зон (далеко: значок в центре, круга нет) — единственный источник правды.
+  // Смена режима пересоздаёт подписи и переключает круги одним эффектом; region-change-end
+  // лишь сообщает новый режим. Раньше тут был мутируемый ref, и его перезапись эффектами
+  // при обновлении данных во время зума рассинхронизировала круги с подписями (аудит 01.11).
+  const [zoneMode, setZoneMode] = useState(false);
   const draftOverlay = useRef<mapkit.Overlay | null>(null);
   const draftPin = useRef<mapkit.Annotation | null>(null);
   const trackOverlays = useRef<mapkit.Overlay[]>([]);
@@ -710,18 +724,12 @@ export function LiveMap({
       pending = fromMapkitRegion(m.region);
       timer ??= setTimeout(save, REGION_SAVE_MS);
       // Зоны: далеко — значок в центре зоны без круга, вблизи — круг и подпись над ним
-      // (решение владельца 28–29.10). Меняем только при смене режима: переставлять
-      // координаты на каждом движении незачем.
-      const compact = zoneLabelCompact(m.region.span.latitudeDelta);
-      if (compact !== zoneCompact.current) {
-        zoneCompact.current = compact;
-        for (const { el, ann, zone } of zoneLabels.current.values()) {
-          el.classList.toggle("is-compact", compact);
-          ann.coordinate = zoneLabelCoordinate(zone, compact);
-          ann.anchorOffset = zoneLabelAnchor(compact);
-        }
-        for (const o of zoneOverlays.current) o.visible = !compact;
-      }
+      // (решение владельца 28–29.10). Единственный источник правды о режиме — состояние
+      // `zoneMode`; и круги, и подписи переключает ОДИН эффект ниже, в одном коммите. Здесь
+      // только сообщаем новый режим (React гасит повтор, если не изменился). Раньше режим
+      // жил в мутируемом ref, который перезаписывали другие эффекты при обновлении данных
+      // во время зума, — отсюда рассинхрон кругов и подписей и «плавающий» значок (аудит 01.11).
+      setZoneMode(zoneLabelCompact(m.region.span.latitudeDelta));
     };
     m.addEventListener("region-change-end", onEnd);
     return () => {
@@ -936,10 +944,12 @@ export function LiveMap({
     const m = map.current;
     if (!m || !ready) return;
     m.removeOverlays(zoneOverlays.current);
-    // Далеко — кругов нет, зона = значок в центре (zoneLabelCompact).
-    zoneCompact.current = zoneLabelCompact(m.region.span.latitudeDelta);
-    const showCircles = !zoneCompact.current;
-    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, zoneCircleStyle(z, onZonesTab, dark), showCircles));
+    // Далеко — кругов нет, зона = значок в центре (zoneLabelCompact). Режим берём из
+    // живого региона и тут же синхронизируем состояние (React гасит повтор, если тот же):
+    // так начальная видимость кругов совпадает с режимом подписей при любом входе/перерисовке.
+    const compact = zoneLabelCompact(m.region.span.latitudeDelta);
+    setZoneMode(compact);
+    zoneOverlays.current = (zoneList ?? []).map((z) => circle(z.lat, z.lon, z.radiusM, zoneCircleStyle(z, onZonesTab, dark), !compact));
     m.addOverlays(zoneOverlays.current);
     if (!onZonesTab || !zoneList) {
       // Подлёт ко всем зонам — только при открытии вкладки «Зоны»: на «Машинах»
@@ -954,27 +964,27 @@ export function LiveMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, zoneList, onZonesTab, dark]);
 
-  // Подписи зон: пересоздаём по отпечатку (имя, тип), число машин и место —
+  // Подписи зон: пересоздаём по отпечатку (имя, тип, режим), число машин и место —
   // на месте. Новые встают в конец — над метками машин (порядок DOM, § 5.5).
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     const seen = new Set<string>();
     const added: mapkit.Annotation[] = [];
-    const compact = zoneLabelCompact(m.region.span.latitudeDelta);
-    zoneCompact.current = compact;
+    // Режим — из состояния, НЕ из живого региона: иначе обновление данных во время зума
+    // (до region-change-end) пересоздало бы подписи в одном режиме, а круги остались бы в
+    // другом. Один источник правды = и круги, и подписи переключаются здесь вместе.
+    const compact = zoneMode;
     for (const z of zoneList ?? []) {
       seen.add(z.id);
       const count = zoneCounts?.get(z.id) ?? 0;
-      const sig = zoneLabelSignature(z);
+      const sig = zoneLabelSignature(z, compact);
       const prev = zoneLabels.current.get(z.id);
       if (prev && prev.sig === sig) {
         setZoneLabelCount(prev.el, count);
         prev.el.style.setProperty("--kind", zoneColor(z, dark));
-        prev.el.classList.toggle("is-compact", compact);
         prev.ann.displayPriority = zoneLabelPriority(count);
         prev.ann.coordinate = zoneLabelCoordinate(z, compact);
-        prev.ann.anchorOffset = zoneLabelAnchor(compact);
         zoneLabels.current.set(z.id, { ...prev, zone: z });
         continue;
       }
@@ -991,7 +1001,10 @@ export function LiveMap({
       }
     }
     if (added.length) m.addAnnotations(added);
-  }, [ready, zoneList, zoneCounts, dark]);
+    // Круги — в ТОМ ЖЕ коммите, что и подписи: на пороге оба режима меняются одним кадром,
+    // без зазора «круги уже скрыты, а подпись ещё в старом месте» (аудит 01.11, РИСК 2).
+    setOverlaysVisible(zoneOverlays.current, !compact);
+  }, [ready, zoneList, zoneCounts, dark, zoneMode]);
 
   const draft = zones?.draft ?? null;
   const draftLat = draft?.lat;

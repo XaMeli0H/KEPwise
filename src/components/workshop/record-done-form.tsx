@@ -14,6 +14,7 @@ import { recordDoneWork, type RecordDonePartInput } from "@/lib/actions/repairs"
 import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
 import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
 import { Spinner } from "@/components/ui/spinner";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import {
   formatQty,
@@ -238,6 +239,14 @@ export function RecordDoneForm({
 
   const unitLabel = (i: StockPartOption) => t(WS_UNIT_KEY[i.unit]);
   const num = (n: number) => formatQty(n, locale);
+  const stockOption = (i: StockPartOption, fits: boolean): ComboboxOption => ({
+    value: i.id,
+    label: `${i.name} · ${num(i.balance)} ${unitLabel(i)}`,
+    searchText: `${i.name} ${i.partNumber}`.toLowerCase(),
+    // Подсказка «подходят этой машине» — только когда есть и другие: иначе она шум.
+    hint: fits && otherOptions.length > 0 && lite ? t("repairStockFitting") : undefined,
+  });
+  const stockOptions: ComboboxOption[] = [...fitting.map((i) => stockOption(i, true)), ...otherOptions.map((i) => stockOption(i, false))];
 
   if (vehicles.length === 0) return <NoVehicles onCancel={onCancel} />;
 
@@ -317,38 +326,20 @@ export function RecordDoneForm({
           return (
             <div key={r.key} className="space-y-1 rounded-xl border border-border bg-background p-3">
               <div className="grid grid-cols-[1fr_6rem_auto] items-end gap-2">
-                <label className={labelCls}>
-                  {t("repairPartAddStock")}
-                  <select
-                    value={r.itemId}
-                    onChange={(e) =>
-                      setStockRows((rows) => rows.map((x) => (x.key === r.key ? { ...x, itemId: e.target.value } : x)))
-                    }
-                    className={fieldCls}
-                  >
-                    <option value="" disabled>
-                      {t("repairStockTitle")}
-                    </option>
-                    {fitting.length > 0 && (
-                      <optgroup label={t("repairStockFitting")}>
-                        {fitting.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name} · {num(i.balance)} {unitLabel(i)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {otherOptions.length > 0 && (
-                      <optgroup label={t("repairStockOther")}>
-                        {otherOptions.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name} · {num(i.balance)} {unitLabel(i)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                </label>
+                <div className={labelCls}>
+                  <span>{t("repairPartAddStock")}</span>
+                  {/* Поиск по любой части названия или артикула (владелец 01.11): нативный
+                      <select> на iPhone листать по 300 позициям нельзя. Сначала «подходят
+                      этой машине», затем остальные — порядок тот же, что был у групп. */}
+                  <div className="text-foreground">
+                    <Combobox
+                      options={stockOptions}
+                      value={r.itemId}
+                      onChange={(id) => setStockRows((rows) => rows.map((x) => (x.key === r.key ? { ...x, itemId: id } : x)))}
+                      placeholder={t("repairStockSearch")}
+                    />
+                  </div>
+                </div>
                 <label className={labelCls}>
                   {t("wsMoveQuantity")}
                   <input
