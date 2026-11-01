@@ -150,7 +150,8 @@ function isoDate(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
-  const de = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  // День.Месяц.Год или День/Месяц/Год (нем. накладные LKQ/Stahlgruber пишут «08/10/2026»).
+  const de = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
   if (de) {
     const [, d, m, y] = de;
     return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
@@ -270,4 +271,9 @@ export function unitConflictsWithItem(line: Pick<ParsedLine, "unit">, item: Pick
 /** Складская ли это единица (для сторожей/типобезопасности). */
 export function isWorkshopUnit(u: string): u is WorkshopItemUnit {
   return (WORKSHOP_ITEM_UNITS as string[]).includes(u);
+}
+
+/** Папка счетов фирмы в бакете documents (кончается на «/»). Тот же путь проверяет CHECK 282. */
+export function invoiceFolder(companyId: string): string {
+  return `${companyId}/workshop/invoices/`;
 }

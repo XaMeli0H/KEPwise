@@ -20,6 +20,7 @@ import { olderThanAYear } from "@/lib/workshop/logic";
 import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { WorkshopItemUnit } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
+import { InvoiceSheet } from "./invoice-sheet";
 import { DateField } from "@/components/ui/date-field";
 import { FormSheet } from "@/components/ui/form-sheet";
 
@@ -48,6 +49,7 @@ export function PurchaseForm({
   closeHref,
   edit,
   sheet = false,
+  companyId,
 }: {
   /** Активные позиции склада (в архивную не закупают). */
   items: PurchaseFormItem[];
@@ -56,6 +58,8 @@ export function PurchaseForm({
   suppliers: string[];
   closeHref: string;
   edit?: PurchaseEdit;
+  /** Головная фирма — для окна «Из счёта» (папка загрузки); без неё кнопка не показывается. */
+  companyId?: string;
   /**
    * Всплывающим окном поверх списка (29.10, владелец: форма над списком толкала его вниз).
    * Тап по затемнению — то же, что «Отмена» / «Готово».
@@ -76,6 +80,8 @@ export function PurchaseForm({
   const [note, setNote] = useState(edit?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
+  // Окно «Из счёта» (только при закупке, не правке): поверх формы, ИИ разбирает счёт.
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   // Год последней записанной закупки: список под формой показывает один год, и закупка
   // другим годом (в январе экран открыт на прошлом) иначе не появилась бы в нём — человек
   // решил бы, что не записалось, и внёс её второй раз.
@@ -106,12 +112,35 @@ export function PurchaseForm({
   const box = sheet ? "" : "rounded-2xl bg-card p-4 shadow-sm";
 
   if (!edit && items.length === 0) {
+    // Пустой склад — именно здесь счёт заводит позиции с нуля (находка прогулки № 12):
+    // кнопку «Из счёта» показываем и без единой позиции.
     return wrap(
       <div className={`space-y-2 ${box}`}>
         <p className="text-sm text-muted-foreground">{t("wsPurchaseNoItems")}</p>
+        {companyId && (
+          <button
+            type="button"
+            onClick={() => setInvoiceOpen(true)}
+            className="inline-flex min-h-11 items-center gap-1 rounded-full border border-accent/40 px-3 text-sm font-medium text-accent"
+          >
+            {t("wsInvoiceFromInvoice")}
+          </button>
+        )}
         <Link href="/workshop/stock?add=1" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
           {t("wsAddItem")} ›
         </Link>
+        {invoiceOpen && companyId && (
+          <InvoiceSheet
+            items={[]}
+            suppliers={suppliers}
+            companyId={companyId}
+            orgToday={orgToday}
+            onClose={() => {
+              setInvoiceOpen(false);
+              router.refresh();
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -204,7 +233,32 @@ export function PurchaseForm({
 
   return wrap(
     <form onSubmit={submit} noValidate className={`space-y-3 ${box}`}>
-      <p className="text-base font-semibold">{t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-base font-semibold">{t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")}</p>
+        {!edit && companyId && (
+          <button
+            type="button"
+            onClick={() => setInvoiceOpen(true)}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-accent/40 px-3 text-xs font-medium text-accent"
+          >
+            {t("wsInvoiceFromInvoice")}
+          </button>
+        )}
+      </div>
+      {invoiceOpen && companyId && (
+        <InvoiceSheet
+          items={items.map((i) => ({ id: i.id, name: i.name, partNumber: i.partNumber, unit: i.unit }))}
+          suppliers={suppliers}
+          companyId={companyId}
+          orgToday={orgToday}
+          onClose={() => {
+            setInvoiceOpen(false);
+            // Проведённый счёт меняет склад и закупки — список под формой обновим.
+            setSaved((n) => n + 1);
+            router.refresh();
+          }}
+        />
+      )}
       {edit ? (
         <div className={label}>
           <span>{t("wsPurchaseItem")}</span>

@@ -14,6 +14,7 @@ const FEATURE_LABEL: Record<AiFeature, { icon: AppIconName; key: string }> = {
   complaint: { icon: "package", key: "aiFeatComplaint" },
   import: { icon: "import", key: "assistCatImport" },
   report: { icon: "chart", key: "aiFeatReport" },
+  invoice: { icon: "euro", key: "aiFeatInvoice" },
 };
 
 function defaultLabel(feature: AiFeature): string {

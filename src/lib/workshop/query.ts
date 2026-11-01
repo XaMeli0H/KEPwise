@@ -436,6 +436,8 @@ export type PurchaseRow = {
   usage: "untouched" | "partial" | "exhausted";
   /** Эта строка восстановила удалённую закупку (280): дата восстановления = дата записи. */
   restoredOn: string | null;
+  /** Приход проведён из загруженного счёта (282): по id открывается файл счёта. */
+  invoiceFileId: string | null;
 };
 
 /**
@@ -549,6 +551,7 @@ export async function getPurchases(
         remaining,
         usage: lotUsage({ quantity: m.quantity, remaining }),
         restoredOn: restoredOf(m),
+        invoiceFileId: m.invoice_file_id ?? null,
         id: m.id,
         itemId: m.item_id,
         itemName: item?.name ?? "",

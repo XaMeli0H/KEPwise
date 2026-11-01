@@ -24,6 +24,7 @@ import { PurchaseForm } from "@/components/workshop/purchase-form";
 import { PurchaseMenu } from "@/components/workshop/purchase-menu";
 import { DeletePurchaseForm } from "@/components/workshop/delete-purchase-form";
 import { RestorePurchaseButton } from "@/components/workshop/restore-purchase-button";
+import { InvoiceLink } from "@/components/workshop/invoice-link";
 import { lotTakenSummary } from "@/lib/workshop/lots";
 
 type Param = string | string[] | undefined;
@@ -196,6 +197,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
           orgToday={today}
           suppliers={supplierSuggestions(valid.map(flow))}
           closeHref={href({ year })}
+          companyId={workshopCompanyId(session)}
         />
       )}
 
@@ -354,6 +356,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                           )}
                         </p>
                         {r.note && <p className="mt-0.5 truncate text-xs text-muted-foreground/80">{r.note}</p>}
+                        {r.invoiceFileId && <InvoiceLink fileId={r.invoiceFileId} />}
                         {r.reversed && (
                           <p className="mt-1 text-xs text-danger">
                             {tFormat(locale, "wsReversedInfo", {

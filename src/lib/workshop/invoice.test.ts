@@ -166,6 +166,52 @@ describe("reconcileTotals", () => {
   });
 });
 
+describe("реальные счета LKQ/Stahlgruber (как их отдаёт ИИ)", () => {
+  // Lieferschein 116573740: одна строка масла, цена нетто после скидки, дата DD/MM/YYYY.
+  it("масло 5W-30 20L, Stk, нетто 151,35; дата 08/10/2026", () => {
+    const inv = normalizeInvoice({
+      supplier: "LKQ Stahlgruber",
+      invoice_number: "116573740",
+      invoice_date: "08/10/2026",
+      prices_are_gross: false,
+      lines: [
+        { description: "Motoröl 5W-30 20L Premium Synthetic Heavy Duty Diesel LE", part_number: "05020LE", quantity: 1, unit: "Stk", unit_price: "151,35", line_total: "151,35", is_goods: true, category_guess: "fluids" },
+      ],
+    });
+    // Дата ISO; штуки целые; цена нетто как есть (не пересчитываем — prices_are_gross=false).
+    expect(inv.lines[0]).toMatchObject({ partNumber: "05020LE", quantity: 1, unit: "pcs", unitPriceNet: 151.35, lineTotalNet: 151.35, categoryGuess: "fluids", unitMismatch: false });
+    expect(inv.invoiceDate).toBe("2026-10-08");
+  });
+
+  // Lieferschein 118041158: три строки, количество 3 у первой, цена нетто после скидки.
+  it("три строки: сальники и помпа, нетто×кол-во = итог без НДС", () => {
+    const inv = normalizeInvoice({
+      prices_are_gross: false,
+      lines: [
+        { description: "Wellendichtring Nockenwelle ELRING", part_number: "897.690", quantity: 3, unit: "Stk", unit_price: "11,35", line_total: "34,05", is_goods: true, category_guess: "engine" },
+        { description: "Wasserpumpe INA", part_number: "538 0807 10", quantity: 1, unit: "Stk", unit_price: "67,65", line_total: "67,65", is_goods: true, category_guess: "engine" },
+        { description: "Wellendichtring Kurbelwelle ELRING", part_number: "340.290", quantity: 1, unit: "Stk", unit_price: "48,84", line_total: "48,84", is_goods: true, category_guess: "engine" },
+      ],
+    });
+    expect(inv.lines).toHaveLength(3);
+    expect(inv.lines[0]).toMatchObject({ quantity: 3, unitPriceNet: 11.35, lineTotalNet: 34.05, unit: "pcs" });
+    // Сумма товарных строк сходится с суммой нетто (34.05 + 67.65 + 48.84 = 150.54).
+    const r = reconcileTotals(inv.lines, [true, true, true], 150.54);
+    expect(r.sum).toBe(150.54);
+    expect(r.diff).toBe(0);
+  });
+
+  // Артикул с пробелами/точками находит позицию склада по нормализованному совпадению.
+  it("артикул «538 0807 10» и «897.690» сопоставляются с позицией по нормализации", () => {
+    const stock: MatchItem[] = [
+      { id: "pump", name: "Wasserpumpe", partNumber: "538080710", unit: "pcs", archivedAt: null },
+      { id: "seal", name: "Wellendichtring", partNumber: "897690", unit: "pcs", archivedAt: null },
+    ];
+    expect(matchLineToItem({ partNumber: "538 0807 10", description: "Wasserpumpe INA" }, stock)).toEqual({ mode: "existing", itemId: "pump" });
+    expect(matchLineToItem({ partNumber: "897.690", description: "Wellendichtring Nockenwelle ELRING" }, stock)).toEqual({ mode: "existing", itemId: "seal" });
+  });
+});
+
 describe("unitConflictsWithItem", () => {
   it("литры позиции vs штуки счёта — конфликт", () => {
     expect(unitConflictsWithItem({ unit: "pcs" }, { unit: "liter" })).toBe(true);

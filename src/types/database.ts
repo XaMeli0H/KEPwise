@@ -868,6 +868,8 @@ export interface WorkshopMovement {
   reverses_id: string | null;
   /** Правка закупки (279): эта строка заменяет приход с таким id (у него есть сторно `replaced`). */
   replaces_id: string | null;
+  /** Приход проведён из загруженного счёта (282): ссылка на файл счёта; у ручных приходов null. */
+  invoice_file_id: string | null;
 }
 
 /** Разбор склада по партиям (279): из какой партии сколько ушло движением. Append-only, пишет только база. */
