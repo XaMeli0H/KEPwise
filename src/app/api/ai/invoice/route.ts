@@ -66,9 +66,13 @@ export async function POST(req: Request) {
   if (paths.length > 3) return Response.json({ error: "too_large" }, { status: 413 });
 
   // Путь обязан лежать в папке счетов ЭТОЙ фирмы, ровно одним сегментом (как при загрузке и в
-  // actions): иначе через чужой путь читали бы чужой файл. Та же проверка, что isOwnedObjectPath.
+  // actions): первый сегмент — companyId из СЕРВЕРНОЙ сессии, не из клиента, поэтому границу
+  // арендатора пересечь нельзя. Имя дополнительно сверяем со строгим allowlist — такое имя и
+  // создаёт загрузчик (storageObjectName санитизирует до [A-Za-z0-9._-]); это отсекает `%`,
+  // `\` и прочие хитрые последовательности в обход служебного ключа (защита вглубь).
   const folder = invoiceFolder(workshopCompanyId(session));
-  if (!paths.every((p) => isOwnedObjectPath(p, folder))) {
+  const nameOk = (p: string) => /^[A-Za-z0-9._-]+$/.test(p.slice(folder.length));
+  if (!paths.every((p) => isOwnedObjectPath(p, folder) && nameOk(p))) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
 
