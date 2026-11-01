@@ -20,7 +20,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { grossOfNet } from "./receipt-extras";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { bookInvoice, discardInvoice } from "@/lib/actions/workshop-invoice";
-import { uploadDirect } from "@/lib/storage/direct-upload";
+import { uploadDirect, uploadErrorKey } from "@/lib/storage/direct-upload";
 import { checkUploadFile } from "@/lib/storage/upload-rules";
 import {
   invoiceFolder,
@@ -130,8 +130,9 @@ export function InvoiceSheet({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ paths: [uploaded.path] }),
         });
-        const data = await res.json();
-        if (!res.ok) {
+        // Роут может упасть не-JSON (500 от платформы): тогда не бросаем, а показываем причину.
+        const data = (await res.json().catch(() => null)) as { error?: string; invoice?: ParsedInvoice; model?: string } | null;
+        if (!res.ok || !data?.invoice) {
           if (uploadedPath) void discardInvoice({ path: uploadedPath }).catch(() => undefined);
           setError(parseErr(data?.error));
           setStep("pick");
@@ -164,7 +165,10 @@ export function InvoiceSheet({
         setStep("review");
       } catch (e) {
         if (uploadedPath) void discardInvoice({ path: uploadedPath }).catch(() => undefined);
-        setError(tError(errorCode(e)));
+        // Загрузка в хранилище (upload_failed / compress_failed) — своё сообщение, как у
+        // оборудования; иначе человек видел голое «Ошибка» без причины (прод 01.11).
+        const key = uploadErrorKey(e);
+        setError(key ? t(key) : tError(errorCode(e)));
         setStep("pick");
       }
     });
