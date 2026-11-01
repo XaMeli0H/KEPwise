@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew3: "Werkstatt → Einkauf → „Aus Rechnung“: Lade eine Lieferantenrechnung als PDF oder Foto hoch – die KI liest alle Positionen und schlägt je Zeile eine neue oder eine vorhandene Lagerposition vor. Du prüfst Menge und Preis und buchst alles mit einem Tipp; die Rechnung bleibt an den Einkäufen.",
     wsInvoiceOpen: "Rechnung",
     aiFeatInvoice: "Rechnung",
     wsInvoiceFailed: "Rechnung konnte nicht gelesen werden. Versuche es erneut oder trage manuell ein.",
@@ -35,7 +36,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Lade eine Lieferantenrechnung (PDF oder Foto) hoch – die KI liest die Positionen aus, du prüfst und buchst.",
     wsInvoiceTitle: "Rechnung erfassen",
     wsInvoiceFromInvoice: "Aus Rechnung",
-    whatsNew4: "Police ausfüllen: Unter „Vom Auftraggeber verlangt“, „Gültig bis“ und „Hauptfälligkeit“ steht jetzt, was gemeint ist. Die Hauptfälligkeit trägst du nur einmal ein – KEPwise rechnet sie jedes Jahr selbst weiter und erinnert an den letzten Kündigungstag; nach der Verlängerung musst du nichts mehr anpassen.",
     insMainDueHint: "Der jährliche Verlängerungstag aus der Police. Einmal eintragen reicht: KEPwise rechnet ihn jedes Jahr selbst weiter und erinnert an den letzten Tag, an dem du noch kündigen kannst.",
     insExpiresHint: "Nur ausfüllen, wenn der Vertrag an einem festen Tag endet und sich nicht verlängert. Verlängert er sich jedes Jahr von selbst, lass das Feld leer — dafür reichen der Verlängerungstag und die Kündigungsfrist.",
     insRequiredCoverageHint: "Die Versicherungssumme, die dein Auftraggeber laut Vertrag mindestens fordert. Deckt die Police weniger, zeigt KEPwise eine Warnung.",
@@ -7533,6 +7533,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew3: "Мастерская → Закупка → «Из счёта»: загрузи счёт поставщика (PDF или фото) — ИИ прочитает все строки и по каждой предложит новую или существующую позицию склада. Проверяешь количество и цену и проводишь всё одной кнопкой; сам счёт остаётся привязан к закупкам.",
     wsInvoiceOpen: "Счёт",
     aiFeatInvoice: "Счёт",
     wsInvoiceFailed: "Не удалось прочитать счёт. Попробуй ещё раз или внеси вручную.",
@@ -7562,7 +7563,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Загрузи счёт поставщика (PDF или фото) — ИИ прочитает позиции, ты проверишь и проведёшь.",
     wsInvoiceTitle: "Закупка из счёта",
     wsInvoiceFromInvoice: "Из счёта",
-    whatsNew4: "Заполнение полиса: под полями «Требует заказчик», «Действует до» и «Годовая дата продления» теперь написано, что в них вписывать. Дату продления достаточно указать один раз: KEPwise сам переносит её на следующий год и напоминает о последнем дне расторжения — после продления ничего обновлять не нужно.",
     insMainDueHint: "Ежегодная дата продления из полиса. Достаточно вписать один раз: KEPwise сам переносит её на следующий год и напомнит о последнем дне, когда договор ещё можно расторгнуть.",
     insExpiresHint: "Заполняй, только если договор кончается в определённый день и сам не продлевается. Если он продлевается каждый год автоматически, оставь поле пустым: хватит годовой даты продления и срока расторжения.",
     insRequiredCoverageHint: "Минимальная сумма покрытия, которую по договору требует заказчик. Если полис покрывает меньше, KEPwise покажет предупреждение.",
@@ -15060,6 +15060,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew3: "Atelier → Achiziție → „Din factură”: încarcă o factură de la furnizor (PDF sau foto) – AI citește toate pozițiile și propune pentru fiecare o poziție nouă sau una existentă din depozit. Verifici cantitatea și prețul și înregistrezi tot cu o apăsare; factura rămâne legată de achiziții.",
     wsInvoiceOpen: "Factură",
     aiFeatInvoice: "Factură",
     wsInvoiceFailed: "Factura nu a putut fi citită. Încearcă din nou sau introdu manual.",
@@ -15089,7 +15090,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Încarcă o factură de la furnizor (PDF sau foto) – AI citește pozițiile, tu verifici și înregistrezi.",
     wsInvoiceTitle: "Achiziție din factură",
     wsInvoiceFromInvoice: "Din factură",
-    whatsNew4: "Completarea poliței: sub „Cerut de client”, „Valabil până la” și „Data anuală de reînnoire” scrie acum ce trebuie trecut. Data de reînnoire o introduci o singură dată: KEPwise o mută singur în anul următor și îți amintește ultima zi de reziliere – după prelungire nu mai actualizezi nimic.",
     insMainDueHint: "Data anuală de prelungire din poliță. E suficient s-o introduci o dată: KEPwise o mută singur în anul următor și îți amintește ultima zi în care mai poți rezilia.",
     insExpiresHint: "Completează doar dacă contractul se încheie la o dată fixă și nu se prelungește. Dacă se prelungește singur în fiecare an, lasă câmpul gol: ajung data anuală de prelungire și termenul de reziliere.",
     insRequiredCoverageHint: "Suma asigurată minimă pe care o cere clientul prin contract. Dacă polița acoperă mai puțin, KEPwise afișează un avertisment.",
@@ -22587,6 +22587,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew3: "Workshop → Purchase → “From invoice”: upload a supplier invoice as a PDF or photo – the AI reads every line and suggests a new or an existing stock item for each. You check quantity and price and book it all with one tap; the invoice stays attached to the purchases.",
     wsInvoiceOpen: "Invoice",
     aiFeatInvoice: "Invoice",
     wsInvoiceFailed: "Could not read the invoice. Try again or enter it manually.",
@@ -22616,7 +22617,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Upload a supplier invoice (PDF or photo) – the AI reads the line items, you review and book them.",
     wsInvoiceTitle: "Purchase from invoice",
     wsInvoiceFromInvoice: "From invoice",
-    whatsNew4: "Filling in a policy: “Required by client”, “Expires on” and “Annual renewal date” now explain what goes in them. You enter the renewal date only once: KEPwise moves it to the next year by itself and reminds you of the last day to cancel – nothing to update after a renewal.",
     insMainDueHint: "The yearly renewal date from the policy. Entering it once is enough: KEPwise moves it to the next year by itself and reminds you of the last day you can still cancel.",
     insExpiresHint: "Fill in only if the contract ends on a fixed day and does not renew. If it renews by itself every year, leave it empty: the yearly renewal date and the notice period are enough.",
     insRequiredCoverageHint: "The minimum sum insured your client requires under the contract. If the policy covers less, KEPwise shows a warning.",
@@ -30114,6 +30114,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew3: "Atölye → Alım → „Faturadan“: tedarikçi faturasını PDF veya fotoğraf olarak yükle – yapay zeka tüm kalemleri okur ve her biri için yeni ya da mevcut bir depo pozisyonu önerir. Miktarı ve fiyatı kontrol edip hepsini tek dokunuşla işlersin; fatura alımlara bağlı kalır.",
     wsInvoiceOpen: "Fatura",
     aiFeatInvoice: "Fatura",
     wsInvoiceFailed: "Fatura okunamadı. Tekrar dene veya elle gir.",
@@ -30143,7 +30144,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Bir tedarikçi faturası yükle (PDF veya fotoğraf) – yapay zeka kalemleri okur, sen kontrol edip işlersin.",
     wsInvoiceTitle: "Faturadan alım",
     wsInvoiceFromInvoice: "Faturadan",
-    whatsNew4: "Poliçe doldurma: „Müşterinin istediği“, „Geçerlilik tarihi“ ve „Yıllık yenileme tarihi“ alanlarının altında artık ne yazılacağı açıklanıyor. Yenileme tarihini bir kez girmen yeterli: KEPwise onu her yıl kendisi ileri taşır ve son fesih gününü hatırlatır – uzamadan sonra bir şey güncellemen gerekmez.",
     insMainDueHint: "Poliçedeki yıllık uzama tarihi. Bir kez girmen yeterli: KEPwise onu her yıl kendisi sonraki yıla taşır ve hâlâ feshedebileceğin son günü hatırlatır.",
     insExpiresHint: "Yalnızca sözleşme belirli bir günde bitiyor ve kendiliğinden uzamıyorsa doldur. Her yıl kendiliğinden uzuyorsa boş bırak: yıllık uzama tarihi ve fesih süresi yeterli.",
     insRequiredCoverageHint: "Müşterinin sözleşmeye göre istediği en düşük sigorta bedeli. Poliçe daha azını karşılıyorsa KEPwise uyarı gösterir.",
@@ -37641,6 +37641,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew3: "Warsztat → Zakup → „Z faktury”: wgraj fakturę od dostawcy jako PDF lub zdjęcie – AI odczyta wszystkie pozycje i dla każdej zaproponuje nową lub istniejącą pozycję magazynową. Sprawdzasz ilość i cenę i księgujesz wszystko jednym dotknięciem; faktura zostaje powiązana z zakupami.",
     wsInvoiceOpen: "Faktura",
     aiFeatInvoice: "Faktura",
     wsInvoiceFailed: "Nie udało się odczytać faktury. Spróbuj ponownie lub wprowadź ręcznie.",
@@ -37670,7 +37671,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     wsInvoiceIntro: "Wgraj fakturę od dostawcy (PDF lub zdjęcie) – AI odczyta pozycje, a Ty sprawdzisz i zaksięgujesz.",
     wsInvoiceTitle: "Zakup z faktury",
     wsInvoiceFromInvoice: "Z faktury",
-    whatsNew4: "Wypełnianie polisy: pod „Wymagane przez zleceniodawcę”, „Ważny do” i „Roczna data odnowienia” jest teraz wyjaśnienie, co wpisać. Datę odnowienia wpisujesz tylko raz: KEPwise sam przenosi ją na kolejny rok i przypomina o ostatnim dniu wypowiedzenia – po przedłużeniu niczego nie trzeba poprawiać.",
     insMainDueHint: "Coroczna data przedłużenia z polisy. Wystarczy wpisać ją raz: KEPwise sam przenosi ją na kolejny rok i przypomni o ostatnim dniu, w którym można jeszcze wypowiedzieć umowę.",
     insExpiresHint: "Wypełnij tylko wtedy, gdy umowa kończy się w określonym dniu i sama się nie przedłuża. Jeśli co roku przedłuża się automatycznie, zostaw pole puste: wystarczą coroczna data przedłużenia i okres wypowiedzenia.",
     insRequiredCoverageHint: "Minimalna suma ubezpieczenia, której wymaga zleceniodawca w umowie. Jeśli polisa pokrywa mniej, KEPwise pokaże ostrzeżenie.",
