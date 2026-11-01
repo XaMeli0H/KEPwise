@@ -238,6 +238,24 @@ describe("RecordDoneForm", () => {
     expect((await screen.findAllByText(ru.repairRowNeedName)).length).toBeGreaterThan(0);
     expect(recordDoneWork).not.toHaveBeenCalled();
   });
+
+  it("позиция склада ищется по любой части названия и артикула и уходит на сервер", async () => {
+    const pads: StockPartOption = { ...lamp, id: "66666666-6666-4666-8666-666666666666", name: "Bremsbelagsatz Vorderachse – febi", partNumber: "16955" };
+    render(wrap(<RecordDoneForm orgToday="2026-10-11" vehicles={[vehicle]} planItems={[]} points={[]} stock={[oil, lamp, pads]} onDone={() => {}} />));
+    fillBase();
+    fireEvent.click(screen.getByRole("button", { name: ru.repairPartAddStock }));
+    const search = screen.getByPlaceholderText(ru.repairStockSearch);
+    // середина слова — находит; чужие позиции в списке не остаются
+    fireEvent.change(search, { target: { value: "VORDER" } });
+    expect(screen.queryByRole("button", { name: /Лампа H7/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "955" } });
+    fireEvent.click(screen.getByRole("button", { name: /Bremsbelagsatz Vorderachse/ }));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "1" } });
+    submit();
+    await waitFor(() => expect(recordDoneWork).toHaveBeenCalled());
+    const arg = recordDoneWork.mock.calls[0][0] as { parts: Record<string, unknown>[] };
+    expect(arg.parts).toEqual([{ source: "stock", itemId: pads.id, quantity: 1 }]);
+  });
 });
 
 describe("дата работы — по часам фирмы, а не устройства", () => {
