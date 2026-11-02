@@ -17,6 +17,8 @@ export type SectionMenuItem = {
    * чипа локации (ListLocContext) — PDF-список выгружает то же, что видно (U5).
    */
   listLoc?: boolean;
+  /** Открыть во вкладке (PDF для чтения, 02.11), а не скачать файлом. */
+  newTab?: boolean;
 };
 
 /** Меню «⋯» в шапке раздела: добавление, экспорт и прочие действия. */
@@ -113,7 +115,11 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
                   </>
                 );
                 const key = raw.href + it.label;
-                return it.href.startsWith("/api/") ? (
+                return it.newTab ? (
+                  <a key={key} href={it.href} target="_blank" rel="noopener" className={item} onClick={() => setOpen(false)}>
+                    {body}
+                  </a>
+                ) : it.href.startsWith("/api/") ? (
                   <a
                     key={key}
                     href={it.href}

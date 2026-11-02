@@ -35,7 +35,7 @@ function fakeDb() {
 
 let session: SessionContext | null = null;
 const audit: unknown[] = [];
-const sent: { sheets: { headers: string[]; rows: unknown[][] }[]; file: { company: string } }[] = [];
+const sent: { sheets: { headers: string[]; rows: unknown[][] }[]; file: { company: string }; inline?: boolean }[] = [];
 
 vi.mock("@/lib/auth/session", async (orig) => ({
   ...(await orig<typeof import("@/lib/auth/session")>()),
@@ -118,6 +118,15 @@ describe("/api/scheduling/export — «Все локации»", () => {
     expect(orgReads.some((r) => r.includes("X"))).toBe(false);
     expect((audit[0] as { organizationId: string }[]).map((a) => a.organizationId)).toEqual(["H", "S"]);
     expect(sent[0].file.company).toBe("Sigma");
+  });
+
+  // «Открыть» (02.11): тот же PDF, но во вкладке — Content-Disposition inline. Только для PDF.
+  it("view=1 — PDF отдаётся inline; для Excel флаг не ставится", async () => {
+    session = normal;
+    await GET(new Request("http://localhost/api/scheduling/export?format=pdf&view=1"));
+    expect(sent[0].inline).toBe(true);
+    await GET(new Request("http://localhost/api/scheduling/export?format=xlsx&view=1"));
+    expect(sent[1].inline).toBeFalsy();
   });
 
   it("обычный режим — только активная, без колонки локации", async () => {

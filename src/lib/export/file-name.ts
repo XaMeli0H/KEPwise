@@ -207,6 +207,7 @@ function rfc5987(value: string): string {
  * `filename="…"` роняет `new Response` в Node («Cannot convert argument to a
  * ByteString»), поэтому там ASCII-замена, а настоящее имя — в `filename*`.
  */
-export function contentDisposition(name: string): string {
-  return `attachment; filename="${asciiFileName(name)}"; filename*=UTF-8''${rfc5987(name)}`;
+export function contentDisposition(name: string, opts?: { inline?: boolean }): string {
+  // inline (02.11) — «Открыть»: браузер показывает PDF во вкладке, имя остаётся для «Сохранить».
+  return `${opts?.inline ? "inline" : "attachment"}; filename="${asciiFileName(name)}"; filename*=UTF-8''${rfc5987(name)}`;
 }

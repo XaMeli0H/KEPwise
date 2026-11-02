@@ -24,7 +24,10 @@ import type { PdfSheet } from "@/lib/export/pdf-table";
 // «Дни» — рабочие дни периода тем же правилом, что остаток отпуска (неделя фирмы,
 // праздники земли локации сотрудника). PDF — блок на человека с итогом по видам.
 export async function GET(req: Request) {
-  const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
+  const params = new URL(req.url).searchParams;
+  const format = parseExportFormat(params.get("format"));
+  // «Открыть» (02.11): тот же PDF, та же запись в журнале, но во вкладке, не файлом.
+  const inline = format === "pdf" && params.get("view") === "1";
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
@@ -158,6 +161,7 @@ export async function GET(req: Request) {
   return sendSheets({
     sheets: [sheet],
     pdfSheets,
+    inline,
     format,
     file: {
       what: t(locale, "rptAbsencesExport"),

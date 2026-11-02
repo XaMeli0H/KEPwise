@@ -281,6 +281,7 @@ export default async function SchedulingPage({
             ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),
             { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "excel" as const },
             { label: t(locale, "exportPdf"), href: "/api/scheduling/export?format=pdf", icon: "pdf" as const },
+            { label: t(locale, "exportOpen"), href: "/api/scheduling/export?format=pdf&view=1", icon: "file" as const, newTab: true },
             // «Численность персонала» (24.10, решение владельца): календарь отсутствий — про людей,
             // и отчёт о людях здесь логичнее листа машин. «Использование машин» остаётся в
             // «Автопарке», «Tourenplanung» и «Отчётах».

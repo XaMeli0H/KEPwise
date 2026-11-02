@@ -25,6 +25,8 @@ export async function sendSheets(opts: {
   locale: string;
   /** Листы для PDF, если они отличаются от Excel (тон ячеек, пометка). */
   pdfSheets?: PdfSheet[];
+  /** «Открыть» (02.11): PDF во вкладке (Content-Disposition inline), а не файлом. Только для PDF. */
+  inline?: boolean;
 }): Promise<Response> {
   const name = exportFileName({ ...opts.file, ext: opts.format } as ExportFileNameInput);
   if (opts.format === "pdf") {
@@ -36,7 +38,7 @@ export async function sendSheets(opts: {
       sheets: opts.pdfSheets ?? opts.sheets,
       pageLabel: (n, total) => tFormat(locale, "rptPageOf", { n, total }),
     });
-    return pdfResponse(buffer, contentDisposition(name));
+    return pdfResponse(buffer, contentDisposition(name, { inline: opts.inline }));
   }
   if (opts.format === "csv") {
     // Числа в языке документа: «63,1» для немецкого и «63.1» для английского.

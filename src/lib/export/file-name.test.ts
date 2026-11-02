@@ -121,6 +121,10 @@ describe("contentDisposition", () => {
     );
   });
 
+  it("inline — тот же файл, но открыть во вкладке, а не скачать (02.11)", () => {
+    expect(contentDisposition("a.pdf", { inline: true })).toBe(`inline; filename="a.pdf"; filename*=UTF-8''a.pdf`);
+  });
+
   it("звёздочка кодируется", () => {
     expect(contentDisposition("a*b.csv")).toContain("filename*=UTF-8''a%2Ab.csv");
   });

@@ -96,6 +96,12 @@ export default async function ReportsPage() {
                     <span className="flex gap-2">
                       <DownloadLink href={r.href!} className={pill}>Excel</DownloadLink>
                       <DownloadLink href={pdfHref} className={pill}>PDF</DownloadLink>
+                      {/* «Открыть» (02.11): тот же PDF во вкладке; обычная <a> — один запуск роута. */}
+                      {r.view ? (
+                        <a href={`${pdfHref}&view=1`} target="_blank" rel="noopener" className={pill}>
+                          {t(locale, "exportOpen")}
+                        </a>
+                      ) : null}
                     </span>
                   </div>
                 ) : (
