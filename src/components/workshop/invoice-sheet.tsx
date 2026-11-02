@@ -118,60 +118,71 @@ export function InvoiceSheet({
       return;
     }
     setError(null);
-    start(async () => {
-      if (!(await ensure())) return; // человек не дал согласие — тихо выходим
+    void (async () => {
+      // Согласие и шаг «читаю» — ДО транзишена, как у всех остальных точек ИИ (фото
+      // жалоб, Marktzugang). Внутри `start(async …)` React 19 не показывает обновления
+      // состояния, пока действие не завершилось: `setOpen(true)` провайдера не доезжал до
+      // экрана, диалог не появлялся, а действие ждало ответа на него — у человека без
+      // согласия форма молча замирала с выключенной «Отменой» (прод 02.11, коллега в
+      // приложении). По той же причине спиннер «ИИ читает счёт» не показывался никому.
+      if (!(await ensure())) return; // человек не дал согласие — файл остаётся выбранным, окно на месте
       setStep("parsing");
-      let uploadedPath: string | null = null;
-      try {
-        const uploaded = await uploadDirect(invoiceFolder(companyId), file, "image_or_pdf");
-        uploadedPath = uploaded.path;
-        const res = await fetch("/api/ai/invoice", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ paths: [uploaded.path] }),
-        });
-        // Роут может упасть не-JSON (500 от платформы): тогда не бросаем, а показываем причину.
-        const data = (await res.json().catch(() => null)) as { error?: string; invoice?: ParsedInvoice; model?: string } | null;
-        if (!res.ok || !data?.invoice) {
-          if (uploadedPath) void discardInvoice({ path: uploadedPath }).catch(() => undefined);
-          setError(parseErr(data?.error));
-          setStep("pick");
-          return;
-        }
-        const inv = data.invoice as ParsedInvoice;
-        setPath(uploaded.path);
-        setInvoice({ ...inv, model: data.model ?? "" });
-        setSupplier(inv.supplier);
-        setInvoiceNumber(inv.invoiceNumber);
-        setRows(
-          inv.lines.map((l): Row => {
-            const m = matchLineToItem(l, matchItems);
-            return {
-              checked: l.isGoods,
-              mode: m.mode === "existing" ? "existing" : "new",
-              itemId: m.mode === "existing" ? m.itemId : "",
-              suggestionId: m.mode === "new" ? m.suggestionId : null,
-              name: l.description,
-              partNumber: l.partNumber,
-              unit: l.unit,
-              category: l.categoryGuess,
-              quantity: l.quantity != null ? String(l.quantity) : "",
-              unitPrice: l.unitPriceNet != null ? String(l.unitPriceNet) : "",
-              unitMismatch: l.unitMismatch,
-              isGoods: l.isGoods,
-            };
-          }),
-        );
-        setStep("review");
-      } catch (e) {
+      start(parseConsented(file));
+    })();
+  };
+
+  // Загрузка в хранилище → разбор на сервере; `pending` транзишена держит кнопки.
+  const parseConsented = (file: File) => async () => {
+    let uploadedPath: string | null = null;
+    try {
+      const uploaded = await uploadDirect(invoiceFolder(companyId), file, "image_or_pdf");
+      uploadedPath = uploaded.path;
+      const res = await fetch("/api/ai/invoice", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paths: [uploaded.path] }),
+      });
+      // Роут может упасть не-JSON (500 от платформы): тогда не бросаем, а показываем причину.
+      const data = (await res.json().catch(() => null)) as { error?: string; invoice?: ParsedInvoice; model?: string } | null;
+      if (!res.ok || !data?.invoice) {
         if (uploadedPath) void discardInvoice({ path: uploadedPath }).catch(() => undefined);
-        // Загрузка в хранилище (upload_failed / compress_failed) — своё сообщение, как у
-        // оборудования; иначе человек видел голое «Ошибка» без причины (прод 01.11).
-        const key = uploadErrorKey(e);
-        setError(key ? t(key) : tError(errorCode(e)));
+        setError(parseErr(data?.error));
         setStep("pick");
+        return;
       }
-    });
+      const inv = data.invoice as ParsedInvoice;
+      setPath(uploaded.path);
+      setInvoice({ ...inv, model: data.model ?? "" });
+      setSupplier(inv.supplier);
+      setInvoiceNumber(inv.invoiceNumber);
+      setRows(
+        inv.lines.map((l): Row => {
+          const m = matchLineToItem(l, matchItems);
+          return {
+            checked: l.isGoods,
+            mode: m.mode === "existing" ? "existing" : "new",
+            itemId: m.mode === "existing" ? m.itemId : "",
+            suggestionId: m.mode === "new" ? m.suggestionId : null,
+            name: l.description,
+            partNumber: l.partNumber,
+            unit: l.unit,
+            category: l.categoryGuess,
+            quantity: l.quantity != null ? String(l.quantity) : "",
+            unitPrice: l.unitPriceNet != null ? String(l.unitPriceNet) : "",
+            unitMismatch: l.unitMismatch,
+            isGoods: l.isGoods,
+          };
+        }),
+      );
+      setStep("review");
+    } catch (e) {
+      if (uploadedPath) void discardInvoice({ path: uploadedPath }).catch(() => undefined);
+      // Загрузка в хранилище (upload_failed / compress_failed) — своё сообщение, как у
+      // оборудования; иначе человек видел голое «Ошибка» без причины (прод 01.11).
+      const key = uploadErrorKey(e);
+      setError(key ? t(key) : tError(errorCode(e)));
+      setStep("pick");
+    }
   };
 
   const close = () => {
