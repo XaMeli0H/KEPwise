@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 
+// Свой ключ есть только у фирмы `org`; остальные — общий (так ведёт себя getOrgSecret).
+const ORG_KEYS: Record<string, string> = { org: "sk-org" };
 vi.mock("@/lib/platform/secrets", () => ({
-  getOrgSecret: vi.fn(async () => "sk-org"),
+  getOrgSecret: vi.fn(async (id: string) => ORG_KEYS[id] ?? "sk-platform"),
   getSecret: vi.fn(async () => "sk-platform"),
 }));
 
@@ -12,6 +14,8 @@ const ORGS: Record<string, { ai_enabled: boolean; parent_id: string | null }> = 
   off: { ai_enabled: false, parent_id: null },
   depotOfOff: { ai_enabled: true, parent_id: "off" },
   depotOn: { ai_enabled: true, parent_id: "org" },
+  noKey: { ai_enabled: true, parent_id: null },
+  depotOfNoKey: { ai_enabled: true, parent_id: "noKey" },
 };
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -107,6 +111,22 @@ describe("фабрика и ключи организаций", () => {
     try {
       const { createOrgAiClient } = await import("./client");
       expect((await createOrgAiClient("org")).constructor.name).toBe("Anthropic");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  // Один ключ на фирму (02.11): локация берёт ключ головной фирмы, не свой и не общий —
+  // под депо D37 ключ фирмы не находился, и все ИИ-функции падали на общий (прод).
+  it("локация — на ключе своей фирмы; фирма без ключа и её депо — на общем", async () => {
+    vi.stubEnv("AI_PROVIDER", "");
+    try {
+      const secrets = await import("@/lib/platform/secrets");
+      const { aiOrgKey } = await import("./client");
+      expect(await aiOrgKey("org")).toBe("sk-org");
+      expect(await aiOrgKey("depotOn")).toBe("sk-org");
+      expect(secrets.getOrgSecret).toHaveBeenLastCalledWith("org", "ANTHROPIC_API_KEY");
+      expect(await aiOrgKey("noKey")).toBe("sk-platform");
+      expect(await aiOrgKey("depotOfNoKey")).toBe("sk-platform");
     } finally {
       vi.unstubAllEnvs();
     }

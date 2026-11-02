@@ -584,7 +584,9 @@ export function OrgRow({
           })()}
         </Category>
 
-        {/* Ключ ИИ (Anthropic) */}
+        {/* Ключ ИИ (Anthropic): один на фирму, депо наследуют (решение владельца 02.11) —
+            у локации поля нет, иначе ключ завели бы на депо, а код его там не ищет. */}
+        {!depotOf && (
         <Category icon="key" label={t("orgAiKey")} summary={anthropicKeyMask ?? t("orgAiKeyShared")}>
           <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
             {anthropicKeyMask ? (
@@ -627,6 +629,7 @@ export function OrgRow({
             </button>
           </form>
         </Category>
+        )}
 
         {/* KEPgeo (180): включает платформа, фирме по одной. Только у компании:
             подключение живёт у неё, депо наследуют. Три состояния, не два:

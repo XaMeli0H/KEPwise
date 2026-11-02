@@ -67,12 +67,30 @@ export function aiConfigured(apiKey: string | null, env: Env = process.env): boo
 }
 
 /**
- * Ключ Anthropic организации (орга → кабинет → env). В режиме bedrock — null
- * без чтения базы: ключи организаций там не используются.
+ * Ключ Anthropic: один на фирму (решение владельца 02.11) — ключ ГОЛОВНОЙ фирмы, а нет
+ * его — общий ключ кабинета/env. У локации своего ключа нет: она следует за своей
+ * фирмой, как и выключатель `aiOrgEnabled`. В режиме bedrock — null без чтения базы:
+ * ключи организаций там не используются.
+ *
+ * До 02.11 ключ искался по id активной локации: депо своего не находило и падало на
+ * общий ключ платформы — у фирмы со своим ключом под депо D37 все ИИ-функции отвечали
+ * «не удалось», а под головной локацией работали (прод, Sigma Spedition).
  */
 export async function aiOrgKey(organizationId: string): Promise<string | null> {
   if (aiProvider() === "bedrock") return null;
-  return getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
+  const company = (await headOrganizationId(organizationId)) ?? organizationId;
+  return getOrgSecret(company, "ANTHROPIC_API_KEY");
+}
+
+/** Головная фирма локации (`parent_id`); у самой фирмы — null. Не прочитали — null. */
+async function headOrganizationId(organizationId: string): Promise<string | null> {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin.from("organizations").select("parent_id").eq("id", organizationId).maybeSingle();
+    return (data?.parent_id as string | null | undefined) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Платформенный ключ (расход владельца, напр. недельный отчёт). */

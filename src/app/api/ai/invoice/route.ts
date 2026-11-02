@@ -2,6 +2,7 @@
 // Claude → учёт → строки. Файл приходит НЕ телом запроса (лимит Vercel 4.5 МБ), а путём:
 // браузер уже положил его в documents/<фирма>/workshop/invoices/<имя>, сервер читает
 // служебным ключом. Fail-soft: ошибка не мешает ручной закупке.
+import Anthropic from "@anthropic-ai/sdk";
 import { canWrite, getSessionContext, hasAiAccess, hasAiConsent, hasOrgContext } from "@/lib/auth/session";
 import { hasWorkshopEditRight, workshopCompanyId } from "@/lib/workshop/require-server";
 import { createClient } from "@/lib/supabase/server";
@@ -112,6 +113,11 @@ export async function POST(req: Request) {
     return Response.json({ invoice, model });
   } catch (e) {
     console.error("[invoice parse]", e instanceof Error ? e.message : e);
+    // Провайдер отверг ключ (401): это «ИИ не настроен для фирмы», а не «фото не прочиталось»
+    // (прод 02.11: человек грешил на снимок, а ключ фирмы просто не находился под депо).
+    if (e instanceof Anthropic.AuthenticationError) {
+      return Response.json({ error: "not_configured" }, { status: 503 });
+    }
     return Response.json({ error: "ai_failed" }, { status: 502 });
   }
 }
