@@ -109,10 +109,11 @@ describe("/api/scheduling/export — «Все локации»", () => {
     expect(res.status).toBe(200);
     const [sheet] = sent[0].sheets;
     expect(sheet.headers[0]).toBe("Локация (сейчас)");
-    expect(sheet.rows.map((r) => [r[0], r[1], r[3]])).toEqual([
-      ["Süd", "Boris", "2026-02-02"],
-      ["Основная", "Anna", "2026-03-02"],
-      ["Süd", "Boris", "2026-04-06"],
+    // 02.11: порядок — по сотруднику, внутри по дате; колонка «Дни» — рабочие дни периода.
+    expect(sheet.rows.map((r) => [r[0], r[1], r[3], r[5]])).toEqual([
+      ["Основная", "Anna", "2026-03-02", 1],
+      ["Süd", "Boris", "2026-02-02", 2],
+      ["Süd", "Boris", "2026-04-06", 1],
     ]);
     expect(orgReads.some((r) => r.includes("X"))).toBe(false);
     expect((audit[0] as { organizationId: string }[]).map((a) => a.organizationId)).toEqual(["H", "S"]);

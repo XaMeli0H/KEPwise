@@ -15,7 +15,13 @@ export type PdfSheet = Omit<SheetSpec, "rows"> & {
   rows: PdfCell[][];
   /** Строка-пометка над таблицей (пометка провайдера, период). */
   note?: string;
+  /**
+   * Блоки (02.11, «Отпуска и отсутствия»): вместо одной таблицы — заголовок блока,
+   * строка-итог и своя таблица с теми же `headers` под каждым. `rows` тогда не рисуются.
+   */
+  groups?: PdfGroup[];
 };
+export type PdfGroup = { title: string; summary?: string; rows: PdfCell[][] };
 
 const PAGE_W = 841.89; // A4 альбомный
 const MARGIN_X = 28;
@@ -29,6 +35,9 @@ const s = StyleSheet.create({
   meta: { fontSize: 8, color: C.muted, textAlign: "right" },
   sheetTitle: { fontSize: 10, fontWeight: 700, marginTop: 4, marginBottom: 4 },
   note: { fontSize: 7.5, color: C.muted, marginBottom: 4 },
+  group: { marginTop: 8, borderWidth: 0.75, borderColor: C.rule, borderRadius: 4, padding: 6 },
+  groupTitle: { fontSize: 10, fontWeight: 700, marginBottom: 1 },
+  groupSummary: { fontSize: 7.5, color: C.muted, marginBottom: 4 },
   thead: { flexDirection: "row", backgroundColor: "#eef2f7", borderBottomWidth: 0.75, borderBottomColor: C.rule },
   th: { fontSize: 7, fontWeight: 700, color: C.muted, paddingVertical: 4, paddingHorizontal: 3 },
   tr: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: C.rule },
@@ -57,20 +66,12 @@ export function columnWidths(headers: string[], rows: PdfCell[][], total = CONTE
   return want.map((w) => (w / sum) * total);
 }
 
-function SheetTable({ sheet }: { sheet: PdfSheet }) {
-  const widths = columnWidths(sheet.headers, sheet.rows);
+function Rows({ headers, rows, widths }: { headers: string[]; rows: PdfCell[][]; widths: number[] }) {
   return (
-    <View>
-      <View style={s.thead} fixed>
-        {sheet.headers.map((h, i) => (
-          <Text key={i} style={[s.th, { width: widths[i] }]}>
-            {h}
-          </Text>
-        ))}
-      </View>
-      {sheet.rows.map((row, ri) => (
+    <>
+      {rows.map((row, ri) => (
         <View key={ri} style={[s.tr, ri % 2 === 1 ? { backgroundColor: C.stripe } : {}]} wrap={false}>
-          {sheet.headers.map((_, ci) => {
+          {headers.map((_, ci) => {
             const c = row[ci];
             const rich = c !== null && typeof c === "object" ? c : null;
             return (
@@ -90,6 +91,49 @@ function SheetTable({ sheet }: { sheet: PdfSheet }) {
           })}
         </View>
       ))}
+    </>
+  );
+}
+
+function Head({ headers, widths, fixed }: { headers: string[]; widths: number[]; fixed?: boolean }) {
+  return (
+    <View style={s.thead} fixed={fixed}>
+      {headers.map((h, i) => (
+        <Text key={i} style={[s.th, { width: widths[i] }]}>
+          {h}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function SheetTable({ sheet }: { sheet: PdfSheet }) {
+  if (sheet.groups) {
+    // Ширины — одни на все блоки, чтобы колонки по странице не «гуляли».
+    const inner = CONTENT_W - 2 * 6 - 2 * 0.75;
+    const widths = columnWidths(sheet.headers, sheet.groups.flatMap((g) => g.rows), inner);
+    return (
+      <View>
+        {sheet.groups.map((g, gi) => (
+          // Небольшой блок не рвём между страницами; длинный переносится, заголовок тянет
+          // за собой хотя бы начало таблицы.
+          <View key={gi} style={s.group} wrap={g.rows.length > 12}>
+            <View minPresenceAhead={40}>
+              <Text style={s.groupTitle}>{g.title}</Text>
+              {g.summary ? <Text style={s.groupSummary}>{g.summary}</Text> : null}
+              <Head headers={sheet.headers} widths={widths} />
+            </View>
+            <Rows headers={sheet.headers} rows={g.rows} widths={widths} />
+          </View>
+        ))}
+      </View>
+    );
+  }
+  const widths = columnWidths(sheet.headers, sheet.rows);
+  return (
+    <View>
+      <Head headers={sheet.headers} widths={widths} fixed />
+      <Rows headers={sheet.headers} rows={sheet.rows} widths={widths} />
     </View>
   );
 }
