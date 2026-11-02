@@ -1,7 +1,7 @@
 import { getSessionContext } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
-import { overlapsPdfYear, parseExportFormat, pdfYearEnd, pdfYearStart } from "@/lib/export/format";
+import { exportInline, overlapsPdfYear, parseExportFormat, pdfYearEnd, pdfYearStart } from "@/lib/export/format";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { fileCompanyLabel } from "@/lib/export/file-name";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const format = parseExportFormat(params.get("format"));
   // «Открыть» (02.11): тот же PDF, та же запись в журнале, но во вкладке, не файлом.
-  const inline = format === "pdf" && params.get("view") === "1";
+  const inline = exportInline(params, format);
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });

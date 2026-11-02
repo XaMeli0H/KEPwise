@@ -1,7 +1,7 @@
 import { getSessionContext } from "@/lib/auth/session";
 import { orgHolidays } from "@/lib/complaints/people-server";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
-import { keepInPdfYear, parseExportFormat, pdfYearStart } from "@/lib/export/format";
+import { exportInline, keepInPdfYear, parseExportFormat, pdfYearStart } from "@/lib/export/format";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -77,6 +77,7 @@ export async function GET(req: Request) {
       { ...withEmptyNote({ ...shares, rows: shareData }, empty), note: sharesNote },
     ],
     format,
+    inline: exportInline(params, format),
     file: {
       what: t(locale, "rptWarenschadenExport"),
       company: fileCompanyLabel(session),

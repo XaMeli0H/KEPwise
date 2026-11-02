@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { keepInPdfYear, overlapsPdfYear, pdfYearEnd, pdfYearStart } from "./format";
+import { exportInline, keepInPdfYear, overlapsPdfYear, pdfYearEnd, pdfYearStart } from "./format";
+
+describe("exportInline — «Открыть» (02.11)", () => {
+  it("только PDF и только с view=1", () => {
+    expect(exportInline(new URLSearchParams("format=pdf&view=1"), "pdf")).toBe(true);
+    expect(exportInline(new URLSearchParams("format=pdf"), "pdf")).toBe(false);
+    expect(exportInline(new URLSearchParams("view=1"), "xlsx")).toBe(false);
+  });
+});
 
 describe("PDF за текущий год (решение владельца 02.10, /qa 02.10)", () => {
   const today = "2027-01-05";

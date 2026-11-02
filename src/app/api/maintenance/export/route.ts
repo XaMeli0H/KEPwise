@@ -3,7 +3,7 @@ import { getCompanyRepairs } from "@/lib/maintenance/query";
 import { isOpenRepair, repairExportHeaders, repairExportRows } from "@/lib/reports/repairs-export";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
-import { keepInPdfYear, parseExportFormat, pdfYearStart } from "@/lib/export/format";
+import { exportInline, keepInPdfYear, parseExportFormat, pdfYearStart } from "@/lib/export/format";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -34,7 +34,8 @@ function fail(status: number, code: string): Response {
 }
 
 export async function GET(req: Request) {
-  const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
+  const params = new URL(req.url).searchParams;
+  const format = parseExportFormat(params.get("format"));
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!hasOrgContext(session)) return fail(403, "rptErrNoRepairsRight");
@@ -117,6 +118,7 @@ export async function GET(req: Request) {
     sheets: [withEmptyNote({ sheetName: t(locale, "maintenance"), headers, rows: data }, t(locale, "exportEmpty"))],
     pdfSheets: since ? [{ ...withEmptyNote({ sheetName: t(locale, "maintenance"), headers, rows: data }, t(locale, "exportEmpty")), note: t(locale, "pdfOpenIncluded") }] : undefined,
     format,
+    inline: exportInline(params, format),
     file: {
       what: t(locale, "rptRepairsExport"),
       company: fileCompanyLabel(session),

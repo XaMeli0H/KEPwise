@@ -6,7 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    whatsNew3: "„Ansehen“ bei „Urlaub und Abwesenheiten“ (im Hub „Berichte“ und im Menü „⋯“ der Urlaube): dasselbe PDF öffnet sich im Browser-Tab – ohne Download. Speichern kannst du es dort über den Viewer.",
+    whatsNew3: "„Ansehen“ bei jedem Export mit PDF – im Hub „Berichte“ neben Excel und PDF sowie im Menü „⋯“ von Reklamationen, Warenschaden, Urlaub und Betankungen: dasselbe PDF öffnet sich im Browser-Tab, ohne Download. Speichern kannst du es dort über den Viewer.",
     exportOpen: "Ansehen",
     absenceExportDaysNote: "Tage = Arbeitstage des Zeitraums nach der Urlaubsregel des Unternehmens: ohne Sonntage (Samstage je nach Einstellung) und ohne Feiertage des Bundeslandes.",
     exportDaysColumn: "Tage",
@@ -7536,7 +7536,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    whatsNew3: "«Открыть» у «Отпусков и отсутствий» (в хабе «Отчёты» и в меню «⋯» «Отпусков»): тот же PDF открывается во вкладке браузера — без скачивания. Сохранить его можно оттуда кнопкой просмотрщика.",
+    whatsNew3: "«Открыть» у каждой выгрузки с PDF — в хабе «Отчёты» рядом с Excel и PDF и в меню «⋯» жалоб, Warenschaden, отпусков и заправок: тот же PDF открывается во вкладке браузера, без скачивания. Сохранить его можно оттуда кнопкой просмотрщика.",
     exportOpen: "Открыть",
     absenceExportDaysNote: "Дни = рабочие дни периода по правилу отпуска фирмы: без воскресений (суббота — по настройке) и без праздников земли.",
     exportDaysColumn: "Дни",
@@ -15066,7 +15066,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    whatsNew3: "„Deschide” la „Concedii și absențe” (în hubul „Rapoarte” și în meniul „⋯” al concediilor): același PDF se deschide în tabul browserului – fără descărcare. Îl poți salva de acolo din vizualizator.",
+    whatsNew3: "„Deschide” la fiecare export cu PDF – în hubul „Rapoarte” lângă Excel și PDF și în meniul „⋯” al reclamațiilor, Warenschaden, concediilor și alimentărilor: același PDF se deschide în tabul browserului, fără descărcare. Îl poți salva de acolo din vizualizator.",
     exportOpen: "Deschide",
     absenceExportDaysNote: "Zile = zilele lucrătoare ale perioadei după regula de concediu a firmei: fără duminici (sâmbăta conform setării) și fără sărbătorile landului.",
     exportDaysColumn: "Zile",
@@ -22596,7 +22596,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    whatsNew3: "“Open” on “Leave and absences” (in the Reports hub and in the “⋯” menu of Leave): the same PDF opens in a browser tab – no download. You can save it from there via the viewer.",
+    whatsNew3: "“Open” on every export with a PDF – in the Reports hub next to Excel and PDF and in the “⋯” menu of complaints, Warenschaden, leave and fuelings: the same PDF opens in a browser tab, no download. You can save it from there via the viewer.",
     exportOpen: "Open",
     absenceExportDaysNote: "Days = working days of the period by the company's leave rule: no Sundays (Saturdays per setting) and no public holidays of the federal state.",
     exportDaysColumn: "Days",
@@ -30126,7 +30126,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    whatsNew3: "İzinler ve devamsızlıklarda „Görüntüle” (Raporlar merkezinde ve izinlerin „⋯” menüsünde): aynı PDF tarayıcı sekmesinde açılır – indirmeden. Oradan görüntüleyiciden kaydedebilirsin.",
+    whatsNew3: "PDF'li her dışa aktarmada „Görüntüle” – Raporlar merkezinde Excel ve PDF'nin yanında ve şikâyetler, Warenschaden, izinler ve yakıt alımlarının „⋯” menüsünde: aynı PDF tarayıcı sekmesinde açılır, indirmeden. Oradan görüntüleyiciden kaydedebilirsin.",
     exportOpen: "Görüntüle",
     absenceExportDaysNote: "Gün = dönemin iş günleri, şirketin izin kuralına göre: pazar hariç (cumartesi ayara göre) ve eyalet resmi tatilleri hariç.",
     exportDaysColumn: "Gün",
@@ -37656,7 +37656,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    whatsNew3: "„Otwórz” przy „Urlopach i nieobecnościach” (w hubie „Raporty” i w menu „⋯” urlopów): ten sam PDF otwiera się w karcie przeglądarki – bez pobierania. Zapiszesz go stamtąd z przeglądarki PDF.",
+    whatsNew3: "„Otwórz” przy każdym eksporcie z PDF – w hubie „Raporty” obok Excel i PDF oraz w menu „⋯” reklamacji, Warenschaden, urlopów i tankowań: ten sam PDF otwiera się w karcie przeglądarki, bez pobierania. Zapiszesz go stamtąd z przeglądarki PDF.",
     exportOpen: "Otwórz",
     absenceExportDaysNote: "Dni = dni robocze okresu według zasady urlopowej firmy: bez niedziel (soboty zależnie od ustawienia) i bez świąt kraju związkowego.",
     exportDaysColumn: "Dni",

@@ -12,6 +12,14 @@ export function parseExportFormat(raw: string | null | undefined): ExportFormat 
 }
 
 /**
+ * «Открыть» (02.11): `&view=1` — тот же PDF, но во вкладке (Content-Disposition
+ * inline), а не файлом. Для Excel и CSV флага нет: их браузер показать не может.
+ */
+export function exportInline(params: URLSearchParams, format: ExportFormat | "xlsx" | "pdf"): boolean {
+  return format === "pdf" && params.get("view") === "1";
+}
+
+/**
  * PDF — лист для чтения и печати (02.10). У выгрузок без периода (вся история)
  * он берёт только текущий год: через пару лет «всё время» — это десятки страниц
  * (решение владельца 02.10). Excel и CSV — по-прежнему за всё время.

@@ -7,6 +7,7 @@
 // Без параметров — текущий период счёта: ссылка со страницы «Заправки» отдаёт то, что
 // сейчас на экране. Общий экран выгрузок (/reports/fuel) передаёт период, язык документа,
 // формат и галочку имён (решения 54, 47): по умолчанию в файле «Водитель 1…N».
+import { exportInline } from "@/lib/export/format";
 import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport, type ReportDb } from "@/lib/reports/export-db-server";
 import { createPeople } from "@/lib/reports/people";
@@ -30,8 +31,9 @@ export async function GET(request: Request) {
 
   const tz = session.organization.timezone;
   // «Сегодня» — в поясе фирмы: под утро по Берлину UTC-дата уехала бы на прошлый период счёта.
+  const params = new URL(request.url).searchParams;
   const { period, locale, format, showNames } = parseFuelExportRequest(
-    new URL(request.url).searchParams,
+    params,
     resolveLocale(session.profile?.locale),
     todayIn(tz),
   );
@@ -85,6 +87,7 @@ export async function GET(request: Request) {
       { sheetName: t(locale, "fuelExportSheetVoided"), ...voidedTotalsSheet(rows, labels) },
     ],
     format,
+    inline: exportInline(params, format),
     // «Что» — на языке документа, фирма — с депо, период — датами (спек § 2).
     file: { what: t(locale, "fileNameFuelTransactions"), company: fileCompanyLabel(session, "company"), period },
     locale,

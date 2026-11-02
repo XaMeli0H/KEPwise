@@ -84,7 +84,7 @@ export async function GET(req: Request) {
       ],
       pageLabel: (n, total) => tFormat("de", "rptPageOf", { n, total }),
     });
-    return pdfResponse(buffer, contentDisposition(fileOf("pdf")));
+    return pdfResponse(buffer, contentDisposition(fileOf("pdf"), { inline: params.get("view") === "1" }));
   }
 
   const wb = new ExcelJS.Workbook();

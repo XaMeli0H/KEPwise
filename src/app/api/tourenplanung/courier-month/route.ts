@@ -83,7 +83,7 @@ export async function GET(req: Request) {
   const fileOf = (ext: string) =>
     exportFileName({ what: "Kuriere FLEX", company: fileCompanyLabel(session), label: month, ext });
 
-  if (format === "pdf") return pdfResponse(await buildCourierMonthPdf(input), contentDisposition(fileOf("pdf")));
+  if (format === "pdf") return pdfResponse(await buildCourierMonthPdf(input), contentDisposition(fileOf("pdf"), { inline: params.get("view") === "1" }));
 
   const buf = await buildCourierMonthWorkbook(input);
   return new NextResponse(buf as ArrayBuffer, {
