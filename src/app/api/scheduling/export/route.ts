@@ -138,6 +138,7 @@ export async function GET(req: Request) {
     const providerNote = t(locale, "sickProviderBlocked");
     const groups = groupExportRowsByEmployee(sheetRows, { withLoc, skipFirstCell: providerNote });
     const daysNote = t(locale, "absenceExportDaysNote");
+    const daysShort = t(locale, "daysShort");
     pdfSheets = [
       {
         sheetName: sheet.sheetName,
@@ -146,7 +147,8 @@ export async function GET(req: Request) {
         note: session.isPlatformAdmin ? `${providerNote} ${daysNote}` : daysNote,
         groups: groups.map((g) => ({
           title: g.title,
-          summary: g.summary.map(([kind, n]) => `${kind} ${n}`).join(" · "),
+          // «Отпуск: 20 дн. · Больничный: 4 дн.» — без единицы число читалось как номер (02.11).
+          summary: g.summary.map(([kind, n]) => `${kind}: ${n} ${daysShort}`).join(" · "),
           // Даты в PDF — как на бумаге («28.10.2026»); в Excel остаются ISO для фильтра и сортировки.
           rows: g.rows.map((r) => r.map((c, i) => (i === 1 || i === 2 ? day(c as string | null) : c))),
         })),
