@@ -150,7 +150,7 @@ export default async function CardsRegistryPage({
         className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-card px-3 text-sm font-medium shadow-sm transition-transform duration-100 active:scale-[0.98]"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <AppIcon name="clock" className="size-4 shrink-0 text-muted-foreground" />
+          <AppIcon name="card" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">{t(locale, "fcHoTitle")}</span>
         </span>
         <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />

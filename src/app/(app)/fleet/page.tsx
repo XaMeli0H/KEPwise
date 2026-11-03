@@ -133,7 +133,7 @@ export default async function FleetPage({
         <SectionMenu
           items={[
             { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
-            { label: t(locale, "vhHoTitle"), href: isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers", icon: "clock" },
+            { label: t(locale, "vhHoTitle"), href: isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers", icon: "car" },
             // Выбран чип локации — файл только по ней (/qa 08.10, U5).
             { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}
@@ -181,7 +181,7 @@ export default async function FleetPage({
         className={`mb-3 flex min-h-11 items-center justify-between gap-2 rounded-xl bg-card px-3 text-sm font-medium shadow-sm transition-transform duration-100 active:scale-[0.98]${listHide}`}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <AppIcon name="clock" className="size-4 shrink-0 text-muted-foreground" />
+          <AppIcon name="car" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">{t(locale, "vhHoTitle")}</span>
         </span>
         <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />

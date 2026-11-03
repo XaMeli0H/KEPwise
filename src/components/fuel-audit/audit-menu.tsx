@@ -8,8 +8,8 @@ import { t, type Locale } from "@/lib/i18n/messages";
 export function AuditMenu({ locale, canEdit, canFleet }: { locale: Locale; canEdit: boolean; canFleet: boolean }) {
   const items: SectionMenuItem[] = [
     ...(canEdit ? [{ label: t(locale, "fuelMenuUpload"), href: "/fuel/transactions/import", icon: "plus" as const }] : []),
-    { label: t(locale, "fcHoTitle"), href: "/cards/handovers", icon: "clock" },
-    ...(canFleet ? [{ label: t(locale, "vhHoTitle"), href: "/fleet/handovers", icon: "clock" as const }] : []),
+    { label: t(locale, "fcHoTitle"), href: "/cards/handovers", icon: "card" },
+    ...(canFleet ? [{ label: t(locale, "vhHoTitle"), href: "/fleet/handovers", icon: "car" as const }] : []),
     { label: t(locale, "fuelPricesTitle"), href: "/fuel/prices", icon: "list" },
     { label: t(locale, "fuelMenuFiles"), href: "/fuel/transactions/statements", icon: "file" },
     { label: t(locale, "cardsAuditSettings"), href: "/fuel/settings", icon: "settings" },
