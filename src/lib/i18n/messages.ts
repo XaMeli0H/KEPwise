@@ -6,7 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    whatsNew3: "Hoyer-Rechnung landet in der richtigen Monatshälfte: Die Hälfte wird nach der Mehrheit der Betankungen im Dokument gewählt, nicht nach dem frühesten Datum. Vorher zog eine einzige nachgebuchte Betankung vom 14.10. die ganze Rechnung für 16.–31.10. in die erste Hälfte. Falsch gelandete Rechnung: in „Hoyer-Dateien“ zurücknehmen und neu hochladen.",
+    whatsNew3: "Tankaudit, Schritt „Hoyer-Rechnungen“: Eine Betankung, die Hoyer in der Rechnung für 16.–31. abrechnet, obwohl sie vom 14. stammt, zählt jetzt in der Hälfte dieser Rechnung und nicht nach Datum. Vorher fehlte dieselbe Summe in der einen Hälfte und war in der anderen zu viel (z. B. 122,44 € beidseitig). Die Hälfte einer Rechnung wird nach der Mehrheit ihrer Betankungen gewählt; eine falsch gelandete Rechnung in „Hoyer-Dateien“ zurücknehmen und neu hochladen.",
     fuelStep1AddInvoice: "Weitere Rechnung",
     exportOpen: "Ansehen",
     absenceExportDaysNote: "Tage = Arbeitstage des Zeitraums nach der Urlaubsregel des Unternehmens: ohne Sonntage (Samstage je nach Einstellung) und ohne Feiertage des Bundeslandes.",
@@ -7537,7 +7537,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    whatsNew3: "Счёт Hoyer ложится в правильную половину месяца: половина выбирается по большинству заправок в документе, а не по самой ранней дате. Раньше одна заправка от 14.10, дописанная задним числом, утаскивала весь счёт за 16–31.10 в первую половину. Счёт, попавший не туда, откати в «Файлах Hoyer» и загрузи заново.",
+    whatsNew3: "Аудит топлива, шаг «Счета Hoyer»: заправка, которую Hoyer выставил в счёте за 16–31, хотя она от 14-го, теперь считается в половине этого счёта, а не по дате. Раньше одна и та же сумма «не хватала» в одной половине и была «лишней» в другой (например, 122,44 € зеркально). Половина самого счёта выбирается по большинству его заправок; счёт, попавший не туда, откати в «Файлах Hoyer» и загрузи заново.",
     fuelStep1AddInvoice: "Дополнительный счёт",
     exportOpen: "Открыть",
     absenceExportDaysNote: "Дни = рабочие дни периода по правилу отпуска фирмы: без воскресений (суббота — по настройке) и без праздников земли.",
@@ -15068,7 +15068,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    whatsNew3: "Factura Hoyer ajunge în jumătatea corectă a lunii: jumătatea se alege după majoritatea alimentărilor din document, nu după cea mai timpurie dată. Înainte, o singură alimentare din 14.10 adăugată ulterior trăgea toată factura pentru 16–31.10 în prima jumătate. Factura ajunsă greșit: anuleaz-o în „Fișiere Hoyer” și încarc-o din nou.",
+    whatsNew3: "Audit carburant, pasul „Facturi Hoyer”: o alimentare pe care Hoyer a facturat-o în factura pentru 16–31, deși e din 14, se numără acum în jumătatea acelei facturi, nu după dată. Înainte aceeași sumă „lipsea” într-o jumătate și era „în plus” în cealaltă (de ex. 122,44 € în oglindă). Jumătatea facturii se alege după majoritatea alimentărilor ei; o factură ajunsă greșit o anulezi în „Fișiere Hoyer” și o încarci din nou.",
     fuelStep1AddInvoice: "Factură suplimentară",
     exportOpen: "Deschide",
     absenceExportDaysNote: "Zile = zilele lucrătoare ale perioadei după regula de concediu a firmei: fără duminici (sâmbăta conform setării) și fără sărbătorile landului.",
@@ -22599,7 +22599,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    whatsNew3: "Hoyer invoice lands in the right half of the month: the half is chosen by the majority of fuelings in the document, not by the earliest date. Before, a single back-dated fueling from 14.10 pulled the whole invoice for 16–31.10 into the first half. An invoice that landed wrong: roll it back in “Hoyer files” and upload it again.",
+    whatsNew3: "Fuel audit, step “Hoyer invoices”: a fueling that Hoyer billed in the invoice for 16–31 although it is from the 14th now counts in that invoice's half, not by date. Before, the same amount was “missing” in one half and “extra” in the other (e.g. 122.44 € mirrored). An invoice's half is chosen by the majority of its fuelings; roll back a wrongly placed invoice in “Hoyer files” and upload it again.",
     fuelStep1AddInvoice: "Additional invoice",
     exportOpen: "Open",
     absenceExportDaysNote: "Days = working days of the period by the company's leave rule: no Sundays (Saturdays per setting) and no public holidays of the federal state.",
@@ -30130,7 +30130,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    whatsNew3: "Hoyer faturası ayın doğru yarısına düşer: yarı, en erken tarihe göre değil belgedeki yakıt alımlarının çoğunluğuna göre seçilir. Önceden 14.10 tarihli, sonradan eklenen tek bir yakıt alımı 16–31.10 faturasının tamamını ilk yarıya çekiyordu. Yanlış yere düşen faturayı „Hoyer dosyaları”nda geri al ve yeniden yükle.",
+    whatsNew3: "Yakıt denetimi, „Hoyer faturaları” adımı: Hoyer'in 14'ünden olmasına rağmen 16–31 faturasında kestiği bir yakıt alımı artık tarihe göre değil o faturanın yarısında sayılır. Önceden aynı tutar bir yarıda „eksik”, diğerinde „fazla” görünüyordu (ör. iki tarafta 122,44 €). Faturanın yarısı yakıt alımlarının çoğunluğuna göre seçilir; yanlış yere düşen faturayı „Hoyer dosyaları”nda geri al ve yeniden yükle.",
     fuelStep1AddInvoice: "Ek fatura",
     exportOpen: "Görüntüle",
     absenceExportDaysNote: "Gün = dönemin iş günleri, şirketin izin kuralına göre: pazar hariç (cumartesi ayara göre) ve eyalet resmi tatilleri hariç.",
@@ -37661,7 +37661,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    whatsNew3: "Faktura Hoyer trafia do właściwej połowy miesiąca: połowa wybierana jest według większości tankowań w dokumencie, a nie według najwcześniejszej daty. Wcześniej jedno tankowanie z 14.10 dopisane wstecz przeciągało całą fakturę za 16–31.10 do pierwszej połowy. Fakturę, która trafiła nie tam, cofnij w „Plikach Hoyer” i wgraj ponownie.",
+    whatsNew3: "Audyt paliwa, krok „Faktury Hoyer”: tankowanie, które Hoyer rozliczył na fakturze za 16–31, choć jest z 14., liczy się teraz w połowie tej faktury, a nie według daty. Wcześniej ta sama kwota „brakowała” w jednej połowie i była „nadmiarem” w drugiej (np. 122,44 € lustrzanie). Połowę faktury wybiera większość jej tankowań; fakturę, która trafiła nie tam, cofnij w „Plikach Hoyer” i wgraj ponownie.",
     fuelStep1AddInvoice: "Dodatkowa faktura",
     exportOpen: "Otwórz",
     absenceExportDaysNote: "Dni = dni robocze okresu według zasady urlopowej firmy: bez niedziel (soboty zależnie od ustawienia) i bez świąt kraju związkowego.",

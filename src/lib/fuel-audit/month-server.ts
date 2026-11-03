@@ -234,7 +234,7 @@ export async function loadMonthViews(anyOrgId: string, tz: string, months: reado
         .order("created_at").order("id").range(a, b)),
     // Документы счетов — ради даты счёта. Период документа счёта равен половине (187).
     readAll<MonthInvoiceDocRow>((a, b) =>
-      db.from("fuel_statements").select("id, invoice_date").eq("organization_id", head)
+      db.from("fuel_statements").select("id, invoice_date, period_from, period_to").eq("organization_id", head)
         .eq("source_kind", "invoice_pdf").gte("period_from", from).lte("period_from", to)
         .order("period_from").order("id").range(a, b)),
     // `period_from` заполнен у каждой находки и лежит в месяце её заправки или периода,

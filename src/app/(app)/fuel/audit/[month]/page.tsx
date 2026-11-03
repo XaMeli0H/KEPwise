@@ -24,7 +24,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { activeMarks, eventActorName, lateSoftCutoff, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
-import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month-assemble";
+import { halfInvoiceTotal, halfInvoices, halfRows, docHalves } from "@/lib/fuel-audit/month-assemble";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
@@ -228,16 +228,22 @@ export default async function FuelAuditMonthPage({
 
   // Первая волна: месяц из единого загрузчика и строки шагов. Заправки, находки и счета —
   // общие на фирму (голова компании), под RLS сессии.
-  const [views, txs, monthFindings, invoicesRes, scope] = await Promise.all([
+  const [views, txs, monthFindings, invoicesRes, docsRes, scope] = await Promise.all([
     loadMonthViews(orgId, tz, [month]),
     getTransactions(orgId, period),
     getFindings(head, period),
     supabase.from("fuel_invoices").select("id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, source")
       .eq("organization_id", head).gte("period_from", period.from).lte("period_from", period.to)
       .order("period_from").order("id").limit(50),
+    // Документы счетов месяца — половина подтверждённой ими заправки (halfRows), как у загрузчика.
+    supabase.from("fuel_statements").select("id, period_from, period_to")
+      .eq("organization_id", head).eq("source_kind", "invoice_pdf")
+      .gte("period_from", period.from).lte("period_from", period.to).order("id").limit(50),
     companyScope(session),
   ]);
   if (invoicesRes.error) throw new Error(`fuel month invoices: ${invoicesRes.error.message}`);
+  if (docsRes.error) throw new Error(`fuel month invoice docs: ${docsRes.error.message}`);
+  const byDoc = docHalves((docsRes.data ?? []) as { id: string; period_from: string | null; period_to: string | null }[]);
   const view = views[0];
   if (!view) notFound();
   const invoices = (invoicesRes.data ?? []) as InvoiceRow[];
@@ -335,7 +341,7 @@ export default async function FuelAuditMonthPage({
     const state = input.halves[i];
     // Строки и итог счёта половины — теми же функциями, что у загрузчика месяца: «сходится»
     // на сервере и сумма на экране считаются об одном.
-    const totals = summarize(halfRows(txs, range));
+    const totals = summarize(halfRows(txs, range, byDoc));
     const own = halfInvoices(invoices, range);
     const invoice = halfInvoiceTotal(own);
     const accepted = marks.acceptedHalves.get(half);
@@ -343,7 +349,7 @@ export default async function FuelAuditMonthPage({
     // один ручной (исправить, убрать). Провайдер — внесённого итога, иначе заправок половины.
     const manualRow = own.length === 1 && own[0].source !== "invoice_pdf" ? own[0] : null;
     const manual = own.length === 0 || manualRow
-      ? { provider: manualRow?.provider ?? halfRows(live, range)[0]?.provider ?? "hoyer", invoice: manualRow }
+      ? { provider: manualRow?.provider ?? halfRows(live, range, byDoc)[0]?.provider ?? "hoyer", invoice: manualRow }
       : null;
     return {
       half,

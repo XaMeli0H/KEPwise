@@ -53,8 +53,12 @@ export type MonthInvoiceRow = Pick<
 >;
 /** Слагаемое итога (176): какой документ вошёл в какой итог. */
 export type MonthInvoicePartRow = { invoice_id: string; statement_id: string };
-/** Документ счёта в журнале файлов — ради даты счёта (срок возражения). */
-export type MonthInvoiceDocRow = { id: string; invoice_date: string | null };
+/**
+ * Документ счёта в журнале файлов — ради даты счёта (срок возражения) и его половины
+ * (`period_from/to` документа счёта равны половине, 187): заправка, подтверждённая этим
+ * документом, считается в его половине, а не по своей дате.
+ */
+export type MonthInvoiceDocRow = { id: string; invoice_date: string | null; period_from: string | null; period_to: string | null };
 
 /**
  * Хвост журнала пробега машины по всем локациям компании, без аннулированных (функция базы
@@ -131,9 +135,27 @@ function invoiceDates(data: Pick<RawMonthData, "invoices" | "invoiceParts" | "in
 
 type HalfRange = { from: string; to: string };
 
-/** Заправки половины — по местному дню (`occurred_local`), границы включительно. */
-export function halfRows<T extends { occurred_local: string }>(rows: readonly T[], range: HalfRange): T[] {
+/** Половина по документу счёта: `statement_id` → период документа (равен половине, 187). */
+export function docHalves(docs: readonly Pick<MonthInvoiceDocRow, "id" | "period_from" | "period_to">[]): Map<string, HalfRange> {
+  const out = new Map<string, HalfRange>();
+  for (const d of docs) if (d.period_from && d.period_to) out.set(d.id, { from: d.period_from, to: d.period_to });
+  return out;
+}
+
+/**
+ * Заправки половины. Строка, подтверждённая документом счёта, — в половине ЭТОГО документа:
+ * Hoyer дописывает в счёт за 16–31 заправки задним числом из первой половины, и по дате
+ * они вставали «лишними» в первую и «не хватало» во второй на одну и ту же сумму (03.11,
+ * 122,44 € зеркально). Остальные — по местному дню (`occurred_local`), границы включительно.
+ */
+export function halfRows<T extends { occurred_local: string; doc_statement_id?: string | null }>(
+  rows: readonly T[],
+  range: HalfRange,
+  byDoc: ReadonlyMap<string, HalfRange> = new Map(),
+): T[] {
   return rows.filter((t) => {
+    const doc = t.doc_statement_id ? byDoc.get(t.doc_statement_id) : undefined;
+    if (doc) return doc.from === range.from && doc.to === range.to;
     const day = t.occurred_local.slice(0, 10);
     return day >= range.from && day <= range.to;
   });
@@ -184,6 +206,7 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
   const live = data.txs.filter((t) => !t.voided_at);
   const odometer = odometerByVehicle(data.odometer, data.tz);
   const dates = invoiceDates(data);
+  const byDoc = docHalves(data.invoiceDocs);
 
   const findingsByMonth = new Map<MonthKey, MonthInput["findings"][number][]>();
   for (const f of data.findings) {
@@ -203,7 +226,7 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
     const accepted = activeMarks(events).acceptedHalves;
 
     const halfState = (range: { from: string; to: string }, half: 1 | 2): HalfState => {
-      const totals = summarize(halfRows(rows, range));
+      const totals = summarize(halfRows(rows, range, byDoc));
       const invoices = halfInvoices(data.invoices, range);
       const invoice = halfInvoiceTotal(invoices);
       const invoiceDate = invoices.map((i) => dates.get(i.id)).filter((d): d is string => !!d)

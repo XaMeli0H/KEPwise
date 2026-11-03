@@ -223,6 +223,27 @@ describe("buildMonthInputs — половины и счета", () => {
     expect(m.halves[0]).toMatchObject({ hasInvoice: true, matches: false, netDiff: 10.1 });
   });
 
+  it("заправка задним числом, подтверждённая счётом за 16–30, считается во второй половине", () => {
+    // 14.09 по дате — первая половина, но Hoyer выставил её в счёте за вторую (документ st2).
+    const m = one(raw({
+      txs: [
+        tx("2026-09-02T08:00", { net_amount: 70, doc_statement_id: "st1", doc_net_amount: 70 }),
+        tx("2026-09-14T08:00", { net_amount: 20, doc_statement_id: "st2", doc_net_amount: 20 }),
+        tx("2026-09-20T08:00", { net_amount: 30, doc_statement_id: "st2", doc_net_amount: 30 }),
+      ],
+      invoices: [
+        { ...invoice("2026-09-01", "2026-09-15", 70), statement_id: "st1" },
+        { ...invoice("2026-09-16", "2026-09-30", 50), statement_id: "st2" },
+      ],
+      invoiceDocs: [
+        { id: "st1", invoice_date: "2026-09-18", period_from: "2026-09-01", period_to: "2026-09-15" },
+        { id: "st2", invoice_date: "2026-10-03", period_from: "2026-09-16", period_to: "2026-09-30" },
+      ],
+    }));
+    expect(m.halves[0]).toMatchObject({ hasInvoice: true, matches: true, netDiff: 0 });
+    expect(m.halves[1]).toMatchObject({ hasInvoice: true, matches: true, netDiff: 0 });
+  });
+
   it("счёт чужого месяца половине не засчитывается", () => {
     const m = one(raw({ invoices: [invoice("2026-08-16", "2026-08-31", 10)] }));
     expect(m.halves.map((h) => h.hasInvoice)).toEqual([false, false]);
@@ -235,8 +256,9 @@ describe("buildMonthInputs — половины и счета", () => {
       invoices: [pdf, manual],
       invoiceParts: [{ invoice_id: pdf.id, statement_id: "st1" }, { invoice_id: pdf.id, statement_id: "st2" }],
       invoiceDocs: [
-        { id: "st1", invoice_date: "2026-09-18" }, { id: "st2", invoice_date: "2026-09-21" },
-        { id: "st3", invoice_date: "2026-10-05" },
+        { id: "st1", invoice_date: "2026-09-18", period_from: "2026-09-01", period_to: "2026-09-15" },
+        { id: "st2", invoice_date: "2026-09-21", period_from: "2026-09-01", period_to: "2026-09-15" },
+        { id: "st3", invoice_date: "2026-10-05", period_from: "2026-09-16", period_to: "2026-09-30" },
       ],
     }));
     expect(m.halves[0].invoiceDate).toBe("2026-09-21");
@@ -246,7 +268,7 @@ describe("buildMonthInputs — половины и счета", () => {
 
   it("счёт, загруженный до слагаемых: дата берётся по его собственному документу", () => {
     const pdf = invoice("2026-09-01", "2026-09-15", 0, { statement_id: "st1" });
-    const m = one(raw({ invoices: [pdf], invoiceDocs: [{ id: "st1", invoice_date: "2026-09-18" }] }));
+    const m = one(raw({ invoices: [pdf], invoiceDocs: [{ id: "st1", invoice_date: "2026-09-18", period_from: "2026-09-01", period_to: "2026-09-15" }] }));
     expect(m.halves[0].invoiceDate).toBe("2026-09-18");
   });
 
