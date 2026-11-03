@@ -36,7 +36,8 @@ import { pfbNameParts, type PfbEmployee, type PfbGap, type PfbGapField } from "@
 import type { EmploymentType, VacationWeek } from "@/types/database";
 
 export interface PfbFieldsInput {
-  employee: PfbEmployee & { private_insured: boolean };
+  /** `employed_until` — дата ухода: у стажёра без договора это конец практики. */
+  employee: PfbEmployee & { private_insured: boolean; employed_until: string | null };
   /** "hidden" — запрашивающему графа закрыта (провайдер): строки нет. */
   severeDisability: boolean | null | "hidden";
   /** Имя работодателя: legal_name из Marktzugang, иначе название головной компании (companyLegalName). */
@@ -80,7 +81,7 @@ export interface PfbFields {
   beschaeftigungsart: string | null;
   wochenstunden: string | null;
   probezeit: string | null;
-  /** «08.06.–10.06.2026», у стажёра без договора «seit 08.06.2026»; null — строки нет. */
+  /** «08.06.–10.06.2026», у стажёра без договора «seit 08.06.2026», ушёл без договора — по дату ухода; null — строки нет. */
   praktikum: string | null;
   weitereBeschaeftigung: string | null;
   urlaubsanspruch: string | null;
@@ -141,8 +142,15 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
 
   let praktikum: string | null = null;
   if (e.internship_started_on) {
-    if (!e.employed_since) praktikum = `seit ${deDate(e.internship_started_on)}`;
-    else if (e.internship_started_on < e.employed_since) {
+    if (!e.employed_since) {
+      // Стажёр без договора, но с датой ухода («Ende des Praktikums», 03.11):
+      // практика закончилась в день ухода, а не «seit …» без конца.
+      const until = e.employed_until?.slice(0, 10) ?? null;
+      praktikum =
+        until && until >= e.internship_started_on
+          ? dateRange(e.internship_started_on, until)
+          : `seit ${deDate(e.internship_started_on)}`;
+    } else if (e.internship_started_on < e.employed_since) {
       const end = lastWorkdayBefore(e.employed_since.slice(0, 10), input.calendar.week, input.calendar.holidays);
       // Рабочих дней практики нет (кривые данные) — только начало, без выдуманного конца.
       praktikum =

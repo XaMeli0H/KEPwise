@@ -19,7 +19,7 @@ import {
 
 const EMP = "6f1c2a4e-1b7d-4c1a-9f3e-2d5b8a7c9e10";
 
-const employee: PfbEmployee & { private_insured: boolean } = {
+const employee: PfbEmployee & { private_insured: boolean; employed_until: string | null } = {
   full_name: "Erika Beispiel",
   first_name: "Erika",
   last_name: "Beispiel",
@@ -41,6 +41,7 @@ const employee: PfbEmployee & { private_insured: boolean } = {
   iban: "DE02120300000000202051",
   employed_since: "2026-06-11",
   internship_started_on: null,
+  employed_until: null,
   weekly_hours: 40,
   vacation_days_per_year: 20,
   other_employment: false,
@@ -119,6 +120,19 @@ describe("pfbFields — строки листа", () => {
     const f = pfbFields(input({}, { internship_started_on: "2026-06-08", employed_since: null }));
     expect(f.praktikum).toBe("seit 08.06.2026");
     expect(f.eintrittsdatum).toBeNull();
+  });
+
+  it("стажёр ушёл без договора (Ende des Praktikums): практика по дату ухода, а не «seit …»", () => {
+    const f = pfbFields(
+      input({}, { internship_started_on: "2026-10-19", employed_since: null, employed_until: "2026-10-30" }),
+    );
+    expect(f.praktikum).toBe("19.10.–30.10.2026");
+    expect(f.eintrittsdatum).toBeNull();
+    // Дата ухода раньше начала (кривые данные) — конец не выдумываем.
+    expect(
+      pfbFields(input({}, { internship_started_on: "2026-10-19", employed_since: null, employed_until: "2026-10-10" }))
+        .praktikum,
+    ).toBe("seit 19.10.2026");
   });
 
   it("Beschäftigungsart: немецкое слово для каждого вида, unknown — пусто", () => {

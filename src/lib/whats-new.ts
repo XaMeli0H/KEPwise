@@ -28,7 +28,7 @@
  * v0.100.1 — плитки «всего / доступно / отпуск / больничный» и те же цвета в автопарке (3),
  *   уже меню и колонка списка до 1536 px (4); пункты 1–2 — v0.100.0 того же дня.
  */
-export const WHATS_NEW_VERSION = "0.110.0";
+export const WHATS_NEW_VERSION = "0.111.0";
 
 /**
  * Ключи пунктов по порядку. Только про то, что человек увидит в работе.
@@ -87,7 +87,7 @@ export const WHATS_NEW_VERSION = "0.110.0";
  *   водитель в карточке машины — ссылка (3).
  * Новый пункт получает следующий свободный номер. Восемь — потолок сторожа.
  */
-export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3"] as const;
+export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2"] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */
 export function shouldShowWhatsNew(seen: string | null | undefined): boolean {

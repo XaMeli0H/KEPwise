@@ -58,6 +58,7 @@ export function StepInvoices({
   canMark,
   canUpload,
   canInvoice,
+  canAddInvoice,
   plain = false,
   note,
 }: {
@@ -73,6 +74,15 @@ export function StepInvoices({
   canUpload: boolean;
   /** Ручной итог счёта (внести, исправить, убрать): право записи, месяц в аудите и не закрыт. */
   canInvoice: boolean;
+  /**
+   * «Дополнительный счёт» у половины, по которой счёт из файла уже есть и всё сошлось:
+   * за половину приходит и второй документ (176), он добавляется к итогу. Право записи,
+   * месяц не закрыт. У принятого расхождения кнопка тоже есть: третий счёт как раз и
+   * объясняет «не хватает строк», а принятие после него погаснет само. У половины в
+   * счётчике вместо неё «Загрузить файл». У ручного итога кнопки нет: файл с ним не
+   * складывается, а спорит.
+   */
+  canAddInvoice: boolean;
   /** Месяц до начала аудита: строка шага без «к решению». */
   plain?: boolean;
   /** Почему кнопок нет — одной строкой; null — кнопки есть. */
@@ -97,6 +107,7 @@ export function StepInvoices({
           // Принятие действует, пока половина не вернулась в счётчик.
           const held = h.accepted !== null && !h.open && (!h.hasInvoice || !h.matches);
           const lapsed = h.accepted !== null && h.open;
+          const addInvoice = canAddInvoice && !h.open && h.hasInvoice && h.invoiceNos.length > 0;
           return (
             <li key={h.half} className="rounded-xl border border-border p-3">
               <p className="text-sm font-semibold tabular-nums">
@@ -160,11 +171,16 @@ export function StepInvoices({
               )}
               {lapsed && <p className="mt-1.5 text-xs leading-snug text-warning">{t(locale, "fuelStep1AcceptLapsed")}</p>}
 
-              {(canUpload || canMark) && (h.open || held) && (
+              {((canUpload || canMark) && (h.open || held) || addInvoice) && (
                 <div className="mt-2 flex flex-wrap items-start gap-2">
                   {h.open && canUpload && (
                     <Link href="/fuel/transactions/import" className={buttonClasses("secondary", "px-3 text-xs")}>
                       {t(locale, "fuelMenuUpload")}
+                    </Link>
+                  )}
+                  {addInvoice && (
+                    <Link href="/fuel/transactions/import" className={buttonClasses("secondary", "px-3 text-xs")}>
+                      {t(locale, "fuelStep1AddInvoice")}
                     </Link>
                   )}
                   {h.open && canMark && (

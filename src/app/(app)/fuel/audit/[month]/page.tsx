@@ -517,6 +517,7 @@ export default async function FuelAuditMonthPage({
           canUpload={canDecide}
           // Ручной итог — правка месяца: в закрытом сервер откажет «сначала открой».
           canInvoice={canDecide && !closed}
+          canAddInvoice={canDecide && !closed}
           plain={beforeStart}
           note={markNote}
         />
