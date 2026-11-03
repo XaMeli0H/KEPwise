@@ -3,7 +3,7 @@
 // Чистая функция. Отличие от плана выписки (import-plan.ts) в одном, но
 // важном: знакомая строка здесь не «пропускается», а идёт на ПОДТВЕРЖДЕНИЕ —
 // счёт дописывает ей свои денежные колонки, не меняя владельца строки.
-import { invoicePeriodFor } from "./period";
+import { invoicePeriodForRows } from "./period";
 import { txKey } from "./normalize";
 import { PRODUCT_ORDER, hasHolderOn, planCards, type PlanCard } from "./import-plan";
 import type { ParsedInvoice, ParsedInvoiceRow } from "./providers";
@@ -81,8 +81,12 @@ export function planInvoice(
   }
 
   // Период — КАЛЕНДАРНАЯ половина: на ней стоят пресеты экрана, ключи находок
-  // и поиск итогов счёта. Даты документа лежат рядом, справочно.
-  const half = invoicePeriodFor(parsed.docPeriodFrom || parsed.invoiceDate);
+  // и поиск итогов счёта. Даты документа лежат рядом, справочно. Половина — по
+  // большинству строк счёта (invoicePeriodForRows), то же правило, что в buildPlan.
+  const half = invoicePeriodForRows(
+    parsed.rows.map((r) => r.occurredLocal),
+    parsed.docPeriodFrom || parsed.invoiceDate,
+  );
 
   const netNum = Number(parsed.totals.net);
   const grossNum = Number(parsed.totals.gross);

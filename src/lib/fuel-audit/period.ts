@@ -32,6 +32,29 @@ export function invoicePeriodFor(date: string): { from: string; to: string } {
 }
 
 /**
+ * Половина месяца, к которой относится СЧЁТ: по большинству его строк, а не по самой
+ * ранней дате. Hoyer дописывает в счёт за 16–31 одну-две заправки задним числом из
+ * первой половины, и по ранней дате весь счёт уезжал не в ту половину (03.11: D973541
+ * за вторую половину октября лёг в первую, «не хватает строк» на 11 843 €). При
+ * равенстве — более ранняя половина; без строк — `fallback` (дата документа или счёта).
+ */
+export function invoicePeriodForRows(dates: readonly string[], fallback: string): { from: string; to: string } {
+  const count = new Map<string, { n: number; half: { from: string; to: string } }>();
+  for (const d of dates) {
+    if (!d) continue;
+    const half = invoicePeriodFor(d.slice(0, 10));
+    const e = count.get(half.from);
+    if (e) e.n += 1;
+    else count.set(half.from, { n: 1, half });
+  }
+  let best: { n: number; half: { from: string; to: string } } | null = null;
+  for (const e of [...count.values()].sort((a, b) => a.half.from.localeCompare(b.half.from))) {
+    if (!best || e.n > best.n) best = e;
+  }
+  return best ? best.half : invoicePeriodFor(fallback);
+}
+
+/**
  * Какой половине счёта отвечает диапазон — или ни одной. Цену можно завести
  * любыми датами (в сиде это скользящие две недели), а подпись «вторая половина»
  * ставилась по одному признаку «начинается не с первого числа» — и период

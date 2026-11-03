@@ -37,7 +37,7 @@ import {
 import { existingInvoiceForPlan, planInvoice, type InvoicePlan } from "@/lib/fuel-audit/invoice-plan";
 import type { PlanCard } from "@/lib/fuel-audit/import-plan";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
-import { addDays, invoicePeriodFor } from "@/lib/fuel-audit/period";
+import { addDays, invoicePeriodForRows } from "@/lib/fuel-audit/period";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
@@ -140,7 +140,10 @@ async function buildPlan(fuelOrg: string, parsed: ParsedInvoice): Promise<Invoic
   const provider = parsed.provider;
   // Половину месяца считаем здесь же, чем и planInvoice: по ней ищется уже
   // заведённый итог счёта (ручной ввод), а его надо прочитать ДО плана.
-  const half = invoicePeriodFor(parsed.docPeriodFrom || parsed.invoiceDate);
+  const half = invoicePeriodForRows(
+    parsed.rows.map((r) => r.occurredLocal),
+    parsed.docPeriodFrom || parsed.invoiceDate,
+  );
   // Знакомые ключи ищем только в днях документа: occurred_local — текст «YYYY-MM-DDTHH:MM»,
   // строковое сравнение совпадает с хронологией.
   const days = parsed.rows.map((r) => r.occurredLocal.slice(0, 10)).sort();

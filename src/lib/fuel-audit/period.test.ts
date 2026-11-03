@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoiceHalfKey, invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays, withinInvoiceRollback } from "./period";
+import { invoiceHalfKey, invoicePeriodChoices, invoicePeriodFor, invoicePeriodForRows, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays, withinInvoiceRollback } from "./period";
 
 describe("withinDays", () => {
   const now = new Date("2026-09-16T10:00:00Z");
@@ -200,4 +200,18 @@ describe("isIsoDate", () => {
   it("rejects a non-leap-year Feb 29", () => expect(isIsoDate("2026-02-29")).toBe(false));
   it("rejects a malformed month/day", () => expect(isIsoDate("2026-13-40")).toBe(false));
   it("accepts a well-formed date", () => expect(isIsoDate("2026-09-15")).toBe(true));
+});
+
+describe("invoicePeriodForRows — половина по большинству строк", () => {
+  it("одна строка задним числом из первой половины не утаскивает счёт за 16–31", () => {
+    const rows = ["2026-10-14T09:12", "2026-10-17T08:00", "2026-10-21T13:40", "2026-10-30T18:05"];
+    expect(invoicePeriodForRows(rows, "2026-10-14")).toEqual({ from: "2026-10-16", to: "2026-10-31" });
+  });
+  it("строки только в первой половине — первая; без строк — по запасной дате", () => {
+    expect(invoicePeriodForRows(["2026-10-02T10:00", "2026-10-15T10:00"], "2026-10-31")).toEqual({ from: "2026-10-01", to: "2026-10-15" });
+    expect(invoicePeriodForRows([], "2026-10-31")).toEqual({ from: "2026-10-16", to: "2026-10-31" });
+  });
+  it("поровну — более ранняя половина", () => {
+    expect(invoicePeriodForRows(["2026-10-03T10:00", "2026-10-20T10:00"], "2026-10-20")).toEqual({ from: "2026-10-01", to: "2026-10-15" });
+  });
 });
