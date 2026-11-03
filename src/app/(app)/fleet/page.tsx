@@ -133,6 +133,7 @@ export default async function FleetPage({
         <SectionMenu
           items={[
             { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
+            { label: t(locale, "vhHoTitle"), href: isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers", icon: "clock" },
             // Выбран чип локации — файл только по ней (/qa 08.10, U5).
             { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}
@@ -170,6 +171,21 @@ export default async function FleetPage({
           )}
         </div>
       )}
+
+      {/* История передач машин за период (03.11) — всем, кто видит парк, не только с
+          правом правки: строкой под кнопками, как «История топливных карт» в реестре карт.
+          С колонкой на ПК та же ссылка — в меню «⋯» колонки. В общем режиме журнал
+          работает по одному депо — «Выбери локацию». */}
+      <Link
+        href={isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers"}
+        className={`mb-3 flex min-h-11 items-center justify-between gap-2 rounded-xl bg-card px-3 text-sm font-medium shadow-sm transition-transform duration-100 active:scale-[0.98]${listHide}`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <AppIcon name="clock" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{t(locale, "vhHoTitle")}</span>
+        </span>
+        <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />
+      </Link>
 
       {/* ПК с колонкой: дашборд раздела вместо плиток ниже (они с xl спрятаны).
           Пустой парк — только призыв выше, без дашборда. */}

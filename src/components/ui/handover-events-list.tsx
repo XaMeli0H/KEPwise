@@ -1,13 +1,13 @@
 "use client";
 
-// Список экрана «Передачи карт» (05.10): живой поиск и группы по дням. Тексты строк
-// приходят с сервера уже переведёнными — словарь в браузер не едет; здесь только фильтр
-// по набранному и разметка.
+// Список журнала передач (05.10, «Передачи карт»; с 03.11 тот же — у передач машин,
+// /fleet/handovers): живой поиск и группы по дням. Тексты строк приходят с сервера уже
+// переведёнными — словарь в браузер не едет; здесь только фильтр по набранному и разметка.
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
-export type CardHandoverItem = {
+export type HandoverEventItem = {
   key: string;
   /** Подпись дня-группы: «Сегодня», «Вчера» или «пн, 05.10.2026». */
   group: string;
@@ -16,7 +16,7 @@ export type CardHandoverItem = {
   title: string;
   /** Сотрудник; у переноса пусто. */
   who: string;
-  /** «Hoyer ···· 4821 · KURIER 7». */
+  /** Вторая строка: «Hoyer ···· 4821 · KURIER 7» у карт, «KW BL 21 · 81 200 km» у машин. */
   card: string;
   /** «оформлено: …» */
   meta: string;
@@ -24,23 +24,23 @@ export type CardHandoverItem = {
   badge?: string;
   /** «Отменена: причина» — строка зачёркнута. */
   voided?: string;
-  /** Карточка карты — только если карта сейчас в этой локации. */
+  /** Куда ведёт строка: карточка карты (если карта сейчас в этой локации) или акт передачи. */
   href?: string;
   haystack: string;
 };
 
-const ICON: Record<CardHandoverItem["kind"], { name: AppIconName; tone: string }> = {
+const ICON: Record<HandoverEventItem["kind"], { name: AppIconName; tone: string }> = {
   issued: { name: "arrowOut", tone: "bg-success/15 text-success" },
   returned: { name: "arrowIn", tone: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
   move: { name: "swap", tone: "bg-muted text-muted-foreground" },
 };
 
-export function CardHandoversList({
+export function HandoverEventsList({
   items,
   searchPlaceholder,
   nothingFound,
 }: {
-  items: CardHandoverItem[];
+  items: HandoverEventItem[];
   searchPlaceholder: string;
   nothingFound: string;
 }) {
@@ -49,7 +49,7 @@ export function CardHandoversList({
   const shown = useMemo(() => (needle ? items.filter((i) => i.haystack.includes(needle)) : items), [items, needle]);
 
   // Группы по дню — подряд идущие строки одного дня (список уже по дате, свежие сверху).
-  const groups: { label: string; rows: CardHandoverItem[] }[] = [];
+  const groups: { label: string; rows: HandoverEventItem[] }[] = [];
   for (const it of shown) {
     const last = groups[groups.length - 1];
     if (last && last.label === it.group) last.rows.push(it);
@@ -90,7 +90,7 @@ export function CardHandoversList({
   );
 }
 
-function Row({ item }: { item: CardHandoverItem }) {
+function Row({ item }: { item: HandoverEventItem }) {
   const icon = ICON[item.kind];
   const body = (
     <>

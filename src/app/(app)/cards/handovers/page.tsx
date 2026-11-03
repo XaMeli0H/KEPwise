@@ -17,7 +17,7 @@ import { loadCardHandoverData } from "@/lib/cards/handover-report-server";
 import { awayDay } from "@/lib/fleet/driver-away";
 import { collectHandoverEvents, summarizeHandoverEvents, type HandoverEvent } from "@/lib/cards/handover-report";
 import { handoverExportHref, handoverPeriodHref, parseHandoverPeriod, type HandoverPeriod } from "@/lib/cards/handover-period";
-import { CardHandoversList, type CardHandoverItem } from "@/components/cards/card-handovers-list";
+import { HandoverEventsList, type HandoverEventItem } from "@/components/ui/handover-events-list";
 import { ReplaceGetForm } from "@/components/ui/replace-get-form";
 import { Input, Label } from "@/components/ui/input";
 import { SectionMenu } from "@/components/ui/section-menu";
@@ -67,7 +67,7 @@ export default async function CardHandoversPage({
   };
 
   // Свежие сверху: человек заходит посмотреть, что было недавно.
-  const items: CardHandoverItem[] = [...events].reverse().map((e) => {
+  const items: HandoverEventItem[] = [...events].reverse().map((e) => {
     const card = data?.cards.get(e.cardId);
     const cardLine = card
       ? [`${card.provider} ···· ${card.card_number.replace(/\s+/g, "").slice(-4)}`, card.label].filter(Boolean).join(" · ")
@@ -186,7 +186,7 @@ export default async function CardHandoversPage({
       {items.length === 0 ? (
         <p className="rounded-2xl bg-card p-4 text-center text-sm text-muted-foreground shadow-sm">{t(locale, "fcRptEmpty")}</p>
       ) : (
-        <CardHandoversList items={items} searchPlaceholder={t(locale, "fcHoSearch")} nothingFound={t(locale, "nothingFound")} />
+        <HandoverEventsList items={items} searchPlaceholder={t(locale, "fcHoSearch")} nothingFound={t(locale, "nothingFound")} />
       )}
       {/* Сноской под списком: переносы в чужие читателю локации RLS не отдаёт (QA 05.10, R4). */}
       {data?.movesPartial && <p className="px-1 text-[11px] text-muted-foreground">{t(locale, "fcRptMovesPartial")}</p>}

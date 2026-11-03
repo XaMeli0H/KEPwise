@@ -458,7 +458,7 @@ export default async function FuelAuditMonthPage({
           {/* «Назад» к списку месяцев — стрелка оболочки: своей ссылки рядом с ней не ставим. */}
           <h1 className="page-title">{monthLabel(month, locale)}</h1>
         </div>
-        <AuditMenu locale={locale} canEdit={canEdit} />
+        <AuditMenu locale={locale} canEdit={canEdit} canFleet={hasModuleAccess(session, "fleet")} />
       </div>
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">

@@ -120,7 +120,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
           <h1 className="page-title">{t(locale, "cardsNav")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "fuelListSubtitle")}</p>
         </div>
-        <AuditMenu locale={locale} canEdit={canEdit} />
+        <AuditMenu locale={locale} canEdit={canEdit} canFleet={hasModuleAccess(session, "fleet")} />
       </div>
 
       {!canEdit && <p className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">{t(locale, "fuelListReadOnly")}</p>}
