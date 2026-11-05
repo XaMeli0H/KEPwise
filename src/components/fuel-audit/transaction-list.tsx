@@ -15,6 +15,7 @@ import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
+import { ProductBadge, productNeedsBadge } from "@/components/fuel-audit/product-badge";
 import type { TransactionListRow } from "@/lib/fuel-audit/query";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
 
@@ -74,7 +75,11 @@ export function TransactionList({
                       {t(locale, productUnitKey(r.product))}
                     </span>
                   </p>
-                  <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(r.product))}</p>
+                  {productNeedsBadge(r.product) ? (
+                    <ProductBadge product={r.product} label={t(locale, productLabelKey(r.product))} />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(r.product))}</p>
+                  )}
                   {/* Нетто строки — из счёта, если он её подтвердил (lineNet): иначе строка
                       из PDF-счёта была «без цены» при полном итоге периода. */}
                   {lineNet(r) == null ? (

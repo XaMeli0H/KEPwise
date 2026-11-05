@@ -32,7 +32,14 @@ import { cardMoveTargets, holderAfterVoid, voidBlocker, type FuelMembership, typ
 import type { FuelUnitKeys } from "@/lib/fuel/units";
 import { logReadError } from "@/lib/auth/read-denied";
 
-export type DriverOption = { id: string; full_name: string };
+export type DriverOption = {
+  id: string;
+  full_name: string;
+  /** Локация сотрудника (вид фирмы, 05.11): мастер выдачи переносит карту к нему. */
+  orgId?: string;
+  /** Подпись локации в строке списка; нет — без подписи (одна локация). */
+  place?: string | null;
+};
 
 export type CardRow = FuelCard & {
   holderName: string | null;
@@ -83,7 +90,12 @@ function prevMonth(ym: string): string {
 }
 
 export async function getCards(
-  orgId: string,
+  /**
+   * Локации, чьи карты в реестре (05.11): в «Hauptstandort» — все депо с правом «Топливо»
+   * (`cardReadOrgIds`), иначе одна активная. Первая — головная или активная: от неё берутся
+   * настройки аудита и голова топлива (они одни на фирму).
+   */
+  orgIds: string[],
   today: string,
   /** Месяц «YYYY-MM», за который показываем цифры; undefined — текущий. */
   month: string | undefined,
@@ -104,23 +116,24 @@ export async function getCards(
   const factBounds = monthBounds(factMonth);
   const factFrom = addDays(`${factMonth}-01`, -CONSUMPTION_MARGIN_DAYS);
   const factTo = addDays(factBounds.toExclusive.slice(0, 10), CONSUMPTION_MARGIN_DAYS);
+  const orgId = orgIds[0];
   const head = await fuelHeadOf(orgId);
   const companyIds = await fuelCompanyOrgIds(head);
   const [{ data: cards }, { data: employees }, { data: vehicles }, auditSettings, factTxs, factPoints, spent, firstTx] = await Promise.all([
     supabase
       .from("fuel_cards")
       .select("*")
-      .eq("organization_id", orgId)
+      .in("organization_id", orgIds)
       .order("status")
       .order("card_number"),
     // Имена держателей — вместе с архивными: держатель, уволенный без возврата карты,
     // иначе показывался «На базе» при непустом current_holder_id.
-    supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+    supabase.from("employees").select("id, full_name").in("organization_id", orgIds),
     // Машины — тоже с архивными: в прошлом месяце карта могла ездить на списанной.
     supabase
       .from("vehicles")
       .select("id, plate_number, fuel_type, assigned_employee_id, is_archived, avg_fuel_consumption, avg_kwh_consumption")
-      .eq("organization_id", orgId),
+      .in("organization_id", orgIds),
     // Порог перерасхода — один на фирму (строка головы), тот же, что у правила «выше нормы».
     getAuditSettings(orgId),
     // Заправки с машиной вокруг месяца расхода — из общего топлива фирмы (голова, 230), одной
@@ -160,12 +173,15 @@ export async function getCards(
     // берём из occurred_local (текст «YYYY-MM-DDTHH:MM»), как на экране «Заправки»:
     // полночь по Берлину не равна полуночи UTC. Аннулированные вне сумм (решение 15).
     // Из общего топлива фирмы (230, голова): карта живёт в депо, заправки — в голове.
-    companyCardRefuels(supabase, orgId, { from: bounds.from, to: bounds.toExclusive, liveOnly: true }),
+    cardRefuelsOf(supabase, orgIds, { from: bounds.from, to: bounds.toExclusive, liveOnly: true }),
     // Начало переключателя месяцев — самая ранняя заправка и самая ранняя месячная
     // строка. Одна строка каждая: раньше ради списка месяцев читались ВСЕ заправки
     // фирмы за всю историю, страницами по 500 последовательно.
-    companyCardRefuels(supabase, orgId, { limit: 1, ascending: true }).then((r) => ({
-      data: r.data[0] ? { occurred_local: r.data[0].occurred_local } : null,
+    cardRefuelsOf(supabase, orgIds, { limit: 1, ascending: true }).then((r) => ({
+      // По одной самой ранней на локацию — берём самую раннюю из них.
+      data: r.data.length
+        ? { occurred_local: r.data.map((x) => x.occurred_local).sort()[0] }
+        : null,
       error: r.error,
     })),
   ]);
@@ -339,6 +355,19 @@ export async function companyCardRefuels(
 }
 
 export type CompanyCardRefuel = CardRefuel & Pick<FuelTransaction, "card_id" | "vehicle_id">;
+
+/**
+ * Заправки карт НЕСКОЛЬКИХ локаций (реестр «Hauptstandort», 05.11): функция 201/230 берёт карты
+ * одной локации, поэтому зовём её по каждой и складываем. Первый отказ — в `error`.
+ */
+async function cardRefuelsOf(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgIds: string[],
+  opts: Parameters<typeof companyCardRefuels>[2],
+): Promise<{ data: CompanyCardRefuel[]; error: { message: string } | null }> {
+  const parts = await Promise.all(orgIds.map((id) => companyCardRefuels(supabase, id, opts)));
+  return { data: parts.flatMap((p) => p.data), error: parts.find((p) => p.error)?.error ?? null };
+}
 
 /** Сколько последних заправок карты показываем: карточка отвечает «что по ней было», не «всё». */
 const REFUEL_LIMIT = 10;

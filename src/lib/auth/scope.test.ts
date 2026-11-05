@@ -196,6 +196,29 @@ describe("resolveScope", () => {
     expect(s).toEqual({ all: false, eligible: false });
   });
 
+  it("одно право «Топливо» тоже даёт вид фирмы (05.11: реестр карт на все депо)", () => {
+    const s = resolveScope({
+      cookie: null,
+      depots,
+      observerMode: false,
+      activeOrgId: "H",
+      memberships: [m("H", { fuel: "edit" }), m("S", { fuel: "edit" })],
+    });
+    expect(s.all).toBe(true);
+    expect(scopeOrgIds(sessionWith(s, "H"), "fuel")).toEqual(["H", "S"]);
+  });
+
+  it("одно «Топливо» без членства в головной — пункта «Мои локации» нет (топливо там закрыто)", () => {
+    const s = resolveScope({
+      cookie: "all",
+      depots: twoDepots,
+      observerMode: false,
+      activeOrgId: twoDepots[0].id,
+      memberships: twoDepots.map((d) => m(d.id, { fuel: "edit" })),
+    });
+    expect(s.all).toBe(false);
+  });
+
   it("право hr в одном депо достаточно", () => {
     const s = resolveScope({
       cookie: "all",

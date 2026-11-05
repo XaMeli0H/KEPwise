@@ -61,3 +61,60 @@ export function actCorrectionRefusal(correctKm: number, actKm: number): ActCorre
   if (Math.round(correctKm) === Math.round(actKm)) return "odoActSameValue";
   return null;
 }
+
+/**
+ * Сколько часов машина может простоять у водителя без единого километра, прежде чем
+ * акт с тем же числом перестаёт быть правдоподобным (владелец 05.11). Выдача и возврат в
+ * один день дают честный ноль; за сутки с машиной водитель уже ездит.
+ */
+export const ACT_ODOMETER_UNCHANGED_HOURS = 24;
+
+/** Точка журнала, с которой сверяем акт: наибольшее живое показание и когда его записали. */
+export type LastOdometerPoint = { odometer: number; recordedAt: string };
+
+/**
+ * Акт, в котором машину СДАЁТ водитель, с тем же пробегом, что и больше суток назад
+ * (прод, октябрь: KW BL 76 — 127 731 и 01.10, и в акте 29.10, хотя по карте водителя
+ * 135 л). Мастер подставлял прежнее число, его подтверждали не глядя, и пробег водителя
+ * пропадал: акт — единственная граница между водителями, а топливная карта — у водителя.
+ *
+ * Выдачу с базы правило не трогает: машина стояла на площадке, ноль там честный.
+ * `last` — наибольшее живое показание (оно же пробег в карточке) с самой поздней датой
+ * записи: важно, сколько времени число не менялось, а время знает только журнал.
+ */
+export function actOdometerUnchanged(
+  km: number,
+  last: LastOdometerPoint | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!last || !Number.isFinite(km) || km <= 0 || !(last.odometer > 0)) return false;
+  if (Math.round(km) !== Math.round(last.odometer)) return false;
+  const at = Date.parse(last.recordedAt);
+  if (!Number.isFinite(at)) return false;
+  return nowMs - at >= ACT_ODOMETER_UNCHANGED_HOURS * 3_600_000;
+}
+
+/** Причина «машина не ездила»: без неё акт с неизменным пробегом не проводится. */
+export const ACT_UNCHANGED_REASON_MIN = 3;
+export const ACT_UNCHANGED_REASON_MAX = 500;
+
+export function unchangedReasonOk(reason: string | null | undefined): boolean {
+  const r = (reason ?? "").trim();
+  return r.length >= ACT_UNCHANGED_REASON_MIN && r.length <= ACT_UNCHANGED_REASON_MAX;
+}
+
+/**
+ * Трекер сам говорит, что машина стоит (прогулка 05.11): синк пишет точку только при
+ * росте пробега, и у честно стоящей машины с трекером последняя точка тоже старше суток.
+ * Свежее (не старше тех же суток) показание прибора с тем же числом — доказательство
+ * простоя, причину у человека не спрашиваем. Подпись снимка проверяет сервер.
+ */
+export function trackerConfirmsUnchanged(
+  km: number,
+  tracker: { km: number; at: string } | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!tracker || !(tracker.km > 0) || Math.round(km) !== Math.round(tracker.km)) return false;
+  const at = Date.parse(tracker.at);
+  return Number.isFinite(at) && nowMs - at < ACT_ODOMETER_UNCHANGED_HOURS * 3_600_000;
+}

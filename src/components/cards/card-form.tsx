@@ -15,10 +15,16 @@ import { DateField } from "@/components/ui/date-field";
 export function CardForm({
   card,
   returnTo,
+  places = [],
 }: {
   card?: FuelCard;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
   returnTo?: string;
+  /**
+   * Локации, куда можно завести карту (вид фирмы, 05.11): первая — по умолчанию (головная).
+   * Меньше двух — поля нет, карта заводится в активной локации.
+   */
+  places?: { id: string; label: string }[];
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -40,6 +46,7 @@ export function CardForm({
     card?.monthly_limit_liters != null ? String(card.monthly_limit_liters) : "",
   );
   const [note, setNote] = useState(card?.note ?? "");
+  const [placeId, setPlaceId] = useState(places[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -58,7 +65,7 @@ export function CardForm({
       note,
     };
     start(async () => {
-      const r = card ? await updateCard(card.id, input) : await addCard(input);
+      const r = card ? await updateCard(card.id, input) : await addCard({ ...input, orgId: placeId || null });
       if (!r.ok) {
         setError(tError(r.error));
         return;
@@ -82,6 +89,18 @@ export function CardForm({
 
   return (
     <form onSubmit={submit} className="space-y-2">
+      {!card && places.length > 1 && (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          <span>{t("fcPlace")}</span>
+          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)} className={field}>
+            {places.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("fcNumber")}

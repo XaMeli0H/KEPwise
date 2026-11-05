@@ -13,6 +13,7 @@
 // аудита, идущий месяц, закрытый месяц. Вместо кнопок — строка с причиной.
 //
 // Чтения — двумя волнами: вторая зависит только от списка находок и машин первой.
+import { cardReadOrgIds } from "@/lib/cards/scope-server";
 import { notFound, redirect } from "next/navigation";
 import {
   canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin, moduleEditRightIgnoringScope,
@@ -330,7 +331,7 @@ export default async function FuelAuditMonthPage({
 
   const shared: FindingListShared = {
     // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
-    locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, vehicleLinks, batches, names,
+    locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names,
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────

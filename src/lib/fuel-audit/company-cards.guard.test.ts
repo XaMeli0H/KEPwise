@@ -135,7 +135,9 @@ describe("201: карточка карты в депо видит заправк
     // Счётчик лимита реестра — тоже через функцию компании. Прямое чтение `fuel_transactions`
     // в реестре одно: заправки МАШИН для расхода за месяц (спек 2026-10-11, § 5) — по голове
     // компании и без аннулированных.
-    expect(getCards).toMatch(/companyCardRefuels\(supabase, orgId, \{ from: bounds\.from, to: bounds\.toExclusive, liveOnly: true \}\)/);
+    // Вся фирма (05.11): реестр «Hauptstandort» — по каждой локации вида той же функцией компании.
+    expect(getCards).toMatch(/cardRefuelsOf\(supabase, orgIds, \{ from: bounds\.from, to: bounds\.toExclusive, liveOnly: true \}\)/);
+    expect(cards).toMatch(/orgIds\.map\(\(id\) => companyCardRefuels\(supabase, id, opts\)\)/);
     expect(getCards.split('from("fuel_transactions")')).toHaveLength(2);
     const direct = getCards.slice(getCards.indexOf('from("fuel_transactions")'), getCards.indexOf(".range(from, to)", getCards.indexOf('from("fuel_transactions")')));
     expect(direct).toContain('.eq("organization_id", head)');

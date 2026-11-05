@@ -8,7 +8,7 @@
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { setAppearance } from "@/lib/actions/appearance";
-import { formatLook, styleAttr, type DarkVariant, type Look, type LookMode } from "@/lib/appearance/look";
+import { formatLook, styleAttr, type Look, type LookMode } from "@/lib/appearance/look";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 function paint(l: Look) {
@@ -56,20 +56,6 @@ export function AppearanceSettings({ current }: { current: Look }) {
           ]}
         />
         {look.mode === "system" && <p className="text-xs text-muted-foreground">{t("appearanceAutoHint")}</p>}
-      </div>
-      <div className="space-y-2">
-        <p className="text-sm font-medium">{t("darkVariant")}</p>
-        <SegmentedControl<DarkVariant>
-          label={t("darkVariant")}
-          value={look.variant}
-          disabled={pending}
-          onChange={(variant) => choose({ ...look, variant })}
-          options={[
-            { value: "navy", label: t("darkVariantNavy") },
-            { value: "black", label: t("darkVariantBlack") },
-          ]}
-        />
-        <p className="text-xs text-muted-foreground">{t("darkVariantHint")}</p>
       </div>
       {failed && (
         <p role="alert" className="text-sm text-danger">

@@ -37,6 +37,11 @@ export async function signIn(formData: FormData) {
   // backslash-обход ?next=/\evil.com уводил бы после входа наружу (open redirect).
   const next = safeNextPath(formData.get("next"));
   const consent = formData.get("consent") === "on";
+  // Вторая галочка — согласие на ИИ (05.11): необязательная. `aiAuto` — галочку поставила
+  // память устройства, а не рука человека в этот раз: отозванное в профиле согласие она
+  // молча не возвращает (ст. 7(3) DSGVO — отзыв так же прост, как и согласие).
+  const aiConsent = formData.get("aiConsent") === "on";
+  const aiAuto = formData.get("aiAuto") === "1";
 
   // Turnstile (если включён): токен из скрытого поля виджета; проверяет Supabase
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
@@ -96,6 +101,20 @@ export async function signIn(formData: FormData) {
       await recordAvvConsent(supabase);
     }
   }
+  // Согласие на ИИ: у кого второй фактор — после кода (та же причина, что у AVV выше).
+  if (aiConsent) {
+    if (needsTwoFa) {
+      (await cookies()).set(AI_PENDING_COOKIE, aiAuto ? "auto" : "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 15 * 60,
+      });
+    } else {
+      await recordAiConsent(supabase, aiAuto);
+    }
+  }
 
   // Платформенный админ без выбранной компании приземляется в кабинет.
   let target = next;
@@ -120,6 +139,35 @@ export async function signIn(formData: FormData) {
 
 /** Согласие с AVV, отложенное до второго фактора (signIn → /login/2fa). */
 const AVV_PENDING_COOKIE = "kepwise-avv-pending";
+/** Согласие на ИИ, отложенное до второго фактора; «auto» — галочку поставила память устройства. */
+const AI_PENDING_COOKIE = "kepwise-ai-pending";
+
+/**
+ * Согласие на ИИ со входа (05.11) — в профиль, тем же смыслом дат, что `setAiConsent`
+ * (272): уже согласен — дату не трогаем; отозвал — возвращаем, только если галочку в этот
+ * раз поставил сам человек, а не память устройства. `false` — записать не удалось.
+ */
+async function recordAiConsent(supabase: Awaited<ReturnType<typeof createClient>>, auto: boolean): Promise<boolean> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || isDemoEmail(user.email ?? "")) return true; // демо — общий аккаунт, согласие в куке (диалог)
+  const { data: profile, error: readErr } = await supabase
+    .from("profiles")
+    .select("ai_consent_at, ai_consent_revoked_at")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (readErr || !profile) return false;
+  if (profile.ai_consent_at && !profile.ai_consent_revoked_at) return true;
+  if (profile.ai_consent_revoked_at && auto) return true;
+  // `.select("id")`: ноль строк без ошибки = отказ RLS, а не «записано».
+  const { data: written, error } = await supabase
+    .from("profiles")
+    .update({ ai_consent_at: new Date().toISOString(), ai_consent_revoked_at: null })
+    .eq("id", user.id)
+    .select("id");
+  return !error && Boolean(written?.length);
+}
 
 /**
  * Фиксирует AVV для ВЛАДЕЛЬЦА его компании (дата/кто/IP), если ещё не принято.
@@ -166,14 +214,26 @@ async function recordAvvConsent(supabase: Awaited<ReturnType<typeof createClient
 export async function completeLoginConsent(): Promise<{ ok: boolean }> {
   // qa-map: public — дописывает согласие СВОЕЙ сессии только на aal2 и только по своей куке.
   const store = await cookies();
-  if (store.get(AVV_PENDING_COOKIE)?.value !== "1") return { ok: true };
+  const avvPending = store.get(AVV_PENDING_COOKIE)?.value === "1";
+  const aiPending = store.get(AI_PENDING_COOKIE)?.value;
+  if (!avvPending && !aiPending) return { ok: true };
   const supabase = await createClient();
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aal?.currentLevel !== "aal2") return { ok: false };
-  const ok = await recordAvvConsent(supabase);
-  // Не записалось — куку оставляем: следующий вход с галочкой повторит.
-  if (ok) store.delete(AVV_PENDING_COOKIE);
-  else console.error("[auth] AVV consent after 2FA not recorded");
+  let ok = true;
+  if (avvPending) {
+    const avvOk = await recordAvvConsent(supabase);
+    // Не записалось — куку оставляем: следующий вход с галочкой повторит.
+    if (avvOk) store.delete(AVV_PENDING_COOKIE);
+    else console.error("[auth] AVV consent after 2FA not recorded");
+    ok &&= avvOk;
+  }
+  if (aiPending) {
+    const aiOk = await recordAiConsent(supabase, aiPending === "auto");
+    if (aiOk) store.delete(AI_PENDING_COOKIE);
+    else console.error("[auth] AI consent after 2FA not recorded");
+    ok &&= aiOk;
+  }
   return { ok };
 }
 

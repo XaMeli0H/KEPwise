@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { addDays } from "@/lib/fuel-audit/period";
 import { formatDate, intlLocale, todayIn } from "@/lib/i18n/datetime";
-import { loadCardHandoverData } from "@/lib/cards/handover-report-server";
+import { handoverOrgIds, loadCardHandoverData } from "@/lib/cards/handover-report-server";
 import { awayDay } from "@/lib/fleet/driver-away";
 import { collectHandoverEvents, summarizeHandoverEvents, type HandoverEvent } from "@/lib/cards/handover-report";
 import { handoverExportHref, handoverPeriodHref, parseHandoverPeriod, type HandoverPeriod } from "@/lib/cards/handover-period";
@@ -46,7 +46,9 @@ export default async function CardHandoversPage({
   // Форма своего отрезка открыта, когда выбран «Свой период» — даже пока дат ещё нет.
   const customOpen = first(sp.p) === "custom";
 
-  const data = await loadCardHandoverData({ session, db: await createClient(), reader: "user", orgId, period, tz });
+  // Вся фирма (05.11): журналы всех депо с правом «Топливо» — те же, что у выгрузки.
+  const orgIds = handoverOrgIds(session, orgId);
+  const data = await loadCardHandoverData({ session, db: await createClient(), reader: "user", orgId, orgIds, period, tz });
   const events = data ? collectHandoverEvents(data.handovers, data.moves) : [];
   const sum = summarizeHandoverEvents(events);
 
@@ -87,8 +89,8 @@ export default async function CardHandoversPage({
       meta: tFormat(locale, "fcHoRecordedBy", { name: author(e) }),
       badge: e.replace ? t(locale, "fcRptReplace") : undefined,
       voided: e.voidReason !== null ? tFormat(locale, "fcEvVoided", { reason: e.voidReason }) : undefined,
-      // Карта уехала в другую локацию — её карточки здесь нет, ссылка вела бы в 404.
-      href: card?.organizationId === orgId ? `/cards/registry/${e.cardId}` : undefined,
+      // Карточка открывается для карты любой локации вида (05.11); уехавшей из вида — нет, вела бы в 404.
+      href: card && orgIds.includes(card.organizationId) ? `/cards/registry/${e.cardId}` : undefined,
       haystack: [card?.card_number, card?.card_number.replace(/\s+/g, ""), card?.label, card?.provider, who].join(" ").toLowerCase(),
     };
   });

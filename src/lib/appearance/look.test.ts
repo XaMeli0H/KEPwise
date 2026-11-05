@@ -21,9 +21,13 @@ const L = (mode: Look["mode"], variant: Look["variant"]): Look => ({ mode, varia
 
 describe("кука kw-look", () => {
   it("туда и обратно", () => {
-    for (const l of [L("system", "navy"), L("light", "black"), L("dark", "black")]) {
+    for (const l of [L("system", "black"), L("light", "black"), L("dark", "black")]) {
       expect(parseLook(formatLook(l))).toEqual(l);
     }
+  });
+  it("старая кука «тёмно-синий» читается как чёрное (тёмно-синего с 05.11 нет)", () => {
+    expect(parseLook("system.navy")).toEqual(L("system", "black"));
+    expect(parseLook("dark.navy")).toEqual(L("dark", "black"));
   });
   it("мусор — не вид", () => {
     expect(parseLook(undefined)).toBeNull();
@@ -42,17 +46,17 @@ describe("перенос старых кук — человек видит то 
     expect(lookFromLegacyCookies("light", undefined)).toEqual(L("dark", "black"));
     expect(lookFromLegacyCookies(undefined, "liquid_black")).toEqual(L("dark", "black"));
   });
-  it("синее стекло и классика — своя тема, тёмно-синий", () => {
-    expect(lookFromLegacyCookies("light", "liquid")).toEqual(L("light", "navy"));
-    expect(lookFromLegacyCookies(undefined, "liquid")).toEqual(L("dark", "navy"));
-    expect(lookFromLegacyCookies("dark", "classic")).toEqual(L("dark", "navy"));
+  it("синее стекло и классика — своя тема, тёмное — чёрное (с 05.11)", () => {
+    expect(lookFromLegacyCookies("light", "liquid")).toEqual(L("light", "black"));
+    expect(lookFromLegacyCookies(undefined, "liquid")).toEqual(L("dark", "black"));
+    expect(lookFromLegacyCookies("dark", "classic")).toEqual(L("dark", "black"));
   });
 });
 
 describe("resolveLook", () => {
   it("новая кука важнее старых", () => {
-    expect(resolveLook({ look: "system.navy", legacyTheme: "light", legacyStyle: "liquid" })).toEqual({
-      look: L("system", "navy"),
+    expect(resolveLook({ look: "system.black", legacyTheme: "light", legacyStyle: "liquid" })).toEqual({
+      look: L("system", "black"),
       source: "cookie",
     });
   });
@@ -66,14 +70,14 @@ describe("resolveLook", () => {
 });
 
 describe("профиль — то же правило, что миграция 244", () => {
-  it("новый профиль — Авто + тёмно-синий", () => {
-    const v = profileValues(NEW_PROFILE_LOOK);
-    expect(v).toEqual({ theme: "system", ui_style: "liquid" });
-    expect(lookFromProfile(v.theme, v.ui_style)).toEqual(NEW_PROFILE_LOOK);
+  it("новый профиль — Авто + чёрное; умолчание базы `liquid` тоже читается чёрным", () => {
+    expect(NEW_PROFILE_LOOK).toEqual(L("system", "black"));
+    expect(lookFromProfile("system", "liquid")).toEqual(NEW_PROFILE_LOOK);
+    expect(profileValues(NEW_PROFILE_LOOK)).toEqual({ theme: "system", ui_style: "liquid_black" });
   });
   it("classic (код раньше миграции) — как в миграции", () => {
     expect(lookFromProfile("dark", "classic")).toEqual(L("dark", "black"));
-    expect(lookFromProfile("light", "classic")).toEqual(L("light", "navy"));
+    expect(lookFromProfile("light", "classic")).toEqual(L("light", "black"));
   });
   it("Авто + Чёрный — законный выбор, не зажимается в тёмную", () => {
     expect(lookFromProfile("system", "liquid_black")).toEqual(L("system", "black"));
@@ -95,7 +99,8 @@ describe("профиль — то же правило, что миграция 2
   });
   it("data-style", () => {
     expect(styleAttr(L("system", "black"))).toBe("liquid_black");
-    expect(styleAttr(L("light", "navy"))).toBe("liquid");
+    // Тёмно-синего с 05.11 нет: и прежний `navy` рисуется чёрным.
+    expect(styleAttr(L("light", "navy"))).toBe("liquid_black");
   });
 });
 
@@ -105,7 +110,7 @@ describe("syncStep — кука догоняет профиль", () => {
   });
   it("выбрали на другом устройстве / кука истекла / новый человек — кука по профилю", () => {
     expect(syncStep({ look: L("dark", "black"), source: "default" }, NEW_PROFILE_LOOK)).toBe("sync");
-    expect(syncStep({ look: L("light", "navy"), source: "cookie" }, L("dark", "black"))).toBe("sync");
+    expect(syncStep({ look: L("light", "black"), source: "cookie" }, L("dark", "black"))).toBe("sync");
   });
   it("совпадает или профиля нет — ничего (без петли)", () => {
     expect(syncStep({ look: L("dark", "black"), source: "default" }, L("dark", "black"))).toBeNull();

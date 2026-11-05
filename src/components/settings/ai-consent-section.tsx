@@ -7,6 +7,7 @@
 // на ИИ сняли, если согласие стоит (п. 5 прогулки). «Widerrufen» доступен всегда, пока
 // согласие стоит — и при выключенном ИИ фирмы, и без права (qa/decisions.md 19.10);
 // прячется только «Zustimmen»: без права или при выключенном ИИ — пояснение вместо него.
+import { forgetAiConsents } from "@/lib/auth/consent-memory";
 import { useState, useTransition } from "react";
 import { useAiConsent } from "@/components/ai/ai-consent-provider";
 import { setAiConsent } from "@/lib/actions/ai-consent";
@@ -52,6 +53,8 @@ export function AiConsentSection({
     start(async () => {
       try {
         await setAiConsent(false);
+        // Отзыв (05.11): экран входа этого устройства больше не ставит галочку ИИ сам.
+        forgetAiConsents();
         setCurrent("revoked");
         setStale(true);
       } catch (e) {
