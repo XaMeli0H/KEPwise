@@ -13,7 +13,8 @@ export type DfzRefusal =
   | "errDfzEmployeeArchived"
   | "errDfzAlreadyActive"
   | "errDfzNeedNewQr"
-  | "errDfzNoQr";
+  | "errDfzNoQr"
+  | "errDfzReliefBeforeIssue";
 
 function copyOf(copies: readonly DfzCopy[], employeeId: string): DfzCopy | undefined {
   return copies.find((c) => c.employeeId === employeeId);
@@ -83,4 +84,11 @@ export function canDiscardQr(state: DfzState): DfzRefusal | null {
 /** «Оригинал удалён / недействителен» — у оригинала в приложении. */
 export function canInvalidate(state: DfzState): DfzRefusal | null {
   return state === "active" ? null : "errDfzNotActive";
+}
+
+/** «Подмена до»: пусто — можно; иначе ISO-дата не раньше дня выдачи. */
+export function reliefUntilError(reliefUntil: string | null | undefined, on: string): DfzRefusal | null {
+  if (!reliefUntil) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reliefUntil) || reliefUntil < on) return "errDfzReliefBeforeIssue";
+  return null;
 }

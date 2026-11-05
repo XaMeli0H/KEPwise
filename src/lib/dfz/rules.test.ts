@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DfzCopy } from "./copies";
+import type { DfzEventKind, VehicleDfzEvent } from "@/types/database";
+import { currentCopies, lastAnyDate, type DfzCopy } from "./copies";
 import {
   canActivate,
   canConfirm,
@@ -10,6 +11,7 @@ import {
   canRevoke,
   canWaive,
   notBefore,
+  reliefUntilError,
 } from "./rules";
 
 function copy(employeeId: string, status: DfzCopy["status"]): DfzCopy {
@@ -106,5 +108,41 @@ describe("оригинал", () => {
     expect(notBefore("2026-11-05", null)).toBeNull();
     expect(notBefore("2026-11-05", "2026-11-05")).toBeNull();
     expect(notBefore("2026-11-04", "2026-11-05")).toBe("errDfzBeforeLast");
+  });
+});
+
+function ev(id: string, kind: DfzEventKind, occurred_on: string, employee_id: string | null = null): VehicleDfzEvent {
+  return {
+    id, organization_id: "org", vehicle_id: "veh", kind, employee_id, occurred_on, link_sent: false,
+    relief_until: null, handover_id: null, parent_event_id: null, note: "", source: "human",
+    recorded_by: null, created_at: `2026-11-01T10:00:0${id.slice(-1)}Z`, voided_at: null, voided_by: null, void_reason: null,
+  };
+}
+
+describe("аннулирование задним числом (ревью, Important 1)", () => {
+  // activated 01.11 → copy_issued emp1 04.11 → «оригинал удалён» 03.11: системный отзыв
+  // встал бы до выдачи, и копия осталась бы на руках при недействительном оригинале.
+  const events = [ev("e1", "activated", "2026-11-01"), ev("e2", "copy_issued", "2026-11-04", "emp1")];
+  it("последняя дата — по любому событию, включая копии", () => {
+    expect(lastAnyDate(events)).toBe("2026-11-04");
+    expect(lastAnyDate([])).toBeNull();
+    expect(lastAnyDate([...events, { ...ev("e3", "copy_revoked", "2026-11-09", "emp1"), voided_at: "x" }])).toBe("2026-11-04");
+  });
+  it("03.11 — errDfzBeforeLast; 04.11 — можно", () => {
+    expect(notBefore("2026-11-03", lastAnyDate(events))).toBe("errDfzBeforeLast");
+    expect(notBefore("2026-11-04", lastAnyDate(events))).toBeNull();
+  });
+  it("без проверки отзыв 03.11 не снимает копию от 04.11 — то, от чего защищаемся", () => {
+    const after = [...events, ev("e3", "copy_revoked", "2026-11-03", "emp1")];
+    expect(currentCopies(after).map((c) => c.employeeId)).toEqual(["emp1"]);
+  });
+});
+
+describe("срок подмены", () => {
+  it("ISO и не раньше даты выдачи", () => {
+    expect(reliefUntilError(null, "2026-11-05")).toBeNull();
+    expect(reliefUntilError("2026-11-05", "2026-11-05")).toBeNull();
+    expect(reliefUntilError("2026-11-04", "2026-11-05")).toBe("errDfzReliefBeforeIssue");
+    expect(reliefUntilError("05.11.2026", "2026-11-05")).toBe("errDfzReliefBeforeIssue");
   });
 });

@@ -105,3 +105,13 @@ export function lastOriginalDate(events: readonly VehicleDfzEvent[]): string | n
   const orig = live(events).filter((e) => ORIGINAL_KINDS.includes(e.kind));
   return orig.length ? orig[orig.length - 1].occurred_on : null;
 }
+
+/**
+ * Дата последнего неотменённого события любого вида (оригинал и копии). Аннулирование
+ * оригинала пишет системные copy_revoked той же датой: раньше последней выдачи копии —
+ * и отзыв встал бы до выдачи, копия осталась бы «на руках» при недействительном оригинале.
+ */
+export function lastAnyDate(events: readonly VehicleDfzEvent[]): string | null {
+  const all = live(events);
+  return all.length ? all[all.length - 1].occurred_on : null;
+}

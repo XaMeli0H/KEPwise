@@ -18,7 +18,7 @@ import { canEditModule, getSessionContext, refuseEdit } from "@/lib/auth/session
 import { assertOwned } from "./ownership";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { currentCopies, lastDateForPair, lastOriginalDate, stateFromEvents } from "@/lib/dfz/copies";
+import { currentCopies, lastAnyDate, lastDateForPair, lastOriginalDate, stateFromEvents } from "@/lib/dfz/copies";
 import {
   canActivate,
   canConfirm,
@@ -29,6 +29,7 @@ import {
   canRevoke,
   canWaive,
   notBefore,
+  reliefUntilError,
 } from "@/lib/dfz/rules";
 import type { DfzEventKind, SessionContext, VehicleDfzEvent } from "@/types/database";
 
@@ -200,6 +201,7 @@ function revalidateDfz(vehicleId?: string | null, employeeId?: string | null, al
 /** Отказы RPC 283 → ключи словаря. */
 function rpcErrorKey(message: string): string {
   if (message.includes("already_voided")) return "errDfzAlreadyVoided";
+  if (message.includes("before_last")) return "errDfzBeforeLast";
   if (message.includes("void_reason_required")) return "errVoidReasonRequired";
   if (message.includes("note_too_long")) return "errNoteTooLong";
   if (message.includes("not_copy_issued")) return "errDfzNoCopy";
@@ -277,7 +279,9 @@ export async function markDfzInvalidated(i: { vehicleId: string; on: string; not
     await assertOwned(supabase, "vehicles", i.vehicleId, orgId, "vehicle_not_found");
     const events = await loadEvents(supabase, orgId, i.vehicleId);
     if (!events) return { ok: false, error: "error" };
-    const refusal = canInvalidate(stateFromEvents(events).state) ?? notBefore(i.on, lastOriginalDate(events));
+    // Не раньше последнего события ЛЮБОГО вида: системные copy_revoked пишутся той же датой,
+    // и отзыв раньше выдачи оставил бы копию «на руках» при недействительном оригинале.
+    const refusal = canInvalidate(stateFromEvents(events).state) ?? notBefore(i.on, lastAnyDate(events));
     if (refusal) return { ok: false, error: refusal };
     const { data, error } = await supabase.rpc("dfz_invalidate_original", {
       p_vehicle: i.vehicleId, p_on: i.on, p_note: note,
@@ -327,6 +331,38 @@ export async function markDfzHolderPhoneChanged(i: { on: string }): Promise<Res 
     if (dateErr) return { ok: false, error: dateErr };
     const orgIds = fleetEditOrgIds(session);
     const supabase = await createClient();
+    // Задним числом нельзя (ревью): по каждой затронутой машине — не раньше её последнего
+    // неотменённого события, иначе системный отзыв встанет до выдачи копии. RPC
+    // проверяет то же самое внутри транзакции (before_last) — здесь отказ до записи.
+    const { data: states, error: stErr } = await readAll<{ vehicle_id: string }>((from, to) =>
+      supabase
+        .from("vehicle_dfz")
+        .select("vehicle_id")
+        .in("organization_id", orgIds)
+        .in("state", ["active", "qr_issued"])
+        .order("vehicle_id")
+        .range(from, to),
+    );
+    if (stErr) {
+      console.error("[dfz] phone change states:", stErr.message);
+      return { ok: false, error: "error" };
+    }
+    const vehicleIds = states.map((v) => v.vehicle_id);
+    for (let k = 0; k < vehicleIds.length; k += 200) {
+      const { data: later, error: lErr } = await supabase
+        .from("vehicle_dfz_events")
+        .select("id")
+        .in("organization_id", orgIds)
+        .in("vehicle_id", vehicleIds.slice(k, k + 200))
+        .is("voided_at", null)
+        .gt("occurred_on", i.on)
+        .limit(1);
+      if (lErr) {
+        console.error("[dfz] phone change dates:", lErr.message);
+        return { ok: false, error: "error" };
+      }
+      if (later?.length) return { ok: false, error: "errDfzBeforeLast" };
+    }
     const { data, error } = await supabase.rpc("dfz_holder_phone_changed", { p_orgs: orgIds, p_on: i.on });
     if (error) {
       const key = rpcErrorKey(error.message);
@@ -390,7 +426,8 @@ export async function issueDfzCopy(i: {
 }): Promise<Res & { eventId?: string }> {
   const session = await requireFleetAccess();
   const r = await (async (): Promise<Res & { eventId?: string }> => {
-    if (i.reliefUntil && !/^\d{4}-\d{2}-\d{2}$/.test(i.reliefUntil)) return { ok: false, error: "error" };
+    const reliefErr = reliefUntilError(i.reliefUntil, i.on);
+    if (reliefErr) return { ok: false, error: reliefErr };
     const supabase = await createClient();
     const ctx = await copyContext(supabase, session, i.vehicleId, i.employeeId, i.on);
     if ("error" in ctx) return { ok: false, error: ctx.error };
@@ -615,12 +652,21 @@ export async function activateDfzMany(i: {
     if (i.withCopies && driverId) {
       const employee = await loadEmployee(supabase, orgId, driverId);
       const copies = currentCopies(events);
-      const held = copies.some((c) => c.employeeId === driverId && c.status !== "waived");
-      // Оригинал уже записан: копию без живого водителя или поверх существующей не пишем,
-      // а причину отдаём в отчёт («готово N, пропущено M»).
-      if (!employee || employee.archived_at) {
+      const mine = copies.find((c) => c.employeeId === driverId);
+      // Оригинал уже записан: копию без живого водителя, поверх «без приложения» или задним
+      // числом не пишем, а причину отдаём в отчёт («готово N, пропущено M»). Копия уже на
+      // руках — то, что и утверждает галочка, писать нечего.
+      if (!employee) {
+        skipped.push({ vehicleId, error: "errEmployeeNotFound" });
+      } else if (employee.archived_at) {
         skipped.push({ vehicleId, error: "errDfzEmployeeArchived" });
-      } else if (!held && !notBefore(i.on, lastDateForPair(events, driverId))) {
+      } else if (mine?.status === "waived") {
+        skipped.push({ vehicleId, error: "errDfzCopyExists" });
+      } else if (mine) {
+        // pending / confirmed — копия уже учтена
+      } else if (notBefore(i.on, lastDateForPair(events, driverId))) {
+        skipped.push({ vehicleId, error: "errDfzBeforeLast" });
+      } else {
         const c = await insertEvent(supabase, session, vehicleId, {
           kind: "copy_confirmed", on: i.on, employeeId: driverId,
         });

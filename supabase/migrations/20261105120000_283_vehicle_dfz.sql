@@ -72,7 +72,9 @@
 --    has_function_privilege('anon', 'public.void_vehicle_dfz_event(uuid,text)', 'EXECUTE') as anon_void,      -- false
 --    has_function_privilege('authenticated', 'public.void_vehicle_dfz_event(uuid,text)', 'EXECUTE') as auth_void, -- true
 --    position('vehicle_dfz_events' in (select prosrc from pg_proc
---       where proname = 'move_vehicle_to_location')) > 0 as move_takes_dfz;                   -- true
+--       where proname = 'move_vehicle_to_location')) > 0 as move_takes_dfz,                   -- true
+--    (select count(*) from pg_proc where proname in ('dfz_invalidate_original','dfz_holder_phone_changed')
+--       and position('before_last' in prosrc) > 0) as before_last_checks;                    -- 2
 begin;
 set local lock_timeout = '5s';
 
@@ -525,6 +527,13 @@ begin
 
   perform 1 from public.vehicle_dfz where vehicle_id = p_vehicle for update;
 
+  -- Задним числом нельзя (ревью 283): системные copy_revoked пишутся датой p_on, и отзыв
+  -- раньше последней выдачи копии оставил бы её «на руках» при недействительном оригинале.
+  if p_on < (select max(e.occurred_on) from public.vehicle_dfz_events e
+              where e.organization_id = v_org and e.vehicle_id = p_vehicle and e.voided_at is null) then
+    raise exception 'before_last' using errcode = '22023';
+  end if;
+
   insert into public.vehicle_dfz_events
     (organization_id, vehicle_id, kind, occurred_on, note, source, recorded_by)
   values (v_org, p_vehicle, 'invalidated', p_on, coalesce(btrim(p_note), ''), 'human', v_uid)
@@ -588,6 +597,14 @@ begin
      order by organization_id, vehicle_id
      for update
   loop
+    -- Задним числом нельзя (ревью 283): то же, что в dfz_invalidate_original, по каждой
+    -- машине; отказ откатывает всю транзакцию — смена телефона либо по всем, либо ни по одной.
+    if p_on < (select max(e.occurred_on) from public.vehicle_dfz_events e
+                where e.organization_id = d.organization_id and e.vehicle_id = d.vehicle_id
+                  and e.voided_at is null) then
+      raise exception 'before_last' using errcode = '22023';
+    end if;
+
     insert into public.vehicle_dfz_events
       (organization_id, vehicle_id, kind, occurred_on, source, recorded_by)
     values (d.organization_id, d.vehicle_id, 'holder_phone_changed', p_on, 'human', v_uid)

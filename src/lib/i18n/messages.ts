@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errDfzReliefBeforeIssue: "„Vertretung bis“ liegt vor dem Ausgabedatum.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: mehrere Fahrzeuge in der App",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: Eintrag storniert",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: Link erneut gesendet",
@@ -7569,6 +7570,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    errDfzReliefBeforeIssue: "«Подмена до» раньше даты выдачи.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: несколько машин в приложении",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: запись отменена",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: ссылка отправлена ещё раз",
@@ -15132,6 +15134,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    errDfzReliefBeforeIssue: "„Înlocuire până la” este înaintea datei emiterii.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: mai multe vehicule în aplicație",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: înregistrare anulată",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: link retrimis",
@@ -22695,6 +22698,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    errDfzReliefBeforeIssue: "\"Relief until\" is before the issue date.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: several vehicles in the app",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: entry voided",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: link sent again",
@@ -30258,6 +30262,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    errDfzReliefBeforeIssue: "\"Vekâlet bitişi\" veriliş tarihinden önce.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: birden çok araç uygulamada",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: kayıt iptal edildi",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: bağlantı yeniden gönderildi",
@@ -37821,6 +37826,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    errDfzReliefBeforeIssue: "„Zastępstwo do” jest przed datą wydania.",
     actActivateDfzMany: "Digitaler Fahrzeugschein: kilka pojazdów w aplikacji",
     actVoidDfzEvent: "Digitaler Fahrzeugschein: wpis anulowany",
     actMarkDfzLinkResent: "Digitaler Fahrzeugschein: link wysłany ponownie",
