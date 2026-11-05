@@ -17,7 +17,8 @@ import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards
 import { CardForm } from "@/components/cards/card-form";
 import Link from "next/link";
 import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
-import { productUnitKey } from "@/lib/fuel-audit/labels";
+import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
+import { ProductBadge } from "@/components/fuel-audit/product-badge";
 import { CardPinBox } from "@/components/cards/card-pin-box";
 import { CardStatusButtons } from "@/components/cards/card-status-buttons";
 import { CardActionsMenu } from "@/components/cards/card-actions-menu";
@@ -162,6 +163,7 @@ export default async function FuelCardPage({
                     <span className={`block text-sm font-semibold tabular-nums ${r.voided_at ? "line-through" : ""}`}>
                       {formatNumber(r.liters, locale, 1)} {t(locale, productUnitKey(r.product))}
                     </span>
+                    <ProductBadge product={r.product} label={t(locale, productLabelKey(r.product))} />
                     {/* Без цены — не «ноль евро», а «ещё не посчитано». */}
                     {lineNet(r) == null ? (
                       <span className="block text-xs text-warning">{t(locale, "fuelNoPrice")}</span>

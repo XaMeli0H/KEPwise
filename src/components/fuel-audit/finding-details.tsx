@@ -16,7 +16,8 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
-import { productUnitKey } from "@/lib/fuel-audit/labels";
+import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
+import { ProductBadge } from "@/components/fuel-audit/product-badge";
 import { overrideNoteText } from "@/lib/fuel-audit/finding-details";
 import { assignFindingVehicle, getFindingDetails } from "@/lib/actions/fuel-audit";
 import type { FindingDetailsView, HeldVehicleView, PersonView, VehicleView } from "@/lib/fuel-audit/finding-details-server";
@@ -189,6 +190,7 @@ function DetailsBody({
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <ProductBadge product={r.product} label={t(productLabelKey(r.product))} />
                   {r.vehicle ? (
                     <VehicleText v={r.vehicle} />
                   ) : (

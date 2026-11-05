@@ -21,6 +21,7 @@ import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { fillCardLocked, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { loadView } from "@/lib/fuel-audit/month-gate-server";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
+import { ProductBadge, productNeedsBadge } from "@/components/fuel-audit/product-badge";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
@@ -99,7 +100,11 @@ export default async function FuelTransactionCardPage({
               {formatNumber(tx.liters, locale, 1)}{" "}
               <span className="text-base font-normal text-muted-foreground">{unit}</span>
             </p>
-            <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(tx.product))}</p>
+            {productNeedsBadge(tx.product) ? (
+              <ProductBadge product={tx.product} label={t(locale, productLabelKey(tx.product))} />
+            ) : (
+              <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(tx.product))}</p>
+            )}
           </div>
           <div className="shrink-0 text-right">
             {lineNet(tx) == null ? (
