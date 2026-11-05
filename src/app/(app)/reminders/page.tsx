@@ -72,6 +72,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "lnkTitle");
     case "dismissal":
       return t(l, "remCatDismissal");
+    case "dfz":
+      return t(l, "remCatDfz");
   }
 }
 

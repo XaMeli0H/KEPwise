@@ -13,7 +13,7 @@ import { isJobRole } from "@/lib/personnel/job-roles";
 import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
 import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
-import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+import type { ServicePlanItem, VehicleDfz, VehicleDfzEvent, VehicleServicePoint } from "@/types/database";
 import { deadlineState, endOfDayIn } from "@/lib/complaints/deadline";
 import { getComplaintPeopleNames } from "@/lib/complaints/people-server";
 import { mayBeLastWorkingDay, previousMonth, warenschadenReminderItems, type WarenschadenDueRow } from "@/lib/warenschaden/reminders";
@@ -26,6 +26,7 @@ import { damageNeedsCompletion } from "@/lib/fleet/damage-origin";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
+import { dfzReminders, type DfzReminderInput } from "@/lib/reminders/dfz-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { countIsStale, inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
@@ -82,7 +83,9 @@ export type ReminderCategory =
   | "fuel_audit"
   | "company_link"
   // Увольнение, которое ждёт акта возврата машины (17.10) — только админу.
-  | "dismissal";
+  | "dismissal"
+  // Digitaler Fahrzeugschein (283): копии и оригинал в i-Kfz-App — стыки парка.
+  | "dfz";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими
@@ -285,6 +288,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Незакрытый месяц аудита топлива (250). Строка обращена ко всем, у кого «Топливо: запись»
   // (`viewerAddressed` в fuel-month-block.ts); категория здесь — запасной маршрут.
   fuel_audit: "fuel",
+  // Digitaler Fahrzeugschein (283): копии и оригинал — дело автопарка, не того,
+  // кто провёл акт передачи (спек § 7).
+  dfz: "fleet",
 };
 
 /**
@@ -1028,6 +1034,47 @@ export const getReminders = cache(
       .select("id, card_number, valid_until, status")
       .eq("organization_id", orgId)
       .in("status", ["active", "lost", "blocked"]),
+  );
+  // Digitaler Fahrzeugschein (283). Свои запросы, а не общие staff/vehicles:
+  // те отбрасывают архивных, а здесь архив — сам повод для строки (списанная
+  // машина с живым оригиналом, ушедший человек с копиями). Машина и держатель —
+  // вложенной связью: один сетевой оборот на таблицу, без второй волны.
+  // `readAll` у обоих: журнал растёт, а PostgREST молча режет на тысяче строк.
+  type DfzRow = Pick<VehicleDfz, "vehicle_id" | "state" | "qr_issued_on"> & {
+    vehicle: DfzReminderInput["vehicles"][number] | DfzReminderInput["vehicles"][number][] | null;
+  };
+  type DfzEventRow = VehicleDfzEvent & {
+    employee: DfzReminderInput["employees"][number] | DfzReminderInput["employees"][number][] | null;
+  };
+  const dfzP = early(
+    readAll<DfzRow>((from, to) =>
+      supabase
+        .from("vehicle_dfz")
+        .select("vehicle_id, state, qr_issued_on, vehicle:vehicles(id, plate_number, assigned_employee_id, is_archived)")
+        .eq("organization_id", orgId)
+        // invalid/none строк не дают: отзыв оригинала гасит и копии (системные copy_revoked).
+        .in("state", ["qr_issued", "active"])
+        .order("vehicle_id")
+        .range(from, to)
+        .overrideTypes<DfzRow[], { merge: false }>(),
+    ),
+  );
+  const dfzEventsP = early(
+    readAll<DfzEventRow>((from, to) =>
+      supabase
+        .from("vehicle_dfz_events")
+        .select(
+          "id, organization_id, vehicle_id, kind, employee_id, occurred_on, link_sent, relief_until, created_at, voided_at, " +
+            "employee:employees(id, full_name, termination_type, employed_until, archived_at)",
+        )
+        .eq("organization_id", orgId)
+        .is("voided_at", null)
+        .in("kind", ["copy_issued", "copy_confirmed", "copy_revoked", "copy_waived"])
+        .order("occurred_on")
+        .order("id")
+        .range(from, to)
+        .overrideTypes<DfzEventRow[], { merge: false }>(),
+    ),
   );
   const onboardingP = early(
     Promise.all([
@@ -1892,6 +1939,33 @@ export const getReminders = cache(
         daysUntil: days,
       });
     }
+  }
+
+  // 14a. Digitaler Fahrzeugschein (283): копии без выдачи и без подтверждения,
+  // копии у незакреплённых и ушедших, сгорающий QR-код, списанная машина.
+  {
+    const [dfzRows, dfzEvents] = await Promise.all([dfzP, dfzEventsP]);
+    if (dfzRows.error) console.error("[reminders] DFZ не прочитан", dfzRows.error.message);
+    if (dfzEvents.error) console.error("[reminders] журнал DFZ не прочитан", dfzEvents.error.message);
+    const dfzVehicles = new Map<string, DfzReminderInput["vehicles"][number]>();
+    for (const r of dfzRows.data) {
+      const v = embeddedOne(r.vehicle);
+      if (v) dfzVehicles.set(v.id, v);
+    }
+    const dfzEmployees = new Map<string, DfzReminderInput["employees"][number]>();
+    for (const e of dfzEvents.data) {
+      const emp = embeddedOne(e.employee);
+      if (emp) dfzEmployees.set(emp.id, emp);
+    }
+    out.push(
+      ...dfzReminders({
+        today,
+        dfz: dfzRows.data,
+        events: dfzEvents.data,
+        vehicles: [...dfzVehicles.values()],
+        employees: [...dfzEmployees.values()],
+      }),
+    );
   }
 
   // 15. Приём на работу: конец стажировки, решение по человеку и незакрытые
