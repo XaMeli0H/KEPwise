@@ -46,6 +46,11 @@ export interface HandoverVehicleLegInput {
   /** Подписанный снимок показания трекера и признак «в поле осталось число трекера». */
   trackerToken?: string | null
   trackerFilled?: boolean
+  /**
+   * Почему пробег не изменился (05.11): машину сдаёт водитель, а число то же, что и
+   * больше суток назад. Без причины такой акт сервер отклоняет `odometer_unchanged`.
+   */
+  unchangedReason?: string | null
 }
 
 /** Полный черновик «Замены авто», отправляется одним server action. */

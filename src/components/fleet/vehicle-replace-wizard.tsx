@@ -27,6 +27,7 @@ import { filledFlag, initialOdometerValue } from '@/lib/telematics/tracker-note'
 import { localToday } from '@/lib/i18n/local-date'
 import { AppIcon } from '@/components/ui/app-icon'
 import { ActOdometerWarning, actOdometerNeedsConfirm } from '@/components/fleet/act-odometer-warning'
+import { ActOdometerUnchanged, actOdometerReasonMissing } from '@/components/fleet/act-odometer-unchanged'
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
 import type { HandoverPhotoInput, HandoverReason } from '@/types/vehicle-handover'
 import type { DamageMark } from '@/types/vehicle-inspection'
@@ -61,9 +62,11 @@ interface LegState {
   odometerKm: string
   note: string
   photos: PendingPhoto[]
+  /** Почему пробег не менялся (05.11) — только у машины, которую сдаёт водитель. */
+  unchangedReason: string
 }
 
-const EMPTY_LEG: LegState = { odometerKm: '', note: '', photos: [] }
+const EMPTY_LEG: LegState = { odometerKm: '', note: '', photos: [], unchangedReason: '' }
 
 const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
   { value: 'scheduled', labelKey: 'replaceReasonScheduled' },
@@ -144,6 +147,8 @@ export function VehicleReplaceWizard({
   const [companySignature, setCompanySignature] = useState<string | null>(null)
   const [companyName, setCompanyName] = useState(performerName)
   const [error, setError] = useState<string | null>(null)
+  // Сервер отказал `odometer_unchanged` — поля причины открыты независимо от часов телефона.
+  const [unchangedForced, setUnchangedForced] = useState(false)
   const [isPending, startTransition] = useTransition()
 
   const employee = employees.find((e) => e.id === employeeId) ?? null
@@ -158,11 +163,11 @@ export function VehicleReplaceWizard({
     getEmployeeCurrentVehicle(employeeId).then((info) => {
       if (cancelled) return
       setOldInfo(info)
+      // Старую машину сдаёт водитель (05.11): число из карточки не подставляем — его
+      // подтверждали не глядя, и пробег водителя пропадал из аудита. Трекер — подставляем.
       setOldLeg((s) => ({
         ...s,
-        odometerKm: info.vehicle
-          ? initialOdometerValue(info.prefill, String(info.vehicle.current_odometer), null, localToday())
-          : '',
+        odometerKm: info.vehicle ? initialOdometerValue(info.prefill, '', null, localToday()) : '',
       }))
     })
     return () => {
@@ -176,10 +181,12 @@ export function VehicleReplaceWizard({
     getVehicleReplaceInfo(vehicleId).then((info) => {
       if (cancelled) return
       setNewInfo(info)
+      // Занятую машину сдаёт её водитель (донор) — как и старую, без подстановки из карточки.
+      // Свободная стояла на базе: подставляем последнее известное число.
       setNewLeg((s) => ({
         ...s,
         odometerKm: info.vehicle
-          ? initialOdometerValue(info.prefill, String(info.vehicle.current_odometer), null, localToday())
+          ? initialOdometerValue(info.prefill, info.occupantName ? '' : String(info.vehicle.current_odometer), null, localToday())
           : '',
       }))
     })
@@ -246,6 +253,14 @@ export function VehicleReplaceWizard({
     actOdometerNeedsConfirm(newLeg.odometerKm, newInfo?.vehicle?.current_odometer) &&
     newOdometerConfirmed !== newLeg.odometerKm
   const donorConfirmed = Boolean(vehicle?.occupantName) && donorConfirmedFor === vehicle?.id
+  // Новую машину сдаёт донор — только тогда у её поля пробега свои правила (05.11).
+  const newFromDriver = Boolean(newInfo?.occupantName)
+  const oldReasonMissing =
+    hasOldVehicle &&
+    actOdometerReasonMissing(oldLeg.odometerKm, oldInfo?.lastOdometer, oldInfo?.prefill, oldLeg.unchangedReason, unchangedForced)
+  const newReasonMissing =
+    newFromDriver &&
+    actOdometerReasonMissing(newLeg.odometerKm, newInfo?.lastOdometer, newInfo?.prefill, newLeg.unchangedReason, unchangedForced)
   const canSubmit = Boolean(
     employee &&
       (!vehicle?.occupantName || donorConfirmed) &&
@@ -256,7 +271,8 @@ export function VehicleReplaceWizard({
       newLeg.odometerKm &&
       !newOdometerZero &&
       !newOdometerUnconfirmed &&
-      (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero && !oldOdometerUnconfirmed)) &&
+      !newReasonMissing &&
+      (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero && !oldOdometerUnconfirmed && !oldReasonMissing)) &&
       signatureDataUrl &&
       companySignature &&
       companyName.trim(),
@@ -279,6 +295,7 @@ export function VehicleReplaceWizard({
               newMarks: oldDamageMarks,
               trackerToken: oldInfo.prefill?.token,
               trackerFilled: filledFlag(oldInfo.prefill, oldLeg.odometerKm),
+              unchangedReason: oldLeg.unchangedReason.trim() || null,
             }
           : null,
         newVehicle: {
@@ -288,6 +305,7 @@ export function VehicleReplaceWizard({
           newMarks: newDamageMarks,
           trackerToken: newInfo?.prefill?.token,
           trackerFilled: filledFlag(newInfo?.prefill, newLeg.odometerKm),
+          unchangedReason: newFromDriver ? newLeg.unchangedReason.trim() || null : null,
         },
         signature: { name: employee.full_name, dataUrl: signatureDataUrl },
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
@@ -307,6 +325,8 @@ export function VehicleReplaceWizard({
       } else {
         // Сервер называет причину кодом (пустой одометр, занятая машина, архив) —
         // показываем её, а не общее «не сохранилось»: иначе человек чинит наугад.
+        // Пробег не менялся, а причины нет: открываем поле причины у пробега, подписи остаются.
+        if (result.error === 'odometer_unchanged') setUnchangedForced(true)
         setError(result.error ? tError(result.error) : t('handoverSaveError'))
       }
     })
@@ -463,6 +483,16 @@ export function VehicleReplaceWizard({
               {t('odoZeroReading')}
             </p>
           )}
+          <ActOdometerUnchanged
+            km={oldLeg.odometerKm}
+            last={oldInfo.lastOdometer}
+            currentOdometer={oldInfo.vehicle.current_odometer}
+            prefill={oldInfo.prefill}
+            reason={oldLeg.unchangedReason}
+            onReason={(r) => setOldLeg((s) => ({ ...s, unchangedReason: r }))}
+            forced={unchangedForced}
+            timezone={timezone}
+          />
           <TrackerOdometerNote
             prefill={oldInfo?.prefill}
             value={oldLeg.odometerKm}
@@ -548,6 +578,18 @@ export function VehicleReplaceWizard({
             <p role="alert" className="mb-3 mt-1 text-xs text-danger">
               {t('odoZeroReading')}
             </p>
+          )}
+          {newFromDriver && (
+            <ActOdometerUnchanged
+              km={newLeg.odometerKm}
+              last={newInfo.lastOdometer}
+              currentOdometer={newInfo.vehicle.current_odometer}
+              prefill={newInfo.prefill}
+              reason={newLeg.unchangedReason}
+              onReason={(r) => setNewLeg((s) => ({ ...s, unchangedReason: r }))}
+              forced={unchangedForced}
+              timezone={timezone}
+            />
           )}
           <TrackerOdometerNote
             prefill={newInfo?.prefill}

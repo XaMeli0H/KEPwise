@@ -23,6 +23,8 @@ import { SignaturePad } from "@/components/fleet/signature-pad";
 import { PhotoPicker, type PendingPhoto } from "@/components/fleet/photo-picker";
 import { IssueActBlock } from "@/components/fleet/issue-act-block";
 import { ActOdometerWarning, actOdometerNeedsConfirm } from "@/components/fleet/act-odometer-warning";
+import { ActOdometerUnchanged, actOdometerReasonMissing } from "@/components/fleet/act-odometer-unchanged";
+import type { LastOdometerPoint } from "@/lib/fleet/odometer-rules";
 import { TrackerOdometerNote } from "@/components/fleet/tracker-odometer-note";
 import { filledFlag, initialOdometerValue } from "@/lib/telematics/tracker-note";
 import { localToday } from "@/lib/i18n/local-date";
@@ -121,6 +123,11 @@ export function HandoverWizard({
   // Число, сверенное с одометром галочкой (предупреждение о скачке или «ниже текущего»).
   const [odometerConfirmed, setOdometerConfirmed] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  // Возврат (05.11): последняя точка пробега машины и причина «машина не ездила».
+  const [lastOdometer, setLastOdometer] = useState<{ vehicleId: string; point: LastOdometerPoint | null } | null>(null);
+  const [unchangedReason, setUnchangedReason] = useState("");
+  // Сервер отказал `odometer_unchanged` — поле причины открыто независимо от часов телефона.
+  const [unchangedForced, setUnchangedForced] = useState(false);
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [openMarks, setOpenMarks] = useState<DamageMark[]>([]);
@@ -142,15 +149,18 @@ export function HandoverWizard({
   const lastCheckText = (c: LastCheck) =>
     tf(c.kind === "inspection" ? "inspectionLastOn" : "handoverLastOn", { date: formatDate(c.on, null, locale) });
 
-  // Пробег подсказываем последним известным — водителю остаётся поправить
-  // последние цифры, а не набирать шесть подряд на телефоне.
+  // Выдача с базы: пробег подсказываем последним известным — машина стояла на площадке,
+  // остаётся поправить последние цифры. Возврат (05.11): поле пустое, число — с одометра;
+  // прежнее подставленное число подтверждали не глядя, и пробег водителя пропадал из
+  // аудита топлива. Свежее показание трекера подставляется в обоих случаях.
   const prefill = vehicle ? prefills[vehicle.id] : undefined;
   // Акт всегда сегодняшний, даты события в форме нет (eventDate: null).
   const odometerKm =
     odometerEdit ??
     (vehicle
-      ? initialOdometerValue(prefill, String(vehicle.current_odometer ?? ""), null, localToday())
+      ? initialOdometerValue(prefill, isIssue ? String(vehicle.current_odometer ?? "") : "", null, localToday())
       : "");
+  const lastPoint = lastOdometer && lastOdometer.vehicleId === vehicleId ? lastOdometer.point : null;
 
   // Уже отмеченные повреждения показываем как есть: их не переспрашиваем, а
   // подтверждаем. Обновляем при возврате на вкладку — человек мог отметить
@@ -160,7 +170,9 @@ export function HandoverWizard({
     let alive = true;
     const load = () => {
       getVehicleReplaceInfo(vehicleId).then((info) => {
-        if (alive) setOpenMarks(info.openMarks);
+        if (!alive) return;
+        setOpenMarks(info.openMarks);
+        setLastOdometer({ vehicleId, point: info.lastOdometer ?? null });
       });
     };
     load();
@@ -204,6 +216,8 @@ export function HandoverWizard({
       odometerKm &&
       !odometerZero &&
       !odometerUnconfirmed &&
+      // Возврат с тем же пробегом спустя сутки — только с причиной (05.11).
+      (isIssue || !actOdometerReasonMissing(odometerKm, lastPoint, prefill, unchangedReason, unchangedForced)) &&
       driverSignature &&
       // Вторая подпись обязательна (25.09): кто выдал или принял, расписывается тоже.
       companySignature &&
@@ -227,6 +241,7 @@ export function HandoverWizard({
           newMarks,
           trackerToken: prefill?.token,
           trackerFilled: filledFlag(prefill, odometerKm),
+          unchangedReason: isIssue ? null : unchangedReason.trim() || null,
         },
         driverSignature: { name: employee.full_name, dataUrl: driverSignature },
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
@@ -245,6 +260,9 @@ export function HandoverWizard({
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть
         // машина, архив, сотрудник не найден) — показываем её, а не одну фразу.
+        // Пробег не менялся, а причины нет: открываем поле причины у пробега — подписи
+        // остаются, вписать причину и отправить снова.
+        if (result.error === "odometer_unchanged") setUnchangedForced(true);
         setError(result.error ? tError(result.error) : t("handoverSaveError"));
       }
     });
@@ -288,6 +306,7 @@ export function HandoverWizard({
         onChange={(e) => {
           setEmployeeId(e.target.value);
           setOdometerEdit(null);
+          setUnchangedForced(false);
         }}
         className={inputCls}
       >
@@ -455,6 +474,18 @@ export function HandoverWizard({
             <p role="alert" className="mb-3 mt-1 text-xs text-danger">
               {t("odoZeroReading")}
             </p>
+          )}
+          {!isIssue && (
+            <ActOdometerUnchanged
+              km={odometerKm}
+              last={lastPoint}
+              currentOdometer={vehicle.current_odometer}
+              prefill={prefill}
+              reason={unchangedReason}
+              onReason={setUnchangedReason}
+              forced={unchangedForced}
+              timezone={timezone}
+            />
           )}
           <TrackerOdometerNote
             prefill={prefill}

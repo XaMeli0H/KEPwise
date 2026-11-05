@@ -1,7 +1,15 @@
 "use server";
 
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import {
+  actOdometerUnchanged,
+  trackerConfirmsUnchanged,
+  unchangedReasonOk,
+  ACT_UNCHANGED_REASON_MAX,
+  type LastOdometerPoint,
+} from "@/lib/fleet/odometer-rules";
 import { writeOdometerTrace } from "@/lib/fleet/odometer-trace-server";
+import { verifySnapshot } from "@/lib/telematics/odometer-snapshot";
 import { loadOdometerPrefills } from "@/lib/telematics/odometer-prefill-server";
 import type { OdometerPrefill, TraceSource } from "@/lib/telematics/odometer-prefill";
 import { createHash } from "node:crypto";
@@ -22,6 +30,7 @@ import { orgDateStr } from "@/lib/report/report-date";
 import { statusWasHeld } from "@/lib/fleet/status-hold";
 import { buildHandoverReportFile } from "@/lib/report/handover-report-html";
 import { REPORT_LOCALE } from "@/lib/report/report-locale";
+import { tFormat } from "@/lib/i18n/messages";
 import type {
   HandoverPhotoInput,
   HandoverReason,
@@ -103,6 +112,78 @@ function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProb
   const newMarks = leg.newMarks ?? [];
   if (newMarks.length > MAX_NEW_MARKS || !newMarks.every(isValidMark)) return "invalid_payload";
   return null;
+}
+
+/**
+ * Точка, с которой сверяем акт: наибольшее живое показание машины (это и есть пробег в
+ * карточке — триггер 157 держит `current_odometer` максимумом), а среди равных — самая
+ * поздняя. Не «последняя по времени»: после записи «ниже текущего» (галочка в акте)
+ * последней стоит меньшее число, и ввод прежнего пробега прошёл бы без вопроса.
+ * Сбой чтения — null: проверка — страховка данных, и из-за неё акт не должен вставать.
+ */
+async function lastOdometerPoint(supabase: Supabase, vehicleId: string): Promise<LastOdometerPoint | null> {
+  try {
+    // Точек «0 км» среди живых нет: с 169 их не принимает таблица, прежние аннулированы.
+    const { data, error } = await supabase
+      .from("vehicle_odometer_entries")
+      .select("odometer, recorded_at")
+      .eq("vehicle_id", vehicleId)
+      .is("voided_at", null)
+      .order("odometer", { ascending: false })
+      .order("recorded_at", { ascending: false })
+      .limit(1);
+    if (error) {
+      console.error("lastOdometerPoint:", error.message);
+      return null;
+    }
+    const row = data?.[0];
+    return row && Number(row.odometer) > 0
+      ? { odometer: Number(row.odometer), recordedAt: row.recorded_at as string }
+      : null;
+  } catch (e) {
+    console.error("lastOdometerPoint:", e);
+    return null;
+  }
+}
+
+/**
+ * Машину СДАЁТ водитель, а пробег тот же, что и больше суток назад (05.11, прод: KW BL 76
+ * и KW BL 89 — мастер подставлял прежнее число, его подтверждали не глядя, и октябрьский
+ * пробег водителей пропал). Проверяем ДО первого акта: журнал append-only, и отказ
+ * второй ноги замены после проведённой первой оставил бы её висеть.
+ *
+ * Возвращает код отказа или null. Причина, если она нужна и есть, остаётся в ноге —
+ * `createHandoverLeg` пишет её в комментарий точки и в заметку акта.
+ */
+async function unchangedOdometerProblem(
+  supabase: Supabase,
+  legs: { vehicleId: string; leg: HandoverVehicleLegInput }[],
+): Promise<"odometer_unchanged" | null> {
+  const points = await Promise.all(legs.map((l) => lastOdometerPoint(supabase, l.vehicleId)));
+  const now = Date.now();
+  for (let i = 0; i < legs.length; i++) {
+    const { vehicleId, leg } = legs[i];
+    // Свежий подписанный снимок трекера с тем же числом — простой подтвердил прибор.
+    const unchanged =
+      actOdometerUnchanged(leg.odometerKm, points[i], now) &&
+      !trackerConfirmsUnchanged(leg.odometerKm, verifySnapshot(leg.trackerToken, vehicleId, now), now);
+    if (unchanged && !unchangedReasonOk(leg.unchangedReason)) return "odometer_unchanged";
+    // Причину сохраняем только там, где она нужна: на изменившемся числе она была бы
+    // объяснением того, чего не случилось.
+    leg.unchangedReason = unchanged ? (leg.unchangedReason ?? "").trim().slice(0, ACT_UNCHANGED_REASON_MAX) : null;
+  }
+  return null;
+}
+
+/**
+ * Заметка акта вместе с причиной «пробег не изменился»: причина живёт в самом акте (и в
+ * его PDF, и в пересобранном позже), а не только в журнале пробега. Акт — немецкий
+ * документ (REPORT_LOCALE), поэтому и подпись к причине немецкая.
+ */
+function actNote(leg: HandoverVehicleLegInput): string | null {
+  const parts = [leg.note?.trim() || null];
+  if (leg.unchangedReason) parts.push(tFormat(REPORT_LOCALE, "handoverOdoUnchangedNote", { reason: leg.unchangedReason }));
+  return parts.filter(Boolean).join("\n") || null;
 }
 
 // Снимок отчёта в бакет reports + SHA-256 в append-only журнал, под каждым из
@@ -218,7 +299,7 @@ async function createHandoverLeg(
       from_employee_id: p.fromEmployeeId,
       to_employee_id: p.toEmployeeId,
       odometer_km: Math.round(p.leg.odometerKm),
-      note: p.leg.note?.trim() || null,
+      note: actNote(p.leg),
       reason: p.reason,
       reason_note: p.reasonNote,
       created_by: p.createdBy,
@@ -406,7 +487,8 @@ async function createHandoverLeg(
             odometer: Math.round(p.leg.odometerKm),
             recorded_by: p.createdBy,
             source: "handover",
-            comment: "",
+            // Причина «машина не ездила» (05.11) — видна прямо в журнале пробега.
+            comment: p.leg.unchangedReason ?? "",
             // Связь точки с актом (221): по ней акт исправляют на самом акте, а история и
             // досье показывают «~~неверное~~ → верное». Без неё связь пришлось бы угадывать
             // по машине и времени.
@@ -615,6 +697,16 @@ export async function replaceDriverVehicle(
   const donorLeg = plan.find((l) => l.kind === "donor_return");
   const receiveLeg = plan.find((l) => l.kind === "receive")!;
 
+  // Ноги, где машину сдаёт водитель: свою старую — сам водитель, новую — её прежний
+  // водитель (донор). Выдача с базы не проверяется: машина стояла на площадке.
+  const fromDriver: { vehicleId: string; leg: HandoverVehicleLegInput }[] = [];
+  if (currentVehicle && oldVehicle) fromDriver.push({ vehicleId: currentVehicle.id, leg: oldVehicle });
+  // Донор сдаёт новую машину своей ногой без записи пробега — число берётся из приёмки.
+  if (donorLeg) fromDriver.push({ vehicleId: targetVehicle.id, leg: newVehicle });
+  else newVehicle.unchangedReason = null;
+  const unchanged = await unchangedOdometerProblem(supabase, fromDriver);
+  if (unchanged) return { success: false, error: unchanged };
+
   let oldHandoverId: string | undefined;
   let oldTrace: TraceSource | undefined;
   if (currentVehicle && oldVehicle) {
@@ -777,7 +869,7 @@ export async function replaceDriverVehicle(
         driverName: employee.full_name,
         odometerKm: Math.round(oldVehicle.odometerKm),
         odometerTrace: oldTrace,
-        note: oldVehicle.note?.trim() || null,
+        note: actNote(oldVehicle),
         openMarks,
         photos,
         replacement,
@@ -821,7 +913,7 @@ export async function replaceDriverVehicle(
       driverName: employee.full_name,
       odometerKm: Math.round(newVehicle.odometerKm),
       odometerTrace: newResult.trace,
-      note: newVehicle.note?.trim() || null,
+      note: actNote(newVehicle),
       openMarks: openMarksNew,
       photos: photosNew,
       replacement,
@@ -918,6 +1010,15 @@ export async function handOverVehicle(
     return { success: false, error: "invalid_payload" };
   }
 
+  // Возврат: машину сдаёт водитель — тот же пробег спустя сутки без причины не принимаем
+  // (05.11). Выдача с базы — честный ноль, причину там не храним.
+  if (mode === "return") {
+    const unchanged = await unchangedOdometerProblem(supabase, [{ vehicleId: vehicle.id, leg }]);
+    if (unchanged) return { success: false, error: unchanged };
+  } else {
+    leg.unchangedReason = null;
+  }
+
   const result = await createHandoverLeg(supabase, {
     orgId,
     vehicleId: vehicle.id,
@@ -973,7 +1074,7 @@ export async function handOverVehicle(
       reasonNote: reason === "other" ? reasonNote : null,
       odometerKm: Math.round(leg.odometerKm),
       odometerTrace: result.trace,
-      note: leg.note?.trim() || null,
+      note: actNote(leg),
       openMarks,
       photos,
       replacement: null,
@@ -1005,6 +1106,8 @@ export async function handOverVehicle(
 export interface EmployeeCurrentVehicleInfo {
   vehicle: { id: string; plate_number: string; current_odometer: number } | null;
   prefill?: OdometerPrefill;
+  /** Последняя живая точка пробега — подсказка у поля и сверка «пробег не менялся» (05.11). */
+  lastOdometer?: LastOdometerPoint | null;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
 }
 
@@ -1024,11 +1127,12 @@ export async function getEmployeeCurrentVehicle(employeeId: string): Promise<Emp
     .maybeSingle();
   if (!vehicle) return { vehicle: null, openMarks: [] };
 
-  const [openMarks, prefills] = await Promise.all([
+  const [openMarks, prefills, lastOdometer] = await Promise.all([
     getOpenVehicleDamageMarks(orgId, vehicle.id),
     loadOdometerPrefills(session.organization, [{ id: vehicle.id, currentOdometer: vehicle.current_odometer }]),
+    lastOdometerPoint(supabase, vehicle.id),
   ]);
-  return { vehicle, openMarks, prefill: prefills[vehicle.id] };
+  return { vehicle, openMarks, prefill: prefills[vehicle.id], lastOdometer };
 }
 
 export interface VehicleReplaceInfo {
@@ -1036,6 +1140,8 @@ export interface VehicleReplaceInfo {
   occupantName: string | null;
   openMarks: Awaited<ReturnType<typeof getOpenVehicleDamageMarks>>;
   prefill?: OdometerPrefill;
+  /** Последняя живая точка пробега — для возврата и для машины донора (05.11). */
+  lastOdometer?: LastOdometerPoint | null;
 }
 
 /** Состояние целевой машины (текущий пробег/занятость/повреждения) — шаг 3. */
@@ -1066,12 +1172,14 @@ export async function getVehicleReplaceInfo(vehicleId: string): Promise<VehicleR
     occupantName = occupant?.full_name ?? null;
   }
 
-  const [openMarks, prefills] = await Promise.all([
+  const [openMarks, prefills, lastOdometer] = await Promise.all([
     getOpenVehicleDamageMarks(orgId, vehicle.id),
     loadOdometerPrefills(session.organization, [{ id: vehicle.id, currentOdometer: vehicle.current_odometer }]),
+    lastOdometerPoint(supabase, vehicle.id),
   ]);
   return {
     prefill: prefills[vehicle.id],
+    lastOdometer,
     vehicle: {
       id: vehicle.id,
       plate_number: vehicle.plate_number,
