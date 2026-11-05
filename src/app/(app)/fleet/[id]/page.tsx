@@ -29,6 +29,8 @@ import { visibleVehicleTasks } from "@/lib/vehicle-tasks/visible";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { VehicleDfzSection } from "@/components/fleet/vehicle-dfz-section";
+import { getVehicleDfz } from "@/lib/dfz/read-server";
 import { VehicleKeyTiles } from "@/components/fleet/vehicle-key-tiles";
 import { formatKm, serviceTone, vehicleKeyTiles } from "@/lib/fleet/key-tiles";
 import { FocusScreen } from "@/components/ui/focus-screen";
@@ -84,7 +86,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tank?: string; held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string }>;
+  searchParams: Promise<{ tank?: string; held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string; dfz?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -134,6 +136,10 @@ export default async function VehicleDetailPage({
   // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
   // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
   const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
+  // Digitaler Fahrzeugschein (283): карточку открывает и «Мастерская» без автопарка, а
+  // журнал DFZ читается только с правом `fleet` — без него блока нет вовсе (иначе RLS
+  // отдаст ноль строк и блок соврёт «нет»; спек §6.1).
+  const canSeeDfz = isAdmin(session) || hasModuleAccess(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
   // Право на мастерскую — по фирме, не по активному членству (спек: «одно правило прав»). Считается
   // в той же волне, что и остальное; сбой хелпера права не роняет карточку — ремонтные пункты
@@ -167,6 +173,7 @@ export default async function VehicleDetailPage({
     fxDue,
     transferOptions,
     pastHistory,
+    dfzData,
   ] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
@@ -247,6 +254,13 @@ export default async function VehicleDetailPage({
     // «Прошлая история» (связанные фирмы): отрезки из журнала передач. Сбой чтения —
     // пустой блок, а не упавшая карточка (loadPastHistory сам глотает ошибку).
     loadPastHistory("vehicle", id),
+    // DFZ: состояние, журнал и люди блока. Сбой чтения не роняет карточку — блока нет, причина в логе.
+    canSeeDfz
+      ? loadDfzBlock(supabase, orgId, id).catch((e) => {
+          console.error("[fleet card] dfz:", e instanceof Error ? e.message : e);
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
 
   if (!vehicle) {
@@ -654,6 +668,7 @@ export default async function VehicleDetailPage({
     ...(canSeeIncidents ? [{ id: "veh-incidents", label: t(locale, "incidents") }] : []),
     ...(canSeeInsurance ? [{ id: "veh-insurance", label: t(locale, "insTitle") }] : []),
     { id: "veh-docs", label: t(locale, "documents") },
+    ...(dfzData ? [{ id: "veh-dfz", label: t(locale, "dfzTitle") }] : []),
     ...(history ? [{ id: "veh-history", label: t(locale, "vehicleHistory") }] : []),
   ];
   // Две колонки на широкой панели (CardColumns): стопкой — прежний порядок.
@@ -1014,6 +1029,29 @@ export default async function VehicleDetailPage({
             </div>
           </CardBlock>
 
+          {dfzData && (
+            <CardBlock id="veh-dfz">
+              <div className="mb-4">
+                <VehicleDfzSection
+                  orgId={orgId}
+                  vehicleId={id}
+                  plate={v.plate_number}
+                  dfz={dfzData.dfz}
+                  assignedEmployee={driver ? { id: driver.id, name: driver.full_name } : null}
+                  drivers={dfzData.drivers}
+                  employeesById={dfzData.employeesById}
+                  today={today}
+                  locale={locale}
+                  canEdit={canEditFleet}
+                  // Кнопки блока — по праву, и на архивной машине: «Оригинал удалён» нужен ей (§6.1).
+                  canEditRight={canEditFleetRight}
+                  isArchived={v.is_archived}
+                  open={sp.dfz === "1"}
+                />
+              </div>
+            </CardBlock>
+          )}
+
           {history && (
             <CardBlock id="veh-history">
               <div className="mb-4">
@@ -1034,4 +1072,41 @@ export default async function VehicleDetailPage({
       }
     />
   );
+}
+
+type DfzPersonRow = { id: string; full_name: string; phone: string | null; nationality: string | null };
+
+/**
+ * Данные блока DFZ: журнал машины, водители для выдачи (не в архиве) и держатели копий из
+ * журнала (могут быть в архиве или без флага водителя). Телефон и гражданство — только
+ * здесь: номер для wa.me и язык сообщения (спек §6.1); в общий список карточки их не кладём.
+ */
+async function loadDfzBlock(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, vehicleId: string) {
+  const [dfz, { data: driverRows, error: dErr }] = await Promise.all([
+    getVehicleDfz(supabase, orgId, vehicleId),
+    supabase
+      .from("employees")
+      .select("id, full_name, phone, nationality")
+      .eq("organization_id", orgId)
+      .eq("is_driver", true)
+      .is("archived_at", null)
+      .order("full_name"),
+  ]);
+  if (dErr) throw new Error(`drivers: ${dErr.message}`);
+  const toPerson = (e: DfzPersonRow) => ({ name: e.full_name, phone: e.phone ?? "", nationality: e.nationality });
+  const drivers = ((driverRows as DfzPersonRow[] | null) ?? []).map((e) => ({ id: e.id, ...toPerson(e) }));
+  const known = new Set(drivers.map((d) => d.id));
+  const missing = [...new Set(dfz.events.map((e) => e.employee_id).filter((x): x is string => !!x && !known.has(x)))];
+  const employeesById: Record<string, { name: string; phone: string; nationality: string | null }> = {};
+  for (const d of drivers) employeesById[d.id] = toPerson({ ...d, full_name: d.name });
+  if (missing.length) {
+    const { data, error } = await supabase
+      .from("employees")
+      .select("id, full_name, phone, nationality")
+      .eq("organization_id", orgId)
+      .in("id", missing);
+    if (error) throw new Error(`holders: ${error.message}`);
+    for (const e of (data as DfzPersonRow[] | null) ?? []) employeesById[e.id] = toPerson(e);
+  }
+  return { dfz, drivers, employeesById };
 }
