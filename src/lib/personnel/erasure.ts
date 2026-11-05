@@ -27,6 +27,8 @@ export const ERASURE_KEEP_REFS: readonly { table: string; column: string; why: "
   { table: "worktime_days", column: "employee_id", why: "restrict" },
   { table: "worktime_events", column: "employee_id", why: "restrict" },
   { table: "worktime_employee_months", column: "employee_id", why: "restrict" },
+  // Digitaler Fahrzeugschein (283): журнал копий у водителей, append-only на 10 лет.
+  { table: "vehicle_dfz_events", column: "employee_id", why: "restrict" },
 ] as const;
 
 /** Строку удалить нельзя, если хоть одна из ссылок выше есть. */

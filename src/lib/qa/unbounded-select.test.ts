@@ -63,6 +63,9 @@ const GROWING = [
   // Warenschaden (267): требования GLS копятся годами (месяцы сверяются с выпиской), лента —
   // append-only, по строке на каждый шаг поиска.
   "warenschaden_claims", "warenschaden_comments",
+  // Digitaler Fahrzeugschein (283): журнал append-only на 10 лет — события оригинала и копий
+  // по каждой машине, плюс системные отзывы при смене телефона по всему парку.
+  "vehicle_dfz_events",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

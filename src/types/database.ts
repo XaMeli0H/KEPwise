@@ -1269,6 +1269,79 @@ export interface FuelCardMove {
   created_at: string;
 }
 
+// ── Digitaler Fahrzeugschein (283) ──────────────────────────────────────────
+
+/** Состояние цифрового оригинала машины в i-Kfz-App (283). Строки нет — оригинала нет. */
+export type DfzState = "none" | "qr_issued" | "active" | "invalid";
+export const DFZ_STATES: DfzState[] = ["none", "qr_issued", "active", "invalid"];
+
+/** Событие журнала DFZ (283): оригинал или копия у сотрудника (`copy_*`). */
+export type DfzEventKind =
+  | "qr_issued"
+  | "qr_discarded"
+  | "activated"
+  | "invalidated"
+  | "holder_phone_changed"
+  | "copy_issued"
+  | "copy_confirmed"
+  | "copy_revoked"
+  | "copy_waived";
+export const DFZ_EVENT_KINDS: DfzEventKind[] = [
+  "qr_issued",
+  "qr_discarded",
+  "activated",
+  "invalidated",
+  "holder_phone_changed",
+  "copy_issued",
+  "copy_confirmed",
+  "copy_revoked",
+  "copy_waived",
+];
+
+/** Состояние DFZ машины (283) — производное от журнала, пересчитывается при отмене. */
+export interface VehicleDfz {
+  vehicle_id: string;
+  organization_id: string;
+  state: DfzState;
+  /** Когда получен QR-код (живёт 10 дней). */
+  qr_issued_on: string | null;
+  activated_on: string | null;
+  invalidated_on: string | null;
+  /** На каком телефоне оригинал: «офисный телефон, Диспетчер». */
+  holder_note: string;
+  note: string;
+  updated_at: string;
+  /** null — учётную запись удалили (on delete set null). */
+  updated_by: string | null;
+}
+
+/** Журнал DFZ (283), append-only: ошибка — voided_*, не удаление. */
+export interface VehicleDfzEvent {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  kind: DfzEventKind;
+  /** Держатель копии — обязателен для `copy_*`. */
+  employee_id: string | null;
+  occurred_on: string;
+  /** Ссылка ушла через кнопку WhatsApp (только false → true, dfz_mark_link_sent). */
+  link_sent: boolean;
+  /** Только `copy_issued`: подмена до (срок напоминания, не копии). */
+  relief_until: string | null;
+  /** Событие из акта передачи. */
+  handover_id: string | null;
+  /** Системный ребёнок (`copy_revoked` при invalidated / holder_phone_changed) → родитель. */
+  parent_event_id: string | null;
+  note: string;
+  source: "human" | "system";
+  /** null — учётную запись удалили (on delete set null). */
+  recorded_by: string | null;
+  created_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+}
+
 export interface FuelCardPinAccess {
   id: string;
   organization_id: string;
