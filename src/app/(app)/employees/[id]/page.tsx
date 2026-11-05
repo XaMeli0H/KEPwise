@@ -74,6 +74,8 @@ import { EmployeeDataActions } from "@/components/personnel/employee-data-action
 import { EmployeeDismissal } from "@/components/personnel/employee-dismissal";
 import { returnActHref } from "@/lib/personnel/return-act";
 import { vehiclesHeldBy } from "@/lib/personnel/held-vehicles-server";
+import { EmployeeDfzBlock } from "@/components/personnel/employee-dfz-block";
+import { getEmployeeDfzCopies, type EmployeeDfzCopy } from "@/lib/dfz/read-server";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -199,6 +201,9 @@ export default async function EmployeeDetailPage({
   // Журнал топливных карт RLS отдаёт только праву «Топливо» и админу. Без права
   // не спрашиваем вовсе: пустой ответ политики читался бы как «карт не выдавали».
   const canSeeCards = isAdmin(session) || hasModuleAccess(session, "fuel");
+  // Копии Fahrzeugschein RLS отдаёт праву «Автопарк» и админу: без права не спрашиваем вовсе,
+  // иначе пустой ответ читался бы как «копий нет».
+  const canSeeDfz = isAdmin(session) || hasModuleAccess(session, "fleet");
   // Warenschaden (требования Auftraggeber) — право «Claims»: без него RLS вернёт ноль строк, и
   // раздел соврал бы «требований нет». Поэтому без права нет ни запроса, ни раздела.
   const canSeeWarenschaden = isAdmin(session) || hasModuleAccess(session, "claims");
@@ -274,6 +279,7 @@ export default async function EmployeeDetailPage({
     { data: accidentRows },
     { data: incidentFineRows, error: incidentFinesError },
     { count: driverAccidentCount, error: driverAccidentsError },
+    dfzCopies,
     warenschaden,
     healthRes,
     { data: cardHandoverRows },
@@ -429,6 +435,7 @@ export default async function EmployeeDetailPage({
             .eq("driver_id", id)
             .is("voided_at", null)
         : Promise.resolve({ count: null, error: null }),
+      canSeeDfz ? getEmployeeDfzCopies(supabase, readableOrgIds, id) : Promise.resolve([] as EmployeeDfzCopy[]),
       // Warenschaden — по тем же локациям компании, что штрафы и ДТП. Сбой чтения не
       // роняет карточку: раздел скажет «не удалось загрузить», а не «требований нет».
       canSeeWarenschaden
@@ -1512,6 +1519,7 @@ export default async function EmployeeDetailPage({
   const toc: CardTocItem[] = [
     { id: "emp-pfb", label: t(locale, "pfbTitle") },
     ...(showVehicleBlock ? [{ id: "emp-vehicle", label: t(locale, "empAssignedVehicle") }] : []),
+    ...(canSeeDfz ? [{ id: "emp-dfz", label: t(locale, "empDfzTitle") }] : []),
     ...(showToursBlock ? [{ id: "emp-tours", label: t(locale, "assignedTours") }] : []),
     { id: "emp-onboarding", label: t(locale, "onboarding") },
     { id: "emp-briefings", label: t(locale, "empBriefingsTitle") },
@@ -1679,6 +1687,21 @@ export default async function EmployeeDetailPage({
               </section>
             </CardBlock>
           )}
+
+          {canSeeDfz ? (
+            <CardBlock id="emp-dfz">
+              <EmployeeDfzBlock
+                copies={dfzCopies}
+                employeeId={id}
+                locale={locale}
+                timezone={session.organization.timezone}
+                today={today}
+                employedUntil={e.employed_until}
+                archived={Boolean(e.archived_at)}
+                canRevoke={canEditModule(session, "fleet")}
+              />
+            </CardBlock>
+          ) : null}
 
           {showToursBlock && (
             <CardBlock id="emp-tours">

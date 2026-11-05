@@ -61,6 +61,13 @@ describe("карточка сотрудника", () => {
     expect(card).toMatch(/\{canSeeWarenschaden \? \(\s*<CardBlock id="emp-warenschaden">/);
   });
 
+  it("Fahrzeugschein: копии читаются только при праве автопарка или админе, в общей волне, блок и пункт оглавления", () => {
+    expect(card).toMatch(/const canSeeDfz = isAdmin\(session\) \|\| hasModuleAccess\(session, "fleet"\)/);
+    expect(card).toMatch(/canSeeDfz\s*\?\s*getEmployeeDfzCopies\(supabase, readableOrgIds, id\)/);
+    expect(card).toMatch(/canSeeDfz \? \[\{ id: "emp-dfz"/);
+    expect(card).toMatch(/\{canSeeDfz \? \(\s*<CardBlock id="emp-dfz">/);
+  });
+
   it("строка сотрудника — явным списком колонок, не select(\"*\") (спек 01.10)", () => {
     expect(card).toContain('from("employees").select(EMPLOYEE_CARD_COLUMNS)');
     expect(card).not.toMatch(/from\("employees"\)\.select\("\*"\)/);

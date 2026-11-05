@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    empDfzRevokedByFleet: "Zurücknehmen kann der Fuhrpark.",
+    empDfzDismissedRevoke: "Der Mitarbeiter ist ausgeschieden, aber {count} Kopie(n) sind noch aktiv. Bitte zurücknehmen.",
+    empDfzNone: "Keine Kopie des Fahrzeugscheins in der i-Kfz-App.",
+    empDfzTitle: "Digitaler Fahrzeugschein",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "Kein Digitaler Fahrzeugschein.",
     dfzNoneHint: "Den QR-Code gibt es bei der Zulassungsstelle oder am Ende der Online-Zulassung.",
@@ -7635,6 +7639,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    empDfzRevokedByFleet: "Отзывает автопарк.",
+    empDfzDismissedRevoke: "Сотрудник уволен, а копий ещё {count}. Отзови их.",
+    empDfzNone: "Копий Fahrzeugschein в i-Kfz-App у этого человека нет.",
+    empDfzTitle: "Цифровой Fahrzeugschein",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "Цифрового Fahrzeugschein нет.",
     dfzNoneHint: "QR-код выдают в Zulassungsstelle или в конце онлайн-регистрации.",
@@ -15264,6 +15272,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    empDfzRevokedByFleet: "Retragerea o face departamentul de flotă.",
+    empDfzDismissedRevoke: "Angajatul a plecat, dar mai sunt {count} copii active. Retrage-le.",
+    empDfzNone: "Nu are nicio copie a Fahrzeugschein în aplicația i-Kfz.",
+    empDfzTitle: "Fahrzeugschein digital",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "Nu există Digitaler Fahrzeugschein.",
     dfzNoneHint: "Codul QR îl primești la Zulassungsstelle sau la finalul înmatriculării online.",
@@ -22893,6 +22905,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    empDfzRevokedByFleet: "The fleet team revokes copies.",
+    empDfzDismissedRevoke: "This person has left, but {count} copy/copies are still active. Please revoke them.",
+    empDfzNone: "This person holds no Fahrzeugschein copy in the i-Kfz app.",
+    empDfzTitle: "Digital Fahrzeugschein",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "No Digitaler Fahrzeugschein yet.",
     dfzNoneHint: "The QR code comes from the Zulassungsstelle or at the end of online registration.",
@@ -30522,6 +30538,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    empDfzRevokedByFleet: "Kopyayı filo ekibi geri alır.",
+    empDfzDismissedRevoke: "Çalışan ayrıldı ama {count} kopya hâlâ etkin. Lütfen geri al.",
+    empDfzNone: "Bu kişide i-Kfz uygulamasında Fahrzeugschein kopyası yok.",
+    empDfzTitle: "Dijital Fahrzeugschein",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "Digitaler Fahrzeugschein yok.",
     dfzNoneHint: "QR kodu Zulassungsstelle'de veya online tescilin sonunda verilir.",
@@ -38151,6 +38171,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    empDfzRevokedByFleet: "Kopie cofa dział floty.",
+    empDfzDismissedRevoke: "Pracownik odszedł, a nadal aktywnych kopii: {count}. Cofnij je.",
+    empDfzNone: "Ta osoba nie ma kopii Fahrzeugschein w aplikacji i-Kfz.",
+    empDfzTitle: "Cyfrowy Fahrzeugschein",
     dfzTitle: "Digitaler Fahrzeugschein",
     dfzNone: "Brak Digitaler Fahrzeugschein.",
     dfzNoneHint: "Kod QR wydaje Zulassungsstelle albo dostajesz go na końcu rejestracji online.",

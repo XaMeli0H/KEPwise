@@ -196,7 +196,7 @@ export function DfzCopies({
   );
 }
 
-function RevokeForm({ vehicleId, employeeId, onDone }: { vehicleId: string; employeeId: string; onDone: () => void }) {
+export function RevokeForm({ vehicleId, employeeId, onDone }: { vehicleId: string; employeeId: string; onDone: () => void }) {
   const { t } = useI18n();
   const [on, setOn] = useState(() => localToday());
   const [note, setNote] = useState("");
