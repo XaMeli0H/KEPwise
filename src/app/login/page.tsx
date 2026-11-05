@@ -15,6 +15,7 @@ import { NativeLockSignedOut } from "@/components/native/native-lock-signed-out"
 import { BiometricLoginBlock } from "@/components/auth/biometric-login-block";
 import { ForgetMapRegions } from "@/components/kepgeo/forget-map-regions";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
+import { LoginConsents } from "@/components/auth/login-consents";
 import { Input, Label } from "@/components/ui/input";
 import { t, tFormat, resolveLocale, resolveRequestLocale, messagesFor } from "@/lib/i18n/messages";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -214,20 +215,23 @@ export default async function LoginPage({
             locale={locale}
             messages={messagesFor(locale)}
           />
-          <label className="flex items-start gap-2 text-xs text-muted-foreground">
-            <input type="checkbox" name="consent" required className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              {t(locale, "loginConsent")} (
-              <a href="/legal/avv" target="_blank" className="underline">AVV</a>
-              {" · "}
-              <a href="/datenschutz" target="_blank" className="underline">{t(locale, "privacyShort")}</a>
-              {" · "}
-              <a href="/nutzungsbedingungen" target="_blank" className="underline">{t(locale, "termsShort")}</a>
-              {" · "}
-              <a href="/impressum" target="_blank" className="underline">Impressum</a>
-              )
-            </span>
-          </label>
+          {/* AVV — обязательна; ИИ — отдельная и необязательная (05.11). Обе запоминаются по почте. */}
+          <LoginConsents
+            avvLabel={
+              <>
+                {t(locale, "loginConsent")} (
+                <a href="/legal/avv" target="_blank" className="underline">AVV</a>
+                {" · "}
+                <a href="/datenschutz" target="_blank" className="underline">{t(locale, "privacyShort")}</a>
+                {" · "}
+                <a href="/nutzungsbedingungen" target="_blank" className="underline">{t(locale, "termsShort")}</a>
+                {" · "}
+                <a href="/impressum" target="_blank" className="underline">Impressum</a>
+                )
+              </>
+            }
+            aiLabel={t(locale, "loginAiConsent")}
+          />
           {turnstileSiteKey && <TurnstileWidget siteKey={turnstileSiteKey} />}
           <LoginSubmit
             gated={Boolean(turnstileSiteKey)}
