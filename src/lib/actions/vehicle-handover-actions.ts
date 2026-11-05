@@ -837,7 +837,7 @@ export async function replaceDriverVehicle(
   revalidatePath(`/employees/${employeeId}`);
   if (donorId) revalidatePath(`/employees/${donorId}`);
 
-  const dfzActive = await readDfzActive(supabase, targetVehicle.id);
+  const dfzActive = await readDfzActive(supabase, orgId, targetVehicle.id);
   return {
     success: true,
     oldHandoverId,
@@ -1001,7 +1001,7 @@ export async function handOverVehicle(
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicle.id}`);
   revalidatePath(`/employees/${employeeId}`);
-  const dfzActive = await readDfzActive(supabase, vehicle.id);
+  const dfzActive = await readDfzActive(supabase, orgId, vehicle.id);
   return {
     success: true,
     handoverId: result.id,
@@ -1016,15 +1016,25 @@ export async function handOverVehicle(
  */
 async function readDfzActive(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
   vehicleId: string,
 ): Promise<boolean | undefined> {
-  const { data, error } = await supabase
-    .from("vehicle_dfz")
-    .select("state")
-    .eq("vehicle_id", vehicleId)
-    .maybeSingle();
-  if (error) return undefined;
-  return data?.state === "active";
+  try {
+    const { data, error } = await supabase
+      .from("vehicle_dfz")
+      .select("state")
+      .eq("organization_id", orgId)
+      .eq("vehicle_id", vehicleId)
+      .maybeSingle();
+    if (error) {
+      console.error("[handover] dfz state:", error.message);
+      return undefined;
+    }
+    return data?.state === "active";
+  } catch (e) {
+    console.error("[handover] dfz state:", e instanceof Error ? e.message : e);
+    return undefined;
+  }
 }
 
 export interface EmployeeCurrentVehicleInfo {

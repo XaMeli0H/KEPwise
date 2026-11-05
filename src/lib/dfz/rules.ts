@@ -14,7 +14,9 @@ export type DfzRefusal =
   | "errDfzAlreadyActive"
   | "errDfzNeedNewQr"
   | "errDfzNoQr"
-  | "errDfzReliefBeforeIssue";
+  | "errDfzReliefBeforeIssue"
+  | "errDfzDriverWaived"
+  | "errDfzVoidCopiesFirst";
 
 function copyOf(copies: readonly DfzCopy[], employeeId: string): DfzCopy | undefined {
   return copies.find((c) => c.employeeId === employeeId);
@@ -33,7 +35,9 @@ export function notBefore(on: string, last: string | null): DfzRefusal | null {
 /**
  * Выдать копию: оригинал в приложении, сотрудник не в архиве, копии у него ещё нет,
  * дата не раньше последней записи ПО ЭТОЙ ПАРЕ (копии независимы по людям — ввод задним
- * числом за подменного проходит). `lastPairDate` = lastDateForPair(events, employeeId).
+ * числом за подменного проходит) и не раньше последнего события оригинала: копия раньше
+ * активации — копия с оригинала, которого ещё не было. `lastPairDate` =
+ * lastDateForPair(events, employeeId), `lastOriginalDate` = lastOriginalDate(events).
  */
 export function canIssue(i: {
   state: DfzState;
@@ -42,11 +46,12 @@ export function canIssue(i: {
   employeeArchived: boolean;
   on: string;
   lastPairDate: string | null;
+  lastOriginalDate: string | null;
 }): DfzRefusal | null {
   if (i.state !== "active") return "errDfzNotActive";
   if (i.employeeArchived) return "errDfzEmployeeArchived";
   if (inHand(copyOf(i.copies, i.employeeId))) return "errDfzCopyExists";
-  return notBefore(i.on, i.lastPairDate);
+  return notBefore(i.on, i.lastPairDate) ?? notBefore(i.on, i.lastOriginalDate);
 }
 
 /** Отозвать — только копию на руках. */

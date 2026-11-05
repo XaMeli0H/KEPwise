@@ -74,7 +74,14 @@
 --    position('vehicle_dfz_events' in (select prosrc from pg_proc
 --       where proname = 'move_vehicle_to_location')) > 0 as move_takes_dfz,                   -- true
 --    (select count(*) from pg_proc where proname in ('dfz_invalidate_original','dfz_holder_phone_changed')
---       and position('before_last' in prosrc) > 0) as before_last_checks;                    -- 2
+--       and position('before_last' in prosrc) > 0) as before_last_checks,                    -- 2
+--    (select position('copies_exist' in prosrc) > 0 and position('copy_confirmed' in prosrc) > 0
+--       from pg_proc where proname = 'void_vehicle_dfz_event') as void_guards;               -- true
+--
+-- Дымовая проверка отмены (локально, после db:reset + seed; в облаке не нужна):
+--   отмена copy_issued гасит и его copy_confirmed той же пары (счёт = 2), а отмена
+--   activated / qr_issued при копиях на руках — отказ copies_exist (в транзакции с rollback,
+--   под role authenticated и request.jwt.claims админа).
 begin;
 set local lock_timeout = '5s';
 
@@ -430,6 +437,12 @@ revoke all on function public.dfz_recompute_state(uuid) from public, anon, authe
 
 -- «Это ошибка»: отмена события и его системных детей (parent_event_id), затем пересчёт
 -- состояния. Возвращает число отменённых строк.
+--   • Отмена copy_issued гасит и последующие copy_confirmed той же пары (до следующей
+--     неотменённой выдачи / отзыва / «без приложения»): одинокий copy_confirmed TS читает
+--     как копию на руках (так пишет «Уже в приложении» с копиями) — без каскада ошибочная
+--     выдача «оставалась бы у водителя» после отмены.
+--   • Отмена activated / qr_issued, пока после неё есть копии на руках, — отказ
+--     copies_exist: оригинал «не был в приложении», а копии с него живы. Сначала копии.
 create or replace function public.void_vehicle_dfz_event(p_event uuid, p_reason text)
 returns int
 language plpgsql
@@ -439,14 +452,18 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_row record;
+  v_next_on date;
+  v_next_at timestamptz;
+  v_next_id uuid;
   v_count int;
+  v_cascade int;
 begin
   if v_uid is null then raise exception 'forbidden' using errcode = '42501'; end if;
   if p_reason is null or length(btrim(p_reason)) = 0 or length(btrim(p_reason)) > 500 then
     raise exception 'void_reason_required' using errcode = '22023';
   end if;
 
-  select id, organization_id, vehicle_id, voided_at into v_row
+  select id, organization_id, vehicle_id, kind, employee_id, occurred_on, created_at, voided_at into v_row
     from public.vehicle_dfz_events where id = p_event;
   if v_row.id is null then raise exception 'not_found' using errcode = 'P0002'; end if;
   if not (v_row.organization_id in (select public.edit_org_ids('fleet'))
@@ -458,12 +475,53 @@ begin
   -- Состояние машины — под замок: параллельная запись не разойдётся с пересчётом.
   perform 1 from public.vehicle_dfz where vehicle_id = v_row.vehicle_id for update;
 
+  -- Оригинал с живыми копиями после него не отменяем: копия на руках = последнее
+  -- неотменённое copy_* пары — issued или confirmed — позже отменяемого события.
+  if v_row.kind in ('activated', 'qr_issued') and exists (
+    select 1
+      from (
+        select distinct on (e.employee_id) e.kind, e.occurred_on, e.created_at, e.id
+          from public.vehicle_dfz_events e
+         where e.organization_id = v_row.organization_id and e.vehicle_id = v_row.vehicle_id
+           and e.voided_at is null
+           and e.kind in ('copy_issued', 'copy_confirmed', 'copy_revoked', 'copy_waived')
+         order by e.employee_id, e.occurred_on desc, e.created_at desc, e.id desc
+      ) l
+     where l.kind in ('copy_issued', 'copy_confirmed')
+       and (l.occurred_on, l.created_at, l.id) > (v_row.occurred_on, v_row.created_at, v_row.id)
+  ) then
+    raise exception 'copies_exist' using errcode = '22023';
+  end if;
+
+  -- Отмена выдачи гасит её подтверждения: copy_confirmed той же пары после неё и до
+  -- следующей неотменённой выдачи / отзыва / «без приложения».
+  v_cascade := 0;
+  if v_row.kind = 'copy_issued' and v_row.employee_id is not null then
+    select e.occurred_on, e.created_at, e.id into v_next_on, v_next_at, v_next_id
+      from public.vehicle_dfz_events e
+     where e.organization_id = v_row.organization_id and e.vehicle_id = v_row.vehicle_id
+       and e.employee_id = v_row.employee_id and e.voided_at is null and e.id <> p_event
+       and e.kind in ('copy_issued', 'copy_revoked', 'copy_waived')
+       and (e.occurred_on, e.created_at, e.id) > (v_row.occurred_on, v_row.created_at, v_row.id)
+     order by e.occurred_on, e.created_at, e.id
+     limit 1;
+    update public.vehicle_dfz_events e
+       set voided_at = now(), voided_by = v_uid, void_reason = btrim(p_reason)
+     where e.organization_id = v_row.organization_id and e.vehicle_id = v_row.vehicle_id
+       and e.employee_id = v_row.employee_id and e.kind = 'copy_confirmed' and e.voided_at is null
+       and (e.occurred_on, e.created_at, e.id) > (v_row.occurred_on, v_row.created_at, v_row.id)
+       and (v_next_id is null
+            or (e.occurred_on, e.created_at, e.id) < (v_next_on, v_next_at, v_next_id));
+    get diagnostics v_cascade = row_count;
+  end if;
+
   update public.vehicle_dfz_events
      set voided_at = now(), voided_by = v_uid, void_reason = btrim(p_reason)
    where organization_id = v_row.organization_id
      and (id = p_event or parent_event_id = p_event)
      and voided_at is null;
   get diagnostics v_count = row_count;
+  v_count := v_count + v_cascade;
 
   perform public.dfz_recompute_state(v_row.vehicle_id);
   return v_count;

@@ -15,10 +15,11 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { canEditModule, getSessionContext, refuseEdit } from "@/lib/auth/session";
+import { fleetEditOrgIds } from "@/lib/dfz/edit-scope";
 import { assertOwned } from "./ownership";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { currentCopies, lastAnyDate, lastDateForPair, lastOriginalDate, stateFromEvents } from "@/lib/dfz/copies";
+import { copiesAfter, currentCopies, lastAnyDate, lastDateForPair, lastOriginalDate, stateFromEvents } from "@/lib/dfz/copies";
 import {
   canActivate,
   canConfirm,
@@ -37,6 +38,8 @@ type Res = { ok: true } | { ok: false; error: string };
 type Db = Awaited<ReturnType<typeof createClient>>;
 
 const NOTE_MAX = 500;
+/** Массовые действия списка: не больше машин за раз (одна выборка = одна страница списка). */
+const MANY_MAX = 200;
 
 async function requireFleetAccess() {
   const session = await getSessionContext();
@@ -205,6 +208,7 @@ function rpcErrorKey(message: string): string {
   if (message.includes("void_reason_required")) return "errVoidReasonRequired";
   if (message.includes("note_too_long")) return "errNoteTooLong";
   if (message.includes("not_copy_issued")) return "errDfzNoCopy";
+  if (message.includes("copies_exist")) return "errDfzVoidCopiesFirst";
   if (message.includes("forbidden")) return "errNoRightsHere";
   if (message.includes("not_found")) return "notFound";
   return "error";
@@ -377,39 +381,29 @@ export async function markDfzHolderPhoneChanged(i: { on: string }): Promise<Res 
   return r;
 }
 
-/** Активная организация плюс локации, где у человека право правки автопарка. */
-function fleetEditOrgIds(session: SessionContext): string[] {
-  const orgId = session.organization!.id;
-  const ids = new Set<string>([orgId]);
-  for (const d of session.depots) {
-    if (d.id === orgId) continue;
-    const a = session.companyAccess?.[d.id];
-    if (!a) continue;
-    const m = a.module_access ?? {};
-    if (a.is_owner || m.admin === "edit" || m.fleet === "edit") ids.add(d.id);
-  }
-  return [...ids];
-}
-
 // ── Копии ─────────────────────────────────────────────────────────────────────
 
-/** Журнал и сотрудник для действия с копией; ключ ошибки или данные. */
+/**
+ * Журнал машины для действия с копией; ключ ошибки или события. Сотрудника здесь НЕ ищем:
+ * после переезда машины в другую локацию (move_vehicle_to_location) держатель копии остаётся
+ * сотрудником прежней локации, и отозвать / подтвердить / «без приложения» ему надо отсюда.
+ * Законность пары доказывают журнал (копия этой пары на этой машине) и триггер 283
+ * vehicle_dfz_events_tenant_refs (сотрудник той же компании). Сотрудник активной
+ * организации нужен только для выдачи — её проверяет issueDfzCopy сам.
+ */
 async function copyContext(
   supabase: Db,
   session: SessionContext,
   vehicleId: string,
-  employeeId: string,
   on: string,
-): Promise<{ error: string } | { events: VehicleDfzEvent[]; employee: { id: string; archived_at: string | null } }> {
+): Promise<{ error: string } | { events: VehicleDfzEvent[] }> {
   const dateErr = futureDateError(on, session);
   if (dateErr) return { error: dateErr };
   const orgId = session.organization!.id;
   await assertOwned(supabase, "vehicles", vehicleId, orgId, "vehicle_not_found");
-  const employee = await loadEmployee(supabase, orgId, employeeId);
-  if (!employee) return { error: "errEmployeeNotFound" };
   const events = await loadEvents(supabase, orgId, vehicleId);
   if (!events) return { error: "error" };
-  return { events, employee };
+  return { events };
 }
 
 /**
@@ -429,15 +423,19 @@ export async function issueDfzCopy(i: {
     const reliefErr = reliefUntilError(i.reliefUntil, i.on);
     if (reliefErr) return { ok: false, error: reliefErr };
     const supabase = await createClient();
-    const ctx = await copyContext(supabase, session, i.vehicleId, i.employeeId, i.on);
+    const ctx = await copyContext(supabase, session, i.vehicleId, i.on);
     if ("error" in ctx) return { ok: false, error: ctx.error };
+    // Выдают только сотруднику активной организации (как список водителей в шторке).
+    const employee = await loadEmployee(supabase, session.organization!.id, i.employeeId);
+    if (!employee) return { ok: false, error: "errEmployeeNotFound" };
     const refusal = canIssue({
       state: stateFromEvents(ctx.events).state,
       copies: currentCopies(ctx.events),
       employeeId: i.employeeId,
-      employeeArchived: !!ctx.employee.archived_at,
+      employeeArchived: !!employee.archived_at,
       on: i.on,
       lastPairDate: lastDateForPair(ctx.events, i.employeeId),
+      lastOriginalDate: lastOriginalDate(ctx.events),
     });
     if (refusal) return { ok: false, error: refusal };
     const ins = await insertEvent(supabase, session, i.vehicleId, {
@@ -505,7 +503,7 @@ async function copyAction(
   skipIfWaived = false,
 ): Promise<Res> {
   const supabase = await createClient();
-  const ctx = await copyContext(supabase, session, vehicleId, employeeId, on);
+  const ctx = await copyContext(supabase, session, vehicleId, on);
   if ("error" in ctx) return { ok: false, error: ctx.error };
   const copies = currentCopies(ctx.events);
   const refusal = rule(copies) ?? notBefore(on, lastDateForPair(ctx.events, employeeId));
@@ -569,6 +567,13 @@ export async function voidDfzEvent(i: { eventId: string; reason: string }): Prom
     const orgId = session.organization!.id;
     const ev = await eventOfOrg(supabase, orgId, i.eventId);
     if (!ev) return { ok: false, error: "notFound" };
+    // Оригинал с живыми копиями после него не отменяем (ревью 283): сначала копии.
+    // RPC проверяет то же внутри транзакции (copies_exist) — здесь отказ до вызова.
+    if (ev.kind === "activated" || ev.kind === "qr_issued") {
+      const events = await loadEvents(supabase, orgId, ev.vehicle_id);
+      if (!events) return { ok: false, error: "error" };
+      if (copiesAfter(events, i.eventId)) return { ok: false, error: "errDfzVoidCopiesFirst" };
+    }
     const { data, error } = await supabase.rpc("void_vehicle_dfz_event", { p_event: i.eventId, p_reason: reason });
     if (error) {
       const key = rpcErrorKey(error.message);
@@ -614,6 +619,10 @@ export async function activateDfzMany(i: {
   const skipped: { vehicleId: string; error: string }[] = [];
   let done = 0;
   const ids = [...new Set(i.vehicleIds ?? [])];
+  if (ids.length > MANY_MAX) {
+    await trackAction(session, "activateDfzMany", errorResult("errDfzTooMany"));
+    return { done: 0, skipped: ids.map((vehicleId) => ({ vehicleId, error: "errDfzTooMany" })) };
+  }
   const dateErr = futureDateError(i.on, session);
   if (dateErr) {
     const all = { done: 0, skipped: ids.map((vehicleId) => ({ vehicleId, error: dateErr })) };
@@ -661,7 +670,7 @@ export async function activateDfzMany(i: {
       } else if (employee.archived_at) {
         skipped.push({ vehicleId, error: "errDfzEmployeeArchived" });
       } else if (mine?.status === "waived") {
-        skipped.push({ vehicleId, error: "errDfzCopyExists" });
+        skipped.push({ vehicleId, error: "errDfzDriverWaived" });
       } else if (mine) {
         // pending / confirmed — копия уже учтена
       } else if (notBefore(i.on, lastDateForPair(events, driverId))) {
@@ -695,7 +704,9 @@ async function originalMany(
 ): Promise<{ done: number; skipped: { vehicleId: string; error: string }[] }> {
   const skipped: { vehicleId: string; error: string }[] = [];
   let done = 0;
-  for (const vehicleId of [...new Set(i.vehicleIds ?? [])]) {
+  const ids = [...new Set(i.vehicleIds ?? [])];
+  if (ids.length > MANY_MAX) return { done: 0, skipped: ids.map((vehicleId) => ({ vehicleId, error: "errDfzTooMany" })) };
+  for (const vehicleId of ids) {
     let r: Res;
     try {
       r = await originalAction(session, vehicleId, i.on, kind, rule);

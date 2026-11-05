@@ -25,6 +25,7 @@ const base = {
   employeeArchived: false,
   on: "2026-11-05",
   lastPairDate: null as string | null,
+  lastOriginalDate: null as string | null,
 };
 
 describe("canIssue", () => {
@@ -50,6 +51,11 @@ describe("canIssue", () => {
   it("дата раньше последней по паре — errDfzBeforeLast; тот же день — можно", () => {
     expect(canIssue({ ...base, lastPairDate: "2026-11-06" })).toBe("errDfzBeforeLast");
     expect(canIssue({ ...base, lastPairDate: "2026-11-05" })).toBeNull();
+  });
+  it("дата раньше последнего события оригинала — errDfzBeforeLast; тот же день — можно", () => {
+    expect(canIssue({ ...base, lastOriginalDate: "2026-11-06" })).toBe("errDfzBeforeLast");
+    expect(canIssue({ ...base, lastOriginalDate: "2026-11-05", lastPairDate: "2026-11-01" })).toBeNull();
+    expect(canIssue({ ...base, lastOriginalDate: "2026-11-01", lastPairDate: "2026-11-06" })).toBe("errDfzBeforeLast");
   });
   it("по другой паре позже — не мешает (lastPairDate только своей пары)", () => {
     // Вызывающий передаёт lastDateForPair(events, employeeId): события другого

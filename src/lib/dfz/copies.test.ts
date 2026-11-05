@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DfzEventKind, VehicleDfzEvent } from "@/types/database";
-import { currentCopies, lastDateForPair, lastOriginalDate, stateFromEvents } from "./copies";
+import { copiesAfter, currentCopies, lastDateForPair, lastOriginalDate, stateFromEvents } from "./copies";
 
 let seq = 0;
 function ev(
@@ -74,6 +74,15 @@ describe("currentCopies", () => {
     ]);
     expect(r.map((x) => x.employeeId)).toEqual(["emp1"]);
   });
+  it("voided issued, its confirmed left live -> still on hand (why the SQL void cascades)", () => {
+    // Одинокий copy_confirmed TS читает как копию на руках — так пишет «Уже в приложении»
+    // с копиями (activateDfzMany). Поэтому отмена copy_issued в RPC 283 гасит и его
+    // подтверждения той же пары; без каскада ошибочная выдача пережила бы отмену.
+    const issued = ev("copy_issued", "2026-11-02", VOID);
+    const conf = ev("copy_confirmed", "2026-11-03");
+    expect(currentCopies([issued, conf])).toMatchObject([{ status: "confirmed", issuedEventId: "" }]);
+    expect(currentCopies([issued, { ...conf, ...VOID }])).toEqual([]);
+  });
   it("re-issue after revoke starts a new run", () => {
     const second = ev("copy_issued", "2026-11-05");
     const r = currentCopies([ev("copy_issued", "2026-11-01"), ev("copy_revoked", "2026-11-02"), second]);
@@ -125,5 +134,29 @@ describe("last dates", () => {
   it("lastOriginalDate", () => {
     expect(lastOriginalDate(events)).toBe("2026-11-02");
     expect(lastOriginalDate([])).toBeNull();
+  });
+});
+
+describe("copiesAfter", () => {
+  it("копия на руках после активации — true; до неё или отозвана — false", () => {
+    const qr = ev("qr_issued", "2026-11-01");
+    const act = ev("activated", "2026-11-02");
+    const issued = ev("copy_issued", "2026-11-03");
+    expect(copiesAfter([qr, act, issued], act.id)).toBe(true);
+    expect(copiesAfter([qr, act, issued], qr.id)).toBe(true);
+    expect(copiesAfter([qr, act, issued, ev("copy_revoked", "2026-11-04")], act.id)).toBe(false);
+    expect(copiesAfter([qr, act, ev("copy_waived", "2026-11-03")], act.id)).toBe(false);
+    expect(copiesAfter([qr, act], act.id)).toBe(false);
+  });
+  it("одинокий copy_confirmed тоже копия; отменённые не считаются", () => {
+    const act = ev("activated", "2026-11-02");
+    expect(copiesAfter([act, ev("copy_confirmed", "2026-11-02")], act.id)).toBe(true);
+    expect(copiesAfter([act, ev("copy_issued", "2026-11-03", VOID)], act.id)).toBe(false);
+  });
+  it("копия старше события (прежний цикл) — не мешает", () => {
+    const act1 = ev("activated", "2026-11-01");
+    const issued = ev("copy_issued", "2026-11-02");
+    const act2 = ev("activated", "2026-11-03");
+    expect(copiesAfter([act1, issued, act2], act2.id)).toBe(false);
   });
 });

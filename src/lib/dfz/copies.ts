@@ -115,3 +115,21 @@ export function lastAnyDate(events: readonly VehicleDfzEvent[]): string | null {
   const all = live(events);
   return all.length ? all[all.length - 1].occurred_on : null;
 }
+
+/**
+ * Есть ли копии на руках (последнее неотменённое copy_* пары — issued или confirmed),
+ * начатые ПОСЛЕ события `eventId`. Отмена `activated` / `qr_issued` при таких копиях
+ * запрещена (§5, ревью 283): оригинал «не был в приложении», а копии с него живы.
+ * То же проверяет RPC void_vehicle_dfz_event (copies_exist) внутри транзакции.
+ */
+export function copiesAfter(events: readonly VehicleDfzEvent[], eventId: string): boolean {
+  const all = live(events);
+  const at = all.findIndex((e) => e.id === eventId);
+  const pivot = at >= 0 ? all[at] : events.find((e) => e.id === eventId);
+  if (!pivot) return false;
+  const after = (e: VehicleDfzEvent) =>
+    (cmp(e.occurred_on, pivot.occurred_on) || cmp(e.created_at, pivot.created_at) || cmp(e.id, pivot.id)) > 0;
+  const last = new Map<string, VehicleDfzEvent>();
+  for (const e of all) if (e.kind.startsWith("copy_") && e.employee_id) last.set(e.employee_id, e);
+  return [...last.values()].some((e) => (e.kind === "copy_issued" || e.kind === "copy_confirmed") && after(e));
+}
