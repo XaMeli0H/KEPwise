@@ -2843,6 +2843,183 @@ async function main() {
     }
   }
 
+  // ── Digitaler Fahrzeugschein (283) ───────────────────────────────────────
+  // Все состояния сразу на экране: зелёные копии, «ждёт подтверждения», «нет копии»,
+  // тишина (отказ от копии, подмена), QR жёлтый и просроченный, копия у незакреплённого
+  // и аннулированный оригинал. Выполняется ДО голой машины B-IMP 0001 и голого IMP01
+  // (они заводятся ниже), так что остаются пустыми. Состояние пишем явно: RPC
+  // dfz_recompute_state требует сессии, у сервисного ключа её нет.
+  {
+    const { count: dfzCount } = await supabase
+      .from("vehicle_dfz")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    if (!dfzCount) {
+      const { data: owner } = await supabase
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", orgId)
+        .eq("is_owner", true)
+        .maybeSingle();
+      const by = (owner?.user_id as string | undefined) ?? null;
+      const { data: dfzVehicles, error: dvErr } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, assigned_employee_id, employees:assigned_employee_id(employee_code)")
+        .eq("organization_id", orgId)
+        .not("assigned_employee_id", "is", null)
+        .neq("plate_number", "B-IMP 0001")
+        .order("fleet_number")
+        .limit(40);
+      if (dvErr) throw dvErr;
+      const assigned = (dfzVehicles ?? []).filter(
+        (v) => (v.employees as unknown as { employee_code?: string } | null)?.employee_code !== "IMP01",
+      );
+      const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+      if (assigned.length < 12) {
+        console.log(`DFZ seed: only ${assigned.length} vehicles with a driver, need 12 — skipped`);
+      } else {
+        const veh = assigned.slice(0, 12);
+        // «Чужие» водители: сотрудники без этой машины (для stray и подмены).
+        const { data: strayPool } = await supabase
+          .from("employees")
+          .select("id")
+          .eq("organization_id", orgId)
+          .neq("employee_code", "IMP01")
+          .is("archived_at", null)
+          .not("id", "in", `(${assigned.map((v) => v.assigned_employee_id).join(",")})`)
+          .order("employee_code")
+          .limit(2);
+        const stray = (strayPool ?? []).map((e) => e.id as string);
+        // Если свободных сотрудников нет — берём водителей машин вне матрицы (11-я/12-я не нужны).
+        const fallback = assigned.slice(12).map((v) => v.assigned_employee_id as string);
+        const strayA = stray[0] ?? fallback[0] ?? null;
+        const strayB = stray[1] ?? fallback[1] ?? strayA;
+
+        type Ev = {
+          kind: string; employee_id?: string | null; occurred_on: string; link_sent?: boolean;
+          relief_until?: string | null; note?: string; source?: "human" | "system";
+        };
+        const full = (v: string, e: Ev) => ({
+          organization_id: orgId,
+          vehicle_id: v,
+          kind: e.kind,
+          employee_id: e.employee_id ?? null,
+          occurred_on: e.occurred_on,
+          link_sent: e.link_sent ?? false,
+          relief_until: e.relief_until ?? null,
+          note: e.note ?? "",
+          source: e.source ?? "human",
+          recorded_by: by,
+        });
+        const drv = (i: number) => veh[i].assigned_employee_id as string;
+        const active = (a: number) => ({ state: "active", qr: day(a - 1), act: day(a), inv: null as string | null });
+        const confirmed = (i: number, a: number, linkSent = false): Ev[] => [
+          { kind: "qr_issued", occurred_on: day(a - 1) },
+          { kind: "activated", occurred_on: day(a) },
+          { kind: "copy_issued", employee_id: drv(i), occurred_on: day(a + 1), link_sent: linkSent },
+          { kind: "copy_confirmed", employee_id: drv(i), occurred_on: day(a + 2) },
+        ];
+        const plan: { i: number; st: { state: string; qr: string | null; act: string | null; inv: string | null }; ev: Ev[]; note?: string }[] = [
+          { i: 0, st: active(-40), ev: confirmed(0, -40, true), note: "Офисный телефон, Диспетчер" },
+          { i: 1, st: active(-35), ev: confirmed(1, -35) },
+          { i: 2, st: active(-30), ev: confirmed(2, -30) },
+          { i: 3, st: active(-20), ev: confirmed(3, -20) },
+          { i: 4, st: active(-15), ev: [
+            { kind: "qr_issued", occurred_on: day(-16) }, { kind: "activated", occurred_on: day(-15) },
+            { kind: "copy_issued", employee_id: drv(4), occurred_on: day(-3) },
+          ] },
+          { i: 5, st: active(-14), ev: [
+            { kind: "qr_issued", occurred_on: day(-15) }, { kind: "activated", occurred_on: day(-14) },
+          ] },
+          { i: 6, st: active(-25), ev: [
+            { kind: "qr_issued", occurred_on: day(-26) }, { kind: "activated", occurred_on: day(-25) },
+            { kind: "copy_waived", employee_id: drv(6), occurred_on: day(-24), note: "Водитель без смартфона" },
+          ] },
+          { i: 7, st: { state: "qr_issued", qr: day(-8), act: null, inv: null }, ev: [{ kind: "qr_issued", occurred_on: day(-8) }] },
+          { i: 8, st: { state: "qr_issued", qr: day(-12), act: null, inv: null }, ev: [{ kind: "qr_issued", occurred_on: day(-12) }] },
+          { i: 9, st: active(-22), ev: [
+            { kind: "qr_issued", occurred_on: day(-23) }, { kind: "activated", occurred_on: day(-22) },
+            // Закреплённый свою копию имеет — молчит только «лишняя» у чужого.
+            { kind: "copy_issued", employee_id: drv(9), occurred_on: day(-22) },
+            { kind: "copy_confirmed", employee_id: drv(9), occurred_on: day(-21) },
+            ...(strayA ? [
+              { kind: "copy_issued", employee_id: strayA, occurred_on: day(-21) },
+              { kind: "copy_confirmed", employee_id: strayA, occurred_on: day(-20) },
+            ] : []),
+          ] },
+          { i: 10, st: active(-12), ev: [
+            { kind: "qr_issued", occurred_on: day(-13) }, { kind: "activated", occurred_on: day(-12) },
+            { kind: "copy_issued", employee_id: drv(10), occurred_on: day(-12) },
+            { kind: "copy_confirmed", employee_id: drv(10), occurred_on: day(-11) },
+            ...(strayB ? [
+              { kind: "copy_issued", employee_id: strayB, occurred_on: day(-2), relief_until: day(10), note: "Подмена на время отпуска" },
+              { kind: "copy_confirmed", employee_id: strayB, occurred_on: day(-1) },
+            ] : []),
+          ] },
+          { i: 11, st: { state: "invalid", qr: day(-61), act: day(-60), inv: day(-5) }, ev: [
+            { kind: "qr_issued", occurred_on: day(-61) }, { kind: "activated", occurred_on: day(-60) },
+            { kind: "copy_issued", employee_id: drv(11), occurred_on: day(-59) },
+          ] },
+        ];
+
+        for (const p of plan) {
+          const vid = veh[p.i].id as string;
+          // Строки одной машины однородны по набору ключей (full), но вставляем по одной:
+          // родитель нужен до системного ребёнка, порядок created_at задаёт порядок журнала.
+          for (const e of p.ev) {
+            const { error: evErr } = await supabase.from("vehicle_dfz_events").insert(full(vid, e));
+            if (evErr) throw evErr;
+          }
+          if (p.i === 11) {
+            const { data: inv, error: invErr } = await supabase
+              .from("vehicle_dfz_events")
+              .insert(full(vid, { kind: "invalidated", occurred_on: day(-5), note: "Телефон потерян" }))
+              .select("id")
+              .single();
+            if (invErr) throw invErr;
+            const { error: kidErr } = await supabase.from("vehicle_dfz_events").insert({
+              ...full(vid, { kind: "copy_revoked", employee_id: drv(11), occurred_on: day(-5), source: "system" }),
+              parent_event_id: inv.id,
+            });
+            if (kidErr) throw kidErr;
+          }
+          const { error: stErr } = await supabase.from("vehicle_dfz").insert({
+            vehicle_id: vid,
+            organization_id: orgId,
+            state: p.st.state,
+            qr_issued_on: p.st.qr,
+            activated_on: p.st.act,
+            invalidated_on: p.st.inv,
+            holder_note: p.note ?? "",
+            note: "",
+            updated_by: by,
+          });
+          if (stErr) throw stErr;
+        }
+
+        // Телефоны участников: WhatsApp-путь без номера не покажешь. Один водитель — с
+        // заведомо нечитаемым номером («номер не разобран»). Заполненные не трогаем.
+        const phoneFor: [string | null, string][] = [
+          [drv(0), "+49 176 2345 6781"], [drv(1), "0176 3456 7812"], [drv(2), "+40 722 345 678"],
+          [drv(3), "+49 151 4567 8123"], [drv(4), "0171 5678 1234"], [drv(5), "0176 123 / WA 0721 55"],
+          [drv(6), "+40 744 567 812"], [strayA, "+49 160 6789 1234"], [strayB, "0162 7891 2345"],
+        ];
+        for (const [id, phone] of phoneFor) {
+          if (!id) continue;
+          const { error: phErr } = await supabase
+            .from("employees")
+            .update({ phone })
+            .eq("id", id)
+            .eq("phone", "");
+          if (phErr) throw phErr;
+        }
+        console.log("Inserted Digitaler Fahrzeugschein states on", plan.length, "vehicles");
+      }
+    }
+  }
+
   // ── Заправки из выписки: станции, договорные цены, строки (151) ──────────
   //
   // Зачем в сиде: без них «Заправки», карточка заправки и блок заправок в карточке

@@ -1391,6 +1391,30 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
+  // ── Digitaler Fahrzeugschein (283): только зелёное ──
+  // У каждой второй машины фирмы с водителем: оригинал в приложении и подтверждённая копия
+  // у закреплённого. Остальным строки нет. Ни «ждёт подтверждения», ни QR, ни чужих копий —
+  // напоминаний dfz-* на демо быть не должно.
+  {
+    const withDriver = vans.filter((v) => v.org === companyId && v.driver);
+    const evs: Row[] = [];
+    const states: Row[] = [];
+    withDriver.forEach((v, i) => {
+      if (i % 2 !== 0) return;
+      const a = -(25 + ((i * 7) % 20));
+      const base = { organization_id: v.org, vehicle_id: v.id, employee_id: null, link_sent: false, relief_until: null, note: "", source: "human", recorded_by: ownerUserId };
+      evs.push(
+        { ...base, kind: "qr_issued", occurred_on: D(a - 1) },
+        { ...base, kind: "activated", occurred_on: D(a) },
+        { ...base, kind: "copy_issued", employee_id: v.driver!.id, occurred_on: D(a + 1), link_sent: true },
+        { ...base, kind: "copy_confirmed", employee_id: v.driver!.id, occurred_on: D(a + 2) },
+      );
+      states.push({ vehicle_id: v.id, organization_id: v.org, state: "active", qr_issued_on: D(a - 1), activated_on: D(a), invalidated_on: null, holder_note: "", note: "", updated_by: ownerUserId });
+    });
+    await insert(admin, "vehicle_dfz_events", evs, "dfz events");
+    await insert(admin, "vehicle_dfz", states, "dfz states");
+  }
+
   // ── Страховки: сроки и Kündigungsfrist далеко впереди ──
   {
     const policies: Row[] = [];
