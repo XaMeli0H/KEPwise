@@ -230,7 +230,14 @@ export default async function LoginPage({
                 )
               </>
             }
-            aiLabel={t(locale, "loginAiConsent")}
+            aiLabel={
+              <>
+                {t(locale, "loginAiConsent")}{" "}
+                {/* Провайдера назвать обязательно (Apple 5.1.2(i), DSGVO: согласие — знать, кому
+                    уходят данные), но второстепенно: серой припиской в скобках (владелец 05.11). */}
+                <span className="text-[11px] opacity-70">{t(locale, "loginAiConsentNote")}</span>
+              </>
+            }
           />
           {turnstileSiteKey && <TurnstileWidget siteKey={turnstileSiteKey} />}
           <LoginSubmit

@@ -6,7 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    loginAiConsent: "Ich erlaube KI-Funktionen: Daten gehen an den KI-Anbieter Anthropic (Claude). Freiwillig – ohne Haken geht der Login trotzdem; Widerruf jederzeit im Profil.",
+    loginAiConsentNote: "(Anbieter: Anthropic · freiwillig, Login auch ohne Haken · Widerruf im Profil)",
+    loginAiConsent: "Ich erlaube KI-Funktionen",
     odoActCardKnown: "Kilometerstand in der Fahrzeugkarte: {km} km",
     odoActUnchangedReasonPh: "Warum ist das Fahrzeug nicht gefahren? (z. B. Fahrer krank, Fahrzeug stand)",
     odoActUnchangedWarn: "Gleicher Kilometerstand wie am {date} (vor {days} Tagen). Trag die Zahl vom Tacho ein. Ist das Fahrzeug wirklich nicht gefahren, schreib warum – sonst lässt sich das Protokoll nicht abschließen.",
@@ -7550,7 +7551,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    loginAiConsent: "Разрешаю ИИ-функции: данные передаются провайдеру ИИ Anthropic (Claude). Необязательно — войти можно и без галочки; отозвать можно в профиле.",
+    loginAiConsentNote: "(провайдер: Anthropic · необязательно, войти можно и без галочки · отзыв — в профиле)",
+    loginAiConsent: "Разрешаю ИИ-функции",
     odoActCardKnown: "Пробег в карточке машины: {km} км",
     odoActUnchangedReasonPh: "Почему машина не ездила? (например: водитель болел, машина стояла)",
     odoActUnchangedWarn: "Пробег тот же, что {date} ({days} дн. назад). Впиши число с одометра. Если машина правда не ездила — напиши почему, иначе акт не проведётся.",
@@ -15094,7 +15096,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    loginAiConsent: "Permit funcțiile IA: datele ajung la furnizorul IA Anthropic (Claude). Opțional — te poți autentifica și fără bifă; retragerea oricând din profil.",
+    loginAiConsentNote: "(furnizor: Anthropic · opțional, te poți autentifica și fără bifă · retragere din profil)",
+    loginAiConsent: "Permit funcțiile IA",
     odoActCardKnown: "Kilometraj în fișa vehiculului: {km} km",
     odoActUnchangedReasonPh: "De ce n-a circulat mașina? (ex.: șoferul a fost bolnav, mașina a stat)",
     odoActUnchangedWarn: "Același kilometraj ca pe {date} (acum {days} zile). Trece cifra de pe bord. Dacă mașina chiar n-a circulat, scrie de ce — altfel procesul-verbal nu se poate încheia.",
@@ -22638,7 +22641,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    loginAiConsent: "I allow AI features: data is sent to the AI provider Anthropic (Claude). Optional — you can sign in without it; withdraw anytime in your profile.",
+    loginAiConsentNote: "(provider: Anthropic · optional, you can sign in without it · withdraw in your profile)",
+    loginAiConsent: "I allow AI features",
     odoActCardKnown: "Mileage on the vehicle card: {km} km",
     odoActUnchangedReasonPh: "Why wasn't the vehicle driven? (e.g. driver was ill, vehicle stood still)",
     odoActUnchangedWarn: "Same mileage as on {date} ({days} days ago). Enter the number from the odometer. If the vehicle really wasn't driven, say why — otherwise the handover can't be completed.",
@@ -30182,7 +30186,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    loginAiConsent: "Yapay zekâ işlevlerine izin veriyorum: veriler yapay zekâ sağlayıcısı Anthropic'e (Claude) gönderilir. İsteğe bağlı — işaretlemeden de giriş yapabilirsin; profilden istediğin zaman geri alabilirsin.",
+    loginAiConsentNote: "(sağlayıcı: Anthropic · isteğe bağlı, işaretlemeden de giriş yapılabilir · geri alma profilde)",
+    loginAiConsent: "Yapay zekâ işlevlerine izin veriyorum",
     odoActCardKnown: "Araç kartındaki kilometre: {km} km",
     odoActUnchangedReasonPh: "Araç neden kullanılmadı? (ör. sürücü hastaydı, araç park hâlindeydi)",
     odoActUnchangedWarn: "{date} tarihindeki ile aynı kilometre ({days} gün önce). Göstergedeki sayıyı gir. Araç gerçekten kullanılmadıysa nedenini yaz — yoksa tutanak tamamlanamaz.",
@@ -37726,7 +37731,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    loginAiConsent: "Zezwalam na funkcje AI: dane trafiają do dostawcy AI Anthropic (Claude). Dobrowolne — możesz zalogować się bez zaznaczenia; wycofanie w każdej chwili w profilu.",
+    loginAiConsentNote: "(dostawca: Anthropic · dobrowolne, można zalogować się bez zaznaczenia · wycofanie w profilu)",
+    loginAiConsent: "Zezwalam na funkcje AI",
     odoActCardKnown: "Przebieg w karcie pojazdu: {km} km",
     odoActUnchangedReasonPh: "Dlaczego auto nie jeździło? (np. kierowca chorował, auto stało)",
     odoActUnchangedWarn: "Ten sam przebieg co {date} ({days} dni temu). Wpisz liczbę z licznika. Jeśli auto naprawdę nie jeździło, napisz dlaczego — inaczej protokołu nie da się zakończyć.",
