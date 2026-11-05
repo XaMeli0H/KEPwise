@@ -11,6 +11,7 @@ import "server-only";
 import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { SessionContext } from "@/types/database";
 import { readAll } from "@/lib/supabase/paged";
+import { cardReadOrgIds, cardsCompanyWide } from "@/lib/cards/scope-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dateIn } from "@/lib/i18n/datetime";
 import { addDays } from "@/lib/fuel-audit/period";
@@ -29,15 +30,31 @@ export type CardHandoverData = {
   movesPartial: boolean;
 };
 
+/**
+ * Чьи журналы передач показывают экран «Передачи карт» и его файл (05.11): в «Hauptstandort» —
+ * все депо с правом «Топливо», иначе активная. Одна функция на экран и выгрузку.
+ */
+export function handoverOrgIds(session: SessionContext, orgId: string): string[] {
+  if (!cardsCompanyWide(session)) return [orgId];
+  const ids = cardReadOrgIds(session);
+  return ids.length ? ids : [orgId];
+}
+
 export async function loadCardHandoverData(p: {
   session: SessionContext;
   db: ReportDb;
   reader: "user" | "service";
   orgId: string;
+  /**
+   * Локации, чьи журналы читаем (вся фирма, 05.11): в «Hauptstandort» — все депо с правом
+   * «Топливо». Нет — одна `orgId`. Экран и выгрузка передают ОДИН и тот же список.
+   */
+  orgIds?: string[];
   period: { from: string; to: string };
   tz: string | null | undefined;
 }): Promise<CardHandoverData | null> {
   const { session, db, reader, orgId, period, tz } = p;
+  const here = p.orgIds?.length ? p.orgIds : [orgId];
   // Локации компании: имена держателей после переноса карты живут в прежней локации, а
   // строка переноса — в новой (198 переносит с картой всю её историю). Все локации
   // компании — только id, сервисным ключом после гарда (QA 05.10, R4): `session.depots`
@@ -46,7 +63,9 @@ export async function loadCardHandoverData(p: {
   // RLS — для него имена берутся функцией журнала карты (как «История»), а про переносы
   // в недоступные ему локации файл говорит строкой.
   const allCompanyOrgIds = await companyLocationIds(session.company?.id ?? orgId);
-  const companyOrgIds = reader === "service" ? allCompanyOrgIds : [...new Set([orgId, ...session.depots.map((d) => d.id)])];
+  // Читаемые локации — только из компании: список снаружи не расширяет границу чтения.
+  const own = here.filter((id) => allCompanyOrgIds.includes(id));
+  const companyOrgIds = reader === "service" ? allCompanyOrgIds : [...new Set([...own, ...session.depots.map((d) => d.id)])];
   const movesPartial = reader === "user" && allCompanyOrgIds.some((id) => !companyOrgIds.includes(id));
 
   const [handovers, moves] = await Promise.all([
@@ -56,7 +75,7 @@ export async function loadCardHandoverData(p: {
         .select(
           "id, card_id, action, employee_id, occurred_on, created_at, signature_path, company_signature_path, company_signer_name, note, recorded_by, source, operation_id, voided_at, void_reason",
         )
-        .eq("organization_id", orgId)
+        .in("organization_id", own)
         .gte("occurred_on", period.from)
         .lte("occurred_on", period.to)
         .order("occurred_on")
@@ -70,7 +89,7 @@ export async function loadCardHandoverData(p: {
         .from("fuel_card_moves")
         .select("id, card_id, created_at, from_name, to_name, moved_by")
         .in("organization_id", companyOrgIds)
-        .or(`from_org_id.eq.${orgId},to_org_id.eq.${orgId}`)
+        .or(`from_org_id.in.(${own.join(",")}),to_org_id.in.(${own.join(",")})`)
         .gte("created_at", `${addDays(period.from, -1)}T00:00:00Z`)
         .lt("created_at", `${addDays(period.to, 2)}T00:00:00Z`)
         .order("created_at")
@@ -94,10 +113,13 @@ export async function loadCardHandoverData(p: {
       [...handovers.data.map((h) => h.recorded_by), ...periodMoves.map((m) => m.moved_by)].filter((id): id is string => Boolean(id)),
     ),
   ];
-  const [cards, employees, authors] = await Promise.all([
-    loadCards(db, companyOrgIds, cardIds),
-    loadEmployees(db, reader, orgId, companyOrgIds, employeeIds, [...new Set(handovers.data.map((h) => h.card_id))]),
-    loadAuthors(db, reader, orgId, cardIds, userIds),
+  // Функции журнала (`fuel_card_journal_*`) спрашиваются по локации КАРТЫ (05.11): у карты
+  // депо в «Hauptstandort» головная вернула бы пусто, и пропали бы имена держателей.
+  const cards = await loadCards(db, companyOrgIds, cardIds);
+  const orgOfCard = (id: string) => cards.get(id)?.organizationId ?? orgId;
+  const [employees, authors] = await Promise.all([
+    loadEmployees(db, reader, orgOfCard, companyOrgIds, employeeIds, [...new Set(handovers.data.map((h) => h.card_id))]),
+    loadAuthors(db, reader, orgOfCard, own, cardIds, userIds),
   ]);
 
   return { handovers: handovers.data, moves: periodMoves, cards, employees, authors, movesPartial };
@@ -142,7 +164,7 @@ async function companyLocationIds(companyId: string): Promise<string[]> {
 async function loadEmployees(
   db: ReportDb,
   reader: "user" | "service",
-  orgId: string,
+  orgOfCard: (cardId: string) => string,
   orgIds: string[],
   ids: string[],
   cardIds: string[],
@@ -150,7 +172,7 @@ async function loadEmployees(
   const out = new Map<string, string>();
   if (!ids.length) return out;
   if (reader === "user") {
-    const results = await Promise.all(cardIds.map((card) => db.rpc("fuel_card_journal_employees", { p_org: orgId, p_card: card })));
+    const results = await Promise.all(cardIds.map((card) => db.rpc("fuel_card_journal_employees", { p_org: orgOfCard(card), p_card: card })));
     for (const r of results) {
       if (r.error) console.error("[cards] handover report journal employees:", r.error.message);
       for (const e of (r.data ?? []) as { employee_id: string; full_name: string | null }[]) out.set(e.employee_id, e.full_name ?? "");
@@ -176,14 +198,15 @@ async function loadEmployees(
 async function loadAuthors(
   db: ReportDb,
   reader: "user" | "service",
-  orgId: string,
+  orgOfCard: (cardId: string) => string,
+  memberOrgIds: string[],
   cardIds: string[],
   ids: string[],
 ): Promise<Map<string, { name: string; support: boolean }>> {
   const out = new Map<string, { name: string; support: boolean }>();
   if (!ids.length) return out;
   if (reader === "user") {
-    const results = await Promise.all(cardIds.map((card) => db.rpc("fuel_card_journal_authors", { p_org: orgId, p_card: card })));
+    const results = await Promise.all(cardIds.map((card) => db.rpc("fuel_card_journal_authors", { p_org: orgOfCard(card), p_card: card })));
     for (const r of results) {
       if (r.error) console.error("[cards] handover report authors:", r.error.message);
       for (const a of (r.data ?? []) as { user_id: string; full_name: string | null; is_support: boolean }[]) {
@@ -200,7 +223,7 @@ async function loadAuthors(
       db.from("platform_admins").select("user_id").in("user_id", ids).order("user_id").range(from, to),
     ),
     readAll<{ user_id: string }>((from, to) =>
-      db.from("organization_members").select("user_id").eq("organization_id", orgId).in("user_id", ids).order("user_id").range(from, to),
+      db.from("organization_members").select("user_id").in("organization_id", memberOrgIds).in("user_id", ids).order("user_id").range(from, to),
     ),
   ]);
   for (const e of [profiles.error, platform.error, members.error]) if (e) console.error("[cards] handover report authors:", e.message);

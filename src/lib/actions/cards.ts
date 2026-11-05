@@ -32,6 +32,15 @@ import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findin
 import { loadCompanyCards } from "@/lib/fuel-audit/query";
 import { cardNumberElsewhere, companyCardNumberTaken } from "@/lib/fuel-audit/company-check";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import {
+  canEditAnyCards,
+  canEditCardsIn,
+  cardOrgOf,
+  cardReadOrgIds,
+  employeeOrgOf,
+  handoverOrgOf,
+} from "@/lib/cards/scope-server";
+import type { OrgSessionContext } from "@/lib/auth/session";
 
 /**
  * Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Передача уже записана:
@@ -55,8 +64,10 @@ async function recomputeAfterHandover(
   why: string,
   cardIds: string[],
   opts: { fullHere?: boolean; extraNumbers?: string[] } = {},
+  /** Локация карт (05.11): в виде фирмы это депо карты, а не активная головная. */
+  cardOrg: string = session.organization!.id,
 ): Promise<void> {
-  const orgId = session.organization!.id;
+  const orgId = cardOrg;
   // Заправки и находки — общее топливо фирмы (230); карты — в локации (`orgId`).
   const fuelOrg = fuelOrgId(session);
   const tz = session.organization!.timezone;
@@ -107,11 +118,30 @@ async function recomputeAfterHandover(
   }
 }
 
+/**
+ * Вход в действие без конкретной карты (заведение): право «Топливо: изменять» хотя бы в одной
+ * локации вида; локацию проверяет само действие.
+ */
 async function requireFuelAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
+  if (!canEditModule(session, "fuel") && !canEditAnyCards(session)) throw refuseEdit(session);
   return session;
+}
+
+/**
+ * Гард действия с КАРТОЙ (05.11, вся фирма): карта ищется среди локаций вида человека, а
+ * писать дальше — в её локацию (`orgId`), с правом «Топливо: изменять» именно там. Вне вида
+ * фирмы это та же активная локация и то же право, что раньше.
+ */
+async function requireCard(cardId: string): Promise<{ session: OrgSessionContext; orgId: string }> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  const supabase = await createClient();
+  const orgId = await cardOrgOf(supabase, session, cardId);
+  if (!orgId) throw new ActionError("notFound");
+  if (!canEditCardsIn(session, orgId)) throw refuseEdit(session);
+  return { session, orgId };
 }
 
 // ── Реестр карт ─────────────────────────────────────────────────────────────
@@ -131,6 +161,8 @@ export type CardInput = {
   label?: string;
   /** Держатель при заведении (только addCard): пишет строку issued сегодняшней датой (решение 14). */
   holderId?: string | null;
+  /** Локация новой карты (только addCard, вид фирмы 05.11); нет — активная. */
+  orgId?: string | null;
 };
 
 const LABEL_MAX = 40;
@@ -175,7 +207,10 @@ export async function addCard(
   input: CardInput,
 ): Promise<AddCardResult> {
   const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  // Локация новой карты (05.11): в виде фирмы человек выбирает депо в форме; только из
+  // локаций вида и только с правом «Топливо: изменять» там.
+  const orgId = input.orgId || session.organization.id;
+  if (!cardReadOrgIds(session).includes(orgId) || !canEditCardsIn(session, orgId)) throw refuseEdit(session);
   const number = input.cardNumber.trim();
   if (!number) return { ok: false, error: "error" };
   const nums = cardNumbers(input);
@@ -236,7 +271,7 @@ export async function addCard(
       employeeId: holderId,
       occurredOn: todayIn(session.organization!.timezone),
       note: t(resolveLocale(session.profile?.locale), CARD_CREATED_NOTE_KEY),
-    });
+    }, orgId);
     holderSaved = handover.ok;
     // Карта уже заведена — не отменяем; экран предложит выдать её мастером передачи.
     if (!handover.ok) console.error("[cards] issued on create failed:", id, handover.error);
@@ -251,7 +286,7 @@ export async function updateCard(
   id: string,
   input: CardInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
+  const { session, orgId } = await requireCard(id);
   const number = input.cardNumber.trim();
   if (!number) return { ok: false, error: "error" };
   const nums = cardNumbers(input);
@@ -267,7 +302,7 @@ export async function updateCard(
     .from("fuel_cards")
     .select("provider, card_number, status")
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("organization_id", orgId)
     .maybeSingle();
   // Новый номер живой карты — та же уникальность по КОМПАНИИ, что у addCard (201, S6):
   // исправленная «опечатка» могла совпасть с живой картой депо, и резолвер отдал бы
@@ -278,7 +313,7 @@ export async function updateCard(
     ((((before.card_number as string | null) ?? "").trim() !== number) ||
       (((before.provider as string | null) ?? "").trim().toLowerCase() !== provider.toLowerCase()))
   ) {
-    const taken = await companyCardNumberTaken(session.organization!.id, provider, number);
+    const taken = await companyCardNumberTaken(orgId, provider, number);
     if (taken === undefined) return { ok: false, error: "error" };
     if (taken) {
       await trackAction(session, "updateCard", errorResult("errCardNumberInOtherLocation"));
@@ -298,7 +333,7 @@ export async function updateCard(
       note: input.note?.trim() ?? "",
     })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id)
+    .eq("organization_id", orgId)
     .select("id");
   if (error) return { ok: false, error: cardWriteError(error, "update") };
   if (!data?.length) return { ok: false, error: "notFound" };
@@ -312,7 +347,7 @@ export async function updateCard(
     await recomputeAfterHandover(session, "card number change", [id], {
       fullHere: true,
       extraNumbers: [((before?.card_number as string | null) ?? "")],
-    });
+    }, orgId);
   }
   revalidatePath("/cards", "layout");
   return { ok: true };
@@ -322,8 +357,7 @@ export async function setCardStatus(
   id: string,
   status: FuelCardStatus,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const { session, orgId } = await requireCard(id);
   const supabase = await createClient();
   // Утерянная, заблокированная или архивная карта ни у кого не «на руках». Снятие держателя —
   // тоже передача: без returned в журнале заправки по утерянной карте тихо приписались бы
@@ -398,7 +432,7 @@ export async function setCardStatus(
         return { ok: false, error: "error" };
       }
     }
-    await recomputeAfterHandover(session, "status", [id]);
+    await recomputeAfterHandover(session, "status", [id], {}, orgId);
   }
   revalidatePath("/cards", "layout");
   return { ok: true };
@@ -513,10 +547,37 @@ async function handoverDateRefusal(
 
 export async function addCardHandover(
   input: HandoverInput,
-): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
+): Promise<{ ok: boolean; error?: string; movedTo?: string }> {
+  const { session, orgId: cardOrg } = await requireCard(input.cardId);
   if (signaturesMissing(input)) return { ok: false, error: "errSignaturesRequired" };
-  const result = await recordHandover(session, input);
+  // Выдача водителю другого депо (решение владельца 05.11): карта сама переезжает в его
+  // локацию и сразу выдаётся. База выдаёт карту только человеку её штата (124/198,
+  // `employee_not_found`), поэтому сначала перенос — той же функцией, что «Перенести в
+  // локацию» (право «Топливо: изменять» в обеих, карта не на руках), потом выдача.
+  let orgId = cardOrg;
+  let movedTo: string | undefined;
+  if (input.action === "issued" && input.employeeId) {
+    const supabase = await createClient();
+    const empOrg = await employeeOrgOf(supabase, session, input.employeeId);
+    if (!empOrg) return { ok: false, error: "notFound" };
+    if (empOrg !== cardOrg) {
+      if (!canEditCardsIn(session, empOrg)) throw refuseEdit(session);
+      // Всё, на чём выдача может споткнуться ПОСЛЕ переноса, проверяем ДО него: иначе карта
+      // уехала бы в чужое депо и осталась там невыданной. Дата — не раньше дня переноса
+      // (сегодня, триггер 198), карта активна и свободна, дата не из будущего.
+      const dateErr = futureDateError(input.occurredOn, session);
+      if (dateErr) return { ok: false, error: dateErr };
+      if (input.occurredOn < todayIn(session.organization.timezone)) return { ok: false, error: "errHandoverBeforeMove" };
+      const { data: state } = await supabase.from("fuel_cards").select("status, current_holder_id")
+        .eq("id", input.cardId).eq("organization_id", cardOrg).maybeSingle();
+      if (!state || state.status !== "active" || state.current_holder_id) return { ok: false, error: "errCardNotAvailable" };
+      const moved = await moveCard(session, input.cardId, cardOrg, empOrg, false);
+      if (!moved.ok) return { ok: false, error: moved.error };
+      orgId = empOrg;
+      movedTo = empOrg;
+    }
+  }
+  const result = { ...(await recordHandover(session, input, orgId)), ...(movedTo ? { movedTo } : {}) };
   // Журнал активности: передача карты — одно из трёх стартовых действий.
   await trackAction(session, "addCardHandover", result.ok ? "ok" : errorResult(result.error));
   return result;
@@ -525,9 +586,10 @@ export async function addCardHandover(
 async function recordHandover(
   session: SessionContext,
   input: HandoverInput,
+  /** Локация карты (05.11): действие уже проверило право в ней. */
+  orgId: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
-  const orgId = session.organization!.id;
   const dateErr = futureDateError(input.occurredOn, session);
   if (dateErr) return { ok: false, error: dateErr };
   await assertOwned(supabase, "fuel_cards", input.cardId, orgId, "notFound");
@@ -598,7 +660,7 @@ async function recordHandover(
     return { ok: false, error: "error" };
   }
 
-  await recomputeAfterHandover(session, "handover", [input.cardId]);
+  await recomputeAfterHandover(session, "handover", [input.cardId], {}, orgId);
   revalidatePath("/cards", "layout");
   return { ok: true };
 }
@@ -618,10 +680,11 @@ async function replaceFuelCardInner(input: {
   companySignerName?: string | null;
   note?: string;
 }): Promise<{ ok: boolean; error?: string; labelMoved?: boolean }> {
-  const session = await requireFuelAccess();
+  // Сдаваемая карта решает локацию (05.11): новая карта и водитель — из того же депо
+  // (функция replace_fuel_card пишет обе строки в одну локацию).
+  const { session, orgId } = await requireCard(input.oldCardId);
   if (signaturesMissing(input)) return { ok: false, error: "errSignaturesRequired" };
   const supabase = await createClient();
-  const orgId = session.organization!.id;
   const dateErr2 = futureDateError(input.occurredOn, session);
   if (dateErr2) return { ok: false, error: dateErr2 };
   await assertOwned(supabase, "fuel_cards", input.oldCardId, orgId, "notFound");
@@ -685,7 +748,7 @@ async function replaceFuelCardInner(input: {
     return { ok: false, error: code };
   }
   const labelMoved = await moveCardLabel(supabase, orgId, input.oldCardId, input.newCardId);
-  await recomputeAfterHandover(session, "replace", [input.oldCardId, input.newCardId]);
+  await recomputeAfterHandover(session, "replace", [input.oldCardId, input.newCardId], {}, orgId);
   revalidatePath("/cards", "layout");
   return { ok: true, labelMoved };
 }
@@ -773,8 +836,22 @@ export async function moveCardToLocation(
    */
   restoreLabel = false,
 ): Promise<{ ok: boolean; error?: string; labelBefore?: string; labelRestored?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const { session, orgId } = await requireCard(cardId);
+  return moveCard(session, cardId, orgId, targetId, restoreLabel);
+}
+
+/**
+ * Перенос карты из её локации `orgId` в `targetId` — общий для «Перенести в локацию» и выдачи
+ * водителю другого депо (05.11). Сравнение — с локацией КАРТЫ, не с активной: из головной
+ * карту депо можно перенести и в саму головную.
+ */
+async function moveCard(
+  session: OrgSessionContext,
+  cardId: string,
+  orgId: string,
+  targetId: string,
+  restoreLabel: boolean,
+): Promise<{ ok: boolean; error?: string; labelBefore?: string; labelRestored?: string }> {
   if (!session.depots.some((d) => d.id === targetId) || targetId === orgId) {
     return { ok: false, error: targetId === orgId ? "errSameLocation" : "errNoRightsHere" };
   }
@@ -834,11 +911,15 @@ export async function voidCardHandover(
   handoverId: string,
   reason: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const why = cleanVoidReason(reason);
   if (!why) return { ok: false, error: "errVoidReasonRequired" };
   const supabase = await createClient();
+  // Локация записи — локация карты (05.11): отмена из головной для карты депо.
+  const orgId = await handoverOrgOf(supabase, session, handoverId);
+  if (!orgId) return { ok: false, error: "notFound" };
+  if (!canEditCardsIn(session, orgId)) throw refuseEdit(session);
   const { data, error } = await supabase.rpc("void_fuel_card_handover", {
     p_org: orgId, p_handover: handoverId, p_reason: why,
   });
@@ -861,7 +942,7 @@ export async function voidCardHandover(
     console.error("[cards] void audit:", handoverId, e);
   }
   // Держатель изменился — привязка заправок к водителю тоже (как после любой передачи).
-  if (cardIds.length) await recomputeAfterHandover(session, "void", cardIds);
+  if (cardIds.length) await recomputeAfterHandover(session, "void", cardIds, {}, orgId);
   revalidatePath("/cards", "layout");
   return { ok: true };
 }
@@ -872,8 +953,7 @@ export async function saveCardPin(
   cardId: string,
   pin: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const { session, orgId } = await requireCard(cardId);
   const value = typeof pin === "string" ? pin.trim() : "";
   // Пустое поле больше НЕ стирает PIN (ночной аудит 27.09): «Сохранить» без ввода молча
   // удаляло единственную копию. Удаление — отдельное действие с подтверждением.
@@ -891,8 +971,7 @@ export async function saveCardPin(
  * (кто и когда): PIN единственный, и «куда он делся» — первый вопрос.
  */
 export async function deleteCardPin(cardId: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const { session, orgId } = await requireCard(cardId);
   const supabase = await createClient();
   await assertOwned(supabase, "fuel_cards", cardId, orgId, "notFound");
   const ok = await clearCardPin(orgId, cardId);
@@ -916,8 +995,7 @@ export async function deleteCardPin(cardId: string): Promise<{ ok: boolean; erro
 export async function showCardPin(
   cardId: string,
 ): Promise<{ ok: boolean; pin?: string; error?: string }> {
-  const session = await requireFuelAccess();
-  const orgId = session.organization!.id;
+  const { session, orgId } = await requireCard(cardId);
   const supabase = await createClient();
   await assertOwned(supabase, "fuel_cards", cardId, orgId, "notFound");
   const r = await revealCardPin(orgId, cardId, session.userId);

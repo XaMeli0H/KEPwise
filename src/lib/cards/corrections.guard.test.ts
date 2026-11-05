@@ -82,7 +82,9 @@ describe("отмена передачи: только функцией базы,
 
   it("действие — под гардом записи «Топливо» и через функцию базы", () => {
     const body = fnBody(actions, "voidCardHandover");
-    expect(body).toContain("requireFuelAccess()");
+    // Вся фирма (05.11): запись ищется среди локаций вида, право — в локации карты.
+    expect(body).toContain("handoverOrgOf(");
+    expect(body).toContain("canEditCardsIn(session, orgId)");
     expect(body).toContain('rpc("void_fuel_card_handover"');
     expect(body).toContain("recordAuditEvent");
     expect(body).toContain("recomputeAfterHandover");
@@ -113,8 +115,10 @@ describe("перенос карты: история едет с картой, с
   });
 
   it("действие — под гардом записи «Топливо», след в журнале обеих локаций", () => {
-    const body = fnBody(actions, "moveCardToLocation");
-    expect(body).toContain("requireFuelAccess()");
+    // Вся фирма (05.11): гард по локации карты, сам перенос — общий `moveCard` (его зовёт и
+    // выдача водителю другого депо).
+    expect(fnBody(actions, "moveCardToLocation")).toContain("requireCard(cardId)");
+    const body = fnBody(actions, "moveCard");
     expect(body).toContain('rpc("move_fuel_card_to_location"');
     expect(body).toContain("[orgId, targetId]");
     expect(body).toContain('action: "moved_location"');

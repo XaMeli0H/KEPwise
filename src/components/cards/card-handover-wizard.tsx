@@ -30,6 +30,10 @@ export type HandoverCardOption = {
    * (198), что позже. Раньше неё передачу не датируют.
    */
   lastHandoverOn?: string | null;
+  /** Локация карты (вид фирмы, 05.11). */
+  orgId?: string;
+  /** Подпись локации карты — для предупреждения о переносе. */
+  place?: string | null;
 };
 
 export type CardHandoverMode = "issue" | "return" | "replace";
@@ -55,7 +59,7 @@ export function CardHandoverWizard({
   /** Кто оформляет — подставляется в имя под второй подписью. */
   performerName: string;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const leave = useLeave();
   const [pending, start] = useGuardedSubmit();
   const [cardId, setCardId] = useState(preselectedCardId ?? "");
@@ -76,7 +80,12 @@ export function CardHandoverWizard({
   const driverName = drivers.find((d) => d.id === driverId)?.full_name ?? "";
   // Нижняя граница даты — последняя запись журнала выбранной карты (и новой — при замене).
   const newCard = mode === "replace" ? (freeCards.find((c) => c.id === newCardId) ?? null) : null;
-  const minDate = [selected?.lastHandoverOn, newCard?.lastHandoverOn]
+  // Вся фирма (05.11): замена — только в одной локации (функция базы пишет обе строки туда).
+  const replaceCards = selected?.orgId ? freeCards.filter((c) => c.orgId === selected.orgId) : freeCards;
+  // Водитель другого депо: карта переедет к нему, и выдача — не раньше дня переноса (сегодня).
+  const driver = drivers.find((d) => d.id === employeeId) ?? null;
+  const movesTo = mode === "issue" && selected?.orgId && driver?.orgId && driver.orgId !== selected.orgId ? driver : null;
+  const minDate = [selected?.lastHandoverOn, newCard?.lastHandoverOn, movesTo ? localToday() : null]
     .filter((d): d is string => !!d)
     .reduce<string | undefined>((max, d) => (!max || d > max ? d : max), undefined);
 
@@ -139,7 +148,17 @@ export function CardHandoverWizard({
             )}
           </span>
         )}
-        <select value={cardId} onChange={(e) => setCardId(e.target.value)} className={field} required disabled={cards.length === 0}>
+        <select
+          value={cardId}
+          onChange={(e) => {
+            setCardId(e.target.value);
+            // Новая карта замены — из локации сдаваемой: выбор другой сдаваемой его сбрасывает.
+            setNewCardId("");
+          }}
+          className={field}
+          required
+          disabled={cards.length === 0}
+        >
           <option value="">—</option>
           {cards.map((c) => (
             <option key={c.id} value={c.id}>
@@ -158,9 +177,15 @@ export function CardHandoverWizard({
             {drivers.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.full_name}
+                {d.place ? ` · ${d.place}` : ""}
               </option>
             ))}
           </select>
+          {movesTo && (
+            <span role="status" className="block rounded-lg bg-warning/10 px-2 py-1.5 text-xs text-foreground">
+              {tf("fcWillMove", { place: movesTo.place ?? "" })}
+            </span>
+          )}
         </label>
       ) : (
         selected && (
@@ -174,10 +199,10 @@ export function CardHandoverWizard({
       {mode === "replace" && (
         <label className="block space-y-1 text-xs text-muted-foreground">
           {t("fcReplaceNew")}
-          {freeCards.length === 0 && <span className="block text-sm">{t("fcNoCardsForMode")}</span>}
-          <select value={newCardId} onChange={(e) => setNewCardId(e.target.value)} className={field} required disabled={freeCards.length === 0}>
+          {replaceCards.length === 0 && <span className="block text-sm">{t("fcNoCardsForMode")}</span>}
+          <select value={newCardId} onChange={(e) => setNewCardId(e.target.value)} className={field} required disabled={replaceCards.length === 0}>
             <option value="">—</option>
-            {freeCards.map((c) => (
+            {replaceCards.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}
               </option>

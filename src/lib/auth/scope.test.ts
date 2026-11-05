@@ -196,6 +196,18 @@ describe("resolveScope", () => {
     expect(s).toEqual({ all: false, eligible: false });
   });
 
+  it("одно право «Топливо» тоже даёт вид фирмы (05.11: реестр карт на все депо)", () => {
+    const s = resolveScope({
+      cookie: null,
+      depots,
+      observerMode: false,
+      activeOrgId: "H",
+      memberships: [m("H", { fuel: "edit" }), m("S", { fuel: "edit" })],
+    });
+    expect(s.all).toBe(true);
+    expect(scopeOrgIds(sessionWith(s, "H"), "fuel")).toEqual(["H", "S"]);
+  });
+
   it("право hr в одном депо достаточно", () => {
     const s = resolveScope({
       cookie: "all",

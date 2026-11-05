@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fcWillMove: "Die Karte wechselt zum Standort {place} – der Fahrer ist dort geführt. Ausgabe ab heute.",
+    fcPlaceGaps: "Ohne Recht „Kraftstoff“ nicht gezeigt: {names}",
+    fcPlace: "Standort",
     loginAiConsentNote: "(Anbieter: Anthropic · freiwillig, Login auch ohne Haken · Widerruf im Profil)",
     loginAiConsent: "Ich erlaube KI-Funktionen",
     odoActCardKnown: "Kilometerstand in der Fahrzeugkarte: {km} km",
@@ -7551,6 +7554,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fcWillMove: "Карта перейдёт в локацию {place} — водитель числится там. Выдача — не раньше сегодняшнего дня.",
+    fcPlaceGaps: "Без права «Топливо» не показаны: {names}",
+    fcPlace: "Локация",
     loginAiConsentNote: "(провайдер: Anthropic · необязательно, войти можно и без галочки · отзыв — в профиле)",
     loginAiConsent: "Разрешаю ИИ-функции",
     odoActCardKnown: "Пробег в карточке машины: {km} км",
@@ -15096,6 +15102,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fcWillMove: "Cardul trece la locația {place} — șoferul este înregistrat acolo. Predare de azi înainte.",
+    fcPlaceGaps: "Fără dreptul „Combustibil” nu sunt afișate: {names}",
+    fcPlace: "Locație",
     loginAiConsentNote: "(furnizor: Anthropic · opțional, te poți autentifica și fără bifă · retragere din profil)",
     loginAiConsent: "Permit funcțiile IA",
     odoActCardKnown: "Kilometraj în fișa vehiculului: {km} km",
@@ -22641,6 +22650,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fcWillMove: "The card moves to {place} — the driver belongs there. Issue from today.",
+    fcPlaceGaps: "Not shown without the “Fuel” right: {names}",
+    fcPlace: "Location",
     loginAiConsentNote: "(provider: Anthropic · optional, you can sign in without it · withdraw in your profile)",
     loginAiConsent: "I allow AI features",
     odoActCardKnown: "Mileage on the vehicle card: {km} km",
@@ -30186,6 +30198,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fcWillMove: "Kart {place} lokasyonuna geçer — sürücü orada kayıtlı. Teslim bugünden itibaren.",
+    fcPlaceGaps: "“Yakıt” yetkisi olmadan gösterilmiyor: {names}",
+    fcPlace: "Lokasyon",
     loginAiConsentNote: "(sağlayıcı: Anthropic · isteğe bağlı, işaretlemeden de giriş yapılabilir · geri alma profilde)",
     loginAiConsent: "Yapay zekâ işlevlerine izin veriyorum",
     odoActCardKnown: "Araç kartındaki kilometre: {km} km",
@@ -37731,6 +37746,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fcWillMove: "Karta przejdzie do lokalizacji {place} — kierowca jest tam przypisany. Wydanie od dziś.",
+    fcPlaceGaps: "Bez uprawnienia „Paliwo” nie pokazano: {names}",
+    fcPlace: "Lokalizacja",
     loginAiConsentNote: "(dostawca: Anthropic · dobrowolne, można zalogować się bez zaznaczenia · wycofanie w profilu)",
     loginAiConsent: "Zezwalam na funkcje AI",
     odoActCardKnown: "Przebieg w karcie pojazdu: {km} km",

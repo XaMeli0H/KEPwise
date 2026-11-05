@@ -15,7 +15,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
 import { buildHandoverReport } from "@/lib/cards/handover-report";
-import { loadCardHandoverData } from "@/lib/cards/handover-report-server";
+import { handoverOrgIds, loadCardHandoverData } from "@/lib/cards/handover-report-server";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -37,7 +37,9 @@ export async function GET(request: Request) {
   if (!start.ok) return start.response;
 
   const { db, orgId, reader } = start;
-  const data = await loadCardHandoverData({ session, db, reader, orgId, period, tz });
+  // Те же локации, что у экрана «Передачи карт» (05.11): файл не расходится со строками экрана.
+  const orgIds = handoverOrgIds(session, orgId);
+  const data = await loadCardHandoverData({ session, db, reader, orgId, orgIds, period, tz });
   if (!data) return new Response(t(locale, "saveFailed"), { status: 500 });
   const { cards, employees, authors, movesPartial } = data;
 

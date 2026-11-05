@@ -22,9 +22,11 @@ export const SCOPE_COOKIE = "kepwise-scope";
 /**
  * Модули, ради которых общий режим вообще имеет смысл. «Отчёты» (08.10, I1):
  * численность по всей фирме теперь только здесь, и бухгалтер с одним правом
- * «Отчёты» без метки терял к ней путь.
+ * «Отчёты» без метки терял к ней путь. «Топливо» (05.11): аудит один на фирму, и
+ * реестр карт в «Hauptstandort» показывает карты всех депо — человек с одним правом
+ * «Топливо» без этого вида фирмы не получал вовсе.
  */
-const ENTRY_MODULES = ["fleet", "hr", "reports"] as const;
+const ENTRY_MODULES = ["fleet", "hr", "reports", "fuel"] as const;
 
 /** Право на модуль в одном депо — как hasModuleAccess: владелец, admin=edit, view|edit. */
 function grants(a: ScopeAccess | undefined, module: string): boolean {

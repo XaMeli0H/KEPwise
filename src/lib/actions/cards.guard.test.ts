@@ -95,14 +95,15 @@ describe("M4, M6, M7: реестр и карточка", () => {
     expect(actions).not.toContain("consumptionNorm ?? null");
   });
   it("обычная передача пересчитывает только свою карту; полный проход — лишь при смене номера", () => {
-    expect(actions).toContain('recomputeAfterHandover(session, "handover", [input.cardId])');
+    // Вся фирма (05.11): пересчёт — по локации карты (`orgId`), а не активной.
+    expect(actions).toContain('recomputeAfterHandover(session, "handover", [input.cardId], {}, orgId)');
     // Смена номера (QA 28.09, S2): полный проход здесь И область карты (новый и прежний номер)
     // в соседних локациях — иначе заправки головной остались бы за старым номером.
     const update = section("export async function updateCard", "export async function setCardStatus");
     expect(update).toContain('recomputeAfterHandover(session, "card number change", [id]');
     expect(update).toContain("fullHere: true");
     expect(update).toContain("extraNumbers:");
-    const helper = section("async function recomputeAfterHandover", "async function requireFuelAccess");
+    const helper = section("async function recomputeAfterHandover", "/**\n * Вход в действие без конкретной карты");
     expect(helper).toContain("recomputeQuietly(");
     expect(helper.indexOf("opts.fullHere")).toBeLessThan(helper.indexOf("recomputeQuietly("));
   });

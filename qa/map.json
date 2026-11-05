@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-03T19:04:07.671Z",
+  "generatedAt": "2026-11-05T13:10:45.380Z",
   "routes": [
     {
       "route": "/cards",
@@ -412,7 +412,8 @@
         "journal"
       ],
       "modules": [
-        "fuel"
+        "fuel",
+        "fleet"
       ],
       "redirects": true
     },
@@ -1413,7 +1414,7 @@
         "insert",
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -2529,7 +2530,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -3764,7 +3765,7 @@
         "fuel_cards"
       ],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -4664,7 +4665,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5042,7 +5043,7 @@
         "insert",
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5759,7 +5760,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5787,6 +5788,7 @@
       "file": "auth.ts",
       "tables": [
         "platform_admins",
+        "profiles",
         "organization_members",
         "organizations"
       ],
@@ -6213,7 +6215,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -6527,7 +6529,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -7721,6 +7723,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/consent-memory.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/auth/home.ts",
       "tested": true
     },
@@ -7958,6 +7964,10 @@
     },
     {
       "file": "src/lib/cards/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/cards/scope-server.ts",
       "tested": false
     },
     {
@@ -10867,6 +10877,7 @@
       "src/lib/audit/entity-events.ts",
       "src/lib/audit/log.ts",
       "src/lib/auth/authors.ts",
+      "src/lib/auth/consent-memory.ts",
       "src/lib/auth/platform-guard.ts",
       "src/lib/auth/platform-page.ts",
       "src/lib/auth/session.ts",
@@ -10886,6 +10897,7 @@
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",
+      "src/lib/cards/scope-server.ts",
       "src/lib/chat/access-server.ts",
       "src/lib/chat/feed.ts",
       "src/lib/chat/live-client.ts",
