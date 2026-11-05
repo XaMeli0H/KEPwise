@@ -406,6 +406,14 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   workshop_part_other_company: "repairErrInternal",
   workshop_part_item_mismatch: "repairErrInternal",
   workshop_head_only: "repairErrInternal",
+  // Digitaler Fahrzeugschein (283): бизнес-отказы src/lib/actions/dfz.ts.
+  dfz_not_active: "errDfzNotActive",
+  dfz_copy_exists: "errDfzCopyExists",
+  dfz_no_copy: "errDfzNoCopy",
+  dfz_before_last: "errDfzBeforeLast",
+  dfz_employee_archived: "errDfzEmployeeArchived",
+  dfz_already_active: "errDfzAlreadyActive",
+  dfz_already_voided: "errDfzAlreadyVoided",
 };
 
 /**

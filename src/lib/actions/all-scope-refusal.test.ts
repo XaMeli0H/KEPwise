@@ -54,6 +54,7 @@ const health = await import("./employee-health");
 const data = await import("./employee-data");
 const fuel = await import("./fuel-prices");
 const imports = await import("./import");
+const dfz = await import("./dfz");
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const DEPOT = "22222222-2222-2222-2222-222222222222";
@@ -101,6 +102,8 @@ const GUARDS: [string, () => Promise<unknown>][] = [
   ["employee-data.ts exportEmployeeData", () => data.exportEmployeeData("e1")],
   ["fuel-prices.ts requireFuelEdit (то же правило в остальных гардах)", () =>
     fuel.deletePrice("p1")],
+  ["dfz.ts requireFleetAccess (issueDfzCopy)", () =>
+    dfz.issueDfzCopy({ vehicleId: "v1", employeeId: "e1", on: "2026-11-05", linkSent: false })],
 ];
 
 beforeEach(() => {

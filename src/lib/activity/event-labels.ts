@@ -43,6 +43,20 @@ export const ACTION_NAME_CONSTANTS: Record<string, string> = { REPORT_EXPORTED_A
 export const RETIRED_ACTION_NAMES: readonly string[] = ["addFuelEntry", "deleteFuelEntry", "recomputeFuelTransactions"];
 
 export const ACTION_LABEL_KEYS: Record<string, string> = {
+  // Digitaler Fahrzeugschein (283).
+  markDfzQrIssued: "actMarkDfzQrIssued",
+  markDfzActivated: "actMarkDfzActivated",
+  markDfzQrDiscarded: "actMarkDfzQrDiscarded",
+  markDfzInvalidated: "actMarkDfzInvalidated",
+  updateDfzHolderNote: "actUpdateDfzHolderNote",
+  markDfzHolderPhoneChanged: "actMarkDfzHolderPhoneChanged",
+  issueDfzCopy: "actIssueDfzCopy",
+  confirmDfzCopy: "actConfirmDfzCopy",
+  revokeDfzCopy: "actRevokeDfzCopy",
+  waiveDfzCopy: "actWaiveDfzCopy",
+  markDfzLinkResent: "actMarkDfzLinkResent",
+  voidDfzEvent: "actVoidDfzEvent",
+  activateDfzMany: "actActivateDfzMany",
   addCardHandover: "actAddCardHandover",
   addCard: "actAddCard",
   updateCard: "actUpdateCard",
