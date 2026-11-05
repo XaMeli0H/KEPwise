@@ -96,7 +96,9 @@ export type ReminderParam =
   | number
   | { key: string; params?: Record<string, string | number> }
   // Месяц «YYYY-MM» — название месяца на языке зрителя (reminderTitle/reminderDetail).
-  | { month: string };
+  | { month: string }
+  // Слово, согласованное с числом, на языке зрителя: формы «one:Tag;other:Tage» в `formsKey`.
+  | { plural: number; formsKey: string };
 
 export type Reminder = {
   key: string;
@@ -1040,8 +1042,10 @@ export const getReminders = cache(
   // машина с живым оригиналом, ушедший человек с копиями). Машина и держатель —
   // вложенной связью: один сетевой оборот на таблицу, без второй волны.
   // `readAll` у обоих: журнал растёт, а PostgREST молча режет на тысяче строк.
+  type DfzEmployee = DfzReminderInput["employees"][number];
+  type DfzVehicle = DfzReminderInput["vehicles"][number] & { driver: DfzEmployee | DfzEmployee[] | null };
   type DfzRow = Pick<VehicleDfz, "vehicle_id" | "state" | "qr_issued_on"> & {
-    vehicle: DfzReminderInput["vehicles"][number] | DfzReminderInput["vehicles"][number][] | null;
+    vehicle: DfzVehicle | DfzVehicle[] | null;
   };
   type DfzEventRow = VehicleDfzEvent & {
     employee: DfzReminderInput["employees"][number] | DfzReminderInput["employees"][number][] | null;
@@ -1050,10 +1054,13 @@ export const getReminders = cache(
     readAll<DfzRow>((from, to) =>
       supabase
         .from("vehicle_dfz")
-        .select("vehicle_id, state, qr_issued_on, vehicle:vehicles(id, plate_number, assigned_employee_id, is_archived)")
+        .select(
+          "vehicle_id, state, qr_issued_on, vehicle:vehicles(id, plate_number, assigned_employee_id, is_archived, " +
+            "driver:employees!vehicles_assigned_employee_id_fkey(id, full_name, termination_type, employed_until, archived_at))",
+        )
         .eq("organization_id", orgId)
-        // invalid/none строк не дают: отзыв оригинала гасит и копии (системные copy_revoked).
-        .in("state", ["qr_issued", "active"])
+        // Все состояния: правила (dfz-block) смотрят `state` сами — копии на руках при
+        // none/invalid (отменённый отзыв, переезд) тоже повод для строки.
         .order("vehicle_id")
         .range(from, to)
         .overrideTypes<DfzRow[], { merge: false }>(),
@@ -1948,11 +1955,18 @@ export const getReminders = cache(
     if (dfzRows.error) console.error("[reminders] DFZ не прочитан", dfzRows.error.message);
     if (dfzEvents.error) console.error("[reminders] журнал DFZ не прочитан", dfzEvents.error.message);
     const dfzVehicles = new Map<string, DfzReminderInput["vehicles"][number]>();
+    // Люди — и держатели копий из журнала, и закреплённые водители (для «водитель ушёл —
+    // dfz-missing молчит»). Связь читается под RLS по всем локациям, где человек читает
+    // сотрудников; не отдала — строка скажет «Сотрудник другой локации», а не пусто.
+    const dfzEmployees = new Map<string, DfzReminderInput["employees"][number]>();
     for (const r of dfzRows.data) {
       const v = embeddedOne(r.vehicle);
-      if (v) dfzVehicles.set(v.id, v);
+      if (!v) continue;
+      const { driver, ...vehicle } = v;
+      dfzVehicles.set(vehicle.id, vehicle);
+      const d = embeddedOne(driver);
+      if (d) dfzEmployees.set(d.id, d);
     }
-    const dfzEmployees = new Map<string, DfzReminderInput["employees"][number]>();
     for (const e of dfzEvents.data) {
       const emp = embeddedOne(e.employee);
       if (emp) dfzEmployees.set(emp.id, emp);

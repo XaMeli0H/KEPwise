@@ -11,6 +11,7 @@
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { monthLabel } from "@/lib/fuel-audit/month-label";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { pluralWord } from "@/lib/i18n/plural";
 import type { Reminder, ReminderParam } from "./query";
 
 /** Дни в напоминаниях уже посчитаны в поясе фирмы — форматируем как есть. */
@@ -27,7 +28,9 @@ function resolveParams(
         ? value
         : "month" in value
           ? monthLabel(value.month.slice(0, 7), locale)
-          : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
+          : "plural" in value
+            ? pluralWord(t(locale, value.formsKey), value.plural, locale)
+            : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
   }
   return out;
 }

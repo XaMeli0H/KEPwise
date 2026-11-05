@@ -12,7 +12,7 @@
 import { currentCopies } from "@/lib/dfz/copies";
 import { QR_DAYS, qrPhase } from "@/lib/dfz/qr";
 import type { TerminationType, VehicleDfz, VehicleDfzEvent } from "@/types/database";
-import type { Reminder } from "./query";
+import type { Reminder, ReminderParam } from "./query";
 
 export interface DfzReminderInput {
   /** Календарный день в поясе организации (`todayIn`), а не UTC. */
@@ -21,6 +21,10 @@ export interface DfzReminderInput {
   /** Неотменённые copy_* фирмы (отменённые всё равно отбрасываются здесь). */
   events: VehicleDfzEvent[];
   vehicles: { id: string; plate_number: string; assigned_employee_id: string | null; is_archived: boolean }[];
+  /**
+   * Держатели копий и закреплённые водители. Кого нет (сотрудник локации, которую RLS не
+   * отдала) — в строке «Сотрудник другой локации», а не пустое имя.
+   */
   employees: {
     id: string;
     full_name: string;
@@ -39,6 +43,7 @@ function dayDiff(a: string, b: string): number {
 }
 
 const vehicleHref = (id: string) => `/fleet/${id}#veh-dfz`;
+const OTHER_LOCATION = "dfzOtherLocationEmployee";
 const employeeHref = (id: string) => `/employees/${id}#emp-dfz`;
 
 export function dfzReminders(input: DfzReminderInput): Reminder[] {
@@ -46,7 +51,8 @@ export function dfzReminders(input: DfzReminderInput): Reminder[] {
   const out: Reminder[] = [];
   const vehicles = new Map(input.vehicles.map((v) => [v.id, v]));
   const employees = new Map(input.employees.map((e) => [e.id, e]));
-  const nameOf = (id: string) => employees.get(id)?.full_name ?? "";
+  /** Имя для подписи: известное — строкой, неизвестное — словом «Сотрудник другой локации». */
+  const nameOf = (id: string): ReminderParam => employees.get(id)?.full_name || { key: OTHER_LOCATION };
   const isGone = (id: string) => {
     const e = employees.get(id);
     return !!e && (!!e.archived_at || (!!e.employed_until && e.employed_until < today));
@@ -76,13 +82,21 @@ export function dfzReminders(input: DfzReminderInput): Reminder[] {
     // Архив — первым и одной строкой: оригинал удалить из приложения, копии
     // уйдут вместе с ним. Ни stray, ни missing, ни увольнения по такой машине.
     if (v.is_archived) {
-      if (d.state === "qr_issued" || d.state === "active") {
-        const names = onHand.map((c) => nameOf(c.employeeId)).filter(Boolean);
+      if (d.state === "qr_issued") {
+        // Оригинала в приложении ещё нет — удалять нечего: QR отмечают неиспользованным.
+        out.push({ ...base, key: `dfz-archived-${v.id}`, detailKey: "remDfzArchivedQr" });
+      } else if (d.state === "active") {
+        const known = onHand.map((c) => employees.get(c.employeeId)?.full_name).filter((n): n is string => !!n);
+        const names: ReminderParam = known.length
+          ? known.join(", ")
+          : onHand.length
+            ? { key: OTHER_LOCATION }
+            : "—";
         out.push({
           ...base,
           key: `dfz-archived-${v.id}`,
           detailKey: "remDfzArchived",
-          detailParams: { names: names.length ? names.join(", ") : "—" },
+          detailParams: { names },
         });
       }
       continue;
@@ -92,14 +106,22 @@ export function dfzReminders(input: DfzReminderInput): Reminder[] {
       const phase = qrPhase(d.qr_issued_on, today);
       if (phase === "expiring") {
         const days = QR_DAYS - dayDiff(today, d.qr_issued_on);
-        out.push({ ...base, key: `dfz-qr-${v.id}`, detailKey: "remDfzQrExpiring", detailParams: { days }, daysUntil: days });
+        out.push({
+          ...base,
+          // Дата QR в ключе: новый QR-код — новая строка (скрытая старая не прячет новую).
+          key: `dfz-qr-${v.id}-${d.qr_issued_on}`,
+          detailKey: "remDfzQrExpiring",
+          detailParams: { days, dayWord: { plural: days, formsKey: "dfzDayForms" } },
+          daysUntil: days,
+        });
       } else if (phase === "expired") {
-        out.push({ ...base, key: `dfz-qr-${v.id}`, detailKey: "remDfzQrExpired", daysUntil: 0 });
+        out.push({ ...base, key: `dfz-qr-${v.id}-${d.qr_issued_on}`, detailKey: "remDfzQrExpired", daysUntil: 0 });
       }
     }
 
     const assigned = v.assigned_employee_id;
-    if (d.state === "active" && assigned && !copies.some((c) => c.employeeId === assigned) && !eventToday(assigned)) {
+    // Закреплённый ушёл (последний день прошёл / архив) — копию ему не выдают: ждёт акт возврата.
+    if (d.state === "active" && assigned && !isGone(assigned) && !copies.some((c) => c.employeeId === assigned) && !eventToday(assigned)) {
       out.push({
         ...base,
         key: `dfz-missing-${v.id}-${assigned}`,
@@ -141,10 +163,12 @@ export function dfzReminders(input: DfzReminderInput): Reminder[] {
     if (!isGone(emp) || list.some((h) => h.assignedToHim)) continue;
     const count = list.filter((h) => !h.stray).length;
     if (count === 0) continue;
+    const name = employees.get(emp)?.full_name;
     out.push({
       key: `dfz-dismissed-${emp}`,
       category: "dfz",
-      title: nameOf(emp),
+      title: name ?? "",
+      ...(name ? {} : { titleKey: OTHER_LOCATION }),
       detail: "",
       detailKey: "remDfzDismissed",
       detailParams: { count },

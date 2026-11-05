@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VehicleDfz, VehicleDfzEvent } from "@/types/database";
 import { dfzReminders, type DfzReminderInput } from "./dfz-block";
+import { reminderDetail, reminderTitle } from "./detail";
 
 const TODAY = "2026-11-10";
 
@@ -251,6 +252,36 @@ describe("dfzReminders", () => {
     });
   });
 
+  it("архив + qr_issued (даже свежий) → dfz-archived «отметь QR неиспользованным»", () => {
+    const r = run({ dfz: [dfz("v1", "qr_issued", "2026-11-09")], vehicles: [veh("v1", null, true)] });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ key: "dfz-archived-v1", detailKey: "remDfzArchivedQr" });
+    expect(r[0].detailParams).toBeUndefined();
+  });
+
+  it("держатель другой локации (имени нет) → «Сотрудник другой локации», не пусто", () => {
+    const r = run({
+      dfz: [dfz("v1", "active"), dfz("v2", "active")],
+      events: [ev("v1", "copy_issued", "eX", "2026-11-01"), ev("v2", "copy_issued", "eX", "2026-11-01")],
+      vehicles: [veh("v1", null), veh("v2", null, true)],
+      employees: [],
+    });
+    const stray = r.find((x) => x.key === "dfz-stray-v1-eX")!;
+    expect(stray.detailParams).toEqual({ name: { key: "dfzOtherLocationEmployee" } });
+    expect(reminderDetail(stray, "ru")).toContain("Сотрудник другой локации");
+    const archived = r.find((x) => x.key === "dfz-archived-v2")!;
+    expect(reminderDetail(archived, "ru")).toContain("Сотрудник другой локации");
+    expect(reminderDetail(archived, "ru")).not.toContain("—");
+    for (const x of r) expect(reminderTitle(x, "ru")).not.toBe("");
+  });
+
+  it("закреплённый водитель ушёл (последний день прошёл / архив) → dfz-missing нет", () => {
+    const base = { dfz: [dfz("v1", "active")], vehicles: [veh("v1", "e1")] };
+    expect(run({ ...base, employees: [emp("e1", { employed_until: "2026-11-09" })] })).toEqual([]);
+    expect(run({ ...base, employees: [emp("e1", { archived_at: "2026-11-05T00:00:00Z" })] })).toEqual([]);
+    expect(keys(run({ ...base, employees: [emp("e1", { employed_until: "2026-11-10" })] }))).toEqual(["dfz-missing-v1-e1"]);
+  });
+
   it("архив + invalid → тишина", () => {
     expect(run({ dfz: [dfz("v1", "invalid")], vehicles: [veh("v1", null, true)] })).toEqual([]);
   });
@@ -259,14 +290,16 @@ describe("dfzReminders", () => {
     const exp = run({ dfz: [dfz("v1", "qr_issued", "2026-11-02")], vehicles: [veh("v1", null)] });
     expect(exp).toHaveLength(1);
     expect(exp[0]).toMatchObject({
-      key: "dfz-qr-v1",
+      key: "dfz-qr-v1-2026-11-02",
       severity: "yellow",
       actionRequired: false,
       detailKey: "remDfzQrExpiring",
       detailParams: { days: 2 },
     });
+    expect(reminderDetail(exp[0], "de")).toContain("2 Tage");
+    expect(reminderDetail(exp[0], "pl")).toContain("2 dni");
     const gone = run({ dfz: [dfz("v1", "qr_issued", "2026-10-30")], vehicles: [veh("v1", null)] });
-    expect(gone[0]).toMatchObject({ key: "dfz-qr-v1", severity: "yellow", detailKey: "remDfzQrExpired" });
+    expect(gone[0]).toMatchObject({ key: "dfz-qr-v1-2026-10-30", severity: "yellow", detailKey: "remDfzQrExpired" });
     expect(run({ dfz: [dfz("v1", "qr_issued", "2026-11-07")], vehicles: [veh("v1", null)] })).toEqual([]);
   });
 
