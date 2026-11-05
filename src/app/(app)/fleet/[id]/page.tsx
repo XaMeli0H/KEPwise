@@ -256,7 +256,7 @@ export default async function VehicleDetailPage({
     loadPastHistory("vehicle", id),
     // DFZ: состояние, журнал и люди блока. Сбой чтения не роняет карточку — блока нет, причина в логе.
     canSeeDfz
-      ? loadDfzBlock(supabase, orgId, id).catch((e) => {
+      ? loadDfzBlock(supabase, orgId, readableOrgIds, id).catch((e) => {
           console.error("[fleet card] dfz:", e instanceof Error ? e.message : e);
           return null;
         })
@@ -1081,7 +1081,13 @@ type DfzPersonRow = { id: string; full_name: string; phone: string | null; natio
  * журнала (могут быть в архиве или без флага водителя). Телефон и гражданство — только
  * здесь: номер для wa.me и язык сообщения (спек §6.1); в общий список карточки их не кладём.
  */
-async function loadDfzBlock(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, vehicleId: string) {
+async function loadDfzBlock(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  /** Активная и локации компании: держатель копии мог остаться в прежней локации машины. */
+  readableOrgIds: string[],
+  vehicleId: string,
+) {
   const [dfz, { data: driverRows, error: dErr }] = await Promise.all([
     getVehicleDfz(supabase, orgId, vehicleId),
     supabase
@@ -1100,10 +1106,13 @@ async function loadDfzBlock(supabase: Awaited<ReturnType<typeof createClient>>, 
   const employeesById: Record<string, { name: string; phone: string; nationality: string | null }> = {};
   for (const d of drivers) employeesById[d.id] = toPerson({ ...d, full_name: d.name });
   if (missing.length) {
+    // Держатели не из списка водителей — архивные и сотрудники другой локации (после
+    // переезда машины): ищем по всем читаемым локациям; кого RLS не отдала — блок скажет
+    // «Сотрудник другой локации».
     const { data, error } = await supabase
       .from("employees")
       .select("id, full_name, phone, nationality")
-      .eq("organization_id", orgId)
+      .in("organization_id", readableOrgIds)
       .in("id", missing);
     if (error) throw new Error(`holders: ${error.message}`);
     for (const e of (data as DfzPersonRow[] | null) ?? []) employeesById[e.id] = toPerson(e);

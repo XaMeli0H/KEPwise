@@ -59,7 +59,7 @@ export function VehicleDfzSection({
   const grow = canEditRight && canEdit && !isArchived;
   const person = (id: string): DfzPerson => {
     const p = employeesById[id] ?? drivers.find((d) => d.id === id);
-    return { id, name: p?.name ?? "—", phone: p?.phone ?? "", nationality: p?.nationality ?? null };
+    return { id, name: p?.name || t(locale, "dfzOtherLocationEmployee"), phone: p?.phone ?? "", nationality: p?.nationality ?? null };
   };
 
   // Последняя неотменённая отметка «без приложения» по человеку — её снимают отменой.
@@ -69,6 +69,7 @@ export function VehicleDfzSection({
   const rows: DfzCopyRow[] = dfz.copies.map((c) => ({
     ...person(c.employeeId),
     status: c.status,
+    since: c.since,
     sinceText: tFormat(locale, "dfzCopySince", { date: formatDate(c.since, null, locale) }),
     linkExpired: copyLinkExpired(c, today),
     issuedEventId: c.issuedEventId,

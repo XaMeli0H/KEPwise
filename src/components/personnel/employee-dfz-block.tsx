@@ -17,6 +17,7 @@ const BADGE: Record<EmployeeDfzCopy["status"], { key: string; cls: string }> = {
 
 export function EmployeeDfzBlock({
   copies,
+  orgId,
   employeeId,
   locale,
   timezone,
@@ -25,7 +26,10 @@ export function EmployeeDfzBlock({
   archived,
   canRevoke,
 }: {
-  copies: EmployeeDfzCopy[];
+  /** null — чтение не удалось: блок говорит «Не удалось загрузить», а не «копий нет». */
+  copies: EmployeeDfzCopy[] | null;
+  /** Активная организация: копию машины другой локации отзывают, переключившись туда. */
+  orgId: string;
   employeeId: string;
   locale: Locale;
   timezone: string;
@@ -34,13 +38,25 @@ export function EmployeeDfzBlock({
   archived: boolean;
   canRevoke: boolean;
 }) {
+  const title = (
+    <p className="mb-2 text-sm font-medium">
+      <AppIcon name="truck" className="inline size-4 -translate-y-px" /> {t(locale, "empDfzTitle")}
+    </p>
+  );
+  if (copies === null) {
+    return (
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        {title}
+        <p className="text-sm text-warning" role="status">{t(locale, "dfzLoadFailed")}</p>
+      </section>
+    );
+  }
   const left = archived || (employedUntil != null && employedUntil < today);
   const active = copies.filter((c) => c.status !== "waived").length;
+  const otherOrg = copies.some((c) => c.status !== "waived" && c.organizationId !== orgId);
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-2 text-sm font-medium">
-        <AppIcon name="truck" className="inline size-4 -translate-y-px" /> {t(locale, "empDfzTitle")}
-      </p>
+      {title}
       {left && active > 0 && (
         <p className="mb-2 rounded-xl bg-warning/10 p-3 text-sm text-warning" role="status">
           {tFormat(locale, "empDfzDismissedRevoke", { count: active })}
@@ -65,7 +81,10 @@ export function EmployeeDfzBlock({
                   {t(locale, BADGE[c.status].key)}
                 </span>
               </div>
-              {canRevoke && c.status !== "waived" && <EmployeeDfzRevoke vehicleId={c.vehicleId} employeeId={employeeId} />}
+              {/* Действие пишет в активную организацию: машину другой локации — оттуда. */}
+              {canRevoke && c.status !== "waived" && c.organizationId === orgId && (
+                <EmployeeDfzRevoke vehicleId={c.vehicleId} employeeId={employeeId} />
+              )}
             </li>
           ))}
         </ul>
@@ -73,6 +92,7 @@ export function EmployeeDfzBlock({
       {!canRevoke && copies.some((c) => c.status !== "waived") && (
         <p className="mt-2 text-xs text-muted-foreground">{t(locale, "empDfzRevokedByFleet")}</p>
       )}
+      {canRevoke && otherOrg && <p className="mt-2 text-xs text-muted-foreground">{t(locale, "dfzListOtherOrgHint")}</p>}
     </section>
   );
 }

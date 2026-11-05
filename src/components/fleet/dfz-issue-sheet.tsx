@@ -33,6 +33,8 @@ export type DfzPerson = { id: string; name: string; phone: string; nationality: 
 
 export type DfzCopyRow = DfzPerson & {
   status: DfzCopyStatus;
+  /** День начала копии (ISO): «Водитель получил» не раньше него. */
+  since: string;
   /** «с 05.11.2026» — готово на сервере. */
   sinceText: string;
   /** Ждёт подтверждения дольше суток — ссылка i-Kfz истекла. */
@@ -41,6 +43,9 @@ export type DfzCopyRow = DfzPerson & {
   /** У «без приложения» — id события copy_waived: отметку снимают отменой. */
   waivedEventId: string | null;
 };
+
+/** Позднейшая из двух ISO-дат. */
+const maxIso = (a: string, b: string) => (a > b ? a : b);
 
 const BADGE: Record<DfzCopyStatus, { key: string; cls: string }> = {
   pending: { key: "dfzCopyPending", cls: "bg-warning/15 text-warning" },
@@ -118,7 +123,9 @@ export function DfzCopies({
                     type="button"
                     className="min-h-9 px-3 text-xs"
                     loading={confirm.pending}
-                    onClick={() => confirm.run(() => confirmDfzCopy({ vehicleId, employeeId: r.id, on: localToday() }))}
+                    // Выдана «завтра» (сервер пускает +1 день) — подтверждение тем же днём, а не
+                    // «сегодня», которое раньше выдачи и получило бы отказ errDfzBeforeLast.
+                    onClick={() => confirm.run(() => confirmDfzCopy({ vehicleId, employeeId: r.id, on: maxIso(localToday(), r.since) }))}
                   >
                     {t("dfzBtnConfirm")}
                   </Button>
@@ -138,7 +145,7 @@ export function DfzCopies({
                     {t("dfzBtnRevoke")}
                   </Button>
                 )}
-                {r.status === "waived" && r.waivedEventId && <DfzVoidButton eventId={r.waivedEventId} label="✕" />}
+                {r.status === "waived" && r.waivedEventId && <DfzVoidButton eventId={r.waivedEventId} label="✕" ariaLabel={t("dfzBtnVoid")} />}
               </div>
             )}
             {revoking === r.id && (

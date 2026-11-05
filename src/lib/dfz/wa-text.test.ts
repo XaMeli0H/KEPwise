@@ -14,6 +14,9 @@ describe("dfzWaMessage", () => {
     const text = dfzWaMessage(de, { name: "Ion", plate: "KW-BL 21", link: "  " });
     expect(text.endsWith("Der Link gilt 24 Stunden.")).toBe(true);
     expect(text).not.toContain("{");
+    // Ссылки в тексте нет — нельзя звать «открой ссылку»: она придёт следующим сообщением.
+    expect(text).not.toContain("Öffne den Link");
+    expect(text).toContain("nächsten Nachricht");
   });
   it("все шесть языков подставляют имя и номер", () => {
     for (const l of ["de", "ru", "ro", "en", "tr", "pl"] as const) {

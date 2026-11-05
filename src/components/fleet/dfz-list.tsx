@@ -41,7 +41,18 @@ type Report = { done: number; skipped: { plate: string; reason: string }[] } | {
 
 const HEAD: Record<Group, string> = { none: "dfzListNone", qr: "dfzListQr", active: "dfzListActive" };
 
-export function DfzList({ items, canEdit, otherOrgs }: { items: DfzListItem[]; canEdit: boolean; otherOrgs: boolean }) {
+export function DfzList({
+  items,
+  canEdit,
+  otherOrgs,
+  phoneScopeMany = false,
+}: {
+  items: DfzListItem[];
+  canEdit: boolean;
+  otherOrgs: boolean;
+  /** «Телефон сменился» затронет и другие локации (право правки автопарка там есть). */
+  phoneScopeMany?: boolean;
+}) {
   const { t, tf, tError } = useI18n();
   const { confirm, dialog } = useConfirm();
   const [pending, start] = useTransition();
@@ -97,7 +108,8 @@ export function DfzList({ items, canEdit, otherOrgs }: { items: DfzListItem[]; c
 
   async function phoneChanged() {
     setReport(null);
-    if (!(await confirm(t("dfzPhoneChangedConfirm"), t("confirm")))) return;
+    // Действие идёт по всем локациям, где у человека право правки автопарка, — так и скажем.
+    if (!(await confirm(t(phoneScopeMany ? "dfzPhoneChangedConfirmAll" : "dfzPhoneChangedConfirm"), t("confirm")))) return;
     start(async () => {
       try {
         const r = await markDfzHolderPhoneChanged({ on: localToday() });

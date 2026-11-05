@@ -64,14 +64,14 @@ export function DfzScrollIntoView() {
 }
 
 /** «Это ошибка» с причиной — обязательной, как у остальных отмен в журнале. */
-export function DfzVoidButton({ eventId, label }: { eventId: string; label?: string }) {
+export function DfzVoidButton({ eventId, label, ariaLabel }: { eventId: string; label?: string; ariaLabel?: string }) {
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const { pending, error, run } = useDfzRun();
   if (!asking) {
     return (
-      <Button type="button" variant="ghost" className="min-h-9 px-3 text-xs" onClick={() => setAsking(true)}>
+      <Button type="button" variant="ghost" className="min-h-9 px-3 text-xs" aria-label={ariaLabel} onClick={() => setAsking(true)}>
         {label ?? t("dfzBtnVoid")}
       </Button>
     );
@@ -146,7 +146,9 @@ export function DfzOriginalActions({
   }
   if (grow && kind === "qr") stateButtons.push({ mode: "activate", label: t("dfzBtnActivated") });
   if (grow && (kind === "qr_expired" || kind === "invalid")) stateButtons.push({ mode: "qr", label: t("dfzBtnNewQr") });
-  if (kind === "qr_expired") stateButtons.push({ mode: "discard", label: t("dfzBtnQrDiscarded") });
+  // «QR не использован» — у любого полученного QR-кода, не только просроченного: машину
+  // списали до сканирования — свежий код снимают сразу (иначе напоминание об архиве висит 10 дней).
+  if (kind === "qr" || kind === "qr_expired") stateButtons.push({ mode: "discard", label: t("dfzBtnQrDiscarded") });
 
   const menuItems: { mode: Exclude<Mode, null>; label: string }[] = [];
   if (kind === "active") menuItems.push({ mode: "invalidate", label: t("dfzBtnInvalidate") });

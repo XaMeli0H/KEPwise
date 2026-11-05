@@ -103,6 +103,19 @@ describe("VehicleDfzSection: состояния словами", () => {
     expect(screen.getByText(tFormat("ru", "dfzQrDeadline", { date: "12.11.2026" }))).toBeTruthy();
     expect(button(ru.dfzBtnActivated)).toBeTruthy();
     expect(screen.queryByText(ru.dfzQrExpired)).toBeNull();
+    // Свежий QR тоже можно снять (машину списали до сканирования) — ревью F1.
+    expect(button(ru.dfzBtnQrDiscarded)).toBeTruthy();
+  });
+
+  it("архивная машина со свежим QR — «QR не использован» есть", () => {
+    show({ row: row({ state: "qr_issued", qr_issued_on: "2026-11-04" }), isArchived: true });
+    expect(button(ru.dfzBtnQrDiscarded)).toBeTruthy();
+  });
+
+  it("держатель без имени (другая локация) — словом, а не «—»", () => {
+    const events = [ev("activated", "2026-11-01"), ev("copy_issued", "2026-11-02", "empX")];
+    show({ row: row({ state: "active", activated_on: "2026-11-01" }), events });
+    expect(screen.getByText(ru.dfzOtherLocationEmployee)).toBeTruthy();
   });
 
   it("QR 11 дней — просрочен: новый QR и «QR не использован»", () => {

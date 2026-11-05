@@ -14,9 +14,11 @@ import { isPickScope, pickHref } from "@/lib/auth/scope";
 import { depotLabel } from "@/lib/auth/active-org";
 import { createClient } from "@/lib/supabase/server";
 import { listOrgDfz } from "@/lib/dfz/read-server";
+import { fleetEditOrgIds } from "@/lib/dfz/edit-scope";
 import { qrDeadline, qrPhase, QR_DAYS } from "@/lib/dfz/qr";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { pluralWord } from "@/lib/i18n/plural";
 import { DfzList, type DfzListItem } from "@/components/fleet/dfz-list";
 
 const BASE = "/fleet/dfz";
@@ -64,17 +66,23 @@ export default async function FleetDfzPage() {
         line:
           phase === "expired"
             ? t(locale, "dfzQrExpired")
-            : tFormat(locale, "dfzListQrLeft", { days: String(left), date: d(qrDeadline(issued)) }),
+            : tFormat(locale, "dfzListQrLeft", {
+                days: String(left),
+                dayWord: pluralWord(t(locale, "dfzDayForms"), left, locale),
+                date: d(qrDeadline(issued)),
+              }),
         warn: phase !== "ok",
       };
     }
     if (r.state === "active") {
       const driver = r.assignedEmployee;
+      // «Без приложения» — не копия: в счёт копий не входит, но предупреждения о водителе не даёт.
       const driverHasCopy = driver ? r.copies.some((c) => c.employeeId === driver.id) : true;
+      const copiesCount = r.copies.filter((c) => c.status !== "waived").length;
       return {
         ...base,
         group: "active" as const,
-        line: [tFormat(locale, "dfzActiveSince", { date: d(r.activatedOn) }).replace(/\.$/, ""), tFormat(locale, "dfzListCopies", { count: String(r.copies.length) })].join(" · "),
+        line: [tFormat(locale, "dfzActiveSince", { date: d(r.activatedOn) }).replace(/\.$/, ""), tFormat(locale, "dfzListCopies", { count: String(copiesCount) })].join(" · "),
         // «Закреплённый без копии» — та же строка, что в блоке карточки.
         warnLine: !driverHasCopy && driver ? tFormat(locale, "dfzAssignedNoCopy", { name: driver.name || "—" }) : null,
         warn: !driverHasCopy,
@@ -98,7 +106,12 @@ export default async function FleetDfzPage() {
       {items.length === 0 ? (
         <p className="rounded-2xl bg-card p-4 text-center text-sm text-muted-foreground shadow-sm">{t(locale, "noVehicles")}</p>
       ) : (
-        <DfzList items={items} canEdit={canEdit} otherOrgs={canEdit && rows.some((r) => r.organizationId !== orgId)} />
+        <DfzList
+          items={items}
+          canEdit={canEdit}
+          otherOrgs={canEdit && rows.some((r) => r.organizationId !== orgId)}
+          phoneScopeMany={canEdit && fleetEditOrgIds(session).length > 1}
+        />
       )}
     </div>
   );

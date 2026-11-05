@@ -435,7 +435,13 @@ export default async function EmployeeDetailPage({
             .eq("driver_id", id)
             .is("voided_at", null)
         : Promise.resolve({ count: null, error: null }),
-      canSeeDfz ? getEmployeeDfzCopies(supabase, readableOrgIds, id) : Promise.resolve([] as EmployeeDfzCopy[]),
+      // Сбой чтения не роняет карточку и не врёт «копий нет»: блок скажет «Не удалось загрузить».
+      canSeeDfz
+        ? getEmployeeDfzCopies(supabase, readableOrgIds, id).catch((err: unknown): EmployeeDfzCopy[] | null => {
+            console.error("[employee card] dfz:", err instanceof Error ? err.message : err);
+            return null;
+          })
+        : Promise.resolve([] as EmployeeDfzCopy[]),
       // Warenschaden — по тем же локациям компании, что штрафы и ДТП. Сбой чтения не
       // роняет карточку: раздел скажет «не удалось загрузить», а не «требований нет».
       canSeeWarenschaden
@@ -1692,6 +1698,7 @@ export default async function EmployeeDetailPage({
             <CardBlock id="emp-dfz">
               <EmployeeDfzBlock
                 copies={dfzCopies}
+                orgId={session.organization.id}
                 employeeId={id}
                 locale={locale}
                 timezone={session.organization.timezone}
