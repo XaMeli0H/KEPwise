@@ -837,11 +837,13 @@ export async function replaceDriverVehicle(
   revalidatePath(`/employees/${employeeId}`);
   if (donorId) revalidatePath(`/employees/${donorId}`);
 
+  const dfzActive = await readDfzActive(supabase, targetVehicle.id);
   return {
     success: true,
     oldHandoverId,
     newHandoverId: newResult.id,
     ...(newResult.statusHeld ? { statusHeld: true } : {}),
+    ...(dfzActive === undefined ? {} : { dfzActive }),
   };
 }
 
@@ -999,7 +1001,30 @@ export async function handOverVehicle(
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicle.id}`);
   revalidatePath(`/employees/${employeeId}`);
-  return { success: true, handoverId: result.id, ...(result.statusHeld ? { statusHeld: true } : {}) };
+  const dfzActive = await readDfzActive(supabase, vehicle.id);
+  return {
+    success: true,
+    handoverId: result.id,
+    ...(result.statusHeld ? { statusHeld: true } : {}),
+    ...(dfzActive === undefined ? {} : { dfzActive }),
+  };
+}
+
+/**
+ * Активен ли у машины Digitaler Fahrzeugschein. Ошибка чтения — undefined: акт уже
+ * проведён, из-за подсказки куда вести он падать не должен.
+ */
+async function readDfzActive(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  vehicleId: string,
+): Promise<boolean | undefined> {
+  const { data, error } = await supabase
+    .from("vehicle_dfz")
+    .select("state")
+    .eq("vehicle_id", vehicleId)
+    .maybeSingle();
+  if (error) return undefined;
+  return data?.state === "active";
 }
 
 export interface EmployeeCurrentVehicleInfo {
