@@ -37,6 +37,9 @@
 --     (voided_* из пусто в значение один раз), link_sent false → true, смену
 --     organization_id (переезд) и обнуление ссылок каскадом `on delete set null` при
 --     удалении аккаунта / акта / родителя (только из каскада, pg_trigger_depth() > 1).
+--   • Триггер `vehicle_dfz_events_tenant_refs` (before insert, ревью 283): сотрудник —
+--     той же компании, акт и родитель — той же машины и организации. Клиентская вставка
+--     родителя не несёт вовсе (политика: parent_event_id is null).
 --   • `employee_id … on delete restrict`: сотрудников архивируют, не удаляют, а строка
 --     журнала без человека бессмысленна. `recorded_by`, `voided_by`, `updated_by` —
 --     `on delete set null` (как 198): удаление аккаунта не блокируем.
@@ -55,9 +58,13 @@
 --       and to_regclass('public.vehicle_dfz_events') is not null) as tables,                -- true
 --    (select count(*) from pg_type where typname in ('dfz_state','dfz_event_kind')) as enums, -- 2
 --    (select count(*) from pg_trigger where not tgisinternal
---       and tgrelid in ('public.vehicle_dfz'::regclass, 'public.vehicle_dfz_events'::regclass)) as triggers, -- 4
+--       and tgrelid in ('public.vehicle_dfz'::regclass, 'public.vehicle_dfz_events'::regclass)) as triggers, -- 5
 --    (select count(*) from pg_proc where proname in ('dfz_recompute_state','void_vehicle_dfz_event',
 --       'dfz_mark_link_sent','dfz_invalidate_original','dfz_holder_phone_changed')) as fns,    -- 5
+--    (select count(*) from pg_trigger where tgname = 'vehicle_dfz_events_tenant_refs'
+--       and tgrelid = 'public.vehicle_dfz_events'::regclass) as tenant_refs_trigger,          -- 1
+--    position('parent_event_id IS NULL' in (select with_check from pg_policies
+--       where policyname = 'fleet can insert vehicle dfz events')) > 0 as insert_no_parent,    -- true
 --    (select count(*) from pg_policies where tablename in ('vehicle_dfz','vehicle_dfz_events')) as policies, -- 5
 --    has_table_privilege('authenticated', 'public.vehicle_dfz_events', 'UPDATE') as events_update, -- false
 --    has_table_privilege('authenticated', 'public.vehicle_dfz_events', 'DELETE') as events_delete, -- false
@@ -295,9 +302,61 @@ create policy "fleet can insert vehicle dfz events"
     and source = 'human'
     and recorded_by = (select auth.uid())
     and voided_at is null and voided_by is null and void_reason is null
+    -- Родитель — только у системных детей из RPC: иначе клиент привязал бы свою строку
+    -- к чужому событию, и отмена того каскадом отменила бы её (ревью 283).
+    and parent_event_id is null
     and exists (select 1 from public.vehicles v
                  where v.id = vehicle_id and v.organization_id = vehicle_dfz_events.organization_id)
   );
+
+-- Принадлежность ссылок — на ВСТАВКЕ, для любой роли, включая definer-RPC (ревью 283):
+-- employee_id, handover_id, parent_event_id — простые внешние ключи, и без проверки
+-- строку можно было связать с сотрудником, актом или событием чужой фирмы.
+--   • сотрудник — той же КОМПАНИИ, не той же локации: подменный водитель из соседнего
+--     депо законен, а держатель, оставшийся в старой локации после переезда машины,
+--     должен оставаться представимым (напоминание dfz-stray);
+--   • акт — этой машины и этой организации;
+--   • родитель — событие этой машины и этой организации.
+-- Только insert: переезд (move_vehicle_to_location) меняет organization_id готовых строк.
+create or replace function public.vehicle_dfz_events_tenant_refs()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.employee_id is not null and not exists (
+    select 1 from public.employees e
+      join public.organizations o on o.id = e.organization_id
+      join public.organizations me on me.id = new.organization_id
+     where e.id = new.employee_id
+       and coalesce(o.parent_id, o.id) = coalesce(me.parent_id, me.id)
+  ) then
+    raise exception 'employee_other_company' using errcode = '42501';
+  end if;
+  if new.handover_id is not null and not exists (
+    select 1 from public.vehicle_handovers h
+     where h.id = new.handover_id and h.vehicle_id = new.vehicle_id
+       and h.organization_id = new.organization_id
+  ) then
+    raise exception 'handover_other_vehicle' using errcode = '42501';
+  end if;
+  if new.parent_event_id is not null and not exists (
+    select 1 from public.vehicle_dfz_events p
+     where p.id = new.parent_event_id and p.vehicle_id = new.vehicle_id
+       and p.organization_id = new.organization_id
+  ) then
+    raise exception 'parent_other_vehicle' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.vehicle_dfz_events_tenant_refs() from public, anon, authenticated;
+
+drop trigger if exists vehicle_dfz_events_tenant_refs on public.vehicle_dfz_events;
+create trigger vehicle_dfz_events_tenant_refs
+  before insert on public.vehicle_dfz_events
+  for each row execute function public.vehicle_dfz_events_tenant_refs();
 
 -- update/delete — политик нет, права отозваны (как 161): правки идут через RPC.
 revoke all on public.vehicle_dfz_events from anon, authenticated;
@@ -460,6 +519,9 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
   if p_on is null then raise exception 'date_required' using errcode = '22023'; end if;
+  if length(btrim(coalesce(p_note, ''))) > 500 then
+    raise exception 'note_too_long' using errcode = '22023';
+  end if;
 
   perform 1 from public.vehicle_dfz where vehicle_id = p_vehicle for update;
 
@@ -509,6 +571,10 @@ declare
 begin
   if v_uid is null then raise exception 'forbidden' using errcode = '42501'; end if;
   if p_orgs is null or cardinality(p_orgs) = 0 then return 0; end if;
+  -- NULL в списке молча выпал бы из проверки прав (null in (…) — не true и не false).
+  if array_position(p_orgs, null) is not null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
   foreach v_org in array p_orgs loop
     if not (v_org in (select public.edit_org_ids('fleet')) or v_org in (select public.admin_org_ids())) then
       raise exception 'forbidden' using errcode = '42501';
