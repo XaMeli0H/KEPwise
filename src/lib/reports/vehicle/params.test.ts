@@ -38,8 +38,8 @@ describe("parseDossierParams", () => {
     // Досье всегда по-немецки (23.10): ни язык из адреса, ни язык человека его не меняют.
     expect("error" in p ? null : p.locale).toBe("de");
   });
-  it("реестр разделов: внутренние — ДТП, штрафы, ремонты и топливо; личные — водители, повреждения, ДТП и штрафы", () => {
-    expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["accidents", "fines", "repairs", "fuel"]);
+  it("реестр разделов: внутренние — ДТП, штрафы, ремонты, топливо и Digitaler Fahrzeugschein; личные — водители, повреждения, ДТП и штрафы", () => {
+    expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["accidents", "fines", "repairs", "fuel", "dfz"]);
     expect(VEHICLE_SECTIONS.filter((s) => s.personal).map((s) => s.id)).toEqual(["drivers", "damage", "accidents", "fines"]);
   });
 });

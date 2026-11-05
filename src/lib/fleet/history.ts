@@ -10,7 +10,8 @@ import { fineStatus, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
 import { accidentStatus, type AccidentStatusInput } from "@/lib/incidents/accident-status";
 import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
-import type { FineKind } from "@/types/database";
+import type { FineKind, VehicleDfzEvent } from "@/types/database";
+import { dfzHistoryEvents } from "@/lib/fleet/dfz-history";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
@@ -266,7 +267,7 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers, canOpenWorkshop, traces] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers, dfzRows, canOpenWorkshop, traces] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by, start_known, end_known")
@@ -352,6 +353,19 @@ export async function getVehicleHistory(
         .order("id")
         .range(from, to),
     ),
+    // Журнал Digitaler Fahrzeugschein (283): растёт с каждой копией — страницами. Отменённые
+    // остаются в ленте с пометкой (append-only).
+    readAll<VehicleDfzEvent>((from, to) =>
+      supabase
+        .from("vehicle_dfz_events")
+        .select("*")
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .order("occurred_on")
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
     Promise.resolve(workshopView),
     // Следы «откуда число» (266) всей машины — в той же волне, что и журнал: точки Check-up и
     // ремонта сопоставляются с ними по времени (`findPointTrace`), акты — по id.
@@ -405,6 +419,7 @@ export async function getVehicleHistory(
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
     ...(handovers.data ?? []).map((h) => h.created_by as string | null),
+    ...(dfzRows.data ?? []).map((d) => d.recorded_by),
   ]);
   const authorOf = (userId: unknown): string | undefined =>
     authors.get((userId as string) ?? "") || undefined;
@@ -583,6 +598,12 @@ export async function getVehicleHistory(
       odometerCorrectable: actCorrectable.has(h.id as string),
     });
   }
+
+  // Digitaler Fahrzeugschein: одна строка ленты на строку журнала, порядок сохранён — автор по индексу.
+  const dfzList = dfzRows.data ?? [];
+  dfzHistoryEvents(dfzList, nameById, locale, tz).forEach((ev, i) =>
+    events.push({ ...ev, author: authorOf(dfzList[i].recorded_by) }),
+  );
 
   events.sort((a, b) => (b.sort ?? "").localeCompare(a.sort ?? ""));
 

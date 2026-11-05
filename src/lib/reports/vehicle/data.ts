@@ -3,7 +3,7 @@
 // базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
 // календарный день компании делают построители разделов, не сборщик.
 import type { PersonRow } from "@/lib/reports/people";
-import type { FuelProduct, RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
+import type { DfzEventKind, FuelProduct, RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
 
 export type VehicleRow = {
   id: string; organization_id: string; plate_number: string;
@@ -74,6 +74,10 @@ export type PolicyRow = {
   insurer: string; policy_number: string; starts_on: string | null; expires_on: string | null;
   status: "active" | "cancelled" | "expired"; coverage_amount: number | null; deductible: number | null;
 };
+/** Строка журнала Digitaler Fahrzeugschein (283) для раздела досье. */
+export type DfzEventRow = {
+  kind: DfzEventKind; employee_id: string | null; occurred_on: string; note: string; voided_at: string | null;
+};
 export type CheckRow = { inspected_on: string; odometer: number | null; condition: number | null; notes: string };
 export type StatusEventRow = {
   previous_status: string | null;
@@ -130,6 +134,7 @@ export type VehicleDossierData = {
   policies: PolicyRow[];
   checks: CheckRow[];
   statusEvents: StatusEventRow[];
+  dfzEvents: DfzEventRow[];
   moves: MoveRow[];
   /**
    * Есть ли у запрашивающего право «ДТП и штрафы» в локации машины. false — строк

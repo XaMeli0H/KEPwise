@@ -23,7 +23,7 @@ export function dossierFixture(over: Partial<VehicleDossierData> = {}): VehicleD
     assignments: [], handovers: [], handoverSignatures: [], handoverPhotos: [], handoverHashes: [],
     inspections: [], marks: [], completions: [], damageSignatures: [], damageRepairs: [], damageHashes: [],
     odometer: [], repairs: [], repairParts: [], servicePlanItems: [], servicePoints: [], fuel: [],
-    documents: [], policies: [], checks: [], statusEvents: [], moves: [], importRolledBack: false,
+    documents: [], policies: [], checks: [], statusEvents: [], dfzEvents: [], moves: [], importRolledBack: false,
     incidentsAllowed: false, accidents: [], fines: [],
     ...over,
   };

@@ -16,6 +16,7 @@ import { buildDocuments } from "./build-documents";
 import { buildInsurance } from "./build-insurance";
 import { buildChecks } from "./build-checks";
 import { buildStatuses } from "./build-statuses";
+import { buildDfz } from "./build-dfz";
 import { buildTimeline } from "./build-timeline";
 import { buildAccidents, buildFines } from "./build-incidents";
 
@@ -39,6 +40,7 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
     insurance: () => buildInsurance(data, params, ctx),
     inspections: () => buildChecks(data, params, ctx),
     statuses: () => buildStatuses(data, params, ctx),
+    dfz: () => buildDfz(data, params, ctx),
   };
   // Сводка печатается первой — и строится первой: «Водитель N» нумеруется по первому
   // появлению в документе, а createPeople выдаёт номер при первом вызове name().

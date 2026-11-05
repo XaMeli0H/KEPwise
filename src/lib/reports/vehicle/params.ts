@@ -6,7 +6,7 @@ import type { ReportPeriod } from "@/lib/reports/period";
 
 export type VehicleSectionId =
   | "timeline" | "drivers" | "damage" | "accidents" | "fines" | "odometer" | "repairs" | "service_plan"
-  | "fuel" | "documents" | "insurance" | "inspections" | "statuses";
+  | "fuel" | "documents" | "insurance" | "inspections" | "statuses" | "dfz";
 export type AttachmentLevel = "none" | "sketches" | "all";
 export type DossierParams = {
   vehicleId: string;
@@ -55,6 +55,9 @@ export const VEHICLE_SECTIONS: readonly {
   { id: "insurance", titleKey: "rptSecInsurance", descKey: "rptSecInsuranceDesc", internal: false, personal: false },
   { id: "inspections", titleKey: "rptSecInspections", descKey: "rptSecInspectionsDesc", internal: false, personal: false },
   { id: "statuses", titleKey: "rptSecStatuses", descKey: "rptSecStatusesDesc", internal: false, personal: false },
+  // Digitaler Fahrzeugschein (283): оригинал и Kopie у водителей. Внутреннее — не для покупателя;
+  // имена держателей идут через people.name (без галочки — «Водитель N»).
+  { id: "dfz", titleKey: "dossierDfzTitle", descKey: "dossierDfzDesc", internal: true, personal: false },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

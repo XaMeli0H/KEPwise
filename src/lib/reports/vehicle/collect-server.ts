@@ -21,7 +21,7 @@ import type { DossierParams, VehicleDossierRights } from "./params";
 import type {
   AssignmentRow, CheckRow, CompletionRow, DamageInspectionRow, DamageMarkRow, DocumentRow, FuelRow,
   HandoverPhotoRow, HandoverRow, MoveRow, OdometerRow, PolicyRow, RepairPartRow, RepairRow, SignatureRow,
-  StatusEventRow, VehicleAccidentRow, VehicleDossierData, VehicleFineRow, VehicleRow,
+  DfzEventRow, StatusEventRow, VehicleAccidentRow, VehicleDossierData, VehicleFineRow, VehicleRow,
 } from "./data";
 
 export type AdminDb = ReturnType<typeof createAdminClient>;
@@ -101,7 +101,7 @@ export async function collectVehicleDossier(
   };
 
   // Первый круг: машина и компания. Организации компании — не растущая таблица.
-  const [companyOrgs, assignments, handovers, inspections, odometer, repairs, fuel, fuelTx, documents, policies, checks, statusEvents, points, dRepairs] = await Promise.all([
+  const [companyOrgs, assignments, handovers, inspections, odometer, repairs, fuel, fuelTx, documents, policies, checks, statusEvents, points, dRepairs, dfzEvents] = await Promise.all([
     db.from("organizations").select("id, name, location_name, parent_id, timezone").or(`id.eq.${scope.companyId},parent_id.eq.${scope.companyId}`),
     page((f, t) => db.from("vehicle_assignments").select("id, employee_id, assigned_at, released_at, start_known, end_known").eq("organization_id", org).eq("vehicle_id", vid).order("assigned_at").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_handovers").select("id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, fuel_percent, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).eq("status", "submitted").order("submitted_at").order("id").range(f, t)),
@@ -124,6 +124,8 @@ export async function collectVehicleDossier(
     // Регламент живёт на компании (143): точки машины — по company_id, у переезда не переносятся.
     page((f, t) => db.from("vehicle_service_points").select("*").eq("company_id", scope.companyId).eq("vehicle_id", vid).order("item_id").range(f, t)),
     page((f, t) => db.from("vehicle_damage_repairs").select("id, repaired_at, actual_cost, note").eq("organization_id", org).eq("vehicle_id", vid).order("repaired_at").order("id").range(f, t)),
+    // Журнал Digitaler Fahrzeugschein (283): отменённые остаются — в разделе они помечены.
+    page((f, t) => db.from("vehicle_dfz_events").select("kind, employee_id, occurred_on, note, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_on").order("created_at").order("id").range(f, t)),
   ]);
   const orgRows = must<Row>("organizations", companyOrgs);
   const companyOrgIds = orgRows.map((o) => o.id as string);
@@ -266,6 +268,7 @@ export async function collectVehicleDossier(
     policies: must<PolicyRow>("insurance_policies", policies),
     checks: must<CheckRow>("vehicle_inspections", checks),
     statusEvents: must<StatusEventRow>("vehicle_status_events", statusEvents),
+    dfzEvents: must<DfzEventRow>("vehicle_dfz_events", dfzEvents),
     moves: dedupeMoves(must<{ created_at: string; payload: Row | null }>("audit_log", moves)),
     incidentsAllowed: rights.incidents,
     accidents: must<VehicleAccidentRow>("accidents", accidents),
