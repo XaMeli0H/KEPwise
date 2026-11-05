@@ -3,6 +3,7 @@
 // кнопок оригинала (dfz-original-actions) и списка копий со шторкой WhatsApp (dfz-issue-sheet).
 // Показывается только при праве `fleet` на просмотр (страница), кнопки — по `canEditRight`,
 // выдача — ещё и не на архивной машине.
+import Link from "next/link";
 import type { getVehicleDfz } from "@/lib/dfz/read-server";
 import { copyLinkExpired, dfzStateText } from "@/lib/dfz/block-text";
 import type { DfzWaTemplates } from "@/lib/dfz/wa-text";
@@ -98,7 +99,13 @@ export function VehicleDfzSection({
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       {open && <DfzScrollIntoView />}
-      <p className="mb-3 text-sm font-semibold">{t(locale, "dfzTitle")}</p>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{t(locale, "dfzTitle")}</p>
+        {/* Список по фирме (§6.4) — на телефоне в «Автопарке» меню «⋯» нет, вход отсюда. */}
+        <Link prefetch={false} href="/fleet/dfz" className="text-xs font-medium text-accent">
+          {t(locale, "dfzListAll")}
+        </Link>
+      </div>
       <div className={`space-y-1 rounded-xl p-3 text-sm ${TONE[st.tone]}`}>
         {st.lines.map((line, i) => (
           <p key={i} className={i === 0 ? "font-medium" : "text-muted-foreground"}>

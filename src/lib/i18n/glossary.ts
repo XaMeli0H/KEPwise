@@ -53,6 +53,26 @@ export interface GlossaryUntranslated {
 
 export const GLOSSARY_UNTRANSLATED: GlossaryUntranslated[] = [
   {
+    keys: ["dfzTitle", "dossierDfzTitle", "remCatDfz"],
+    term: "Digitaler Fahrzeugschein",
+    why: "Спек 05.11 (i-Kfz-App): так документ называет KBA и сама i-Kfz-App, по этому имени его ищут в приложении и узнаёт полиция. Название раздела, досье и категории напоминаний — на всех языках как есть.",
+  },
+  {
+    keys: ["dfzNone", "dfzListNone", "empDfzTitle", "dfzWaText", "dfzWaTextNoLink"],
+    term: "Fahrzeugschein",
+    why: "Спек 05.11: Fahrzeugschein (Zulassungsbescheinigung Teil I) водитель знает по немецкому слову — оно написано на бумаге и в i-Kfz-App. Прилагательное «цифровой» в фразе переводится, сам документ — нет.",
+  },
+  {
+    keys: ["dfzActiveSince", "dfzCopyWaived", "dfzFieldLink", "dfzRevokeHint", "dfzListActive"],
+    term: "i-Kfz-App",
+    why: "Спек 05.11: название приложения KBA, так оно стоит в App Store и Google Play. Переведённое («приложение i-Kfz») человек в магазине не найдёт.",
+  },
+  {
+    keys: ["dfzNoneHint", "dfzListNoneHint"],
+    term: "Zulassungsstelle",
+    why: "Спек 05.11: орган, который выдаёт QR-код на машину; так он подписан на вывеске и в записи на приём. Перевод («регистрационный орган») в Германии не ищут.",
+  },
+  {
     keys: ["cviewWaiting", "cactAnswered", "cstatus_waiting_client", "cformClientDoc", "uhbFormPaper", "uhbReceivedNote", "toolsWarenschadenDesc"],
     term: "Auftraggeber",
     why: "Решение владельца 18.10: та сторона, чьи бумаги и статусы ведёт фирма (раньше в текстах стояло «GLS»), называется Auftraggeber на всех языках — как в договоре и на бумаге. Название сети в тексты не пишем: заказчик у фирмы любой. Общее «заказчики фирмы» в профиле Marktzugang переводится своим словом с немецким в скобках («Заказчики (Auftraggeber)»).",

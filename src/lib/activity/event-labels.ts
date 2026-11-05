@@ -57,6 +57,8 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   markDfzLinkResent: "actMarkDfzLinkResent",
   voidDfzEvent: "actVoidDfzEvent",
   activateDfzMany: "actActivateDfzMany",
+  markDfzQrIssuedMany: "actMarkDfzQrIssuedMany",
+  markDfzActivatedMany: "actMarkDfzActivatedMany",
   addCardHandover: "actAddCardHandover",
   addCard: "actAddCard",
   updateCard: "actUpdateCard",

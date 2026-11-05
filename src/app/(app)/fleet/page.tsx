@@ -134,6 +134,8 @@ export default async function FleetPage({
           items={[
             { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
             { label: t(locale, "vhHoTitle"), href: isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers", icon: "car" },
+            // Digitaler Fahrzeugschein по фирме (05.11): список с массовыми действиями.
+            { label: t(locale, "dfzTitle"), href: isPickScope(session) ? pickHref("/fleet/dfz") : "/fleet/dfz", icon: "file" },
             // Выбран чип локации — файл только по ней (/qa 08.10, U5).
             { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}

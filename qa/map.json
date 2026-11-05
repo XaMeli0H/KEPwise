@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-03T19:04:07.671Z",
+  "generatedAt": "2026-11-05T22:34:31.884Z",
   "routes": [
     {
       "route": "/cards",
@@ -278,7 +278,8 @@
         "transfer",
         "move",
         "held",
-        "tank"
+        "tank",
+        "dfz"
       ],
       "modules": [
         "fleet",
@@ -314,6 +315,15 @@
     {
       "route": "/fleet/[id]/odometer",
       "file": "src/app/(app)/fleet/[id]/odometer/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/dfz",
+      "file": "src/app/(app)/fleet/dfz/page.tsx",
       "params": [],
       "modules": [
         "fleet"
@@ -412,7 +422,8 @@
         "journal"
       ],
       "modules": [
-        "fuel"
+        "fuel",
+        "fleet"
       ],
       "redirects": true
     },
@@ -1380,6 +1391,16 @@
       "helper": false
     },
     {
+      "name": "activateDfzMany",
+      "file": "dfz.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
       "name": "addAccidentPhoto",
       "file": "accidents.ts",
       "tables": [
@@ -2239,6 +2260,14 @@
       "ops": [
         "update"
       ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "confirmDfzCopy",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
       "guard": "requireFleetAccess",
       "helper": false
     },
@@ -3351,7 +3380,8 @@
       "tables": [
         "employees",
         "vehicles",
-        "organizations"
+        "organizations",
+        "vehicle_dfz"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3441,6 +3471,14 @@
       ],
       "ops": [],
       "guard": "requireWorkshopAccess",
+      "helper": false
+    },
+    {
+      "name": "issueDfzCopy",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
       "helper": false
     },
     {
@@ -3633,6 +3671,73 @@
       "tables": [],
       "ops": [],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "markDfzActivated",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzActivatedMany",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:originalMany",
+      "helper": false
+    },
+    {
+      "name": "markDfzHolderPhoneChanged",
+      "file": "dfz.ts",
+      "tables": [
+        "vehicle_dfz",
+        "vehicle_dfz_events"
+      ],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzInvalidated",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzLinkResent",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzQrDiscarded",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzQrIssued",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "markDfzQrIssuedMany",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:originalMany",
       "helper": false
     },
     {
@@ -4584,6 +4689,14 @@
         "insert"
       ],
       "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
+      "name": "revokeDfzCopy",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
       "helper": false
     },
     {
@@ -6233,6 +6346,14 @@
       "helper": false
     },
     {
+      "name": "updateDfzHolderNote",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
       "name": "updateEmployee",
       "file": "employees.ts",
       "tables": [
@@ -6531,6 +6652,14 @@
       "helper": false
     },
     {
+      "name": "voidDfzEvent",
+      "file": "dfz.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
       "name": "voidEquipmentCheck",
       "file": "workshop.ts",
       "tables": [
@@ -6645,6 +6774,16 @@
         "update"
       ],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "waiveDfzCopy",
+      "file": "dfz.ts",
+      "tables": [
+        "vehicle_dfz_events"
+      ],
+      "ops": [],
+      "guard": "requireFleetAccess",
       "helper": false
     },
     {
@@ -7375,6 +7514,16 @@
     {
       "name": "vehicle_day_marks",
       "migration": "20261003120000_217_vehicle_day_marks.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_dfz",
+      "migration": "20261105120000_283_vehicle_dfz.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_dfz_events",
+      "migration": "20261105120000_283_vehicle_dfz.sql",
       "rls": true
     },
     {
@@ -8193,6 +8342,38 @@
       "tested": false
     },
     {
+      "file": "src/lib/dfz/block-text.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dfz/copies.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dfz/language-guess.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dfz/qr.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dfz/read-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dfz/rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dfz/wa-text.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dfz/whatsapp.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/download/client.ts",
       "tested": true
     },
@@ -8305,6 +8486,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fleet/dfz-history.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/driver-at.ts",
       "tested": true
     },
@@ -8334,6 +8519,10 @@
     },
     {
       "file": "src/lib/fleet/handover-journal.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/handover-leave.ts",
       "tested": true
     },
     {
@@ -9757,6 +9946,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/dfz-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/dismiss.ts",
       "tested": true
     },
@@ -10023,6 +10216,10 @@
     {
       "file": "src/lib/reports/vehicle/build-damage.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-dfz.ts",
+      "tested": true
     },
     {
       "file": "src/lib/reports/vehicle/build-documents.ts",
@@ -10906,6 +11103,8 @@
       "src/lib/demo/seed.ts",
       "src/lib/demo/signatures.ts",
       "src/lib/demo/storage-cleanup.ts",
+      "src/lib/dfz/block-text.ts",
+      "src/lib/dfz/read-server.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",

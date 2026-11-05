@@ -681,3 +681,44 @@ export async function activateDfzMany(i: {
   await trackAction(session, "activateDfzMany", skipped.length ? errorResult(skipped[0].error) : "ok");
   return { done, skipped };
 }
+
+/**
+ * Массовые «QR-код получен» и «Отсканирован» со списка /fleet/dfz (§6.4): по каждой
+ * машине — те же проверки, что у одиночного действия; отказы собираются, а не обрывают
+ * остальные. Машина не этой организации (локация) — «не найдена», как у одиночного.
+ */
+async function originalMany(
+  session: SessionContext,
+  i: { vehicleIds: string[]; on: string },
+  kind: DfzEventKind,
+  rule: (state: ReturnType<typeof stateFromEvents>["state"]) => string | null,
+): Promise<{ done: number; skipped: { vehicleId: string; error: string }[] }> {
+  const skipped: { vehicleId: string; error: string }[] = [];
+  let done = 0;
+  for (const vehicleId of [...new Set(i.vehicleIds ?? [])]) {
+    let r: Res;
+    try {
+      r = await originalAction(session, vehicleId, i.on, kind, rule);
+    } catch (e) {
+      r = { ok: false, error: e instanceof ActionError ? e.digest : "error" };
+    }
+    if (r.ok) done += 1;
+    else skipped.push({ vehicleId, error: r.error });
+  }
+  revalidatePath("/fleet/dfz");
+  return { done, skipped };
+}
+
+export async function markDfzQrIssuedMany(i: { vehicleIds: string[]; on: string }) {
+  const session = await requireFleetAccess();
+  const r = await originalMany(session, i, "qr_issued", (st) => canMarkQr(st));
+  await trackAction(session, "markDfzQrIssuedMany", r.skipped.length ? errorResult(r.skipped[0].error) : "ok");
+  return r;
+}
+
+export async function markDfzActivatedMany(i: { vehicleIds: string[]; on: string }) {
+  const session = await requireFleetAccess();
+  const r = await originalMany(session, i, "activated", (st) => canActivate(st));
+  await trackAction(session, "markDfzActivatedMany", r.skipped.length ? errorResult(r.skipped[0].error) : "ok");
+  return r;
+}

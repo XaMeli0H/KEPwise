@@ -97,6 +97,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
                   { label: t(locale, "fuTitle"), href: isPickScope(session) ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
                   // История передач машин (03.11): на телефоне — строкой под кнопками страницы.
                   { label: t(locale, "vhHoTitle"), href: isPickScope(session) ? pickHref("/fleet/handovers") : "/fleet/handovers", icon: "car" },
+                  // Digitaler Fahrzeugschein по фирме (05.11).
+                  { label: t(locale, "dfzTitle"), href: isPickScope(session) ? pickHref("/fleet/dfz") : "/fleet/dfz", icon: "file" },
                   // `listLoc`: выбран чип локации колонки — файл только по ней (U5).
                   { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download", listLoc: all },
                 ]}
