@@ -2,7 +2,7 @@
 // Границы взяты из § 5.3 спека: интервал (a, b] — заправка ровно в момент точки
 // принадлежит интервалу, который ЗАКАНЧИВАЕТСЯ этой точкой, а не начинается ею.
 import { describe, expect, it } from "vitest";
-import { buildIntervals, consumptionForPeriod, type FuelRow, type OdoPoint } from "./consumption";
+import { buildIntervals, consumptionForPeriod, consumptionIntervals, type FuelRow, type OdoPoint } from "./consumption";
 
 const pt = (recordedAt: string, odometer: number, source = "manual"): OdoPoint => ({
   recordedAt,
@@ -201,14 +201,13 @@ describe("consumptionForPeriod", () => {
     expect(result).toBeNull();
   });
 
-  it("расход null внутри учтённых интервалов даёт null и на периоде", () => {
+  it("только повтор прежнего пробега — расхода за период нет (05.11: повтор не измерение)", () => {
     const flatPoints = [pt("2026-06-01T00:00:00Z", 5000), pt("2026-06-11T00:00:00Z", 5000)];
     const flatRows = [row("2026-06-05T00:00:00Z", 40)];
     const flatIntervals = buildIntervals(flatPoints, flatRows);
     const result = consumptionForPeriod(flatIntervals, "diesel", flatPoints[0].recordedAt, flatPoints[1].recordedAt);
-    expect(result).not.toBeNull();
-    expect(result?.km).toBe(0);
-    expect(result?.consumption).toBeNull();
+    // Литрам повтора не на что делиться — до настоящего показания расхода нет вовсе.
+    expect(result?.consumption ?? null).toBeNull();
   });
 
   it("период шире цепочки точек — числа оценочные, даже если каждый интервал совпал с границей", () => {
@@ -230,5 +229,35 @@ describe("consumptionForPeriod", () => {
     expect(result).not.toBeNull();
     expect(result?.km).toBe(1600); // km обоих интервалов, хотя AdBlue заливали только в первом
     expect(result?.liters).toBe(5);
+  });
+});
+
+// 05.11, прод: KW BL 40 — пробег 196 628 и 01.10 (вручную), и в актах 20.10 и 21.10; верного
+// числа нет. Без склейки половина 01–15.10 давала 551 л/100 км, а месяц с настоящим пробегом —
+// расход ниже всякой нормы.
+describe("consumptionIntervals — повтор прежнего пробега в расходе", () => {
+  const sep = pt("2026-09-22T05:49:00Z", 195_752);
+  const oct1 = pt("2026-10-01T06:20:00Z", 196_628);
+  const act20 = pt("2026-10-20T05:55:00Z", 196_628);
+  const act21 = pt("2026-10-21T05:49:00Z", 196_628);
+  const fuel = [row("2026-09-28T10:00:00Z", 90), row("2026-10-08T10:00:00Z", 95), row("2026-10-16T10:00:00Z", 92)];
+
+  it("пока настоящего пробега после повторов нет — хвост в расход не идёт, абсурда нет", () => {
+    const ivs = buildIntervals([sep, oct1, act20, act21], fuel);
+    expect(ivs.some((iv) => iv.km === 0)).toBe(true); // находка P «не растёт» по-прежнему видит повтор
+    expect(consumptionIntervals(ivs)).toHaveLength(1); // только 22.09 → 01.10
+    const half = consumptionForPeriod(ivs, "diesel", "2026-09-30T22:00:00Z", "2026-10-15T22:00:00Z");
+    // Остаётся крошечный хвост сентябрьского отрезка — расход в его пределах, а не сотни литров.
+    expect(half?.consumption ?? 0).toBeLessThan(20);
+  });
+
+  it("настоящий пробег появился — один честный отрезок 01.10 → показание", () => {
+    const nov = pt("2026-11-06T07:00:00Z", 199_428); // +2 800 км
+    const ivs = consumptionIntervals(buildIntervals([sep, oct1, act20, act21, nov], fuel));
+    const last = ivs[ivs.length - 1];
+    expect(last.from).toBe(oct1.recordedAt);
+    expect(last.km).toBe(2_800);
+    expect(last.byProduct[0].liters).toBe(95 + 92);
+    expect(last.byProduct[0].consumption).toBeCloseTo(((95 + 92) / 2_800) * 100, 5);
   });
 });

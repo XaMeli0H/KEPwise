@@ -14,7 +14,7 @@
 //
 // Каждый продукт считается отдельно (решение 1): дизель в 06:00 и AdBlue в 06:05 — не
 // «две заправки подряд», ёмкость и норма берутся ЭТОГО продукта.
-import { consumptionForPeriod, type Interval } from "./consumption";
+import { consumptionForPeriod, consumptionIntervals, type Interval } from "./consumption";
 import { buildGroups, groupKeyOf, lastYearBound, LAST_YEAR_FACTOR, type GroupMember } from "./groups";
 import { invoiceHalfKey, invoicePeriodFor } from "./period";
 import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
@@ -534,7 +534,14 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
 
     type Defect = { reason: "not_growing" | "corridor"; interval: Interval; product?: FuelProduct; consumption?: number; deviation: number };
     const defects: Defect[] = [];
-    for (const iv of intervals) {
+    // «Не растёт» — по сырым отрезкам: повтор прежнего числа и есть то, о чём находка. Коридор
+    // расхода — по склеенным (`consumptionIntervals`, 05.11): иначе отрезок после повтора нёс
+    // километры за несколько недель и давал расход «ниже всякой нормы» уже в следующем месяце.
+    const merged = consumptionIntervals(ctx.intervals[veh.id] ?? []).filter((iv) => {
+      const to = instant(iv.to);
+      return iv.km > 0 && to > instant(ctx.period.fromAt) && to <= instant(ctx.period.toAt);
+    });
+    for (const iv of [...intervals.filter((iv) => iv.km <= 0), ...merged]) {
       // Короткие интервалы не разбираем (решение 33): телематика пишет десятки точек
       // в месяц, и «день, 5 км, одна заправка» даёт 1200 л/100 км каждый такой день.
       if (iv.days < s.pMinDays) continue;
