@@ -22,7 +22,7 @@ describe("dfzHistoryEvents", () => {
     expect(out[0].sort < out[1].sort).toBe(true);
   });
   it("copy titles contain the employee name; icons by kind", () => {
-    expect(out[1].title).toContain("Anna Beispiel");
+    expect(out[1].title).toBe("Kopie ausgegeben an Anna Beispiel");
     expect(out[1].icon).toBe("user");
     expect(out[0].icon).toBe("file");
   });
@@ -32,5 +32,6 @@ describe("dfzHistoryEvents", () => {
   });
   it("invalidated is danger", () => {
     expect(dfzHistoryEvents([ev({ kind: "invalidated" })], new Map(), "de", "Europe/Berlin")[0].tone).toBe("danger");
+    expect(dfzHistoryEvents([ev({ kind: "holder_phone_changed" })], new Map(), "de", "Europe/Berlin")[0].tone).toBe("danger");
   });
 });
