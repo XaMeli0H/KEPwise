@@ -1,8 +1,10 @@
 // src/lib/appearance/look.ts — оформление Liquid Glass (244, спек
 // 2026-10-10-liquid-glass-ios-design, решения Р1–Р4). ЧИСТАЯ логика.
 //
-// Два выбора человека: РЕЖИМ (Авто — как в телефоне/компьютере, Светлая, Тёмная)
-// и ТЁМНЫЙ ВАРИАНТ (Тёмно-синий, Чёрный — действует, когда оформление тёмное).
+// Выбор человека — РЕЖИМ (Авто — как в телефоне/компьютере, Светлая, Тёмная).
+// Тёмное оформление с 05.11 только чёрное (решение владельца: тёмно-синим никто не
+// пользовался). Значение `navy` / `liquid` из старых кук и профилей читается как чёрное,
+// а при следующем сохранении профиль получает `liquid_black`.
 //
 // Где живёт выбор:
 // • профиль (`profiles.theme` / `ui_style`) — источник правды: следует за
@@ -39,8 +41,8 @@ export const LOOK_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
  */
 export const NO_COOKIE_LOOK: Look = { mode: "dark", variant: "black" };
 
-/** Новый профиль (умолчание миграции 244). */
-export const NEW_PROFILE_LOOK: Look = { mode: "system", variant: "navy" };
+/** Новый профиль: умолчание 244 (`liquid`) читается как чёрное — тёмно-синего с 05.11 нет. */
+export const NEW_PROFILE_LOOK: Look = { mode: "system", variant: "black" };
 
 export function sameLook(a: Look, b: Look): boolean {
   return a.mode === b.mode && a.variant === b.variant;
@@ -55,7 +57,8 @@ export function parseLook(v: string | null | undefined): Look | null {
   const [mode, variant] = v.split(".");
   if (!(LOOK_MODES as readonly string[]).includes(mode)) return null;
   if (!(DARK_VARIANTS as readonly string[]).includes(variant)) return null;
-  return { mode: mode as LookMode, variant: variant as DarkVariant };
+  // Тёмно-синего с 05.11 нет: старая кука «…navy» рисуется чёрным.
+  return { mode: mode as LookMode, variant: "black" };
 }
 
 /**
@@ -65,7 +68,7 @@ export function parseLook(v: string | null | undefined): Look | null {
 export function lookFromLegacyCookies(theme: string | undefined, style: string | undefined): Look | null {
   if (theme === undefined && style === undefined) return null;
   if (style !== "liquid" && style !== "classic") return { mode: "dark", variant: "black" };
-  return { mode: theme === "light" ? "light" : "dark", variant: "navy" };
+  return { mode: theme === "light" ? "light" : "dark", variant: "black" };
 }
 
 export type LookSource = "cookie" | "legacy" | "default";
@@ -89,19 +92,21 @@ export function resolveLook(cookies: {
  */
 export function lookFromProfile(theme: string | null | undefined, uiStyle: string | null | undefined): Look {
   if (uiStyle === "classic") {
-    return theme === "light" ? { mode: "light", variant: "navy" } : { mode: "dark", variant: "black" };
+    return theme === "light" ? { mode: "light", variant: "black" } : { mode: "dark", variant: "black" };
   }
   const mode: LookMode = theme === "system" || theme === "light" ? theme : "dark";
-  return { mode, variant: uiStyle === "liquid" ? "navy" : "black" };
+  // `liquid` (тёмно-синий, умолчание 244) — с 05.11 тоже чёрное.
+  return { mode, variant: "black" };
 }
 
 export function profileValues(l: Look): { theme: LookMode; ui_style: "liquid" | "liquid_black" } {
-  return { theme: l.mode, ui_style: l.variant === "black" ? "liquid_black" : "liquid" };
+  return { theme: l.mode, ui_style: "liquid_black" };
 }
 
 /** Значение `data-style` на <html> — его читает globals.css. */
 export function styleAttr(l: Look): "liquid" | "liquid_black" {
-  return l.variant === "black" ? "liquid_black" : "liquid";
+  void l;
+  return "liquid_black";
 }
 
 /** Что сделать оболочке после отрисовки (AppearanceSync). */
