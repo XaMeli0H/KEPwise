@@ -124,6 +124,14 @@ export function CardHandoverWizard({
         setError(tError(r.error));
         return;
       }
+      // Карта переехала в депо водителя (05.11): реестр скажет это словами — и про метку, если
+      // её пришлось снять (в депо такая же уже занята), как после «Перенести в локацию».
+      if ("movedTo" in r && r.movedTo) {
+        const q = new URLSearchParams({ moved: movesTo?.place ?? "" });
+        if ("labelDropped" in r && r.labelDropped) q.set("labelDropped", r.labelDropped);
+        leave.returnTo(`/cards/registry?${q}`, { maxSteps: 2 });
+        return;
+      }
       // Шаг назад туда, откуда открыли мастер (реестр, карточка), а не push: иначе «Назад» из
       // реестра возвращал в подписанный мастер (17.10).
       leave.back("/cards/registry", { refresh: true });

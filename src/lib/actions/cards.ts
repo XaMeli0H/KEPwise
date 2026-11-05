@@ -547,7 +547,7 @@ async function handoverDateRefusal(
 
 export async function addCardHandover(
   input: HandoverInput,
-): Promise<{ ok: boolean; error?: string; movedTo?: string }> {
+): Promise<{ ok: boolean; error?: string; movedTo?: string; labelDropped?: string }> {
   const { session, orgId: cardOrg } = await requireCard(input.cardId);
   if (signaturesMissing(input)) return { ok: false, error: "errSignaturesRequired" };
   // Выдача водителю другого депо (решение владельца 05.11): карта сама переезжает в его
@@ -556,6 +556,9 @@ export async function addCardHandover(
   // локацию» (право «Топливо: изменять» в обеих, карта не на руках), потом выдача.
   let orgId = cardOrg;
   let movedTo: string | undefined;
+  // Метку, снятую переносом (в депо водителя такая же уже занята), молча не теряем (U4):
+  // мастер скажет о ней словами, как форма «Перенести в локацию».
+  let labelDropped: string | undefined;
   if (input.action === "issued" && input.employeeId) {
     const supabase = await createClient();
     const empOrg = await employeeOrgOf(supabase, session, input.employeeId);
@@ -575,9 +578,14 @@ export async function addCardHandover(
       if (!moved.ok) return { ok: false, error: moved.error };
       orgId = empOrg;
       movedTo = empOrg;
+      labelDropped = moved.labelBefore;
     }
   }
-  const result = { ...(await recordHandover(session, input, orgId)), ...(movedTo ? { movedTo } : {}) };
+  const result = {
+    ...(await recordHandover(session, input, orgId)),
+    ...(movedTo ? { movedTo } : {}),
+    ...(labelDropped ? { labelDropped } : {}),
+  };
   // Журнал активности: передача карты — одно из трёх стартовых действий.
   await trackAction(session, "addCardHandover", result.ok ? "ok" : errorResult(result.error));
   return result;

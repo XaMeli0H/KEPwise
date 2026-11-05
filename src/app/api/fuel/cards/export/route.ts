@@ -16,6 +16,7 @@ import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
 import { buildHandoverReport } from "@/lib/cards/handover-report";
 import { handoverOrgIds, loadCardHandoverData } from "@/lib/cards/handover-report-server";
+import { cardsCompanyWide } from "@/lib/cards/scope-server";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -33,12 +34,16 @@ export async function GET(request: Request) {
     module: "fuel",
     report: "fuel_cards_export",
     details: { format, from: period.from, to: period.to, documentLocale: locale },
+    // Вся фирма (05.11): файл несёт журналы всех депо вида — и журнал выгрузки пишется в
+    // каждое из них, иначе админ депо не нашёл бы выгрузку с подписями своих водителей.
+    allScope: true,
   });
   if (!start.ok) return start.response;
 
   const { db, orgId, reader } = start;
-  // Те же локации, что у экрана «Передачи карт» (05.11): файл не расходится со строками экрана.
-  const orgIds = handoverOrgIds(session, orgId);
+  // Те же локации, что у экрана «Передачи карт» (05.11), — и ровно те, куда записан журнал
+  // выгрузки: в общем виде список даёт beginReportExport (exportOrgIds), вне его — одна активная.
+  const orgIds = cardsCompanyWide(session) ? start.orgIds : handoverOrgIds(session, orgId);
   const data = await loadCardHandoverData({ session, db, reader, orgId, orgIds, period, tz });
   if (!data) return new Response(t(locale, "saveFailed"), { status: 500 });
   const { cards, employees, authors, movesPartial } = data;
