@@ -17,7 +17,8 @@ import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards
 import { CardForm } from "@/components/cards/card-form";
 import Link from "next/link";
 import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
-import { productUnitKey } from "@/lib/fuel-audit/labels";
+import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
+import { ProductBadge } from "@/components/fuel-audit/product-badge";
 import { CardPinBox } from "@/components/cards/card-pin-box";
 import { CardStatusButtons } from "@/components/cards/card-status-buttons";
 import { CardActionsMenu } from "@/components/cards/card-actions-menu";
@@ -26,6 +27,9 @@ import { CardSheet } from "@/components/cards/card-sheet";
 import { CardRefuelsEmpty } from "@/components/fuel-audit/card-refuels-empty";
 import { cardMenuMode } from "@/lib/cards/history";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
+import { createClient } from "@/lib/supabase/server";
+import { canEditCardsIn, cardOrgOf, cardsCompanyWide } from "@/lib/cards/scope-server";
+import { scopeGrantsEdit } from "@/lib/auth/scope";
 
 export default async function FuelCardPage({
   params,
@@ -41,16 +45,24 @@ export default async function FuelCardPage({
   // страниц считал их петлёй (/qa 12.10).
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "fuel");
-  const menu = cardMenuMode(canEdit, hasModuleEditRight(session, "fuel"));
   const tz = session.organization.timezone;
   const today = todayIn(session.organization.timezone);
 
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const base = `/cards/registry/${id}`;
+  // Вся фирма (05.11): карта ищется среди локаций вида, дальше всё — от ЕЁ локации: чтение,
+  // право на правку («Топливо: изменять» именно там), цели переноса.
+  const cardOrg = await cardOrgOf(await createClient(), session, id);
+  if (!cardOrg) notFound();
+  const here = cardOrg === session.organization.id;
+  const canEdit = here ? canEditModule(session, "fuel") : canEditCardsIn(session, cardOrg);
+  const menu = cardMenuMode(canEdit, here ? hasModuleEditRight(session, "fuel") : scopeGrantsEdit(session, cardOrg, "fuel"));
+  const place = cardsCompanyWide(session) && !here
+    ? session.depots.find((d) => d.id === cardOrg)
+    : undefined;
   // Куда переносить (198) — одной волной с карточкой: у одной локации это пустой список без запроса.
   const [data, moveTargets] = await Promise.all([
-    getCard(session.organization.id, id, today, tz),
+    getCard(cardOrg, id, today, tz),
     menu !== "menu"
       ? Promise.resolve([])
       // Поддержка платформы (01.10): членств в депо у провайдера нет, и список по ним был
@@ -58,7 +70,7 @@ export default async function FuelCardPage({
       // сессию на ней действие откроет само (`carrySupportSession`), как смена локации в шапке.
       : session.observerMode
         ? Promise.resolve(session.supportMode ? session.depots.filter((d) => d.id !== session.organization?.id) : [])
-        : getCardMoveTargets(session.userId, session.organization.id, session.depots),
+        : getCardMoveTargets(session.userId, cardOrg, session.depots),
   ]);
   if (!data) notFound();
   const { card, history, historyMore, hasPin, refuels, voidable, latestMove } = data;
@@ -88,6 +100,12 @@ export default async function FuelCardPage({
             {card.provider}
             {cardBadgeVisible(card.fuel_type) && ` · ${t(locale, CARD_FUEL_KEY[card.fuel_type])}`}
           </p>
+          {/* Карта другой локации в «Hauptstandort» (05.11): где она числится. */}
+          {place && (
+            <p className="text-xs text-muted-foreground">
+              {t(locale, "fcPlace")}: {depotLabel(place, t(locale, "depotHead"))}
+            </p>
+          )}
         </div>
         {menu === "menu" && <CardActionsMenu cardId={card.id} canMove={moveTargets.length > 0} />}
         {menu === "readOnly" && (
@@ -162,6 +180,7 @@ export default async function FuelCardPage({
                     <span className={`block text-sm font-semibold tabular-nums ${r.voided_at ? "line-through" : ""}`}>
                       {formatNumber(r.liters, locale, 1)} {t(locale, productUnitKey(r.product))}
                     </span>
+                    <ProductBadge product={r.product} label={t(locale, productLabelKey(r.product))} />
                     {/* Без цены — не «ноль евро», а «ещё не посчитано». */}
                     {lineNet(r) == null ? (
                       <span className="block text-xs text-warning">{t(locale, "fuelNoPrice")}</span>

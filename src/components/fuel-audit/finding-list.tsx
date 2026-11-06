@@ -87,6 +87,11 @@ export type FindingListShared = {
   places: SubjectPlaces;
   /** Текущая локация человека (`session.organization.id`). */
   here: string;
+  /**
+   * Локации, чьи карточки топливных карт человек открывает (вся фирма, 05.11: в
+   * «Hauptstandort» — все депо с правом «Топливо»). Нет — только `here`.
+   */
+  cardOrgs?: readonly string[];
   /** Машина → адрес карточки автопарка или null, если человек её не откроет (`vehicleHref`). */
   vehicleLinks: Map<string, string | null>;
   /** Пачки «Указать машину» по находкам — строка «Машина указана … · Отменить». */
@@ -106,6 +111,7 @@ export function FindingList({
   drivers,
   places,
   here,
+  cardOrgs,
   vehicleLinks,
   batches,
   names,
@@ -231,7 +237,7 @@ export function FindingList({
                   не тот человек. Правка — только там, поэтому переход сразу в карточку карты с
                   журналом. Гейт тот же, что у самой карточки (`fuel: view`). */}
               {card && cardHandoverHref(f) &&
-                (cardPlace?.orgId === here ? (
+                (cardPlace?.orgId === here || (cardPlace && cardOrgs?.includes(cardPlace.orgId)) ? (
                   <Link prefetch={false} href={cardHandoverHref(f)!} className={LINK_BUTTON}>
                     <AppIcon name="card" className="size-4" />
                     {t(locale, "auditCardHandoverLink")}

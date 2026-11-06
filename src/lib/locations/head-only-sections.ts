@@ -25,8 +25,8 @@ export const ONE_LOCATION_SECTIONS = [
   "/kepgeo",
   "/import",
   "/fleet/usage",
-  // Реестр карт и передачи читают одну локацию (заправки и аудит рядом — на фирму).
-  "/cards",
+  // «/cards» переведён на всю фирму 05.11: реестр, карточка, мастер и «Передачи карт» читают
+  // все депо с правом «Топливо» и пишут в локацию карты (src/lib/cards/scope-server.ts).
 ] as const;
 
 /**
@@ -46,7 +46,6 @@ const SECTION_MODULES: Partial<Record<(typeof ONE_LOCATION_SECTIONS)[number], re
   "/complaints": ["claims"],
   "/warenschaden": ["claims"],
   "/compliance-management": ["compliance"],
-  "/cards": ["fuel"],
 };
 
 /** Раздел одной локации, к которому относится адрес, или null. */

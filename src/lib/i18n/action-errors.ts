@@ -374,6 +374,9 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   odometer_zero: "odoZeroReading",
   // Показание выше MAX_ODOMETER (2 000 000 км) — опечатка лишней цифрой (27.09).
   odometer_too_high: "odoTooHigh",
+  // Машину сдаёт водитель с тем же пробегом, что и больше суток назад, и без причины (05.11):
+  // пробег водителя пропал бы из аудита топлива — впиши число с одометра или причину.
+  odometer_unchanged: "odoActUnchangedRefused",
   invalid_photo: "dmgPhotoError",
   invalid_signatures: "errSignatureInvalid",
   invalid_signature_image: "errSignatureInvalid",

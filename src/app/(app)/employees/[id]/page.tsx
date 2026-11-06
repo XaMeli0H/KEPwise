@@ -1,4 +1,5 @@
 // src/app/(app)/employees/[id]/page.tsx
+import { cardReadOrgIds } from "@/lib/cards/scope-server";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
@@ -719,9 +720,11 @@ export default async function EmployeeDetailPage({
             created_at: h.created_at,
             voided_at: h.voided_at,
             cardLabel: card ? maskCardNumber(card.card_number) : null,
-            // Реестр карт показывает карты своей локации: карта, уехавшая в
-            // другую, по ссылке ответила бы «не найдено».
-            cardUrl: card && card.organization_id === orgId ? `/cards/registry/${card.id}` : null,
+            // Карточка карты открывается из локаций вида (05.11: в «Hauptstandort» — все депо с
+            // «Топливом»); карта, уехавшая вне вида, по ссылке ответила бы «не найдено».
+            cardUrl: card && (card.organization_id === orgId || cardReadOrgIds(session).includes(card.organization_id))
+              ? `/cards/registry/${card.id}`
+              : null,
           };
         },
       ),

@@ -24,6 +24,7 @@ export function CardLine({
   locale,
   today,
   consumptionNote = null,
+  place = null,
 }: {
   card: CardRow;
   locale: Locale;
@@ -33,6 +34,8 @@ export function CardLine({
    * он берётся за последний завершённый (`getCards`). null — месяцы совпадают, подписи нет.
    */
   consumptionNote?: string | null;
+  /** Локация карты в «Hauptstandort» (05.11), если это не головная; null — подписи нет. */
+  place?: string | null;
 }) {
   const dim = card.status === "blocked" || card.status === "lost" || card.status === "archived";
   // Вердикт посчитан слоем данных тем же порогом, что правило нормы в аудите (решение 32):
@@ -67,6 +70,12 @@ export function CardLine({
             <span className="ml-1.5 font-semibold tabular-nums">{tail(card.card_number)}</span>
           </p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
+          {place && (
+            <span className="mt-1 inline-flex max-w-full items-center gap-1 truncate rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <AppIcon name="pin" className="size-3 shrink-0" />
+              {place}
+            </span>
+          )}
         </div>
 
         {/* Пометка топлива — только электро и AdBlue: дизель на 60 из 60 карт

@@ -17,6 +17,8 @@ import {
 import type { FuelCard } from "@/types/database";
 import { dateIn } from "@/lib/i18n/datetime";
 import { handoverDateFloor } from "@/lib/cards/corrections";
+import { canEditAnyCards, cardWriteOrgIds, cardsCompanyWide } from "@/lib/cards/scope-server";
+import { depotLabel } from "@/lib/auth/active-org";
 
 export default async function CardHandoverPage({
   searchParams,
@@ -28,22 +30,28 @@ export default async function CardHandoverPage({
   if (!session?.organization) redirect("/login");
   // Право на запись по модулю «Топливо»; просмотрщик по прямому адресу — домой,
   // не пятисотка (правило из парка).
-  if (!canEditModule(session, "fuel")) redirect(homePath(session));
+  // Вся фирма (05.11): вход — с правом «изменять» хотя бы в одной локации вида.
+  if (!canEditModule(session, "fuel") && !canEditAnyCards(session)) redirect(homePath(session));
   const mode: CardHandoverMode = sp.mode === "return" ? "return" : sp.mode === "replace" ? "replace" : "issue";
-  const orgId = session.organization.id;
   const supabase = await createClient();
   const locale = resolveLocale(session.profile?.locale);
+  // Карты и люди всех локаций, где человек может менять карты; одна локация — как раньше.
+  const orgIds = cardWriteOrgIds(session);
+  const companyWide = cardsCompanyWide(session) && orgIds.length > 1;
+  const headLabel = t(locale, "depotHead");
+  const placeName = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  const placeOf = (id: string) => (companyWide ? (placeName.get(id) ?? null) : null);
 
   const [{ data: cards }, { data: employees }, lastHandovers, moves] = await Promise.all([
     supabase
       .from("fuel_cards")
-      .select("id, provider, card_number, status, current_holder_id")
-      .eq("organization_id", orgId)
+      .select("id, organization_id, provider, card_number, status, current_holder_id")
+      .in("organization_id", orgIds)
       .order("card_number"),
     supabase
       .from("employees")
-      .select("id, full_name")
-      .eq("organization_id", orgId)
+      .select("id, organization_id, full_name")
+      .in("organization_id", orgIds)
       // Любой сотрудник, не только водитель: машину и карту получает и управляющий (14.09).
       .is("archived_at", null)
       .order("full_name"),
@@ -54,7 +62,7 @@ export default async function CardHandoverPage({
       supabase
         .from("fuel_card_handovers")
         .select("card_id, occurred_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .is("voided_at", null)
         .order("occurred_on", { ascending: false })
         .order("id")
@@ -62,12 +70,12 @@ export default async function CardHandoverPage({
     ),
     // Переносы карт СЮДА (198, QA 28.09 T2): передачу в новой локации не датируют днём до
     // переноса — тем же правилом откажет триггер базы (`fuel_card_move_day`).
-    readAll<{ card_id: string; created_at: string }>((from, to) =>
+    readAll<{ card_id: string; created_at: string; to_org_id: string }>((from, to) =>
       supabase
         .from("fuel_card_moves")
-        .select("card_id, created_at")
-        .eq("organization_id", orgId)
-        .eq("to_org_id", orgId)
+        .select("card_id, created_at, to_org_id")
+        .in("organization_id", orgIds)
+        .in("to_org_id", orgIds)
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to),
@@ -76,20 +84,27 @@ export default async function CardHandoverPage({
   if (lastHandovers.error) console.error("[cards] handover wizard last dates:", lastHandovers.error.message);
   if (moves.error) console.error("[cards] handover wizard move dates:", moves.error.message);
   const movedOn = new Map<string, string>();
-  for (const m of moves.data) if (!movedOn.has(m.card_id)) movedOn.set(m.card_id, dateIn(m.created_at, session.organization.timezone));
+  // Перенос В ЛОКАЦИЮ КАРТЫ — граница даты её передач (198); переносы в другие — нет.
+  const cardOrg = new Map(((cards ?? []) as { id: string; organization_id: string }[]).map((c) => [c.id, c.organization_id]));
+  for (const m of moves.data) {
+    if (movedOn.has(m.card_id) || cardOrg.get(m.card_id) !== m.to_org_id) continue;
+    movedOn.set(m.card_id, dateIn(m.created_at, session.organization.timezone));
+  }
   const lastOn = new Map<string, string>();
   for (const h of lastHandovers.data) if (!lastOn.has(h.card_id)) lastOn.set(h.card_id, h.occurred_on);
-  const all = (cards ?? []) as Pick<FuelCard, "id" | "provider" | "card_number" | "status" | "current_holder_id">[];
+  const all = (cards ?? []) as Pick<FuelCard, "id" | "organization_id" | "provider" | "card_number" | "status" | "current_holder_id">[];
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
   const label = (c: (typeof all)[number]) =>
     `${c.provider} ···· ${c.card_number.replace(/\s+/g, "").slice(-4)}${
       c.current_holder_id ? ` · ${names.get(c.current_holder_id) ?? ""}` : ""
-    }`;
+    }${placeOf(c.organization_id) ? ` · ${placeOf(c.organization_id)}` : ""}`;
   const option = (c: (typeof all)[number]): HandoverCardOption => ({
     id: c.id,
     label: label(c),
     holderId: c.current_holder_id,
     lastHandoverOn: handoverDateFloor(lastOn.get(c.id), movedOn.get(c.id)),
+    orgId: c.organization_id,
+    place: placeOf(c.organization_id),
   });
 
   // Выдача: только активные и свободные. Возврат и замена: только на руках
@@ -109,7 +124,12 @@ export default async function CardHandoverPage({
           mode={mode}
           cards={listed}
           freeCards={free}
-          drivers={(employees ?? []).map((e) => ({ id: e.id as string, full_name: e.full_name as string }))}
+          drivers={(employees ?? []).map((e) => ({
+            id: e.id as string,
+            full_name: e.full_name as string,
+            orgId: e.organization_id as string,
+            place: placeOf(e.organization_id as string),
+          }))}
           preselectedCardId={preselected}
           noCardsAtAll={all.length === 0}
           performerName={session.profile?.full_name || ""}

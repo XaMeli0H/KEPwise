@@ -22,9 +22,15 @@ export const SCOPE_COOKIE = "kepwise-scope";
 /**
  * Модули, ради которых общий режим вообще имеет смысл. «Отчёты» (08.10, I1):
  * численность по всей фирме теперь только здесь, и бухгалтер с одним правом
- * «Отчёты» без метки терял к ней путь.
+ * «Отчёты» без метки терял к ней путь. «Топливо» — см. HEAD_ENTRY_MODULES ниже.
  */
 const ENTRY_MODULES = ["fleet", "hr", "reports"] as const;
+/**
+ * «Топливо» открывает вид фирмы только через «Hauptstandort» (головная с членством): в пункте
+ * «Мои локации» по куке (`pick`) топливо и карты закрыты (`allScopePathAllowed`), и человек с
+ * одним «Топливом» попадал бы с него прямо на «Выбери локацию» (проверка стыков 05.11).
+ */
+const HEAD_ENTRY_MODULES = [...ENTRY_MODULES, "fuel"] as const;
 
 /** Право на модуль в одном депо — как hasModuleAccess: владелец, admin=edit, view|edit. */
 function grants(a: ScopeAccess | undefined, module: string): boolean {
@@ -49,11 +55,13 @@ export function resolveScope(i: {
       access[m.organization_id] = { is_owner: m.is_owner, module_access: m.module_access ?? null };
     }
   }
+  const viaHeadPossible = i.depots.some((d) => d.isHead);
+  const entry: readonly string[] = viaHeadPossible ? HEAD_ENTRY_MODULES : ENTRY_MODULES;
   const eligible =
     !i.observerMode &&
     Boolean(i.activeOrgId) &&
     orgIds.length > 1 &&
-    orgIds.some((id) => ENTRY_MODULES.some((mod) => grants(access[id], mod)));
+    orgIds.some((id) => entry.some((mod) => grants(access[id], mod)));
   if (!eligible) return { all: false, eligible };
   // «Hauptstandort» = вся фирма (решение владельца 12.10): у кого есть членство в головной,
   // тому общий вид включает она сама, без куки; отдельного пункта у него нет, кука — мусор

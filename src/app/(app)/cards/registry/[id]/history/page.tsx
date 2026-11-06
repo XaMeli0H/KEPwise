@@ -9,6 +9,8 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getCardHistory } from "@/lib/cards/query";
 import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
 import { CardHistoryList } from "@/components/cards/card-history-list";
+import { createClient } from "@/lib/supabase/server";
+import { cardOrgOf } from "@/lib/cards/scope-server";
 
 export default async function FuelCardHistoryPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSessionContext();
@@ -18,7 +20,10 @@ export default async function FuelCardHistoryPage({ params }: { params: Promise<
   const tz = session.organization.timezone;
 
   const { id } = await params;
-  const data = await getCardHistory(session.organization.id, id, tz);
+  // Вся фирма (05.11): журнал — в локации карты, а не активной.
+  const cardOrg = await cardOrgOf(await createClient(), session, id);
+  if (!cardOrg) notFound();
+  const data = await getCardHistory(cardOrg, id, tz);
   if (!data) notFound();
   const { card, events, incomplete } = data;
 

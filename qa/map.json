@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T22:34:31.884Z",
+  "generatedAt": "2026-11-06T06:47:51.648Z",
   "routes": [
     {
       "route": "/cards",
@@ -1434,7 +1434,7 @@
         "insert",
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -2558,7 +2558,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -3686,7 +3686,7 @@
       "file": "dfz.ts",
       "tables": [],
       "ops": [],
-      "guard": "делегирует:originalMany",
+      "guard": "requireFleetAccess",
       "helper": false
     },
     {
@@ -3737,7 +3737,7 @@
       "file": "dfz.ts",
       "tables": [],
       "ops": [],
-      "guard": "делегирует:originalMany",
+      "guard": "requireFleetAccess",
       "helper": false
     },
     {
@@ -3869,7 +3869,7 @@
         "fuel_cards"
       ],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -4777,7 +4777,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5155,7 +5155,7 @@
         "insert",
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5872,7 +5872,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -5900,6 +5900,7 @@
       "file": "auth.ts",
       "tables": [
         "platform_admins",
+        "profiles",
         "organization_members",
         "organizations"
       ],
@@ -6326,7 +6327,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireFuelAccess",
+      "guard": "requireCard",
       "helper": false
     },
     {
@@ -6648,7 +6649,7 @@
       "file": "cards.ts",
       "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -7870,6 +7871,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/consent-memory.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/auth/home.ts",
       "tested": true
     },
@@ -8107,6 +8112,10 @@
     },
     {
       "file": "src/lib/cards/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/cards/scope-server.ts",
       "tested": false
     },
     {
@@ -8348,6 +8357,10 @@
     {
       "file": "src/lib/dfz/copies.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/dfz/edit-scope.ts",
+      "tested": false
     },
     {
       "file": "src/lib/dfz/language-guess.ts",
@@ -9015,6 +9028,10 @@
     },
     {
       "file": "src/lib/i18n/note-translations.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/plural.ts",
       "tested": true
     },
     {
@@ -11064,6 +11081,7 @@
       "src/lib/audit/entity-events.ts",
       "src/lib/audit/log.ts",
       "src/lib/auth/authors.ts",
+      "src/lib/auth/consent-memory.ts",
       "src/lib/auth/platform-guard.ts",
       "src/lib/auth/platform-page.ts",
       "src/lib/auth/session.ts",
@@ -11083,6 +11101,7 @@
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",
+      "src/lib/cards/scope-server.ts",
       "src/lib/chat/access-server.ts",
       "src/lib/chat/feed.ts",
       "src/lib/chat/live-client.ts",
@@ -11104,6 +11123,7 @@
       "src/lib/demo/signatures.ts",
       "src/lib/demo/storage-cleanup.ts",
       "src/lib/dfz/block-text.ts",
+      "src/lib/dfz/edit-scope.ts",
       "src/lib/dfz/read-server.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",

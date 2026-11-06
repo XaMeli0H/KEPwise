@@ -19,6 +19,9 @@ import { MonthSwitcher } from "@/components/cards/month-switcher";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
 import { monthLabel } from "@/lib/fuel-audit/month-text";
+import { canEditAnyCards, cardReadOrgIds, cardWriteOrgIds, cardsCompanyWide } from "@/lib/cards/scope-server";
+import { depotLabel } from "@/lib/auth/active-org";
+import { scopeGaps } from "@/lib/auth/scope";
 
 type Filter = "all" | "overspend" | "expiring" | "blocked" | "archived";
 
@@ -38,7 +41,17 @@ export default async function CardsRegistryPage({
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "fuel");
+  // Вся фирма (05.11): в «Hauptstandort» — карты всех депо с правом «Топливо»; править можно,
+  // если право «изменять» есть хоть в одной (дальше действие сверит локацию карты).
+  const canEdit = canEditModule(session, "fuel") || canEditAnyCards(session);
+  const activeId = session.organization.id;
+  const orgIds = [activeId, ...cardReadOrgIds(session).filter((id) => id !== activeId)];
+  const companyWide = cardsCompanyWide(session);
+  const headLabel = t(locale, "depotHead");
+  const placeName = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  // Подпись локации — только у карт не активной (головной) локации: «своё» не подписываем.
+  const placeOf = (orgId: string) => (companyWide && orgId !== activeId ? (placeName.get(orgId) ?? null) : null);
+  const gaps = scopeGaps(session, "fuel");
   const today = todayIn(session.organization.timezone);
 
   const sp = await searchParams;
@@ -47,7 +60,7 @@ export default async function CardsRegistryPage({
   // Месяц из адреса — только настоящий «ГГГГ-ММ» («2026-13» и «2026-00» — нет), иначе текущий.
   const requested = parseMonthKey(sp.m) ?? undefined;
 
-  const { cards, months, month, consumptionMonth } = await getCards(session.organization.id, today, requested, session.organization.timezone);
+  const { cards, months, month, consumptionMonth } = await getCards(orgIds, today, requested, session.organization.timezone);
   // Расход текущего месяца считается за прошлый (завершённый): подписываем его в строке карты.
   const consumptionNote = consumptionMonth !== month ? tFormat(locale, "fcConsumptionFor", { month: monthLabel(consumptionMonth, locale) }) : null;
   const attention = cards.filter((c) => needsAttention(c.health)).length;
@@ -87,7 +100,10 @@ export default async function CardsRegistryPage({
     return (
       <FocusScreen title={t(locale, "fcAdd")}>
         <div className="rounded-2xl bg-card p-4 shadow-sm">
-          <CardForm returnTo="/cards/registry" />
+          <CardForm
+            returnTo="/cards/registry"
+            places={(companyWide ? cardWriteOrgIds(session) : []).map((id) => ({ id, label: placeName.get(id) ?? "" }))}
+          />
         </div>
       </FocusScreen>
     );
@@ -156,6 +172,13 @@ export default async function CardsRegistryPage({
         <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />
       </Link>
 
+      {/* Депо без права «Топливо» выпали из реестра — говорим об этом, а не молчим (05.11). */}
+      {gaps.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {tFormat(locale, "fcPlaceGaps", { names: gaps.map((d) => depotLabel(d, headLabel)).join(", ") })}
+        </p>
+      )}
+
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -195,11 +218,14 @@ export default async function CardsRegistryPage({
             c.provider,
             c.holderName ?? "",
             c.plateNumber ?? "",
+            // Метка «KURIER N» и локация: в «Hauptstandort» две «KURIER 2» из разных депо — норма.
+            c.label ?? "",
+            placeOf(c.organization_id) ?? "",
             t(locale, FC_HEALTH_KEY[c.health]),
           ]
             .join(" ")
             .toLowerCase(),
-          node: <CardLine card={c} locale={locale} today={today} consumptionNote={consumptionNote} />,
+          node: <CardLine card={c} locale={locale} today={today} consumptionNote={consumptionNote} place={placeOf(c.organization_id)} />,
         }))}
         placeholder={t(locale, "search")}
         // «Карт пока нет» — только без фильтра: под чипом список пуст по другой

@@ -7,10 +7,10 @@ describe("closedSections — кнопки локаций в «Hauptstandort»", 
     expect(closedSections({ is_owner: false, module_access: { admin: "edit" } })).toEqual([]);
   });
 
-  it("право только на жалобы — закрыты страховки и карты, открыты жалобы и «Операции»", () => {
+  it("право только на жалобы — закрыты страховки и инциденты, открыты жалобы и «Операции»", () => {
     const closed = closedSections({ is_owner: false, module_access: { claims: "view" } })!;
     expect(closed).toContain("/insurance");
-    expect(closed).toContain("/cards");
+    expect(closed).toContain("/incidents");
     expect(closed).not.toContain("/complaints");
     expect(closed).not.toContain("/daily");
   });
@@ -29,7 +29,8 @@ describe("closedSections — кнопки локаций в «Hauptstandort»", 
 describe("oneLocationSection", () => {
   it("адрес записи относится к своему разделу", () => {
     expect(oneLocationSection("/insurance/abc")).toBe("/insurance");
-    expect(oneLocationSection("/cards/registry/1")).toBe("/cards");
+    // Топливные карты — на всю фирму с 05.11: строки «показывает только головную» над ними нет.
+    expect(oneLocationSection("/cards/registry/1")).toBeNull();
     expect(oneLocationSection("/fleet")).toBeNull();
   });
 });

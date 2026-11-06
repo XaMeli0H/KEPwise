@@ -78,6 +78,46 @@ export function buildIntervals(points: OdoPoint[], rows: FuelRow[]): Interval[] 
   return intervals;
 }
 
+/**
+ * Отрезки для РАСХОДА (05.11, прод: KW BL 40 и KW BL 89 — акты 20–21.10 повторили пробег 01.10,
+ * верного числа нет). Отрезок с 0 км — повтор прежнего показания, а не «машина стояла с
+ * заправками»: его литры и дни приклеиваются к следующему отрезку с настоящим пробегом, и
+ * средний расход «до следующего настоящего показания» честный. Хвост из таких отрезков, после
+ * которого настоящего показания ещё нет, в расход не идёт: километров у его литров нет.
+ *
+ * Сами отрезки (`buildIntervals`) не меняются: находка «показание не растёт» (правило P,
+ * решение 30) по-прежнему видит 0 км — именно она показывает, что акт повторил старое число.
+ * Без склейки та же пара точек давала 551 л/100 км в половине месяца (пропорция по дням от
+ * отрезка «0 км» с литрами) и расход ниже всякой нормы в месяце, где пробег наконец снят.
+ */
+export function consumptionIntervals(intervals: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  let pending: Interval[] = [];
+  for (const iv of intervals) {
+    if (iv.km === 0) {
+      pending.push(iv);
+      continue;
+    }
+    out.push(pending.length ? mergeIntervals([...pending, iv]) : iv);
+    pending = [];
+  }
+  return out;
+}
+
+function mergeIntervals(parts: Interval[]): Interval {
+  const liters = new Map<FuelProduct, number>();
+  for (const p of parts) for (const b of p.byProduct) liters.set(b.product, (liters.get(b.product) ?? 0) + b.liters);
+  const km = parts.reduce((sum, p) => sum + p.km, 0);
+  const driven = km > 0 ? km : null;
+  return {
+    from: parts[0].from,
+    to: parts[parts.length - 1].to,
+    km,
+    days: parts.reduce((sum, p) => sum + p.days, 0),
+    byProduct: Array.from(liters, ([product, l]) => ({ product, liters: l, consumption: litersPer100(l, driven) })),
+  };
+}
+
 export type PeriodConsumption = {
   km: number;
   liters: number;
@@ -107,7 +147,8 @@ export function consumptionForPeriod(
   const fromMs = Date.parse(from);
   const toMs = Date.parse(to);
 
-  const overlaps = intervals
+  // Повторы прежнего пробега склеены со следующим настоящим показанием (05.11).
+  const overlaps = consumptionIntervals(intervals)
     .map((interval) => {
       const ivFrom = Date.parse(interval.from);
       const ivTo = Date.parse(interval.to);
