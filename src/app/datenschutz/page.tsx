@@ -90,7 +90,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           Ereignisse, Zonen sowie Zeitpläne der Startsperre. Über die Fahrzeugzuordnung sind diese
           Daten mit dem Namen des Fahrers verknüpft; es handelt sich um ein{" "}
           <b>Bewegungsprofil</b>. Strecken, Fahrten und Auswertungen werden bei jedem Abruf beim
-          Telematik-Anbieter (api.kepgeo.de) gelesen und nicht in KEPwise gespeichert; in
+          Telematik-Anbieter (geo-api.kepwise.de) gelesen und nicht in KEPwise gespeichert; in
           KEPwise gespeichert werden je Fahrzeug der letzte Stand sowie das Protokoll der
           abgesetzten Befehle (wer wann welche Zone, Sperre oder Freigabe veranlasst hat).
           Sichtbar nur für Beschäftigte mit der Berechtigung «KEPgeo». Zweck: Disposition,
@@ -267,7 +267,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
             Unterweisungstexten.
           </li>
           <li>
-            <b>KEPgeo</b> (api.kepgeo.de) — Telematik-Anbieter für Fahrzeugpositionen, Strecken,
+            <b>KEPgeo</b> (geo-api.kepwise.de) — Telematik-Anbieter für Fahrzeugpositionen, Strecken,
             Auswertungen, Zonen und Startsperre; nur, wenn das Kundenunternehmen die Anbindung
             beauftragt hat.
           </li>

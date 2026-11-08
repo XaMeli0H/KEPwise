@@ -111,7 +111,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
       "Vercel Inc. — Hosting der Anwendung (Region Frankfurt), Server-Protokolle, Ladezeit-Messung (Speed Insights).",
       "Anthropic (Claude) — KI-Funktionen (Assistent, Schadensanalyse, Beanstandungen und Warenschäden aus Foto, Datenimport, Marktzugang-Dokumentenerkennung, Wochenbericht); je nach Konfiguration direkt bei Anthropic PBC (USA, auf Grundlage von EU-Standardvertragsklauseln) oder über Amazon Web Services in der Region Frankfurt (EU). Keine Verwendung der Daten zum Training.",
       "DeepL SE (Köln, EU) — maschinelle Übersetzung von Schadensnotizen und Unterweisungstexten.",
-      "KEPgeo (api.kepgeo.de) — Telematik: Fahrzeugpositionen, Strecken, Fahrten, Auswertungen, Zonen, Startsperre; nur bei Anbindung durch den Verantwortlichen.",
+      "KEPgeo (geo-api.kepwise.de) — Telematik: Fahrzeugpositionen, Strecken, Fahrten, Auswertungen, Zonen, Startsperre; nur bei Anbindung durch den Verantwortlichen.",
       "Apple Inc. / Apple Distribution International Ltd. (Irland) — Kartendarstellung (MapKit JS: IP-Adresse und Kartenausschnitt) und Zustellung von Push-Benachrichtigungen an die iPhone-App (APNs: Titel und Vorschau bis 40 Zeichen lesbar).",
       "Cloudflare, Inc. (USA/EU) — Bot-Schutz (Turnstile) auf Anmelde- und Passwort-Zurücksetzen-Seite: IP-Adresse und technische Browserdaten.",
       "Infomaniak Network SA (Schweiz; Angemessenheitsbeschluss) — Versand der Transaktions-E-Mails (Einladungen, Passwort zurücksetzen).",
