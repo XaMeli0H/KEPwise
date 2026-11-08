@@ -36,7 +36,7 @@ import {
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
-import { KEPGEO_HOST_DEFAULT_URL } from "@/lib/telematics/kepgeo-host";
+import { resolveHostBaseUrl } from "@/lib/telematics/kepgeo-host";
 import { hasKepgeoKey } from "@/lib/telematics/kepgeo-key";
 import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
 import type { BriefingTemplate, DiscountKind, SubscriptionStatus } from "@/types/database";
@@ -1137,7 +1137,7 @@ export async function setOrgKepgeo(
     // Подключение — как из настроек фирмы, но статус синка не трогаем: если
     // оно уже было, история «последний синк» остаётся.
     const { error: connError } = await admin.from("telematics_connections").upsert(
-      { organization_id: orgId, provider: "kepgeo", enabled: true, config: { baseUrl: KEPGEO_HOST_DEFAULT_URL } },
+      { organization_id: orgId, provider: "kepgeo", enabled: true, config: { baseUrl: resolveHostBaseUrl() } },
       { onConflict: "organization_id" },
     );
     if (connError) return { ok: false, error: connError.message };

@@ -316,5 +316,5 @@ where provider = 'kepgeo';
 update telematics_connections
 set config = jsonb_set(config, '{baseUrl}', '"https://geo-api.kepwise.de"')
 where provider = 'kepgeo'
-  and config->>'baseUrl' = 'https://api.kepgeo.de';
+  and config->>'baseUrl' in ('https://api.kepgeo.de', 'https://api.kepgeo.de/');
 ```
