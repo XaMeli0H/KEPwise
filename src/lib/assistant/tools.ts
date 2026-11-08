@@ -367,7 +367,7 @@ export const TOOLS: AssistantTool[] = [
       type: "object",
       properties: {
         employee: { type: "string", description: "Имя сотрудника, как назвал пользователь" },
-        leaveType: { type: "string", enum: ["vacation", "unpaid", "other"] },
+        leaveType: { type: "string", enum: ["vacation", "unpaid", "other", "parental"], description: "parental — Elternzeit (декрет)" },
         startsOn: { type: "string", description: "YYYY-MM-DD" },
         endsOn: { type: "string", description: "YYYY-MM-DD" },
         note: { type: "string" },

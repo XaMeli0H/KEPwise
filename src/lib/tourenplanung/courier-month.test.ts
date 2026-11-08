@@ -105,6 +105,7 @@ describe("коды клеток", () => {
     expect(code({ kind: "own_depot" })).toBe("HD");
     expect(code({ kind: "absent", absence: absence("vacation") })).toBe("U");
     expect(code({ kind: "absent", absence: absence("unpaid") })).toBe("UU");
+    expect(code({ kind: "absent", absence: absence("parental") })).toBe("EZ");
     expect(code({ kind: "frei" })).toBe("FR");
     expect(build([day({ kind: "own_depot" })]).rows[0].cells[0].kind).toBe("own");
   });

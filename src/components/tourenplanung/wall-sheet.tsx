@@ -8,7 +8,7 @@ import { dayIndexLabel, dayNum, zoneText } from "@/lib/tourenplanung/format";
 import { PrintButton } from "./print-button";
 import { DownloadLink } from "@/components/download/download-link";
 
-const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", other: "abwesend", sick: "krank" };
+const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", parental: "Elternzeit", other: "abwesend", sick: "krank" };
 
 export function WallSheet({
   sheet, days, kw, week, orgName, locale, providerBlocked,

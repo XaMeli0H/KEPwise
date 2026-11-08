@@ -43,7 +43,7 @@ describe("отсутствия", () => {
   it("итоги по годам считаются по показанным строкам", () => {
     const section = buildAbsences(data, paramsFixture(["absences"], { period: { from: "2025-01-01", to: "2025-12-31" } }), ctx);
     // Число в Excel и текст в PDF строит одна ячейка: сверяем сырое число.
-    expect(tables(section)[1].rows[0].map((c) => (typeof c === "object" && c !== null ? (c as NumCell).n : c))).toEqual(["2025", 0, 2, 0, 0, 2]);
+    expect(tables(section)[1].rows[0].map((c) => (typeof c === "object" && c !== null ? (c as NumCell).n : c))).toEqual(["2025", 0, 2, 0, 0, 0, 2]);
   });
   it("ни отпусков, ни больничных — «не внесено», а не пустая таблица", () => {
     const section = buildAbsences(employeeFixture(), paramsFixture(["absences"]), ctx);

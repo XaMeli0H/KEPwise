@@ -27,7 +27,7 @@ export function schedulingExportRows(input: {
    */
   location?: Map<string, string>;
 }): Cell[][] {
-  const TYPE_KEY: Record<string, string> = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave" };
+  const TYPE_KEY: Record<string, string> = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave", parental: "parentalLeave" };
   const loc = input.location;
   const rows: Cell[][] = [];
   const at = (employeeId: string): Cell[] => (loc ? [loc.get(employeeId) ?? ""] : []);

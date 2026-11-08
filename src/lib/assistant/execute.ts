@@ -58,7 +58,7 @@ import { isRepairCause, REPAIR_CAUSE_KEY } from "@/lib/workshop/repair-cause";
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
 // Тип отпуска → существующий i18n-ключ (тот же маппинг, что в leave-manager).
-const LEAVE_KEY = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave" } as const;
+const LEAVE_KEY = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave", parental: "parentalLeave" } as const;
 
 export type ExecResult = { ok: true; json: unknown } | { ok: false; error: string };
 
@@ -1886,7 +1886,7 @@ export async function buildProposal(
       const startsOn = day(input.startsOn);
       const endsOn = day(input.endsOn);
       const leaveType = str(input.leaveType);
-      const allowed = ["vacation", "unpaid", "other"];
+      const allowed = ["vacation", "unpaid", "other", "parental"];
       if (!startsOn || !endsOn || !leaveType || !allowed.includes(leaveType) || endsOn < startsOn) {
         return { ok: false, error: "invalid_payload" };
       }
@@ -1896,7 +1896,7 @@ export async function buildProposal(
           action: "add_leave",
           fields: [
             { label: L("assistEmployee"), value: emp.full_name },
-            { label: L("assistType"), value: L(LEAVE_KEY[leaveType as "vacation" | "unpaid" | "other"]) },
+            { label: L("assistType"), value: L(LEAVE_KEY[leaveType as keyof typeof LEAVE_KEY]) },
             { label: L("assistPeriod"), value: `${startsOn} — ${endsOn}` },
           ],
           payload: {

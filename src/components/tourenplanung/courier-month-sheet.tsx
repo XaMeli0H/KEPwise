@@ -48,7 +48,7 @@ const LEFTOVER = "×";
 
 /** Цвет кода: отсутствие приглушено, чтобы работа читалась сразу. */
 const codeTone = (kind: MonthCell["kind"]) =>
-  kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
+  kind === "U" || kind === "UU" || kind === "EZ" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
 
 export function CourierMonthSheet({
   month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canSetFlex, canOpenDepots, form,
@@ -99,6 +99,7 @@ export function CourierMonthSheet({
     { code: "HD", label: t(locale, "cmLegendOwn") },
     { code: "U", label: t(locale, "tpAbsVacation") },
     { code: "UU", label: t(locale, "tpAbsUnpaid") },
+    { code: "EZ", label: t(locale, "tpAbsParental") },
     { code: "FR", label: t(locale, "cdFrei") },
     // Платформенному аккаунту больничные не отдаются вовсе — кода K в его таблице не бывает.
     ...(providerBlocked ? [] : [{ code: "K", label: t(locale, "tpAbsSick") }]),

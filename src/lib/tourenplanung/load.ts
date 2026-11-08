@@ -157,7 +157,7 @@ export async function loadPeriod(
         employee_id: l.employee_id,
         starts_on: l.starts_on,
         ends_on: l.ends_on,
-        reason: l.leave_type === "vacation" || l.leave_type === "unpaid" ? l.leave_type : "other",
+        reason: l.leave_type === "vacation" || l.leave_type === "unpaid" || l.leave_type === "parental" ? l.leave_type : "other",
       }),
     ),
     ...((sick.data ?? []) as { employee_id: string; starts_on: string; ends_on: string | null }[]).map((s) => ({

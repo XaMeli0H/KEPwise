@@ -59,6 +59,7 @@ const KW_ABSENCE_KEY: Record<KepwiseAbsence, string> = {
   vacation: "wtKwVacation",
   sick: "wtKwSick",
   unpaid: "wtKwUnpaid",
+  parental: "wtKwParental",
   other: "wtKwOther",
   // Больничный под маской провайдера: что именно — не говорим.
   hidden: "wtKwOther",

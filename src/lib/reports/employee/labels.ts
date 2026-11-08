@@ -17,6 +17,7 @@ export const EMPLOYEE_DOC_KEY: Record<DocumentType, string> = {
 export const ABSENCE_KIND_KEY: Record<AbsenceKind, string> = {
   vacation: "vacation",
   unpaid: "unpaid",
+  parental: "parentalLeave",
   other: "otherLeave",
   sick: "sickLeave",
 };

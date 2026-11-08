@@ -9,7 +9,7 @@
 // цифрой в карточке, и верить было бы нечему.
 import { leaveDays, vacationDays, type VacationWeek } from "@/lib/scheduling/vacation";
 
-export type AbsenceKind = "vacation" | "unpaid" | "other" | "sick";
+export type AbsenceKind = "vacation" | "unpaid" | "parental" | "other" | "sick";
 
 export interface Absence {
   id: string;
@@ -34,10 +34,10 @@ interface SickRow {
   ends_on: string | null;
 }
 
-const KINDS: AbsenceKind[] = ["vacation", "unpaid", "other", "sick"];
+const KINDS: AbsenceKind[] = ["vacation", "unpaid", "parental", "other", "sick"];
 
 export function leaveKind(type: string): AbsenceKind {
-  return type === "unpaid" || type === "other" ? type : "vacation";
+  return type === "unpaid" || type === "other" || type === "parental" ? type : "vacation";
 }
 
 /** Общая лента: свежее сверху. */
@@ -67,6 +67,7 @@ export interface AbsenceYear {
   year: number;
   vacation: number;
   unpaid: number;
+  parental: number;
   other: number;
   sick: number;
   total: number;
@@ -91,7 +92,7 @@ export function absenceYears(history: Absence[], week?: VacationWeek, holidays?:
     .filter((y) => Number.isFinite(y))
     .sort((a, b) => b - a)
     .map((year) => {
-      const row: AbsenceYear = { year, vacation: 0, unpaid: 0, other: 0, sick: 0, total: 0 };
+      const row: AbsenceYear = { year, vacation: 0, unpaid: 0, parental: 0, other: 0, sick: 0, total: 0 };
       for (const a of history) row[a.kind] += daysInYear(a, year, week, holidays);
       row.total = KINDS.reduce((sum, k) => sum + row[k], 0);
       return row;

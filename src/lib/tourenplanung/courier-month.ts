@@ -5,7 +5,7 @@
 // Excel: клетки с кодами, легенда мест, счётчик «не заполнено» и список «по дням».
 import type { CourierDay, CourierState } from "./courier";
 
-export type MonthCellKind = "drives" | "help" | "place" | "own" | "U" | "UU" | "FR" | "K" | "A" | "unfilled" | "blank";
+export type MonthCellKind = "drives" | "help" | "place" | "own" | "U" | "UU" | "EZ" | "FR" | "K" | "A" | "unfilled" | "blank";
 export interface MonthCell {
   date: string;
   kind: MonthCellKind;
@@ -43,7 +43,7 @@ export interface CourierMonth {
 /** Знак «не заполнено» в клетке. */
 const UNFILLED = "—";
 /** Свои коды листа: сокращение места не должно с ними совпасть. */
-const RESERVED = ["HD", "U", "UU", "FR", "K", "A"];
+const RESERVED = ["HD", "U", "UU", "EZ", "FR", "K", "A"];
 /** Ведущее слово, которое сокращению не помогает: «Depot Köln» — это «Köln». */
 const LEADING_WORD = /^(?:depot|депо|standort)(?:[\s\-–:,.]+|$)/iu;
 
@@ -104,6 +104,7 @@ function cellOf(
       const r = state.absence.reason;
       if (r === "vacation") return { kind: "U", code: "U" };
       if (r === "unpaid") return { kind: "UU", code: "UU" };
+      if (r === "parental") return { kind: "EZ", code: "EZ" };
       if (r === "sick" && !external) return { kind: "K", code: "K" };
       return { kind: "A", code: "A" };
     }

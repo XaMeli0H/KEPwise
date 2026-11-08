@@ -96,6 +96,7 @@ export const LEGEND_DE: { code: string; label: string }[] = [
   { code: "HD", label: "Heimdepot" },
   { code: "U", label: "Urlaub" },
   { code: "UU", label: "unbezahlter Urlaub" },
+  { code: "EZ", label: "Elternzeit" },
   { code: "FR", label: "Frei" },
   { code: "A", label: "abwesend" },
   { code: "—", label: "nicht ausgefüllt" },

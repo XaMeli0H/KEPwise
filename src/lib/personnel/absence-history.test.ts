@@ -27,10 +27,10 @@ describe("absenceHistory", () => {
 
   it("различает виды отпуска", () => {
     const out = absenceHistory(
-      [leave("2026-05-01", "2026-05-02", "unpaid"), leave("2026-04-01", "2026-04-01", "other")],
+      [leave("2026-05-01", "2026-05-02", "unpaid"), leave("2026-04-01", "2026-04-01", "other"), leave("2026-03-02", "2026-03-03", "parental")],
       [],
     );
-    expect(out.map((a) => a.kind)).toEqual(["unpaid", "other"]);
+    expect(out.map((a) => a.kind)).toEqual(["unpaid", "other", "parental"]);
   });
 
   it("открытый больничный — без даты окончания и без числа дней", () => {

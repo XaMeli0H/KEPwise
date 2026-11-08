@@ -222,7 +222,7 @@ export interface BriefingTemplate {
 
 export type DocumentType = "contract" | "drivers_license" | "insurance" | "other";
 
-export type LeaveType = "vacation" | "unpaid" | "other";
+export type LeaveType = "vacation" | "unpaid" | "other" | "parental";
 
 export type LeaveStatus = "planned" | "approved";
 

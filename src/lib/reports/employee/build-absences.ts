@@ -79,12 +79,13 @@ export function buildAbsences(data: EmployeeDossierData, params: EmployeeDossier
     blocks.push({
       kind: "table",
       title: ctx.tr("rptAbsenceByYear"),
-      columns: [ctx.tr("rptColYear"), ctx.tr("vacation"), ctx.tr("unpaid"), ctx.tr("otherLeave"), ctx.tr("sickLeave"), ctx.tr("rptColTotal")],
-      numeric: [false, true, true, true, true, true],
+      columns: [ctx.tr("rptColYear"), ctx.tr("vacation"), ctx.tr("unpaid"), ctx.tr("parentalLeave"), ctx.tr("otherLeave"), ctx.tr("sickLeave"), ctx.tr("rptColTotal")],
+      numeric: [false, true, true, true, true, true, true],
       rows: years.map((y) => [
         String(y.year),
         daysCell(ctx, y.vacation),
         daysCell(ctx, y.unpaid),
+        daysCell(ctx, y.parental),
         daysCell(ctx, y.other),
         daysCell(ctx, y.sick),
         daysCell(ctx, y.total),

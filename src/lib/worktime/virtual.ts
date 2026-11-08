@@ -36,6 +36,7 @@ function absenceCode(kind: KepwiseAbsence, masked: boolean): DayCode | null {
       return "U";
     case "unpaid":
       return "UU";
+    case "parental":
     case "other":
       return null;
   }

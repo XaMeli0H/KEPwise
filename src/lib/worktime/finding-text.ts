@@ -25,6 +25,7 @@ export const FINDING_KEYS: Record<FindingCode, readonly string[]> = {
     "wtFindingDAbsWorkVacation",
     "wtFindingDAbsWorkSick",
     "wtFindingDAbsWorkUnpaid",
+    "wtFindingDAbsWorkParental",
     "wtFindingDAbsWorkOther",
     "wtFindingDAbsCode",
   ],
@@ -40,6 +41,7 @@ const ABS_WORK_KEY: Record<string, string> = {
   vacation: "wtFindingDAbsWorkVacation",
   sick: "wtFindingDAbsWorkSick",
   unpaid: "wtFindingDAbsWorkUnpaid",
+  parental: "wtFindingDAbsWorkParental",
   other: "wtFindingDAbsWorkOther",
 };
 

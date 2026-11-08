@@ -37,6 +37,7 @@ import type {
 const KIND_KEY: Record<AbsenceKind, string> = {
   vacation: "vacation",
   unpaid: "unpaid",
+  parental: "parentalLeave",
   other: "otherLeave",
   sick: "sickLeave",
 };

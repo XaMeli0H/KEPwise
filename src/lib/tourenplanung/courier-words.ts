@@ -22,7 +22,7 @@ export function courierStateWords(s: CourierState, t: Translate, tf: TranslateWi
   switch (s.kind) {
     case "absent":
       return t(
-        s.absence.reason === "vacation" ? "tpAbsVacation" : s.absence.reason === "unpaid" ? "tpAbsUnpaid" : s.absence.reason === "sick" ? "tpAbsSick" : "tpAbsOther",
+        s.absence.reason === "vacation" ? "tpAbsVacation" : s.absence.reason === "unpaid" ? "tpAbsUnpaid" : s.absence.reason === "parental" ? "tpAbsParental" : s.absence.reason === "sick" ? "tpAbsSick" : "tpAbsOther",
       );
     case "drives":
       return tf("cdDrives", { n: numbers(s.tours) });

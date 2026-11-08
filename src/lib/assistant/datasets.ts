@@ -283,7 +283,7 @@ export const DATASETS: Dataset[] = [
       "Отсутствия с числом дней; сотрудники БЕЗ отсутствий тоже в выборке (kind = null) — так решается «кто не был в отпуске». " +
       "Больничные (sick) — ТОЛЬКО идущие и будущие: прошлых здесь нет намеренно (ст. 9 DSGVO), историю болезней не считай.",
     columns:
-      "employee text, job_role text, kind text (vacation|unpaid|other|sick, null — отсутствий не было), " +
+      "employee text, job_role text, kind text (vacation|unpaid|parental|other|sick; parental — Elternzeit; null — отсутствий не было), " +
       "starts_on date, ends_on date, days int, status text (planned|approved), year int",
   },
   {

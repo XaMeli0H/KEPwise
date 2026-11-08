@@ -4,7 +4,7 @@
 // отличить «никто не отсутствует» от «не выгрузилось». Лист немецкий — подписи тоже.
 import { flexPoolLabel, type SheetPools } from "./sheet";
 
-const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", other: "abwesend", sick: "krank" };
+const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", parental: "Elternzeit", other: "abwesend", sick: "krank" };
 
 export function pdfPoolRows(pools: SheetPools, dl: (idx: number[]) => string): [string, string][] {
   const group = (label: string, names: string[]): [string, string][] =>

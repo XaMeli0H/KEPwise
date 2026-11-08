@@ -16,7 +16,7 @@ import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
 import { buildSheetsPdf, pdfResponse, type PdfCell } from "@/lib/export/pdf-table";
 import { pdfPoolRows } from "@/lib/tourenplanung/sheet-pdf";
 
-const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", other: "abwesend", sick: "krank" };
+const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", parental: "Elternzeit", other: "abwesend", sick: "krank" };
 
 export async function GET(req: Request) {
   const session = await getSessionContext();

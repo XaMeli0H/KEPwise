@@ -27,6 +27,8 @@ const SAMPLES: Finding[] = [
   { code: "M-MINIJOB", severity: "W", params: { earningsCents: 61000, limitCents: 55600 } },
   { code: "M-PAYDATE", severity: "W", params: { paidOn: "2026-11-05", deadline: "2026-10-30" } },
   { code: "M-TYPE", severity: "I" },
+  // В конец: тесты выше ссылаются на SAMPLES по индексу.
+  { code: "D-ABS", severity: "W", date: "2026-09-11", params: { reason: "work_on_absence", kind: "parental" } },
 ];
 
 const LOCALES = Object.keys(messages) as (keyof typeof messages)[];

@@ -285,7 +285,7 @@ function toPayTerm(t: PayloadPayTerm): PayTerm {
  * Сильнее то, что меняет смысл дня больше: болезнь > отпуск > неоплачиваемый > прочее.
  * "hidden" — больничный у провайдера, ранг тот же.
  */
-const ABSENCE_RANK: Record<KepwiseAbsence, number> = { sick: 4, hidden: 4, vacation: 3, unpaid: 2, other: 1 };
+const ABSENCE_RANK: Record<KepwiseAbsence, number> = { sick: 4, hidden: 4, vacation: 3, unpaid: 2, parental: 1, other: 1 };
 
 /**
  * Отсутствия сотрудника по датам месяца. Без даты окончания (больничный без конца) —

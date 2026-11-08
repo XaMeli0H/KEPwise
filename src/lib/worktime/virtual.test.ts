@@ -101,6 +101,12 @@ describe("virtualDays", () => {
     expect(codes(days)).toEqual({ "2026-10-05": "UU" });
   });
 
+  it("Elternzeit → кода нет, день закрыт (как «прочее»: у табеля нет кода EZ)", () => {
+    const { days, closedDates } = virtualDays(input({ list: [abs("2026-10-05", "2026-10-05", "parental")] }));
+    expect(codes(days)).toEqual({});
+    expect([...closedDates]).toEqual(["2026-10-05"]);
+  });
+
   it("сохранённый день с часами на дате отпуска → виртуального нет", () => {
     const { days } = virtualDays(
       input({ list: [abs("2026-10-05", "2026-10-06", "vacation")], saved: { "2026-10-05": saved("2026-10-05") } }),

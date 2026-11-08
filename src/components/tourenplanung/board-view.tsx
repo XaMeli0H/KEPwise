@@ -92,7 +92,7 @@ export function BoardView({
 function useLabels(locale: string) {
   const { t, tf } = useI18n();
   const absence = (a: Absence) => {
-    const reason = t(a.reason === "vacation" ? "tpAbsVacation" : a.reason === "unpaid" ? "tpAbsUnpaid" : a.reason === "sick" ? "tpAbsSick" : "tpAbsOther");
+    const reason = t(a.reason === "vacation" ? "tpAbsVacation" : a.reason === "unpaid" ? "tpAbsUnpaid" : a.reason === "parental" ? "tpAbsParental" : a.reason === "sick" ? "tpAbsSick" : "tpAbsOther");
     const until = a.ends_on ? tf("tpAbsUntil", { date: dayNum(a.ends_on, locale) }) : t("tpAbsOpen");
     return `${reason} · ${until}`;
   };

@@ -23,7 +23,8 @@ export interface Finding {
 }
 
 /** "hidden" — больничный у провайдера (маска): вид скрыт, ранг как у "sick". */
-export type KepwiseAbsence = "vacation" | "unpaid" | "other" | "sick" | "hidden";
+/** "parental" — Elternzeit: кода у табеля нет (EZ — только в листе курьера), день закрыт как у "other". */
+export type KepwiseAbsence = "vacation" | "unpaid" | "parental" | "other" | "sick" | "hidden";
 
 export interface CheckInput {
   month: string;

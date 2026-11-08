@@ -39,8 +39,8 @@ export interface BoardLeave {
   employee_id: string;
   starts_on: string;
   ends_on: string | null;
-  /** vacation / unpaid / other — из leaves; sick — из sick_leaves. */
-  reason: "vacation" | "unpaid" | "other" | "sick";
+  /** vacation / unpaid / parental / other — из leaves; sick — из sick_leaves. */
+  reason: "vacation" | "unpaid" | "parental" | "other" | "sick";
 }
 
 export interface BoardInput {

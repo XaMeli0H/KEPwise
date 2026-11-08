@@ -17,6 +17,7 @@ const TYPE_KEY: Record<LeaveType, string> = {
   vacation: "vacation",
   unpaid: "unpaid",
   other: "otherLeave",
+  parental: "parentalLeave",
 };
 
 export function LeaveManager({
@@ -199,6 +200,7 @@ export function LeaveManager({
             <option value="vacation">{t(locale, "vacation")}</option>
             <option value="unpaid">{t(locale, "unpaid")}</option>
             <option value="other">{t(locale, "otherLeave")}</option>
+            <option value="parental">{t(locale, "parentalLeave")}</option>
             {sick && <option value={SICK_KIND}>{t(locale, "leaveTypeSick")}</option>}
           </Select>
         </div>
