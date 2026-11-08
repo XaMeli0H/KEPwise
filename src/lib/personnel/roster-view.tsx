@@ -442,22 +442,25 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
           <InitialsAvatar name={e.full_name} seed={e.id} size={48} />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">
-            {birthday && <span className="mr-1" aria-hidden>🎂</span>}
-            {!birthday && years && <span className="mr-1" aria-hidden>🎉</span>}
-            {e.full_name}
+          {/* Имя обрезается само, метки (стажёр, увольнение) — справа и не сжимаются:
+              раньше всё лежало в одном `truncate`, и у «Gintaras Bagdanavicius» метка
+              «Стажёр» исчезала вместе с хвостом имени (владелец 08.11). */}
+          <p className="flex items-center gap-1.5 font-medium">
+            {birthday && <span className="shrink-0" aria-hidden>🎂</span>}
+            {!birthday && years && <span className="shrink-0" aria-hidden>🎉</span>}
+            <span className="truncate">{e.full_name}</span>
             {interns.has(e.id) && (
-              <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+              <span className="shrink-0 rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
                 {t(locale, "employmentIntern")}
               </span>
             )}
             {pendingArchive.has(e.id) && (
-              <span className="ml-1.5 rounded-md bg-danger/15 px-1.5 py-0.5 align-middle text-[10px] font-medium text-danger">
+              <span className="shrink-0 rounded-md bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
                 {t(locale, "empArchivePendingBadge")}
               </span>
             )}
             {leavingUntil.has(e.id) && (
-              <span className="ml-1.5 rounded-md bg-danger/15 px-1.5 py-0.5 align-middle text-[10px] font-medium text-danger">
+              <span className="shrink-0 rounded-md bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
                 {tFormat(locale, canSeeDismissal ? "empLeavingBadge" : "empWorksUntilBadge", {
                   date: formatDate(leavingUntil.get(e.id)!, tz, locale),
                 })}
