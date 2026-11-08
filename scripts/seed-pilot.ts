@@ -1074,7 +1074,7 @@ async function main() {
         organization_id: nordId,
         provider: "kepgeo",
         enabled: true,
-        config: { baseUrl: "https://api.kepgeo.de" },
+        config: { baseUrl: "https://geo-api.kepwise.de" },
         positions_status: "error",
         positions_error_at: new Date().toISOString(),
         positions_message: "KEPgeo: kein Schlüssel",

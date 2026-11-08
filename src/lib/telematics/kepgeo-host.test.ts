@@ -18,7 +18,7 @@ function стенд(answer: (path: string, init: RequestInit) => { status: numbe
   const calls: { url: string; init: RequestInit }[] = [];
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
-    const r = answer(url.replace("https://api.kepgeo.de", ""), init);
+    const r = answer(url.replace("https://geo-api.kepwise.de", ""), init);
     if (r instanceof Error) throw r;
     return {
       ok: r.status >= 200 && r.status < 300,
@@ -29,7 +29,7 @@ function стенд(answer: (path: string, init: RequestInit) => { status: numbe
   const host = createKepgeoHost({
     key: "host-key",
     actor: ACTOR,
-    baseUrl: "https://api.kepgeo.de",
+    baseUrl: "https://geo-api.kepwise.de",
     fetchImpl,
     now: () => new Date("2026-09-26T03:15:00Z"),
   });
@@ -52,14 +52,14 @@ describe("X-Actor", () => {
     expect(h(0)["x-actor"]).toBeUndefined();
     expect(h(1)["x-actor"]).toBe("8d2f-user|@kepwise.de");
     expect(h(1).authorization).toBe("Bearer host-key");
-    expect(calls[1].url).toBe("https://api.kepgeo.de/h1/rooms/5/disable");
+    expect(calls[1].url).toBe("https://geo-api.kepwise.de/h1/rooms/5/disable");
   });
 });
 
 describe("адрес", () => {
-  it("пусто — api.kepgeo.de; чужой домен — отказ до запроса", () => {
-    expect(resolveHostBaseUrl("")).toBe("https://api.kepgeo.de");
-    expect(resolveHostBaseUrl("https://api.kepgeo.de/")).toBe("https://api.kepgeo.de");
+  it("пусто — geo-api.kepwise.de; чужой домен — отказ до запроса", () => {
+    expect(resolveHostBaseUrl("")).toBe("https://geo-api.kepwise.de");
+    expect(resolveHostBaseUrl("https://geo-api.kepwise.de/")).toBe("https://geo-api.kepwise.de");
     expect(() => resolveHostBaseUrl("https://attacker.example")).toThrow(KepgeoHostError);
   });
 

@@ -17,7 +17,7 @@
 import { getSecret } from "@/lib/platform/secrets";
 import { validKepgeoBaseUrl } from "./hosts";
 
-export const KEPGEO_HOST_DEFAULT_URL = "https://api.kepgeo.de";
+export const KEPGEO_HOST_DEFAULT_URL = "https://geo-api.kepwise.de";
 /** Тот же таймаут, что у драйвера фирмы: дольше — считаем, что KEPgeo не отвечает. */
 export const KEPGEO_HOST_TIMEOUT_MS = 15_000;
 

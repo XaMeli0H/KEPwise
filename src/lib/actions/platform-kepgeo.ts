@@ -37,7 +37,7 @@ import type { SessionContext } from "@/types/database";
 
 /**
  * Адрес KEPgeo для подключения фирмы — тот же, что у хоста (`/v1` и `/h1` живут на одной
- * площадке): на стенде это локальный Telematic, в бою api.kepgeo.de. Фирме адрес не показываем.
+ * площадке): на стенде это локальный Telematic, в бою geo-api.kepwise.de. Фирме адрес не показываем.
  */
 const kepgeoBaseUrl = () => resolveHostBaseUrl();
 const PAGE = "/platform/kepgeo";

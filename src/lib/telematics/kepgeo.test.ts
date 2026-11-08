@@ -60,7 +60,7 @@ function стенд(ответы: Record<string, unknown> = {}) {
       url,
       headers: (init?.headers ?? {}) as Record<string, string>,
     });
-    const путь = url.replace("https://api.kepgeo.de", "");
+    const путь = url.replace("https://geo-api.kepwise.de", "");
     const тело =
       ответы[путь] ??
       (путь.startsWith("/v1/vehicles") ? МАШИНЫ : путь.startsWith("/v1/readings") ? ПОКАЗАНИЯ : {});
@@ -68,7 +68,7 @@ function стенд(ответы: Record<string, unknown> = {}) {
   });
   vi.stubGlobal("fetch", fetchMock);
   const driver = createKepgeoDriver(
-    { baseUrl: "https://api.kepgeo.de" },
+    { baseUrl: "https://geo-api.kepwise.de" },
     { apiKey: "секретный-ключ" },
   );
   return { driver, запросы, fetchMock };
@@ -88,7 +88,7 @@ describe("KEPgeo: дверь", () => {
 
   it("без ключа не начинает работу вовсе", async () => {
     vi.stubGlobal("fetch", vi.fn());
-    const driver = createKepgeoDriver({ baseUrl: "https://api.kepgeo.de" }, {});
+    const driver = createKepgeoDriver({ baseUrl: "https://geo-api.kepwise.de" }, {});
     await expect(driver.listVehicles()).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -305,7 +305,7 @@ describe("KEPgeo: отказы /v1 различимы", () => {
   it("причина переживает запись в статус подключения через маркер в тексте", async () => {
     const fetchMock = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ reason: "expired" }) }) as unknown as Response);
     vi.stubGlobal("fetch", fetchMock);
-    const driver = createKepgeoDriver({ baseUrl: "https://api.kepgeo.de" }, { apiKey: "k" });
+    const driver = createKepgeoDriver({ baseUrl: "https://geo-api.kepwise.de" }, { apiKey: "k" });
     let err: unknown;
     try {
       await driver.getPositions!();
@@ -332,7 +332,7 @@ describe("KEPgeo: команды", () => {
         return { ok: r.status < 400, status: r.status, json: async () => r.body ?? {} } as Response;
       }),
     );
-    const cmd = createKepgeoCommands({ baseUrl: "https://api.kepgeo.de" }, { apiKey: "k" }, { userId: "u-1", email: "anna@firma.de" });
+    const cmd = createKepgeoCommands({ baseUrl: "https://geo-api.kepwise.de" }, { apiKey: "k" }, { userId: "u-1", email: "anna@firma.de" });
     return { cmd, запросы };
   }
 
@@ -346,7 +346,7 @@ describe("KEPgeo: команды", () => {
     const { cmd, запросы } = пульт(() => ({ status: 200, body: { relay: true, confirmedAt: "2026-09-25T10:00:05Z" } }));
     const r = await cmd.blockVehicle("veh_7");
     expect(r).toEqual({ outcome: "ok", relay: true, confirmedAt: "2026-09-25T10:00:05Z" });
-    expect(запросы[0].url).toBe("https://api.kepgeo.de/v1/vehicles/veh_7/block");
+    expect(запросы[0].url).toBe("https://geo-api.kepwise.de/v1/vehicles/veh_7/block");
     expect(запросы[0].init.method).toBe("POST");
     const h = запросы[0].init.headers as Record<string, string>;
     expect(h.authorization).toBe("Bearer k");
@@ -379,13 +379,13 @@ describe("KEPgeo: команды", () => {
   });
 
   it("ссылки клиенту: список, выпуск на часы, отзыв по ключу", async () => {
-    const share = { key: "abc", url: "https://kepgeo.de/s/abc", expiresAt: "2026-09-25T11:00:00Z", by: "u-1|anna@firma.de" };
+    const share = { key: "abc", url: "https://geo.kepwise.de/s/abc", expiresAt: "2026-09-25T11:00:00Z", by: "u-1|anna@firma.de" };
     const { cmd, запросы } = пульт((url, init) => (init.method === "DELETE" ? { status: 204 } : init.method === "POST" ? { status: 200, body: share } : { status: 200, body: [share] }));
     expect(await cmd.listShares("veh_7")).toEqual([share]);
     expect(await cmd.createShare("veh_7", 0.5)).toEqual(share);
     expect(JSON.parse(запросы[1].init.body as string)).toEqual({ hours: 0.5 });
     await cmd.deleteShare("abc");
-    expect(запросы[2].url).toBe("https://api.kepgeo.de/v1/shares/abc");
+    expect(запросы[2].url).toBe("https://geo-api.kepwise.de/v1/shares/abc");
     expect(запросы[2].init.method).toBe("DELETE");
   });
 });

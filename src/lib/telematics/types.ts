@@ -122,7 +122,7 @@ export interface TelematicsCredentials {
 
 /** Несекретная часть — колонка config в telematics_connections. */
 export interface TelematicsConfig {
-  baseUrl?: string; // адрес API KEPgeo; пусто — api.kepgeo.de
+  baseUrl?: string; // адрес API KEPgeo; пусто — geo-api.kepwise.de
   /**
    * KEPgeo: брать ли пробег из показания устройства (`odometer`) вместо
    * накопленного системой (`totalDistance`). Устройство отдаёт одометр машины

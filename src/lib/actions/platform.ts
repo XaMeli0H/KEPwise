@@ -36,6 +36,7 @@ import {
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
+import { KEPGEO_HOST_DEFAULT_URL } from "@/lib/telematics/kepgeo-host";
 import { hasKepgeoKey } from "@/lib/telematics/kepgeo-key";
 import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
 import type { BriefingTemplate, DiscountKind, SubscriptionStatus } from "@/types/database";
@@ -1075,9 +1076,6 @@ export async function setOrgCarrier(orgId: string, carrier: string) {
   revalidatePath("/platform");
 }
 
-/** Адрес KEPgeo по умолчанию: фирме адрес не показываем, ключ — единственное, что нужно. */
-const KEPGEO_BASE_URL = "https://api.kepgeo.de";
-
 /**
  * KEPgeo фирме включает платформа (180): у кого нет нашей телематики — нет и
  * KEPgeo. Одно действие делает всё, что иначе фирма собирала бы руками в
@@ -1139,7 +1137,7 @@ export async function setOrgKepgeo(
     // Подключение — как из настроек фирмы, но статус синка не трогаем: если
     // оно уже было, история «последний синк» остаётся.
     const { error: connError } = await admin.from("telematics_connections").upsert(
-      { organization_id: orgId, provider: "kepgeo", enabled: true, config: { baseUrl: KEPGEO_BASE_URL } },
+      { organization_id: orgId, provider: "kepgeo", enabled: true, config: { baseUrl: KEPGEO_HOST_DEFAULT_URL } },
       { onConflict: "organization_id" },
     );
     if (connError) return { ok: false, error: connError.message };
