@@ -3,9 +3,13 @@
 // экспортировать их для тестов, а без тестов проверка тихо разъезжается.
 //
 // Пустое значение допустимо: драйвер возьмёт свой адрес по умолчанию. Схема —
-// только https, хост — только kepgeo.de. Иначе держатель права
+// только https, хост — только kepwise.de или kepgeo.de (второй — до конца
+// переезда, см. спек 2026-11-08), с поддоменами. Иначе держатель права
 // «Телематика» подставлял свой сервер, жал «проверить связь», и сохранённый
 // ключ фирмы уходил туда заголовком (ревью безопасности 15.09, KEPgeo).
+
+// Корни, на которых допустим адрес KEPgeo.
+export const KEPGEO_ALLOWED_ROOTS: readonly string[] = ["kepwise.de", "kepgeo.de"];
 
 function httpsHost(value: string): string | null {
   try {
@@ -31,5 +35,5 @@ export function validKepgeoBaseUrl(value: string, env: string | undefined = proc
     }
   }
   const host = httpsHost(value);
-  return host !== null && (host === "kepgeo.de" || host.endsWith(".kepgeo.de"));
+  return host !== null && KEPGEO_ALLOWED_ROOTS.some((root) => host === root || host.endsWith("." + root));
 }

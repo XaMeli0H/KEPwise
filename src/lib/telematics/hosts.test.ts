@@ -6,13 +6,19 @@ describe("адреса телематики", () => {
     expect(validKepgeoBaseUrl("")).toBe(true);
   });
 
-  it("KEPgeo: только https на kepgeo.de — чужой сервер не получит ключ", () => {
+  it("KEPgeo: только https на kepwise.de или kepgeo.de — чужой сервер не получит ключ", () => {
     expect(validKepgeoBaseUrl("https://api.kepgeo.de")).toBe(true);
     expect(validKepgeoBaseUrl("https://kepgeo.de/v1")).toBe(true);
     expect(validKepgeoBaseUrl("https://attacker.example")).toBe(false);
     expect(validKepgeoBaseUrl("https://kepgeo.de.attacker.example")).toBe(false);
     expect(validKepgeoBaseUrl("https://evilkepgeo.de")).toBe(false);
     expect(validKepgeoBaseUrl("http://api.kepgeo.de")).toBe(false);
+    expect(validKepgeoBaseUrl("https://geo-api.kepwise.de")).toBe(true);
+    expect(validKepgeoBaseUrl("https://kepwise.de/v1")).toBe(true);
+    expect(validKepgeoBaseUrl("https://api.kepgeo.de")).toBe(true); // переходный период
+    expect(validKepgeoBaseUrl("https://kepwise.de.evil.com")).toBe(false);
+    expect(validKepgeoBaseUrl("https://notkepwise.de")).toBe(false);
+    expect(validKepgeoBaseUrl("http://geo-api.kepwise.de")).toBe(false);
   });
 
   it("KEPgeo: localhost — только вне прода, для локального стека Telematic", () => {
