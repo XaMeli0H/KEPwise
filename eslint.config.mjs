@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Нативная оболочка (Capacitor): свой package.json, сайт её не собирает.
     "mobile/**",
+    // Оболочка для Windows (Tauri): свой package.json и Rust-проект.
+    "desktop/**",
   ]),
 ]);
 

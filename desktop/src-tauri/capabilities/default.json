@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Права окон оболочки",
+  "windows": ["main", "splash", "child-*"],
+  "permissions": ["core:default"]
+}
