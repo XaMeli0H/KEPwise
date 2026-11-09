@@ -1322,7 +1322,7 @@ function Composer({
         </div>
       )}
       {uploads.length > 0 && (
-        <div className="mb-1.5 flex gap-1.5 overflow-x-auto pb-1">
+        <div className="no-scrollbar mb-1.5 flex gap-1.5 overflow-x-auto pb-1">
           {uploads.map((u) => (
             <div
               key={u.key}

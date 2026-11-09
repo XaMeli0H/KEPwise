@@ -181,7 +181,7 @@ export default async function CardsRegistryPage({
 
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
         <Link replace href={href("all")} className={chip(filter === "all")}>
           {t(locale, "all")}
         </Link>

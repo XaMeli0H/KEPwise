@@ -846,7 +846,7 @@ export function KepgeoScreen({
 
           {onList && status.connected && (
             <>
-              <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none]">
+              <div className="flex gap-2 no-scrollbar overflow-x-auto px-4 pb-2.5">
                 {chips.map((c) => (
                   <button
                     key={c.key}
@@ -891,7 +891,7 @@ export function KepgeoScreen({
           role="tabpanel"
           aria-labelledby={`kg-tab-${currentTab}`}
           onScroll={onBodyScroll}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 [scrollbar-width:none]"
+          className="min-h-0 flex-1 no-scrollbar overflow-y-auto overscroll-contain px-3 pb-5"
         >
           {view.history && (
             <HistoryPanel

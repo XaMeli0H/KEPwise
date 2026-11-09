@@ -33,13 +33,15 @@ function groupByVehicle(events: readonly VehicleDfzEvent[]): Map<string, Vehicle
   return by;
 }
 
-/** Блок карточки машины: состояние, весь журнал (с отменёнными — для истории) и текущие копии. */
+/** Блок карточки машины: состояние, весь журнал (с отменёнными — для истории), текущие копии
+ *  и `holderDefault` — телефон, записанный у фирмы последним: цифровые документы фирмы
+ *  обычно на одном телефоне, и форма «QR-код получен» подставляет его сама (владелец 09.11). */
 export async function getVehicleDfz(
   supabase: Db,
   orgId: string,
   vehicleId: string,
-): Promise<{ row: VehicleDfz | null; events: VehicleDfzEvent[]; copies: DfzCopy[] }> {
-  const [rowRes, eventsRes] = await Promise.all([
+): Promise<{ row: VehicleDfz | null; events: VehicleDfzEvent[]; copies: DfzCopy[]; holderDefault: string }> {
+  const [rowRes, eventsRes, lastRes] = await Promise.all([
     supabase.from("vehicle_dfz").select("*").eq("organization_id", orgId).eq("vehicle_id", vehicleId).maybeSingle(),
     readAll<VehicleDfzEvent>((from, to) =>
       supabase
@@ -52,11 +54,25 @@ export async function getVehicleDfz(
         .order("id")
         .range(from, to),
     ),
+    supabase
+      .from("vehicle_dfz")
+      .select("holder_note")
+      .eq("organization_id", orgId)
+      .neq("holder_note", "")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
   if (rowRes.error) throw new Error(`[dfz] vehicle_dfz read: ${rowRes.error.message}`);
   if (eventsRes.error) throw new Error(`[dfz] events read: ${eventsRes.error.message}`);
+  if (lastRes.error) throw new Error(`[dfz] last holder read: ${lastRes.error.message}`);
   const events = eventsRes.data;
-  return { row: (rowRes.data as VehicleDfz | null) ?? null, events, copies: currentCopies(events) };
+  return {
+    row: (rowRes.data as VehicleDfz | null) ?? null,
+    events,
+    copies: currentCopies(events),
+    holderDefault: (lastRes.data as { holder_note: string } | null)?.holder_note ?? "",
+  };
 }
 
 /** Блок карточки сотрудника: машины, где у человека копия (ждёт / подтверждена / без приложения). */

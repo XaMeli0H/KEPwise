@@ -56,7 +56,7 @@ export function RepairsFilters({
 
   return (
     <div
-      className={`-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 transition-opacity ${pending ? "opacity-60" : ""}`}
+      className={`no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 transition-opacity ${pending ? "opacity-60" : ""}`}
       aria-busy={pending || undefined}
     >
       <select

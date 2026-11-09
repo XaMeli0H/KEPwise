@@ -58,6 +58,7 @@ function show(o: {
   canEditRight?: boolean;
   isArchived?: boolean;
   assigned?: keyof typeof people | null;
+  holderDefault?: string;
 }) {
   const events = o.events ?? [];
   const assigned = o.assigned ? { id: o.assigned, name: people[o.assigned].name } : null;
@@ -68,7 +69,7 @@ function show(o: {
         orgId="org"
         vehicleId="veh"
         plate="KW-BL 21"
-        dfz={{ row: o.row, events, copies: currentCopies(events) }}
+        dfz={{ row: o.row, events, copies: currentCopies(events), holderDefault: o.holderDefault ?? "" }}
         assignedEmployee={assigned}
         drivers={Object.entries(people).map(([id, p]) => ({ id, ...p }))}
         employeesById={people}
@@ -160,6 +161,19 @@ describe("VehicleDfzSection: состояния словами", () => {
     show({ row: row({ state: "invalid", activated_on: "2026-11-01", invalidated_on: "2026-11-04" }) });
     expect(screen.getByText(tFormat("ru", "dfzInvalidSince", { date: "04.11.2026" }))).toBeTruthy();
     expect(button(ru.dfzBtnNewQr)).toBeTruthy();
+  });
+});
+
+describe("VehicleDfzSection: телефон фирмы подставляется", () => {
+  it("«QR-код получен» на новой машине — поле уже с телефоном, записанным у фирмы последним", () => {
+    show({ row: null, holderDefault: "Офисный iPhone" });
+    fireEvent.click(button(ru.dfzBtnQrIssued)!);
+    expect((screen.getByLabelText(ru.dfzHolderNote) as HTMLInputElement).value).toBe("Офисный iPhone");
+  });
+  it("у машины свой телефон — он важнее общего", () => {
+    show({ row: row({ state: "qr_issued", qr_issued_on: "2026-10-20", holder_note: "Телефон склада" }), holderDefault: "Офисный iPhone" });
+    fireEvent.click(button(ru.dfzBtnNewQr)!);
+    expect((screen.getByLabelText(ru.dfzHolderNote) as HTMLInputElement).value).toBe("Телефон склада");
   });
 });
 

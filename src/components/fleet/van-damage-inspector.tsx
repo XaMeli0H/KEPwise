@@ -200,7 +200,7 @@ export function DamageMarksEditor({
 
       {!readonly && (
         <>
-          <div className="flex gap-1.5 overflow-x-auto pb-2" role="group" aria-label={t('damagesLabel')}>
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-2" role="group" aria-label={t('damagesLabel')}>
             {(Object.keys(DAMAGE_TYPE_COLORS) as DamageType[]).map((id) => (
               <button
                 key={id}

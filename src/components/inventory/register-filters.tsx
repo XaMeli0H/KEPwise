@@ -72,7 +72,7 @@ export function RegisterFilters({ places }: { places: { id: string; name: string
         />
       </form>
 
-      <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
+      <div className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
         <button type="button" onClick={() => go({ kind: kind === "piece" ? null : "piece" })} className={chip(kind === "piece")}>
           {t("invKindPiece")}
         </button>

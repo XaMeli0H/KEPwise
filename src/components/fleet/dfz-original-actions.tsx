@@ -106,6 +106,7 @@ export function DfzOriginalActions({
   kind,
   grow,
   holderNote,
+  holderDefault = "",
   history,
 }: {
   vehicleId: string;
@@ -113,6 +114,9 @@ export function DfzOriginalActions({
   /** Выдача и активация — не на архивной машине. */
   grow: boolean;
   holderNote: string;
+  /** Телефон, записанный у фирмы последним, — подставляется в «QR-код получен», пока у
+   *  машины своего нет: документы фирмы обычно на одном телефоне (владелец 09.11). */
+  holderDefault?: string;
   history: DfzHistoryRow[];
 }) {
   const { t } = useI18n();
@@ -127,7 +131,7 @@ export function DfzOriginalActions({
     setError(null);
     // Сегодня — по часам устройства, и только при открытии формы (на сервере его не считаем).
     setOn(localToday());
-    setText(m === "holder" || m === "qr" ? holderNote : "");
+    setText(m === "qr" ? holderNote || holderDefault : m === "holder" ? holderNote : "");
     setMode((cur) => (cur === m ? null : m));
   }
   const done = () => setMode(null);

@@ -38,7 +38,7 @@ export function FuelTabs({ active }: { active?: FuelTab }) {
     <nav
       aria-label={t("cardsNav")}
       // Длинные подписи (de, ro) не влезают в 390 px — лента листается пальцем вбок.
-      className="mb-3 flex gap-1 overflow-x-auto rounded-full bg-muted/80 p-1 [scrollbar-width:none] lg:mx-auto lg:max-w-3xl"
+      className="mb-3 flex gap-1 no-scrollbar overflow-x-auto rounded-full bg-muted/80 p-1 lg:mx-auto lg:max-w-3xl"
     >
       {TABS.map((tab) => {
         const on = tab.id === current;

@@ -451,7 +451,7 @@ export function CountScreen({
       </label>
 
       {!query && allTabs.length > 0 && (
-        <div className="-mx-4 overflow-x-auto px-4" role="tablist">
+        <div className="no-scrollbar -mx-4 overflow-x-auto px-4" role="tablist">
           <div className="flex gap-2 pb-1">
             {allTabs.map((id) => {
               const inTab = lines.filter((l) => (l.placeId ?? NONE) === id);

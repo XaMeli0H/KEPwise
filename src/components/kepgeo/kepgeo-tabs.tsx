@@ -56,7 +56,7 @@ export function KepgeoTabs({
       aria-label="KEPgeo"
       onKeyDown={onKeyDown}
       // Лента листается пальцем вбок; вертикальный жест по ней тянет шторку.
-      className="relative mx-3 flex gap-1 overflow-x-auto rounded-full bg-foreground/[0.07] p-1 [scrollbar-width:none] [touch-action:pan-x]"
+      className="relative mx-3 flex gap-1 no-scrollbar overflow-x-auto rounded-full bg-foreground/[0.07] p-1 [touch-action:pan-x]"
     >
       {tabs.map((tab) => {
         const on = tab === current;

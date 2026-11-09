@@ -376,7 +376,7 @@ export function HistoryPanel({
           )}
 
           {/* Вид: поездки, стоянки, сводка. */}
-          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none]">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
             {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
               <button key={v} type="button" aria-pressed={view === v} className={chip(view === v)} onClick={() => onView(v)}>
                 {t(VIEW_LABEL[v])}

@@ -120,6 +120,7 @@ export function VehicleDfzSection({
           kind={st.kind}
           grow={grow}
           holderNote={dfz.row?.holder_note ?? ""}
+          holderDefault={dfz.holderDefault}
           history={history}
         />
       )}
