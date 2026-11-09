@@ -1869,6 +1869,7 @@ name = "kepwise-desktop"
 version = "1.0.0"
 dependencies = [
  "dirs",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tauri",
