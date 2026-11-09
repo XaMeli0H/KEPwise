@@ -57,17 +57,13 @@ pub fn show_splash(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// Показать главное окно и закрыть заставку. Повторные вызовы ничего не делают.
 pub fn reveal_main(app: &AppHandle) {
     if app.state::<StartupState>().claim_reveal() {
-        show_main(app);
+        show_main_close_splash(app);
     }
 }
 
-fn show_main(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        if let Err(e) = main.show() {
-            eprintln!("KEPwise: не удалось показать главное окно: {e}");
-        }
-        let _ = main.set_focus();
-    }
+/// Показать главное окно и закрыть заставку — без проверки «уже показано».
+fn show_main_close_splash(app: &AppHandle) {
+    crate::window::show_main(app);
     if let Some(splash) = app.get_webview_window("splash") {
         if let Err(e) = splash.close() {
             eprintln!("KEPwise: не удалось закрыть заставку: {e}");
@@ -121,7 +117,7 @@ fn show_offline(app: &AppHandle) {
             eprintln!("KEPwise: не удалось открыть страницу «Нет соединения»: {e}");
         }
     }
-    show_main(app);
+    show_main_close_splash(app);
 }
 
 /// Адрес `offline.html` для этого запуска. В `tauri dev` встроенные файлы раздаёт

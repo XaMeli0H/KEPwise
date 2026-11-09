@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Права окон оболочки",
   "windows": ["main", "splash", "child-*"],
-  "permissions": ["core:default", "opener:default"]
+  "permissions": ["core:default", "opener:default", "window-state:default", "process:default"]
 }

@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::{downloads, SITE_URL, SUPABASE_HOST};
 
@@ -117,7 +119,34 @@ pub fn build_main(
                 on_loaded(&window);
             }
         });
-    apply_rules(builder, app, &ua).build()
+    let main = apply_rules(builder, app, &ua).build()?;
+    // Крестик прячет окно в трей, а не закрывает приложение: выход — «Выйти» в меню
+    // значка. Только для главного окна; дочерние (печать, документы) закрываются обычно.
+    let hidden = main.clone();
+    main.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            if let Err(e) = hidden.hide() {
+                eprintln!("KEPwise: не удалось спрятать главное окно: {e}");
+            }
+        }
+    });
+    Ok(main)
+}
+
+/// Вернуть главное окно пользователю: показать, развернуть из панели задач, дать фокус.
+/// Для значка в трее, его меню и повторного запуска приложения.
+pub fn show_main(app: &AppHandle) {
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Err(e) = main.show() {
+        eprintln!("KEPwise: не удалось показать главное окно: {e}");
+    }
+    if let Err(e) = main.unminimize() {
+        eprintln!("KEPwise: не удалось развернуть главное окно: {e}");
+    }
+    let _ = main.set_focus();
 }
 
 #[cfg(test)]

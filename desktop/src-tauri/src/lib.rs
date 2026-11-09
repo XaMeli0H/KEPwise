@@ -1,8 +1,10 @@
 mod downloads;
 mod startup;
+mod tray;
 mod window;
 
 use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
 /// Куда ведёт главное окно: тот же сайт, что и в браузере.
 pub const SITE_URL: &str = "https://kepwise.de/fleet";
@@ -12,12 +14,26 @@ pub const SUPABASE_HOST: &str = "qzqvvldtyhbsuvkwfatg.supabase.co";
 
 pub fn run() {
     tauri::Builder::default()
+        // Первым: вторая копия программы не стартует, а поднимает окно первой.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            window::show_main(app)
+        }))
+        // Помним размер и положение только главного окна. Видимость не восстанавливаем:
+        // окно показывает запуск (`startup::reveal_main`), когда сайт догрузился.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                .with_filter(|label| label == "main")
+                .build(),
+        )
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(startup::StartupState::default());
             startup::show_splash(app.handle())?;
             window::build_main(app.handle(), false, |w| startup::page_loaded(w.app_handle()))?;
             startup::spawn_probe(app.handle());
+            tray::install(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
