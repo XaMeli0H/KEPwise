@@ -1,6 +1,7 @@
 // «Мой профиль»: личные настройки — аккаунт, второй фактор, уведомления, язык, оформление.
 // Открыт каждому, в том числе в общем виде «Все локации» (путь в ALL_SCOPE_EXACT).
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { isDesktopApp } from "@/lib/native/desktop";
 import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
@@ -34,7 +35,7 @@ export default async function SettingsProfilePage() {
 
   // Оформление (244): выбор — из профиля (источник правды); без профиля — из куки
   // первой отрисовки. Расхождение кука/профиль оболочка чинит сама (AppearanceSync).
-  const store = await cookies();
+  const [store, hdrs] = await Promise.all([cookies(), headers()]);
   // Демо-посетитель — общий аккаунт: его выбор живёт только в куке браузера.
   const look = session.profile && !isDemoEmail(session.email)
     ? lookFromProfile(session.profile.theme, session.profile.ui_style)
@@ -50,6 +51,9 @@ export default async function SettingsProfilePage() {
   const pushKey = demo ? null : pushPublicKey();
   const nativeEnabled = !demo && apnsConfig() !== null;
   const pushAvailable = Boolean(pushKey) || nativeEnabled;
+  // Приложение для Windows: уведомлений на компьютере нет — раздел не показываем
+  // вовсе (иначе остался бы заголовок без содержимого).
+  const showPushSection = pushAvailable && !isDesktopApp(hdrs.get("user-agent"));
   // Согласие на ИИ (272): у демо-посетителя — из куки (в сессии), иначе из профиля с
   // обеими датами. Секция видна тому, у кого есть право на ИИ, и тому, у кого согласие
   // стоит, хотя право сняли (Datenschutz обещает отзыв именно здесь).
@@ -114,7 +118,7 @@ export default async function SettingsProfilePage() {
           <FaceIdSection email={session.email} />
         </>
       )}
-      {pushAvailable && (
+      {showPushSection && (
         <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>
           <PushSettingsSection

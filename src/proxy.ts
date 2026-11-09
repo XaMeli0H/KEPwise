@@ -18,6 +18,8 @@ const PUBLIC_PATHS = [
   "/impressum",
   "/legal",
   "/nutzungsbedingungen",
+  // «Скачать для Windows» — редирект на установщик, без входа (кнопка лендинга).
+  "/download",
   // PWA assets must be reachable without a session (SW precache at install,
   // browser manifest/icon fetches).
   "/offline",

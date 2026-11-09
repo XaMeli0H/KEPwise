@@ -7,6 +7,7 @@ const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KH
 
 const facts = (f: Partial<PushDeviceFacts>): PushDeviceFacts => ({
   nativeApp: false,
+  desktopApp: false,
   nativePush: false,
   userAgent: ANDROID,
   standalone: false,
@@ -43,6 +44,11 @@ describe("режим push на устройстве (§ 12.4)", () => {
   });
   it("приложение без плагина push (старая сборка) — unsupported, не инструкция про «Домой»", () => {
     expect(pushDeviceMode(facts({ nativeApp: true, nativePush: false, userAgent: IPHONE_17 }))).toBe("unsupported");
+  });
+  it("в приложении Windows push не предлагается", () => {
+    expect(pushDeviceMode(facts({ desktopApp: true, hasPushManager: true }))).toBe("desktop-off");
+    // даже если WebView2 говорит «разрешено» — уведомлений на компьютере нет
+    expect(pushDeviceMode(facts({ desktopApp: true, permission: "granted" }))).toBe("desktop-off");
   });
   it("версия iOS из user agent", () => {
     expect(iosVersion(IPHONE_17)).toBeCloseTo(17.05);

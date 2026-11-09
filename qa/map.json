@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-06T06:47:51.648Z",
+  "generatedAt": "2026-11-09T21:54:10.678Z",
   "routes": [
     {
       "route": "/cards",
@@ -9672,6 +9672,10 @@
     },
     {
       "file": "src/lib/native/bridge.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/native/desktop.ts",
       "tested": true
     },
     {

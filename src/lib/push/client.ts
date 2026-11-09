@@ -7,11 +7,13 @@
 import { isStandalone } from "@/lib/pwa/install";
 import { removeThisDevicePush, savePushSubscription } from "@/lib/actions/push";
 import { hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
+import { isDesktopAppClient } from "@/lib/native/desktop";
 import { pushDeviceMode, sameServerKey, vapidKeyToBytes, type PushDeviceMode } from "./device";
 
 export function readPushMode(): PushDeviceMode {
   if (typeof window === "undefined") return "unsupported";
   return pushDeviceMode({
+    desktopApp: isDesktopAppClient(),
     nativeApp: isNativeApp(),
     nativePush: hasNativePlugin("PushNotifications"),
     userAgent: navigator.userAgent,

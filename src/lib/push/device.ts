@@ -8,6 +8,8 @@
 import { isIos } from "@/lib/pwa/install";
 
 export type PushDeviceMode =
+  /** Приложение KEPwise для Windows: уведомлений на компьютере нет — ничего не показываем. */
+  | "desktop-off"
   /** Приложение KEPwise на iPhone с нативным push (APNs), не Web Push. */
   | "native"
   /** Можно спросить разрешение (или уже разрешено). */
@@ -22,6 +24,8 @@ export type PushDeviceMode =
   | "unsupported";
 
 export interface PushDeviceFacts {
+  /** Страница открыта в приложении KEPwise для Windows (метка KEPwiseDesktop в user agent). */
+  desktopApp: boolean;
   /** Страница открыта внутри приложения KEPwise (оболочка Capacitor). */
   nativeApp: boolean;
   /** В оболочке есть плагин PushNotifications (старые сборки приложения — нет). */
@@ -43,6 +47,7 @@ export function iosVersion(ua: string): number | null {
 }
 
 export function pushDeviceMode(f: PushDeviceFacts): PushDeviceMode {
+  if (f.desktopApp) return "desktop-off";
   if (f.nativeApp) return f.nativePush ? "native" : "unsupported";
   const ios = isIos(f.userAgent, f.maxTouchPoints ?? 0);
   if (ios) {

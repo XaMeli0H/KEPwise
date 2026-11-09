@@ -12,6 +12,7 @@ import {
 } from "@/lib/pwa/install-prompt-store";
 import { useDelayedClose } from "@/lib/hooks/use-delayed-close";
 import { isNativeApp } from "@/lib/native/bridge";
+import { isDesktopAppClient } from "@/lib/native/desktop";
 
 const emptySubscribe = () => () => {};
 
@@ -32,7 +33,8 @@ export function InstallPrompt() {
         installed: localStorage.getItem(INSTALLED_KEY) === "1",
         dismissed: isDismissed(localStorage.getItem(DISMISS_KEY), Date.now()),
         // В приложении KEPwise WKWebView не «standalone», но совет «на экран Домой» там лишний.
-        nativeApp: isNativeApp(),
+        // В приложении для Windows «Установить» тоже лишнее — оно уже установлено.
+        nativeApp: isNativeApp() || isDesktopAppClient(),
       }),
     () => false,
   );

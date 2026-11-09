@@ -27,6 +27,9 @@ export interface LandingCopy {
     /** Кнопка App Store рядом с WhatsApp (24.10): верхняя мелкая строка и aria-label. */
     appStoreTop: string;
     appStore: string;
+    /** Кнопка «KEPwise для Windows» рядом с App Store (09.11): верхняя строка и aria-label. */
+    windowsTop: string;
+    windows: string;
     /** Заготовка сообщения в WhatsApp: пустой чат — барьер для того, кто не любит писать. */
     waPrefill: string;
     trust: string;
@@ -188,6 +191,8 @@ const de: LandingCopy = {
     ctaEmail: "Kurz per E-Mail fragen",
     appStoreTop: "Laden im",
     appStore: "KEPwise im App Store laden",
+    windowsTop: "Laden für",
+    windows: "KEPwise für Windows laden",
     waPrefill: "Hallo, ich habe ___ Fahrzeuge und möchte KEPwise sehen.",
     trust: "Von Praktikern gebaut — aus einem Betrieb mit über 10 Jahren am Markt.",
   },
@@ -524,6 +529,8 @@ const ru: LandingCopy = {
     ctaEmail: "Спросить по почте",
     appStoreTop: "Загрузите в",
     appStore: "Скачать KEPwise в App Store",
+    windowsTop: "Скачать для",
+    windows: "KEPwise для Windows",
     waPrefill: "Здравствуйте, у меня ___ машин, хочу посмотреть KEPwise.",
     trust: "Создано практиками компании с 10+ лет на рынке.",
   },
@@ -860,6 +867,8 @@ const ro: LandingCopy = {
     ctaEmail: "Întrebați pe e-mail",
     appStoreTop: "Descarcă din",
     appStore: "Descarcă KEPwise din App Store",
+    windowsTop: "Descarcă pentru",
+    windows: "KEPwise pentru Windows",
     waPrefill: "Bună ziua, am ___ vehicule și aș vrea să văd KEPwise.",
     trust: "Creat de practicieni dintr-o firmă cu peste 10 ani pe piață.",
   },
@@ -1195,6 +1204,8 @@ const en: LandingCopy = {
     ctaEmail: "Ask us by e-mail",
     appStoreTop: "Download on the",
     appStore: "Download KEPwise on the App Store",
+    windowsTop: "Download for",
+    windows: "KEPwise for Windows",
     waPrefill: "Hello, I have ___ vehicles and would like to see KEPwise.",
     trust: "Built by practitioners from a company with 10+ years in the market.",
   },
@@ -1530,6 +1541,8 @@ const tr: LandingCopy = {
     ctaEmail: "E-posta ile sorun",
     appStoreTop: "İndirin:",
     appStore: "KEPwise’ı App Store’dan indirin",
+    windowsTop: "İndir:",
+    windows: "Windows için KEPwise",
     waPrefill: "Merhaba, ___ aracım var ve KEPwise'ı görmek istiyorum.",
     trust: "Piyasada 10+ yıl geçirmiş bir şirketin sahadan gelen ekibi tarafından yapıldı.",
   },
@@ -1865,6 +1878,8 @@ const pl: LandingCopy = {
     ctaEmail: "Zapytaj mailem",
     appStoreTop: "Pobierz w",
     appStore: "Pobierz KEPwise w App Store",
+    windowsTop: "Pobierz na",
+    windows: "KEPwise na Windows",
     waPrefill: "Dzień dobry, mam ___ pojazdów i chciałbym zobaczyć KEPwise.",
     trust: "Zbudowane przez praktyków z firmy z ponad 10-letnim stażem na rynku.",
   },

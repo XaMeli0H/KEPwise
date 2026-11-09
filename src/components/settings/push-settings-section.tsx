@@ -68,6 +68,11 @@ export function PushSettingsSection({
     const mode = readPushMode();
     const check = async () => {
       let next: HereState;
+      // Приложение для Windows: уведомлений на компьютере нет — раздел пустой.
+      if (mode === "desktop-off") {
+        if (alive) setHere("desktop-off");
+        return;
+      }
       if (mode === "native") {
         if (!nativeEnabled) next = "unsupported";
         else {
@@ -132,7 +137,9 @@ export function PushSettingsSection({
       .finally(() => setBusy(false));
   };
 
-  const stateText: Record<HereState, string> = {
+  if (here === "desktop-off") return null;
+
+  const stateText: Record<Exclude<HereState, "desktop-off">, string> = {
     loading: "…",
     on: t("pushStateOn"),
     off: t("pushStateOff"),

@@ -80,6 +80,8 @@ export function ChatPushCard({
     if ((!pushKey && !nativeOn) || disabled) return;
     let alive = true;
     const mode = readPushMode();
+    // Приложение для Windows: уведомлений на компьютере нет — карточку не показываем.
+    if (mode === "desktop-off") return;
     const check = async () => {
       let next: CardState = "hidden";
       if (mode === "native") {
