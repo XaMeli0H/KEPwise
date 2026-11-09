@@ -1,0 +1,106 @@
+# Установщик KEPwise для Windows (Tauri 2). Собирается только при выпуске
+# оболочки: тег `desktop-vX.Y.Z` или ручной запуск. Сайт эту сборку не трогает,
+# а сайт-CI (ci.yml) не трогает оболочку. Порядок выпуска — desktop/RELEASE.md.
+name: desktop
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Только собрать (без релиза) — проверить сборку до появления публичного репозитория"
+        type: boolean
+        default: false
+
+# Релиз уходит в ДРУГОЙ репозиторий (XaMeli0H/kepwise-desktop), а встроенный
+# GITHUB_TOKEN чужой репозиторий не видит — там работает PAT владельца
+# (DESKTOP_RELEASE_TOKEN). Поэтому у самого workflow прав — минимум.
+permissions:
+  contents: read
+
+# Два выпуска одной ветки не гоним параллельно, но и не отменяем на ходу:
+# оборванная публикация релиза хуже, чем очередь.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    # Первая сборка Rust без кэша — минут 15–20; запас на медленный раннер.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # Кэш крейтов и артефактов Rust: без него каждая сборка — с нуля.
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Установить зависимости
+        working-directory: desktop
+        run: npm ci
+
+      # Пробная сборка: без релиза и без публикации. Ключ подписи всё равно
+      # нужен — `createUpdaterArtifacts` подписывает установщик при сборке.
+      - name: Пробная сборка (без релиза)
+        if: ${{ inputs.dry_run }}
+        working-directory: desktop
+        run: npm run build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Сборка и релиз в kepwise-desktop
+        id: tauri
+        if: ${{ !inputs.dry_run }}
+        uses: tauri-apps/tauri-action@v0
+        env:
+          # PAT владельца: GITHUB_TOKEN здесь — токен для публикации в чужой репозиторий.
+          GITHUB_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          owner: XaMeli0H
+          repo: kepwise-desktop
+          # Публикация в другой репозиторий требует явной ветки для тега.
+          releaseCommitish: main
+          tagName: v__VERSION__
+          releaseName: "KEPwise für Windows __VERSION__"
+          releaseBody: "Установщик KEPwise для Windows. Подробности: https://kepwise.de"
+          releaseDraft: false
+          prerelease: false
+          # latest.json нужен самообновлению; NSIS — единственная цель сборки.
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      # Ссылка на сайте должна быть вечной, а имя файла в релизе содержит версию.
+      # Кладём копию под стабильным именем: .../releases/latest/download/KEPwise-Setup-x64.exe
+      - name: Копия под стабильным именем
+        if: ${{ !inputs.dry_run }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+          APP_VERSION: ${{ steps.tauri.outputs.appVersion }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:APP_VERSION) { throw 'tauri-action не вернул appVersion' }
+          $paths = @($env:ARTIFACT_PATHS | ConvertFrom-Json)
+          $setup = @($paths | Where-Object { $_ -like '*-setup.exe' })
+          if ($setup.Count -ne 1) {
+            throw "Ожидался один *-setup.exe, найдено $($setup.Count). artifactPaths: $env:ARTIFACT_PATHS"
+          }
+          Copy-Item -LiteralPath $setup[0] -Destination 'KEPwise-Setup-x64.exe'
+          gh release upload --clobber -R XaMeli0H/kepwise-desktop "v$($env:APP_VERSION)" KEPwise-Setup-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload завершился с кодом $LASTEXITCODE" }

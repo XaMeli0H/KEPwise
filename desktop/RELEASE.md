@@ -26,3 +26,61 @@
 `https://github.com/XaMeli0H/kepwise-desktop/releases/latest/download/latest.json`.
 Проверка — через 30 с после запуска и затем каждые 6 ч, плюс пункт меню значка
 «Проверить обновления». Скачанное ставится, только когда главное окно спрятано в трей.
+
+## Выпуск: что делает автоматика
+
+Файл `.github/workflows/desktop.yml` на тег `desktop-vX.Y.Z` (или ручной запуск):
+
+1. собирает установщик NSIS на `windows-latest` и подписывает его ключом из секретов;
+2. публикует релиз `vX.Y.Z` в **публичном** репозитории `XaMeli0H/kepwise-desktop`
+   с активами `KEPwise_X.Y.Z_x64-setup.exe`, `.sig` и `latest.json` (его читает самообновление);
+3. кладёт в тот же релиз копию `KEPwise-Setup-x64.exe` — под этим неизменным именем
+   работает ссылка для сайта:
+   `https://github.com/XaMeli0H/kepwise-desktop/releases/latest/download/KEPwise-Setup-x64.exe`.
+
+Версия релиза берётся из `desktop/package.json`, а не из имени тега: тег лишь запускает сборку.
+
+## Единоразовая настройка (владелец)
+
+Репозитория и секретов пока нет — без них workflow упадёт. Один раз:
+
+1. **Репозиторий.** GitHub → New repository `kepwise-desktop`, владелец `XaMeli0H`,
+   **Public**. Создать с README из одной строки: «Установщики KEPwise для Windows — https://kepwise.de».
+   (Нужна хотя бы одна ветка `main` — релиз цепляется к ней.)
+2. **Токен.** GitHub → Settings → Developer settings → Fine-grained tokens → Generate:
+   - Resource owner: `XaMeli0H`;
+   - Repository access: Only select repositories → `kepwise-desktop`;
+   - Permissions → Repository → **Contents: Read and write**;
+   - срок — по вкусу (по истечении выпуск упадёт на публикации: перевыпустить токен
+     и обновить секрет).
+3. **Секреты** в репозитории `XaMeli0H/KEPwise` (Settings → Secrets and variables → Actions → New repository secret):
+   - `DESKTOP_RELEASE_TOKEN` — токен из шага 2;
+   - `TAURI_SIGNING_PRIVATE_KEY` — содержимое `~/.tauri/kepwise.key` целиком;
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — пустая строка (GitHub может не дать сохранить
+     пустое значение — тогда создать секрет через `gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ""`).
+4. **Пробная сборка без релиза.** Actions → desktop → Run workflow → ветка с оболочкой,
+   галка `dry_run` включена. Ожидаемо: зелёный прогон, релиза нет. Так проверяется
+   сборка и подпись до того, как репозиторий выпуска вообще понадобился.
+5. **Первый настоящий выпуск.** Тот же запуск с выключенной `dry_run` (или тег, см. ниже).
+   Ожидаемо: в `kepwise-desktop` релиз `v1.0.0` с четырьмя активами. Проверка:
+   `curl -I https://github.com/XaMeli0H/kepwise-desktop/releases/latest/download/KEPwise-Setup-x64.exe`
+   → `302`, а `…/latest/download/latest.json` открывается и содержит `signature` и `url`.
+
+## Порядок выпуска новой версии
+
+1. Поднять `version` в `desktop/package.json` (и `desktop/package-lock.json`: `npm install --package-lock-only` в `desktop`). Версия обязана
+   быть выше предыдущей — иначе установленные копии не увидят обновление.
+2. Коммит и слияние в `main`.
+3. Тег и push тега:
+   ```sh
+   git tag desktop-vX.Y.Z
+   git push origin desktop-vX.Y.Z
+   ```
+4. Дождаться зелёного прогона `desktop` в Actions (первая сборка без кэша — до 20 минут).
+5. Проверить релиз в `kepwise-desktop`: четыре актива, `latest.json` показывает новую версию.
+6. Проверить обновление на установленной копии: старая версия программы при следующей
+   проверке (через 30 с после запуска или пункт меню значка «Проверить обновления»)
+   скачивает новую и ставит её, когда окно спрятано в трей.
+
+Если сборка упала на публикации: релиз и тег `vX.Y.Z` могли создаться частично — удалить их
+в `kepwise-desktop` и запустить прогон заново (копия `KEPwise-Setup-x64.exe` перезаписывается сама).
