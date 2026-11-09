@@ -32,6 +32,11 @@ pub struct StartupState {
 }
 
 impl StartupState {
+    /// Запуск закончился: главное окно показано (или показывается), заставки больше нет.
+    pub fn is_revealed(&self) -> bool {
+        self.revealed.load(Ordering::SeqCst)
+    }
+
     /// Забрать право показать главное окно: `true` ровно один раз.
     fn claim_reveal(&self) -> bool {
         self.revealed

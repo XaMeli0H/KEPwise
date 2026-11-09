@@ -1,6 +1,7 @@
 mod downloads;
 mod startup;
 mod tray;
+mod updater;
 mod window;
 
 use tauri::Manager;
@@ -26,14 +27,16 @@ pub fn run() {
                 .with_filter(|label| label == "main")
                 .build(),
         )
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(startup::StartupState::default());
+            app.manage(updater::UpdaterState::default());
             startup::show_splash(app.handle())?;
             window::build_main(app.handle(), false, |w| startup::page_loaded(w.app_handle()))?;
             startup::spawn_probe(app.handle());
             tray::install(app.handle())?;
+            updater::schedule(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())
