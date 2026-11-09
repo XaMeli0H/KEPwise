@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::{downloads, SITE_URL, SUPABASE_HOST};
@@ -21,6 +21,12 @@ pub fn user_agent(version: &str) -> String {
 /// Свой адрес — открывается в окне приложения; чужой — в системном браузере.
 pub fn is_own_url(url: &Url) -> bool {
     if matches!(url.scheme(), "blob" | "data" | "about" | "tauri") {
+        return true;
+    }
+    // `tauri dev`: встроенные страницы (offline.html) раздаёт локальный dev-сервер CLI.
+    // В сборке для людей (`custom-protocol`) этой ветки нет.
+    #[cfg(dev)]
+    if url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
         return true;
     }
     match url.host_str() {
@@ -89,7 +95,13 @@ fn apply_rules<'a, R: Runtime>(
 }
 
 /// Главное окно: сайт KEPwise с правилами навигации, новых окон и загрузок.
-pub fn build_main(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow> {
+/// `on_loaded` вызывается, когда в окне догрузилась страница сайта (не встроенная
+/// `offline.html`) — по нему запуск убирает заставку.
+pub fn build_main(
+    app: &AppHandle,
+    visible: bool,
+    on_loaded: impl Fn(&WebviewWindow) + Send + Sync + 'static,
+) -> tauri::Result<WebviewWindow> {
     let ua = user_agent(&app.package_info().version.to_string());
     let site: Url = SITE_URL.parse().map_err(tauri::Error::InvalidUrl)?;
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(site))
@@ -97,7 +109,14 @@ pub fn build_main(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow
         .inner_size(1366.0, 860.0)
         .min_inner_size(1024.0, 700.0)
         .zoom_hotkeys_enabled(false)
-        .visible(visible);
+        .visible(visible)
+        .on_page_load(move |window, payload| {
+            let url = payload.url();
+            let finished = payload.event() == PageLoadEvent::Finished;
+            if finished && url.scheme() == "https" && is_own_url(url) {
+                on_loaded(&window);
+            }
+        });
     apply_rules(builder, app, &ua).build()
 }
 
