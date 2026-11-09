@@ -1,17 +1,14 @@
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+mod downloads;
+mod window;
 
 /// Куда ведёт главное окно: тот же сайт, что и в браузере.
 pub const SITE_URL: &str = "https://kepwise.de/fleet";
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(SITE_URL.parse()?))
-                .title("KEPwise")
-                .inner_size(1366.0, 860.0)
-                .min_inner_size(1024.0, 700.0)
-                .zoom_hotkeys_enabled(false)
-                .build()?;
+            window::build_main(app.handle(), true)?;
             Ok(())
         })
         .run(tauri::generate_context!())
