@@ -6,7 +6,8 @@ edition = "2021"
 
 [lib]
 name = "kepwise_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Только Windows/Mac-оболочка: main.rs линкует библиотеку, мобильных сборок нет.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

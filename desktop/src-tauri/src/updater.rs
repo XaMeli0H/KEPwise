@@ -4,7 +4,8 @@
 //! Есть новая версия — сразу скачиваем в память (подпись сверяет плагин), а ставим,
 //! только когда главное окно спрятано в трей: человек не потеряет начатую работу.
 //! На Windows установщик NSIS ставит тихо (`installMode: quiet`, установка «для
-//! пользователя») и сам закрывает программу; перед выходом сохраняем положение окна.
+//! пользователя») и сам закрывает программу; перед выходом сохраняем положение окна
+//! и пишем метку `restart-hidden` — перезапущенная программа вернётся в трей.
 //! Ошибки (релиза ещё нет, нет сети) — только строка в лог: без паники и окон.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +16,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
-use crate::startup::StartupState;
+use crate::startup::{clear_restart_hidden_marker, write_restart_hidden_marker, StartupState};
 
 /// Первая проверка — после запуска, когда окно уже показано.
 pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(30);
@@ -132,6 +133,9 @@ async fn check_and_download(app: &AppHandle) {
             if let Err(e) = saver.save_window_state(StateFlags::all()) {
                 eprintln!("KEPwise: не удалось сохранить положение окна: {e}");
             }
+            // Установщик запустит программу заново с теми же аргументами — пусть она
+            // вернётся в трей, а не выскочит заставкой посреди чужой работы.
+            write_restart_hidden_marker(&saver);
         })
         .build()
     {
@@ -174,12 +178,15 @@ fn try_install(app: &AppHandle) -> bool {
     let Some(PendingUpdate { update, bytes }) = app.state::<UpdaterState>().take_pending() else {
         return false;
     };
+    // Метка до установки: на Windows установщик закрывает программу прямо в `install`.
+    write_restart_hidden_marker(app);
     match update.install(&bytes) {
         Ok(()) => {
             relaunch(app);
             true
         }
         Err(e) => {
+            clear_restart_hidden_marker(app);
             // Скачанное выбрасываем: следующая плановая проверка скачает заново.
             eprintln!(
                 "KEPwise: не удалось установить обновление {}: {e}",
@@ -193,6 +200,9 @@ fn try_install(app: &AppHandle) -> bool {
 /// На macOS и Linux установка заменяет файлы, но не перезапускает программу — делаем сами.
 #[cfg(not(windows))]
 fn relaunch(app: &AppHandle) {
+    // Метка уже записана перед установкой; пишем ещё раз, чтобы отсчёт свежести шёл
+    // от самого перезапуска.
+    write_restart_hidden_marker(app);
     app.restart();
 }
 

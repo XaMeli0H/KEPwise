@@ -72,7 +72,8 @@ fn is_reserved(stem: &str) -> bool {
 
 /// Открываем сами только документы и картинки; остальное показываем в папке, не запуская.
 pub fn is_openable(file_name: &str) -> bool {
-    const OPENABLE: [&str; 9] = ["pdf", "xlsx", "xls", "csv", "docx", "png", "jpg", "jpeg", "zip"];
+    // Архивы (zip) не открываем: их показываем в папке, как всё остальное.
+    const OPENABLE: [&str; 8] = ["pdf", "xlsx", "xls", "csv", "docx", "png", "jpg", "jpeg"];
     Path::new(file_name)
         .extension()
         .and_then(|e| e.to_str())
@@ -147,10 +148,10 @@ mod tests {
 
     #[test]
     fn only_documents_open_automatically() {
-        for f in ["report.PDF", "Liste.xlsx", "a.xls", "b.csv", "c.docx", "d.png", "e.JPG", "f.jpeg", "g.zip"] {
+        for f in ["report.PDF", "Liste.xlsx", "a.xls", "b.csv", "c.docx", "d.png", "e.JPG", "f.jpeg"] {
             assert!(is_openable(f), "{f}");
         }
-        for f in ["setup.exe", "run.bat", "x.lnk", "README", "pdf"] {
+        for f in ["setup.exe", "run.bat", "x.lnk", "README", "pdf", "g.zip"] {
             assert!(!is_openable(f), "{f}");
         }
     }

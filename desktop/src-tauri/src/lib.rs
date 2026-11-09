@@ -4,6 +4,8 @@ mod tray;
 mod updater;
 mod window;
 
+use std::time::SystemTime;
+
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
@@ -14,6 +16,7 @@ pub const SITE_URL: &str = "https://kepwise.de/fleet";
 pub const SUPABASE_HOST: &str = "qzqvvldtyhbsuvkwfatg.supabase.co";
 
 pub fn run() {
+    startup::install_crypto_provider();
     tauri::Builder::default()
         // Первым: вторая копия программы не стартует, а поднимает окно первой.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -32,9 +35,21 @@ pub fn run() {
         .setup(|app| {
             app.manage(startup::StartupState::default());
             app.manage(updater::UpdaterState::default());
-            startup::show_splash(app.handle())?;
+            // Перезапуск после тихого обновления из трея: без заставки, окно остаётся
+            // спрятанным, пока человек не нажмёт на значок.
+            let quiet_restart = startup::restart_hidden_marker_path(app.handle())
+                .is_some_and(|p| startup::take_restart_hidden_marker(&p, SystemTime::now()));
+            if !quiet_restart {
+                startup::show_splash(app.handle())?;
+            }
             window::build_main(app.handle(), false, |w| startup::page_loaded(w.app_handle()))?;
-            startup::spawn_probe(app.handle());
+            if quiet_restart {
+                eprintln!("KEPwise: перезапуск после обновления — окно остаётся в трее");
+                // Право показать окно забрано: ни загрузка страницы, ни проба его не покажут.
+                app.state::<startup::StartupState>().claim_reveal();
+            } else {
+                startup::spawn_probe(app.handle());
+            }
             tray::install(app.handle())?;
             updater::schedule(app.handle());
             Ok(())

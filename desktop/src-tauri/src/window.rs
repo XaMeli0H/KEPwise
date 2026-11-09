@@ -12,11 +12,24 @@ use crate::{downloads, SITE_URL, SUPABASE_HOST};
 /// Номер следующего дочернего окна (`child-1`, `child-2`, …).
 static CHILD_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
+/// Запасная версия движка, если версию WebView2 узнать не удалось.
+const FALLBACK_ENGINE: &str = "130.0.0.0";
+
 /// User-Agent как у Edge на Windows плюс метка, по которой сайт узнаёт оболочку.
-pub fn user_agent(version: &str) -> String {
+/// Версия Chrome/Edg — от настоящего движка WebView2 (`142.0.3595.65`), иначе сайты
+/// со временем примут нас за устаревший браузер. Не узнали — [`FALLBACK_ENGINE`].
+pub fn user_agent(app_version: &str, engine_version: Option<&str>) -> String {
+    let engine = engine_version
+        .map(str::trim)
+        .filter(|v| {
+            let major = v.split('.').next().unwrap_or("");
+            !major.is_empty() && major.bytes().all(|b| b.is_ascii_digit())
+        })
+        .unwrap_or(FALLBACK_ENGINE);
+    let major = engine.split('.').next().unwrap_or("130");
     format!(
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
-         Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0 KEPwiseDesktop/{version}"
+         Chrome/{major}.0.0.0 Safari/537.36 Edg/{engine} KEPwiseDesktop/{app_version}"
     )
 }
 
@@ -104,7 +117,11 @@ pub fn build_main(
     visible: bool,
     on_loaded: impl Fn(&WebviewWindow) + Send + Sync + 'static,
 ) -> tauri::Result<WebviewWindow> {
-    let ua = user_agent(&app.package_info().version.to_string());
+    // На Windows — версия WebView2. На Mac/Linux движок другой (WebKit), его номер в
+    // UA Edge не годится: там берём запасную версию.
+    let engine = if cfg!(windows) { tauri::webview_version().ok() } else { None };
+    let ua = user_agent(&app.package_info().version.to_string(), engine.as_deref());
+    eprintln!("KEPwise: user agent: {ua}");
     let site: Url = SITE_URL.parse().map_err(tauri::Error::InvalidUrl)?;
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(site))
         .title("KEPwise")
@@ -168,8 +185,21 @@ mod tests {
     }
 
     #[test]
-    fn ua_has_marker() {
-        assert!(user_agent("1.0.0").ends_with(" KEPwiseDesktop/1.0.0"));
-        assert!(user_agent("1.0.0").contains("Windows NT 10.0"));
+    fn ua_follows_engine_version() {
+        let ua = user_agent("1.0.0", Some("142.0.3595.65"));
+        assert!(ua.contains("Chrome/142.0.0.0"), "{ua}");
+        assert!(ua.contains("Edg/142.0.3595.65"), "{ua}");
+        assert!(ua.contains("Windows NT 10.0"));
+        assert!(ua.ends_with(" KEPwiseDesktop/1.0.0"));
+    }
+
+    #[test]
+    fn ua_falls_back_without_engine() {
+        for engine in [None, Some(""), Some("unknown")] {
+            let ua = user_agent("1.0.0", engine);
+            assert!(ua.contains("Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"), "{ua}");
+            assert!(ua.contains("Windows NT 10.0"));
+            assert!(ua.ends_with(" KEPwiseDesktop/1.0.0"));
+        }
     }
 }

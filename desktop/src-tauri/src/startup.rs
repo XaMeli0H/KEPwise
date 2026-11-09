@@ -4,12 +4,21 @@
 //! оба сигнала — страница догрузилась и проба подтвердила, что сайт доступен. Одного
 //! «догрузилась» мало: WebView2 сообщает о завершении и для неудавшейся навигации
 //! (`NavigationCompleted` без проверки `IsSuccess`), и без сети пользователь увидел бы
-//! системную страницу ошибки вместо нашей. Проба не прошла — ведём окно на `offline.html`.
+//! системную страницу ошибки вместо нашей. Проба не прошла, а страница так и не
+//! догрузилась — ведём окно на `offline.html`. Проба не прошла, но страница уже
+//! догрузилась — просто показываем окно: так бывает в офисной сети с прокси по PAC/WPAD,
+//! который WebView видит, а проба (без PAC) — нет.
+//!
+//! После тихого обновления из трея программа перезапускается (установщик Windows или
+//! `app.restart()` на Mac) — и должна вернуться в трей, а не выскочить заставкой:
+//! перед установкой пишем метку `restart-hidden`, при запуске её забираем.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::Once;
+use std::time::{Duration, SystemTime};
 
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Адрес пробы: лёгкая страница сайта, отвечает без входа.
 pub const PROBE_URL: &str = "https://kepwise.de/offline";
@@ -37,8 +46,9 @@ impl StartupState {
         self.revealed.load(Ordering::SeqCst)
     }
 
-    /// Забрать право показать главное окно: `true` ровно один раз.
-    fn claim_reveal(&self) -> bool {
+    /// Забрать право показать главное окно: `true` ровно один раз. Запуск после тихого
+    /// обновления забирает его сразу — тогда ни загрузка страницы, ни проба окно не покажут.
+    pub fn claim_reveal(&self) -> bool {
         self.revealed
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
@@ -90,18 +100,40 @@ pub fn page_loaded(app: &AppHandle) {
     }
 }
 
+/// Что делать, когда проба ответила.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProbeAction {
+    /// Показать главное окно с сайтом.
+    Reveal,
+    /// Сайт доступен, страница ещё грузится — окно покажет `page_loaded`.
+    WaitForPage,
+    /// Ни сайта, ни страницы — экран «Нет соединения».
+    Offline,
+}
+
+/// Решение после пробы. Страница уже догрузилась — показываем её, даже если проба не
+/// прошла: проба не умеет прокси по PAC/WPAD, и в офисной сети она ложно говорит «нет сети».
+pub fn probe_action(page_loaded: bool, probe_ok: bool) -> ProbeAction {
+    match (page_loaded, probe_ok) {
+        (true, _) => ProbeAction::Reveal,
+        (false, true) => ProbeAction::WaitForPage,
+        (false, false) => ProbeAction::Offline,
+    }
+}
+
 /// Запустить пробу сети и страховочный таймер. Вызывать из `setup` после `build_main`.
 pub fn spawn_probe(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        if probe(PROBE_URL, PROBE_TIMEOUT).await {
-            let state = handle.state::<StartupState>();
+        let ok = probe(PROBE_URL, PROBE_TIMEOUT).await;
+        let state = handle.state::<StartupState>();
+        if ok {
             state.online.store(true, Ordering::SeqCst);
-            if state.page_loaded.load(Ordering::SeqCst) {
-                reveal_main(&handle);
-            }
-        } else {
-            show_offline(&handle);
+        }
+        match probe_action(state.page_loaded.load(Ordering::SeqCst), ok) {
+            ProbeAction::Reveal => reveal_main(&handle),
+            ProbeAction::WaitForPage => {}
+            ProbeAction::Offline => show_offline(&handle),
         }
     });
 
@@ -147,9 +179,7 @@ fn offline_url_for(app: &AppHandle) -> Url {
 /// соединение установилось, а сертификат пусть оценивает WebView, у него своё хранилище.
 /// Нет соединения, DNS или таймаут — недоступен.
 pub async fn probe(url: &str, timeout: Duration) -> bool {
-    // reqwest собран без встроенного провайдера (`rustls-no-provider`): ставим ring для
-    // процесса. Повторный вызов возвращает Err — значит, провайдер уже есть.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto_provider();
     let client = match reqwest::Client::builder()
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
@@ -165,6 +195,67 @@ pub async fn probe(url: &str, timeout: Duration) -> bool {
         Ok(resp) => resp.status().as_u16() < 500,
         Err(e) => is_tls_error(&e),
     }
+}
+
+/// reqwest собран без встроенного провайдера (`rustls-no-provider`): ставим ring для
+/// процесса один раз. Зовут `run()` и проба (тестам — без `run()`).
+pub fn install_crypto_provider() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // Err — провайдер уже поставил кто-то другой; нам подходит любой.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
+/// Метка «перезапуск после тихого обновления — остаться в трее» живёт столько.
+/// Старше — это не наш перезапуск (установка сорвалась, человек запустил позже).
+pub const RESTART_HIDDEN_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// Где лежит метка `restart-hidden`: локальная папка данных программы.
+pub fn restart_hidden_marker_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("restart-hidden"))
+}
+
+/// Записать метку перед тихой установкой: следующий запуск останется в трее.
+pub fn write_restart_hidden_marker<R: Runtime>(app: &AppHandle<R>) {
+    let Some(path) = restart_hidden_marker_path(app) else {
+        eprintln!("KEPwise: нет папки данных для метки перезапуска");
+        return;
+    };
+    let result = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, b""));
+    if let Err(e) = result {
+        eprintln!("KEPwise: не удалось записать метку перезапуска: {e}");
+    }
+}
+
+/// Убрать метку: установка не удалась, перезапуска не будет.
+pub fn clear_restart_hidden_marker<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(path) = restart_hidden_marker_path(app) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Забрать метку при запуске: файл удаляется всегда, `true` — если он свежий
+/// (моложе [`RESTART_HIDDEN_TTL`] относительно `now`). Часы ушли назад (метка «из
+/// будущего») — считаем свежей: перезапуск только что был.
+pub fn take_restart_hidden_marker(path: &Path, now: SystemTime) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let fresh = meta
+        .modified()
+        .map(|mtime| now.duration_since(mtime).unwrap_or(Duration::ZERO) <= RESTART_HIDDEN_TTL)
+        .unwrap_or(false);
+    if let Err(e) = std::fs::remove_file(path) {
+        eprintln!("KEPwise: не удалось удалить метку перезапуска: {e}");
+    }
+    fresh
 }
 
 /// Есть ли в цепочке причин ошибка rustls. `io::Error::source()` пропускает
@@ -221,6 +312,55 @@ mod tests {
         });
         let url = format!("https://127.0.0.1:{port}/");
         assert!(probe(&url, Duration::from_secs(5)).await);
+    }
+
+    #[test]
+    fn page_loaded_wins_over_failed_probe() {
+        assert_eq!(probe_action(true, true), ProbeAction::Reveal);
+        assert_eq!(probe_action(true, false), ProbeAction::Reveal);
+        assert_eq!(probe_action(false, true), ProbeAction::WaitForPage);
+        assert_eq!(probe_action(false, false), ProbeAction::Offline);
+    }
+
+    fn marker_with_mtime(dir: &Path, mtime: SystemTime) -> PathBuf {
+        let path = dir.join("restart-hidden");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_modified(mtime).unwrap();
+        path
+    }
+
+    #[test]
+    fn fresh_marker_is_taken_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let path = marker_with_mtime(dir.path(), mtime);
+        assert!(take_restart_hidden_marker(&path, mtime + Duration::from_secs(60)));
+        assert!(!path.exists());
+        // Второй запуск — метки уже нет.
+        assert!(!take_restart_hidden_marker(&path, mtime + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn stale_marker_is_removed_and_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let path = marker_with_mtime(dir.path(), mtime);
+        assert!(!take_restart_hidden_marker(&path, mtime + Duration::from_secs(6 * 60)));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn marker_from_the_future_counts_as_fresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let path = marker_with_mtime(dir.path(), mtime);
+        assert!(take_restart_hidden_marker(&path, mtime - Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn missing_marker_is_false() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!take_restart_hidden_marker(&dir.path().join("restart-hidden"), SystemTime::now()));
     }
 
     #[test]

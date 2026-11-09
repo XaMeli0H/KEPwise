@@ -33,6 +33,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Тег обязан совпадать с версией: релиз берёт номер из desktop/package.json,
+      # и тег desktop-v1.2.0 при версии 1.1.0 выпустил бы молча не то.
+      - name: Тег равен версии
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -Raw desktop/package.json | ConvertFrom-Json).version
+          if ("desktop-v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Тег $env:GITHUB_REF_NAME не совпадает с версией desktop/package.json ($version): нужен тег desktop-v$version"
+          }
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-node@v4
