@@ -142,8 +142,13 @@ fn offline_url_for(app: &AppHandle) -> Url {
 }
 
 /// Доступен ли сайт: HEAD по адресу, любой ответ ниже 500 — доступен.
-/// Ошибка соединения, TLS или таймаут — недоступен.
+/// Ошибка TLS (сертификат прокси с инспекцией, которому мы не доверяем) — тоже доступен:
+/// соединение установилось, а сертификат пусть оценивает WebView, у него своё хранилище.
+/// Нет соединения, DNS или таймаут — недоступен.
 pub async fn probe(url: &str, timeout: Duration) -> bool {
+    // reqwest собран без встроенного провайдера (`rustls-no-provider`): ставим ring для
+    // процесса. Повторный вызов возвращает Err — значит, провайдер уже есть.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let client = match reqwest::Client::builder()
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
@@ -157,8 +162,27 @@ pub async fn probe(url: &str, timeout: Duration) -> bool {
     };
     match client.head(url).send().await {
         Ok(resp) => resp.status().as_u16() < 500,
-        Err(_) => false,
+        Err(e) => is_tls_error(&e),
     }
+}
+
+/// Есть ли в цепочке причин ошибка rustls. `io::Error::source()` пропускает
+/// обёрнутую ошибку (и io::Error бывает вложен в io::Error), поэтому через
+/// `io::Error` идём по `get_ref`, а не по `source`.
+fn is_tls_error(err: &reqwest::Error) -> bool {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = cur {
+        if e.is::<rustls::Error>() {
+            return true;
+        }
+        cur = match e.downcast_ref::<std::io::Error>() {
+            Some(io) => io
+                .get_ref()
+                .map(|inner| inner as &(dyn std::error::Error + 'static)),
+            None => e.source(),
+        };
+    }
+    false
 }
 
 /// Адрес встроенной `offline.html`: на Windows Tauri отдаёт свои файлы с
@@ -180,6 +204,29 @@ mod tests {
     #[tokio::test]
     async fn probe_false_on_unreachable() {
         assert!(!probe("https://127.0.0.1:9/", Duration::from_millis(500)).await);
+    }
+
+    /// Сервер отвечает не TLS-ом: соединение есть, рукопожатие падает — сеть считаем рабочей
+    /// (так выглядит и прокси с TLS-инспекцией, чьему сертификату rustls не доверяет).
+    #[tokio::test]
+    async fn probe_true_on_tls_error() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+            }
+        });
+        let url = format!("https://127.0.0.1:{port}/");
+        assert!(probe(&url, Duration::from_secs(5)).await);
+    }
+
+    #[test]
+    fn claim_reveal_only_once() {
+        let state = StartupState::default();
+        assert!(state.claim_reveal());
+        assert!(!state.claim_reveal());
     }
 
     #[test]
