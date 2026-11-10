@@ -5,14 +5,21 @@
 // компанию рядом и засевает её этой функцией (reset.ts), поэтому все даты считаются от
 // `now` в поясе Europe/Berlin: через месяц витрина выглядит так же, как сегодня.
 //
-// Решения владельца, которые держит этот файл:
-//   * НИЧЕГО красного и просроченного: ни обходов, ни TÜV, ни карт, ни полисов, ни
-//     справок Marktzugang, ни инструктажей, ни больничных без скана. Пугающая лента
-//     на демо читается как «программа ругается», а не как «программа помогает»;
-//   * два-три ЖЁЛТЫХ «скоро» — показать, что напоминания есть: огнетушитель одной
-//     машины (~20 дней), незакрытый приём стажёра, одна открытая задача по машине;
-//   * без фото сотрудников (цветные инициалы), без подключённой телематики и без
-//     секретов организации — ночью сервер не ходит от имени демо к провайдерам;
+// Этот файл — ОСНОВА: спокойная фирма с годом истории. Поверх неё ночной сброс кладёт
+// людей с входом и лицом (year/team.ts) и части «год работы» (year/*): объём как после года
+// в программе, все статусы каждого раздела, заполненные карточки. Заказ владельца 10.11:
+// «три штрафа, все оплачены» человек читает как «тут нечего вести».
+//
+// Решения владельца, которые держит основа:
+//   * основа ничего красного сама не заводит — «плохие» статусы (просрочено, не оплачено,
+//     ниже минимума) кладут части year/, осознанным меньшинством. Прежнее правило 29.09
+//     «в демо ничего красного» снято 10.11; потолки ленты напоминаний сторожит qa:demo;
+//   * «рабочий день» (live.ts): двое в отпуске, один на больничном, одна клетка плана
+//     недели намеренно открыта — экран должен показывать, что есть что решать;
+//   * владелец — человек с именем и карточкой сотрудника (constants.ts), а не «Max
+//     Mustermann»: та же фирма снимается на кадры лендинга и App Store;
+//   * без подключённой телематики и без секретов организации — ночью сервер не ходит от
+//     имени демо к провайдерам;
 //   * посетитель — не владелец: все модули на запись, кроме «Команды» и KEPgeo; он
 //     же ответственный за каждую область, чтобы напоминания приходили именно ему.
 //
@@ -21,7 +28,9 @@
 // оборудование, ремонты — прямыми вставками служебного ключа: функции repair_* ему недоступны),
 // топливные карты, ДТП и штрафы, страховки, отпуска, инструктажи, Marktzugang, чат —
 // и топливо по Hoyer (seed-fuel.ts): станции, договорные цены, год выписок Umsatzliste,
-// счёт PDF за последнюю закрытую половину, сведённый в ноль, аудит без открытых находок;
+// счёт PDF за последнюю закрытую половину, сведённый в ноль, аудит с живым набором находок
+// (решённые в закрытых месяцах, 2–4 открытые в последних; решение 10.11) и картами во всех
+// состояниях (срок истекает, заблокирована, утеряна с заменой, перерасход);
 // плюс ручные отметки E/W/S листа «Использование машин».
 //
 // Работает внутри функции Vercel: без fs/dotenv/process.exit, клиент приходит
@@ -47,6 +56,8 @@ import { compatModel } from "@/lib/workshop/seed-shapes";
 import { uploadSignatures } from "./signatures";
 import { seedDemoAccidentCase } from "./seed-accident-case";
 import { seedDemoFuel, type SeedDemoFuelSummary } from "./seed-fuel";
+import { DEMO_OWNER_CODE, DEMO_OWNER_NAME } from "./constants";
+import { demoLive } from "./live";
 
 export const DEMO_TIMEZONE = "Europe/Berlin";
 
@@ -58,6 +69,53 @@ export interface SeedDemoOptions {
   visitorUserId: string;
   ownerUserId: string;
   now: Date;
+  /** Свои имена вместо состава по умолчанию — фирма для съёмки (scripts/seed-showcase.ts). */
+  cast?: DemoCast;
+  /** «Рабочий день»: кто сегодня отсутствует и какой день плана открыт; по умолчанию — live.ts. */
+  live?: DemoLive;
+}
+
+/**
+ * Сегодняшние отсутствия и одна открытая клетка плана. «0 Urlaub, 0 Krank» и идеально закрытая
+ * неделя читаются как фирма, в которой никто не работает (заказ владельца 10.11); по
+ * умолчанию — `demoLive` (live.ts).
+ *
+ * Отсутствия заводятся здесь, а не поверх засева: план туров, остаток отпуска и раскладка
+ * заправок считаются из них же — добавленные после разошлись бы с доской.
+ */
+export interface DemoLive {
+  /** Коды водителей в отпуске: с пятницы перед неделей плана на две недели. */
+  vacationNow?: string[];
+  /** Коды водителей на больничном: со вчера (или с понедельника плана) до четверга. */
+  sickNow?: string[];
+  /**
+   * День недели плана (1 = пн … 5 = пт), где ОДНА дыра остаётся без замены: красная клетка,
+   * и рядом свободный FLEX — экран отвечает «кем закрыть».
+   */
+  openWeekday?: number;
+}
+
+/**
+ * Свои имена вместо состава по умолчанию. Фирма для съёмки отдаёт аккаунт «посетителя»
+ * диспетчеру; остальное у неё общее с публичным демо.
+ */
+export interface DemoCast {
+  /** Владелец: профиль, подписи выдающего в актах, ведущий инструктажей, Geschäftsführer в Marktzugang. */
+  ownerName?: string;
+  /** Профиль аккаунта «посетителя» (в витринной фирме это обычный сотрудник офиса). */
+  visitorName?: string;
+  /** Ровно столько же имён, сколько в составе по умолчанию: первые 12 — Stammfahrer, последние трое — FLEX. */
+  drivers?: string[];
+  intern?: string;
+  /** Имена офиса в порядке ролей по умолчанию: диспетчер, мастер, бухгалтер. */
+  office?: string[];
+  /**
+   * Табельный номер владельца. Владелец — ещё и сотрудник (Geschäftsführung), как в настоящей
+   * фирме: фото для чата и «Команды» живёт в карточке сотрудника. Заводится здесь, а не
+   * поверх засева: тогда он сразу в инструктажах, отпусках и приёме, и экран инструктажей
+   * не краснеет «1 Mitarbeiter ohne Unterweisung».
+   */
+  ownerCode?: string;
 }
 
 /** Что засеяно — для отчёта qa:demo и журнала крона. */
@@ -128,7 +186,7 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
 // составе KEP-субподрядчика. Первые 12 — Stammfahrer туров T1…T12, последние трое — FLEX.
 const DRIVERS = [
   "Mihai Ionescu",
-  "Andrei Popa",
+  "Elif Şahin",
   "Vasile Munteanu",
   "Emre Yılmaz",
   "Mehmet Kaya",
@@ -140,7 +198,7 @@ const DRIVERS = [
   "Sergej Volkov",
   "Alexej Orlov",
   "Ionuț Stan",
-  "Kamil Zieliński",
+  "Minh Nguyen",
   "Lucian Marin",
 ];
 const STAMM_COUNT = 12;
@@ -154,7 +212,9 @@ const OFFICE: Array<{ name: string; role: JobRole }> = [
 const DEPOT_DRIVERS = ["Adrian Toma", "Lukas Fischer", "Yusuf Aydın", "Jan Becker"];
 // Три кассы на весь штат: на каждую в Marktzugang лежит свежая Unbedenklichkeitsbescheinigung.
 const KASSEN = ["AOK Nordost", "TK", "Barmer"];
-const LICENCE = ["RO", "RO", "RO", "TR", "TR", "TR", "PL", "PL", "PL", "DE", "DE", "DE", "RO", "PL", "RO", "RO", "DE", "DE", "UA"];
+// По порядку DRIVERS → стажёр → OFFICE. Права и имя — одна история: Elif Şahin и Minh Nguyen
+// выросли в Германии (в анкете гражданство DE), а до 11.11 носили «RO» и «PL» прежних имён списка.
+const LICENCE = ["RO", "DE", "RO", "TR", "TR", "TR", "PL", "PL", "PL", "DE", "DE", "DE", "RO", "DE", "RO", "RO", "DE", "DE", "UA"];
 
 // kmLeft > 2000 у всех: ТО «скоро» (≤ 2000 км) на демо не показываем — жёлтое уже есть.
 export const VANS: Array<{
@@ -231,6 +291,24 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
   const yellowPlanned: string[] = [];
 
+  // Состав: по умолчанию — публичное демо; витринная фирма подставляет свои имена.
+  const cast = opts.cast ?? {};
+  if (cast.drivers && cast.drivers.length !== DRIVERS.length) {
+    throw new SeedError(`cast.drivers: нужно ${DRIVERS.length} имён, пришло ${cast.drivers.length}`);
+  }
+  const ownerName = cast.ownerName ?? DEMO_OWNER_NAME;
+  const ownerCode = cast.ownerCode ?? DEMO_OWNER_CODE;
+  // «Рабочий день»: по умолчанию двое в отпуске, один на больничном, одна клетка плана открыта.
+  const live = opts.live ?? demoLive(now, DEMO_TIMEZONE);
+  const visitorName = cast.visitorName ?? "Demo Besucher";
+  const driverNames = cast.drivers ?? DRIVERS;
+  const internName = cast.intern ?? INTERN_NAME;
+  const office = OFFICE.map((o, i) => ({ ...o, name: cast.office?.[i] ?? o.name }));
+  // «Фамилия, Имя» — так контактное лицо пишут в формуляре BNetzA.
+  const ownerContactName = ownerName.includes(" ")
+    ? `${ownerName.slice(ownerName.lastIndexOf(" ") + 1)}, ${ownerName.slice(0, ownerName.lastIndexOf(" "))}`
+    : ownerName;
+
   // ── Организации: реквизиты, площадки, AVV ──
   await must(
     admin
@@ -273,8 +351,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   // ── Профили и участники ──
   await must(
     admin.from("profiles").upsert([
-      { id: visitorUserId, full_name: "Demo Besucher", locale: "de", whats_new_seen: WHATS_NEW_VERSION },
-      { id: ownerUserId, full_name: "Max Mustermann", locale: "de", whats_new_seen: WHATS_NEW_VERSION },
+      { id: visitorUserId, full_name: visitorName, locale: "de", whats_new_seen: WHATS_NEW_VERSION },
+      { id: ownerUserId, full_name: ownerName, locale: "de", whats_new_seen: WHATS_NEW_VERSION },
     ]),
     "profiles",
   );
@@ -384,7 +462,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     };
   };
 
-  DRIVERS.forEach((name, i) =>
+  driverNames.forEach((name, i) =>
     people.push({
       id: randomUUID(),
       org: companyId,
@@ -398,14 +476,14 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   const intern: Person = {
     id: randomUUID(),
     org: companyId,
-    code: `F-${String(DRIVERS.length + 1).padStart(2, "0")}`,
-    name: INTERN_NAME,
+    code: `F-${String(driverNames.length + 1).padStart(2, "0")}`,
+    name: internName,
     role: "driver",
     since: null,
     flex: false,
   };
   people.push(intern);
-  OFFICE.forEach((o, i) =>
+  office.forEach((o, i) =>
     people.push({
       id: randomUUID(),
       org: companyId,
@@ -427,6 +505,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       flex: i === 3,
     }),
   );
+  // Владелец-сотрудник — в конце списка: индексы остальных (права, кассы, даты) не сдвигаются.
+  people.push({ id: randomUUID(), org: companyId, code: ownerCode, name: ownerName, role: "management", since: D(-safeBack(3400)), flex: false });
   const INTERN_DAYS = 12;
   await insert(
     admin,
@@ -444,7 +524,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     ),
     "employees",
   );
-  if (companyKeys.length > 5) yellowPlanned.push(`onboarding: ${INTERN_NAME}`);
+  if (companyKeys.length > 5) yellowPlanned.push(`onboarding: ${internName}`);
   const byCode = new Map(people.map((p) => [p.code, p]));
   const emp = (code: string) => byCode.get(code) as Person;
   const companyDrivers = people.filter((p) => p.org === companyId && p.role === "driver" && p !== intern);
@@ -588,7 +668,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       make: v.make,
       model: v.model,
       fuel: v.fuel,
-      odometer: 40_000 + i * 8_500 + ((i * 377) % 900),
+      // «+ 186»: без сдвига первая машина показывала ровно «40.000 km» — на первом же экране
+      // это читается как выдуманное число (так кадр ушёл в стор 10.11).
+      odometer: 40_000 + i * 8_500 + ((i * 377 + 186) % 900),
       monthlyKm: 2_200 + ((i * 137) % 700),
       norm: v.fuel === "electric" ? 28 + (i % 3) : 9.3 + (i % 4) * 0.5,
       // Последняя машина — подменная: без водителя и тура, поэтому «свободна» на дашборде.
@@ -607,7 +689,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       make: v.make,
       model: v.model,
       fuel: "diesel",
-      odometer: 61_000 + i * 7_400,
+      odometer: 61_000 + i * 7_400 + ((i * 211 + 417) % 800),
       monthlyKm: 2_000 + i * 180,
       norm: 9.6 + i * 0.3,
       driver: tour?.driver ?? null,
@@ -618,7 +700,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   });
   const kmLeftOf = (van: Van) => {
     const i = vans.indexOf(van);
-    return van.org === companyId ? VANS[i].kmLeft : DEPOT_VANS[i - VANS.length].kmLeft;
+    // Хвост 14…103 км — по той же причине, что у пробега: «bis zur Wartung 9.800 km» ровно
+    // до сотни бывает раз в жизни машины. Порог «скоро» (≤ 2000 км) хвост не пересекает.
+    return (van.org === companyId ? VANS[i].kmLeft : DEPOT_VANS[i - VANS.length].kmLeft) + 14 + ((i * 53) % 90);
   };
   /** Пробег машины на день `n` (отрицательный — прошлое): равномерно ~monthlyKm в месяц. */
   const odoAt = (van: Van, dayIso: string) =>
@@ -972,7 +1056,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
     const sigs = [
       { role: "driver", name: culprit.name, employee: culprit.id, user: null },
-      { role: "inspector", name: "Max Mustermann", employee: null, user: ownerUserId },
+      { role: "inspector", name: ownerName, employee: null, user: ownerUserId },
       { role: "witness", name: emp("F-01").name, employee: null, user: null },
     ];
     const sigRows = sigs.map((s, k) => {
@@ -1046,7 +1130,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           handover_id: a.id,
           role,
           signer_employee_id: role === "driver_to" ? (a.v.driver as Person).id : null,
-          signer_name: role === "driver_to" ? (a.v.driver as Person).name : "Max Mustermann",
+          signer_name: role === "driver_to" ? (a.v.driver as Person).name : ownerName,
           signature_path: path,
           signed_at: T(-a.back, 7),
         });
@@ -1299,7 +1383,16 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
-  // ── Топливные карты: у каждого водителя со своей машиной, все действуют долго ──
+  // ── Топливные карты: у каждого водителя со своей машиной ──
+  // Раньше все карты были «действует, срок 200+ дней» (правило 29.09 «ничего красного»); с 10.11
+  // правило снято — реестр показывает все состояния, какие видит фирма после года работы:
+  //   * срок истекает: у B-DT 2007 (11 дней) и P-DT 3002 (24 дня) — окно предупреждения 30 дней;
+  //   * заблокирована: карта B-DT 2005 закрыта Hoyer 9 дней назад (PIN), водитель с того дня
+  //     ездит с резервной картой — журнал: возврат заблокированной, выдача резервной;
+  //   * утеряна: карта B-DT 2010 пропала 38 дней назад, по журналу — возврат и выдача
+  //     ЗАМЕННОЙ карты (как `replace_fuel_card`), водитель заправляется дальше по новой.
+  // Заправки сида идут через тот же резолвер, что у импорта, и сами ложатся на карту,
+  // которая была у водителя на дату. Сторож — qa:demo (карты по статусам, привязка 0 непривязанных).
   {
     const holders = [...companyDrivers.slice(0, 11), ...depotStaff];
     const cards = holders.map((h, i) => ({
@@ -1307,12 +1400,22 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       org: h.org,
       number: `7008 4412 ${String(i + 1).padStart(4, "0")}`,
       holder: h,
-      valid: D(200 + ((i * 53) % 500)),
+      valid: D(
+        { "B-DT 2007": 11, "P-DT 3002": 24 }[vans.find((v) => v.driver === h)?.plate as string] ?? 200 + ((i * 53) % 500),
+      ),
       pin: i % 2 === 0 ? String(1000 + ((i * 7919) % 9000)) : null,
       // Выдана 13 месяцев назад (не раньше приёма): год заправок по выписке находит держателя.
       issuedBack: Math.min(HISTORY_BACK, daysBetween(h.since ?? today, today)),
     }));
     const spare = { id: randomUUID(), org: companyId, number: "7008 4412 0099", valid: D(610) };
+    // Карты «с историей» (см. комментарий выше): по номеру машины держателя. Нет такой машины
+    // (состав парка поменяли) — сценарий просто не включается, остальное работает как раньше.
+    const cardOfPlate = (plate: string) => cards.find((c) => vans.find((v) => v.plate === plate)?.driver === c.holder);
+    const lostCard = cardOfPlate("B-DT 2010");
+    const blockedCard = cardOfPlate("B-DT 2005");
+    const replacement = lostCard
+      ? { id: randomUUID(), org: lostCard.org, number: "7008 4412 0098", valid: D(730) }
+      : null;
     await insert(
       admin,
       "fuel_cards",
@@ -1323,12 +1426,14 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           provider: "Hoyer",
           card_number: c.number,
           valid_until: c.valid,
-          status: "active",
+          status: c === lostCard ? "lost" : c === blockedCard ? "blocked" : "active",
           fuel_type: vans.find((v) => v.driver === c.holder)?.fuel === "electric" ? "electric" : "diesel",
           consumption_norm: vans.find((v) => v.driver === c.holder && v.fuel === "diesel")?.norm ?? null,
           // 400 л: месяц самой «прожорливой» машины ~300 л — полоса лимита не желтеет к концу месяца.
           monthly_limit_liters: 400,
-          current_holder_id: c.holder.id,
+          // Утерянная и заблокированная карта у водителя не числится — она сдана в офис.
+          current_holder_id: c === lostCard || c === blockedCard ? null : c.holder.id,
+          note: c === lostCard ? "Verloren gemeldet, bei Hoyer gesperrt – Ersatzkarte ausgegeben." : c === blockedCard ? "Von Hoyer gesperrt (PIN dreimal falsch) – Reservekarte im Einsatz." : "",
         })),
         {
           id: spare.id,
@@ -1340,8 +1445,25 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           fuel_type: "diesel",
           consumption_norm: null,
           monthly_limit_liters: null,
-          current_holder_id: null,
+          // Резервная карта у водителя заблокированной; нет такой — лежит на базе.
+          current_holder_id: blockedCard?.org === spare.org ? blockedCard.holder.id : null,
+          note: "",
         },
+        ...(replacement && lostCard
+          ? [{
+              id: replacement.id,
+              organization_id: replacement.org,
+              provider: "Hoyer",
+              card_number: replacement.number,
+              valid_until: replacement.valid,
+              status: "active",
+              fuel_type: "diesel",
+              consumption_norm: vans.find((v) => v.driver === lostCard.holder && v.fuel === "diesel")?.norm ?? null,
+              monthly_limit_liters: 400,
+              current_holder_id: lostCard.holder.id,
+              note: "Ersatz für die verlorene Karte " + lostCard.number,
+            }]
+          : []),
       ],
       "fuel cards",
     );
@@ -1381,6 +1503,51 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           recorded_by: ownerUserId,
         })),
         "first card journal",
+      );
+    }
+    // Журнал «с историей»: даты позже всех выдач выше (триггер 195: выдача не раньше последней).
+    // Утеря — как `replace_fuel_card`: возврат старой и выдача новой одной операцией.
+    if (lostCard && replacement) {
+      const op = randomUUID();
+      await insert(
+        admin,
+        "fuel_card_handovers",
+        [
+          { card: lostCard.id, action: "returned", note: "Karte verloren, bei Hoyer sperren lassen" },
+          { card: replacement.id, action: "issued", note: "Ersatzkarte für die verlorene Karte" },
+        ].map((h) => ({
+          organization_id: lostCard.org,
+          card_id: h.card,
+          action: h.action,
+          employee_id: lostCard.holder.id,
+          occurred_on: D(-38),
+          note: h.note,
+          recorded_by: ownerUserId,
+          operation_id: op,
+        })),
+        "lost card journal",
+      );
+    }
+    // Блокировка: возврат заблокированной и выдача резервной того же дня.
+    if (blockedCard && blockedCard.org === spare.org) {
+      const op = randomUUID();
+      await insert(
+        admin,
+        "fuel_card_handovers",
+        [
+          { card: blockedCard.id, action: "returned", note: "Karte gesperrt (PIN dreimal falsch), im Büro abgegeben" },
+          { card: spare.id, action: "issued", note: "Reservekarte bis zur Entsperrung" },
+        ].map((h) => ({
+          organization_id: spare.org,
+          card_id: h.card,
+          action: h.action,
+          employee_id: blockedCard.holder.id,
+          occurred_on: D(-9),
+          note: h.note,
+          recorded_by: ownerUserId,
+          operation_id: op,
+        })),
+        "blocked card journal",
       );
     }
     await insert(
@@ -1555,6 +1722,42 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         markAbsent(p.id, from, to);
       }
     });
+    // Отсутствия «сейчас» — «рабочий день» фирмы (DemoLive, по умолчанию live.ts).
+    {
+      const planMonday = defaultWeek(today);
+      const byCodeNow = (code: string) => {
+        const p = workers.find((w) => w.code === code);
+        if (!p) throw new SeedError(`live: сотрудника ${code} нет в составе`);
+        return p;
+      };
+      for (const code of live.vacationNow ?? []) {
+        const p = byCodeNow(code);
+        const from = addDaysIso(planMonday, -3);
+        const to = addDaysIso(planMonday, 11);
+        leaves.push({ organization_id: p.org, employee_id: p.id, leave_type: "vacation", starts_on: from, ends_on: to, status: "approved", note: "", created_by: ownerUserId });
+        markAbsent(p.id, from, to);
+      }
+      for (const code of live.sickNow ?? []) {
+        const p = byCodeNow(code);
+        const from = D(-1) < planMonday ? D(-1) : planMonday;
+        const thursday = addDaysIso(planMonday, 3);
+        const to = thursday > D(1) ? thursday : D(1);
+        const needsNote = daysBetween(from, to) + 1 > 3;
+        sick.push({
+          organization_id: p.org,
+          employee_id: p.id,
+          starts_on: from,
+          ends_on: to,
+          note: "",
+          created_by: ownerUserId,
+          // eAU придёт из кассы сама: больничный без скана не должен гореть напоминанием.
+          no_certificate_at: needsNote ? ago(3) : null,
+          no_certificate_by: needsNote ? ownerUserId : null,
+          no_certificate_reason: needsNote ? "eau" : null,
+        });
+        markAbsent(p.id, from, to);
+      }
+    }
     await insert(admin, "leaves", leaves, "leaves");
     await insert(admin, "sick_leaves", sick, "sick leaves");
 
@@ -1853,6 +2056,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   {
     const planRows: Row[] = [];
     const planMonday = defaultWeek(today);
+    // Витрина: один день недели плана, где одна дыра намеренно остаётся открытой.
+    const openDay = live.openWeekday ? addDaysIso(planMonday, live.openWeekday - 1) : null;
+    let leftOpen = false;
     for (let n = -63; n <= 126; n++) {
       const day = addDaysIso(planMonday, n);
       const wd = weekday(day);
@@ -1862,6 +2068,11 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         const used = new Set<string>();
         for (const t of tours.filter((x) => x.org === orgId && x.driver)) {
           if (!absences.get((t.driver as Person).id)?.has(day)) continue;
+          if (day === openDay && orgId === companyId && !leftOpen) {
+            leftOpen = true;
+            openTourDays++;
+            continue;
+          }
           const sub = flex.find((f) => !used.has(f.id) && !absences.get(f.id)?.has(day));
           if (!sub) {
             openTourDays++;
@@ -2007,7 +2218,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         plans.push({ org: orgId, category, variant: "", roles: [...new Set(staff.map((p) => p.role))], people: staff, back: back + 5, mode: "roles" });
       }
       const drivers = staff.filter((p) => p.role === "driver");
-      plans.push({ org: orgId, category: "fahrer_jahresunterweisung", variant: "", roles: ["driver"], people: drivers, back: back - 30, mode: "roles" });
+      // Вариант «driver» — как у темы библиотеки (groups.ts): с пустым вариантом у записи нет
+      // немецкого названия, и в списке она стояла сырым ключом «fahrer_jahresunterweisung».
+      plans.push({ org: orgId, category: "fahrer_jahresunterweisung", variant: "driver", roles: ["driver"], people: drivers, back: back - 30, mode: "roles" });
     }
     // Стажёр: вводный инструктаж в первый день практики — поимённая ведомость.
     for (const category of ["gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht"] as BriefingCategory[]) {
@@ -2033,7 +2246,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         content_summary: "",
         briefing_date: D(-p.back),
         duration_minutes: p.category === "gesamtunterweisung" ? 60 : 30,
-        instructor_name: "Max Mustermann",
+        instructor_name: ownerName,
         instructor_role: "Geschäftsführer",
         job_roles: p.roles,
         delivery_mode: "praesenz",
@@ -2141,6 +2354,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       driverId: (a1.driver as Person).id,
       driverName: (a1.driver as Person).name,
       ownerUserId,
+      ownerName,
       now,
       back: 118,
       timezone: DEMO_TIMEZONE,
@@ -2188,7 +2402,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       admin.from("ma_directors").insert({
         id: directorId,
         organization_id: companyId,
-        full_name: "Max Mustermann",
+        full_name: ownerName,
         since: "2019-03-01",
         fz_ordered_on: D(-70),
       }),
@@ -2264,7 +2478,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         has_employees: "yes",
         bnetza_route: "documents",
         elster_ready: true,
-        contact_name: "Mustermann, Max",
+        contact_name: ownerContactName,
         contact_function: "Geschäftsführer",
         contact_phone: "+49 30 000 00 00",
         contact_email: "info@kepwise.invalid",

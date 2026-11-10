@@ -22,3 +22,12 @@ export const DEMO_AI_MONTHLY_LIMIT = 40;
 export function isDemoEmail(email: string | null | undefined): boolean {
   return (email ?? "").trim().toLowerCase() === DEMO_VISITOR_EMAIL;
 }
+
+/**
+ * Владелец демо-фирмы — он же сотрудник (Geschäftsführung). С 10.11 это человек с именем и
+ * лицом: «Max Mustermann» в подписи акта и ведущим инструктажа читался как недоделанная
+ * заглушка — и в публичном демо, и на кадрах лендинга и App Store, снятых с той же фирмы.
+ */
+export const DEMO_OWNER_NAME = "Thomas Brandt";
+/** Табельный номер карточки владельца в «Сотрудниках». */
+export const DEMO_OWNER_CODE = "GF-01";

@@ -54,6 +54,12 @@ export interface LandingCopy {
     /** Остальное — компактной сеткой: показать, но не растягивать на семь экранов. */
     moreTitle: string;
     more: { icon: string; title: string; bullets: string[] }[];
+    /**
+     * Галерея под сеткой (10.11): шесть экранов разделов, у которых своей секции нет, —
+     * подписи по порядку MORE_GALLERY_SHOTS. Карточка говорит, что раздел делает, кадр — что он есть.
+     */
+    galleryTitle: string;
+    gallery: [string, string, string, string, string, string];
   };
   /**
    * Tourenplanung — недельный план туров (135). Первая секция после болей:
@@ -107,7 +113,36 @@ export interface LandingCopy {
     /** Дата, после которой без записи в реестре работать нельзя. */
     deadline: string;
   };
+  /**
+   * KEPgeo — живая карта (10.11): где стоит машина и с какого времени. Раньше секция
+   * показывала экран настроек трекеров — то есть подготовку, а не результат.
+   */
   telematics: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotCaption: string;
+  };
+  /** Чат фирмы: ответ на «пять групп в WhatsApp». */
+  chat: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotCaption: string;
+  };
+  /** Штрафы и ДТП: кто был за рулём, сроки, дело о ДТП. Два телефона. */
+  incidents: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotFines: string;
+    shotAccident: string;
+  };
+  /** Устройства: iPhone, Windows, iPad, браузер — и первый кадр с компьютера. */
+  devices: {
     badge: string;
     title: string;
     text: string;
@@ -333,7 +368,63 @@ const de: LandingCopy = {
           "Erledigt ist erledigt — die Zeile verschwindet, die Historie bleibt",
         ],
       },
+      {
+        icon: "archive",
+        title: "Jedes Gerät mit Foto, Beleg und Ort",
+        bullets: [
+          "Scanner, Laptop, Hubwagen — mit Foto, Kaufbeleg und Seriennummer",
+          "Inventur am Handy, auch bei schlechtem Netz — am Ende das unterschriebene Inventurprotokoll",
+          "QR-Etiketten drucken, Inventarverzeichnis für den Steuerberater exportieren",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Arbeitszeit: Stunden pro Tag, Mindestlohn geprüft",
+        bullets: [
+          "Stunden pro Tag eintragen — Urlaub, Krankheit und Feiertage stehen schon drin",
+          "Der Monat zeigt, wo der Mindestlohn nicht erreicht wird — bevor der Zoll fragt",
+          "Export als Excel fürs Lohnbüro; jede spätere Änderung steht mit Grund im Protokoll",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "Unterweisungen mit Unterschrift",
+        bullets: [
+          "Erstunterweisung und jährliche Unterweisung — Vorlagen liegen bei, Sie passen sie an",
+          "Unterschrieben wird am Handy oder auf Papier mit Foto",
+          "Der Nachweis liegt als PDF bereit, wenn die Berufsgenossenschaft fragt",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "Der Einkauf kommt aus der Rechnung",
+        bullets: [
+          "Lieferantenrechnung hochladen — die KI liest die Positionen, Sie bestätigen",
+          "Lager nach Zugängen: Das Älteste geht zuerst raus, der Lagerwert stimmt",
+          "Preisverlauf pro Teil: Sie sehen, wenn der Lieferant teurer wird",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein im Griff",
+        bullets: [
+          "Sie sehen, auf welchem Handy das Original in der i-Kfz-App liegt",
+          "Welcher Fahrer eine Kopie hat — und wer sie nach der Rückgabe noch hat",
+          "Wechselt das Halter-Handy, markiert KEPwise alle Kopien als ungültig",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: jede Forderung mit Frist",
+        bullets: [
+          "Haftungsanerkenntnis hochladen — Paketnummer, Schaden-Nr. und Forderung werden ausgelesen",
+          "Drei Arbeitstage Suchfrist: Sie sehen, was heute fällig ist",
+          "Monatsbilanz: was die Firma trägt — pro Fahrer und pro Tour",
+        ],
+      },
     ],
+    galleryTitle: "Und so sieht es aus",
+    gallery: ["Inventar", "Arbeitszeit", "Unterweisungen", "Einkäufe", "Mitarbeiter", "Kraftstoff-Audit"],
   },
   handover: {
     badge: "Beweissicher",
@@ -385,15 +476,58 @@ const de: LandingCopy = {
     cta: "Per WhatsApp fragen",
   },
   telematics: {
-    badge: "Telematik",
-    title: "Kilometerstände, die niemand eintippt — und niemand schönt.",
-    text: "Eigene Telematik KEPgeo: Tracker ins Fahrzeug, und KEPwise holt die Zahlen selbst.",
+    badge: "KEPgeo",
+    title: "Wo steht welcher Wagen — und seit wann.",
+    text: "Eigene Telematik KEPgeo: Die Tracker kommen von uns, Sie sehen Ihren Fuhrpark auf der Karte — im Depot, in der Werkstatt, beim Fahrer zu Hause.",
     bullets: [
-      "Kilometerstand und Tankfüllung kommen vom Fahrzeug — niemand tippt sie ab",
-      "Im Protokoll steht der Wert vom Fahrzeug neben dem vom Menschen",
+      "Fährt, steht seit 16:42, keine neuen Daten — jeder Wagen mit seinem Zustand, am Marker das Foto des zugeordneten Fahrers",
+      "Eigene Orte anlegen — Depot, Werkstatt, Stellplatz, Zuhause: In der Liste steht, wo der Wagen steht",
+      "Fahrten, Stopps und Kilometer pro Tag — als Bericht und als CSV für die Buchhaltung",
+      "Stehende Fahrzeuge lassen sich sperren, auch nachts nach Plan — jeder Befehl mit Namen im Protokoll",
+      "Mit CAN-Anschluss kommen Kilometerstand und Tankfüllung vom Fahrzeug — niemand tippt sie ab",
       "Noch keine Tracker? Dann ändert sich nichts — die Anbindung wartet auf Sie",
     ],
-    shotCaption: "Der ganze Fuhrpark den Trackern zugeordnet",
+    shotCaption: "Wer steht wo — und seit wann",
+  },
+  chat: {
+    badge: "Chat",
+    title: "Eine Gruppe statt fünf WhatsApp-Chats.",
+    text: "Ein Chat für die ganze Firma — dort, wo auch Fahrzeuge, Touren und Protokolle liegen. Wer die Firma verlässt, ist am selben Tag draußen.",
+    bullets: [
+      "Jeder mit Zugang ist drin — ohne Telefonnummern zu sammeln und Gruppen zu pflegen",
+      "Fotos und Dateien direkt in der Nachricht: der Kratzer, der Lieferschein, die gesperrte Rampe",
+      "Mitteilungen aufs Handy — in der iPhone-App oder im Browser, jeder schaltet sie selbst ein",
+      "Gelesen-Haken und Reaktionen: ein Daumen statt zwanzig „ok“",
+      "Die Nachrichten liegen bei der Firma, nicht auf privaten Handys — standardmäßig 12 Monate",
+    ],
+    shotCaption: "Ein Morgen im Firmen-Chat",
+  },
+  incidents: {
+    badge: "Bußgelder & Unfälle",
+    title: "Wer saß am Steuer? Steht schon da.",
+    text: "Der Brief kommt Wochen später. KEPwise schlägt den Fahrer aus Wochenplan und Fahrzeugübergaben vor — und sagt dazu, woher es das weiß.",
+    bullets: [
+      "Bußgeld erfassen: Fahrzeug und Zeitpunkt genügen — der Fahrer wird vorgeschlagen, mit Quelle",
+      "Anhörungsbogen und Zahlungsfrist melden sich, bevor es teurer wird",
+      "Nach Fahrer: wer wie viel sammelt — Summe und Anzahl über 12 Monate",
+      "Unfall am Straßenrand: Ort, Gegenseite, Fotos und Unterschriften direkt am Handy",
+      "Am Ende steht der Unfallbericht als PDF — und die Erinnerung, ihn der Versicherung zu melden",
+      "Alte Bußgelder kommen per Excel mit — als Historie, ohne dass alte Fristen Alarm schlagen",
+    ],
+    shotFines: "Bußgelder nach Fahrer",
+    shotAccident: "Die Unfallakte",
+  },
+  devices: {
+    badge: "Überall dabei",
+    title: "Am Handy im Depot, am PC im Büro — dasselbe KEPwise.",
+    text: "Eine Anmeldung, ein Datenstand: Was der Fahrer an der Rampe einträgt, sieht das Büro — ohne Anruf, ohne Zettel.",
+    bullets: [
+      "iPhone: App aus dem App Store — mit Mitteilungen und Face ID",
+      "Windows: eigenes Programm für den Büro-PC, aktualisiert sich selbst",
+      "iPad und großer Bildschirm: Liste und Karte nebeneinander statt untereinander",
+      "Jedes andere Gerät: im Browser, ohne Installation",
+    ],
+    shotCaption: "KEPwise am Büro-PC",
   },
   people: {
     badge: "Personal",
@@ -463,7 +597,7 @@ const de: LandingCopy = {
     support: [
       "Support direkt in der App — schnell und in Ihrer Sprache",
       "Ideen direkt aus der App einreichen: Was vielen hilft, bauen wir",
-      "Auf jedem Gerät: Handy, Tablet, PC — ohne Installation",
+      "Auf jedem Gerät: iPhone-App, Windows-Programm oder einfach im Browser",
     ],
   },
   pricing: {
@@ -671,7 +805,63 @@ const ru: LandingCopy = {
           "Сделано — строка ушла, история осталась",
         ],
       },
+      {
+        icon: "archive",
+        title: "Каждая вещь — с фото, чеком и местом",
+        bullets: [
+          "Сканер, ноутбук, тележка — с фото, чеком и серийным номером",
+          "Инвентаризация (Inventur) с телефона, даже при плохой связи — в конце подписанный протокол",
+          "Печать QR-наклеек и инвентарная опись для Steuerberater",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Рабочее время: часы по дням, минимальная оплата проверена",
+        bullets: [
+          "Часы вносятся по дням — отпуск, больничный и праздники уже стоят",
+          "Месяц показывает, где не выходит минимальная оплата, — раньше, чем спросит таможня (Zoll)",
+          "Выгрузка в Excel для расчёта зарплаты; каждая поздняя правка — в журнале с причиной",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "Инструктажи под подпись",
+        bullets: [
+          "Вводный и ежегодный инструктаж — шаблоны уже есть, вы подгоняете их под себя",
+          "Подписывают на телефоне или на бумаге с фото",
+          "Подтверждение в PDF готово, когда спросит Berufsgenossenschaft",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "Закупка — прямо из счёта",
+        bullets: [
+          "Загрузите счёт поставщика — ИИ прочитает позиции, вы подтвердите",
+          "Склад по партиям: сначала уходит старое, стоимость склада сходится",
+          "История цен по каждой детали: видно, когда поставщик дорожает",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein под контролем",
+        bullets: [
+          "Видно, на каком телефоне лежит оригинал в i-Kfz-App",
+          "У какого водителя есть копия — и у кого она осталась после возврата машины",
+          "Сменился телефон держателя — KEPwise помечает все копии недействительными",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: каждое требование со сроком",
+        bullets: [
+          "Загрузите Haftungsanerkenntnis — номер посылки, Schaden-Nr. и сумма считываются",
+          "Три рабочих дня на поиск: видно, что истекает сегодня",
+          "Итог месяца: что платит фирма — по водителям и по турам",
+        ],
+      },
     ],
+    galleryTitle: "И вот как это выглядит",
+    gallery: ["Инвентарь", "Рабочее время", "Инструктажи", "Закупки", "Сотрудники", "Аудит топлива"],
   },
   handover: {
     badge: "Доказательно",
@@ -723,15 +913,58 @@ const ru: LandingCopy = {
     cta: "Спросить в WhatsApp",
   },
   telematics: {
-    badge: "Телематика",
-    title: "Пробег, который никто не вбивает — и никто не подправляет.",
-    text: "Своя телематика KEPgeo: трекер в машину — и KEPwise забирает цифры сам.",
+    badge: "KEPgeo",
+    title: "Где стоит каждая машина — и с какого времени.",
+    text: "Своя телематика KEPgeo: трекеры ставим мы, вы видите автопарк на карте — в депо, в мастерской, у водителя дома.",
     bullets: [
-      "Пробег и уровень бака приходят от машины — никто их не перепечатывает",
-      "В акте показание машины стоит рядом с тем, что подтвердил человек",
-      "Трекеров ещё нет? Тогда ничего не меняется — подключение подождёт вас",
+      "Едет, стоит с 16:42, нет новых данных — у каждой машины своё состояние, на метке фото закреплённого водителя",
+      "Свои места — депо, мастерская, стоянка, дом: в списке написано, где стоит машина",
+      "Поездки, остановки и километры за день — отчётом и файлом CSV для бухгалтерии",
+      "Стоящую машину можно заблокировать, в том числе ночью по расписанию — каждая команда в журнале с именем",
+      "С подключением к CAN пробег и уровень топлива приходят с машины — никто их не переписывает",
+      "Трекеров пока нет? Ничего не меняется — подключение подождёт вас",
     ],
-    shotCaption: "Весь парк привязан к трекерам",
+    shotCaption: "Кто где стоит — и с какого времени",
+  },
+  chat: {
+    badge: "Чат",
+    title: "Один чат вместо пяти групп в WhatsApp.",
+    text: "Один чат на всю фирму — там же, где машины, туры и акты. Кто уходит из фирмы, в тот же день теряет доступ.",
+    bullets: [
+      "В чате все, у кого есть доступ, — не нужно собирать номера и вести группы",
+      "Фото и файлы прямо в сообщении: царапина, накладная, закрытая рампа",
+      "Уведомления на телефон — в приложении для iPhone или в браузере, каждый включает их сам",
+      "Отметка «прочитано» и реакции: один палец вверх вместо двадцати «ок»",
+      "Переписка остаётся у фирмы, а не в личных телефонах — по умолчанию 12 месяцев",
+    ],
+    shotCaption: "Утро в чате фирмы",
+  },
+  incidents: {
+    badge: "Штрафы и ДТП",
+    title: "Кто был за рулём? Уже написано.",
+    text: "Письмо приходит через несколько недель. KEPwise предлагает водителя по плану недели и актам передачи — и пишет, откуда это известно.",
+    bullets: [
+      "Чтобы завести штраф, хватит машины и времени — водителя программа предложит сама и укажет источник",
+      "Anhörungsbogen и срок оплаты напомнят о себе раньше, чем станет дороже",
+      "По водителям: кто сколько собрал — сумма и количество за 12 месяцев",
+      "ДТП на обочине: место, вторая сторона, фото и подписи прямо с телефона",
+      "В конце — Unfallbericht в PDF и напоминание сообщить страховой",
+      "Старые штрафы переносятся из Excel как история — прошлые сроки не поднимают тревогу",
+    ],
+    shotFines: "Штрафы по водителям",
+    shotAccident: "Дело о ДТП",
+  },
+  devices: {
+    badge: "Всегда под рукой",
+    title: "В депо с телефона, в офисе с компьютера — один и тот же KEPwise.",
+    text: "Один вход, одни данные: что водитель внёс у рампы, офис видит без звонка и без записки.",
+    bullets: [
+      "iPhone: приложение из App Store — с уведомлениями и Face ID",
+      "Windows: отдельная программа для офисного компьютера, обновляется сама",
+      "iPad и большой экран: список и карта рядом, а не друг под другом",
+      "Любое другое устройство: в браузере, без установки",
+    ],
+    shotCaption: "KEPwise на офисном компьютере",
   },
   people: {
     badge: "Кадры",
@@ -801,7 +1034,7 @@ const ru: LandingCopy = {
     support: [
       "Поддержка прямо в приложении — быстро и на вашем языке",
       "Идеи — тоже из приложения: что нужно многим, мы реализуем",
-      "С любого устройства: телефон, планшет, компьютер — без установки",
+      "На любом устройстве: приложение для iPhone, программа для Windows или просто браузер",
     ],
   },
   pricing: {
@@ -1009,7 +1242,63 @@ const ro: LandingCopy = {
           "Gata înseamnă gata — rândul dispare, istoricul rămâne",
         ],
       },
+      {
+        icon: "archive",
+        title: "Fiecare obiect cu fotografie, bon și loc",
+        bullets: [
+          "Scaner, laptop, transpalet — cu fotografie, bon și număr de serie",
+          "Inventar (Inventur) de pe telefon, chiar și cu semnal slab — la final, procesul-verbal semnat",
+          "Etichete QR la imprimantă și lista de inventar pentru Steuerberater",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Timp de lucru: ore pe zi, salariul minim verificat",
+        bullets: [
+          "Introduceți orele pe zi — concediul, medicalul și sărbătorile sunt deja trecute",
+          "Luna arată unde nu se atinge salariul minim — înainte să întrebe vama (Zoll)",
+          "Export în Excel pentru salarizare; orice modificare ulterioară apare în jurnal cu motiv",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "Instruiri cu semnătură",
+        bullets: [
+          "Instruirea inițială și cea anuală — șabloanele sunt incluse, le adaptați",
+          "Se semnează pe telefon sau pe hârtie, cu fotografie",
+          "Dovada este gata în PDF când întreabă Berufsgenossenschaft",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "Achiziția vine din factură",
+        bullets: [
+          "Încărcați factura furnizorului — IA citește pozițiile, dumneavoastră confirmați",
+          "Stoc pe loturi: ce e mai vechi iese primul, valoarea stocului iese corect",
+          "Istoricul prețurilor pe piesă: vedeți când se scumpește furnizorul",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein sub control",
+        bullets: [
+          "Vedeți pe ce telefon se află originalul în i-Kfz-App",
+          "Ce șofer are o copie — și cine o mai are după predarea mașinii",
+          "Dacă se schimbă telefonul titularului, KEPwise marchează toate copiile ca nevalabile",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: fiecare pretenție cu termen",
+        bullets: [
+          "Încărcați Haftungsanerkenntnis — numărul coletului, Schaden-Nr. și suma se citesc automat",
+          "Trei zile lucrătoare de căutare: vedeți ce expiră azi",
+          "Bilanțul lunii: ce suportă firma — pe șofer și pe tură",
+        ],
+      },
     ],
+    galleryTitle: "Și iată cum arată",
+    gallery: ["Inventar", "Timp de lucru", "Instruiri", "Achiziții", "Angajați", "Audit combustibil"],
   },
   handover: {
     badge: "Cu valoare de probă",
@@ -1061,15 +1350,58 @@ const ro: LandingCopy = {
     cta: "Întrebați pe WhatsApp",
   },
   telematics: {
-    badge: "Telematică",
-    title: "Kilometraj pe care nu-l tastează nimeni — și nu-l cosmetizează nimeni.",
-    text: "Telematica proprie KEPgeo: trackerul în mașină, iar KEPwise ia cifrele singur.",
+    badge: "KEPgeo",
+    title: "Unde stă fiecare mașină — și de când.",
+    text: "Telematica noastră, KEPgeo: trackerele vin de la noi, dumneavoastră vă vedeți flota pe hartă — în depou, la atelier, acasă la șofer.",
     bullets: [
-      "Kilometrajul și nivelul din rezervor vin de la vehicul — nu le retastează nimeni",
-      "În proces-verbal, valoarea vehiculului stă lângă ce a confirmat omul",
-      "Încă nu aveți trackere? Atunci nu se schimbă nimic — conectarea vă așteaptă",
+      "Merge, staționează de la 16:42, fără date noi — fiecare mașină cu starea ei, iar pe marcaj fotografia șoferului alocat",
+      "Vă definiți propriile locuri — depou, atelier, parcare, acasă: în listă scrie unde stă mașina",
+      "Curse, opriri și kilometri pe zi — ca raport și ca fișier CSV pentru contabilitate",
+      "Mașinile staționate pot fi blocate, inclusiv noaptea după program — fiecare comandă apare în jurnal cu nume",
+      "Cu conexiune CAN, kilometrajul și nivelul de combustibil vin direct de la mașină — nimeni nu le mai tastează",
+      "Încă nu aveți trackere? Nu se schimbă nimic — conectarea vă așteaptă",
     ],
-    shotCaption: "Toată flota atribuită trackerelor",
+    shotCaption: "Cine unde stă — și de când",
+  },
+  chat: {
+    badge: "Chat",
+    title: "Un singur chat în loc de cinci grupuri de WhatsApp.",
+    text: "Un chat pentru toată firma — în același loc cu mașinile, turele și procesele-verbale. Cine pleacă din firmă pierde accesul în aceeași zi.",
+    bullets: [
+      "Toți cei cu acces sunt înăuntru — fără numere de telefon de adunat și grupuri de întreținut",
+      "Fotografii și fișiere direct în mesaj: zgârietura, avizul, rampa închisă",
+      "Notificări pe telefon — în aplicația de iPhone sau în browser, fiecare le activează singur",
+      "Bife de citire și reacții: un deget în sus în loc de douăzeci de „ok”",
+      "Mesajele rămân la firmă, nu pe telefoanele personale — implicit 12 luni",
+    ],
+    shotCaption: "O dimineață în chatul firmei",
+  },
+  incidents: {
+    badge: "Amenzi și accidente",
+    title: "Cine era la volan? Scrie deja.",
+    text: "Scrisoarea vine după câteva săptămâni. KEPwise propune șoferul din planul săptămânal și din predările de mașini — și spune de unde știe.",
+    bullets: [
+      "Pentru o amendă ajung mașina și momentul — șoferul este propus, cu tot cu sursă",
+      "Anhörungsbogen și termenul de plată vă atenționează înainte să coste mai mult",
+      "Pe șoferi: cine cât adună — sumă și număr pe 12 luni",
+      "Accident pe marginea drumului: loc, cealaltă parte, fotografii și semnături direct de pe telefon",
+      "La final aveți raportul de accident în PDF — și mementoul de a-l anunța la asigurător",
+      "Amenzile vechi vin din Excel ca istoric — fără ca termenele vechi să dea alarma",
+    ],
+    shotFines: "Amenzi pe șoferi",
+    shotAccident: "Dosarul accidentului",
+  },
+  devices: {
+    badge: "Mereu la îndemână",
+    title: "Pe telefon în depou, pe calculator la birou — același KEPwise.",
+    text: "O singură autentificare, aceleași date: ce introduce șoferul la rampă vede și biroul — fără telefon, fără bilețel.",
+    bullets: [
+      "iPhone: aplicație din App Store — cu notificări și Face ID",
+      "Windows: program propriu pentru calculatorul de birou, se actualizează singur",
+      "iPad și ecran mare: lista și harta una lângă alta, nu una sub alta",
+      "Orice alt dispozitiv: în browser, fără instalare",
+    ],
+    shotCaption: "KEPwise pe calculatorul de birou",
   },
   people: {
     badge: "Personal",
@@ -1139,7 +1471,7 @@ const ro: LandingCopy = {
     support: [
       "Suport direct în aplicație — rapid și în limba dvs.",
       "Trimiteți idei direct din aplicație: ce ajută pe mulți, construim",
-      "Pe orice dispozitiv: telefon, tabletă, PC — fără instalare",
+      "Pe orice dispozitiv: aplicație de iPhone, program de Windows sau pur și simplu în browser",
     ],
   },
   pricing: {
@@ -1346,7 +1678,63 @@ const en: LandingCopy = {
           "Done is done — the line goes, the history stays",
         ],
       },
+      {
+        icon: "archive",
+        title: "Every item with photo, receipt and place",
+        bullets: [
+          "Scanner, laptop, pallet truck — with photo, receipt and serial number",
+          "Stocktaking (Inventur) on the phone, even with poor reception — ending in a signed protocol",
+          "Print QR labels, export the inventory list for your tax adviser",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Working time: hours per day, minimum wage checked",
+        bullets: [
+          "Enter hours per day — leave, sickness and public holidays are already there",
+          "The month shows where the minimum wage is not reached — before customs (Zoll) asks",
+          "Export to Excel for payroll; every later change is logged with a reason",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "Briefings with a signature",
+        bullets: [
+          "Initial and yearly briefings — templates are included, you adapt them",
+          "Signed on the phone or on paper with a photo",
+          "The proof is ready as a PDF when the Berufsgenossenschaft asks",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "The purchase comes from the invoice",
+        bullets: [
+          "Upload the supplier invoice — the AI reads the lines, you confirm",
+          "Stock by lots: the oldest leaves first, the stock value adds up",
+          "Price history per part: you see when the supplier gets more expensive",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein under control",
+        bullets: [
+          "You see on which phone the original sits in the i-Kfz-App",
+          "Which driver has a copy — and who still has one after returning the vehicle",
+          "When the holder’s phone changes, KEPwise marks all copies as invalid",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: every claim with a deadline",
+        bullets: [
+          "Upload the Haftungsanerkenntnis — parcel number, Schaden-Nr. and claim amount are read out",
+          "Three working days to search: you see what is due today",
+          "Monthly balance: what the company bears — per driver and per tour",
+        ],
+      },
     ],
+    galleryTitle: "And this is how it looks",
+    gallery: ["Inventory", "Working time", "Briefings", "Purchases", "Employees", "Fuel audit"],
   },
   handover: {
     badge: "Evidence-grade",
@@ -1398,15 +1786,58 @@ const en: LandingCopy = {
     cta: "Ask on WhatsApp",
   },
   telematics: {
-    badge: "Telematics",
-    title: "Odometer readings nobody types in — and nobody rounds down.",
-    text: "Our own telematics, KEPgeo: a tracker in the vehicle, and KEPwise fetches the numbers on its own.",
+    badge: "KEPgeo",
+    title: "Where each van stands — and since when.",
+    text: "Our own telematics, KEPgeo: we supply the trackers, you see your fleet on the map — at the depot, in the workshop, at the driver’s home.",
     bullets: [
-      "Odometer and tank level come from the vehicle — nobody retypes them",
-      "In the protocol the vehicle's value sits next to the one the person confirmed",
-      "No trackers yet? Then nothing changes — the connection waits for you",
+      "Moving, parked since 16:42, no new data — every van with its state, and the assigned driver’s photo on the marker",
+      "Set up your own places — depot, workshop, parking, home: the list says where the van stands",
+      "Trips, stops and kilometres per day — as a report and as a CSV for accounting",
+      "Parked vehicles can be locked, also overnight on a schedule — every command logged with a name",
+      "With a CAN connection, odometer and fuel level come from the vehicle — nobody types them in",
+      "No trackers yet? Nothing changes — the connection will be there when you need it",
     ],
-    shotCaption: "The whole fleet mapped to trackers",
+    shotCaption: "Who stands where — and since when",
+  },
+  chat: {
+    badge: "Chat",
+    title: "One company chat instead of five WhatsApp groups.",
+    text: "One chat for the whole company — in the same place as your vehicles, tours and protocols. Whoever leaves the company is out the same day.",
+    bullets: [
+      "Everyone with access is in — no phone numbers to collect, no groups to maintain",
+      "Photos and files right in the message: the scratch, the delivery note, the blocked ramp",
+      "Notifications on the phone — in the iPhone app or the browser, each person switches them on",
+      "Read ticks and reactions: one thumbs-up instead of twenty “ok”s",
+      "Messages stay with the company, not on private phones — 12 months by default",
+    ],
+    shotCaption: "A morning in the company chat",
+  },
+  incidents: {
+    badge: "Fines & accidents",
+    title: "Who was at the wheel? It’s already there.",
+    text: "The letter arrives weeks later. KEPwise suggests the driver from the weekly plan and the vehicle handovers — and tells you how it knows.",
+    bullets: [
+      "To record a fine, the vehicle and the time are enough — the driver is suggested, with the source",
+      "The Anhörungsbogen and the payment deadline remind you before it gets more expensive",
+      "By driver: who collects how much — total and count over 12 months",
+      "Accident at the roadside: place, other party, photos and signatures right on the phone",
+      "At the end there is the accident report as a PDF — and a reminder to report it to the insurer",
+      "Old fines come in from Excel — as history, without old deadlines raising alarms",
+    ],
+    shotFines: "Fines by driver",
+    shotAccident: "The accident file",
+  },
+  devices: {
+    badge: "Always with you",
+    title: "On the phone at the depot, on the PC in the office — the same KEPwise.",
+    text: "One login, one set of data: what the driver enters at the ramp, the office sees — no call, no note.",
+    bullets: [
+      "iPhone: app from the App Store — with notifications and Face ID",
+      "Windows: its own program for the office PC, updates itself",
+      "iPad and large screens: list and map side by side instead of stacked",
+      "Any other device: in the browser, nothing to install",
+    ],
+    shotCaption: "KEPwise on the office PC",
   },
   people: {
     badge: "Staff",
@@ -1476,7 +1907,7 @@ const en: LandingCopy = {
     support: [
       "Support right inside the app — fast and in your language",
       "Send ideas from the app too: what helps many, we build",
-      "On any device: phone, tablet, PC — no installation",
+      "On any device: iPhone app, Windows program or simply the browser",
     ],
   },
   pricing: {
@@ -1683,7 +2114,63 @@ const tr: LandingCopy = {
           "Yapıldıysa yapıldı — satır gider, geçmiş kalır",
         ],
       },
+      {
+        icon: "archive",
+        title: "Her eşya fotoğrafı, fişi ve yeriyle",
+        bullets: [
+          "El terminali, dizüstü, transpalet — fotoğraf, fiş ve seri numarasıyla",
+          "Telefondan sayım (Inventur), zayıf şebekede bile — sonunda imzalı tutanak",
+          "QR etiket basın, Steuerberater için envanter listesini dışa aktarın",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Çalışma süresi: günlük saatler, asgari ücret kontrollü",
+        bullets: [
+          "Saatleri gün gün girin — izin, hastalık ve tatiller zaten yazılı",
+          "Ay, asgari ücretin tutmadığı yeri gösterir — gümrük (Zoll) sormadan önce",
+          "Bordro için Excel’e aktarım; sonraki her değişiklik nedeniyle kayıtta",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "İmzalı eğitimler",
+        bullets: [
+          "İlk ve yıllık eğitim — şablonlar hazır, siz uyarlarsınız",
+          "Telefonda ya da kâğıtta fotoğrafla imzalanır",
+          "Berufsgenossenschaft sorduğunda kanıt PDF olarak hazır",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "Satın alma faturadan gelir",
+        bullets: [
+          "Tedarikçi faturasını yükleyin — yapay zekâ kalemleri okur, siz onaylarsınız",
+          "Partilere göre stok: en eski önce çıkar, stok değeri tutar",
+          "Parça başına fiyat geçmişi: tedarikçi pahalandığında görürsünüz",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein kontrol altında",
+        bullets: [
+          "Aslın i-Kfz-App’te hangi telefonda durduğunu görürsünüz",
+          "Hangi sürücüde kopya var — ve araç tesliminden sonra kimde kaldı",
+          "Sahibin telefonu değişirse KEPwise tüm kopyaları geçersiz işaretler",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: her talep süresiyle",
+        bullets: [
+          "Haftungsanerkenntnis’i yükleyin — paket numarası, Schaden-Nr. ve tutar okunur",
+          "Arama için üç iş günü: bugün neyin dolduğunu görürsünüz",
+          "Ay bilançosu: firmanın üstlendiği tutar — sürücü ve tur bazında",
+        ],
+      },
     ],
+    galleryTitle: "Ve işte böyle görünüyor",
+    gallery: ["Envanter", "Çalışma süresi", "Eğitimler", "Satın almalar", "Çalışanlar", "Yakıt denetimi"],
   },
   handover: {
     badge: "Kanıt niteliğinde",
@@ -1735,15 +2222,58 @@ const tr: LandingCopy = {
     cta: "WhatsApp'tan sorun",
   },
   telematics: {
-    badge: "Telematik",
-    title: "Kimsenin elle girmediği — ve kimsenin düzeltmediği kilometre.",
-    text: "Kendi telematiğimiz KEPgeo: takip cihazı araca, rakamları KEPwise kendisi alır.",
+    badge: "KEPgeo",
+    title: "Hangi araç nerede duruyor — ve ne zamandan beri.",
+    text: "Kendi telematiğimiz KEPgeo: takip cihazlarını biz sağlıyoruz, siz filonuzu haritada görüyorsunuz — depoda, atölyede, sürücünün evinde.",
     bullets: [
-      "Kilometre ve depo seviyesi araçtan gelir — kimse yeniden yazmaz",
-      "Tutanakta aracın değeri, insanın onayladığının yanında durur",
-      "Takip cihazı yok mu? O zaman hiçbir şey değişmez — bağlantı sizi bekler",
+      "Gidiyor, 16:42’den beri duruyor, yeni veri yok — her araç kendi durumuyla, işaretin üzerinde atanmış sürücünün fotoğrafı",
+      "Kendi yerlerinizi tanımlayın — depo, atölye, park yeri, ev: listede aracın nerede durduğu yazar",
+      "Günlük seferler, duraklar ve kilometre — rapor olarak ve muhasebe için CSV olarak",
+      "Duran araçlar kilitlenebilir, geceleri plana göre de — her komut kayıtta isimle durur",
+      "CAN bağlantısıyla kilometre ve yakıt seviyesi araçtan gelir — kimse elle yazmaz",
+      "Henüz takip cihazınız yok mu? Hiçbir şey değişmez — bağlantı sizi bekler",
     ],
-    shotCaption: "Tüm filo takip cihazlarına eşlendi",
+    shotCaption: "Kim nerede duruyor — ve ne zamandan beri",
+  },
+  chat: {
+    badge: "Sohbet",
+    title: "Beş WhatsApp grubu yerine tek sohbet.",
+    text: "Tüm firma için tek sohbet — araçların, turların ve tutanakların olduğu yerde. Firmadan ayrılan aynı gün erişimini kaybeder.",
+    bullets: [
+      "Erişimi olan herkes içeride — numara toplamak, grup yönetmek yok",
+      "Fotoğraf ve dosya doğrudan mesajda: çizik, irsaliye, kapalı rampa",
+      "Telefona bildirim — iPhone uygulamasında veya tarayıcıda, herkes kendi açar",
+      "Okundu işareti ve tepkiler: yirmi “tamam” yerine tek beğeni",
+      "Mesajlar özel telefonlarda değil, firmada kalır — varsayılan 12 ay",
+    ],
+    shotCaption: "Firma sohbetinde bir sabah",
+  },
+  incidents: {
+    badge: "Cezalar ve kazalar",
+    title: "Direksiyonda kim vardı? Zaten yazıyor.",
+    text: "Mektup haftalar sonra gelir. KEPwise sürücüyü haftalık plandan ve araç teslimlerinden önerir — nereden bildiğini de söyler.",
+    bullets: [
+      "Ceza kaydı için araç ve zaman yeter — sürücü, kaynağıyla birlikte önerilir",
+      "Anhörungsbogen ve ödeme süresi, iş pahalanmadan önce hatırlatır",
+      "Sürücüye göre: kim ne kadar topluyor — 12 ayın tutarı ve adedi",
+      "Yol kenarında kaza: yer, karşı taraf, fotoğraflar ve imzalar doğrudan telefondan",
+      "Sonunda kaza raporu PDF olarak hazır — ve sigortaya bildirme hatırlatması",
+      "Eski cezalar Excel’den geçmiş olarak gelir — eski süreler alarm vermez",
+    ],
+    shotFines: "Sürücüye göre cezalar",
+    shotAccident: "Kaza dosyası",
+  },
+  devices: {
+    badge: "Her yerde yanınızda",
+    title: "Depoda telefonda, ofiste bilgisayarda — aynı KEPwise.",
+    text: "Tek giriş, tek veri: sürücünün rampada girdiğini ofis görür — telefon yok, not yok.",
+    bullets: [
+      "iPhone: App Store’dan uygulama — bildirimler ve Face ID ile",
+      "Windows: ofis bilgisayarı için ayrı program, kendini günceller",
+      "iPad ve büyük ekran: liste ve harita alt alta değil, yan yana",
+      "Diğer tüm cihazlar: tarayıcıda, kurulum yok",
+    ],
+    shotCaption: "Ofis bilgisayarında KEPwise",
   },
   people: {
     badge: "Personel",
@@ -1813,7 +2343,7 @@ const tr: LandingCopy = {
     support: [
       "Destek doğrudan uygulamada — hızlı ve kendi dilinizde",
       "Fikirleri de uygulamadan gönderin: çoğuna yarayanı yaparız",
-      "Her cihazda: telefon, tablet, PC — kurulum yok",
+      "Her cihazda: iPhone uygulaması, Windows programı ya da doğrudan tarayıcı",
     ],
   },
   pricing: {
@@ -2020,7 +2550,63 @@ const pl: LandingCopy = {
           "Zrobione to zrobione — wiersz znika, historia zostaje",
         ],
       },
+      {
+        icon: "archive",
+        title: "Każda rzecz ze zdjęciem, paragonem i miejscem",
+        bullets: [
+          "Skaner, laptop, wózek paletowy — ze zdjęciem, dowodem zakupu i numerem seryjnym",
+          "Inwentaryzacja (Inventur) z telefonu, nawet przy słabym zasięgu — na końcu podpisany protokół",
+          "Druk etykiet QR i spis inwentarza dla Steuerberatera",
+        ],
+      },
+      {
+        icon: "clock",
+        title: "Czas pracy: godziny na dzień, płaca minimalna sprawdzona",
+        bullets: [
+          "Godziny wpisuje się dzień po dniu — urlop, choroba i święta już tam są",
+          "Miesiąc pokazuje, gdzie płaca minimalna nie jest osiągnięta — zanim zapyta urząd celny (Zoll)",
+          "Eksport do Excela dla płac; każda późniejsza zmiana trafia do dziennika z powodem",
+        ],
+      },
+      {
+        icon: "pencil",
+        title: "Szkolenia z podpisem",
+        bullets: [
+          "Szkolenie wstępne i coroczne — szablony są w zestawie, wystarczy je dostosować",
+          "Podpis składa się na telefonie albo na papierze ze zdjęciem",
+          "Dowód w PDF jest gotowy, gdy zapyta Berufsgenossenschaft",
+        ],
+      },
+      {
+        icon: "sparkles",
+        title: "Zakup prosto z faktury",
+        bullets: [
+          "Wystarczy wgrać fakturę dostawcy — AI odczyta pozycje, Państwo zatwierdzają",
+          "Magazyn według partii: najstarsze wychodzi pierwsze, wartość magazynu się zgadza",
+          "Historia cen każdej części: widać, kiedy dostawca drożeje",
+        ],
+      },
+      {
+        icon: "car",
+        title: "Digitaler Fahrzeugschein pod kontrolą",
+        bullets: [
+          "Widać, na którym telefonie leży oryginał w i-Kfz-App",
+          "Który kierowca ma kopię — i kto ma ją nadal po zwrocie auta",
+          "Gdy zmienia się telefon posiadacza, KEPwise oznacza wszystkie kopie jako nieważne",
+        ],
+      },
+      {
+        icon: "euro",
+        title: "Warenschaden: każde roszczenie z terminem",
+        bullets: [
+          "Wystarczy wgrać Haftungsanerkenntnis — numer paczki, Schaden-Nr. i kwota są odczytywane",
+          "Trzy dni robocze na poszukiwania: widać, co mija dziś",
+          "Bilans miesiąca: co pokrywa firma — według kierowców i tras",
+        ],
+      },
     ],
+    galleryTitle: "A tak to wygląda",
+    gallery: ["Inwentarz", "Czas pracy", "Szkolenia", "Zakupy", "Pracownicy", "Audyt paliwa"],
   },
   handover: {
     badge: "Z mocą dowodową",
@@ -2072,15 +2658,58 @@ const pl: LandingCopy = {
     cta: "Zapytaj na WhatsAppie",
   },
   telematics: {
-    badge: "Telematyka",
-    title: "Przebieg, którego nikt nie wpisuje — i nikt nie poprawia.",
-    text: "Własna telematyka KEPgeo: tracker w aucie, a KEPwise sam pobiera liczby.",
+    badge: "KEPgeo",
+    title: "Gdzie stoi każde auto — i od kiedy.",
+    text: "Własna telematyka KEPgeo: lokalizatory dostarczamy my, a Państwo widzą flotę na mapie — w depocie, w warsztacie, pod domem kierowcy.",
     bullets: [
-      "Przebieg i poziom paliwa przychodzą z pojazdu — nikt ich nie przepisuje",
-      "W protokole wartość z pojazdu stoi obok tej, którą potwierdził człowiek",
-      "Nie macie jeszcze lokalizatorów? Wtedy nic się nie zmienia — podłączenie na was poczeka",
+      "Jedzie, stoi od 16:42, brak nowych danych — każde auto ze swoim stanem, a na znaczniku zdjęcie przypisanego kierowcy",
+      "Własne miejsca — depot, warsztat, parking, dom: na liście widać, gdzie stoi auto",
+      "Przejazdy, postoje i kilometry na dzień — jako raport i plik CSV dla księgowości",
+      "Stojące auta można zablokować, także nocą według planu — każde polecenie trafia do dziennika z nazwiskiem",
+      "Z podłączeniem do CAN przebieg i poziom paliwa przychodzą z auta — nikt ich nie przepisuje",
+      "Nie ma jeszcze lokalizatorów? Nic się nie zmienia — podłączenie poczeka",
     ],
-    shotCaption: "Cała flota przypisana do lokalizatorów",
+    shotCaption: "Kto gdzie stoi — i od kiedy",
+  },
+  chat: {
+    badge: "Czat",
+    title: "Jeden czat zamiast pięciu grup na WhatsAppie.",
+    text: "Jeden czat dla całej firmy — tam, gdzie są auta, trasy i protokoły. Kto odchodzi z firmy, tego samego dnia traci dostęp.",
+    bullets: [
+      "Są w nim wszyscy z dostępem — bez zbierania numerów i pilnowania grup",
+      "Zdjęcia i pliki od razu w wiadomości: rysa, dokument dostawy, zamknięta rampa",
+      "Powiadomienia na telefon — w aplikacji na iPhone’a lub w przeglądarce, każdy włącza je sam",
+      "Znaczniki przeczytania i reakcje: jeden kciuk zamiast dwudziestu „ok”",
+      "Wiadomości zostają w firmie, nie w prywatnych telefonach — domyślnie 12 miesięcy",
+    ],
+    shotCaption: "Poranek na firmowym czacie",
+  },
+  incidents: {
+    badge: "Mandaty i wypadki",
+    title: "Kto siedział za kierownicą? To już tam jest.",
+    text: "Pismo przychodzi po kilku tygodniach. KEPwise podpowiada kierowcę na podstawie planu tygodnia i przekazań aut — i podaje, skąd to wie.",
+    bullets: [
+      "Do wpisania mandatu wystarczą auto i czas — kierowca jest podpowiadany, razem ze źródłem",
+      "Anhörungsbogen i termin płatności przypominają o sobie, zanim zrobi się drożej",
+      "Według kierowców: kto ile zbiera — suma i liczba z 12 miesięcy",
+      "Wypadek na poboczu: miejsce, druga strona, zdjęcia i podpisy prosto z telefonu",
+      "Na końcu jest raport z wypadku w PDF — i przypomnienie o zgłoszeniu ubezpieczycielowi",
+      "Stare mandaty przychodzą z Excela jako historia — dawne terminy nie podnoszą alarmu",
+    ],
+    shotFines: "Mandaty według kierowców",
+    shotAccident: "Akta wypadku",
+  },
+  devices: {
+    badge: "Zawsze pod ręką",
+    title: "W depocie na telefonie, w biurze na komputerze — ten sam KEPwise.",
+    text: "Jedno logowanie, jedne dane: to, co kierowca wpisze przy rampie, biuro widzi — bez telefonu i bez kartki.",
+    bullets: [
+      "iPhone: aplikacja z App Store — z powiadomieniami i Face ID",
+      "Windows: osobny program na komputer biurowy, aktualizuje się sam",
+      "iPad i duży ekran: lista i mapa obok siebie, a nie jedna pod drugą",
+      "Każde inne urządzenie: w przeglądarce, bez instalacji",
+    ],
+    shotCaption: "KEPwise na komputerze w biurze",
   },
   people: {
     badge: "Kadry",
@@ -2150,7 +2779,7 @@ const pl: LandingCopy = {
     support: [
       "Wsparcie prosto w aplikacji — szybko i w waszym języku",
       "Pomysły też z aplikacji: co pomaga wielu, budujemy",
-      "Na każdym urządzeniu: telefon, tablet, PC — bez instalacji",
+      "Na każdym urządzeniu: aplikacja na iPhone’a, program na Windows albo po prostu przeglądarka",
     ],
   },
   pricing: {
@@ -2199,6 +2828,16 @@ const pl: LandingCopy = {
 // (по индексу соответствуют solutions.items).
 // Экраны для четырёх главных карточек решений — по порядку items.
 // Остальное показываем компактной сеткой без снимков (solutions.more).
+/** Кадры галереи под сеткой «и это в комплекте» — по порядку подписей `solutions.gallery`. */
+export const MORE_GALLERY_SHOTS = [
+  "inventory-item.png",
+  "worktime.png",
+  "briefing.png",
+  "workshop-purchases.png",
+  "employees.png",
+  "fuel-audit.png",
+] as const;
+
 export const SOLUTION_SHOTS = [
   "vehicle-card.png",
   "workshop-stock.png",

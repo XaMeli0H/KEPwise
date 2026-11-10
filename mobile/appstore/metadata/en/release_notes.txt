@@ -1,6 +1,8 @@
-First version on the App Store.
+New in this version:
 
-• Company chat notifications on the lock screen, unread count on the app icon.
-• Your own position on the KEPgeo map and at the accident location — with your consent.
-• Excel and PDF files go straight to Files, WhatsApp or email.
-• Swipe from the left edge to go back.
+• KEPgeo: your own places — depot, workshop, parking, home. The list shows where each van stands and since when.
+• Fines: history imported from Excel, overview by driver.
+• Workshop: purchases straight from the supplier invoice, stock by lots.
+• Digitaler Fahrzeugschein: original and copies at a glance.
+• Documents and protocols open right inside the app.
+• Many small improvements.

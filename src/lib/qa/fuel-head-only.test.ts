@@ -66,6 +66,15 @@ const ALLOWED: Record<string, Record<string, { why: string; callers?: [file: str
       callers: [["src/lib/demo/seed.ts", "seedDemoFuel(admin, { companyId, depotId,"]],
     },
   },
+  "src/lib/demo/year/acts.ts": {
+    companyId: {
+      why: "демо-сид «год работы»: YearCtx.companyId — головная организация демо-фирмы (reset.ts и seed-showcase.ts создают её без parent_id); читает заправки, чтобы акты не расходились с топливом",
+      callers: [
+        ["src/lib/demo/reset.ts", "loadYearContext(admin, { companyId, ownerUserId,"],
+        ["scripts/seed-showcase.ts", "loadYearContext(admin, { companyId, ownerUserId,"],
+      ],
+    },
+  },
 };
 
 type Hit = { file: string; table: string; kind: "eq" | "in" | "payload"; expr: string };

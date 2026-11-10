@@ -8,17 +8,29 @@
 // половину, сведённый в ноль.
 //
 // Решения владельца для демо (шапка seed.ts) держит так:
-//   * НИЧЕГО красного: аудит «готов» (все заправки привязаны, у каждой машины точки
-//     одометра) и без открытых находок. Данные подобраны под правила, а не находки
-//     спрятаны: в конце — тот же пересчёт находок, что после загрузки выписки, и его
-//     результат уходит в отчёт qa:demo;
+//   * ПРАВИЛО «НИЧЕГО КРАСНОГО» СНЯТО ВЛАДЕЛЬЦЕМ 10.11 («каждый раздел показывает все свои
+//     статусы, посетитель видит, на что сможет смотреть»). Не возвращать: аудит «чистым» —
+//     это пустой экран находок, а раздел «Mehrverbrauch» реестра карт без единой карты.
+//     Что демо показывает теперь (всё — формой данных, а не вставкой готовых находок: их
+//     считает тот же `recomputeFindings`, что после загрузки выписки):
+//       – перерасход: две машины (OVER_NORM_PLAN) жгут выше нормы больше допуска 15 % —
+//         они в фильтре «Mehrverbrauch» реестра карт и дают находки нормы (N);
+//       – несколько живых заправок поверх раскладки (PLANTED): воскресенье, праздник, две
+//         подряд по одной карте, ночь, заправка у передачи (правила A4, A5, A1, A6, A7);
+//       – решения: находки закрытых месяцев решены всеми тремя статусами приложения (ok,
+//         wrong_vehicle, violation) с короткой заметкой по-немецки; в последнем завершённом
+//         и идущем месяце остаются 2–4 открытые (`resolveDemoFindings`). Закрытые месяцы
+//         закрыты по-настоящему: их находок без решения нет, иначе экран показал бы их
+//         как «открыт снова»;
+//     привязка по-прежнему полная: аудит «готов» (все заправки привязаны, у каждой машины
+//     точки одометра), счёт Hoyer сведён в ноль;
 //   * литры месяца = пробег между месячными точками журнала одометра × норма машины,
-//     90–98 % нормы (`monthlyKm`): ручных месячных строк `fuel_entries` демо больше не
+//     90–98 % нормы, у машин из OVER_NORM_PLAN — выше (`monthlyKm`, `monthFactor`): ручных месячных строк `fuel_entries` демо больше не
 //     создаёт — аудит ведётся по месяцам выписки (спек аудита по месяцам, § 6);
-//   * заправка — только в будни 06:00–15:59 по Берлину (окно правила «вне часов» 05–19,
+//   * обычная заправка — только в будни 06:00–15:59 по Берлину (окно правила «вне часов» 05–19,
 //     и раньше месячной точки одометра 15:00 UTC: литры месяца ложатся в свой интервал),
 //     не в праздник земли, не в отпуск/больничный водителя, не в день акта передачи машины
-//     (правило «заправка у передачи», ±2 ч), раз в сутки на карту, 25–68 л при баке 75;
+//     (правило «заправка у передачи», ±2 ч), раз в сутки на карту, 25–68 л при баке 75 (заказные находки PLANTED — исключение по замыслу);
 //   * привязка (карта → держатель → машина → цена) считается ТЕМ ЖЕ резолвером, что у
 //     импорта (`resolveTransaction` + `loadResolveContext`), а не руками; после вставки —
 //     контрольный `recomputeTransactions`: он обязан не найти, что менять.
@@ -135,6 +147,89 @@ export function contractNetPrice(k: number): number {
   return Math.round(Math.min(1.52, Math.max(1.38, p)) * 10_000) / 10_000;
 }
 
+/** На сколько месяцев `month` («ГГГГ-ММ…») старше месяца `today`: 0 — идущий, 1 — последний завершённый. */
+export function monthsBack(month: string, today: string): number {
+  const idx = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  return idx(today) - idx(month);
+}
+
+/**
+ * Машины, которые жгут выше нормы (решение владельца 10.11): множитель к норме по месяцам
+ * назад (0 — идущий месяц). Допуск «Mehrverbrauch» и находки нормы — 15 % (`norm_tolerance_percent`),
+ * поэтому в последнем завершённом месяце (back 1) множитель обязан быть заметно выше 1,15:
+ * реестр карт судит именно по нему. Крафтер 2003 — самая старая машина, расход растёт с лета;
+ * Крафтер 2008 только-только перешагнул допуск. Остальные — 90–98 % нормы.
+ */
+export const OVER_NORM_PLAN: Record<string, ReadonlyArray<{ back: number; from: number; to: number }>> = {
+  "B-DT 2003": [
+    { back: 0, from: 1.06, to: 1.09 },
+    { back: 1, from: 1.2, to: 1.24 },
+    { back: 2, from: 1.07, to: 1.1 },
+    { back: 3, from: 1.04, to: 1.07 },
+  ],
+  "B-DT 2008": [
+    { back: 1, from: 1.18, to: 1.21 },
+    { back: 2, from: 1.05, to: 1.08 },
+  ],
+};
+
+/** Множитель месячного расхода к норме: из плана перерасхода либо 90–98 %. */
+export function monthFactor(plate: string, vehicleId: string, month: string, today: string): number {
+  const step = OVER_NORM_PLAN[plate]?.find((s) => s.back === monthsBack(month, today));
+  const r = hash01(vehicleId, month, "f");
+  return step ? step.from + (step.to - step.from) * r : 0.9 + 0.08 * r;
+}
+
+export type PlantedKind = "sunday" | "holiday" | "double" | "night" | "early" | "handover";
+
+/**
+ * Живые заправки поверх раскладки: каждая ровно под одно правило аудита, чтобы находка была
+ * правдоподобной историей, а не шумом. `back` — желаемый месяц назад; `exact` — только он
+ * (последний завершённый и идущий месяцы остаются открытыми), иначе ближайший подходящий из
+ * закрытых месяцев (там дата зависит от того, где в календаре выпал праздник или акт). Акты, к
+ * которым привязана «заправка у передачи», — те, что есть к этому моменту засева (основа seed.ts:
+ * B-DT 2001 91 день назад, B-DT 2002 21 день, P-DT 3002 58 дней — в воскресенье, поэтому та же заправка
+ * даёт и A7, и A4); акты частей year/ ложатся позже.
+ */
+export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: number; exact?: boolean }> = [
+  { plate: "B-DT 2005", kind: "double", back: 7 },
+  { plate: "B-DT 2009", kind: "holiday", back: 5 },
+  { plate: "P-DT 3002", kind: "handover", back: 2 },
+  { plate: "B-DT 2010", kind: "night", back: 3 },
+  { plate: "B-DT 2001", kind: "early", back: 1, exact: true },
+  { plate: "B-DT 2011", kind: "double", back: 0, exact: true },
+];
+
+/** Решение по находке закрытого месяца: статус приложения и короткая заметка. */
+export type DemoVerdict = { status: "ok" | "wrong_vehicle" | "violation"; note: string };
+
+/**
+ * Что решил бы человек по находке правила `rule`; `n` — порядковый номер находки того же
+ * правила (чередует исходы там, где их бывает два). Жёсткая находка (A7) требует заметку.
+ */
+export function demoVerdict(rule: string, n: number): DemoVerdict {
+  switch (rule) {
+    case "A4":
+      return { status: "ok", note: "Sonntagseinsatz (Sonderfahrt für die Disposition) – freigegeben." };
+    case "A5":
+      return { status: "ok", note: "Feiertagsfahrt im Sonderauftrag, mit der Disposition abgestimmt." };
+    case "A1":
+      return { status: "wrong_vehicle", note: "Karte wurde bei einer Vertretung am zweiten Fahrzeug genutzt – Zuordnung korrigiert." };
+    case "A7":
+      return { status: "ok", note: "Getankt unmittelbar vor der Fahrzeugübergabe, Ablauf mit dem Fahrer geklärt." };
+    case "A6":
+      return { status: "violation", note: "Tankvorgang nachts nicht durch die Tour erklärbar. Fahrer ermahnt, Karte nur tagsüber." };
+    case "A11":
+      return { status: "ok", note: "Vergleich mit dem Vorjahr: Ausreißer wegen Baustellenverkehr, Entwicklung wird beobachtet." };
+    case "N":
+      return n % 2 === 0
+        ? { status: "ok", note: "Dauerbaustelle auf der Tour, Mehrverbrauch nachvollziehbar. Weiter beobachten." }
+        : { status: "violation", note: "Fahrweise auffällig. Fahrer zum sparsamen Fahren geschult, Verbrauch wird weiter geprüft." };
+    default:
+      return { status: "ok", note: "Geprüft, in Ordnung." };
+  }
+}
+
 /** Станции — ровно как их заведёт импорт выписки (`splitStation`: адрес, PLZ, город, «(AP)» = партнёр). */
 export type DemoStation = {
   name_raw: string;
@@ -231,9 +326,10 @@ export interface SeedDemoFuelSummary {
   unresolved: number;
   /** Строк, которые контрольный пересчёт привязки и цены переписал, — должно быть 0. */
   recomputeChanged: number;
-  /** Находки аудита после пересчёта: всего живых и из них открытых — открытых должно быть 0. */
+  /** Находки аудита: всего живых, открытых (2–4, только в последнем завершённом и идущем месяце) и решённых. */
   findings: number;
   openFindings: number;
+  resolvedFindings: number;
   findingRules: string[];
   /** Месяц начала аудита и закрытые месяцы (журнал месяцев) — демо: прошлое закрыто, последний завершённый ждёт счёт. */
   auditStart: string | null;
@@ -307,7 +403,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const diesel = vehicleList.filter((v) => v.fuel_type === "diesel" && Number(v.avg_fuel_consumption) > 0);
   // Нечего заправлять — нечего и сеять (так же засев без машин в тестах на фейковой базе).
   if (diesel.length === 0) {
-    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, findingRules: [], auditStart: null, closedMonths: [] };
+    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, resolvedFindings: 0, findingRules: [], auditStart: null, closedMonths: [] };
   }
   const pointsBy = new Map<string, OdoPoint[]>();
   for (const p of points.data) pointsBy.set(p.vehicle_id, [...(pointsBy.get(p.vehicle_id) ?? []), { ...p, odometer: Number(p.odometer) }]);
@@ -442,6 +538,65 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
 
   // ── Заправки: месячные литры раскладываются по будним дням месяца ──
   const txs: Tx[] = [];
+  type Cand = { day: string; local: string; at: string; station: string; card: string; driver: string; resolved: Resolved };
+  /** Карта, которая на этот момент привязывается к машине и её водителю (как у импорта); нет такой — null. */
+  const probeAt = (v: Vehicle, day: string, hhmm: string, station: string): Cand | null => {
+    const at = local(day, hhmm);
+    const driver = driverAt(v.id, at);
+    if (!driver) return null;
+    for (const c of cards) {
+      const resolved = resolveTransaction(
+        { provider: PROVIDER, card_number_raw: c.card_number, occurred_at: at, occurred_local: `${day}T${hhmm}`, product: "diesel", station_id: station, liters: 50, vehicle_override_id: null },
+        ctx,
+      );
+      if (resolved.resolution === "resolved" && resolved.vehicle_id === v.id && resolved.employee_id === driver) {
+        return { day, local: `${day}T${hhmm}`, at, station, card: c.card_number, driver, resolved };
+      }
+    }
+    return null;
+  };
+  /** Строка заправки: привязка и цена — тем же резолвером, что у импорта. */
+  const buildTx = (v: Vehicle, c: Cand, l: number): Tx => {
+    const fresh = resolveTransaction(
+      { provider: PROVIDER, card_number_raw: c.card, occurred_at: c.at, occurred_local: c.local, product: "diesel", station_id: c.station, liters: l, vehicle_override_id: null },
+      ctx,
+    );
+    if (fresh.net_price === null || fresh.net_amount === null) throw new SeedFuelError(`fuel: no contract price for ${c.local}`);
+    // Цена на колонке (брутто) — договорная плюс наценка колонки и НДС 19 %.
+    const pump = Math.round((fresh.net_price + 0.055 + 0.03 * hash01(c.local, "p")) * 1.19 * 1_000) / 1_000;
+    return {
+      organization_id: companyId,
+      statement_id: "",
+      provider: PROVIDER,
+      card_number_raw: c.card,
+      card_label_raw: v.plate_number,
+      occurred_local: c.local,
+      occurred_at: c.at,
+      liters: l,
+      product: "diesel",
+      product_raw: "Diesel",
+      pump_amount_gross: Math.round(l * pump * 100) / 100,
+      station_id: c.station,
+      card_id: fresh.card_id,
+      employee_id: fresh.employee_id,
+      vehicle_id: fresh.vehicle_id,
+      resolution: fresh.resolution,
+      resolved_at: nowIso,
+      price_id: fresh.price_id,
+      net_price: fresh.net_price,
+      net_amount: fresh.net_amount,
+      doc_statement_id: null as string | null,
+      doc_net_price: null as number | null,
+      doc_net_amount: null as number | null,
+      doc_gross_amount: null as number | null,
+      doc_vat_rate: null as number | null,
+      _month: c.local.slice(0, 7),
+    };
+  };
+  /** Машина в этот день заведомо не заправляется «как обычно»: акт, мастерская, ремонт. */
+  const blockedDay = (v: Vehicle, day: string) =>
+    actDays.has(`${v.id}|${day}`) || workshopDays.has(`${v.id}|${day}`) || ((offRoadFrom.get(v.id) ?? "9999") <= day);
+
   diesel.forEach((v, vi) => {
     // Локация машины: праздники её земли (A5 считает по локации машины) и её станции.
     const org = v.organization_id;
@@ -450,9 +605,8 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     const targets: Array<{ from: string; to: string; cents: number; closed: boolean }> = [];
     for (const m of monthlyKm(pointsBy.get(v.id) ?? [], tz, today)) {
       const first = `${m.month}-01`;
-      // 90–98 % нормы: зелёная динамика, без «перерасхода» в ленте.
-      const factor = 0.9 + 0.08 * hash01(v.id, m.month, "f");
-      targets.push({ from: first, to: lastDayOfMonth(first), cents: Math.round(m.km * norm * factor), closed: true });
+      // 90–98 % нормы, а у машин из OVER_NORM_PLAN — выше нормы (см. шапку, решение 10.11).
+      targets.push({ from: first, to: lastDayOfMonth(first), cents: Math.round(m.km * norm * monthFactor(v.plate_number, v.id, m.month, today)), closed: true });
     }
     // Текущий месяц: по пробегу от точки конца прошлого месяца до сегодняшней, 90–96 % нормы.
     const monthStart = `${today.slice(0, 7)}-01`;
@@ -461,32 +615,81 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     const last = pts[pts.length - 1];
     if (base && last && last !== base && yesterday >= monthStart) {
       const km = last.odometer - base.odometer;
-      targets.push({ from: monthStart, to: yesterday, cents: Math.round(km * norm * (0.9 + (vi % 5) * 0.015)), closed: false });
+      const planned = OVER_NORM_PLAN[v.plate_number]?.some((s) => s.back === 0);
+      const factor = planned ? monthFactor(v.plate_number, v.id, today.slice(0, 7), today) : 0.9 + (vi % 5) * 0.015;
+      targets.push({ from: monthStart, to: yesterday, cents: Math.round(km * norm * factor), closed: false });
+    }
+
+    // ── Заказные находки аудита (PLANTED): одна-две «живые» заправки поверх месячной раскладки.
+    // Их литры вычитаются из литров месяца, чтобы расход месяца остался заданным. Если для
+    // записи нет подходящего дня (отпуск, акт, праздник, нет акта у машины) — запись пропускается.
+    const extras = new Map<string, Array<{ cand: Cand; liters: number }>>(); // месяц → заправки
+    const reserved = new Set<string>(); // дни, которые обычная раскладка не трогает
+    for (const spec of PLANTED.filter((p) => p.plate === v.plate_number)) {
+      const monthTargets = targets.filter((t) => (spec.exact ? monthsBack(t.from, today) === spec.back : monthsBack(t.from, today) >= 2 && t.closed));
+      // Месяцы по близости к желаемому `back`: сам, потом соседи.
+      const order = [...monthTargets].sort((a, b) => Math.abs(monthsBack(a.from, today) - spec.back) - Math.abs(monthsBack(b.from, today) - spec.back) || a.from.localeCompare(b.from));
+      for (const tgt of order) {
+        const days: string[] = [];
+        for (let d = tgt.from; d <= tgt.to; d = addDaysIso(d, 1)) days.push(d);
+        const start = Math.floor(hash01(v.id, spec.kind, tgt.from) * days.length);
+        const rotated = [...days.slice(start), ...days.slice(0, start)];
+        let found: Array<{ cand: Cand; liters: number }> | null = null;
+        if (spec.kind === "handover") {
+          // Заправка через 40 минут после подписи акта передачи: правило «заправка у передачи».
+          for (const a of acts.data.filter((x) => x.vehicle_id === v.id && x.submitted_at)) {
+            const actLocal = dateIn(a.submitted_at as string, tz);
+            if (actLocal < tgt.from || actLocal > tgt.to || reserved.has(actLocal)) continue;
+            const at = new Date(Date.parse(a.submitted_at as string) + 40 * 60_000).toISOString();
+            const hhmm = new Intl.DateTimeFormat("sv-SE", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
+            const cand = dateIn(at, tz) === actLocal ? probeAt(v, actLocal, hhmm, pickStation(stations, hash01(v.id, actLocal, "s")).id) : null;
+            if (cand && !absent.get(cand.driver)?.has(actLocal) && !workshopDays.has(`${v.id}|${actLocal}`)) {
+              found = [{ cand, liters: 38 }];
+              break;
+            }
+          }
+        } else {
+          for (const day of rotated) {
+            if (reserved.has(day) || day > yesterday) continue;
+            // Ночная заправка в последний день месяца легла бы уже за месячную точку одометра.
+            if (spec.kind === "night" && day === tgt.to) continue;
+            const wd = isoWeekday(day);
+            const isHoliday = Boolean(holidays.get(org)?.has(day));
+            if (spec.kind === "sunday" && wd !== 7) continue;
+            if (spec.kind === "holiday" && !(isHoliday && wd <= 6)) continue;
+            if (!["sunday", "holiday"].includes(spec.kind) && (wd > 5 || isHoliday)) continue;
+            if (blockedDay(v, day)) continue;
+            const station = pickStation(stations, hash01(v.id, day, "s")).id;
+            const times = spec.kind === "double" ? ["07:05", "10:50"] : [{ sunday: "09:20", holiday: "10:15", night: "21:40", early: "04:25" }[spec.kind as string] as string];
+            const cands = times.map((t) => probeAt(v, day, t, station));
+            if (cands.some((c) => !c || absent.get(c.driver)?.has(day))) continue;
+            // Две заправки подряд — одна и та же карта (иначе правило «подряд» их не свяжет).
+            if (new Set(cands.map((c) => (c as Cand).card)).size !== 1) continue;
+            const litersOf = spec.kind === "double" ? [28, 21] : [spec.kind === "night" || spec.kind === "early" ? 46 : 42];
+            found = cands.map((c, i) => ({ cand: c as Cand, liters: litersOf[i] }));
+            break;
+          }
+        }
+        const need = found ? found.reduce((s, e) => s + e.liters * 100, 0) : 0;
+        if (!found || tgt.cents - need < LITERS_MIN) continue;
+        for (const e of found) reserved.add(e.cand.day);
+        tgt.cents -= need;
+        extras.set(tgt.from, [...(extras.get(tgt.from) ?? []), ...found]);
+        break;
+      }
     }
 
     for (const tgt of targets) {
       // Кандидаты: будни месяца, где карта водителя на момент привязывается именно к этой машине.
-      const candidates: Array<{ day: string; local: string; at: string; station: string; card: string; resolved: Resolved }> = [];
+      const candidates: Cand[] = [];
       for (let day = tgt.from; day <= tgt.to; day = addDaysIso(day, 1)) {
-        if (isoWeekday(day) > 5 || holidays.get(org)?.has(day)) continue;
-        if (actDays.has(`${v.id}|${day}`) || workshopDays.has(`${v.id}|${day}`)) continue;
-        const off = offRoadFrom.get(v.id);
-        if (off && day >= off) continue;
+        if (isoWeekday(day) > 5 || holidays.get(org)?.has(day) || reserved.has(day)) continue;
+        if (blockedDay(v, day)) continue;
         const hhmm = `${pad2(HOUR_FROM + Math.floor(hash01(v.id, day, "h") * HOURS))}:${pad2(Math.floor(hash01(v.id, day, "m") * 60))}`;
-        const at = local(day, hhmm);
-        const driver = driverAt(v.id, at);
-        if (!driver || absent.get(driver)?.has(day)) continue;
         const station = pickStation(stations, hash01(v.id, day, "s")).id;
-        for (const c of cards) {
-          const resolved = resolveTransaction(
-            { provider: PROVIDER, card_number_raw: c.card_number, occurred_at: at, occurred_local: `${day}T${hhmm}`, product: "diesel", station_id: station, liters: 50, vehicle_override_id: null },
-            ctx,
-          );
-          if (resolved.resolution === "resolved" && resolved.vehicle_id === v.id && resolved.employee_id === driver) {
-            candidates.push({ day, local: `${day}T${hhmm}`, at, station, card: c.card_number, resolved });
-            break;
-          }
-        }
+        const cand = probeAt(v, day, hhmm, station);
+        if (!cand || absent.get(cand.driver)?.has(day)) continue;
+        candidates.push(cand);
       }
       const n = refuelCount(tgt.cents, candidates.length);
       if (n === null) {
@@ -495,44 +698,8 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
         throw new SeedFuelError(`fuel: ${v.plate_number} ${tgt.from}: ${tgt.cents / 100} l on ${candidates.length} days`);
       }
       const liters = splitLiters(tgt.cents, n, (j) => hash01(v.id, tgt.from, j) * 2 - 1);
-      pickEvenly(candidates, n).forEach((c, j) => {
-        const l = liters[j] / 100;
-        const fresh = resolveTransaction(
-          { provider: PROVIDER, card_number_raw: c.card, occurred_at: c.at, occurred_local: c.local, product: "diesel", station_id: c.station, liters: l, vehicle_override_id: null },
-          ctx,
-        );
-        if (fresh.net_price === null || fresh.net_amount === null) throw new SeedFuelError(`fuel: no contract price for ${c.local}`);
-        // Цена на колонке (брутто) — договорная плюс наценка колонки и НДС 19 %.
-        const pump = Math.round((fresh.net_price + 0.055 + 0.03 * hash01(c.local, "p")) * 1.19 * 1_000) / 1_000;
-        txs.push({
-          organization_id: companyId,
-          statement_id: "",
-          provider: PROVIDER,
-          card_number_raw: c.card,
-          card_label_raw: v.plate_number,
-          occurred_local: c.local,
-          occurred_at: c.at,
-          liters: l,
-          product: "diesel",
-          product_raw: "Diesel",
-          pump_amount_gross: Math.round(l * pump * 100) / 100,
-          station_id: c.station,
-          card_id: fresh.card_id,
-          employee_id: fresh.employee_id,
-          vehicle_id: fresh.vehicle_id,
-          resolution: fresh.resolution,
-          resolved_at: nowIso,
-          price_id: fresh.price_id,
-          net_price: fresh.net_price,
-          net_amount: fresh.net_amount,
-          doc_statement_id: null as string | null,
-          doc_net_price: null as number | null,
-          doc_net_amount: null as number | null,
-          doc_gross_amount: null as number | null,
-          doc_vat_rate: null as number | null,
-          _month: c.local.slice(0, 7),
-        });
-      });
+      pickEvenly(candidates, n).forEach((c, j) => txs.push(buildTx(v, c, liters[j] / 100)));
+      for (const e of extras.get(tgt.from) ?? []) txs.push(buildTx(v, e.cand, e.liters));
     }
   });
 
@@ -674,6 +841,38 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   // один на компанию: правила периода считают машины всех локаций (230). ──
   const { failed: findingsFailed } = await recomputeFindings(companyId, tz);
   if (findingsFailed > 0) throw new SeedFuelError(`fuel findings failed rows: ${findingsFailed}`);
+  // ── Решения по находкам: закрытые месяцы решены, в последнем завершённом и идущем — 2–4 открытые ──
+  const found = await must(
+    admin.from("fuel_audit_findings")
+      .select("id, rule, severity, period_from, details, status, resolved_gone")
+      .eq("organization_id", companyId).eq("resolved_gone", false).order("period_from").order("dedupe_key").limit(1000),
+    "findings",
+  ) as Array<{ id: string; rule: string; severity: string; period_from: string | null; details: Record<string, unknown>; status: string; resolved_gone: boolean }>;
+  const keepFrom = lastFinishedMonth(today);
+  const verdictCount = new Map<string, number>();
+  // Из открытых месяцев остаётся открытой одна периодная находка с наибольшим расходом к норме
+  // (история «перерасход разбирают сейчас»); остальные периодные решены, событийные (заправка
+  // ночью, две подряд) — открыты: их как раз и должен разобрать человек.
+  const ratioOf = (f: { details: Record<string, unknown> }) => Number(f.details.consumption) / Number(f.details.norm) || 0;
+  const periodic = found.filter((f) => f.period_from && f.period_from.slice(0, 7) >= keepFrom && ["N", "A11", "K", "P"].includes(f.rule));
+  const keepPeriodic = periodic.sort((a, b) => ratioOf(b) - ratioOf(a))[0]?.id;
+  for (const f of found) {
+    if (f.severity === "info" || !f.period_from || f.status !== "open") continue;
+    const month = f.period_from.slice(0, 7);
+    if (month >= keepFrom && (f.id === keepPeriodic || !["N", "A11", "K", "P"].includes(f.rule))) continue;
+    const n = verdictCount.get(f.rule) ?? 0;
+    verdictCount.set(f.rule, n + 1);
+    const verdict = demoVerdict(f.rule, n);
+    // Решение вынесено через несколько дней после конца месяца находки (не позже сегодня).
+    const decidedAt = local(addDaysIso(lastDayOfMonth(`${month}-01`), 4), "10:30");
+    const updated = await must(
+      admin.from("fuel_audit_findings")
+        .update({ status: verdict.status, note: verdict.note, status_by: ownerUserId, status_at: decidedAt < nowIso ? decidedAt : nowIso })
+        .eq("id", f.id).eq("organization_id", companyId).select("id"),
+      "finding verdict",
+    ) as Array<{ id: string }>;
+    if (updated.length !== 1) throw new SeedFuelError(`fuel: finding ${f.id} verdict not saved`);
+  }
   const live = await must(
     admin.from("fuel_audit_findings").select("rule, status").eq("organization_id", companyId).eq("resolved_gone", false).limit(1000),
     "findings",
@@ -723,6 +922,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     recomputeChanged,
     findings: live.length,
     openFindings: live.filter((f) => f.status === "open").length,
+    resolvedFindings: live.filter((f) => f.status !== "open").length,
     findingRules: [...new Set(live.map((f) => `${f.rule}:${f.status}`))].sort(),
     auditStart: monthPlan.auditStart,
     closedMonths: monthPlan.closed,

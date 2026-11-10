@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { DEMO_OWNER_NAME } from "./constants";
 import { todayIn } from "@/lib/i18n/datetime";
 import { addDaysIso } from "@/lib/marktzugang/dates";
 import { accidentPhotoPrefix } from "@/lib/incidents/accident-photos";
@@ -34,6 +35,8 @@ export interface DemoAccidentCaseOptions {
   driverId: string;
   driverName: string;
   ownerUserId: string;
+  /** Имя владельца в подписи осмотра; без него — заглушка публичного демо. */
+  ownerName?: string;
   now: Date;
   /** Сколько дней назад было ДТП — тот же `back`, что в засеве самого ДТП. */
   back: number;
@@ -315,7 +318,7 @@ export async function seedDemoAccidentCase(admin: SupabaseClient, o: DemoAcciden
         role: "inspector",
         signer_employee_id: null,
         signer_user_id: o.ownerUserId,
-        signer_name: "Max Mustermann",
+        signer_name: o.ownerName ?? DEMO_OWNER_NAME,
         signature_path: sigFiles[3].path,
         signed_at: T(day, 12),
       },

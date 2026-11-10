@@ -25,11 +25,15 @@ import {
   DEMO_HIDDEN_DEPOT_NAME,
   DEMO_ORG_SECRET,
   DEMO_OWNER_EMAIL,
+  DEMO_OWNER_NAME,
   DEMO_RESET_AT_SECRET,
   DEMO_VISITOR_EMAIL,
 } from "./constants";
 import { DEMO_TIMEZONE, seedDemoCompany, type SeedDemoSummary } from "./seed";
 import { removeOrgStorage } from "./storage-cleanup";
+import { seedDemoYear } from "./year";
+import { loadYearContext, type DemoAssetLoader, type YearPartSummary } from "./year/context";
+import { seedDemoTeam, type DemoTeamSummary } from "./year/team";
 
 /** Метка прогона в «Здоровье» платформы. */
 export const DEMO_RESET_CRON_JOB = "demo-reset";
@@ -43,6 +47,10 @@ export interface DemoResetResult {
   /** Неудачи уборки старого демо: новое уже живо, но хвост остался. */
   warnings?: string[];
   seed?: SeedDemoSummary;
+  /** Люди с входом и лицом (year/team.ts). */
+  team?: DemoTeamSummary;
+  /** Части «год работы» (year/): сколько строк и в каких статусах легло по разделам. */
+  year?: Record<string, YearPartSummary>;
   removedOrgs?: number;
   removedFiles?: number;
 }
@@ -100,8 +108,11 @@ async function deleteOrg(admin: SupabaseClient, orgId: string): Promise<void> {
   if (error) throw new Error(`delete org ${orgId}: ${error.message}`);
 }
 
-/** Удалить компании (площадки первыми) и их файлы. Ошибки — в список, не исключением. */
-async function removeOrgs(
+/**
+ * Удалить компании (площадки первыми) и их файлы. Ошибки — в список, не исключением.
+ * Экспорт — для пересборки витринной фирмы (scripts/seed-showcase.ts): тот же порядок удаления.
+ */
+export async function removeOrgs(
   admin: SupabaseClient,
   orgs: { id: string; parent_id: string | null }[],
   warnings: string[],
@@ -136,7 +147,8 @@ async function removeOrgs(
 
 export async function runDemoReset(
   admin: SupabaseClient,
-  opts: { force?: boolean; now?: Date } = {},
+  /** `asset` — откуда брать файлы демо (лица, фото вещей): у функции Vercel диска нет. Без него демо без фото. */
+  opts: { force?: boolean; now?: Date; asset?: DemoAssetLoader } = {},
 ): Promise<DemoResetResult> {
   const started = Date.now();
   const now = opts.now ?? new Date();
@@ -152,7 +164,7 @@ export async function runDemoReset(
 
     const [visitorUserId, ownerUserId] = await Promise.all([
       ensureUser(admin, DEMO_VISITOR_EMAIL, "Demo Besucher"),
-      ensureUser(admin, DEMO_OWNER_EMAIL, "Max Mustermann"),
+      ensureUser(admin, DEMO_OWNER_EMAIL, DEMO_OWNER_NAME),
     ]);
 
     // ── Новая компания рядом со старой ──
@@ -173,6 +185,8 @@ export async function runDemoReset(
 
     const newOrgs: { id: string; parent_id: string | null }[] = [{ id: companyId, parent_id: null }];
     let seed: SeedDemoSummary;
+    let team: DemoTeamSummary;
+    let year: Record<string, YearPartSummary>;
     try {
       const { data: depot, error: dErr } = await admin
         .from("organizations")
@@ -213,6 +227,41 @@ export async function runDemoReset(
         ownerUserId,
         now,
       });
+      // «Год работы» (заказ владельца 10.11): люди с входом и лицом, затем объём, все статусы
+      // и заполненные карточки по разделам. Внутри того же try: демо с дырой в разделе хуже
+      // вчерашнего, поэтому сбой части роняет весь сброс и вчерашняя фирма остаётся.
+      const asset = opts.asset ?? (async () => null);
+      team = await seedDemoTeam(admin, {
+        companyId,
+        ownerUserId,
+        // Почта в зарезервированном домене: войти этими аккаунтами нельзя и писем им не уходит.
+        userIdFor: (acc) => ensureUser(admin, `${acc.key}.demo@kepwise.invalid`, acc.name),
+        asset,
+        now,
+      });
+      year = await seedDemoYear(await loadYearContext(admin, { companyId, ownerUserId, timezone: DEMO_TIMEZONE, now, asset }));
+      // Чат пересобран частью «chat»: у посетителя он прочитан до последнего сообщения —
+      // сто непрочитанных на первом экране читаются как «меня тут ждали с претензиями».
+      const { data: lastMessage } = await admin
+        .from("company_chat_messages")
+        .select("id, created_at")
+        .eq("organization_id", companyId)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (lastMessage) {
+        const { error: readErr } = await admin.from("company_chat_reads").upsert(
+          {
+            organization_id: companyId,
+            user_id: visitorUserId,
+            last_read_message_at: lastMessage.created_at,
+            last_read_message_id: lastMessage.id,
+          },
+          { onConflict: "organization_id,user_id" },
+        );
+        if (readErr) throw new Error(`visitor chat read: ${readErr.message}`);
+      }
     } catch (e) {
       // Полусобранную компанию — долой; вчерашнее демо остаётся на витрине.
       const warnings: string[] = [];
@@ -302,6 +351,8 @@ export async function runDemoReset(
       ok: true,
       orgId: companyId,
       seed,
+      team,
+      year,
       removedOrgs: removed.orgs,
       removedFiles: removed.files,
       warnings: warnings.length ? warnings : undefined,

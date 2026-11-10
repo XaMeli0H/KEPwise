@@ -1,6 +1,8 @@
-Prima versiune în App Store.
+Noutăți în această versiune:
 
-• Notificările chatului firmei pe ecranul de blocare, numărul necitite pe pictogramă.
-• Poziția ta pe harta KEPgeo și la locul accidentului — cu acordul tău.
-• Fișierele Excel și PDF merg direct în „Fișiere”, WhatsApp sau e-mail.
-• Glisare de la marginea stângă — înapoi.
+• KEPgeo: locuri proprii — depou, atelier, parcare, acasă. În listă scrie unde stă mașina și de când.
+• Amenzi: istoric preluat din Excel și situație pe șoferi.
+• Atelier: achiziție direct din factura furnizorului, stoc pe loturi.
+• Digitaler Fahrzeugschein: originalul și copiile sub control.
+• Documentele și procesele-verbale se deschid direct în aplicație.
+• Multe îmbunătățiri mărunte.

@@ -1,6 +1,8 @@
-App Store’daki ilk sürüm.
+Bu sürümdeki yenilikler:
 
-• Şirket sohbeti bildirimleri kilit ekranında, okunmamış sayısı simgede.
-• KEPgeo haritasında ve kaza yerinde kendi konumun — onayınla.
-• Excel ve PDF dosyaları doğrudan „Dosyalar”a, WhatsApp’a veya e-postaya gider.
-• Sol kenardan kaydırma — geri.
+• KEPgeo: kendi yerleriniz — depo, atölye, park yeri, ev. Listede aracın nerede ve ne zamandan beri durduğu yazar.
+• Cezalar: Excel’den geçmiş aktarımı ve sürücüye göre özet.
+• Atölye: tedarikçi faturasından doğrudan satın alma, partilere göre stok.
+• Digitaler Fahrzeugschein: asıl ve kopyalar kontrol altında.
+• Belgeler ve tutanaklar doğrudan uygulamada açılır.
+• Birçok küçük iyileştirme.

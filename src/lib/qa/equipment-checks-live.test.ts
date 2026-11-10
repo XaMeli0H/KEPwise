@@ -17,6 +17,7 @@ import { join } from "node:path";
 const WRITERS = new Set([
   "src/lib/actions/workshop.ts", // addEquipmentCheck / voidEquipmentCheck: вставка и чтение цели отмены
   "src/lib/demo/seed.ts", // демо-сид: вставка
+  "src/lib/demo/year/workshop.ts", // демо-сид «год работы»: только вставляет проверки оборудования и считает их для итога
 ]);
 
 function sources(dir: string): string[] {

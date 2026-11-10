@@ -6,6 +6,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { resolveRequestLocale, LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
 import {
   landingFor,
+  MORE_GALLERY_SHOTS,
   SOLUTION_SHOTS,
   LANDING_CONTACT_EMAIL,
   LANDING_WHATSAPP,
@@ -13,8 +14,9 @@ import {
 } from "@/lib/landing/copy";
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
+import { DesktopFrame } from "@/components/landing/desktop-frame";
+import { StoreButtons } from "@/components/landing/store-buttons";
 import { ReportPreview } from "@/components/landing/report-preview";
-import { APP_STORE_URL } from "@/lib/site";
 import { isDesktopApp } from "@/lib/native/desktop";
 import { PriceCalculator } from "@/components/landing/price-calculator";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
@@ -163,41 +165,7 @@ export default async function HomePage() {
                 {LANDING_WHATSAPP ? t.hero.ctaWhatsApp : t.hero.ctaEmail}
               </a>
               {!desktopApp && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {/* Приложение для iPhone (решение владельца 24.10): кнопка в ряду с WhatsApp, в
-                      стиле страницы — яблоко и две строки, как на современных сайтах, а не
-                      чужеродный значок. Ведёт на страницу в App Store. */}
-                  <a
-                    href={APP_STORE_URL}
-                    target="_blank"
-                    rel="noopener"
-                    aria-label={t.hero.appStore}
-                    className="inline-flex h-[52px] items-center gap-2 rounded-full border border-white/25 bg-white/5 pl-4 pr-5 text-white hover:bg-white/10"
-                  >
-                    <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0 fill-current">
-                      <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
-                    </svg>
-                    <span className="flex flex-col leading-none">
-                      <span className="text-[11px] font-medium text-slate-300">{t.hero.appStoreTop}</span>
-                      <span className="mt-0.5 text-lg font-semibold tracking-tight">App Store</span>
-                    </span>
-                  </a>
-                  {/* Приложение для Windows (09.11): та же кнопка в две строки, четыре квадрата
-                      вместо яблока. Ведёт на /download/windows — он отдаёт свежий установщик. */}
-                  <a
-                    href="/download/windows"
-                    aria-label={t.hero.windows}
-                    className="inline-flex h-[52px] items-center gap-2 rounded-full border border-white/25 bg-white/5 pl-4 pr-5 text-white hover:bg-white/10"
-                  >
-                    <svg aria-hidden viewBox="0 0 24 24" className="size-6 shrink-0 fill-current">
-                      <path d="M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z" />
-                    </svg>
-                    <span className="flex flex-col leading-none">
-                      <span className="text-[11px] font-medium text-slate-300">{t.hero.windowsTop}</span>
-                      <span className="mt-0.5 text-lg font-semibold tracking-tight">Windows</span>
-                    </span>
-                  </a>
-                </div>
+                <StoreButtons labels={t.hero} />
               )}
             </div>
             {/* Условия сразу под кнопкой: «30 дней» без оговорки — обещание,
@@ -527,6 +495,21 @@ export default async function HomePage() {
                 </div>
               ))}
             </div>
+            {/* Галерея (10.11): шесть экранов разделов без своей секции. На телефоне листается
+                вбок, на компьютере стоит в ряд. */}
+            <h3 className="mt-14 text-center text-xl font-bold tracking-tight text-slate-900 sm:mt-16">
+              {t.solutions.galleryTitle}
+            </h3>
+            <div className="-mx-4 mt-8 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-6 lg:gap-5 lg:overflow-visible lg:pb-0">
+              {MORE_GALLERY_SHOTS.map((file, i) => (
+                <figure key={file} className="w-[150px] shrink-0 snap-start lg:w-auto">
+                  <PhoneFrame src={shot(file)} alt={t.solutions.gallery[i]} sizes="(min-width: 1024px) 170px, 150px" />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                    {t.solutions.gallery[i]}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
           </Reveal>
         </section>
 
@@ -591,7 +574,8 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
-        {/* Телематика: откуда берутся цифры, если их никто не вводит. */}
+        {/* KEPgeo: живая карта — где стоит машина и с какого времени (10.11). Раньше здесь
+            стоял экран настроек трекеров: подготовка, а не результат. */}
         <section id="telematik" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
           <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
@@ -617,12 +601,101 @@ export default async function HomePage() {
               </div>
               <figure className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
                 <PhoneFrame
-                  src={shot("telematics.png")}
+                  src={shot("kepgeo-map.png")}
                   alt={t.telematics.shotCaption}
                   sizes="(min-width: 640px) 250px, 230px"
                 />
                 <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
                   {t.telematics.shotCaption}
+                </figcaption>
+              </figure>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Штрафы и ДТП (10.11): письмо приходит через недели — кто был за рулём, уже записано.
+            Два телефона: рейтинг по водителям и дело о ДТП. */}
+        <section id="bussgelder" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+          <Reveal>
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-800">
+                  ⚑ {t.incidents.badge}
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                  {t.incidents.title}
+                </h2>
+                <p className="mt-3 text-slate-500">{t.incidents.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.incidents.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-600">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="flex shrink-0 items-start justify-center gap-4 sm:gap-6 lg:ml-auto">
+                <figure className="w-[150px] sm:w-[210px]">
+                  <PhoneFrame
+                    src={shot("fines-drivers.png")}
+                    alt={t.incidents.shotFines}
+                    sizes="(min-width: 640px) 210px, 150px"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                    {t.incidents.shotFines}
+                  </figcaption>
+                </figure>
+                <figure className="mt-8 w-[150px] sm:w-[210px]">
+                  <PhoneFrame
+                    src={shot("accident-file.png")}
+                    alt={t.incidents.shotAccident}
+                    sizes="(min-width: 640px) 210px, 150px"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                    {t.incidents.shotAccident}
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Чат фирмы (10.11): одна группа вместо пяти в WhatsApp. Тёмная секция — как у передачи авто. */}
+        <section id="chat" className="bg-[#0f1b35] py-16 text-white sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-sky-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-sky-300">
+                  ❝ {t.chat.badge}
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
+                  {t.chat.title}
+                </h2>
+                <p className="mt-3 text-slate-400">{t.chat.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.chat.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-300">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-400"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <figure className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
+                <PhoneFrame
+                  src={shot("chat.png")}
+                  alt={t.chat.shotCaption}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                  {t.chat.shotCaption}
                 </figcaption>
               </figure>
             </div>
@@ -786,6 +859,50 @@ export default async function HomePage() {
                   sizes="(min-width: 640px) 250px, 230px"
                 />
               </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Устройства (10.11): iPhone, Windows, iPad, браузер — и первый кадр с компьютера.
+            До этого про ПК на странице была одна строка текста. */}
+        <section id="geraete" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-14">
+              <div className="max-w-xl lg:w-[44%] lg:shrink-0">
+                <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
+                  ▣ {t.devices.badge}
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                  {t.devices.title}
+                </h2>
+                <p className="mt-3 text-slate-500">{t.devices.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.devices.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-600">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+                {!desktopApp && (
+                  <div className="mt-7">
+                    <StoreButtons labels={t.hero} tone="light" />
+                  </div>
+                )}
+              </div>
+              <figure className="w-full min-w-0 lg:flex-1">
+                <DesktopFrame
+                  src={shot("desktop-overview.png")}
+                  alt={t.devices.shotCaption}
+                  sizes="(min-width: 1024px) 620px, 100vw"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                  {t.devices.shotCaption}
+                </figcaption>
+              </figure>
             </div>
           </Reveal>
         </section>

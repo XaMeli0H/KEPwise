@@ -35,7 +35,9 @@ const WRITES_HISTORY = /from\("vehicle_assignments"\)[\s\S]{0,120}?\.(update|ins
  *  — import.ts — водитель из файла, сервисным ключом после гарда (решение 17.10);
  *  — import-archive.ts — откат загрузки возвращает водителя из снимка сервисным ключом,
  *    ТОЛЬКО это поле и только сотрудника своей организации (ревью безопасности 17.10);
- *  — demo/seed.ts и scripts/* — сиды сервисным ключом.
+ *  — demo/seed.ts и scripts/* — сиды сервисным ключом;
+ *  — demo/year/acts.ts (часть «год работы») водителя машины НЕ пишет — только журнал
+ *    закреплений (см. HISTORY_WRITERS), поэтому здесь его нет.
  */
 const DRIVER_WRITERS = new Set([
   "src/lib/actions/fleet.ts",
@@ -49,10 +51,11 @@ const DRIVER_WRITERS = new Set([
 /** В этих файлах запись водителя идёт сессией пользователя — только снятие (null) или новая машина. */
 const USER_SESSION_WRITERS = new Set(["src/lib/actions/vehicle-handover-actions.ts"]);
 
-/** История закреплений: импорт сервисным ключом (assignment-server) и сиды. */
+/** История закреплений: импорт сервисным ключом (assignment-server) и сиды (в т.ч. demo/year/acts.ts: журнал закреплений «года работы», служебный ключ). */
 const HISTORY_WRITERS = new Set([
   "src/lib/fleet/assignment-server.ts",
   "src/lib/demo/seed.ts",
+  "src/lib/demo/year/acts.ts",
   "scripts/seed-pilot.ts",
   "scripts/seed-demo.ts",
 ]);

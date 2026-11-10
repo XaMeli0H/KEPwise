@@ -1,7 +1,8 @@
 // Чистая часть засева топлива демо (seed-fuel.ts): раскладка литров месяца по заправкам,
-// половины счёта, цены и станции. Ошибка здесь не падает в засеве — она даёт находку
+// половины счёта, цены и станции. Ошибка здесь не падает в засеве — она даёт ЛИШНЮЮ находку
 // аудита на витрине («долив на глазок», «больше бака») или расхождение месяца с ручной
-// строкой, то есть ровно то «красное», которого на демо быть не должно.
+// строкой. Находки на демо с 10.11 нужны (правило «ничего красного» снято владельцем), но
+// ровно те, что заказаны: перерасход и заказные заправки (OVER_NORM_PLAN, PLANTED).
 import { describe, expect, it } from "vitest";
 import { splitStation } from "@/lib/fuel-audit/providers";
 import {
@@ -9,12 +10,17 @@ import {
   DEPOT_STATIONS,
   LITERS_MAX,
   LITERS_MIN,
+  OVER_NORM_PLAN,
+  PLANTED,
   contractNetPrice,
+  demoVerdict,
   halvesCovering,
   hash01,
   lastClosedHalf,
   lastDayOfMonth,
+  monthFactor,
   monthlyKm,
+  monthsBack,
   pickEvenly,
   pickStation,
   refuelCount,
@@ -154,5 +160,61 @@ describe("monthlyKm", () => {
   it("через границу года", () => {
     const km = monthlyKm([pt("2025-12-31", 20_000), pt("2026-01-31", 21_500)], TZ, "2026-03-05");
     expect(km).toEqual([{ month: "2026-01", km: 1_500 }]);
+  });
+});
+
+describe("перерасход машин демо (OVER_NORM_PLAN)", () => {
+  const TODAY = "2026-11-10";
+
+  it("monthsBack: 0 — идущий месяц, 1 — последний завершённый, через границу года", () => {
+    expect(monthsBack("2026-11", TODAY)).toBe(0);
+    expect(monthsBack("2026-10-01", TODAY)).toBe(1);
+    expect(monthsBack("2025-12", TODAY)).toBe(11);
+  });
+
+  it("последний завершённый месяц у каждой машины плана выше допуска 15 % — реестр карт покажет «Mehrverbrauch»", () => {
+    for (const plate of Object.keys(OVER_NORM_PLAN)) {
+      for (const salt of ["a", "b", "c", "d", "e"]) {
+        expect(monthFactor(plate, salt, "2026-10", TODAY)).toBeGreaterThan(1.17);
+      }
+    }
+  });
+
+  it("остальные месяцы плана и все прочие машины — ниже допуска, находок нормы они не дают", () => {
+    for (const [plate, steps] of Object.entries(OVER_NORM_PLAN)) {
+      for (const st of steps.filter((x) => x.back !== 1)) expect(st.to).toBeLessThan(1.11);
+      expect(monthFactor(plate, "x", "2026-04", TODAY)).toBeLessThan(1);
+    }
+    for (const salt of ["a", "b", "c", "d", "e"]) {
+      const f = monthFactor("B-DT 2001", salt, "2026-10", TODAY);
+      expect(f).toBeGreaterThanOrEqual(0.9);
+      expect(f).toBeLessThanOrEqual(0.98);
+    }
+  });
+
+  it("детерминированно", () => {
+    expect(monthFactor("B-DT 2003", "veh", "2026-10", TODAY)).toBe(monthFactor("B-DT 2003", "veh", "2026-10", TODAY));
+  });
+});
+
+describe("заказные находки (PLANTED) и решения", () => {
+  it("открытые — только в последнем завершённом и идущем месяце, закрытые — глубже", () => {
+    for (const p of PLANTED) {
+      if (p.exact) expect(p.back).toBeLessThanOrEqual(1);
+      else expect(p.back).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("каждое правило отвечает статусом приложения и непустой заметкой (жёсткая находка требует её)", () => {
+    const statuses = new Set<string>();
+    for (const rule of ["A1", "A4", "A5", "A6", "A7", "A11", "N", "K"]) {
+      for (const n of [0, 1]) {
+        const v = demoVerdict(rule, n);
+        expect(["ok", "wrong_vehicle", "violation"]).toContain(v.status);
+        expect(v.note.trim()).not.toBe("");
+        statuses.add(v.status);
+      }
+    }
+    expect(statuses).toEqual(new Set(["ok", "wrong_vehicle", "violation"]));
   });
 });

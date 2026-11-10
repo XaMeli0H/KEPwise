@@ -1,6 +1,8 @@
-Erste Version im App Store.
+Neu in dieser Version:
 
-• Benachrichtigungen des Firmenchats auf dem Sperrbildschirm, Zahl ungelesener Nachrichten auf dem App-Symbol.
-• Eigener Standort auf der KEPgeo-Karte und am Unfallort — nach Ihrer Zustimmung.
-• Excel- und PDF-Dateien gehen direkt in „Dateien“, WhatsApp oder E-Mail.
-• Wischen vom linken Rand führt zurück.
+• KEPgeo: eigene Orte — Depot, Werkstatt, Stellplatz, Zuhause. In der Liste steht, wo der Wagen steht und seit wann.
+• Bußgelder: Historie aus Excel übernehmen, Übersicht nach Fahrer.
+• Werkstatt: Einkauf direkt aus der Lieferantenrechnung, Lager nach Zugängen.
+• Digitaler Fahrzeugschein: Original und Kopien im Blick.
+• Dokumente und Protokolle öffnen sich direkt in der App.
+• Viele kleine Verbesserungen.

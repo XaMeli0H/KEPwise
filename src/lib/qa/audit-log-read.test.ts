@@ -29,6 +29,11 @@ const SERVICE_READERS: Record<string, string> = {
   // (SEC1a) и прежняя дата ухода из события назначения. Служебный ключ; эта компания
   // (все локации — событие остаётся в локации назначения после переезда), этот человек.
   "src/lib/personnel/dismissal-sweep-server.ts": "cron service read of dismissal_scheduled",
+  // Демо-сид «год работы» (служебный ключ, ночной сброс демо и seed-showcase): claims стирает прежние
+  // события жалоб/Warenschaden фирмы перед записью (`.select("id")` после delete — ответ, а не чтение журнала).
+  "src/lib/demo/year/claims.ts": "demo seed service delete ... select(id)",
+  // То же для штрафов и ДТП: находит id своих прежних событий, чтобы убрать их перед повторной записью.
+  "src/lib/demo/year/incidents.ts": "demo seed service read of own audit ids before rewrite",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

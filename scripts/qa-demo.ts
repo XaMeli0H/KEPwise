@@ -7,8 +7,9 @@
  * приложения (`getReminders` под сессией посетителя), без подстановок данных.
  *
  * Проверяет: новая демо-компания есть и записана в platform_secrets; старые демо и их
- * файлы удалены; ключевые таблицы не пусты; в ленте посетителя НИ ОДНОЙ красной строки
- * и не больше трёх жёлтых (решение владельца 29.09).
+ * файлы удалены; ключевые таблицы не пусты; части «год работы» отработали; в ленте
+ * посетителя красное и жёлтое есть, но меньшинством (с 10.11 демо показывает все статусы;
+ * прежнее правило 29.09 «ни одной красной» владелец снял).
  *
  * .env.local читается принудительно (как seed-скрипты). Против облака не запускать.
  */
@@ -90,6 +91,15 @@ async function storageFiles(orgId: string): Promise<number> {
   return n;
 }
 
+/** Потолки ленты напоминаний посетителя: «плохое» есть, но меньшинством (заказ владельца 10.11). */
+// 11.11 потолки подняты (было 12 и 42): статусы получили ещё три раздела — топливные карты,
+// страховки и Marktzugang, это +2 красных и +10 жёлтых. Запас в три-семь строк нужен, потому
+// что счёт зависит от дня: срок «сегодня» жёлтый, завтра красный, и проверка на самой границе
+// падала бы через ночь. Растёт дальше — не поднимать молча, а решать с владельцем: лента из
+// сотни строк уже не «видно все статусы», а «никто не разбирает».
+const RED_LIMIT = 15;
+const YELLOW_LIMIT = 55;
+
 async function main() {
   const { runDemoReset } = await import("../src/lib/demo/reset");
   const { DEMO_HIDDEN_DEPOT_NAME, DEMO_ORG_SECRET, DEMO_VISITOR_EMAIL } = await import("../src/lib/demo/constants");
@@ -99,7 +109,9 @@ async function main() {
   const oldFiles = await Promise.all(oldIds.map(storageFiles));
 
   console.log(`Demo reset (local) — old demo orgs: ${oldIds.length}, their files: ${oldFiles.reduce((a, b) => a + b, 0)}`);
-  const result = await runDemoReset(admin, { force: true });
+  // Файлы демо (лица, фото вещей) — с диска: локально сайт может быть не запущен.
+  const { fsDemoAssets } = await import("./showcase/assets");
+  const result = await runDemoReset(admin, { force: true, asset: fsDemoAssets });
   console.log(`  reset: ok=${result.ok} in ${(result.durationMs / 1000).toFixed(1)} s, removed orgs ${result.removedOrgs ?? 0}, files ${result.removedFiles ?? 0}`);
   if (result.warnings?.length) console.log("  warnings:", result.warnings);
   if (!result.ok || !result.orgId) {
@@ -126,7 +138,28 @@ async function main() {
     const files = await storageFiles(id);
     check(files === 0, `old demo org ${id.slice(0, 8)}: storage files ${oldFiles[i]} → ${files}`);
   }
-  check((result.seed?.openTourDays ?? 1) === 0, `every absence of a Stammfahrer is covered by FLEX (open tour days: ${result.seed?.openTourDays})`);
+  // С 10.11 одна клетка недели намеренно открыта (DemoLive.openWeekday): демо показывает
+  // дыру в плане и свободного FLEX рядом. Больше одной — уже сбой расстановки замен.
+  check(result.seed?.openTourDays === 1, `exactly one tour day is left open on purpose, the rest is covered by FLEX (open tour days: ${result.seed?.openTourDays})`);
+
+  // ── «Год работы» (10.11): люди с лицом и входом, объём и статусы по разделам ──
+  console.log("  team:", JSON.stringify(result.team));
+  check((result.team?.accounts ?? 0) >= 6, `team accounts linked to employee cards (${result.team?.accounts ?? 0})`);
+  check((result.team?.photos ?? 0) >= 7, `team portraits uploaded (${result.team?.photos ?? 0})`);
+  for (const [name, part] of Object.entries(result.year ?? {})) {
+    const rows = Object.values(part.rows).reduce((a, b) => a + b, 0);
+    console.log(`  year ${name}: rows ${rows}${part.statuses ? ` · statuses ${Object.keys(part.statuses).length}` : ""}`);
+    for (const n of part.notes ?? []) console.log(`     · ${n}`);
+    check(rows > 0, `year part «${name}» wrote rows`);
+  }
+  // Число частей — из самого списка: новая часть не должна требовать правки здесь (11.11 их стало 9).
+  const { YEAR_PARTS } = await import("../src/lib/demo/year");
+  const partNames = Object.keys(YEAR_PARTS);
+  const ran = Object.keys(result.year ?? {});
+  check(
+    partNames.every((p) => ran.includes(p)),
+    `all ${partNames.length} year parts ran (missing: ${partNames.filter((p) => !ran.includes(p)).join(", ") || "none"})`,
+  );
 
   // ── Топливо: аудит «готов» и без открытых находок, привязка совпадает с пересчётом приложения ──
   const fuel = result.seed?.fuel;
@@ -134,7 +167,26 @@ async function main() {
   check(Boolean(fuel && fuel.transactions > 0), `fuel transactions seeded (${fuel?.transactions ?? 0})`);
   check(fuel?.unresolved === 0, `every refuel linked to card, holder and vehicle (unresolved: ${fuel?.unresolved})`);
   check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
-  check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
+  {
+    // С 10.11 демо показывает все статусы аудита (правило «ничего красного» снято владельцем):
+    // решённые находки закрытых месяцев со всеми тремя вердиктами и небольшое число открытых —
+    // только в последнем завершённом и идущем месяце. Открытая находка в закрытом месяце
+    // превратила бы его в «открыт снова» (проверяет и статус месяца ниже).
+    const berlinToday0 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+    const keepFrom = lastFinishedMonth(berlinToday0);
+    const { data: fRows } = await admin.from("fuel_audit_findings")
+      .select("rule, status, period_from, note, severity").eq("organization_id", companyId).eq("resolved_gone", false).limit(1000);
+    const all = (fRows ?? []) as Array<{ rule: string; status: string; period_from: string | null; note: string; severity: string }>;
+    const open = all.filter((f) => f.status === "open");
+    const resolved = all.filter((f) => f.status !== "open");
+    check(all.length >= 8 && all.length <= 18, `fuel audit: a believable set of findings (${all.length}: ${fuel?.findingRules.join(", ")})`);
+    check(open.length >= 2 && open.length <= 4, `fuel audit: 2–4 open findings (open ${open.length})`);
+    const openOld = open.filter((f) => (f.period_from ?? "9999").slice(0, 7) < keepFrom);
+    check(openOld.length === 0, `fuel audit: open findings only in ${keepFrom} and later (in closed months: ${openOld.length})`);
+    const verdicts = new Set(resolved.map((f) => f.status));
+    check(["ok", "wrong_vehicle", "violation"].every((s) => verdicts.has(s)), `fuel audit: resolved findings carry every verdict (${[...verdicts].join(", ")})`);
+    check(resolved.every((f) => f.note.trim() !== "") && resolved.length >= 6, `fuel audit: resolved findings have a note (${resolved.length} resolved)`);
+  }
   {
     // Аудит по месяцам (250): начало аудита задано, прошлые месяцы закрыты, последний
     // завершённый месяц не закрыт — он «ждёт счёт» (у его первой половины счёта нет).
@@ -313,8 +365,11 @@ async function main() {
     for (const r of feed) {
       console.log(`     ${r.severity.padEnd(6)} ${r.category.padEnd(12)} ${r.key}  ${r.title || r.titleKey || ""} ${r.detailKey ?? r.detail ?? ""} ${r.detailDate ?? ""}`);
     }
-    check(red.length === 0, `${label}: no red reminders`);
-    check(yellow.length <= 3, `${label}: at most 3 yellow reminders (found ${yellow.length})`);
+    // До 10.11 правило было «ни одной красной»: владелец снял его — демо показывает год работы
+    // со всеми статусами, в том числе просроченными. Но меньшинством: лента в полсотни красных
+    // строк читается как «программа ругается». Потолки — с запасом к тому, что кладут части.
+    check(red.length <= RED_LIMIT, `${label}: red reminders stay a minority (found ${red.length}, limit ${RED_LIMIT})`);
+    check(yellow.length <= YELLOW_LIMIT, `${label}: yellow reminders stay readable (found ${yellow.length}, limit ${YELLOW_LIMIT})`);
   }
   if (result.seed?.yellowPlanned.length) console.log("  yellow planned by the seed:", result.seed.yellowPlanned);
   await sessionAlive("after reminders");
@@ -326,14 +381,31 @@ async function main() {
     const { todayIn } = await import("../src/lib/i18n/datetime");
     const state = await getMaState(companyId, todayIn("Europe/Berlin"), true);
     check(state.rights.canRead && state.rights.canEdit, "visitor can read and edit Marktzugang");
+    // Заказ владельца 10.11: демо показывает все статусы, но в живой пропорции — в основном зелёное,
+    // а жёлтого/красного/«не загружено» по несколько штук (правило «ничего красного» от 29.09 снято).
+    const sum = { green: 0, yellow: 0, red: 0, missing: 0, undetermined: 0, problem: 0 };
     for (const tr of state.trackers) {
       const c = tr.counts;
       console.log(`  Marktzugang ${tr.list.code}: green ${c.green}, yellow ${c.yellow}, red ${c.red}, gray ${c.gray}, missing ${c.missing}, undetermined ${c.undetermined}`);
-      check(c.red === 0 && c.missing === 0 && c.undetermined === 0, `Marktzugang ${tr.list.code}: nothing red, missing or undetermined`);
+      sum.green += c.green;
+      sum.yellow += c.yellow;
+      sum.red += c.red + c.problem;
+      sum.missing += c.missing;
+      sum.undetermined += c.undetermined;
     }
+    const bad = sum.yellow + sum.red + sum.missing + sum.undetermined;
+    check(sum.green >= 4 * bad, `Marktzugang: most items green (green ${sum.green}, yellow/red/missing/undetermined ${bad})`);
+    check(sum.yellow >= 1 && sum.yellow <= 4, `Marktzugang: a few yellow, not a wall (found ${sum.yellow})`);
+    check(sum.red >= 1 && sum.red <= 3, `Marktzugang: one or two red (found ${sum.red})`);
+    check(sum.missing <= 2 && sum.undetermined <= 2, `Marktzugang: few missing/undetermined (missing ${sum.missing}, undetermined ${sum.undetermined})`);
+    const withFile = state.documents.filter((d) => !d.hiddenRestricted);
+    check(
+      withFile.filter((d) => d.status === "ok" && !d.file_path).length <= 1,
+      "Marktzugang: nearly every confirmed document has a file",
+    );
     const findings = state.findings.filter((f) => f.scope === "live" && !f.dismissal && f.severity !== "info");
     for (const f of findings) console.log(`     finding ${f.rule} ${f.severity}`);
-    check(findings.length === 0, `Marktzugang: no open warnings/critical findings (found ${findings.length})`);
+    check(findings.length <= 3, `Marktzugang: at most a few open warnings/critical findings (found ${findings.length})`);
   }
 
   // Пароль, который знал скрипт, больше не действует (смена пароля закрывает и сессию скрипта —

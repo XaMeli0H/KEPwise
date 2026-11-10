@@ -3,6 +3,8 @@
 // служебный клиент из env.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { siteUrl } from "@/lib/site";
+import { httpDemoAssets } from "./assets";
 import { runDemoReset, type DemoResetResult } from "./reset";
 
 export { DEMO_RESET_CRON_JOB, type DemoResetResult } from "./reset";
@@ -15,5 +17,6 @@ export async function resetDemo(opts?: { force?: boolean; now?: Date }): Promise
   } catch {
     return { ok: false, error: "serviceKeyMissing", durationMs: Date.now() - started };
   }
-  return runDemoReset(admin, opts);
+  // Файлы демо (лица, фото вещей) — со своего же сайта: у функции нет диска с репозиторием.
+  return runDemoReset(admin, { ...opts, asset: httpDemoAssets(siteUrl) });
 }
