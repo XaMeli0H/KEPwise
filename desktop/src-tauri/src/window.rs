@@ -9,6 +9,9 @@ use tauri::{
 
 use crate::{downloads, SITE_URL, SUPABASE_HOST};
 
+/// Скрипт страницы: ссылки «в новом окне» без новых окон (см. links.js).
+const LINKS_SCRIPT: &str = include_str!("links.js");
+
 /// Номер следующего дочернего окна (`child-1`, `child-2`, …).
 static CHILD_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
@@ -78,6 +81,9 @@ fn apply_rules<'a, R: Runtime>(
     let child_ua = ua.to_string();
     builder
         .user_agent(ua)
+        // Ссылки «в новом окне» и window.open решаем на странице: в WebView2 запрос
+        // нового окна до on_new_window не доходил (10.11, VM). Подробности — в links.js.
+        .initialization_script(LINKS_SCRIPT)
         .on_navigation(|url| {
             if is_own_url(url) {
                 true
