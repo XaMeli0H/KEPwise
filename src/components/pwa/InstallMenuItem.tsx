@@ -18,6 +18,7 @@ import {
   subscribeInstallPrompt,
 } from "@/lib/pwa/install-prompt-store";
 import { useDelayedClose } from "@/lib/hooks/use-delayed-close";
+import { isDesktopApp } from "@/lib/native/desktop";
 
 const emptySubscribe = () => () => {};
 
@@ -30,7 +31,10 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
       !isStandalone(
         window.matchMedia("(display-mode: standalone)").matches,
         (navigator as Navigator & { standalone?: boolean }).standalone,
-      ) && localStorage.getItem(INSTALLED_KEY) !== "1",
+      ) &&
+      localStorage.getItem(INSTALLED_KEY) !== "1" &&
+      // В приложении Windows KEPwise уже установлен — «Установить» там лишнее (10.11, VM).
+      !isDesktopApp(navigator.userAgent),
     () => false,
   );
   const hint = useSyncExternalStore(
