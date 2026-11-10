@@ -94,7 +94,11 @@ fn apply_rules<'a, R: Runtime>(
             let label = format!("child-{}", CHILD_COUNTER.fetch_add(1, Ordering::Relaxed));
             // window_features связывает окно с открывшей страницей (та же среда WebView2 /
             // конфигурация WKWebView) — иначе about:blank-окно печати не получит HTML.
-            let child = WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(url))
+            // Окно создаём ПУСТЫМ: адрес в него ведёт сам движок. WebView2 отвергает
+            // SetNewWindow для уже начавшего загрузку окна, а wry эту ошибку глотает —
+            // 10.11 в VM кнопка «Открыть» у отчётов так и не открыла ничего.
+            let blank: Url = "about:blank".parse().expect("about:blank — валидный URL");
+            let child = WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(blank))
                 .title("KEPwise")
                 .inner_size(1100.0, 800.0)
                 .window_features(features);
