@@ -13,10 +13,18 @@
   if (window.__kepwiseLinks) return;
   window.__kepwiseLinks = true;
 
+  // Хост Storage подставляет оболочка (lib.rs SUPABASE_HOST). Файлы берём ТОЛЬКО
+  // с kepwise.de и этого хоста: оболочка сама открывает скачанные PDF/docx, и
+  // чужая ссылка не должна подсунуть свой документ.
+  var STORAGE_HOST = "__SUPABASE_HOST__";
+
+  function isOwnFileHost(url) {
+    return url.protocol === "https:" && (url.origin === location.origin || url.hostname === STORAGE_HOST);
+  }
+
   function isFile(url) {
-    return url.origin === location.origin
-      ? url.pathname.indexOf("/api/") === 0
-      : /\/storage\/v1\/object\//.test(url.pathname);
+    if (url.origin === location.origin) return url.pathname.indexOf("/api/") === 0;
+    return url.hostname === STORAGE_HOST && /\/storage\/v1\/object\//.test(url.pathname);
   }
 
   function nameFromDisposition(header) {
@@ -66,8 +74,10 @@
           // Часть выгрузок отдаёт {url, fileName} — сам файл лежит по ссылке.
           return res.json().then(function (json) {
             if (!json || !json.url) throw new Error("no url");
+            var next = new URL(json.url, location.href);
+            if (!isOwnFileHost(next)) throw new Error("foreign file host");
             name = json.fileName || null;
-            return fetch(json.url, { cache: "no-store" });
+            return fetch(next.href, { cache: "no-store" });
           });
         }
         name = nameFromDisposition(res.headers.get("content-disposition"));
@@ -82,7 +92,7 @@
       })
       .catch(function () {
         // Не вышло скачать — хотя бы показать файл на месте (назад — Alt+←).
-        location.assign(url.href);
+        if (isOwnFileHost(url)) location.assign(url.href);
       });
   }
 
