@@ -87,23 +87,47 @@ fn apply_rules<'a, R: Runtime>(
             }
         })
         .on_new_window(move |url, features| {
+            eprintln!("KEPwise: запрошено новое окно: {url}");
             if !is_own_url(&url) {
                 open_in_browser(&url);
                 return NewWindowResponse::Deny;
             }
             let label = format!("child-{}", CHILD_COUNTER.fetch_add(1, Ordering::Relaxed));
-            // window_features связывает окно с открывшей страницей (та же среда WebView2 /
-            // конфигурация WKWebView) — иначе about:blank-окно печати не получит HTML.
-            // Окно создаём ПУСТЫМ: адрес в него ведёт сам движок. WebView2 отвергает
-            // SetNewWindow для уже начавшего загрузку окна, а wry эту ошибку глотает —
-            // 10.11 в VM кнопка «Открыть» у отчётов так и не открыла ничего.
+            // Свой адрес по http(s) (отчёт «Открыть», PDF, страница сайта) открываем в
+            // СВОЁМ окне, без передачи движку (SetNewWindow): 10.11 в VM так не открылось
+            // ни одно окно ни в 1.0.0, ни в 1.0.1, а wry ошибку SetNewWindow глотает.
+            // Куки общие — та же папка данных WebView2, вход сохраняется.
+            if matches!(url.scheme(), "http" | "https") {
+                let app = handle.clone();
+                let ua = child_ua.clone();
+                let run = handle.run_on_main_thread(move || {
+                    let child = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+                        .title("KEPwise")
+                        .inner_size(1100.0, 800.0);
+                    match apply_rules(child, &app, &ua).build() {
+                        Ok(w) => eprintln!("KEPwise: открыто окно {}", w.label()),
+                        Err(e) => eprintln!("KEPwise: не удалось открыть новое окно: {e}"),
+                    }
+                });
+                if let Err(e) = run {
+                    eprintln!("KEPwise: не удалось открыть новое окно: {e}");
+                }
+                return NewWindowResponse::Deny;
+            }
+            // Пустое окно (window.open("") печати Tourenplanung) должно остаться связанным
+            // с открывшей страницей: она сама пишет в него HTML. window_features даёт ту же
+            // среду WebView2; окно создаём ПУСТЫМ — WebView2 не принимает в SetNewWindow
+            // уже начавшее загрузку.
             let blank: Url = "about:blank".parse().expect("about:blank — валидный URL");
             let child = WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(blank))
                 .title("KEPwise")
                 .inner_size(1100.0, 800.0)
                 .window_features(features);
             match apply_rules(child, &handle, &child_ua).build() {
-                Ok(window) => NewWindowResponse::Create { window },
+                Ok(window) => {
+                    eprintln!("KEPwise: открыто связанное окно {}", window.label());
+                    NewWindowResponse::Create { window }
+                }
                 Err(e) => {
                     eprintln!("KEPwise: не удалось открыть новое окно: {e}");
                     NewWindowResponse::Deny
