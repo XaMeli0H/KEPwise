@@ -12,7 +12,8 @@
 - **Пароль ключа — пустой** (так проще для сборки в CI).
 - **Секреты GitHub** (репозиторий сборки, Settings → Secrets and variables → Actions):
   - `TAURI_SIGNING_PRIVATE_KEY` — содержимое файла `~/.tauri/kepwise.key` целиком;
-  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — пустая строка.
+  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — **не заводить**: пустой секрет GitHub не сохраняет,
+    а отсутствующий секрет Actions подставляет пустой строкой — это и есть пустой пароль.
 - **Потеря закрытого ключа = установленные копии больше не обновятся.** Новый ключ
   они не примут: каждому пользователю придётся вручную скачать и поставить новый
   установщик. Ключ не перевыпускать без этой цены.
@@ -57,8 +58,8 @@
 3. **Секреты** в репозитории `XaMeli0H/KEPwise` (Settings → Secrets and variables → Actions → New repository secret):
    - `DESKTOP_RELEASE_TOKEN` — токен из шага 2;
    - `TAURI_SIGNING_PRIVATE_KEY` — содержимое `~/.tauri/kepwise.key` целиком;
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — пустая строка (GitHub может не дать сохранить
-     пустое значение — тогда создать секрет через `gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ""`).
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — не заводить (пустое значение GitHub не принимает,
+     а отсутствующий секрет и так приходит пустой строкой; `gh secret set … --body ""` зависает).
 4. **Пробная сборка без релиза.** Actions → desktop → Run workflow → ветка с оболочкой,
    галка `dry_run` включена. Ожидаемо: зелёный прогон, релиза нет. Так проверяется
    сборка и подпись до того, как репозиторий выпуска вообще понадобился.
