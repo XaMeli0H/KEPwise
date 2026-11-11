@@ -58,7 +58,10 @@ function realIds(org) {
     // Заправка — не машина: у /fuel/transactions/[id] свой идентификатор (см. expand).
     fuelTx: q("select id from fuel_transactions where organization_id='$ORG' order by occurred_at desc limit 1"),
     // История KEPgeo адресуется veh_N точки, не id машины парка (/kepgeo/[id]/history).
-    kepgeoVehicle: q("select external_id from vehicle_positions where organization_id='$ORG' order by external_id limit 1"),
+    // Берём машину с самым свежим замером: точки сида выдуманы, и у локального KEPgeo их
+    // машин нет — история отвечала «чужая машина» и красила обход (11.11). Свежий замер —
+    // от провайдера, если он подключён; без него остаётся точка сида, как раньше.
+    kepgeoVehicle: q("select external_id from vehicle_positions where organization_id='$ORG' order by fetched_at desc nulls last, external_id limit 1"),
   };
 }
 
