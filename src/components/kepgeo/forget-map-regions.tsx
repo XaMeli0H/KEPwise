@@ -6,8 +6,13 @@
 // клиентского шага у него нет, поэтому стирание — при загрузке этой страницы.
 import { useEffect } from "react";
 import { clearLastRegions } from "@/lib/maps/last-region";
+import { resetMapkitTokenCache } from "@/lib/maps/mapkit-token-cache";
 
 export function ForgetMapRegions() {
-  useEffect(() => clearLastRegions(), []);
+  useEffect(() => {
+    clearLastRegions();
+    // Токен карты с 11.11 лежит в localStorage (переживает перезапуск приложения) — вышедшему он не нужен.
+    resetMapkitTokenCache();
+  }, []);
   return null;
 }

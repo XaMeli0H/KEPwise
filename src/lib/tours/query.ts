@@ -11,6 +11,15 @@ import type { Tour } from "@/types/database";
 const TOUR_COLUMNS =
   "id, organization_id, tour_number, zone, is_active, km_norm, assigned_employee_id, created_at, updated_at";
 
+/**
+ * Порядок туров — по номеру как по числу: «T2» раньше «T10». База сортирует номер как
+ * текст (T1, T10, T11, T2…), и в списке из двадцати туров человек искал свой глазами
+ * (прогон на iPad, 11.11).
+ */
+export function byTourNumber(a: { tour_number: string }, b: { tour_number: string }): number {
+  return a.tour_number.localeCompare(b.tour_number, undefined, { numeric: true, sensitivity: "base" });
+}
+
 export async function getOrgTours(orgId: string): Promise<Tour[]> {
   const supabase = await createClient();
   const { data } = await supabase
@@ -19,7 +28,7 @@ export async function getOrgTours(orgId: string): Promise<Tour[]> {
     .eq("organization_id", orgId)
     .eq("is_active", true)
     .order("tour_number");
-  return (data as Tour[]) ?? [];
+  return ((data as Tour[]) ?? []).sort(byTourNumber);
 }
 
 /** Строка экрана «Туры»: номер, зона, норма и кто на туре ответственный. */
@@ -61,7 +70,7 @@ export async function getManagedTours(
     km_norm: number | null;
     assigned_employee_id: string | null;
   };
-  const rows = ((tours as Row[] | null) ?? []).map((tr) => ({
+  const rows = ((tours as Row[] | null) ?? []).sort(byTourNumber).map((tr) => ({
     row: tr,
     tour: {
       id: tr.id,

@@ -1,7 +1,7 @@
 // src/lib/export/pdf-table.tsx — табличная выгрузка в PDF (заявка 02.10).
 //
 // Тот же набор листов, что уходит в Excel, — только для чтения и печати: A4
-// альбомный, шапка «Что · Фирма · Дата», строка заголовков повторяется на каждой
+// альбомный (широкая таблица — A3, см. tableLayout), шапка «Что · Фирма · Дата», строка заголовков повторяется на каждой
 // странице, «Seite N / M» внизу. Шрифты — Noto из отчётов: встроенные шрифты PDF
 // не знают кириллицы и диакритики ro/tr/pl.
 import React from "react";
@@ -23,9 +23,15 @@ export type PdfSheet = Omit<SheetSpec, "rows"> & {
 };
 export type PdfGroup = { title: string; summary?: string; rows: PdfCell[][] };
 
-const PAGE_W = 841.89; // A4 альбомный
+const A4_W = 841.89; // альбомный
+const A3_W = 1190.55; // альбомный — для таблиц, которым A4 тесен
 const MARGIN_X = 28;
-const CONTENT_W = PAGE_W - 2 * MARGIN_X;
+/** Поля ячейки слева и справа (paddingHorizontal 3 × 2). */
+const CELL_PAD = 6;
+const BASE_FONT = 7.5;
+const MIN_FONT = 5.5;
+/** Средняя ширина знака шрифта отчётов в долях кегля — с запасом на цифры и заглавные. */
+const CHAR_EM = 0.56;
 const C = { ink: "#0f172a", muted: "#5b6478", accent: "#2563eb", rule: "#e3e8f0", stripe: "#f6f8fb", alert: "#e53935" };
 
 const s = StyleSheet.create({
@@ -51,22 +57,57 @@ function cellText(c: PdfCell): string {
   return String(c);
 }
 
-/**
- * Ширины колонок по длине содержимого: заголовок и самая длинная ячейка (по
- * первым 200 строкам — хватает, чтобы почувствовать форму), с полом и потолком,
- * затем подгонка под ширину листа. Длинный текст переносится внутри ячейки.
- */
-export function columnWidths(headers: string[], rows: PdfCell[][], total = CONTENT_W): number[] {
-  const want = headers.map((h, i) => {
-    let len = Math.min(h.length, 18);
-    for (const r of rows.slice(0, 200)) len = Math.max(len, Math.min(cellText(r[i]).length, 48));
-    return Math.max(len, 4);
-  });
-  const sum = want.reduce((a, b) => a + b, 0) || 1;
-  return want.map((w) => (w / sum) * total);
+/** Самое длинное «слово» в тексте: его нельзя перенести, значит колонка не может быть уже. */
+function longestWord(text: string): number {
+  let max = 0;
+  for (const word of text.split(/\s+/)) max = Math.max(max, word.length);
+  return max;
 }
 
-function Rows({ headers, rows, widths }: { headers: string[]; rows: PdfCell[][]; widths: number[] }) {
+export type TableLayout = { size: "A4" | "A3"; font: number; widths: number[] };
+
+/**
+ * Лист, кегль и ширины колонок под таблицу.
+ *
+ * До 11.11 ширины делились только по длине содержимого. В широком отчёте («Reparaturen»,
+ * 22 колонки) колонка выходила уже своего слова — «Abgeschlossen», «2026-10-02»,
+ * «Berlin-Spandau» не переносятся и вылезали в соседнюю: текст читался наложенным. Теперь у
+ * колонки есть нижняя граница — её самое длинное слово; не помещаются все на A4 — лист A3
+ * (при печати он ужимается до A4 целиком), не помещаются и там — уменьшаем кегль до MIN_FONT.
+ * Остаток ширины делится по длине содержимого, как раньше: длинный текст переносится в ячейке.
+ * `inset` — сколько ширины съедает рамка блока (листы с группами).
+ */
+export function tableLayout(headers: string[], rows: PdfCell[][], inset = 0): TableLayout {
+  const cols = headers.map((h, i) => {
+    let need = longestWord(h);
+    let want = Math.min(h.length, 18);
+    for (const r of rows.slice(0, 200)) {
+      const text = cellText(r[i]);
+      need = Math.max(need, longestWord(text));
+      want = Math.max(want, Math.min(text.length, 48));
+    }
+    need = Math.min(Math.max(need, 3), 26);
+    return { need, want: Math.max(want, need, 4) };
+  });
+  for (const [size, pageW] of [["A4", A4_W], ["A3", A3_W]] as const) {
+    const total = pageW - 2 * MARGIN_X - inset;
+    const min = cols.map((c) => c.need * CHAR_EM * BASE_FONT + CELL_PAD);
+    const minSum = min.reduce((a, b) => a + b, 0);
+    if (minSum > total) continue;
+    const slack = cols.map((c) => c.want - c.need);
+    const slackSum = slack.reduce((a, b) => a + b, 0);
+    const extra = total - minSum;
+    return { size, font: BASE_FONT, widths: min.map((w, i) => w + (slackSum ? (extra * slack[i]) / slackSum : extra / min.length)) };
+  }
+  const total = A3_W - 2 * MARGIN_X - inset;
+  const chars = cols.reduce((a, c) => a + c.need, 0) || 1;
+  const font = Math.min(BASE_FONT, Math.max(MIN_FONT, (total - CELL_PAD * cols.length) / (chars * CHAR_EM)));
+  const min = cols.map((c) => c.need * CHAR_EM * font + CELL_PAD);
+  const sum = min.reduce((a, b) => a + b, 0) || 1;
+  return { size: "A3", font, widths: min.map((w) => (w / sum) * total) };
+}
+
+function Rows({ headers, rows, layout }: { headers: string[]; rows: PdfCell[][]; layout: TableLayout }) {
   return (
     <>
       {rows.map((row, ri) => (
@@ -75,18 +116,21 @@ function Rows({ headers, rows, widths }: { headers: string[]; rows: PdfCell[][];
             const c = row[ci];
             const rich = c !== null && typeof c === "object" ? c : null;
             return (
-              <Text
-                key={ci}
-                style={[
-                  s.td,
-                  { width: widths[ci] },
-                  rich?.tone === "alert" ? { backgroundColor: C.alert, color: "#ffffff" } : {},
-                  rich?.strike ? { textDecoration: "line-through" } : {},
-                  rich?.bold ? { fontWeight: 700 } : {},
-                ]}
-              >
-                {cellText(c)}
-              </Text>
+              // Ячейка обрезает своё содержимое: если слово всё же шире колонки (кегль упёрся
+              // в нижнюю границу), оно не ляжет поверх соседней.
+              <View key={ci} style={[{ width: layout.widths[ci], overflow: "hidden" }, rich?.tone === "alert" ? { backgroundColor: C.alert } : {}]}>
+                <Text
+                  style={[
+                    s.td,
+                    { fontSize: layout.font },
+                    rich?.tone === "alert" ? { color: "#ffffff" } : {},
+                    rich?.strike ? { textDecoration: "line-through" } : {},
+                    rich?.bold ? { fontWeight: 700 } : {},
+                  ]}
+                >
+                  {cellText(c)}
+                </Text>
+              </View>
             );
           })}
         </View>
@@ -95,23 +139,30 @@ function Rows({ headers, rows, widths }: { headers: string[]; rows: PdfCell[][];
   );
 }
 
-function Head({ headers, widths, fixed }: { headers: string[]; widths: number[]; fixed?: boolean }) {
+function Head({ headers, layout, fixed }: { headers: string[]; layout: TableLayout; fixed?: boolean }) {
   return (
     <View style={s.thead} fixed={fixed}>
       {headers.map((h, i) => (
-        <Text key={i} style={[s.th, { width: widths[i] }]}>
-          {h}
-        </Text>
+        <View key={i} style={{ width: layout.widths[i], overflow: "hidden" }}>
+          <Text style={[s.th, { fontSize: layout.font - 0.5 }]}>{h}</Text>
+        </View>
       ))}
     </View>
   );
 }
 
-function SheetTable({ sheet }: { sheet: PdfSheet }) {
+/** Рамка блока съедает часть ширины листа: поля 6 и линия 0,75 с каждой стороны. */
+const GROUP_INSET = 2 * 6 + 2 * 0.75;
+
+/** Раскладка листа: у листа с блоками ширины одни на все блоки, чтобы колонки не «гуляли». */
+function sheetLayout(sheet: PdfSheet): TableLayout {
+  return sheet.groups
+    ? tableLayout(sheet.headers, sheet.groups.flatMap((g) => g.rows), GROUP_INSET)
+    : tableLayout(sheet.headers, sheet.rows);
+}
+
+function SheetTable({ sheet, layout }: { sheet: PdfSheet; layout: TableLayout }) {
   if (sheet.groups) {
-    // Ширины — одни на все блоки, чтобы колонки по странице не «гуляли».
-    const inner = CONTENT_W - 2 * 6 - 2 * 0.75;
-    const widths = columnWidths(sheet.headers, sheet.groups.flatMap((g) => g.rows), inner);
     return (
       <View>
         {sheet.groups.map((g, gi) => (
@@ -121,19 +172,18 @@ function SheetTable({ sheet }: { sheet: PdfSheet }) {
             <View minPresenceAhead={40}>
               <Text style={s.groupTitle}>{g.title}</Text>
               {g.summary ? <Text style={s.groupSummary}>{g.summary}</Text> : null}
-              <Head headers={sheet.headers} widths={widths} />
+              <Head headers={sheet.headers} layout={layout} />
             </View>
-            <Rows headers={sheet.headers} rows={g.rows} widths={widths} />
+            <Rows headers={sheet.headers} rows={g.rows} layout={layout} />
           </View>
         ))}
       </View>
     );
   }
-  const widths = columnWidths(sheet.headers, sheet.rows);
   return (
     <View>
-      <Head headers={sheet.headers} widths={widths} fixed />
-      <Rows headers={sheet.headers} rows={sheet.rows} widths={widths} />
+      <Head headers={sheet.headers} layout={layout} fixed />
+      <Rows headers={sheet.headers} rows={sheet.rows} layout={layout} />
     </View>
   );
 }
@@ -154,8 +204,10 @@ export async function buildSheetsPdf(input: SheetsPdfInput): Promise<Buffer> {
   await prepareReportFonts();
   const doc = (
     <Document title={`${input.title} – ${input.company}`} creator="KEPwise" producer="KEPwise">
-      {input.sheets.map((sheet, i) => (
-        <Page key={i} size="A4" orientation="landscape" style={s.page}>
+      {input.sheets.map((sheet, i) => {
+        const layout = sheetLayout(sheet);
+        return (
+        <Page key={i} size={layout.size} orientation="landscape" style={s.page}>
           <View style={s.head} fixed>
             <Text style={s.title}>{input.title}</Text>
             <Text style={s.meta}>
@@ -164,14 +216,15 @@ export async function buildSheetsPdf(input: SheetsPdfInput): Promise<Buffer> {
           </View>
           {input.sheets.length > 1 && <Text style={s.sheetTitle}>{sheet.sheetName}</Text>}
           {sheet.note ? <Text style={s.note}>{sheet.note}</Text> : null}
-          <SheetTable sheet={sheet} />
+          <SheetTable sheet={sheet} layout={layout} />
           {/* Узел с render — без lineHeight: react-pdf 4.9 иначе выбрасывает текст (см. render/pdf.tsx). */}
           <View style={s.footer} fixed>
             <Text>KEPwise</Text>
             <Text render={({ pageNumber, totalPages }) => input.pageLabel(pageNumber, totalPages)} />
           </View>
         </Page>
-      ))}
+        );
+      })}
     </Document>
   );
   return renderToBuffer(doc);

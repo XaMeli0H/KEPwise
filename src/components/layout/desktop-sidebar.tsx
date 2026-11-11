@@ -80,6 +80,10 @@ export function DesktopSidebar({
   // «Инструментов»; здесь подсвечиваем один пункт — «Настройки».
   const pathname = usePathname();
   const settingsActive = pathname.startsWith("/settings");
+  // «Уведомления» и чат на телефоне живут внутри «Инструментов», а в меню слева у
+  // уведомлений своя строка, чат открывается своей кнопкой. Подсвечивать на них ещё и
+  // «Инструменты» — две подсветки разом или подсветка не того пункта (прогон на iPad, 11.11).
+  const ownRowActive = settingsActive || pathname.startsWith("/reminders") || pathname === "/chat" || pathname.startsWith("/chat/");
   return (
     <aside className="app-sidebar hidden h-full w-[336px] shrink-0 flex-col lg:flex">
       <div className="px-5 pb-2 pt-5">
@@ -99,7 +103,7 @@ export function DesktopSidebar({
         {modules.map((m) => (
           <SidebarLink key={m.href} {...m} />
         ))}
-        {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active && !settingsActive} badge={tools.badge} />}
+        {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active && !ownRowActive} badge={tools.badge} />}
       </nav>
       {/* «Уведомления» — вся строка ссылка, как остальные пункты (замечание
           владельца 04.10: текст не кликался, ссылкой была только иконка). */}

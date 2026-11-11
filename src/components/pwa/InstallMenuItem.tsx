@@ -19,6 +19,7 @@ import {
 } from "@/lib/pwa/install-prompt-store";
 import { useDelayedClose } from "@/lib/hooks/use-delayed-close";
 import { isDesktopApp } from "@/lib/native/desktop";
+import { isNativeApp } from "@/lib/native/bridge";
 
 const emptySubscribe = () => () => {};
 
@@ -34,7 +35,9 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
       ) &&
       localStorage.getItem(INSTALLED_KEY) !== "1" &&
       // В приложении Windows KEPwise уже установлен — «Установить» там лишнее (10.11, VM).
-      !isDesktopApp(navigator.userAgent),
+      !isDesktopApp(navigator.userAgent) &&
+      // И в приложении из App Store тоже: WKWebView не «standalone», и пункт там показывался (11.11).
+      !isNativeApp(),
     () => false,
   );
   const hint = useSyncExternalStore(

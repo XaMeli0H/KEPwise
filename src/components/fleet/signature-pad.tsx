@@ -214,6 +214,18 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
 // поворачиваем: он поворачивается сам (правило — в signature-dims).
 // ---------------------------------------------------------------------------
 
+/** Строка состояния и полоска «Домой» в пикселях: CSS знает их как env(), JS — только через замер. */
+function safeInsets(): { top: number; bottom: number } {
+  const probe = document.createElement('div')
+  probe.style.cssText =
+    'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)'
+  document.body.appendChild(probe)
+  const cs = getComputedStyle(probe)
+  const insets = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 }
+  probe.remove()
+  return insets
+}
+
 function FullscreenSignature({
   labels,
   onDone,
@@ -228,7 +240,7 @@ function FullscreenSignature({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
   const inkedRef = useRef(false)
-  const [dims, setDims] = useState(() => fullscreenDims(window.innerWidth, window.innerHeight))
+  const [dims, setDims] = useState(() => fullscreenDims(window.innerWidth, window.innerHeight, safeInsets()))
   const dimsRef = useRef(dims)
   // Подпись, нарисованная до смены размера окна: у холста с новыми размерами она стирается.
   const keptRef = useRef<string | null>(null)
@@ -244,7 +256,7 @@ function FullscreenSignature({
   // Планшет повернули под подпись или окно сжали — поле пересчитываем, нарисованное переносим.
   useEffect(() => {
     const onResize = () => {
-      const next = fullscreenDims(window.innerWidth, window.innerHeight)
+      const next = fullscreenDims(window.innerWidth, window.innerHeight, safeInsets())
       if (!dimsChanged(dimsRef.current, next)) return
       const canvas = canvasRef.current
       keptRef.current = inkedRef.current && canvas ? canvas.toDataURL('image/png') : null
@@ -328,7 +340,8 @@ function FullscreenSignature({
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex select-none items-center justify-center overflow-hidden"
-      style={{ backgroundColor: PAPER, ...NO_SELECT }}
+      // Поля — строка состояния и полоска «Домой»: блок встаёт по центру того, что видно целиком.
+      style={{ backgroundColor: PAPER, paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)', ...NO_SELECT }}
     >
       {/* весь блок собран «в ландшафте»; в портрете поворачивается целиком */}
       <div style={dims.portrait ? { transform: 'rotate(90deg)' } : undefined}>

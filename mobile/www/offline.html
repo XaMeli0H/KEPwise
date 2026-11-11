@@ -40,6 +40,8 @@
   var btn = document.getElementById("retry");
   btn.textContent = s[2];
   btn.addEventListener("click", function () { location.href = "https://kepwise.de/fleet"; });
+  // Без сети заставку держать незачем: эту страницу человек должен увидеть сразу.
+  try { window.Capacitor.Plugins.SplashScreen.hide(); } catch (e) {}
 </script>
 </body>
 </html>

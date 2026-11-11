@@ -4,6 +4,7 @@
 // «Все локации» (07.10): машины всех депо с правом, чипы локаций (`?loc=`),
 // строка о депо без доступа; правки нет — «Использование машин» ведёт на
 // «Выбери локацию», действия архива скрыты.
+import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { AppIcon } from "@/components/ui/app-icon";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
@@ -286,6 +287,8 @@ export default async function FleetPage({
           </div>
         </details>
       )}
+      {/* «Назад» с карточки возвращает к тому же месту списка, а не на верх (прогон на iPhone, 11.11). */}
+      <ScrollKeeper />
     </div>
   );
 }

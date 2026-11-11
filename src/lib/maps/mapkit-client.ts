@@ -53,6 +53,11 @@ function loadScriptOnce(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  // Токен — одновременно со скриптом, а не после него: раньше запрос уходил, только когда
+  // MapKit загрузится и попросит (замер 11.11: +170–440 мс до первой плитки). Ответ ляжет в
+  // кеш, и authorizationCallback возьмёт его без ожидания. Отказ здесь не важен — тот же
+  // запрос повторит и разберёт сама карта.
+  void getMapkitToken().catch(() => {});
   for (let i = 0; ; i++) {
     try {
       await loadScriptOnce();

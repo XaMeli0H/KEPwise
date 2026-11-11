@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deliverFile, dismissDownload, downloadFile, fileNameFromDisposition, getDownloadState } from "./client";
+import { deliverFile, dismissDownload, downloadFile, fileNameFromDisposition, getDownloadState, withExtension } from "./client";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -98,5 +98,20 @@ describe("downloadFile — внутри приложения KEPwise (оболо
     });
     await downloadFile("/api/lists/employees");
     expect(getDownloadState()).toEqual({ kind: "error", key: "dlErrBuild" });
+  });
+});
+
+describe("withExtension — имя файла, которое телефон сумеет открыть", () => {
+  it("имя без расширения получает его по типу содержимого", () => {
+    expect(withExtension("versicherungsschein", "application/pdf")).toBe("versicherungsschein.pdf");
+    expect(withExtension("3b26f069-79a3-4046-b0db-e08a", "image/jpeg; charset=binary")).toBe("3b26f069-79a3-4046-b0db-e08a.jpg");
+  });
+  it("имя с расширением не трогаем", () => {
+    expect(withExtension("Tourenplanung – KW 46 2026.pdf", "application/pdf")).toBe("Tourenplanung – KW 46 2026.pdf");
+    expect(withExtension("scan.JPG", "image/png")).toBe("scan.JPG");
+  });
+  it("неизвестный тип — имя как есть", () => {
+    expect(withExtension("datei", "application/octet-stream")).toBe("datei");
+    expect(withExtension("datei", null)).toBe("datei");
   });
 });

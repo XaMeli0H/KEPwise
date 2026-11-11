@@ -241,7 +241,9 @@ export function DatePicker({ value, min, max, holidays, other, label, clearable,
   const backdrop = useBackdropDismiss(onClose);
   return createPortal(
     <div className="fixed inset-0 z-[90]" {...backdrop}>
-      {!desktop && <div className="absolute inset-0 bg-black/50" aria-hidden />}
+      {/* Затемнение не ловит нажатия: тап должен дойти до фона под ним — иначе календарь
+          на телефоне не закрывался тапом мимо (прогон на iPhone, 11.11). */}
+      {!desktop && <div className="pointer-events-none absolute inset-0 bg-black/50" aria-hidden />}
       <div
         ref={panel}
         role="dialog"

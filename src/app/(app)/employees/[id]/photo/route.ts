@@ -25,8 +25,12 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Чем фото может быть на выходе; всё остальное отдаётся как JPEG, не исполняется. */
 const RASTER_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-/** Сутки в кэше браузера; адрес с версией не меняется, пока не сменили фото. */
-export const PHOTO_CACHE_CONTROL = "private, max-age=86400, immutable";
+/**
+ * Неделя в кэше устройства; адрес с версией (`?v=`) не меняется, пока не сменили фото, а
+ * сменили — адрес другой, и новое фото видно сразу. До 11.11 были сутки: приложение на
+ * телефоне каждое утро заново качало все лица, и список «собирался» на глазах.
+ */
+export const PHOTO_CACHE_CONTROL = "private, max-age=604800, immutable";
 
 function none(status: number) {
   return new NextResponse(null, { status, headers: { "Cache-Control": "no-store" } });

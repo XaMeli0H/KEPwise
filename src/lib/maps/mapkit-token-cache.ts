@@ -1,6 +1,9 @@
-// Токен Apple MapKit JS у клиента: в памяти и в sessionStorage вкладки до
-// «exp − 60 с». Так карта аварии, КЕПгео и предзагрузка берут один токен,
-// а не по запросу на каждую; повторный заход на карту не ждёт сеть.
+// Токен Apple MapKit JS у клиента: в памяти и в localStorage до «exp − 60 с».
+// Так карта аварии, КЕПгео и предзагрузка берут один токен, а не по запросу на
+// каждую; повторный заход на карту не ждёт сеть. С 11.11 — localStorage вместо
+// sessionStorage: приложение на телефоне, закрытое и открытое снова в пределах
+// получаса, не ходит за токеном заново (он живёт 30 минут и привязан к сайту, не
+// к человеку; при выходе из аккаунта стирается вместе с регионами карты).
 const TOKEN_URL = "/api/maps/token";
 const STORAGE_KEY = "kw-mapkit-token";
 const SKEW_MS = 60_000;
@@ -44,7 +47,7 @@ const fresh = (c: Cached | null): c is Cached => !!c && c.exp - SKEW_MS > Date.n
 
 function readStored(): Cached | null {
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const c = JSON.parse(raw) as Partial<Cached>;
     if (typeof c.token === "string" && typeof c.exp === "number") return { token: c.token, exp: c.exp };
@@ -57,7 +60,7 @@ function readStored(): Cached | null {
 function store(c: Cached): void {
   memory = c;
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(c));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(c));
   } catch {
     // не страшно: память остаётся
   }
@@ -127,7 +130,7 @@ export function resetMapkitTokenCache(): void {
   memory = null;
   inflight = null;
   try {
-    sessionStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
   } catch {
     // нечего сбрасывать
   }

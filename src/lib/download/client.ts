@@ -61,6 +61,33 @@ function isStandalone(): boolean {
   );
 }
 
+/** Расширение по типу содержимого — для имён, которые пришли без него. */
+const EXT_BY_TYPE: Record<string, string> = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/gif": "gif",
+  "text/csv": "csv",
+  "text/html": "html",
+  "text/plain": "txt",
+  "application/zip": "zip",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
+
+/**
+ * Имя файла с расширением. Документ из хранилища приходил как «versicherungsschein» —
+ * без «.pdf» телефон не знает, чем его открыть, и в «Файлах» он лежит безымянным типом
+ * (прогон на iPad, 11.11). Есть расширение — имя не трогаем.
+ */
+export function withExtension(name: string, type: string | null | undefined): string {
+  if (/\.[A-Za-z0-9]{1,5}$/.test(name)) return name;
+  const ext = EXT_BY_TYPE[(type ?? "").split(";")[0].trim().toLowerCase()];
+  return ext ? `${name}.${ext}` : name;
+}
+
 /** Имя из `filename*` (UTF-8) или `filename` заголовка ответа. */
 export function fileNameFromDisposition(header: string | null): string | null {
   if (!header) return null;
@@ -141,8 +168,10 @@ async function shareNative(file: File): Promise<void> {
       directory: "CACHE",
       recursive: true,
     });
-    await callNative("Share", "share", { files: [written.uri], title: file.name });
+    // Файл готов — плашку «готовится» убираем ДО меню: «Поделиться» ждёт человека сколько
+    // угодно, и плашка висела под ним всё это время (прогон на iPad, 11.11).
     set({ kind: "idle" });
+    await callNative("Share", "share", { files: [written.uri], title: file.name });
   } catch (e) {
     // Человек закрыл меню — это его выбор, не ошибка.
     const message = (e as { message?: string })?.message ?? "";
@@ -233,7 +262,7 @@ export async function downloadFile(url: string, opts: { name?: string } = {}): P
       name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
     }
     const blob = await res.blob();
-    const file = new File([blob], name || nameFromUrl(res.url || url), { type: blob.type || "application/octet-stream" });
+    const file = new File([blob], withExtension(name || nameFromUrl(res.url || url), blob.type), { type: blob.type || "application/octet-stream" });
     await deliverFile(file, { gestureFresh: Date.now() - started < FRESH_MS });
     return true;
   } catch {
@@ -255,7 +284,7 @@ export async function downloadSigned(url: string, name: string | undefined, star
       return false;
     }
     const blob = await res.blob();
-    const file = new File([blob], name || nameFromUrl(url), { type: blob.type || "application/octet-stream" });
+    const file = new File([blob], withExtension(name || nameFromUrl(url), blob.type), { type: blob.type || "application/octet-stream" });
     await deliverFile(file, { gestureFresh: Date.now() - startedAt < FRESH_MS });
     return true;
   } catch {

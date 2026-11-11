@@ -63,6 +63,17 @@ describe("NativeLinks", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it("в приложении свой PDF (отчёт по «Открыть») — в меню «Поделиться», а не на весь экран без выхода", () => {
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true });
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign, origin: "http://localhost:3000", href: "http://localhost:3000/reports" });
+    const ev = click(mount("http://localhost:3000/api/reports/repairs?from=2026-01-01&format=pdf&view=1"));
+    expect(ev.defaultPrevented).toBe(true);
+    // `view=1` (показ во вкладке) снят: нужен обычный файл с именем.
+    expect(downloadFile).toHaveBeenCalledWith("http://localhost:3000/api/reports/repairs?from=2026-01-01&format=pdf", {});
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("в приложении чужой сайт по-прежнему открывается снаружи", () => {
     vi.stubGlobal("Capacitor", { isNativePlatform: () => true });
     const assign = vi.fn();

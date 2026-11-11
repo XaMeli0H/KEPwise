@@ -5,6 +5,8 @@ import "./globals.css";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { NativeLinks } from "@/components/native/native-links";
+import { NativeSplash } from "@/components/native/native-splash";
+import { NativeKeyboard } from "@/components/native/native-keyboard";
 import { CookieNotice } from "@/components/layout/cookie-notice";
 import { HistoryLedger } from "@/components/layout/history-ledger";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -150,6 +152,8 @@ export default async function RootLayout({
         {/* В приложении KEPwise ссылки «в новой вкладке» открываются на месте или через
             «Поделиться», а не в Safari без сессии (25.10). Вне приложения — ничего. */}
         <NativeLinks />
+        <NativeSplash />
+        <NativeKeyboard />
         {/* Книга истории вкладки для «назад» без Navigation API (WebKit до iOS 26.2) — первой,
             чтобы её обёртки истории встали раньше эффектов страниц. */}
         <HistoryLedger />

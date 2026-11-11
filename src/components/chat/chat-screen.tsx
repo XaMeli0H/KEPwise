@@ -1286,6 +1286,17 @@ function Composer({
 }) {
   const { t, locale } = useI18n();
   const [menu, setMenu] = useState(false);
+  // Меню вложений закрывается нажатием мимо. Прозрачная кнопка-фон под ним (`fixed inset-0`)
+  // этого не обеспечивала: поле ввода стоит на «стекле», а оно для fixed-потомков само
+  // становится экраном — фон накрывал только поле (прогон на iPhone, 11.11).
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-attach-menu]")) setMenu(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [menu]);
   const photoRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1365,6 +1376,7 @@ function Composer({
           <>
             <button
               type="button"
+              data-attach-menu
               aria-label={t("chatAttach")}
               aria-expanded={menu}
               onClick={() => setMenu((v) => !v)}
@@ -1381,7 +1393,7 @@ function Composer({
                   className="fixed inset-0 z-10 cursor-default"
                   onClick={() => setMenu(false)}
                 />
-                <div className="absolute bottom-14 left-0 z-20 w-56 overflow-hidden rounded-2xl border border-border bg-background shadow-xl">
+                <div data-attach-menu className="absolute bottom-14 left-0 z-20 w-56 overflow-hidden rounded-2xl border border-border bg-background shadow-xl">
                   <MenuItem icon="camera" label={t("chatAttachPhoto")} onClick={() => pick(photoRef)} />
                   <MenuItem icon="camera" label={t("chatAttachCamera")} onClick={() => pick(cameraRef)} />
                   <MenuItem icon="file" label={t("chatAttachFile")} onClick={() => pick(fileRef)} />

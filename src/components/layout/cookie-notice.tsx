@@ -6,6 +6,8 @@
 // если когда-нибудь добавим необязательные cookies (аналитика и т.п.).
 
 import { useEffect, useState } from "react";
+import { isNativeApp } from "@/lib/native/bridge";
+import { isDesktopAppClient } from "@/lib/native/desktop";
 
 const ACK_KEY = "kepwise-cookie-ack";
 
@@ -27,6 +29,10 @@ export function CookieNotice({
     // (каскадный ререндер) и без расхождения SSR/клиент при гидрации.
     const id = requestAnimationFrame(() => {
       try {
+        // В приложении KEPwise (из App Store и для Windows) плашки нет: это примета сайта, а
+        // не программы (владелец, 11.11). Сведения о cookies остаются в «Datenschutz» — он
+        // открыт из настроек и из формы входа.
+        if (isNativeApp() || isDesktopAppClient()) return;
         if (!localStorage.getItem(ACK_KEY)) setVisible(true);
       } catch {
         /* приватный режим без localStorage — баннер не показываем */

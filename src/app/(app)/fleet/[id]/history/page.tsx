@@ -72,9 +72,10 @@ export default async function VehicleHistoryPage({
                           target="_blank"
                           rel="noopener"
                           aria-label={e.reportLabel ?? t(locale, "historyReportLinkAria")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
+                          // Область нажатия — 36 px: значок 12 px в рамке 28×20 пальцем не попасть (прогон на iPad, 11.11).
+                          className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] normal-case"
                         >
-                          <AppIcon name="file" className="size-3" />
+                          <AppIcon name="file" className="size-4" />
                         </a>
                       )}
                       {e.date}

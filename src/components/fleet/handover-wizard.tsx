@@ -319,7 +319,7 @@ export function HandoverWizard({
             {e.full_name}
             {/* Возврат: чья машина — видно до выбора (23.10). Дата последней передачи — в
                 блоке машины ниже, в скобках после госномера (решение владельца 23.10). */}
-            {!isIssue && e.vehiclePlate ? ` — ${e.vehiclePlate}` : ""}
+            {!isIssue && e.vehiclePlate ? ` — ${e.vehiclePlate.replace(/-/g, "\u2011")}` : ""}
           </option>
         ))}
       </select>

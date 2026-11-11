@@ -68,7 +68,7 @@ describe("getMapkitToken", () => {
     expect(f).toHaveBeenCalledTimes(2);
   });
 
-  it("sessionStorage бросает — работает из памяти", async () => {
+  it("localStorage бросает — работает из памяти", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");
     });
@@ -82,14 +82,14 @@ describe("getMapkitToken", () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
-  it("токен из sessionStorage той же вкладки берётся без сети", async () => {
+  it("токен из localStorage той же вкладки берётся без сети", async () => {
     const f = okFetch(jwt(Date.now() + 30 * 60_000));
     vi.stubGlobal("fetch", f);
     const t = await getMapkitToken();
     // «перезагрузка модуля»: память пуста, хранилище осталось
-    const stored = sessionStorage.getItem("kw-mapkit-token");
+    const stored = localStorage.getItem("kw-mapkit-token");
     resetMapkitTokenCache();
-    sessionStorage.setItem("kw-mapkit-token", stored!);
+    localStorage.setItem("kw-mapkit-token", stored!);
     expect(await getMapkitToken()).toBe(t);
     expect(f).toHaveBeenCalledTimes(1);
   });
@@ -99,7 +99,7 @@ describe("getMapkitToken", () => {
     vi.stubGlobal("fetch", f);
     await getMapkitToken();
     invalidateMapkitToken();
-    expect(sessionStorage.getItem("kw-mapkit-token")).toBeNull();
+    expect(localStorage.getItem("kw-mapkit-token")).toBeNull();
     await getMapkitToken();
     expect(f).toHaveBeenCalledTimes(2);
   });
@@ -115,7 +115,7 @@ describe("getMapkitToken", () => {
     invalidateMapkitToken();
     release(new Response(jwt(Date.now() + 30 * 60_000) + "old", { status: 200 }));
     await expect(old).resolves.toMatch(/old$/);
-    expect(sessionStorage.getItem("kw-mapkit-token")).toBeNull();
+    expect(localStorage.getItem("kw-mapkit-token")).toBeNull();
     await expect(getMapkitToken()).resolves.toMatch(/new$/);
     expect(f).toHaveBeenCalledTimes(2);
   });

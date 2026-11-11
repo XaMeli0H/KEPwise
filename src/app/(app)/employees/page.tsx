@@ -5,6 +5,7 @@
 // «Все локации» (07.10): люди всех депо с правом, чипы локаций (`?loc=`),
 // строка о депо без доступа; правки нет — «Добавить» и массовый перевод скрыты,
 // тап по человеку — вход в его депо.
+import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -240,6 +241,8 @@ export default async function EmployeesPage({
           <div className="mt-2 space-y-2 opacity-60">{archivedCards.map((c) => c.node)}</div>
         </details>
       )}
+      {/* «Назад» с карточки возвращает к тому же месту списка, а не на верх (прогон на iPhone, 11.11). */}
+      <ScrollKeeper />
     </div>
   );
 }

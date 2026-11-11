@@ -24,10 +24,14 @@ export interface SignatureDims {
  * а полю даём пропорции листа. Иначе (11.11, приложение для iPad) вертикальный iPad получал
  * поле «боком», а стоило человеку повернуть планшет под подпись — раскладка ломалась.
  */
-export function fullscreenDims(vw: number, vh: number): SignatureDims {
-  if (vh > vw && vw < SIGN_WIDE_SIDE) return { portrait: true, L: vh - 24, S: vw - CONTROLS_H - 36 }
+export function fullscreenDims(vw: number, vh: number, safe: { top: number; bottom: number } = { top: 0, bottom: 0 }): SignatureDims {
+  // Высота без строки состояния и полоски «Домой»: в приложении страница лежит под ними,
+  // и крестик повёрнутого блока оказывался под значком батареи — не видно и не нажать
+  // (прогон на iPhone, 11.11).
+  const usable = vh - safe.top - safe.bottom
+  if (vh > vw && vw < SIGN_WIDE_SIDE) return { portrait: true, L: usable - 24, S: vw - CONTROLS_H - 36 }
   const L = vw - 24
-  return { portrait: false, L, S: Math.min(vh - CONTROLS_H - 36, Math.round(L * 0.62)) }
+  return { portrait: false, L, S: Math.min(usable - CONTROLS_H - 36, Math.round(L * 0.62)) }
 }
 
 /** Стоит ли перестраивать поле: поворот и смена окна — да, дрожание панели браузера — нет

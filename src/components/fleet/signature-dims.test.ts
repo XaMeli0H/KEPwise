@@ -16,6 +16,13 @@ describe("fullscreenDims — поле полноэкранной подписи"
     expect(fullscreenDims(1920, 1080)).toEqual({ portrait: false, L: 1896, S: 1080 - CONTROLS_H - 36 });
     expect(fullscreenDims(1376, 1032).portrait).toBe(false);
   });
+  it("телефон в приложении: блок короче на строку состояния и полоску «Домой» — крестик не под батареей", () => {
+    const d = fullscreenDims(402, 874, { top: 62, bottom: 34 });
+    expect(d.portrait).toBe(true);
+    expect(d.L).toBe(874 - 62 - 34 - 24);
+    // по центру безопасной зоны блок начинается ниже строки состояния
+    expect(62 + (874 - 62 - 34 - d.L) / 2).toBeGreaterThanOrEqual(62);
+  });
   it("узкое окно на планшете (Slide Over) — как телефон", () => {
     expect(fullscreenDims(375, 1000).portrait).toBe(true);
   });
