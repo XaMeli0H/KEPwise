@@ -3,6 +3,7 @@ import {
   SUMMARY_VERSION, decisionsChanged, deltaOf, monthColumn, parseSummary, previousMonths, snapshotState,
   type MonthSummarySnapshot,
 } from "./month-summary";
+import type { FuelAuditMonthEvent } from "@/types/database";
 
 /** Минимальный корректный снимок. */
 function valid(): MonthSummarySnapshot {
@@ -23,12 +24,16 @@ function valid(): MonthSummarySnapshot {
   };
 }
 
+function person() {
+  return { key: "emp:1", kind: "person", refId: "1", cardNumber: null, cardIds: [], vehicleIds: [], violations: 1, fills: 2, liters: 3, netEur: 4, streak: 1, findingIds: [] };
+}
+
 // t1, t2, t3 → возрастающие настоящие метки времени.
 const STAMPS: Record<string, string> = {
   t1: "2026-11-01T10:00:00Z", t2: "2026-11-02T10:00:00Z", t3: "2026-11-03T10:00:00Z",
 };
 function ev(id: string, kind: string, details: Record<string, unknown>) {
-  return { id, kind, actor_id: "u1", created_at: STAMPS[id], reason: null, details } as never;
+  return { id, kind, actor_id: "u1", created_at: STAMPS[id], reason: null, details } as unknown as FuelAuditMonthEvent;
 }
 const closed = (id: string, details: Record<string, unknown>) => ev(id, "closed", details);
 const reopened = (id: string) => ev(id, "reopened", {});
@@ -45,9 +50,17 @@ describe("previousMonths", () => {
 describe("parseSummary", () => {
   it("отвергает чужое", () => {
     for (const bad of [null, "x", [], {}, { v: 2 }, { ...valid(), v: 2 }, { ...valid(), money: null }, { ...valid(), people: "no" },
-      { ...valid(), counts: null }, { ...valid(), decisions: {} }])
+      { ...valid(), counts: null }, { ...valid(), decisions: {} },
+      { ...valid(), data: undefined }, { ...valid(), fleet: null }, { ...valid(), outcome: "x" }, { ...valid(), money: {} },
+      { ...valid(), money: { ...valid().money, overNorm: null } },
+      { ...valid(), money: { ...valid().money, spentNet: Infinity } },
+      { ...valid(), decisions: [null] }, { ...valid(), people: [null] },
+      { ...valid(), people: [{ ...person(), key: undefined }] },
+      { ...valid(), decisions: [{ id: "a", v: "maybe" }] }])
       expect(parseSummary(bad)).toBeNull();
     expect(parseSummary(valid())).toEqual(valid());
+    const full = { ...valid(), people: [person()], decisions: [{ id: "a", v: "ok" }] };
+    expect(parseSummary(full)).toEqual(full);
   });
 });
 
@@ -58,6 +71,19 @@ describe("snapshotState", () => {
     expect(snapshotState([closed("t1", { summary: valid() }), reopened("t2"), closed("t3", {})]).state).toBe("closed_no_summary");
     expect(snapshotState([closed("t1", {}), closed("t2", { summary: valid(), collected: true })]).state).toBe("snapshot");
     expect(snapshotState([closed("t1", { summary: "мусор" })]).state).toBe("closed_no_summary");
+  });
+  it("разбитый или чужой снимок не берётся, старый не подставляется", () => {
+    expect(snapshotState([closed("t1", { summary: [] })]).state).toBe("closed_no_summary");
+    expect(snapshotState([closed("t1", { summary: valid() }), reopened("t2"), closed("t3", { summary: { ...valid(), v: 2 } })]).state)
+      .toBe("closed_no_summary");
+  });
+  it("порядок по моменту времени, а не по тексту", () => {
+    const a = { ...closed("t1", { summary: valid() }), created_at: "2026-11-02T10:00:00.5+00:00" };
+    const b = { ...reopened("t2"), created_at: "2026-11-02T10:00:00.25+00:00" };
+    expect(snapshotState([b, a]).state).toBe("snapshot");
+    const c = { ...closed("t1", {}), created_at: "2026-11-02T10:00:00+00:00" };
+    const d = { ...closed("t2", { summary: valid() }), created_at: "2026-11-02T09:59:59.999999+00:00" };
+    expect(snapshotState([c, d]).state).toBe("closed_no_summary");
   });
   it("не зависит от порядка прихода и отдаёт событие снимка", () => {
     const s = snapshotState([reopened("t2"), closed("t3", { summary: valid() }), closed("t1", {})]);

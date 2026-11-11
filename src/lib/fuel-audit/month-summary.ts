@@ -75,11 +75,36 @@ export function previousMonths(month: MonthKey, n: number): MonthKey[] {
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
-/** Снимок из журнала: проверяем версию и верхние части, остальное берём как записано. */
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const allNum = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => isNum(o[k]));
+const allArr = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => Array.isArray(o[k]));
+const VERDICTS = ["ok", "wrong_vehicle", "violation"];
+
+const personOk = (p: unknown) =>
+  isObj(p) && typeof p.key === "string" && allNum(p, ["violations", "fills", "liters", "netEur", "streak"])
+  && allArr(p, ["cardIds", "vehicleIds", "findingIds"]);
+const decisionOk = (d: unknown) => isObj(d) && typeof d.id === "string" && VERDICTS.includes(d.v as string);
+const ruleOk = (r: unknown) => isObj(r) && typeof r.key === "string" && isNum(r.n);
+
+/**
+ * Снимок из журнала. Прошедший разбор читают дальше без повторных проверок, поэтому проверяем
+ * версию, все части, числа и элементы массивов; не сошлось — null.
+ */
 export function parseSummary(raw: unknown): MonthSummarySnapshot | null {
   if (!isObj(raw) || raw.v !== SUMMARY_VERSION) return null;
-  if (!isObj(raw.money) || !isObj(raw.counts)) return null;
-  if (!Array.isArray(raw.people) || !Array.isArray(raw.decisions)) return null;
+  if (typeof raw.month !== "string" || typeof raw.prevMonthHadSnapshot !== "boolean") return null;
+  const { money, counts, outcome, fleet, data } = raw;
+  if (!isObj(money) || !isObj(counts) || !isObj(outcome) || !isObj(fleet) || !isObj(data)) return null;
+  if (!allNum(money, ["spentNet", "liveFills", "unpricedFills", "violationNet", "violationFills", "violationLiters"])) return null;
+  const over = money.overNorm;
+  if (!isObj(over) || !allNum(over, ["liters", "vehicles", "unpricedFindings"])) return null;
+  if (over.estimateEur !== null && !isNum(over.estimateEur)) return null;
+  if (!allNum(counts, ["violations", "peopleWithViolations"])) return null;
+  if (!allNum(outcome, ["ok", "wrongVehicle", "violation"])) return null;
+  if (!allArr(raw, ["people", "decisions"]) || !Array.isArray(outcome.byRule)
+    || !Array.isArray(fleet.groups) || !Array.isArray(data.halves)) return null;
+  if (!(raw.people as unknown[]).every(personOk) || !(raw.decisions as unknown[]).every(decisionOk)
+    || !outcome.byRule.every(ruleOk) || !fleet.groups.every(isObj) || !data.halves.every(isObj)) return null;
   return raw as unknown as MonthSummarySnapshot;
 }
 
@@ -104,7 +129,7 @@ export function snapshotState(events: readonly JournalEvent[]): SnapshotState {
   let last: JournalEvent | null = null;
   for (const e of events) {
     if (e.kind !== "closed" && e.kind !== "reopened") continue;
-    if (!last || e.created_at >= last.created_at) last = e; // при равенстве — порядок прихода
+    if (!last || Date.parse(e.created_at) >= Date.parse(last.created_at)) last = e; // при равенстве — порядок прихода
   }
   if (!last) return { state: "never_closed" };
   if (last.kind === "reopened") return { state: "reopened" };
