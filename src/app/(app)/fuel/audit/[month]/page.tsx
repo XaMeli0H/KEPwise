@@ -14,6 +14,7 @@
 //
 // Чтения — двумя волнами: вторая зависит только от списка находок и машин первой.
 import { cardReadOrgIds } from "@/lib/cards/scope-server";
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import {
   canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin, moduleEditRightIgnoringScope,
@@ -37,7 +38,7 @@ import {
   getFindings, getSubjectLabels, sortForMonth, splitForMonth, type SubjectLabels,
 } from "@/lib/fuel-audit/findings-query";
 import {
-  companyScope, companySubjectPlaces, loadAuditBatches, type CompanyScope,
+  companyScope, companySubjectPlaces, loadAuditBatches, requireFuelRead, type CompanyScope,
 } from "@/lib/fuel-audit/finding-details-server";
 import { vehiclePeriodDrivers } from "@/lib/fuel-audit/vehicle-drivers-server";
 import { findingOwners } from "@/lib/fuel-audit/person-blocks";
@@ -60,6 +61,8 @@ import { StepOdometer, type OdoJournal, type OdoVehicle } from "@/components/fue
 import { StepFindings } from "@/components/fuel-audit/month/step-findings";
 import { MonthFooter } from "@/components/fuel-audit/month/month-footer";
 import { MonthJournal } from "@/components/fuel-audit/month/month-journal";
+import { MonthSummarySection } from "@/components/fuel-audit/month/month-summary-section";
+import { SummarySkeleton } from "@/components/fuel-audit/month/month-summary";
 
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 50;
@@ -519,6 +522,22 @@ export default async function FuelAuditMonthPage({
       </section>
 
       {accessNote && <p className="rounded-2xl bg-muted p-3 text-sm leading-snug text-muted-foreground">{accessNote}</p>}
+
+      {/* Итог закрытого месяца — перед шагами: стримится отдельно, шаги видны сразу. Правда месяца
+          — его статус (закрыт / открыт снова), поэтому секция решает по `view.status`. */}
+      {(status === "closed" || status === "reopened") && (
+        <Suspense fallback={<SummarySkeleton locale={locale} />}>
+          <MonthSummarySection
+            session={requireFuelRead(session)}
+            view={view}
+            locale={locale}
+            tz={tz}
+            canEdit={canEdit}
+            findingsStep={shift + 3}
+            findings={findings}
+          />
+        </Suspense>
+      )}
 
       {input.reconcile && (
         <StepInvoices

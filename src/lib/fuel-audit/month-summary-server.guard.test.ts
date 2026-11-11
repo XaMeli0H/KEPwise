@@ -38,9 +38,9 @@ describe("серверная сборка итога месяца", () => {
     expect(fn).toContain("const head = fuelOrgId(session)");
   });
 
-  it("каждое чтение таблицы идёт через readAll, и таблица одна", () => {
+  it("растущая таблица — через readAll; справочник сотрудников — пачками по id, а не всей таблицей", () => {
     const tables = [...src.matchAll(/\.from\("([a-z_]+)"\)/g)].map((m) => m[1]);
-    expect(tables).toEqual(["fuel_audit_month_events"]);
+    expect(tables).toEqual(["fuel_audit_month_events", "employees"]);
     expect(src.match(/readAll</g)?.length).toBe(1);
     expect(src).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
@@ -81,5 +81,31 @@ describe("серверная сборка итога месяца", () => {
   it("ошибка чтения не превращается в пустой список", () => {
     expect(src).not.toMatch(/catch\s*[({]/);
     expect(src).not.toMatch(/error\)?\s*return\s*\[\]/);
+  });
+
+  it("загрузчик экрана: справочник сотрудников — по локациям компании и по id, пачками", () => {
+    const fn = between("async function loadDirectory(", "\n}\n");
+    expect(fn).toContain('.in("organization_id", scope.orgIds).in("id", part).limit(IDS_PER_QUERY)');
+    expect(fn).toContain("chunked(employeeIds, IDS_PER_QUERY)");
+    expect(fn).toContain("if (error) throw new Error(");
+    // подписи машин и карт — тем же чтением, что страница месяца, а не по одной организации
+    expect(fn).toContain("getSubjectLabels(session.organization.id,");
+  });
+
+  it("загрузчик экрана: гард компании первым, волна одним Promise.all, без служебного ключа в файле", () => {
+    const fn = between("export async function loadSummaryScreen(", "\n}\n");
+    expect(fn.indexOf("await companyScope(session)")).toBeGreaterThan(0);
+    expect(fn.indexOf("await companyScope(session)")).toBeLessThan(fn.indexOf("await Promise.all(["));
+    const wave = fn.slice(fn.indexOf("await Promise.all(["), fn.indexOf("]);", fn.indexOf("await Promise.all([")));
+    for (const call of ["loadMonthViews(", "readSnapshotEvents(", "loadDirectory(", "getFindings("]) expect(wave).toContain(call);
+    expect(fn).toContain("findings ? Promise.resolve(findings)");
+    expect(src).not.toContain("createAdminClient(");
+  });
+
+  it("загрузчик экрана: находки месяца — те, что считает загрузчик; комментарий — это note находки", () => {
+    const fn = between("export async function loadSummaryScreen(", "\n}\n");
+    expect(fn).toContain("new Set(view.input.findings.map((f) => f.id))");
+    expect(fn).toContain("comment: f.note");
+    expect(fn).toContain("scope.orgIds.length > 1");
   });
 });

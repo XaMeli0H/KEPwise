@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasure";
+import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
+import type { FuelAuditFindingStatus } from "@/types/database";
+import { PEOPLE_SHOWN, buildSummaryScreen, type PeopleDirectory } from "./month-summary-screen";
+
+function snap(over: Partial<MonthSummarySnapshot> = {}): MonthSummarySnapshot {
+  return {
+    v: SUMMARY_VERSION, month: "2026-10",
+    money: {
+      spentNet: 1000, liveFills: 10, unpricedFills: 0, priceSource: "invoice",
+      violationNet: 0, violationFills: 0, violationLiters: 0,
+      overNorm: { liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 },
+    },
+    counts: { violations: 0, peopleWithViolations: 0 },
+    prevMonthHadSnapshot: true,
+    people: [],
+    outcome: { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] },
+    fleet: { product: "diesel", median: 10, estimated: false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    decisions: [],
+    ...over,
+  };
+}
+
+const p = (key: string, over: Partial<SummaryPerson> = {}): SummaryPerson => ({
+  key, kind: key.startsWith("emp:") ? "person" : key.startsWith("card:") ? "card" : key.startsWith("veh:") ? "vehicle" : "other",
+  refId: key.includes(":") ? key.split(":")[1] : null, cardNumber: null, cardIds: [], vehicleIds: [],
+  violations: 1, fills: 1, liters: 10, netEur: 20, streak: 1, findingIds: [], ...over,
+});
+
+const dir = (
+  employees: Record<string, { name: string; archived: boolean }> = {},
+  extra: Partial<PeopleDirectory> = {},
+): PeopleDirectory => ({
+  employees: new Map(Object.entries(employees)), plates: new Map(), cards: new Map(), ...extra,
+});
+
+const EVENT = { id: "e", actor_id: null, created_at: "2026-09-02T00:00:00Z", reason: null, details: {} } as unknown as Extract<SnapshotState, { state: "snapshot" }>["event"];
+const STAMP = { note: "", signedBy: "Nicoleta", signedAt: "2026-11-10T12:54:00Z", collected: false };
+
+function build(o: {
+  people?: SummaryPerson[]; directory?: PeopleDirectory; prevHad?: boolean;
+  current?: { id: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null }[];
+  decisions?: { id: string; v: "ok" | "wrong_vehicle" | "violation" }[];
+  neighbours?: { month: string; status: Parameters<typeof buildSummaryScreen>[0]["neighbours"][number]["status"]; state: SnapshotState }[];
+  companyWide?: boolean;
+} = {}) {
+  return buildSummaryScreen({
+    month: "2026-10",
+    summary: snap({ people: o.people ?? [], prevMonthHadSnapshot: o.prevHad ?? true, decisions: o.decisions ?? [] }),
+    stamp: STAMP,
+    directory: o.directory ?? dir(),
+    currentFindings: (o.current ?? []) as never,
+    neighbours: o.neighbours ?? [],
+    companyWide: o.companyWide ?? false,
+  });
+}
+
+describe("buildSummaryScreen: люди", () => {
+  it("человек уволен — метка, имя на месте", () => {
+    const m = build({ people: [p("emp:a")], directory: dir({ a: { name: "Ion Popescu", archived: true } }) });
+    expect(m.people.shown[0]).toMatchObject({ title: "Ion Popescu", former: true, erased: false });
+  });
+
+  it("работающий человек — без метки", () => {
+    const m = build({ people: [p("emp:a")], directory: dir({ a: { name: "Ion Popescu", archived: false } }) });
+    expect(m.people.shown[0]).toMatchObject({ title: "Ion Popescu", former: false, erased: false });
+  });
+
+  it("имя стёрто (нет в карте или «Gelöschte Person») — карты и госномера вместо имени", () => {
+    for (const d of [dir({}), dir({ a: { name: ERASED_EMPLOYEE_NAME, archived: true } })]) {
+      const line = build({
+        people: [p("emp:a", { cardIds: ["c1"], vehicleIds: ["v1"] })],
+        directory: { ...d, cards: new Map([["c1", "7001"]]), plates: new Map([["v1", "KW BL 21"]]) },
+      }).people.shown[0];
+      expect(line).toMatchObject({ title: null, erased: true, former: false, cards: ["7001"], plates: ["KW BL 21"], vehicleGone: false });
+    }
+  });
+
+  it("машины уже нет — vehicleGone, номера нет", () => {
+    const line = build({
+      people: [p("emp:a", { vehicleIds: ["v9"] })], directory: dir({ a: { name: "Ion", archived: false } }),
+    }).people.shown[0];
+    expect(line).toMatchObject({ vehicleGone: true, plates: [] });
+  });
+
+  it("одна машина жива, другой нет — номер есть и пометка тоже", () => {
+    const line = build({
+      people: [p("emp:a", { vehicleIds: ["v1", "v9"] })], directory: dir({ a: { name: "Ion", archived: false } }, { plates: new Map([["v1", "B-1"]]) }),
+    }).people.shown[0];
+    expect(line).toMatchObject({ vehicleGone: true, plates: ["B-1"] });
+  });
+
+  it("блок карты вне реестра: номер из снимка, имени нет", () => {
+    const line = build({ people: [p("cardnum:77", { kind: "card", refId: null, cardNumber: "77" })] }).people.shown[0];
+    expect(line).toMatchObject({ kind: "card", title: null, erased: false, cards: ["77"] });
+  });
+
+  it("шесть блоков: пять видны, один под «Ещё»", () => {
+    const m = build({ people: Array.from({ length: 6 }, (_, i) => p(`emp:${i}`)) });
+    expect(PEOPLE_SHOWN).toBe(5);
+    expect(m.people.shown).toHaveLength(5);
+    expect(m.people.hidden).toHaveLength(1);
+    expect(m.people.hidden[0].key).toBe("emp:5");
+  });
+
+  it("нарушений нет — пустой список, ничего не падает", () => {
+    expect(build({ people: [] }).people).toEqual({ shown: [], hidden: [] });
+  });
+
+  it("повтор и суммы переходят в строку как есть", () => {
+    const line = build({ people: [p("emp:a", { streak: 3, violations: 2, liters: 91.5, netEur: 148.2, findingIds: ["f1", "f2"] })] }).people.shown[0];
+    expect(line).toMatchObject({ streak: 3, violations: 2, liters: 91.5, netEur: 148.2, findingIds: ["f1", "f2"] });
+  });
+});
+
+describe("buildSummaryScreen: комментарии аудитора читаются сейчас", () => {
+  const cur = (id: string, status: FuelAuditFindingStatus, comment: string | null, gone = false) => ({ id, status, resolved_gone: gone, comment });
+  it("берутся в порядке находок блока, пустые и пробельные отброшены", () => {
+    const m = build({
+      people: [p("emp:a", { findingIds: ["f2", "f1", "f3", "f4"] })],
+      current: [cur("f1", "violation", "первый"), cur("f2", "violation", "  второй  "), cur("f3", "violation", "   "), cur("f4", "violation", null)],
+    });
+    expect(m.people.shown[0].comments).toEqual(["второй", "первый"]);
+  });
+  it("решение сменили на «в порядке» — старый комментарий не показываем", () => {
+    const m = build({
+      people: [p("emp:a", { findingIds: ["f1"] })],
+      current: [cur("f1", "ok", "уже не нарушение")],
+    });
+    expect(m.people.shown[0].comments).toEqual([]);
+  });
+  it("находки нет в текущем списке — комментария нет", () => {
+    expect(build({ people: [p("emp:a", { findingIds: ["zz"] })] }).people.shown[0].comments).toEqual([]);
+  });
+});
+
+describe("buildSummaryScreen: остальное", () => {
+  it("прошлого снимка нет — строка о повторах", () => {
+    expect(build({ prevHad: false }).prevMissingNote).toBe(true);
+    expect(build({ prevHad: true }).prevMissingNote).toBe(false);
+  });
+
+  it("решения сменили после закрытия", () => {
+    const m = build({
+      current: [{ id: "a", status: "ok", resolved_gone: false, comment: null }],
+      decisions: [{ id: "a", v: "violation" }],
+    });
+    expect(m.changedDecisions).toBe(1);
+    expect(build({
+      current: [{ id: "a", status: "violation", resolved_gone: false, comment: null }],
+      decisions: [{ id: "a", v: "violation" }],
+    }).changedDecisions).toBe(0);
+  });
+
+  it("клеймо и признак «вся компания» переходят в модель", () => {
+    const m = build({ companyWide: true });
+    expect(m).toMatchObject({ note: "", signedBy: "Nicoleta", signedAt: STAMP.signedAt, collected: false, companyWide: true });
+  });
+
+  it("колонки: этот месяц снимком, ближний — словом, дальний — снимком", () => {
+    const far = snap({ month: "2026-08" });
+    const m = build({
+      neighbours: [
+        { month: "2026-09", status: "closed", state: { state: "closed_no_summary" } },
+        { month: "2026-08", status: "closed", state: { state: "snapshot", summary: far, event: EVENT } },
+      ],
+    });
+    expect(m.columns.map((c) => c.month)).toEqual(["2026-10", "2026-09", "2026-08"]);
+    expect(m.columns[0].column).toMatchObject({ kind: "snapshot" });
+    expect(m.columns[1].column).toEqual({ kind: "word", word: "closed_no_summary" });
+    expect(m.columns[2].column).toEqual({ kind: "snapshot", summary: far });
+  });
+
+  it("колонка: открытый снова и идущий месяц — слова, даже со снимком в журнале", () => {
+    const state: SnapshotState = { state: "snapshot", summary: snap(), event: EVENT };
+    const m = build({ neighbours: [{ month: "2026-09", status: "reopened", state }, { month: "2026-08", status: "running", state }] });
+    expect(m.columns[1].column).toEqual({ kind: "word", word: "reopened" });
+    expect(m.columns[2].column).toEqual({ kind: "word", word: "running" });
+  });
+
+  it("медианы групп прошлого месяца — только из его снимка", () => {
+    const prev = snap({ month: "2026-09", fleet: { product: "diesel", median: 10, estimated: false, groups: [
+      { key: "g1", make: "MB", model: "Sprinter", vehicleType: "van", size: 5, median: 10.4 },
+      { key: "g2", make: "VW", model: "Crafter", vehicleType: "van", size: 4, median: null },
+    ] } });
+    const withSnap = build({ neighbours: [{ month: "2026-09", status: "closed", state: { state: "snapshot", summary: prev, event: EVENT } }] });
+    expect(withSnap.fleetPrev.get("g1")).toBe(10.4);
+    expect(withSnap.fleetPrev.get("g2")).toBeNull();
+    expect(build({ neighbours: [{ month: "2026-09", status: "closed", state: { state: "closed_no_summary" } }] }).fleetPrev.size).toBe(0);
+  });
+});
+
+describe("ERASED_EMPLOYEE_NAME", () => {
+  it("обезличивание пишет ту же константу", () => {
+    expect(erasedEmployeePatch("u", "2026-11-11T00:00:00Z").full_name).toBe(ERASED_EMPLOYEE_NAME);
+    expect(ERASED_EMPLOYEE_NAME).toBe("Gelöschte Person");
+  });
+});

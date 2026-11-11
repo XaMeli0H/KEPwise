@@ -36,13 +36,16 @@ export function mustKeepEmployeeRow(counts: readonly (number | null | undefined)
   return counts.some((n) => (n ?? 0) > 0);
 }
 
+/** Имя в карточке после обезличивания (ст. 17 DSGVO): по нему другие экраны узнают стёртого человека. */
+export const ERASED_EMPLOYEE_NAME = "Gelöschte Person";
+
 /**
  * Что пишется в строку при обезличивании. Каждая колонка `employees` обязана
  * быть либо здесь, либо в `EMPLOYEE_COLUMNS_KEPT_ON_ERASURE` — это сверяет тест.
  */
 export function erasedEmployeePatch(actorId: string, now: string): Record<string, unknown> {
   return {
-    full_name: "Gelöschte Person",
+    full_name: ERASED_EMPLOYEE_NAME,
     first_name: "",
     last_name: "",
     employee_code: null,

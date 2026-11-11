@@ -15,12 +15,16 @@ import type { OrgSessionContext } from "@/lib/auth/session";
 import type { FuelAuditMonthEvent } from "@/types/database";
 import { comparisonPeriod, getAnalytics, type Analytics } from "./analytics-query";
 import { fuelOrgId } from "./fuel-org";
-import { getFindings } from "./findings-query";
+import { companyScope, type CompanyScope } from "./finding-details-server";
+import { getFindings, getSubjectLabels, type FindingRow } from "./findings-query";
 import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
-import type { MonthView } from "./month-server";
+import { loadMonthViews, type MonthView } from "./month-server";
 import { buildMonthSummary, type AnalyticsForSummary } from "./month-summary-build";
 import { previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
+import {
+  buildSummaryScreen, type PeopleDirectory, type SummaryScreenModel, type SummaryStamp,
+} from "./month-summary-screen";
 import { resolvePeriod } from "./period";
 import { findingOwners } from "./person-blocks";
 import { getTransactions } from "./query";
@@ -124,5 +128,102 @@ export async function assembleMonthSummary(session: OrgSessionContext, view: Mon
     previous,
     analytics: forSummary(analytics),
     view,
+  });
+}
+
+// ── Экран, письмо и PDF: один загрузчик ────────────────────────────────────────
+
+/** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
+const IDS_PER_QUERY = 100;
+/** Соседние месяцы в таблице «Месяцы рядом»: два перед этим. */
+const NEIGHBOUR_MONTHS = 2;
+
+function chunked<T>(list: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+}
+
+/**
+ * Справочник людей, машин и карт блоков итога — по id, на момент показа. Сотрудники читаются по
+ * ВСЕМ локациям компании (служебный клиент `companyScope`, фильтр `organization_id` в каждом
+ * запросе); госномера и номера карт — тем же чтением, что подписи страницы месяца
+ * (`getSubjectLabels`: своя локация под RLS, остальные локации — функцией компании). Имена нигде
+ * не сохраняются. Сбой любого чтения — исключение: «машина удалена» по непрочитанному
+ * справочнику была бы неправдой.
+ */
+async function loadDirectory(
+  session: OrgSessionContext,
+  scope: CompanyScope,
+  summary: MonthSummarySnapshot,
+): Promise<PeopleDirectory> {
+  const employeeIds = [...new Set(summary.people.filter((p) => p.kind === "person" && p.refId).map((p) => p.refId as string))];
+  const vehicleIds = [...new Set(summary.people.flatMap((p) => p.vehicleIds))];
+  const cardIds = [...new Set(summary.people.flatMap((p) => p.cardIds))];
+
+  const employees = new Map<string, { name: string; archived: boolean }>();
+  const plates = new Map<string, string>();
+  const cards = new Map<string, string>();
+
+  const labelParts = Math.max(Math.ceil(vehicleIds.length / IDS_PER_QUERY), Math.ceil(cardIds.length / IDS_PER_QUERY));
+  const vehicleChunks = chunked(vehicleIds, IDS_PER_QUERY);
+  const cardChunks = chunked(cardIds, IDS_PER_QUERY);
+  const [people, labels] = await Promise.all([
+    Promise.all(chunked(employeeIds, IDS_PER_QUERY).map((part) =>
+      scope.db.from("employees").select("id, full_name, archived_at")
+        .in("organization_id", scope.orgIds).in("id", part).limit(IDS_PER_QUERY))),
+    Promise.all(Array.from({ length: labelParts }, (_, i) =>
+      getSubjectLabels(session.organization.id, vehicleChunks[i] ?? [], cardChunks[i] ?? []))),
+  ]);
+  for (const { data, error } of people) {
+    if (error) throw new Error(`fuel-audit summary employees: ${error.message}`);
+    for (const e of data ?? []) employees.set(e.id as string, { name: String(e.full_name ?? ""), archived: e.archived_at != null });
+  }
+  for (const part of labels) {
+    for (const [id, v] of part.vehicles) plates.set(id, v.plate_number);
+    for (const [id, c] of part.cards) cards.set(id, c.card_number);
+  }
+  return { employees, plates, cards };
+}
+
+/**
+ * Модель блока «Итог месяца» по снимку: экран, письмо и PDF строятся от неё. Читает волнами:
+ * соседние месяцы (виды и снимки), справочник людей, находки месяца (комментарии и решения
+ * на сейчас). `findings` — уже прочитанные находки месяца; без них читает сам.
+ * Бросает при сбое любого чтения. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА ПРАВА НА ТОПЛИВО.
+ */
+export async function loadSummaryScreen(
+  session: OrgSessionContext,
+  view: MonthView,
+  source: { summary: MonthSummarySnapshot; stamp: SummaryStamp },
+  findings?: readonly FindingRow[],
+): Promise<SummaryScreenModel> {
+  const month = view.month;
+  const tz = session.organization.timezone;
+  const prevMonths = previousMonths(month, NEIGHBOUR_MONTHS);
+  const head = fuelOrgId(session);
+  const scope = await companyScope(session);
+
+  const [neighbourViews, neighbourStates, directory, monthFindings] = await Promise.all([
+    loadMonthViews(session.organization.id, tz, prevMonths),
+    readSnapshotEvents(session, prevMonths),
+    loadDirectory(session, scope, source.summary),
+    findings ? Promise.resolve(findings) : getFindings(head, resolvePeriod("month", monthDate(month))),
+  ]);
+
+  // Находки месяца — ровно те, что считает загрузчик (пересечение с периодом даёт и соседние).
+  const ofMonth = new Set(view.input.findings.map((f) => f.id));
+  const current = monthFindings.filter((f) => ofMonth.has(f.id));
+  const viewOf = new Map(neighbourViews.map((v) => [v.month, v]));
+
+  return buildSummaryScreen({
+    month,
+    summary: source.summary,
+    stamp: source.stamp,
+    directory,
+    currentFindings: current.map((f) => ({ id: f.id, status: f.status, resolved_gone: f.resolved_gone, comment: f.note })),
+    neighbours: prevMonths.flatMap((m) => {
+      const v = viewOf.get(m);
+      return v ? [{ month: m, status: v.status, state: neighbourStates.get(m) ?? { state: "never_closed" as const } }] : [];
+    }),
+    companyWide: scope.orgIds.length > 1,
   });
 }
