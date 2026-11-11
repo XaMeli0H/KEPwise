@@ -19,20 +19,23 @@ function chunks<T>(xs: readonly T[], n: number): T[][] {
   return out;
 }
 
+/** Водитель периода: id — чтобы собрать его замечания в один блок, имя — для подписи. */
+export type PeriodDriver = { id: string; name: string };
+
 /**
- * Машина → имя водителя периода (`periodDrivers`). Машины без закреплённого водителя в
- * ответе нет — подпись тогда один госномер. Сбой чтения не роняет экран: подпись — вид, а
- * не данные; в логе след остаётся.
+ * Машина → водитель периода (`periodDrivers`) с id и именем. Машины без закреплённого
+ * водителя в ответе нет — подпись тогда один госномер. Сбой чтения не роняет экран:
+ * подпись — вид, а не данные; в логе след остаётся.
  */
-export async function vehicleDriverNames(
+export async function vehiclePeriodDrivers(
   session: SessionContext | null,
   vehicleIds: readonly string[],
   period: Pick<Period, "from" | "to">,
   tz: string,
   scopeIn?: CompanyScope,
-): Promise<Map<string, string>> {
+): Promise<Map<string, PeriodDriver>> {
   const ids = [...new Set(vehicleIds.filter(Boolean))];
-  const out = new Map<string, string>();
+  const out = new Map<string, PeriodDriver>();
   if (ids.length === 0) return out;
   try {
     // Гард `companyScope` — внутри: отказ в праве здесь значит «подписи без водителя», а не
@@ -64,7 +67,7 @@ export async function vehicleDriverNames(
     }
     for (const [vehicleId, employeeId] of drivers) {
       const name = employeeId ? names.get(employeeId) : undefined;
-      if (name) out.set(vehicleId, name);
+      if (employeeId && name) out.set(vehicleId, { id: employeeId, name });
     }
   } catch (e) {
     console.error("[fuel-audit] vehicle drivers:", e instanceof Error ? e.message : e);

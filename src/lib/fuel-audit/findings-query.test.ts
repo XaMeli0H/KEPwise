@@ -102,6 +102,38 @@ const SAMPLES: Record<string, { severity: string; details: Record<string, string
       days: 10, skipped: 1, holidays: 1, drivers: 2, byDriver: "emp-1:6:780;emp-2:4:600",
     },
   },
+  // Месячная находка до 11.11: даты показаний есть, источников и рабочих дней ещё нет.
+  "K:monthOld": {
+    severity: "soft",
+    details: {
+      km: 3300, expectedKm: 2640, percent: 25, tolerancePercent: 15, limit: 3036, days: 22, skipped: 0, holidays: 0, drivers: 1,
+      byDriver: "emp-1:22:2640", fromDay: "2026-09-01", toDay: "2026-09-30", fromKm: 10000, toKm: 13300,
+    },
+  },
+  "K:month": {
+    severity: "soft",
+    details: {
+      km: 3300, expectedKm: 2640, percent: 25, tolerancePercent: 15, limit: 3036, days: 22, skipped: 0, holidays: 0, drivers: 1,
+      byDriver: "emp-1:22:2640", fromDay: "2026-09-01", toDay: "2026-09-30", fromKm: 10000, toKm: 13300,
+      fromSource: "handover", toSource: "manual", workdays: 22,
+    },
+  },
+  "K:plan_gaps": {
+    severity: "soft",
+    details: {
+      reason: "plan_gaps", km: 2400, expectedKm: 960, percent: 150, tolerancePercent: 15, limit: 1104, days: 8, skipped: 0, holidays: 0,
+      drivers: 1, byDriver: "emp-1:8:960", fromDay: "2026-09-01", toDay: "2026-09-30", fromKm: 10000, toKm: 12400,
+      fromSource: "manual", toSource: "repair", workdays: 22,
+    },
+  },
+  "K:readings": {
+    severity: "soft",
+    details: {
+      reason: "readings", km: 14683, expectedKm: 5096, percent: 188, tolerancePercent: 7, limit: 5452.72, days: 26, skipped: 0, holidays: 0,
+      drivers: 1, byDriver: "emp-1:26:5096", fromDay: "2026-09-27", toDay: "2026-11-02", fromKm: 227000, toKm: 241683,
+      fromSource: "handover", toSource: "manual", workdays: 26,
+    },
+  },
 };
 
 describe("название правила вместо кода", () => {
@@ -110,6 +142,14 @@ describe("название правила вместо кода", () => {
     expect(keys.every((k) => k !== "auditRuleOther"), `без названия: ${RULES.filter((r) => ruleNameKey({ rule: r }) === "auditRuleOther").join(", ")}`).toBe(true);
     // Правила не должны делить одно название: фильтр по виду отклонения слил бы их в один чип.
     expect(new Set(keys).size).toBe(RULES.length);
+  });
+
+  it("три вида находки о пробеге названы по-разному, и ни один — настроечным пробелом", () => {
+    const names = [undefined, "plan_gaps", "readings"].map((reason) => ruleNameKey({ rule: "K", details: reason ? { reason } : {} }));
+    expect(new Set(names).size).toBe(3);
+    expect(names).not.toContain("auditRuleOther");
+    // Находка, записанная до 11.11 (без `reason`), остаётся «перепробегом».
+    expect(ruleNameKey({ rule: "K", details: null })).toBe("auditRuleOverKm");
   });
 
   it("настроечный вариант правила назван отдельно от отклонения", () => {
@@ -142,6 +182,42 @@ describe("фраза находки", () => {
     expect(template, `нет ключа ${text.key}`).toBeTruthy();
     const holes = [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
     expect(holes.filter((h) => !(h in text.values)), `${text.key}: нечем заполнить`).toEqual([]);
+  });
+
+  it("вторая строка тоже заполнена целиком — у каждой находки, где она есть", () => {
+    for (const [name, sample] of Object.entries(SAMPLES)) {
+      const text = findingText({ rule: name.split(":")[0], severity: sample.severity, details: sample.details }, fmt);
+      if (!text.extra) continue;
+      const template = messages.de[text.extra.key];
+      expect(template, `нет ключа ${text.extra.key}`).toBeTruthy();
+      const holes = [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+      expect(holes.filter((h) => !(h in text.extra!.values)), `${name} / ${text.extra.key}: нечем заполнить`).toEqual([]);
+    }
+  });
+
+  it("пробег: карточка называет источники показаний и рабочие дни отрезка", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:month"].details }, fmt);
+    expect(text.key).toBe("auditTextOverKm");
+    expect(text.extra?.key).toBe("auditTextKmSpanSources");
+    expect(text.extra?.values).toMatchObject({ fromSource: "[rptSourceHandover]", toSource: "[rptSourceManual]", workdays: "22", days: "22" });
+  });
+
+  it("пробег: находка, записанная до 11.11, читается прежней строкой", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:monthOld"].details }, fmt);
+    expect(text.extra?.key).toBe("auditTextOverKmSpan");
+  });
+
+  it("пробег: «план неполный» говорит, на сколько рабочих дней плана нет", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:plan_gaps"].details }, fmt);
+    expect(text.key).toBe("auditTextKmPlanGaps");
+    expect(text.values).toMatchObject({ days: "8", workdays: "22", missing: "14" });
+    expect(text.extra?.values.toSource).toBe("[odoSourceRepair]");
+  });
+
+  it("пробег: «проверь показания» не называет процент перепробега", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:readings"].details }, fmt);
+    expect(text.key).toBe("auditTextKmReadings");
+    expect("percent" in text.values).toBe(false);
   });
 
   it("перерасход называет процент, посчитанный из чисел находки", () => {

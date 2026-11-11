@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-09T21:54:10.678Z",
+  "generatedAt": "2026-11-11T20:24:38.807Z",
   "routes": [
     {
       "route": "/cards",
@@ -8299,6 +8299,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/demo/assets.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/demo/constants.ts",
       "tested": false
     },
@@ -8317,6 +8321,10 @@
     {
       "file": "src/lib/demo/guard.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/demo/live.ts",
+      "tested": false
     },
     {
       "file": "src/lib/demo/login-server.ts",
@@ -8348,6 +8356,102 @@
     },
     {
       "file": "src/lib/demo/storage-cleanup.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/acts.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/chat.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/claims.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/context.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/incidents-art.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/incidents.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/index.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/insurance-files.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/insurance.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/inventory-receipt.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/inventory-session.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/inventory.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/marktzugang-files.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/marktzugang.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-absences.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-briefings.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-cards.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-env.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-files.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people-worktime.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/people.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/team.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/demo/year/time.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/year/workshop.ts",
       "tested": false
     },
     {
@@ -8840,6 +8944,10 @@
     },
     {
       "file": "src/lib/fuel-audit/period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/person-blocks.ts",
       "tested": true
     },
     {
@@ -9680,6 +9788,10 @@
     },
     {
       "file": "src/lib/native/open-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/native/splash.ts",
       "tested": true
     },
     {
@@ -10716,7 +10828,7 @@
     },
     {
       "file": "src/lib/tours/query.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/tours/resolve.ts",
@@ -11116,9 +11228,11 @@
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
       "src/lib/dashboard/attention-server.ts",
+      "src/lib/demo/assets.ts",
       "src/lib/demo/constants.ts",
       "src/lib/demo/courier-rows-check.ts",
       "src/lib/demo/fake-admin.ts",
+      "src/lib/demo/live.ts",
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",
       "src/lib/demo/reset.ts",
@@ -11126,6 +11240,29 @@
       "src/lib/demo/seed.ts",
       "src/lib/demo/signatures.ts",
       "src/lib/demo/storage-cleanup.ts",
+      "src/lib/demo/year/acts.ts",
+      "src/lib/demo/year/chat.ts",
+      "src/lib/demo/year/claims.ts",
+      "src/lib/demo/year/context.ts",
+      "src/lib/demo/year/incidents-art.ts",
+      "src/lib/demo/year/incidents.ts",
+      "src/lib/demo/year/index.ts",
+      "src/lib/demo/year/insurance-files.ts",
+      "src/lib/demo/year/insurance.ts",
+      "src/lib/demo/year/inventory-receipt.ts",
+      "src/lib/demo/year/inventory-session.ts",
+      "src/lib/demo/year/inventory.ts",
+      "src/lib/demo/year/marktzugang-files.ts",
+      "src/lib/demo/year/marktzugang.ts",
+      "src/lib/demo/year/people-absences.ts",
+      "src/lib/demo/year/people-briefings.ts",
+      "src/lib/demo/year/people-cards.ts",
+      "src/lib/demo/year/people-env.ts",
+      "src/lib/demo/year/people-files.ts",
+      "src/lib/demo/year/people-worktime.ts",
+      "src/lib/demo/year/people.ts",
+      "src/lib/demo/year/time.ts",
+      "src/lib/demo/year/workshop.ts",
       "src/lib/dfz/block-text.ts",
       "src/lib/dfz/edit-scope.ts",
       "src/lib/dfz/read-server.ts",
@@ -11312,7 +11449,6 @@
       "src/lib/telematics/types.ts",
       "src/lib/tourenplanung/require-server.ts",
       "src/lib/tourenplanung/segments.ts",
-      "src/lib/tours/query.ts",
       "src/lib/tours/resolve.ts",
       "src/lib/ui/use-sheet-drag.ts",
       "src/lib/vehicle-tasks/assignees.ts",

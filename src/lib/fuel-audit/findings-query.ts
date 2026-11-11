@@ -21,6 +21,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { HOLIDAY_LABEL_KEY, type HolidayKey } from "@/lib/scheduling/holidays";
 import { parseAuditSettings, type AuditSettings } from "./audit-settings";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "./labels";
+import { sourceLabelKey } from "./odometer-journal";
 import { localToUtcIso } from "./normalize";
 import { isLateSoft, normalizeStatus } from "./month";
 import { addDays, type Period } from "./period";
@@ -66,6 +67,11 @@ const RULE_NAME_KEY: Record<string, string> = {
   P: "auditRuleOdometer",
   N: "auditRuleOverNorm",
   K: "auditRuleOverKm",
+  // Три вида одной находки о пробеге (month-km.ts, `KmKind`): «перепробег» — вопрос к
+  // водителю, «план неполный» — к закреплению и плану, «проверь показания» — к одометру.
+  // Под общим названием все три читались бы как обвинение.
+  "K:plan_gaps": "auditRuleKmPlanGaps",
+  "K:readings": "auditRuleKmReadings",
 };
 
 /** Правило из будущей миграции движка, о котором этот экран ещё не знает. */
@@ -361,11 +367,33 @@ export function findingText(
       const fromDay = str(d.fromDay);
       const toDay = str(d.toDay);
       if (fromDay && toDay) {
-        return {
-          key: "auditTextOverKm",
-          values: { km: fmt.num(num(d.km)), expected: fmt.num(num(d.expectedKm)), percent: fmt.num(num(d.percent)) },
-          extra: { key: "auditTextOverKmSpan", values: { from: fmt.date(fromDay), to: fmt.date(toDay), fromKm: fmt.num(num(d.fromKm)), toKm: fmt.num(num(d.toKm)), days, drivers } },
-        };
+        const km = fmt.num(num(d.km));
+        const expected = fmt.num(num(d.expectedKm));
+        const readings = { from: fmt.date(fromDay), to: fmt.date(toDay), fromKm: fmt.num(num(d.fromKm)), toKm: fmt.num(num(d.toKm)), days, drivers };
+        // С 11.11 находка несёт источники показаний и рабочие дни отрезка: по строке видно,
+        // от чего считали («передача: 227 000 км» — подпись источника та же, что в журнале
+        // пробега) и на сколько дней есть план. У
+        // находок, записанных раньше, этих полей нет — им остаётся прежняя строка.
+        const fromSource = str(d.fromSource);
+        const toSource = str(d.toSource);
+        const workdays = num(d.workdays, Number.NaN);
+        const explained = Boolean(fromSource && toSource) && Number.isFinite(workdays);
+        const extra = explained
+          ? {
+              key: "auditTextKmSpanSources",
+              values: { ...readings, fromSource: fmt.label(sourceLabelKey(fromSource)), toSource: fmt.label(sourceLabelKey(toSource)), workdays: String(workdays) },
+            }
+          : { key: "auditTextOverKmSpan", values: readings };
+        const reason = str(d.reason);
+        if (reason === "plan_gaps" && explained) {
+          return {
+            key: "auditTextKmPlanGaps",
+            values: { km, expected, days, workdays: String(workdays), missing: String(Math.max(0, workdays - num(d.days))) },
+            extra,
+          };
+        }
+        if (reason === "readings") return { key: "auditTextKmReadings", values: { km, expected }, extra };
+        return { key: "auditTextOverKm", values: { km, expected, percent: fmt.num(num(d.percent)) }, extra };
       }
       return {
         key: "auditTextOverKm",

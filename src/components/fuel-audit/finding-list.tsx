@@ -15,6 +15,7 @@ import { vehicleCaption } from "@/lib/fuel/vehicle-caption";
 import { cardHandoverHref, findingText, ruleNameKey, type FindingRow, type SubjectLabels } from "@/lib/fuel-audit/findings-query";
 import { depotLabel } from "@/lib/auth/active-org";
 import type { BatchView, SubjectPlace, SubjectPlaces } from "@/lib/fuel-audit/finding-details-server";
+import type { BlockOwner } from "@/lib/fuel-audit/person-blocks";
 import { buttonClasses } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { normalizeStatus, type FindingVerdict } from "@/lib/fuel-audit/month";
@@ -81,7 +82,7 @@ export type FindingListShared = {
   /** Месяц только на чтение (до начала аудита): в «Подробнее» нет и «Указать машину». */
   readOnly?: boolean;
   labels: SubjectLabels;
-  /** Машина → водитель периода (`vehicleDriverNames`): подпись «госномер · водитель». */
+  /** Машина → имя водителя периода (`vehiclePeriodDrivers`): подпись «госномер · водитель». */
   drivers: Map<string, string>;
   /** В какой локации компании машина и карта находки (B2): ссылка — только в свою. */
   places: SubjectPlaces;
@@ -98,6 +99,11 @@ export type FindingListShared = {
   batches: Map<string, BatchView[]>;
   /** Имена тех, кто выносил решения (только члены команды компании). */
   names: Map<string, string>;
+  /**
+   * Находка → чей это блок (`findingOwners`): по нему шаг «Находки» собирает замечания
+   * одного человека вместе. Не задано — список плоский, как на шаге «Привязка».
+   */
+  owners?: ReadonlyMap<string, BlockOwner>;
 };
 
 export function FindingList({
@@ -116,10 +122,17 @@ export function FindingList({
   batches,
   names,
   empty,
+  blockPerson = null,
 }: FindingListShared & {
   rows: FindingRow[];
   /** Текст пустого списка; null — пустой список не рисуется вовсе. */
   empty: string | null;
+  /**
+   * Имя человека, в чьём блоке стоит список. Водителя машины с тем же именем у госномера
+   * не повторяем: он уже в заголовке блока. Имя остаётся, когда машина за ДРУГИМ
+   * человеком — это как раз случай смены машин, ради которого подпись и нужна.
+   */
+  blockPerson?: string | null;
 }) {
   if (rows.length === 0) {
     return empty === null ? null : <p className="rounded-xl bg-muted/60 p-3 text-sm text-muted-foreground">{empty}</p>;
@@ -155,6 +168,8 @@ export function FindingList({
         const vehicle = f.vehicle_id ? labels.vehicles.get(f.vehicle_id) : undefined;
         const card = f.card_id ? labels.cards.get(f.card_id) : undefined;
         const vehiclePlace = f.vehicle_id ? places.vehicles.get(f.vehicle_id) : undefined;
+        const driverName = f.vehicle_id ? drivers.get(f.vehicle_id) : undefined;
+        const vehicleText = vehicle ? vehicleCaption(vehicle.plate_number, blockPerson && driverName === blockPerson ? null : driverName) : "";
         const cardPlace = f.card_id ? places.cards.get(f.card_id) : undefined;
 
         return (
@@ -223,12 +238,12 @@ export function FindingList({
                 (vehicleLink ? (
                   <Link prefetch={false} href={vehicleLink} className={LINK_BUTTON}>
                     <AppIcon name="truck" className="size-4" />
-                    {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
+                    {vehicleText}
                   </Link>
                 ) : (
                   <span className="inline-flex min-h-11 items-center gap-2 px-1 text-xs font-medium">
                     <AppIcon name="truck" className="size-4 text-muted-foreground" />
-                    {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
+                    {vehicleText}
                     {elsewhere(vehiclePlace) && <span className="font-normal text-muted-foreground"> · {elsewhere(vehiclePlace)}</span>}
                   </span>
                 ))}

@@ -95,6 +95,74 @@ describe("monthKm — исход по машине", () => {
   });
 });
 
+describe("monthKm — какими словами сказать о разнице (11.11)", () => {
+  // Рабочие дни сентября 2026 (пн–пт) — 22; день плана — 120 км, допуск 15 %.
+  const workdays = plan("2026-09-01", "2026-09-30").map((d) => d.day);
+  const full = plan("2026-09-01", "2026-09-30");
+  // План только на 1–10 сентября: 8 рабочих дней × 120 = 960 км, ещё 14 рабочих дней без плана.
+  const part = plan("2026-09-01", "2026-09-10");
+  const kind = (toKm: number, days: DriverDay[], extra: { workdays?: string[] | null; holidays?: Map<string, string> } = {}) => {
+    const row = monthKm({
+      vehicleId: "v1", month: MONTH, driverDays: days, holidays: extra.holidays ?? new Map(), tolerancePercent: 15,
+      readings: [{ day: "2026-09-01", odometer: 10_000, source: "handover" }, { day: "2026-09-30", odometer: 10_000 + toKm, source: "manual" }],
+      workdays: extra.workdays === null ? undefined : (extra.workdays ?? workdays),
+    });
+    if (row.outcome === "silent") throw new Error(`silent: ${row.reason}`);
+    return row;
+  };
+
+  it("план на все рабочие дни, факт выше — перепробег", () => {
+    expect(kind(3100, full)).toMatchObject({ outcome: "over", kind: "over", workdays: 22 });
+  });
+  it("план на 8 дней из 22, разница объясняется днями без плана — «план неполный», а не обвинение", () => {
+    // Щедрый план: 120 × 22 = 2640, с допуском 3036 — 2400 км в него укладываются.
+    expect(kind(2400, part)).toMatchObject({ outcome: "over", kind: "plan_gaps", workdays: 22 });
+  });
+  it("план неполный, но факт выше и щедрого плана — перепробег остаётся перепробегом", () => {
+    expect(kind(3500, part).kind).toBe("over");
+  });
+  it("факт вдвое выше плана — вопрос к показаниям; граница — ровно ×2 от щедрого плана", () => {
+    expect(kind(5280, full).kind).toBe("readings");
+    expect(kind(5279, full).kind).toBe("over");
+    // Неполный план сомнение в показаниях не отменяет: 6000 ≥ 2 × 2640.
+    expect(kind(6000, part).kind).toBe("readings");
+  });
+  it("праздник рабочим днём без плана не считается", () => {
+    const row = kind(3000, full, { holidays: new Map([["2026-09-10", "x"]]) });
+    // 21 день плана и 21 рабочий день: непокрытых нет, 3000 > 2520 × 1,15 — перепробег.
+    expect(row).toMatchObject({ kind: "over", workdays: 21 });
+  });
+  it("календарь не подан — дней без плана «нет»: «план неполный» не выдаётся никогда", () => {
+    // 1500 км при плане 960: с календарём это были бы дни без плана, без него — перепробег.
+    expect(kind(1500, part, { workdays: null })).toMatchObject({ outcome: "over", kind: "over", workdays: null });
+    expect(kind(1500, part).kind).toBe("plan_gaps");
+  });
+  it("дней плана больше, чем рабочих дней календаря (тур на доске другой локации) — рабочих дней не меньше дней плана", () => {
+    // Календарь машины короче плана на два дня: непокрытых дней нет, счёт «из них с планом» не превышает целого.
+    const row = kind(3100, full, { workdays: workdays.slice(2) });
+    expect(row).toMatchObject({ kind: "over", workdays: 22 });
+  });
+  it("в норме вид не важен: находки нет", () => {
+    expect(kind(900, part).outcome).toBe("within");
+  });
+  it("находка несёт источники показаний, рабочие дни и вид; ключ и важность у всех видов одни", () => {
+    const gaps = monthKmFinding(kind(2400, part), MONTH, 15);
+    expect(gaps).toMatchObject({ rule: "K", severity: "soft", dedupeKey: "K:veh:v1:2026-09" });
+    expect(gaps.details).toMatchObject({ reason: "plan_gaps", fromSource: "handover", toSource: "manual", workdays: 22, days: 8, km: 2400, expectedKm: 960 });
+    const readings = monthKmFinding(kind(6000, full), MONTH, 15);
+    expect(readings).toMatchObject({ severity: "soft", dedupeKey: "K:veh:v1:2026-09" });
+    expect(readings.details.reason).toBe("readings");
+    // У обычного перепробега `reason` нет вовсе: название правила читается по умолчанию.
+    expect("reason" in monthKmFinding(kind(3100, full), MONTH, 15).details).toBe(false);
+  });
+  it("без календаря и источников в находке нет лишних полей", () => {
+    const row = run([{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 13_300 }], full);
+    if (row.outcome === "silent") throw new Error("silent");
+    const d = monthKmFinding(row, MONTH, 15).details;
+    expect("workdays" in d || "fromSource" in d || "toSource" in d || "reason" in d).toBe(false);
+  });
+});
+
 describe("находка и ключи", () => {
   it("период находки — месяц, ключ кончается месяцем, в details — даты показаний", () => {
     const row = run([{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 13_300 }], plan("2026-09-01", "2026-09-30"));
@@ -127,6 +195,18 @@ describe("monthKmPass — проход по месяцам окна", () => {
     tolerancePercent: 15,
     halfOf: halfKeyFor,
   };
+
+  it("календарь локации доходит до расчёта: машина с планом на часть дней — «план неполный»", () => {
+    const r = monthKmPass({
+      ...base,
+      vehicleIds: ["part"],
+      readings: { part: [{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 12_400 }] },
+      driverDays: { part: plan("2026-09-01", "2026-09-10") },
+      workdaysOf: () => days.map((d) => d.day),
+    });
+    expect(r.findings.map((f) => f.details.reason)).toEqual(["plan_gaps"]);
+    expect([...r.answered]).toEqual(["2026-09|part"]);
+  });
 
   it("находка — только «выше нормы»; ответ дан и по машине в норме, по молчащей — нет", () => {
     const r = monthKmPass(base);

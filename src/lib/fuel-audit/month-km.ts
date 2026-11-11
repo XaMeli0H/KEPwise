@@ -28,9 +28,32 @@ import type { Finding } from "./rules";
 export const KM_EDGE_DAYS = 7;
 /** Короче этого отрезка между показаниями сравнивать нечего: один выезд решал бы всё. */
 export const KM_MIN_SPAN_DAYS = 14;
+/**
+ * Во сколько раз факт должен превысить план, чтобы вопрос был уже не к водителю, а к самим
+ * показаниям (прод, октябрь 2026: шесть машин с «пробегом» 10–20 тыс. км за месяц — стартовое
+ * показание взяли из акта передачи, куда пробег вписали на глаз, круглым числом).
+ */
+export const KM_READINGS_FACTOR = 2;
 
-/** Показание одометра: дата в поясе фирмы и число. По времени, без аннулированных. */
-export type KmReading = { day: string; odometer: number };
+/**
+ * Показание одометра: дата в поясе фирмы и число. По времени, без аннулированных.
+ * `source` — откуда оно (`vehicle_odometer_entries.source`): расчёту не нужен, его читает
+ * человек на карточке находки — «акт передачи: 227 000 км» объясняет больше, чем число.
+ */
+export type KmReading = { day: string; odometer: number; source?: string };
+
+/**
+ * Что сказать, когда факт выше плана с допуском (11.11, письмо аудитора и разбор октября):
+ *   over      — перепробег: план покрывает отрезок, факт выше;
+ *   plan_gaps — план неполный: на отрезке есть рабочие дни без плана у этой машины
+ *               (закреплённый водитель тур не вёл или машина ни за кем), и разница
+ *               объясняется ими. Одометр эти дни считает, план — нет;
+ *   readings  — проверь показания: факт вдвое и больше плана. Столько сверх плана фургон
+ *               за месяц не наездит, зато столько даёт неверное показание.
+ * Все три — находки с решением: молчать нельзя (перепробег на машине без плана закрылся бы
+ * без решения), обвинять рано.
+ */
+export type KmKind = "over" | "plan_gaps" | "readings";
 
 /**
  * Почему K по машине молчит:
@@ -60,6 +83,13 @@ export type MonthKmRow =
       /** Сами показания, км: число в находке проверяется по журналу пробега. */
       fromKm: number;
       toKm: number;
+      /** Источники показаний, если известны. */
+      fromSource?: string;
+      toSource?: string;
+      /** Рабочих дней локации машины на отрезке (без праздников); `null` — календарь не подан. */
+      workdays: number | null;
+      /** Вид находки; у исхода «в норме» не читается. */
+      kind: KmKind;
     };
 
 const round = (n: number, digits = 2) => Math.round(n * 10 ** digits) / 10 ** digits;
@@ -114,6 +144,11 @@ export function monthKm(p: {
   holidays: ReadonlyMap<string, string>;
   tolerancePercent: number;
   broken?: boolean;
+  /**
+   * Рабочие дни локации машины (`planDays` с её неделей) — все, что попали в окно плана.
+   * Не поданы — «непокрытых дней» нет, и находка, как раньше, только «перепробег».
+   */
+  workdays?: readonly string[];
 }): MonthKmRow {
   const silent = (reason: MonthKmSilence): MonthKmRow => ({ vehicleId: p.vehicleId, outcome: "silent", reason });
   if (p.broken) return silent("bad_odometer");
@@ -127,10 +162,32 @@ export function monthKm(p: {
   if (!expected || expected.km <= 0) return silent(expected === null && days.length > 0 ? "norm_gaps" : "no_plan");
   if (expected.skipped > 0) return silent("norm_gaps");
   const km = span.last.odometer - span.first.odometer;
-  const limit = expected.km * (1 + p.tolerancePercent / 100);
+  const tolerance = 1 + p.tolerancePercent / 100;
+  const limit = expected.km * tolerance;
   // Строгое «>» с округлением до сотых: пробег РОВНО по границе — не находка.
   const outcome = round(km - limit, 2) > 0 ? "over" : "within";
-  return { vehicleId: p.vehicleId, outcome, km, expected, limit, fromDay, toDay, fromKm: span.first.odometer, toKm: span.last.odometer };
+  // Рабочие дни отрезка без плана. Праздник рабочим днём не считается — как и в норме.
+  // Не меньше дней плана: тур водителя может лежать на доске ДРУГОЙ локации с рабочей
+  // субботой, а календарь здесь — локации машины. Иначе карточка писала бы «план на 23
+  // из 22 рабочих дней» (стыки 11.11, п. 2).
+  const workdays = p.workdays
+    ? Math.max(p.workdays.filter((d) => d >= fromDay && d <= toDay && !p.holidays.has(d)).length, expected.days)
+    : null;
+  const uncovered = workdays === null ? 0 : Math.max(0, workdays - expected.days);
+  // «Щедрый» план: непокрытые дни достроены средним плановым днём ЭТОЙ машины. Он решает
+  // только, какими словами сказать о разнице, — в находку идёт настоящий план.
+  const generous = uncovered > 0 ? (expected.km / expected.days) * (expected.days + uncovered) : expected.km;
+  const kind: KmKind =
+    uncovered > 0 && round(km - generous * tolerance, 2) <= 0 ? "plan_gaps"
+      : km >= KM_READINGS_FACTOR * generous ? "readings"
+      : "over";
+  return {
+    vehicleId: p.vehicleId, outcome, km, expected, limit, fromDay, toDay,
+    fromKm: span.first.odometer, toKm: span.last.odometer,
+    ...(span.first.source ? { fromSource: span.first.source } : {}),
+    ...(span.last.source ? { toSource: span.last.source } : {}),
+    workdays, kind,
+  };
 }
 
 /** Ключ находки K месяца. Прежние ключи кончались половиной: «…:2026-09-H2». */
@@ -179,6 +236,8 @@ export function monthKmPass(p: {
   tolerancePercent: number;
   /** Половина счёта даты — `halfKeyFor` из rules.ts (параметром: без цикла импортов). */
   halfOf: (date: string) => string;
+  /** Рабочие дни локации машины в окне плана; нет — находка только «перепробег». */
+  workdaysOf?: (vehicleId: string) => readonly string[] | undefined;
 }): { findings: Finding[]; answered: Set<string>; unsupported: Set<string>; rows: Map<string, MonthKmRow[]> } {
   const findings: Finding[] = [];
   const answered = new Set<string>();
@@ -204,6 +263,7 @@ export function monthKmPass(p: {
         holidays: p.holidaysOf(vehicleId),
         tolerancePercent: p.tolerancePercent,
         broken: broken.has(vehicleId),
+        workdays: p.workdaysOf?.(vehicleId),
       });
       monthRows.push(row);
       if (row.outcome === "silent") {
@@ -245,7 +305,15 @@ export function monthKmFinding(row: Extract<MonthKmRow, { outcome: "over" | "wit
       toDay: row.toDay,
       fromKm: round(row.fromKm),
       toKm: round(row.toKm),
+      // Откуда показания и сколько на отрезке рабочих дней: карточка объясняет себя сама.
+      ...(row.fromSource ? { fromSource: row.fromSource } : {}),
+      ...(row.toSource ? { toSource: row.toSource } : {}),
+      ...(row.workdays !== null ? { workdays: row.workdays } : {}),
+      // Вид находки — в `reason`, как «бак не задан» у A2: название и фразу выбирает экран.
+      ...(row.kind !== "over" ? { reason: row.kind } : {}),
     },
+    // Ключ один на все три вида: вид — это слова о тех же числах, и решение человека
+    // при смене вида остаётся (гаснет оно, как и раньше, когда выросли километры).
     dedupeKey: monthKmKey(row.vehicleId, month),
   };
 }

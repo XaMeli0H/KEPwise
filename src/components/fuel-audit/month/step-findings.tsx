@@ -3,11 +3,17 @@
 // «кто, когда» и кнопкой «Вернуть». Отдельными группами: «После закрытия появилось» (мягкие,
 // которые система открыла уже после закрытия — месяц они не открывают и в счётчик не идут)
 // и «Не хватает данных» (пробелы настройки со ссылкой на починку). Рейтинга «топ-5» нет.
+//
+// С 11.11 замечания стоят БЛОКАМИ ПО ЧЕЛОВЕКУ (`FindingBlocks`): аудитор открывает человека,
+// видит всё по нему и идёт к следующему. Блоками — списки «без решения», «с решением» и
+// «после закрытия»; «машина указана» и «не хватает данных» плоские: там предмет — заправка
+// и машина без данных, а не человек.
 import Link from "next/link";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { actionChipClasses, ACTION_ROW } from "@/components/ui/action-chip";
 import type { FindingRow } from "@/lib/fuel-audit/findings-query";
 import { FindingList, type FindingListShared } from "@/components/fuel-audit/finding-list";
+import { FindingBlocks } from "@/components/fuel-audit/finding-blocks";
 import { StepNote, StepShell } from "./step-shell";
 
 export function StepFindings({
@@ -56,7 +62,7 @@ export function StepFindings({
       {note && <StepNote>{note}</StepNote>}
 
       {open.length > 0 ? (
-        <FindingList rows={open} empty={null} {...shared} />
+        <FindingBlocks rows={open} listId="open" {...shared} />
       ) : (
         <p className="text-sm text-muted-foreground">{t(locale, decided.length > 0 ? "fuelStep4AllDecided" : "fuelStep4None")}</p>
       )}
@@ -67,7 +73,7 @@ export function StepFindings({
             {tFormat(locale, "fuelStepDecided", { n: String(decided.length) })}
           </summary>
           <div className="mt-2">
-            <FindingList rows={decided} empty={null} {...shared} />
+            <FindingBlocks rows={decided} listId="decided" {...shared} />
           </div>
         </details>
       )}
@@ -87,7 +93,7 @@ export function StepFindings({
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">{tFormat(locale, "fuelStep4Late", { n: String(late.length) })}</h3>
           <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelStep4LateHint")}</p>
-          <FindingList rows={late} empty={null} {...shared} />
+          <FindingBlocks rows={late} listId="late" {...shared} />
         </section>
       )}
 

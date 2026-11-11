@@ -29,7 +29,7 @@ import { fuelHeadOf } from "./fuel-org-server";
 import { readMonthJournal, reopenClosedMonths } from "./month-reopen-server";
 import { closedMonthsOf, frozenMonths, halvesOfMonths, passHalves, type JournalEvent, type ReopenHint } from "./month-reopen";
 import { auditStartMonth } from "./month-server";
-import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
+import { loadTourDays, planDays as planWorkdays, type TourDay } from "@/lib/tourenplanung/period";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
@@ -1134,8 +1134,17 @@ export async function recomputeFindings(
       // Грубый отсев по UTC-дате с запасом в сутки — пояс разбираем только у нужных точек.
       const utcDay = p.recorded_at.slice(0, 10);
       if (utcDay < kFrom || utcDay > kTo) continue;
-      (readingsByVehicle[p.vehicle_id] ??= []).push({ day: dateIn(p.recorded_at, zone), odometer: toNum(p.odometer) });
+      (readingsByVehicle[p.vehicle_id] ??= []).push({ day: dateIn(p.recorded_at, zone), odometer: toNum(p.odometer), source: p.source });
     }
+    // Рабочие дни — по неделе локации машины, тем же `planDays`, что строит доску плана:
+    // «рабочий день без плана» обязан значить одно и то же у доски и у правила.
+    const workdaysByLocation = new Map<string, string[]>();
+    if (planWindow) {
+      for (const loc of locations) {
+        workdaysByLocation.set(loc.id, planWorkdays(planWindow.from, planWindow.to, locationWeek(loc, company.head)));
+      }
+    }
+    const vehicleLocation = new Map(vehicles.data.map((v) => [v.id, v.organization_id]));
     // P другой половины месяца берётся из сохранённых находок — см. `monthKmPass`.
     const pass = monthKmPass({
       months: kMonths,
@@ -1148,6 +1157,7 @@ export async function recomputeFindings(
       holidaysOf: (id) => vehicleHolidays[id] ?? holidays,
       tolerancePercent: settings.kmTolerancePercent,
       halfOf: halfKeyFor,
+      workdaysOf: (id) => workdaysByLocation.get(vehicleLocation.get(id) ?? ""),
     });
     produced.push(...pass.findings);
     for (const key of pass.answered) kAnswered.add(key);

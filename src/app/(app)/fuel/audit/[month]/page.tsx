@@ -39,7 +39,8 @@ import {
 import {
   companyScope, companySubjectPlaces, loadAuditBatches, type CompanyScope,
 } from "@/lib/fuel-audit/finding-details-server";
-import { vehicleDriverNames } from "@/lib/fuel-audit/vehicle-drivers-server";
+import { vehiclePeriodDrivers } from "@/lib/fuel-audit/vehicle-drivers-server";
+import { findingOwners } from "@/lib/fuel-audit/person-blocks";
 import { explainDiff } from "@/lib/fuel-audit/explain-diff";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
 import { UNASSIGNED_BLOCK_SHARE } from "@/lib/fuel-audit/readiness";
@@ -48,6 +49,7 @@ import { vehicleHref } from "@/lib/fuel/vehicle-link";
 import { withOdometerTraces, type OdometerJournalEntry } from "@/lib/inspection/odometer";
 import type { FuelAuditMonthEvent } from "@/types/database";
 import { ScrollKeeper } from "@/components/layout/scroll-keeper";
+import { DetailsKeeper } from "@/components/layout/details-keeper";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import type { FindingListShared } from "@/components/fuel-audit/finding-list";
 import { StepInvoices, type HalfView } from "@/components/fuel-audit/month/step-invoices";
@@ -307,16 +309,22 @@ export default async function FuelAuditMonthPage({
   // Вторая волна — всё, что зависит только от списков первой: подписи, где числятся машины и
   // карты, пачки «Указать машину», водители месяца, имена, последние показания и журнал
   // пробега одной раскрытой машины.
-  const [labels, places, batches, drivers, names, readings, journalData, tracker] = await Promise.all([
+  const [labels, places, batches, periodDrivers, names, readings, journalData, tracker] = await Promise.all([
     subjectLabels(orgId, vehicleIds, cardIds),
     companySubjectPlaces(session, vehicleIds, cardIds),
     loadAuditBatches(session, findings),
-    vehicleDriverNames(session, vehicleIds, period, tz, scope),
+    vehiclePeriodDrivers(session, vehicleIds, period, tz, scope),
     actorNames(orgId, actorIds),
     lastReadings(scope, monthVehicleIds),
     journalId ? vehicleJournal(scope, orgId, journalId, session.organization) : Promise.resolve(null),
     trackerPrefills(scope, session.organization, askIds),
   ]);
+
+  // Подпись машины — «госномер · водитель периода»; id водителя нужен блокам шага «Находки».
+  const drivers = new Map([...periodDrivers].map(([vehicleId, d]) => [vehicleId, d.name]));
+  // Чей блок у каждой находки: держатель карты в день заправки, иначе карта; у находок по
+  // машине — водитель периода (`person-blocks.ts`). Заправки месяца уже прочитаны выше.
+  const owners = findingOwners(findings, txs, periodDrivers);
 
   const former = t(locale, "fuelFormerEmployee");
   // Подпись под пометкой — то же правило, что у «закрыл» и ленты журнала: имя из команды,
@@ -331,7 +339,7 @@ export default async function FuelAuditMonthPage({
 
   const shared: FindingListShared = {
     // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
-    locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names,
+    locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names, owners,
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────
@@ -589,7 +597,9 @@ export default async function FuelAuditMonthPage({
         tz={tz}
       />
 
-      {/* «Назад» с карточки заправки, карты или машины возвращает на то же место экрана. */}
+      {/* «Назад» с карточки заправки, карты или машины возвращает на то же место экрана —
+          и к тем же раскрытым блокам шага «Находки»: сначала раскрыть, потом листать. */}
+      <DetailsKeeper />
       <ScrollKeeper />
     </div>
   );
