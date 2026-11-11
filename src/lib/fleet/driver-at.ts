@@ -21,8 +21,19 @@ export type AssignmentSpan = {
   startKnown: boolean;
 };
 
+/** Кто на машине в сутки и откуда это известно (см. `pickVehicleDriverOnDay`). */
+export type VehicleDriverPick = {
+  employeeId: string;
+  /** Отрезок журнала с известным началом. */
+  startKnown: boolean;
+  /** Ответ «нынешний водитель машины»: журнала у машины нет вовсе. */
+  fromFallback: boolean;
+  /** `Date.parse(assignedAt)` при известном начале; иначе `-Infinity`. */
+  rank: number;
+};
+
 /**
- * Водитель машины за сутки `[dayFromAt, dayToAt)`.
+ * Водитель машины за сутки `[dayFromAt, dayToAt)` вместе с подробностями отрезка.
  *
  * Отрезок подходит, когда он пересекается с этими сутками: начался до их конца и
  * не закончился до их начала. Пересечение, а не «действовал весь день»: смена
@@ -37,17 +48,26 @@ export type AssignmentSpan = {
  * `fallback` — кого назвать, когда журнала нет вовсе (пустой список): это текущий
  * закреплённый водитель. Если же журнал есть, но на эти сутки в нём никого, ответ
  * `null` — «неизвестно» честнее подстановки нынешнего водителя в прошлое.
+ *
+ * Зачем `startKnown` и `fromFallback`: норма километров для курьера без тура
+ * (спек § 2) опирается только на твёрдое знание «этот человек был на этой машине»;
+ * запасной ответ и отрезок «с начала времён» такого знания не дают, и вызывающий
+ * код должен уметь их отличить.
  */
-export function driverOfVehicleOnDay(
+export function pickVehicleDriverOnDay(
   spans: readonly AssignmentSpan[],
   dayFromAt: string,
   dayToAt: string,
   fallback: string | null,
-): string | null {
-  if (spans.length === 0) return fallback;
+): VehicleDriverPick | null {
+  if (spans.length === 0) {
+    return fallback === null
+      ? null
+      : { employeeId: fallback, startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY };
+  }
   const from = Date.parse(dayFromAt);
   const to = Date.parse(dayToAt);
-  let best: { rank: number; employeeId: string } | null = null;
+  let best: VehicleDriverPick | null = null;
   for (const s of spans) {
     const assigned = Date.parse(s.assignedAt);
     if (s.startKnown && !(assigned < to)) continue;
@@ -56,8 +76,21 @@ export function driverOfVehicleOnDay(
     // иначе два прогона на одних данных дали бы разных водителей.
     const rank = s.startKnown ? assigned : Number.NEGATIVE_INFINITY;
     if (!best || rank > best.rank || (rank === best.rank && s.employeeId < best.employeeId)) {
-      best = { rank, employeeId: s.employeeId };
+      best = { employeeId: s.employeeId, startKnown: s.startKnown, fromFallback: false, rank };
     }
   }
-  return best?.employeeId ?? null;
+  return best;
+}
+
+/**
+ * Водитель машины за сутки `[dayFromAt, dayToAt)` — только имя; правила — в
+ * `pickVehicleDriverOnDay`, здесь тот же ответ без подробностей.
+ */
+export function driverOfVehicleOnDay(
+  spans: readonly AssignmentSpan[],
+  dayFromAt: string,
+  dayToAt: string,
+  fallback: string | null,
+): string | null {
+  return pickVehicleDriverOnDay(spans, dayFromAt, dayToAt, fallback)?.employeeId ?? null;
 }

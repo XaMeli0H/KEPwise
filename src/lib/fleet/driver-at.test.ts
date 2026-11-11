@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driverOfVehicleOnDay, type AssignmentSpan } from "./driver-at";
+import { driverOfVehicleOnDay, pickVehicleDriverOnDay, type AssignmentSpan } from "./driver-at";
 
 // Сутки 10.09 по Берлину: с 09.09 22:00 UTC до 10.09 22:00 UTC.
 const from = "2026-09-09T22:00:00.000Z";
@@ -53,5 +53,39 @@ describe("driverOfVehicleOnDay — кто отвечал за машину в э
   it("отрезок, начавшийся после конца суток, в счёт не идёт", () => {
     const later = span({ employeeId: "later", assignedAt: "2026-09-11T00:00:00.000Z" });
     expect(driverOfVehicleOnDay([later], from, to, null)).toBeNull();
+  });
+});
+
+describe("pickVehicleDriverOnDay — тот же водитель и откуда он взялся", () => {
+  it("журнала нет — запасной ответ помечен", () => {
+    expect(pickVehicleDriverOnDay([], from, to, "current")).toEqual({
+      employeeId: "current", startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY,
+    });
+    expect(pickVehicleDriverOnDay([], from, to, null)).toBeNull();
+  });
+
+  it("отрезок с известным началом несёт момент начала", () => {
+    const s = span({ employeeId: "e7", assignedAt: "2026-09-01T06:00:00.000Z" });
+    expect(pickVehicleDriverOnDay([s], from, to, null)).toEqual({
+      employeeId: "e7", startKnown: true, fromFallback: false, rank: Date.parse("2026-09-01T06:00:00.000Z"),
+    });
+  });
+
+  it("отрезок «с начала времён» — без начала и не запасной", () => {
+    expect(pickVehicleDriverOnDay([span({ employeeId: "old", startKnown: false })], from, to, "current")).toEqual({
+      employeeId: "old", startKnown: false, fromFallback: false, rank: Number.NEGATIVE_INFINITY,
+    });
+  });
+
+  it("ответ совпадает с driverOfVehicleOnDay на любых отрезках", () => {
+    const cases: AssignmentSpan[][] = [
+      [],
+      [span({ releasedAt: "2026-09-01T00:00:00.000Z" })],
+      [span({ employeeId: "a", startKnown: false }), span({ employeeId: "b" })],
+      [span({ employeeId: "z", assignedAt: "2026-09-10T06:00:00.000Z" }), span({ employeeId: "y", assignedAt: "2026-09-10T06:00:00.000Z" })],
+    ];
+    for (const spans of cases) {
+      expect(pickVehicleDriverOnDay(spans, from, to, "fb")?.employeeId ?? null).toBe(driverOfVehicleOnDay(spans, from, to, "fb"));
+    }
   });
 });
