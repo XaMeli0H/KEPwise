@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelSumLoadFailed: "Das Ergebnis lässt sich gerade nicht anzeigen – lade die Seite neu. Der Monat und seine Schritte unten funktionieren wie gewohnt.",
+    fuelSumViolUnpriced: "davon ohne Preis: {n}",
     auditKmFlexWhere: "die Norm änderst du unter „Tagesgeschäft → Touren“",
     auditTextKmFlexDays: "davon nach Norm ohne Tour: {days} × {norm} km",
     fuelSumPdfFooter: "Ergebnis gültig zum Zeitpunkt des Abschlusses",
@@ -7798,6 +7800,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fuelSumLoadFailed: "Итог сейчас не показать — обнови страницу. Месяц и его шаги ниже работают как обычно.",
+    fuelSumViolUnpriced: "из них без цены: {n}",
     auditKmFlexWhere: "норму меняют в «Операции → Туры»",
     auditTextKmFlexDays: "из них по норме без тура: {days} × {norm} км",
     fuelSumPdfFooter: "Итог действителен на момент закрытия",
@@ -15590,6 +15594,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fuelSumLoadFailed: "Rezultatul nu se poate afișa acum – reîncarcă pagina. Luna și pașii ei de mai jos funcționează ca de obicei.",
+    fuelSumViolUnpriced: "dintre ele fără preț: {n}",
     auditKmFlexWhere: "norma se schimbă în „Operațiuni zilnice → Ture”",
     auditTextKmFlexDays: "din care după normă, fără tură: {days} × {norm} km",
     fuelSumPdfFooter: "Rezultat valabil la momentul închiderii",
@@ -23382,6 +23388,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fuelSumLoadFailed: "The summary can't be shown right now – reload the page. The month and its steps below work as usual.",
+    fuelSumViolUnpriced: "of these without a price: {n}",
     auditKmFlexWhere: "the norm is changed in Daily operations → Tours",
     auditTextKmFlexDays: "of these by the no-tour norm: {days} × {norm} km",
     fuelSumPdfFooter: "Result valid as of the time of closing",
@@ -31174,6 +31182,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fuelSumLoadFailed: "Özet şu anda gösterilemiyor – sayfayı yenile. Ay ve aşağıdaki adımlar her zamanki gibi çalışıyor.",
+    fuelSumViolUnpriced: "bunlardan fiyatsız: {n}",
     auditKmFlexWhere: "norm „Günlük işler → Turlar“ bölümünde değiştirilir",
     auditTextKmFlexDays: "bunlardan turu olmayan norma göre: {days} × {norm} km",
     fuelSumPdfFooter: "Sonuç kapanış anındaki duruma göre geçerlidir",
@@ -38966,6 +38976,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fuelSumLoadFailed: "Podsumowania nie da się teraz pokazać – odśwież stronę. Miesiąc i jego kroki poniżej działają jak zwykle.",
+    fuelSumViolUnpriced: "w tym bez ceny: {n}",
     auditKmFlexWhere: "normę zmienisz w „Operacje → Trasy”",
     auditTextKmFlexDays: "w tym wg normy bez trasy: {days} × {norm} km",
     fuelSumPdfFooter: "Wynik ważny na moment zamknięcia",

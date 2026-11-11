@@ -18,6 +18,7 @@ export function line(over: Partial<PersonLine> = {}): PersonLine {
 
 type Over = {
   locale?: Locale; violations?: number; estimateEur?: number | null; overLiters?: number; unpricedFills?: number;
+  violationUnpricedFills?: number; overUnpricedFindings?: number;
   note?: string; people?: PersonLine[]; moreCount?: number; replaces?: FuelMonthMailInput["replaces"];
   companyName?: string; medianEstimated?: boolean; collected?: boolean; signedBy?: string | null;
 };
@@ -30,7 +31,8 @@ export function input(o: Over = {}): FuelMonthMailInput {
     money: {
       spentNet: 12345.6, liveFills: 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
       violationNet: violations ? 543.21 : 0, violationFills: violations, violationLiters: violations ? 321.5 : 0,
-      overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: 0 },
+      violationUnpricedFills: o.violationUnpricedFills ?? 0,
+      overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: o.overUnpricedFindings ?? 0 },
     },
     counts: { violations, peopleWithViolations: violations ? 2 : 0 },
     prevMonthHadSnapshot: true,
@@ -123,6 +125,17 @@ describe("fuelMonthSummaryEmail", () => {
   it("цена без заправок: «без цены» рядом с «Потрачено»; нет таких — нет строки", () => {
     expect(row(html({ unpricedFills: 3 }), "spent")).toContain(tFormat("de", "fuelSumUnpriced", { n: "3" }));
     expect(html({ unpricedFills: 0 })).not.toContain(tFormat("de", "fuelSumUnpriced", { n: "0" }));
+  });
+
+  it("заправки нарушений без цены: «из них без цены: N» под суммой; нет таких — строки нет", () => {
+    expect(row(html({ violationUnpricedFills: 2 }), "viol")).toContain(tFormat("de", "fuelSumViolUnpriced", { n: "2" }));
+    expect(html({ violationUnpricedFills: 0 })).not.toContain(tFormat("de", "fuelSumViolUnpriced", { n: "0" }));
+  });
+
+  it("оценка перерасхода: находки без цены в неё не вошли — та же оговорка, что на экране", () => {
+    const h = html({ estimateEur: 18.75, overLiters: 20, overUnpricedFindings: 1 });
+    expect(row(h, "over")).toContain(tFormat("de", "fuelSumOverUnpriced", { n: "1" }));
+    expect(html({ estimateEur: 18.75, overLiters: 20 })).not.toContain(tFormat("de", "fuelSumOverUnpriced", { n: "0" }));
   });
 
   it("метки человека: серия, «не работает», стёртое имя → карты и госномера; комментарии не в письме", () => {

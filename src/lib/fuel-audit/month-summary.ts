@@ -2,11 +2,15 @@
 // из журнала месяца. Чистая логика: без клиентов Supabase и Date.now().
 // Снимок кладётся в `details.summary` события `closed` и хранит только числа и id.
 import { normalizeStatus, type MonthKey, type MonthStatusKind } from "./month";
+import { isUuid } from "./validate";
 import type {
   FuelAuditFindingStatus, FuelAuditMonthEvent, FuelProduct, VehicleType,
 } from "@/types/database";
 
 export const SUMMARY_VERSION = 1;
+
+/** Сколько предыдущих месяцев смотрит цепочка повторов. */
+export const CHAIN_MONTHS = 5;
 
 export type SummaryVerdict = "ok" | "wrong_vehicle" | "violation";
 
@@ -38,6 +42,8 @@ export type MonthSummarySnapshot = {
     violationNet: number;
     violationFills: number;
     violationLiters: number;
+    /** Живые заправки нарушений без цены: в `violationNet` вошли нулём. */
+    violationUnpricedFills: number;
     overNorm: { liters: number; vehicles: number; estimateEur: number | null; unpricedFindings: number };
   };
   counts: { violations: number; peopleWithViolations: number };
@@ -76,19 +82,34 @@ const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isNumOrNull = (x: unknown) => x === null || isNum(x);
+const isStrOrNull = (x: unknown) => x === null || typeof x === "string";
 const allNum = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => isNum(o[k]));
 const allArr = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => Array.isArray(o[k]));
+const allStr = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => typeof o[k] === "string");
+/** id из снимка уходят в запросы `in("id", …)`: не uuid — ошибка базы при каждом показе месяца. */
+const uuids = (x: unknown) => Array.isArray(x) && x.every(isUuid);
 const VERDICTS = ["ok", "wrong_vehicle", "violation"];
+const KINDS: readonly SummaryPerson["kind"][] = ["person", "card", "vehicle", "other"];
+const HALF_STATES: readonly SummaryHalfState[] = ["matches", "accepted", "no_invoice_accepted", "not_reconciled", "open"];
 
 const personOk = (p: unknown) =>
-  isObj(p) && typeof p.key === "string" && allNum(p, ["violations", "fills", "liters", "netEur", "streak"])
-  && allArr(p, ["cardIds", "vehicleIds", "findingIds"]);
-const decisionOk = (d: unknown) => isObj(d) && typeof d.id === "string" && VERDICTS.includes(d.v as string);
+  isObj(p) && typeof p.key === "string" && KINDS.includes(p.kind as SummaryPerson["kind"])
+  && (p.refId === null || isUuid(p.refId)) && isStrOrNull(p.cardNumber)
+  && allNum(p, ["violations", "fills", "liters", "netEur", "streak"])
+  && uuids(p.cardIds) && uuids(p.vehicleIds) && uuids(p.findingIds);
+const decisionOk = (d: unknown) => isObj(d) && isUuid(d.id) && VERDICTS.includes(d.v as string);
 const ruleOk = (r: unknown) => isObj(r) && typeof r.key === "string" && isNum(r.n);
+const groupOk = (g: unknown) =>
+  isObj(g) && allStr(g, ["key", "make", "model", "vehicleType"]) && isNum(g.size) && isNumOrNull(g.median);
+const halfOk = (h: unknown) =>
+  isObj(h) && (h.half === 1 || h.half === 2) && HALF_STATES.includes(h.state as SummaryHalfState);
 
 /**
- * Снимок из журнала. Прошедший разбор читают дальше без повторных проверок, поэтому проверяем
- * версию, все части, числа и элементы массивов; не сошлось — null.
+ * Снимок из журнала. Прошедший разбор читают дальше без повторных проверок — экран, письмо, PDF
+ * и запросы справочника по id, — поэтому проверяем версию, все части, числа, перечисления, вид
+ * каждого id и элементы массивов; не сошлось — null («закрыт без итога»). Поля, которых не было
+ * в первых снимках, читаются с умолчанием: `money.violationUnpricedFills` → 0.
  */
 export function parseSummary(raw: unknown): MonthSummarySnapshot | null {
   if (!isObj(raw) || raw.v !== SUMMARY_VERSION) return null;
@@ -96,16 +117,20 @@ export function parseSummary(raw: unknown): MonthSummarySnapshot | null {
   const { money, counts, outcome, fleet, data } = raw;
   if (!isObj(money) || !isObj(counts) || !isObj(outcome) || !isObj(fleet) || !isObj(data)) return null;
   if (!allNum(money, ["spentNet", "liveFills", "unpricedFills", "violationNet", "violationFills", "violationLiters"])) return null;
+  if (money.violationUnpricedFills !== undefined && !isNum(money.violationUnpricedFills)) return null;
   const over = money.overNorm;
   if (!isObj(over) || !allNum(over, ["liters", "vehicles", "unpricedFindings"])) return null;
-  if (over.estimateEur !== null && !isNum(over.estimateEur)) return null;
+  if (!isNumOrNull(over.estimateEur)) return null;
   if (!allNum(counts, ["violations", "peopleWithViolations"])) return null;
   if (!allNum(outcome, ["ok", "wrongVehicle", "violation"])) return null;
+  if (typeof fleet.product !== "string" || !isNumOrNull(fleet.median) || typeof fleet.estimated !== "boolean") return null;
+  if (!allNum(data, ["noConsumption", "kmReadings", "kmPlanGapVehicles", "manualBound"]) || !isStrOrNull(data.objectionDeadline)) return null;
   if (!allArr(raw, ["people", "decisions"]) || !Array.isArray(outcome.byRule)
     || !Array.isArray(fleet.groups) || !Array.isArray(data.halves)) return null;
   if (!(raw.people as unknown[]).every(personOk) || !(raw.decisions as unknown[]).every(decisionOk)
-    || !outcome.byRule.every(ruleOk) || !fleet.groups.every(isObj) || !data.halves.every(isObj)) return null;
-  return raw as unknown as MonthSummarySnapshot;
+    || !outcome.byRule.every(ruleOk) || !fleet.groups.every(groupOk) || !data.halves.every(halfOk)) return null;
+  const snapshot = raw as unknown as MonthSummarySnapshot;
+  return { ...snapshot, money: { ...snapshot.money, violationUnpricedFills: snapshot.money.violationUnpricedFills ?? 0 } };
 }
 
 type JournalEvent = Pick<FuelAuditMonthEvent, "id" | "kind" | "actor_id" | "created_at" | "reason" | "details">;

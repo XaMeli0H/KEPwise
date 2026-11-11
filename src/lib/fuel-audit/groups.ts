@@ -49,6 +49,16 @@ export function groupKeyOf(v: GroupVehicle, product: FuelProduct): string | null
   ].join("|");
 }
 
+/**
+ * Ключ группы без локации: «продукт|марка|модель|тип» — одна группа на всю компанию. Нужен итогу
+ * месяца, который считается по всей компании. Локация — последняя часть ключа `groupKeyOf`
+ * (id организации, без «|»), поэтому отрезается по последнему разделителю.
+ */
+export function companyGroupKey(key: string): string {
+  const cut = key.lastIndexOf("|");
+  return cut < 0 ? key : key.slice(0, cut);
+}
+
 export type GroupMember = { vehicleId: string; key: string; consumption: number };
 
 export type GroupStat = {

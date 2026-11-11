@@ -103,6 +103,7 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
       label(t(L, "fuelSumViol")),
       big(eur(m.violationNet), WARN),
       small(`${t(L, "fuelSumRowCount")}: ${num(summary.counts.violations)} · ${t(L, "fuelSumRowPeople")}: ${num(summary.counts.peopleWithViolations)}`, ""),
+      m.violationUnpricedFills > 0 ? small(tFormat(L, "fuelSumViolUnpriced", { n: num(m.violationUnpricedFills) }), WARN) : "",
     ].join("")));
   } else {
     parts.push(`<p data-row="noviol" style="margin:0 0 12px;font-size:15px;line-height:1.5">${esc(t(L, "fuelSumMailNoViolations"))}</p>`);
@@ -115,6 +116,8 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
       big(over.estimateEur !== null ? `≈ ${eur(over.estimateEur)}` : DASH, WARN),
       small(hasOver ? tFormat(L, "fuelSumOverLine", { liters: num(over.liters, 1), vehicles: num(over.vehicles) }) : t(L, "fuelSumOverNone")),
       hasOver && over.estimateEur === null ? small(t(L, "fuelSumOverNoPrice"), WARN) : "",
+      // Как на экране: часть находок без цены в оценку не вошла.
+      over.estimateEur !== null && over.unpricedFindings > 0 ? small(tFormat(L, "fuelSumOverUnpriced", { n: num(over.unpricedFindings) }), WARN) : "",
     ].join("")));
   }
 

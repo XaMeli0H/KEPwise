@@ -1,0 +1,66 @@
+// Образцы входа PDF итога месяца для тестов (не тест сам по себе).
+import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
+import type { PersonLine, SummaryScreenModel } from "./month-summary-screen";
+import type { SummaryPdfInput } from "./month-summary-pdf";
+import type { Locale } from "@/lib/i18n/messages";
+
+/** Число страниц по объектам /Type /Page (без /Pages). */
+export const pageCount = (buf: Buffer) => (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+
+export function person(over: Partial<PersonLine> = {}): PersonLine {
+  return {
+    key: "emp:1", kind: "person", title: "Иван Петров", former: false, erased: false,
+    cards: ["7001 1234"], plates: ["B-KW 21"], vehicleGone: false,
+    violations: 3, liters: 120.5, netEur: 210.4, streak: 1, findingIds: ["f1"], comments: [],
+    ...over,
+  };
+}
+
+type Over = {
+  locale?: Locale; name?: string; people?: PersonLine[]; hidden?: PersonLine[]; note?: string; violations?: number;
+  estimateEur?: number | null; overLiters?: number; unpricedFills?: number; fleetEstimated?: boolean; companyWide?: boolean;
+  prev?: boolean; changedDecisions?: number; collected?: boolean; signedBy?: string | null;
+  violationUnpricedFills?: number;
+};
+
+export function pdfInput(o: Over = {}): SummaryPdfInput {
+  const violations = o.violations ?? 4;
+  const summary = {
+    v: SUMMARY_VERSION, month: "2026-10",
+    money: {
+      spentNet: 12345.6, liveFills: 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
+      violationNet: violations ? 543.21 : 0, violationFills: violations, violationLiters: violations ? 321.5 : 0,
+      violationUnpricedFills: o.violationUnpricedFills ?? 0,
+      overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: o.overLiters ? 1 : 0 },
+    },
+    counts: { violations, peopleWithViolations: violations ? 2 : 0 },
+    prevMonthHadSnapshot: o.prev ?? true,
+    people: [],
+    outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [{ key: "fuelRuleOther", n: 1 }, { key: "other", n: 2 }] },
+    fleet: {
+      product: "diesel", median: 9.4, estimated: o.fleetEstimated ?? false,
+      groups: [{ key: "g1", make: "Mercedes", model: "Sprinter", vehicleType: "van", size: 12, median: 10.2 }, { key: "g2", make: "Ford", model: "Transit", vehicleType: "van", size: 4, median: null }],
+    },
+    data: {
+      objectionDeadline: "2026-11-20", noConsumption: 2, kmReadings: 3, kmPlanGapVehicles: 1, manualBound: 4,
+      halves: [{ half: 1, state: "matches" }, { half: 2, state: "open" }],
+    },
+    decisions: [],
+  } as unknown as MonthSummarySnapshot;
+  const prevSummary = { ...summary, month: "2026-09", money: { ...summary.money, spentNet: 11000, violationNet: 600 }, fleet: { ...summary.fleet, median: 9.9 } } as MonthSummarySnapshot;
+  const people = o.people ?? (violations ? [person({ title: o.name ?? "Иван Петров" })] : []);
+  const model: SummaryScreenModel = {
+    summary, note: o.note ?? "", signedBy: o.signedBy === undefined ? "Anna Weber" : o.signedBy,
+    signedAt: "2026-11-02T22:30:00.000Z", collected: o.collected ?? false, changedDecisions: o.changedDecisions ?? 0,
+    people: { shown: people, hidden: o.hidden ?? [] },
+    prevMissingNote: !(o.prev ?? true),
+    columns: [
+      { month: "2026-10", column: { kind: "snapshot", summary } },
+      { month: "2026-09", column: o.prev === false ? { kind: "word", word: "closed_no_summary" } : { kind: "snapshot", summary: prevSummary } },
+      { month: "2026-08", column: { kind: "word", word: "before_start" } },
+    ],
+    fleetPrev: new Map(o.prev === false ? [] : [["g1", 10.0]]),
+    companyWide: o.companyWide ?? false,
+  };
+  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: "Oktober 2026", model };
+}

@@ -9,7 +9,7 @@ function snap(over: Partial<MonthSummarySnapshot> = {}): MonthSummarySnapshot {
     v: SUMMARY_VERSION, month: "2026-10",
     money: {
       spentNet: 1000, liveFills: 10, unpricedFills: 0, priceSource: "invoice",
-      violationNet: 0, violationFills: 0, violationLiters: 0,
+      violationNet: 0, violationFills: 0, violationLiters: 0, violationUnpricedFills: 0,
       overNorm: { liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 },
     },
     counts: { violations: 0, peopleWithViolations: 0 },

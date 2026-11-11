@@ -21,7 +21,7 @@ import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
 import { loadMonthViews, type MonthView } from "./month-server";
 import { buildMonthSummary, type AnalyticsForSummary } from "./month-summary-build";
-import { previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
+import { CHAIN_MONTHS, previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
 import {
   buildSummaryScreen, type PeopleDirectory, type SummaryScreenModel, type SummaryStamp,
 } from "./month-summary-screen";
@@ -29,9 +29,6 @@ import { resolvePeriod } from "./period";
 import { findingOwners } from "./person-blocks";
 import { getTransactions } from "./query";
 import { vehiclePeriodDrivers } from "./vehicle-drivers-server";
-
-/** Сколько предыдущих месяцев смотрит цепочка повторов. */
-const CHAIN_MONTHS = 5;
 
 type JournalRow = Pick<FuelAuditMonthEvent, "id" | "month" | "kind" | "actor_id" | "created_at" | "reason" | "details">;
 

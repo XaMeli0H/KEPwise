@@ -144,6 +144,10 @@ function Tiles({
             ? t(locale, "fuelSumNoViol")
             : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
         </p>
+        {/* Без цены заправка вошла в сумму нулём: число рядом, чтобы ноль не выглядел точным. */}
+        {m.violationUnpricedFills > 0 && (
+          <p className="text-xs leading-snug tabular-nums text-warning">{tFormat(locale, "fuelSumViolUnpriced", { n: int(m.violationUnpricedFills) })}</p>
+        )}
         <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumViolHint")}</p>
       </Tile>
       <Tile label={t(locale, "fuelSumOver")} tone="text-warning">

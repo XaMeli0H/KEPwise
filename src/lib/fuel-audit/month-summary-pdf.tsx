@@ -42,7 +42,9 @@ const WORD_KEY: Record<ColumnWord, string> = {
 
 const DASH = "—";
 // В шрифтах отчётов нет «≈» (U+2248): react-pdf рисует вместо него чужой глиф. В PDF оценка
-// помечается «~» — то же правило («приблизительно, не точная сумма»), другой знак.
+// помечается «~» — то же правило («приблизительно, не точная сумма»), другой знак. Замена
+// делается в КАЖДОЙ строке, что печатает PDF: слова словаря — в `t`/`tFormat` ниже, текст
+// пользователя (примечание, комментарии, имена, номера) — в `U`. Числа и прочерки «≈» не несут.
 const APPROX = "~";
 const noApprox = (text: string) => text.split("≈").join(APPROX);
 const t = (locale: Locale, key: string) => noApprox(tRaw(locale, key));
@@ -83,9 +85,9 @@ const s = StyleSheet.create({
   footer: { position: "absolute", left: 36, right: 36, bottom: 20, flexDirection: "row", justifyContent: "space-between", fontSize: 7, color: C.muted },
 });
 
-/** Пользовательский текст: длинное слово рвётся, перевод строки сохраняется. */
+/** Пользовательский текст: длинное слово рвётся, перевод строки сохраняется, «≈» → «~». */
 function U({ style, children }: { style?: TextProps["style"]; children: string }) {
-  return <Text style={style} hyphenationCallback={breakLongWord}>{children}</Text>;
+  return <Text style={style} hyphenationCallback={breakLongWord}>{noApprox(children)}</Text>;
 }
 
 /** Строка «подпись — значение»: значение справа, подпись переносится. */
@@ -223,6 +225,9 @@ function ViolTile({ summary, locale, eur, liters, int }: { summary: MonthSummary
       <Text>
         {none ? t(locale, "fuelSumNoViol") : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
       </Text>
+      {m.violationUnpricedFills > 0 && (
+        <Text style={[s.small, s.warn]}>{tFormat(locale, "fuelSumViolUnpriced", { n: int(m.violationUnpricedFills) })}</Text>
+      )}
       <Text style={s.small}>{t(locale, "fuelSumViolHint")}</Text>
     </View>
   );

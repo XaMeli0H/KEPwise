@@ -11,7 +11,7 @@ function valid(): MonthSummarySnapshot {
     v: SUMMARY_VERSION, month: "2026-10",
     money: {
       spentNet: 1000, liveFills: 10, unpricedFills: 0, priceSource: "invoice",
-      violationNet: 0, violationFills: 0, violationLiters: 0,
+      violationNet: 0, violationFills: 0, violationLiters: 0, violationUnpricedFills: 0,
       overNorm: { liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 },
     },
     counts: { violations: 0, peopleWithViolations: 0 },
@@ -24,9 +24,14 @@ function valid(): MonthSummarySnapshot {
   };
 }
 
+const U1 = "11111111-1111-4111-8111-111111111111";
+const U2 = "22222222-2222-4222-8222-222222222222";
+const U3 = "33333333-3333-4333-8333-333333333333";
+
 function person() {
-  return { key: "emp:1", kind: "person", refId: "1", cardNumber: null, cardIds: [], vehicleIds: [], violations: 1, fills: 2, liters: 3, netEur: 4, streak: 1, findingIds: [] };
+  return { key: `emp:${U1}`, kind: "person", refId: U1, cardNumber: null, cardIds: [U2], vehicleIds: [U3], violations: 1, fills: 2, liters: 3, netEur: 4, streak: 1, findingIds: [U1] };
 }
+const group = () => ({ key: "diesel|mb|sprinter|van", make: "Mercedes-Benz", model: "Sprinter", vehicleType: "van", size: 3, median: 10.5 });
 
 // t1, t2, t3 → возрастающие настоящие метки времени.
 const STAMPS: Record<string, string> = {
@@ -56,11 +61,56 @@ describe("parseSummary", () => {
       { ...valid(), money: { ...valid().money, spentNet: Infinity } },
       { ...valid(), decisions: [null] }, { ...valid(), people: [null] },
       { ...valid(), people: [{ ...person(), key: undefined }] },
-      { ...valid(), decisions: [{ id: "a", v: "maybe" }] }])
+      { ...valid(), decisions: [{ id: U1, v: "maybe" }] }])
       expect(parseSummary(bad)).toBeNull();
     expect(parseSummary(valid())).toEqual(valid());
-    const full = { ...valid(), people: [person()], decisions: [{ id: "a", v: "ok" }] };
+    const full = { ...valid(), people: [person()], decisions: [{ id: U1, v: "ok" }] };
     expect(parseSummary(full)).toEqual(full);
+  });
+
+  it("отвергает неизвестные перечисления: вид блока, состояние и номер половины", () => {
+    const halves = (h: unknown) => ({ ...valid(), data: { ...valid().data, halves: [h] } });
+    expect(parseSummary(halves({ half: 1, state: "open" }))).not.toBeNull();
+    expect(parseSummary(halves({ half: 1, state: "lost" }))).toBeNull();
+    expect(parseSummary(halves({ half: 3, state: "matches" }))).toBeNull();
+    expect(parseSummary(halves({ half: "1", state: "matches" }))).toBeNull();
+    expect(parseSummary({ ...valid(), people: [{ ...person(), kind: "team" }] })).toBeNull();
+    expect(parseSummary({ ...valid(), people: [{ ...person(), kind: undefined }] })).toBeNull();
+  });
+
+  it("отвергает id не в виде uuid в каждом списке id", () => {
+    const bad = "1; drop table x";
+    for (const p of [
+      { ...person(), refId: bad }, { ...person(), refId: 5 },
+      { ...person(), cardIds: [U1, bad] }, { ...person(), vehicleIds: [bad] }, { ...person(), findingIds: [bad] },
+      { ...person(), cardNumber: 7001 },
+    ]) expect(parseSummary({ ...valid(), people: [p] })).toBeNull();
+    expect(parseSummary({ ...valid(), decisions: [{ id: bad, v: "ok" }] })).toBeNull();
+    // refId null и номер карты вне реестра — можно.
+    expect(parseSummary({ ...valid(), people: [{ ...person(), key: "cardnum:7001", kind: "card", refId: null, cardNumber: "7001" }] })).not.toBeNull();
+  });
+
+  it("парк и данные: типы полей, группы целиком", () => {
+    const fleet = (f: Record<string, unknown>) => ({ ...valid(), fleet: { ...valid().fleet, ...f } });
+    expect(parseSummary(fleet({ groups: [group()] }))).not.toBeNull();
+    expect(parseSummary(fleet({ groups: [{ ...group(), median: null }] }))).not.toBeNull();
+    for (const bad of [
+      { product: 1 }, { median: "9" }, { median: NaN }, { estimated: "no" },
+      { groups: [{ ...group(), make: null }] }, { groups: [{ ...group(), size: "3" }] }, { groups: [{ ...group(), median: "x" }] },
+      { groups: [{ ...group(), key: undefined }] }, { groups: [{ ...group(), vehicleType: 2 }] },
+    ]) expect(parseSummary(fleet(bad))).toBeNull();
+    const data = (d: Record<string, unknown>) => ({ ...valid(), data: { ...valid().data, ...d } });
+    expect(parseSummary(data({ objectionDeadline: "2026-12-05" }))).not.toBeNull();
+    for (const bad of [{ objectionDeadline: 5 }, { kmReadings: "1" }, { manualBound: Infinity }, { noConsumption: undefined }])
+      expect(parseSummary(data(bad))).toBeNull();
+  });
+
+  it("снимок без violationUnpricedFills (первые снимки) читается с нулём; не число — отказ", () => {
+    const old = { ...valid(), money: { ...valid().money } } as Record<string, unknown> & { money: Record<string, unknown> };
+    delete old.money.violationUnpricedFills;
+    expect(parseSummary(old)?.money.violationUnpricedFills).toBe(0);
+    expect(parseSummary({ ...valid(), money: { ...valid().money, violationUnpricedFills: 2 } })?.money.violationUnpricedFills).toBe(2);
+    expect(parseSummary({ ...valid(), money: { ...valid().money, violationUnpricedFills: "2" } })).toBeNull();
   });
 });
 

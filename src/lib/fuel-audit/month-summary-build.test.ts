@@ -122,6 +122,17 @@ describe("buildMonthSummary — деньги", () => {
     expect(s.counts.violations).toBe(3);
   });
 
+  it("заправки нарушений без цены считаются отдельно: в евро они нулём", () => {
+    const f = [viol("f1", "transaction", { tx: "A" }), viol("f2", "transaction", { tx: "U" }), viol("f3", "transaction", { tx: "V" })];
+    const s = buildMonthSummary(input({ txs: [A, U, V], findings: f }));
+    expect(s.money.violationNet).toBe(100.1);
+    expect(s.money.violationFills).toBe(2);
+    expect(s.money.violationUnpricedFills).toBe(1);
+    expect(buildMonthSummary(input({ txs: [A], findings: [f[0]] })).money.violationUnpricedFills).toBe(0);
+    // Цена у заправки без нарушения сюда не идёт.
+    expect(buildMonthSummary(input({ txs: [A, U], findings: [f[0]] })).money.violationUnpricedFills).toBe(0);
+  });
+
   it("одно нарушение по машине за период — евро и литров нет", () => {
     const s = buildMonthSummary(input({ txs: [A, B], findings: [viol("f3", "vehicle_period", { vehicle: "v1" })] }));
     expect(s.money).toMatchObject({ violationNet: 0, violationFills: 0, violationLiters: 0 });
@@ -282,7 +293,7 @@ describe("buildMonthSummary — решения и пустой месяц", () =
 
   it("пустой месяц: нули, null у оценки, без NaN", () => {
     const s = buildMonthSummary(input({ txs: [], findings: [] }));
-    expect(s.money).toMatchObject({ spentNet: 0, liveFills: 0, unpricedFills: 0, priceSource: "none", violationNet: 0, violationFills: 0, violationLiters: 0 });
+    expect(s.money).toMatchObject({ spentNet: 0, liveFills: 0, unpricedFills: 0, priceSource: "none", violationNet: 0, violationFills: 0, violationLiters: 0, violationUnpricedFills: 0 });
     expect(s.money.overNorm).toEqual({ liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 });
     expect(s.counts).toEqual({ violations: 0, peopleWithViolations: 0 });
     expect(s.prevMonthHadSnapshot).toBe(false);
@@ -348,8 +359,8 @@ describe("buildMonthSummary — расход парка", () => {
   it("три самые большие группы по убыванию size; медиана и признаки — первой машины; оценка помечена", () => {
     const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: 10.5, vehicles: groups } }));
     expect(s.fleet.groups.map((g) => [g.key, g.size])).toEqual([["g1", 4], ["g2", 3], ["g3", 2]]);
-    expect(s.fleet.groups[0]).toEqual({ key: "g1", make: "MB", model: "Sprinter", vehicleType: "van", size: 4, median: 11.5 });
-    expect(s.fleet.groups[1]).toMatchObject({ make: "VW", model: "Crafter", median: 13 });
+    expect(s.fleet.groups[0]).toEqual({ key: "g1", make: "Mercedes-Benz", model: "Sprinter", vehicleType: "van", size: 4, median: 11.5 });
+    expect(s.fleet.groups[1]).toMatchObject({ make: "Volkswagen", model: "Crafter", median: 13 });
     expect(s.fleet.median).toBe(10.5);
     expect(s.fleet.product).toBe("diesel");
     expect(s.fleet.estimated).toBe(true);
@@ -362,8 +373,40 @@ describe("buildMonthSummary — расход парка", () => {
       veh("z", { consumption: 0, estimated: true }), veh("n", { consumption: null, estimated: true }),
     ];
     const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: null, vehicles: vs } }));
-    expect(s.fleet.groups).toEqual([{ key: "g1", make: "MB", model: "Sprinter", vehicleType: "van", size: 2, median: 15 }]);
+    expect(s.fleet.groups).toEqual([{ key: "g1", make: "Mercedes-Benz", model: "Sprinter", vehicleType: "van", size: 2, median: 15 }]);
     expect(s.fleet.estimated).toBe(false);
+  });
+
+  it("одна модель в двух локациях — ОДНА группа по компании: size — сумма, медиана — по всем машинам", () => {
+    const key = (loc: string) => `diesel|mercedes-benz|sprinter|van|${loc}`;
+    const vs = [
+      veh("a1", { groupKey: key("loc-a"), make: "MB", consumption: 10 }),
+      veh("a2", { groupKey: key("loc-a"), make: "MB", consumption: 11 }),
+      veh("b1", { groupKey: key("loc-b"), make: "Mercedes-Benz", consumption: 14 }),
+      veh("b2", { groupKey: key("loc-b"), make: "Mercedes-Benz", consumption: 16 }),
+    ];
+    const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: 12.5, vehicles: vs } }));
+    expect(s.fleet.groups).toHaveLength(1);
+    expect(s.fleet.groups[0]).toMatchObject({ key: "diesel|mercedes-benz|sprinter|van", size: 4, median: 12.5 });
+    expect(s.fleet.groups[0].key).not.toContain("loc-");
+    expect(s.fleet.groups[0].make).toBe("Mercedes-Benz");
+  });
+
+  it("три самые большие группы выбираются ПОСЛЕ слияния локаций", () => {
+    const k = (model: string, loc: string) => `diesel|vw|${model}|van|${loc}`;
+    // По локациям крупнейшие — по 3 машины (Caddy, Transporter, Crafter в одной локации);
+    // Sprinter разбит на две локации по 2, а вместе — 4, и обязан стать первым.
+    const vs = [
+      ...["c1", "c2", "c3"].map((id) => veh(id, { groupKey: k("caddy", "x"), make: "VW", model: "Caddy" })),
+      ...["t1", "t2", "t3"].map((id) => veh(id, { groupKey: k("transporter", "x"), make: "VW", model: "Transporter" })),
+      ...["r1", "r2", "r3"].map((id) => veh(id, { groupKey: k("crafter", "x"), make: "VW", model: "Crafter" })),
+      ...["s1", "s2"].map((id) => veh(id, { groupKey: k("sprinter", "x"), make: "VW", model: "Sprinter" })),
+      ...["s3", "s4"].map((id) => veh(id, { groupKey: k("sprinter", "y"), make: "VW", model: "Sprinter" })),
+    ];
+    const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: 10, vehicles: vs } }));
+    expect(s.fleet.groups.map((g) => [g.key, g.size])).toEqual([
+      ["diesel|vw|sprinter|van", 4], ["diesel|vw|caddy|van", 3], ["diesel|vw|crafter|van", 3],
+    ]);
   });
 
   it("машина без группы в группы не идёт, но оценку несёт; нет машин — пусто", () => {
@@ -420,14 +463,23 @@ describe("buildMonthSummary — проходит строгий разбор", (
   it("пустой месяц", () => {
     expect(parseSummary(buildMonthSummary(input()))).not.toBeNull();
   });
-  it("непустой месяц", () => {
-    const f = [viol("f1", "transaction", { tx: "A" }), viol("k1", "vehicle_period", { vehicle: "v1" }, { rule: "K", details: { reason: "readings" }, status: "open" })];
+  it("непустой месяц (id в базе — uuid)", () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const [F1, K1, C1, V1, EMP] = [1, 2, 3, 4, 5].map(id);
+    const tA = { ...A, card_id: C1, vehicle_id: V1 };
+    const tB = { ...B, card_id: C1, vehicle_id: V1 };
+    const f = [
+      viol(F1, "transaction", { tx: "A", card: C1, vehicle: V1 }),
+      viol(K1, "vehicle_period", { vehicle: V1 }, { rule: "K", details: { reason: "readings" }, status: "open" }),
+    ];
     const s = buildMonthSummary(input({
-      txs: [A, B], findings: f, owners: owner(["f1", person("a")]),
+      txs: [tA, tB], findings: f, owners: owner([F1, person(EMP)]),
       analytics: { product: "diesel", medianConsumption: 10, vehicles: [veh("a"), veh("b", { consumption: 12 })] },
-      view: view({ deadline: "2026-12-05" }),
+      view: view({ deadline: "2026-12-05", halves: [half(1), half(2, { hasInvoice: false, matches: false, netDiff: null })] }),
     }));
-    expect(parseSummary(s)).not.toBeNull();
+    expect(s.people).toHaveLength(1);
+    expect(s.decisions).toHaveLength(1);
+    expect(parseSummary(s)).toEqual(s);
     expectFinite(s);
   });
 });

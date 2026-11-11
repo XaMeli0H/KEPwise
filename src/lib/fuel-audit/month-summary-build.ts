@@ -12,10 +12,11 @@
 import { isDocPriced, lineNet } from "./line-net";
 import { rowsOfFinding } from "./finding-details";
 import { activeMarks, blockingHalves, normalizeStatus, type MonthKey } from "./month";
-import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
+import { CHAIN_MONTHS, previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
 import { summarize, type TotalsInput } from "./totals";
 import type { AnalyticsVehicle } from "./analytics-query";
-import { buildGroups, type GroupMember } from "./groups";
+import { buildGroups, companyGroupKey, type GroupMember } from "./groups";
+import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { ruleNameKey, splitForMonth, type FindingRow } from "./findings-query";
 import type { MonthView } from "./month-server";
 import type { BlockOwner } from "./person-blocks";
@@ -59,7 +60,6 @@ export type SummaryInput = {
 };
 
 const OTHER: BlockOwner = { kind: "other", key: "other" };
-const CHAIN_MONTHS = 5;
 
 /** Целые сотые: суммы не дрейфуют на длинных списках. */
 const hundredths = (n: number) => Math.round(n * 100);
@@ -117,14 +117,18 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
     let net = 0;
     let liters = 0;
     let fills = 0;
+    let unpriced = 0;
     for (const id of ids) {
       const t = liveById.get(id);
       if (!t) continue;
       fills += 1;
-      net += hundredths(lineNet(t) ?? 0);
+      const lineEur = lineNet(t);
+      // Без цены строка идёт в евро нулём — и считается, чтобы ноль не выглядел точной суммой.
+      if (lineEur == null) unpriced += 1;
+      net += hundredths(lineEur ?? 0);
       if (isFuelLiters(t.product)) liters += hundredths(t.liters);
     }
-    return { net: fromHundredths(net), liters: fromHundredths(liters), fills };
+    return { net: fromHundredths(net), liters: fromHundredths(liters), fills, unpriced };
   };
   const violationMoney = moneyOf(violationTx);
 
@@ -219,16 +223,22 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
 
   // ── Расход парка ───────────────────────────────────────────────────────────
   // Учтённая машина — как `counted` в analytics-groups.tsx: расход больше 0, одометр без сомнений.
+  // Итог — по всей компании, поэтому и группы общие: ключ группы сравнения без локации
+  // (`companyGroupKey`), как «Аналитика» сводит депо в полосы модели. Иначе две «Sprinter» из двух
+  // депо стояли бы двумя строками с разными медианами под подписью «по всей компании».
+  // Три самые большие группы выбираются ПОСЛЕ слияния.
   const counted = input.analytics.vehicles.filter((v) => !v.odoDoubt && typeof v.consumption === "number" && v.consumption > 0);
   const members: GroupMember[] = counted
     .filter((v) => v.groupKey)
-    .map((v) => ({ vehicleId: v.id, key: v.groupKey as string, consumption: v.consumption as number }));
+    .map((v) => ({ vehicleId: v.id, key: companyGroupKey(v.groupKey as string), consumption: v.consumption as number }));
   const fleetGroups = [...buildGroups(members).values()]
     .sort((a, b) => b.size - a.size || a.key.localeCompare(b.key))
     .slice(0, FLEET_GROUPS)
     .map((g) => {
-      const first = counted.find((v) => v.groupKey === g.key)!;
-      return { key: g.key, make: first.make, model: first.model, vehicleType: first.vehicleType, size: g.size, median: g.median };
+      const first = counted.find((v) => v.groupKey && companyGroupKey(v.groupKey) === g.key)!;
+      // Марка и модель — в принятом виде, тем же правилом, что у ключа и у полос «Аналитики».
+      const { make, model } = normalizeMakeModel(first.make, first.model);
+      return { key: g.key, make, model, vehicleType: first.vehicleType, size: g.size, median: g.median };
     });
 
   // ── Данные и хвосты ────────────────────────────────────────────────────────
@@ -259,6 +269,7 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
       violationNet: violationMoney.net,
       violationFills: violationMoney.fills,
       violationLiters: violationMoney.liters,
+      violationUnpricedFills: violationMoney.unpriced,
       overNorm: {
         liters: fromHundredths(overLiters),
         vehicles: overVehicles.size,
