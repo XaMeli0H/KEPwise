@@ -45,7 +45,7 @@ describe("письмо владельцам: граница", () => {
 
   it("каждому владельцу отдельное письмо, без общего списка «кому»", () => {
     expect(src.match(/sendEmail\(/g)?.length).toBe(1);
-    expect(src).toContain("sendEmail(to, subject, html, attachments)");
+    expect(src).toContain("sendEmail(to, subject, html, files.length ? files : undefined)");
     expect(src).toContain("addressed.map(async ({ id, to }) =>");
     expect(src).not.toMatch(/sendEmail\(\s*(ids|addressed|emails)/);
   });
@@ -58,5 +58,18 @@ describe("письмо владельцам: граница", () => {
     expect(src).toContain("replacedSummary(view.input.events)");
     expect(src).toContain("mailOutcome(results)");
     expect(src).toContain("return false;"); // исключение у одного владельца = «не ушло», остальным письма идут
+  });
+
+  it("PDF: один раз, после проверки адресатов, сбой — в лог и письмо без вложения, без второго таймаута", () => {
+    expect(src.match(/renderMonthSummaryPdf\(/g)?.length).toBe(1);
+    // Нет адресатов — return раньше, до сборки PDF.
+    expect(src.indexOf("renderMonthSummaryPdf(")).toBeGreaterThan(src.indexOf("ни у одного владельца нет адреса"));
+    // Один файл на все письма: сборка вне `addressed.map`.
+    expect(src.indexOf("renderMonthSummaryPdf(")).toBeLessThan(src.indexOf("addressed.map(async"));
+    expect(src).toContain("localeOf.get(addressed[0].id)");
+    expect(src).toContain('console.error("[fuel-month] summary pdf:"');
+    expect(src).toContain("summaryPdfFileName(view.month)");
+    expect(src).toContain('pdf.toString("base64")');
+    expect(src).not.toMatch(/withTimeout|setTimeout|MAIL_WAIT_MS\)/);
   });
 });

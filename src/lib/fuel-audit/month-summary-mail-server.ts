@@ -17,6 +17,7 @@ import type { OrgSessionContext } from "@/lib/auth/session";
 import { fuelMonthSummaryEmail } from "@/lib/email/fuel-month-summary";
 import { sendEmail, type EmailAttachment } from "@/lib/email/send";
 import { resolveLocale } from "@/lib/i18n/locales";
+import type { Locale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import { eventActorName } from "./month";
 import { actorNames, type MonthView } from "./month-server";
@@ -25,13 +26,14 @@ import { fuelOrgId } from "./fuel-org";
 import { mailOutcome, mailRecipientIds, replacedSummary, type MailResult } from "./month-summary-mail";
 import type { MonthSummarySnapshot } from "./month-summary";
 import { loadSummaryScreen } from "./month-summary-server";
+import { renderMonthSummaryPdf, summaryPdfFileName } from "./month-summary-pdf";
 
 const LOG = "[fuel-month] summary mail:";
 
 /**
  * Письмо владельцам. `ctx.signedAt` — момент записи события (его ставит действие сразу после
  * записи), `ctx.collected` — «итог собран позже» (не настоящее закрытие). `attachments` —
- * один и тот же набор файлов к каждому письму (PDF итога; пока не передаётся).
+ * дополнительные файлы к каждому письму; PDF итога собирается здесь же, один раз на все письма.
  * Сбой чтения — исключение; отказ почты — `false` в итоге, не исключение.
  */
 export async function notifyOwners(
@@ -95,6 +97,19 @@ export async function notifyOwners(
   const companyName = org.data?.name ?? session.company?.name ?? session.organization.name;
   const url = `${siteUrl}/fuel/audit/${view.month}`;
 
+  // PDF — один файл на всех владельцев, собирается один раз и только когда есть кому слать. Языка
+  // фирмы в базе нет, поэтому язык файла — язык первого адресата. Сбой или пустой файл письма не
+  // останавливают: уходят без вложения. Время сборки идёт в общий срок `MAIL_WAIT_MS` вызывающего.
+  const files = [...(attachments ?? [])];
+  const pdfLocale: Locale = localeOf.get(addressed[0].id) ?? "de";
+  try {
+    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model });
+    if (pdf.length === 0) throw new Error("empty pdf");
+    files.push({ filename: summaryPdfFileName(view.month), content: pdf.toString("base64") });
+  } catch (e) {
+    console.error("[fuel-month] summary pdf:", e instanceof Error ? e.message : e);
+  }
+
   const results = await Promise.all(
     addressed.map(async ({ id, to }) => {
       try {
@@ -105,7 +120,7 @@ export async function notifyOwners(
           model, people: model.people.shown, moreCount: model.people.hidden.length,
           url, replaces,
         });
-        return await sendEmail(to, subject, html, attachments);
+        return await sendEmail(to, subject, html, files.length ? files : undefined);
       } catch (e) {
         console.error(LOG, "owner", id, e);
         return false;

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelSumPdfFooter: "Ergebnis gültig zum Zeitpunkt des Abschlusses",
     fuelSumMailReplacesWas: "{label}: war {was}, jetzt {now}",
     fuelSumMailReason: "Grund fürs Wiederöffnen: {reason}",
     fuelSumMailReplaces: "Ersetzt das Ergebnis vom {date}",
@@ -7795,6 +7796,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fuelSumPdfFooter: "Итог действителен на момент закрытия",
     fuelSumMailReplacesWas: "{label}: было {was}, стало {now}",
     fuelSumMailReason: "Почему месяц открывали: {reason}",
     fuelSumMailReplaces: "Заменяет итог от {date}",
@@ -15584,6 +15586,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fuelSumPdfFooter: "Rezultat valabil la momentul închiderii",
     fuelSumMailReplacesWas: "{label}: era {was}, acum {now}",
     fuelSumMailReason: "Motivul redeschiderii: {reason}",
     fuelSumMailReplaces: "Înlocuiește rezultatul din {date}",
@@ -23373,6 +23376,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fuelSumPdfFooter: "Result valid as of the time of closing",
     fuelSumMailReplacesWas: "{label}: was {was}, now {now}",
     fuelSumMailReason: "Why it was reopened: {reason}",
     fuelSumMailReplaces: "Replaces the summary from {date}",
@@ -31162,6 +31166,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fuelSumPdfFooter: "Sonuç kapanış anındaki duruma göre geçerlidir",
     fuelSumMailReplacesWas: "{label}: önceki {was}, şimdi {now}",
     fuelSumMailReason: "Yeniden açma nedeni: {reason}",
     fuelSumMailReplaces: "{date} tarihli özetin yerini alır",
@@ -38951,6 +38956,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fuelSumPdfFooter: "Wynik ważny na moment zamknięcia",
     fuelSumMailReplacesWas: "{label}: było {was}, jest {now}",
     fuelSumMailReason: "Powód ponownego otwarcia: {reason}",
     fuelSumMailReplaces: "Zastępuje wynik z {date}",
