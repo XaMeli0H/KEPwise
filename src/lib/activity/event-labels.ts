@@ -118,6 +118,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   reassignFuelFindingVehicle: "actReassignFuelFindingVehicle",
   voidFuelMonthOdometer: "actVoidFuelMonthOdometer",
   closeFuelMonth: "actCloseFuelMonth",
+  collectFuelMonthSummary: "actCollectFuelMonthSummary",
   reopenFuelMonth: "actReopenFuelMonth",
   excludeFuelVehicles: "actExcludeFuelVehicles",
   includeFuelVehicle: "actIncludeFuelVehicle",

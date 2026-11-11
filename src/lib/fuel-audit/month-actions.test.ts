@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
+  EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeEventDetails, closeRefusal, collectRefusal, halfSnapshot, isVerdict, isVerdictReturn,
   bindingGate, fillCardLocked, fillGate, invoiceHalfMonth, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
@@ -8,6 +8,7 @@ import {
 } from "./month-actions";
 import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
+import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
 
 let seq = 0;
 function ev(kind: FuelAuditMonthEvent["kind"], extra: Partial<FuelAuditMonthEvent> = {}): FuelAuditMonthEvent {
@@ -450,5 +451,55 @@ describe("ручной итог счёта: месяц берётся из за�
     expect(invoiceHalfMonth("2026-09-15", "2026-09-01")).toBeNull();
     expect(invoiceHalfMonth("2026-13-01", "2026-13-15")).toBeNull();
     expect(invoiceHalfMonth("2026-09-01T00:00", "2026-09-15")).toBeNull();
+  });
+});
+
+describe("событие закрытия: снимок итога и признак сбора", () => {
+  const snap = { v: SUMMARY_VERSION } as unknown as MonthSummarySnapshot;
+  const v = view();
+  it("без снимка ключа summary нет, без сбора нет collected", () => {
+    expect(closeEventDetails(v, null, false)).toEqual({ excluded: 0, no_consumption: 0, accepted_halves: 0 });
+    expect(Object.keys(closeEventDetails(v, null, false))).not.toContain("summary");
+    expect(Object.keys(closeEventDetails(v, null, false))).not.toContain("collected");
+  });
+  it("снимок и сбор добавляются к итогу закрытия", () => {
+    expect(closeEventDetails(v, snap, true)).toEqual({ excluded: 0, no_consumption: 0, accepted_halves: 0, summary: snap, collected: true });
+    const plain = closeEventDetails(v, snap, false);
+    expect(plain.summary).toBe(snap);
+    expect(Object.keys(plain)).not.toContain("collected");
+  });
+  it("примечание обрезается по REASON_MAX и режутся пробелы", () => {
+    expect(cleanReason(` ${"я".repeat(600)} `)).toHaveLength(REASON_MAX);
+  });
+});
+
+describe("можно ли собрать итог у закрытого месяца", () => {
+  const closedEv = () => ev("closed");
+  // Минимальный корректный снимок: `snapshotState` читает его строгим разбором.
+  const summaryOf = (): MonthSummarySnapshot => ({
+    v: SUMMARY_VERSION, month: "2026-09",
+    money: {
+      spentNet: 1000, liveFills: 10, unpricedFills: 0, priceSource: "invoice",
+      violationNet: 0, violationFills: 0, violationLiters: 0,
+      overNorm: { liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 },
+    },
+    counts: { violations: 0, peopleWithViolations: 0 },
+    prevMonthHadSnapshot: false,
+    people: [],
+    outcome: { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] },
+    fleet: { product: "diesel", median: null, estimated: false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    decisions: [],
+  });
+  it("открытый и открытый снова месяц — не закрыт", () => {
+    expect(collectRefusal(view())).toBe("fuelSummaryNotClosed");
+    expect(collectRefusal(view({ events: [closedEv(), ev("reopened")] }))).toBe("fuelSummaryNotClosed");
+  });
+  it("закрытый без снимка — можно", () => {
+    expect(collectRefusal(view({ events: [closedEv()] }))).toBeNull();
+  });
+  it("у закрытого со снимком второй не нужен", () => {
+    const withSummary = ev("closed", { details: { summary: summaryOf() } });
+    expect(collectRefusal(view({ events: [withSummary] }))).toBe("already");
   });
 });

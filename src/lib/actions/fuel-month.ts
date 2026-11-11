@@ -51,10 +51,11 @@ import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
 import { halvesBetween, recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { activeMarks } from "@/lib/fuel-audit/month";
 import {
-  EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
-  odometerGate, odometerRecomputeRange, odometerVoidRanges, parseMonthKey, sameAcceptance,
+  EXCLUDE_MAX, cleanReason, closeEventDetails, closeRefusal, collectRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
+  odometerGate, odometerRecomputeRange, odometerVoidRanges, parseMonthKey, sameAcceptance, type CloseResult,
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
+import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { isUuid } from "@/lib/fuel-audit/validate";
@@ -95,7 +96,7 @@ function unchanged(): Result {
  * Отказы — кодом в ответе: `fuelMonthNotClosable` (месяц ещё идёт или он раньше начала
  * аудита) и `fuelMonthNotReady` (осталось N или ждёт счёт).
  */
-export async function closeMonth(month: string): Promise<Result> {
+export async function closeMonth(month: string, note?: string): Promise<CloseResult> {
   const session = await requireFuelEdit();
   // Журнал, находки и счета — головы компании, из какой бы локации ни закрывали.
   const orgId = fuelOrgId(session);
@@ -140,13 +141,68 @@ export async function closeMonth(month: string): Promise<Result> {
     return { ok: false, error: refusal };
   }
 
-  const written = await writeMonthEvents(session, [{ month, kind: "closed", details: closeDetails(view) }]);
+  // Итог месяца замораживаем в самом событии. Не собрался — месяц всё равно закрываем (его
+  // потом соберёт «Собрать итог»): сбой подсчёта не должен держать работу человека.
+  let summary: Awaited<ReturnType<typeof assembleMonthSummary>> | null = null;
+  try {
+    summary = await assembleMonthSummary(session, view);
+  } catch (e) {
+    console.error("[fuel-month] close: summary", month, e);
+  }
+
+  // Примечание — в `reason`: у `closed` check 250 причины не требует, а политика пускает код
+  // `manual` (умолчание журнала). Без примечания в базе пустая строка, как у прочих событий.
+  const written = await writeMonthEvents(session, [
+    { month, kind: "closed", reason: cleanReason(note), details: closeEventDetails(view, summary, false) },
+  ]);
   if (written !== "ok") {
     await trackAction(session, "closeFuelMonth", errorResult(written));
     return journalRefused(session, written);
   }
   await trackAction(session, "closeFuelMonth", "ok");
-  return done();
+  return { ...done(), summary: summary ? "saved" : "missing" };
+}
+
+/**
+ * «Собрать итог» у месяца, закрытого раньше (до итога месяца): второе событие `closed` с
+ * признаком `collected` и снимком. Месяц остаётся закрытым как был: момент закрытия и
+ * статус событие не двигает (`isCollectedClose`). Пересчёта нет — снимок описывает месяц
+ * таким, какой он сейчас. Уже есть снимок — «уже так», без второго события. Сбой подсчёта —
+ * события нет, ответ `fuelSummaryFailed`.
+ */
+export async function collectMonthSummary(month: string, note?: string): Promise<CloseResult> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  const tz = session.organization.timezone;
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+
+  const view = await loadView(orgId, tz, month);
+  if (!view) return { ok: false, error: "error" };
+  const refusal = collectRefusal(view);
+  if (refusal === "already") return unchanged();
+  if (refusal) {
+    await trackAction(session, "collectFuelMonthSummary", errorResult(refusal));
+    return { ok: false, error: refusal };
+  }
+
+  let summary: Awaited<ReturnType<typeof assembleMonthSummary>>;
+  try {
+    summary = await assembleMonthSummary(session, view);
+  } catch (e) {
+    console.error("[fuel-month] collect: summary", month, e);
+    await trackAction(session, "collectFuelMonthSummary", errorResult("summary"));
+    return { ok: false, error: "fuelSummaryFailed" };
+  }
+
+  const written = await writeMonthEvents(session, [
+    { month, kind: "closed", reason: cleanReason(note), details: closeEventDetails(view, summary, true) },
+  ]);
+  if (written !== "ok") {
+    await trackAction(session, "collectFuelMonthSummary", errorResult(written));
+    return journalRefused(session, written);
+  }
+  await trackAction(session, "collectFuelMonthSummary", "ok");
+  return { ...done(), summary: "saved" };
 }
 
 /**

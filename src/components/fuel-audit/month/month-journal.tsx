@@ -11,7 +11,7 @@
 // когда нет и его — «бывший сотрудник», а не пустое место и не идентификатор.
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
-import { reopenReasonText } from "@/lib/fuel-audit/month-text";
+import { closedEventText, reopenReasonText } from "@/lib/fuel-audit/month-text";
 import { eventActorName } from "@/lib/fuel-audit/month";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
@@ -41,8 +41,6 @@ export function collapseSystemRepeats<T extends Pick<FuelAuditMonthEvent, "kind"
   return out;
 }
 
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-
 export function MonthJournal({
   events,
   names,
@@ -71,14 +69,8 @@ export function MonthJournal({
 
   const text = (e: FuelAuditMonthEvent): { title: string; extra: string | null } => {
     switch (e.kind) {
-      case "closed": {
-        const parts = [
-          num(e.details?.excluded) > 0 ? tFormat(locale, "fuelJournalClosedExcluded", { n: String(num(e.details.excluded)) }) : null,
-          num(e.details?.no_consumption) > 0 ? tFormat(locale, "fuelJournalClosedNoConsumption", { n: String(num(e.details.no_consumption)) }) : null,
-          num(e.details?.accepted_halves) > 0 ? tFormat(locale, "fuelJournalClosedAccepted", { n: String(num(e.details.accepted_halves)) }) : null,
-        ].filter((p): p is string => p !== null);
-        return { title: t(locale, "fuelJournalClosed"), extra: parts.length > 0 ? parts.join(" · ") : null };
-      }
+      case "closed":
+        return closedEventText(locale, e);
       case "reopened":
         return { title: t(locale, "fuelJournalReopened"), extra: reopenReasonText(locale, e) };
       case "vehicle_excluded":
@@ -116,7 +108,7 @@ export function MonthJournal({
               return (
                 <li key={e.id} className="text-sm leading-snug">
                   <p className="font-medium">{line.title}</p>
-                  {line.extra && <p className="break-words text-xs">{line.extra}</p>}
+                  {line.extra && <p className="whitespace-pre-line break-words text-xs">{line.extra}</p>}
                   <p className="text-[11px] tabular-nums text-muted-foreground">
                     {tFormat(locale, "fuelVerdictSigned", { who, date: formatDateTime(e.created_at, tz, locale) })}
                   </p>

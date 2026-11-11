@@ -17,7 +17,7 @@ const audit = read("src/lib/actions/fuel-audit.ts");
 
 const ACTIONS = [
   "closeMonth", "reopenMonth", "excludeVehicles", "includeVehicle", "acceptHalf", "unacceptHalf", "addMonthOdometer",
-  "voidMonthOdometer",
+  "voidMonthOdometer", "collectMonthSummary",
 ] as const;
 
 /** Тело функции: от объявления до её закрывающей скобки в начале строки. */
@@ -41,7 +41,7 @@ const DB_CALLS = [
 const dict = read("src/lib/i18n/action-errors.ts");
 
 describe("fuel-month: гарды", () => {
-  it("файл — server actions, наружу только восемь действий", () => {
+  it("файл — server actions, наружу только девять действий", () => {
     expect(src).toMatch(USE_SERVER);
     const exported = [...src.matchAll(/\nexport (?:async function|function|const|type) (\w+)/g)].map((m) => m[1]);
     expect(exported.sort()).toEqual([...ACTIONS].sort());
@@ -138,9 +138,24 @@ describe("fuel-month: гарды", () => {
     expect(b).toContain("return { ok: false, error: earlyRefusal };");
     expect(b.match(/trackAction\(session, "closeFuelMonth", errorResult\((refusal|earlyRefusal)\)\)/g)?.length).toBe(2);
     expect(b).toContain('kind: "closed"');
-    expect(b).toContain("details: closeDetails(view)");
+    expect(b).toContain("details: closeEventDetails(view, summary, false)");
+    // Сбой итога закрытие не останавливает: ловим, пишем в лог и закрываем без снимка.
+    expect(b).toContain("assembleMonthSummary(session, view)");
+    expect(b).toContain('summary: summary ? "saved" : "missing"');
     // Сбой пересчёта закрытие останавливает: «закрыт» по вчерашним находкам хуже отказа.
     expect(b).toContain("failed > 0");
+  });
+
+  it("collectMonthSummary: без пересчёта, «уже есть» — без записи, сбой подсчёта — кодом и без события", () => {
+    const b = body(src, "collectMonthSummary");
+    expect(b).not.toContain("recomputeFindings(");
+    expect(b).not.toContain("openStaleClosed(");
+    expect(b).toContain("if (refusal === \"already\") return unchanged();");
+    const assemble = b.indexOf("assembleMonthSummary(session, view)");
+    expect(assemble).toBeGreaterThan(b.indexOf("collectRefusal(view)"));
+    expect(b.indexOf("writeMonthEvents(")).toBeGreaterThan(assemble);
+    expect(b).toContain('error: "fuelSummaryFailed"');
+    expect(b).toContain("details: closeEventDetails(view, summary, true)");
   });
 
   it("причина обязательна там, где человек берёт решение на себя", () => {

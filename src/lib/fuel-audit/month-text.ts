@@ -1,7 +1,7 @@
 // src/lib/fuel-audit/month-text.ts — слова списка месяцев аудита топлива (спек § 3.4, § 4.2).
 // Чистые функции: статус и причина превращаются в ключи и текст локали, порядок строк — тут же.
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { activeMarks, type MonthKey, type MonthStatusKind } from "./month";
+import { activeMarks, isCollectedClose, type MonthKey, type MonthStatusKind } from "./month";
 import type { MonthView } from "./month-server";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
@@ -49,6 +49,26 @@ export function reopenedBefore(
 /** Статусы, в которых от человека ждут действия: у строки кнопка «Продолжить». */
 export function needsAction(kind: MonthStatusKind): boolean {
   return kind === "reopened" || kind === "in_work" || kind === "ready" || kind === "waiting_invoice";
+}
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/**
+ * Строка журнала у `closed`: заголовок («Закрыт» или «Итог собран» у позднего сбора) и под ним
+ * счётчики закрытия и примечание человека отдельной строкой. Пустое примечание строки не даёт.
+ */
+export function closedEventText(locale: Locale, e: Pick<FuelAuditMonthEvent, "kind" | "reason" | "details">): { title: string; extra: string | null } {
+  const d = e.details ?? {};
+  const counters = [
+    num(d.excluded) > 0 ? tFormat(locale, "fuelJournalClosedExcluded", { n: String(num(d.excluded)) }) : null,
+    num(d.no_consumption) > 0 ? tFormat(locale, "fuelJournalClosedNoConsumption", { n: String(num(d.no_consumption)) }) : null,
+    num(d.accepted_halves) > 0 ? tFormat(locale, "fuelJournalClosedAccepted", { n: String(num(d.accepted_halves)) }) : null,
+  ].filter((p): p is string => p !== null).join(" · ");
+  const note = (e.reason ?? "").trim();
+  return {
+    title: t(locale, isCollectedClose(e) ? "fuelJournalSummaryCollected" : "fuelJournalClosed"),
+    extra: [counters, note].filter((p) => p !== "").join("\n") || null,
+  };
 }
 
 /** Причина «открыт снова» словами. Нет события — защитный общий текст (§ 3.4, строка 3). */

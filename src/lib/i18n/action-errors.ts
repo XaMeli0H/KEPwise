@@ -153,6 +153,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "fuelMonthNotReady",
   "fuelMonthNotClosable",
   "fuelMonthOpenFirst",
+  "fuelSummaryNotClosed",
+  "fuelSummaryFailed",
   "fuelReasonRequired",
   "fuelHalfNothingToAccept",
   "odoNotGrowing",

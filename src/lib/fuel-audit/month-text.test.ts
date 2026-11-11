@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthLabel } from "./month-text";
-import { t } from "@/lib/i18n/messages";
+import { closedEventText, reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthLabel } from "./month-text";
+import { t, tFormat } from "@/lib/i18n/messages";
 import type { MonthStatusKind } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
@@ -108,5 +108,25 @@ describe("monthLabel — «Сентябрь 2026», без суффикса го
     const ru = monthLabel("2026-09", "ru");
     expect(ru).not.toContain("г.");
     expect(ru.slice(1)).toBe(ru.slice(1).toLowerCase());
+  });
+});
+
+describe("closedEventText: строка журнала у закрытия", () => {
+  const closed = (over: Partial<FuelAuditMonthEvent> = {}) => ev({ kind: "closed", ...over });
+  it("обычное закрытие — прежний заголовок, собранный итог — свой", () => {
+    expect(closedEventText("ru", closed()).title).toBe(t("ru", "fuelJournalClosed"));
+    expect(closedEventText("ru", closed({ details: { collected: true } })).title).toBe(t("ru", "fuelJournalSummaryCollected"));
+    expect(closedEventText("ru", closed({ details: { collected: false } })).title).toBe(t("ru", "fuelJournalClosed"));
+  });
+  it("счётчики остаются, примечание идёт отдельной строкой под ними", () => {
+    const line = closedEventText("ru", closed({ reason: "сверили с Hoyer", details: { excluded: 2 } }));
+    expect(line.extra).toBe(`${tFormat("ru", "fuelJournalClosedExcluded", { n: "2" })}\nсверили с Hoyer`);
+  });
+  it("примечание без счётчиков — единственная строка", () => {
+    expect(closedEventText("ru", closed({ reason: "ок", details: { collected: true } })).extra).toBe("ок");
+  });
+  it("пустое или из пробелов примечание строки не даёт", () => {
+    expect(closedEventText("ru", closed({ reason: "" })).extra).toBeNull();
+    expect(closedEventText("ru", closed({ reason: "   " })).extra).toBeNull();
   });
 });

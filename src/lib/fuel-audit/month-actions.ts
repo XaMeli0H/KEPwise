@@ -3,6 +3,7 @@
 // (`src/lib/actions/fuel-month.ts`, `setFindingStatus`) только читают и пишут, а «можно ли» и
 // «что положить в журнал» решается здесь и проверяется тестами.
 import { addDays } from "./period";
+import { snapshotState, type MonthSummarySnapshot } from "./month-summary";
 import {
   activeMarks, monthHalves, normalizeStatus,
   type FindingVerdict, type MonthCloseDetails, type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
@@ -174,6 +175,32 @@ export function closeDetails(view: ActionMonthView): MonthCloseDetails {
     no_consumption: view.summary.noConsumption,
     accepted_halves: view.input.reconcile ? view.input.halves.filter((h) => !h.hasInvoice || !h.matches).length : 0,
   };
+}
+
+/**
+ * Ответ закрытия и сбора итога. `summary` — лёг ли снимок итога в событие; `mail` — судьба
+ * письма о закрытии (его добавит отдельный шаг, пока не заполняется).
+ */
+export type CloseResult = { ok: boolean; error?: string; summary?: "saved" | "missing"; mail?: "sent" | "skipped" | "failed" };
+
+/**
+ * Что кладём в `details` события `closed`: итог закрытия, замороженный итог месяца (если он
+ * собрался) и признак «собрано позже» — так событие отличают от настоящего закрытия.
+ * Без снимка ключа `summary` нет вовсе: парсер снимка читает его отсутствие как «итога нет».
+ */
+export function closeEventDetails(
+  view: ActionMonthView, summary: MonthSummarySnapshot | null, collected: boolean,
+): Record<string, unknown> {
+  return { ...closeDetails(view), ...(summary ? { summary } : {}), ...(collected ? { collected: true } : {}) };
+}
+
+/**
+ * Можно ли собрать итог: месяц должен быть закрыт и без хвостов (статус `closed`, не
+ * `reopened`). Последнее закрытие уже со снимком — второй не нужен (`already`).
+ */
+export function collectRefusal(view: ActionMonthView): "fuelSummaryNotClosed" | "already" | null {
+  if (view.status !== "closed") return "fuelSummaryNotClosed";
+  return snapshotState(view.input.events).state === "snapshot" ? "already" : null;
 }
 
 /**

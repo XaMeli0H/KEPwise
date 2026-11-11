@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    actCollectFuelMonthSummary: "Zusammenfassung des Monats im Kraftstoff-Audit erstellt",
+    fuelSummaryFailed: "Die Zusammenfassung konnte nicht erstellt werden – versuch es noch einmal, der Monat ist unverändert",
+    fuelSummaryNotClosed: "Die Zusammenfassung wird nur für einen abgeschlossenen Monat erstellt",
+    fuelJournalSummaryCollected: "Zusammenfassung erstellt",
     fuelBlockUnassigned: "Ohne Zuordnung",
     fuelBlockHard: "davon kritisch: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} km → {to} · {toSource}: {toKm} km. Arbeitstage: {workdays}, davon mit Plan: {days}, Fahrer: {drivers}",
@@ -7699,6 +7703,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    actCollectFuelMonthSummary: "Собрали итог месяца аудита топлива",
+    fuelSummaryFailed: "Итог не собрался — попробуй ещё раз, месяц остался как был",
+    fuelSummaryNotClosed: "Итог собирают только у закрытого месяца",
+    fuelJournalSummaryCollected: "Итог собран",
     fuelBlockUnassigned: "Без привязки",
     fuelBlockHard: "из них критичных: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} км → {to} · {toSource}: {toKm} км. Рабочих дней: {workdays}, из них с планом: {days}, водителей: {drivers}",
@@ -15392,6 +15400,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    actCollectFuelMonthSummary: "A generat rezumatul lunii în auditul de combustibil",
+    fuelSummaryFailed: "Rezumatul nu s-a generat – încearcă din nou, luna a rămas neschimbată",
+    fuelSummaryNotClosed: "Rezumatul se generează doar pentru o lună închisă",
+    fuelJournalSummaryCollected: "Rezumat generat",
     fuelBlockUnassigned: "Fără asociere",
     fuelBlockHard: "dintre care critice: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} km → {to} · {toSource}: {toKm} km. Zile lucrătoare: {workdays}, dintre care cu plan: {days}, șoferi: {drivers}",
@@ -23085,6 +23097,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    actCollectFuelMonthSummary: "Compiled the month summary in the fuel audit",
+    fuelSummaryFailed: "The summary could not be compiled – try again, the month stays as it was",
+    fuelSummaryNotClosed: "A summary is compiled only for a closed month",
+    fuelJournalSummaryCollected: "Summary compiled",
     fuelBlockUnassigned: "Unassigned",
     fuelBlockHard: "critical among them: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} km → {to} · {toSource}: {toKm} km. Working days: {workdays}, with a plan: {days}, drivers: {drivers}",
@@ -30778,6 +30794,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    actCollectFuelMonthSummary: "Yakıt denetiminde ayın özetini oluşturdu",
+    fuelSummaryFailed: "Özet oluşturulamadı – tekrar dene, ay olduğu gibi kaldı",
+    fuelSummaryNotClosed: "Özet yalnızca kapatılmış ay için oluşturulur",
+    fuelJournalSummaryCollected: "Özet oluşturuldu",
     fuelBlockUnassigned: "Eşleşmemiş",
     fuelBlockHard: "bunlardan kritik: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} km → {to} · {toSource}: {toKm} km. İş günü: {workdays}, planlı: {days}, sürücü: {drivers}",
@@ -38471,6 +38491,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    actCollectFuelMonthSummary: "Zebrano podsumowanie miesiąca w audycie paliwa",
+    fuelSummaryFailed: "Nie udało się zebrać podsumowania – spróbuj jeszcze raz, miesiąc został bez zmian",
+    fuelSummaryNotClosed: "Podsumowanie zbiera się tylko dla zamkniętego miesiąca",
+    fuelJournalSummaryCollected: "Podsumowanie zebrane",
     fuelBlockUnassigned: "Bez przypisania",
     fuelBlockHard: "w tym krytycznych: {m}",
     auditTextKmSpanSources: "{from} · {fromSource}: {fromKm} km → {to} · {toSource}: {toKm} km. Dni robocze: {workdays}, z planem: {days}, kierowców: {drivers}",
