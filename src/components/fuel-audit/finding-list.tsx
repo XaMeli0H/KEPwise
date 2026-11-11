@@ -12,7 +12,7 @@ import Link from "next/link";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { vehicleCaption } from "@/lib/fuel/vehicle-caption";
-import { cardHandoverHref, findingText, ruleNameKey, type FindingRow, type SubjectLabels } from "@/lib/fuel-audit/findings-query";
+import { cardHandoverHref, findingText, ruleNameKey, secondLine, type FindingRow, type SubjectLabels } from "@/lib/fuel-audit/findings-query";
 import { depotLabel } from "@/lib/auth/active-org";
 import type { BatchView, SubjectPlace, SubjectPlaces } from "@/lib/fuel-audit/finding-details-server";
 import type { BlockOwner } from "@/lib/fuel-audit/person-blocks";
@@ -104,6 +104,8 @@ export type FindingListShared = {
    * одного человека вместе. Не задано — список плоский, как на шаге «Привязка».
    */
   owners?: ReadonlyMap<string, BlockOwner>;
+  /** Откроет ли человек «Операции → Туры»: только ему карточка пишет, где менять норму. */
+  canOpenTours?: boolean;
 };
 
 export function FindingList({
@@ -121,6 +123,7 @@ export function FindingList({
   vehicleLinks,
   batches,
   names,
+  canOpenTours = false,
   empty,
   blockPerson = null,
 }: FindingListShared & {
@@ -165,6 +168,7 @@ export function FindingList({
         const signer = f.status_by ? (names.get(f.status_by) ?? t(locale, "fuelFormerEmployee")) : null;
         const vehicleLink = f.vehicle_id ? (vehicleLinks.get(f.vehicle_id) ?? null) : null;
         const text = findingText(f, fmt);
+        const second = secondLine(text, { canOpenTours });
         const vehicle = f.vehicle_id ? labels.vehicles.get(f.vehicle_id) : undefined;
         const card = f.card_id ? labels.cards.get(f.card_id) : undefined;
         const vehiclePlace = f.vehicle_id ? places.vehicles.get(f.vehicle_id) : undefined;
@@ -196,9 +200,9 @@ export function FindingList({
 
             <p className="mt-1.5 text-sm font-semibold">{t(locale, ruleNameKey(f))}</p>
             <p className="mt-0.5 text-sm leading-snug tabular-nums">{tFormat(locale, text.key, text.values)}</p>
-            {text.extra && (
+            {second.length > 0 && (
               <p className="mt-0.5 text-xs leading-snug tabular-nums text-muted-foreground">
-                {tFormat(locale, text.extra.key, text.extra.values)}
+                {second.map((part) => tFormat(locale, part.key, part.values)).join(" · ")}
               </p>
             )}
 

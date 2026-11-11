@@ -110,7 +110,32 @@ export type FindingText = {
   values: Record<string, string>;
   /** Вторая строка: подробность расчёта или «и ещё N отрезков». */
   extra?: { key: string; values: Record<string, string> };
+  /** Дни плана по норме без тура (286): «из них по норме без тура: N × 200 км». */
+  flex?: { key: string; values: Record<string, string> };
 };
+
+type TextPart = { key: string; values: Record<string, string> };
+
+/**
+ * Части второй строки карточки по порядку: подробность расчёта, дни по норме, «где меняют
+ * норму». Последнее — только тому, кто откроет «Туры» (`canOpenTours`), и только когда дни по
+ * норме есть: подсказка без повода — шум. Выгрузка зовёт с `canOpenTours: false`.
+ */
+export function secondLine(text: FindingText, opts: { canOpenTours: boolean }): TextPart[] {
+  const parts: TextPart[] = [];
+  if (text.extra) parts.push(text.extra);
+  if (text.flex) {
+    parts.push(text.flex);
+    if (opts.canOpenTours) parts.push({ key: "auditKmFlexWhere", values: {} });
+  }
+  return parts;
+}
+
+/** Только конечное положительное число: `details` — внешний JSON, нулю и мусору строки не даём. */
+function positive(value: unknown): number | null {
+  const n = num(value, Number.NaN);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 const PRODUCTS: readonly string[] = ["diesel", "petrol", "electric", "adblue", "other"];
 
@@ -384,16 +409,24 @@ export function findingText(
               values: { ...readings, fromSource: fmt.label(sourceLabelKey(fromSource)), toSource: fmt.label(sourceLabelKey(toSource)), workdays: String(workdays) },
             }
           : { key: "auditTextOverKmSpan", values: readings };
+        // Дни плана, посчитанные по норме курьера без тура (286): движок пишет их только
+        // когда они были, у прежних находок полей нет — строка тогда не появляется.
+        const flexDays = positive(d.flexDays);
+        const flexNorm = positive(d.flexNorm);
+        const flex = flexDays !== null && flexNorm !== null
+          ? { key: "auditTextKmFlexDays", values: { days: fmt.num(flexDays), norm: fmt.num(flexNorm) } }
+          : undefined;
         const reason = str(d.reason);
         if (reason === "plan_gaps" && explained) {
           return {
             key: "auditTextKmPlanGaps",
             values: { km, expected, days, workdays: String(workdays), missing: String(Math.max(0, workdays - num(d.days))) },
             extra,
+            ...(flex && { flex }),
           };
         }
-        if (reason === "readings") return { key: "auditTextKmReadings", values: { km, expected }, extra };
-        return { key: "auditTextOverKm", values: { km, expected, percent: fmt.num(num(d.percent)) }, extra };
+        if (reason === "readings") return { key: "auditTextKmReadings", values: { km, expected }, extra, ...(flex && { flex }) };
+        return { key: "auditTextOverKm", values: { km, expected, percent: fmt.num(num(d.percent)) }, extra, ...(flex && { flex }) };
       }
       return {
         key: "auditTextOverKm",

@@ -44,6 +44,17 @@ const row = (o: Partial<FindingRow> = {}, driver = "rptWordDriver 1") => ({
 });
 
 describe("findingSheet", () => {
+  it("подробность пробега несёт дни по норме без тура, без «где меняют»", () => {
+    const details = {
+      km: 4500, expectedKm: 3520, percent: 28, tolerancePercent: 15, limit: 4048, days: 22, skipped: 0, holidays: 0, drivers: 2,
+      byDriver: "e9:11:2200;e1:11:1320", fromDay: "2026-09-01", toDay: "2026-09-30", fromKm: 10000, toKm: 14500,
+      fromSource: "manual", toSource: "manual", workdays: 22,
+    };
+    expect(findingSheet([row({ rule: "K", severity: "soft", details: { ...details, flexDays: 11, flexNorm: 200 } })], l).rows[0][4])
+      .toBe("auditTextKmSpanSources · auditTextKmFlexDays");
+    expect(findingSheet([row({ rule: "K", severity: "soft", details })], l).rows[0][4]).toBe("auditTextKmSpanSources");
+  });
+
   it("строка на находку; код правила в файл не попадает (решения 24, 35)", () => {
     const s = findingSheet([row()], l);
     expect(s.headers).toHaveLength(s.rows[0].length);

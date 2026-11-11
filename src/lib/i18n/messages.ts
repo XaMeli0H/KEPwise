@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    auditKmFlexWhere: "die Norm änderst du unter „Tagesgeschäft → Touren“",
+    auditTextKmFlexDays: "davon nach Norm ohne Tour: {days} × {norm} km",
     fuelSumPdfFooter: "Ergebnis gültig zum Zeitpunkt des Abschlusses",
     fuelSumMailReplacesWas: "{label}: war {was}, jetzt {now}",
     fuelSumMailReason: "Grund fürs Wiederöffnen: {reason}",
@@ -7796,6 +7798,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    auditKmFlexWhere: "норму меняют в «Операции → Туры»",
+    auditTextKmFlexDays: "из них по норме без тура: {days} × {norm} км",
     fuelSumPdfFooter: "Итог действителен на момент закрытия",
     fuelSumMailReplacesWas: "{label}: было {was}, стало {now}",
     fuelSumMailReason: "Почему месяц открывали: {reason}",
@@ -15586,6 +15590,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    auditKmFlexWhere: "norma se schimbă în „Operațiuni zilnice → Ture”",
+    auditTextKmFlexDays: "din care după normă, fără tură: {days} × {norm} km",
     fuelSumPdfFooter: "Rezultat valabil la momentul închiderii",
     fuelSumMailReplacesWas: "{label}: era {was}, acum {now}",
     fuelSumMailReason: "Motivul redeschiderii: {reason}",
@@ -23376,6 +23382,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    auditKmFlexWhere: "the norm is changed in Daily operations → Tours",
+    auditTextKmFlexDays: "of these by the no-tour norm: {days} × {norm} km",
     fuelSumPdfFooter: "Result valid as of the time of closing",
     fuelSumMailReplacesWas: "{label}: was {was}, now {now}",
     fuelSumMailReason: "Why it was reopened: {reason}",
@@ -31166,6 +31174,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    auditKmFlexWhere: "norm „Günlük işler → Turlar“ bölümünde değiştirilir",
+    auditTextKmFlexDays: "bunlardan turu olmayan norma göre: {days} × {norm} km",
     fuelSumPdfFooter: "Sonuç kapanış anındaki duruma göre geçerlidir",
     fuelSumMailReplacesWas: "{label}: önceki {was}, şimdi {now}",
     fuelSumMailReason: "Yeniden açma nedeni: {reason}",
@@ -38956,6 +38966,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    auditKmFlexWhere: "normę zmienisz w „Operacje → Trasy”",
+    auditTextKmFlexDays: "w tym wg normy bez trasy: {days} × {norm} km",
     fuelSumPdfFooter: "Wynik ważny na moment zamknięcia",
     fuelSumMailReplacesWas: "{label}: było {was}, jest {now}",
     fuelSumMailReason: "Powód ponownego otwarcia: {reason}",

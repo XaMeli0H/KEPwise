@@ -344,6 +344,8 @@ export default async function FuelAuditMonthPage({
   const shared: FindingListShared = {
     // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
     locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names, owners,
+    // Туры открывает тот, у кого есть «Планирование» или «Кадры» (как у страницы /daily/tours).
+    canOpenTours: hasModuleAccess(session, "scheduling") || hasModuleAccess(session, "hr"),
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────

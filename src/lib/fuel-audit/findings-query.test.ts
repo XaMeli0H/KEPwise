@@ -11,6 +11,7 @@ import {
   findingText,
   isSetupFinding,
   parseKind,
+  secondLine,
   ruleNameKey,
   RULE_NAME_KEYS,
   sortFindings,
@@ -423,5 +424,48 @@ describe("экран и счётчик делят находки одинако�
 
   it("после закрытия в счётчике остаются жёсткие и то, что вернул человек", () => {
     expect(splitForMonth(rows, closedAt).late.map((f) => f.id).sort()).toEqual(["soft-lapsed", "soft-late"]);
+  });
+});
+
+describe("пробег: дни по норме без тура (286)", () => {
+  const withFlex = { ...SAMPLES["K:month"].details, flexDays: 11, flexNorm: 200 };
+
+  it("карточка называет число дней и норму", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: withFlex }, fmt);
+    expect(text.flex).toEqual({ key: "auditTextKmFlexDays", values: { days: "11", norm: "200" } });
+  });
+  it("и у «план неполный», и у «проверь показания»", () => {
+    for (const sample of ["K:plan_gaps", "K:readings"]) {
+      const text = findingText({ rule: "K", severity: "soft", details: { ...SAMPLES[sample].details, flexDays: 3, flexNorm: 180 } }, fmt);
+      expect(text.flex?.values).toEqual({ days: "3", norm: "180" });
+    }
+  });
+  it("без дней по норме — строки нет", () => {
+    expect(findingText({ rule: "K", severity: "soft", details: SAMPLES["K:month"].details }, fmt).flex).toBeUndefined();
+    expect(findingText({ rule: "K", severity: "soft", details: { ...SAMPLES["K:month"].details, flexDays: 0, flexNorm: 200 } }, fmt).flex).toBeUndefined();
+  });
+  it("мусор в details не даёт строку: берём только конечные положительные числа", () => {
+    for (const bad of [{ flexDays: -2, flexNorm: 200 }, { flexDays: 5, flexNorm: 0 }, { flexDays: "abc", flexNorm: 200 }, { flexDays: 5 }, { flexNorm: 200 }] as Record<string, string | number>[]) {
+      const text = findingText({ rule: "K", severity: "soft", details: { ...SAMPLES["K:month"].details, ...bad } }, fmt);
+      expect(text.flex, JSON.stringify(bad)).toBeUndefined();
+    }
+  });
+  it("вторая строка: «где меняют» — только тому, кто откроет «Туры»", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: withFlex }, fmt);
+    expect(secondLine(text, { canOpenTours: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays", "auditKmFlexWhere"]);
+    expect(secondLine(text, { canOpenTours: false }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays"]);
+  });
+  it("без дней по норме «где меняют» не пишется никому", () => {
+    const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:month"].details }, fmt);
+    expect(secondLine(text, { canOpenTours: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources"]);
+    expect(secondLine({ key: "x", values: {} }, { canOpenTours: true })).toEqual([]);
+  });
+  it("слова фразы читаются при 1, 2 и 5 днях во всех языках: число не стоит перед существительным", () => {
+    for (const locale of LOCALES) {
+      for (const key of ["auditTextKmFlexDays", "auditKmFlexWhere"]) {
+        expect(messages[locale][key], `${locale}/${key}`).toBeTruthy();
+      }
+      expect(messages[locale].auditTextKmFlexDays).toMatch(/\{days\}\s*×\s*\{norm\}/);
+    }
   });
 });
