@@ -2,7 +2,7 @@
 // кладёт замечание под чужое имя, и решение «нарушение» ложится не на того человека.
 import { describe, expect, it } from "vitest";
 import type { FindingRow } from "./findings-query";
-import { findingOwners, personBlocks, type BlockDriver, type BlockTx } from "./person-blocks";
+import { findingBlockId, findingOwners, personBlocks, type BlockDriver, type BlockTx } from "./person-blocks";
 
 let seq = 0;
 function finding(over: Partial<FindingRow> = {}): FindingRow {
@@ -148,5 +148,17 @@ describe("personBlocks — блоки и их порядок", () => {
   it("находка без владельца в карте — не пропадает, а встаёт в «без привязки»", () => {
     const f = finding({ id: "new" });
     expect(personBlocks([f], new Map()).map((b) => [b.owner.key, b.rows.length])).toEqual([["other", 1]]);
+  });
+});
+
+describe("findingBlockId", () => {
+  it("годный id: только буквы, цифры, _ и -", () => {
+    expect(findingBlockId("decided", "emp:3f2a-9")).toBe("fb-decided-emp-3f2a-9");
+    expect(findingBlockId("decided", "cardnum:7008 44/1")).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+  it("стабилен и различает ключи и списки", () => {
+    expect(findingBlockId("open", "emp:1")).toBe(findingBlockId("open", "emp:1"));
+    const ids = [findingBlockId("decided", "emp:1"), findingBlockId("decided", "card:1"), findingBlockId("decided", "veh:1"), findingBlockId("open", "emp:1"), findingBlockId("decided", "other")];
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

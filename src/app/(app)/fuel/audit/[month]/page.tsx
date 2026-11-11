@@ -51,6 +51,7 @@ import { withOdometerTraces, type OdometerJournalEntry } from "@/lib/inspection/
 import type { FuelAuditMonthEvent } from "@/types/database";
 import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { DetailsKeeper } from "@/components/layout/details-keeper";
+import { HashOpener } from "@/components/layout/hash-opener";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import type { FindingListShared } from "@/components/fuel-audit/finding-list";
 import { StepInvoices, type HalfView } from "@/components/fuel-audit/month/step-invoices";
@@ -619,6 +620,7 @@ export default async function FuelAuditMonthPage({
       {/* «Назад» с карточки заправки, карты или машины возвращает на то же место экрана —
           и к тем же раскрытым блокам шага «Находки»: сначала раскрыть, потом листать. */}
       <DetailsKeeper />
+      <HashOpener />
       <ScrollKeeper />
     </div>
   );

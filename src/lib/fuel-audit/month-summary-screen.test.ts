@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasure";
 import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
-import { PEOPLE_SHOWN, buildSummaryScreen, type PeopleDirectory } from "./month-summary-screen";
+import { PEOPLE_SHOWN, buildSummaryScreen, summarySectionKind, type PeopleDirectory } from "./month-summary-screen";
 
 function snap(over: Partial<MonthSummarySnapshot> = {}): MonthSummarySnapshot {
   return {
@@ -196,5 +196,24 @@ describe("ERASED_EMPLOYEE_NAME", () => {
   it("обезличивание пишет ту же константу", () => {
     expect(erasedEmployeePatch("u", "2026-11-11T00:00:00Z").full_name).toBe(ERASED_EMPLOYEE_NAME);
     expect(ERASED_EMPLOYEE_NAME).toBe("Gelöschte Person");
+  });
+});
+
+describe("summarySectionKind", () => {
+  const withSnap: SnapshotState = { state: "snapshot", summary: snap(), event: EVENT };
+  it("закрыт со снимком — блок", () => expect(summarySectionKind("closed", withSnap)).toBe("block"));
+  it("закрыт без снимка или с битым — «не собрался»", () => {
+    expect(summarySectionKind("closed", { state: "closed_no_summary" })).toBe("missing");
+    expect(summarySectionKind("closed", { state: "never_closed" })).toBe("missing");
+  });
+  it("открыт снова — «итог появится», даже если в журнале последнее закрытие со снимком", () => {
+    expect(summarySectionKind("reopened", { state: "reopened" })).toBe("reopened");
+    expect(summarySectionKind("reopened", withSnap)).toBe("reopened");
+    expect(summarySectionKind("reopened", { state: "never_closed" })).toBe("none");
+  });
+  it("остальные статусы — ничего, даже со снимком", () => {
+    for (const st of ["running", "waiting_invoice", "in_work", "ready", "empty", "before_start"] as const) {
+      expect(summarySectionKind(st, withSnap)).toBe("none");
+    }
   });
 });

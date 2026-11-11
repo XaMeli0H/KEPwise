@@ -18,3 +18,10 @@ export function monthLabel(month: string, locale: Locale): string {
   const text = `${name} ${year}`.trim();
   return text.charAt(0).toLocaleUpperCase(loc) + text.slice(1);
 }
+
+/** «Окт» / «Oct»: короткое имя месяца без года — заголовок колонки на телефоне. */
+export function monthShortLabel(month: string, locale: Locale): string {
+  const loc = intlLocale(locale);
+  const name = new Intl.DateTimeFormat(loc, { month: "short", timeZone: "UTC" }).format(new Date(`${month}-15T12:00:00Z`)).replace(/\.$/, "");
+  return name.charAt(0).toLocaleUpperCase(loc) + name.slice(1);
+}

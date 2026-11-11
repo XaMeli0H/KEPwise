@@ -137,3 +137,16 @@ export function buildSummaryScreen(p: {
     companyWide: p.companyWide,
   };
 }
+
+export type SummarySectionKind = "block" | "missing" | "reopened" | "none";
+
+/**
+ * Что показать на месте итога: решает СТАТУС месяца, журнал лишь отдаёт снимок закрытому.
+ * Открытый снова (был закрыт) — «итог появится», даже если последнее закрытие в журнале несёт
+ * снимок; закрытый с битым или отсутствующим снимком — «не собрался»; остальные статусы — ничего.
+ */
+export function summarySectionKind(status: MonthStatusKind, state: SnapshotState): SummarySectionKind {
+  if (status === "reopened") return state.state === "never_closed" ? "none" : "reopened";
+  if (status !== "closed") return "none";
+  return state.state === "snapshot" ? "block" : "missing";
+}

@@ -11,7 +11,7 @@
 // переживают «Назад» с карточки заправки или машины (`DetailsKeeper` на странице).
 import { t, tFormat } from "@/lib/i18n/messages";
 import type { FindingRow } from "@/lib/fuel-audit/findings-query";
-import { personBlocks, type FindingBlock } from "@/lib/fuel-audit/person-blocks";
+import { findingBlockId, personBlocks, type FindingBlock } from "@/lib/fuel-audit/person-blocks";
 import { FindingList, type FindingListShared } from "./finding-list";
 
 export function FindingBlocks({
@@ -55,9 +55,10 @@ export function FindingBlocks({
         return (
           <details
             key={b.owner.key}
+            id={findingBlockId(listId, b.owner.key)}
             data-keep={`findings-${listId}:${b.owner.key}`}
             open={blocks.length === 1}
-            className="group/block rounded-xl border border-border"
+            className="group/block scroll-mt-4 rounded-xl border border-border"
           >
             {/* Сетка, а не строка: на телефоне счёт встаёт под имя, а стрелка остаётся справа;
                 на широком экране счёт уходит вправо, перед стрелкой. Текст один, без дублей. */}

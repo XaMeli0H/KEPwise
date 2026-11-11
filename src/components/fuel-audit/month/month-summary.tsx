@@ -12,7 +12,8 @@ import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { analyticsHref } from "@/lib/fuel-audit/analytics-query";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
 import type { PersonLine, SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
-import { monthLabel } from "@/lib/fuel-audit/month-label";
+import { monthLabel, monthShortLabel } from "@/lib/fuel-audit/month-label";
+import { findingBlockId } from "@/lib/fuel-audit/person-blocks";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { monthDate } from "@/lib/fuel-audit/month-actions";
 import { actionChipClasses } from "@/components/ui/action-chip";
@@ -57,7 +58,6 @@ export function MonthSummary({
 
   const prevColumn = model.columns[1];
   const prev: MonthSummarySnapshot | null = prevColumn?.column.kind === "snapshot" ? prevColumn.column.summary : null;
-  const prevName = prevColumn ? monthLabel(prevColumn.month, locale) : "";
 
   const when = formatDateTime(model.signedAt, tz, locale);
   const who = model.signedBy ?? t(locale, "fuelFormerEmployee");
@@ -83,7 +83,7 @@ export function MonthSummary({
         )}
       </div>
 
-      <Tiles summary={summary} prev={prev} prevName={prevName} locale={locale} eur={eur} liters={liters} int={int} />
+      <Tiles summary={summary} prev={prev} locale={locale} eur={eur} liters={liters} int={int} />
       <MonthsTable model={model} locale={locale} eur={eur} int={int} />
       <People model={model} locale={locale} findingsStep={findingsStep} eur={eur} liters={liters} int={int} />
       <div className="grid gap-3 lg:grid-cols-2">
@@ -109,9 +109,9 @@ function Tile({ label, tone = "", children }: { label: string; tone?: string; ch
 const BIG = "text-3xl font-bold leading-tight tabular-nums break-words";
 
 function Tiles({
-  summary, prev, prevName, locale, eur, liters, int,
+  summary, prev, locale, eur, liters, int,
 }: {
-  summary: MonthSummarySnapshot; prev: MonthSummarySnapshot | null; prevName: string; locale: Locale;
+  summary: MonthSummarySnapshot; prev: MonthSummarySnapshot | null; locale: Locale;
   eur: (n: number) => string; liters: (n: number) => string; int: (n: number) => string;
 }) {
   const m = summary.money;
@@ -126,8 +126,8 @@ function Tiles({
         {spentDelta !== null && (
           <p className={`text-sm tabular-nums ${deltaTone(spentDelta)}`}>
             {spentDelta === 0
-              ? tFormat(locale, "fuelSumVsPrevSame", { month: prevName })
-              : tFormat(locale, spentDelta < 0 ? "fuelSumVsPrevLess" : "fuelSumVsPrevMore", { delta: eur(Math.abs(spentDelta)), month: prevName })}
+              ? t(locale, "fuelSumVsPrevSame")
+              : tFormat(locale, spentDelta < 0 ? "fuelSumVsPrevLess" : "fuelSumVsPrevMore", { delta: eur(Math.abs(spentDelta)) })}
           </p>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
@@ -140,7 +140,9 @@ function Tiles({
       <Tile label={t(locale, "fuelSumViol")} tone="text-warning">
         <p className={BIG}>{eur(m.violationNet)}</p>
         <p className="text-sm tabular-nums">
-          {tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
+          {summary.counts.violations === 0 && m.violationFills === 0
+            ? t(locale, "fuelSumNoViol")
+            : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
         </p>
         <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumViolHint")}</p>
       </Tile>
@@ -166,25 +168,31 @@ function MonthsTable({
   model, locale, eur, int,
 }: { model: SummaryScreenModel; locale: Locale; eur: (n: number) => string; int: (n: number) => string }) {
   const med = (n: number | null, estimated: boolean) => (n === null ? DASH : `${estimated ? "≈ " : ""}${formatNumber(n, locale, 1)}`);
+  const whole = (n: number) => formatNumber(n, locale, 0);
+  const unitKey = model.summary.fleet.product === "electric" ? "fuelKwhPer100" : "fuelPer100";
+  // `short` — телефон: единица в подписи строки, число без «€» и без копеек; `full` — от `sm`.
   const rows: {
-    key: string; label: string;
+    key: string; label: string; shortLabel: string;
     value: (s: MonthSummarySnapshot) => number | null;
     show: (s: MonthSummarySnapshot) => string;
+    short: (s: MonthSummarySnapshot) => string;
     digits: number;
   }[] = [
-    { key: "spent", label: "fuelSumSpent", value: (s) => s.money.spentNet, show: (s) => eur(s.money.spentNet), digits: 2 },
-    { key: "viol", label: "fuelSumViol", value: (s) => s.money.violationNet, show: (s) => eur(s.money.violationNet), digits: 2 },
-    { key: "count", label: "fuelSumRowCount", value: (s) => s.counts.violations, show: (s) => int(s.counts.violations), digits: 0 },
-    { key: "people", label: "fuelSumRowPeople", value: (s) => s.counts.peopleWithViolations, show: (s) => int(s.counts.peopleWithViolations), digits: 0 },
-    { key: "median", label: "fuelSumRowMedian", value: (s) => s.fleet.median, show: (s) => med(s.fleet.median, s.fleet.estimated), digits: 1 },
+    { key: "spent", label: t(locale, "fuelSumSpent"), shortLabel: t(locale, "fuelSumRowSpentShort"), value: (s) => s.money.spentNet, show: (s) => eur(s.money.spentNet), short: (s) => whole(s.money.spentNet), digits: 2 },
+    { key: "viol", label: t(locale, "fuelSumViol"), shortLabel: t(locale, "fuelSumRowViolShort"), value: (s) => s.money.violationNet, show: (s) => eur(s.money.violationNet), short: (s) => whole(s.money.violationNet), digits: 2 },
+    { key: "count", label: t(locale, "fuelSumRowCount"), shortLabel: t(locale, "fuelSumRowCount"), value: (s) => s.counts.violations, show: (s) => int(s.counts.violations), short: (s) => int(s.counts.violations), digits: 0 },
+    { key: "people", label: t(locale, "fuelSumRowPeople"), shortLabel: t(locale, "fuelSumRowPeopleShort"), value: (s) => s.counts.peopleWithViolations, show: (s) => int(s.counts.peopleWithViolations), short: (s) => int(s.counts.peopleWithViolations), digits: 0 },
+    { key: "median", label: t(locale, "fuelSumRowMedian"), shortLabel: t(locale, unitKey), value: (s) => s.fleet.median, show: (s) => med(s.fleet.median, s.fleet.estimated), short: (s) => med(s.fleet.median, s.fleet.estimated), digits: 1 },
   ];
   // Слева направо — от старого к новому; разница — к прошлому месяцу, и только если снимки у обоих.
+  // На телефоне колонки разницы нет: три месяца целиком влезают в 358 px без прокрутки.
   const cols = [...model.columns].reverse();
   const current = model.columns[0].column;
   const prev = model.columns[1];
   const prevSnap = prev?.column.kind === "snapshot" ? prev.column.summary : null;
   const curSnap = current.kind === "snapshot" ? current.summary : null;
-  const cell = "px-3 py-2.5 text-right tabular-nums";
+  const cell = "px-1.5 py-2 text-right tabular-nums sm:px-3 sm:py-2.5";
+  const diffCell = `hidden sm:table-cell ${cell}`;
   return (
     <section aria-label={t(locale, "fuelSumMonthsTitle")} className={`${CARD} space-y-2`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -192,23 +200,25 @@ function MonthsTable({
         <p className="text-xs text-muted-foreground">{t(locale, "fuelSumMonthsHint")}</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] border-collapse text-sm">
+        <table className="w-full border-collapse text-[13px] sm:min-w-[34rem] sm:text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th scope="col" className="px-3 py-2 text-left font-medium">{t(locale, "fuelSumMetric")}</th>
+              <th scope="col" className="px-1.5 py-2 text-left font-medium sm:px-3">{t(locale, "fuelSumMetric")}</th>
               {cols.map((c, i) => {
                 const isCurrent = i === cols.length - 1;
+                const label = (
+                  <>
+                    <span className="sm:hidden">{monthShortLabel(c.month, locale)}</span>
+                    <span className="hidden sm:inline">{monthLabel(c.month, locale)}</span>
+                  </>
+                );
                 return (
-                  <th key={c.month} scope="col" className={`px-3 py-2 text-right ${isCurrent ? "rounded-t-lg bg-muted font-semibold text-foreground" : "font-medium"}`}>
-                    {isCurrent ? monthLabel(c.month, locale) : (
-                      <Link href={`/fuel/audit/${c.month}`} prefetch={false} className="hover:underline">{monthLabel(c.month, locale)}</Link>
-                    )}
+                  <th key={c.month} scope="col" className={`px-1.5 py-2 text-right sm:px-3 ${isCurrent ? "rounded-t-lg bg-muted font-semibold text-foreground" : "font-medium"}`}>
+                    {isCurrent ? label : <Link href={`/fuel/audit/${c.month}`} prefetch={false} className="hover:underline">{label}</Link>}
                   </th>
                 );
               })}
-              <th scope="col" className="px-3 py-2 text-right font-medium">
-                {prev ? tFormat(locale, "fuelSumDeltaCol", { month: monthLabel(prev.month, locale) }) : ""}
-              </th>
+              <th scope="col" className={`${diffCell} font-medium`}>{prev ? t(locale, "fuelSumDeltaCol") : ""}</th>
             </tr>
           </thead>
           <tbody>
@@ -216,15 +226,25 @@ function MonthsTable({
               const d = curSnap && prevSnap ? deltaOf(r.value(curSnap), r.value(prevSnap)) : null;
               return (
                 <tr key={r.key} className="border-t border-border">
-                  <th scope="row" className="px-3 py-2.5 text-left font-medium">{t(locale, r.label)}</th>
+                  <th scope="row" className="px-1.5 py-2 text-left font-medium sm:px-3 sm:py-2.5">
+                    <span className="sm:hidden">{r.shortLabel}</span>
+                    <span className="hidden sm:inline">{r.label}</span>
+                  </th>
                   {cols.map((c, i) => {
                     const isCurrent = i === cols.length - 1;
                     const bg = isCurrent ? `bg-muted font-semibold${ri === rows.length - 1 ? " rounded-b-lg" : ""}` : "text-muted-foreground";
-                    if (c.column.kind === "snapshot") return <td key={c.month} className={`${cell} ${bg}`}>{r.show(c.column.summary)}</td>;
+                    if (c.column.kind === "snapshot") {
+                      return (
+                        <td key={c.month} className={`${cell} ${bg}`}>
+                          <span className="sm:hidden">{r.short(c.column.summary)}</span>
+                          <span className="hidden sm:inline">{r.show(c.column.summary)}</span>
+                        </td>
+                      );
+                    }
                     // Слово колонки — в первой строке, дальше прочерки: одно слово на месяц, а не пять.
-                    return <td key={c.month} className={`${cell} ${bg} ${ri === 0 ? "text-xs" : ""}`}>{ri === 0 ? t(locale, WORD_KEY[c.column.word]) : DASH}</td>;
+                    return <td key={c.month} className={`${cell} ${bg} ${ri === 0 ? "break-words text-[11px] leading-tight sm:text-xs" : ""}`}>{ri === 0 ? t(locale, WORD_KEY[c.column.word]) : DASH}</td>;
                   })}
-                  <td className={`${cell} ${d === null ? "text-muted-foreground" : deltaTone(d)}`}>
+                  <td className={`${diffCell} ${d === null ? "text-muted-foreground" : deltaTone(d)}`}>
                     {d === null ? DASH : d === 0 ? "0" : signed(d, formatNumber(Math.abs(d), locale, r.digits))}
                   </td>
                 </tr>
@@ -293,7 +313,12 @@ function PersonCard({
         <p key={i} className="line-clamp-2 break-words text-sm leading-snug text-muted-foreground">{tFormat(locale, "fuelSumComment", { text: c })}</p>
       ))}
       <div>
-        <Link href={`#step-${findingsStep}`} prefetch={false} className={actionChipClasses()}>{t(locale, "fuelSumOpenFindings")}</Link>
+        {/* Блок человека в шаге «Находки»; у «прочего» блока своего адреса нет — к шагу целиком. */}
+        <Link
+          href={line.kind === "other" ? `#step-${findingsStep}` : `#${findingBlockId("decided", line.key)}`}
+          prefetch={false}
+          className={actionChipClasses()}
+        >{t(locale, "fuelSumOpenFindings")}</Link>
       </div>
     </div>
   );
@@ -348,10 +373,13 @@ function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; loca
   return (
     <section aria-label={t(locale, "fuelSumOutcomeTitle")} className={`${CARD} space-y-3`}>
       <h3 className={TITLE}>{t(locale, "fuelSumOutcomeTitle")}</h3>
-      <p className="flex items-baseline gap-2">
-        <span className="text-3xl font-bold tabular-nums">{int(total)}</span>
-        <span className="text-sm text-muted-foreground">{t(locale, "fuelSumOutcomeTotal")}</span>
-      </p>
+      {total === 0 && <p className="text-sm text-muted-foreground">{t(locale, "fuelSumOutcomeNone")}</p>}
+      {total > 0 && (
+        <p className="space-y-0.5">
+          <span className="block text-sm text-muted-foreground">{t(locale, "fuelSumOutcomeTotal")}</span>
+          <span className="block text-3xl font-bold tabular-nums">{int(total)}</span>
+        </p>
+      )}
       {total > 0 && (
         <div
           role="img"
@@ -361,15 +389,15 @@ function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; loca
           {parts.filter((p) => p.n > 0).map((p) => <div key={p.key} className={p.bar} style={{ flex: `${p.n} 1 0` }} />)}
         </div>
       )}
-      <ul className="space-y-1.5 text-sm tabular-nums">
+      {total > 0 && <ul className="space-y-1.5 text-sm tabular-nums">
         {parts.map((p) => (
           <li key={p.key} className="flex justify-between gap-3">
             <span className="inline-flex items-center gap-2"><span aria-hidden="true" className={`size-2.5 rounded-[3px] ${p.bar}`} />{t(locale, p.label)}</span>
             <span className="font-semibold">{int(p.n)}</span>
           </li>
         ))}
-      </ul>
-      {o.byRule.length > 0 && (
+      </ul>}
+      {total > 0 && o.byRule.length > 0 && (
         <div className="space-y-1.5 border-t border-border pt-3 text-sm tabular-nums">
           <p className="text-xs font-semibold text-muted-foreground">{t(locale, "fuelSumByRule")}</p>
           {o.byRule.map((r) => (
@@ -428,6 +456,7 @@ function Fleet({
         ))}
       </div>
       <p className="text-xs leading-snug text-muted-foreground">{tFormat(locale, "fuelSumFleetHint", { unit: t(locale, unitKey) })}</p>
+      {f.estimated && <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumFleetEstimated")}</p>}
     </section>
   );
 }
@@ -438,14 +467,14 @@ function Data({ summary, locale, int }: { summary: MonthSummarySnapshot; locale:
   const d = summary.data;
   // Календарная дата без сдвига пояса: полдень UTC выводится в UTC (как `day` страницы месяца).
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
-  const items: { key: string; tone: "warn" | "ok" | "mute"; text: string }[] = [];
-  if (d.objectionDeadline) items.push({ key: "obj", tone: "warn", text: tFormat(locale, "fuelSumObjection", { date: day(d.objectionDeadline) }) });
+  const items: { key: string; tone: "warn" | "mute"; text: string }[] = [];
+  if (d.objectionDeadline) items.push({ key: "obj", tone: "mute", text: tFormat(locale, "fuelSumObjection", { date: day(d.objectionDeadline) }) });
   if (d.noConsumption > 0) items.push({ key: "noc", tone: "warn", text: tFormat(locale, "fuelSumNoConsumption", { n: int(d.noConsumption) }) });
   if (d.kmReadings > 0) items.push({ key: "kmr", tone: "warn", text: tFormat(locale, "fuelSumKmReadings", { n: int(d.kmReadings) }) });
   if (d.kmPlanGapVehicles > 0) items.push({ key: "kmp", tone: "warn", text: tFormat(locale, "fuelSumKmPlan", { n: int(d.kmPlanGapVehicles) }) });
-  if (d.manualBound > 0) items.push({ key: "man", tone: "ok", text: tFormat(locale, "fuelSumManual", { n: int(d.manualBound) }) });
+  if (d.manualBound > 0) items.push({ key: "man", tone: "warn", text: tFormat(locale, "fuelSumManual", { n: int(d.manualBound) }) });
   const HALF_KEY = { matches: "fuelSumHalfMatches", accepted: "fuelSumHalfAccepted", no_invoice_accepted: "fuelSumHalfNoInvoice", not_reconciled: "fuelSumHalfNotReconciled", open: "fuelSumHalfOpen" } as const;
-  const HALF_TONE = { matches: "ok", accepted: "warn", no_invoice_accepted: "warn", not_reconciled: "mute", open: "warn" } as const;
+  const HALF_TONE = { matches: "mute", accepted: "mute", no_invoice_accepted: "mute", not_reconciled: "mute", open: "warn" } as const;
   for (const h of d.halves) {
     items.push({
       key: `half${h.half}`,
@@ -453,7 +482,7 @@ function Data({ summary, locale, int }: { summary: MonthSummarySnapshot; locale:
       text: tFormat(locale, HALF_KEY[h.state], { half: t(locale, h.half === 1 ? "fuelHalfFirst" : "fuelHalfSecond") }),
     });
   }
-  const DOT = { warn: "bg-warning", ok: "bg-success", mute: "bg-muted-foreground" } as const;
+  const DOT = { warn: "bg-warning", mute: "bg-muted-foreground" } as const;
   return (
     <section aria-label={t(locale, "fuelSumDataTitle")} className={`${CARD} space-y-3`}>
       <h3 className={TITLE}>{t(locale, "fuelSumDataTitle")}</h3>
@@ -465,7 +494,6 @@ function Data({ summary, locale, int }: { summary: MonthSummarySnapshot; locale:
           </li>
         ))}
       </ul>
-      {summary.fleet.estimated && <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumFleetEstimated")}</p>}
     </section>
   );
 }

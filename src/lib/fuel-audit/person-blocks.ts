@@ -162,3 +162,12 @@ export function personBlocks(
     return COLLATOR.compare(ta, tb) || a.owner.key.localeCompare(b.owner.key);
   });
 }
+
+/**
+ * Годный для адреса `id` блока человека в списке шага «Находки»: `fb-decided-emp-<uuid>`.
+ * Ключ владельца содержит двоеточие, а id в адресе — только буквы, цифры, `_` и `-`.
+ * Блок на экране и ссылка из «Итога месяца» строят id этой функцией, больше нигде.
+ */
+export function findingBlockId(listId: string, ownerKey: string): string {
+  return `fb-${listId}-${ownerKey}`.replace(/[^A-Za-z0-9_-]/g, "-");
+}

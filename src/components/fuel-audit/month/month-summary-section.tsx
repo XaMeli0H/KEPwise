@@ -16,6 +16,7 @@ import { actorNames, type MonthView } from "@/lib/fuel-audit/month-server";
 import { snapshotState } from "@/lib/fuel-audit/month-summary";
 import { loadSummaryScreen } from "@/lib/fuel-audit/month-summary-server";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
 import { MonthSummary, SummaryNote } from "./month-summary";
 
 export async function MonthSummarySection({
@@ -33,13 +34,11 @@ export async function MonthSummarySection({
   findings: readonly FindingRow[];
 }) {
   const state = snapshotState(view.input.events);
+  const kind = summarySectionKind(view.status, state);
 
-  if (view.status === "reopened" && state.state !== "never_closed") {
-    return <SummaryNote>{t(locale, "fuelSumReopened")}</SummaryNote>;
-  }
-  if (view.status !== "closed") return null;
-
-  if (state.state !== "snapshot") {
+  if (kind === "none") return null;
+  if (kind === "reopened") return <SummaryNote>{t(locale, "fuelSumReopened")}</SummaryNote>;
+  if (kind === "missing" || state.state !== "snapshot") {
     // Кнопка «Собрать итог» — задача 8; тем, кто может изменять, она встанет здесь.
     return <SummaryNote>{canEdit ? t(locale, "fuelSumMissing") : `${t(locale, "fuelSumMissing")}. ${t(locale, "fuelSumMissingViewer")}`}</SummaryNote>;
   }
