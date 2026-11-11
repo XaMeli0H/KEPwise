@@ -29,11 +29,11 @@ import { fuelHeadOf } from "./fuel-org-server";
 import { readMonthJournal, reopenClosedMonths } from "./month-reopen-server";
 import { closedMonthsOf, frozenMonths, halvesOfMonths, passHalves, type JournalEvent, type ReopenHint } from "./month-reopen";
 import { auditStartMonth } from "./month-server";
-import { loadTourDays, planDays as planWorkdays, type TourDay } from "@/lib/tourenplanung/period";
+import { loadPlanContext, mergePlanContexts, planDays as planWorkdays, type PlanContext } from "@/lib/tourenplanung/period";
+import { buildDriverDays, flexNormMap } from "./plan-attribution";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
-import type { DriverDay } from "./expected-km";
 import { KM_EDGE_DAYS, monthBounds, monthKmPass, parseKmKey, type KmReading } from "./month-km";
 import { halfKeyFor, runRules, type Finding, type RuleHandoverAct, type RulePeriod, type RuleTransaction, type RuleVehicle } from "./rules";
 import { addDays, daysInMonth, invoicePeriodFor, sameLastYear } from "./period";
@@ -291,50 +291,6 @@ export function lastYearPeriodForHalf(half: string, tz: string): RulePeriod | nu
 // турам (§ 5.7) считается ровно этим правилом, и читающему этот файл незачем
 // угадывать, откуда оно взялось.
 export { driverOfVehicleOnDay, type AssignmentSpan };
-
-/** `«день|водитель»` → туры, которые он вёл в этот день (у одного бывает несколько). */
-export function tourDayIndex(days: readonly TourDay[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const d of days) {
-    if (!d.employeeId) continue;
-    const key = `${d.day}|${d.employeeId}`;
-    out.set(key, [...(out.get(key) ?? []), d.tourId]);
-  }
-  return out;
-}
-
-/** День машины: кто вёл её в этот день (по закреплению). */
-export type VehicleDay = { day: string; employeeId: string | null };
-
-/**
- * Дни машины → дни правила K. День без водителя и день, в который водитель не
- * вёл ни одного тура, в список не попадают вовсе: «развозки не было» — это не
- * «ноль километров», а нечего складывать (см. шапку expected-km.ts).
- *
- * Числа берутся ЗДЕСЬ и не выдумываются: нормы нет у тура — `null`, и день
- * пропустит `expectedKm`; километров вне тура нет у человека — тоже `null`.
- * Ноль у `extra_km` законен и означает «сверх тура не езжу» (решение 49).
- */
-export function driverDaysForVehicle(
-  vehicleDays: readonly VehicleDay[],
-  index: ReadonlyMap<string, string[]>,
-  tourNorms: ReadonlyMap<string, number | null>,
-  extraKm: ReadonlyMap<string, number | null>,
-): DriverDay[] {
-  const out: DriverDay[] = [];
-  for (const d of vehicleDays) {
-    if (!d.employeeId) continue;
-    for (const tourId of index.get(`${d.day}|${d.employeeId}`) ?? []) {
-      out.push({
-        day: d.day,
-        employeeId: d.employeeId,
-        tourKmNorm: tourNorms.get(tourId) ?? null,
-        extraKm: extraKm.get(d.employeeId) ?? null,
-      });
-    }
-  }
-  return out;
-}
 
 /** Строка таблицы находок — ТОЛЬКО производные колонки. */
 export type FindingRow = {
@@ -653,15 +609,16 @@ async function loadCompany(db: AdminDb, head: string): Promise<{ head: CompanyOr
 }
 
 /**
- * Дни плана окна с эффективным водителем каждого тура — ПО ЛОКАЦИИ: доска и туры у
- * каждого депо свои, и неделя (рабочая суббота) читается так же, как в самой доске.
- * Окно режем на куски: `planDays` внутри `loadTourDays` обрывается на четырёхстах днях,
+ * План окна — дни туров, люди, отсутствия и отметки листа курьеров — ПО ЛОКАЦИИ: доска и
+ * туры у каждого депо свои, и неделя (рабочая суббота) читается так же, как в самой доске.
+ * Окно режем на куски: `planDays` внутри `loadPlanContext` обрывается на четырёхстах днях,
  * и полный проход по трёхлетней истории потерял бы старые дни МОЛЧА — ожидание там
  * просто исчезло бы.
  *
- * Провал чтения доски не роняет весь пересчёт: без плана правило K молчит (это его
- * обычное состояние — «плана не знаем» не равно «перепробега не было»), а остальные
- * правила от него не зависят.
+ * Провал чтения доски не роняет весь пересчёт, но и пустым планом не притворяется: `null`
+ * значит «плана не знаем», и правило K в этом проходе не считается вовсе (его находки
+ * остаются как были). Пустой план превратил бы каждую машину в «перепробег». Остальные
+ * правила от плана не зависят.
  */
 async function loadPlanDays(
   db: AdminDb,
@@ -670,22 +627,23 @@ async function loadPlanDays(
   to: string,
   today: string,
   week: VacationWeek,
-): Promise<TourDay[]> {
-  const out: TourDay[] = [];
+  tz: string,
+): Promise<PlanContext | null> {
+  const parts: PlanContext[] = [];
   try {
     for (let start = from, guard = 0; start <= to && guard < MAX_PLAN_CHUNKS; guard++) {
       const end = addDays(start, PLAN_CHUNK_DAYS - 1);
       const stop = end < to ? end : to;
       // Доска читается клиентом сессии по типу, но сессии здесь нет и быть не может:
       // план смотрит отпуска и больничные, а они роли «топливо» закрыты (решение 57).
-      out.push(...(await loadTourDays(db as unknown as Parameters<typeof loadTourDays>[0], orgId, start, stop, today, week)));
+      parts.push(await loadPlanContext(db as unknown as Parameters<typeof loadPlanContext>[0], orgId, start, stop, today, week, tz));
       start = addDays(stop, 1);
     }
   } catch (e) {
     console.error("[fuel-audit] findings plan days", orgId, e);
-    return [];
+    return null;
   }
-  return out;
+  return mergePlanContexts(parts);
 }
 
 /**
@@ -836,7 +794,7 @@ export async function recomputeFindings(
   const scopedWindow = scoped ? contextWindow(scoped, zone) : null;
 
   // Первая волна: всё, что не зависит от состава половин.
-  const [txs, stored, vehicles, statusEvents, tours, employees, assignments] = await Promise.all([
+  const [txs, stored, vehicles, statusEvents, tours, employees, assignments, tourSettings] = await Promise.all([
     readAll<TxRow>((from, to) =>
       scopedWindow
         ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
@@ -880,6 +838,9 @@ export async function recomputeFindings(
       db.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at, start_known")
         .in("organization_id", companyIds).order("vehicle_id").order("assigned_at").order("id").range(from, to),
     ),
+    // Норма км для курьера без тура — по строке на локацию (`tour_settings`), строк мало,
+    // постраничность не нужна.
+    db.from("tour_settings").select("organization_id, flex_km_norm").in("organization_id", companyIds),
   ]);
   failed("transactions", txs.error);
   failed("stored", stored.error);
@@ -888,6 +849,8 @@ export async function recomputeFindings(
   failed("tours", tours.error);
   failed("employees", employees.error);
   failed("assignments", assignments.error);
+  // Сбой нормы не роняет проход: туры считаются, норма молчит (пустая карта).
+  if (tourSettings.error) console.error("[fuel-audit] findings tour settings", tourSettings.error.message);
 
   // Половины: заданные вызывающим либо все, где есть данные. Находки сохранённых половин
   // добавляем к полному проходу: половина, из которой выписку откатили, иначе осталась бы
@@ -976,14 +939,16 @@ export async function recomputeFindings(
     // каждой с её неделей и складываем. id тура и сотрудника уникальны по базе.
     planWindow
       ? Promise.all(locations.map((loc) =>
-          loadPlanDays(db, loc.id, planWindow.from, planWindow.to, today, locationWeek(loc, company.head))))
-      : Promise.resolve([] as TourDay[][]),
+          loadPlanDays(db, loc.id, planWindow.from, planWindow.to, today, locationWeek(loc, company.head), zone)))
+      : Promise.resolve([] as (PlanContext | null)[]),
   ]);
   failed("odometer", odometer.error);
   failed("handovers", handovers.error);
   failed("last year odometer", lastYearOdo.error);
   failed("last year transactions", lastYearTx.error);
-  const planDays = planDaysByLocation.flat();
+  // Хоть одна локация не прочиталась — план неполон, K молчит (см. `loadPlanDays`).
+  const planFailed = planDaysByLocation.some((p) => p === null);
+  const planContext = mergePlanContexts(planDaysByLocation.filter((p): p is PlanContext => p !== null));
 
   // Праздники — по земле локации машины; заправка без машины — по земле головной
   // (прогулка п. 7). Пустая карта законна: земля не задана — A5 молчит (решение 37).
@@ -1025,33 +990,56 @@ export async function recomputeFindings(
     locationId: v.organization_id,
   }));
 
-  // Дни машины: кто вёл её по закреплению и какие туры этот человек вёл в этот день.
-  const tourIndex = tourDayIndex(planDays);
+  // Дни плана машины (спек § 1–2): тур-день — машине, на которой его вели, плюс день по норме
+  // для курьера без тура. Рабочие дни — по неделе локации машины, тем же `planDays`, что строит
+  // доска плана: «рабочий день без плана» обязан значить одно и то же у доски и у правила.
   const tourNorms = new Map(tours.data.map((t) => [t.id, toNumOrNull(t.km_norm)]));
   const extraKm = new Map(employees.data.map((e) => [e.id, toNumOrNull(e.extra_km)]));
+  const flexNorms = flexNormMap(tourSettings);
   const spansByVehicle = groupBy<AssignmentRow, string>(assignments.data, (r) => r.vehicle_id);
-  // Границы суток считаем ОДИН раз на день, а не на каждую машину: `localToUtcIso`
-  // разбирает пояс через Intl, и полмесяца × парк — это тысячи разборов на ровном месте.
-  const dayBounds = new Map<string, { from: string; to: string }>();
-  for (const day of [...new Set(planDays.map((d) => d.day))].sort()) {
-    dayBounds.set(day, { from: localToUtcIso(`${day}T00:00`, zone), to: localToUtcIso(`${addDays(day, 1)}T00:00`, zone) });
-  }
-  const vehicleDays: Record<string, VehicleDay[]> = {};
-  const driverDays: Record<string, DriverDay[]> = {};
+  const spans: Record<string, AssignmentSpan[]> = {};
   for (const v of vehicles.data) {
-    const spans: AssignmentSpan[] = (spansByVehicle[v.id] ?? []).map((a) => ({
+    spans[v.id] = (spansByVehicle[v.id] ?? []).map((a) => ({
       employeeId: a.employee_id,
       assignedAt: a.assigned_at,
       releasedAt: a.released_at,
       startKnown: a.start_known,
     }));
-    const days: VehicleDay[] = [];
-    for (const [day, bounds] of dayBounds) {
-      days.push({ day, employeeId: driverOfVehicleOnDay(spans, bounds.from, bounds.to, v.assigned_employee_id) });
-    }
-    vehicleDays[v.id] = days;
-    driverDays[v.id] = driverDaysForVehicle(days, tourIndex, tourNorms, extraKm);
   }
+  const workdaysByLocation = new Map<string, string[]>();
+  if (planWindow) {
+    for (const loc of locations) {
+      workdaysByLocation.set(loc.id, planWorkdays(planWindow.from, planWindow.to, locationWeek(loc, company.head)));
+    }
+  }
+  const vehicleLocation = new Map(vehicles.data.map((v) => [v.id, v.organization_id]));
+  // Границы суток считаем ОДИН раз на день, а не на каждую машину: `localToUtcIso`
+  // разбирает пояс через Intl, и полмесяца × парк — это тысячи разборов на ровном месте.
+  // Дни — рабочие дни всех локаций, а не дни туров: у локации без туров иначе не было бы
+  // ни одного дня для нормы.
+  const dayBounds = new Map<string, { from: string; to: string }>();
+  for (const day of [...new Set([...workdaysByLocation.values()].flat())].sort()) {
+    dayBounds.set(day, { from: localToUtcIso(`${day}T00:00`, zone), to: localToUtcIso(`${addDays(day, 1)}T00:00`, zone) });
+  }
+  const events: Record<string, StatusEvent[]> = {};
+  for (const [vehicleId, rows] of Object.entries(groupBy<StatusRow, string>(statusEvents.data, (r) => r.vehicle_id))) {
+    events[vehicleId] = rows.map((r) => ({ createdAt: r.created_at, previousStatus: r.previous_status, newStatus: r.new_status }));
+  }
+  const driverDays = planFailed
+    ? {}
+    : buildDriverDays({
+        vehicles: vehicles.data.map((v) => ({ id: v.id, organizationId: v.organization_id, status: v.status, assignedEmployeeId: v.assigned_employee_id })),
+        spans,
+        dayBounds,
+        plan: planContext,
+        tourNorms,
+        extraKm,
+        statusEvents: events,
+        flexNorms,
+        workdaysOf: (id) => workdaysByLocation.get(vehicleLocation.get(id) ?? ""),
+        holidaysOf: (id) => vehicleHolidays[id] ?? holidays,
+        tz: zone,
+      });
 
   /** Расход того же периода прошлого года по продуктам — запасная граница A11. */
   const lastYearFor = (half: string): Record<string, Partial<Record<FuelProduct, number>>> => {
@@ -1069,10 +1057,6 @@ export async function recomputeFindings(
     }
     return out;
   };
-  const events: Record<string, StatusEvent[]> = {};
-  for (const [vehicleId, rows] of Object.entries(groupBy<StatusRow, string>(statusEvents.data, (r) => r.vehicle_id))) {
-    events[vehicleId] = rows.map((r) => ({ createdAt: r.created_at, previousStatus: r.previous_status, newStatus: r.new_status }));
-  }
   const acts: RuleHandoverAct[] = handovers.data.map((h) => ({ vehicleId: h.vehicle_id, submittedAt: h.submitted_at }));
 
   // Прогон по половинам. Машины, статусы, акты и интервалы у всех половин одни и те же —
@@ -1126,7 +1110,7 @@ export async function recomputeFindings(
   // но сам расход этот блок не читает и не меняет.
   const kAnswered = new Set<string>();
   const kUnsupported = new Set<string>();
-  if (kMonths.length > 0) {
+  if (kMonths.length > 0 && !planFailed) {
     const kFrom = addDays(monthBounds(kMonths[0]).from, -KM_EDGE_DAYS - 1);
     const kTo = addDays(monthBounds(kMonths[kMonths.length - 1]).to, KM_EDGE_DAYS + 2);
     const readingsByVehicle: Record<string, KmReading[]> = {};
@@ -1136,15 +1120,6 @@ export async function recomputeFindings(
       if (utcDay < kFrom || utcDay > kTo) continue;
       (readingsByVehicle[p.vehicle_id] ??= []).push({ day: dateIn(p.recorded_at, zone), odometer: toNum(p.odometer), source: p.source });
     }
-    // Рабочие дни — по неделе локации машины, тем же `planDays`, что строит доску плана:
-    // «рабочий день без плана» обязан значить одно и то же у доски и у правила.
-    const workdaysByLocation = new Map<string, string[]>();
-    if (planWindow) {
-      for (const loc of locations) {
-        workdaysByLocation.set(loc.id, planWorkdays(planWindow.from, planWindow.to, locationWeek(loc, company.head)));
-      }
-    }
-    const vehicleLocation = new Map(vehicles.data.map((v) => [v.id, v.organization_id]));
     // P другой половины месяца берётся из сохранённых находок — см. `monthKmPass`.
     const pass = monthKmPass({
       months: kMonths,

@@ -98,7 +98,7 @@ describe("S1: построчные правила видят машину деп
     const body = between(src, "export async function recomputeFindings(", "export async function recomputeFindingsQuietly(");
     // Вход — любая локация; проход один на компанию, под головой.
     expect(body).toContain("const head = await fuelHeadOf(orgId)");
-    for (const table of ["vehicles", "vehicle_status_events", "vehicle_assignments", "vehicle_odometer_entries", "vehicle_handovers", "employees"]) {
+    for (const table of ["vehicles", "vehicle_status_events", "vehicle_assignments", "vehicle_odometer_entries", "vehicle_handovers", "employees", "tour_settings"]) {
       const at = body.indexOf(`db.from("${table}")`);
       expect(at, table).toBeGreaterThanOrEqual(0);
       expect(body.slice(at, at + 400), table).toContain('.in("organization_id", companyIds)');
@@ -108,6 +108,9 @@ describe("S1: построчные правила видят машину деп
       expect(at, table).toBeGreaterThanOrEqual(0);
       expect(body.slice(at, at + 200), table).toContain('.eq("organization_id", head)');
     }
+    // План пробега собирает чистая сборка: тур — машине, на которой ехал, плюс норма без тура.
+    expect(body).toContain("buildDriverDays(");
+    expect(body).not.toContain("driverDaysForVehicle(");
     // Запись находок — только голова; «заправок машин в других локациях» больше нет.
     expect(body).toContain('upsert(part, { onConflict: "organization_id,dedupe_key" })');
     expect(body).toContain("findingRow(head, f,");

@@ -7,10 +7,10 @@
 // второй раз разбирает находку, про которую уже всё выяснил.
 import { describe, it, expect } from "vitest";
 import {
-  a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings, driverDaysForVehicle,
+  a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings,
   driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, idsBackFromGone, keysToMarkGone, kMonthsOf, kPlanWindow, kWindowMonths,
   lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, splitHalfTransactions,
-  tourDayIndex, vehicleHolidayMaps, type AssignmentSpan, type CompanyLocation,
+  vehicleHolidayMaps, type AssignmentSpan, type CompanyLocation,
 } from "./findings-server";
 import type { Finding } from "./rules";
 
@@ -450,44 +450,6 @@ describe("driverOfVehicleOnDay — кто вёл машину в этот ден
   it("строка без известного начала уступает известной", () => {
     const spans = [span({ employeeId: "unknown", startKnown: false }), span({ employeeId: "known" })];
     expect(driverOfVehicleOnDay(spans, from, to, null)).toBe("known");
-  });
-});
-
-describe("driverDaysForVehicle — дни машины в дни правила K", () => {
-  const index = tourDayIndex([
-    { day: "2026-09-21", tourId: "t1", employeeId: "e1" },
-    { day: "2026-09-21", tourId: "t2", employeeId: "e1" },
-    { day: "2026-09-22", tourId: "t1", employeeId: "e2" },
-    { day: "2026-09-23", tourId: "t1", employeeId: null },
-  ]);
-  const norms = new Map<string, number | null>([["t1", 120], ["t2", 40]]);
-  const extra = new Map<string, number | null>([["e1", 15], ["e2", null]]);
-
-  it("два тура одного дня дают две строки — сложит их expectedKm", () => {
-    expect(driverDaysForVehicle([{ day: "2026-09-21", employeeId: "e1" }], index, norms, extra)).toEqual([
-      { day: "2026-09-21", employeeId: "e1", tourKmNorm: 120, extraKm: 15 },
-      { day: "2026-09-21", employeeId: "e1", tourKmNorm: 40, extraKm: 15 },
-    ]);
-  });
-
-  it("тур в этот день никто не вёл — дня нет вовсе, а не ноль километров", () => {
-    expect(driverDaysForVehicle([{ day: "2026-09-23", employeeId: null }], index, norms, extra)).toEqual([]);
-  });
-
-  it("водитель есть, а тура у него в этот день нет — день не считается", () => {
-    expect(driverDaysForVehicle([{ day: "2026-09-22", employeeId: "e1" }], index, norms, extra)).toEqual([]);
-  });
-
-  it("километры вне тура не заполнены — null, и день пропустит expectedKm", () => {
-    // Ноль у `extra_km` законен («сверх тура не езжу»), пусто — «ещё не заполнили»:
-    // выдуманный ноль занизил бы ожидание и дал упрёк там, где упрекнуть не в чем.
-    expect(driverDaysForVehicle([{ day: "2026-09-22", employeeId: "e2" }], index, norms, extra))
-      .toEqual([{ day: "2026-09-22", employeeId: "e2", tourKmNorm: 120, extraKm: null }]);
-  });
-
-  it("нормы у тура нет — null, а не выдуманное число", () => {
-    const out = driverDaysForVehicle([{ day: "2026-09-21", employeeId: "e1" }], index, new Map(), extra);
-    expect(out.map((d) => d.tourKmNorm)).toEqual([null, null]);
   });
 });
 

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { VehicleDriverPick } from "@/lib/fleet/driver-at";
+import type { AssignmentSpan, VehicleDriverPick } from "@/lib/fleet/driver-at";
 import type { BoardEmployee } from "@/lib/tourenplanung/board";
 import type { DriverDay } from "./expected-km";
 import { expectedKm } from "./expected-km";
 import { addDays } from "./period";
-import { driverDaysForVehicle } from "./findings-server";
-import type { AssignmentSpan } from "@/lib/fleet/driver-at";
 import {
   attributeTourDays,
   buildDriverDays,
@@ -351,18 +349,19 @@ describe("buildDriverDays — неделя с подменой и курьеро
     const spans = { v1: [span("e1")], v2: [span("e2")] };
     const tourNorms = new Map<string, number | null>([["t1", 120], ["t2", null]]);
     const extraKm = new Map<string, number | null>([["e1", 15], ["e2", 0]]);
-    const index = new Map<string, string[]>();
-    for (const d of planDaysList) if (d.employeeId) index.set(`${d.day}|${d.employeeId}`, [...(index.get(`${d.day}|${d.employeeId}`) ?? []), d.tourId]);
     const out = buildDriverDays(base({
       vehicles, spans, tourNorms, extraKm, flexNorms: new Map(),
       plan: { days: planDaysList, employees: [person("e1"), person("e2")], absences: [], marks: [] },
     }));
-    for (const v of vehicles) {
-      const old = driverDaysForVehicle(
-        DAYS.map((day) => ({ day, employeeId: v.assignedEmployeeId })), index, tourNorms, extraKm,
-      );
-      expect(out[v.id]).toEqual(old);
-    }
+    expect(out.v1).toEqual([
+      { day: "2026-10-05", employeeId: "e1", tourKmNorm: 120, extraKm: 15 },
+      { day: "2026-10-06", employeeId: "e1", tourKmNorm: 120, extraKm: 15 },
+    ]);
+    // Строки выше — ответ прежнего driverDaysForVehicle на эту фикстуру. День без водителя тура (10-07) в плане не значится; у t2 нормы нет — null, километры вне тура — 0.
+    expect(out.v2).toEqual([
+      { day: "2026-10-06", employeeId: "e2", tourKmNorm: null, extraKm: 0 },
+      { day: "2026-10-08", employeeId: "e2", tourKmNorm: null, extraKm: 0 },
+    ]);
     expect(out.v3).toEqual([]);
   });
 
