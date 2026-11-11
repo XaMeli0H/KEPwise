@@ -1,19 +1,54 @@
 # Выпуск iOS-оболочки в App Store — чек-лист
 
-Версия к выпуску: **1.0 (5)** — `MARKETING_VERSION = 1.0`,
-`CURRENT_PROJECT_VERSION = 5` (сборки 1–3 уходили в TestFlight 14–15.10, 4 — 19.10;
-5 — Face ID: вход и замок, спек `docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
+Версия к выпуску: **1.0.1 (6)** — `MARKETING_VERSION = 1.0.1`,
+`CURRENT_PROJECT_VERSION = 6`: приложение для **iPhone и iPad** (раздел «iPad» ниже) и новые
+кадры стора. Прежние: 1.0 (5) — в App Store с 23.10.2026 (сборки 1–3 уходили в TestFlight
+14–15.10, 4 — 19.10; 5 — Face ID: вход и замок, спек
+`docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
 Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
-его сделать не может. Остальное уже в репозитории на ветке `feat/appstore-review`.
+его сделать не может.
+
+## iPad (с 1.0.1, 11.11.2026)
+
+Что сделано в репозитории:
+
+| Готово | Где |
+|---|---|
+| Семейство устройств iPhone + iPad (`TARGETED_DEVICE_FAMILY = "1,2"`) | `project.pbxproj` |
+| iPad — все четыре ориентации (`UISupportedInterfaceOrientations~ipad`), iPhone остаётся книжным | `Info.plist` |
+| `UIRequiresFullScreen` убран | `Info.plist` |
+| Раскладка ПК на планшете — только в окне от 700 px, уже — раскладка телефона | `src/lib/layout/desktop.ts` (`PAD_MIN_WIDTH`, `PAD_SCRIPT`) |
+| Меню и страница отступают от строки состояния и полоски «Домой» | `src/app/globals.css` (блок «Приложение на iPad») |
+| Кадры стора iPad 13″, альбомные 2752×2064 | `SCREENSHOTS_SETS=ipad npx tsx scripts/screenshots.ts` → `.screenshots/appstore-ipad/<язык>/` |
+
+Почему убран `UIRequiresFullScreen`: ключ устарел (Apple TN3192). В сборке с SDK iOS 27 система
+всё равно меняет размер окна — и на iPad, и на iPhone, — а в одном из следующих выпусков
+ключ перестанут читать совсем. Сайту это не страшно: он сам перестраивается под ширину окна.
+Запретить окно уже 700 px нельзя, поэтому в узком окне iPad показывает раскладку телефона.
+
+**Дорога в одну сторону.** После выпуска с iPad следующее обновление без iPad App Store
+Connect не примет (ITMS-90101, «обновление должно поддерживать все прежние устройства» —
+по сообщениям разработчиков; официальной страницы Apple нет). Каждый следующий выпуск
+проверяем и на iPad; ревьюер Apple тоже открывает его на iPad.
+
+Проверка на живом iPad из TestFlight — **владелец** (симулятор этого не показывает):
+
+- [ ] вход, Face ID или Touch ID (на iPad с кнопкой — Touch ID), замок после 5 минут в фоне;
+- [ ] поворот посреди работы: карточка машины, мастер передачи со схемой, подпись пальцем;
+- [ ] окно приложения, сжатое до узкого (iPadOS 26+): раскладка телефона, ничего не обрезано;
+  кнопки окна (слева сверху) не закрывают логотип и меню;
+- [ ] камера: фото повреждения и документа; «Поделиться» у PDF-акта и выгрузки Excel;
+- [ ] карта KEPgeo и «моё местоположение»; push с другого аккаунта;
+- [ ] клавиатура в альбомной ориентации не закрывает поле ввода в чате и в формах.
 
 ## 0. Что уже сделано в репозитории
 
 | Готово | Где |
 |---|---|
 | Манифест приватности, добавлен в цель App (Resources) | `ios/App/App/PrivacyInfo.xcprivacy`, `project.pbxproj` |
-| Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`, только iPhone, портрет, `UIRequiresFullScreen` | `ios/App/App/Info.plist` |
+| Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`; iPhone — портрет, iPad — все ориентации (см. «iPad») | `ios/App/App/Info.plist` |
 | Тексты разрешений на 6 языках (все три ключа в каждой локали) | `ios/App/App/*.lproj/InfoPlist.strings` |
-| Версия 1.0, build 5 в обеих конфигурациях | `project.pbxproj` |
+| Версия 1.0.1, build 6 в обеих конфигурациях | `project.pbxproj` |
 | Face ID: плагин `BiometricLogin` (Keychain `.biometryCurrentSet`, без запасного кода) и нативная крышка-замок; `NSFaceIDUsageDescription` в Info.plist и в 6 `InfoPlist.strings`, тексты крышки — 6 `Localizable.strings` | `ios/App/App/BiometricLogin.swift`, `project.pbxproj` |
 | Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
 | Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |

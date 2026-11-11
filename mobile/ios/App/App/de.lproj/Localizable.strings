@@ -2,8 +2,8 @@
 "lock_title" = "KEPwise ist gesperrt";
 "lock_reason" = "KEPwise entsperren";
 "lock_retry" = "Bestätigung fehlgeschlagen. Erneut versuchen?";
-"lock_lockout" = "Face ID ist gesperrt: Entsperre das iPhone mit deinem Code und tippe auf „Erneut versuchen“.";
-"lock_lockout_touchid" = "Touch ID ist gesperrt: Entsperre das iPhone mit deinem Code und tippe auf „Erneut versuchen“.";
+"lock_lockout" = "Face ID ist gesperrt: Entsperre das Gerät mit deinem Code und tippe auf „Erneut versuchen“.";
+"lock_lockout_touchid" = "Touch ID ist gesperrt: Entsperre das Gerät mit deinem Code und tippe auf „Erneut versuchen“.";
 "lock_retry_button" = "Erneut versuchen";
 "lock_signout_button" = "Abmelden";
-"lock_biometry_off" = "Biometrie für KEPwise ist in den Einstellungen des Telefons ausgeschaltet. Melde dich ab und mit deinem Passwort wieder an.";
+"lock_biometry_off" = "Biometrie für KEPwise ist in den Einstellungen des Geräts ausgeschaltet. Melde dich ab und mit deinem Passwort wieder an.";

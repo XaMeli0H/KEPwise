@@ -353,7 +353,7 @@ export function AppShell({
     // и телефон не меняется ни на пиксель.
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background lg:max-w-none lg:flex-row">
       <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} dashRow={dashRow} bellRow={bellRow} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="app-column flex min-h-0 min-w-0 flex-1 flex-col">
       {/* На карте KEPgeo шапки нет: весь экран под карту (просьба владельца 27.09).
           Фирма/локация и колокольчик доступны на любой другой вкладке.
           С lg шапки нет нигде: фирма и колокольчик — в меню слева. */}
@@ -563,13 +563,13 @@ export function AppShell({
         // карточке ~280 px — решение владельца 03.10), и раздел — обычная страница.
         className={`relative flex-1 overscroll-contain ${
           fillMain
-            ? "overflow-hidden"
+            ? // Без шапки верх карты сам отступает от «чёлки» и часов телефона. С lg (ПК и
+              // планшет) отступ уже дала колонка (.app-column), второй раз не нужен.
+              `overflow-hidden${fullBleed ? " pt-[env(safe-area-inset-top)] lg:pt-0" : ""}`
             : `overflow-y-auto px-4 pt-4 pb-20 lg:px-8 lg:pt-6 lg:pb-28${
                 splitSection ? " xl:flex xl:flex-col xl:overflow-hidden xl:px-0 xl:pt-0 xl:pb-0" : ""
               }`
         }`}
-        // Без шапки верх карты сам отступает от «чёлки» и часов телефона.
-        style={fullBleed ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
       >
         {/* Вне блока с ключом вкладки: при смене вкладки он перемонтируется, и сторож забыл
             бы, откуда пришли, — а нужен ему именно переход между вкладками (аудит → машина). */}

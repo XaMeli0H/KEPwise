@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '@/lib/i18n/context'
+import { CONTROLS_H, dimsChanged, fullscreenDims } from './signature-dims'
 
 const PAD_HEIGHT = 130
 const INK = '#111111'
@@ -99,8 +100,14 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
   }, [value])
 
   const pos = (e: ReactPointerEvent<HTMLCanvasElement>): [number, number] => {
-    const r = canvasRef.current!.getBoundingClientRect()
-    return [e.clientX - r.left, e.clientY - r.top]
+    const canvas = canvasRef.current!
+    const r = canvas.getBoundingClientRect()
+    // Холст размечен по ширине на момент открытия, а показан во всю ширину блока. После
+    // поворота планшета или смены окна ширины расходятся — без пересчёта штрих уезжал от пальца.
+    const dpr = window.devicePixelRatio || 1
+    const kx = r.width ? canvas.width / dpr / r.width : 1
+    const ky = r.height ? canvas.height / dpr / r.height : 1
+    return [(e.clientX - r.left) * kx, (e.clientY - r.top) * ky]
   }
 
   function down(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -202,11 +209,10 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
 
 // ---------------------------------------------------------------------------
 // Полноэкранная подпись. Вся раскладка (кнопки + холст) собрана «в ландшафте»
-// и в портрете поворачивается на 90° единым блоком — кнопки остаются над
-// холстом в ориентации подписи и не дезориентируют.
+// и на телефоне в портрете поворачивается на 90° единым блоком — кнопки остаются
+// над холстом в ориентации подписи и не дезориентируют. На планшете блок не
+// поворачиваем: он поворачивается сам (правило — в signature-dims).
 // ---------------------------------------------------------------------------
-
-const CONTROLS_H = 60
 
 function FullscreenSignature({
   labels,
@@ -222,18 +228,33 @@ function FullscreenSignature({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
   const inkedRef = useRef(false)
-  // Размеры считаем один раз при открытии (оверлей живёт недолго).
-  const [dims] = useState(() => {
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const portrait = vh > vw
-    return {
-      portrait,
-      // логический холст: длинная сторона экрана × короткая (минус кнопки/отступы)
-      L: (portrait ? vh : vw) - 24,
-      S: (portrait ? vw : vh) - CONTROLS_H - 36,
+  const [dims, setDims] = useState(() => fullscreenDims(window.innerWidth, window.innerHeight))
+  const dimsRef = useRef(dims)
+  // Подпись, нарисованная до смены размера окна: у холста с новыми размерами она стирается.
+  const keptRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = ''
+      lockTextSelection(false)
     }
-  })
+  }, [])
+
+  // Планшет повернули под подпись или окно сжали — поле пересчитываем, нарисованное переносим.
+  useEffect(() => {
+    const onResize = () => {
+      const next = fullscreenDims(window.innerWidth, window.innerHeight)
+      if (!dimsChanged(dimsRef.current, next)) return
+      const canvas = canvasRef.current
+      keptRef.current = inkedRef.current && canvas ? canvas.toDataURL('image/png') : null
+      drawingRef.current = false
+      dimsRef.current = next
+      setDims(next)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -245,13 +266,19 @@ function FullscreenSignature({
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.strokeStyle = INK
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = ''
-      lockTextSelection(false)
+    const kept = keptRef.current
+    keptRef.current = null
+    if (!kept) return
+    const img = new Image()
+    img.onload = () => {
+      // Прежняя подпись — целиком и без искажения пропорций, по центру нового поля.
+      const k = Math.min(dims.L / img.width, dims.S / img.height)
+      const w = img.width * k
+      const h = img.height * k
+      ctx.drawImage(img, (dims.L - w) / 2, (dims.S - h) / 2, w, h)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    img.src = kept
+  }, [dims])
 
   const pos = (e: ReactPointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = canvasRef.current!.getBoundingClientRect()

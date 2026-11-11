@@ -17,7 +17,15 @@ function subscribe(onChange: () => void): () => void {
   const mq = media();
   if (!mq) return () => {};
   mq.addEventListener("change", onChange);
-  return () => mq.removeEventListener("change", onChange);
+  // Метка планшета тоже меняется на ходу (PadFlag): окно iPad сжали до телефона или
+  // вернули ширину. CSS это видит сам, а обработчикам (панель карты или шторка, плавающий
+  // чат) надо сказать — иначе разметка телефона жила бы с логикой ПК.
+  const watcher = typeof MutationObserver === "function" ? new MutationObserver(onChange) : null;
+  watcher?.observe(document.documentElement, { attributes: true, attributeFilter: [PAD_ATTR] });
+  return () => {
+    mq.removeEventListener("change", onChange);
+    watcher?.disconnect();
+  };
 }
 
 function snapshot(): boolean {

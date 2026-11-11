@@ -81,8 +81,12 @@ export function isMobileDevice(h: {
   if (h.chUaMobile === "?0") return false;
   const ua = h.userAgent;
   if (!ua) return false;
-  // iPad: либо «iPad», либо десктопный UA iPadOS («Macintosh» без «Mobile»).
-  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && !/Mobile/i.test(ua))) return false;
+  // iPad: либо «iPad», либо десктопный UA iPadOS — «Macintosh». В Safari он без «Mobile»,
+  // а в приложении KEPwise (WKWebView) — с ним: «…Macintosh… Mobile/15E148 KEPwiseApp»
+  // (замер в симуляторе 11.11). Телефон «Macintosh» не говорит никогда, поэтому слова
+  // достаточно: иначе приложение на iPad получало от сервера страницу телефона — без
+  // колонки списка и обзора справа, хотя раскладка на экране уже как на ПК.
+  if (/iPad|Macintosh/i.test(ua)) return false;
   return /Android.+Mobile|iPhone|iPod|Windows Phone|Mobi/i.test(ua);
 }
 
@@ -99,9 +103,28 @@ export function isPadDevice(ua: string, maxTouchPoints = 0): boolean {
 
 export const PAD_ATTR = "data-pad";
 
+// Планшет — это ещё и окно. Split View и Slide Over, а с iPadOS 26 любое окно, которое
+// человек сжал (приложение для iPad, 11.11: Apple больше не даёт запретить изменение размера),
+// бывают шириной с телефон. Раскладка ПК с меню 256 оставила бы там странице сотню пикселей,
+// поэтому метка — только в окне от 740 px. Самый узкий планшет на весь экран — iPad mini,
+// 744: он остаётся с раскладкой ПК (странице 488 px — столько же, сколько владелец счёл
+// нижней границей 26.10, когда сужал меню до 256); уже — раскладка телефона.
+export const PAD_MIN_WIDTH = 740;
+
+/** Хватает ли окну ширины для раскладки ПК. Ширина неизвестна (0 на самом старте WKWebView) —
+ *  считаем окно широким, как до 11.11; следующий замер поправит. */
+export function padLayoutAt(width: number): boolean {
+  return !width || width >= PAD_MIN_WIDTH;
+}
+
+// Первый кадр: строка для <script> в оболочке, до отрисовки. Дальше метку ведёт PadFlag
+// (src/components/layout/pad-flag.tsx): следит за шириной окна и ставит её после входа —
+// переход /login → приложение идёт без перезагрузки, и этот скрипт тогда не выполняется.
 export const PAD_SCRIPT =
-  '(function(){try{var u=navigator.userAgent,t=navigator.maxTouchPoints||0;' +
-  'if(/iPad/.test(u)||(/Macintosh/.test(u)&&t>1)||(/Android/.test(u)&&!/Mobile/.test(u)))' +
+  '(function(){try{var u=navigator.userAgent,t=navigator.maxTouchPoints||0,' +
+  'w=window.innerWidth||(window.screen&&window.screen.width)||0;' +
+  'if((/iPad/.test(u)||(/Macintosh/.test(u)&&t>1)||(/Android/.test(u)&&!/Mobile/.test(u)))' +
+  `&&(!w||w>=${PAD_MIN_WIDTH}))` +
   'document.documentElement.setAttribute("data-pad","");}catch(e){}})();';
 
 /** «Назад» в разделах с колонкой ведёт на уровень выше, а не по истории браузера:

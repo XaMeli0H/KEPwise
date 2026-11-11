@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, PAD_ATTR, PAD_SCRIPT, canGoBackFrom, isMobileDevice, isPadDevice, isWidePage, splitSectionOf, parentPath, upwardPath } from "./desktop";
+import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, PAD_ATTR, PAD_MIN_WIDTH, PAD_SCRIPT, canGoBackFrom, isMobileDevice, isPadDevice, padLayoutAt, isWidePage, splitSectionOf, parentPath, upwardPath } from "./desktop";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -116,6 +116,20 @@ describe("isMobileDevice", () => {
     expect(isMobileDevice({ chUaMobile: null, userAgent: ANDROID_TABLET })).toBe(false);
     expect(isMobileDevice({ chUaMobile: null, userAgent: IPAD_DESKTOP_UA })).toBe(false);
     expect(isMobileDevice({ chUaMobile: null, userAgent: IPAD_MOBILE_TOKEN })).toBe(false);
+    // Приложение KEPwise на iPad (WKWebView): «Macintosh» вместе с «Mobile/15E148» — замер 11.11.
+    expect(
+      isMobileDevice({
+        chUaMobile: null,
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KEPwiseApp",
+      }),
+    ).toBe(false);
+    // А то же приложение на iPhone — телефон.
+    expect(
+      isMobileDevice({
+        chUaMobile: null,
+        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KEPwiseApp",
+      }),
+    ).toBe(true);
     expect(isMobileDevice({ chUaMobile: null, userAgent: FIREFOX_ANDROID })).toBe(true);
     expect(isMobileDevice({ chUaMobile: null, userAgent: SAMSUNG_PHONE })).toBe(true);
     expect(isMobileDevice({ chUaMobile: null, userAgent: SAMSUNG_TABLET })).toBe(false);
@@ -215,23 +229,39 @@ describe("isPadDevice — планшет: раскладка ПК в любой 
     expect(isPadDevice(FIREFOX_ANDROID, 5)).toBe(false);
     expect(isPadDevice(WINDOWS_CHROME, 10)).toBe(false);
   });
+  // Первый кадр глазами PAD_SCRIPT: устройство и ширина окна в момент загрузки.
+  const firstFrame = (userAgent: string, maxTouchPoints: number, width: number, screenWidth = width) => {
+    const attrs = new Set<string>();
+    const doc = { documentElement: { setAttribute: (k: string) => void attrs.add(k) } };
+    new Function("navigator", "document", "window", PAD_SCRIPT)({ userAgent, maxTouchPoints }, doc, { innerWidth: width, screen: { width: screenWidth } });
+    return attrs.has(PAD_ATTR);
+  };
   it("PAD_SCRIPT повторяет isPadDevice и ставит атрибут на <html>", () => {
-    const run = (userAgent: string, maxTouchPoints: number) => {
-      const attrs: Record<string, string> = {};
-      const fn = new Function(
-        "navigator",
-        "document",
-        PAD_SCRIPT,
-      );
-      fn({ userAgent, maxTouchPoints }, { documentElement: { setAttribute: (k: string, v: string) => { attrs[k] = v; } } });
-      return PAD_ATTR in attrs;
-    };
     for (const [ua, touch] of [
       [IPAD_MOBILE_TOKEN, 5], [IPAD_DESKTOP_UA, 5], [IPAD_DESKTOP_UA, 0], [ANDROID_TABLET, 5],
       [IPHONE, 5], [ANDROID_PHONE, 5], [WINDOWS_CHROME, 0], [SAMSUNG_TABLET, 5], [FIREFOX_ANDROID, 5],
     ] as const) {
-      expect(run(ua, touch), ua).toBe(isPadDevice(ua, touch));
+      expect(firstFrame(ua, touch, 834), ua).toBe(isPadDevice(ua, touch));
     }
+  });
+  // Окно планшета бывает узким: Split View, Slide Over, а с iPadOS 26 — любое окно, которое
+  // человек сжал. Раскладка ПК с меню 256 в окне 375 px оставила бы странице сотню пикселей.
+  it("узкое окно планшета — раскладка телефона; iPad mini на весь экран — всё ещё ПК", () => {
+    expect(PAD_MIN_WIDTH).toBeLessThanOrEqual(744);
+    // Меню 256 → странице не меньше 484 px: ниже владелец 26.10 счёл тесным.
+    expect(PAD_MIN_WIDTH - 256).toBeGreaterThanOrEqual(484);
+    for (const [width, pad] of [[1376, true], [834, true], [744, true], [PAD_MIN_WIDTH, true], [PAD_MIN_WIDTH - 1, false], [590, false], [375, false]] as const) {
+      expect(padLayoutAt(width), String(width)).toBe(pad);
+      expect(firstFrame(IPAD_DESKTOP_UA, 5, width), String(width)).toBe(pad);
+    }
+    // Телефон планшетом не становится при любой ширине.
+    expect(firstFrame(IPHONE, 5, 1200)).toBe(false);
+  });
+  it("ширина окна ещё неизвестна (0 на старте WKWebView) — берём ширину экрана, а без неё считаем окно широким", () => {
+    expect(padLayoutAt(0)).toBe(true);
+    expect(firstFrame(IPAD_DESKTOP_UA, 5, 0, 1032)).toBe(true);
+    expect(firstFrame(IPAD_DESKTOP_UA, 5, 0, 375)).toBe(false);
+    expect(firstFrame(IPAD_DESKTOP_UA, 5, 0, 0)).toBe(true);
   });
   it("вариант lg в globals.css читает тот же атрибут", () => {
     const css = readFileSync(join(__dirname, "../../app/globals.css"), "utf8");

@@ -152,6 +152,10 @@ describe("подписки", () => {
     const wk = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KEPwiseApp/1.0";
     expect(shortUserAgent(wk)).toBe("KEPwise App · iPhone");
     expect(shortUserAgent(wk.replace("iPhone;", "iPad;"))).toBe("KEPwise App · iPad");
+    // На iPad WKWebView представляется компьютером: слова «iPad» в UA нет (11.11).
+    expect(
+      shortUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) KEPwiseApp"),
+    ).toBe("KEPwise App · iPad");
   });
 });
 

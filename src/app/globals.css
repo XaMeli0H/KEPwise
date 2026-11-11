@@ -425,6 +425,28 @@ html:has(.app-root) .chat-text {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
 
+/* ── Приложение на iPad (11.11) ───────────────────────────────────────────
+   В оболочке страница лежит под строкой состояния (StatusBar.overlaysWebView), а у раскладки
+   ПК шапки нет: часы и батарея ложились на логотип в меню и на верх страницы. Отступ сверху
+   получают меню и колонка страницы, снизу (полоска «Домой») — меню. В браузере env() = 0,
+   и правило ничего не меняет; на телефоне от «чёлки» отступают шапка и нижняя панель. */
+@media (min-width: 1024px) {
+  .app-sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .app-column {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+html[data-pad] .app-sidebar {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+html[data-pad] .app-column {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 /* Тонкая, но видимая полоса прокрутки — для колонки списка под мышью: на ста
    машинах должно быть видно, что список длиннее экрана. На телефоне полосы
    скрыты (правило .app-root main выше), и этот класс там не нужен. На сам

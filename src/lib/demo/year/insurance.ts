@@ -158,10 +158,10 @@ export async function seedYearInsurance(ctx: YearCtx): Promise<YearPartSummary> 
     await patchPolicy(vh.id, {
       broker: BROKER,
       broker_contact: BROKER_CONTACT,
-      note: "Pflichtversicherung nach § 7a GüKG. Bestätigung für GLS und DPD jedes Jahr zum Vertragsstart neu anfordern.",
+      note: "Pflichtversicherung nach § 7a GüKG. Bestätigung für die Auftraggeber jedes Jahr zum Vertragsstart neu anfordern.",
     });
     addFile(vh.id, `${vh.id}:schein`, "Versicherungsschein VH-4711", `KRAVAG-LOGISTIC · VH-4711`, ["Verkehrshaftungsversicherung nach § 7a GüKG", "Versicherungssumme: 1.000.000 EUR"], "versicherungsschein.pdf");
-    addFile(vh.id, `${vh.id}:extra`, "Versicherungsbestätigung für Auftraggeber (GLS, DPD)", `KRAVAG-LOGISTIC · VH-4711`, ["Bestätigung der Deckung für den Subunternehmervertrag", "Ausgestellt über den Makler"], "versicherungsbestaetigung-auftraggeber.pdf");
+    addFile(vh.id, `${vh.id}:extra`, "Versicherungsbestätigung für Auftraggeber", `KRAVAG-LOGISTIC · VH-4711`, ["Bestätigung der Deckung für den Subunternehmervertrag", "Ausgestellt über den Makler"], "versicherungsbestaetigung-auftraggeber.pdf");
   }
   if (bh) {
     await patchPolicy(bh.id, {

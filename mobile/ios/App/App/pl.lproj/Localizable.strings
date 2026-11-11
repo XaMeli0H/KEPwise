@@ -2,8 +2,8 @@
 "lock_title" = "KEPwise jest zablokowany";
 "lock_reason" = "Odblokuj KEPwise";
 "lock_retry" = "Nie udało się potwierdzić. Spróbować ponownie?";
-"lock_lockout" = "Face ID jest zablokowany: odblokuj telefon kodem i dotknij „Spróbuj ponownie”.";
-"lock_lockout_touchid" = "Touch ID jest zablokowany: odblokuj telefon kodem i dotknij „Spróbuj ponownie”.";
+"lock_lockout" = "Face ID jest zablokowany: odblokuj urządzenie kodem i dotknij „Spróbuj ponownie”.";
+"lock_lockout_touchid" = "Touch ID jest zablokowany: odblokuj urządzenie kodem i dotknij „Spróbuj ponownie”.";
 "lock_retry_button" = "Spróbuj ponownie";
 "lock_signout_button" = "Wyloguj";
-"lock_biometry_off" = "Biometria dla KEPwise jest wyłączona w ustawieniach telefonu. Wyloguj się i zaloguj hasłem.";
+"lock_biometry_off" = "Biometria dla KEPwise jest wyłączona w ustawieniach urządzenia. Wyloguj się i zaloguj hasłem.";

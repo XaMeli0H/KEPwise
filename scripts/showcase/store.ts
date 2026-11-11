@@ -142,3 +142,48 @@ export async function composeStoreFrame(browser: Browser, opts: { screenPng: str
   await page.screenshot({ path: opts.outJpeg, type: "jpeg", quality: 92 });
   await context.close();
 }
+
+// ── iPad 13" (альбом): тот же стиль, что у телефона, но кадр 2752×2064 ──
+export const IPAD_WIDTH = 2752;
+export const IPAD_HEIGHT = 2064;
+/** Экран iPad для стора: 1376×1032 @2x = 2752×2064. Раскладка ПК (список + карточка) — по data-pad. */
+export const IPAD_VIEWPORT = { width: 1376, height: 1032 };
+export const IPAD_SCALE = 2;
+/** UA «Safari на Mac» + мультитач — так iPad представляется в iPadOS; приложение по нему включает data-pad. */
+export const IPAD_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
+
+/** Кегль заголовка альбомного кадра: одна строка почти у всех, длинные — две ровные. */
+function ipadCaptionSize(text: string): number {
+  if (text.length <= 44) return 104;
+  return 92;
+}
+
+/** Собрать кадр iPad из снимка экрана (PNG 2752×2064) и заголовка → JPEG 2752×2064. */
+export async function composeIpadFrame(browser: Browser, opts: { screenPng: string; caption: string; outJpeg: string }): Promise<void> {
+  const context = await browser.newContext({ viewport: { width: IPAD_WIDTH, height: IPAD_HEIGHT }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const screen = readFileSync(opts.screenPng).toString("base64");
+  // Планшет 2160×1620 внутри рамки 22 px: 2204 px шириной, под заголовком в 310 px.
+  await page.setContent(
+    `<!doctype html><html><head><meta charset="utf-8"><style>
+      html,body{margin:0;width:${IPAD_WIDTH}px;height:${IPAD_HEIGHT}px;overflow:hidden}
+      body{background:radial-gradient(110% 70% at 50% -8%, #3b7bff 0%, #1f47a8 30%, #10214d 62%, #0a1020 100%);
+           font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+      .cap{position:absolute;left:120px;right:120px;top:0;height:330px;display:flex;align-items:center;justify-content:center;
+           text-align:center;color:#fff;font-weight:700;letter-spacing:-0.02em;line-height:1.12;text-wrap:balance;
+           font-size:${ipadCaptionSize(opts.caption)}px}
+      .tablet{position:absolute;left:${(IPAD_WIDTH - 2160 - 44) / 2}px;top:330px;width:2160px;height:1620px;border:22px solid #05080f;
+              border-radius:84px;overflow:hidden;background:#05080f;
+              box-shadow:0 0 0 3px #2b3a63, 0 60px 120px rgba(0,0,0,.55)}
+      .tablet img{display:block;width:2160px;height:1620px}
+    </style></head><body>
+      <div class="cap">${escapeHtml(opts.caption)}</div>
+      <div class="tablet"><img src="data:image/png;base64,${screen}"></div>
+    </body></html>`,
+    { waitUntil: "load" },
+  );
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: opts.outJpeg, type: "jpeg", quality: 92 });
+  await context.close();
+}

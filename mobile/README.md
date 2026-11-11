@@ -14,7 +14,7 @@
 |---|---|
 | `capacitor.config.json` | Bundle ID `de.kepwise.app`, адрес сайта, разрешённые домены, `KEPwiseApp` в User-Agent |
 | `www/offline.html` | Экран «Нет соединения» с кнопкой «Повторить» (6 языков), если сайт не открылся |
-| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото, Face ID; только iPhone, портрет, полный экран; без экспортного шифрования |
+| `ios/App/App/Info.plist` | Разрешения камеры, геолокации, фото, Face ID; iPhone — портрет, iPad — все ориентации; без экспортного шифрования |
 | `ios/App/App/PrivacyInfo.xcprivacy` | Манифест приватности для App Store: какие API плагинов трогают UserDefaults и даты файлов, что уходит на сервер; трекинга нет |
 | `ios/App/App/App.entitlements` | `aps-environment` для push (в репозитории `development`, при архиве Xcode ставит `production`) |
 | `ios/App/App/*.lproj/InfoPlist.strings` | Тексты запросов разрешений на de/ru/ro/en/tr/pl |

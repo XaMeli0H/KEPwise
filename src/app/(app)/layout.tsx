@@ -40,6 +40,7 @@ import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
 import { AppearanceSync } from "@/components/layout/appearance-sync";
 import { isDemoEmail } from "@/lib/demo/constants";
 import { isMobileDevice, PAD_SCRIPT } from "@/lib/layout/desktop";
+import { PadFlag } from "@/components/layout/pad-flag";
 import {
   LEGACY_STYLE_COOKIE,
   LEGACY_THEME_COOKIE,
@@ -247,6 +248,7 @@ export default async function AppLayout({
           ориентации (вариант `lg:` в globals.css). Только здесь, не в корне: лендинг и вход
           остаются своей вёрсткой. */}
       <script dangerouslySetInnerHTML={{ __html: PAD_SCRIPT }} />
+      <PadFlag />
       <AppShell
         canEmployees={canEmployees}
         canFleet={canFleet}

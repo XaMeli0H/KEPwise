@@ -10,7 +10,9 @@
  *        npx tsx scripts/screenshots.ts — только съёмка (дев-сервер должен быть запущен).
  *        SCREENSHOTS_LOCALES=de,en — подмножество локалей.
  *        SCREENSHOTS_ONLY=kepgeo,chat — подмножество кадров (ключи из списка ниже).
- *        SCREENSHOTS_SETS=landing | store — один из наборов.
+ *        SCREENSHOTS_SETS=landing | store | ipad — наборы через запятую (по умолчанию landing,store;
+ *        ipad — только по явной просьбе: iPad 13" в альбоме, .screenshots/appstore-ipad/<locale>/NN-имя.jpg,
+ *        2752×2064, экран 1376×1032 @2x в раскладке планшета — те же 10 кадров и заголовки, что у телефона).
  *        SCREENSHOTS_SKIP=chat — все кадры, кроме названных (чат до 15:00 неполный, см. main).
  *
  * Фирму собирает scripts/seed-showcase.ts: одна на оба набора, чтобы люди, машины и цифры
@@ -35,7 +37,16 @@ import { demoLive } from "../src/lib/demo/live";
 import { SHOWCASE_ACCOUNTS, SHOWCASE_COMPANY, SHOWCASE_OWNER } from "./showcase/cast";
 import { startMockKepgeo } from "./showcase/mock-kepgeo";
 import { sessionCookies } from "./showcase/session";
-import { composeStoreFrame, STORE_CAPTIONS, STORE_SCALE, STORE_VIEWPORT } from "./showcase/store";
+import {
+  composeIpadFrame,
+  composeStoreFrame,
+  IPAD_SCALE,
+  IPAD_USER_AGENT,
+  IPAD_VIEWPORT,
+  STORE_CAPTIONS,
+  STORE_SCALE,
+  STORE_VIEWPORT,
+} from "./showcase/store";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -54,6 +65,8 @@ const BASE_URL = process.env.SCREENSHOTS_BASE_URL ?? "http://localhost:3000";
 const LANDING_DIR = resolve(process.cwd(), "public/screenshots");
 const STORE_DIR = resolve(process.cwd(), ".screenshots/appstore");
 const STORE_RAW_DIR = resolve(process.cwd(), ".screenshots/appstore-raw");
+const IPAD_DIR = resolve(process.cwd(), ".screenshots/appstore-ipad");
+const IPAD_RAW_DIR = resolve(process.cwd(), ".screenshots/appstore-ipad-raw");
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -96,6 +109,10 @@ interface Shot {
   prepare?: "positions" | "chat-online";
   /** Действия на загруженной странице перед кадром (приблизить карту, нажать фильтр). */
   interact?: (page: Page, locale: Locale) => Promise<void>;
+  /** iPad (альбом): свой адрес, если нужна открытая карточка рядом со списком (на телефоне — голый список). */
+  padRoute?: string;
+  /** iPad: свои действия вместо `interact` — раскладка планшета другая (список и карточка рядом). */
+  padInteract?: (page: Page, locale: Locale) => Promise<void>;
 }
 
 /**
@@ -103,11 +120,12 @@ interface Shot {
  * значок; вблизи — круг с подписью «имя · число машин», а в списке у стоящей машины написано,
  * ГДЕ она стоит. Это и есть обещание кадра: «Wo steht welcher Wagen — jetzt».
  */
-async function kepgeoPlaces(page: Page, locale: Locale) {
+async function kepgeoPlaces(page: Page, locale: Locale, padLayout = false) {
   const size = page.viewportSize();
   if (!size) return;
-  await page.mouse.move(size.width / 2, size.height * 0.26);
-  for (let i = 0; i < KEPGEO_ZOOM_STEPS; i++) {
+  // iPad: карта — правая часть экрана (слева меню и список), курсор над серединой карты.
+  await page.mouse.move(padLayout ? size.width * 0.66 : size.width / 2, padLayout ? size.height * 0.5 : size.height * 0.26);
+  for (let i = 0; i < (padLayout ? KEPGEO_PAD_ZOOM_STEPS : KEPGEO_ZOOM_STEPS); i++) {
     await page.mouse.wheel(0, -260);
     await page.waitForTimeout(600);
   }
@@ -117,6 +135,7 @@ async function kepgeoPlaces(page: Page, locale: Locale) {
     .click({ timeout: 10_000 });
 }
 const KEPGEO_ZOOM_STEPS = Number(process.env.SCREENSHOTS_KEPGEO_ZOOM ?? 2);
+const KEPGEO_PAD_ZOOM_STEPS = Number(process.env.SCREENSHOTS_KEPGEO_PAD_ZOOM ?? 3);
 
 /** Машина-герой: её карточка, её возврат со схемой и её акт — один сюжет на трёх кадрах. */
 const HERO_PLATE = "B-DT 2001";
@@ -161,6 +180,28 @@ function handoverSketch(plate: string) {
         main.scrollTo({ top: main.scrollTop + anchor.getBoundingClientRect().top - main.getBoundingClientRect().top - 12 });
       });
   };
+}
+
+/**
+ * iPad: прокрутить правую колонку (карточку) вниз на `px`. Плавающая кнопка чата стоит в её правом
+ * нижнем углу и без сдвига закрывает значение в строке плана обслуживания.
+ */
+function padScrollDetail(px: number) {
+  return async (page: Page) => {
+    await page.evaluate((dy) => {
+      const col = Array.from(document.querySelectorAll<HTMLElement>("main, main *, aside *, div")).find((el) => {
+        const r = el.getBoundingClientRect();
+        const oy = getComputedStyle(el).overflowY;
+        return r.left > window.innerWidth * 0.4 && r.width > 400 && (oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 50;
+      });
+      col?.scrollTo({ top: dy });
+    }, px);
+  };
+}
+
+/** iPad, сотрудники: фото в списке и в шапке карточки догружаются лениво — без паузы кадр выходит с пустыми кружками. */
+async function padEmployees(page: Page) {
+  await page.waitForTimeout(3500);
 }
 
 interface Firm {
@@ -284,23 +325,26 @@ async function resolveShots(firm: Firm): Promise<Shot[]> {
   // в мелком кадре галереи); иначе первая по списку.
   const item = free.find((p) => /Erste-Hilfe/.test(p.name as string)) ?? free[0] ?? (pieces ?? [])[0] ?? null;
   const birthday = await employeeId("F-02");
+  // iPad: рядом со списком открыта карточка Mihai Ionescu (на телефоне это был бы голый список).
+  const { data: mihai } = await supabase.from("employees").select("id").eq("organization_id", firm.id).eq("full_name", "Mihai Ionescu").maybeSingle();
+  if (!mihai) throw new Error("В витринной фирме нет сотрудника Mihai Ionescu — прогони npm run seed:showcase");
   const month = today.slice(0, 7);
   const prevMonth = `${month.slice(5) === "01" ? Number(month.slice(0, 4)) - 1 : month.slice(0, 4)}-${String(month.slice(5) === "01" ? 12 : Number(month.slice(5)) - 1).padStart(2, "0")}`;
 
   const shots: Array<Shot | null> = [
     // ── Первый экран и «чем занята фирма» ──
     { key: "fleet", route: "/fleet", landing: "fleet-dashboard.png", store: 1 },
-    { key: "kepgeo", route: "/kepgeo", landing: "kepgeo-map.png", store: 2, prepare: "positions", interact: kepgeoPlaces, settleMs: 3500 },
+    { key: "kepgeo", route: "/kepgeo", landing: "kepgeo-map.png", store: 2, prepare: "positions", interact: kepgeoPlaces, padInteract: (page, locale) => kepgeoPlaces(page, locale, true), settleMs: 3500 },
     { key: "tourenplanung", route: "/tourenplanung", landing: "tourenplanung.png", store: 3 },
     { key: "tourenplanung-day", route: `/tourenplanung?view=day&date=${openDay}`, landing: "tourenplanung-day.png" },
     { key: "tourenplanung-sheet", route: "/tourenplanung?view=sheet", landing: "tourenplanung-sheet.png" },
-    { key: "vehicle", route: `/fleet/${heroVan}`, landing: "vehicle-card.png", store: 4 },
+    { key: "vehicle", route: `/fleet/${heroVan}`, landing: "vehicle-card.png", store: 4, padInteract: padScrollDetail(180) },
     // Настоящий Übergabeprotokoll: самостоятельный HTML вне app-shell. Только лендинг: в сторе
     // белый лист выбивался из ряда тёмных экранов (см. handoverSketch).
     { key: "handover-report", route: `/fleet/${heroVan}/handover-report/${heroAct.id}`, landing: "handover-report.png", plain: true, fullPage: true },
     { key: "handover", route: "/fleet/handover?mode=return", store: 5, interact: handoverSketch(HERO_PLATE), settleMs: 900 },
     { key: "chat", route: "/chat", landing: "chat.png", store: 6, prepare: "chat-online", settleMs: 2500 },
-    { key: "employees", route: "/employees", landing: "employees.png", store: 7 },
+    { key: "employees", route: "/employees", landing: "employees.png", store: 7, padRoute: `/employees/${mihai.id}`, padInteract: padEmployees },
     // Стор: топливные карты с фильтром «Mehrverbrauch» — подпись кадра обещает «перерасход виден
     // в том же месяце», и на экране именно он (до 11.11 кадр показывал две «зелёные» карты).
     // Лендинг: месяц аудита со сверкой счёта Hoyer (в галерее).
@@ -357,14 +401,21 @@ async function waitForData(page: Page) {
 /** Контекст браузера под пользователя: сессия, локаль, тёмное оформление, головная площадка. */
 async function userContext(
   browser: Browser,
-  opts: { email: string; firmId: string; locale: Locale; viewport: { width: number; height: number }; scale: number },
+  opts: { email: string; firmId: string; locale: Locale; viewport: { width: number; height: number }; scale: number; ipad?: boolean },
 ): Promise<BrowserContext> {
-  const context = await browser.newContext({ viewport: opts.viewport, deviceScaleFactor: opts.scale });
+  // iPad: UA «Safari на Mac» + мультитач — по ним приложение включает раскладку планшета (data-pad).
+  const context = await browser.newContext({
+    viewport: opts.viewport,
+    deviceScaleFactor: opts.scale,
+    ...(opts.ipad ? { userAgent: IPAD_USER_AGENT, hasTouch: true } : {}),
+  });
   // Плашки, которых на кадре быть не должно: про cookie и про блокировку уведомлений в браузере.
   await context.addInitScript(() => {
     try {
       localStorage.setItem("kepwise-cookie-ack", "1");
       localStorage.setItem("kw-push-card-dismissed", String(Date.now()));
+      // «На экран Домой» в нативном приложении не показывают — прячем и здесь.
+      localStorage.setItem("kepwise-pwa-installed", "1");
     } catch {}
   });
   await context.addCookies([
@@ -384,7 +435,11 @@ async function refreshPositions(firmId: string) {
   await refreshShowcasePositions(supabase, [firmId]);
 }
 
-async function shoot(page: Page, locale: Locale, shot: Shot, out: string, fullPage: boolean) {
+async function shoot(page: Page, locale: Locale, shot: Shot, out: string, fullPage: boolean, expectPad = false) {
+  // iPad: пакетный прогон раз отдал кадр со старым содержимым соседнего экрана (раскладка планшета
+  // держит оболочку между переходами) — начинаем с пустой страницы, чтобы экран собирался с нуля.
+  // Чат — исключение: после пустой страницы его Realtime не подключался («Keine Verbindung», онлайн 1).
+  if (expectPad && shot.prepare !== "chat-online") await page.goto("about:blank");
   await page.goto(`${BASE_URL}${shot.route}`, GOTO);
   // Значок дев-режима Next.js («N» слева внизу) — не часть продукта, прячем.
   await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
@@ -398,6 +453,10 @@ async function shoot(page: Page, locale: Locale, shot: Shot, out: string, fullPa
     // Локаль применилась? Корневой layout ставит <html lang> из profiles.locale.
     await page.waitForFunction((l) => document.documentElement.lang === l, locale, { timeout: 20_000 });
     await waitForData(page);
+  }
+  // iPad без раскладки планшета — телефонный кадр под видом планшетного: лучше упасть.
+  if (expectPad && !(await page.evaluate(() => document.documentElement.hasAttribute("data-pad")))) {
+    throw new Error(`Кадр «${shot.key}»: на <html> нет data-pad — раскладка планшета не включилась (UA/мультитач контекста iPad)`);
   }
   if (shot.pickFirstOption) {
     const select = page.locator("select").first();
@@ -459,6 +518,7 @@ async function main() {
   const sets = (process.env.SCREENSHOTS_SETS ?? "landing,store").split(",").map((s) => s.trim());
   const doLanding = sets.includes("landing");
   const doStore = sets.includes("store");
+  const doIpad = sets.includes("ipad");
 
   // Места на карте приложение спрашивает у провайдера — на время съёмки отвечает подставной.
   const mock = await startMockKepgeo().catch((e) => {
@@ -476,6 +536,15 @@ async function main() {
       const store = doStore
         ? await userContext(browser, { email: SHOWCASE_OWNER.email, firmId: firm.id, locale, viewport: STORE_VIEWPORT, scale: STORE_SCALE })
         : null;
+      const ipad = doIpad
+        ? await userContext(browser, { email: SHOWCASE_OWNER.email, firmId: firm.id, locale, viewport: IPAD_VIEWPORT, scale: IPAD_SCALE, ipad: true })
+        : null;
+      // Мультитач у Chromium задаётся только через CDP; подмена navigator.maxTouchPoints из init-скрипта не срабатывает.
+      const ipadPage = ipad ? await ipad.newPage() : null;
+      if (ipad && ipadPage) {
+        const cdp = await ipad.newCDPSession(ipadPage);
+        await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      }
       const desktop = shots.some((s) => s.device === "desktop")
         ? await userContext(browser, { email: SHOWCASE_OWNER.email, firmId: firm.id, locale, viewport: { width: 1440, height: 900 }, scale: 2 })
         : null;
@@ -500,7 +569,9 @@ async function main() {
       const landingDir = resolve(LANDING_DIR, locale);
       const rawDir = resolve(STORE_RAW_DIR, locale);
       const storeDir = resolve(STORE_DIR, locale);
-      for (const d of [landingDir, rawDir, storeDir]) mkdirSync(d, { recursive: true });
+      const ipadRawDir = resolve(IPAD_RAW_DIR, locale);
+      const ipadDir = resolve(IPAD_DIR, locale);
+      for (const d of [landingDir, rawDir, storeDir, ...(doIpad ? [ipadRawDir, ipadDir] : [])]) mkdirSync(d, { recursive: true });
 
       for (const shot of shots) {
         if (shot.prepare === "positions") await refreshPositions(firm.id);
@@ -521,8 +592,17 @@ async function main() {
           await composeStoreFrame(browser, { screenPng: raw, caption, outJpeg: resolve(storeDir, `${pad(shot.store)}-${shot.key}.jpg`) });
           made++;
         }
+        if (doIpad && shot.store && ipadPage) {
+          if (shot.prepare === "positions") await refreshPositions(firm.id);
+          const raw = resolve(ipadRawDir, `${pad(shot.store)}-${shot.key}.png`);
+          await shoot(ipadPage, locale, { ...shot, route: shot.padRoute ?? shot.route, interact: shot.padInteract ?? shot.interact }, raw, false, true);
+          const caption = STORE_CAPTIONS[shot.key]?.[locale];
+          if (!caption) throw new Error(`Нет заголовка стора для кадра «${shot.key}» (${locale}) — scripts/showcase/store.ts`);
+          await composeIpadFrame(browser, { screenPng: raw, caption, outJpeg: resolve(ipadDir, `${pad(shot.store)}-${shot.key}.jpg`) });
+          made++;
+        }
       }
-      for (const c of [phone, store, desktop, ...colleagues]) await c?.close();
+      for (const c of [phone, store, ipad, desktop, ...colleagues]) await c?.close();
       console.log(`✓ ${locale}: ${shots.length} кадров`);
     }
   } finally {
@@ -550,6 +630,7 @@ async function main() {
   }
   console.log(`\nГотово: ${locales.length} локалей, файлов ${made}.`);
   if (doStore) console.log(`App Store: ${STORE_DIR}/<locale>/NN-имя.jpg (1206×2622, JPEG)`);
+  if (doIpad) console.log(`App Store iPad: ${IPAD_DIR}/<locale>/NN-имя.jpg (2752×2064, JPEG)`);
 }
 
 main().catch((err) => {
