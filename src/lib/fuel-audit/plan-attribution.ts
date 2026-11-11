@@ -14,11 +14,13 @@
 // `vehicles.tour_id` тоже нет: у него нет истории, прошлый месяц считался бы по
 // сегодняшней картине. Здесь нет ввода-вывода: данные приносит вызывающий.
 
-import type { VehicleDriverPick } from "@/lib/fleet/driver-at";
+import { pickVehicleDriverOnDay, type AssignmentSpan, type VehicleDriverPick } from "@/lib/fleet/driver-at";
+import { dateIn } from "@/lib/i18n/datetime";
 import { vehicleStatusesOnDay, type StatusEvent } from "@/lib/fleet/status-at";
 import { absenceOn, placeable, type BoardEmployee, type BoardLeave } from "@/lib/tourenplanung/board";
-import type { TourDay } from "@/lib/tourenplanung/period";
+import type { PlanContext, TourDay } from "@/lib/tourenplanung/period";
 import type { DriverDay } from "./expected-km";
+import { toNumOrNull } from "./recompute-diff";
 
 /** Тур-день, приписанный машине: кто его вёл. */
 export type AttributedTourDay = { day: string; tourId: string; employeeId: string };
@@ -145,5 +147,97 @@ export function flexDaysForVehicle(p: FlexDayInput): DriverDay[] {
     if (!p.isMainVehicle(day, pick.employeeId)) continue;
     out.push({ day, employeeId: pick.employeeId, tourKmNorm: p.norm, extraKm: 0, flex: true });
   }
+  return out;
+}
+
+export type PlanVehicle = { id: string; organizationId: string; status: string; assignedEmployeeId: string | null };
+
+export type BuildDriverDaysInput = {
+  vehicles: readonly PlanVehicle[];
+  /** Журнал закреплений по машинам. */
+  spans: Readonly<Record<string, readonly AssignmentSpan[]>>;
+  /** День → [from, to) в UTC. */
+  dayBounds: ReadonlyMap<string, { from: string; to: string }>;
+  plan: PlanContext;
+  tourNorms: ReadonlyMap<string, number | null>;
+  extraKm: ReadonlyMap<string, number | null>;
+  statusEvents: Readonly<Record<string, readonly StatusEvent[]>>;
+  /** Локация (организация) → `flex_km_norm`. */
+  flexNorms: ReadonlyMap<string, number | null>;
+  workdaysOf: (vehicleId: string) => readonly string[] | undefined;
+  holidaysOf: (vehicleId: string) => ReadonlyMap<string, string>;
+  tz: string;
+};
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Дни плана ВСЕХ машин: машина → строки для `expectedKm`. Сначала тур-дни
+ * (машине, на которой их вели), затем дни по норме для курьера без тура.
+ * У каждой машины есть ключ, пусть с пустым массивом. Строки идут по дням;
+ * порядок входных массивов и карт на результат не влияет.
+ */
+export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverDay[]> {
+  // Кто на какой машине в день — считаем один раз на день, не на каждый тур-день.
+  const picksByDay = new Map<string, Map<string, VehicleDriverPick | null>>();
+  const picks = (day: string): Map<string, VehicleDriverPick | null> => {
+    const cached = picksByDay.get(day);
+    if (cached) return cached;
+    const bounds = p.dayBounds.get(day);
+    const m = new Map<string, VehicleDriverPick | null>();
+    if (bounds) {
+      for (const v of p.vehicles) m.set(v.id, pickVehicleDriverOnDay(p.spans[v.id] ?? [], bounds.from, bounds.to, v.assignedEmployeeId));
+    }
+    picksByDay.set(day, m);
+    return m;
+  };
+  const reverseByDay = new Map<string, Map<string, string>>();
+  const vehicleOf = (day: string, employeeId: string): string | null => {
+    let rev = reverseByDay.get(day);
+    if (!rev) {
+      rev = vehicleOfDriver(picks(day));
+      reverseByDay.set(day, rev);
+    }
+    return rev.get(employeeId) ?? null;
+  };
+
+  const attributed = attributeTourDays(p.plan.days, vehicleOf);
+  const employees = new Map(p.plan.employees.map((e) => [e.id, e]));
+  const marks = new Set(p.plan.marks.map((m) => `${m.employeeId}|${m.day}`));
+
+  const out: Record<string, DriverDay[]> = {};
+  for (const v of [...p.vehicles].sort((a, b) => byText(a.id, b.id))) {
+    // Порядок строк не должен зависеть от порядка входа: день, тур, водитель.
+    const tourRows = [...(attributed.get(v.id) ?? [])].sort(
+      (a, b) => byText(a.day, b.day) || byText(a.tourId, b.tourId) || byText(a.employeeId, b.employeeId),
+    );
+    const workdays = p.workdaysOf(v.id) ?? [];
+    const flex = flexDaysForVehicle({
+      norm: p.flexNorms.get(v.organizationId) ?? null,
+      workdays: [...workdays].sort(byText),
+      holidays: p.holidaysOf(v.id),
+      tourDays: new Set(tourRows.map((r) => r.day)),
+      picks: new Map(workdays.map((day) => [day, picks(day).get(v.id) ?? null] as const)),
+      isMainVehicle: (day, employeeId) => vehicleOf(day, employeeId) === v.id,
+      employees,
+      absences: p.plan.absences,
+      marks,
+      offRoad: offRoadDays(p.statusEvents[v.id] ?? [], workdays, (at) => dateIn(at, p.tz), v.status),
+      tz: p.tz,
+    });
+    // Строки нормы и тура не делят день (`tourDays`), так что сортировка по дню однозначна.
+    out[v.id] = [...tourDriverDays(tourRows, p.tourNorms, p.extraKm), ...flex].sort((a, b) => byText(a.day, b.day));
+  }
+  return out;
+}
+
+/** Нормы `tour_settings.flex_km_norm` по локациям. Сбой чтения — пустая карта: норма молчит, остальное считается. */
+export function flexNormMap(res: {
+  data: { organization_id: string; flex_km_norm: number | string | null }[] | null;
+  error: { message: string } | null;
+}): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  if (res.error || !res.data) return out;
+  for (const r of res.data) out.set(r.organization_id, toNumOrNull(r.flex_km_norm));
   return out;
 }

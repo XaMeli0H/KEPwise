@@ -2,12 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { VehicleDriverPick } from "@/lib/fleet/driver-at";
 import type { BoardEmployee } from "@/lib/tourenplanung/board";
 import type { DriverDay } from "./expected-km";
+import { expectedKm } from "./expected-km";
+import { addDays } from "./period";
+import { driverDaysForVehicle } from "./findings-server";
+import type { AssignmentSpan } from "@/lib/fleet/driver-at";
 import {
   attributeTourDays,
+  buildDriverDays,
   flexDaysForVehicle,
+  flexNormMap,
   offRoadDays,
   tourDriverDays,
   vehicleOfDriver,
+  type BuildDriverDaysInput,
   type FlexDayInput,
 } from "./plan-attribution";
 
@@ -196,5 +203,204 @@ describe("flexDaysForVehicle — норма без тура", () => {
   });
   it("признак FLEX не участвует", () => {
     expect(flexDaysForVehicle(input({ employees: new Map([["c1", courier({ is_flex: true })]]) }))).toHaveLength(5);
+  });
+});
+
+describe("buildDriverDays — неделя с подменой и курьером без тура", () => {
+  const DAYS = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"];
+  const dayBounds = new Map(DAYS.map((d) => [d, { from: `${d}T00:00:00.000Z`, to: `${addDays(d, 1)}T00:00:00.000Z` }]));
+  const span = (employeeId: string, assignedAt = "2026-01-01T00:00:00.000Z", releasedAt: string | null = null): AssignmentSpan =>
+    ({ employeeId, assignedAt, releasedAt, startKnown: true });
+  const person = (id: string) => ({ id, full_name: id, is_driver: true, is_flex: false, employed_since: "2024-01-01", internship_started_on: null, employed_until: null, archived_at: null });
+  const base = (over: Partial<BuildDriverDaysInput> = {}): BuildDriverDaysInput => ({
+    vehicles: [
+      { id: "vS", organizationId: "L1", status: "active", assignedEmployeeId: "s" },
+      { id: "vF", organizationId: "L1", status: "active", assignedEmployeeId: "c" },
+      { id: "vX", organizationId: "L1", status: "active", assignedEmployeeId: null },
+    ],
+    spans: { vS: [span("s")], vF: [span("c")] },
+    dayBounds,
+    plan: {
+      // Штатный s ведёт t1 пн–ср, чт–пт в отпуске — тур ведёт r, у которого машины нет.
+      days: DAYS.map((day) => ({ day, tourId: "t1", employeeId: day < "2026-10-08" ? "s" : "r", stammId: "s" })),
+      employees: [person("s"), person("r"), person("c")],
+      absences: [
+        { employee_id: "s", starts_on: "2026-10-08", ends_on: "2026-10-09", reason: "vacation" },
+        { employee_id: "c", starts_on: "2026-10-09", ends_on: "2026-10-09", reason: "sick" },
+      ],
+      marks: [],
+    },
+    tourNorms: new Map([["t1", 150], ["t2", 150]]),
+    extraKm: new Map<string, number | null>([["s", 10], ["r", 20], ["c", null], ["old", 10]]),
+    statusEvents: {},
+    flexNorms: new Map([["L1", 200]]),
+    workdaysOf: () => DAYS,
+    holidaysOf: () => new Map(),
+    tz: "Europe/Berlin",
+    ...over,
+  });
+
+  it("машина штатного получает все пять дней тура: три его и два подменного", () => {
+    const out = buildDriverDays(base());
+    expect(out.vS).toEqual([
+      ...DAYS.slice(0, 3).map((day) => ({ day, employeeId: "s", tourKmNorm: 150, extraKm: 10 })),
+      ...DAYS.slice(3).map((day) => ({ day, employeeId: "r", tourKmNorm: 150, extraKm: 20 })),
+    ]);
+    // 3 × 160 + 2 × 170. По прежнему правилу было бы 3 × 160: дни подменного терялись.
+    expect(expectedKm(out.vS)?.km).toBe(820);
+    expect(expectedKm(out.vS)?.byDriver.map((b) => [b.employeeId, b.days])).toEqual([["s", 3], ["r", 2]]);
+  });
+
+  it("машина курьера без тура — норма в рабочие дни, кроме больничного", () => {
+    const out = buildDriverDays(base());
+    expect(out.vF).toEqual(DAYS.slice(0, 4).map((day) => ({ day, employeeId: "c", tourKmNorm: 200, extraKm: 0, flex: true })));
+    expect(expectedKm(out.vF)).toMatchObject({ km: 800, flexDays: 4, flexNorm: 200 });
+    expect(out.vX).toEqual([]);
+  });
+
+  it("один тур-день — одной машине во всём парке", () => {
+    const out = buildDriverDays(base());
+    const tourRows = Object.values(out).flat().filter((d) => !d.flex);
+    expect(tourRows).toHaveLength(DAYS.length);
+  });
+
+  it("машина в ремонте со вторника — норма только в понедельник", () => {
+    const statusEvents = { vF: [{ createdAt: "2026-10-06T07:00:00Z", previousStatus: "active", newStatus: "in_maintenance" }] };
+    expect(buildDriverDays(base({ statusEvents })).vF.map((d) => d.day)).toEqual(["2026-10-05"]);
+  });
+
+  it("норма локации не задана — у курьера плана нет, как раньше", () => {
+    expect(buildDriverDays(base({ flexNorms: new Map() })).vF).toEqual([]);
+  });
+
+  it("передача машины посреди дня: прежний водитель в этот день без машины", () => {
+    // old на vH до 07.10 10:00 UTC, дальше new. old ведёт свой тур t2 06.10 и 07.10.
+    const out = buildDriverDays(base({
+      vehicles: [{ id: "vH", organizationId: "L1", status: "active", assignedEmployeeId: "new" }],
+      spans: { vH: [span("old", "2026-01-01T00:00:00.000Z", "2026-10-07T10:00:00.000Z"), span("new", "2026-10-07T10:00:00.000Z")] },
+      plan: {
+        days: [
+          { day: "2026-10-06", tourId: "t2", employeeId: "old", stammId: "old" },
+          { day: "2026-10-07", tourId: "t2", employeeId: "old", stammId: "old" },
+        ],
+        employees: [person("old"), person("new")],
+        absences: [],
+        marks: [],
+      },
+      flexNorms: new Map(),
+    }));
+    expect(out.vH).toEqual([{ day: "2026-10-06", employeeId: "old", tourKmNorm: 150, extraKm: 10 }]);
+  });
+
+  it("инвариант: день машины — либо тур(ы), либо одна строка нормы, не оба", () => {
+    // s ведёт тур в понедельник и вторник; в остальные дни норма курьера s без тура.
+    const out = buildDriverDays(base({
+      plan: { days: DAYS.slice(0, 2).map((day) => ({ day, tourId: "t1", employeeId: "s", stammId: "s" })), employees: [person("s"), person("c")], absences: [], marks: [] },
+    }));
+    for (const rows of Object.values(out)) {
+      const byDay = new Map<string, DriverDay[]>();
+      for (const r of rows) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
+      for (const dayRows of byDay.values()) {
+        const flexRows = dayRows.filter((r) => r.flex);
+        expect(flexRows.length === 0 || (flexRows.length === 1 && dayRows.length === 1)).toBe(true);
+      }
+    }
+    expect(out.vS.map((r) => [r.day, !!r.flex])).toEqual(DAYS.map((d, i) => [d, i >= 2]));
+  });
+
+  it("инвариант: строка нормы — flex, норма локации, вне тура 0, чужой null не подмешан", () => {
+    const rows = buildDriverDays(base()).vF;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r).toEqual({ day: r.day, employeeId: "c", tourKmNorm: 200, extraKm: 0, flex: true });
+  });
+
+  it("инвариант: локация без нормы (null) — строк нормы нет, результат как без норм вовсе", () => {
+    const withNull = buildDriverDays(base({ flexNorms: new Map([["L1", null]]) }));
+    expect(Object.values(withNull).flat().some((r) => r.flex)).toBe(false);
+    expect(withNull).toEqual(buildDriverDays(base({ flexNorms: new Map() })));
+    expect(withNull.vS).toEqual(buildDriverDays(base()).vS);
+  });
+
+  it("норма берётся по локации машины: у другой локации нормы нет", () => {
+    const out = buildDriverDays(base({
+      vehicles: [
+        { id: "vF", organizationId: "L1", status: "active", assignedEmployeeId: "c" },
+        { id: "vG", organizationId: "L2", status: "active", assignedEmployeeId: "c2" },
+      ],
+      spans: { vF: [span("c")], vG: [span("c2")] },
+      plan: { days: [], employees: [person("c"), person("c2")], absences: [], marks: [] },
+      flexNorms: new Map([["L1", 200]]),
+    }));
+    expect(out.vF).toHaveLength(5);
+    expect(out.vG).toEqual([]);
+  });
+
+  it("паритет: без подмен и норм — то же, что прежний driverDaysForVehicle", () => {
+    const vehicles = [
+      { id: "v1", organizationId: "L1", status: "active", assignedEmployeeId: "e1" },
+      { id: "v2", organizationId: "L1", status: "active", assignedEmployeeId: "e2" },
+      { id: "v3", organizationId: "L1", status: "active", assignedEmployeeId: null },
+    ];
+    const planDaysList = [
+      { day: "2026-10-05", tourId: "t1", employeeId: "e1", stammId: "e1" },
+      { day: "2026-10-06", tourId: "t1", employeeId: "e1", stammId: "e1" },
+      { day: "2026-10-06", tourId: "t2", employeeId: "e2", stammId: "e2" },
+      { day: "2026-10-07", tourId: "t2", employeeId: null, stammId: "e2" },
+      { day: "2026-10-08", tourId: "t2", employeeId: "e2", stammId: "e2" },
+    ];
+    const spans = { v1: [span("e1")], v2: [span("e2")] };
+    const tourNorms = new Map<string, number | null>([["t1", 120], ["t2", null]]);
+    const extraKm = new Map<string, number | null>([["e1", 15], ["e2", 0]]);
+    const index = new Map<string, string[]>();
+    for (const d of planDaysList) if (d.employeeId) index.set(`${d.day}|${d.employeeId}`, [...(index.get(`${d.day}|${d.employeeId}`) ?? []), d.tourId]);
+    const out = buildDriverDays(base({
+      vehicles, spans, tourNorms, extraKm, flexNorms: new Map(),
+      plan: { days: planDaysList, employees: [person("e1"), person("e2")], absences: [], marks: [] },
+    }));
+    for (const v of vehicles) {
+      const old = driverDaysForVehicle(
+        DAYS.map((day) => ({ day, employeeId: v.assignedEmployeeId })), index, tourNorms, extraKm,
+      );
+      expect(out[v.id]).toEqual(old);
+    }
+    expect(out.v3).toEqual([]);
+  });
+
+  it("детерминизм: порядок массивов и вставок в карты не меняет результат", () => {
+    const b = base({
+      plan: {
+        days: [
+          ...DAYS.map((day) => ({ day, tourId: "t1", employeeId: day < "2026-10-08" ? "s" : "r", stammId: "s" })),
+          { day: "2026-10-05", tourId: "t2", employeeId: "s", stammId: "s" },
+        ],
+        employees: [person("s"), person("r"), person("c")],
+        absences: base().plan.absences,
+        marks: [],
+      },
+    });
+    const reversed: BuildDriverDaysInput = {
+      ...b,
+      vehicles: [...b.vehicles].reverse(),
+      spans: Object.fromEntries(Object.entries(b.spans).reverse()),
+      dayBounds: new Map([...b.dayBounds].reverse()),
+      plan: { ...b.plan, days: [...b.plan.days].reverse(), employees: [...b.plan.employees].reverse(), absences: [...b.plan.absences].reverse() },
+      tourNorms: new Map([...b.tourNorms].reverse()),
+      extraKm: new Map([...b.extraKm].reverse()),
+      workdaysOf: () => [...DAYS].reverse(),
+    };
+    const a = buildDriverDays(b);
+    const z = buildDriverDays(reversed);
+    for (const v of b.vehicles) expect(z[v.id]).toEqual(a[v.id]);
+    expect(a.vS.filter((r) => r.day === "2026-10-05")).toHaveLength(2);
+  });
+});
+
+describe("flexNormMap — нормы локаций из tour_settings", () => {
+  it("числа и пустые значения по локациям; строка из базы — число", () => {
+    const m = flexNormMap({ data: [{ organization_id: "L1", flex_km_norm: 200 }, { organization_id: "L2", flex_km_norm: null }, { organization_id: "L3", flex_km_norm: "180" }], error: null });
+    expect([...m.entries()]).toEqual([["L1", 200], ["L2", null], ["L3", 180]]);
+  });
+  it("таблица не читается — пустая карта: норма молчит, остальное считается", () => {
+    expect(flexNormMap({ data: null, error: { message: 'relation "public.tour_settings" does not exist' } }).size).toBe(0);
   });
 });
