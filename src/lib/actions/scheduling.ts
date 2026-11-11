@@ -13,6 +13,7 @@ import type { LeaveStatus, LeaveType } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { todayIn } from "@/lib/i18n/datetime";
+import { parseKmNorm } from "@/lib/tours/norm-input";
 import { createLeaveRow } from "@/lib/scheduling/leave-create-server";
 
 async function requireSchedulingAccess() {
@@ -196,29 +197,9 @@ export type TourNormResult = { ok: boolean; error?: string; saved?: number; skip
 
 /** Туров в одной таблице: у фирмы их десятки, тысяча означает подделанную форму. */
 const MAX_NORM_ROWS = 1000;
-/** Потолок нормы — тот же, что в CHECK миграции 159: круг развозного дня. */
-const MAX_KM_NORM = 2000;
 /** Запросов на обновление разом: значения у строк разные, одним UPDATE не выйдет. */
 const NORM_PARALLEL = 10;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * Норма из таблицы. Пусто (null, пустая строка, одни пробелы) — пропуск, а не
- * ноль: ноль километров у живого тура невозможен, и схема его не принимает.
- * Пробелы и точки разрядов («1 240», «1.240») убираем — так число вводят.
- */
-function parseNorm(value: unknown): number | null | "skip" {
-  if (value === null || value === undefined) return "skip";
-  if (typeof value === "number") {
-    return Number.isInteger(value) && value > 0 && value <= MAX_KM_NORM ? value : null;
-  }
-  if (typeof value !== "string") return null;
-  const s = value.replace(/[\s.  ']/g, "");
-  if (s === "") return "skip";
-  if (!/^\d{1,4}$/.test(s)) return null;
-  const n = Number(s);
-  return n > 0 && n <= MAX_KM_NORM ? n : null;
-}
 
 /**
  * Массовый ввод норм километров: вся таблица «тур — норма» уходит одним
@@ -249,7 +230,7 @@ export async function saveTourNorms(rows: TourNormRow[]): Promise<TourNormResult
       wanted.set(row.tourId, null);
       continue;
     }
-    const value = parseNorm(row.kmNorm);
+    const value = parseKmNorm(row.kmNorm);
     if (value === "skip") {
       skipped++;
       continue;
@@ -344,6 +325,77 @@ export async function saveTourNorms(rows: TourNormRow[]): Promise<TourNormResult
 
   if (refused) return { ok: false, error: saved > 0 ? "tourNormPartial" : "Forbidden", saved, skipped };
   return { ok: true, saved, skipped };
+}
+
+export type FlexNormResult = { ok: boolean; error?: string; saved?: boolean };
+
+/**
+ * Норма километров в день для курьеров без тура — одна на локацию (`tour_settings`, 286).
+ * План пробега аудита топлива берёт её для дней, когда курьер работал, а тура у него нет.
+ *
+ * Пусто в поле — «не трогал» (`tourNormNothing`), снятие нормы — отдельный флаг `clear`
+ * (как у `saveTourNorms`). Строка пишется ТЕКУЩЕЙ локации из сессии, id с клиента не берём;
+ * `updated_by` проставляет триггер. Upsert, который RLS отклонил, возвращает ноль строк без
+ * ошибки — поэтому читаем ответ и отвечаем кодом.
+ */
+export async function saveFlexNorm(input: { kmNorm?: number | string | null; clear?: boolean }): Promise<FlexNormResult> {
+  const session = await requireSchedulingAccess();
+  const orgId = session.organization!.id;
+
+  let value: number | null;
+  if (input?.clear === true) {
+    value = null;
+  } else {
+    const parsed = parseKmNorm(input?.kmNorm);
+    if (parsed === "skip") return { ok: false, error: "tourNormNothing" };
+    if (parsed === null) return { ok: false, error: "tourNormBad" };
+    value = parsed;
+  }
+
+  const supabase = await createClient();
+  const { data: current, error: readError } = await supabase
+    .from("tour_settings")
+    .select("flex_km_norm")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (readError) {
+    console.error("[scheduling] flex norm read:", readError.message);
+    return { ok: false, error: "error" };
+  }
+  const before = (current as { flex_km_norm: number | null } | null)?.flex_km_norm ?? null;
+  // То же значение — успех без записи и без пересчёта находок.
+  if (before === value) return { ok: true, saved: false };
+
+  const { data: written, error: writeError } = await supabase
+    .from("tour_settings")
+    .upsert({ organization_id: orgId, flex_km_norm: value }, { onConflict: "organization_id" })
+    .select("organization_id");
+  if (writeError) {
+    console.error("[scheduling] flex norm write:", writeError.message);
+    return { ok: false, error: "error" };
+  }
+  // Ноль строк без ошибки — отказ RLS (право отозвали между открытием экрана и сохранением).
+  if ((written?.length ?? 0) === 0) return { ok: false, error: "Forbidden" };
+
+  try {
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "tour_settings",
+      entityId: null,
+      action: "flex_norm_saved",
+      payload: { from: before, to: value },
+    });
+  } catch (e) {
+    // Норма уже записана — отменять её из-за журнала нельзя: провал уходит в лог сервера.
+    console.error("[scheduling] flex norm audit failed (norm kept):", e);
+  }
+  await trackAction(session, "saveFlexNorm", "ok");
+  revalidatePath("/daily/tours");
+  // Сначала пересчитываем находки, потом сбрасываем кеш «Топлива» — как в saveTourNorms.
+  await recomputeExpectedKm(session, "flex norm");
+  revalidatePath("/fuel", "layout");
+  return { ok: true, saved: true };
 }
 
 // Новый тур прямо из карточки сотрудника: find-or-create по номеру + сразу

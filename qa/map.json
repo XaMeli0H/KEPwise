@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-11T23:24:06.931Z",
+  "generatedAt": "2026-11-11T23:45:00.459Z",
   "routes": [
     {
       "route": "/cards",
@@ -423,6 +423,8 @@
       ],
       "modules": [
         "fuel",
+        "scheduling",
+        "hr",
         "fleet"
       ],
       "redirects": true
@@ -4815,6 +4817,16 @@
       "helper": false
     },
     {
+      "name": "saveFlexNorm",
+      "file": "scheduling.ts",
+      "tables": [
+        "tour_settings"
+      ],
+      "ops": [],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
       "name": "saveInvoice",
       "file": "fuel-prices.ts",
       "tables": [
@@ -8996,6 +9008,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/plan-attribution.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/prices.ts",
       "tested": true
     },
@@ -10869,6 +10885,10 @@
     },
     {
       "file": "src/lib/tourenplanung/week.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tours/norm-input.ts",
       "tested": true
     },
     {

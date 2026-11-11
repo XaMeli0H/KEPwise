@@ -86,3 +86,22 @@ export async function getManagedTours(
     archived: rows.filter((r) => !r.row.is_active).map((r) => r.tour),
   };
 }
+
+/**
+ * Норма километров в день для курьеров без тура (одна на локацию, `tour_settings`).
+ * Строки нет — не задана. Сбой чтения пишем в лог и тоже отдаём null: экран «Туры»
+ * показывает «не задана», а не падает; сама норма при этом не затирается.
+ */
+export async function getFlexNorm(orgId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("tour_settings")
+    .select("flex_km_norm")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (error) {
+    console.error("[tours] flex norm read:", error.message);
+    return null;
+  }
+  return (data as { flex_km_norm: number | null } | null)?.flex_km_norm ?? null;
+}
