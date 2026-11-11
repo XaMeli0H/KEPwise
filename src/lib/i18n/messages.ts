@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelSumNoteCount: "{n} von {max}",
+    fuelSumCollect: "Ergebnis erstellen",
+    fuelSumNoteHint: "Kommt ins Ergebnis und in die E-Mail an die Leitung",
     fuelSumRowPeopleShort: "Personen",
     fuelSumRowViolShort: "Verstöße, €",
     fuelSumRowSpentShort: "Ausgegeben, €",
@@ -7782,6 +7785,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fuelSumNoteCount: "{n} из {max}",
+    fuelSumCollect: "Собрать итог",
+    fuelSumNoteHint: "Попадёт в итог и в письмо руководителю",
     fuelSumRowPeopleShort: "Людей",
     fuelSumRowViolShort: "Нарушения, €",
     fuelSumRowSpentShort: "Потрачено, €",
@@ -15558,6 +15564,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fuelSumNoteCount: "{n} din {max}",
+    fuelSumCollect: "Creează rezumatul",
+    fuelSumNoteHint: "Ajunge în rezumat și în e-mailul către conducere",
     fuelSumRowPeopleShort: "Persoane",
     fuelSumRowViolShort: "Încălcări, €",
     fuelSumRowSpentShort: "Cheltuit, €",
@@ -23334,6 +23343,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fuelSumNoteCount: "{n} of {max}",
+    fuelSumCollect: "Build summary",
+    fuelSumNoteHint: "Goes into the summary and the email to management",
     fuelSumRowPeopleShort: "People",
     fuelSumRowViolShort: "Violations, €",
     fuelSumRowSpentShort: "Spent, €",
@@ -31110,6 +31122,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fuelSumNoteCount: "{n} / {max}",
+    fuelSumCollect: "Özeti oluştur",
+    fuelSumNoteHint: "Özete ve yöneticiye giden e-postaya girer",
     fuelSumRowPeopleShort: "Kişi",
     fuelSumRowViolShort: "İhlaller, €",
     fuelSumRowSpentShort: "Harcanan, €",
@@ -38886,6 +38901,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fuelSumNoteCount: "{n} z {max}",
+    fuelSumCollect: "Zbierz podsumowanie",
+    fuelSumNoteHint: "Trafi do podsumowania i do e-maila do kierownictwa",
     fuelSumRowPeopleShort: "Osób",
     fuelSumRowViolShort: "Naruszenia, €",
     fuelSumRowSpentShort: "Wydano, €",

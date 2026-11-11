@@ -3,7 +3,7 @@
 // месяца: блок догружается, а шаги аудита видны сразу.
 //
 //   • закрыт + снимок          → блок;
-//   • закрыт без снимка        → строка «итог не собрался» (кнопку «Собрать итог» даёт Task 8);
+//   • закрыт без снимка        → строка «итог не собрался» + кнопка «Собрать итог» тем, кто изменяет;
 //   • открыт снова (был закрыт) → «итог появится, когда месяц снова закроют», даже если в журнале
 //     последнее закрытие несёт снимок: правда месяца — его статус;
 //   • остальные статусы        → ничего.
@@ -18,6 +18,7 @@ import { loadSummaryScreen } from "@/lib/fuel-audit/month-summary-server";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
 import { MonthSummary, SummaryNote } from "./month-summary";
+import { SummaryNoteAction } from "./summary-note-action";
 
 export async function MonthSummarySection({
   session, view, locale, tz, canEdit, findingsStep, findings,
@@ -39,8 +40,14 @@ export async function MonthSummarySection({
   if (kind === "none") return null;
   if (kind === "reopened") return <SummaryNote>{t(locale, "fuelSumReopened")}</SummaryNote>;
   if (kind === "missing" || state.state !== "snapshot") {
-    // Кнопка «Собрать итог» — задача 8; тем, кто может изменять, она встанет здесь.
-    return <SummaryNote>{canEdit ? t(locale, "fuelSumMissing") : `${t(locale, "fuelSumMissing")}. ${t(locale, "fuelSumMissingViewer")}`}</SummaryNote>;
+    // Собрать итог может тот, кто изменяет топливо; остальным — только строка, без кнопки.
+    if (!canEdit) return <SummaryNote>{`${t(locale, "fuelSumMissing")}. ${t(locale, "fuelSumMissingViewer")}`}</SummaryNote>;
+    return (
+      <div className="space-y-2">
+        <SummaryNote>{t(locale, "fuelSumMissing")}</SummaryNote>
+        <SummaryNoteAction mode="collect" month={view.month} label={t(locale, "fuelSumCollect")} submitLabel={t(locale, "fuelSumCollect")} />
+      </div>
+    );
   }
 
   const { event } = state;

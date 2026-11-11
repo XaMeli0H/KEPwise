@@ -10,14 +10,10 @@
 // Где действие недоступно человеку вовсе (только чтение, подписка, «Все локации», месяц до
 // начала аудита), кнопок нет — стоит строка с причиной. Кнопка, которая откажет, хуже её
 // отсутствия.
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
-import { errorCode } from "@/lib/i18n/action-errors";
-import { closeMonth, reopenMonth } from "@/lib/actions/fuel-month";
-import { Button } from "@/components/ui/button";
+import { reopenMonth } from "@/lib/actions/fuel-month";
 import { ReasonAction } from "./reason-dialog";
+import { SummaryNoteAction } from "./summary-note-action";
 
 export function MonthFooter({
   month,
@@ -41,39 +37,16 @@ export function MonthFooter({
   /** Почему кнопок нет; null — кнопки есть. */
   note: string | null;
 }) {
-  const { t, tError } = useI18n();
-  const router = useRouter();
-  const [pending, run] = useGuardedSubmit();
-  const [error, setError] = useState<string | null>(null);
-
-  const close = () =>
-    run(async () => {
-      setError(null);
-      try {
-        const r = await closeMonth(month);
-        if (!r.ok) setError(tError(r.error));
-      } catch (e) {
-        setError(tError(errorCode(e)));
-      }
-      router.refresh();
-    });
-
+  const { t } = useI18n();
   if (!showClose && !showReopen && !note) return null;
 
   return (
     <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
       {showClose && (
         <>
-          <Button type="button" onClick={close} loading={pending} disabled={pending || !closable} className="w-full sm:w-auto">
-            {t("fuelMonthClose")}
-          </Button>
+          <SummaryNoteAction mode="close" month={month} disabled={!closable} label={t("fuelMonthClose")} submitLabel={t("fuelMonthClose")} />
           {closeHint && <p className="text-xs leading-snug tabular-nums text-muted-foreground">{closeHint}</p>}
         </>
-      )}
-      {error && (
-        <p role="alert" className="text-xs text-danger">
-          {error}
-        </p>
       )}
       {showReopen && (
         <div className="flex flex-wrap items-start gap-2">
