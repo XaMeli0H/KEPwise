@@ -34,6 +34,14 @@ npm test                    # Vitest watch; npm run test:run — один про
   Под `postgres` не выйдет — «must be owner of table objects». В облаке этого
   нет, там storage согласован.
 
+- **KEPgeo на стенде.** У фирмы сида «KEP Pilot» есть ключ локального KEPgeo: адрес и ключ
+  `/v1` лежат в `.env.local` (`KEPGEO_LOCAL_BASE_URL`, `KEPGEO_LOCAL_API_KEY`), сид пишет их в
+  подключение и секрет фирмы. Нужен поднятый стек Telematic (`~/Projects/Telematic`, API на
+  :8090; комната «KEP Pilot (lokal)»). Переменных нет или ключ отозван — экраны `/kepgeo`
+  отвечают 500 на действие («KEPgeo: kein Schlüssel»), и `qa:routes` краснеет на них. Новый
+  ключ: комната и `issueKey` через `/h1` с `API_HOST_KEY` из `.env` Telematic. «Demo Nord»
+  без ключа намеренно — это нулевое состояние карты.
+
 ## Dev и прод-сборка
 
 - `npm run dev` — только для правок. **Порт 3000 бывает занят висящим

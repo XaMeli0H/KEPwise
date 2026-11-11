@@ -5710,16 +5710,34 @@ async function main() {
       .maybeSingle();
     // Флаг платформы (180): без него подключение — выключенная фирма.
     await supabase.from("organizations").update({ kepgeo_enabled: true }).eq("id", orgId);
+    // Локальный KEPgeo (11.11): без ключа действия экрана карты кидают `kgErrProvider`, и
+    // обход `qa:routes` краснеет на всех `/kepgeo/*`. Адрес и ключ `/v1` комнаты фирмы в
+    // локальном стеке Telematic лежат в `.env.local` (как завести — скилл `local-stack`).
+    // Нет переменных — прежнее подключение без ключа; Demo Nord остаётся без ключа всегда.
+    const localKepgeo =
+      process.env.KEPGEO_LOCAL_BASE_URL && process.env.KEPGEO_LOCAL_API_KEY
+        ? { baseUrl: process.env.KEPGEO_LOCAL_BASE_URL, apiKey: process.env.KEPGEO_LOCAL_API_KEY }
+        : null;
     if (!conn) {
       const { error } = await supabase.from("telematics_connections").insert({
         organization_id: orgId,
         provider: "kepgeo",
         enabled: true,
-        config: { baseUrl: "https://localhost" },
+        config: { baseUrl: localKepgeo?.baseUrl ?? "https://localhost" },
         positions_synced_at: new Date(Date.now() - 40_000).toISOString(),
         positions_status: "ok",
       });
       if (error) throw new Error(`telematics connection insert failed: ${error.message}`);
+    }
+    if (localKepgeo) {
+      const { error: connError } = await supabase.from("telematics_connections")
+        .update({ config: { baseUrl: localKepgeo.baseUrl } }).eq("organization_id", orgId).eq("provider", "kepgeo");
+      if (connError) throw new Error(`telematics connection update failed: ${connError.message}`);
+      const { error: keyError } = await supabase.from("organization_secrets").upsert(
+        { organization_id: orgId, name: "TELEMATICS_CREDENTIALS", value: JSON.stringify({ apiKey: localKepgeo.apiKey }), updated_at: new Date().toISOString() },
+        { onConflict: "organization_id,name" },
+      );
+      if (keyError) throw new Error(`local KEPgeo key failed: ${keyError.message}`);
     }
     const { count: posCount } = await supabase
       .from("vehicle_positions")
