@@ -1,0 +1,224 @@
+// src/lib/fuel-audit/month-summary-build.ts — расчёт снимка итога месяца: деньги, нарушения,
+// люди и повторы. Чистая логика: заправки, находки и снимки прошлых месяцев приходят
+// параметрами, без клиентов Supabase и Date.now(). Результат замораживается в журнале месяца
+// при закрытии (`details.summary`, см. month-summary.ts).
+//
+// Правила расчёта — решения плана:
+//   • «нарушение» — находка с вердиктом `violation` и не `resolved_gone`;
+//   • деньги и литры нарушений — по заправкам находок `transaction` и `card_period`
+//     (как их находит `rowsOfFinding`); `vehicle_period` в евро и литры не идёт;
+//   • литры — только дизель и бензин (AdBlue идёт в число заправок и в евро);
+//   • суммы — в целых сотых, как в totals.ts.
+import { lineNet } from "./line-net";
+import { rowsOfFinding } from "./finding-details";
+import { normalizeStatus, type MonthKey } from "./month";
+import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryPerson, type SummaryVerdict } from "./month-summary";
+import { summarize, type TotalsInput } from "./totals";
+import type { AnalyticsVehicle } from "./analytics-query";
+import type { FindingRow } from "./findings-query";
+import type { MonthView } from "./month-server";
+import type { BlockOwner } from "./person-blocks";
+import type { TransactionListRow } from "./query";
+import type { FuelProduct } from "@/types/database";
+
+/** Заправка в той части, что нужна итогу; строка `getTransactions` подходит без перекладывания. */
+export type SummaryTx = Pick<
+  TransactionListRow,
+  | "id" | "employee_id" | "card_id" | "card_number_raw" | "occurred_local" | "employee" | "vehicle_id"
+  | "liters" | "product" | "net_amount" | "voided_at" | "doc_statement_id" | "doc_net_amount" | "vehicle_override_id"
+  // то, чего требует `summarize`
+  | "pump_amount_gross" | "price_id" | "resolution" | "station_id" | "doc_gross_amount"
+>;
+
+/** Часть аналитики автопарка, нужная итогу (заполняет Task 4). */
+export type AnalyticsForSummary = {
+  product: FuelProduct;
+  medianConsumption: number | null;
+  vehicles: readonly Pick<
+    AnalyticsVehicle,
+    "id" | "consumption" | "estimated" | "odoDoubt" | "groupKey" | "make" | "model" | "vehicleType" | "product"
+  >[];
+};
+
+/** Часть вида месяца, нужная итогу (заполняет Task 4). */
+export type ViewForSummary = Pick<MonthView, "input" | "summary" | "deadline">;
+
+export type SummaryInput = {
+  month: MonthKey;
+  /** Находки ЭТОГО месяца, как их считает загрузчик. */
+  findings: readonly FindingRow[];
+  /** Заправки месяца, в том числе аннулированные. */
+  txs: readonly SummaryTx[];
+  /** `findingOwners(...)`: чей блок у каждой находки. */
+  owners: ReadonlyMap<string, BlockOwner>;
+  /** Пять предыдущих месяцев; null или нет записи — снимка нет. */
+  previous: ReadonlyMap<MonthKey, MonthSummarySnapshot | null>;
+  analytics: AnalyticsForSummary;
+  view: ViewForSummary;
+};
+
+const OTHER: BlockOwner = { kind: "other", key: "other" };
+const CHAIN_MONTHS = 5;
+
+/** Целые сотые: суммы не дрейфуют на длинных списках. */
+const hundredths = (n: number) => Math.round(n * 100);
+const fromHundredths = (n: number) => n / 100;
+
+const isFuelLiters = (p: FuelProduct) => p === "diesel" || p === "petrol";
+
+type Acc = {
+  owner: BlockOwner;
+  findingIds: string[];
+  cardIds: string[];
+  vehicleIds: string[];
+  txIds: Set<string>;
+};
+
+export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
+  const { month, findings, txs } = input;
+  const live = txs.filter((t) => !t.voided_at);
+  const liveById = new Map(live.map((t) => [t.id, t]));
+
+  // ── Деньги месяца ──────────────────────────────────────────────────────────
+  const totals = summarize(live as TotalsInput[]);
+  const docRows = live.filter((t) => t.doc_statement_id != null).length;
+  const priceSource: MonthSummarySnapshot["money"]["priceSource"] =
+    live.length === 0 ? "none" : docRows === live.length ? "invoice" : docRows === 0 ? "contract" : "mixed";
+
+  // ── Нарушения ──────────────────────────────────────────────────────────────
+  const violations = findings.filter((f) => !f.resolved_gone && normalizeStatus(f.status) === "violation");
+
+  /** Живые заправки находки; машина за период евро и литров не несёт. */
+  const fillsOf = (f: FindingRow): SummaryTx[] =>
+    f.subject_kind === "transaction" || f.subject_kind === "card_period" ? rowsOfFinding(f, live) : [];
+
+  const violationTx = new Set<string>();
+  const blocks = new Map<string, Acc>();
+  for (const f of violations) {
+    const fills = fillsOf(f);
+    for (const t of fills) violationTx.add(t.id);
+
+    const owner = input.owners.get(f.id) ?? OTHER;
+    const acc = blocks.get(owner.key) ?? { owner, findingIds: [], cardIds: [], vehicleIds: [], txIds: new Set<string>() };
+    acc.findingIds.push(f.id);
+    if (f.card_id && !acc.cardIds.includes(f.card_id)) acc.cardIds.push(f.card_id);
+    if (f.vehicle_id && !acc.vehicleIds.includes(f.vehicle_id)) acc.vehicleIds.push(f.vehicle_id);
+    for (const t of fills) acc.txIds.add(t.id);
+    blocks.set(owner.key, acc);
+  }
+
+  /** Евро и литры набора заправок: нетто из `lineNet`, литры — только дизель и бензин. */
+  const moneyOf = (ids: Iterable<string>) => {
+    let net = 0;
+    let liters = 0;
+    let fills = 0;
+    for (const id of ids) {
+      const t = liveById.get(id);
+      if (!t) continue;
+      fills += 1;
+      net += hundredths(lineNet(t) ?? 0);
+      if (isFuelLiters(t.product)) liters += hundredths(t.liters);
+    }
+    return { net: fromHundredths(net), liters: fromHundredths(liters), fills };
+  };
+  const violationMoney = moneyOf(violationTx);
+
+  // ── Перерасход (правило N) ────────────────────────────────────────────────
+  // Средняя цена продукта — нетто живых заправок с ценой ÷ их литры.
+  const priced = new Map<FuelProduct, { net: number; liters: number }>();
+  for (const t of live) {
+    const net = lineNet(t);
+    if (net == null) continue;
+    const acc = priced.get(t.product) ?? { net: 0, liters: 0 };
+    acc.net += net;
+    acc.liters += t.liters;
+    priced.set(t.product, acc);
+  }
+  const avgPrice = (p: unknown): number | null => {
+    const acc = typeof p === "string" ? priced.get(p as FuelProduct) : undefined;
+    return acc && acc.liters > 0 ? acc.net / acc.liters : null;
+  };
+
+  let overLiters = 0;
+  let overEur = 0;
+  let overPriced = 0;
+  let overUnpriced = 0;
+  const overVehicles = new Set<string>();
+  for (const f of violations) {
+    if (f.rule !== "N") continue;
+    const liters = Number(f.details?.overLiters);
+    if (!Number.isFinite(liters)) continue;
+    overLiters += hundredths(liters);
+    if (f.vehicle_id) overVehicles.add(f.vehicle_id);
+    const price = avgPrice(f.details?.product);
+    if (price == null) { overUnpriced += 1; continue; }
+    overPriced += 1;
+    overEur += liters * price;
+  }
+
+  // ── Люди и повторы ─────────────────────────────────────────────────────────
+  const chain = previousMonths(month, CHAIN_MONTHS).map((m) => input.previous.get(m) ?? null);
+  const streakOf = (key: string): number => {
+    let streak = 1;
+    for (const snap of chain) {
+      if (!snap || !snap.people.some((p) => p.key === key)) break;
+      streak += 1;
+    }
+    return streak;
+  };
+
+  const people: SummaryPerson[] = [...blocks.values()].map((b) => {
+    const m = moneyOf(b.txIds);
+    const o = b.owner;
+    return {
+      key: o.key,
+      kind: o.kind,
+      refId: o.kind === "person" ? o.employeeId : o.kind === "card" ? o.cardId : o.kind === "vehicle" ? o.vehicleId : null,
+      cardNumber: o.kind === "card" && o.cardId === null ? o.number : null,
+      cardIds: b.cardIds,
+      vehicleIds: b.vehicleIds,
+      violations: b.findingIds.length,
+      fills: m.fills,
+      liters: m.liters,
+      netEur: m.net,
+      streak: streakOf(o.key),
+      findingIds: b.findingIds,
+    };
+  }).sort((a, b) => b.streak - a.streak || b.netEur - a.netEur || a.key.localeCompare(b.key));
+
+  const decisions = findings
+    .filter((f) => !f.resolved_gone)
+    .map((f) => ({ id: f.id, v: normalizeStatus(f.status) }))
+    .filter((d): d is { id: string; v: SummaryVerdict } => d.v !== "open");
+
+  return {
+    v: SUMMARY_VERSION,
+    month,
+    money: {
+      spentNet: totals.netAmount,
+      liveFills: totals.count,
+      unpricedFills: totals.unpriced,
+      priceSource,
+      violationNet: violationMoney.net,
+      violationFills: violationMoney.fills,
+      violationLiters: violationMoney.liters,
+      overNorm: {
+        liters: fromHundredths(overLiters),
+        vehicles: overVehicles.size,
+        estimateEur: overPriced > 0 ? fromHundredths(hundredths(overEur)) : null,
+        unpricedFindings: overUnpriced,
+      },
+    },
+    counts: {
+      violations: violations.length,
+      peopleWithViolations: people.filter((p) => p.kind === "person").length,
+    },
+    prevMonthHadSnapshot: chain[0] != null,
+    people,
+    // Заглушки: части итога, которые считает Task 4.
+    outcome: { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] },
+    fleet: { product: input.analytics.product, median: null, estimated: false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    decisions,
+  };
+}
