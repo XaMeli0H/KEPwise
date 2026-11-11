@@ -1,9 +1,10 @@
 // src/lib/fuel-audit/expected-km.ts — сколько километров машина ДОЛЖНА была проехать
 // за период, § 5.7 спека и решение 43.
 //
-// Чистая арифметика: дни с эффективным водителем приносит вызывающий
-// (`loadTourDays` из tourenplanung/period.ts — там уже учтены замены, FLEX,
-// отпуска и архивные туры), здесь только складывание.
+// Чистая арифметика: дни приносит вызывающий (`buildDriverDays` из
+// plan-attribution.ts): тур — машине, на которой он ехал, плюс дни по норме без
+// тура (курьер без тура, `flex`). Замены, FLEX, отпуска и архивные туры там уже
+// учтены, здесь только складывание.
 //
 // Ожидание — это знаменатель обвинения. Правило K срабатывает, когда факт ВЫШЕ
 // ожидания, поэтому ошибка вверх и ошибка вниз стоят разного:
@@ -24,6 +25,8 @@ export type DriverDay = {
   tourKmNorm: number | null;
   /** `employees.extra_km`; `0` — законный ноль, `null` — не заполнено (решение 49). */
   extraKm: number | null;
+  /** День по норме без тура (286): `tourKmNorm` — норма локации машины, `extraKm` — 0. */
+  flex?: boolean;
 };
 
 /** Сколько дней и километров пришлось на одного водителя — «с кем разговаривать». */
@@ -40,6 +43,10 @@ export type ExpectedKm = {
   holidays: number;
   /** Раскладка по водителям, сверху — кто наездил больше (решение 43). */
   byDriver: DriverShare[];
+  /** Посчитанных дней, взятых по норме без тура. */
+  flexDays: number;
+  /** Норма этих дней; `null`, когда `flexDays` = 0. */
+  flexNorm: number | null;
 };
 
 /**
@@ -79,6 +86,8 @@ export function expectedKm(
   }
 
   const counted = new Set<string>();
+  const flexCounted = new Set<string>();
+  let flexNorm: number | null = null;
   const skipped = new Set<string>();
   const shares = new Map<string, DriverShare>();
   let km = 0;
@@ -97,6 +106,11 @@ export function expectedKm(
     const dayKm = norms.reduce<number>((sum, n) => sum + (n ?? 0), 0) + extra;
     km += dayKm;
     counted.add(entry.day);
+    const flexRow = entry.rows.find((r) => r.flex);
+    if (flexRow) {
+      flexCounted.add(entry.day);
+      flexNorm ??= flexRow.tourKmNorm;
+    }
     const share = shares.get(employeeId) ?? { employeeId, days: 0, km: 0 };
     share.days += 1;
     share.km += dayKm;
@@ -115,6 +129,8 @@ export function expectedKm(
     days: counted.size,
     skipped: skipped.size,
     holidays: holidayDays.size,
+    flexDays: flexCounted.size,
+    flexNorm: flexCounted.size > 0 ? flexNorm : null,
     byDriver: [...shares.values()].sort((a, b) => b.km - a.km || a.employeeId.localeCompare(b.employeeId)),
   };
 }

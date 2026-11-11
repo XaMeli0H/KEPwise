@@ -141,4 +141,31 @@ describe("expectedKm", () => {
     expect(out?.days).toBe(1);
     expect(out?.skipped).toBe(1);
   });
+
+  it("дни по норме без тура: план равен норме, считаются отдельно", () => {
+    const flex = (d: string): DriverDay => ({ day: d, employeeId: "emp-9", tourKmNorm: 200, extraKm: 0, flex: true });
+    const out = expectedKm([...WEEK.slice(0, 3).map((d) => day({ day: d })), flex(WEEK[3]), flex(WEEK[4])]);
+    expect(out?.km).toBe(3 * 130 + 2 * 200);
+    expect(out?.days).toBe(5);
+    expect(out?.flexDays).toBe(2);
+    expect(out?.flexNorm).toBe(200);
+    expect(out?.byDriver.map((b) => [b.employeeId, b.days, b.km])).toEqual([["emp-9", 2, 400], ["emp-1", 3, 390]]);
+  });
+
+  it("без дней по норме — flexDays 0 и flexNorm null", () => {
+    const out = expectedKm([day({ day: WEEK[0] })]);
+    expect(out?.flexDays).toBe(0);
+    expect(out?.flexNorm).toBeNull();
+  });
+
+  it("день по норме в праздник не считается", () => {
+    const out = expectedKm(
+      [day({ day: "2026-10-01" }), { day: "2026-10-02", employeeId: "emp-9", tourKmNorm: 200, extraKm: 0, flex: true }],
+      new Map([["2026-10-02", "Feiertag"]]),
+    );
+    expect(out?.km).toBe(130);
+    expect(out?.flexDays).toBe(0);
+    expect(out?.flexNorm).toBeNull();
+    expect(out?.holidays).toBe(1);
+  });
 });

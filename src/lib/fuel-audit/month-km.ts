@@ -46,7 +46,7 @@ export type KmReading = { day: string; odometer: number; source?: string };
  * Что сказать, когда факт выше плана с допуском (11.11, письмо аудитора и разбор октября):
  *   over      — перепробег: план покрывает отрезок, факт выше;
  *   plan_gaps — план неполный: на отрезке есть рабочие дни без плана у этой машины
- *               (закреплённый водитель тур не вёл или машина ни за кем), и разница
+ *               (машине не приписан ни тур, ни день по норме без тура), и разница
  *               объясняется ими. Одометр эти дни считает, план — нет;
  *   readings  — проверь показания: факт вдвое и больше плана. Столько сверх плана фургон
  *               за месяц не наездит, зато столько даёт неверное показание.
@@ -300,6 +300,8 @@ export function monthKmFinding(row: Extract<MonthKmRow, { outcome: "over" | "wit
       drivers: row.expected.byDriver.length,
       // «emp:дни:км» — имён в находке нет намеренно (`packDriverShares`).
       byDriver: packDriverShares(row.expected.byDriver),
+      // Дни по норме без тура (286): только когда они были; у старых находок полей нет.
+      ...(row.expected.flexDays > 0 ? { flexDays: row.expected.flexDays, flexNorm: row.expected.flexNorm ?? 0 } : {}),
       // Между какими показаниями считали: число проверяется глазами по журналу пробега.
       fromDay: row.fromDay,
       toDay: row.toDay,

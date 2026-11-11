@@ -251,3 +251,28 @@ describe("monthKmPass — проход по месяцам окна", () => {
     expect(r.answered.size).toBe(0);
   });
 });
+
+describe("monthKmFinding — дни по норме без тура (286)", () => {
+  it("находка несёт число дней по норме и саму норму", () => {
+    // Сентябрь 2026: 11 рабочих дней 1–15 (тур 100 + 20) и 11 дней 16–30 по норме 200.
+    // План 11 × 120 + 11 × 200 = 3520; допуск 15 % — 4048; факт 4500 — выше.
+    const days = [...plan("2026-09-01", "2026-09-15"), ...plan("2026-09-16", "2026-09-30", { employeeId: "e9", tourKmNorm: 200, extraKm: 0, flex: true })];
+    const row = run([{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 14_500 }], days);
+    if (row.outcome === "silent") throw new Error(`silent: ${row.reason}`);
+    expect(row.outcome).toBe("over");
+    const d = monthKmFinding(row, MONTH, 15).details;
+    expect(d.expectedKm).toBe(3520);
+    expect(d.days).toBe(22);
+    expect(d.flexDays).toBe(11);
+    expect(d.flexNorm).toBe(200);
+    expect(d.byDriver).toBe("e9:11:2200;e1:11:1320");
+  });
+
+  it("без дней по норме полей нет вовсе", () => {
+    const row = run([{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 13_500 }], plan("2026-09-01", "2026-09-30"));
+    if (row.outcome === "silent") throw new Error(`silent: ${row.reason}`);
+    const d = monthKmFinding(row, MONTH, 15).details;
+    expect("flexDays" in d).toBe(false);
+    expect("flexNorm" in d).toBe(false);
+  });
+});
