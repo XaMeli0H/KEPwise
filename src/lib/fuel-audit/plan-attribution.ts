@@ -15,6 +15,8 @@
 // сегодняшней картине. Здесь нет ввода-вывода: данные приносит вызывающий.
 
 import type { VehicleDriverPick } from "@/lib/fleet/driver-at";
+import { vehicleStatusesOnDay, type StatusEvent } from "@/lib/fleet/status-at";
+import { absenceOn, placeable, type BoardEmployee, type BoardLeave } from "@/lib/tourenplanung/board";
 import type { TourDay } from "@/lib/tourenplanung/period";
 import type { DriverDay } from "./expected-km";
 
@@ -71,4 +73,77 @@ export function tourDriverDays(
     tourKmNorm: tourNorms.get(r.tourId) ?? null,
     extraKm: extraKm.get(r.employeeId) ?? null,
   }));
+}
+
+/**
+ * Дни, в которые машина хоть в какой-то момент в ремонте или выведена из работы
+ * (`in_maintenance` / `out_of_service`): по такой машине норму не начисляем.
+ */
+export function offRoadDays(
+  events: readonly StatusEvent[],
+  days: readonly string[],
+  dayOf: (createdAt: string) => string,
+  fallback: string,
+): Set<string> {
+  const copy = [...events]; // vehicleStatusesOnDay принимает изменяемый массив
+  const out = new Set<string>();
+  for (const day of days) {
+    const statuses = vehicleStatusesOnDay(copy, day, dayOf, fallback);
+    if (statuses.has("in_maintenance") || statuses.has("out_of_service")) out.add(day);
+  }
+  return out;
+}
+
+export type FlexDayInput = {
+  /** `flex_km_norm` локации машины. */
+  norm: number | null;
+  /** `planDays` локации машины в окне. */
+  workdays: readonly string[];
+  /** Праздники земли локации машины. */
+  holidays: ReadonlyMap<string, string>;
+  /** Дни, где машине приписан тур. */
+  tourDays: ReadonlySet<string>;
+  /** День → кто на машине. */
+  picks: ReadonlyMap<string, VehicleDriverPick | null>;
+  /** Машина человека в этот день — именно эта. */
+  isMainVehicle: (day: string, employeeId: string) => boolean;
+  employees: ReadonlyMap<string, BoardEmployee>;
+  absences: readonly BoardLeave[];
+  /** `${employeeId}|${day}` — Frei и «в другом месте» в листе курьеров. */
+  marks: ReadonlySet<string>;
+  offRoad: ReadonlySet<string>;
+  tz: string | null;
+};
+
+/**
+ * Дни по норме для курьера без тура (спек § 2). Норма начисляется ТОЛЬКО когда
+ * выполнены все условия: завышенный план прячет настоящий перепробег.
+ *  1) норма локации задана;
+ *  2) день рабочий для локации машины и не праздник;
+ *  3) на машине в этот день нет приписанного тура;
+ *  4) водитель дня назван отрезком журнала с ИЗВЕСТНЫМ началом — не запасным
+ *     «нынешним водителем» и не отрезком «с начала времён»;
+ *  5) он водитель, принят и не уволен к этому дню (`placeable`);
+ *  6) у него нет отпуска и больничного;
+ *  7) в листе курьеров нет отметки Frei / «в другом месте»;
+ *  8) машина не в ремонте и не выведена из работы ни в какой момент дня;
+ *  9) это его машина в этот день (решение плана 9: один человек — одна машина).
+ * Признак `is_flex` не участвует. Строки идут в порядке `workdays`.
+ */
+export function flexDaysForVehicle(p: FlexDayInput): DriverDay[] {
+  if (p.norm === null) return [];
+  const absences = [...p.absences]; // absenceOn принимает изменяемый массив
+  const out: DriverDay[] = [];
+  for (const day of p.workdays) {
+    if (p.holidays.has(day) || p.tourDays.has(day) || p.offRoad.has(day)) continue;
+    const pick = p.picks.get(day);
+    if (!pick || !pick.startKnown || pick.fromFallback) continue;
+    const employee = p.employees.get(pick.employeeId);
+    if (!employee || !placeable(employee, day, p.tz)) continue;
+    if (absenceOn(absences, pick.employeeId, day)) continue;
+    if (p.marks.has(`${pick.employeeId}|${day}`)) continue;
+    if (!p.isMainVehicle(day, pick.employeeId)) continue;
+    out.push({ day, employeeId: pick.employeeId, tourKmNorm: p.norm, extraKm: 0, flex: true });
+  }
+  return out;
 }
