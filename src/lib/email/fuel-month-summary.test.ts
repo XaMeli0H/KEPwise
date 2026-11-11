@@ -1,0 +1,183 @@
+// Письмо руководству об итоге закрытого месяца аудита топлива: тема и html (чистая сборка).
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { describe, expect, it } from "vitest";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { SUMMARY_VERSION, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
+import type { PersonLine } from "@/lib/fuel-audit/month-summary-screen";
+import { fuelMonthSummaryEmail, type FuelMonthMailInput } from "./fuel-month-summary";
+
+export function line(over: Partial<PersonLine> = {}): PersonLine {
+  return {
+    key: "emp:1", kind: "person", title: "Иван Петров", former: false, erased: false,
+    cards: ["7001 1234"], plates: ["B-KW 21"], vehicleGone: false,
+    violations: 3, liters: 120.5, netEur: 210.4, streak: 1, findingIds: ["f1"], comments: ["не показывать в письме"],
+    ...over,
+  };
+}
+
+type Over = {
+  locale?: Locale; violations?: number; estimateEur?: number | null; overLiters?: number; unpricedFills?: number;
+  note?: string; people?: PersonLine[]; moreCount?: number; replaces?: FuelMonthMailInput["replaces"];
+  companyName?: string; medianEstimated?: boolean; collected?: boolean; signedBy?: string | null;
+};
+
+export function input(o: Over = {}): FuelMonthMailInput {
+  const violations = o.violations ?? 4;
+  const summary: MonthSummarySnapshot = {
+    v: SUMMARY_VERSION,
+    month: "2026-10",
+    money: {
+      spentNet: 12345.6, liveFills: 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
+      violationNet: violations ? 543.21 : 0, violationFills: violations, violationLiters: violations ? 321.5 : 0,
+      overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: 0 },
+    },
+    counts: { violations, peopleWithViolations: violations ? 2 : 0 },
+    prevMonthHadSnapshot: true,
+    people: [],
+    outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [] },
+    fleet: { product: "diesel", median: 9.4, estimated: o.medianEstimated ?? false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+  } as unknown as MonthSummarySnapshot;
+  return {
+    locale: o.locale ?? "de",
+    timezone: "Europe/Berlin",
+    companyName: o.companyName ?? "Spedition Müller",
+    monthLabel: "Oktober 2026",
+    model: {
+      summary, note: o.note ?? "", signedBy: o.signedBy === undefined ? "Anna Weber" : o.signedBy,
+      signedAt: "2026-11-02T22:30:00.000Z", collected: o.collected ?? false,
+    },
+    people: o.people ?? (violations ? [line()] : []),
+    moreCount: o.moreCount ?? 0,
+    url: "https://kepwise.de/fuel/audit/2026-10",
+    replaces: o.replaces ?? null,
+  };
+}
+
+const html = (o?: Over) => fuelMonthSummaryEmail(input(o)).html;
+const row = (h: string, name: string) => h.match(new RegExp(`<div data-row="${name}"[^>]*>([\\s\\S]*?)</div>`))?.[1] ?? "";
+
+describe("fuelMonthSummaryEmail", () => {
+  it("имена и примечание экранируются, переводы строк сохраняются", () => {
+    const { html: h } = fuelMonthSummaryEmail(input({
+      note: "<b>x</b> & \"y\"\nвторая строка",
+      people: [line({ title: "O'Neil <script>alert(1)</script>", plates: ["<i>B</i>"] })],
+      companyName: "A&B <GmbH>",
+    }));
+    expect(h).not.toContain("<script>");
+    expect(h).not.toContain("<i>B</i>");
+    expect(h).toContain("O&#39;Neil &lt;script&gt;");
+    expect(h).toContain("&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;<br>вторая строка");
+    expect(h).toContain("A&amp;B &lt;GmbH&gt;");
+  });
+
+  it("нарушений нет — словами, без нулей и без блока людей", () => {
+    const { html: h } = fuelMonthSummaryEmail(input({ violations: 0, people: [] }));
+    expect(h).toContain(t("de", "fuelSumMailNoViolations"));
+    expect(h).not.toContain(t("de", "fuelSumMailTalkTo"));
+    expect(h).not.toContain(t("de", "fuelSumViol"));
+    expect(h).not.toMatch(/>\s*0([,.]0+)?\s*(€|<)/);
+    expect(h).not.toContain("0,00");
+  });
+
+  it("пять имён и «ещё 3»; при moreCount 0 строки нет", () => {
+    const five = ["Аня", "Борис", "Вера", "Глеб", "Дина"].map((n, i) => line({ key: `emp:${i}`, title: n }));
+    const h = html({ people: five, moreCount: 3 });
+    for (const n of ["Аня", "Борис", "Вера", "Глеб", "Дина"]) expect(h).toContain(n);
+    expect(h).toContain(tFormat("de", "fuelSumMailMore", { n: "3" }));
+    expect(html({ people: five, moreCount: 0 })).not.toContain(tFormat("de", "fuelSumMailMore", { n: "0" }));
+    expect(html({ people: five, moreCount: 0 })).not.toContain(tFormat("de", "fuelSumMailMore", { n: "" }).trim());
+  });
+
+  it("повторное закрытие: тема, абзац о замене, было → стало; пустая причина опускается", () => {
+    const rep = { spentNet: 1000, violations: 4, reason: "новый счёт <b>", signedAt: "2026-11-09T10:00:00Z" };
+    const r = fuelMonthSummaryEmail(input({ replaces: rep }));
+    expect(r.subject).toContain(t("de", "fuelSumMailUpdatedPrefix"));
+    expect(r.html).toContain("новый счёт &lt;b&gt;");
+    expect(r.html).toContain(tFormat("de", "fuelSumMailReplaces", { date: "09.11.2026" }));
+    expect(r.html).toContain(tFormat("de", "fuelSumMailReplacesWas", { label: t("de", "fuelSumSpent"), was: "1.000,00 €", now: "12.345,60 €" }));
+    expect(r.html).toContain(tFormat("de", "fuelSumMailReplacesWas", { label: t("de", "fuelSumRowCount"), was: "4", now: "4" }));
+    const empty = fuelMonthSummaryEmail(input({ replaces: { ...rep, reason: "" } })).html;
+    expect(empty).toContain(tFormat("de", "fuelSumMailReplaces", { date: "09.11.2026" }));
+    expect(empty).not.toContain(tFormat("de", "fuelSumMailReason", { reason: "" }));
+    expect(fuelMonthSummaryEmail(input()).subject).not.toContain(t("de", "fuelSumMailUpdatedPrefix"));
+  });
+
+  it("оценка перерасхода: с «≈» и суммой; без цены — прочерк и нигде нет «≈»", () => {
+    const withEst = row(html({ estimateEur: 18.75, overLiters: 20 }), "over");
+    expect(withEst).toContain("≈ 18,75 €");
+    const none = html({ estimateEur: null, overLiters: 0 });
+    expect(none).not.toContain("≈");
+    expect(row(none, "over")).toContain("—");
+    expect(row(none, "over")).not.toContain("€");
+  });
+
+  it("оценка не складывается с точной суммой нарушений: две отдельные строки", () => {
+    const h = html({ estimateEur: 18.75, overLiters: 20 });
+    expect(row(h, "viol")).toContain("543,21 €");
+    expect(row(h, "viol")).not.toContain("≈");
+    expect(h).not.toContain("561,96");
+  });
+
+  it("цена без заправок: «без цены» рядом с «Потрачено»; нет таких — нет строки", () => {
+    expect(row(html({ unpricedFills: 3 }), "spent")).toContain(tFormat("de", "fuelSumUnpriced", { n: "3" }));
+    expect(html({ unpricedFills: 0 })).not.toContain(tFormat("de", "fuelSumUnpriced", { n: "0" }));
+  });
+
+  it("метки человека: серия, «не работает», стёртое имя → карты и госномера; комментарии не в письме", () => {
+    const h = html({ people: [
+      line({ key: "a", title: "Мария", streak: 3, former: true }),
+      line({ key: "b", title: null, erased: true, cards: ["7001 9999"], plates: ["HH-AB 12"] }),
+    ] });
+    expect(h).toContain(tFormat("de", "fuelSumStreak", { n: "3" }));
+    expect(h).toContain(t("de", "fuelSumFormer"));
+    expect(h).toContain("7001 9999 · HH-AB 12");
+    expect(h).not.toContain("не показывать в письме");
+  });
+
+  it("серия 1 без метки; кнопка — ссылка, подпись закрытия и пояснение", () => {
+    const h = html({ people: [line({ streak: 1 })] });
+    expect(h).not.toContain(tFormat("de", "fuelSumStreak", { n: "1" }));
+    expect(h).toContain('href="https://kepwise.de/fuel/audit/2026-10"');
+    expect(h).toContain(t("de", "fuelSumMailOpen"));
+    expect(h).toContain(t("de", "fuelSumMailValid"));
+    expect(h).toContain(tFormat("de", "fuelSumClosedBy", { who: "Anna Weber", date: "02.11.2026, 23:30" }));
+  });
+
+  it("язык получателя: тема и подписи разные на ru и de; месяц и фирма в теме", () => {
+    const ru = fuelMonthSummaryEmail(input({ locale: "ru" }));
+    const de = fuelMonthSummaryEmail(input({ locale: "de" }));
+    expect(ru.subject).not.toBe(de.subject);
+    expect(ru.subject).toContain("Spedition Müller");
+    expect(ru.subject).toContain("Oktober 2026");
+    expect(ru.html).toContain(t("ru", "fuelSumMailOpen"));
+  });
+
+  it("узкий экран: одна колонка, без таблиц шире экрана, кнопка не на data-атрибутах", () => {
+    const h = html();
+    expect(h).toContain("max-width:560px");
+    expect(h).not.toMatch(/width:\s*[6-9]\d\dpx/);
+  });
+});
+
+// Образцы для глаз: SAMPLE_DIR=… npx vitest run src/lib/email/fuel-month-summary.test.ts
+describe.skipIf(!process.env.SAMPLE_DIR)("образцы письма", () => {
+  it("пишет ru с тремя людьми и de без нарушений", () => {
+    const dir = process.env.SAMPLE_DIR as string;
+    const ru = fuelMonthSummaryEmail({
+      ...input({
+        locale: "ru", note: "Проверьте Мюллера до пятницы.\nСчёт Hoyer пришёл позже.", estimateEur: 18.75, overLiters: 20, unpricedFills: 2,
+        people: [line({ streak: 3 }), line({ key: "b", title: null, erased: true, cards: ["7001 9999"], plates: ["HH-AB 12"], violations: 1, liters: 30, netEur: 55 }), line({ key: "c", title: "Мария Шмидт", former: true, violations: 2, liters: 60, netEur: 90 })],
+        moreCount: 2,
+      }),
+      monthLabel: "Октябрь 2026",
+      replaces: { spentNet: 11000, violations: 5, reason: "пришёл новый счёт", signedAt: "2026-11-09T10:00:00Z" },
+    });
+    const de = fuelMonthSummaryEmail(input({ locale: "de", violations: 0 }));
+    mkdirSync(dirname(`${dir}/x`), { recursive: true });
+    writeFileSync(`${dir}/mail-sample-ru.html`, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${ru.subject}</title>${ru.html}`);
+    writeFileSync(`${dir}/mail-sample-de.html`, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${de.subject}</title>${de.html}`);
+    expect(ru.html.length).toBeGreaterThan(100);
+  });
+});
