@@ -24,8 +24,10 @@ export type PeriodDriver = { id: string; name: string };
 
 /**
  * Машина → водитель периода (`periodDrivers`) с id и именем. Машины без закреплённого
- * водителя в ответе нет — подпись тогда один госномер. Сбой чтения не роняет экран:
- * подпись — вид, а не данные; в логе след остаётся.
+ * водителя в ответе нет — подпись тогда один госномер. По умолчанию сбой чтения не роняет
+ * экран: подпись — вид, а не данные; в логе след остаётся и ответ — без водителей. С
+ * `strict` ошибка пробрасывается: для тех, кто замораживает результат (итог месяца) —
+ * блоки людей, собранные без водителей, легли бы в журнал как точные.
  */
 export async function vehiclePeriodDrivers(
   session: SessionContext | null,
@@ -33,6 +35,7 @@ export async function vehiclePeriodDrivers(
   period: Pick<Period, "from" | "to">,
   tz: string,
   scopeIn?: CompanyScope,
+  opts?: { strict?: boolean },
 ): Promise<Map<string, PeriodDriver>> {
   const ids = [...new Set(vehicleIds.filter(Boolean))];
   const out = new Map<string, PeriodDriver>();
@@ -71,6 +74,7 @@ export async function vehiclePeriodDrivers(
     }
   } catch (e) {
     console.error("[fuel-audit] vehicle drivers:", e instanceof Error ? e.message : e);
+    if (opts?.strict) throw e;
   }
   return out;
 }

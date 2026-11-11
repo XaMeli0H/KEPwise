@@ -105,8 +105,9 @@ export async function assembleMonthSummary(session: OrgSessionContext, view: Mon
   const findings = monthFindings.filter((f) => ofMonth.has(f.id));
 
   // Вторая волна — водители периода по машинам находок: от них зависит, чей блок у находки.
+  // `strict`: сбой чтения роняет сборку, а не отдаёт блоки без водителей.
   const vehicleIds = [...new Set(findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id)))];
-  const periodDrivers = await vehiclePeriodDrivers(session, vehicleIds, period, tz);
+  const periodDrivers = await vehiclePeriodDrivers(session, vehicleIds, period, tz, undefined, { strict: true });
 
   const previous = new Map<MonthKey, MonthSummarySnapshot | null>(
     prevMonths.map((m) => {

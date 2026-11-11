@@ -69,6 +69,10 @@ describe("серверная сборка итога месяца", () => {
     expect(fn.indexOf("vehiclePeriodDrivers(")).toBeGreaterThan(fn.indexOf("await Promise.all(["));
   });
 
+  it("водители периода читаются строго: сбой не даёт итог без водителей", () => {
+    expect(src).toContain("vehiclePeriodDrivers(session, vehicleIds, period, tz, undefined, { strict: true })");
+  });
+
   it("предыдущие месяцы — снимок только у состояния snapshot, остальным null", () => {
     expect(src).toContain('state?.state === "snapshot" ? state.summary : null');
     expect(src).toContain("previousMonths(month, CHAIN_MONTHS)");
