@@ -144,8 +144,11 @@ function chunked<T>(list: readonly T[], size: number): T[][] {
  * ВСЕМ локациям компании (служебный клиент `companyScope`, фильтр `organization_id` в каждом
  * запросе); госномера и номера карт — тем же чтением, что подписи страницы месяца
  * (`getSubjectLabels`: своя локация под RLS, остальные локации — функцией компании). Имена нигде
- * не сохраняются. Сбой любого чтения — исключение: «машина удалена» по непрочитанному
- * справочнику была бы неправдой.
+ * не сохраняются. Сбой чтения сотрудников и своей локации — исключение: «машина удалена» по
+ * непрочитанному справочнику была бы неправдой. Исключение из правила — функция компании
+ * (`fuel_company_labels`) внутри `getSubjectLabels`: её сбой там проглатывается, и номера машин и
+ * карт других локаций просто не подставляются (блок покажет меньше номеров, а машина такой
+ * локации — «удалена»). Поведение общее со страницей месяца; здесь его не меняем.
  */
 async function loadDirectory(
   session: OrgSessionContext,
@@ -216,7 +219,7 @@ export async function loadSummaryScreen(
     summary: source.summary,
     stamp: source.stamp,
     directory,
-    currentFindings: current.map((f) => ({ id: f.id, status: f.status, resolved_gone: f.resolved_gone, comment: f.note })),
+    currentFindings: current.map((f) => ({ id: f.id, rule: f.rule, status: f.status, resolved_gone: f.resolved_gone, comment: f.note })),
     neighbours: prevMonths.flatMap((m) => {
       const v = viewOf.get(m);
       return v ? [{ month: m, status: v.status, state: neighbourStates.get(m) ?? { state: "never_closed" as const } }] : [];

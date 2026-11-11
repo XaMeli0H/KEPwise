@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closedEventText, reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthLabel } from "./month-text";
+import { closedEventText, lightJournalEvents, reopenReasonText, reopenedBefore, sortMonths, statusLabelKey, monthLabel } from "./month-text";
 import { t, tFormat } from "@/lib/i18n/messages";
 import type { MonthStatusKind } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -87,6 +87,23 @@ describe("reopenedBefore", () => {
   });
   it("пусто, когда событий нет", () => {
     expect(reopenedBefore([], "2026-05")).toEqual([]);
+  });
+
+  it("лёгкая выборка (только признак collected) решает так же, как полная", () => {
+    const full = [
+      ev({ month: "2026-02-01", kind: "closed", created_at: "2026-03-05T10:00:00Z", details: { summary: { v: 1 } } }),
+      ev({ month: "2026-02-01", kind: "reopened", created_at: "2026-03-06T10:00:00Z" }),
+      // Поздний сбор после открытия снова — не закрытие: месяц остаётся открытым снова.
+      ev({ month: "2026-02-01", kind: "closed", created_at: "2026-03-07T10:00:00Z", details: { collected: true, summary: { v: 1 } } }),
+      ev({ month: "2026-03-01", kind: "reopened", created_at: "2026-04-05T10:00:00Z" }),
+      ev({ month: "2026-03-01", kind: "closed", created_at: "2026-04-06T10:00:00Z", details: { summary: { v: 1 } } }),
+    ];
+    const light = lightJournalEvents(full.map(({ details, ...e }) => ({ ...e, collected: (details as { collected?: unknown }).collected ?? null })));
+    expect(light.every((e) => !("summary" in e.details))).toBe(true);
+    expect(reopenedBefore(light, "2026-05")).toEqual(reopenedBefore(full, "2026-05"));
+    expect(reopenedBefore(light, "2026-05")).toEqual(["2026-02"]);
+    // Только честное `true`: строка «true» или null признаком не считаются.
+    expect(lightJournalEvents([{ ...full[2], collected: "true" } as never])[0].details).toEqual({});
   });
 });
 

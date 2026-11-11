@@ -536,7 +536,7 @@ export default async function FuelAuditMonthPage({
             locale={locale}
             tz={tz}
             canEdit={canEdit}
-            findingsStep={shift + 3}
+            steps={{ binding: shift + 1, findings: shift + 3 }}
             findings={findings}
           />
         </Suspense>

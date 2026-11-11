@@ -46,6 +46,19 @@ export function reopenedBefore(
     .reverse();
 }
 
+/** Строка журнала без `details`: вместо них — только признак позднего сбора (`details->collected`). */
+export type LightJournalRow = Omit<FuelAuditMonthEvent, "details"> & { collected: unknown };
+
+/**
+ * Лёгкая выборка журнала → события для `reopenedBefore`. Списку месяцев из `details` нужен один
+ * признак — «итог собран позже» (`isCollectedClose`), а снимки итога весят килобайты на месяц:
+ * читать их ради списка незачем. Признак — только честное `true`, как у пересчёта
+ * (month-reopen-server.ts).
+ */
+export function lightJournalEvents(rows: readonly LightJournalRow[]): FuelAuditMonthEvent[] {
+  return rows.map(({ collected, ...e }) => ({ ...e, details: collected === true ? { collected: true } : {} }));
+}
+
 /** Статусы, в которых от человека ждут действия: у строки кнопка «Продолжить». */
 export function needsAction(kind: MonthStatusKind): boolean {
   return kind === "reopened" || kind === "in_work" || kind === "ready" || kind === "waiting_invoice";

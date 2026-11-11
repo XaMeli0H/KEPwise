@@ -24,6 +24,9 @@ const nextConfig: NextConfig = {
     // шрифты обязаны попасть в её бандл, иначе на Vercel PDF упадёт на
     // Font.register («ENOENT»), а локально соберётся: cwd там настоящий.
     "/incidents/accidents/[id]": ["./src/lib/reports/render/fonts/*.ttf"],
+    // PDF итога месяца аудита топлива — тоже server action со страницы месяца («Закрыть месяц» и
+    // «Собрать итог» шлют его владельцам вложением): те же шрифты в бандл страницы явно.
+    "/fuel/audit/[month]": ["./src/lib/reports/render/fonts/*.ttf"],
     // Счёт Hoyer читает pdfjs, а он в Node поднимает СВОЙ воркер отдельным
     // динамическим импортом. Трассировка видит только `pdf.mjs` (проверено:
     // .next/server/app/(app)/fuel/transactions/page.js.nft.json), поэтому в

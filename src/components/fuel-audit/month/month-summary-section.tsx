@@ -8,6 +8,9 @@
 //     последнее закрытие несёт снимок: правда месяца — его статус;
 //   • остальные статусы        → ничего.
 //
+// Сбой чтения блока страницу месяца не роняет: вместо блока — одна строка «итог сейчас не
+// показать», а шаги, журнал и «Открыть снова» ниже работают как обычно.
+//
 // ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА ПРАВА НА ТОПЛИВО (страница месяца).
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { isCollectedClose, eventActorName } from "@/lib/fuel-audit/month";
@@ -17,11 +20,11 @@ import { snapshotState } from "@/lib/fuel-audit/month-summary";
 import { loadSummaryScreen } from "@/lib/fuel-audit/month-summary-server";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
-import { MonthSummary, SummaryNote } from "./month-summary";
+import { MonthSummary, SummaryNote, type Steps } from "./month-summary";
 import { SummaryNoteAction } from "./summary-note-action";
 
 export async function MonthSummarySection({
-  session, view, locale, tz, canEdit, findingsStep, findings,
+  session, view, locale, tz, canEdit, steps, findings,
 }: {
   session: OrgSessionContext;
   view: MonthView;
@@ -29,8 +32,8 @@ export async function MonthSummarySection({
   tz: string;
   /** Право «изменять» топливо: от него зависит, что сказать при закрытии без итога. */
   canEdit: boolean;
-  /** Номер шага «Находки» на экране: ссылка из блока человека. */
-  findingsStep: number;
+  /** Номера шагов «Привязка» и «Находки» на экране: ссылки из блока человека. */
+  steps: Steps;
   /** Находки месяца, уже прочитанные страницей: второй раз не читаем. */
   findings: readonly FindingRow[];
 }) {
@@ -51,20 +54,30 @@ export async function MonthSummarySection({
   }
 
   const { event } = state;
-  const names = await actorNames(session.organization.id, event.actor_id ? [event.actor_id] : []);
-  const model = await loadSummaryScreen(
-    session,
-    view,
-    {
-      summary: state.summary,
-      stamp: {
-        note: event.reason ?? "",
-        signedBy: eventActorName(event, names),
-        signedAt: event.created_at,
-        collected: isCollectedClose({ kind: "closed", details: event.details }),
-      },
-    },
-    findings,
-  );
-  return <MonthSummary model={model} locale={locale} tz={tz} findingsStep={findingsStep} />;
+  let model;
+  try {
+    // Одна волна: имя закрывшего и модель блока друг от друга не зависят; подпись ставим после.
+    const [names, loaded] = await Promise.all([
+      actorNames(session.organization.id, event.actor_id ? [event.actor_id] : []),
+      loadSummaryScreen(
+        session,
+        view,
+        {
+          summary: state.summary,
+          stamp: {
+            note: event.reason ?? "",
+            signedBy: null,
+            signedAt: event.created_at,
+            collected: isCollectedClose({ kind: "closed", details: event.details }),
+          },
+        },
+        findings,
+      ),
+    ]);
+    model = { ...loaded, signedBy: eventActorName(event, names) };
+  } catch (e) {
+    console.error("[fuel-month] summary block:", view.month, e instanceof Error ? e.message : e);
+    return <SummaryNote>{t(locale, "fuelSumLoadFailed")}</SummaryNote>;
+  }
+  return <MonthSummary model={model} locale={locale} tz={tz} steps={steps} />;
 }

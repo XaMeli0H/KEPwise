@@ -11,7 +11,7 @@ import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { analyticsHref } from "@/lib/fuel-audit/analytics-query";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
-import type { PersonLine, SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
+import { byRuleLabel, type PersonLine, type SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
 import { monthLabel, monthShortLabel } from "@/lib/fuel-audit/month-label";
 import { findingBlockId } from "@/lib/fuel-audit/person-blocks";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
@@ -27,6 +27,9 @@ const WORD_KEY: Record<ColumnWord, string> = {
 };
 
 const CARD = "rounded-2xl bg-card p-4 shadow-sm";
+
+/** Номера шагов страницы месяца, к которым ведут ссылки блока. */
+export type Steps = { binding: number; findings: number };
 const TITLE = "text-base font-semibold";
 const DASH = "—";
 
@@ -43,13 +46,13 @@ export function MonthSummary({
   model,
   locale,
   tz,
-  findingsStep,
+  steps,
 }: {
   model: SummaryScreenModel;
   locale: Locale;
   tz: string;
-  /** Номер шага «Находки» на этом экране: ссылка из блока человека ведёт к нему. */
-  findingsStep: number;
+  /** Номера шагов «Привязка» и «Находки» на этом экране: ссылка из блока человека ведёт к ним. */
+  steps: Steps;
 }) {
   const { summary } = model;
   const eur = (n: number) => `${formatNumber(n, locale, 2)} €`;
@@ -85,7 +88,7 @@ export function MonthSummary({
 
       <Tiles summary={summary} prev={prev} locale={locale} eur={eur} liters={liters} int={int} />
       <MonthsTable model={model} locale={locale} eur={eur} int={int} />
-      <People model={model} locale={locale} findingsStep={findingsStep} eur={eur} liters={liters} int={int} />
+      <People model={model} locale={locale} steps={steps} eur={eur} liters={liters} int={int} />
       <div className="grid gap-3 lg:grid-cols-2">
         <Outcome summary={summary} locale={locale} int={int} />
         <Fleet model={model} prev={prev} locale={locale} int={int} />
@@ -263,10 +266,17 @@ function MonthsTable({
 
 // ── 3. С кем говорить ────────────────────────────────────────────────────────
 
+/** Куда ведёт «Открыть замечания» (`PersonLine.link`, решает модель). */
+function findingsHref(line: PersonLine, steps: Steps): string {
+  if (line.link === "binding") return `#step-${steps.binding}`;
+  if (line.link === "step") return `#step-${steps.findings}`;
+  return `#${findingBlockId("decided", line.key)}`;
+}
+
 function PersonCard({
-  line, locale, findingsStep, eur, liters, int,
+  line, locale, steps, eur, liters, int,
 }: {
-  line: PersonLine; locale: Locale; findingsStep: number;
+  line: PersonLine; locale: Locale; steps: Steps;
   eur: (n: number) => string; liters: (n: number) => string; int: (n: number) => string;
 }) {
   const cars = line.plates.join(" · ");
@@ -317,9 +327,9 @@ function PersonCard({
         <p key={i} className="line-clamp-2 break-words text-sm leading-snug text-muted-foreground">{tFormat(locale, "fuelSumComment", { text: c })}</p>
       ))}
       <div>
-        {/* Блок человека в шаге «Находки»; у «прочего» блока своего адреса нет — к шагу целиком. */}
+        {/* Блок человека в шаге «Находки»; у «прочего» — шаг целиком; одни «без привязки» — шаг «Привязка». */}
         <Link
-          href={line.kind === "other" ? `#step-${findingsStep}` : `#${findingBlockId("decided", line.key)}`}
+          href={findingsHref(line, steps)}
           prefetch={false}
           className={actionChipClasses()}
         >{t(locale, "fuelSumOpenFindings")}</Link>
@@ -329,14 +339,14 @@ function PersonCard({
 }
 
 function People({
-  model, locale, findingsStep, eur, liters, int,
+  model, locale, steps, eur, liters, int,
 }: {
-  model: SummaryScreenModel; locale: Locale; findingsStep: number;
+  model: SummaryScreenModel; locale: Locale; steps: Steps;
   eur: (n: number) => string; liters: (n: number) => string; int: (n: number) => string;
 }) {
   const { shown, hidden } = model.people;
   const card = (l: PersonLine) => (
-    <PersonCard key={l.key} line={l} locale={locale} findingsStep={findingsStep} eur={eur} liters={liters} int={int} />
+    <PersonCard key={l.key} line={l} locale={locale} steps={steps} eur={eur} liters={liters} int={int} />
   );
   return (
     <section aria-label={t(locale, "fuelSumPeopleTitle")} className={`${CARD} space-y-2`}>
@@ -406,7 +416,7 @@ function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; loca
           <p className="text-xs font-semibold text-muted-foreground">{t(locale, "fuelSumByRule")}</p>
           {o.byRule.map((r) => (
             <p key={r.key} className="flex justify-between gap-3">
-              <span className="text-muted-foreground">{r.key === "other" ? t(locale, "fuelSumRuleOther") : t(locale, r.key)}</span>
+              <span className="text-muted-foreground">{byRuleLabel(locale, r.key)}</span>
               <span>{int(r.n)}</span>
             </p>
           ))}

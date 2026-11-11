@@ -11,7 +11,7 @@ export function person(over: Partial<PersonLine> = {}): PersonLine {
   return {
     key: "emp:1", kind: "person", title: "Иван Петров", former: false, erased: false,
     cards: ["7001 1234"], plates: ["B-KW 21"], vehicleGone: false,
-    violations: 3, liters: 120.5, netEur: 210.4, streak: 1, findingIds: ["f1"], comments: [],
+    violations: 3, liters: 120.5, netEur: 210.4, streak: 1, findingIds: ["f1"], link: "block", comments: [],
     ...over,
   };
 }

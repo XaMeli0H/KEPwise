@@ -13,12 +13,11 @@ import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
-import type { FuelAuditMonthEvent } from "@/types/database";
 import { isSetupNoTank, type MonthKey } from "@/lib/fuel-audit/month";
 import { isMonthKey } from "@/lib/fuel-audit/month-assemble";
 import { auditBounds, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import { listWindow } from "@/lib/fuel-audit/month-screen";
-import { monthLabel, reopenedBefore, sortMonths } from "@/lib/fuel-audit/month-text";
+import { lightJournalEvents, monthLabel, reopenedBefore, sortMonths, type LightJournalRow } from "@/lib/fuel-audit/month-text";
 import { MonthList } from "@/components/fuel-audit/month-list";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
 import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
@@ -60,17 +59,18 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
         .overrideTypes<{ vehicle_id: string | null }[], { merge: false }>(),
     ),
     // События закрытия и открытия — лёгкая выборка (единицы в месяц): по ним ищем старые
-    // месяцы, открытые снова, без тяжёлого загрузчика.
-    readAll<FuelAuditMonthEvent>((from, to) =>
+    // месяцы, открытые снова, без тяжёлого загрузчика. Из `details` — только признак позднего
+    // сбора: снимки итога месяца списку не нужны (`lightJournalEvents`).
+    readAll<LightJournalRow>((from, to) =>
       supabase
         .from("fuel_audit_month_events")
-        .select("id, organization_id, month, kind, half, vehicle_id, reason_code, reason, details, actor_id, created_at")
+        .select("id, organization_id, month, kind, half, vehicle_id, reason_code, reason, actor_id, created_at, collected:details->collected")
         .eq("organization_id", fuelOrgId(session))
         .in("kind", ["closed", "reopened"])
         .order("created_at")
         .order("id")
         .range(from, to)
-        .overrideTypes<FuelAuditMonthEvent[], { merge: false }>(),
+        .overrideTypes<LightJournalRow[], { merge: false }>(),
     ),
   ]);
   if (events.error) throw new Error(`fuel audit list events: ${events.error.message}`);
@@ -109,7 +109,7 @@ export default async function FuelAuditPage({ searchParams }: { searchParams: Pr
 
   // Месяцы старше окна, открытые снова: окно их не показывает, а сделать там надо раньше всего.
   const oldest = window.length ? window[window.length - 1] : null;
-  const reopenedOld = oldest && !noStatements ? reopenedBefore(events.data, oldest, start) : [];
+  const reopenedOld = oldest && !noStatements ? reopenedBefore(lightJournalEvents(events.data), oldest, start) : [];
 
   const views = sortMonths(window.length ? await loadMonthViews(orgId, tz, window) : []);
 

@@ -10,6 +10,7 @@ import {
   decisionsChanged, monthColumn, type MonthColumn, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson,
 } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
+import { t, type Locale } from "@/lib/i18n/messages";
 
 export { ERASED_EMPLOYEE_NAME };
 
@@ -45,6 +46,12 @@ export type PersonLine = {
   findingIds: string[];
   /** Непустые комментарии аудитора к нарушениям блока — по решениям на сейчас, в порядке `findingIds`. */
   comments: string[];
+  /**
+   * Куда ведёт «Открыть замечания»: `binding` — все находки блока на сейчас «без привязки» (A9),
+   * а их шаг «Привязка» показывает списком, без блоков; `step` — блок «прочее», своего адреса у
+   * него нет (весь шаг «Находки»); `block` — блок человека в шаге «Находки».
+   */
+  link: "binding" | "step" | "block";
 };
 
 export type SummaryStamp = { note: string; signedBy: string | null; signedAt: string; collected: boolean };
@@ -68,12 +75,22 @@ export type SummaryScreenModel = {
   companyWide: boolean;
 };
 
-type CurrentFinding = { id: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null };
+type CurrentFinding = { id: string; rule: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null };
+
+/** Правило «заправка без привязки»: такие решения шаг «Привязка» держит у себя (`splitForMonth`). */
+const BINDING_RULE = "A9";
+
+function linkOf(person: SummaryPerson, ruleOf: ReadonlyMap<string, string>): PersonLine["link"] {
+  const rules = person.findingIds.map((id) => ruleOf.get(id)).filter((r): r is string => r !== undefined);
+  if (rules.length > 0 && rules.every((r) => r === BINDING_RULE)) return "binding";
+  return person.kind === "other" ? "step" : "block";
+}
 
 function personLine(
   person: SummaryPerson,
   directory: PeopleDirectory,
   commentsOf: ReadonlyMap<string, string>,
+  ruleOf: ReadonlyMap<string, string>,
 ): PersonLine {
   const entry = person.kind === "person" && person.refId ? directory.employees.get(person.refId) : undefined;
   const erased = person.kind === "person" && (!entry || entry.name === ERASED_EMPLOYEE_NAME);
@@ -95,7 +112,18 @@ function personLine(
     streak: person.streak,
     findingIds: person.findingIds,
     comments: person.findingIds.map((id) => commentsOf.get(id)).filter((c): c is string => Boolean(c)),
+    link: linkOf(person, ruleOf),
   };
+}
+
+/**
+ * Подпись вида замечаний в «Чем кончился аудит». Ключ — из снимка; словарь его не знает (вид
+ * переименовали или снимок чужой) — общая подпись «Остальные», а не сырой ключ на экране.
+ */
+export function byRuleLabel(locale: Locale, key: string): string {
+  if (key === "other") return t(locale, "fuelSumRuleOther");
+  const text = t(locale, key);
+  return text === key ? t(locale, "fuelSumRuleOther") : text;
 }
 
 export function buildSummaryScreen(p: {
@@ -113,7 +141,9 @@ export function buildSummaryScreen(p: {
     const text = (f.comment ?? "").trim();
     if (text && !f.resolved_gone && normalizeStatus(f.status) === "violation") commentsOf.set(f.id, text);
   }
-  const lines = p.summary.people.map((x) => personLine(x, p.directory, commentsOf));
+  // Ушедшие находки шаг «Привязка» не показывает: по ним ссылку не выбираем.
+  const ruleOf = new Map(p.currentFindings.filter((f) => !f.resolved_gone).map((f) => [f.id, f.rule]));
+  const lines = p.summary.people.map((x) => personLine(x, p.directory, commentsOf, ruleOf));
 
   const columns: SummaryScreenModel["columns"] = [
     { month: p.month, column: { kind: "snapshot", summary: p.summary } },

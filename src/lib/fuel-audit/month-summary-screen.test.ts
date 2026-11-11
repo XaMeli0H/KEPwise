@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasure";
 import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
-import { PEOPLE_SHOWN, buildSummaryScreen, summarySectionKind, type PeopleDirectory } from "./month-summary-screen";
+import { PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, summarySectionKind, type PeopleDirectory } from "./month-summary-screen";
+import { t } from "@/lib/i18n/messages";
 
 function snap(over: Partial<MonthSummarySnapshot> = {}): MonthSummarySnapshot {
   return {
@@ -41,7 +42,7 @@ const STAMP = { note: "", signedBy: "Nicoleta", signedAt: "2026-11-10T12:54:00Z"
 
 function build(o: {
   people?: SummaryPerson[]; directory?: PeopleDirectory; prevHad?: boolean;
-  current?: { id: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null }[];
+  current?: { id: string; rule?: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null }[];
   decisions?: { id: string; v: "ok" | "wrong_vehicle" | "violation" }[];
   neighbours?: { month: string; status: Parameters<typeof buildSummaryScreen>[0]["neighbours"][number]["status"]; state: SnapshotState }[];
   companyWide?: boolean;
@@ -51,7 +52,7 @@ function build(o: {
     summary: snap({ people: o.people ?? [], prevMonthHadSnapshot: o.prevHad ?? true, decisions: o.decisions ?? [] }),
     stamp: STAMP,
     directory: o.directory ?? dir(),
-    currentFindings: (o.current ?? []) as never,
+    currentFindings: (o.current ?? []).map((f) => ({ rule: "A1", ...f })),
     neighbours: o.neighbours ?? [],
     companyWide: o.companyWide ?? false,
   });
@@ -189,6 +190,35 @@ describe("buildSummaryScreen: остальное", () => {
     expect(withSnap.fleetPrev.get("g1")).toBe(10.4);
     expect(withSnap.fleetPrev.get("g2")).toBeNull();
     expect(build({ neighbours: [{ month: "2026-09", status: "closed", state: { state: "closed_no_summary" } }] }).fleetPrev.size).toBe(0);
+  });
+});
+
+describe("«Открыть замечания»: куда ведёт", () => {
+  const f = (id: string, rule: string, gone = false) => ({ id, rule, status: "violation" as const, resolved_gone: gone, comment: null });
+  const linkOf = (person: SummaryPerson, current: ReturnType<typeof f>[]) => build({ people: [person], current }).people.shown[0].link;
+
+  it("все находки блока — «без привязки» (A9): к шагу «Привязка», их там показывают списком", () => {
+    expect(linkOf(p("emp:a", { findingIds: ["x", "y"] }), [f("x", "A9"), f("y", "A9")])).toBe("binding");
+    expect(linkOf(p("other", { findingIds: ["x"] }), [f("x", "A9")])).toBe("binding");
+  });
+  it("есть хоть одна не-A9 — к блоку человека в шаге «Находки»; «прочее» — к шагу целиком", () => {
+    expect(linkOf(p("emp:a", { findingIds: ["x", "y"] }), [f("x", "A9"), f("y", "A1")])).toBe("block");
+    expect(linkOf(p("card:c", { findingIds: ["y"] }), [f("y", "N")])).toBe("block");
+    expect(linkOf(p("other", { findingIds: ["y"] }), [f("y", "A1")])).toBe("step");
+  });
+  it("находок блока на сейчас нет (или ушли) — как раньше, по виду блока", () => {
+    expect(linkOf(p("emp:a", { findingIds: ["x"] }), [])).toBe("block");
+    expect(linkOf(p("emp:a", { findingIds: ["x", "y"] }), [f("x", "A9"), f("y", "A1", true)])).toBe("binding");
+    expect(linkOf(p("other", { findingIds: ["x"] }), [f("x", "A9", true)])).toBe("step");
+  });
+});
+
+describe("byRuleLabel", () => {
+  it("известный ключ — его текст; «other» и неизвестный — «Остальные», а не сырой ключ", () => {
+    expect(byRuleLabel("ru", "fuelSumRuleOther")).toBe(t("ru", "fuelSumRuleOther"));
+    expect(byRuleLabel("de", "fuelSumSpent")).toBe(t("de", "fuelSumSpent"));
+    expect(byRuleLabel("ru", "other")).toBe(t("ru", "fuelSumRuleOther"));
+    expect(byRuleLabel("ru", "fuelRuleRenamedLongAgo")).toBe(t("ru", "fuelSumRuleOther"));
   });
 });
 

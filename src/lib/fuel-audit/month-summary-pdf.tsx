@@ -15,7 +15,7 @@ import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t as tRaw, tFormat as tFormatRaw, type Locale } from "@/lib/i18n/messages";
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "./month-summary";
-import type { PersonLine, SummaryScreenModel } from "./month-summary-screen";
+import { byRuleLabel, type PersonLine, type SummaryScreenModel } from "./month-summary-screen";
 import { monthShortLabel } from "./month-label";
 import type { MonthKey } from "./month";
 
@@ -343,7 +343,7 @@ function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; loca
             <View style={{ marginTop: 4 }}>
               <Text style={s.small}>{t(locale, "fuelSumByRule")}</Text>
               {o.byRule.map((r) => (
-                <Pair key={r.key} label={r.key === "other" ? t(locale, "fuelSumRuleOther") : t(locale, r.key)} value={int(r.n)} />
+                <Pair key={r.key} label={noApprox(byRuleLabel(locale, r.key))} value={int(r.n)} />
               ))}
             </View>
           )}

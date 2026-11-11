@@ -179,7 +179,8 @@ export function closeDetails(view: ActionMonthView): MonthCloseDetails {
 
 /**
  * Ответ закрытия и сбора итога. `summary` — лёг ли снимок итога в событие; `mail` — судьба
- * письма о закрытии (его добавит отдельный шаг, пока не заполняется).
+ * письма владельцам: `sent` — ушло хоть одно, `skipped` — слать некому (или демо), `failed` —
+ * не ушло ни одно или почта не ответила вовремя. Без снимка письма нет, и поля нет.
  */
 export type CloseResult = { ok: boolean; error?: string; summary?: "saved" | "missing"; mail?: "sent" | "skipped" | "failed" };
 
