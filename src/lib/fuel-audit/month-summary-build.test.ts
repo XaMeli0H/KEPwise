@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildMonthSummary, type SummaryInput, type SummaryTx } from "./month-summary-build";
-import { SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryPerson } from "./month-summary";
+import { buildMonthSummary, type AnalyticsForSummary, type SummaryInput, type SummaryTx } from "./month-summary-build";
+
+type AnalyticsForSummaryVehicle = AnalyticsForSummary["vehicles"][number];
+import { parseSummary, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryPerson } from "./month-summary";
+import { ruleNameKey } from "./findings-query";
+import type { HalfState } from "./month";
+import type { FuelAuditMonthEvent } from "@/types/database";
 import type { BlockOwner } from "./person-blocks";
 import type { FindingRow } from "./findings-query";
 
@@ -40,11 +45,32 @@ function viol(
 const person = (id: string): BlockOwner => ({ kind: "person", key: `emp:${id}`, employeeId: id, name: null });
 const owner = (...pairs: [string, BlockOwner][]) => new Map(pairs);
 
+const half = (n: 1 | 2, o: Partial<HalfState> = {}): HalfState =>
+  ({ half: n, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null, ...o });
+const evt = (kind: FuelAuditMonthEvent["kind"], h: 1 | 2, details: FuelAuditMonthEvent["details"], at = "2026-11-02T10:00:00Z"): FuelAuditMonthEvent =>
+  ({ id: `e${h}${kind}`, organization_id: "o", month: MONTH, kind, half: h, vehicle_id: null, reason_code: "", reason: "", details, actor_id: null, created_at: at });
+
+function view(o: { halves?: [HalfState, HalfState]; events?: FuelAuditMonthEvent[]; reconcile?: boolean; deadline?: string | null; noConsumption?: number } = {}): SummaryInput["view"] {
+  return {
+    input: {
+      month: MONTH, today: "2026-11-10", auditStart: "2026-01", reconcile: o.reconcile ?? true,
+      events: o.events ?? [], halves: o.halves ?? [half(1), half(2)], txCount: 0, findings: [], vehicles: [],
+    },
+    summary: { step1: 0, step2: 0, step3: 0, step4: 0, left: 0, lateSoft: 0, noConsumption: o.noConsumption ?? 0, waitingInvoice: false },
+    deadline: o.deadline ?? null,
+  };
+}
+
+type AV = AnalyticsForSummaryVehicle;
+const veh = (id: string, o: Partial<AV> = {}): AV => ({
+  id, consumption: 10, estimated: false, odoDoubt: false, groupKey: "g1", make: "MB", model: "Sprinter", vehicleType: "van", product: "diesel", ...o,
+});
+
 function input(o: Partial<SummaryInput> = {}): SummaryInput {
   return {
     month: MONTH, findings: [], txs: [], owners: new Map(), previous: new Map(),
     analytics: { product: "diesel", medianConsumption: null, vehicles: [] },
-    view: {} as SummaryInput["view"],
+    view: view(),
     ...o,
   };
 }
@@ -137,6 +163,22 @@ describe("buildMonthSummary — деньги", () => {
       .toEqual({ liters: 12.5, vehicles: 1, estimateEur: 18.75, unpricedFindings: 0 });
     expect(buildMonthSummary(input({ txs: [], findings: [n] })).money.overNorm)
       .toEqual({ liters: 12.5, vehicles: 1, estimateEur: null, unpricedFindings: 1 });
+  });
+
+  it("перерасход: источник цены считается по тому же признаку, что деньги (счёт без суммы — не счёт)", () => {
+    const withDoc = { ...A, doc_statement_id: "st1", doc_net_amount: 7 };
+    const docNoSum = { ...B, doc_statement_id: "st1", doc_net_amount: null };
+    expect(buildMonthSummary(input({ txs: [withDoc, docNoSum] })).money.priceSource).toBe("mixed");
+    expect(buildMonthSummary(input({ txs: [docNoSum] })).money.priceSource).toBe("contract");
+  });
+
+  it("перерасход: overLiters не число или не больше 0 — находка пропускается целиком", () => {
+    const E = tx({ id: "E", product: "diesel", liters: 100, net_amount: 150, price_id: "p1" });
+    const bad = (id: string, v: unknown) =>
+      viol(id, "vehicle_period", { vehicle: id }, { rule: "N", details: { overLiters: v, product: "diesel" } as FindingRow["details"] });
+    const f = [bad("a", null), bad("b", 0), bad("c", -3), bad("d", "x"), viol("e", "vehicle_period", { vehicle: "e" }, { rule: "N", details: { product: "diesel" } })];
+    expect(buildMonthSummary(input({ txs: [E], findings: f })).money.overNorm)
+      .toEqual({ liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 });
   });
 
   it("перерасход: с ценой и без — оценка по тем, у кого цена есть; машины считаются разными", () => {
@@ -238,13 +280,6 @@ describe("buildMonthSummary — решения и пустой месяц", () =
     expect(s.decisions).toEqual([{ id: "f1", v: "ok" }, { id: "f2", v: "wrong_vehicle" }, { id: "f5", v: "violation" }]);
   });
 
-  it("заглушки частей Task 4", () => {
-    const s = buildMonthSummary(input({ analytics: { product: "petrol", medianConsumption: 7, vehicles: [] } }));
-    expect(s.outcome).toEqual({ ok: 0, wrongVehicle: 0, violation: 0, byRule: [] });
-    expect(s.fleet).toEqual({ product: "petrol", median: null, estimated: false, groups: [] });
-    expect(s.data).toEqual({ objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] });
-  });
-
   it("пустой месяц: нули, null у оценки, без NaN", () => {
     const s = buildMonthSummary(input({ txs: [], findings: [] }));
     expect(s.money).toMatchObject({ spentNet: 0, liveFills: 0, unpricedFills: 0, priceSource: "none", violationNet: 0, violationFills: 0, violationLiters: 0 });
@@ -259,5 +294,140 @@ describe("buildMonthSummary — решения и пустой месяц", () =
   it("непустой месяц: все числа конечные", () => {
     const f = [viol("f1", "transaction", { tx: "A" }), viol("n1", "vehicle_period", { vehicle: "v1" }, { rule: "N", details: { overLiters: 3, product: "diesel" } })];
     expectFinite(buildMonthSummary(input({ txs: [A, B, V, U, D], findings: f, owners: owner(["f1", person("a")]) })));
+  });
+});
+
+describe("buildMonthSummary — исход аудита", () => {
+  const many = (rule: string, n: number, status: FindingRow["status"] = "violation") =>
+    Array.from({ length: n }, (_, i) => viol(`${rule}-${i}`, "transaction", { tx: "A" }, { rule, status }));
+
+  it("шесть видов правил: четыре частых по убыванию, при равенстве по ключу, остальные одной записью", () => {
+    const f = [...many("A1", 3), ...many("A2", 2), ...many("A3", 2), ...many("A4", 1), ...many("A5", 1), ...many("A6", 1)];
+    const s = buildMonthSummary(input({ findings: f }));
+    const key = (rule: string) => ruleNameKey({ rule });
+    const tail = [key("A4"), key("A5"), key("A6")].sort()[0];
+    expect(s.outcome.byRule.map((r) => r.key)).toEqual([key("A1"), ...[key("A2"), key("A3")].sort(), tail, "other"]);
+    expect(s.outcome.byRule.map((r) => r.n)).toEqual([3, 2, 2, 1, 2]);
+    expect(s.outcome.byRule.at(-1)).toEqual({ key: "other", n: 2 });
+  });
+
+  it("три решения считаются отдельно; открытые и ушедшие не входят; пустые виды не пишутся", () => {
+    const f = [
+      ...many("A1", 2, "ok"), ...many("A2", 1, "checked"), ...many("A3", 3, "wrong_vehicle"), ...many("A4", 1, "violation"),
+      viol("o", "transaction", { tx: "A" }, { status: "open" }),
+      viol("g", "transaction", { tx: "A" }, { status: "violation", gone: true }),
+    ];
+    const s = buildMonthSummary(input({ findings: f }));
+    expect(s.outcome).toMatchObject({ ok: 3, wrongVehicle: 3, violation: 1 });
+    expect(s.outcome.byRule.reduce((a, r) => a + r.n, 0)).toBe(7);
+    expect(s.outcome.byRule).toHaveLength(4);
+    expect(s.outcome.byRule.every((r) => r.n > 0)).toBe(true);
+  });
+
+  it("решённая A9 (без привязки) входит в исход: нарушений столько же, сколько в деньгах", () => {
+    const s = buildMonthSummary(input({
+      txs: [A], findings: [viol("a9", "transaction", { tx: "A" }, { rule: "A9", status: "violation" })],
+    }));
+    expect(s.outcome.violation).toBe(1);
+    expect(s.outcome.violation).toBe(s.counts.violations);
+  });
+
+  it("пустой месяц: нули и пустой byRule", () => {
+    expect(buildMonthSummary(input()).outcome).toEqual({ ok: 0, wrongVehicle: 0, violation: 0, byRule: [] });
+  });
+});
+
+describe("buildMonthSummary — расход парка", () => {
+  const groups = [
+    ...["a1", "a2", "a3", "a4"].map((id, i) => veh(id, { groupKey: "g1", consumption: 10 + i })),
+    ...["b1", "b2", "b3"].map((id, i) => veh(id, { groupKey: "g2", make: "VW", model: "Crafter", consumption: 12 + i })),
+    ...["c1", "c2"].map((id) => veh(id, { groupKey: "g3", make: "Ford", model: "Transit", vehicleType: "van", consumption: 9 })),
+    veh("d1", { groupKey: "g4", make: "Fiat", model: "Ducato", consumption: 8, estimated: true }),
+  ];
+
+  it("три самые большие группы по убыванию size; медиана и признаки — первой машины; оценка помечена", () => {
+    const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: 10.5, vehicles: groups } }));
+    expect(s.fleet.groups.map((g) => [g.key, g.size])).toEqual([["g1", 4], ["g2", 3], ["g3", 2]]);
+    expect(s.fleet.groups[0]).toEqual({ key: "g1", make: "MB", model: "Sprinter", vehicleType: "van", size: 4, median: 11.5 });
+    expect(s.fleet.groups[1]).toMatchObject({ make: "VW", model: "Crafter", median: 13 });
+    expect(s.fleet.median).toBe(10.5);
+    expect(s.fleet.product).toBe("diesel");
+    expect(s.fleet.estimated).toBe(true);
+  });
+
+  it("сомнительный одометр, нулевой и пустой расход не идут ни в size, ни в медиану, ни в estimated", () => {
+    const vs = [
+      veh("a", { consumption: 10 }), veh("b", { consumption: 20 }),
+      veh("x", { consumption: 99, odoDoubt: true, estimated: true }),
+      veh("z", { consumption: 0, estimated: true }), veh("n", { consumption: null, estimated: true }),
+    ];
+    const s = buildMonthSummary(input({ analytics: { product: "diesel", medianConsumption: null, vehicles: vs } }));
+    expect(s.fleet.groups).toEqual([{ key: "g1", make: "MB", model: "Sprinter", vehicleType: "van", size: 2, median: 15 }]);
+    expect(s.fleet.estimated).toBe(false);
+  });
+
+  it("машина без группы в группы не идёт, но оценку несёт; нет машин — пусто", () => {
+    const s = buildMonthSummary(input({ analytics: { product: "petrol", medianConsumption: 7, vehicles: [veh("a", { groupKey: null, estimated: true })] } }));
+    expect(s.fleet).toEqual({ product: "petrol", median: 7, estimated: true, groups: [] });
+    expect(buildMonthSummary(input()).fleet).toEqual({ product: "diesel", median: null, estimated: false, groups: [] });
+  });
+});
+
+describe("buildMonthSummary — данные и хвосты", () => {
+  const k = (id: string, reason: string, vehicle: string) =>
+    viol(id, "vehicle_period", { vehicle }, { rule: "K", details: { reason }, status: "open" });
+
+  it("сверка, ручная привязка, километры, срок", () => {
+    const events = [evt("half_accepted", 2, { no_invoice: true })];
+    const v = view({ halves: [half(1), half(2, { hasInvoice: false, matches: false, netDiff: null })], events, deadline: "2026-12-05", noConsumption: 3 });
+    const s = buildMonthSummary(input({
+      view: v,
+      findings: [k("k1", "readings", "v1"), k("k2", "plan_gaps", "v1"), k("k3", "plan_gaps", "v1"), k("k4", "plan_gaps", "v2"),
+        viol("kv", "vehicle_period", { vehicle: "v9" }, { rule: "K", details: { reason: "plan_gaps" }, gone: true })],
+      txs: [A, { ...B, vehicle_override_id: "o1" }, { ...V, vehicle_override_id: "o2" }],
+    }));
+    expect(s.data).toEqual({
+      objectionDeadline: "2026-12-05", noConsumption: 3, kmReadings: 1, kmPlanGapVehicles: 2, manualBound: 1,
+      halves: [{ half: 1, state: "matches" }, { half: 2, state: "no_invoice_accepted" }],
+    });
+  });
+
+  it("принятие со снимком расхождения — accepted; снимок разошёлся с текущим — open", () => {
+    const events = [evt("half_accepted", 1, { net_diff: 4.5 }), evt("half_accepted", 2, { net_diff: 4.5 })];
+    const s = buildMonthSummary(input({
+      view: view({ events, halves: [half(1, { matches: false, netDiff: 4.5 }), half(2, { matches: false, netDiff: 9 })] }),
+    }));
+    expect(s.data.halves).toEqual([{ half: 1, state: "accepted" }, { half: 2, state: "open" }]);
+  });
+
+  it("счёта нет и принятия нет — open", () => {
+    const s = buildMonthSummary(input({ view: view({ halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] }) }));
+    expect(s.data.halves).toEqual([{ half: 1, state: "open" }, { half: 2, state: "matches" }]);
+  });
+
+  it("фирма счета не сверяет — обе половины not_reconciled", () => {
+    const s = buildMonthSummary(input({ view: view({ reconcile: false, halves: [half(1, { hasInvoice: false, matches: false }), half(2)] }) }));
+    expect(s.data.halves).toEqual([{ half: 1, state: "not_reconciled" }, { half: 2, state: "not_reconciled" }]);
+  });
+
+  it("пустой месяц: нули, срока нет", () => {
+    const s = buildMonthSummary(input());
+    expect(s.data).toMatchObject({ objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0 });
+  });
+});
+
+describe("buildMonthSummary — проходит строгий разбор", () => {
+  it("пустой месяц", () => {
+    expect(parseSummary(buildMonthSummary(input()))).not.toBeNull();
+  });
+  it("непустой месяц", () => {
+    const f = [viol("f1", "transaction", { tx: "A" }), viol("k1", "vehicle_period", { vehicle: "v1" }, { rule: "K", details: { reason: "readings" }, status: "open" })];
+    const s = buildMonthSummary(input({
+      txs: [A, B], findings: f, owners: owner(["f1", person("a")]),
+      analytics: { product: "diesel", medianConsumption: 10, vehicles: [veh("a"), veh("b", { consumption: 12 })] },
+      view: view({ deadline: "2026-12-05" }),
+    }));
+    expect(parseSummary(s)).not.toBeNull();
+    expectFinite(s);
   });
 });

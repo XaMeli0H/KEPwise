@@ -9,13 +9,14 @@
 //     (как их находит `rowsOfFinding`); `vehicle_period` в евро и литры не идёт;
 //   • литры — только дизель и бензин (AdBlue идёт в число заправок и в евро);
 //   • суммы — в целых сотых, как в totals.ts.
-import { lineNet } from "./line-net";
+import { isDocPriced, lineNet } from "./line-net";
 import { rowsOfFinding } from "./finding-details";
-import { normalizeStatus, type MonthKey } from "./month";
-import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryPerson, type SummaryVerdict } from "./month-summary";
+import { activeMarks, blockingHalves, normalizeStatus, type MonthKey } from "./month";
+import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
 import { summarize, type TotalsInput } from "./totals";
 import type { AnalyticsVehicle } from "./analytics-query";
-import type { FindingRow } from "./findings-query";
+import { buildGroups, type GroupMember } from "./groups";
+import { ruleNameKey, splitForMonth, type FindingRow } from "./findings-query";
 import type { MonthView } from "./month-server";
 import type { BlockOwner } from "./person-blocks";
 import type { TransactionListRow } from "./query";
@@ -30,7 +31,7 @@ export type SummaryTx = Pick<
   | "pump_amount_gross" | "price_id" | "resolution" | "station_id" | "doc_gross_amount"
 >;
 
-/** Часть аналитики автопарка, нужная итогу (заполняет Task 4). */
+/** Часть аналитики автопарка, нужная итогу. */
 export type AnalyticsForSummary = {
   product: FuelProduct;
   medianConsumption: number | null;
@@ -40,7 +41,7 @@ export type AnalyticsForSummary = {
   >[];
 };
 
-/** Часть вида месяца, нужная итогу (заполняет Task 4). */
+/** Часть вида месяца, нужная итогу. */
 export type ViewForSummary = Pick<MonthView, "input" | "summary" | "deadline">;
 
 export type SummaryInput = {
@@ -64,6 +65,9 @@ const CHAIN_MONTHS = 5;
 const hundredths = (n: number) => Math.round(n * 100);
 const fromHundredths = (n: number) => n / 100;
 
+const OUTCOME_RULES = 4;
+const FLEET_GROUPS = 3;
+
 const isFuelLiters = (p: FuelProduct) => p === "diesel" || p === "petrol";
 
 type Acc = {
@@ -81,7 +85,8 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
 
   // ── Деньги месяца ──────────────────────────────────────────────────────────
   const totals = summarize(live as TotalsInput[]);
-  const docRows = live.filter((t) => t.doc_statement_id != null).length;
+  // Тот же признак, что у денег (`lineNet`): счёт без суммы строку не оценил.
+  const docRows = live.filter(isDocPriced).length;
   const priceSource: MonthSummarySnapshot["money"]["priceSource"] =
     live.length === 0 ? "none" : docRows === live.length ? "invoice" : docRows === 0 ? "contract" : "mixed";
 
@@ -146,8 +151,9 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
   const overVehicles = new Set<string>();
   for (const f of violations) {
     if (f.rule !== "N") continue;
+    // null и пусто дают 0, а не NaN: находка без литров сверх нормы в итог не идёт совсем.
     const liters = Number(f.details?.overLiters);
-    if (!Number.isFinite(liters)) continue;
+    if (!Number.isFinite(liters) || liters <= 0) continue;
     overLiters += hundredths(liters);
     if (f.vehicle_id) overVehicles.add(f.vehicle_id);
     const price = avgPrice(f.details?.product);
@@ -191,6 +197,57 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
     .map((f) => ({ id: f.id, v: normalizeStatus(f.status) }))
     .filter((d): d is { id: string; v: SummaryVerdict } => d.v !== "open");
 
+  // ── Чем кончился аудит ─────────────────────────────────────────────────────
+  // Все решённые находки месяца, кроме ушедших: решения по замечаниям и по «заправкам без
+  // привязки» (A9), иначе нарушений тут было бы меньше, чем в деньгах на том же экране.
+  const split = splitForMonth(findings, null);
+  const decidedAll = [...split.decided, ...split.bindingDecided];
+  const outcome: MonthSummarySnapshot["outcome"] = { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] };
+  const ruleCounts = new Map<string, number>();
+  for (const f of decidedAll) {
+    const v = normalizeStatus(f.status);
+    if (v === "ok") outcome.ok += 1;
+    else if (v === "wrong_vehicle") outcome.wrongVehicle += 1;
+    else if (v === "violation") outcome.violation += 1;
+    const key = ruleNameKey(f);
+    ruleCounts.set(key, (ruleCounts.get(key) ?? 0) + 1);
+  }
+  const ranked = [...ruleCounts].map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
+  outcome.byRule = ranked.slice(0, OUTCOME_RULES);
+  const rest = ranked.slice(OUTCOME_RULES).reduce((a, r) => a + r.n, 0);
+  if (rest > 0) outcome.byRule.push({ key: "other", n: rest });
+
+  // ── Расход парка ───────────────────────────────────────────────────────────
+  // Учтённая машина — как `counted` в analytics-groups.tsx: расход больше 0, одометр без сомнений.
+  const counted = input.analytics.vehicles.filter((v) => !v.odoDoubt && typeof v.consumption === "number" && v.consumption > 0);
+  const members: GroupMember[] = counted
+    .filter((v) => v.groupKey)
+    .map((v) => ({ vehicleId: v.id, key: v.groupKey as string, consumption: v.consumption as number }));
+  const fleetGroups = [...buildGroups(members).values()]
+    .sort((a, b) => b.size - a.size || a.key.localeCompare(b.key))
+    .slice(0, FLEET_GROUPS)
+    .map((g) => {
+      const first = counted.find((v) => v.groupKey === g.key)!;
+      return { key: g.key, make: first.make, model: first.model, vehicleType: first.vehicleType, size: g.size, median: g.median };
+    });
+
+  // ── Данные и хвосты ────────────────────────────────────────────────────────
+  const liveK = findings.filter((f) => f.rule === "K" && !f.resolved_gone);
+  const reasonOf = (f: FindingRow) => f.details?.reason;
+  const gapVehicles = new Set(liveK.filter((f) => reasonOf(f) === "plan_gaps" && f.vehicle_id).map((f) => f.vehicle_id as string));
+  const { input: mi } = input.view;
+  const marks = activeMarks(mi.events);
+  const blocking = new Set(blockingHalves(mi, marks).map((h) => h.half));
+  const halves = mi.halves.map((h): { half: 1 | 2; state: SummaryHalfState } => {
+    if (!mi.reconcile) return { half: h.half, state: "not_reconciled" };
+    if (h.hasInvoice && h.matches) return { half: h.half, state: "matches" };
+    // Не держит шаг 1 и счёт не сходится — значит, принятие действует; вид решает его снимок.
+    if (!blocking.has(h.half)) {
+      return { half: h.half, state: marks.acceptedHalves.get(h.half)?.details?.no_invoice === true ? "no_invoice_accepted" : "accepted" };
+    }
+    return { half: h.half, state: "open" };
+  });
+
   return {
     v: SUMMARY_VERSION,
     month,
@@ -215,10 +272,21 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
     },
     prevMonthHadSnapshot: chain[0] != null,
     people,
-    // Заглушки: части итога, которые считает Task 4.
-    outcome: { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] },
-    fleet: { product: input.analytics.product, median: null, estimated: false, groups: [] },
-    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    outcome,
+    fleet: {
+      product: input.analytics.product,
+      median: input.analytics.medianConsumption,
+      estimated: counted.some((v) => v.estimated),
+      groups: fleetGroups,
+    },
+    data: {
+      objectionDeadline: input.view.deadline,
+      noConsumption: input.view.summary.noConsumption,
+      kmReadings: liveK.filter((f) => reasonOf(f) === "readings").length,
+      kmPlanGapVehicles: gapVehicles.size,
+      manualBound: live.filter((t) => t.vehicle_override_id != null).length,
+      halves,
+    },
     decisions,
   };
 }
