@@ -336,9 +336,10 @@ function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; loca
       ) : (
         <>
           <Pair label={t(locale, "fuelSumOutcomeTotal")} value={int(total)} bold />
-          <Pair label={t(locale, "fuelSumOk")} value={int(o.ok)} />
-          <Pair label={t(locale, "fuelSumWrong")} value={int(o.wrongVehicle)} />
-          <Pair label={t(locale, "fuelSumVerdictViolation")} value={int(o.violation)} />
+          {/* Слова решений — те же ключи, что у кнопок решения на экране. */}
+          <Pair label={t(locale, "fuelVerdictOk")} value={int(o.ok)} />
+          <Pair label={t(locale, "fuelVerdictWrongVehicle")} value={int(o.wrongVehicle)} />
+          <Pair label={t(locale, "fuelVerdictViolation")} value={int(o.violation)} />
           {o.byRule.length > 0 && (
             <View style={{ marginTop: 4 }}>
               <Text style={s.small}>{t(locale, "fuelSumByRule")}</Text>

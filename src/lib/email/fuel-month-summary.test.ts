@@ -194,6 +194,14 @@ describe("fuelMonthSummaryEmail", () => {
     expect(ru.html).toContain(t("ru", "fuelSumMailOpen"));
   });
 
+  it("расход парка — одна подпись, без «Расход парка: Медиана расхода парка»", () => {
+    for (const L of ["de", "ru"] as const) {
+      const fleet = row(fuelMonthSummaryEmail(input({ locale: L })).html, "fleet");
+      expect(fleet).toContain(t(L, "fuelSumRowMedian"));
+      expect(fleet).not.toContain(`${t(L, "fuelSumFleetTitle")}:`);
+    }
+  });
+
   it("узкий экран: одна колонка, без таблиц шире экрана, кнопка не на data-атрибутах", () => {
     const h = html();
     expect(h).toContain("max-width:560px");

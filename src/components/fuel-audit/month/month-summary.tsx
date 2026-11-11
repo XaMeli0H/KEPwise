@@ -379,10 +379,11 @@ function People({
 function Outcome({ summary, locale, int }: { summary: MonthSummarySnapshot; locale: Locale; int: (n: number) => string }) {
   const o = summary.outcome;
   const total = o.ok + o.wrongVehicle + o.violation;
+  // Слова решений — те же ключи, что у кнопок решения в шаге «Находки» на этом же экране.
   const parts = [
-    { key: "ok", label: "fuelSumOk", n: o.ok, bar: "bg-success-vivid" },
-    { key: "wrong", label: "fuelSumWrong", n: o.wrongVehicle, bar: "bg-accent" },
-    { key: "violation", label: "fuelSumVerdictViolation", n: o.violation, bar: "bg-warning-vivid" },
+    { key: "ok", label: "fuelVerdictOk", n: o.ok, bar: "bg-success-vivid" },
+    { key: "wrong", label: "fuelVerdictWrongVehicle", n: o.wrongVehicle, bar: "bg-accent" },
+    { key: "violation", label: "fuelVerdictViolation", n: o.violation, bar: "bg-warning-vivid" },
   ];
   return (
     <section aria-label={t(locale, "fuelSumOutcomeTitle")} className={`${CARD} space-y-3`}>

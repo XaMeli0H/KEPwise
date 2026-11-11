@@ -130,11 +130,11 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
     ].join("")));
   }
 
-  // Расход парка.
+  // Расход парка: одна подпись («Медиана расхода парка»), без повтора «Расход парка: …».
   const fleet = summary.fleet;
   const unit = t(L, fleet.product === "electric" ? "fuelKwhPer100" : "fuelPer100");
   parts.push(row("fleet", [
-    label(`${t(L, "fuelSumFleetTitle")}: ${t(L, "fuelSumRowMedian")}`),
+    label(t(L, "fuelSumRowMedian")),
     big(fleet.median === null ? DASH : `${fleet.estimated ? "≈ " : ""}${num(fleet.median, 1)} ${unit}`),
   ].join("")));
 
