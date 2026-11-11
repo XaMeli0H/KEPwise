@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mailOutcome, mailRecipientIds, replacedSummary, withTimeout } from "./month-summary-mail";
+import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
+
+const m = (user_id: string, is_owner: boolean, is_active: boolean) => ({ user_id, is_owner, is_active });
+
+function snap(spentNet: number, violations: number): MonthSummarySnapshot {
+  return {
+    v: SUMMARY_VERSION, month: "2026-10",
+    money: {
+      spentNet, liveFills: 10, unpricedFills: 0, priceSource: "invoice",
+      violationNet: 0, violationFills: 0, violationLiters: 0,
+      overNorm: { liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 },
+    },
+    counts: { violations, peopleWithViolations: 0 },
+    prevMonthHadSnapshot: false,
+    people: [],
+    outcome: { ok: 0, wrongVehicle: 0, violation: 0, byRule: [] },
+    fleet: { product: "diesel", median: null, estimated: false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    decisions: [],
+  };
+}
+const snapA = snap(1000, 3);
+const STAMPS: Record<string, string> = { t1: "2026-11-01T10:00:00Z", t2: "2026-11-02T10:00:00Z", t3: "2026-11-03T10:00:00Z" };
+const ev = (id: string, kind: "closed" | "reopened", reason: string, details: Record<string, unknown>) =>
+  ({ kind, created_at: STAMPS[id], reason, reason_code: "manual", details });
+const closed = (id: string, summary?: MonthSummarySnapshot) => ev(id, "closed", "", summary ? { summary } : {});
+const reopened = (id: string, reason: string) => ev(id, "reopened", reason, {});
+
+describe("mailRecipientIds", () => {
+  it("получатели — активные владельцы, без повторов", () => {
+    expect(mailRecipientIds([m("u1", true, true), m("u1", true, true), m("u2", true, false), m("u3", false, true)])).toEqual(["u1"]);
+    expect(mailRecipientIds([])).toEqual([]);
+  });
+  it("порядок первого появления сохраняется", () => {
+    expect(mailRecipientIds([m("b", true, true), m("a", true, true), m("b", true, true)])).toEqual(["b", "a"]);
+  });
+});
+
+describe("withTimeout", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("отдаёт запасное значение, если почта зависла", async () => {
+    await expect(withTimeout(new Promise<string>(() => {}), 10, "failed")).resolves.toBe("failed");
+  });
+  it("отдаёт результат, если успели", async () => {
+    await expect(withTimeout(Promise.resolve("sent"), 1000, "failed")).resolves.toBe("sent");
+  });
+  it("после результата таймер снят: ничто не висит", async () => {
+    vi.useFakeTimers();
+    await expect(withTimeout(Promise.resolve("sent"), 6000, "failed")).resolves.toBe("sent");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("onExpire зовётся только когда срок вышел", async () => {
+    const expired = vi.fn();
+    await withTimeout(Promise.resolve("sent"), 1000, "failed", expired);
+    await withTimeout(new Promise<string>(() => {}), 10, "failed", expired);
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+  it("после запасного значения поздний результат ничего не меняет", async () => {
+    vi.useFakeTimers();
+    let done: (v: string) => void = () => {};
+    const p = withTimeout(new Promise<string>((r) => { done = r; }), 50, "failed");
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(p).resolves.toBe("failed");
+    done("sent");
+    await expect(p).resolves.toBe("failed");
+  });
+});
+
+describe("replacedSummary (события ДО текущей записи)", () => {
+  it("закрыт со снимком, потом открыт с причиной", () => {
+    expect(replacedSummary([closed("t1", snapA), reopened("t2", "новый счёт")])).toEqual({
+      spentNet: 1000, violations: 3, reason: "новый счёт", signedAt: STAMPS.t1,
+    });
+  });
+  it("последнее закрытие без снимка (теперь собирают) — берём прежний снимок и причину открытия", () => {
+    expect(replacedSummary([closed("t1", snapA), reopened("t2", "x"), closed("t3")])).toMatchObject({
+      spentNet: 1000, violations: 3, reason: "x", signedAt: STAMPS.t1,
+    });
+  });
+  it("вернулся в работу без открытия в журнале — причина пустая", () => {
+    expect(replacedSummary([closed("t1", snapA)])).toEqual({ spentNet: 1000, violations: 3, reason: "", signedAt: STAMPS.t1 });
+  });
+  it("причина — последнего открытия ПОСЛЕ прежнего закрытия, а не более раннего", () => {
+    const r = replacedSummary([reopened("t1", "давнее"), closed("t2", snapA), reopened("t3", "свежее")]);
+    expect(r?.reason).toBe("свежее");
+  });
+  it("прежнего снимка нет — null", () => {
+    expect(replacedSummary([])).toBeNull();
+    expect(replacedSummary([closed("t1")])).toBeNull();
+    expect(replacedSummary([reopened("t1", "x")])).toBeNull();
+  });
+  it("берёт самый поздний снимок из нескольких", () => {
+    const snapB = snap(2000, 5);
+    expect(replacedSummary([closed("t1", snapA), reopened("t2", "a"), closed("t3", snapB)])).toMatchObject({ spentNet: 2000, violations: 5, signedAt: STAMPS.t3 });
+  });
+});
+
+describe("mailOutcome", () => {
+  it("нет получателей или адресов — skipped", () => expect(mailOutcome([])).toBe("skipped"));
+  it("хоть одно ушло — sent", () => {
+    expect(mailOutcome([true])).toBe("sent");
+    expect(mailOutcome([false, true, false])).toBe("sent");
+  });
+  it("ни одно не ушло — failed", () => {
+    expect(mailOutcome([false])).toBe("failed");
+    expect(mailOutcome([false, false])).toBe("failed");
+  });
+});

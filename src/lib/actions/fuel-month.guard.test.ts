@@ -158,6 +158,33 @@ describe("fuel-month: гарды", () => {
     expect(b).toContain("details: closeEventDetails(view, summary, true)");
   });
 
+  it("письмо владельцам: после записи события, только со снимком, срок ожидания и «failed» при любом сбое", () => {
+    const helper = body(src, "mailSummary", "async function ");
+    expect(helper).toContain("withTimeout(");
+    expect(helper).toContain("notifyOwners(session, view, summary, ctx).catch(");
+    expect(helper).toContain("MAIL_WAIT_MS");
+    expect(helper).toContain('return "failed" as const;');
+    expect(helper).toContain("[fuel-month] summary mail:");
+    // Закрытие: событие → статистика → письмо; без снимка письма нет; ответ несёт `mail`.
+    const close = body(src, "closeMonth");
+    expect(close.indexOf("mailSummary(")).toBeGreaterThan(close.indexOf("writeMonthEvents("));
+    expect(close.indexOf("mailSummary(")).toBeGreaterThan(close.indexOf('trackAction(session, "closeFuelMonth", "ok")'));
+    expect(close).toContain("summary ? await mailSummary(");
+    expect(close).toContain("collected: false");
+    expect(close).toContain("...(mail ? { mail } : {})");
+    // Сбор итога: то же, письмо с признаком «собрано позже».
+    const collect = body(src, "collectMonthSummary");
+    expect(collect.indexOf("mailSummary(")).toBeGreaterThan(collect.indexOf("writeMonthEvents("));
+    expect(collect.indexOf("mailSummary(")).toBeGreaterThan(collect.indexOf('trackAction(session, "collectFuelMonthSummary", "ok")'));
+    expect(collect).toContain("collected: true");
+    // Отказ записи письма не шлёт: до `written !== "ok"` письма нет.
+    for (const b of [close, collect]) {
+      expect(b.indexOf("mailSummary(")).toBeGreaterThan(b.indexOf('if (written !== "ok")'));
+    }
+    // Письмо — не до гарда и не вне закрытия/сбора.
+    expect(src.match(/mailSummary\(/g)?.length).toBe(3); // объявление + два вызова
+  });
+
   it("причина обязательна там, где человек берёт решение на себя", () => {
     for (const fn of ["reopenMonth", "excludeVehicles", "acceptHalf"]) {
       const b = body(src, fn);

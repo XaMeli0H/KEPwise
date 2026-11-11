@@ -56,6 +56,8 @@ import {
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
+import { MAIL_WAIT_MS, withTimeout } from "@/lib/fuel-audit/month-summary-mail";
+import { notifyOwners } from "@/lib/fuel-audit/month-summary-mail-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { isUuid } from "@/lib/fuel-audit/validate";
@@ -72,6 +74,26 @@ const IDS_PER_QUERY = 100;
  */
 function journalRefused(session: OrgSessionContext, r: Exclude<MonthJournalResult, "ok">): Result {
   return { ok: false, error: r === "refused" ? editRefusalCode(session) : "error" };
+}
+
+/**
+ * Письмо владельцам ПОСЛЕ записи события и только когда есть снимок. Ждём его не дольше
+ * `MAIL_WAIT_MS`: письмо уходит до ответа (так сказано в спеке), но месяц уже закрыт, и зависшая
+ * почта его не держит. Любой сбой и истёкший срок — «failed» со строкой в логе, не исключение.
+ */
+async function mailSummary(
+  session: OrgSessionContext, view: Parameters<typeof notifyOwners>[1],
+  summary: Parameters<typeof notifyOwners>[2], ctx: Parameters<typeof notifyOwners>[3],
+): Promise<"sent" | "skipped" | "failed"> {
+  return withTimeout(
+    notifyOwners(session, view, summary, ctx).catch((e) => {
+      console.error("[fuel-month] summary mail:", view.month, e);
+      return "failed" as const;
+    }),
+    MAIL_WAIT_MS,
+    "failed" as const,
+    () => console.error("[fuel-month] summary mail: timeout", view.month),
+  );
 }
 
 /** Событие записано: сбросить кеш раздела. */
@@ -159,8 +181,11 @@ export async function closeMonth(month: string, note?: string): Promise<CloseRes
     await trackAction(session, "closeFuelMonth", errorResult(written));
     return journalRefused(session, written);
   }
+  const signedAt = new Date().toISOString();
   await trackAction(session, "closeFuelMonth", "ok");
-  return { ...done(), summary: summary ? "saved" : "missing" };
+  const result = done();
+  const mail = summary ? await mailSummary(session, view, summary, { note: cleanReason(note), signedAt, collected: false }) : undefined;
+  return { ...result, summary: summary ? "saved" : "missing", ...(mail ? { mail } : {}) };
 }
 
 /**
@@ -201,8 +226,11 @@ export async function collectMonthSummary(month: string, note?: string): Promise
     await trackAction(session, "collectFuelMonthSummary", errorResult(written));
     return journalRefused(session, written);
   }
+  const signedAt = new Date().toISOString();
   await trackAction(session, "collectFuelMonthSummary", "ok");
-  return { ...done(), summary: "saved" };
+  const result = done();
+  const mail = await mailSummary(session, view, summary, { note: cleanReason(note), signedAt, collected: true });
+  return { ...result, summary: "saved", mail };
 }
 
 /**

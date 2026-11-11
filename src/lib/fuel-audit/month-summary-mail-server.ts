@@ -1,0 +1,118 @@
+// src/lib/fuel-audit/month-summary-mail-server.ts — письмо владельцам фирмы об итоге месяца
+// аудита топлива (спек 2026-11-11): находит получателей, собирает модель, шлёт каждому своё
+// письмо и возвращает итог одним словом.
+//
+// НЕ "use server": зовётся только из действий закрытия и сбора итога, уже прошедших гард права
+// на топливо (`requireFuelEdit`), и строго ПОСЛЕ записи события в журнал. Служебный ключ нужен
+// тут трижды — список владельцев, их язык и их адрес; все запросы привязаны к ГОЛОВЕ компании
+// (`fuelOrgId`). Письмо — каждому владельцу отдельно: общего «кому» нет, чтобы владельцы не
+// видели адресов друг друга. Имена людей из итога уходят только в эти письма, в журнал — нет.
+//
+// Ошибка отправки месяц не ломает: исключение наружу бросает только неудавшееся чтение (его
+// ловит вызывающий и превращает в «failed»), а отказ почтовой службы — это `false` в итоге.
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { emailsByUserIds } from "@/lib/auth/user-emails";
+import type { OrgSessionContext } from "@/lib/auth/session";
+import { fuelMonthSummaryEmail } from "@/lib/email/fuel-month-summary";
+import { sendEmail, type EmailAttachment } from "@/lib/email/send";
+import { resolveLocale } from "@/lib/i18n/locales";
+import { siteUrl } from "@/lib/site";
+import { eventActorName } from "./month";
+import { actorNames, type MonthView } from "./month-server";
+import { monthLabel } from "./month-label";
+import { fuelOrgId } from "./fuel-org";
+import { mailOutcome, mailRecipientIds, replacedSummary, type MailResult } from "./month-summary-mail";
+import type { MonthSummarySnapshot } from "./month-summary";
+import { loadSummaryScreen } from "./month-summary-server";
+
+const LOG = "[fuel-month] summary mail:";
+
+/**
+ * Письмо владельцам. `ctx.signedAt` — момент записи события (его ставит действие сразу после
+ * записи), `ctx.collected` — «итог собран позже» (не настоящее закрытие). `attachments` —
+ * один и тот же набор файлов к каждому письму (PDF итога; пока не передаётся).
+ * Сбой чтения — исключение; отказ почты — `false` в итоге, не исключение.
+ */
+export async function notifyOwners(
+  session: OrgSessionContext,
+  view: MonthView,
+  summary: MonthSummarySnapshot,
+  ctx: { note: string; signedAt: string; collected: boolean },
+  attachments?: EmailAttachment[],
+): Promise<MailResult> {
+  const head = fuelOrgId(session);
+  const admin = createAdminClient();
+
+  // Владельцы головной организации — и только они (локации компании сюда не входят).
+  const { data: members, error: membersErr } = await admin
+    .from("organization_members")
+    .select("user_id, is_owner, is_active")
+    .eq("organization_id", head)
+    .eq("is_owner", true)
+    .eq("is_active", true)
+    .limit(1000);
+  if (membersErr) throw new Error(`owners: ${membersErr.message}`);
+  const ids = mailRecipientIds(members ?? []);
+  if (ids.length === 0) {
+    console.info(LOG, "skipped: у фирмы нет активных владельцев", view.month);
+    return "skipped";
+  }
+
+  // Одна волна: адреса, язык, пояс и название фирмы, имя того, кто закрыл.
+  const [emails, profiles, org, names] = await Promise.all([
+    emailsByUserIds(admin as never, ids),
+    admin.from("profiles").select("id, locale").in("id", ids),
+    admin.from("organizations").select("name, timezone").eq("id", head).maybeSingle(),
+    actorNames(session.organization.id, [session.userId]),
+  ]);
+  if (profiles.error) throw new Error(`profiles: ${profiles.error.message}`);
+  if (org.error) throw new Error(`organization: ${org.error.message}`);
+  const localeOf = new Map((profiles.data ?? []).map((p) => [p.id as string, resolveLocale(p.locale as string | null)]));
+
+  const addressed = ids.flatMap((id) => {
+    const to = emails.get(id)?.email?.trim();
+    return to ? [{ id, to }] : [];
+  });
+  if (addressed.length === 0) {
+    console.info(LOG, "skipped: ни у одного владельца нет адреса", view.month);
+    return "skipped";
+  }
+
+  // Один справочник людей на экран, письмо и PDF; имена читаются сейчас, в журнал не пишутся.
+  const model = await loadSummaryScreen(session, view, {
+    summary,
+    stamp: {
+      note: ctx.note,
+      signedBy: eventActorName({ actor_id: session.userId, details: {} }, names),
+      signedAt: ctx.signedAt,
+      collected: ctx.collected,
+    },
+  });
+  // Что заменяет этот итог: события ДО записи (view прочитан до неё).
+  const replaces = replacedSummary(view.input.events);
+  const timezone = org.data?.timezone ?? session.organization.timezone;
+  const companyName = org.data?.name ?? session.company?.name ?? session.organization.name;
+  const url = `${siteUrl}/fuel/audit/${view.month}`;
+
+  const results = await Promise.all(
+    addressed.map(async ({ id, to }) => {
+      try {
+        const locale = localeOf.get(id) ?? "de";
+        const { subject, html } = fuelMonthSummaryEmail({
+          locale, timezone, companyName,
+          monthLabel: monthLabel(view.month, locale),
+          model, people: model.people.shown, moreCount: model.people.hidden.length,
+          url, replaces,
+        });
+        return await sendEmail(to, subject, html, attachments);
+      } catch (e) {
+        console.error(LOG, "owner", id, e);
+        return false;
+      }
+    }),
+  );
+  const outcome = mailOutcome(results);
+  if (outcome === "failed") console.error(LOG, "failed: ни одно письмо не ушло", view.month, results.length);
+  return outcome;
+}
