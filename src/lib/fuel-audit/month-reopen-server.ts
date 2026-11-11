@@ -32,12 +32,13 @@ export async function readMonthJournal(anyOrgId: string, months?: readonly Month
   // `.range()`, которую видит сторож unbounded-select (журнал растёт 10 лет).
   const from = sorted ? `${sorted[0]}-01` : "1900-01-01";
   const to = sorted ? `${sorted[sorted.length - 1]}-01` : "9999-12-01";
-  const { data, error } = await readAll<JournalEvent>((a, b) =>
-    db.from("fuel_audit_month_events").select("month, kind, created_at").eq("organization_id", head)
+  const { data, error } = await readAll<Omit<JournalEvent, "collected"> & { collected: unknown }>((a, b) =>
+    db.from("fuel_audit_month_events").select("month, kind, created_at, collected:details->collected").eq("organization_id", head)
       .in("kind", ["closed", "reopened"]).gte("month", from).lte("month", to)
       .order("created_at").order("id").range(a, b));
   if (error) throw new Error(`fuel-audit month journal: ${error.message}`);
-  return data;
+  // `details->collected` приходит как Json: в журнал берём только честное `true`.
+  return data.map((e) => ({ ...e, collected: e.collected === true }));
 }
 
 /**

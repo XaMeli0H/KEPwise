@@ -250,6 +250,13 @@ describe("frozenMonths — закрытый месяц после смены п�
     ];
     expect(frozenMonths(events, SETTINGS_AT).size).toBe(0);
   });
+  it("итог собран позже закрытия — месяц остаётся замороженным", () => {
+    const collected = { ...ev("2026-11", "closed", "2026-11-09T10:00:00Z"), collected: true };
+    const events = [ev("2026-11", "closed", "2026-11-02T10:00:00Z"), collected];
+    expect([...frozenMonths(events, "2026-11-05T00:00:00Z")]).toEqual(["2026-11"]);
+    // то же событие без отметки — это новое закрытие после смены порогов
+    expect(frozenMonths([events[0], { ...collected, collected: null }], "2026-11-05T00:00:00Z").size).toBe(0);
+  });
   it("открыт снова после закрытия — не заморожен", () => {
     const events = [ev("2026-09", "closed", CLOSED_AT), ev("2026-09", "reopened", "2026-10-06T10:00:00Z")];
     expect(frozenMonths(events, SETTINGS_AT).size).toBe(0);

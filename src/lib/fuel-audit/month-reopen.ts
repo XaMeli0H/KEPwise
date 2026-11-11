@@ -159,13 +159,17 @@ export function closedMonthsOf(events: readonly JournalEvent[]): Set<MonthKey> {
 }
 
 /** Строка журнала глазами проверки: месяц, вид события и время. */
-export type JournalEvent = Pick<FuelAuditMonthEvent, "month" | "kind" | "created_at">;
+export type JournalEvent = Pick<FuelAuditMonthEvent, "month" | "kind" | "created_at"> & {
+  /** `details.collected` из журнала: `true` у события «итог собран», оно не закрытие месяца. */
+  collected?: boolean | null;
+};
 
 /** Последнее из `closed` / `reopened` у каждого месяца. */
 function lastCloseOrReopen(events: readonly JournalEvent[]): [MonthKey, JournalEvent][] {
   const last = new Map<MonthKey, JournalEvent>();
   // По времени; при равном времени — порядок прихода (сортировка устойчивая).
   for (const e of [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    if (e.collected === true) continue;
     if (e.kind === "closed" || e.kind === "reopened") last.set(e.month.slice(0, 7), e);
   }
   return [...last];

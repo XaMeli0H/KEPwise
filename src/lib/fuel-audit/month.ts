@@ -85,6 +85,16 @@ function byTime(events: readonly FuelAuditMonthEvent[]): FuelAuditMonthEvent[] {
   return [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 }
 
+/**
+ * Второе `closed` с `details.collected = true` — «итог собран» у месяца, закрытого до появления
+ * замороженного итога. Это не закрытие: момент закрытия и статус месяца оно не двигает.
+ */
+export function isCollectedClose(e: { kind: string; details?: unknown }): boolean {
+  if (e.kind !== "closed") return false;
+  const d = e.details;
+  return typeof d === "object" && d !== null && (d as { collected?: unknown }).collected === true;
+}
+
 /** Действующие пометки: у каждой пары (машина / половина) решает последнее событие. */
 export function activeMarks(events: readonly FuelAuditMonthEvent[]): MonthMarks {
   const excludedVehicles = new Map<string, FuelAuditMonthEvent>();
@@ -93,6 +103,7 @@ export function activeMarks(events: readonly FuelAuditMonthEvent[]): MonthMarks 
   let lastCloseOrReopen: FuelAuditMonthEvent | null = null;
   let everClosed = false;
   for (const e of byTime(events)) {
+    if (isCollectedClose(e)) continue;
     switch (e.kind) {
       case "vehicle_excluded": if (e.vehicle_id) excludedVehicles.set(e.vehicle_id, e); break;
       case "vehicle_included": if (e.vehicle_id) excludedVehicles.delete(e.vehicle_id); break;

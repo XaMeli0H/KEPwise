@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeMarks, eventActorName, findingMonth, isSetupNoTank, lateSoftCutoff, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
+  activeMarks, eventActorName, findingMonth, isCollectedClose, isSetupNoTank, lateSoftCutoff, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
   normalizeStatus, objectionDeadline, type HalfState, type MonthInput,
 } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -89,6 +89,27 @@ describe("activeMarks", () => {
     expect(m.everClosed).toBe(true);
     expect(m.lastClose?.created_at).toBe("2026-10-01T10:00:00Z");
     expect(m.lastCloseOrReopen?.kind).toBe("reopened");
+  });
+  describe("итог собран позже закрытия", () => {
+    const events = [
+      ev("closed", "2026-11-02T10:00:00Z"),
+      ev("closed", "2026-11-09T10:00:00Z", { details: { collected: true } }),
+    ];
+    it("не двигает момент закрытия", () => {
+      const marks = activeMarks(events);
+      expect(marks.lastClose?.created_at).toBe("2026-11-02T10:00:00Z");
+      expect(marks.lastCloseOrReopen?.kind).toBe("closed");
+      expect(marks.everClosed).toBe(true);
+    });
+    it("мягкая находка между закрытием и сбором остаётся «после закрытия»", () => {
+      expect(lateSoftCutoff(activeMarks(events))).toBe("2026-11-02T10:00:00Z");
+    });
+    it("isCollectedClose узнаёт только closed с collected = true", () => {
+      expect(isCollectedClose(events[1])).toBe(true);
+      expect(isCollectedClose(events[0])).toBe(false);
+      expect(isCollectedClose({ kind: "reopened", details: { collected: true } })).toBe(false);
+      expect(isCollectedClose({ kind: "closed" })).toBe(false);
+    });
   });
   it("пустой журнал", () => {
     const m = activeMarks([]);
