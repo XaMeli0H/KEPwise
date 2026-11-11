@@ -240,6 +240,14 @@ export interface Tour {
   updated_at: string;
 }
 
+/** Настройки туров локации (286): примерная норма км в день для курьера без тура. Строки нет — норма не задана. */
+export interface TourSettings {
+  organization_id: string;
+  flex_km_norm: number | null;
+  updated_at: string;
+  updated_by: string | null;
+}
+
 // ── Рабочее время и минималка (232) ─────────────────────────────────────────
 // Строки таблиц. Клиент читает их не напрямую, а функциями worktime_month /
 // worktime_employee_month (политики отрезают платформенного админа), но форма

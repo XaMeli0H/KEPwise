@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-11T20:24:38.807Z",
+  "generatedAt": "2026-11-11T23:24:06.931Z",
   "routes": [
     {
       "route": "/cards",
@@ -2224,6 +2224,14 @@
         "update"
       ],
       "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "collectMonthSummary",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -7458,6 +7466,11 @@
       "rls": true
     },
     {
+      "name": "tour_settings",
+      "migration": "20261111120000_286_tour_settings.sql",
+      "rls": true
+    },
+    {
       "name": "tours",
       "migration": "20260614140000_011_scheduling.sql",
       "rls": true
@@ -8499,6 +8512,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/email/fuel-month-summary.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/email/send.ts",
       "tested": false
     },
@@ -8917,6 +8934,34 @@
     {
       "file": "src/lib/fuel-audit/month-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-build.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-mail-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-mail.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-note.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-screen.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary.ts",
+      "tested": true
     },
     {
       "file": "src/lib/fuel-audit/month-text.ts",
@@ -11302,6 +11347,8 @@
       "src/lib/fuel-audit/month-label.ts",
       "src/lib/fuel-audit/month-reopen-server.ts",
       "src/lib/fuel-audit/month-server.ts",
+      "src/lib/fuel-audit/month-summary-mail-server.ts",
+      "src/lib/fuel-audit/month-summary-server.ts",
       "src/lib/fuel-audit/override-server.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",
