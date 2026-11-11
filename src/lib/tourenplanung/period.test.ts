@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildBoard, driverOfTourOnDay, type BoardEmployee, type BoardTour } from "./board";
-import { loadTourDays, planDays } from "./period";
+import { loadPlanContext, loadTourDays, mergePlanContexts, planDays } from "./period";
 import type { TourPlanEntry } from "@/types/database";
 
 // Сентябрь 2026: 14-е — понедельник, 16-е — среда, 20-е — воскресенье.
@@ -33,7 +33,7 @@ const entry = (over: Partial<TourPlanEntry> & { plan_date: string; employee_id: 
   ...over,
 });
 
-type Rows = Partial<Record<"tours" | "employees" | "vehicles" | "leaves" | "sick_leaves" | "tour_plan_entries", object[]>>;
+type Rows = Partial<Record<"tours" | "employees" | "vehicles" | "leaves" | "sick_leaves" | "tour_plan_entries" | "courier_day_entries", object[]>>;
 
 /**
  * Поддельный PostgREST: понимает ровно те фильтры, что стоят в load.ts (eq, is,
@@ -41,7 +41,7 @@ type Rows = Partial<Record<"tours" | "employees" | "vehicles" | "leaves" | "sick
  * архивный тур ничего бы не доказал — `is_active = true` должен реально резать.
  * `.or()` (открытый больничный) пропускаем: тестовые больничные закрыты датой.
  */
-function fakeDb(rows: Rows) {
+function fakeDb(rows: Rows, fail?: keyof Rows) {
   const calls: string[] = [];
   const client = {
     from(table: keyof Rows) {
@@ -62,8 +62,12 @@ function fakeDb(rows: Rows) {
         lte: (c: string, v: string) => (keep.push((r) => String(r[c]) <= v), b),
         in: (c: string, v: unknown[]) => (keep.push((r) => v.includes(r[c])), b),
         range: (a: number, z: number) => ((from = a), (to = z), b),
-        then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-          Promise.resolve({ data: data.filter((r) => keep.every((f) => f(r))).slice(from, to + 1), error: null }).then(resolve),
+        then: (resolve: (v: { data: unknown[] | null; error: { message: string } | null }) => unknown) =>
+          Promise.resolve(
+            table === fail
+              ? { data: null, error: { message: "boom" } }
+              : { data: data.filter((r) => keep.every((f) => f(r))).slice(from, to + 1), error: null },
+          ).then(resolve),
       };
       return b;
     },
@@ -194,5 +198,94 @@ describe("loadTourDays — период любой длины", () => {
     expect(calls).toHaveLength(6);
     expect(calls.filter((c) => c === "tours")).toHaveLength(1);
     expect(calls.filter((c) => c === "tour_plan_entries")).toHaveLength(1);
+  });
+});
+
+describe("loadPlanContext — план, люди, отсутствия и отметки листа курьеров", () => {
+  it("подмена: водитель дня — заменяющий, штатный остаётся в stammId", async () => {
+    const { client } = fakeDb({
+      tours: [tour("t1", "6401", "stamm")],
+      employees: [emp("stamm"), emp("rep"), emp("c1", { is_flex: true })],
+      leaves: [{ employee_id: "stamm", starts_on: "2026-09-15", ends_on: "2026-09-16", leave_type: "vacation" }],
+      tour_plan_entries: [entry({ plan_date: "2026-09-15", employee_id: "rep", kind: "replacement", tour_id: "t1" })],
+    });
+    const ctx = await loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY);
+    const on = (day: string) => ctx.days.find((d) => d.tourId === "t1" && d.day === day);
+    expect(on("2026-09-14")).toMatchObject({ employeeId: "stamm", stammId: "stamm" });
+    expect(on("2026-09-15")).toMatchObject({ employeeId: "rep", stammId: "stamm" });
+    expect(on("2026-09-16")).toMatchObject({ employeeId: null, stammId: "stamm" });
+    expect(ctx.employees.map((e) => e.id).sort()).toEqual(["c1", "rep", "stamm"]);
+    expect(ctx.absences).toContainEqual({ employee_id: "stamm", starts_on: "2026-09-15", ends_on: "2026-09-16", reason: "vacation" });
+  });
+
+  it("штатный уволен — stammId пуст со дня после последнего рабочего", async () => {
+    const { client } = fakeDb({ tours: [tour("t2", "6402", "gone")], employees: [emp("gone", { employed_until: "2026-09-15" })] });
+    const ctx = await loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY);
+    expect(ctx.days.find((d) => d.day === "2026-09-15")?.stammId).toBe("gone");
+    expect(ctx.days.find((d) => d.day === "2026-09-16")?.stammId).toBeNull();
+  });
+
+  it("штатного нет в списке локации (переведён) — stammId пуст", async () => {
+    const { client } = fakeDb({ tours: [tour("t3", "6403", "moved")], employees: [] });
+    const ctx = await loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY);
+    expect(ctx.days.every((d) => d.stammId === null)).toBe(true);
+  });
+
+  it("отметки листа: только живые Frei и «в другом месте»", async () => {
+    const { client } = fakeDb({
+      courier_day_entries: [
+        { employee_id: "c1", plan_date: "2026-09-15", kind: "frei", removed_at: "2026-09-10T08:00:00Z" },
+        { employee_id: "c1", plan_date: "2026-09-16", kind: "frei", removed_at: null },
+        { employee_id: "c1", plan_date: "2026-09-17", kind: "other_place", removed_at: null },
+        { employee_id: "c1", plan_date: "2026-09-18", kind: "own_depot", removed_at: null },
+      ],
+    });
+    const ctx = await loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY);
+    expect(ctx.marks).toEqual([
+      { employeeId: "c1", day: "2026-09-16", kind: "frei" },
+      { employeeId: "c1", day: "2026-09-17", kind: "other_place" },
+    ]);
+  });
+
+  it("сбой чтения больничных — исключение, а не норма в больной день", async () => {
+    const { client } = fakeDb({ tours: [tour("t1", "6401", "stamm")], employees: [emp("stamm")] }, "sick_leaves");
+    await expect(loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY)).rejects.toThrow("sick_leaves");
+  });
+
+  it("сбой чтения листа курьеров — исключение", async () => {
+    const { client } = fakeDb({}, "courier_day_entries");
+    await expect(loadPlanContext(client, "org", "2026-09-14", "2026-09-18", TODAY)).rejects.toThrow("courier_day_entries");
+  });
+
+  it("окно без рабочих дней — пустой ответ без чтений", async () => {
+    const { client, calls } = fakeDb({});
+    const ctx = await loadPlanContext(client, "org", "2026-09-20", "2026-09-20", TODAY);
+    expect(ctx).toEqual({ days: [], employees: [], absences: [], marks: [] });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("loadTourDays тоже несёт stammId и по-прежнему без листа курьеров", async () => {
+    const { client, calls } = fakeDb({ tours: [tour("t1", "6401", "stamm")], employees: [emp("stamm")] });
+    const days = await loadTourDays(client, "org", "2026-09-14", "2026-09-18", TODAY);
+    expect(days[0].stammId).toBe("stamm");
+    expect(calls).not.toContain("courier_day_entries");
+  });
+});
+
+describe("mergePlanContexts — локации компании в один вход", () => {
+  it("дни, отсутствия и отметки складываются, люди — без повторов", () => {
+    const a = { days: [{ day: "2026-09-14", tourId: "t1", employeeId: "e1", stammId: "e1" }], employees: [emp("e1")], absences: [], marks: [] };
+    const b = {
+      days: [{ day: "2026-09-14", tourId: "t9", employeeId: "e2", stammId: null }],
+      employees: [emp("e1"), emp("e2")],
+      absences: [{ employee_id: "e2", starts_on: "2026-09-15", ends_on: null, reason: "sick" as const }],
+      marks: [{ employeeId: "e2", day: "2026-09-16", kind: "frei" as const }],
+    };
+    const m = mergePlanContexts([a, b]);
+    expect(m.days.map((d) => d.tourId)).toEqual(["t1", "t9"]);
+    expect(m.employees.map((e) => e.id)).toEqual(["e1", "e2"]);
+    expect(m.absences).toHaveLength(1);
+    expect(m.marks).toHaveLength(1);
+    expect(mergePlanContexts([])).toEqual({ days: [], employees: [], absences: [], marks: [] });
   });
 });
