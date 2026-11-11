@@ -9,6 +9,8 @@
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { PersonLine, SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
+import { reopenReasonText } from "@/lib/fuel-audit/month-text";
+import type { FuelAuditMonthEvent } from "@/types/database";
 
 export type FuelMonthMailInput = {
   locale: Locale;
@@ -23,9 +25,16 @@ export type FuelMonthMailInput = {
   moreCount: number;
   /** siteUrl + "/fuel/audit/<month>". */
   url: string;
-  /** Повторное закрытие: что было в замороженном итоге до открытия. `reason` может быть пустым. */
-  replaces: null | { spentNet: number; violations: number; reason: string; signedAt: string };
+  /**
+   * Повторное закрытие: что было в замороженном итоге до открытия. `reopen` — событие «открыт
+   * снова» после того итога (причину словами даёт `reopenReasonText` на языке получателя); нет
+   * его в журнале — null, и строки о причине нет.
+   */
+  replaces: null | { spentNet: number; violations: number; reopen: ReopenCause | null; signedAt: string };
 };
+
+/** Поля события «открыт снова», из которых причина называется словами. */
+export type ReopenCause = Pick<FuelAuditMonthEvent, "kind" | "reason" | "reason_code" | "details" | "created_at">;
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -74,7 +83,7 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
     parts.push(
       `<div data-row="replaces" style="${BOX};background:#fff7e6">`,
       p("font-size:14px;font-weight:600;", esc(tFormat(L, "fuelSumMailReplaces", { date: formatDate(replaces.signedAt, input.timezone, L) }))),
-      replaces.reason.trim() ? small(tFormat(L, "fuelSumMailReason", { reason: replaces.reason.trim() }), "") : "",
+      replaces.reopen ? small(tFormat(L, "fuelSumMailReason", { reason: reopenReasonText(L, replaces.reopen).trim() }), "") : "",
       was(t(L, "fuelSumSpent"), eur(replaces.spentNet), eur(m.spentNet)),
       was(t(L, "fuelSumRowCount"), num(replaces.violations), num(summary.counts.violations)),
       `</div>`,

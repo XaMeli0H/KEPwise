@@ -72,7 +72,10 @@ export function closedEventText(locale: Locale, e: Pick<FuelAuditMonthEvent, "ki
 }
 
 /** Причина «открыт снова» словами. Нет события — защитный общий текст (§ 3.4, строка 3). */
-export function reopenReasonText(locale: Locale, ev: FuelAuditMonthEvent | null): string {
+export function reopenReasonText(
+  locale: Locale,
+  ev: Pick<FuelAuditMonthEvent, "reason_code" | "reason" | "details"> | null,
+): string {
   if (!ev) return t(locale, "fuelReopenGeneric");
   const d = ev.details ?? {};
   switch (ev.reason_code) {

@@ -105,7 +105,7 @@ describe("fuel-month: гарды", () => {
     // Время события ставит база, человек его не присылает.
     expect(journal).not.toContain("created_at:");
     // Отказ без строк не выдаётся за успех.
-    expect(journal).toContain('.insert(rows).select("id")');
+    expect(journal).toContain('.insert(rows).select("id, created_at, details")');
     expect(journal).toContain("!== rows.length");
     // Правок и удалений у журнала нет.
     expect(journal).not.toMatch(/\.(update|delete|upsert)\(/);

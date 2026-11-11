@@ -58,7 +58,7 @@ import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate
 import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
 import { MAIL_WAIT_MS, withTimeout } from "@/lib/fuel-audit/month-summary-mail";
 import { notifyOwners } from "@/lib/fuel-audit/month-summary-mail-server";
-import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
+import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult, type WrittenMonthEvent } from "@/lib/fuel-audit/month-journal-server";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
@@ -94,6 +94,15 @@ async function mailSummary(
     "failed" as const,
     () => console.error("[fuel-month] summary mail: timeout", view.month),
   );
+}
+
+/**
+ * Подпись письма — с записанной строки, как на экране: момент — её `created_at` (часы базы, а не
+ * сервера), имя автора — из её `details` (его ставит база). Строки нет — часы сервера.
+ */
+function stampOf(rows: readonly WrittenMonthEvent[]): { signedAt: string; eventDetails: Record<string, unknown> | null } {
+  const row = rows[0];
+  return { signedAt: row?.created_at ?? new Date().toISOString(), eventDetails: row?.details ?? null };
 }
 
 /** Событие записано: сбросить кеш раздела. */
@@ -174,17 +183,17 @@ export async function closeMonth(month: string, note?: string): Promise<CloseRes
 
   // Примечание — в `reason`: у `closed` check 250 причины не требует, а политика пускает код
   // `manual` (умолчание журнала). Без примечания в базе пустая строка, как у прочих событий.
+  const rows: WrittenMonthEvent[] = [];
   const written = await writeMonthEvents(session, [
     { month, kind: "closed", reason: cleanReason(note), details: closeEventDetails(view, summary, false) },
-  ]);
+  ], rows);
   if (written !== "ok") {
     await trackAction(session, "closeFuelMonth", errorResult(written));
     return journalRefused(session, written);
   }
-  const signedAt = new Date().toISOString();
   await trackAction(session, "closeFuelMonth", "ok");
   const result = done();
-  const mail = summary ? await mailSummary(session, view, summary, { note: cleanReason(note), signedAt, collected: false }) : undefined;
+  const mail = summary ? await mailSummary(session, view, summary, { note: cleanReason(note), collected: false, ...stampOf(rows) }) : undefined;
   return { ...result, summary: summary ? "saved" : "missing", ...(mail ? { mail } : {}) };
 }
 
@@ -219,17 +228,17 @@ export async function collectMonthSummary(month: string, note?: string): Promise
     return { ok: false, error: "fuelSummaryFailed" };
   }
 
+  const rows: WrittenMonthEvent[] = [];
   const written = await writeMonthEvents(session, [
     { month, kind: "closed", reason: cleanReason(note), details: closeEventDetails(view, summary, true) },
-  ]);
+  ], rows);
   if (written !== "ok") {
     await trackAction(session, "collectFuelMonthSummary", errorResult(written));
     return journalRefused(session, written);
   }
-  const signedAt = new Date().toISOString();
   await trackAction(session, "collectFuelMonthSummary", "ok");
   const result = done();
-  const mail = await mailSummary(session, view, summary, { note: cleanReason(note), signedAt, collected: true });
+  const mail = await mailSummary(session, view, summary, { note: cleanReason(note), collected: true, ...stampOf(rows) });
   return { ...result, summary: "saved", mail };
 }
 

@@ -21,7 +21,7 @@ import { fuelOrgId } from "./fuel-org";
 import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
 import type { OrgSessionContext } from "@/lib/auth/session";
-import type { FuelAuditMonthEventKind } from "@/types/database";
+import type { FuelAuditMonthEvent, FuelAuditMonthEventKind } from "@/types/database";
 
 export type MonthEventInput = {
   month: MonthKey;
@@ -38,13 +38,18 @@ export type MonthEventInput = {
 
 export type MonthJournalResult = "ok" | "refused" | "error";
 
+/** Записанная строка: момент и `details` ставит база (имя автора — триггер 250). */
+export type WrittenMonthEvent = Pick<FuelAuditMonthEvent, "id" | "created_at" | "details">;
+
 /**
  * Вставляет события одним запросом. `refused` — отказ политики (право отозвали, пока экран
- * был открыт), `error` — всё остальное; сырой текст базы уходит в лог сервера.
+ * был открыт), `error` — всё остальное; сырой текст базы уходит в лог сервера. `written` —
+ * куда сложить записанные строки (только при `ok`): письму итога нужны их момент и имя автора.
  */
 export async function writeMonthEvents(
   session: OrgSessionContext,
   events: readonly MonthEventInput[],
+  written?: WrittenMonthEvent[],
 ): Promise<MonthJournalResult> {
   if (events.length === 0) return "ok";
   const orgId = fuelOrgId(session);
@@ -62,7 +67,7 @@ export async function writeMonthEvents(
     actor_id: session.userId,
   }));
   const supabase = await createClient();
-  const { data, error } = await supabase.from("fuel_audit_month_events").insert(rows).select("id");
+  const { data, error } = await supabase.from("fuel_audit_month_events").insert(rows).select("id, created_at, details");
   if (error) {
     console.error("[fuel-month] journal insert:", error.code, error.message);
     return error.code === "42501" ? "refused" : "error";
@@ -72,6 +77,7 @@ export async function writeMonthEvents(
     console.error("[fuel-month] journal insert: rows", data?.length ?? 0, "of", rows.length);
     return "refused";
   }
+  written?.push(...((data ?? []) as WrittenMonthEvent[]));
   return "ok";
 }
 

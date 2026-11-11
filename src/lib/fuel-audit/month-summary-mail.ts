@@ -38,7 +38,9 @@ type JournalEvent = Pick<FuelAuditMonthEvent, "kind" | "created_at" | "reason" |
 /**
  * Что заменяет новый итог. `eventsBefore` — события месяца КАК БЫЛИ ДО записи текущего.
  * Прежний итог — последнее `closed` с годным снимком; нет такого — null (первое закрытие).
- * Причина — `reason` последнего `reopened` после него, иначе пустая строка.
+ * Причина — само событие последнего `reopened` после него (у системного открытия текста нет:
+ * причина в `reason_code` и `details`, словами её называет письмо на языке получателя через
+ * `reopenReasonText`); открытия в журнале нет — null.
  */
 export function replacedSummary(eventsBefore: readonly JournalEvent[]): FuelMonthMailInput["replaces"] {
   const ordered = eventsBefore
@@ -58,7 +60,9 @@ export function replacedSummary(eventsBefore: readonly JournalEvent[]): FuelMont
   return {
     spentNet: snapshot.money.spentNet,
     violations: snapshot.counts.violations,
-    reason: reopen?.reason ?? "",
+    reopen: reopen
+      ? { kind: reopen.kind, reason: reopen.reason, reason_code: reopen.reason_code, details: reopen.details, created_at: reopen.created_at }
+      : null,
     signedAt: ordered[at].created_at,
   };
 }

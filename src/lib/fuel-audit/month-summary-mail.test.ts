@@ -70,22 +70,29 @@ describe("withTimeout", () => {
 });
 
 describe("replacedSummary (события ДО текущей записи)", () => {
-  it("закрыт со снимком, потом открыт с причиной", () => {
+  const cause = (id: string, reason: string, reason_code = "manual", details: Record<string, unknown> = {}) =>
+    ({ kind: "reopened", reason, reason_code, details, created_at: STAMPS[id] });
+
+  it("закрыт со снимком, потом открыт вручную с причиной — событие открытия целиком", () => {
     expect(replacedSummary([closed("t1", snapA), reopened("t2", "новый счёт")])).toEqual({
-      spentNet: 1000, violations: 3, reason: "новый счёт", signedAt: STAMPS.t1,
+      spentNet: 1000, violations: 3, reopen: cause("t2", "новый счёт"), signedAt: STAMPS.t1,
     });
   });
-  it("последнее закрытие без снимка (теперь собирают) — берём прежний снимок и причину открытия", () => {
+  it("системное открытие: без текста, с кодом и подробностями", () => {
+    const sys = { kind: "reopened" as const, created_at: STAMPS.t2, reason: "", reason_code: "new_hard_findings", details: { count: 2 } };
+    expect(replacedSummary([closed("t1", snapA), sys])?.reopen).toEqual(cause("t2", "", "new_hard_findings", { count: 2 }));
+  });
+  it("последнее закрытие без снимка (теперь собирают) — берём прежний снимок и открытие после него", () => {
     expect(replacedSummary([closed("t1", snapA), reopened("t2", "x"), closed("t3")])).toMatchObject({
-      spentNet: 1000, violations: 3, reason: "x", signedAt: STAMPS.t1,
+      spentNet: 1000, violations: 3, reopen: { reason: "x" }, signedAt: STAMPS.t1,
     });
   });
-  it("вернулся в работу без открытия в журнале — причина пустая", () => {
-    expect(replacedSummary([closed("t1", snapA)])).toEqual({ spentNet: 1000, violations: 3, reason: "", signedAt: STAMPS.t1 });
+  it("вернулся в работу без открытия в журнале — причины нет", () => {
+    expect(replacedSummary([closed("t1", snapA)])).toEqual({ spentNet: 1000, violations: 3, reopen: null, signedAt: STAMPS.t1 });
   });
   it("причина — последнего открытия ПОСЛЕ прежнего закрытия, а не более раннего", () => {
     const r = replacedSummary([reopened("t1", "давнее"), closed("t2", snapA), reopened("t3", "свежее")]);
-    expect(r?.reason).toBe("свежее");
+    expect(r?.reopen?.reason).toBe("свежее");
   });
   it("прежнего снимка нет — null", () => {
     expect(replacedSummary([])).toBeNull();
@@ -94,7 +101,7 @@ describe("replacedSummary (события ДО текущей записи)", ()
   });
   it("берёт самый поздний снимок из нескольких", () => {
     const snapB = snap(2000, 5);
-    expect(replacedSummary([closed("t1", snapA), reopened("t2", "a"), closed("t3", snapB)])).toMatchObject({ spentNet: 2000, violations: 5, signedAt: STAMPS.t3 });
+    expect(replacedSummary([closed("t1", snapA), reopened("t2", "a"), closed("t3", snapB)])).toMatchObject({ spentNet: 2000, violations: 5, signedAt: STAMPS.t3, reopen: null });
   });
 });
 

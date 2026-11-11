@@ -10,8 +10,12 @@
 //
 // Ошибка отправки месяц не ломает: исключение наружу бросает только неудавшееся чтение (его
 // ловит вызывающий и превращает в «failed»), а отказ почтовой службы — это `false` в итоге.
+//
+// В публичном демо писем нет (src/lib/demo/guard.ts): у посетителя есть право на топливо, а у
+// демо-фирмы — владелец с мёртвым адресом. Демо — «skipped» до любого чтения и до PDF.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isDemoSession } from "@/lib/demo/guard";
 import { emailsByUserIds } from "@/lib/auth/user-emails";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { fuelMonthSummaryEmail } from "@/lib/email/fuel-month-summary";
@@ -31,18 +35,24 @@ import { renderMonthSummaryPdf, summaryPdfFileName } from "./month-summary-pdf";
 const LOG = "[fuel-month] summary mail:";
 
 /**
- * Письмо владельцам. `ctx.signedAt` — момент записи события (его ставит действие сразу после
- * записи), `ctx.collected` — «итог собран позже» (не настоящее закрытие). `attachments` —
- * дополнительные файлы к каждому письму; PDF итога собирается здесь же, один раз на все письма.
- * Сбой чтения — исключение; отказ почты — `false` в итоге, не исключение.
+ * Письмо владельцам. `ctx.signedAt` — момент записи события (`created_at` записанной строки,
+ * как на экране), `ctx.collected` — «итог собран позже» (не настоящее закрытие),
+ * `ctx.eventDetails` — `details` записанного события: в нём имя автора, которое поставила база
+ * (подпись — тем же правилом, что на экране: команда, иначе имя из события, иначе имя профиля).
+ * `attachments` — дополнительные файлы к каждому письму; PDF итога собирается здесь же, один
+ * раз на все письма. Сбой чтения — исключение; отказ почты — `false` в итоге, не исключение.
  */
 export async function notifyOwners(
   session: OrgSessionContext,
   view: MonthView,
   summary: MonthSummarySnapshot,
-  ctx: { note: string; signedAt: string; collected: boolean },
+  ctx: { note: string; signedAt: string; collected: boolean; eventDetails?: Record<string, unknown> | null },
   attachments?: EmailAttachment[],
 ): Promise<MailResult> {
+  if (isDemoSession(session)) {
+    console.info(LOG, "skipped: публичное демо, писем нет", view.month);
+    return "skipped";
+  }
   const head = fuelOrgId(session);
   const admin = createAdminClient();
 
@@ -86,7 +96,8 @@ export async function notifyOwners(
     summary,
     stamp: {
       note: ctx.note,
-      signedBy: eventActorName({ actor_id: session.userId, details: {} }, names),
+      signedBy: eventActorName({ actor_id: session.userId, details: ctx.eventDetails ?? {} }, names)
+        ?? (session.profile?.full_name?.trim() || null),
       signedAt: ctx.signedAt,
       collected: ctx.collected,
     },
@@ -122,7 +133,7 @@ export async function notifyOwners(
         });
         return await sendEmail(to, subject, html, files.length ? files : undefined);
       } catch (e) {
-        console.error(LOG, "owner", id, e);
+        console.error(LOG, "owner", id, e instanceof Error ? e.message : e);
         return false;
       }
     }),

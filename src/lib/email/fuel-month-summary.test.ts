@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { SUMMARY_VERSION, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
 import type { PersonLine } from "@/lib/fuel-audit/month-summary-screen";
-import { fuelMonthSummaryEmail, type FuelMonthMailInput } from "./fuel-month-summary";
+import { reopenReasonText } from "@/lib/fuel-audit/month-text";
+import { fuelMonthSummaryEmail, type FuelMonthMailInput, type ReopenCause } from "./fuel-month-summary";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 export function line(over: Partial<PersonLine> = {}): PersonLine {
   return {
@@ -92,18 +95,42 @@ describe("fuelMonthSummaryEmail", () => {
     expect(html({ people: five, moreCount: 0 })).not.toContain(tFormat("de", "fuelSumMailMore", { n: "" }).trim());
   });
 
-  it("повторное закрытие: тема, абзац о замене, было → стало; пустая причина опускается", () => {
-    const rep = { spentNet: 1000, violations: 4, reason: "новый счёт <b>", signedAt: "2026-11-09T10:00:00Z" };
-    const r = fuelMonthSummaryEmail(input({ replaces: rep }));
+  const reopenEv = (o: Partial<ReopenCause> = {}): ReopenCause =>
+    ({ kind: "reopened", reason: "", reason_code: "manual", details: {}, created_at: "2026-11-09T12:00:00Z", ...o });
+  const REP = { spentNet: 1000, violations: 4, signedAt: "2026-11-09T10:00:00Z" };
+
+  it("повторное закрытие: тема, абзац о замене, было → стало", () => {
+    const r = fuelMonthSummaryEmail(input({ replaces: { ...REP, reopen: reopenEv({ reason: "новый счёт <b>" }) } }));
     expect(r.subject).toContain(t("de", "fuelSumMailUpdatedPrefix"));
-    expect(r.html).toContain("новый счёт &lt;b&gt;");
     expect(r.html).toContain(tFormat("de", "fuelSumMailReplaces", { date: "09.11.2026" }));
     expect(r.html).toContain(tFormat("de", "fuelSumMailReplacesWas", { label: t("de", "fuelSumSpent"), was: "1.000,00 €", now: "12.345,60 €" }));
     expect(r.html).toContain(tFormat("de", "fuelSumMailReplacesWas", { label: t("de", "fuelSumRowCount"), was: "4", now: "4" }));
-    const empty = fuelMonthSummaryEmail(input({ replaces: { ...rep, reason: "" } })).html;
-    expect(empty).toContain(tFormat("de", "fuelSumMailReplaces", { date: "09.11.2026" }));
-    expect(empty).not.toContain(tFormat("de", "fuelSumMailReason", { reason: "" }));
     expect(fuelMonthSummaryEmail(input()).subject).not.toContain(t("de", "fuelSumMailUpdatedPrefix"));
+  });
+
+  it("причина ручного открытия — текст человека, экранированный", () => {
+    const h = fuelMonthSummaryEmail(input({ replaces: { ...REP, reopen: reopenEv({ reason: "новый счёт <b>" }) } })).html;
+    expect(h).toContain(esc(tFormat("de", "fuelSumMailReason", { reason: "новый счёт <b>" })));
+  });
+
+  it("системное открытие без текста — причина словами по коду, на языке получателя", () => {
+    const sys = reopenEv({ reason: "", reason_code: "new_hard_findings", details: { count: 3 } });
+    for (const L of ["de", "ru", "tr"] as const) {
+      const cause = reopenReasonText(L, sys);
+      expect(cause.trim()).not.toBe("");
+      expect(cause).toContain("3");
+      const h = fuelMonthSummaryEmail(input({ locale: L, replaces: { ...REP, reopen: sys } })).html;
+      expect(h).toContain(esc(tFormat(L, "fuelSumMailReason", { reason: cause })));
+    }
+    const inv = reopenEv({ reason_code: "new_invoice", details: { doc_no: "R-17" } });
+    expect(fuelMonthSummaryEmail(input({ replaces: { ...REP, reopen: inv } })).html).toContain("R-17");
+  });
+
+  it("открытия в журнале нет — строки о причине нет", () => {
+    const h = fuelMonthSummaryEmail(input({ replaces: { ...REP, reopen: null } })).html;
+    expect(h).toContain(tFormat("de", "fuelSumMailReplaces", { date: "09.11.2026" }));
+    const prefix = tFormat("de", "fuelSumMailReason", { reason: "" }).trim();
+    expect(h).not.toContain(esc(prefix));
   });
 
   it("оценка перерасхода: с «≈» и суммой; без цены — прочерк и нигде нет «≈»", () => {
@@ -185,7 +212,10 @@ describe.skipIf(!process.env.SAMPLE_DIR)("образцы письма", () => {
         moreCount: 2,
       }),
       monthLabel: "Октябрь 2026",
-      replaces: { spentNet: 11000, violations: 5, reason: "пришёл новый счёт", signedAt: "2026-11-09T10:00:00Z" },
+      replaces: {
+        spentNet: 11000, violations: 5, signedAt: "2026-11-09T10:00:00Z",
+        reopen: { kind: "reopened", reason: "", reason_code: "new_invoice", details: { doc_no: "R-2026-117" }, created_at: "2026-11-09T12:00:00Z" },
+      },
     });
     const de = fuelMonthSummaryEmail(input({ locale: "de", violations: 0 }));
     mkdirSync(dirname(`${dir}/x`), { recursive: true });
