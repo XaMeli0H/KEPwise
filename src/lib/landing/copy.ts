@@ -141,7 +141,8 @@ export interface LandingCopy {
     shotFines: string;
     shotAccident: string;
   };
-  /** Устройства: iPhone, Windows, iPad, браузер — и первый кадр с компьютера. */
+  /** Устройства: приложение App Store (iPhone, iPad, Mac с чипом Apple — с 1.0.1, решение владельца
+   *  11.11 написать сразу, до одобрения Apple), Windows, большой экран, браузер — и кадр с компьютера. */
   devices: {
     badge: string;
     title: string;
@@ -496,7 +497,7 @@ const de: LandingCopy = {
     bullets: [
       "Jeder mit Zugang ist drin — ohne Telefonnummern zu sammeln und Gruppen zu pflegen",
       "Fotos und Dateien direkt in der Nachricht: der Kratzer, der Lieferschein, die gesperrte Rampe",
-      "Mitteilungen aufs Handy — in der iPhone-App oder im Browser, jeder schaltet sie selbst ein",
+      "Mitteilungen aufs Handy — in der App oder im Browser, jeder schaltet sie selbst ein",
       "Gelesen-Haken und Reaktionen: ein Daumen statt zwanzig „ok“",
       "Die Nachrichten liegen bei der Firma, nicht auf privaten Handys — standardmäßig 12 Monate",
     ],
@@ -522,7 +523,7 @@ const de: LandingCopy = {
     title: "Am Handy im Depot, am PC im Büro — dasselbe KEPwise.",
     text: "Eine Anmeldung, ein Datenstand: Was der Fahrer an der Rampe einträgt, sieht das Büro — ohne Anruf, ohne Zettel.",
     bullets: [
-      "iPhone: App aus dem App Store — mit Mitteilungen und Face ID",
+      "iPhone, iPad und Mac mit Apple-Chip: App aus dem App Store — mit Mitteilungen und Face ID oder Touch ID",
       "Windows: eigenes Programm für den Büro-PC, aktualisiert sich selbst",
       "iPad und großer Bildschirm: Liste und Karte nebeneinander statt untereinander",
       "Jedes andere Gerät: im Browser, ohne Installation",
@@ -597,7 +598,7 @@ const de: LandingCopy = {
     support: [
       "Support direkt in der App — schnell und in Ihrer Sprache",
       "Ideen direkt aus der App einreichen: Was vielen hilft, bauen wir",
-      "Auf jedem Gerät: iPhone-App, Windows-Programm oder einfach im Browser",
+      "Auf jedem Gerät: App für iPhone, iPad und Mac, Windows-Programm oder einfach im Browser",
     ],
   },
   pricing: {
@@ -933,7 +934,7 @@ const ru: LandingCopy = {
     bullets: [
       "В чате все, у кого есть доступ, — не нужно собирать номера и вести группы",
       "Фото и файлы прямо в сообщении: царапина, накладная, закрытая рампа",
-      "Уведомления на телефон — в приложении для iPhone или в браузере, каждый включает их сам",
+      "Уведомления на телефон — в приложении или в браузере, каждый включает их сам",
       "Отметка «прочитано» и реакции: один палец вверх вместо двадцати «ок»",
       "Переписка остаётся у фирмы, а не в личных телефонах — по умолчанию 12 месяцев",
     ],
@@ -959,7 +960,7 @@ const ru: LandingCopy = {
     title: "В депо с телефона, в офисе с компьютера — один и тот же KEPwise.",
     text: "Один вход, одни данные: что водитель внёс у рампы, офис видит без звонка и без записки.",
     bullets: [
-      "iPhone: приложение из App Store — с уведомлениями и Face ID",
+      "iPhone, iPad и Mac с чипом Apple: приложение из App Store — с уведомлениями и Face ID или Touch ID",
       "Windows: отдельная программа для офисного компьютера, обновляется сама",
       "iPad и большой экран: список и карта рядом, а не друг под другом",
       "Любое другое устройство: в браузере, без установки",
@@ -1034,7 +1035,7 @@ const ru: LandingCopy = {
     support: [
       "Поддержка прямо в приложении — быстро и на вашем языке",
       "Идеи — тоже из приложения: что нужно многим, мы реализуем",
-      "На любом устройстве: приложение для iPhone, программа для Windows или просто браузер",
+      "На любом устройстве: приложение для iPhone, iPad и Mac, программа для Windows или просто браузер",
     ],
   },
   pricing: {
@@ -1370,7 +1371,7 @@ const ro: LandingCopy = {
     bullets: [
       "Toți cei cu acces sunt înăuntru — fără numere de telefon de adunat și grupuri de întreținut",
       "Fotografii și fișiere direct în mesaj: zgârietura, avizul, rampa închisă",
-      "Notificări pe telefon — în aplicația de iPhone sau în browser, fiecare le activează singur",
+      "Notificări pe telefon — în aplicație sau în browser, fiecare le activează singur",
       "Bife de citire și reacții: un deget în sus în loc de douăzeci de „ok”",
       "Mesajele rămân la firmă, nu pe telefoanele personale — implicit 12 luni",
     ],
@@ -1396,7 +1397,7 @@ const ro: LandingCopy = {
     title: "Pe telefon în depou, pe calculator la birou — același KEPwise.",
     text: "O singură autentificare, aceleași date: ce introduce șoferul la rampă vede și biroul — fără telefon, fără bilețel.",
     bullets: [
-      "iPhone: aplicație din App Store — cu notificări și Face ID",
+      "iPhone, iPad și Mac cu cip Apple: aplicație din App Store — cu notificări și Face ID sau Touch ID",
       "Windows: program propriu pentru calculatorul de birou, se actualizează singur",
       "iPad și ecran mare: lista și harta una lângă alta, nu una sub alta",
       "Orice alt dispozitiv: în browser, fără instalare",
@@ -1471,7 +1472,7 @@ const ro: LandingCopy = {
     support: [
       "Suport direct în aplicație — rapid și în limba dvs.",
       "Trimiteți idei direct din aplicație: ce ajută pe mulți, construim",
-      "Pe orice dispozitiv: aplicație de iPhone, program de Windows sau pur și simplu în browser",
+      "Pe orice dispozitiv: aplicație pentru iPhone, iPad și Mac, program de Windows sau pur și simplu în browser",
     ],
   },
   pricing: {
@@ -1806,7 +1807,7 @@ const en: LandingCopy = {
     bullets: [
       "Everyone with access is in — no phone numbers to collect, no groups to maintain",
       "Photos and files right in the message: the scratch, the delivery note, the blocked ramp",
-      "Notifications on the phone — in the iPhone app or the browser, each person switches them on",
+      "Notifications on the phone — in the app or the browser, each person switches them on",
       "Read ticks and reactions: one thumbs-up instead of twenty “ok”s",
       "Messages stay with the company, not on private phones — 12 months by default",
     ],
@@ -1832,7 +1833,7 @@ const en: LandingCopy = {
     title: "On the phone at the depot, on the PC in the office — the same KEPwise.",
     text: "One login, one set of data: what the driver enters at the ramp, the office sees — no call, no note.",
     bullets: [
-      "iPhone: app from the App Store — with notifications and Face ID",
+      "iPhone, iPad and Mac with Apple silicon: app from the App Store — with notifications and Face ID or Touch ID",
       "Windows: its own program for the office PC, updates itself",
       "iPad and large screens: list and map side by side instead of stacked",
       "Any other device: in the browser, nothing to install",
@@ -1907,7 +1908,7 @@ const en: LandingCopy = {
     support: [
       "Support right inside the app — fast and in your language",
       "Send ideas from the app too: what helps many, we build",
-      "On any device: iPhone app, Windows program or simply the browser",
+      "On any device: app for iPhone, iPad and Mac, Windows program or simply the browser",
     ],
   },
   pricing: {
@@ -2242,7 +2243,7 @@ const tr: LandingCopy = {
     bullets: [
       "Erişimi olan herkes içeride — numara toplamak, grup yönetmek yok",
       "Fotoğraf ve dosya doğrudan mesajda: çizik, irsaliye, kapalı rampa",
-      "Telefona bildirim — iPhone uygulamasında veya tarayıcıda, herkes kendi açar",
+      "Telefona bildirim — uygulamada veya tarayıcıda, herkes kendi açar",
       "Okundu işareti ve tepkiler: yirmi “tamam” yerine tek beğeni",
       "Mesajlar özel telefonlarda değil, firmada kalır — varsayılan 12 ay",
     ],
@@ -2268,7 +2269,7 @@ const tr: LandingCopy = {
     title: "Depoda telefonda, ofiste bilgisayarda — aynı KEPwise.",
     text: "Tek giriş, tek veri: sürücünün rampada girdiğini ofis görür — telefon yok, not yok.",
     bullets: [
-      "iPhone: App Store’dan uygulama — bildirimler ve Face ID ile",
+      "iPhone, iPad ve Apple çipli Mac: App Store’dan uygulama — bildirimler ve Face ID veya Touch ID ile",
       "Windows: ofis bilgisayarı için ayrı program, kendini günceller",
       "iPad ve büyük ekran: liste ve harita alt alta değil, yan yana",
       "Diğer tüm cihazlar: tarayıcıda, kurulum yok",
@@ -2343,7 +2344,7 @@ const tr: LandingCopy = {
     support: [
       "Destek doğrudan uygulamada — hızlı ve kendi dilinizde",
       "Fikirleri de uygulamadan gönderin: çoğuna yarayanı yaparız",
-      "Her cihazda: iPhone uygulaması, Windows programı ya da doğrudan tarayıcı",
+      "Her cihazda: iPhone, iPad ve Mac uygulaması, Windows programı ya da doğrudan tarayıcı",
     ],
   },
   pricing: {
@@ -2678,7 +2679,7 @@ const pl: LandingCopy = {
     bullets: [
       "Są w nim wszyscy z dostępem — bez zbierania numerów i pilnowania grup",
       "Zdjęcia i pliki od razu w wiadomości: rysa, dokument dostawy, zamknięta rampa",
-      "Powiadomienia na telefon — w aplikacji na iPhone’a lub w przeglądarce, każdy włącza je sam",
+      "Powiadomienia na telefon — w aplikacji lub w przeglądarce, każdy włącza je sam",
       "Znaczniki przeczytania i reakcje: jeden kciuk zamiast dwudziestu „ok”",
       "Wiadomości zostają w firmie, nie w prywatnych telefonach — domyślnie 12 miesięcy",
     ],
@@ -2704,7 +2705,7 @@ const pl: LandingCopy = {
     title: "W depocie na telefonie, w biurze na komputerze — ten sam KEPwise.",
     text: "Jedno logowanie, jedne dane: to, co kierowca wpisze przy rampie, biuro widzi — bez telefonu i bez kartki.",
     bullets: [
-      "iPhone: aplikacja z App Store — z powiadomieniami i Face ID",
+      "iPhone, iPad i Mac z czipem Apple: aplikacja z App Store — z powiadomieniami i Face ID lub Touch ID",
       "Windows: osobny program na komputer biurowy, aktualizuje się sam",
       "iPad i duży ekran: lista i mapa obok siebie, a nie jedna pod drugą",
       "Każde inne urządzenie: w przeglądarce, bez instalacji",
@@ -2779,7 +2780,7 @@ const pl: LandingCopy = {
     support: [
       "Wsparcie prosto w aplikacji — szybko i w waszym języku",
       "Pomysły też z aplikacji: co pomaga wielu, budujemy",
-      "Na każdym urządzeniu: aplikacja na iPhone’a, program na Windows albo po prostu przeglądarka",
+      "Na każdym urządzeniu: aplikacja na iPhone’a, iPada i Maca, program na Windows albo po prostu przeglądarka",
     ],
   },
   pricing: {
