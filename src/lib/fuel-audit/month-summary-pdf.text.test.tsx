@@ -74,4 +74,17 @@ describe("PDF итога: печатаемый текст", () => {
     expect(printed).toContain(tFormat("ru", "fuelSumObjectionExpired", { date: "20.11.2026" }));
     expect(printed).not.toContain(tFormat("ru", "fuelSumObjection", { date: "20.11.2026" }));
   }, 60000);
+
+  it("шапка и подвал: «KEPwise», название раздела, название итога, месяц, фирма, «стр. X из Y», оговорка о закрытии", async () => {
+    const input = pdfInput({ locale: "ru" });
+    await renderMonthSummaryPdf(input);
+    expect(printed).toContain("KEPwise");
+    expect(printed).toContain(t("ru", "fileNameFuelAudit"));
+    expect(printed).toContain(t("ru", "fuelSumTitle"));
+    expect(printed).toContain(input.monthLabel);
+    expect(printed).toContain(`KEPwise · ${t("ru", "fuelSumTitle")} · ${input.monthLabel} · ${input.companyName}`);
+    // «Стр. X из Y» считается при вёрстке (render-узел); словарь для него — `rptPageOf`, он есть во всех локалях.
+    expect(t("ru", "rptPageOf")).not.toBe("rptPageOf");
+    expect(printed).toContain(t("ru", "fuelSumPdfFooter"));
+  }, 60000);
 });

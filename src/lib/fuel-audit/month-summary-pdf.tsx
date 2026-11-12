@@ -8,9 +8,11 @@
 // обоих; нарушений нет — словами, не нулями.
 // Имена, номера и комментарии — текст пользователя: длинное слово без пробелов рвём посимвольно
 // (шрифт отчётов переносы выключает), иначе оно уехало бы за поле страницы.
-// Шрифты — Noto из отчётов (кириллица и буквы ro/tr/pl).
+// Шрифты — Noto из отчётов (кириллица и буквы ro/tr/pl): эмодзи в них нет, значок колонки рисуется
+// контуром (`Svg`), не печатается. Вид — как у письма итога (вариант А): шапка «KEPwise», плитки,
+// строки людей с плашкой повтора; содержание и правила точности от оформления не зависят.
 import React from "react";
-import { Document, Page, StyleSheet, Text, View, renderToBuffer, type TextProps } from "@react-pdf/renderer";
+import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer, type TextProps } from "@react-pdf/renderer";
 import { dateIn, formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t as tRaw, tFormat as tFormatRaw, type Locale } from "@/lib/i18n/messages";
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
@@ -56,46 +58,71 @@ const LONG_WORD = 24;
 const breakLongWord = (word: string): string[] => (Array.from(word).length > LONG_WORD ? Array.from(word) : [word]);
 
 const C = {
-  ink: "#0f172a", muted: "#5b6478", accent: "#2563eb", rule: "#cbd5e1", panel: "#f1f5f9",
-  good: "#15803d", warn: "#b45309",
+  ink: "#111827", muted: "#667085", accent: "#2563eb", rule: "#e5e7eb", panel: "#f4f5f7",
+  good: "#15803d", warn: "#b45309", warnInk: "#92400e", warnBg: "#fff7e6", accentBg: "#eff6ff",
+  badgeBg: "#fee2e2", badgeInk: "#b91c1c", changedBg: "#fef3c7",
 };
 
 const s = StyleSheet.create({
-  page: { fontFamily: REPORT_FONT_STACK, fontSize: 8.5, color: C.ink, paddingTop: 34, paddingBottom: 46, paddingHorizontal: 36 },
-  head: { marginBottom: 8, borderBottomWidth: 1.5, borderBottomColor: C.accent, paddingBottom: 5 },
-  title: { fontSize: 15, fontWeight: 700 },
-  sub: { fontSize: 9, color: C.muted, marginTop: 2 },
+  page: { fontFamily: REPORT_FONT_STACK, fontSize: 8.5, color: C.ink, paddingTop: 26, paddingBottom: 36, paddingHorizontal: 36 },
+  brandRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderBottomWidth: 0.75, borderBottomColor: C.rule, paddingBottom: 6 },
+  brand: { fontSize: 13, fontWeight: 700, color: C.accent },
+  brandSection: { fontSize: 8.5, color: C.muted },
+  titleRow: { flexDirection: "row", alignItems: "center", marginTop: 10 },
+  iconBox: { width: 38, height: 38, borderRadius: 10, backgroundColor: C.accentBg, alignItems: "center", justifyContent: "center", marginRight: 10 },
+  titleCol: { flex: 1 },
+  kicker: { fontSize: 8.5, color: C.muted },
+  title: { fontSize: 18, fontWeight: 700 },
+  sub: { fontSize: 9.5, color: C.muted, marginTop: 1 },
   caption: { fontSize: 7.5, color: C.muted, marginTop: 3 },
-  noteBox: { backgroundColor: C.panel, padding: 6, marginTop: 6 },
+  noteBox: { borderLeftWidth: 3, borderLeftColor: C.accent, paddingLeft: 9, paddingVertical: 1, marginTop: 12 },
   noteLabel: { fontSize: 7.5, color: C.muted, marginBottom: 2 },
-  warnBox: { backgroundColor: "#fef3c7", color: C.warn, padding: 6, marginTop: 6 },
-  section: { marginTop: 12 },
-  h2: { fontSize: 10.5, fontWeight: 700, marginBottom: 4 },
+  warnBox: { backgroundColor: C.changedBg, color: C.warn, padding: 7, marginTop: 8, borderRadius: 6 },
+  section: { marginTop: 9 },
+  h2: { fontSize: 11, fontWeight: 700, marginBottom: 4 },
   tiles: { flexDirection: "row" },
-  tile: { flex: 1, backgroundColor: C.panel, padding: 6 },
-  tileLabel: { fontSize: 8, fontWeight: 700, marginBottom: 2 },
+  tile: { flex: 1, backgroundColor: C.panel, padding: 8, borderRadius: 8 },
+  tileWarm: { flex: 1, backgroundColor: C.warnBg, padding: 8, borderRadius: 8 },
+  tileLabel: { fontSize: 8, color: C.muted, marginBottom: 2 },
+  tileLabelWarm: { fontSize: 8, color: C.warnInk, marginBottom: 2 },
   big: { fontSize: 15, fontWeight: 700, marginBottom: 2 },
+  bigWarm: { fontSize: 15, fontWeight: 700, marginBottom: 2, color: C.warn },
   small: { fontSize: 7.5, color: C.muted, marginTop: 2 },
+  smallWarm: { fontSize: 7.5, color: C.warnInk, marginTop: 2 },
   warn: { color: C.warn },
   row: { flexDirection: "row", borderTopWidth: 0.5, borderTopColor: C.rule },
   th: { fontSize: 7.5, color: C.muted },
-  person: { backgroundColor: C.panel, padding: 6, marginBottom: 4 },
-  personHead: { flexDirection: "row", justifyContent: "space-between" },
-  personName: { flex: 1, fontSize: 9, fontWeight: 700 },
+  pair: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 1.5, borderBottomWidth: 0.5, borderBottomColor: C.rule },
+  person: { paddingVertical: 5, borderBottomWidth: 0.5, borderBottomColor: C.rule },
+  personHead: { flexDirection: "row", alignItems: "center" },
+  personName: { flex: 1, fontSize: 9.5, fontWeight: 700 },
   badge: { fontSize: 7.5, color: C.muted, marginLeft: 6 },
-  badgeWarn: { fontSize: 7.5, color: C.warn, fontWeight: 700, marginLeft: 6 },
-  footer: { position: "absolute", left: 36, right: 36, bottom: 20, flexDirection: "row", justifyContent: "space-between", fontSize: 7, color: C.muted },
+  pill: { backgroundColor: C.badgeBg, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1.5, marginLeft: 6 },
+  pillText: { fontSize: 7.5, color: C.badgeInk, fontWeight: 700 },
+  comment: { fontSize: 7.5, color: C.muted, marginTop: 3, marginLeft: 10 },
+  footer: { position: "absolute", left: 36, right: 36, bottom: 20, flexDirection: "row", justifyContent: "space-between", borderTopWidth: 0.5, borderTopColor: C.rule, paddingTop: 5, fontSize: 7, color: C.muted },
 });
+
+/** Колонка топлива, нарисованная контуром (пути значка `fuel` из app-icon): в шрифте эмодзи нет. */
+function FuelIcon() {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24">
+      {["M3 22H15", "M4 9H14", "M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18", "M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5"].map((d) => (
+        <Path key={d} d={d} stroke={C.accent} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      ))}
+    </Svg>
+  );
+}
 
 /** Пользовательский текст: длинное слово рвётся, перевод строки сохраняется, «≈» → «~». */
 function U({ style, children }: { style?: TextProps["style"]; children: string }) {
   return <Text style={style} hyphenationCallback={breakLongWord}>{noApprox(children)}</Text>;
 }
 
-/** Строка «подпись — значение»: значение справа, подпись переносится. */
+/** Строка «подпись — значение»: значение справа, подпись переносится, под строкой светлая линия. */
 function Pair({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
   return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 2 }}>
+    <View style={s.pair}>
       <Text style={{ flex: 1, paddingRight: 6 }}>{label}</Text>
       <Text style={bold ? { fontWeight: 700 } : undefined}>{value}</Text>
     </View>
@@ -127,10 +154,19 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
   const doc = (
     <Document title={`${t(locale, "fuelSumTitle")} – ${input.monthLabel} – ${input.companyName}`} creator="KEPwise" producer="KEPwise">
       <Page size="A4" style={s.page}>
-        <View style={s.head}>
-          <Text style={s.title}>{t(locale, "fuelSumTitle")}</Text>
-          <U style={s.sub}>{`${input.monthLabel} · ${input.companyName}`}</U>
-          {model.companyWide && <Text style={s.caption}>{t(locale, "fuelSumCompany")}</Text>}
+        {/* Шапка первой страницы: слева «KEPwise», справа раздел; под ней блок названия. */}
+        <View style={s.brandRow}>
+          <Text style={s.brand}>KEPwise</Text>
+          <Text style={s.brandSection}>{t(locale, "fileNameFuelAudit")}</Text>
+        </View>
+        <View style={s.titleRow}>
+          <View style={s.iconBox}><FuelIcon /></View>
+          <View style={s.titleCol}>
+            <Text style={s.kicker}>{t(locale, "fuelSumTitle")}</Text>
+            <Text style={s.title}>{input.monthLabel}</Text>
+            <U style={s.sub}>{input.companyName}</U>
+            {model.companyWide && <Text style={s.caption}>{t(locale, "fuelSumCompany")}</Text>}
+          </View>
         </View>
         {model.note ? (
           <View style={s.noteBox}>
@@ -138,7 +174,7 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
             <U>{model.note}</U>
           </View>
         ) : null}
-        <U style={s.caption}>{tFormat(locale, model.collected ? "fuelSumCollectedBy" : "fuelSumClosedBy", { who, date: when })}</U>
+        <U style={[s.caption, { marginTop: 8 }]}>{tFormat(locale, model.collected ? "fuelSumCollectedBy" : "fuelSumClosedBy", { who, date: when })}</U>
         {model.changedDecisions > 0 && (
           <Text style={s.warnBox}>{tFormat(locale, "fuelSumChanged", { n: int(model.changedDecisions) })}</Text>
         )}
@@ -163,7 +199,9 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         {/* 3. С кем говорить */}
         {!noFills && (
         <View style={s.section}>
-          <Text style={s.h2}>{t(locale, "fuelSumPeopleTitle")}</Text>
+          {/* Пустой элемент до заголовка: minPresenceAhead работает, только если перед ним что-то есть. */}
+          <View />
+          <Text style={s.h2} minPresenceAhead={80}>{t(locale, "fuelSumPeopleTitle")}</Text>
           {everyone.length === 0 ? (
             <Text>{t(locale, "fuelSumNoViol")}</Text>
           ) : (
@@ -187,8 +225,9 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         {/* 6. Данные и хвосты */}
         <Data summary={summary} today={signedDay} locale={locale} int={int} />
 
+        {/* Подвал каждой страницы: слева «KEPwise · итог · месяц · фирма», справа «стр. X из Y». */}
         <View style={s.footer} fixed>
-          <Text>{t(locale, "fuelSumPdfFooter")}</Text>
+          <U style={{ flex: 1, paddingRight: 8 }}>{`KEPwise · ${t(locale, "fuelSumTitle")} · ${input.monthLabel} · ${input.companyName}`}</U>
           {/* Узел с render — без lineHeight: react-pdf 4.9 иначе выбрасывает текст (см. render/pdf.tsx). */}
           <Text render={({ pageNumber, totalPages }) => tFormat(locale, "rptPageOf", { n: pageNumber, total: totalPages })} />
         </View>
@@ -205,7 +244,7 @@ function SpentTile({ summary, prev, locale, eur, int }: { summary: MonthSummaryS
   const d = prev ? deltaOf(m.spentNet, prev.money.spentNet) : null;
   const source = m.priceSource === "invoice" ? "fuelSumSrcInvoice" : m.priceSource === "contract" ? "fuelSumSrcContract" : m.priceSource === "mixed" ? "fuelSumSrcMixed" : null;
   return (
-    <View style={[s.tile, { marginRight: 5 }]}>
+    <View style={[s.tile, { marginRight: 6 }]}>
       <Text style={s.tileLabel}>{t(locale, "fuelSumSpent")}</Text>
       <Text style={s.big}>{eur(m.spentNet)}</Text>
       {d !== null && (
@@ -223,16 +262,16 @@ function ViolTile({ summary, locale, eur, liters, int }: { summary: MonthSummary
   const m = summary.money;
   const none = summary.counts.violations === 0 && m.violationFills === 0;
   return (
-    <View style={[s.tile, { marginRight: 5 }]}>
-      <Text style={[s.tileLabel, s.warn]}>{t(locale, "fuelSumViol")}</Text>
-      <Text style={s.big}>{eur(m.violationNet)}</Text>
-      <Text>
+    <View style={[s.tileWarm, { marginRight: 6 }]}>
+      <Text style={s.tileLabelWarm}>{t(locale, "fuelSumViol")}</Text>
+      <Text style={s.bigWarm}>{eur(m.violationNet)}</Text>
+      <Text style={{ color: C.warnInk }}>
         {none ? t(locale, "fuelSumNoViol") : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
       </Text>
       {m.violationUnpricedFills > 0 && (
-        <Text style={[s.small, s.warn]}>{tFormat(locale, "fuelSumViolUnpriced", { n: int(m.violationUnpricedFills) })}</Text>
+        <Text style={s.smallWarm}>{tFormat(locale, "fuelSumViolUnpriced", { n: int(m.violationUnpricedFills) })}</Text>
       )}
-      <Text style={s.small}>{t(locale, "fuelSumViolHint")}</Text>
+      <Text style={s.smallWarm}>{t(locale, "fuelSumViolHint")}</Text>
     </View>
   );
 }
@@ -241,15 +280,15 @@ function OverTile({ summary, locale, eur, liters, int }: { summary: MonthSummary
   const over = summary.money.overNorm;
   const hasOver = over.liters > 0 || over.vehicles > 0;
   return (
-    <View style={s.tile}>
-      <Text style={[s.tileLabel, s.warn]}>{t(locale, "fuelSumOver")}</Text>
+    <View style={s.tileWarm}>
+      <Text style={s.tileLabelWarm}>{t(locale, "fuelSumOver")}</Text>
       {/* Оценка — всегда с «≈», нет оценки — прочерк; к точной сумме нарушений не добавляется. */}
-      <Text style={s.big}>{over.estimateEur !== null ? `${APPROX} ${eur(over.estimateEur)}` : DASH}</Text>
-      <Text>{hasOver ? tFormat(locale, "fuelSumOverLine", { liters: liters(over.liters), vehicles: int(over.vehicles) }) : t(locale, "fuelSumOverNone")}</Text>
-      <Text style={s.small}>{t(locale, "fuelSumOverHint")}</Text>
-      {hasOver && over.estimateEur === null && <Text style={[s.small, s.warn]}>{t(locale, "fuelSumOverNoPrice")}</Text>}
+      <Text style={s.bigWarm}>{over.estimateEur !== null ? `${APPROX} ${eur(over.estimateEur)}` : DASH}</Text>
+      <Text style={{ color: C.warnInk }}>{hasOver ? tFormat(locale, "fuelSumOverLine", { liters: liters(over.liters), vehicles: int(over.vehicles) }) : t(locale, "fuelSumOverNone")}</Text>
+      <Text style={s.smallWarm}>{t(locale, "fuelSumOverHint")}</Text>
+      {hasOver && over.estimateEur === null && <Text style={s.smallWarm}>{t(locale, "fuelSumOverNoPrice")}</Text>}
       {over.estimateEur !== null && over.unpricedFindings > 0 && (
-        <Text style={[s.small, s.warn]}>{tFormat(locale, "fuelSumOverUnpriced", { n: int(over.unpricedFindings) })}</Text>
+        <Text style={s.smallWarm}>{tFormat(locale, "fuelSumOverUnpriced", { n: int(over.unpricedFindings) })}</Text>
       )}
     </View>
   );
@@ -271,7 +310,7 @@ function MonthsTable({ model, locale, eur, int }: { model: SummaryScreenModel; l
   const prevSnap = prevCol?.column.kind === "snapshot" ? prevCol.column.summary : null;
   const cur = model.columns[0].column;
   const curSnap = cur.kind === "snapshot" ? cur.summary : null;
-  const cell = { width: 66, textAlign: "right" as const, paddingVertical: 3 };
+  const cell = { width: 66, textAlign: "right" as const, paddingVertical: 2 };
   return (
     <View style={s.section} wrap={false}>
       <Text style={s.h2}>{t(locale, "fuelSumMonthsTitle")}</Text>
@@ -314,14 +353,18 @@ function PersonBlock({ line, locale, eur, liters, int }: { line: PersonLine; loc
       <View style={s.personHead}>
         <U style={s.personName}>{title}</U>
         {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
-        {line.streak >= 2 && <Text style={s.badgeWarn}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>}
+        {line.streak >= 2 && (
+          <View style={s.pill}>
+            <Text style={s.pillText}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>
+          </View>
+        )}
       </View>
       {sub ? <U style={s.small}>{sub}</U> : null}
       <Text style={{ marginTop: 2 }}>
         {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
       </Text>
       {line.comments.map((c, i) => (
-        <U key={i} style={[s.small, { marginTop: 3 }]}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
+        <U key={i} style={s.comment}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
       ))}
     </View>
   );
@@ -410,11 +453,13 @@ function Data({ summary, today, locale, int }: { summary: MonthSummarySnapshot; 
     <View style={s.section} wrap={false}>
       <Text style={s.h2}>{t(locale, "fuelSumDataTitle")}</Text>
       {items.map((i) => (
-        <View key={i.key} style={{ flexDirection: "row", marginBottom: 3 }}>
+        <View key={i.key} style={{ flexDirection: "row", marginBottom: 1.5 }}>
           <Text style={{ width: 10, color: i.warn ? C.warn : C.muted }}>•</Text>
           <Text style={{ flex: 1 }}>{i.text}</Text>
         </View>
       ))}
+      {/* Оговорка «действителен на момент закрытия» — в конце итога, на последней странице. */}
+      <Text style={[s.small, { marginTop: 4 }]}>{t(locale, "fuelSumPdfFooter")}</Text>
     </View>
   );
 }
