@@ -11,8 +11,12 @@ import type { Cell } from "@/lib/export/workbook";
 import { PDF_UNBROKEN_ROWS, type PdfCell, type PdfGroup } from "@/lib/export/pdf-table";
 import { handoverReasonBadge, summarizeVehicleHandovers, type VehicleHandoverEvent } from "./handover-journal";
 
-/** Предел PDF (решение 10): сборка растёт квадратично — 300 строк ≈ 2 с, 600 ≈ 7 с, 1 000 ≈ 18 с; в 60 с функции 3 000 не влезают. */
-export const PDF_ROW_LIMIT = 500;
+/**
+ * Предел PDF (решение 10). После ускорения табличных PDF (лист собирается кусками) блоками:
+ * 1 000 строк ≈ 4,7 с, 3 000 ≈ 14,3 с; до ускорения — 14 с и 132 с. 1 500 — запас на
+ * медленном сервере внутри 60 с функции.
+ */
+export const PDF_ROW_LIMIT = 1500;
 
 /** У кого машина была в день перед началом периода: водитель, депо или неизвестно. */
 export type HolderAtStart =

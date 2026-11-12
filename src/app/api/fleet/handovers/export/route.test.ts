@@ -108,11 +108,11 @@ describe("GET /api/fleet/handovers/export", () => {
     expect(sendSheets).not.toHaveBeenCalled();
   });
 
-  it("PDF больше 500 строк — отказ с кодом, 500 проходят, Excel того же размера выдаётся", async () => {
-    loadVehicleHandoverJournal.mockResolvedValue(journal(500));
+  it("PDF больше 1 500 строк — отказ с кодом, 1 500 проходят, Excel того же размера выдаётся", async () => {
+    loadVehicleHandoverJournal.mockResolvedValue(journal(1500));
     expect((await GET(req("format=pdf&p=custom&from=2026-10-01&to=2026-10-31"))).status).toBe(200);
     sendSheets.mockClear();
-    loadVehicleHandoverJournal.mockResolvedValue(journal(501));
+    loadVehicleHandoverJournal.mockResolvedValue(journal(1501));
     const pdf = await GET(req("format=pdf&p=custom&from=2026-10-01&to=2026-10-31"));
     expect(pdf.status).toBe(413);
     expect(pdf.headers.get("x-error-code")).toBe("vhExpTooMany");
