@@ -3,7 +3,7 @@ import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasu
 import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
 import {
-  PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, summarySectionKind,
+  PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, summarySectionKind, summaryPdfHref,
   type PeopleDirectory, type PersonLine,
 } from "./month-summary-screen";
 import { t, tFormat } from "@/lib/i18n/messages";
@@ -249,6 +249,12 @@ describe("summarySectionKind", () => {
     for (const st of ["running", "waiting_invoice", "in_work", "ready", "empty", "before_start"] as const) {
       expect(summarySectionKind(st, withSnap)).toBe("none");
     }
+  });
+});
+
+describe("summaryPdfHref", () => {
+  it("месяц и язык интерфейса — в адресе маршрута скачивания", () => {
+    expect(summaryPdfHref("2026-10", "ru")).toBe("/api/fuel/audit/summary-pdf?month=2026-10&locale=ru");
   });
 });
 

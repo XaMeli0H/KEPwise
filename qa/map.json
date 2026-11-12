@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T14:45:48.700Z",
+  "generatedAt": "2026-11-12T17:18:01.625Z",
   "routes": [
     {
       "route": "/cards",
@@ -8531,7 +8531,7 @@
     },
     {
       "file": "src/lib/email/send.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/export/csv.ts",
@@ -11369,7 +11369,6 @@
       "src/lib/dfz/block-text.ts",
       "src/lib/dfz/edit-scope.ts",
       "src/lib/dfz/read-server.ts",
-      "src/lib/email/send.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",
       "src/lib/feedback/photo.ts",

@@ -84,6 +84,22 @@ describe("PDF итога: печатаемый текст", () => {
     expect(printed).not.toContain(tFormat("ru", "fuelSumObjection", { date: "20.11.2026" }));
   }, 60000);
 
+  it("«на момент» (asOf): подпись «Решения на …» и срок возражения считаются от него, а не от подписи", async () => {
+    // Закрыли 02.11, срок 10.11; файл скачан 15.11 — срок уже вышел, подпись несёт день скачивания.
+    const asOf = "2026-11-15T09:00:00.000Z";
+    const report = reportOf({ findings: [finding({ id: uid(1, "f"), status: "violation" })] });
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", signedAt: "2026-11-02T22:30:00.000Z", objectionDeadline: "2026-11-10", report, asOf }));
+    expect(printed).toContain(tFormat("ru", "fuelRepAsOf", { date: formatDateTime(asOf, "Europe/Berlin", "ru") }));
+    expect(printed).not.toContain(tFormat("ru", "fuelRepAsOf", { date: formatDateTime("2026-11-02T22:30:00.000Z", "Europe/Berlin", "ru") }));
+    expect(printed).toContain(tFormat("ru", "fuelSumObjectionExpired", { date: "10.11.2026" }));
+    expect(printed).not.toContain(tFormat("ru", "fuelSumObjection", { date: "10.11.2026" }));
+    // Без asOf (письмо) — как раньше: от дня подписи, срок не вышел.
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", signedAt: "2026-11-02T22:30:00.000Z", objectionDeadline: "2026-11-10", report }));
+    expect(printed).toContain(tFormat("ru", "fuelSumObjection", { date: "10.11.2026" }));
+    expect(printed).toContain(tFormat("ru", "fuelRepAsOf", { date: formatDateTime("2026-11-02T22:30:00.000Z", "Europe/Berlin", "ru") }));
+  }, 60000);
+
   it("шапка и подвал: «KEPwise», название раздела, название итога, месяц, фирма, «стр. X из Y», оговорка о закрытии", async () => {
     const input = pdfInput({ locale: "ru" });
     await renderMonthSummaryPdf(input);

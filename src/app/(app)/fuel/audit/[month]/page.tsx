@@ -68,6 +68,10 @@ import { MonthJournal } from "@/components/fuel-audit/month/month-journal";
 import { MonthSummarySection } from "@/components/fuel-audit/month/month-summary-section";
 import { DroppedNoteNotice } from "@/components/fuel-audit/month/dropped-note-notice";
 import { SummarySkeleton } from "@/components/fuel-audit/month/month-summary";
+import { DownloadLink } from "@/components/download/download-link";
+import { AppIcon } from "@/components/ui/app-icon";
+import { snapshotState } from "@/lib/fuel-audit/month-summary";
+import { summaryPdfHref, summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
 
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 50;
@@ -268,6 +272,9 @@ export default async function FuelAuditMonthPage({
   // по журналу, но с хвостами (статус «открыт снова»), правится как открытый: сервер сам
   // дописывает в журнал системное «открыт снова» перед действием (`monthGate`).
   const closed = status === "closed";
+  // «Скачать PDF» — ровно тогда, когда ниже стоит блок «Итог месяца»: тем же правилом и по тому же
+  // журналу, что уже прочитан (маршрут проверяет то же самое ещё раз).
+  const hasSummaryPdf = summarySectionKind(status, snapshotState(input.events)) === "block";
   const allowed = (gate: string) => gate === "ok" || gate === "sync_reopen";
   // Решения у находок и привязка: право записи и месяц не «до начала аудита».
   const canDecide = canEdit && !beforeStart;
@@ -497,9 +504,24 @@ export default async function FuelAuditMonthPage({
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${tone}`}>{t(locale, statusLabelKey(status))}</span>
-          {counted && (
-            <span className={`text-sm font-semibold tabular-nums ${summary.left > 0 ? "" : "text-success"}`}>
-              {tFormat(locale, "fuelSubLeft", { n: String(summary.left) })}
+          {(counted || hasSummaryPdf) && (
+            <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+              {counted && (
+                <span className={`text-sm font-semibold tabular-nums ${summary.left > 0 ? "" : "text-success"}`}>
+                  {tFormat(locale, "fuelSubLeft", { n: String(summary.left) })}
+                </span>
+              )}
+              {/* «Скачать PDF»: тот же полный отчёт, что уходит владельцам письмом. Показ решает
+                  страница по журналу месяца сразу, а не блок итога, который догружается ниже. */}
+              {hasSummaryPdf && (
+                <DownloadLink
+                  href={summaryPdfHref(month, locale)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                >
+                  <AppIcon name="download" className="size-3.5" />
+                  {t(locale, "rptDownloadPdf")}
+                </DownloadLink>
+              )}
             </span>
           )}
         </div>

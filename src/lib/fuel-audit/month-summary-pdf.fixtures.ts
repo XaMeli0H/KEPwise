@@ -35,6 +35,8 @@ type Over = {
   signedAt?: string;
   /** Блоки 8–9; по умолчанию null — PDF без них (строка «приложить не удалось»). */
   report?: SummaryReport | null;
+  /** Момент, на который печатаются решения и сверяется срок возражения (скачанный файл). */
+  asOf?: string;
 };
 
 export function pdfInput(o: Over = {}): SummaryPdfInput {
@@ -80,7 +82,7 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     companyWide: o.companyWide ?? false,
     today: "2026-11-02",
   };
-  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: monthLabel("2026-10", o.locale ?? "de"), model, report: o.report ?? null };
+  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: monthLabel("2026-10", o.locale ?? "de"), model, report: o.report ?? null, ...(o.asOf ? { asOf: o.asOf } : {}) };
 }
 
 // ── Полный отчёт (блоки 8–9) ──────────────────────────────────────────────────

@@ -191,6 +191,11 @@ export async function notifyOwners(
     }),
   );
   const outcome = mailOutcome(results);
-  if (outcome === "failed") console.error(LOG, "failed: ни одно письмо не ушло", view.month, results.length);
+  // Исход — строкой в журнале ВСЕГДА, а не только при провале: 12.11.2026 письмо не пришло, и по
+  // журналу нельзя было сказать даже, пытались ли его отправить. Причину отказа пишет `sendEmail`.
+  const delivered = results.filter(Boolean).length;
+  const pdfWord = !pdf ? "без PDF" : fullReport ? "PDF полный" : "PDF без замечаний";
+  const log = outcome === "failed" ? console.error : console.info;
+  log(LOG, outcome, view.month, `писем ${delivered} из ${results.length}`, pdfWord);
   return outcome;
 }

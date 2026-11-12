@@ -252,3 +252,12 @@ export function summarySectionKind(status: MonthStatusKind, state: SnapshotState
   if (status !== "closed") return "none";
   return state.state === "snapshot" ? "block" : "missing";
 }
+
+/**
+ * Адрес «Скачать PDF» итога месяца. Чистая функция без react-pdf: её зовёт страница месяца, а
+ * маршрут читает те же `month` и `locale`. Номер закрытия не передаём: файл строится по нынешнему
+ * итогу и сам говорит, кто и когда закрыл.
+ */
+export function summaryPdfHref(month: MonthKey, locale: Locale): string {
+  return `/api/fuel/audit/summary-pdf?${new URLSearchParams({ month, locale })}`;
+}

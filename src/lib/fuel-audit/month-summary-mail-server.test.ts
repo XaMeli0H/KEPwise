@@ -153,12 +153,29 @@ describe("notifyOwners", () => {
   it("почта отказала всем — failed", async () => {
     sendEmail.mockResolvedValue(false);
     await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("failed");
+    // Исход рассылки — строкой в журнале: что, какой месяц, сколько писем из скольких, что с PDF.
+    expect(console.error).toHaveBeenCalledWith("[fuel-month] summary mail:", "failed", "2026-10", "писем 0 из 2", expect.any(String));
   });
 
   it("одно ушло, другое нет (или бросило) — sent", async () => {
     sendEmail.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("smtp down"));
     await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
     expect(console.error).toHaveBeenCalledWith(expect.any(String), "owner", expect.any(String), "smtp down");
+    expect(console.info).toHaveBeenCalledWith("[fuel-month] summary mail:", "sent", "2026-10", "писем 1 из 2", expect.any(String));
+  });
+
+  it("удачная рассылка тоже оставляет строку в журнале (12.11: по журналу нельзя было сказать, ушло ли письмо)", async () => {
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    expect(console.info).toHaveBeenCalledWith("[fuel-month] summary mail:", "sent", "2026-10", "писем 2 из 2", "PDF полный");
+  });
+
+  it("строка исхода называет, что с PDF: без замечаний и без PDF вовсе", async () => {
+    loadSummaryReportInput.mockRejectedValue(new Error("journal read failed"));
+    await notifyOwners(session(), VIEW, SUMMARY, CTX);
+    expect(console.info).toHaveBeenCalledWith("[fuel-month] summary mail:", "sent", "2026-10", "писем 2 из 2", "PDF без замечаний");
+    renderMonthSummaryPdf.mockRejectedValue(new Error("font missing"));
+    await notifyOwners(session(), VIEW, SUMMARY, CTX);
+    expect(console.info).toHaveBeenCalledWith("[fuel-month] summary mail:", "sent", "2026-10", "писем 2 из 2", "без PDF");
   });
 
   it("PDF не собрался — письма уходят без вложения", async () => {

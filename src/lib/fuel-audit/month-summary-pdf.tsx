@@ -38,6 +38,12 @@ export type SummaryPdfInput = {
   model: SummaryScreenModel;
   /** Блоки 8–9; null — замечания или журнал не прочитались, PDF говорит об этом одной строкой. */
   report: SummaryReport | null;
+  /**
+   * Момент (ISO), на который печатаются решения по замечаниям и от дня которого считается срок
+   * возражения. Нет — момент закрытия (`model.signedAt`): так собирается PDF письма. Скачанный
+   * файл передаёт момент скачивания. Подпись «кто и когда закрыл» от него не зависит.
+   */
+  asOf?: string;
 };
 
 /** Имя файла вложения. */
@@ -156,8 +162,10 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
   const who = model.signedBy ?? t(locale, "fuelFormerEmployee");
   const everyone = [...model.people.shown, ...model.people.hidden];
   const noFills = hasNoFills(summary);
-  // PDF делается в момент закрытия: срок возражения сверяем с днём подписи в поясе фирмы.
-  const signedDay = dateIn(model.signedAt, timezone);
+  // Срок возражения сверяем с днём «на момент» в поясе фирмы: у письма это день закрытия (PDF
+  // собирается вместе с итогом), у скачанного файла — день скачивания (`input.asOf`).
+  const asOf = input.asOf ?? model.signedAt;
+  const asOfDay = dateIn(asOf, timezone);
 
   const doc = (
     <Document title={`${t(locale, "fuelSumTitle")} – ${input.monthLabel} – ${input.companyName}`} creator="KEPwise" producer="KEPwise">
@@ -233,12 +241,12 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         <Fleet model={model} prev={prev} locale={locale} int={int} one={one} />
 
         {/* 6. Данные и хвосты */}
-        <Data summary={summary} today={signedDay} locale={locale} int={int} />
+        <Data summary={summary} today={asOfDay} locale={locale} int={int} />
 
         {/* 8–9. Полный отчёт: замечания с решениями и журнал месяца. */}
         {input.report && (
           <>
-            <Findings report={input.report} locale={locale} timezone={timezone} signedAt={model.signedAt} int={int} />
+            <Findings report={input.report} locale={locale} timezone={timezone} asOf={asOf} int={int} />
             <Journal rows={input.report.journal} locale={locale} timezone={timezone} plates={input.report.plates} />
           </>
         )}
@@ -614,7 +622,7 @@ function pdfFormat(locale: Locale, timezone: string): FindingFormat {
   };
 }
 
-function Findings({ report, locale, timezone, signedAt, int }: { report: SummaryReport; locale: Locale; timezone: string; signedAt: string } & Pick<Fmt, "int">) {
+function Findings({ report, locale, timezone, asOf, int }: { report: SummaryReport; locale: Locale; timezone: string; asOf: string } & Pick<Fmt, "int">) {
   const fmt = pdfFormat(locale, timezone);
   const former = t(locale, "fuelFormerEmployee");
   const open = openLine(report, locale, int);
@@ -629,8 +637,9 @@ function Findings({ report, locale, timezone, signedAt, int }: { report: Summary
           <Text style={s.h2}>{t(locale, "fuelRepTitle")}</Text>
           <Text style={r.count}>{int(report.printed)}</Text>
         </View>
-        {/* Решения — на момент итога: PDF собирается вместе с ним и потом не пересобирается. */}
-        <Text style={s.caption}>{tFormat(locale, "fuelRepAsOf", { date: formatDateTime(signedAt, timezone, locale) })}</Text>
+        {/* Решения — на момент сборки файла: у письма он совпадает с закрытием, у скачанного файла
+            это момент скачивания (`asOf`), а не закрытия. */}
+        <Text style={s.caption}>{tFormat(locale, "fuelRepAsOf", { date: formatDateTime(asOf, timezone, locale) })}</Text>
         {open && <Text style={s.caption}>{open}</Text>}
         {report.gone > 0 && <Text style={s.caption}>{tFormat(locale, "fuelRepGone", { n: int(report.gone) })}</Text>}
         {report.softCapped && <Text style={s.caption}>{t(locale, "fuelRepSoftCap")}</Text>}
