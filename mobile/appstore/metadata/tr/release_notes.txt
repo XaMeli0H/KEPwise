@@ -1,8 +1,5 @@
-Bu sürümdeki yenilikler:
+Yenilikler:
 
-• KEPgeo: kendi yerleriniz — depo, atölye, park yeri, ev. Listede aracın nerede ve ne zamandan beri durduğu yazar.
-• Cezalar: Excel’den geçmiş aktarımı ve sürücüye göre özet.
-• Atölye: tedarikçi faturasından doğrudan satın alma, partilere göre stok.
-• Digitaler Fahrzeugschein: asıl ve kopyalar kontrol altında.
-• Belgeler ve tutanaklar doğrudan uygulamada açılır.
-• Birçok küçük iyileştirme.
+• Mac: uygulama artık tarayıcıdakiyle aynı boyutta – metin ve kartlar küçük görünmüyor.
+• Mac: pencerenin alt kısmı artık kaybolmuyor, yazarken altta gri şerit çıkmıyor.
+• Küçük düzeltmeler.

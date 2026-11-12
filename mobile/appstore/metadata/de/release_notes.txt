@@ -1,8 +1,5 @@
 Neu in dieser Version:
 
-• KEPgeo: eigene Orte — Depot, Werkstatt, Stellplatz, Zuhause. In der Liste steht, wo der Wagen steht und seit wann.
-• Bußgelder: Historie aus Excel übernehmen, Übersicht nach Fahrer.
-• Werkstatt: Einkauf direkt aus der Lieferantenrechnung, Lager nach Zugängen.
-• Digitaler Fahrzeugschein: Original und Kopien im Blick.
-• Dokumente und Protokolle öffnen sich direkt in der App.
-• Viele kleine Verbesserungen.
+• Mac: Die App wird jetzt in derselben Größe dargestellt wie im Browser – Text und Karten sind nicht mehr klein.
+• Mac: Der untere Teil des Fensters verschwindet nicht mehr, und beim Tippen erscheint unten kein grauer Balken.
+• Kleine Fehlerbehebungen.

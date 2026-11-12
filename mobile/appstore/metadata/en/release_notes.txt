@@ -1,8 +1,5 @@
-New in this version:
+What’s new:
 
-• KEPgeo: your own places — depot, workshop, parking, home. The list shows where each van stands and since when.
-• Fines: history imported from Excel, overview by driver.
-• Workshop: purchases straight from the supplier invoice, stock by lots.
-• Digitaler Fahrzeugschein: original and copies at a glance.
-• Documents and protocols open right inside the app.
-• Many small improvements.
+• Mac: the app is now the same size as in the browser – text and cards are no longer small.
+• Mac: the lower part of the window no longer disappears, and no grey bar appears at the bottom while typing.
+• Minor fixes.

@@ -1,8 +1,5 @@
-Noutăți în această versiune:
+Noutăți:
 
-• KEPgeo: locuri proprii — depou, atelier, parcare, acasă. În listă scrie unde stă mașina și de când.
-• Amenzi: istoric preluat din Excel și situație pe șoferi.
-• Atelier: achiziție direct din factura furnizorului, stoc pe loturi.
-• Digitaler Fahrzeugschein: originalul și copiile sub control.
-• Documentele și procesele-verbale se deschid direct în aplicație.
-• Multe îmbunătățiri mărunte.
+• Mac: aplicația are acum aceeași mărime ca în browser – textul și cardurile nu mai sunt mici.
+• Mac: partea de jos a ferestrei nu mai dispare, iar la tastare nu mai apare bara gri de jos.
+• Mici corecturi.

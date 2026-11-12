@@ -1,8 +1,5 @@
-Nowości w tej wersji:
+Co nowego:
 
-• KEPgeo: własne miejsca — depot, warsztat, parking, dom. Na liście widać, gdzie stoi auto i od kiedy.
-• Mandaty: historia z Excela i zestawienie według kierowców.
-• Warsztat: zakup prosto z faktury dostawcy, magazyn według partii.
-• Digitaler Fahrzeugschein: oryginał i kopie pod kontrolą.
-• Dokumenty i protokoły otwierają się bezpośrednio w aplikacji.
-• Wiele drobnych usprawnień.
+• Mac: aplikacja ma teraz taki sam rozmiar jak w przeglądarce – tekst i karty nie są już małe.
+• Mac: dolna część okna już nie znika, a podczas pisania na dole nie pojawia się szary pasek.
+• Drobne poprawki.
