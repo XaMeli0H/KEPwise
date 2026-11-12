@@ -20,6 +20,9 @@ export type HolderAtStart =
   | { kind: "depot" }
   | { kind: "unknown" };
 
+/** Машина без передач в периоде: водитель периода (null — в депо). */
+export type IdleVehicle = { vehicleId: string; plate: string; archived: boolean; employeeId: string | null };
+
 export type HandoverExportData = {
   events: VehicleHandoverEvent[];
   /** Госномер по id машины. */
@@ -32,6 +35,8 @@ export type HandoverExportData = {
   odometerFixes: Map<string, { correctKm: number | null }>;
   /** Держатель на начало периода по машине; нет записи — «нет данных». */
   starts: Map<string, HolderAtStart>;
+  /** Машины без передач в периоде — списком в конце файла. */
+  idle?: IdleVehicle[];
 };
 
 export type HandoverExportLabels = {
@@ -64,6 +69,12 @@ export type HandoverExport = {
   startHeaders: string[];
   startRows: Cell[][];
   startSheetName: string;
+  /** Список «без передач в периоде»: госномер · водитель периода (пустой — листа нет). */
+  idleHeaders: string[];
+  idleRows: Cell[][];
+  idleSheetName: string;
+  /** Имя первого листа PDF под заголовком документа («Передачи за период»). */
+  handoversSheetName: string;
   /** Итог периода (те же четыре числа, что на экране). */
   summary: string;
   /** Итог, пояснение и «Stand: …» — над таблицей в PDF, под таблицей в Excel. */
@@ -167,7 +178,18 @@ export function buildHandoverExport(d: HandoverExportData, l: HandoverExportLabe
     drivers: String(sum.drivers),
   });
 
+  const idleRows: Cell[][] = [...(d.idle ?? [])]
+    .sort((a, b) => a.plate.localeCompare(b.plate, "de", { numeric: true }) || (a.vehicleId < b.vehicleId ? -1 : a.vehicleId > b.vehicleId ? 1 : 0))
+    .map((v) => [
+      v.archived ? l.tf("vhExpArchived", { plate: v.plate }) : v.plate,
+      v.employeeId ? nameOf(v.employeeId) : l.t("replaceReturnToBase"),
+    ]);
+
   return {
+    idleHeaders: [l.t("plateNumber"), l.t("vhExpColPeriodDriver")],
+    idleRows,
+    idleSheetName: l.t("vhExpSheetNone"),
+    handoversSheetName: l.t("vhExpSheetHandovers"),
     headers,
     groups,
     excelHeaders,

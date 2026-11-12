@@ -207,3 +207,30 @@ describe("buildHandoverExport: итог, пояснения, пустой пер
     expect(out.notes).toHaveLength(3);
   });
 });
+
+describe("buildHandoverExport: машины без передач", () => {
+  const idle = [
+    { vehicleId: "z2", plate: "B-ZZ 2", archived: false, employeeId: "emp1" },
+    { vehicleId: "z1", plate: "A-AA 1", archived: true, employeeId: null },
+    { vehicleId: "z3", plate: "B-ZZ 2", archived: false, employeeId: "ghost" },
+  ];
+
+  it("порядок — госномер, затем id; архивная с пометкой; без водителя — депо; нечитаемое имя — своим текстом", () => {
+    const out = buildHandoverExport(data([ev({ vehicleId: "vB", at: "2026-11-01T08:00:00Z" })], { idle }), labels);
+    expect(out.idleRows).toEqual([
+      ["vhExpArchived|A-AA 1", "replaceReturnToBase"],
+      ["B-ZZ 2", "Anna"],
+      ["B-ZZ 2", "vhExpNameUnavailable"],
+    ]);
+    expect(out.idleHeaders).toEqual(["plateNumber", "vhExpColPeriodDriver"]);
+    expect(out.idleSheetName).toBe("vhExpSheetNone");
+    expect(out.handoversSheetName).toBe("vhExpSheetHandovers");
+  });
+
+  it("все машины были в передачах — списка нет; пустой период — список остаётся, строка «передач не было» за вызывающим", () => {
+    expect(buildHandoverExport(data([ev({ vehicleId: "vB", at: "2026-11-01T08:00:00Z" })]), labels).idleRows).toEqual([]);
+    const empty = buildHandoverExport(data([], { idle }), labels);
+    expect(empty.empty).toBe(true);
+    expect(empty.idleRows).toHaveLength(3);
+  });
+});

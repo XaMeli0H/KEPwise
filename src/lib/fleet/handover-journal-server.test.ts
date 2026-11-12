@@ -116,4 +116,70 @@ describe("loadVehicleHandoverJournal", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await loadVehicleHandoverJournal(P)).toBeNull();
   });
+
+  describe("машины без передач в периоде (withStart)", () => {
+    const veh = (id: string, over: Record<string, unknown> = {}) => ({
+      id, plate_number: `P-${id}`, is_archived: false, created_at: "2026-01-01T00:00:00Z", ...over,
+    });
+    const eventVehicle = veh("v1", { is_archived: true });
+    const asg = (vehicle_id: string, employee_id: string, over: Record<string, unknown> = {}) => ({
+      employee_id, vehicle_id, assigned_at: "2026-09-01T08:00:00Z", released_at: null, start_known: true, ...over,
+    });
+
+    it("в список входят: живая без передач; архивная с закреплением в периоде. Не входят: с передачей, созданная после периода, архивная без закрепления", async () => {
+      queue("vehicles", ok([eventVehicle]), ok([
+        eventVehicle,
+        veh("v2"),
+        veh("v3", { created_at: "2026-11-05T00:00:00Z" }),
+        veh("v4", { is_archived: true }),
+        veh("v5", { is_archived: true }),
+      ]));
+      queue("vehicle_assignments", ok([]), ok([asg("v5", "e9"), asg("v2", "e8")]));
+      queue("employees", ok([{ id: "e1", full_name: "Anna" }]), ok([{ id: "e8", full_name: "Hans" }, { id: "e9", full_name: "Ida" }]));
+      const j = await loadVehicleHandoverJournal({ ...P, withStart: true });
+      expect(j!.idle).toEqual([
+        { vehicleId: "v2", plate: "P-v2", archived: false, employeeId: "e8" },
+        { vehicleId: "v5", plate: "P-v5", archived: true, employeeId: "e9" },
+      ]);
+      expect(j!.employees.get("e8")).toBe("Hans");
+      expect(j!.incomplete).toBe(false);
+    });
+
+    it("водитель считается по ВСЕМУ периоду тем же periodDrivers", async () => {
+      queue("vehicles", ok([eventVehicle]), ok([eventVehicle, veh("v2")]));
+      queue("vehicle_assignments", ok([]), ok([asg("v2", "e8")]));
+      await loadVehicleHandoverJournal({ ...P, withStart: true });
+      const whole = periodDriversSpy.mock.calls.find((c) => c[2].from === "2026-10-01");
+      expect(whole![2]).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+      expect(whole![1]).toEqual(["v2"]);
+    });
+
+    it("нет закрепления у живой машины — водителя нет (депо)", async () => {
+      queue("vehicles", ok([eventVehicle]), ok([eventVehicle, veh("v2")]));
+      queue("vehicle_assignments", ok([]), ok([]));
+      const j = await loadVehicleHandoverJournal({ ...P, withStart: true });
+      expect(j!.idle).toEqual([{ vehicleId: "v2", plate: "P-v2", archived: false, employeeId: null }]);
+    });
+
+    it("incomplete: парк, закрепления или имя водителя списка не прочитались", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      queue("vehicles", ok([eventVehicle]), bad);
+      expect((await loadVehicleHandoverJournal({ ...P, withStart: true }))!.incomplete).toBe(true);
+      queue("vehicles", ok([eventVehicle]), ok([eventVehicle, veh("v2")]));
+      queue("vehicle_assignments", ok([]), bad);
+      expect((await loadVehicleHandoverJournal({ ...P, withStart: true }))!.incomplete).toBe(true);
+      queue("vehicles", ok([eventVehicle]), ok([eventVehicle, veh("v2")]));
+      queue("vehicle_assignments", ok([]), ok([asg("v2", "e8")]));
+      queue("employees", ok([{ id: "e1", full_name: "Anna" }]), bad);
+      expect((await loadVehicleHandoverJournal({ ...P, withStart: true }))!.incomplete).toBe(true);
+    });
+
+    it("путь экрана ничего из этого не читает", async () => {
+      queue("vehicles", ok([eventVehicle]), ok([eventVehicle, veh("v2")]));
+      const j = await loadVehicleHandoverJournal(P);
+      expect(calls.filter((c) => c === "vehicles")).toHaveLength(1);
+      expect(calls).not.toContain("vehicle_assignments");
+      expect(j!.idle).toEqual([]);
+    });
+  });
 });

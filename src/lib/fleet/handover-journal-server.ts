@@ -12,7 +12,7 @@ import { periodDrivers, type DriverAssignment } from "@/lib/fuel-audit/vehicle-d
 import { authorNamesChecked } from "@/lib/auth/authors";
 import { loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { collectVehicleHandoverEvents, type JournalHandoverRow, type VehicleHandoverEvent } from "./handover-journal";
-import type { HolderAtStart } from "./handover-export";
+import type { HolderAtStart, IdleVehicle } from "./handover-export";
 
 /** Снимки — кусками по 100 id: `.in()` по тысяче актов не влезает в URL (как в history.ts). */
 const HANDOVER_IDS_PER_REQUEST = 100;
@@ -31,6 +31,8 @@ export type VehicleHandoverJournal = {
   archived: Set<string>;
   /** Держатель машины в день перед началом периода — только при `withStart` (для файла). */
   starts: Map<string, HolderAtStart>;
+  /** Машины локации без передач в периоде (только при `withStart`), водитель — за весь период. */
+  idle: IdleVehicle[];
   /**
    * Что-то нужное ФАЙЛУ не прочиталось (госномера, имена, исправления пробега, имена
    * держателей): экран с «—» обходится, а файл, выглядящий полным, хуже отказа.
@@ -131,6 +133,53 @@ export async function loadVehicleHandoverJournal(p: {
       }
     }
   }
+  // Машины без передач в периоде (решение владельца 12.11): локация, заведены не позже конца
+  // периода, не архивные — а архивные лишь с закреплением в периоде. Водитель — тем же
+  // `periodDrivers` по ВСЕМУ периоду, что и в аудите топлива. Только путь файла.
+  const idle: IdleVehicle[] = [];
+  if (p.withStart) {
+    const withEvents = new Set(vehicleIds);
+    const fleet = await readAll<{ id: string; plate_number: string; is_archived: boolean; created_at: string }>((from, to) =>
+      supabase
+        .from("vehicles")
+        .select("id, plate_number, is_archived, created_at")
+        .eq("organization_id", orgId)
+        // Грубая граница в базе с запасом в сутки; точный день — в поясе компании ниже.
+        .lt("created_at", `${addDays(period.to, 2)}T00:00:00Z`)
+        .order("id")
+        .range(from, to),
+    );
+    if (fleet.error) {
+      console.error("[fleet] handover journal idle vehicles:", fleet.error.message);
+      incomplete = true;
+    } else {
+      const candidates = fleet.data.filter((v) => !withEvents.has(v.id) && dateIn(v.created_at, tz) <= period.to);
+      const ids = candidates.map((v) => v.id);
+      const periodAssignments = ids.length ? await readHolderAssignments(supabase, orgIds, ids, period.from) : { data: [], error: null };
+      if (periodAssignments.error) {
+        incomplete = true;
+      } else {
+        const drivers = periodDrivers(periodAssignments.data, ids, period, tz || "Europe/Berlin");
+        const missing = [...new Set([...drivers.values()].filter((id): id is string => Boolean(id) && !names.has(id!)))];
+        if (missing.length) {
+          const extra = await readAll<{ id: string; full_name: string }>((from, to) =>
+            supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", missing).order("id").range(from, to),
+          );
+          if (extra.error) {
+            console.error("[fleet] handover journal idle drivers:", extra.error.message);
+            incomplete = true;
+          }
+          for (const e of extra.data) names.set(e.id, e.full_name);
+        }
+        for (const v of candidates) {
+          const driver = drivers.get(v.id) ?? null;
+          // Архивная машина — только если за ней в периоде было закрепление.
+          if (v.is_archived && !driver) continue;
+          idle.push({ vehicleId: v.id, plate: v.plate_number, archived: v.is_archived, employeeId: driver });
+        }
+      }
+    }
+  }
   const reported = new Set<string>();
   for (const page of hashPages) {
     if (page.error) console.error("[fleet] handover journal reports:", page.error.message);
@@ -147,6 +196,7 @@ export async function loadVehicleHandoverJournal(p: {
     reported,
     archived: new Set(vehicles.data.filter((v) => v.is_archived).map((v) => v.id)),
     starts,
+    idle,
     incomplete,
   };
 }

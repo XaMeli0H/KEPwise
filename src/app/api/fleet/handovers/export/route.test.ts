@@ -156,4 +156,32 @@ describe("GET /api/fleet/handovers/export", () => {
     expect(sent.sheets).toHaveLength(1);
     expect(sent.sheets[0].rows[0][0]).toBe("In diesem Zeitraum gab es keine Fahrzeugübergaben.");
   });
+
+  it("есть машины без передач: второй лист PDF и третий лист Excel; нет — ни того ни другого", async () => {
+    const idle = [{ vehicleId: "z1", plate: "A-AA 1", archived: false, employeeId: null }];
+    loadVehicleHandoverJournal.mockResolvedValue(journal(2, { idle }));
+    await GET(req("format=pdf&p=custom&from=2026-10-01&to=2026-10-31"));
+    await GET(req());
+    type Sent = { sheets: { sheetName: string; rows: unknown[][] }[]; pdfSheets: { sheetName: string; rows: unknown[][] }[] };
+    const [pdf, xlsx] = sendSheets.mock.calls.map((c) => c[0] as Sent);
+    expect(pdf.pdfSheets.map((x) => x.sheetName)).toEqual(["Übergaben im Zeitraum", "Ohne Übergabe im Zeitraum"]);
+    expect(pdf.pdfSheets[1].rows).toEqual([["A-AA 1", "Depot"]]);
+    expect(xlsx.sheets).toHaveLength(3);
+    expect(xlsx.sheets[2].sheetName).toBe("Ohne Übergabe im Zeitraum");
+    sendSheets.mockClear();
+    loadVehicleHandoverJournal.mockResolvedValue(journal(2));
+    await GET(req("format=pdf&p=custom&from=2026-10-01&to=2026-10-31"));
+    await GET(req());
+    const [pdf2, xlsx2] = sendSheets.mock.calls.map((c) => c[0] as Sent);
+    expect(pdf2.pdfSheets).toHaveLength(1);
+    expect(xlsx2.sheets).toHaveLength(2);
+  });
+
+  it("пустой период со списком машин: строка «передач не было» в первом листе и список остаётся", async () => {
+    loadVehicleHandoverJournal.mockResolvedValue(journal(0, { idle: [{ vehicleId: "z1", plate: "A-AA 1", archived: false, employeeId: null }] }));
+    await GET(req("format=pdf&p=custom&from=2026-10-01&to=2026-10-31"));
+    const sent = sendSheets.mock.calls[0][0] as { pdfSheets: { rows: unknown[][] }[] };
+    expect(sent.pdfSheets).toHaveLength(2);
+    expect(sent.pdfSheets[0].rows[0][0]).toBe("In diesem Zeitraum gab es keine Fahrzeugübergaben.");
+  });
 });

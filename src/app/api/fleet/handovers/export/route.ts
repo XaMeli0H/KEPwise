@@ -83,6 +83,7 @@ export async function GET(request: Request) {
       authors: data.authors,
       odometerFixes: data.odometerFixes,
       starts: data.starts,
+      idle: data.idle,
     },
     {
       t: (key) => t(locale, key),
@@ -101,9 +102,14 @@ export async function GET(request: Request) {
   const emptyNote = t(locale, "vhHoEmpty");
   const tail = (text: string, width: number) => [text, ...Array.from({ length: width - 1 }, () => null)];
   const main = withEmptyNote({ sheetName, headers: file.excelHeaders, rows: file.excelRows }, emptyNote);
+  // Имя первого листа PDF читается под заголовком документа («Передачи за период»); его
+  // печатают, только когда листов два.
+  const pdfName = file.handoversSheetName;
   const pdfSheet: PdfSheet = file.empty
-    ? { sheetName, headers: file.headers, rows: [tail(emptyNote, file.headers.length)], note: file.notes.join("\n") }
-    : { sheetName, headers: file.headers, rows: [], groups: file.groups, note: file.notes.join("\n") };
+    ? { sheetName: pdfName, headers: file.headers, rows: [tail(emptyNote, file.headers.length)], note: file.notes.join("\n") }
+    : { sheetName: pdfName, headers: file.headers, rows: [], groups: file.groups, note: file.notes.join("\n") };
+  // Машины без передач — списком в конце: второй лист PDF и третий лист Excel.
+  const idleSheet = file.idleRows.length ? { sheetName: file.idleSheetName, headers: file.idleHeaders, rows: file.idleRows } : null;
 
   return sendSheets({
     sheets: [
@@ -114,8 +120,9 @@ export async function GET(request: Request) {
         dateColumns: file.dateColumns,
       },
       ...(file.empty ? [] : [{ sheetName: file.startSheetName, headers: file.startHeaders, rows: file.startRows }]),
+      ...(idleSheet ? [idleSheet] : []),
     ],
-    pdfSheets: [pdfSheet],
+    pdfSheets: [pdfSheet, ...(idleSheet ? [idleSheet] : [])],
     format,
     file: { what: t(locale, "vhHoTitle"), company: fileCompanyLabel(session), period },
     locale,
