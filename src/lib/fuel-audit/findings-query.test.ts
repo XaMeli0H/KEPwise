@@ -452,13 +452,13 @@ describe("пробег: дни по норме без тура (286)", () => {
   });
   it("вторая строка: «где меняют» — только тому, кто откроет «Туры»", () => {
     const text = findingText({ rule: "K", severity: "soft", details: withFlex }, fmt);
-    expect(secondLine(text, { canOpenTours: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays", "auditKmFlexWhere"]);
-    expect(secondLine(text, { canOpenTours: false }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays"]);
+    expect(secondLine(text, { canEditFlexNorm: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays", "auditKmFlexWhere"]);
+    expect(secondLine(text, { canEditFlexNorm: false }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays"]);
   });
   it("без дней по норме «где меняют» не пишется никому", () => {
     const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:month"].details }, fmt);
-    expect(secondLine(text, { canOpenTours: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources"]);
-    expect(secondLine({ key: "x", values: {} }, { canOpenTours: true })).toEqual([]);
+    expect(secondLine(text, { canEditFlexNorm: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources"]);
+    expect(secondLine({ key: "x", values: {} }, { canEditFlexNorm: true })).toEqual([]);
   });
   it("слова фразы читаются при 1, 2 и 5 днях во всех языках: число не стоит перед существительным", () => {
     for (const locale of LOCALES) {

@@ -197,8 +197,6 @@ export function TourManager({
         </ul>
       )}
 
-      {flexRow}
-
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
@@ -220,6 +218,11 @@ export function TourManager({
           {t('tourNormSave')}
         </Button>
       )}
+
+      {/* Строка нормы FLEX со своей кнопкой — ПОД кнопкой норм туров: каждая кнопка
+          стоит прямо под тем, что сохраняет, иначе норма FLEX оставалась несохранённой
+          под надписью «сохранено». */}
+      {flexRow}
 
       {canEdit && (
         <section className="rounded-2xl bg-card p-3 shadow-sm">

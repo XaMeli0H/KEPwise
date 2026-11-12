@@ -118,15 +118,16 @@ type TextPart = { key: string; values: Record<string, string> };
 
 /**
  * Части второй строки карточки по порядку: подробность расчёта, дни по норме, «где меняют
- * норму». Последнее — только тому, кто откроет «Туры» (`canOpenTours`), и только когда дни по
- * норме есть: подсказка без повода — шум. Выгрузка зовёт с `canOpenTours: false`.
+ * норму». Последнее — только тому, кто норму поменяет (`canEditFlexNorm`: право «изменять» в
+ * планировании или кадрах), и только когда дни по норме есть: подсказка без повода — шум.
+ * Выгрузка зовёт с `canEditFlexNorm: false`.
  */
-export function secondLine(text: FindingText, opts: { canOpenTours: boolean }): TextPart[] {
+export function secondLine(text: FindingText, opts: { canEditFlexNorm: boolean }): TextPart[] {
   const parts: TextPart[] = [];
   if (text.extra) parts.push(text.extra);
   if (text.flex) {
     parts.push(text.flex);
-    if (opts.canOpenTours) parts.push({ key: "auditKmFlexWhere", values: {} });
+    if (opts.canEditFlexNorm) parts.push({ key: "auditKmFlexWhere", values: {} });
   }
   return parts;
 }

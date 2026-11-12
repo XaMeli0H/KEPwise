@@ -4,6 +4,9 @@ let stored: { flex_km_norm: number | null } | null = null;
 let upsertRows: unknown[] = [{ organization_id: "org-1" }];
 const upserts: Record<string, unknown>[] = [];
 let editModules = new Set(["scheduling"]);
+// Право «изменять» без биллинг-гейта и сам гейт — по отдельности, как в session.ts.
+let rightModules = new Set(["scheduling"]);
+let writable = true;
 
 function db() {
   return {
@@ -30,7 +33,12 @@ vi.mock("@/lib/auth/session", () => ({
   getSessionContext: async () => ({ userId: "u1", organization: { id: "org-1", timezone: "Europe/Berlin" } }),
   hasOrgContext: () => true,
   canEditModule: (_s: unknown, m: string) => editModules.has(m),
+  hasModuleEditRight: (_s: unknown, m: string) => rightModules.has(m),
+  canWrite: () => writable,
   refuseEdit: () => Object.assign(new Error("Forbidden"), { digest: "Forbidden" }),
+  SubscriptionReadOnlyError: class extends Error {
+    digest = "subscription_read_only";
+  },
 }));
 vi.mock("@/lib/audit/log", () => audit);
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {} }));
@@ -43,6 +51,8 @@ beforeEach(() => {
   upsertRows = [{ organization_id: "org-1" }];
   upserts.length = 0;
   editModules = new Set(["scheduling"]);
+  rightModules = new Set(["scheduling"]);
+  writable = true;
   vi.clearAllMocks();
 });
 
@@ -85,7 +95,21 @@ describe("saveFlexNorm — норма для курьеров без тура", 
   });
   it("без права «изменять» в планировании и кадрах — отказ до базы", async () => {
     editModules = new Set(["fleet"]);
+    rightModules = new Set(["fleet"]);
     await expect(saveFlexNorm({ kmNorm: 200 })).rejects.toMatchObject({ digest: "Forbidden" });
     expect(upserts).toEqual([]);
+  });
+  it("право есть, а фирма «только чтение» (подписка) — настоящая причина, а не «нет прав»", async () => {
+    editModules = new Set();
+    rightModules = new Set(["hr"]);
+    writable = false;
+    await expect(saveFlexNorm({ kmNorm: 200 })).rejects.toMatchObject({ digest: "subscription_read_only" });
+    expect(upserts).toEqual([]);
+  });
+  it("права нет и фирма «только чтение» — по-прежнему «нет прав»", async () => {
+    editModules = new Set();
+    rightModules = new Set(["fleet"]);
+    writable = false;
+    await expect(saveFlexNorm({ kmNorm: 200 })).rejects.toMatchObject({ digest: "Forbidden" });
   });
 });

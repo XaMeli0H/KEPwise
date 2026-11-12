@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasModuleEditRight, hasOrgContext, refuseEdit, SubscriptionReadOnlyError } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { assertOwned } from "./ownership";
@@ -15,6 +15,7 @@ import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-a
 import { todayIn } from "@/lib/i18n/datetime";
 import { parseKmNorm } from "@/lib/tours/norm-input";
 import { createLeaveRow } from "@/lib/scheduling/leave-create-server";
+import { recomputeKmPlanLater } from "@/lib/fuel-audit/km-plan-trigger-server";
 
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
@@ -24,7 +25,14 @@ async function requireSchedulingAccess() {
   const canAccess =
     canEditModule(session, "scheduling") ||
     canEditModule(session, "hr");
-  if (!canAccess) throw refuseEdit(session);
+  if (!canAccess) {
+    // Право «изменять» есть, но фирма в режиме «только чтение» (подписка): вкладка,
+    // открытая до смены режима, должна услышать настоящую причину, а не «нет прав» —
+    // так же, как `requireFuelEdit`.
+    const hasRight = hasModuleEditRight(session, "scheduling") || hasModuleEditRight(session, "hr");
+    if (hasRight && !canWrite(session)) throw new SubscriptionReadOnlyError();
+    throw refuseEdit(session);
+  }
   return session;
 }
 
@@ -632,6 +640,9 @@ export async function addLeave(input: {
     status: input.status ?? "planned",
     note: input.note ?? "",
   });
+  // Отпуск снимает норму км курьера без тура в эти дни (правило K) — пересчёт после ответа.
+  const tz = session.organization!.timezone;
+  recomputeKmPlanLater(orgId, tz, todayIn(tz), "scheduling: leave", [{ from: input.starts_on, to: input.ends_on }]);
   revalidatePath("/scheduling");
 }
 
@@ -671,9 +682,13 @@ export async function deleteLeave(input: { id: string }) {
     .delete()
     .eq("id", input.id)
     .eq("organization_id", orgId)
-    .select("id");
+    .select("id, starts_on, ends_on");
   if (error) throw new Error(error.message);
   if (!removed?.length) throw new ActionError("errNoRightsHere");
+  const tz = session.organization!.timezone;
+  recomputeKmPlanLater(orgId, tz, todayIn(tz), "scheduling: leave", [
+    { from: removed[0].starts_on as string, to: removed[0].ends_on as string },
+  ]);
 
   await recordAuditEvent({
     organizationId: orgId,

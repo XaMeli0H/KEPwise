@@ -96,7 +96,7 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
         l.t(ruleNameKey(f)),
         l.tf(text.key, text.values),
         // «Где меняют норму» — подсказка для экрана, в файле её нет.
-        secondLine(text, { canOpenTours: false }).map((p) => l.tf(p.key, p.values)).join(" · "),
+        secondLine(text, { canEditFlexNorm: false }).map((p) => l.tf(p.key, p.values)).join(" · "),
         // Машина — госномер, и только он (23.10), как в выгрузке заправок.
         vehicle?.plate_number ?? "",
         card?.card_number ?? "",

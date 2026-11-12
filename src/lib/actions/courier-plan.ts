@@ -21,8 +21,9 @@
 // локаций фирмы. Иначе в лист, который уходит заказчику, можно было бы вписать
 // что угодно под видом тура.
 //
-// Пересчёт аудита топлива здесь не зовётся намеренно: помощник едет второй
-// машиной и не меняет, кто вёл тур (§ 4.3).
+// Пересчёт «кто вёл тур» здесь не зовётся намеренно: помощник едет второй машиной
+// и не меняет, кто вёл тур (§ 4.3). Зовётся другой, после ответа: отметки листа и
+// отпуск меняют дни по норме для курьера без тура (правило K, `recomputeKmLater`).
 "use server";
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
@@ -30,6 +31,7 @@ import { explainDbError } from "@/lib/actions/explain-error";
 import { recordAuditEvent } from "@/lib/audit/log";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
+import { recomputeKmPlanLater } from "@/lib/fuel-audit/km-plan-trigger-server";
 import { assertNoLeaveOverlap, createLeaveRow } from "@/lib/scheduling/leave-create-server";
 import { createClient } from "@/lib/supabase/server";
 import { isGone, notStarted } from "@/lib/tourenplanung/board";
@@ -385,6 +387,18 @@ async function deleteCourierLeaves(
 }
 
 /**
+ * Отметки листа (Frei, «в другом месте») и отпуска из формы снимают норму км курьера
+ * без тура в эти дни (правило K аудита топлива). Пересчёт — ПОСЛЕ ответа (`after`):
+ * лист — самый частый клик, ждать на нём проход аудита человек не должен (KS1).
+ */
+function recomputeKmLater(session: OrgSessionContext, dates: readonly string[]): void {
+  if (!dates.length) return;
+  const tz = session.organization.timezone;
+  const sorted = [...dates].sort();
+  recomputeKmPlanLater(session.organization.id, tz, todayIn(tz), "courier-plan", [{ from: sorted[0], to: sorted[sorted.length - 1] }]);
+}
+
+/**
  * Назначить день курьера. Прежнее назначение этих дней заменяется (спек § 4.1);
  * повторное нажатие с теми же данными — не ошибка.
  *
@@ -413,6 +427,7 @@ export async function setCourierDays(input: {
   if (entry.kind !== "note") {
     const dates = await workingDates(supabase, session, employeeId, asked);
     await writeDays(supabase, orgId, employeeId, dates, entry);
+    recomputeKmLater(session, dates);
     revalidatePath("/tourenplanung");
     return;
   }
@@ -452,6 +467,7 @@ export async function removeCourierDays(input: { employeeId: string; dates: stri
   const supabase = await createClient();
   const employeeId = await ownedEmployeeId(supabase, input.employeeId, orgId);
   await writeDays(supabase, orgId, employeeId, dates, null);
+  recomputeKmLater(session, dates);
   revalidatePath("/tourenplanung");
 }
 
@@ -555,6 +571,7 @@ export async function setCourierLeave(input: {
     throw e;
   }
 
+  recomputeKmLater(session, dates);
   revalidatePath("/tourenplanung");
   revalidatePath("/scheduling");
   return { leaveIds, restore };
@@ -648,6 +665,7 @@ export async function undoCourierLeave(input: {
   const { removed, unlogged } = await deleteCourierLeaves(supabase, session, employeeId, leaveIds);
   // Ноль строк без ошибки — отказ политики: отпуск на месте, план не трогаем.
   if (!removed.length) throw new ActionError("errNoRightsHere");
+  recomputeKmLater(session, leaveDays);
   // Сразу после удаления: если возврат назначения ниже сорвётся, экраны всё равно
   // покажут, что отпуска уже нет.
   revalidatePath("/tourenplanung");

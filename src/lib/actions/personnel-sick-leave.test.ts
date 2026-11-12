@@ -97,6 +97,9 @@ vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: vi.fn() }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {} }));
 vi.mock("./ownership", () => ({ assertOwned: async () => {} }));
 
+const kmTrigger = vi.hoisted(() => ({ recomputeKmPlanLater: vi.fn() }));
+vi.mock("@/lib/fuel-audit/km-plan-trigger-server", () => kmTrigger);
+
 const { addSickLeave, attachSickNote } = await import("./personnel");
 
 const EMP = "emp-1";
@@ -111,6 +114,7 @@ beforeEach(() => {
   overlapping = [];
   objectExists = true;
   leaveRow = { id: "sl-1", employee_id: EMP };
+  kmTrigger.recomputeKmPlanLater.mockClear();
 });
 
 describe("addSickLeave: скан необязателен, приложенный проверяется", () => {
@@ -118,6 +122,12 @@ describe("addSickLeave: скан необязателен, приложенны�
     await addSickLeave({ employee_id: EMP, starts_on: "2026-09-26" });
     expect(existsCalls).toEqual([]);
     expect(ops()).toEqual(["sick_leaves:insert"]);
+  });
+
+  it("больничный записан — пересчёт пробега к норме с его первого дня (открытый — без конца)", async () => {
+    await addSickLeave({ employee_id: EMP, starts_on: "2026-09-26" });
+    expect(kmTrigger.recomputeKmPlanLater).toHaveBeenCalledTimes(1);
+    expect(kmTrigger.recomputeKmPlanLater.mock.calls[0][4]).toEqual([{ from: "2026-09-26", to: null }]);
   });
 
   it("со сканом — больничный и строка скана «initial»", async () => {

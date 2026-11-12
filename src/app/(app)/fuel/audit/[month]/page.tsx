@@ -19,6 +19,7 @@ import { notFound, redirect } from "next/navigation";
 import {
   canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin, moduleEditRightIgnoringScope,
 } from "@/lib/auth/session";
+import { canEditFlexNorm } from "@/lib/tours/flex-norm-rights";
 import { isPickScope } from "@/lib/auth/scope";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
@@ -344,8 +345,8 @@ export default async function FuelAuditMonthPage({
   const shared: FindingListShared = {
     // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
     locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names, owners,
-    // Туры открывает тот, у кого есть «Планирование» или «Кадры» (как у страницы /daily/tours).
-    canOpenTours: hasModuleAccess(session, "scheduling") || hasModuleAccess(session, "hr"),
+    // Где менять норму, карточка пишет только тому, кто её поменяет (см. `canEditFlexNorm`).
+    canEditFlexNorm: canEditFlexNorm(session),
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────

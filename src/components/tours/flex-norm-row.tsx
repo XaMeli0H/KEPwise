@@ -80,6 +80,8 @@ export function FlexNormRow({
         <p className="text-sm font-semibold">{t('toursFlexRowTitle')}</p>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
           {interpolate(t('toursFlexRowHint'), { name: locationName })}
+          {/* Что сохранение меняет в другом разделе — тому, кто сохраняет. */}
+          {canEdit && !unreadable && <> {t('toursFlexRowRecalc')}</>}
         </p>
       </div>
 

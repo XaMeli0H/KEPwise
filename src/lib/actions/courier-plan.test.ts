@@ -8,7 +8,8 @@
 //     дни — одна запись; назначение дня отпуск не снимает, «Отменить» возвращает заметки;
 //   • сохранение одной заметки назначения не снимает: в дне с назначением меняется только
 //     заметка, остальное уходит в базу как стояло;
-//   • помощник на туре не меняет, кто вёл тур: пересчёт аудита топлива не зовётся.
+//   • помощник на туре не меняет, кто вёл тур: прямого пересчёта аудита топлива нет;
+//     отметки и отпуск лишь планируют пересчёт пробега к норме ПОСЛЕ ответа (KS1).
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "@/types/database";
@@ -165,6 +166,10 @@ vi.mock("@/lib/scheduling/leave-create-server", async (orig) => {
   return { ...real, createLeaveRow: vi.fn(real.createLeaveRow) };
 });
 
+// Пересчёт пробега к норме — после ответа; здесь важно лишь, что и с какими днями он запланирован.
+const kmTrigger = vi.hoisted(() => ({ recomputeKmPlanLater: vi.fn() }));
+vi.mock("@/lib/fuel-audit/km-plan-trigger-server", () => kmTrigger);
+
 const { createLeaveRow } = await import("@/lib/scheduling/leave-create-server");
 const { setCourierDays, removeCourierDays, setCourierLeave, undoCourierLeave } = await import("./courier-plan");
 
@@ -230,6 +235,7 @@ beforeEach(() => {
   locationsFail = false;
   recordAuditEvent.mockClear();
   vi.mocked(createLeaveRow).mockClear();
+  kmTrigger.recomputeKmPlanLater.mockClear();
 });
 
 describe("гард", () => {
@@ -902,10 +908,36 @@ describe("createLeaveRow — общий хелпер «Отпусков» и ф�
 });
 
 describe("помощник на туре не меняет, кто вёл тур", () => {
-  it("ни одно действие не вызывает recomputeFindingsQuietly", () => {
+  it("ни одно действие не ждёт пересчёта аудита: только отложенный пересчёт пробега к норме", () => {
     for (const file of ["src/lib/actions/courier-plan.ts", "src/lib/scheduling/leave-create-server.ts", "src/lib/tourenplanung/require-server.ts"]) {
       const src = readFileSync(file, "utf8").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
-      expect(src, file).not.toMatch(/recomputeFindingsQuietly|fuel-audit/);
+      expect(src, file).not.toMatch(/recomputeFindingsQuietly|recomputeFindings\b|findings-server/);
     }
+  });
+});
+
+describe("пересчёт пробега к норме после листа курьеров (KS1)", () => {
+  const calls = () => kmTrigger.recomputeKmPlanLater.mock.calls.map((c) => c.slice(0, 5));
+  it("Frei на два дня — пересчёт этих дней запланирован", async () => {
+    await setCourierDays({ employeeId: EMP, dates: [TUE, MON], kind: "frei" });
+    expect(calls()).toEqual([[ORG, "Europe/Berlin", TODAY, "courier-plan", [{ from: MON, to: TUE }]]]);
+  });
+  it("«Убрать» — тоже", async () => {
+    await removeCourierDays({ employeeId: EMP, dates: [WED] });
+    expect(calls()).toEqual([[ORG, "Europe/Berlin", TODAY, "courier-plan", [{ from: WED, to: WED }]]]);
+  });
+  it("отпуск из формы и его «Отменить» — по пересчёту на дни отпуска", async () => {
+    const { leaveIds, restore } = await setCourierLeave({ employeeId: EMP, dates: [MON, TUE], leaveType: "vacation" });
+    await undoCourierLeave({ employeeId: EMP, leaveIds, restore });
+    expect(calls().map((c) => c[4])).toEqual([[{ from: MON, to: TUE }], [{ from: MON, to: TUE }]]);
+  });
+  it("только заметка — без пересчёта: отметки дня она не меняет", async () => {
+    await setCourierDays({ employeeId: EMP, dates: [MON], kind: "note", note: "позвонить" });
+    expect(kmTrigger.recomputeKmPlanLater).not.toHaveBeenCalled();
+  });
+  it("отказ гарда — без пересчёта", async () => {
+    session = dispatcher({ scheduling: "view" });
+    await digest(setCourierDays({ employeeId: EMP, dates: [MON], kind: "frei" }));
+    expect(kmTrigger.recomputeKmPlanLater).not.toHaveBeenCalled();
   });
 });

@@ -104,8 +104,8 @@ export type FindingListShared = {
    * одного человека вместе. Не задано — список плоский, как на шаге «Привязка».
    */
   owners?: ReadonlyMap<string, BlockOwner>;
-  /** Откроет ли человек «Операции → Туры»: только ему карточка пишет, где менять норму. */
-  canOpenTours?: boolean;
+  /** Может ли человек поменять норму курьеров без тура: только ему карточка пишет, где её менять. */
+  canEditFlexNorm?: boolean;
 };
 
 export function FindingList({
@@ -123,7 +123,7 @@ export function FindingList({
   vehicleLinks,
   batches,
   names,
-  canOpenTours = false,
+  canEditFlexNorm = false,
   empty,
   blockPerson = null,
 }: FindingListShared & {
@@ -168,7 +168,7 @@ export function FindingList({
         const signer = f.status_by ? (names.get(f.status_by) ?? t(locale, "fuelFormerEmployee")) : null;
         const vehicleLink = f.vehicle_id ? (vehicleLinks.get(f.vehicle_id) ?? null) : null;
         const text = findingText(f, fmt);
-        const second = secondLine(text, { canOpenTours });
+        const second = secondLine(text, { canEditFlexNorm });
         const vehicle = f.vehicle_id ? labels.vehicles.get(f.vehicle_id) : undefined;
         const card = f.card_id ? labels.cards.get(f.card_id) : undefined;
         const vehiclePlace = f.vehicle_id ? places.vehicles.get(f.vehicle_id) : undefined;

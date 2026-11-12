@@ -15,6 +15,7 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
 import { trackAction } from "@/lib/activity/track-server";
+import { recomputeKmPlanLater, type ChangedDays } from "@/lib/fuel-audit/km-plan-trigger-server";
 import type { DocumentType, EmploymentType, TerminationType } from "@/types/database";
 import { isTerminationType } from "@/lib/personnel/termination";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
@@ -48,6 +49,15 @@ async function requirePersonnelAccess() {
     canEditModule(session, "fleet");
   if (!canAccess) throw refuseEdit(session);
   return session;
+}
+
+/**
+ * Больничный меняет дни по норме для курьера без тура (правило K аудита топлива) —
+ * пересчёт после ответа, только если дни задевают текущий или прошлый месяц (KS1).
+ */
+function recomputeKmAfterSick(session: { organization: { id: string; timezone: string } | null }, changed: ChangedDays[]): void {
+  const org = session.organization!;
+  recomputeKmPlanLater(org.id, org.timezone, todayIn(org.timezone), "personnel: sick leave", changed);
 }
 
 // sick_leaves — запись только hr|scheduling (RLS "sick leaves write" в
@@ -436,6 +446,7 @@ export async function addSickLeave(input: {
     // Без дат: даты болезни — ст. 9, а журнал читает любой член фирмы (116).
     payload: { employee_id: input.employee_id, with_certificate: Boolean(path) },
   });
+  recomputeKmAfterSick(session, [{ from: input.starts_on, to: input.ends_on ?? null }]);
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
   revalidatePath("/reminders");
@@ -684,6 +695,11 @@ export async function setSickLeaveDates(input: {
     // ст. 9 DSGVO, а журнал читает любой член фирмы (116); так же пишет откат в 186.
     payload: sickDatesChangedPayload(input.employee_id, before, input),
   });
+  // И прежние дни (там отсутствия больше нет), и новые.
+  recomputeKmAfterSick(session, [
+    ...(before ? [{ from: before.starts_on as string, to: (before.ends_on as string | null) ?? null }] : []),
+    { from: input.starts_on, to: input.ends_on },
+  ]);
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
   revalidatePath("/reminders");
@@ -707,9 +723,10 @@ export async function deleteSickLeave(input: { id: string; employee_id: string }
     .eq("id", input.id)
     .eq("employee_id", input.employee_id)
     .eq("organization_id", orgId)
-    .select("id, employee_id");
+    .select("id, employee_id, starts_on, ends_on");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
+  recomputeKmAfterSick(session, [{ from: data[0].starts_on as string, to: (data[0].ends_on as string | null) ?? null }]);
   // Сканы уходят вместе со строкой: без неё файл — сирота с данными о здоровье.
   // Путь сверяем с папкой ИМЕННО этого сотрудника под локацией своей компании
   // (после переезда файл лежит под старым депо) — иначе служебным ключом стёрли
@@ -804,7 +821,7 @@ export async function endSickLeave(input: {
   // сырым текстом. Говорим человеку, что именно не так, до запроса.
   const { data: current } = await supabase
     .from("sick_leaves")
-    .select("starts_on")
+    .select("starts_on, ends_on")
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -830,6 +847,8 @@ export async function endSickLeave(input: {
     // Без даты окончания: даты болезни — ст. 9, а журнал читает любой член фирмы (116).
     payload: { employee_id: input.employee_id },
   });
+  // Дни после нового конца больше не больничные (до прежнего конца или открытого).
+  recomputeKmAfterSick(session, [{ from: endsOn, to: (current?.ends_on as string | null | undefined) ?? null }]);
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
   revalidatePath("/reminders");

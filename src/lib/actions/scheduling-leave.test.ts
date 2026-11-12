@@ -36,6 +36,8 @@ vi.mock("@/lib/auth/session", () => ({
 vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: vi.fn() }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {} }));
 vi.mock("./ownership", () => ({ assertOwned: async () => {} }));
+const kmTrigger = vi.hoisted(() => ({ recomputeKmPlanLater: vi.fn() }));
+vi.mock("@/lib/fuel-audit/km-plan-trigger-server", () => kmTrigger);
 
 const { addLeave } = await import("./scheduling");
 const input = { employee_id: "e1", leave_type: "vacation" as const, starts_on: "2026-10-05", ends_on: "2026-10-09" };
@@ -43,12 +45,26 @@ const input = { employee_id: "e1", leave_type: "vacation" as const, starts_on: "
 beforeEach(() => {
   overlap = [];
   inserts.length = 0;
+  kmTrigger.recomputeKmPlanLater.mockClear();
 });
 
 describe("addLeave", () => {
   it("кадровик без планирования записывает отпуск", async () => {
     await addLeave(input);
     expect(inserts).toEqual(["leaves"]);
+  });
+
+  it("отпуск записан — пересчёт пробега к норме на его дни запланирован (KS1)", async () => {
+    await addLeave(input);
+    expect(kmTrigger.recomputeKmPlanLater).toHaveBeenCalledTimes(1);
+    expect(kmTrigger.recomputeKmPlanLater.mock.calls[0][0]).toBe("org-1");
+    expect(kmTrigger.recomputeKmPlanLater.mock.calls[0][4]).toEqual([{ from: "2026-10-05", to: "2026-10-09" }]);
+  });
+
+  it("отказ (пересечение) — без пересчёта", async () => {
+    overlap = [{ id: "l-0" }];
+    await expect(addLeave(input)).rejects.toBeTruthy();
+    expect(kmTrigger.recomputeKmPlanLater).not.toHaveBeenCalled();
   });
 
   it("поверх существующего — leaveOverlap, строка не пишется", async () => {
