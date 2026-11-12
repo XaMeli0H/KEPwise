@@ -1206,9 +1206,12 @@ export async function recomputeFindings(
   const storedByKey = new Map(stored.data.map((r) => [r.dedupe_key, r]));
   // Закрытый месяц: ключ находки AdBlue другому продукту не отдаём (12.11). Такие строки не
   // пишутся, решения под ними не гаснут, «вернулась» и «ушла» к ним не применяются.
-  const held = keysHeldInClosedMonths(allRows, storedByKey, closedMonthsOf(fullJournal ?? []));
+  const closedNow = closedMonthsOf(fullJournal ?? []);
+  const held = keysHeldInClosedMonths(allRows, storedByKey, closedNow);
   const rows = allRows.filter((r) => !held.has(r.dedupe_key));
-  const plan = planVerdictLapses(rows, storedByKey);
+  // Смена продукта гасит решение только в незакрытых месяцах (`planVerdictLapses`, 12.11).
+  const closedKeys = new Set(rows.filter((r) => r.period_from && closedNow.has(r.period_from.slice(0, 7))).map((r) => r.dedupe_key));
+  const plan = planVerdictLapses(rows, storedByKey, closedKeys);
   for (const row of rows) {
     const c = plan.carry.get(row.dedupe_key);
     if (c) row.details = { ...row.details, ...c };

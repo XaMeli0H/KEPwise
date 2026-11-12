@@ -37,14 +37,23 @@
 -- литры) и «бак не задан» с перечнем «diesel, adblue» (подсказка).
 --
 -- КОГДА. Один раз в SQL Editor ПОСЛЕ того, как деплой с кодом «AdBlue вне аудита» стал Ready.
--- Файл запускать ЦЕЛИКОМ: результат — одна таблица-отчёт (последний запрос). Повтор безопасен:
--- второй запуск помечает 0 строк. Это НЕ миграция: схема не меняется.
+-- Файл запускать ЦЕЛИКОМ. Повтор безопасен: второй запуск помечает 0 строк. Это НЕ миграция.
 --
--- ОЖИДАЕМЫЙ ОТЧЁТ (колонки section | rule | product | subject | half | decision | n):
+-- ВСЁ ИЛИ НИЧЕГО. Пометки, отчёт и четыре проверки идут в ОДНОЙ транзакции, проверки — до
+-- `commit`. Хоть одна проверка не 0 — догон падает с ошибкой «adblue: догон отменён,
+-- проверки 1=… 2=… 3=… 4=…», транзакция откатывается целиком, ничего не применено (пришли
+-- текст ошибки разработчику). Все проверки 0 — commit, и последний запрос показывает отчёт.
+--
+-- ПРЕДУПРЕЖДЕНИЕ РЕДАКТОРА. SQL Editor может спросить про «destructive operation»: это
+-- `drop table if exists pg_temp.adblue_report` в начале — временная таблица отчёта САМОГО
+-- скрипта (живёт до конца сеанса, чтобы отчёт был виден после commit). Других drop, delete
+-- и truncate в файле нет; данные фирм меняет только `update … set resolved_gone = true`.
+--
+-- ОТЧЁТ (колонки section | rule | product | subject | half | decision | n):
 --   marked  — по строке на правило и продукт: что помечено; product везде adblue;
 --   left    — по строке на оставленное N / A11 / A8 (госномер или карта, половина или день, решение);
 --   info    — справочные числа (A9 со смесью, «бак не задан» со смесью);
---   check   — четыре доказательства, у каждого n = 0:
+--   check   — четыре доказательства, у каждого n = 0 (иначе до отчёта дело не дойдёт):
 --     1_live_on_adblue_fill        живых замечаний по заправке AdBlue;
 --     2_live_adblue_not_listed     живых N / A11 / A8 про AdBlue, которых нет среди `left`
 --                                  (и `left`, которые уже не живые) — живые ровно те, что в перечне;
@@ -53,19 +62,17 @@
 --     4_marked_not_adblue          помеченных строк, чей продукт не AdBlue, плюс строк, у которых
 --                                  пометка «ушла» изменилась, но догон их не помечал.
 
-drop table if exists pg_temp.adblue_before;
-drop table if exists pg_temp.adblue_class;
-drop table if exists pg_temp.adblue_marked;
+drop table if exists pg_temp.adblue_report;
 
 begin;
 
 -- Снимок до догона: им проверка (3) и (4) докажет, что больше ничего не изменилось.
-create temp table adblue_before as
+create temp table adblue_before on commit drop as
 select id, status, status_by, status_at, note, decided_details, details, first_seen_at, resolved_gone
   from public.fuel_audit_findings;
 
 -- Замечания, связанные с AdBlue, и что с ними делать: mark — пометить, left — оставить.
-create temp table adblue_class as
+create temp table adblue_class on commit drop as
 with f as (
   select f.*, t.product as tx_product,
          lower(regexp_replace(coalesce(f.details ->> 'card', ''), '\s+', '', 'g')) as card_key
@@ -108,7 +115,7 @@ select f.id, f.rule, 'adblue'::text as product,
         and not exists (select 1 from same_card s where s.finding_id = f.id
                       and s.resolution in ('no_card', 'no_holder', 'no_vehicle') and s.product <> 'adblue'));
 
-create temp table adblue_marked as
+create temp table adblue_marked on commit drop as
 with upd as (
   update public.fuel_audit_findings f
      set resolved_gone = true
@@ -117,12 +124,11 @@ with upd as (
 )
 select id from upd;
 
-commit;
-
--- ═══ Отчёт и проверка ═══════════════════════════════════════════════════════
+-- ═══ Отчёт и проверка — ДО commit ═══════════════════════════════════════════
 -- Продукт замечания определяется здесь заново, НЕ условиями догона: по заправке — её продукт,
 -- иначе `details.product`, у «бак не задан» — перечень, у A9 — продукты непривязанных заправок
--- карты за половину.
+-- карты за половину. Таблица отчёта переживает commit — её покажет последний запрос.
+create temp table adblue_report as
 with now_f as (
   select f.*, t.product as tx_product
     from public.fuel_audit_findings f
@@ -195,5 +201,24 @@ report as (
        + (select count(*) from public.fuel_audit_findings f join adblue_before b on b.id = f.id
            where f.resolved_gone is distinct from b.resolved_gone and f.id not in (select id from adblue_marked))
 )
-select * from report
+select * from report;
+
+-- Хоть одна проверка не 0 — ошибка, и транзакция откатывается целиком.
+do $check$
+declare
+  c1 bigint; c2 bigint; c3 bigint; c4 bigint;
+begin
+  select n into c1 from adblue_report where section = 'check' and rule = '1_live_on_adblue_fill';
+  select n into c2 from adblue_report where section = 'check' and rule = '2_live_adblue_not_listed';
+  select n into c3 from adblue_report where section = 'check' and rule = '3_decisions_changed';
+  select n into c4 from adblue_report where section = 'check' and rule = '4_marked_not_adblue';
+  if c1 <> 0 or c2 <> 0 or c3 <> 0 or c4 <> 0 then
+    raise exception 'adblue: догон отменён, ничего не применено; проверки 1=% 2=% 3=% 4=%', c1, c2, c3, c4;
+  end if;
+end
+$check$;
+
+commit;
+
+select * from adblue_report
  order by case section when 'marked' then 1 when 'left' then 2 when 'info' then 3 else 4 end, rule, subject, half;

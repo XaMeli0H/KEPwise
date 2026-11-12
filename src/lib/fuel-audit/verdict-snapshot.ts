@@ -60,6 +60,26 @@ export function verdictStillHolds(
 }
 
 type Details = Record<string, string | number | Record<string, string | number>>;
+
+/**
+ * Решение не переживает смену ПРОДУКТА находки (12.11, AdBlue вне аудита). N, A11 и A8 держат
+ * одну находку на ключ и называют худший продукт: была «выше группы по AdBlue, 46», решили «в
+ * порядке» — после решения под тем же ключом выходит дизель с 14, и по числам ничего не
+ * выросло. Решение выносили про мочевину, дизельный выброс никто не смотрел — решение гаснет,
+ * как при росте чисел. Продукт решения — из снимка; в снимке его нет (решение вынесено до
+ * снимков) — из сохранённых details до перезаписи. Нет продукта у новой находки или у прежней
+ * — сравнивать нечего, решение держится по числам, как раньше.
+ */
+export function productChanged(
+  decided: Snapshot | null,
+  storedDetails: Details | null,
+  current: Details,
+): boolean {
+  const now = current.product;
+  if (typeof now !== "string") return false;
+  const was = typeof decided?.product === "string" ? decided.product : storedDetails?.product;
+  return typeof was === "string" && was !== now;
+}
 export type VerdictRow = { dedupe_key: string; rule: string; details: Details };
 export type VerdictStored = {
   id: string;
@@ -98,6 +118,13 @@ function flatSnapshot(decided: Snapshot): Snapshot {
 export function planVerdictLapses(
   rows: readonly VerdictRow[],
   storedByKey: ReadonlyMap<string, VerdictStored>,
+  /**
+   * Ключи находок ЗАКРЫТЫХ месяцев: смена продукта решение у них не гасит (решение владельца
+   * 12.11 — «у закрытых аудитов после обновления не должно быть конфликтов»). Смену AdBlue на
+   * дизель туда не пускает `keysHeldInClosedMonths`; здесь — чтобы и любая другая смена
+   * продукта не открыла закрытый месяц новым правилом. Числа сравниваются, как всегда.
+   */
+  closedKeys: ReadonlySet<string> = new Set(),
 ): { carry: Map<string, { prev_decided: Snapshot; prev_status: string }>; lapses: VerdictLapse[] } {
   const carry = new Map<string, { prev_decided: Snapshot; prev_status: string }>();
   const lapses: VerdictLapse[] = [];
@@ -108,7 +135,10 @@ export function planVerdictLapses(
       const pd = prev.details?.prev_decided;
       const ps = prev.details?.prev_status;
       if (pd && typeof pd === "object" && typeof ps === "string") carry.set(row.dedupe_key, { prev_decided: flatSnapshot(pd), prev_status: ps });
-    } else if (!verdictStillHolds(row.rule, prev.decided_details, row.details as Snapshot)) {
+    } else if (
+      !verdictStillHolds(row.rule, prev.decided_details, row.details as Snapshot)
+      || (!closedKeys.has(row.dedupe_key) && productChanged(prev.decided_details, prev.details, row.details))
+    ) {
       // Триггер очистит decided_details при возврате в open — прежний снимок кладём в details.
       lapses.push({
         id: prev.id,

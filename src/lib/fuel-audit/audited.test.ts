@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { isAuditedProduct, needsBinding } from "./audited";
 import { buildIntervals } from "./consumption";
 import { keysHeldInClosedMonths, keysToMarkGone, lastYearConsumption } from "./findings-server";
+import { planVerdictLapses } from "./verdict-snapshot";
 import { monthStatus, monthSummary, type MonthInput } from "./month";
 import { closedMonthsOf, frozenMonths, passHalves } from "./month-reopen";
 import { decisionsChanged, SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
@@ -180,6 +181,18 @@ describe("закрытый месяц: ключ находки AdBlue друго
     expect(gone).toEqual([]);
   });
 
+  it("удержанная строка до планирования решений не доходит: решение по AdBlue в закрытом месяце не гаснет", () => {
+    const decided = { product: "adblue", consumption: 46.3, count: 17 };
+    const stored = new Map([[a11.dedupe_key, { id: "f1", status: "ok", status_at: "2026-11-02T09:00:00Z", decided_details: decided, details: decided }]]);
+    const all = [{ ...a11, details: { product: "diesel", consumption: 14, count: 17 } }];
+    const held = keysHeldInClosedMonths(all, stored, closed);
+    const rows = all.filter((r) => !held.has(r.dedupe_key));
+    expect(rows).toEqual([]);
+    expect(planVerdictLapses(rows, stored).lapses).toEqual([]);
+    // Тот же ключ в открытом месяце — не удержан, и решение по AdBlue гаснет (смена продукта).
+    expect(planVerdictLapses(all, stored).lapses).toHaveLength(1);
+  });
+
   it("закрытый месяц, сохранена AdBlue, нового нет (только AdBlue): ключ не удержан и уходит в «больше не актуально»", () => {
     const stored = storedAs([[n.dedupe_key, "adblue"]]);
     expect(keysHeldInClosedMonths([], stored, closed).size).toBe(0);
@@ -237,11 +250,12 @@ describe("пересчёт: удержание ключей закрытого �
   const src = readFileSync(join(__dirname, "findings-server.ts"), "utf8");
   it("журнал читается у любого прохода, удержанные строки не пишутся и не гаснут, ушедшими не помечаются", () => {
     expect(src).toMatch(/readMonthJournal\(head\),\n\s*\]\);/);
-    expect(src).toMatch(/const held = keysHeldInClosedMonths\(allRows, storedByKey, closedMonthsOf\(fullJournal \?\? \[\]\)\);/);
+    expect(src).toMatch(/const closedNow = closedMonthsOf\(fullJournal \?\? \[\]\);/);
+    expect(src).toMatch(/const held = keysHeldInClosedMonths\(allRows, storedByKey, closedNow\);/);
     expect(src).toMatch(/const rows = allRows\.filter\(\(r\) => !held\.has\(r\.dedupe_key\)\);/);
     expect(src).toMatch(/keysToMarkGone\(stored\.data, new Set\(allRows\.map/);
     // Всё, что пишет и гасит, идёт по `rows` (без удержанных), а не по `allRows`.
-    expect(src).toMatch(/planVerdictLapses\(rows, storedByKey\)/);
+    expect(src).toMatch(/planVerdictLapses\(rows, storedByKey, closedKeys\)/);
     expect(src).toMatch(/idsBackFromGone\(rows, storedByKey\)/);
     expect(src).toMatch(/for \(const part of chunk\(rows, WRITE_CHUNK\)\)/);
   });
