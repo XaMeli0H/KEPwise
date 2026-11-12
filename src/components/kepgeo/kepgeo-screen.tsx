@@ -592,7 +592,11 @@ export function KepgeoScreen({
     }
   }, []);
   const zonesAsked = useRef<string | null>(null);
-  const zonesAllowed = status.connected && canRefresh;
+  // «Подключено» без ключа — провайдеру звонить некуда: каждый вызов кидает
+  // «kein Schlüssel», и браузер получает 500 (follow-up 42). Панели, что читают
+  // провайдера при открытии, и предзагрузка зон ждут ключа.
+  const linked = status.connected && status.hasKey;
+  const zonesAllowed = linked && canRefresh;
   useEffect(() => {
     if (zonesAsked.current === zonesKey || !zonesAllowed) return;
     zonesAsked.current = zonesKey;
@@ -991,10 +995,10 @@ export function KepgeoScreen({
           {/* Не подключено (F-E2, 27.09): вкладки событий, зон и отчётов говорят то же, что
               «Машины», — с дорогой в настройки или «спроси администратора». Без этого
               зоны предлагали «Повторить» и «Новую зону», а события — голую ошибку. */}
-          {!status.connected && (currentTab === "events" || currentTab === "zones" || currentTab === "reports") && (
+          {!linked && (currentTab === "events" || currentTab === "zones" || currentTab === "reports") && (
             notConnectedCard
           )}
-          {status.connected && visited.has("events") && (
+          {linked && visited.has("events") && (
             <div hidden={currentTab !== "events"}>
               {/* Вкладки «События» в ленте нет (30.09) — лента открыта из меню машины, назад к списку. */}
               <button
@@ -1018,7 +1022,7 @@ export function KepgeoScreen({
               />
             </div>
           )}
-          {status.connected && visited.has("zones") && (
+          {linked && visited.has("zones") && (
             <div hidden={currentTab !== "zones"}>
               <ZonesPanel
                 key={zonesKey}
@@ -1038,7 +1042,7 @@ export function KepgeoScreen({
               />
             </div>
           )}
-          {status.connected && visited.has("reports") && (
+          {linked && visited.has("reports") && (
             <div hidden={currentTab !== "reports"}>
               <ReportsPanel locale={locale} timezone={timezone} today={today} canRead={canRefresh} onShowVehicle={onShowVehicle} canShow={canShow} />
             </div>
@@ -1056,8 +1060,8 @@ export function KepgeoScreen({
               <JournalPanel key={view.tab === "journal" ? (view.vehicle ?? "") : "idle"} vehicle={view.tab === "journal" ? view.vehicle : null} locale={locale} timezone={timezone} onShowVehicle={onShowVehicle} canShow={canShow} />
             </div>
           )}
-          {!status.connected && currentTab === "locks" && notConnectedCard}
-          {status.connected && visited.has("locks") && (
+          {!linked && currentTab === "locks" && notConnectedCard}
+          {linked && visited.has("locks") && (
             <div hidden={currentTab !== "locks"}>
               <LocksPanel
                 points={map.points}

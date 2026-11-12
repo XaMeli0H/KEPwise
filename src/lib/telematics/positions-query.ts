@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isCompanyEmployeePath } from "@/lib/personnel/employee-paths";
 import { companyOrgIdsOf, employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import { denyReasonFromMessage, type KepgeoDenyReason } from "./kepgeo";
+import { getOrgSecret } from "@/lib/platform/secrets";
 import { hasKepgeoKey } from "./kepgeo-key";
 import { compositionSig } from "./kepgeo-live";
 import { buildMapData, type MapData, type MapPoint, type MapVehicle, type StoredPosition } from "./map";
@@ -21,6 +22,12 @@ import { buildMapData, type MapData, type MapPoint, type MapVehicle, type Stored
 export interface KepgeoStatus {
   /** Подключение есть, провайдер KEPgeo и включено. */
   connected: boolean;
+  /**
+   * В секрете подключения лежит ключ KEPgeo. «Подключено» (строка включена) не
+   * значит «ключ есть»: без него любой вызов провайдера кидает «kein Schlüssel»
+   * и клиент получает 500 — экран такие вызовы не шлёт (follow-up 42).
+   */
+  hasKey: boolean;
   syncedAt: string | null;
   errorAt: string | null;
   status: "" | "ok" | "error";
@@ -44,14 +51,19 @@ export interface KepgeoScreenData {
 
 /** Статус подключения компании — узко, сервисным ключом; зовётся после гарда. */
 export async function readKepgeoStatus(connOrgId: string, withMessage: boolean): Promise<KepgeoStatus> {
-  const { data } = await createAdminClient()
-    .from("telematics_connections")
-    .select("provider, enabled, positions_synced_at, positions_error_at, positions_status, positions_message")
-    .eq("organization_id", connOrgId)
-    .maybeSingle();
+  // Ключ читаем в одной волне со строкой подключения (секрет кэшируется на минуту).
+  const [{ data }, secret] = await Promise.all([
+    createAdminClient()
+      .from("telematics_connections")
+      .select("provider, enabled, positions_synced_at, positions_error_at, positions_status, positions_message")
+      .eq("organization_id", connOrgId)
+      .maybeSingle(),
+    getOrgSecret(connOrgId, "TELEMATICS_CREDENTIALS").catch(() => null),
+  ]);
   const connected = Boolean(data && data.provider === "kepgeo" && data.enabled);
   return {
     connected,
+    hasKey: hasKepgeoKey(secret),
     syncedAt: (data?.positions_synced_at as string | null) ?? null,
     errorAt: (data?.positions_error_at as string | null) ?? null,
     status: ((data?.positions_status as string) ?? "") as KepgeoStatus["status"],

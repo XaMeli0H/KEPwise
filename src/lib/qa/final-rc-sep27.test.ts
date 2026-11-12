@@ -118,9 +118,9 @@ describe("F-E1/F-E2/F-E3: пустые состояния", () => {
 
   it("KEPgeo не подключён — вкладки событий, зон и отчётов показывают ту же карточку", () => {
     const src = read("src/components/kepgeo/kepgeo-screen.tsx");
-    expect(src).toContain('!status.connected && (currentTab === "events" || currentTab === "zones" || currentTab === "reports")');
+    expect(src).toContain('!linked && (currentTab === "events" || currentTab === "zones" || currentTab === "reports")');
     for (const tab of ["events", "zones", "reports"]) {
-      expect(src, tab).toContain(`status.connected && visited.has("${tab}")`);
+      expect(src, tab).toContain(`linked && visited.has("${tab}")`);
     }
   });
 

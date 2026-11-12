@@ -123,6 +123,7 @@ const point = (over: Partial<MapPoint> = {}): MapPoint => ({
 
 const status = (over: Partial<KepgeoStatus> = {}): KepgeoStatus => ({
   connected: true,
+  hasKey: true,
   syncedAt: "2026-10-16T10:00:00Z",
   errorAt: null,
   status: "ok",
@@ -484,6 +485,21 @@ describe("KEPgeo: место машины в строке списка (спек
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(screen.getByText("B-KP 1")).toBeInTheDocument();
+  });
+
+  it("подключение есть, ключа нет — зоны не читаются (иначе 500 на каждом открытии), вкладка «Зоны» говорит «не подключено»", async () => {
+    listZones.mockClear();
+    searchParams = new URLSearchParams("tab=zones");
+    try {
+      const noKey = status({ hasKey: false, status: "error", message: "KEPgeo: kein Schlüssel", syncedAt: null });
+      // Опрос отдаёт тот же статус, что и страница: ключа нет и там.
+      respond(200, { ...parkedBody(), status: noKey });
+      await renderScreen(MAP, noKey);
+      expect(listZones).not.toHaveBeenCalled();
+      expect(screen.getByText(ru.kgNotConnectedTitle)).toBeInTheDocument();
+    } finally {
+      searchParams = new URLSearchParams();
+    }
   });
 
   it("отказ провайдера — зон нет, строка как раньше", async () => {
