@@ -22,6 +22,11 @@
 //         и идущем месяце остаются 2–4 открытые (`resolveDemoFindings`). Закрытые месяцы
 //         закрыты по-настоящему: их находок без решения нет, иначе экран показал бы их
 //         как «открыт снова»;
+//       – итог месяца (12.11, OPEN 36, раунд 2): год работы почти чистый, а последние три
+//         закрытых месяца показывают главные блоки итога — один водитель три месяца подряд
+//         заправляется ночью (A6 → «нарушение», повтор 1, 2, 3), в последнем закрытом к нему
+//         добавляется перерасход Крафтера 2003 (N → «нарушение», «Перерасход, оценка»), рядом
+//         «не та машина» (A1) и «в порядке» (A7, N) — все три исхода;
 //     привязка по-прежнему полная: аудит «готов» (все заправки привязаны, у каждой машины
 //     точки одометра), счёт Hoyer сведён в ноль;
 //   * литры месяца = пробег между месячными точками журнала одометра × норма машины,
@@ -164,10 +169,12 @@ export function monthsBack(month: string, today: string): number {
  * Крафтер 2008 только-только перешагнул допуск. Остальные — 90–98 % нормы.
  */
 export const OVER_NORM_PLAN: Record<string, ReadonlyArray<{ back: number; from: number; to: number }>> = {
+  // Крафтер 2003 выше допуска и в ПОСЛЕДНЕМ ЗАКРЫТОМ месяце (back 2): решённая «нарушением»
+  // находка нормы даёт итогу месяца «Перерасход, оценка» (заказ 12.11, OPEN 36, раунд 2).
   "B-DT 2003": [
     { back: 0, from: 1.06, to: 1.09 },
     { back: 1, from: 1.2, to: 1.24 },
-    { back: 2, from: 1.07, to: 1.1 },
+    { back: 2, from: 1.2, to: 1.24 },
     { back: 3, from: 1.04, to: 1.07 },
   ],
   "B-DT 2008": [
@@ -195,10 +202,14 @@ export type PlantedKind = "sunday" | "holiday" | "double" | "night" | "early" | 
  * даёт и A7, и A4); акты частей year/ ложатся позже.
  */
 export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: number; exact?: boolean }> = [
-  { plate: "B-DT 2005", kind: "double", back: 7 },
+  { plate: "B-DT 2005", kind: "double", back: 3 },
   { plate: "B-DT 2009", kind: "holiday", back: 5 },
   { plate: "P-DT 3002", kind: "handover", back: 2 },
+  // Один и тот же водитель три закрытых месяца подряд заправляется ночью (A6 → «нарушение»):
+  // итог месяца показывает повтор «N-й месяц подряд» 1, 2, 3 (заказ 12.11, OPEN 36, раунд 2).
+  { plate: "B-DT 2010", kind: "night", back: 4 },
   { plate: "B-DT 2010", kind: "night", back: 3 },
+  { plate: "B-DT 2010", kind: "night", back: 2 },
   { plate: "B-DT 2001", kind: "early", back: 1, exact: true },
   { plate: "B-DT 2011", kind: "double", back: 0, exact: true },
 ];
@@ -236,22 +247,39 @@ export function demoVerdict(rule: string, n: number): DemoVerdict {
 /** Часть снимка итога, по которой выбираются заметки аудитора. */
 type NoteSource = Pick<MonthSummarySnapshot, "month" | "counts" | "outcome"> & {
   data: Pick<MonthSummarySnapshot["data"], "halves">;
+  people: readonly Pick<MonthSummarySnapshot["people"][number], "streak">[];
 };
 
+/** Сколько последних закрытых месяцев получают заметку о нарушениях. */
+const NOTED_MONTHS = 3;
+
+/** Заметка к месяцу с нарушениями: число, люди и повтор — то, что показывает итог. */
+function violationNote(s: NoteSource): string {
+  const n = s.counts.violations;
+  const p = s.counts.peopleWithViolations;
+  const streak = Math.max(0, ...s.people.map((x) => x.streak));
+  const count = `${n} ${n === 1 ? "Verstoß" : "Verstöße"}${p > 1 ? ` bei ${p} Personen` : ""}`;
+  if (streak >= 3) return `${count}; derselbe Fahrer ${streak} Monate in Folge – Personalgespräch angesetzt.`;
+  if (streak === 2) return `${count}; derselbe Fahrer im zweiten Monat in Folge – schriftlich ermahnt.`;
+  return `${count} bestätigt und mit ${p === 1 ? "dem Fahrer" : "den Fahrern"} besprochen.`;
+}
+
 /**
- * Короткие заметки аудитора к двум-трём закрытым месяцам демо (по-немецки — фирма немецкая),
- * из данных самих снимков, а не придуманные: месяц с наибольшим числом нарушений (ничья —
- * ранний), последний месяц без нарушений, но с проверенными находками, и последний закрытый
- * месяц со сведённым счётом обеих половин. У месяца не больше одной заметки; остальные — без.
+ * Короткие заметки аудитора к закрытым месяцам демо (по-немецки — фирма немецкая), из данных
+ * самих снимков, а не придуманные. Последние три закрытых месяца с нарушениями говорят о том, что
+ * показывает их итог: число нарушений, людей и повтор подряд. Если таких нет — как раньше: месяц
+ * с наибольшим числом нарушений (ничья — ранний), последний месяц без нарушений, но с
+ * проверенными находками, и последний месяц со сведённым счётом. У месяца не больше одной заметки.
  */
 export function demoCloseNotes(summaries: readonly NoteSource[]): Map<string, string> {
   const notes = new Map<string, string>();
+  for (const s of summaries.slice(-NOTED_MONTHS)) {
+    if (s.counts.violations > 0) notes.set(s.month, violationNote(s));
+  }
+  if (notes.size > 0) return notes;
   const worst = summaries.reduce<NoteSource | null>(
     (best, s) => (s.counts.violations > 0 && (!best || s.counts.violations > best.counts.violations) ? s : best), null);
-  if (worst) {
-    const n = worst.counts.violations;
-    notes.set(worst.month, `${n} ${n === 1 ? "Verstoß" : "Verstöße"} bestätigt und mit ${worst.counts.peopleWithViolations === 1 ? "dem Fahrer" : "den Fahrern"} besprochen.`);
-  }
+  if (worst) notes.set(worst.month, violationNote(worst));
   const calm = [...summaries].reverse().find((s) => s.counts.violations === 0 && s.outcome.ok > 0 && !notes.has(s.month));
   if (calm) {
     const n = calm.outcome.ok;

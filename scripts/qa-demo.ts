@@ -212,7 +212,7 @@ async function main() {
 
     // Итог месяца (решение владельца 12.11, OPEN 36): у каждого закрытого месяца демо — снимок,
     // который экран читает как итог, а не «итог не собрался». Читаем тем же `snapshotState`.
-    const { previousMonths, snapshotState } = await import("../src/lib/fuel-audit/month-summary");
+    const { snapshotState } = await import("../src/lib/fuel-audit/month-summary");
     type Ev = { id: string; month: string; kind: string; actor_id: string | null; created_at: string; reason: string; details: unknown };
     const { data: journal } = await admin.from("fuel_audit_month_events")
       .select("id, month, kind, actor_id, created_at, reason, details")
@@ -225,14 +225,27 @@ async function main() {
     const people = snapshots.map((s) => (s.state.state === "snapshot" ? s.state.summary.people : []));
     const notes = snapshots.filter((s) => (byMonth.get(s.month) ?? []).some((e) => e.kind === "closed" && e.reason.trim()));
     console.log(`  month summaries: ${snapshots.map((s, i) => `${s.month} v${s.state.state === "snapshot" ? s.state.summary.counts.violations : "-"}${people[i].length ? ` streak ${Math.max(...people[i].map((p) => p.streak))}` : ""}`).join(", ")}; notes on ${notes.map((s) => s.month).join(", ") || "none"}`);
-    // Повтор подряд: тот же блок нарушителя в двух соседних закрытых месяцах. Есть — серия
-    // обязана быть больше 1; нет — так и сказать, данные под проверку не подгоняем.
-    const repeat = snapshots.some((s, i) => i > 0
-      && snapshots[i - 1].month === previousMonths(s.month, 1)[0]
-      && people[i].some((p) => people[i - 1].some((q) => q.key === p.key)));
-    const maxStreak = Math.max(0, ...people.flat().map((p) => p.streak));
-    if (repeat) check(maxStreak > 1, `a repeat offender in consecutive months shows a streak above 1 (max streak ${maxStreak})`);
-    else console.log(`  month summaries: no repeat offender in consecutive months (max streak ${maxStreak}) — streak check skipped`);
+    // Главные блоки итога видны в демо (раунд 2 от 12.11, решение владельца 10.11 «все статусы»):
+    // последний закрытый месяц — то, что посетитель откроет первым. В нём повтор «3-й месяц
+    // подряд» и ещё один человек, деньги нарушений и оценка перерасхода; в трёх последних
+    // закрытых — все три исхода аудита. Серия растёт по месяцам: 1, 2, 3.
+    const lastThree = snapshots.slice(-3).map((s) => (s.state.state === "snapshot" ? s.state.summary : null));
+    const latest = lastThree[lastThree.length - 1];
+    const streaks = lastThree.map((x) => Math.max(0, ...(x?.people ?? []).map((p) => p.streak)));
+    for (const x of lastThree) {
+      if (!x) continue;
+      console.log(`  summary ${x.month}: violations ${x.counts.violations}, people ${x.people.map((p) => `${p.kind}×${p.violations} streak ${p.streak} ${p.netEur} €`).join(" | ") || "—"}, violationNet ${x.money.violationNet} €, overNorm ${x.money.overNorm.liters} l / ${x.money.overNorm.estimateEur ?? "null"} €, outcome ok ${x.outcome.ok} / wrong ${x.outcome.wrongVehicle} / violation ${x.outcome.violation}`);
+    }
+    check(streaks.join(",") === "1,2,3", `the repeat grows over the last three closed months (max streak ${streaks.join(", ")})`);
+    check((latest?.people ?? []).some((p) => p.streak >= 3) && (latest?.people.length ?? 0) >= 2,
+      `latest closed month ${latest?.month}: a repeat offender (streak ≥ 3) and at least two people (${latest?.people.length ?? 0})`);
+    check((latest?.money.violationNet ?? 0) > 0, `latest closed month: money spent on violations (${latest?.money.violationNet} €)`);
+    check(latest?.money.overNorm.estimateEur != null && latest.money.overNorm.estimateEur > 0, `latest closed month: overspend estimate (${latest?.money.overNorm.estimateEur} €)`);
+    const outcomes = lastThree.reduce((a, x) => ({ ok: a.ok + (x?.outcome.ok ?? 0), wrong: a.wrong + (x?.outcome.wrongVehicle ?? 0), violation: a.violation + (x?.outcome.violation ?? 0) }), { ok: 0, wrong: 0, violation: 0 });
+    check(outcomes.ok > 0 && outcomes.wrong > 0 && outcomes.violation > 0, `last three closed months show all three audit outcomes (ok ${outcomes.ok}, wrong vehicle ${outcomes.wrong}, violation ${outcomes.violation})`);
+    // Год работы почти чистый: нарушения — недавняя история, а не каждый месяц.
+    const earlier = snapshots.slice(0, -3).filter((s) => s.state.state === "snapshot" && s.state.summary.counts.violations > 0).map((s) => s.month);
+    check(earlier.length === 0, `earlier closed months stay clean of violations${earlier.length ? ` — ${earlier.join(", ")}` : ""}`);
   }
   {
     // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.

@@ -181,9 +181,11 @@ describe("перерасход машин демо (OVER_NORM_PLAN)", () => {
     }
   });
 
-  it("остальные месяцы плана и все прочие машины — ниже допуска, находок нормы они не дают", () => {
+  it("остальные месяцы плана (кроме back 2 у Крафтера 2003) и все прочие машины — ниже допуска", () => {
     for (const [plate, steps] of Object.entries(OVER_NORM_PLAN)) {
-      for (const st of steps.filter((x) => x.back !== 1)) expect(st.to).toBeLessThan(1.11);
+      // Исключения: последний завершённый месяц (реестр карт) и у Крафтера 2003 — последний
+      // закрытый (итог месяца показывает «Перерасход, оценка», раунд 2 от 12.11).
+      for (const st of steps.filter((x) => x.back !== 1 && !(plate === "B-DT 2003" && x.back === 2))) expect(st.to).toBeLessThan(1.11);
       expect(monthFactor(plate, "x", "2026-04", TODAY)).toBeLessThan(1);
     }
     for (const salt of ["a", "b", "c", "d", "e"]) {
@@ -222,44 +224,60 @@ describe("заказные находки (PLANTED) и решения", () => {
 
 describe("заметки аудитора к закрытым месяцам демо (demoCloseNotes)", () => {
   type Mini = Parameters<typeof demoCloseNotes>[0][number];
-  const m = (month: string, violations: number, people: number, ok: number, halves: string[] = ["matches", "matches"]): Mini => ({
+  const m = (
+    month: string, violations: number, people: number, ok: number,
+    halves: string[] = ["matches", "matches"], streaks: number[] = Array.from({ length: people }, () => 1),
+  ): Mini => ({
     month,
     counts: { violations, peopleWithViolations: people },
     outcome: { ok, wrongVehicle: 0, violation: violations, byRule: [] },
     data: { halves: halves.map((state, i) => ({ half: (i + 1) as 1 | 2, state: state as "matches" })) },
+    people: streaks.map((streak) => ({ streak })),
   });
 
-  it("месяц с наибольшим числом нарушений — число и с кем говорили; ничья — ранний", () => {
-    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 2, 2, 1), m("2026-03", 2, 1, 0, ["matches", "accepted"])]);
-    expect(notes.get("2026-02")).toBe("2 Verstöße bestätigt und mit den Fahrern besprochen.");
-    // У 2026-03 столько же нарушений, но он позже — заметку о нарушениях не получает.
-    expect(notes.has("2026-03")).toBe(false);
-  });
-
-  it("одно нарушение одного водителя — единственное число", () => {
-    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0)]);
-    expect(notes.get("2026-01")).toBe("1 Verstoß bestätigt und mit dem Fahrer besprochen.");
-  });
-
-  it("последний месяц без нарушений, но с проверенными находками — «geprüft, in Ordnung»", () => {
-    const notes = demoCloseNotes([m("2026-01", 0, 0, 3), m("2026-02", 0, 0, 1), m("2026-03", 0, 0, 0)]);
-    expect(notes.get("2026-02")).toBe("1 Auffälligkeit geprüft, in Ordnung – kein Verstoß.");
-    expect(notes.has("2026-01")).toBe(false);
-    const plural = demoCloseNotes([m("2026-01", 0, 0, 3)]);
-    expect(plural.get("2026-01")).toBe("3 Auffälligkeiten geprüft, in Ordnung – kein Verstoß.");
-  });
-
-  it("последний закрытый месяц со сведёнными половинами — про счёт, если на нём ещё нет заметки", () => {
-    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0)]);
-    expect(notes.get("2026-02")).toBe("Hoyer-Rechnung für beide Monatshälften abgeglichen, keine Differenz.");
-    const open = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0, ["matches", "accepted"])]);
-    expect(open.has("2026-02")).toBe(false);
-  });
-
-  it("не больше трёх заметок, и у каждого месяца не больше одной; пусто — пусто", () => {
-    const notes = demoCloseNotes([m("2026-01", 2, 1, 2), m("2026-02", 0, 0, 2), m("2026-03", 0, 0, 0), m("2026-04", 0, 0, 0)]);
+  it("последние три месяца с нарушениями говорят о повторе: 1, 2, 3 месяца подряд", () => {
+    const notes = demoCloseNotes([
+      m("2026-06", 0, 0, 2),
+      m("2026-07", 1, 1, 0, undefined, [1]),
+      m("2026-08", 1, 1, 1, undefined, [2]),
+      m("2026-09", 3, 2, 2, undefined, [3, 1]),
+    ]);
+    expect(notes.get("2026-07")).toBe("1 Verstoß bestätigt und mit dem Fahrer besprochen.");
+    expect(notes.get("2026-08")).toBe("1 Verstoß; derselbe Fahrer im zweiten Monat in Folge – schriftlich ermahnt.");
+    expect(notes.get("2026-09")).toBe("3 Verstöße bei 2 Personen; derselbe Fahrer 3 Monate in Folge – Personalgespräch angesetzt.");
+    // Ранние месяцы без заметки: «год почти чистый», заметки — о том, что показывает итог.
+    expect(notes.has("2026-06")).toBe(false);
     expect(notes.size).toBe(3);
-    expect([...notes.keys()].sort()).toEqual(["2026-01", "2026-02", "2026-04"]);
+  });
+
+  it("нарушение старше трёх последних месяцев заметку о нарушениях не получает", () => {
+    const notes = demoCloseNotes([m("2026-05", 2, 2, 0), m("2026-06", 0, 0, 0), m("2026-07", 1, 1, 0), m("2026-08", 0, 0, 0)]);
+    expect([...notes.keys()]).toEqual(["2026-07"]);
+    expect(notes.get("2026-07")).toBe("1 Verstoß bestätigt und mit dem Fahrer besprochen.");
+  });
+
+  it("без нарушений в последних трёх — прежний выбор: худший месяц, спокойный месяц, счёт", () => {
+    const notes = demoCloseNotes([m("2026-01", 2, 2, 0), m("2026-02", 0, 0, 1), m("2026-03", 0, 0, 0), m("2026-04", 0, 0, 0), m("2026-05", 0, 0, 0)]);
+    expect(notes.get("2026-01")).toBe("2 Verstöße bei 2 Personen bestätigt und mit den Fahrern besprochen.");
+    expect(notes.get("2026-02")).toBe("1 Auffälligkeit geprüft, in Ordnung – kein Verstoß.");
+    expect(notes.get("2026-05")).toBe("Hoyer-Rechnung für beide Monatshälften abgeglichen, keine Differenz.");
+    const open = demoCloseNotes([m("2026-01", 0, 0, 3), m("2026-02", 0, 0, 0, ["matches", "accepted"])]);
+    expect([...open.entries()]).toEqual([["2026-01", "3 Auffälligkeiten geprüft, in Ordnung – kein Verstoß."]]);
+  });
+
+  it("пусто — пусто", () => {
     expect(demoCloseNotes([]).size).toBe(0);
+  });
+});
+
+describe("история итога месяца в демо (раунд 2)", () => {
+  it("ночные заправки одной машины — в трёх закрытых месяцах подряд", () => {
+    const night = PLANTED.filter((p) => p.kind === "night").map((p) => [p.plate, p.back]);
+    expect(night).toEqual([["B-DT 2010", 4], ["B-DT 2010", 3], ["B-DT 2010", 2]]);
+  });
+  it("Крафтер 2003 выше допуска и в последнем закрытом месяце (back 2)", () => {
+    for (const salt of ["a", "b", "c", "d", "e"]) {
+      expect(monthFactor("B-DT 2003", salt, "2026-09", "2026-11-10")).toBeGreaterThan(1.17);
+    }
   });
 });
