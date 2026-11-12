@@ -10,6 +10,8 @@
 // охраняемое от двойного нажатия сохранение, тот же `router.refresh()` после
 // записи и те же тексты отказов через `tError`.
 //
+// Единица «км» уже в подписи «Норма, км»: второй раз её не пишем.
+//
 // Пустое поле НЕ стирает норму (это «не трогал»): снимается она отдельной
 // кнопкой «Убрать норму», которая шлёт `{ clear: true }`.
 
@@ -96,21 +98,24 @@ export function FlexNormRow({
             inputMode="numeric"
             autoComplete="off"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              // Начал набирать снова — «Норма сохранена» про прошлое сохранение.
+              setStatus(null)
+            }}
             placeholder={norm == null ? t('tourNormNone') : ''}
             className="min-w-0 tabular-nums"
           />
-          <span className="shrink-0 text-xs text-muted-foreground">{t('km')}</span>
         </div>
       ) : (
         <p className="text-xs text-muted-foreground tabular-nums">
-          {t('tourNorm')}: {norm != null ? `${norm} ${t('km')}` : t('tourNormNone')}
+          {t('tourNorm')}: {norm != null ? norm : t('tourNormNone')}
         </p>
       )}
 
       {canEdit && !unreadable && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => send({ kmNorm: text })} loading={pending} disabled={pending || !dirty}>
+          <Button onClick={() => send({ kmNorm: text.trim() })} loading={pending} disabled={pending || !dirty}>
             {t('save')}
           </Button>
           {norm != null && (

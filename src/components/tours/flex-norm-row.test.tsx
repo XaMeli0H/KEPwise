@@ -31,7 +31,8 @@ describe("FlexNormRow — норма для курьеров без тура", (
   });
   it("просмотр: число без поля и без кнопок", () => {
     const { container } = show(200, false);
-    expect(container.textContent).toContain("Норма, км: 200 км");
+    expect(container.textContent).toContain("Норма, км: 200");
+    expect(container.textContent).not.toContain("200 км");
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
@@ -68,6 +69,17 @@ describe("FlexNormRow — норма для курьеров без тура", (
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Норма сохранена"));
     expect(actions.saveFlexNorm).toHaveBeenCalledWith({ kmNorm: "180" });
     expect(nav.refresh).toHaveBeenCalledTimes(1);
+  });
+  it("единица пишется один раз и в правке; новый ввод гасит «Норма сохранена»; уходит обрезанный текст", async () => {
+    const { container } = show(null, true);
+    expect(container.textContent?.match(/км/g)?.length).toBeLessThanOrEqual(2); // подпись «Норма, км» и «…2000 км» в подсказке нет
+    expect(container.querySelectorAll("label + input + span")).toHaveLength(0);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " 180 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(screen.getByRole("status")).toBeTruthy());
+    expect(actions.saveFlexNorm).toHaveBeenCalledWith({ kmNorm: "180" });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "190" } });
+    expect(screen.queryByRole("status")).toBeNull();
   });
   it("двойное нажатие не шлёт запрос дважды", async () => {
     let release: (v: unknown) => void = () => {};

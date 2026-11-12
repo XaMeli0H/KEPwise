@@ -15,7 +15,7 @@ import { canEditModule, canWrite, getSessionContext, hasModuleAccess, hasModuleE
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getFlexNorm, getManagedTours } from "@/lib/tours/query";
-import { isAllScope } from "@/lib/auth/scope";
+import { isPickScope } from "@/lib/auth/scope";
 import { depotLabel } from "@/lib/auth/active-org";
 import { TourManager } from "@/components/tours/tour-manager";
 import { FlexNormRow } from "@/components/tours/flex-norm-row";
@@ -36,12 +36,13 @@ export default async function DailyToursPage() {
   // просмотром не должен набирать нормы, чтобы получить отказ на «Сохранить».
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
   const orgId = session.organization.id;
-  // Норма «без тура» у каждой локации своя, а «Все локации» — общий режим только для чтения:
-  // там строки нет (как и записи), пусть человек выберет локацию. Волной, не ступенями.
-  const allScope = isAllScope(session);
+  // Норма «без тура» у каждой локации своя. Строки нет только в общем виде «только смотреть»
+  // (`isPickScope`): там активной локации нет. В «Hauptstandort» (all + viaHead) активная —
+  // головная, список туров её, пишем в неё — строка есть. Волной, не ступенями.
+  const noRow = isPickScope(session);
   const [{ active, archived }, flex] = await Promise.all([
     getManagedTours(orgId),
-    allScope ? Promise.resolve(null) : getFlexNorm(orgId),
+    noRow ? Promise.resolve(null) : getFlexNorm(orgId),
   ]);
   const depot = session.depots.find((d) => d.id === orgId);
   const locationName = depot ? depotLabel(depot, t(locale, "depotHead")) : session.organization.name;
