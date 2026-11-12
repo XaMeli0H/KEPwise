@@ -30,6 +30,18 @@ export type PdfGroup = { title: string; summary?: string; rows: PdfCell[][] };
  */
 export const PDF_UNBROKEN_ROWS = 12;
 
+/**
+ * Лист длиннее стольких строк режется на несколько `<Page>` («куски»). Причина: react-pdf на каждом
+ * переносе страницы заново раскладывает ВЕСЬ остаток содержимого (дважды: splitPage → relayoutPage),
+ * то есть цена = строки × страницы, время растёт квадратом. Куски раскладываются независимо.
+ * Замер 12.11 (vitest, node, этот Mac; плоская / блоки по 8 строк), секунды:
+ * 1000 строк — без нарезки 6,6 / 14,1, при N=300 2,2 / 4,7, при N=150 2,0 / 3,0;
+ * 3000 строк — без нарезки 51,9 / 132,2, при N=300 7,0 / 14,3, при N=150 4,8 / 8,1 (при N=100 не лучше).
+ * Цена нарезки видна читателю: каждый кусок начинается с новой страницы, так что в длинной таблице
+ * раз в N строк последняя страница куска неполная (при 150 — примерно раз в четыре страницы).
+ */
+export const PDF_SHEET_CHUNK_ROWS = 150;
+
 const A4_W = 841.89; // альбомный
 const A3_W = 1190.55; // альбомный — для таблиц, которым A4 тесен
 const MARGIN_X = 28;
@@ -195,6 +207,42 @@ function SheetTable({ sheet, layout }: { sheet: PdfSheet; layout: TableLayout })
   );
 }
 
+export type SheetChunk = { sheet: PdfSheet; first: boolean };
+
+/**
+ * Режет лист на куски по `max` строк. Не длиннее `max` — один кусок, сам лист (дерево как раньше).
+ * Плоский лист — куски по `max` строк; лист с блоками — куски из ЦЕЛЫХ блоков (блок между кусками
+ * не рвётся, блок больше `max` — кусок сам по себе). Название листа и `note` — только у первого куска.
+ */
+export function splitSheet(sheet: PdfSheet, max: number = PDF_SHEET_CHUNK_ROWS): SheetChunk[] {
+  const total = sheet.groups ? sheet.groups.reduce((a, g) => a + g.rows.length, 0) : sheet.rows.length;
+  if (total <= max) return [{ sheet, first: true }];
+  const rest = (part: Partial<PdfSheet>): PdfSheet => ({ ...sheet, note: undefined, ...part });
+  const parts: PdfSheet[] = [];
+  if (sheet.groups) {
+    let cur: PdfGroup[] = [];
+    let n = 0;
+    for (const g of sheet.groups) {
+      if (cur.length && n + g.rows.length > max) {
+        parts.push(rest({ groups: cur }));
+        cur = [];
+        n = 0;
+      }
+      cur.push(g);
+      n += g.rows.length;
+      if (n >= max) {
+        parts.push(rest({ groups: cur }));
+        cur = [];
+        n = 0;
+      }
+    }
+    if (cur.length) parts.push(rest({ groups: cur }));
+  } else {
+    for (let i = 0; i < sheet.rows.length; i += max) parts.push(rest({ rows: sheet.rows.slice(i, i + max) }));
+  }
+  return parts.map((p, i) => ({ sheet: i === 0 ? { ...p, note: sheet.note } : p, first: i === 0 }));
+}
+
 export type SheetsPdfInput = {
   /** «Что» — на языке документа. */
   title: string;
@@ -211,26 +259,27 @@ export async function buildSheetsPdf(input: SheetsPdfInput): Promise<Buffer> {
   await prepareReportFonts();
   const doc = (
     <Document title={`${input.title} – ${input.company}`} creator="KEPwise" producer="KEPwise">
-      {input.sheets.map((sheet, i) => {
+      {input.sheets.flatMap((sheet, i) => {
+        // Раскладка — одна на весь лист, чтобы колонки не «прыгали» между кусками.
         const layout = sheetLayout(sheet);
-        return (
-        <Page key={i} size={layout.size} orientation="landscape" style={s.page}>
-          <View style={s.head} fixed>
-            <Text style={s.title}>{input.title}</Text>
-            <Text style={s.meta}>
-              {input.company} · {input.when}
-            </Text>
-          </View>
-          {input.sheets.length > 1 && <Text style={s.sheetTitle}>{sheet.sheetName}</Text>}
-          {sheet.note ? <Text style={s.note}>{sheet.note}</Text> : null}
-          <SheetTable sheet={sheet} layout={layout} />
-          {/* Узел с render — без lineHeight: react-pdf 4.9 иначе выбрасывает текст (см. render/pdf.tsx). */}
-          <View style={s.footer} fixed>
-            <Text>KEPwise</Text>
-            <Text render={({ pageNumber, totalPages }) => input.pageLabel(pageNumber, totalPages)} />
-          </View>
-        </Page>
-        );
+        return splitSheet(sheet).map((chunk, ci) => (
+          <Page key={`${i}-${ci}`} size={layout.size} orientation="landscape" style={s.page}>
+            <View style={s.head} fixed>
+              <Text style={s.title}>{input.title}</Text>
+              <Text style={s.meta}>
+                {input.company} · {input.when}
+              </Text>
+            </View>
+            {chunk.first && input.sheets.length > 1 && <Text style={s.sheetTitle}>{sheet.sheetName}</Text>}
+            {chunk.sheet.note ? <Text style={s.note}>{chunk.sheet.note}</Text> : null}
+            <SheetTable sheet={chunk.sheet} layout={layout} />
+            {/* Узел с render — без lineHeight: react-pdf 4.9 иначе выбрасывает текст (см. render/pdf.tsx). */}
+            <View style={s.footer} fixed>
+              <Text>KEPwise</Text>
+              <Text render={({ pageNumber, totalPages }) => input.pageLabel(pageNumber, totalPages)} />
+            </View>
+          </Page>
+        ));
       })}
     </Document>
   );
