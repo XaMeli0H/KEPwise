@@ -246,6 +246,6 @@ function personBlock(line: PersonLine, L: Locale, eur: (n: number) => string, nu
   return `<tr><td style="padding:10px 0;border-bottom:1px solid #e5e7eb;${FONT};${INK}"><div data-row="person">`
     + `<p style="margin:0;${INK};font-size:15px;line-height:1.4;font-weight:600;word-break:break-word"><span>${esc(title)}</span>${streak}${former}</p>`
     + (sub ? `<p style="margin:0;font-size:12px;line-height:1.4;padding-top:2px;${MUTED};word-break:break-word">${esc(sub)}</p>` : "")
-    + `<p style="margin:0;${INK};font-size:13px;line-height:1.4;padding-top:2px">${esc(tFormat(L, "fuelSumPersonLine", { n: num(line.violations), liters: num(line.liters, 1), eur: "\u0000" })).replace("\u0000", `<b>${esc(eur(line.netEur))}</b>`)}</p>`
+    + `<p style="margin:0;${INK};font-size:13px;line-height:1.4;padding-top:2px">${esc(tFormat(L, "fuelSumPersonLine", { n: num(line.violations), liters: num(line.liters, 1), eur: "\u0000" })).replace("\u0000", () => `<b>${esc(eur(line.netEur))}</b>`)}</p>`
     + `</div></td></tr>`;
 }
