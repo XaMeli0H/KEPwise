@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMonthSummary, type AnalyticsForSummary, type SummaryInput, type SummaryTx } from "./month-summary-build";
+import { analyticsForSummary, buildMonthSummary, type AnalyticsForSummary, type SummaryInput, type SummaryTx } from "./month-summary-build";
 
 type AnalyticsForSummaryVehicle = AnalyticsForSummary["vehicles"][number];
 import { parseSummary, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryPerson } from "./month-summary";
@@ -502,5 +502,35 @@ describe("buildMonthSummary — проходит строгий разбор", (
     expect(s.decisions).toHaveLength(1);
     expect(parseSummary(s)).toEqual(s);
     expectFinite(s);
+  });
+});
+
+describe("analyticsForSummary — часть аналитики для итога", () => {
+  it("берёт продукт, медиану текущего периода и поля машин; лишнее (имя, локация, сравнение) не несёт", () => {
+    const vehicle = {
+      id: "v1", plateNumber: "B-KW 1", driverName: "Anna", make: "Mercedes", model: "Sprinter", vehicleType: "van" as const,
+      product: "diesel" as const, consumption: 11.2, estimated: true, odoDoubt: false, groupKey: "g1",
+      locationId: "org", locationName: "Potsdam",
+    };
+    const out = analyticsForSummary({
+      product: "diesel",
+      current: { medianConsumption: 10.5 },
+      vehicles: [vehicle],
+    });
+    expect(out).toEqual({
+      product: "diesel",
+      medianConsumption: 10.5,
+      vehicles: [{
+        id: "v1", consumption: 11.2, estimated: true, odoDoubt: false, groupKey: "g1",
+        make: "Mercedes", model: "Sprinter", vehicleType: "van", product: "diesel",
+      }],
+    });
+    expect(Object.keys(out.vehicles[0])).not.toContain("driverName");
+    expect(Object.keys(out.vehicles[0])).not.toContain("locationName");
+  });
+
+  it("пустой парк и медиана null — так и уходят", () => {
+    expect(analyticsForSummary({ product: "petrol", current: { medianConsumption: null }, vehicles: [] }))
+      .toEqual({ product: "petrol", medianConsumption: null, vehicles: [] });
   });
 });

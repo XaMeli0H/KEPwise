@@ -42,6 +42,26 @@ export type AnalyticsForSummary = {
   >[];
 };
 
+/**
+ * Часть аналитики автопарка, нужная итогу: поля перечислены явно, лишнее в расчёт не идёт.
+ * Общая для сборки под сессией (`month-summary-server.ts`) и засева демо
+ * (`month-summary-seed-server.ts`) — один список полей на оба входа.
+ */
+export function analyticsForSummary(a: {
+  product: FuelProduct;
+  current: { medianConsumption: number | null };
+  vehicles: readonly AnalyticsForSummary["vehicles"][number][];
+}): AnalyticsForSummary {
+  return {
+    product: a.product,
+    medianConsumption: a.current.medianConsumption,
+    vehicles: a.vehicles.map((v) => ({
+      id: v.id, consumption: v.consumption, estimated: v.estimated, odoDoubt: v.odoDoubt,
+      groupKey: v.groupKey, make: v.make, model: v.model, vehicleType: v.vehicleType, product: v.product,
+    })),
+  };
+}
+
 /** Часть вида месяца, нужная итогу. */
 export type ViewForSummary = Pick<MonthView, "input" | "summary" | "deadline">;
 

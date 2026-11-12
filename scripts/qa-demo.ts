@@ -209,6 +209,30 @@ async function main() {
     const notClosed = [...closedSeeded].filter((m) => statusOf(m) !== "closed").map((m) => `${m}: ${statusOf(m)}`);
     check(notClosed.length === 0, `closed months are «closed» by computed status${notClosed.length ? ` — ${notClosed.join(", ")}` : ` (${closedSeeded.size})`}`);
     check(statusOf(lastFinished) === "waiting_invoice", `last finished month ${lastFinished} is «waiting for invoice» (status: ${statusOf(lastFinished)})`);
+
+    // Итог месяца (решение владельца 12.11, OPEN 36): у каждого закрытого месяца демо — снимок,
+    // который экран читает как итог, а не «итог не собрался». Читаем тем же `snapshotState`.
+    const { previousMonths, snapshotState } = await import("../src/lib/fuel-audit/month-summary");
+    type Ev = { id: string; month: string; kind: string; actor_id: string | null; created_at: string; reason: string; details: unknown };
+    const { data: journal } = await admin.from("fuel_audit_month_events")
+      .select("id, month, kind, actor_id, created_at, reason, details")
+      .eq("organization_id", companyId).in("kind", ["closed", "reopened"]).order("created_at").order("id").limit(500);
+    const byMonth = new Map<string, Ev[]>();
+    for (const e of (journal ?? []) as Ev[]) byMonth.set(e.month.slice(0, 7), [...(byMonth.get(e.month.slice(0, 7)) ?? []), e]);
+    const snapshots = [...closedSeeded].sort().map((m) => ({ month: m, state: snapshotState((byMonth.get(m) ?? []) as unknown as Parameters<typeof snapshotState>[0]) }));
+    const missing = snapshots.filter((s) => s.state.state !== "snapshot").map((s) => `${s.month}: ${s.state.state}`);
+    check(missing.length === 0, `every closed month carries a month summary${missing.length ? ` — ${missing.join(", ")}` : ` (${snapshots.length}, seed reports ${fuel?.summarizedMonths})`}`);
+    const people = snapshots.map((s) => (s.state.state === "snapshot" ? s.state.summary.people : []));
+    const notes = snapshots.filter((s) => (byMonth.get(s.month) ?? []).some((e) => e.kind === "closed" && e.reason.trim()));
+    console.log(`  month summaries: ${snapshots.map((s, i) => `${s.month} v${s.state.state === "snapshot" ? s.state.summary.counts.violations : "-"}${people[i].length ? ` streak ${Math.max(...people[i].map((p) => p.streak))}` : ""}`).join(", ")}; notes on ${notes.map((s) => s.month).join(", ") || "none"}`);
+    // Повтор подряд: тот же блок нарушителя в двух соседних закрытых месяцах. Есть — серия
+    // обязана быть больше 1; нет — так и сказать, данные под проверку не подгоняем.
+    const repeat = snapshots.some((s, i) => i > 0
+      && snapshots[i - 1].month === previousMonths(s.month, 1)[0]
+      && people[i].some((p) => people[i - 1].some((q) => q.key === p.key)));
+    const maxStreak = Math.max(0, ...people.flat().map((p) => p.streak));
+    if (repeat) check(maxStreak > 1, `a repeat offender in consecutive months shows a streak above 1 (max streak ${maxStreak})`);
+    else console.log(`  month summaries: no repeat offender in consecutive months (max streak ${maxStreak}) — streak check skipped`);
   }
   {
     // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.

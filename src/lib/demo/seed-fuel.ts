@@ -56,6 +56,9 @@ import { loadResolveContext } from "@/lib/fuel-audit/query";
 import { resolveTransaction, type ResolveContext, type Resolved } from "@/lib/fuel-audit/resolve";
 import { recomputeTransactions, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
 import { recomputeFindings } from "@/lib/fuel-audit/findings-server";
+import { cleanReason, closeEventDetails } from "@/lib/fuel-audit/month-actions";
+import type { MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
+import { seedMonthClosings } from "@/lib/fuel-audit/month-summary-seed-server";
 import type { FederalState } from "@/types/database";
 
 type Admin = SupabaseClient;
@@ -230,6 +233,37 @@ export function demoVerdict(rule: string, n: number): DemoVerdict {
   }
 }
 
+/** Часть снимка итога, по которой выбираются заметки аудитора. */
+type NoteSource = Pick<MonthSummarySnapshot, "month" | "counts" | "outcome"> & {
+  data: Pick<MonthSummarySnapshot["data"], "halves">;
+};
+
+/**
+ * Короткие заметки аудитора к двум-трём закрытым месяцам демо (по-немецки — фирма немецкая),
+ * из данных самих снимков, а не придуманные: месяц с наибольшим числом нарушений (ничья —
+ * ранний), последний месяц без нарушений, но с проверенными находками, и последний закрытый
+ * месяц со сведённым счётом обеих половин. У месяца не больше одной заметки; остальные — без.
+ */
+export function demoCloseNotes(summaries: readonly NoteSource[]): Map<string, string> {
+  const notes = new Map<string, string>();
+  const worst = summaries.reduce<NoteSource | null>(
+    (best, s) => (s.counts.violations > 0 && (!best || s.counts.violations > best.counts.violations) ? s : best), null);
+  if (worst) {
+    const n = worst.counts.violations;
+    notes.set(worst.month, `${n} ${n === 1 ? "Verstoß" : "Verstöße"} bestätigt und mit ${worst.counts.peopleWithViolations === 1 ? "dem Fahrer" : "den Fahrern"} besprochen.`);
+  }
+  const calm = [...summaries].reverse().find((s) => s.counts.violations === 0 && s.outcome.ok > 0 && !notes.has(s.month));
+  if (calm) {
+    const n = calm.outcome.ok;
+    notes.set(calm.month, `${n} ${n === 1 ? "Auffälligkeit" : "Auffälligkeiten"} geprüft, in Ordnung – kein Verstoß.`);
+  }
+  const last = summaries[summaries.length - 1];
+  if (last && !notes.has(last.month) && last.data.halves.length > 0 && last.data.halves.every((h) => h.state === "matches")) {
+    notes.set(last.month, "Hoyer-Rechnung für beide Monatshälften abgeglichen, keine Differenz.");
+  }
+  return notes;
+}
+
 /** Станции — ровно как их заведёт импорт выписки (`splitStation`: адрес, PLZ, город, «(AP)» = партнёр). */
 export type DemoStation = {
   name_raw: string;
@@ -334,6 +368,8 @@ export interface SeedDemoFuelSummary {
   /** Месяц начала аудита и закрытые месяцы (журнал месяцев) — демо: прошлое закрыто, последний завершённый ждёт счёт. */
   auditStart: string | null;
   closedMonths: string[];
+  /** Закрытых месяцев с замороженным итогом месяца — должно совпасть с `closedMonths`. */
+  summarizedMonths: number;
 }
 
 type Vehicle = {
@@ -403,7 +439,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const diesel = vehicleList.filter((v) => v.fuel_type === "diesel" && Number(v.avg_fuel_consumption) > 0);
   // Нечего заправлять — нечего и сеять (так же засев без машин в тестах на фейковой базе).
   if (diesel.length === 0) {
-    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, resolvedFindings: 0, findingRules: [], auditStart: null, closedMonths: [] };
+    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, resolvedFindings: 0, findingRules: [], auditStart: null, closedMonths: [], summarizedMonths: 0 };
   }
   const pointsBy = new Map<string, OdoPoint[]>();
   for (const p of points.data) pointsBy.set(p.vehicle_id, [...(pointsBy.get(p.vehicle_id) ?? []), { ...p, odometer: Number(p.odometer) }]);
@@ -887,6 +923,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const fullyInvoiced = [...new Set(invoiceRows.map((i) => (i.period_from as string).slice(0, 7)))]
     .filter((m) => invoicedStarts.has(`${m}-01`) && invoicedStarts.has(`${m}-16`));
   const monthPlan = demoMonthPlan(today, fullyInvoiced);
+  let summarized = 0;
   if (monthPlan.auditStart) {
     await must(
       admin.from("fuel_audit_settings").upsert(
@@ -895,20 +932,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
       ),
       "audit settings",
     );
-    await insert(
-      admin,
-      "fuel_audit_month_events",
-      monthPlan.closed.map((m) => ({
-        organization_id: companyId,
-        month: `${m}-01`,
-        kind: "closed",
-        reason_code: "manual",
-        reason: "",
-        details: { excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails,
-        actor_id: ownerUserId,
-      })),
-      "month events",
-    );
+    summarized = await closeDemoMonths(admin, { companyId, ownerUserId, tz, months: monthPlan.closed });
   }
 
   return {
@@ -926,5 +950,43 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     findingRules: [...new Set(live.map((f) => `${f.rule}:${f.status}`))].sort(),
     auditStart: monthPlan.auditStart,
     closedMonths: monthPlan.closed,
+    summarizedMonths: summarized,
   };
+}
+
+/**
+ * Закрыть прошлые месяцы демо так, как их закрыл бы человек кнопкой «Закрыть месяц»: событие
+ * `closed` с итогом закрытия и замороженным итогом месяца (`closeEventDetails` — те же поля, что
+ * пишет `closeMonth`). Итог считает ТОТ ЖЕ расчёт, что у приложения, без сессии
+ * (`seedMonthClosings`): месяцы по порядку, поэтому серия «N-й месяц подряд» растёт, как у
+ * живой фирмы. Сбой итога ночной сброс не роняет — месяц закрывается без итога; сбой записи
+ * события — ошибка засева, как и раньше. Возвращает число месяцев с итогом.
+ */
+async function closeDemoMonths(
+  admin: Admin,
+  opts: { companyId: string; ownerUserId: string; tz: string; months: readonly string[] },
+): Promise<number> {
+  const { companyId, ownerUserId, tz } = opts;
+  const months = [...opts.months].sort();
+  const closings = await seedMonthClosings(admin, companyId, tz, months);
+  const notes = demoCloseNotes(months.flatMap((m) => closings.get(m)?.summary ?? []));
+  // По одному и по порядку: время события ставит база, и порядок закрытий — это порядок вставки.
+  for (const month of months) {
+    const closing = closings.get(month);
+    await must(
+      admin.from("fuel_audit_month_events").insert({
+        organization_id: companyId,
+        month: `${month}-01`,
+        kind: "closed",
+        reason_code: "manual",
+        reason: cleanReason(notes.get(month) ?? ""),
+        details: closing
+          ? closeEventDetails(closing.view, closing.summary, false)
+          : ({ excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails),
+        actor_id: ownerUserId,
+      }),
+      "month events insert",
+    );
+  }
+  return months.filter((m) => closings.get(m)?.summary).length;
 }

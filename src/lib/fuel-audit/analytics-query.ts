@@ -38,7 +38,7 @@ import { groupKeyOf, buildGroups, type GroupMember } from "./groups";
 import { periodDrivers } from "./vehicle-drivers";
 import { localToUtcIso } from "./normalize";
 import { addDays, invoicePeriodFor, previousPeriod, sameLastYear, type Period } from "./period";
-import { getTransactions } from "./query";
+import { getTransactionsWith } from "./query";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import { summarize, type Totals } from "./totals";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
@@ -351,9 +351,7 @@ function placeName(scope: CompanyScope, orgId: string, companyName: string): str
 /**
  * Данные «Аналитики» за период и период сравнения — по всей компании (230). `session` —
  * сессия страницы: гард «Топливо» и граница компании берутся из неё, а не из параметра.
- *
- * Волнами, а не ступенями: запросы друг от друга не зависят, и ступенями экран ждал бы
- * вчетверо дольше (правило оболочки из AGENTS.md действует и для страниц).
+ * Сам расчёт — `getAnalyticsWith`; здесь только гард и источник по сессии.
  */
 export async function getAnalytics(
   session: SessionContext | null,
@@ -364,8 +362,44 @@ export async function getAnalytics(
   // Гард — до любого чтения: служебный клиент без права «Топливо» не создаётся.
   const s = requireFuelRead(session);
   const [scope, supabase] = await Promise.all([companyScope(s), createClient()]);
-  const here = s.organization.id;
-  const head = fuelOrgId(s);
+  return getAnalyticsWith(
+    { fuelDb: supabase, scope, here: s.organization.id, head: fuelOrgId(s), companyName: s.company?.name ?? "" },
+    tz, period, compare,
+  );
+}
+
+/**
+ * Откуда читает «Аналитика»: клиент данных топлива, локации компании, голова и точка зрения.
+ * У экрана всё берётся из сессии (`getAnalytics`); у засева демо, где сессии нет, —
+ * служебный клиент и компания, которую засев сам создал (`month-summary-seed-server.ts`).
+ */
+export type AnalyticsSource = {
+  /** Заправки, находки и настройки головы: у экрана — клиент сессии под RLS топлива. */
+  fuelDb: Db;
+  /** Машины, одометр, закрепления — по локациям компании. */
+  scope: CompanyScope;
+  /** Локация, глазами которой смотрят: машина другой локации подписывается её именем. */
+  here: string;
+  /** Голова компании: все данные топлива лежат в ней (230). */
+  head: string;
+  /** Название фирмы — подпись головной локации без своего имени. */
+  companyName: string;
+};
+
+/**
+ * Расчёт «Аналитики» по готовому источнику. ГАРДА ЗДЕСЬ НЕТ: звать только из `getAnalytics`
+ * (после `requireFuelRead`) или из засева со служебным клиентом и компанией засева.
+ *
+ * Волнами, а не ступенями: запросы друг от друга не зависят, и ступенями экран ждал бы
+ * вчетверо дольше (правило оболочки из AGENTS.md действует и для страниц).
+ */
+export async function getAnalyticsWith(
+  source: AnalyticsSource,
+  tz: string,
+  period: Period,
+  compare: Period,
+): Promise<Analytics> {
+  const { fuelDb: supabase, scope, here, head, companyName } = source;
   const series = halvesEndingAt(period.to);
   const seriesFrom = series[0].from;
   const seriesTo = series[series.length - 1].to;
@@ -385,8 +419,8 @@ export async function getAnalytics(
           .order("id")
           .range(from, to),
       ),
-      getTransactions(head, period),
-      getTransactions(head, compare),
+      getTransactionsWith(supabase, head, period),
+      getTransactionsWith(supabase, head, compare),
       // Строки настроек может не быть вовсе (решение 20) — тогда пороги умолчания кода.
       // Пороги одни на фирму — строка головы.
       supabase.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
@@ -459,7 +493,7 @@ export async function getAnalytics(
         product,
       ),
       locationId: v.organization_id,
-      locationName: v.organization_id === here ? null : placeName(scope, v.organization_id, s.company?.name ?? ""),
+      locationName: v.organization_id === here ? null : placeName(scope, v.organization_id, companyName),
     };
   });
 

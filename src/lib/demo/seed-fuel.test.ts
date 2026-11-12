@@ -13,6 +13,7 @@ import {
   OVER_NORM_PLAN,
   PLANTED,
   contractNetPrice,
+  demoCloseNotes,
   demoVerdict,
   halvesCovering,
   hash01,
@@ -216,5 +217,49 @@ describe("заказные находки (PLANTED) и решения", () => {
       }
     }
     expect(statuses).toEqual(new Set(["ok", "wrong_vehicle", "violation"]));
+  });
+});
+
+describe("заметки аудитора к закрытым месяцам демо (demoCloseNotes)", () => {
+  type Mini = Parameters<typeof demoCloseNotes>[0][number];
+  const m = (month: string, violations: number, people: number, ok: number, halves: string[] = ["matches", "matches"]): Mini => ({
+    month,
+    counts: { violations, peopleWithViolations: people },
+    outcome: { ok, wrongVehicle: 0, violation: violations, byRule: [] },
+    data: { halves: halves.map((state, i) => ({ half: (i + 1) as 1 | 2, state: state as "matches" })) },
+  });
+
+  it("месяц с наибольшим числом нарушений — число и с кем говорили; ничья — ранний", () => {
+    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 2, 2, 1), m("2026-03", 2, 1, 0, ["matches", "accepted"])]);
+    expect(notes.get("2026-02")).toBe("2 Verstöße bestätigt und mit den Fahrern besprochen.");
+    // У 2026-03 столько же нарушений, но он позже — заметку о нарушениях не получает.
+    expect(notes.has("2026-03")).toBe(false);
+  });
+
+  it("одно нарушение одного водителя — единственное число", () => {
+    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0)]);
+    expect(notes.get("2026-01")).toBe("1 Verstoß bestätigt und mit dem Fahrer besprochen.");
+  });
+
+  it("последний месяц без нарушений, но с проверенными находками — «geprüft, in Ordnung»", () => {
+    const notes = demoCloseNotes([m("2026-01", 0, 0, 3), m("2026-02", 0, 0, 1), m("2026-03", 0, 0, 0)]);
+    expect(notes.get("2026-02")).toBe("1 Auffälligkeit geprüft, in Ordnung – kein Verstoß.");
+    expect(notes.has("2026-01")).toBe(false);
+    const plural = demoCloseNotes([m("2026-01", 0, 0, 3)]);
+    expect(plural.get("2026-01")).toBe("3 Auffälligkeiten geprüft, in Ordnung – kein Verstoß.");
+  });
+
+  it("последний закрытый месяц со сведёнными половинами — про счёт, если на нём ещё нет заметки", () => {
+    const notes = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0)]);
+    expect(notes.get("2026-02")).toBe("Hoyer-Rechnung für beide Monatshälften abgeglichen, keine Differenz.");
+    const open = demoCloseNotes([m("2026-01", 1, 1, 0), m("2026-02", 0, 0, 0, ["matches", "accepted"])]);
+    expect(open.has("2026-02")).toBe(false);
+  });
+
+  it("не больше трёх заметок, и у каждого месяца не больше одной; пусто — пусто", () => {
+    const notes = demoCloseNotes([m("2026-01", 2, 1, 2), m("2026-02", 0, 0, 2), m("2026-03", 0, 0, 0), m("2026-04", 0, 0, 0)]);
+    expect(notes.size).toBe(3);
+    expect([...notes.keys()].sort()).toEqual(["2026-01", "2026-02", "2026-04"]);
+    expect(demoCloseNotes([]).size).toBe(0);
   });
 });

@@ -14,14 +14,14 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { FuelAuditMonthEvent } from "@/types/database";
-import { comparisonPeriod, getAnalytics, type Analytics } from "./analytics-query";
+import { comparisonPeriod, getAnalytics } from "./analytics-query";
 import { fuelOrgId } from "./fuel-org";
 import { companyScope, type CompanyScope } from "./finding-details-server";
 import { getFindings, getSubjectLabels, type FindingRow } from "./findings-query";
 import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
 import { loadMonthViews, type MonthView } from "./month-server";
-import { buildMonthSummary, type AnalyticsForSummary } from "./month-summary-build";
+import { analyticsForSummary, buildMonthSummary } from "./month-summary-build";
 import { previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
 import {
   buildSummaryScreen, type PeopleDirectory, type SummaryScreenModel, type SummaryStamp,
@@ -66,18 +66,6 @@ export async function readSnapshotEvents(
   }
   for (const m of wanted) out.set(m, snapshotState(byMonth.get(m) ?? []));
   return out;
-}
-
-/** Часть аналитики автопарка, нужная итогу: поля перечислены явно, лишнее в расчёт не идёт. */
-function forSummary(a: Analytics): AnalyticsForSummary {
-  return {
-    product: a.product,
-    medianConsumption: a.current.medianConsumption,
-    vehicles: a.vehicles.map((v) => ({
-      id: v.id, consumption: v.consumption, estimated: v.estimated, odoDoubt: v.odoDoubt,
-      groupKey: v.groupKey, make: v.make, model: v.model, vehicleType: v.vehicleType, product: v.product,
-    })),
-  };
 }
 
 /**
@@ -125,7 +113,7 @@ export async function assembleMonthSummary(session: OrgSessionContext, view: Mon
     txs,
     owners: findingOwners(findings, txs, periodDrivers),
     previous,
-    analytics: forSummary(analytics),
+    analytics: analyticsForSummary(analytics),
     view,
   });
 }

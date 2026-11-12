@@ -638,8 +638,18 @@ export async function seedFuelMonths(
   const closedDetails: MonthCloseDetails = { excluded: 0, no_consumption: 0, accepted_halves: 0 };
   const closedMonth = months.find((m) => m.plan === "closed")!;
   const reopenedMonth = months.find((m) => m.plan === "reopened")!;
-  await insertEvent({ month: `${closedMonth.month}-01`, kind: "closed", reason_code: "manual", reason: "", details: closedDetails, actor_id: actorId });
-  await insertEvent({ month: `${reopenedMonth.month}-01`, kind: "closed", reason_code: "manual", reason: "", details: closedDetails, actor_id: actorId });
+  // Итог месяца — тем же расчётом, что у «Закрыть месяц» (решение владельца 12.11, OPEN 36), до
+  // записи журнала; не собрался — закрытие без итога, как у приложения.
+  const { seedMonthClosings } = await import("../src/lib/fuel-audit/month-summary-seed-server");
+  const { closeEventDetails } = await import("../src/lib/fuel-audit/month-actions");
+  const closings = await seedMonthClosings(supabase, orgId, TZ, [closedMonth.month, reopenedMonth.month]);
+  const detailsOf = (m: MonthKey) => {
+    const c = closings.get(m);
+    return c ? closeEventDetails(c.view, c.summary, false) : closedDetails;
+  };
+  await insertEvent({ month: `${closedMonth.month}-01`, kind: "closed", reason_code: "manual", reason: "", details: detailsOf(closedMonth.month), actor_id: actorId });
+  await insertEvent({ month: `${reopenedMonth.month}-01`, kind: "closed", reason_code: "manual", reason: "", details: detailsOf(reopenedMonth.month), actor_id: actorId });
+  console.log("Fuel month summaries:", [...closings].map(([m, c]) => `${m} ${c.summary ? "ok" : "missing"}`).join(", ") || "none");
   await insertEvent({
     month: `${reopenedMonth.month}-01`, kind: "reopened", reason_code: "new_invoice", reason: "",
     details: { doc_no: lateInvoiceNo.get(reopenedMonth.month) ?? "SEED" }, actor_id: null,
