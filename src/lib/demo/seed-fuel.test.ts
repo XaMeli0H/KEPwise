@@ -29,9 +29,12 @@ import {
   plantMonths,
   refuelCount,
   splitLiters,
+  demoStoryNotes,
   storyWarnings,
   STORY_OVER_NORM_PLATE,
+  STORY_OVERSPEND_PLATE,
 } from "./seed-fuel";
+import { demoStoryRoles, storyRoleBack } from "./summary-story";
 
 describe("refuelCount", () => {
   it("около 48 л на заправку", () => {
@@ -190,8 +193,10 @@ describe("перерасход машин демо (OVER_NORM_PLAN)", () => {
     for (const [plate, steps] of Object.entries(OVER_NORM_PLAN)) {
       // Исключения: последний завершённый месяц (реестр карт) и у Крафтера 2003 — последний
       // закрытый (итог месяца показывает «Перерасход, оценка», раунд 2 от 12.11).
-      for (const st of steps.filter((x) => x.back !== 1 && !(plate === "B-DT 2003" && x.back === 2))) expect(st.to).toBeLessThan(1.11);
-      expect(monthFactor(plate, "x", "2026-04", TODAY)).toBeLessThan(1);
+      // И у Крафтера 2008 — месяц роли «только перерасход» (заказ 12.11).
+      const story = (x: { back: number }) => (plate === "B-DT 2003" && x.back === 2) || (plate === STORY_OVERSPEND_PLATE && x.back === storyRoleBack("overspend"));
+      for (const st of steps.filter((x) => x.back !== 1 && !story(x))) expect(st.to).toBeLessThan(1.11);
+      expect(monthFactor(plate, "x", "2026-02", TODAY)).toBeLessThan(1);
     }
     for (const salt of ["a", "b", "c", "d", "e"]) {
       const f = monthFactor("B-DT 2001", salt, "2026-10", TODAY);
@@ -209,8 +214,8 @@ describe("заказные находки (PLANTED) и решения", () => {
   it("открытые — только в последнем завершённом и идущем месяце, закрытые — глубже", () => {
     for (const p of PLANTED) {
       if (p.back <= 1) expect(p.exact, `${p.plate} ${p.kind}`).toBe(true);
-      // Прибиты к закрытому месяцу только строки истории итога (раунд 3): повтор ночью и «две подряд».
-      else if (p.exact) expect([`${p.plate} ${p.kind}`]).toEqual(expect.arrayContaining([expect.stringMatching(/^(B-DT 2010 night|B-DT 2005 double)$/)]));
+      // Прибиты к закрытому месяцу только строки истории итога (раунд 3 и заказ 12.11): повторы ночью, «две подряд», воскресенье.
+      else if (p.exact) expect([`${p.plate} ${p.kind}`]).toEqual(expect.arrayContaining([expect.stringMatching(/^(B-DT 2010 night|B-DT 2005 double|B-DT 2004 night|B-DT 2009 sunday)$/)]));
     }
   });
 
@@ -281,8 +286,23 @@ describe("заметки аудитора к закрытым месяцам д�
 
 describe("история итога месяца в демо (раунд 2)", () => {
   it("ночные заправки одной машины — в трёх закрытых месяцах подряд", () => {
-    const night = PLANTED.filter((p) => p.kind === "night").map((p) => [p.plate, p.back]);
+    const night = PLANTED.filter((p) => p.kind === "night" && p.plate === "B-DT 2010").map((p) => [p.plate, p.back]);
     expect(night).toEqual([["B-DT 2010", 4], ["B-DT 2010", 3], ["B-DT 2010", 2]]);
+  });
+  it("история всех месяцев (заказ 12.11): заправки и перерасход лежат в месяцах своих ролей", () => {
+    const back = (plate: string, kind: string) => PLANTED.filter((p) => p.plate === plate && p.kind === kind && p.exact).map((p) => p.back);
+    // Повторщик 1-2-3 — роли streak1…streak3; второй водитель — otherStreak1/2; воскресенье — accepted.
+    expect(back("B-DT 2010", "night")).toEqual([storyRoleBack("streak1"), storyRoleBack("streak2"), storyRoleBack("streak3")]);
+    expect(back("B-DT 2004", "night")).toEqual([storyRoleBack("otherStreak1"), storyRoleBack("otherStreak2")]);
+    expect(back("B-DT 2009", "sunday")).toEqual([storyRoleBack("accepted")]);
+    // Праздничная заправка тянется к старым месяцам и не прибита к ролям с находками.
+    const holiday = PLANTED.find((p) => p.kind === "holiday")!;
+    expect(holiday.exact).toBeFalsy();
+    expect(holiday.back).toBeGreaterThan(storyRoleBack("otherStreak1"));
+    // Перерасход «только перерасход»: Крафтер 2008 выше допуска ровно в месяце роли overspend.
+    const over = (m: number) => OVER_NORM_PLAN[STORY_OVERSPEND_PLATE].find((s) => s.back === m);
+    expect(over(storyRoleBack("overspend"))?.from).toBeGreaterThan(1.17);
+    expect(STORY_OVERSPEND_PLATE).not.toBe(STORY_OVER_NORM_PLATE);
   });
   it("Крафтер 2003 выше допуска и в последнем закрытом месяце (back 2)", () => {
     for (const salt of ["a", "b", "c", "d", "e"]) {
@@ -368,12 +388,23 @@ describe("предупреждения об истории итога (раун�
 
   it("ночные заправки у разных людей — повтор порвётся, сказано", () => {
     const w = storyWarnings({ pinned: [night("2026-07", true, "emp-1"), night("2026-08", true, "emp-3"), night("2026-09", true, "emp-1")], overNormDriver: "emp-2" });
-    expect(w).toEqual(["demo fuel story: night fills resolve to 2 different people — the repeat streak breaks"]);
+    expect(w).toEqual(["demo fuel story: night fills of B-DT 2010 resolve to 2 different people — the repeat streak breaks"]);
   });
 
   it("водитель перерасхода — тот же повторщик: второго человека не будет, сказано", () => {
     const w = storyWarnings({ pinned: [night("2026-07", true), night("2026-08", true), night("2026-09", true)], overNormDriver: "emp-1" });
     expect(w).toEqual(["demo fuel story: the over-norm driver is the repeat driver — the latest month shows one person, not two"]);
+  });
+
+  it("второй повторщик: другой человек — тишина, тот же человек — сказано", () => {
+    const other = (month: string, driver: string) => ({ plate: "B-DT 2004", kind: "night" as const, month, landed: true, driver });
+    const main = [night("2026-07", true), night("2026-08", true), night("2026-09", true)];
+    expect(storyWarnings({ pinned: [other("2025-12", "emp-5"), other("2026-01", "emp-5"), ...main], overNormDriver: "emp-2" })).toEqual([]);
+    expect(storyWarnings({ pinned: [other("2025-12", "emp-1"), other("2026-01", "emp-1"), ...main], overNormDriver: "emp-2" }))
+      .toEqual(["demo fuel story: the second repeat driver is the same person as the first — the other streak is not a different driver"]);
+    // Порядок машин в журнале не важен: повторщик — у кого ночь позже.
+    expect(storyWarnings({ pinned: [...main, other("2025-12", "emp-5"), other("2026-01", "emp-5")], overNormDriver: "emp-1" }))
+      .toEqual(["demo fuel story: the over-norm driver is the repeat driver — the latest month shows one person, not two"]);
   });
 
   it("машина перерасхода истории — та, что выше допуска в последнем закрытом месяце", () => {
@@ -393,5 +424,87 @@ describe("предупреждения об истории итога (раун�
     // Серия у карты вне реестра — «тот же водитель» сказать нельзя.
     const card = demoCloseNotes([{ ...base, people: [{ streak: 3, kind: "card" }, { streak: 1, kind: "person" }] }]);
     expect(card.get("2026-09")).toBe("2 Verstöße bei 2 Personen bestätigt und mit den Fahrern besprochen.");
+  });
+});
+
+describe("заметки по ролям истории (заказ 12.11)", () => {
+  const snap = (month: string, violations: number, ok: number, streaks: number[] = []) => ({
+    month,
+    counts: { violations, peopleWithViolations: streaks.length },
+    outcome: { ok, wrongVehicle: 0, violation: violations, byRule: [] },
+    data: { halves: [{ half: 1 as const, state: "matches" as const }, { half: 2 as const, state: "matches" as const }] },
+    people: streaks.map((streak) => ({ streak, kind: "person" as const })),
+  });
+  // Девять закрытых месяцев 2026-01…2026-09 по ролям: otherStreak1 … streak3.
+  const closed = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09"];
+  const summaries = [
+    snap("2026-01", 1, 0, [1]), snap("2026-02", 1, 0, [2]), snap("2026-03", 0, 0), snap("2026-04", 1, 0, [1]),
+    snap("2026-05", 0, 1), snap("2026-06", 0, 0), snap("2026-07", 1, 0, [1]), snap("2026-08", 1, 0, [2]), snap("2026-09", 2, 0, [3, 1]),
+  ];
+  const notes = demoStoryNotes(closed, summaries);
+
+  it("чистый месяц — заметка «без замечаний»; принятая находка; перерасход; второй водитель; счёт", () => {
+    expect(notes.get("2026-06")).toBe("Keine Auffälligkeiten – Monat ohne Befund abgeschlossen.");
+    expect(notes.get("2026-05")).toBe("1 Auffälligkeit geprüft, in Ordnung – kein Verstoß.");
+    expect(notes.get("2026-04")).toMatch(/^Mehrverbrauch/);
+    expect(notes.get("2026-02")).toBe("1 Verstoß; derselbe Fahrer im zweiten Monat in Folge – schriftlich ermahnt.");
+    expect(notes.get("2026-01")).toMatch(/Differenz von 2,10 €/);
+  });
+  it("«собран позже» заметки не получает, три последних — прежние", () => {
+    expect(notes.has("2026-03")).toBe(false);
+    expect(notes.get("2026-09")).toMatch(/3 Monate in Folge/);
+    expect(notes.get("2026-07")).toBe("1 Verstoß bestätigt und mit dem Fahrer besprochen.");
+  });
+  it("роль без снимка — без заметки", () => {
+    expect(demoStoryNotes(closed, summaries.filter((x) => x.month !== "2026-06")).has("2026-06")).toBe(false);
+  });
+});
+
+describe("история месяцев сходится с календарём (366 дат подряд)", () => {
+  const dates: string[] = [];
+  for (let t = Date.UTC(2027, 2, 1); dates.length < 366; t += 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
+  const holidays = holidaysBetween(2026, 2028, "BE");
+
+  it("последний закрытый месяц — всегда 2 назад: роли и прибитые заправки ложатся на одни и те же месяцы", () => {
+    for (const today of dates) {
+      // Целый год счетов до последнего завершённого месяца, как у демо с годом истории.
+      const months = Array.from({ length: 13 }, (_, k) => addMonths(today.slice(0, 7), -(k + 1)));
+      const closed = demoMonthPlan(today, months).closed;
+      expect(closed[closed.length - 1], today).toBe(addMonths(today.slice(0, 7), -2));
+      const roles = demoStoryRoles(closed);
+      for (const [month, role] of roles) {
+        expect(monthsBack(month, today), `${today} ${role}`).toBe(storyRoleBack(role));
+      }
+      expect(roles.size, today).toBe(9);
+    }
+  });
+
+  it("в прибитых месяцах новых ролей есть дни для заправки: воскресенье и ночь второго водителя", () => {
+    let fewestNights = 99;
+    for (const today of dates) {
+      for (const p of PLANTED.filter((x) => x.exact && x.back >= 2 && (x.plate === "B-DT 2004" || x.kind === "sunday"))) {
+        const m = addMonths(today.slice(0, 7), -p.back);
+        const last = lastDayOfMonth(`${m}-01`);
+        let days = 0;
+        for (let t = Date.parse(`${m}-01T00:00:00Z`); new Date(t).toISOString().slice(0, 10) <= last; t += 86_400_000) {
+          const d = new Date(t).toISOString().slice(0, 10);
+          const wd = new Date(t).getUTCDay();
+          if (p.kind === "sunday" ? wd === 0 : !(wd === 0 || wd === 6 || holidays.has(d) || d === last)) days++;
+        }
+        if (p.kind === "night") fewestNights = Math.min(fewestNights, days);
+        else expect(days, `${today} sunday`).toBeGreaterThanOrEqual(4);
+      }
+    }
+    expect(fewestNights).toBeGreaterThanOrEqual(15);
+  });
+
+  it("перерасход Крафтера 2008 выше допуска в закрытых месяцах — только в месяце роли overspend", () => {
+    for (const today of dates) {
+      const months = Array.from({ length: 13 }, (_, k) => addMonths(today.slice(0, 7), -(k + 1)));
+      const closed = demoMonthPlan(today, months).closed;
+      const over = closed.filter((m) => monthFactor(STORY_OVERSPEND_PLATE, "veh", m, today) > 1.15);
+      // Последний закрытый месяц у 2008 выше допуска не бывает (там перерасход у Крафтера 2003).
+      expect(over, today).toEqual([addMonths(today.slice(0, 7), -storyRoleBack("overspend"))]);
+    }
   });
 });

@@ -82,10 +82,11 @@ function nights(today: string): string[] {
   return out.sort();
 }
 
-/** Снимки трёх последних закрытых месяцев демо-фирмы — и что не так с историей итога. */
+/** Снимки всех закрытых месяцев демо-фирмы — и что не так с историей итога по ролям. */
 async function storyProblems(orgId: string): Promise<string[]> {
   const { snapshotState } = await import("../src/lib/fuel-audit/month-summary");
-  const { summaryStoryProblems } = await import("../src/lib/demo/summary-story");
+  const { demoStoryProblems } = await import("../src/lib/demo/summary-story");
+  type StoryMonth = Parameters<typeof demoStoryProblems>[0][number];
   const { data, error } = await admin.from("fuel_audit_month_events")
     .select("id, month, kind, actor_id, created_at, reason, details")
     .eq("organization_id", orgId).in("kind", ["closed", "reopened"]).order("created_at").order("id").limit(500);
@@ -96,11 +97,16 @@ async function storyProblems(orgId: string): Promise<string[]> {
     const m = e.month.slice(0, 7);
     byMonth.set(m, [...(byMonth.get(m) ?? []), e]);
   }
-  const lastThree = [...byMonth.keys()].sort().slice(-3).map((m) => {
-    const st = snapshotState(byMonth.get(m) ?? []);
-    return st.state === "snapshot" ? st.summary : null;
+  // Все закрытые месяцы с последним снимком: роли истории (заказ 12.11) — от последнего закрытого.
+  const months = [...byMonth.keys()].sort().flatMap((month): StoryMonth[] => {
+    const st = snapshotState(byMonth.get(month) ?? []);
+    if (st.state === "snapshot") {
+      const details = st.event.details as Record<string, unknown> | null;
+      return [{ month, summary: st.summary, collected: details?.collected === true, note: st.event.reason ?? "" }];
+    }
+    return st.state === "closed_no_summary" ? [{ month, summary: null, collected: false, note: "" }] : [];
   });
-  return summaryStoryProblems(lastThree);
+  return demoStoryProblems(months);
 }
 
 async function main() {

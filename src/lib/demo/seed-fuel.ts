@@ -55,7 +55,7 @@ import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { invoicePeriodFor } from "@/lib/fuel-audit/period";
 import type { MonthCloseDetails } from "@/lib/fuel-audit/month";
-import { addMonths, demoMonthPlan, lastFinishedMonth } from "@/lib/fuel-audit/seed-months";
+import { ACCEPTED_HALF_DIFF, addMonths, demoMonthPlan, lastFinishedMonth } from "@/lib/fuel-audit/seed-months";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { loadResolveContext } from "@/lib/fuel-audit/query";
 import { resolveTransaction, type ResolveContext, type Resolved } from "@/lib/fuel-audit/resolve";
@@ -64,6 +64,7 @@ import { recomputeFindings } from "@/lib/fuel-audit/findings-server";
 import { cleanReason, closeEventDetails } from "@/lib/fuel-audit/month-actions";
 import type { MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
 import { seedMonthClosings } from "@/lib/fuel-audit/month-summary-seed-server";
+import { demoStoryRoles, storyRoleBack } from "./summary-story";
 import type { FederalState } from "@/types/database";
 
 type Admin = SupabaseClient;
@@ -180,6 +181,9 @@ export const OVER_NORM_PLAN: Record<string, ReadonlyArray<{ back: number; from: 
   "B-DT 2008": [
     { back: 1, from: 1.18, to: 1.21 },
     { back: 2, from: 1.05, to: 1.08 },
+    // Месяц «только перерасход» истории итога (роль `overspend`, 7 месяцев назад): единственное
+    // нарушение — норма Крафтера 2008, решённая «нарушением» (`STORY_OVERSPEND_PLATE`).
+    { back: 7, from: 1.2, to: 1.24 },
   ],
 };
 
@@ -203,7 +207,9 @@ export type PlantedKind = "sunday" | "holiday" | "double" | "night" | "early" | 
  */
 export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: number; exact?: boolean }> = [
   { plate: "B-DT 2005", kind: "double", back: 3, exact: true },
-  { plate: "B-DT 2009", kind: "holiday", back: 5 },
+  // Праздничная заправка — фон для старых месяцев (находка «принята»); тянется к самым старым,
+  // чтобы не лечь в чистый месяц истории (5 назад). Месяцы с ролями истории ниже ПРИБИТЫ.
+  { plate: "B-DT 2009", kind: "holiday", back: 11 },
   { plate: "P-DT 3002", kind: "handover", back: 2 },
   // Один и тот же водитель три закрытых месяца подряд заправляется ночью (A6 → «нарушение»):
   // итог месяца показывает повтор «N-й месяц подряд» 1, 2, 3 (заказ 12.11, OPEN 36, раунд 2).
@@ -212,12 +218,20 @@ export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: nu
   { plate: "B-DT 2010", kind: "night", back: 4, exact: true },
   { plate: "B-DT 2010", kind: "night", back: 3, exact: true },
   { plate: "B-DT 2010", kind: "night", back: 2, exact: true },
+  // Роль `accepted` (6 назад): воскресная заправка — находка A4, принятая без нарушения.
+  { plate: "B-DT 2009", kind: "sunday", back: 6, exact: true },
+  // Другой водитель, два месяца подряд (роли `otherStreak1`, `otherStreak2`; 10 и 9 назад):
+  // серия 1-2 у второго человека, не связанного с повторщиком 1-2-3.
+  { plate: "B-DT 2004", kind: "night", back: 10, exact: true },
+  { plate: "B-DT 2004", kind: "night", back: 9, exact: true },
   { plate: "B-DT 2001", kind: "early", back: 1, exact: true },
   { plate: "B-DT 2011", kind: "double", back: 0, exact: true },
 ];
 
 /** Машина перерасхода последнего закрытого месяца: её находка нормы решается «нарушением». */
 export const STORY_OVER_NORM_PLATE = "B-DT 2003";
+/** Машина месяца «только перерасход» (роль `overspend`): её находка нормы решается «нарушением». */
+export const STORY_OVERSPEND_PLATE = "B-DT 2008";
 
 /** Что засев узнал о строках истории итога месяца (раунд 4): где легли и чьи. */
 export type StoryPlacement = {
@@ -237,12 +251,22 @@ export function storyWarnings(p: StoryPlacement): string[] {
   for (const r of p.pinned) {
     if (!r.landed) out.push(`demo fuel story: ${r.plate} ${r.kind} not planted in ${r.month} (no fitting day)`);
   }
+  // Ночные заправки — по машинам: у каждой своя серия «N-й месяц подряд», и у каждой водитель один.
   const nights = p.pinned.filter((r) => r.kind === "night" && r.landed);
-  const drivers = new Set(nights.map((r) => r.driver));
-  if (drivers.size > 1) out.push(`demo fuel story: night fills resolve to ${drivers.size} different people — the repeat streak breaks`);
-  const repeater = nights[0]?.driver ?? null;
+  const byPlate = new Map<string, Set<string | null>>();
+  for (const r of nights) byPlate.set(r.plate, (byPlate.get(r.plate) ?? new Set()).add(r.driver));
+  for (const [plate, drivers] of byPlate) {
+    if (drivers.size > 1) out.push(`demo fuel story: night fills of ${plate} resolve to ${drivers.size} different people — the repeat streak breaks`);
+  }
+  const repeaters = [...byPlate.values()].map((d) => [...d][0] ?? null);
+  // Главный повторщик (1-2-3) — машина с самой поздней ночной заправкой, а не первая по порядку машин.
+  const latest = [...nights].sort((a, b) => b.month.localeCompare(a.month))[0];
+  const repeater = latest ? latest.driver : null;
   if (repeater && p.overNormDriver === repeater) {
     out.push("demo fuel story: the over-norm driver is the repeat driver — the latest month shows one person, not two");
+  }
+  if (repeaters.length > 1 && new Set(repeaters).size < repeaters.length) {
+    out.push("demo fuel story: the second repeat driver is the same person as the first — the other streak is not a different driver");
   }
   return out;
 }
@@ -335,6 +359,41 @@ export function demoCloseNotes(summaries: readonly NoteSource[]): Map<string, st
   const last = summaries[summaries.length - 1];
   if (last && !notes.has(last.month) && last.data.halves.length > 0 && last.data.halves.every((h) => h.state === "matches")) {
     notes.set(last.month, "Hoyer-Rechnung für beide Monatshälften abgeglichen, keine Differenz.");
+  }
+  return notes;
+}
+
+/**
+ * Заметки истории всех месяцев (заказ 12.11): `demoCloseNotes` плюс по ролям месяцев
+ * (`demoStoryRoles`): чистый месяц с заметкой «без замечаний», принятая находка, перерасход,
+ * второй водитель (повтор) и месяц с принятым расхождением счёта. «Собран позже» заметки не
+ * получает — её пишет ручное закрытие. Роль без снимка (итог не собрался) заметки не получает.
+ */
+export function demoStoryNotes(closed: readonly string[], summaries: readonly (NoteSource & { month: string })[]): Map<string, string> {
+  const notes = demoCloseNotes(summaries);
+  const bySummary = new Map(summaries.map((x) => [x.month, x]));
+  for (const [month, role] of demoStoryRoles(closed)) {
+    const snap = bySummary.get(month);
+    if (!snap) continue;
+    switch (role) {
+      case "clean":
+        notes.set(month, "Keine Auffälligkeiten – Monat ohne Befund abgeschlossen.");
+        break;
+      case "accepted":
+        notes.set(month, `${snap.outcome.ok} ${snap.outcome.ok === 1 ? "Auffälligkeit" : "Auffälligkeiten"} geprüft, in Ordnung – kein Verstoß.`);
+        break;
+      case "overspend":
+        notes.set(month, "Mehrverbrauch über der Norm bestätigt – Fahrer zum sparsamen Fahren geschult.");
+        break;
+      case "otherStreak2":
+        notes.set(month, violationNote(snap));
+        break;
+      case "otherStreak1":
+        notes.set(month, "Hoyer-Rechnung 1. Hälfte: Differenz von 2,10 € (Servicegebühr) mit der Buchhaltung geklärt, Abweichung akzeptiert.");
+        break;
+      default:
+        break;
+    }
   }
   return notes;
 }
@@ -873,6 +932,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   // Без счёта остаётся ровно одна половина — первая у последнего завершённого месяца: он «Ждёт
   // счёт» (шаги 2–4 при этом чистые — ничего красного), а все месяцы до него со счетами по
   // обеим половинам закрываются в журнале месяцев ниже.
+  const storyDiffMonth = addMonths(today.slice(0, 7), -storyRoleBack("otherStreak1"));
   const lastHalf = lastClosedHalf(today);
   const waitingHalfFrom = `${lastFinishedMonth(today)}-01`;
   const invoiceRows: Row[] = [];
@@ -926,7 +986,15 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
       doc_period_to: half.to,
     });
     const invoiceId = randomUUID();
-    const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
+    // Роль `otherStreak1`: счёт первой половины больше наших строк на 2,10 € — расхождение, которое
+    // `closeDemoMonths` принимает событием `half_accepted` (снимок −2,10 совпадает со счётом до цента).
+    const diffCents = half.from === `${storyDiffMonth}-01` ? -Math.round(ACCEPTED_HALF_DIFF * 100) : 0;
+    const totals = {
+      net_total: (net + diffCents) / 100,
+      gross_total: (gross + Math.round(diffCents * 1.19)) / 100,
+      fee_total: 0,
+      liters_by_product: { diesel: liters / 100 },
+    };
     invoiceRows.push({
       id: invoiceId,
       organization_id: companyId,
@@ -975,8 +1043,15 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const keepFrom = lastFinishedMonth(today);
   const verdictCount = new Map<string, number>();
   const latestClosed = addMonths(keepFrom, -1);
-  let latestOverNormDecided = false;
-  const overNormVehicleId = vehicleList.find((v) => v.plate_number === STORY_OVER_NORM_PLATE)?.id ?? null;
+  // Месяцы с нарушением «перерасход» по истории: последний закрытый (машина `STORY_OVER_NORM_PLATE`)
+  // и месяц роли `overspend` (машина `STORY_OVERSPEND_PLATE`); в каждом «нарушением» решается одна находка.
+  const idOfPlate = (plate: string) => vehicleList.find((v) => v.plate_number === plate)?.id ?? null;
+  const overNormVehicleId = idOfPlate(STORY_OVER_NORM_PLATE);
+  const storyOverNorm = new Map<string, string | null>([
+    [latestClosed, overNormVehicleId],
+    [addMonths(today.slice(0, 7), -storyRoleBack("overspend")), idOfPlate(STORY_OVERSPEND_PLATE)],
+  ]);
+  const overNormDecided = new Set<string>();
   // Из открытых месяцев остаётся открытой одна периодная находка с наибольшим расходом к норме
   // (история «перерасход разбирают сейчас»); остальные периодные решены, событийные (заправка
   // ночью, две подряд) — открыты: их как раз и должен разобрать человек.
@@ -991,12 +1066,12 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     // машины `STORY_OVER_NORM_PLATE` — «нарушение» (оценка перерасхода в итоге), остальные — «в
     // порядке». Без этого исход зависел бы от чётности находок нормы в прошлых месяцах.
     let verdict: DemoVerdict;
-    if (f.rule === "N" && month === latestClosed) {
+    if (f.rule === "N" && storyOverNorm.has(month)) {
       // «Нарушение» — только находке машины перерасхода истории (раунд 4): вторая машина выше
       // допуска, если появится, его не перехватит.
-      const story = f.vehicle_id !== null && f.vehicle_id === overNormVehicleId && !latestOverNormDecided;
+      const story = f.vehicle_id !== null && f.vehicle_id === storyOverNorm.get(month) && !overNormDecided.has(month);
       verdict = demoVerdict("N", story ? 1 : 0);
-      if (story) latestOverNormDecided = true;
+      if (story) overNormDecided.add(month);
     } else {
       const n = verdictCount.get(f.rule) ?? 0;
       verdictCount.set(f.rule, n + 1);
@@ -1077,24 +1152,61 @@ async function closeDemoMonths(
 ): Promise<number> {
   const { companyId, ownerUserId, tz } = opts;
   const months = [...opts.months].sort();
-  const closings = await seedMonthClosings(admin, companyId, tz, months);
-  const notes = demoCloseNotes(months.flatMap((m) => closings.get(m)?.summary ?? []));
-  // По одному и по порядку: время события ставит база, и порядок закрытий — это порядок вставки.
-  for (const month of months) {
-    const closing = closings.get(month);
+  const roles = demoStoryRoles(months);
+  // Роль `otherStreak1`: расхождение счёта первой половины принято ДО закрытия, как у человека, —
+  // иначе вид месяца (и итог) увидел бы половину «не сходится». Счёт больше строк на 2,10 € — см. счета выше.
+  const diffMonth = months.find((m) => roles.get(m) === "otherStreak1");
+  if (diffMonth) {
     await must(
+      admin.from("fuel_audit_month_events").insert({
+        organization_id: companyId,
+        month: `${diffMonth}-01`,
+        kind: "half_accepted",
+        half: 1,
+        vehicle_id: null,
+        reason_code: "manual",
+        reason: "Hoyer hat eine Servicegebühr berechnet, mit der Buchhaltung geklärt",
+        details: { net_diff: ACCEPTED_HALF_DIFF },
+        actor_id: ownerUserId,
+      }),
+      "month events half accepted",
+    );
+  }
+  const closings = await seedMonthClosings(admin, companyId, tz, months);
+  const notes = demoStoryNotes(months, months.flatMap((m) => {
+    const sn = closings.get(m)?.summary;
+    return sn ? [sn] : [];
+  }));
+  // По одному и по порядку: время события ставит база, и порядок закрытий — это порядок вставки.
+  const closedEvent = (month: string, reason: string, details: Record<string, unknown>) =>
+    must(
       admin.from("fuel_audit_month_events").insert({
         organization_id: companyId,
         month: `${month}-01`,
         kind: "closed",
         reason_code: "manual",
-        reason: cleanReason(notes.get(month) ?? ""),
-        details: closing
-          ? closeEventDetails(closing.view, closing.summary, false)
-          : ({ excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails),
+        reason,
+        details,
         actor_id: ownerUserId,
       }),
       "month events insert",
+    );
+  for (const month of months) {
+    const closing = closings.get(month);
+    const reason = cleanReason(notes.get(month) ?? "");
+    if (closing && roles.get(month) === "collected" && closing.summary) {
+      // «Итог собран позже»: как у человека — сначала закрытие БЕЗ снимка, затем «Собрать итог»
+      // (`collectMonthSummary`: то же закрытие со снимком и признаком `collected`).
+      await closedEvent(month, "", closeEventDetails(closing.view, null, false));
+      await closedEvent(month, "", closeEventDetails(closing.view, closing.summary, true));
+      continue;
+    }
+    await closedEvent(
+      month,
+      reason,
+      closing
+        ? closeEventDetails(closing.view, closing.summary, false)
+        : ({ excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails),
     );
   }
   return months.filter((m) => closings.get(m)?.summary).length;
