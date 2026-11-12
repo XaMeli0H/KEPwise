@@ -82,6 +82,27 @@ function nights(today: string): string[] {
   return out.sort();
 }
 
+/** Снимки трёх последних закрытых месяцев демо-фирмы — и что не так с историей итога. */
+async function storyProblems(orgId: string): Promise<string[]> {
+  const { snapshotState } = await import("../src/lib/fuel-audit/month-summary");
+  const { summaryStoryProblems } = await import("../src/lib/demo/summary-story");
+  const { data, error } = await admin.from("fuel_audit_month_events")
+    .select("id, month, kind, actor_id, created_at, reason, details")
+    .eq("organization_id", orgId).in("kind", ["closed", "reopened"]).order("created_at").order("id").limit(500);
+  if (error) return [`journal read: ${error.message}`];
+  type Events = Parameters<typeof snapshotState>[0];
+  const byMonth = new Map<string, Events[number][]>();
+  for (const e of (data ?? []) as unknown as (Events[number] & { month: string })[]) {
+    const m = e.month.slice(0, 7);
+    byMonth.set(m, [...(byMonth.get(m) ?? []), e]);
+  }
+  const lastThree = [...byMonth.keys()].sort().slice(-3).map((m) => {
+    const st = snapshotState(byMonth.get(m) ?? []);
+    return st.state === "snapshot" ? st.summary : null;
+  });
+  return summaryStoryProblems(lastThree);
+}
+
 async function main() {
   const { runDemoReset } = await import("../src/lib/demo/reset");
   const { YEAR_PARTS } = await import("../src/lib/demo/year");
@@ -97,6 +118,7 @@ async function main() {
     const now = new Date(`${day}T02:10:00Z`);
     const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "Europe/Berlin" }).format(now);
     let line: string;
+    let story: string[] = [];
     try {
       const r = await runDemoReset(admin, { force: true, now, asset: fsDemoAssets });
       const missing = parts.filter((p) => !Object.values(r.year?.[p]?.rows ?? {}).some((n) => n > 0));
@@ -105,6 +127,11 @@ async function main() {
         failed.push(line);
       } else if (missing.length) {
         line = `FAIL ${day} ${weekday}: части без строк — ${missing.join(", ")}`;
+        failed.push(line);
+      } else if (r.orgId && (story = await storyProblems(r.orgId)).length) {
+        // История итога месяца (OPEN 36): повтор 1-2-3, два человека, деньги и перерасход —
+        // в последних трёх закрытых месяцах в ЛЮБОЙ день сброса, а не только сегодня.
+        line = `FAIL ${day} ${weekday}: история итога месяца — ${story.join("; ")}`;
         failed.push(line);
       } else {
         line = `ok   ${day} ${weekday} · ${(r.durationMs / 1000).toFixed(0)} s${r.warnings?.length ? ` · warnings: ${r.warnings.join(" | ")}` : ""}`;

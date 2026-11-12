@@ -5,6 +5,8 @@
 // ровно те, что заказаны: перерасход и заказные заправки (OVER_NORM_PLAN, PLANTED).
 import { describe, expect, it } from "vitest";
 import { splitStation } from "@/lib/fuel-audit/providers";
+import { addMonths, demoMonthPlan } from "@/lib/fuel-audit/seed-months";
+import { holidaysBetween } from "@/lib/scheduling/holidays";
 import {
   COMPANY_STATIONS,
   DEPOT_STATIONS,
@@ -24,6 +26,7 @@ import {
   monthsBack,
   pickEvenly,
   pickStation,
+  plantMonths,
   refuelCount,
   splitLiters,
 } from "./seed-fuel";
@@ -203,8 +206,9 @@ describe("перерасход машин демо (OVER_NORM_PLAN)", () => {
 describe("заказные находки (PLANTED) и решения", () => {
   it("открытые — только в последнем завершённом и идущем месяце, закрытые — глубже", () => {
     for (const p of PLANTED) {
-      if (p.exact) expect(p.back).toBeLessThanOrEqual(1);
-      else expect(p.back).toBeGreaterThanOrEqual(2);
+      if (p.back <= 1) expect(p.exact, `${p.plate} ${p.kind}`).toBe(true);
+      // Прибиты к закрытому месяцу только строки истории итога (раунд 3): повтор ночью и «две подряд».
+      else if (p.exact) expect([`${p.plate} ${p.kind}`]).toEqual(expect.arrayContaining([expect.stringMatching(/^(B-DT 2010 night|B-DT 2005 double)$/)]));
     }
   });
 
@@ -248,6 +252,9 @@ describe("заметки аудитора к закрытым месяцам д�
     // Ранние месяцы без заметки: «год почти чистый», заметки — о том, что показывает итог.
     expect(notes.has("2026-06")).toBe(false);
     expect(notes.size).toBe(3);
+    // Второй человек последнего месяца — перерасход машины: заправок и денег у его блока нет
+    // (0 €), поэтому заметка про деньги людей молчит (раунд 3, п. 5).
+    for (const note of notes.values()) expect(note).not.toMatch(/€|EUR|Euro|Kosten|Betrag/);
   });
 
   it("нарушение старше трёх последних месяцев заметку о нарушениях не получает", () => {
@@ -279,5 +286,67 @@ describe("история итога месяца в демо (раунд 2)", ()
     for (const salt of ["a", "b", "c", "d", "e"]) {
       expect(monthFactor("B-DT 2003", salt, "2026-09", "2026-11-10")).toBeGreaterThan(1.17);
     }
+  });
+});
+
+describe("история итога держится в любой день сброса (раунд 3, 366 дат подряд)", () => {
+  // Год с 29 февраля, обоими переходами на летнее/зимнее время (28.03 и 31.10.2027), концами и
+  // первыми числами всех месяцев: 2027-03-01 … 2028-02-29.
+  const dates: string[] = [];
+  for (let t = Date.UTC(2027, 2, 1); dates.length < 366; t += 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
+  const nights = PLANTED.filter((p) => p.kind === "night" && p.plate === "B-DT 2010");
+  const double = PLANTED.find((p) => p.kind === "double" && p.plate === "B-DT 2005")!;
+  const holidays = holidaysBetween(2026, 2028, "BE");
+
+  it("диапазон: 366 дат, с 29.02 и днями перехода времени", () => {
+    expect(dates).toHaveLength(366);
+    expect(dates).toEqual(expect.arrayContaining(["2028-02-29", "2027-03-28", "2027-10-31", "2027-12-31", "2028-01-01"]));
+  });
+
+  it("ночные заправки повторщика — ровно в трёх последних закрытых месяцах, каждая в своём, без запасного месяца", () => {
+    const broken: string[] = [];
+    for (const today of dates) {
+      // Цели литров у машины — год месяцев до идущего (как `monthlyKm`) и сам идущий.
+      const months = Array.from({ length: 14 }, (_, k) => addMonths(today.slice(0, 7), -k));
+      const closed = demoMonthPlan(today, months.slice(1)).closed;
+      const placed = nights.map((p) => plantMonths(p, months, today));
+      const landed = placed.map((list) => list[0]);
+      const ok = placed.every((list) => list.length === 1)
+        && new Set(landed).size === 3
+        && [...landed].sort().join() === closed.slice(-3).join()
+        && plantMonths(double, months, today).join() === closed[closed.length - 2];
+      if (!ok) broken.push(`${today}: ${placed.map((l) => l.join("|")).join(" / ")} vs ${closed.slice(-3).join(",")}`);
+    }
+    expect(broken.slice(0, 5)).toEqual([]);
+    expect(broken).toHaveLength(0);
+  });
+
+  it("перерасход Крафтера 2003 выше допуска среди закрытых месяцев — только в последнем закрытом", () => {
+    for (const today of dates) {
+      const months = Array.from({ length: 13 }, (_, k) => addMonths(today.slice(0, 7), -(k + 1)));
+      const closed = demoMonthPlan(today, months).closed;
+      const over = closed.filter((m) => monthFactor("B-DT 2003", "veh", m, today) > 1.15);
+      expect(over, today).toEqual([closed[closed.length - 1]]);
+    }
+  });
+
+  it("в прибитом месяце всегда есть дни для ночной заправки: будни, не праздник Берлина, не последний день", () => {
+    let fewest = 99;
+    for (const today of dates) {
+      for (const p of nights) {
+        const m = addMonths(today.slice(0, 7), -p.back);
+        const last = lastDayOfMonth(`${m}-01`);
+        let days = 0;
+        for (let t = Date.parse(`${m}-01T00:00:00Z`); new Date(t).toISOString().slice(0, 10) <= last; t += 86_400_000) {
+          const d = new Date(t).toISOString().slice(0, 10);
+          const wd = new Date(t).getUTCDay();
+          if (wd === 0 || wd === 6 || holidays.has(d) || d === last) continue;
+          days++;
+        }
+        fewest = Math.min(fewest, days);
+      }
+    }
+    // Отпуск или акт выбивают дни, но не три недели будней разом.
+    expect(fewest).toBeGreaterThanOrEqual(15);
   });
 });

@@ -195,24 +195,37 @@ export type PlantedKind = "sunday" | "holiday" | "double" | "night" | "early" | 
 /**
  * Живые заправки поверх раскладки: каждая ровно под одно правило аудита, чтобы находка была
  * правдоподобной историей, а не шумом. `back` — желаемый месяц назад; `exact` — только он
- * (последний завершённый и идущий месяцы остаются открытыми), иначе ближайший подходящий из
- * закрытых месяцев (там дата зависит от того, где в календаре выпал праздник или акт). Акты, к
+ * (последний завершённый и идущий месяцы остаются открытыми; строки истории итога месяца в
+ * закрытых месяцах — тоже, см. `plantMonths`), иначе ближайший подходящий из закрытых месяцев (там дата зависит от того, где в календаре выпал праздник или акт). Акты, к
  * которым привязана «заправка у передачи», — те, что есть к этому моменту засева (основа seed.ts:
  * B-DT 2001 91 день назад, B-DT 2002 21 день, P-DT 3002 58 дней — в воскресенье, поэтому та же заправка
  * даёт и A7, и A4); акты частей year/ ложатся позже.
  */
 export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: number; exact?: boolean }> = [
-  { plate: "B-DT 2005", kind: "double", back: 3 },
+  { plate: "B-DT 2005", kind: "double", back: 3, exact: true },
   { plate: "B-DT 2009", kind: "holiday", back: 5 },
   { plate: "P-DT 3002", kind: "handover", back: 2 },
   // Один и тот же водитель три закрытых месяца подряд заправляется ночью (A6 → «нарушение»):
   // итог месяца показывает повтор «N-й месяц подряд» 1, 2, 3 (заказ 12.11, OPEN 36, раунд 2).
-  { plate: "B-DT 2010", kind: "night", back: 4 },
-  { plate: "B-DT 2010", kind: "night", back: 3 },
-  { plate: "B-DT 2010", kind: "night", back: 2 },
+  // Строки истории ПРИБИТЫ к месяцу (`exact`, раунд 3): демо сбрасывается каждую ночь, и
+  // запасной соседний месяц положил бы две ночные заправки в один месяц — повтор бы порвался.
+  { plate: "B-DT 2010", kind: "night", back: 4, exact: true },
+  { plate: "B-DT 2010", kind: "night", back: 3, exact: true },
+  { plate: "B-DT 2010", kind: "night", back: 2, exact: true },
   { plate: "B-DT 2001", kind: "early", back: 1, exact: true },
   { plate: "B-DT 2011", kind: "double", back: 0, exact: true },
 ];
+
+/**
+ * Месяцы, в которые засев пробует положить заказную заправку, по порядку. `exact` — ровно месяц
+ * `back` (нет подходящего дня — заправки нет, в соседний месяц она не уходит); иначе закрытые
+ * месяцы (`back` ≥ 2) от желаемого к соседним, при равенстве — ранний. `months` — месяцы
+ * («ГГГГ-ММ»), где у машины есть цель литров.
+ */
+export function plantMonths(spec: { back: number; exact?: boolean }, months: readonly string[], today: string): string[] {
+  const candidates = months.filter((m) => (spec.exact ? monthsBack(m, today) === spec.back : monthsBack(m, today) >= 2));
+  return [...candidates].sort((a, b) => Math.abs(monthsBack(a, today) - spec.back) - Math.abs(monthsBack(b, today) - spec.back) || a.localeCompare(b));
+}
 
 /** Решение по находке закрытого месяца: статус приложения и короткая заметка. */
 export type DemoVerdict = { status: "ok" | "wrong_vehicle" | "violation"; note: string };
@@ -690,9 +703,10 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     const extras = new Map<string, Array<{ cand: Cand; liters: number }>>(); // месяц → заправки
     const reserved = new Set<string>(); // дни, которые обычная раскладка не трогает
     for (const spec of PLANTED.filter((p) => p.plate === v.plate_number)) {
-      const monthTargets = targets.filter((t) => (spec.exact ? monthsBack(t.from, today) === spec.back : monthsBack(t.from, today) >= 2 && t.closed));
-      // Месяцы по близости к желаемому `back`: сам, потом соседи.
-      const order = [...monthTargets].sort((a, b) => Math.abs(monthsBack(a.from, today) - spec.back) - Math.abs(monthsBack(b.from, today) - spec.back) || a.from.localeCompare(b.from));
+      // Месяцы по `plantMonths`: прибитая строка — только свой месяц, прочие — от желаемого к соседям.
+      const eligible = targets.filter((t) => spec.exact || t.closed);
+      const order = plantMonths(spec, eligible.map((t) => t.from.slice(0, 7)), today)
+        .map((m) => eligible.find((t) => t.from.slice(0, 7) === m) as (typeof targets)[number]);
       for (const tgt of order) {
         const days: string[] = [];
         for (let d = tgt.from; d <= tgt.to; d = addDaysIso(d, 1)) days.push(d);
@@ -914,6 +928,8 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   ) as Array<{ id: string; rule: string; severity: string; period_from: string | null; details: Record<string, unknown>; status: string; resolved_gone: boolean }>;
   const keepFrom = lastFinishedMonth(today);
   const verdictCount = new Map<string, number>();
+  const latestClosed = addMonths(keepFrom, -1);
+  let latestOverNormDecided = false;
   // Из открытых месяцев остаётся открытой одна периодная находка с наибольшим расходом к норме
   // (история «перерасход разбирают сейчас»); остальные периодные решены, событийные (заправка
   // ночью, две подряд) — открыты: их как раз и должен разобрать человек.
@@ -924,9 +940,18 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     if (f.severity === "info" || !f.period_from || f.status !== "open") continue;
     const month = f.period_from.slice(0, 7);
     if (month >= keepFrom && (f.id === keepPeriodic || !["N", "A11", "K", "P"].includes(f.rule))) continue;
-    const n = verdictCount.get(f.rule) ?? 0;
-    verdictCount.set(f.rule, n + 1);
-    const verdict = demoVerdict(f.rule, n);
+    // Перерасход в последнем закрытом месяце (история итога, раунд 3): первая находка нормы —
+    // «нарушение» (оценка перерасхода в итоге), остальные — «в порядке». Без этого исход зависел
+    // бы от чётности находок нормы в прошлых месяцах, то есть от календаря сброса.
+    let verdict: DemoVerdict;
+    if (f.rule === "N" && month === latestClosed) {
+      verdict = demoVerdict("N", latestOverNormDecided ? 0 : 1);
+      latestOverNormDecided = true;
+    } else {
+      const n = verdictCount.get(f.rule) ?? 0;
+      verdictCount.set(f.rule, n + 1);
+      verdict = demoVerdict(f.rule, n);
+    }
     // Решение вынесено через несколько дней после конца месяца находки (не позже сегодня).
     const decidedAt = local(addDaysIso(lastDayOfMonth(`${month}-01`), 4), "10:30");
     const updated = await must(
