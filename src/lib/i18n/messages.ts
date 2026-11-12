@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    actSaveFlexNorm: "Norm für Kuriere ohne Tour geändert",
+    toursFlexUnreadable: "Norm konnte nicht gelesen werden — Seite neu laden",
+    toursFlexSaved: "Norm gespeichert",
+    toursFlexRowHint: "Ungefähre Kilometer pro Tag für einen Kurier, der an diesem Tag keine Tour hat. Gezählt an Arbeitstagen ohne Urlaub und Krankmeldung. Standort: {name}",
+    toursFlexRowTitle: "Kuriere ohne Tour (FLEX)",
     fuelSumLoadFailed: "Das Ergebnis lässt sich gerade nicht anzeigen – lade die Seite neu. Der Monat und seine Schritte unten funktionieren wie gewohnt.",
     fuelSumViolUnpriced: "davon ohne Preis: {n}",
     auditKmFlexWhere: "die Norm änderst du unter „Tagesgeschäft → Touren“",
@@ -7797,6 +7802,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    actSaveFlexNorm: "Изменили норму для курьеров без тура",
+    toursFlexUnreadable: "Не удалось прочитать норму — обнови страницу",
+    toursFlexSaved: "Норма сохранена",
+    toursFlexRowHint: "Примерный пробег в день для курьера, у которого в этот день нет тура. Считается в рабочие дни без отпуска и больничного. Локация: {name}",
+    toursFlexRowTitle: "Курьеры без тура (FLEX)",
     fuelSumLoadFailed: "Итог сейчас не показать — обнови страницу. Месяц и его шаги ниже работают как обычно.",
     fuelSumViolUnpriced: "из них без цены: {n}",
     auditKmFlexWhere: "норму меняют в «Операции → Туры»",
@@ -15588,6 +15598,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    actSaveFlexNorm: "Norma pentru curierii fără tură a fost modificată",
+    toursFlexUnreadable: "Norma nu a putut fi citită — reîncarcă pagina",
+    toursFlexSaved: "Norma a fost salvată",
+    toursFlexRowHint: "Kilometri aproximativi pe zi pentru un curier care în ziua respectivă nu are o tură. Se numără în zilele lucrătoare fără concediu și fără concediu medical. Locație: {name}",
+    toursFlexRowTitle: "Curieri fără tură (FLEX)",
     fuelSumLoadFailed: "Rezultatul nu se poate afișa acum – reîncarcă pagina. Luna și pașii ei de mai jos funcționează ca de obicei.",
     fuelSumViolUnpriced: "dintre ele fără preț: {n}",
     auditKmFlexWhere: "norma se schimbă în „Operațiuni zilnice → Ture”",
@@ -23379,6 +23394,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    actSaveFlexNorm: "Norm for couriers without a tour changed",
+    toursFlexUnreadable: "Could not read the norm — reload the page",
+    toursFlexSaved: "Norm saved",
+    toursFlexRowHint: "Approximate kilometres per day for a courier who has no tour that day. Counted on working days without leave or sick leave. Location: {name}",
+    toursFlexRowTitle: "Couriers without a tour (FLEX)",
     fuelSumLoadFailed: "The summary can't be shown right now – reload the page. The month and its steps below work as usual.",
     fuelSumViolUnpriced: "of these without a price: {n}",
     auditKmFlexWhere: "the norm is changed in Daily operations → Tours",
@@ -31170,6 +31190,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    actSaveFlexNorm: "Turu olmayan kuryeler için norm değiştirildi",
+    toursFlexUnreadable: "Norm okunamadı — sayfayı yenile",
+    toursFlexSaved: "Norm kaydedildi",
+    toursFlexRowHint: "O gün turu olmayan bir kurye için günlük yaklaşık kilometre. İzinsiz ve raporsuz çalışma günlerinde sayılır. Lokasyon: {name}",
+    toursFlexRowTitle: "Turu olmayan kuryeler (FLEX)",
     fuelSumLoadFailed: "Özet şu anda gösterilemiyor – sayfayı yenile. Ay ve aşağıdaki adımlar her zamanki gibi çalışıyor.",
     fuelSumViolUnpriced: "bunlardan fiyatsız: {n}",
     auditKmFlexWhere: "norm „Günlük işler → Turlar“ bölümünde değiştirilir",
@@ -38961,6 +38986,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    actSaveFlexNorm: "Zmieniono normę dla kurierów bez trasy",
+    toursFlexUnreadable: "Nie udało się odczytać normy — odśwież stronę",
+    toursFlexSaved: "Norma zapisana",
+    toursFlexRowHint: "Przybliżone kilometry dziennie dla kuriera, który w danym dniu nie ma trasy. Liczone w dni robocze bez urlopu i zwolnienia lekarskiego. Lokalizacja: {name}",
+    toursFlexRowTitle: "Kurierzy bez trasy (FLEX)",
     fuelSumLoadFailed: "Podsumowania nie da się teraz pokazać – odśwież stronę. Miesiąc i jego kroki poniżej działają jak zwykle.",
     fuelSumViolUnpriced: "w tym bez ceny: {n}",
     auditKmFlexWhere: "normę zmienisz w „Operacje → Trasy”",

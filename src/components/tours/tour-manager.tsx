@@ -40,12 +40,15 @@ export function TourManager({
   archived,
   canEdit,
   subscriptionReadOnly = false,
+  flexRow = null,
 }: {
   tours: ManagedTour[]
   archived: ManagedTour[]
   canEdit: boolean
   /** Запись закрыла подписка, а не право: текст про «право изменять» соврал бы. */
   subscriptionReadOnly?: boolean
+  /** Закреплённая строка «Курьеры без тура (FLEX)»; в режиме «Все локации» её нет. */
+  flexRow?: React.ReactNode
 }) {
   const { t, tError } = useI18n()
   const router = useRouter()
@@ -193,6 +196,8 @@ export function TourManager({
           ))}
         </ul>
       )}
+
+      {flexRow}
 
       {error && (
         <p role="alert" className="text-sm text-danger">

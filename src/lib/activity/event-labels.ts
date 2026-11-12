@@ -98,6 +98,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   addInspection: "actAddInspection",
   createTourForEmployee: "actCreateTour",
   updateTour: "actUpdateTour",
+  saveFlexNorm: "actSaveFlexNorm",
   setEmployeeFlex: "actSetEmployeeFlex",
   saveServicePlanItem: "actSaveServicePlanItem",
   [REPORT_EXPORTED_ACTION]: "actReportExported",

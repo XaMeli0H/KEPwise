@@ -87,12 +87,16 @@ export async function getManagedTours(
   };
 }
 
+/** Прочитанная норма: `failed` — чтение сорвалось, и это не то же самое, что «не задана». */
+export type FlexNormRead = { norm: number | null; failed: boolean };
+
 /**
  * Норма километров в день для курьеров без тура (одна на локацию, `tour_settings`).
- * Строки нет — не задана. Сбой чтения пишем в лог и тоже отдаём null: экран «Туры»
- * показывает «не задана», а не падает; сама норма при этом не затирается.
+ * Строки нет — не задана. Сбой чтения пишем в лог и отдаём `failed: true`: экран «Туры»
+ * не падает, но и не выдаёт сбой за «не задана» (иначе человек вписал бы норму поверх
+ * уже сохранённой, не видя её); сама норма при сбое не затирается.
  */
-export async function getFlexNorm(orgId: string): Promise<number | null> {
+export async function getFlexNorm(orgId: string): Promise<FlexNormRead> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tour_settings")
@@ -101,7 +105,7 @@ export async function getFlexNorm(orgId: string): Promise<number | null> {
     .maybeSingle();
   if (error) {
     console.error("[tours] flex norm read:", error.message);
-    return null;
+    return { norm: null, failed: true };
   }
-  return (data as { flex_km_norm: number | null } | null)?.flex_km_norm ?? null;
+  return { norm: (data as { flex_km_norm: number | null } | null)?.flex_km_norm ?? null, failed: false };
 }
