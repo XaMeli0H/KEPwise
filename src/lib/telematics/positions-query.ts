@@ -58,7 +58,8 @@ export async function readKepgeoStatus(connOrgId: string, withMessage: boolean):
       .select("provider, enabled, positions_synced_at, positions_error_at, positions_status, positions_message")
       .eq("organization_id", connOrgId)
       .maybeSingle(),
-    getOrgSecret(connOrgId, "TELEMATICS_CREDENTIALS").catch(() => null),
+    // readOrgDbSecret сам глотает сбой чтения (тогда «ключа нет»), отдельный catch не нужен.
+    getOrgSecret(connOrgId, "TELEMATICS_CREDENTIALS"),
   ]);
   const connected = Boolean(data && data.provider === "kepgeo" && data.enabled);
   return {

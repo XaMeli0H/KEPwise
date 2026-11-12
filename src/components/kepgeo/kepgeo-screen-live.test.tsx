@@ -31,6 +31,16 @@ vi.mock("@/lib/actions/kepgeo-zones", () => ({
   updateZone: vi.fn(),
   deleteZone: vi.fn(),
 }));
+// Лист истории читает провайдера при открытии: без ключа эти вызовы дают 500.
+const vehicleTrack = vi.fn(async () => []);
+const vehicleTrips = vi.fn(async () => []);
+const vehicleStops = vi.fn(async () => []);
+vi.mock("@/lib/actions/kepgeo-history", () => ({
+  vehicleTrack: (...a: unknown[]) => (vehicleTrack as (...x: unknown[]) => unknown)(...a),
+  vehicleTrips: (...a: unknown[]) => (vehicleTrips as (...x: unknown[]) => unknown)(...a),
+  vehicleStops: (...a: unknown[]) => (vehicleStops as (...x: unknown[]) => unknown)(...a),
+  vehicleSummary: vi.fn(async () => null),
+}));
 const useMyPosition = vi.fn((enabled: boolean, opts?: { cameraOnEntry?: boolean }) => {
   void enabled;
   void opts;
@@ -497,6 +507,27 @@ describe("KEPgeo: место машины в строке списка (спек
       await renderScreen(MAP, noKey);
       expect(listZones).not.toHaveBeenCalled();
       expect(screen.getByText(ru.kgNotConnectedTitle)).toBeInTheDocument();
+    } finally {
+      searchParams = new URLSearchParams();
+    }
+  });
+
+  it("подключение есть, ключа нет — лист истории по адресу ?history= не читает провайдера", async () => {
+    vehicleTrack.mockClear();
+    vehicleTrips.mockClear();
+    vehicleStops.mockClear();
+    searchParams = new URLSearchParams("history=veh_1");
+    try {
+      const noKey = status({ hasKey: false, status: "error", message: "KEPgeo: kein Schlüssel", syncedAt: null });
+      respond(200, { ...parkedBody(), status: noKey });
+      await renderScreen(MAP, noKey);
+      // Кусок листа грузится лениво (next/dynamic): даём ему дойти до эффектов.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 200));
+      });
+      expect(vehicleTrack).not.toHaveBeenCalled();
+      expect(vehicleTrips).not.toHaveBeenCalled();
+      expect(vehicleStops).not.toHaveBeenCalled();
     } finally {
       searchParams = new URLSearchParams();
     }

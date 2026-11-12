@@ -917,7 +917,7 @@ export function KepgeoScreen({
                     }
                   : null
               }
-              connected={status.connected}
+              connected={linked}
               today={today}
               canOpenVehicle={canOpenVehicle}
               canRead={canRefresh}
