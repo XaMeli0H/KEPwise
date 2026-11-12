@@ -163,9 +163,9 @@ describe("buildHandoverExport: на начало периода", () => {
     expect(byTitle[1]).toContain("vhExpStartDepot");
     expect(byTitle[2]).toContain("vhExpStartUnknown");
     expect(out.startRows).toEqual([
-      ["A-ZZ 9", "vhExpStartDriver|Boris"],
-      ["B-AA 1", "vhExpStartDepot"],
-      ["B-AA 1", "vhExpStartUnknown"],
+      ["A-ZZ 9", "Boris"],
+      ["B-AA 1", "replaceReturnToBase"],
+      ["B-AA 1", "vhExpHolderUnknown"],
     ]);
     const none = buildHandoverExport(data([ev({ vehicleId: "vB", at: "2026-11-01T08:00:00Z" })]), labels);
     expect(none.groups[0].summary).toContain("vhExpStartUnknown");
@@ -177,6 +177,7 @@ describe("buildHandoverExport: на начало периода", () => {
       labels,
     );
     expect(out.groups[0].summary).toContain("vhExpStartDriver|vhExpNameUnavailable");
+    expect(out.startRows[0][1]).toBe("vhExpNameUnavailable");
   });
 });
 

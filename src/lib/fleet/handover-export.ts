@@ -98,6 +98,14 @@ export function buildHandoverExport(d: HandoverExportData, l: HandoverExportLabe
     return l.t(s.kind === "depot" ? "vhExpStartDepot" : "vhExpStartUnknown");
   };
 
+  // Лист «На начало периода»: в ячейке просто значение (имя / Depot / нет данных) — колонку
+  // можно фильтровать; фраза «На начало периода: …» стоит только в PDF-блоке.
+  const holderCell = (vehicleId: string): string => {
+    const s = d.starts.get(vehicleId) ?? { kind: "unknown" as const };
+    if (s.kind === "driver") return nameOf(s.employeeId);
+    return l.t(s.kind === "depot" ? "replaceReturnToBase" : "vhExpHolderUnknown");
+  };
+
   const headers = ["vhExpColSigned", "fcRptColEvent", "vhExpColDriver", "vhExpColKm", "vhExpColReason", "fcRptColRecordedBy", "fcRptColNote"].map(l.t);
   const excelHeaders = [
     "plateNumber",
@@ -166,7 +174,7 @@ export function buildHandoverExport(d: HandoverExportData, l: HandoverExportLabe
     excelRows,
     dateColumns: [1],
     startHeaders: [l.t("plateNumber"), l.t("vhExpSheetStart")],
-    startRows: vehicleIds.map((id) => [titleOf(id), startText(id)]),
+    startRows: vehicleIds.map((id) => [titleOf(id), holderCell(id)]),
     startSheetName: l.t("vhExpSheetStart"),
     summary,
     notes: [summary, l.t("vhExpLegend"), l.tf("invProtoAsOf", { date: l.dateTime(l.generatedAt) })],

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    vhExpHolderUnknown: "keine Angabe",
     vhExpPickLocation: "Die Datei gilt für einen Standort. Wähle zuerst einen Standort.",
     vhExpSheetStart: "Zu Beginn des Zeitraums",
     vhExpBuildFailed: "Die Datei konnte nicht erstellt werden. Versuch es noch einmal.",
@@ -7849,6 +7850,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    vhExpHolderUnknown: "нет данных",
     vhExpPickLocation: "Файл собирается по одной локации. Сначала выбери локацию.",
     vhExpSheetStart: "На начало периода",
     vhExpBuildFailed: "Не удалось собрать файл. Попробуй ещё раз.",
@@ -15692,6 +15694,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    vhExpHolderUnknown: "fără date",
     vhExpPickLocation: "Fișierul se face pentru o singură locație. Alege mai întâi o locație.",
     vhExpSheetStart: "La începutul perioadei",
     vhExpBuildFailed: "Fișierul nu a putut fi creat. Încearcă din nou.",
@@ -23535,6 +23538,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    vhExpHolderUnknown: "no data",
     vhExpPickLocation: "The file covers one location. Choose a location first.",
     vhExpSheetStart: "At the start of the period",
     vhExpBuildFailed: "The file could not be created. Please try again.",
@@ -31378,6 +31382,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    vhExpHolderUnknown: "veri yok",
     vhExpPickLocation: "Dosya tek bir lokasyon için hazırlanır. Önce bir lokasyon seç.",
     vhExpSheetStart: "Dönemin başında",
     vhExpBuildFailed: "Dosya oluşturulamadı. Tekrar dene.",
@@ -39221,6 +39226,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    vhExpHolderUnknown: "brak danych",
     vhExpPickLocation: "Plik dotyczy jednej lokalizacji. Najpierw wybierz lokalizację.",
     vhExpSheetStart: "Na początku okresu",
     vhExpBuildFailed: "Nie udało się utworzyć pliku. Spróbuj jeszcze raz.",
