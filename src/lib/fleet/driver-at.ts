@@ -30,6 +30,12 @@ export type VehicleDriverPick = {
   fromFallback: boolean;
   /** `Date.parse(assignedAt)` при известном начале; иначе `-Infinity`. */
   rank: number;
+  /**
+   * `assigned_at` выбранного отрезка; у запасного ответа — null. У строки «начало не
+   * записано» это момент записи строки (чистка 150), а не начало закрепления: с этого
+   * момента человек на машине точно, до него — неизвестно.
+   */
+  assignedAt: string | null;
 };
 
 /**
@@ -63,7 +69,7 @@ export function pickVehicleDriverOnDay(
   if (spans.length === 0) {
     return fallback === null
       ? null
-      : { employeeId: fallback, startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY };
+      : { employeeId: fallback, startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY, assignedAt: null };
   }
   const from = Date.parse(dayFromAt);
   const to = Date.parse(dayToAt);
@@ -76,7 +82,7 @@ export function pickVehicleDriverOnDay(
     // иначе два прогона на одних данных дали бы разных водителей.
     const rank = s.startKnown ? assigned : Number.NEGATIVE_INFINITY;
     if (!best || rank > best.rank || (rank === best.rank && s.employeeId < best.employeeId)) {
-      best = { employeeId: s.employeeId, startKnown: s.startKnown, fromFallback: false, rank };
+      best = { employeeId: s.employeeId, startKnown: s.startKnown, fromFallback: false, rank, assignedAt: s.assignedAt };
     }
   }
   return best;

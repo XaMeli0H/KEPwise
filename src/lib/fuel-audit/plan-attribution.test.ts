@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssignmentSpan, VehicleDriverPick } from "@/lib/fleet/driver-at";
+import type { StatusEvent } from "@/lib/fleet/status-at";
 import type { BoardEmployee } from "@/lib/tourenplanung/board";
 import type { DriverDay } from "./expected-km";
 import { expectedKm } from "./expected-km";
@@ -19,8 +20,8 @@ import {
 describe("vehicleOfDriver — машина человека в день", () => {
   const pick = (employeeId: string, assignedAt: string | null): VehicleDriverPick =>
     assignedAt
-      ? { employeeId, startKnown: true, fromFallback: false, rank: Date.parse(assignedAt) }
-      : { employeeId, startKnown: false, fromFallback: false, rank: Number.NEGATIVE_INFINITY };
+      ? { employeeId, startKnown: true, fromFallback: false, rank: Date.parse(assignedAt), assignedAt }
+      : { employeeId, startKnown: false, fromFallback: false, rank: Number.NEGATIVE_INFINITY, assignedAt: "2026-09-16T10:00:00.000Z" };
 
   it("назван у двух машин — машина с самым поздним началом закрепления", () => {
     const picks = new Map([["v1", pick("e1", "2026-09-01T06:00:00.000Z")], ["v2", pick("e1", "2026-09-10T06:00:00.000Z")]]);
@@ -127,11 +128,11 @@ describe("flexDaysForVehicle — норма без тура", () => {
     id: "c1", full_name: "c1", is_driver: true, is_flex: false, employed_since: "2024-01-01",
     internship_started_on: null, employed_until: null, archived_at: null, ...over,
   });
-  const known: VehicleDriverPick = { employeeId: "c1", startKnown: true, fromFallback: false, rank: Date.parse("2026-01-01T00:00:00.000Z") };
+  const known: VehicleDriverPick = { employeeId: "c1", startKnown: true, fromFallback: false, rank: Date.parse("2026-01-01T00:00:00.000Z"), assignedAt: "2026-01-01T00:00:00.000Z" };
   const input = (over: Partial<FlexDayInput> = {}): FlexDayInput => ({
     norm: 200, workdays: WEEK, holidays: new Map(), tourDays: new Set(),
     picks: new Map<string, VehicleDriverPick | null>(WEEK.map((d) => [d, known])), isMainVehicle: () => true,
-    employees: new Map([["c1", courier()]]), absences: [], marks: new Set(), offRoad: new Set(), tz: "Europe/Berlin",
+    employees: new Map([["c1", courier()]]), absences: [], marks: new Set(), displaced: new Set(), offRoad: new Set(), tz: "Europe/Berlin",
     ...over,
   });
   const days = (rows: DriverDay[]) => rows.map((r) => r.day);
@@ -154,12 +155,16 @@ describe("flexDaysForVehicle — норма без тура", () => {
     const picks = picksWith({ "2026-10-10": known });
     expect(days(flexDaysForVehicle(input({ picks })))).toEqual(WEEK);
   });
-  it("отрезок «с начала времён» — без нормы", () => {
-    const picks = picksWith({ "2026-10-05": { ...known, startKnown: false, rank: Number.NEGATIVE_INFINITY } });
-    expect(days(flexDaysForVehicle(input({ picks })))).toEqual(WEEK.slice(1));
+  it("отрезок «начало не записано», записанный 06.10, — без нормы 05.10 и 06.10, с 07.10 норма", () => {
+    const unknown: VehicleDriverPick = { ...known, startKnown: false, rank: Number.NEGATIVE_INFINITY, assignedAt: "2026-10-06T08:00:00.000Z" };
+    const picks = new Map<string, VehicleDriverPick | null>(WEEK.map((d) => [d, unknown]));
+    expect(days(flexDaysForVehicle(input({ picks })))).toEqual(WEEK.slice(2));
+  });
+  it("штатный, чей тур в этот день вёл другой, — без нормы (F1)", () => {
+    expect(days(flexDaysForVehicle(input({ displaced: new Set(["c1|2026-10-07", "other|2026-10-08"]) })))).toEqual(["2026-10-05", "2026-10-06", "2026-10-08", "2026-10-09"]);
   });
   it("запасной ответ «нынешний водитель» — без нормы", () => {
-    const picks = picksWith({ "2026-10-06": { ...known, startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY } });
+    const picks = picksWith({ "2026-10-06": { ...known, startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY, assignedAt: null } });
     expect(days(flexDaysForVehicle(input({ picks })))).toEqual(["2026-10-05", "2026-10-07", "2026-10-08", "2026-10-09"]);
   });
   it("водителя на машине в день нет — без нормы", () => {
@@ -394,12 +399,144 @@ describe("buildDriverDays — неделя с подменой и курьеро
   });
 });
 
+describe("buildDriverDays — F3, F6, F1, F2 (финальная волна)", () => {
+  // Пн 05.10 – вт 03.11 без воскресений: 26 дней; берём первые 22.
+  const DAYS22: string[] = [];
+  for (let d = "2026-10-05"; DAYS22.length < 22; d = addDays(d, 1)) if (new Date(`${d}T12:00:00Z`).getUTCDay() !== 0) DAYS22.push(d);
+  const bounds = (days: readonly string[]) => new Map(days.map((d) => [d, { from: `${d}T00:00:00.000Z`, to: `${addDays(d, 1)}T00:00:00.000Z` }]));
+  const person = (id: string) => ({ id, full_name: id, is_driver: true, is_flex: false, employed_since: "2024-01-01", internship_started_on: null, employed_until: null, archived_at: null });
+  const span = (employeeId: string, assignedAt = "2026-01-01T00:00:00.000Z", releasedAt: string | null = null, startKnown = true): AssignmentSpan =>
+    ({ employeeId, assignedAt, releasedAt, startKnown });
+  const input = (days: readonly string[], over: Partial<BuildDriverDaysInput>): BuildDriverDaysInput => ({
+    vehicles: [], spans: {}, dayBounds: bounds(days),
+    plan: { days: [], employees: [], absences: [], marks: [] },
+    tourNorms: new Map([["t1", 150], ["t2", 150]]), extraKm: new Map(), statusEvents: {},
+    flexNorms: new Map([["L1", 200]]), workdaysOf: () => days, holidaysOf: () => new Map(), tz: "Europe/Berlin",
+    ...over,
+  });
+  const v = (id: string, assignedEmployeeId: string | null = null) => ({ id, organizationId: "L1", status: "active", assignedEmployeeId });
+
+  it("F3: у локации без нормы история статусов не читается вовсе", () => {
+    let reads = 0;
+    const statusEvents = new Proxy({} as Record<string, readonly StatusEvent[]>, {
+      get(_t, key) {
+        reads += 1;
+        return typeof key === "string" ? [{ createdAt: "2026-10-06T07:00:00Z", previousStatus: "active", newStatus: "in_maintenance" }] : undefined;
+      },
+    });
+    const days = DAYS22.slice(0, 5);
+    const base = input(days, {
+      vehicles: [v("vF", "c"), v("vS", "s")], spans: { vF: [span("c")], vS: [span("s")] },
+      plan: { days: days.map((day) => ({ day, tourId: "t1", employeeId: "s", stammId: "s" })), employees: [person("c"), person("s")], absences: [], marks: [] },
+      statusEvents,
+    });
+    buildDriverDays({ ...base, flexNorms: new Map() });
+    buildDriverDays({ ...base, flexNorms: new Map([["L1", null]]) });
+    expect(reads).toBe(0);
+    // С нормой — читаются, и ремонт со вторника снимает норму.
+    expect(buildDriverDays(base).vF.map((r) => r.day)).toEqual([days[0]]);
+    expect(reads).toBeGreaterThan(0);
+  });
+
+  it("F6: курьер по журналу на двух машинах — 7 дней норма A, 15 дней B, никогда обе в один день", () => {
+    // A закреплена «с января» и не отпущена; на B его закрепили утром восьмого дня —
+    // отрезки журнала перекрываются, как в прогоне ревьюера.
+    const out = buildDriverDays(input(DAYS22, {
+      vehicles: [v("vA", "c"), v("vB", "c")],
+      spans: { vA: [span("c")], vB: [span("c", `${DAYS22[7]}T06:00:00.000Z`)] },
+      plan: { days: [], employees: [person("c")], absences: [], marks: [] },
+    }));
+    expect(out.vA.map((r) => r.day)).toEqual(DAYS22.slice(0, 7));
+    expect(out.vB.map((r) => r.day)).toEqual(DAYS22.slice(7));
+    const daysA = new Set(out.vA.map((r) => r.day));
+    expect(out.vB.some((r) => daysA.has(r.day))).toBe(false);
+    expect(out.vA.length + out.vB.length).toBe(22);
+    expect(expectedKm(out.vA)?.km).toBe(7 * 200);
+    expect(expectedKm(out.vB)?.km).toBe(15 * 200);
+  });
+
+  describe("F1: штатного подменили, а он был на работе", () => {
+    const days = DAYS22.slice(0, 5); // пн–пт
+    const WED = days[2];
+    // s — штатный t1, r — подменный со своей машиной (ведёт t2 в остальные дни), c — курьер без тура.
+    const scenario = (absences: BuildDriverDaysInput["plan"]["absences"] = []) => input(days, {
+      vehicles: [v("vS", "s"), v("vR", "r"), v("vF", "c")],
+      spans: { vS: [span("s")], vR: [span("r")], vF: [span("c")] },
+      plan: {
+        days: [
+          ...days.map((day) => ({ day, tourId: "t1", employeeId: day === WED ? "r" : "s", stammId: "s" })),
+          ...days.filter((d) => d !== WED).map((day) => ({ day, tourId: "t2", employeeId: "r", stammId: "r" })),
+        ],
+        employees: [person("s"), person("r"), person("c")],
+        absences,
+        marks: [],
+      },
+      extraKm: new Map([["s", 0], ["r", 0]]),
+    });
+
+    it("штатный на месте, тур вёл подменный на своей машине — у машины штатного ни тура, ни нормы", () => {
+      const out = buildDriverDays(scenario());
+      expect(out.vR.filter((r) => r.day === WED)).toEqual([{ day: WED, employeeId: "r", tourKmNorm: 150, extraKm: 0 }]);
+      expect(out.vS.filter((r) => r.day === WED)).toEqual([]);
+      // Остальные дни машины штатного — его тур, без нормы.
+      expect(out.vS.map((r) => [r.day, !!r.flex])).toEqual(days.filter((d) => d !== WED).map((d) => [d, false]));
+      expect(expectedKm(out.vS)?.km).toBe(4 * 150);
+    });
+
+    it("штатный в отпуске — как раньше: нормы нет, тур у машины подменного", () => {
+      const out = buildDriverDays(scenario([{ employee_id: "s", starts_on: WED, ends_on: WED, reason: "vacation" }]));
+      expect(out.vS.filter((r) => r.day === WED)).toEqual([]);
+      expect(out.vR.filter((r) => r.day === WED).map((r) => r.employeeId)).toEqual(["r"]);
+    });
+
+    it("курьер, который ничей не штатный, — норма каждый день, как раньше", () => {
+      const out = buildDriverDays(scenario());
+      expect(out.vF).toEqual(days.map((day) => ({ day, employeeId: "c", tourKmNorm: 200, extraKm: 0, flex: true })));
+    });
+
+    it("штатного подменили, а сам он вёл другой тур — день тура, не нормы", () => {
+      const s = scenario();
+      const out = buildDriverDays({ ...s, plan: { ...s.plan, days: [...s.plan.days, { day: WED, tourId: "t3", employeeId: "s", stammId: "x" }] } });
+      expect(out.vS.filter((r) => r.day === WED)).toEqual([{ day: WED, employeeId: "s", tourKmNorm: null, extraKm: 0 }]);
+    });
+  });
+
+  describe("F2: строка журнала «начало не записано» (чистка 150)", () => {
+    // 15.09 – 19.09 2026 — вт–сб; чистка записала строку 16.09 в 10:00 UTC (12:00 по Берлину).
+    const SEP = ["2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"];
+    const at = (spans: AssignmentSpan[], assignedEmployeeId: string | null = "c") => buildDriverDays(input(SEP, {
+      vehicles: [v("vF", assignedEmployeeId)], spans: { vF: spans },
+      plan: { days: [], employees: [person("c")], absences: [], marks: [] },
+    })).vF.map((r) => r.day);
+
+    it("записана 16.09 — нормы нет 16.09 и раньше, есть с 17.09", () => {
+      expect(at([span("c", "2026-09-16T10:00:00.000Z", null, false)])).toEqual(["2026-09-17", "2026-09-18", "2026-09-19"]);
+    });
+    it("записана поздно вечером 16.09 по Берлину (22:30 UTC = 00:30 17.09) — норма с 18.09", () => {
+      expect(at([span("c", "2026-09-16T22:30:00.000Z", null, false)])).toEqual(["2026-09-18", "2026-09-19"]);
+    });
+    it("журнала нет вовсе, есть только «нынешний водитель» — нормы нет", () => {
+      expect(at([])).toEqual([]);
+    });
+    it("строка «начало не записано» закрыта 18.09 — норма только 17.09 и 18.09", () => {
+      expect(at([span("c", "2026-09-16T10:00:00.000Z", "2026-09-18T12:00:00.000Z", false)])).toEqual(["2026-09-17", "2026-09-18"]);
+    });
+  });
+});
+
 describe("flexNormMap — нормы локаций из tour_settings", () => {
   it("числа и пустые значения по локациям; строка из базы — число", () => {
     const m = flexNormMap({ data: [{ organization_id: "L1", flex_km_norm: 200 }, { organization_id: "L2", flex_km_norm: null }, { organization_id: "L3", flex_km_norm: "180" }], error: null });
-    expect([...m.entries()]).toEqual([["L1", 200], ["L2", null], ["L3", 180]]);
+    expect([...(m ?? new Map()).entries()]).toEqual([["L1", 200], ["L2", null], ["L3", 180]]);
   });
-  it("таблица не читается — пустая карта: норма молчит, остальное считается", () => {
-    expect(flexNormMap({ data: null, error: { message: 'relation "public.tour_settings" does not exist' } }).size).toBe(0);
+  it("таблицы ещё нет (код раньше миграции 286, PGRST205) — нормы нет, остальное считается", () => {
+    const m = flexNormMap({ data: null, error: { code: "PGRST205", message: "Could not find the table 'public.tour_settings' in the schema cache" } });
+    expect(m).not.toBeNull();
+    expect(m?.size).toBe(0);
+  });
+  it("любой другой сбой чтения — null: правило K в этот прогон молчит", () => {
+    expect(flexNormMap({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } })).toBeNull();
+    expect(flexNormMap({ data: null, error: { message: "fetch failed" } })).toBeNull();
+    expect(flexNormMap({ data: null, error: null })).toBeNull();
   });
 });

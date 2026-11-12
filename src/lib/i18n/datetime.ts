@@ -156,14 +156,24 @@ export function formatWeekdayDay(dayIso: string, locale = "de"): string {
   return `${f({ weekday: "short" }).replace(/\.$/, "")} ${f({ day: "numeric" }).replace(/\.$/, "")}`;
 }
 
+// Форматтер дат по поясу — один на пояс: `new Intl.DateTimeFormat` дорог, а `dateIn`
+// зовут тысячами в пересчётах (аудит топлива, лист машин).
+const dateInFormats = new Map<string, Intl.DateTimeFormat>();
+
 // Дата (YYYY-MM-DD) момента `iso` в часовом поясе компании — для сравнения с date-колонками.
 export function dateIn(iso: string, tz?: string | null): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tzOr(tz),
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
+  const zone = tzOr(tz);
+  let f = dateInFormats.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dateInFormats.set(zone, f);
+  }
+  return f.format(new Date(iso));
 }
 
 // Только дата: «28.06.2026» в часовом поясе компании.

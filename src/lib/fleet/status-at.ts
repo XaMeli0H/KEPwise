@@ -36,14 +36,33 @@ export function vehicleStatusesOnDay(
   dayOf: (createdAt: string) => string,
   fallback: string,
 ): Set<string> {
+  return statusesByDay(events, dayOf, fallback)(day);
+}
+
+/**
+ * То же, что `vehicleStatusesOnDay`, но для многих дней одной машины: события
+ * сортируются и переводятся в день (`dayOf`) ОДИН раз, а не на каждый день.
+ * `dayOf` строит дату в поясе фирмы, и при истории статусов в десятки событий на
+ * полтора месяца дней это были тысячи разборов на машину (пересчёт аудита, F3).
+ */
+export function statusesByDay(
+  events: readonly StatusEvent[],
+  dayOf: (createdAt: string) => string,
+  fallback: string,
+): (day: string) => Set<string> {
   const sorted = [...events].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  const out = new Set<string>();
-  const before = sorted.filter((e) => dayOf(e.createdAt) < day).at(-1);
-  if (before) out.add(before.newStatus);
-  else {
-    const after = sorted.find((e) => dayOf(e.createdAt) >= day);
-    out.add(after?.previousStatus ?? fallback);
-  }
-  for (const e of sorted) if (dayOf(e.createdAt) === day) out.add(e.newStatus);
-  return out;
+  const days = sorted.map((e) => dayOf(e.createdAt));
+  return (day) => {
+    const out = new Set<string>();
+    let before = -1;
+    let after = -1;
+    for (let i = 0; i < days.length; i++) {
+      if (days[i] < day) before = i;
+      else if (after === -1) after = i;
+    }
+    if (before !== -1) out.add(sorted[before].newStatus);
+    else out.add((after !== -1 ? sorted[after].previousStatus : null) ?? fallback);
+    for (let i = 0; i < days.length; i++) if (days[i] === day) out.add(sorted[i].newStatus);
+    return out;
+  };
 }

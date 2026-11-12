@@ -59,7 +59,7 @@ describe("driverOfVehicleOnDay — кто отвечал за машину в э
 describe("pickVehicleDriverOnDay — тот же водитель и откуда он взялся", () => {
   it("журнала нет — запасной ответ помечен", () => {
     expect(pickVehicleDriverOnDay([], from, to, "current")).toEqual({
-      employeeId: "current", startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY,
+      employeeId: "current", startKnown: false, fromFallback: true, rank: Number.NEGATIVE_INFINITY, assignedAt: null,
     });
     expect(pickVehicleDriverOnDay([], from, to, null)).toBeNull();
   });
@@ -68,12 +68,15 @@ describe("pickVehicleDriverOnDay — тот же водитель и откуд�
     const s = span({ employeeId: "e7", assignedAt: "2026-09-01T06:00:00.000Z" });
     expect(pickVehicleDriverOnDay([s], from, to, null)).toEqual({
       employeeId: "e7", startKnown: true, fromFallback: false, rank: Date.parse("2026-09-01T06:00:00.000Z"),
+      assignedAt: "2026-09-01T06:00:00.000Z",
     });
   });
 
   it("отрезок «с начала времён» — без начала и не запасной", () => {
     expect(pickVehicleDriverOnDay([span({ employeeId: "old", startKnown: false })], from, to, "current")).toEqual({
       employeeId: "old", startKnown: false, fromFallback: false, rank: Number.NEGATIVE_INFINITY,
+      // Момент записи строки — по нему норма курьера считает «с этого дня известно» (F2).
+      assignedAt: "2026-01-01T00:00:00.000Z",
     });
   });
 

@@ -16,7 +16,7 @@
 
 import { pickVehicleDriverOnDay, type AssignmentSpan, type VehicleDriverPick } from "@/lib/fleet/driver-at";
 import { dateIn } from "@/lib/i18n/datetime";
-import { vehicleStatusesOnDay, type StatusEvent } from "@/lib/fleet/status-at";
+import { statusesByDay, type StatusEvent } from "@/lib/fleet/status-at";
 import { absenceOn, placeable, type BoardEmployee, type BoardLeave } from "@/lib/tourenplanung/board";
 import type { PlanContext, TourDay } from "@/lib/tourenplanung/period";
 import type { DriverDay } from "./expected-km";
@@ -87,10 +87,11 @@ export function offRoadDays(
   dayOf: (createdAt: string) => string,
   fallback: string,
 ): Set<string> {
-  const copy = [...events]; // vehicleStatusesOnDay принимает изменяемый массив
+  // День каждого события считается один раз на машину, а не на каждый день (F3).
+  const statusesOn = statusesByDay(events, dayOf, fallback);
   const out = new Set<string>();
   for (const day of days) {
-    const statuses = vehicleStatusesOnDay(copy, day, dayOf, fallback);
+    const statuses = statusesOn(day);
     if (statuses.has("in_maintenance") || statuses.has("out_of_service")) out.add(day);
   }
   return out;
@@ -113,6 +114,11 @@ export type FlexDayInput = {
   absences: readonly BoardLeave[];
   /** `${employeeId}|${day}` — Frei и «в другом месте» в листе курьеров. */
   marks: ReadonlySet<string>;
+  /**
+   * `${employeeId}|${day}` — штатный водитель тура, чей тур в этот день вёл другой
+   * человек: сам он по машине не развозил, норма его машине не положена (F1).
+   */
+  displaced: ReadonlySet<string>;
   offRoad: ReadonlySet<string>;
   tz: string | null;
 };
@@ -123,13 +129,16 @@ export type FlexDayInput = {
  *  1) норма локации задана;
  *  2) день рабочий для локации машины и не праздник;
  *  3) на машине в этот день нет приписанного тура;
- *  4) водитель дня назван отрезком журнала с ИЗВЕСТНЫМ началом — не запасным
- *     «нынешним водителем» и не отрезком «с начала времён»;
+ *  4) водитель дня назван отрезком журнала — не запасным «нынешним водителем»;
+ *     у отрезка «начало не записано» (чистка 150) — только со дня ПОСЛЕ дня его
+ *     записи (`assigned_at` такой строки — момент записи): до него «с какого дня
+ *     на машине» неизвестно;
  *  5) он водитель, принят и не уволен к этому дню (`placeable`);
  *  6) у него нет отпуска и больничного;
  *  7) в листе курьеров нет отметки Frei / «в другом месте»;
  *  8) машина не в ремонте и не выведена из работы ни в какой момент дня;
- *  9) это его машина в этот день (решение плана 9: один человек — одна машина).
+ *  9) это его машина в этот день (решение плана 9: один человек — одна машина);
+ * 10) он не штатный водитель тура, который в этот день вёл другой (F1).
  * Признак `is_flex` не участвует. Строки идут в порядке `workdays`.
  */
 export function flexDaysForVehicle(p: FlexDayInput): DriverDay[] {
@@ -139,11 +148,13 @@ export function flexDaysForVehicle(p: FlexDayInput): DriverDay[] {
   for (const day of p.workdays) {
     if (p.holidays.has(day) || p.tourDays.has(day) || p.offRoad.has(day)) continue;
     const pick = p.picks.get(day);
-    if (!pick || !pick.startKnown || pick.fromFallback) continue;
+    if (!pick || pick.fromFallback) continue;
+    if (!pick.startKnown && !(pick.assignedAt !== null && day > dateIn(pick.assignedAt, p.tz))) continue;
     const employee = p.employees.get(pick.employeeId);
     if (!employee || !placeable(employee, day, p.tz)) continue;
     if (absenceOn(absences, pick.employeeId, day)) continue;
     if (p.marks.has(`${pick.employeeId}|${day}`)) continue;
+    if (p.displaced.has(`${pick.employeeId}|${day}`)) continue;
     if (!p.isMainVehicle(day, pick.employeeId)) continue;
     out.push({ day, employeeId: pick.employeeId, tourKmNorm: p.norm, extraKm: 0, flex: true });
   }
@@ -204,6 +215,11 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
   const attributed = attributeTourDays(p.plan.days, vehicleOf);
   const employees = new Map(p.plan.employees.map((e) => [e.id, e]));
   const marks = new Set(p.plan.marks.map((m) => `${m.employeeId}|${m.day}`));
+  // Штатный, чей тур в этот день вёл другой: тур-день ушёл машине того, кто вёл, а
+  // машина штатного стояла — норма на ней раздула бы план (F1, анти-цель спека).
+  const displaced = new Set(
+    p.plan.days.filter((d) => d.stammId && d.employeeId !== null && d.employeeId !== d.stammId).map((d) => `${d.stammId}|${d.day}`),
+  );
 
   const out: Record<string, DriverDay[]> = {};
   for (const v of [...p.vehicles].sort((a, b) => byText(a.id, b.id))) {
@@ -212,8 +228,11 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
       (a, b) => byText(a.day, b.day) || byText(a.tourId, b.tourId) || byText(a.employeeId, b.employeeId),
     );
     const workdays = p.workdaysOf(v.id) ?? [];
-    const flex = flexDaysForVehicle({
-      norm: p.flexNorms.get(v.organizationId) ?? null,
+    const norm = p.flexNorms.get(v.organizationId) ?? null;
+    // Нормы нет — дни по норме не нужны, и историю статусов не разбираем вовсе (F3):
+    // это самая дорогая часть, а у большинства фирм нормы нет.
+    const flex = norm === null ? [] : flexDaysForVehicle({
+      norm,
       workdays: [...workdays].sort(byText),
       holidays: p.holidaysOf(v.id),
       tourDays: new Set(tourRows.map((r) => r.day)),
@@ -222,6 +241,7 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
       employees,
       absences: p.plan.absences,
       marks,
+      displaced,
       offRoad: offRoadDays(p.statusEvents[v.id] ?? [], workdays, (at) => dateIn(at, p.tz), v.status),
       tz: p.tz,
     });
@@ -231,13 +251,27 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
   return out;
 }
 
-/** Нормы `tour_settings.flex_km_norm` по локациям. Сбой чтения — пустая карта: норма молчит, остальное считается. */
+/** Ответ PostgREST «такой таблицы нет» — код выкатили раньше миграции 286. */
+const TABLE_NOT_FOUND = "PGRST205";
+
+/**
+ * Нормы `tour_settings.flex_km_norm` по локациям.
+ *
+ * `null` — чтение не удалось: правило K в этот прогон молчит, как при сбое чтения
+ * плана, а сохранённые находки K не трогаются. Пустая карта значила бы «нормы нет»,
+ * и машины, которые были в плане только благодаря норме, получили бы открытые
+ * «план неполный» и перепробег, а следующий удачный прогон забрал бы их назад (F5).
+ *
+ * Единственное исключение — таблицы ещё нет (`PGRST205`, миграция 286 не применена):
+ * нормы честно нет ни у кого, остальное считается как прежде.
+ */
 export function flexNormMap(res: {
   data: { organization_id: string; flex_km_norm: number | string | null }[] | null;
-  error: { message: string } | null;
-}): Map<string, number | null> {
+  error: { message: string; code?: string } | null;
+}): Map<string, number | null> | null {
   const out = new Map<string, number | null>();
-  if (res.error || !res.data) return out;
+  if (res.error?.code === TABLE_NOT_FOUND) return out;
+  if (res.error || !res.data) return null;
   for (const r of res.data) out.set(r.organization_id, toNumOrNull(r.flex_km_norm));
   return out;
 }

@@ -849,8 +849,11 @@ export async function recomputeFindings(
   failed("tours", tours.error);
   failed("employees", employees.error);
   failed("assignments", assignments.error);
-  // Сбой нормы не роняет проход: туры считаются, норма молчит (пустая карта).
-  if (tourSettings.error) console.error("[fuel-audit] findings tour settings", tourSettings.error.message);
+  // Сбой нормы не роняет проход, но и «нормы нет» не значит: K в этот прогон молчит
+  // (`flexNormMap` → null), сохранённые находки K не трогаются. Таблицы ещё нет
+  // (миграция 286 не применена) — нормы нет ни у кого, K считается как прежде.
+  const flexNorms = flexNormMap(tourSettings);
+  if (flexNorms === null) console.error("[fuel-audit] findings tour settings", tourSettings.error?.message ?? "no data");
 
   // Половины: заданные вызывающим либо все, где есть данные. Находки сохранённых половин
   // добавляем к полному проходу: половина, из которой выписку откатили, иначе осталась бы
@@ -947,7 +950,8 @@ export async function recomputeFindings(
   failed("last year odometer", lastYearOdo.error);
   failed("last year transactions", lastYearTx.error);
   // Хоть одна локация не прочиталась — план неполон, K молчит (см. `loadPlanDays`).
-  const planFailed = planDaysByLocation.some((p) => p === null);
+  // Норма курьеров без тура не прочиталась — так же (F5).
+  const planFailed = planDaysByLocation.some((p) => p === null) || flexNorms === null;
   const planContext = mergePlanContexts(planDaysByLocation.filter((p): p is PlanContext => p !== null));
 
   // Праздники — по земле локации машины; заправка без машины — по земле головной
@@ -995,7 +999,6 @@ export async function recomputeFindings(
   // доска плана: «рабочий день без плана» обязан значить одно и то же у доски и у правила.
   const tourNorms = new Map(tours.data.map((t) => [t.id, toNumOrNull(t.km_norm)]));
   const extraKm = new Map(employees.data.map((e) => [e.id, toNumOrNull(e.extra_km)]));
-  const flexNorms = flexNormMap(tourSettings);
   const spansByVehicle = groupBy<AssignmentRow, string>(assignments.data, (r) => r.vehicle_id);
   const spans: Record<string, AssignmentSpan[]> = {};
   for (const v of vehicles.data) {
@@ -1035,7 +1038,7 @@ export async function recomputeFindings(
         tourNorms,
         extraKm,
         statusEvents: events,
-        flexNorms,
+        flexNorms: flexNorms ?? new Map<string, number | null>(),
         workdaysOf: (id) => workdaysByLocation.get(vehicleLocation.get(id) ?? ""),
         holidaysOf: (id) => vehicleHolidays[id] ?? holidays,
         tz: zone,
