@@ -99,3 +99,13 @@ export function handoverReasonBadge(e: Pick<VehicleHandoverEvent, "reason" | "re
   if (e.reason === "other" && e.reasonNote.trim()) return e.reasonNote.trim();
   return t(HANDOVER_REASON_KEY[e.reason]);
 }
+
+/**
+ * Адрес выгрузки передач машин за период экрана (12.11). Период уходит ЯВНО (`p=custom` с
+ * датами), даже у «Этого месяца»: вкладка могла простоять через границу месяца, а файл
+ * обязан быть за то, что на экране. Маршрут читает его тем же `parseHandoverPeriod`.
+ */
+export function vehicleHandoverExportHref(p: { from: string; to: string }, format: "xlsx" | "pdf", locale: string): string {
+  const q = new URLSearchParams({ p: "custom", from: p.from, to: p.to, format, locale });
+  return `/api/fleet/handovers/export?${q}`;
+}

@@ -3,6 +3,7 @@ import {
   collectVehicleHandoverEvents,
   handoverReasonBadge,
   summarizeVehicleHandovers,
+  vehicleHandoverExportHref,
   type JournalHandoverRow,
 } from "./handover-journal";
 
@@ -73,5 +74,22 @@ describe("handoverReasonBadge", () => {
   it("«Другое» — своим текстом, а без текста — подписью «Другое»", () => {
     expect(handoverReasonBadge({ reason: "other", reasonNote: " сгорело сцепление " }, t)).toBe("сгорело сцепление");
     expect(handoverReasonBadge({ reason: "other", reasonNote: "" }, t)).toBe("[replaceReasonOther]");
+  });
+});
+
+describe("vehicleHandoverExportHref", () => {
+  it("период уходит явно и читается тем же разбором, что на экране", async () => {
+    const { parseHandoverPeriod } = await import("@/lib/cards/handover-period");
+    const href = vehicleHandoverExportHref({ from: "2026-10-01", to: "2026-10-31" }, "pdf", "ru");
+    const url = new URL(href, "http://x");
+    expect(url.pathname).toBe("/api/fleet/handovers/export");
+    expect(url.searchParams.get("format")).toBe("pdf");
+    expect(url.searchParams.get("locale")).toBe("ru");
+    const q = url.searchParams;
+    expect(parseHandoverPeriod({ p: q.get("p"), from: q.get("from"), to: q.get("to") }, "2026-11-12")).toEqual({
+      preset: "custom",
+      from: "2026-10-01",
+      to: "2026-10-31",
+    });
   });
 });

@@ -86,7 +86,7 @@ export async function loadActOdometerState(
   supabase: SupabaseClient,
   orgIds: string | string[],
   handoverIds: string[],
-): Promise<{ fixes: Map<string, ActOdometerFix>; correctable: Set<string> }> {
+): Promise<{ fixes: Map<string, ActOdometerFix>; correctable: Set<string>; failed?: boolean }> {
   const empty = { fixes: new Map<string, ActOdometerFix>(), correctable: new Set<string>() };
   const ids = [...new Set(handoverIds)];
   if (!ids.length) return empty;
@@ -107,7 +107,9 @@ export async function loadActOdometerState(
     // Без исправлений список актов всё равно верен как документ — не роняем экран.
     if (error) {
       console.error("[act-odometer] fixes:", error.message);
-      return empty;
+      // `failed`: экран обходится без исправлений, а ФАЙЛ с недочитанными исправлениями
+      // выглядел бы полным — выгрузка передач машин по этому флагу отказывает.
+      return { ...empty, failed: true };
     }
     rows.push(...data);
   }

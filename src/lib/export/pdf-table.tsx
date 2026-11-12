@@ -23,6 +23,13 @@ export type PdfSheet = Omit<SheetSpec, "rows"> & {
 };
 export type PdfGroup = { title: string; summary?: string; rows: PdfCell[][] };
 
+/**
+ * Блок до стольких строк не рвётся между страницами; больше — переносится, а его заголовок
+ * на следующей странице НЕ повторяется. Число одно на рендер и на сборщиков блоков
+ * (передачи машин режут длинную машину на куски по нему), иначе они разъедутся.
+ */
+export const PDF_UNBROKEN_ROWS = 12;
+
 const A4_W = 841.89; // альбомный
 const A3_W = 1190.55; // альбомный — для таблиц, которым A4 тесен
 const MARGIN_X = 28;
@@ -168,7 +175,7 @@ function SheetTable({ sheet, layout }: { sheet: PdfSheet; layout: TableLayout })
         {sheet.groups.map((g, gi) => (
           // Небольшой блок не рвём между страницами; длинный переносится, заголовок тянет
           // за собой хотя бы начало таблицы.
-          <View key={gi} style={s.group} wrap={g.rows.length > 12}>
+          <View key={gi} style={s.group} wrap={g.rows.length > PDF_UNBROKEN_ROWS}>
             <View minPresenceAhead={40}>
               <Text style={s.groupTitle}>{g.title}</Text>
               {g.summary ? <Text style={s.groupSummary}>{g.summary}</Text> : null}

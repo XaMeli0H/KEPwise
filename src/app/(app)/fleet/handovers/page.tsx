@@ -1,8 +1,8 @@
 // «История передач машин» (03.11, владелец: «смотреть все передачи авто, как с
 // топливными картами»): подписанные акты выдачи и возврата за период прямо на экране, с
-// поиском и итогом — по образцу /cards/handovers. Файлов за период здесь нет: отдельного
-// отчёта «передачи машин за период» в «Отчётах» пока нет; у каждой строки открывается её
-// акт.
+// поиском и итогом — по образцу /cards/handovers. Под итогом — «Скачать за этот период»
+// (Excel и PDF, 12.11, просьба аудитора топлива): маршрут /api/fleet/handovers/export с тем
+// же правом, что у экрана; строки в «Отчётах» нет. У каждой строки открывается её акт.
 //
 // Читаем как человек (RLS) — право то же, что у списка парка: «Автопарк» хотя бы на
 // просмотр. Строки — те же акты, что в истории карточки машины и сотрудника
@@ -18,11 +18,12 @@ import { formatDate, intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { awayDay } from "@/lib/fleet/driver-away";
 import { formatKm } from "@/lib/fleet/key-tiles";
 import { loadVehicleHandoverJournal } from "@/lib/fleet/handover-journal-server";
-import { handoverReasonBadge, summarizeVehicleHandovers } from "@/lib/fleet/handover-journal";
+import { handoverReasonBadge, summarizeVehicleHandovers, vehicleHandoverExportHref } from "@/lib/fleet/handover-journal";
 import { handoverPeriodHref, parseHandoverPeriod, type HandoverPeriod } from "@/lib/cards/handover-period";
 import { HandoverEventsList, type HandoverEventItem } from "@/components/ui/handover-events-list";
 import { ReplaceGetForm } from "@/components/ui/replace-get-form";
 import { Input, Label } from "@/components/ui/input";
+import { DownloadLink } from "@/components/download/download-link";
 
 const BASE = "/fleet/handovers";
 
@@ -112,6 +113,8 @@ export default async function FleetHandoversPage({
     { label: t(locale, "vhHoDrivers"), value: sum.drivers, tone: "" },
   ];
 
+  const pill = "rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted";
+
   return (
     // На ПК — колонка не шире ~770 px по центру, как у истории карт.
     <div className="space-y-3 lg:mx-auto lg:w-full lg:max-w-3xl">
@@ -157,6 +160,18 @@ export default async function FleetHandoversPage({
             <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{x.label}</p>
           </div>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <span className="text-xs text-muted-foreground">{t(locale, "fcHoDownload")}</span>
+        <span className="flex gap-2">
+          <DownloadLink href={vehicleHandoverExportHref(period, "xlsx", locale)} className={pill}>
+            Excel
+          </DownloadLink>
+          <DownloadLink href={vehicleHandoverExportHref(period, "pdf", locale)} className={pill}>
+            PDF
+          </DownloadLink>
+        </span>
       </div>
 
       {!data && (

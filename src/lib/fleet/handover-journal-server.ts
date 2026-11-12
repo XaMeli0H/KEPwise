@@ -8,9 +8,11 @@ import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { dateIn } from "@/lib/i18n/datetime";
 import { addDays } from "@/lib/fuel-audit/period";
+import { periodDrivers, type DriverAssignment } from "@/lib/fuel-audit/vehicle-drivers";
 import { authorNames } from "@/lib/auth/authors";
 import { loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { collectVehicleHandoverEvents, type JournalHandoverRow, type VehicleHandoverEvent } from "./handover-journal";
+import type { HolderAtStart } from "./handover-export";
 
 /** Снимки — кусками по 100 id: `.in()` по тысяче актов не влезает в URL (как в history.ts). */
 const HANDOVER_IDS_PER_REQUEST = 100;
@@ -25,6 +27,15 @@ export type VehicleHandoverJournal = {
   odometerFixes: Map<string, ActOdometerFix>;
   /** Акты, у которых сохранён снимок отчёта — только на них ссылка ведёт в документ. */
   reported: Set<string>;
+  /** Машины журнала, ушедшие в архив (для файла: пометка у госномера). */
+  archived: Set<string>;
+  /** Держатель машины в день перед началом периода — только при `withStart` (для файла). */
+  starts: Map<string, HolderAtStart>;
+  /**
+   * Что-то нужное ФАЙЛУ не прочиталось (госномера, имена, исправления пробега, имена
+   * держателей): экран с «—» обходится, а файл, выглядящий полным, хуже отказа.
+   */
+  incomplete: boolean;
 };
 
 export async function loadVehicleHandoverJournal(p: {
@@ -33,6 +44,8 @@ export async function loadVehicleHandoverJournal(p: {
   orgIds: string[];
   period: { from: string; to: string };
   tz: string | null | undefined;
+  /** Для файла (12.11): ещё и «у кого машина была на начало периода». Экран не просит. */
+  withStart?: boolean;
 }): Promise<VehicleHandoverJournal | null> {
   const { orgId, orgIds, period, tz } = p;
   const supabase = await createClient();
@@ -64,12 +77,12 @@ export async function loadVehicleHandoverJournal(p: {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += HANDOVER_IDS_PER_REQUEST) chunks.push(ids.slice(i, i + HANDOVER_IDS_PER_REQUEST));
 
-  const [vehicles, employees, authors, odo, hashPages] = await Promise.all([
+  const [vehicles, employees, authors, odo, hashPages, assignments] = await Promise.all([
     vehicleIds.length
-      ? readAll<{ id: string; plate_number: string }>((from, to) =>
-          supabase.from("vehicles").select("id, plate_number").in("organization_id", orgIds).in("id", vehicleIds).order("id").range(from, to),
+      ? readAll<{ id: string; plate_number: string; is_archived: boolean }>((from, to) =>
+          supabase.from("vehicles").select("id, plate_number, is_archived").in("organization_id", orgIds).in("id", vehicleIds).order("id").range(from, to),
         )
-      : Promise.resolve({ data: [] as { id: string; plate_number: string }[], error: null }),
+      : Promise.resolve({ data: [] as { id: string; plate_number: string; is_archived: boolean }[], error: null }),
     employeeIds.length
       ? readAll<{ id: string; full_name: string }>((from, to) =>
           supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", employeeIds).order("id").range(from, to),
@@ -84,8 +97,40 @@ export async function loadVehicleHandoverJournal(p: {
         ),
       ),
     ),
+    p.withStart ? readHolderAssignments(supabase, orgIds, vehicleIds, addDays(period.from, -1)) : Promise.resolve(null),
   ]);
   for (const e of [vehicles.error, employees.error]) if (e) console.error("[fleet] handover journal names:", e.message);
+  let incomplete = Boolean(vehicles.error || employees.error || odo.failed);
+
+  // Держатель на начало периода — тем же расчётом, что водитель периода в аудите топлива
+  // (`periodDrivers`), на один день: «день перед началом». Закрепления не прочитались —
+  // у всех машин «нет данных», а не «в депо».
+  const starts = new Map<string, HolderAtStart>();
+  const names = new Map(employees.data.map((e) => [e.id, e.full_name]));
+  if (assignments) {
+    if (assignments.error) {
+      for (const id of vehicleIds) starts.set(id, { kind: "unknown" });
+    } else {
+      const dayBefore = addDays(period.from, -1);
+      const holders = periodDrivers(assignments.data, vehicleIds, { from: dayBefore, to: dayBefore }, tz || "Europe/Berlin");
+      for (const id of vehicleIds) {
+        const holder = holders.get(id);
+        starts.set(id, holder ? { kind: "driver", employeeId: holder } : { kind: "depot" });
+      }
+      // Держатель мог не встретиться ни в одной передаче периода — имя читаем отдельно.
+      const missing = [...new Set([...holders.values()].filter((id): id is string => Boolean(id) && !names.has(id!)))];
+      if (missing.length) {
+        const extra = await readAll<{ id: string; full_name: string }>((from, to) =>
+          supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", missing).order("id").range(from, to),
+        );
+        if (extra.error) {
+          console.error("[fleet] handover journal holders:", extra.error.message);
+          incomplete = true;
+        }
+        for (const e of extra.data) names.set(e.id, e.full_name);
+      }
+    }
+  }
   const reported = new Set<string>();
   for (const page of hashPages) {
     if (page.error) console.error("[fleet] handover journal reports:", page.error.message);
@@ -96,9 +141,45 @@ export async function loadVehicleHandoverJournal(p: {
     events,
     // Машина — госномером: внутренний номер парка в передачах не показываем (23.10).
     vehicles: new Map(vehicles.data.map((v) => [v.id, v.plate_number])),
-    employees: new Map(employees.data.map((e) => [e.id, e.full_name])),
+    employees: names,
     authors,
     odometerFixes: odo.fixes,
     reported,
+    archived: new Set(vehicles.data.filter((v) => v.is_archived).map((v) => v.id)),
+    starts,
+    incomplete,
   };
+}
+
+/**
+ * Закрепления машин для «держателя на начало периода». Читаем, как аудит топлива
+ * (vehicle-drivers-server.ts): постранично, по организации, кусками по id машин; кончившиеся
+ * раньше дня до начала на ответ не влияют (запас в сутки — граница закрепления это момент UTC).
+ */
+async function readHolderAssignments(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgIds: string[],
+  vehicleIds: string[],
+  dayBefore: string,
+): Promise<{ data: DriverAssignment[]; error: { message: string } | null }> {
+  const out: DriverAssignment[] = [];
+  for (let i = 0; i < vehicleIds.length; i += HANDOVER_IDS_PER_REQUEST) {
+    const part = vehicleIds.slice(i, i + HANDOVER_IDS_PER_REQUEST);
+    const page = await readAll<DriverAssignment>((from, to) =>
+      supabase
+        .from("vehicle_assignments")
+        .select("employee_id, vehicle_id, assigned_at, released_at, start_known")
+        .in("organization_id", orgIds)
+        .in("vehicle_id", part)
+        .or(`released_at.is.null,released_at.gte.${addDays(dayBefore, -1)}`)
+        .order("id")
+        .range(from, to),
+    );
+    if (page.error) {
+      console.error("[fleet] handover journal assignments:", page.error.message);
+      return { data: [], error: page.error };
+    }
+    out.push(...page.data);
+  }
+  return { data: out, error: null };
 }

@@ -4,7 +4,16 @@ import { contentDisposition } from "./file-name";
 
 export type Cell = string | number | null | undefined;
 
-export type SheetSpec = { sheetName: string; headers: string[]; rows: Cell[][] };
+export type SheetSpec = {
+  sheetName: string;
+  headers: string[];
+  rows: Cell[][];
+  /**
+   * Номера колонок (с нуля), где строка «ГГГГ-ММ-ДД» уходит в Excel настоящей датой
+   * (фильтр и сортировка по датам, а не по тексту). Остальные форматы файла видят строку.
+   */
+  dateColumns?: number[];
+};
 
 function addSheet(wb: ExcelJS.Workbook, spec: SheetSpec): void {
   const ws = wb.addWorksheet(spec.sheetName.slice(0, 31)); // Excel sheet-name limit
@@ -13,13 +22,23 @@ function addSheet(wb: ExcelJS.Workbook, spec: SheetSpec): void {
   head.font = { bold: true };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE5E7EB" } };
 
-  for (const r of spec.rows) ws.addRow(r.map((v) => v ?? ""));
+  const dateCols = new Set(spec.dateColumns ?? []);
+  for (const r of spec.rows) {
+    ws.addRow(
+      r.map((v, i) => {
+        if (dateCols.has(i) && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(`${v}T00:00:00Z`);
+        return v ?? "";
+      }),
+    );
+  }
+  for (const i of dateCols) ws.getColumn(i + 1).numFmt = "dd.mm.yyyy";
 
   // Auto-size columns to their longest cell (capped).
   ws.columns.forEach((col) => {
     let max = 10;
     col.eachCell?.({ includeEmpty: false }, (cell) => {
-      const len = String(cell.value ?? "").length;
+      // Дата — «dd.mm.yyyy» (10 знаков), а не длинная запись Date.
+      const len = cell.value instanceof Date ? 10 : String(cell.value ?? "").length;
       if (len > max) max = len;
     });
     col.width = Math.min(max + 2, 60);
