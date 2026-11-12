@@ -15,7 +15,7 @@
 // Пустое поле НЕ стирает норму (это «не трогал»): снимается она отдельной
 // кнопкой «Убрать норму», которая шлёт `{ clear: true }`.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FLEX_ROW_ANCHOR } from '@/lib/tours/flex-norm-link'
 import { saveFlexNorm } from '@/lib/actions/scheduling'
@@ -72,6 +72,22 @@ export function FlexNormRow({
       }
     })
   }
+
+  // Пришли по ссылке «норму меняют в „Операции → Туры“» из находки о пробеге: строка стоит в
+  // самом низу экрана, под списком туров, и сама в поле зрения не попадёт. Клиентский переход
+  // к якорю не прокручивает — прокручиваем сами; второй заход — если адрес обновился позже.
+  useEffect(() => {
+    const show = () => {
+      if (window.location.hash !== `#${FLEX_ROW_ANCHOR}`) return
+      document.getElementById(FLEX_ROW_ANCHOR)?.scrollIntoView({ block: 'center' })
+    }
+    const frame = requestAnimationFrame(show)
+    const later = window.setTimeout(show, 400)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(later)
+    }
+  }, [])
 
   const dirty = text.trim() !== '' && text.trim() !== saved
 

@@ -24,6 +24,20 @@ const show = (norm: number | null, canEdit: boolean, unreadable = false) =>
   );
 
 describe("FlexNormRow — норма для курьеров без тура", () => {
+  it("пришли по ссылке из находки (#flex-norm-row) — строка прокручивается в поле зрения; без якоря — нет", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/daily/tours");
+    show(200, true);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(scroll).not.toHaveBeenCalled();
+    cleanup();
+    window.history.replaceState(null, "", "/daily/tours#flex-norm-row");
+    const { container } = show(200, true);
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(container.querySelector("#flex-norm-row")).not.toBeNull();
+    window.history.replaceState(null, "", "/daily/tours");
+  });
   it("заголовок и подсказка с локацией", () => {
     const { container } = show(200, false);
     expect(container.textContent).toContain("Курьеры без тура (FLEX)");
