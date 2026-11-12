@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isAuditedProduct, needsBinding } from "./audited";
-import { keysToMarkGone } from "./findings-server";
+import { buildIntervals } from "./consumption";
+import { keysHeldInClosedMonths, keysToMarkGone, lastYearConsumption } from "./findings-server";
 import { monthStatus, monthSummary, type MonthInput } from "./month";
 import { closedMonthsOf, frozenMonths, passHalves } from "./month-reopen";
 import { decisionsChanged, SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
@@ -150,5 +151,98 @@ describe("кто пересчитывает закрытый месяц", () => 
     expect(goneWrites).toHaveLength(1);
     // И та же запись не задевает строк, которые уже ушли (повторная пометка — ничего не пишет).
     expect(src).toMatch(/\.update\(\{ resolved_gone: true \}\)\s*\n\s*\.eq\("organization_id", head\)\.in\("dedupe_key", part\)\.eq\("resolved_gone", false\)/);
+  });
+});
+
+describe("закрытый месяц: ключ находки AdBlue другому продукту не отдаётся (12.11)", () => {
+  // N, A11, A8 держат одну находку на ключ и называют худший продукт. Без AdBlue под тем же
+  // ключом может выйти дизель — в закрытом месяце это погасило бы решение и открыло месяц.
+  const closed = new Set([M]);
+  const row = (rule: string, key: string, product: string, periodFrom: string) => ({
+    dedupe_key: key, rule, period_from: periodFrom, details: { product } as Record<string, unknown>,
+  });
+  const storedAs = (entries: [string, string][]) =>
+    new Map(entries.map(([key, product]) => [key, { details: { product } as Record<string, unknown> }]));
+
+  const a8 = row("A8", "A8:card:c1:2026-10-06", "diesel", "2026-10-06");
+  const n = row("N", "N:veh:v1:2026-10-H2", "diesel", "2026-10-16");
+  const a11 = row("A11", "A11:veh:v1:2026-10-H2", "petrol", "2026-10-16");
+
+  it("закрытый месяц, сохранена AdBlue, новый результат — дизель: строка остаётся как есть (жёсткий A8 и мягкие N/A11)", () => {
+    const stored = storedAs([[a8.dedupe_key, "adblue"], [n.dedupe_key, "adblue"], [a11.dedupe_key, "adblue"]]);
+    expect([...keysHeldInClosedMonths([a8, n, a11], stored, closed)].sort()).toEqual([a11.dedupe_key, a8.dedupe_key, n.dedupe_key].sort());
+    // Удержанный ключ считается выданным — ушедшим его не помечают.
+    const gone = keysToMarkGone(
+      [{ dedupe_key: n.dedupe_key, period_from: "2026-10-16", resolved_gone: false }],
+      new Set([n.dedupe_key]),
+      new Set(["2026-10-H2"]),
+    );
+    expect(gone).toEqual([]);
+  });
+
+  it("закрытый месяц, сохранена AdBlue, нового нет (только AdBlue): ключ не удержан и уходит в «больше не актуально»", () => {
+    const stored = storedAs([[n.dedupe_key, "adblue"]]);
+    expect(keysHeldInClosedMonths([], stored, closed).size).toBe(0);
+    const gone = keysToMarkGone([{ dedupe_key: n.dedupe_key, period_from: "2026-10-16", resolved_gone: false }], new Set(), new Set(["2026-10-H2"]));
+    expect(gone).toEqual([n.dedupe_key]);
+  });
+
+  it("открытый месяц — те же данные: дизель занимает ключ, как обычно", () => {
+    const stored = storedAs([[a8.dedupe_key, "adblue"], [n.dedupe_key, "adblue"]]);
+    expect(keysHeldInClosedMonths([a8, n], stored, new Set()).size).toBe(0);
+    expect(keysHeldInClosedMonths([a8, n], stored, new Set(["2026-09"])).size).toBe(0);
+  });
+
+  it("сохранён дизель, новый — дизель: обычное обновление; правила по заправке не удерживаются", () => {
+    expect(keysHeldInClosedMonths([a8, n], storedAs([[a8.dedupe_key, "diesel"], [n.dedupe_key, "diesel"]]), closed).size).toBe(0);
+    const a2 = row("A2", "A2:tx:k1", "diesel", "2026-10-16");
+    expect(keysHeldInClosedMonths([a2], storedAs([[a2.dedupe_key, "adblue"]]), closed).size).toBe(0);
+    // Новой находки под ключом раньше не было — удерживать нечего.
+    expect(keysHeldInClosedMonths([n], new Map(), closed).size).toBe(0);
+  });
+});
+
+describe("запасная граница A11 — расход прошлого года (сервер пересчёта)", () => {
+  const ivs = buildIntervals(
+    [
+      { recordedAt: "2025-09-16T00:00:00+02:00", odometer: 100_000, source: "monthly_round" },
+      { recordedAt: "2025-10-01T00:00:00+02:00", odometer: 101_000, source: "monthly_round" },
+    ],
+    [
+      { occurredAt: "2025-09-20T10:00:00+02:00", liters: 100, product: "diesel" },
+      { occurredAt: "2025-09-21T10:00:00+02:00", liters: 31, product: "adblue" },
+      { occurredAt: "2025-09-22T10:00:00+02:00", liters: 5, product: "other" },
+    ],
+  );
+  const back = { fromAt: "2025-09-16T00:00:00+02:00", toAt: "2025-10-01T00:00:00+02:00" };
+
+  it("считается по дизелю как прежде; AdBlue и «прочее» не попадают", () => {
+    const out = lastYearConsumption(["v1", "v2"], { v1: ivs }, back);
+    expect(out).toEqual({ v1: { diesel: 10 } });
+  });
+
+  it("машина только с AdBlue — прошлого года нет вовсе", () => {
+    const only = buildIntervals(
+      [
+        { recordedAt: "2025-09-16T00:00:00+02:00", odometer: 100_000, source: "monthly_round" },
+        { recordedAt: "2025-10-01T00:00:00+02:00", odometer: 101_000, source: "monthly_round" },
+      ],
+      [{ occurredAt: "2025-09-21T10:00:00+02:00", liters: 31, product: "adblue" }],
+    );
+    expect(lastYearConsumption(["v1"], { v1: only }, back)).toEqual({});
+  });
+});
+
+describe("пересчёт: удержание ключей закрытого месяца подключено", () => {
+  const src = readFileSync(join(__dirname, "findings-server.ts"), "utf8");
+  it("журнал читается у любого прохода, удержанные строки не пишутся и не гаснут, ушедшими не помечаются", () => {
+    expect(src).toMatch(/readMonthJournal\(head\),\n\s*\]\);/);
+    expect(src).toMatch(/const held = keysHeldInClosedMonths\(allRows, storedByKey, closedMonthsOf\(fullJournal \?\? \[\]\)\);/);
+    expect(src).toMatch(/const rows = allRows\.filter\(\(r\) => !held\.has\(r\.dedupe_key\)\);/);
+    expect(src).toMatch(/keysToMarkGone\(stored\.data, new Set\(allRows\.map/);
+    // Всё, что пишет и гасит, идёт по `rows` (без удержанных), а не по `allRows`.
+    expect(src).toMatch(/planVerdictLapses\(rows, storedByKey\)/);
+    expect(src).toMatch(/idsBackFromGone\(rows, storedByKey\)/);
+    expect(src).toMatch(/for \(const part of chunk\(rows, WRITE_CHUNK\)\)/);
   });
 });

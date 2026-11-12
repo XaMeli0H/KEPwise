@@ -408,6 +408,67 @@ export function keysToMarkGone(
 }
 
 /**
+ * Расход того же периода прошлого года по машинам и продуктам — запасная граница A11
+ * (решение 53). «Прочее» сравнивать не с чем; AdBlue вне аудита (12.11) — его прошлогодний
+ * «расход» не считается, чтобы ни одно место аудита не знало «расхода AdBlue».
+ */
+export function lastYearConsumption(
+  vehicleIds: readonly string[],
+  intervals: Readonly<Record<string, Interval[]>>,
+  back: { fromAt: string; toAt: string },
+): Record<string, Partial<Record<FuelProduct, number>>> {
+  const out: Record<string, Partial<Record<FuelProduct, number>>> = {};
+  for (const id of vehicleIds) {
+    const ivs = intervals[id] ?? [];
+    for (const product of new Set<FuelProduct>(ivs.flatMap((iv) => iv.byProduct.map((p) => p.product)))) {
+      if (product === "other" || !isAuditedProduct(product)) continue;
+      const per = consumptionForPeriod(ivs, product, back.fromAt, back.toAt);
+      if (!per || per.consumption === null || per.consumption <= 0) continue;
+      (out[id] ??= {})[product] = per.consumption;
+    }
+  }
+  return out;
+}
+
+/**
+ * Правила «одна находка на ключ — худший продукт»: машина за половину (N, A11), карта за день
+ * (A8). Пока AdBlue был в аудите, ключ мог держать он.
+ */
+const WORST_PRODUCT_RULES: ReadonlySet<string> = new Set(["N", "A11", "A8"]);
+
+/**
+ * Ключи, которые пересчёт в ЗАКРЫТОМ месяце не трогает вовсе (решение владельца 12.11: «у
+ * закрытых аудитов после обновления не должно быть конфликтов»). AdBlue вне аудита, и у
+ * N/A11/A8 под ключом, который держала находка AdBlue, движок может выдать находку ДРУГОГО
+ * продукта: дизельный перерасход стоял за мочевиной, потому что правило называет худший
+ * продукт. Перепиши её в закрытом месяце — решение по AdBlue погасло бы (числа дизеля больше),
+ * жёсткий A8 открыл бы месяц, «решений изменилось после закрытия» сдвинулось бы. Поэтому такая
+ * строка остаётся ТОЧНО как есть: не пишется, не гасится, не помечается ушедшей. Нет новой
+ * находки под ключом (машина или карта только с AdBlue) — ключа здесь нет, и обычная пометка
+ * «больше не актуально» его уберёт. Месяц откроют по другой причине — он перестанет быть
+ * закрытым, и дизельная находка займёт ключ и попадёт на разбор обычным путём.
+ * `closedMonths` — месяцы, закрытые сейчас по журналу (`closedMonthsOf`).
+ */
+export function keysHeldInClosedMonths(
+  rows: readonly { dedupe_key: string; rule: string; period_from: string | null; details: Record<string, unknown> }[],
+  storedByKey: ReadonlyMap<string, { details: Record<string, unknown> | null }>,
+  closedMonths: ReadonlySet<string>,
+): Set<string> {
+  const held = new Set<string>();
+  if (closedMonths.size === 0) return held;
+  const outOfAudit = (p: unknown) => typeof p === "string" && !isAuditedProduct(p as FuelProduct);
+  for (const row of rows) {
+    if (!WORST_PRODUCT_RULES.has(row.rule) || !row.period_from) continue;
+    if (!closedMonths.has(row.period_from.slice(0, 7))) continue;
+    const prev = storedByKey.get(row.dedupe_key);
+    if (!prev || !outOfAudit(prev.details?.product)) continue;
+    if (outOfAudit(row.details.product)) continue;
+    held.add(row.dedupe_key);
+  }
+  return held;
+}
+
+/**
  * Открытые МЯГКИЕ находки, которые были помечены ушедшими и выданы правилами снова. Upsert
  * намеренно не трогает `first_seen_at` и `status_at`, поэтому вернувшаяся находка выглядела бы
  * старой: в закрытом месяце она шла бы в «осталось N» и открывала его, хотя появилась после
@@ -744,10 +805,14 @@ export async function recomputeFindings(
   // (его же получает проверка «открыть снова» в конце). Не прочитался — исключение, а не «закрытых нет»: иначе
   // смена порогов переписала бы находки закрытого месяца и открыла его.
   const limited = opts.skipClosed || !opts.includeFrozen;
-  const [settingsRow, journal] = await Promise.all([
+  // Журнал читаем и у прохода «включая закрытые»: ему он нужен только для одного — ключей
+  // закрытых месяцев, которые нельзя отдать другому продукту (`keysHeldInClosedMonths`).
+  // Заморозку, K и проверку «открыть снова» такой проход по-прежнему ведёт без журнала.
+  const [settingsRow, fullJournal] = await Promise.all([
     db.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
-    limited ? readMonthJournal(head) : Promise.resolve<JournalEvent[] | null>(null),
+    readMonthJournal(head),
   ]);
+  const journal: JournalEvent[] | null = limited ? fullJournal : null;
   failed("settings", settingsRow.error);
   let excluded = new Set<string>();
   if (opts.skipClosed) {
@@ -1048,19 +1113,7 @@ export async function recomputeFindings(
   /** Расход того же периода прошлого года по продуктам — запасная граница A11. */
   const lastYearFor = (half: string): Record<string, Partial<Record<FuelProduct, number>>> => {
     const back = lastYearPeriodForHalf(half, zone);
-    if (!back) return {};
-    const out: Record<string, Partial<Record<FuelProduct, number>>> = {};
-    for (const id of vehicleIds) {
-      const ivs = lastYearIntervals[id] ?? [];
-      for (const product of new Set<FuelProduct>(ivs.flatMap((iv) => iv.byProduct.map((p) => p.product)))) {
-        // AdBlue вне аудита (12.11): его прошлогодний «расход» A11 не нужен.
-        if (product === "other" || !isAuditedProduct(product)) continue;
-        const per = consumptionForPeriod(ivs, product, back.fromAt, back.toAt);
-        if (!per || per.consumption === null || per.consumption <= 0) continue;
-        (out[id] ??= {})[product] = per.consumption;
-      }
-    }
-    return out;
+    return back ? lastYearConsumption(vehicleIds, lastYearIntervals, back) : {};
   };
   const acts: RuleHandoverAct[] = handovers.data.map((h) => ({ vehicleId: h.vehicle_id, submittedAt: h.submitted_at }));
 
@@ -1145,12 +1198,16 @@ export async function recomputeFindings(
   }
 
   // Находки пишутся только в голову — туда же, где их читает экран аудита любой локации.
-  const rows = dedupeFindings(produced).map((f) => findingRow(head, f, new Date().toISOString()));
+  const allRows = dedupeFindings(produced).map((f) => findingRow(head, f, new Date().toISOString()));
 
   // Снимок решения (§ 3.6). Upsert перезаписывает details целиком, поэтому след погашенного
   // решения (prev_*) переносим в строку для открытой находки, пока человек не решил заново;
   // у решённой находки details остаются чистыми от rules — след сбрасывается сам.
   const storedByKey = new Map(stored.data.map((r) => [r.dedupe_key, r]));
+  // Закрытый месяц: ключ находки AdBlue другому продукту не отдаём (12.11). Такие строки не
+  // пишутся, решения под ними не гаснут, «вернулась» и «ушла» к ним не применяются.
+  const held = keysHeldInClosedMonths(allRows, storedByKey, closedMonthsOf(fullJournal ?? []));
+  const rows = allRows.filter((r) => !held.has(r.dedupe_key));
   const plan = planVerdictLapses(rows, storedByKey);
   for (const row of rows) {
     const c = plan.carry.get(row.dedupe_key);
@@ -1210,7 +1267,8 @@ export async function recomputeFindings(
   // «мы это смотрели и это ушло» тоже результат проверки. Сохранённые находки и новые —
   // обе стороны в голове и по всем машинам компании, поэтому «ушло» значит именно «ушло»,
   // а не «эту машину считала другая локация».
-  const goneKeys = keysToMarkGone(stored.data, new Set(rows.map((r) => r.dedupe_key)), new Set(halves), kAnswered, kUnsupported);
+  // Удержанные ключи — «выданы» (`allRows`): помечать их ушедшими нельзя так же, как переписывать.
+  const goneKeys = keysToMarkGone(stored.data, new Set(allRows.map((r) => r.dedupe_key)), new Set(halves), kAnswered, kUnsupported);
   let gone = 0;
   for (const part of chunk(goneKeys, KEYS_PER_QUERY)) {
     try {

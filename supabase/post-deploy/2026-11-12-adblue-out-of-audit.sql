@@ -2,138 +2,198 @@
 -- docs/superpowers/specs/2026-11-12-audit-ignore-adblue-design.md).
 --
 -- ЗАЧЕМ. Новый код больше не выдаёт замечаний из-за заправок AdBlue. Уже сохранённые замечания
--- уходят в «больше не актуально» сами — но только в тех половинах, которые пересчитываются.
--- Закрытые месяцы, замороженные сменой порогов, рядовой пересчёт не трогает вовсе, а октябрь
--- 2026 закрыт до итогов месяца и получит итог через «Собрать итог» (оно НЕ пересчитывает, а
--- собирает месяц из замечаний как есть). Этот догон один раз помечает ушедшими сохранённые
--- замечания, которые вызваны ТОЛЬКО AdBlue, во всех месяцах. После него «Собрать итог» у
--- октября соберёт итог уже без AdBlue — платформенный полный пересчёт для этого не нужен.
+-- уходят в «больше не актуально» сами — но только в половинах, которые пересчитываются, а
+-- закрытый месяц пересчёт трогает не всегда (замороженный — никогда). Октябрь 2026 закрыт до
+-- итогов месяца и получит итог через «Собрать итог» — оно НЕ пересчитывает, а собирает месяц из
+-- замечаний как есть. Этот догон один раз помечает ушедшими сохранённые замечания, которые
+-- вызваны ТОЛЬКО AdBlue, во всех месяцах. После него «Собрать итог» у октября соберёт итог без
+-- AdBlue; платформенный полный пересчёт для этого не нужен (и не советуется).
 --
 -- ЧТО МЕНЯЕТ. Одну колонку: `resolved_gone = true`, и только у строк, где она ещё false.
--- Решение человека (`status`, `status_by`, `status_at`), заметка, снимок решения
--- (`decided_details`), `first_seen_at`, `details` — не трогаются. Месяц не открывается:
--- ушедшее замечание не входит ни в «осталось N», ни в «решений изменилось после закрытия»;
--- события журнала месяца этот догон не пишет. Сохранённые итоги месяцев (снимок в журнале) не
--- меняются; в PDF полного отчёта ушедшие идут одной строкой-числом, как любые ушедшие.
+-- Решение (`status`, `status_by`, `status_at`), заметка, снимок решения (`decided_details`),
+-- `details`, `first_seen_at` не трогаются — это доказывает проверка (3) ниже. Месяц не
+-- открывается: ушедшее замечание не входит ни в «осталось N», ни в «решений изменилось после
+-- закрытия»; события журнала месяца догон не пишет; сохранённые итоги месяцев не меняются.
 --
--- КАКИЕ ЗАМЕЧАНИЯ УЗНАЁТ:
---   (1) по заправке (A1–A7, A10): заправка замечания — AdBlue (по `fuel_transactions.product`);
---       заправки уже нет (файл откатили, ссылка погасла) — по `details.product = 'adblue'`
---       (его пишут A1, A2, A3, A10; у A4–A7 продукта в деталях нет — такие остаются);
---   (2) по машине за период — N и A11 с `details.product = 'adblue'` («расход AdBlue»);
---   (3) «бак не задан» (A2, info) только про AdBlue: `details.products = 'adblue'`;
---   (4) «за день больше бака» (A8) с `details.product = 'adblue'` — только если в тот день у
---       той карты НЕ было ни одной живой заправки другого продукта: иначе под тем же ключом
---       может жить настоящий перелив дизеля, его разберёт пересчёт;
---   (5) «заправки без привязки» (A9), у которых среди заправок карты за половину без привязки
---       сейчас ТОЛЬКО AdBlue.
--- КАКИЕ НЕ УЗНАЁТ И ОСТАВЛЯЕТ: A9 со смесью AdBlue и дизеля без привязки (замечание верное,
--- у него лишь станут меньше счёт и литры при следующем пересчёте половины — решение по нему
--- при уменьшении не гаснет); «бак не задан» с перечнем «diesel, adblue» (info, перечень
--- исправит пересчёт); A8 из пункта (4) с заправкой другого продукта в тот день; построчные
--- A4–A7 без заправки. Их число — в проверке ниже, второй строкой.
+-- КАКИЕ ЗАМЕЧАНИЯ ПОМЕЧАЕТ:
+--   (1) по заправке (A1–A7, A10): заправка замечания — AdBlue (`fuel_transactions.product`);
+--       заправки уже нет (файл откатили) — по `details.product = 'adblue'` (его пишут A1, A2,
+--       A3, A10; у A4–A7 продукта в деталях нет — такие остаются как есть);
+--   (2) «перерасход против нормы» (N) и «выше своей группы» (A11) с `details.product = 'adblue'`
+--       — ТОЛЬКО если у машины нет ни одной живой заправки другого продукта с 45 дней до начала
+--       половины по 45 дней после её конца. Эти правила держат одно замечание на машину за
+--       половину и называют ХУДШИЙ продукт: за AdBlue мог стоять настоящий перерасход дизеля.
+--       Окно шире половины намеренно — расход считается по отрезкам между показаниями пробега,
+--       а отрезок захватывает заправки до и после половины;
+--   (3) «бак не задан» (A2, подсказка) только про AdBlue: `details.products = 'adblue'`;
+--   (4) «за день больше бака» (A8) с `details.product = 'adblue'` — только если у той карты в
+--       тот день нет ни одной живой заправки другого продукта (тот же довод, что в (2));
+--   (5) «заправки без привязки» (A9), у которых среди непривязанных заправок карты за половину
+--       сейчас только AdBlue.
+-- КАКИЕ ОСТАВЛЯЕТ (и перечисляет в отчёте строками `left`): N / A11 / A8 про AdBlue, у машины
+-- или карты которых есть заправки другого продукта, — в закрытом месяце они останутся такими,
+-- какими их закрыли, в открытом их разберёт пересчёт. Без перечня (справочно, строкой `info`):
+-- A9 со смесью AdBlue и дизеля (замечание верное, при пересчёте у него уменьшатся счёт и
+-- литры) и «бак не задан» с перечнем «diesel, adblue» (подсказка).
 --
--- КОГДА. Один раз в SQL Editor ПОСЛЕ того, как деплой с кодом «AdBlue вне аудита» стал Ready
--- (старый код снова выдал бы эти замечания). Повтор безопасен: второй запуск помечает 0 строк.
--- Это НЕ миграция: схема не меняется, локальный db:reset в догоне не нуждается.
+-- КОГДА. Один раз в SQL Editor ПОСЛЕ того, как деплой с кодом «AdBlue вне аудита» стал Ready.
+-- Файл запускать ЦЕЛИКОМ: результат — одна таблица-отчёт (последний запрос). Повтор безопасен:
+-- второй запуск помечает 0 строк. Это НЕ миграция: схема не меняется.
+--
+-- ОЖИДАЕМЫЙ ОТЧЁТ (колонки section | rule | product | subject | half | decision | n):
+--   marked  — по строке на правило и продукт: что помечено; product везде adblue;
+--   left    — по строке на оставленное N / A11 / A8 (госномер или карта, половина или день, решение);
+--   info    — справочные числа (A9 со смесью, «бак не задан» со смесью);
+--   check   — четыре доказательства, у каждого n = 0:
+--     1_live_on_adblue_fill        живых замечаний по заправке AdBlue;
+--     2_live_adblue_not_listed     живых N / A11 / A8 про AdBlue, которых нет среди `left`
+--                                  (и `left`, которые уже не живые) — живые ровно те, что в перечне;
+--     3_decisions_changed          строк, у которых изменились решение, его автор или дата,
+--                                  заметка, снимок решения, details или first_seen_at;
+--     4_marked_not_adblue          помеченных строк, чей продукт не AdBlue, плюс строк, у которых
+--                                  пометка «ушла» изменилась, но догон их не помечал.
+
+drop table if exists pg_temp.adblue_before;
+drop table if exists pg_temp.adblue_class;
+drop table if exists pg_temp.adblue_marked;
 
 begin;
 
-with adblue_findings as (
-  -- (1) по заправке AdBlue
-  select f.id
+-- Снимок до догона: им проверка (3) и (4) докажет, что больше ничего не изменилось.
+create temp table adblue_before as
+select id, status, status_by, status_at, note, decided_details, details, first_seen_at, resolved_gone
+  from public.fuel_audit_findings;
+
+-- Замечания, связанные с AdBlue, и что с ними делать: mark — пометить, left — оставить.
+create temp table adblue_class as
+with f as (
+  select f.*, t.product as tx_product,
+         lower(regexp_replace(coalesce(f.details ->> 'card', ''), '\s+', '', 'g')) as card_key
     from public.fuel_audit_findings f
-    join public.fuel_transactions t on t.id = f.transaction_id and t.organization_id = f.organization_id
-   where f.subject_kind = 'transaction' and t.product = 'adblue'
-  union
-  select f.id
-    from public.fuel_audit_findings f
-   where f.subject_kind = 'transaction' and f.transaction_id is null and f.details ->> 'product' = 'adblue'
-  union
-  -- (2) «расход AdBlue»
-  select f.id
-    from public.fuel_audit_findings f
-   where f.subject_kind = 'vehicle_period' and f.rule in ('N', 'A11') and f.details ->> 'product' = 'adblue'
-  union
-  -- (3) «бак не задан» только про AdBlue
-  select f.id
-    from public.fuel_audit_findings f
-   where f.rule = 'A2' and f.details ->> 'reason' = 'no_tank' and f.details ->> 'products' = 'adblue'
-  union
-  -- (4) перелив дня по AdBlue, и других продуктов у карты в тот день не было
-  select f.id
-    from public.fuel_audit_findings f
-   where f.rule = 'A8' and f.details ->> 'product' = 'adblue' and f.period_from is not null
-     and not exists (
-       select 1 from public.fuel_transactions t
-        where t.organization_id = f.organization_id and t.voided_at is null and t.product <> 'adblue'
-          and left(t.occurred_local, 10) = f.period_from::text
-          and ((f.card_id is not null and t.card_id = f.card_id)
-            or (coalesce(f.details ->> 'card', '') <> ''
-                and lower(regexp_replace(t.card_number_raw, '\s+', '', 'g'))
-                  = lower(regexp_replace(f.details ->> 'card', '\s+', '', 'g')))))
-  union
-  -- (5) без привязки у карты за половину — одни AdBlue
-  select f.id
-    from public.fuel_audit_findings f
-   where f.rule = 'A9' and f.period_from is not null and f.period_to is not null
-     and exists (
-       select 1 from public.fuel_transactions t
-        where t.organization_id = f.organization_id and t.voided_at is null
-          and t.resolution in ('no_card', 'no_holder', 'no_vehicle') and t.product = 'adblue'
-          and left(t.occurred_local, 10) between f.period_from::text and f.period_to::text
-          and ((f.card_id is not null and t.card_id = f.card_id)
-            or (coalesce(f.details ->> 'card', '') <> ''
-                and lower(regexp_replace(t.card_number_raw, '\s+', '', 'g'))
-                  = lower(regexp_replace(f.details ->> 'card', '\s+', '', 'g')))))
-     and not exists (
-       select 1 from public.fuel_transactions t
-        where t.organization_id = f.organization_id and t.voided_at is null
-          and t.resolution in ('no_card', 'no_holder', 'no_vehicle') and t.product <> 'adblue'
-          and left(t.occurred_local, 10) between f.period_from::text and f.period_to::text
-          and ((f.card_id is not null and t.card_id = f.card_id)
-            or (coalesce(f.details ->> 'card', '') <> ''
-                and lower(regexp_replace(t.card_number_raw, '\s+', '', 'g'))
-                  = lower(regexp_replace(f.details ->> 'card', '\s+', '', 'g')))))
+    left join public.fuel_transactions t on t.id = f.transaction_id and t.organization_id = f.organization_id
+   where f.resolved_gone = false
 ),
-marked as (
+same_card as (
+  -- Заправки карты замечания (по card_id или по номеру из выписки, как правило A9).
+  select f.id as finding_id, t.product, t.resolution, left(t.occurred_local, 10) as day
+    from f
+    join public.fuel_transactions t on t.organization_id = f.organization_id and t.voided_at is null
+     and ((f.card_id is not null and t.card_id = f.card_id)
+       or (f.card_key <> '' and lower(regexp_replace(t.card_number_raw, '\s+', '', 'g')) = f.card_key))
+   where f.rule in ('A8', 'A9')
+     and left(t.occurred_local, 10) between f.period_from::text and f.period_to::text
+)
+select f.id, f.rule, 'adblue'::text as product,
+       case
+         when f.rule in ('N', 'A11') and exists (
+           select 1 from public.fuel_transactions t
+            where t.organization_id = f.organization_id and t.voided_at is null
+              and t.vehicle_id = f.vehicle_id and t.product <> 'adblue'
+              and left(t.occurred_local, 10) between (f.period_from - 45)::text and (f.period_to + 45)::text)
+           then 'left'
+         when f.rule = 'A8' and exists (
+           select 1 from same_card s where s.finding_id = f.id and s.product <> 'adblue')
+           then 'left'
+         else 'mark'
+       end as action
+  from f
+ where (f.subject_kind = 'transaction' and f.tx_product = 'adblue')
+    or (f.subject_kind = 'transaction' and f.transaction_id is null and f.details ->> 'product' = 'adblue')
+    or (f.subject_kind = 'vehicle_period' and f.rule in ('N', 'A11') and f.details ->> 'product' = 'adblue')
+    or (f.rule = 'A2' and f.details ->> 'reason' = 'no_tank' and f.details ->> 'products' = 'adblue')
+    or (f.rule = 'A8' and f.details ->> 'product' = 'adblue' and f.period_from is not null)
+    or (f.rule = 'A9' and f.period_from is not null and f.period_to is not null
+        and exists (select 1 from same_card s where s.finding_id = f.id
+                      and s.resolution in ('no_card', 'no_holder', 'no_vehicle') and s.product = 'adblue')
+        and not exists (select 1 from same_card s where s.finding_id = f.id
+                      and s.resolution in ('no_card', 'no_holder', 'no_vehicle') and s.product <> 'adblue'));
+
+create temp table adblue_marked as
+with upd as (
   update public.fuel_audit_findings f
      set resolved_gone = true
-   where f.id in (select id from adblue_findings) and f.resolved_gone = false
-  returning f.rule, f.status
+   where f.id in (select id from adblue_class where action = 'mark') and f.resolved_gone = false
+  returning f.id
 )
--- Что помечено: по правилу и по решению под ним (решение остаётся как было).
-select rule, status, count(*) as marked from marked group by rule, status order by rule, status;
+select id from upd;
 
 commit;
 
--- ═══ Проверка ═══════════════════════════════════════════════════════════════
--- Ожидается одна строка: adblue_still_live = 0. Второе число — справочное: замечания с
--- AdBlue, которые догон намеренно оставил (см. «КАКИЕ НЕ УЗНАЁТ»); 0 или больше — оба нормальны.
---   adblue_still_live | left_on_purpose
---   ------------------+----------------
---                   0 |              n
-select
-  (select count(*)
-     from public.fuel_audit_findings f
-     left join public.fuel_transactions t on t.id = f.transaction_id and t.organization_id = f.organization_id
-    where f.resolved_gone = false
-      and ((f.subject_kind = 'transaction' and t.product = 'adblue')
-        or (f.subject_kind = 'transaction' and f.transaction_id is null and f.details ->> 'product' = 'adblue')
-        or (f.subject_kind = 'vehicle_period' and f.rule in ('N', 'A11') and f.details ->> 'product' = 'adblue')
-        or (f.rule = 'A2' and f.details ->> 'reason' = 'no_tank' and f.details ->> 'products' = 'adblue'))
-  ) as adblue_still_live,
-  (select count(*)
-     from public.fuel_audit_findings f
-    where f.resolved_gone = false
-      and ((f.rule = 'A8' and f.details ->> 'product' = 'adblue')
-        or (f.rule = 'A2' and f.details ->> 'reason' = 'no_tank' and f.details ->> 'products' like '%adblue%')
-        or (f.rule = 'A9' and exists (
-              select 1 from public.fuel_transactions t
-               where t.organization_id = f.organization_id and t.voided_at is null
-                 and t.resolution in ('no_card', 'no_holder', 'no_vehicle') and t.product = 'adblue'
-                 and left(t.occurred_local, 10) between f.period_from::text and f.period_to::text
-                 and ((f.card_id is not null and t.card_id = f.card_id)
-                   or lower(regexp_replace(t.card_number_raw, '\s+', '', 'g'))
-                        = lower(regexp_replace(coalesce(f.details ->> 'card', ''), '\s+', '', 'g'))))))
-  ) as left_on_purpose;
+-- ═══ Отчёт и проверка ═══════════════════════════════════════════════════════
+-- Продукт замечания определяется здесь заново, НЕ условиями догона: по заправке — её продукт,
+-- иначе `details.product`, у «бак не задан» — перечень, у A9 — продукты непривязанных заправок
+-- карты за половину.
+with now_f as (
+  select f.*, t.product as tx_product
+    from public.fuel_audit_findings f
+    left join public.fuel_transactions t on t.id = f.transaction_id and t.organization_id = f.organization_id
+),
+product_of as (
+  select f.id, f.rule,
+         case
+           when f.subject_kind = 'transaction' then coalesce(f.tx_product, f.details ->> 'product', '?')
+           when f.rule = 'A2' and f.details ->> 'reason' = 'no_tank' then coalesce(f.details ->> 'products', '?')
+           when f.rule = 'A9' then coalesce((
+             select string_agg(distinct t.product, ', ' order by t.product)
+               from public.fuel_transactions t
+              where t.organization_id = f.organization_id and t.voided_at is null
+                and t.resolution in ('no_card', 'no_holder', 'no_vehicle')
+                and left(t.occurred_local, 10) between f.period_from::text and f.period_to::text
+                and ((f.card_id is not null and t.card_id = f.card_id)
+                  or lower(regexp_replace(t.card_number_raw, '\s+', '', 'g'))
+                       = lower(regexp_replace(coalesce(f.details ->> 'card', ''), '\s+', '', 'g')))), '?')
+           else coalesce(f.details ->> 'product', '?')
+         end as product
+    from now_f f
+),
+left_list as (
+  select c.id, f.rule,
+         coalesce(v.plate_number, f.details ->> 'card', f.vehicle_id::text, '?') as subject,
+         case when f.rule = 'A8' then f.period_from::text else f.period_from::text || '…' || f.period_to::text end as half,
+         f.status as decision
+    from adblue_class c
+    join public.fuel_audit_findings f on f.id = c.id
+    left join public.vehicles v on v.id = f.vehicle_id
+   where c.action = 'left'
+),
+live_worst_adblue as (
+  select f.id from public.fuel_audit_findings f
+   where f.resolved_gone = false and f.rule in ('N', 'A11', 'A8') and f.details ->> 'product' = 'adblue'
+),
+report as (
+  select 'marked' as section, p.rule, p.product, null::text as subject, null::text as half, null::text as decision, count(*) as n
+    from adblue_marked m join product_of p on p.id = m.id
+   group by p.rule, p.product
+  union all
+  select 'left', l.rule, 'adblue', l.subject, l.half, l.decision, 1 from left_list l
+  union all
+  select 'info', 'A9', 'adblue + other', null, null, null, count(*)
+    from product_of p join public.fuel_audit_findings f on f.id = p.id
+   where f.resolved_gone = false and p.rule = 'A9' and p.product like '%adblue%' and p.product <> 'adblue'
+  union all
+  select 'info', 'A2 no_tank', 'adblue + other', null, null, null, count(*)
+    from public.fuel_audit_findings f
+   where f.resolved_gone = false and f.rule = 'A2' and f.details ->> 'reason' = 'no_tank'
+     and f.details ->> 'products' like '%adblue%' and f.details ->> 'products' <> 'adblue'
+  union all
+  select 'check', '1_live_on_adblue_fill', null, null, null, null, count(*)
+    from now_f f
+   where f.resolved_gone = false and f.subject_kind = 'transaction'
+     and (f.tx_product = 'adblue' or (f.transaction_id is null and f.details ->> 'product' = 'adblue'))
+  union all
+  select 'check', '2_live_adblue_not_listed', null, null, null, null,
+         (select count(*) from live_worst_adblue w where w.id not in (select id from left_list))
+       + (select count(*) from left_list l where l.id not in (select id from live_worst_adblue))
+  union all
+  select 'check', '3_decisions_changed', null, null, null, null, count(*)
+    from public.fuel_audit_findings f join adblue_before b on b.id = f.id
+   where (f.status, f.status_by, f.status_at, f.note, f.decided_details, f.details, f.first_seen_at)
+         is distinct from (b.status, b.status_by, b.status_at, b.note, b.decided_details, b.details, b.first_seen_at)
+  union all
+  select 'check', '4_marked_not_adblue', null, null, null, null,
+         (select count(*) from adblue_marked m join product_of p on p.id = m.id where p.product <> 'adblue')
+       + (select count(*) from public.fuel_audit_findings f join adblue_before b on b.id = f.id
+           where f.resolved_gone is distinct from b.resolved_gone and f.id not in (select id from adblue_marked))
+)
+select * from report
+ order by case section when 'marked' then 1 when 'left' then 2 when 'info' then 3 else 4 end, rule, subject, half;

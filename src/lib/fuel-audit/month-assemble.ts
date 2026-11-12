@@ -13,6 +13,7 @@ import {
   activeMarks, findingMonth, monthHalves, monthOf, type HalfState, type MonthInput, type MonthKey,
 } from "./month";
 import { addDays } from "./period";
+import { isAuditedProduct } from "./audited";
 import { halfMatches, reconcile, summarize, type TotalsInput } from "./totals";
 import type { FuelAuditFinding, FuelAuditMonthEvent, FuelInvoice } from "@/types/database";
 
@@ -244,8 +245,11 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
     };
     const [first, second] = monthHalves(month);
 
+    // Машины шага «Пробег» — по привязанным заправкам ПРОВЕРЯЕМЫХ продуктов: машина, которой
+    // за месяц заливали только AdBlue (вне аудита, 12.11), показания не просит и «расход не
+    // проверен» не получает.
     const vehicleIds = [...new Set(
-      rows.filter((t) => t.resolution === "resolved" || t.resolution === "override")
+      rows.filter((t) => (t.resolution === "resolved" || t.resolution === "override") && isAuditedProduct(t.product))
         .map((t) => t.vehicle_id).filter((id): id is string => !!id),
     )].sort();
     // Начало следующего месяца местным временем: показание раньше него — «до конца месяца».

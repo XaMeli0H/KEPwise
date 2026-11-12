@@ -150,6 +150,23 @@ describe("buildMonthInputs — раскладка строк по месяцам
     expect(oct.vehicles[0].hasTwoPoints).toBe(true);
   });
 
+  it("AdBlue вне аудита (12.11): машина только с AdBlue показаний не просит; с дизелем и AdBlue — как раньше", () => {
+    const m = one(raw({
+      txs: [
+        tx("2026-09-10T08:00", { vehicle_id: "v-adblue", product: "adblue", liters: 10 }),
+        tx("2026-09-11T08:00", { vehicle_id: "v-adblue", product: "adblue", liters: 8, resolution: "override" }),
+        tx("2026-09-12T08:00", { vehicle_id: "v-mixed" }),
+        tx("2026-09-12T08:05", { vehicle_id: "v-mixed", product: "adblue", liters: 10 }),
+        tx("2026-09-13T08:00", { vehicle_id: "v-other", product: "other", liters: 10 }),
+      ],
+    }));
+    expect(m.vehicles.map((v) => v.id)).toEqual(["v-mixed", "v-other"]);
+    expect(monthSummary(m)).toMatchObject({ step3: 2, noConsumption: 2 });
+    // Те же данные без строк AdBlue дают ту же машину с дизелем — она не изменилась.
+    const plain = one(raw({ txs: [tx("2026-09-12T08:00", { vehicle_id: "v-mixed" })] }));
+    expect(m.vehicles.find((v) => v.id === "v-mixed")).toEqual(plain.vehicles[0]);
+  });
+
   it("машина без единого показания: пробега нет, расход не посчитать", () => {
     const m = one(raw({ txs: [tx("2026-09-10T08:00")] }));
     expect(m.vehicles).toEqual([{ id: "v1", lastOdometerAt: null, hasTwoPoints: false }]);
