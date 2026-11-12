@@ -85,3 +85,26 @@ describe("MonthSummary: срок возражения", () => {
     expect(h).not.toContain(tFormat("ru", "fuelSumObjection", { date: "14.03.2026" }));
   });
 });
+
+describe("MonthSummary: тон плиток нарушений и перерасхода", () => {
+  const tile = (h: string, key: string) => h.split(`>${t("ru", key)}</p>`)[0].split("<p ").pop() ?? "";
+  const stateLine = (h: string, key: string) => h.match(new RegExp(`<p class="([^"]*)">${t("ru", key)}</p>`))?.[1] ?? "";
+  it("чистый месяц: подписи как у «Потрачено», строки состояния — зелёным", () => {
+    const h = html(snap());
+    for (const key of ["fuelSumViol", "fuelSumOver"]) {
+      expect(tile(h, key)).toContain("text-muted-foreground");
+      expect(tile(h, key)).not.toContain("text-warning");
+    }
+    expect(stateLine(h, "fuelSumNoViol")).toContain("text-success");
+    expect(stateLine(h, "fuelSumOverNone")).toContain("text-success");
+  });
+  it("нарушения и перерасход: тёплый вид, как раньше", () => {
+    const s0 = snap();
+    const s1 = { ...s0, counts: { violations: 3, peopleWithViolations: 1 },
+      money: { ...s0.money, violationFills: 3, violationNet: 50, overNorm: { liters: 20, vehicles: 2, estimateEur: null, unpricedFindings: 0 } } } as MonthSummarySnapshot;
+    const h = html(s1);
+    for (const key of ["fuelSumViol", "fuelSumOver"]) expect(tile(h, key)).toContain("text-warning");
+    expect(h).not.toContain(`text-success">${t("ru", "fuelSumNoViol")}`);
+    expect(h).not.toContain(`text-success">${t("ru", "fuelSumOverNone")}`);
+  });
+});

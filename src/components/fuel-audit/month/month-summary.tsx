@@ -12,7 +12,7 @@ import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { analyticsHref } from "@/lib/fuel-audit/analytics-query";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
 import {
-  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, type PersonLine, type SummaryScreenModel,
+  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, tileTones, type PersonLine, type SummaryScreenModel,
 } from "@/lib/fuel-audit/month-summary-screen";
 import { monthLabel, monthShortLabel } from "@/lib/fuel-audit/month-label";
 import { findingBlockId } from "@/lib/fuel-audit/person-blocks";
@@ -130,6 +130,9 @@ function Tiles({
   const spentDelta = prev ? deltaOf(m.spentNet, prev.money.spentNet) : null;
   const source = m.priceSource === "invoice" ? "fuelSumSrcInvoice" : m.priceSource === "contract" ? "fuelSumSrcContract" : m.priceSource === "mixed" ? "fuelSumSrcMixed" : null;
   const hasOver = over.liters > 0 || over.vehicles > 0;
+  // Тон — из общего правила (то же в PDF и письме): спокойная плитка как «Потрачено», строка состояния зелёная.
+  const tone = tileTones(summary);
+  const noViol = summary.counts.violations === 0 && m.violationFills === 0;
   return (
     <div className="grid gap-3 md:grid-cols-3">
       <Tile label={t(locale, "fuelSumSpent")}>
@@ -148,10 +151,10 @@ function Tiles({
           <p className="text-xs leading-snug tabular-nums text-warning">{tFormat(locale, "fuelSumUnpriced", { n: int(m.unpricedFills) })}</p>
         )}
       </Tile>
-      <Tile label={t(locale, "fuelSumViol")} tone="text-warning">
+      <Tile label={t(locale, "fuelSumViol")} tone={tone.violations === "warm" ? "text-warning" : ""}>
         <p className={BIG}>{eur(m.violationNet)}</p>
-        <p className="text-sm tabular-nums">
-          {summary.counts.violations === 0 && m.violationFills === 0
+        <p className={`text-sm tabular-nums${tone.violations === "calm" ? " text-success" : ""}`}>
+          {noViol
             ? t(locale, "fuelSumNoViol")
             : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
         </p>
@@ -161,10 +164,10 @@ function Tiles({
         )}
         <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumViolHint")}</p>
       </Tile>
-      <Tile label={t(locale, "fuelSumOver")} tone="text-warning">
+      <Tile label={t(locale, "fuelSumOver")} tone={tone.overspend === "warm" ? "text-warning" : ""}>
         {/* Оценка — всегда с «≈», нет оценки — прочерк; к точной сумме нарушений не добавляется. */}
         <p className={BIG}>{over.estimateEur !== null ? `≈ ${eur(over.estimateEur)}` : DASH}</p>
-        <p className="text-sm tabular-nums">
+        <p className={`text-sm tabular-nums${tone.overspend === "calm" ? " text-success" : ""}`}>
           {hasOver ? tFormat(locale, "fuelSumOverLine", { liters: liters(over.liters), vehicles: int(over.vehicles) }) : t(locale, "fuelSumOverNone")}
         </p>
         <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumOverHint")}</p>

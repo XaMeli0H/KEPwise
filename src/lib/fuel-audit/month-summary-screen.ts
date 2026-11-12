@@ -192,6 +192,20 @@ export function hasNoFills(summary: MonthSummarySnapshot): boolean {
 }
 
 /**
+ * Тон двух плиток денег — один источник для экрана, PDF и письма, чтобы три места не расходились.
+ * «Спокойная» — состояние, где плитка пишет «Нарушений нет» / «Находок о перерасходе нет»: она выглядит
+ * как нейтральное «Потрачено», строка состояния зелёная. Перерасход без оценки (прочерк и «нет цены»)
+ * хорошей новостью не является и остаётся тёплым.
+ */
+export type TileTone = "warm" | "calm";
+export function tileTones(summary: MonthSummarySnapshot): { violations: TileTone; overspend: TileTone } {
+  const m = summary.money;
+  const noViolations = summary.counts.violations === 0 && m.violationFills === 0;
+  const noOverspend = m.overNorm.liters <= 0 && m.overNorm.vehicles <= 0;
+  return { violations: noViolations ? "calm" : "warm", overspend: noOverspend ? "calm" : "warm" };
+}
+
+/**
  * Заголовок и подзаголовок блока. Без имени (стёрт) блок называют картами и номерами машин; если и
  * их нет — «Сотрудник удалён», а не «Без привязки»: так в аудите зовут заправку без водителя.
  * Блок карты без подписи и блок удалённой машины тоже получают читаемый текст, не пустой хвост.

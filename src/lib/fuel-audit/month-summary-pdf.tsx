@@ -22,7 +22,7 @@ import { t as tRaw, tFormat as tFormatRaw, type Locale } from "@/lib/i18n/messag
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "./month-summary";
 import {
-  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, type PersonLine, type SummaryScreenModel,
+  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, tileTones, type PersonLine, type SummaryScreenModel,
 } from "./month-summary-screen";
 import { monthShortLabel } from "./month-label";
 import type { FindingVerdict, MonthKey } from "./month";
@@ -296,11 +296,13 @@ function SpentTile({ summary, prev, locale, eur, int }: { summary: MonthSummaryS
 function ViolTile({ summary, locale, eur, liters, int }: { summary: MonthSummarySnapshot; locale: Locale } & Fmt) {
   const m = summary.money;
   const none = summary.counts.violations === 0 && m.violationFills === 0;
+  // Спокойный месяц — нейтральная плитка как «Потрачено», строка состояния зелёная (тон — из `tileTones`).
+  const calm = tileTones(summary).violations === "calm";
   return (
-    <View style={[s.tileWarm, { marginRight: 6 }]}>
-      <Text style={s.tileLabelWarm}>{t(locale, "fuelSumViol")}</Text>
-      <Text style={s.bigWarm}>{eur(m.violationNet)}</Text>
-      <Text style={{ color: C.warnInk }}>
+    <View style={[calm ? s.tile : s.tileWarm, { marginRight: 6 }]}>
+      <Text style={calm ? s.tileLabel : s.tileLabelWarm}>{t(locale, "fuelSumViol")}</Text>
+      <Text style={calm ? s.big : s.bigWarm}>{eur(m.violationNet)}</Text>
+      <Text style={{ color: calm ? C.good : C.warnInk }}>
         {none ? t(locale, "fuelSumNoViol") : tFormat(locale, "fuelSumViolLine", { fills: int(m.violationFills), liters: liters(m.violationLiters), people: int(summary.counts.peopleWithViolations) })}
       </Text>
       {m.violationUnpricedFills > 0 && (
@@ -314,12 +316,13 @@ function ViolTile({ summary, locale, eur, liters, int }: { summary: MonthSummary
 function OverTile({ summary, locale, eur, liters, int }: { summary: MonthSummarySnapshot; locale: Locale } & Fmt) {
   const over = summary.money.overNorm;
   const hasOver = over.liters > 0 || over.vehicles > 0;
+  const calm = tileTones(summary).overspend === "calm";
   return (
-    <View style={s.tileWarm}>
-      <Text style={s.tileLabelWarm}>{t(locale, "fuelSumOver")}</Text>
+    <View style={calm ? s.tile : s.tileWarm}>
+      <Text style={calm ? s.tileLabel : s.tileLabelWarm}>{t(locale, "fuelSumOver")}</Text>
       {/* Оценка — всегда с «≈», нет оценки — прочерк; к точной сумме нарушений не добавляется. */}
-      <Text style={s.bigWarm}>{over.estimateEur !== null ? `${APPROX} ${eur(over.estimateEur)}` : DASH}</Text>
-      <Text style={{ color: C.warnInk }}>{hasOver ? tFormat(locale, "fuelSumOverLine", { liters: liters(over.liters), vehicles: int(over.vehicles) }) : t(locale, "fuelSumOverNone")}</Text>
+      <Text style={calm ? s.big : s.bigWarm}>{over.estimateEur !== null ? `${APPROX} ${eur(over.estimateEur)}` : DASH}</Text>
+      <Text style={{ color: calm ? C.good : C.warnInk }}>{hasOver ? tFormat(locale, "fuelSumOverLine", { liters: liters(over.liters), vehicles: int(over.vehicles) }) : t(locale, "fuelSumOverNone")}</Text>
       <Text style={s.smallWarm}>{t(locale, "fuelSumOverHint")}</Text>
       {hasOver && over.estimateEur === null && <Text style={s.smallWarm}>{t(locale, "fuelSumOverNoPrice")}</Text>}
       {over.estimateEur !== null && over.unpricedFindings > 0 && (

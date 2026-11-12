@@ -25,6 +25,7 @@ type Over = {
   note?: string; people?: PersonLine[]; moreCount?: number; replaces?: FuelMonthMailInput["replaces"];
   companyName?: string; medianEstimated?: boolean; collected?: boolean; signedBy?: string | null;
   liveFills?: number; median?: number | null; noConsumption?: number;
+  outcome?: { ok: number; wrongVehicle: number; violation: number };
 };
 
 export function input(o: Over = {}): FuelMonthMailInput {
@@ -41,7 +42,7 @@ export function input(o: Over = {}): FuelMonthMailInput {
     counts: { violations, peopleWithViolations: violations ? 2 : 0 },
     prevMonthHadSnapshot: true,
     people: [],
-    outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [] },
+    outcome: { ...(o.outcome ?? { ok: 10, wrongVehicle: 1, violation: violations }), byRule: [] },
     fleet: { product: "diesel", median: o.median === undefined ? 9.4 : o.median, estimated: o.medianEstimated ?? false, groups: [] },
     data: { objectionDeadline: null, noConsumption: o.noConsumption ?? 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
   } as unknown as MonthSummarySnapshot;
@@ -63,6 +64,12 @@ export function input(o: Over = {}): FuelMonthMailInput {
 
 const html = (o?: Over) => fuelMonthSummaryEmail(input(o)).html;
 const cell = (h: string, name: string) => h.match(new RegExp(`<td data-row="${name}"[^>]*>([\\s\\S]*?)</tr></table></td>`))?.[1] ?? "";
+/** Таблица ряда плиток целиком: от её открытия до конца полосы «figures». */
+const tilesBlock = (h: string) => {
+  const from = h.indexOf('data-row="tiles"');
+  const to = h.indexOf("</table></td></tr>", from);
+  return from >= 0 && to > from ? h.slice(from, to) : "";
+};
 const row = (h: string, name: string) => h.match(new RegExp(`<div data-row="${name}"[^>]*>([\\s\\S]*?)</div>`))?.[1] ?? "";
 
 describe("fuelMonthSummaryEmail", () => {
@@ -79,13 +86,84 @@ describe("fuelMonthSummaryEmail", () => {
     expect(h).toContain("A&amp;B &lt;GmbH&gt;");
   });
 
-  it("нарушений нет — словами, без нулей и без блока людей", () => {
-    const { html: h } = fuelMonthSummaryEmail(input({ violations: 0, people: [] }));
-    expect(h).toContain(t("de", "fuelSumMailNoViolations"));
-    expect(h).not.toContain(t("de", "fuelSumMailTalkTo"));
-    expect(h).not.toContain(t("de", "fuelSumViol"));
-    expect(h).not.toMatch(/>\s*0([,.]0+)?\s*(€|<)/);
-    expect(h).not.toContain("0,00");
+  it("нарушений нет: три плитки с теми же словами и ключами, что на экране и в PDF; отдельной фразы нет", () => {
+    const h = fuelMonthSummaryEmail(input({ violations: 0, people: [] })).html;
+    const tiles = tilesBlock(h);
+    expect(tiles.match(/class="kw-tile"/g)).toHaveLength(3);
+    expect(tiles).not.toContain('class="kw-fill"');
+    // «Ушло на нарушения 0,00 € / Нарушений нет» и «Перерасход, оценка — / Находок о перерасходе нет».
+    expect(row(h, "viol")).toContain(esc(t("de", "fuelSumViol")));
+    expect(row(h, "viol")).toContain("0,00 €");
+    expect(row(h, "viol")).toContain(esc(t("de", "fuelSumNoViol")));
+    expect(row(h, "over")).toContain(esc(t("de", "fuelSumOver")));
+    expect(row(h, "over")).toContain("—");
+    expect(row(h, "over")).not.toContain("≈");
+    expect(row(h, "over")).toContain(esc(t("de", "fuelSumOverNone")));
+    // Фраза «в этом месяце нарушений не было» дублировала бы плитку (экран держит ту же строку fuelSumNoViol) — убрана.
+    expect(h).not.toContain(esc(t("de", "fuelSumMailNoViolations")));
+    expect(h).not.toContain('data-row="noviol"');
+    expect(h).not.toContain(esc(t("de", "fuelSumMailTalkTo")));
+    expect(h).not.toContain('data-row="person"');
+  });
+
+  it("чистый месяц: плитки нарушений и перерасхода нейтральные, строки состояния зелёные; с нарушениями — тёплые", () => {
+    const h = html({ violations: 0, people: [] });
+    for (const name of ["viol", "over"]) {
+      const tile = tilesBlock(h).split(`data-row="${name}"`)[1].split("</table>")[0];
+      expect(tile).toContain("#f4f5f7");
+      expect(tile).not.toMatch(/#fff7e6|#92400e|#b45309/);
+    }
+    expect(row(h, "viol")).toContain(`color:#047857`);
+    expect(row(h, "over")).toContain(`color:#047857`);
+    expect(row(h, "viol")).toMatch(new RegExp(`color:#047857[^>]*>${esc(t("de", "fuelSumNoViol"))}<`));
+    // Зелёный на нейтральной плитке читается: контраст не ниже 4,5:1 (#047857 на #f4f5f7 ≈ 5,0).
+    const warm = html({ estimateEur: 18.75, overLiters: 20 });
+    for (const name of ["viol", "over"]) {
+      expect(row(warm, name)).toContain("#fff7e6");
+      expect(row(warm, name)).not.toContain("#047857");
+    }
+    // Одно «Потрачено» остаётся нейтральным, а с нарушениями без перерасхода — перерасход спокойный.
+    const onlyViol = html({});
+    expect(row(onlyViol, "viol")).toContain("#fff7e6");
+    expect(row(onlyViol, "over")).toContain("#f4f5f7");
+  });
+
+  it("чистый месяц с перерасходом и без оценки (электро): плитка перерасхода как на экране — прочерк и «нет цены»", () => {
+    const h = html({ violations: 0, people: [], overLiters: 20, estimateEur: null });
+    expect(row(h, "over")).toContain(esc(tFormat("de", "fuelSumOverLine", { liters: "20,0", vehicles: "2" })));
+    expect(row(h, "over")).toContain(esc(t("de", "fuelSumOverNoPrice")));
+    expect(row(h, "over")).toContain("<b>—</b>");
+    expect(row(h, "over")).not.toContain("€");
+  });
+
+  it("«Чем кончился аудит»: заголовок, всего, три решения; после плиток и строки парка, до «С кем говорить» и кнопки", () => {
+    const h = html({ outcome: { ok: 10, wrongVehicle: 1, violation: 4 } });
+    const o = row(h, "outcome");
+    expect(o).toContain(esc(t("de", "fuelSumOutcomeTitle")));
+    const pair = (label: string, n: string) => new RegExp(`${esc(label)}(?:</b>)?</td><td[^>]*>(?:<b>)?${n}(?:</b>)?</td>`);
+    expect(o).toMatch(pair(t("de", "fuelSumOutcomeTotal"), "15"));
+    expect(o).toMatch(pair(t("de", "fuelVerdictOk"), "10"));
+    expect(o).toMatch(pair(t("de", "fuelVerdictWrongVehicle"), "1"));
+    expect(o).toMatch(pair(t("de", "fuelVerdictViolation"), "4"));
+    expect(o).not.toMatch(/inline-block|flex|grid|calc\(/);
+    // Разбивка по видам остаётся полному отчёту и экрану.
+    expect(o).not.toContain(esc(t("de", "fuelSumByRule")));
+    const at = (needle: string) => h.indexOf(needle);
+    expect(at('data-row="figures"')).toBeLessThan(at('data-row="fleet"'));
+    expect(at('data-row="fleet"')).toBeLessThan(at('data-row="outcome"'));
+    expect(at('data-row="outcome"')).toBeLessThan(at(esc(t("de", "fuelSumMailTalkTo"))));
+    expect(at(esc(t("de", "fuelSumMailTalkTo")))).toBeLessThan(at('href="https://kepwise.de'));
+    // Чистый месяц: блок прямо перед кнопкой.
+    const clean = html({ violations: 0, people: [], outcome: { ok: 6, wrongVehicle: 0, violation: 0 } });
+    expect(clean.indexOf('data-row="outcome"')).toBeLessThan(clean.indexOf('href="https://kepwise.de'));
+    expect(row(clean, "outcome")).toMatch(pair(t("de", "fuelVerdictViolation"), "0"));
+  });
+
+  it("«Чем кончился аудит» без находок с решением — одна строка тем же словом, что в PDF", () => {
+    const o = row(html({ outcome: { ok: 0, wrongVehicle: 0, violation: 0 } }), "outcome");
+    expect(o).toContain(esc(t("de", "fuelSumOutcomeNone")));
+    expect(o).not.toContain("<td");
+    expect(o).not.toContain(esc(t("de", "fuelVerdictOk")));
   });
 
   it("месяц без заправок: одна строка вместо денег, фразы «нарушений нет» и людей", () => {
@@ -257,27 +335,52 @@ describe("fuelMonthSummaryEmail", () => {
     expect(cell(upd, "header")).not.toContain(esc(t("de", "fuelSumTitle")));
   });
 
-  it("три цифры — три плитки в одном контейнере; без нарушений плитка одна и фраза словами", () => {
+  it("три цифры — одна табличная строка с тремя ячейками; без нарушений плитка одна и фраза словами", () => {
     const h = html({ estimateEur: 18.75, overLiters: 20 });
-    const tiles = h.match(/<div data-row="tiles"[\s\S]*?<!--\[if mso\]><\/td><\/tr><\/table><!\[endif\]--><\/div>/)?.[0] ?? "";
-    expect(tiles).not.toBe("");
+    const tiles = tilesBlock(h);
+    expect(tiles).toContain("<table");
+    expect(tiles.match(/<tr[ >]/g)).toHaveLength(1 + 3); // строка рядов + по одной строке во внутренних таблицах плиток
+    expect(tiles.match(/class="kw-tile"/g)).toHaveLength(3);
+    expect(tiles).not.toContain('class="kw-fill"');
     for (const name of ["spent", "viol", "over"]) expect(tiles).toContain(`data-row="${name}"`);
-    expect(tiles.match(/data-row="(spent|viol|over)"/g)).toHaveLength(3);
-    // Каждая плитка несёт приём «Fab Four» (разметка, а не проверка раскладки): треть как min-width, calc-ширина, 100% как потолок.
-    for (const name of ["spent", "viol", "over"]) {
-      const tag = h.match(new RegExp(`<div data-row="${name}" style="([^"]*)"`))?.[1] ?? "";
-      expect(tag).toMatch(/min-width:\d+px/);
-      expect(tag).toContain("max-width:100%");
-      expect(tag).toMatch(/width:calc\(\(\d+px - 100%\) \* \d+\)/);
+    // Ряд держится на таблице, а не на CSS, который почтовые клиенты переписывают.
+    expect(tiles).not.toContain("inline-block");
+    expect(tiles).not.toContain("calc(");
+    expect(tiles).not.toMatch(/margin(-\w+)?:[^;"]*-\d/);
+    expect(tiles).not.toMatch(/font-size:\s*0(?![.\d])/);
+    expect(tiles).not.toContain("<!--");
+    // Цифры не вылезают за узкую ячейку: переносятся, а не режутся.
+    expect(row(h, "spent")).toContain("overflow-wrap:anywhere");
+    expect(row(h, "spent")).not.toContain("white-space:nowrap");
+  });
+
+  it("на телефоне плитки встают друг под друга: <style> с медиа-запросом по классу ячеек плиток", () => {
+    const h = html({ estimateEur: 18.75, overLiters: 20 });
+    const css = h.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+    expect(css).toMatch(/@media\s*\(max-width:\s*\d+px\)/);
+    expect(css).toMatch(/\.kw-tile\s*\{[^}]*display:block\s*!important/);
+    expect(css).toMatch(/\.kw-tile\s*\{[^}]*width:100%\s*!important/);
+    expect(css).toMatch(/\.kw-fill\s*\{[^}]*display:none\s*!important/);
+    // <style> — первый узел фрагмента, до карточки.
+    expect(h.startsWith("<style>")).toBe(true);
+  });
+
+  it("жирный текст держится и без font-weight: бренд, месяц, суммы, заголовок блока людей и имя — в <b>", () => {
+    const h = html({ estimateEur: 18.75, overLiters: 20 });
+    expect(cell(h, "brand")).toMatch(/<b[^>]*>KEPwise<\/b>/);
+    expect(cell(h, "header")).toMatch(/<b[^>]*>Oktober 2026<\/b>/);
+    for (const [name, amount] of [["spent", "12.345,60 €"], ["viol", "543,21 €"], ["over", "≈ 18,75 €"]]) {
+      expect(row(h, name)).toMatch(new RegExp(`<b[^>]*>${amount}</b>`));
     }
-    // Цифры не переносятся внутри плитки.
-    expect(row(h, "spent")).toContain("white-space:nowrap");
-    // Без нарушений и перерасхода — только «Потрачено»; фраза стоит вне плиток.
-    const clean = html({ violations: 0, people: [] });
-    expect(clean).toContain('data-row="spent"');
-    expect(clean).not.toContain('data-row="viol"');
-    expect(clean).not.toContain('data-row="over"');
-    expect(clean).toContain('data-row="noviol"');
+    expect(h).toMatch(new RegExp(`<b[^>]*>${esc(t("de", "fuelSumMailTalkTo"))}</b>`));
+    expect(row(h, "person")).toMatch(/<b[^>]*>Иван Петров<\/b>/);
+    expect(h).toMatch(new RegExp(`<a [^>]*><b>${esc(t("de", "fuelSumMailOpen"))}</b></a>`));
+  });
+
+  it("шрифт — системные семейства без Roboto (Gmail подставляет свой Roboto без жирного начертания)", () => {
+    const h = html();
+    expect(h).not.toMatch(/roboto/i);
+    expect(h).toContain("font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif");
   });
 
   it("значок серии: у серии 3 есть, у серии 1 нет; «не работает» — приглушённым текстом, не значком", () => {
@@ -286,6 +389,10 @@ describe("fuelMonthSummaryEmail", () => {
     const former = html({ people: [line({ former: true, streak: 1 })] });
     expect(former).toContain(esc(t("de", "fuelSumFormer")));
     expect(former).not.toContain('data-row="streak"');
+  });
+
+  it("плитки всегда три в чистом месяце; пустые ячейки нужны лишь страховкой", () => {
+    expect(tilesBlock(html({ violations: 0, people: [] })).match(/class="kw-tile"/g)).toHaveLength(3);
   });
 
   it("месяц без заправок и без нарушений: плиток и блока людей нет", () => {
@@ -297,11 +404,11 @@ describe("fuelMonthSummaryEmail", () => {
     expect(noViol).not.toContain('data-row="person"');
   });
 
-  it("письмо без картинок, svg, стилевых блоков и внешних ресурсов; единственный адрес — кнопка", () => {
+  it("письмо без картинок, svg и внешних ресурсов; один <style> только для телефона; единственный адрес — кнопка", () => {
     const h = html({ note: "x", estimateEur: 18.75, overLiters: 20, people: [line({ streak: 3 })] });
     expect(h).not.toContain("<img");
     expect(h).not.toContain("<svg");
-    expect(h).not.toContain("<style");
+    expect(h.match(/<style>/g)).toHaveLength(1);
     expect(h).not.toMatch(/url\(/);
     expect(h.match(/https?:\/\//g)).toHaveLength(1);
     expect(h).toContain('href="https://kepwise.de/fuel/audit/2026-10"');

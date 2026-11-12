@@ -3,7 +3,7 @@ import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasu
 import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
 import {
-  PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, summarySectionKind, summaryPdfHref,
+  PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, summarySectionKind, summaryPdfHref, tileTones,
   type PeopleDirectory, type PersonLine,
 } from "./month-summary-screen";
 import { t, tFormat } from "@/lib/i18n/messages";
@@ -351,5 +351,36 @@ describe("objectionText: срок возражения", () => {
   });
   it("срок прошёл — «истёк»", () => {
     expect(objectionText("2026-03-14", "2026-03-15", tr, day)).toEqual({ text: tFormat("ru", "fuelSumObjectionExpired", { date: "14.03.2026" }), expired: true });
+  });
+});
+
+describe("tileTones: тон двух плиток денег (один источник для экрана, PDF и письма)", () => {
+  const withMoney = (v: { violations: number; fills?: number; liters?: number; vehicles?: number; est?: number | null }) => {
+    const base = snap();
+    return snap({
+      counts: { ...base.counts, violations: v.violations },
+      money: {
+        ...base.money, violationFills: v.fills ?? v.violations,
+        overNorm: { liters: v.liters ?? 0, vehicles: v.vehicles ?? 0, estimateEur: v.est ?? null, unpricedFindings: 0 },
+      },
+    });
+  };
+  it("ни нарушений, ни перерасхода: обе спокойные", () => {
+    expect(tileTones(withMoney({ violations: 0 }))).toEqual({ violations: "calm", overspend: "calm" });
+  });
+  it("нарушения есть, перерасхода нет", () => {
+    expect(tileTones(withMoney({ violations: 3 }))).toEqual({ violations: "warm", overspend: "calm" });
+  });
+  it("перерасход есть, нарушений нет", () => {
+    expect(tileTones(withMoney({ violations: 0, liters: 20, vehicles: 2, est: 18.75 }))).toEqual({ violations: "calm", overspend: "warm" });
+  });
+  it("и нарушения, и перерасход", () => {
+    expect(tileTones(withMoney({ violations: 3, liters: 20, vehicles: 2, est: 18.75 }))).toEqual({ violations: "warm", overspend: "warm" });
+  });
+  it("перерасход без оценки (прочерк и «нет цены») — не хорошая новость, остаётся тёплой", () => {
+    expect(tileTones(withMoney({ violations: 0, liters: 20, vehicles: 2, est: null })).overspend).toBe("warm");
+  });
+  it("заправки нарушений без счётчика нарушений — тоже нарушения (как печатает плитка)", () => {
+    expect(tileTones(withMoney({ violations: 0, fills: 2 })).violations).toBe("warm");
   });
 });

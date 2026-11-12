@@ -6,22 +6,30 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t, tFormat } from "@/lib/i18n/messages";
 
 const printed: string[] = [];
+/** Стили печатаемых строк и блоков (JSON): по ним видно тон плиток. */
+const styledText: { text: string; style: string }[] = [];
+const viewStyles: string[] = [];
 
 vi.mock("@react-pdf/renderer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@react-pdf/renderer")>();
   const flat = (c: unknown): string => (Array.isArray(c) ? c.map(flat).join("") : typeof c === "string" || typeof c === "number" ? String(c) : "");
   const Text = (props: React.PropsWithChildren<import("@react-pdf/renderer").TextProps>) => {
     printed.push(flat(props.children));
+    styledText.push({ text: flat(props.children), style: JSON.stringify(props.style ?? {}) });
     return React.createElement(actual.Text, props);
   };
-  return { ...actual, Text };
+  const View = (props: React.PropsWithChildren<import("@react-pdf/renderer").ViewProps>) => {
+    viewStyles.push(JSON.stringify(props.style ?? {}));
+    return React.createElement(actual.View, props);
+  };
+  return { ...actual, Text, View };
 });
 
 const { renderMonthSummaryPdf } = await import("./month-summary-pdf");
 const { pdfInput, person, pageCount, finding, monthEvent, reportOf, uid } = await import("./month-summary-pdf.fixtures");
 const { formatDateTime } = await import("@/lib/i18n/datetime");
 
-beforeEach(() => { printed.length = 0; });
+beforeEach(() => { printed.length = 0; styledText.length = 0; viewStyles.length = 0; });
 
 describe("PDF итога: печатаемый текст", () => {
   it("«≈» не печатается нигде: ни в словах словаря, ни в примечании, ни в комментариях и именах", async () => {
@@ -280,5 +288,26 @@ describe("PDF итога: полный отчёт (блоки 8–9)", () => {
     expect(printed).toContain(tFormat("ru", "fuelVerdictSigned", { who: "Anna Weber", date: formatDateTime("2026-11-02T10:00:00.000Z", "Europe/Berlin", "ru") }));
     // Оговорка о моменте — один раз и с полным отчётом.
     expect(printed.filter((x) => x === t("ru", "fuelSumPdfFooter"))).toHaveLength(1);
+  }, 60000);
+
+  // Тон плиток нарушений и перерасхода — из `tileTones`: чистый — нейтральная плитка и зелёная строка состояния.
+  it("чистый месяц: плитки нарушений и перерасхода нейтральные, строки состояния зелёные", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", violations: 0, people: [] }));
+    expect(viewStyles.filter((v) => v.includes("#fff7e6"))).toHaveLength(0);
+    for (const key of ["fuelSumViol", "fuelSumOver"]) {
+      const label = styledText.find((x) => x.text === t("ru", key));
+      expect(label?.style).toContain("#667085");
+      expect(label?.style).not.toContain("#92400e");
+    }
+    for (const key of ["fuelSumNoViol", "fuelSumOverNone"]) {
+      expect(styledText.find((x) => x.text === t("ru", key) && x.style.includes("#15803d"))).toBeTruthy();
+    }
+  }, 60000);
+
+  it("нарушения и перерасход: тёплые плитки, как раньше", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", overLiters: 20, estimateEur: 18.75 }));
+    expect(viewStyles.filter((v) => v.includes("#fff7e6"))).toHaveLength(2);
+    expect(styledText.find((x) => x.text === t("ru", "fuelSumViol"))?.style).toContain("#92400e");
+    expect(styledText.find((x) => x.text === t("ru", "fuelSumNoViol") && x.style.includes("#15803d"))).toBeFalsy();
   }, 60000);
 });
