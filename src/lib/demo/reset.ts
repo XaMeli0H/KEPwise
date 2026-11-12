@@ -345,6 +345,9 @@ export async function runDemoReset(
     // Ремонты демо — вставки с проглоченной ошибкой (сбой не должен ронять ночной сброс):
     // в журнале сброса он обязан быть виден.
     if (!seed.repairsSeeded) warnings.push("demo repairs: not seeded (see 'demo seed: repairs skipped' in the logs)");
+    // История итога месяца в аудите топлива (OPEN 36): строка не легла или повтор порван —
+    // сброс идёт дальше, но в журнале сброса это видно.
+    warnings.push(...seed.fuel.warnings);
 
     const removed = await removeOrgs(admin, oldOrgs, warnings);
     return done({

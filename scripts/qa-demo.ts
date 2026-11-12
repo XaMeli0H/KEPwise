@@ -166,6 +166,7 @@ async function main() {
   console.log("  fuel:", JSON.stringify(fuel));
   check(Boolean(fuel && fuel.transactions > 0), `fuel transactions seeded (${fuel?.transactions ?? 0})`);
   check(fuel?.unresolved === 0, `every refuel linked to card, holder and vehicle (unresolved: ${fuel?.unresolved})`);
+  check((fuel?.warnings ?? []).length === 0, `fuel month-summary story planted without warnings${fuel?.warnings.length ? ` — ${fuel.warnings.join("; ")}` : ""}`);
   check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
   {
     // С 10.11 демо показывает все статусы аудита (правило «ничего красного» снято владельцем):

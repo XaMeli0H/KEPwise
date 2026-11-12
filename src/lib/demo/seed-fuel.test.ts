@@ -29,6 +29,8 @@ import {
   plantMonths,
   refuelCount,
   splitLiters,
+  storyWarnings,
+  STORY_OVER_NORM_PLATE,
 } from "./seed-fuel";
 
 describe("refuelCount", () => {
@@ -236,7 +238,7 @@ describe("заметки аудитора к закрытым месяцам д�
     counts: { violations, peopleWithViolations: people },
     outcome: { ok, wrongVehicle: 0, violation: violations, byRule: [] },
     data: { halves: halves.map((state, i) => ({ half: (i + 1) as 1 | 2, state: state as "matches" })) },
-    people: streaks.map((streak) => ({ streak })),
+    people: streaks.map((streak) => ({ streak, kind: "person" as const })),
   });
 
   it("последние три месяца с нарушениями говорят о повторе: 1, 2, 3 месяца подряд", () => {
@@ -348,5 +350,48 @@ describe("история итога держится в любой день сб
     }
     // Отпуск или акт выбивают дни, но не три недели будней разом.
     expect(fewest).toBeGreaterThanOrEqual(15);
+  });
+});
+
+describe("предупреждения об истории итога (раунд 4)", () => {
+  const night = (month: string, landed: boolean, driver: string | null = "emp-1") =>
+    ({ plate: "B-DT 2010", kind: "night" as const, month, landed, driver: landed ? driver : null });
+
+  it("всё легло, один водитель, перерасход у другого — тишина", () => {
+    expect(storyWarnings({ pinned: [night("2026-07", true), night("2026-08", true), night("2026-09", true)], overNormDriver: "emp-2" })).toEqual([]);
+  });
+
+  it("прибитая строка без подходящего дня — строка с машиной и месяцем, а не молчание", () => {
+    const w = storyWarnings({ pinned: [night("2026-07", true), night("2026-08", false), night("2026-09", true)], overNormDriver: "emp-2" });
+    expect(w).toEqual(["demo fuel story: B-DT 2010 night not planted in 2026-08 (no fitting day)"]);
+  });
+
+  it("ночные заправки у разных людей — повтор порвётся, сказано", () => {
+    const w = storyWarnings({ pinned: [night("2026-07", true, "emp-1"), night("2026-08", true, "emp-3"), night("2026-09", true, "emp-1")], overNormDriver: "emp-2" });
+    expect(w).toEqual(["demo fuel story: night fills resolve to 2 different people — the repeat streak breaks"]);
+  });
+
+  it("водитель перерасхода — тот же повторщик: второго человека не будет, сказано", () => {
+    const w = storyWarnings({ pinned: [night("2026-07", true), night("2026-08", true), night("2026-09", true)], overNormDriver: "emp-1" });
+    expect(w).toEqual(["demo fuel story: the over-norm driver is the repeat driver — the latest month shows one person, not two"]);
+  });
+
+  it("машина перерасхода истории — та, что выше допуска в последнем закрытом месяце", () => {
+    expect(STORY_OVER_NORM_PLATE).toBe("B-DT 2003");
+    expect(monthFactor(STORY_OVER_NORM_PLATE, "veh", "2026-09", "2026-11-10")).toBeGreaterThan(1.17);
+  });
+
+  it("«derselbe Fahrer» — про того, у кого серия, и только если это человек", () => {
+    const base = {
+      month: "2026-09",
+      counts: { violations: 2, peopleWithViolations: 2 },
+      outcome: { ok: 0, wrongVehicle: 0, violation: 2, byRule: [] },
+      data: { halves: [] },
+    };
+    const person = demoCloseNotes([{ ...base, people: [{ streak: 1, kind: "person" }, { streak: 3, kind: "person" }] }]);
+    expect(person.get("2026-09")).toBe("2 Verstöße bei 2 Personen; derselbe Fahrer 3 Monate in Folge – Personalgespräch angesetzt.");
+    // Серия у карты вне реестра — «тот же водитель» сказать нельзя.
+    const card = demoCloseNotes([{ ...base, people: [{ streak: 3, kind: "card" }, { streak: 1, kind: "person" }] }]);
+    expect(card.get("2026-09")).toBe("2 Verstöße bei 2 Personen bestätigt und mit den Fahrern besprochen.");
   });
 });

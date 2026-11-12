@@ -216,6 +216,37 @@ export const PLANTED: ReadonlyArray<{ plate: string; kind: PlantedKind; back: nu
   { plate: "B-DT 2011", kind: "double", back: 0, exact: true },
 ];
 
+/** Машина перерасхода последнего закрытого месяца: её находка нормы решается «нарушением». */
+export const STORY_OVER_NORM_PLATE = "B-DT 2003";
+
+/** Что засев узнал о строках истории итога месяца (раунд 4): где легли и чьи. */
+export type StoryPlacement = {
+  /** Прибитые строки закрытых месяцев: месяц, куда должна лечь, и лёг ли (`landed`). */
+  pinned: ReadonlyArray<{ plate: string; kind: PlantedKind; month: string; landed: boolean; driver: string | null }>;
+  /** Водитель машины перерасхода в последнем закрытом месяце (по закреплениям засева). */
+  overNormDriver: string | null;
+};
+
+/**
+ * Предупреждения сброса об истории итога: тишина здесь значила бы, что витрина потеряла повтор
+ * или второго человека, а ночной сброс остался зелёным. Сброс от них не падает — строки уходят
+ * в `warnings` результата (журнал сброса, `qa:demo`).
+ */
+export function storyWarnings(p: StoryPlacement): string[] {
+  const out: string[] = [];
+  for (const r of p.pinned) {
+    if (!r.landed) out.push(`demo fuel story: ${r.plate} ${r.kind} not planted in ${r.month} (no fitting day)`);
+  }
+  const nights = p.pinned.filter((r) => r.kind === "night" && r.landed);
+  const drivers = new Set(nights.map((r) => r.driver));
+  if (drivers.size > 1) out.push(`demo fuel story: night fills resolve to ${drivers.size} different people — the repeat streak breaks`);
+  const repeater = nights[0]?.driver ?? null;
+  if (repeater && p.overNormDriver === repeater) {
+    out.push("demo fuel story: the over-norm driver is the repeat driver — the latest month shows one person, not two");
+  }
+  return out;
+}
+
 /**
  * Месяцы, в которые засев пробует положить заказную заправку, по порядку. `exact` — ровно месяц
  * `back` (нет подходящего дня — заправки нет, в соседний месяц она не уходит); иначе закрытые
@@ -260,7 +291,7 @@ export function demoVerdict(rule: string, n: number): DemoVerdict {
 /** Часть снимка итога, по которой выбираются заметки аудитора. */
 type NoteSource = Pick<MonthSummarySnapshot, "month" | "counts" | "outcome"> & {
   data: Pick<MonthSummarySnapshot["data"], "halves">;
-  people: readonly Pick<MonthSummarySnapshot["people"][number], "streak">[];
+  people: readonly Pick<MonthSummarySnapshot["people"][number], "streak" | "kind">[];
 };
 
 /** Сколько последних закрытых месяцев получают заметку о нарушениях. */
@@ -270,7 +301,10 @@ const NOTED_MONTHS = 3;
 function violationNote(s: NoteSource): string {
   const n = s.counts.violations;
   const p = s.counts.peopleWithViolations;
-  const streak = Math.max(0, ...s.people.map((x) => x.streak));
+  // «Derselbe Fahrer» — о том самом человеке, у которого повтор: блок с самой длинной серией и
+  // только если это человек (у блока карты или машины водителя нет).
+  const repeater = [...s.people].sort((a, b) => b.streak - a.streak)[0];
+  const streak = repeater?.kind === "person" ? repeater.streak : 1;
   const count = `${n} ${n === 1 ? "Verstoß" : "Verstöße"}${p > 1 ? ` bei ${p} Personen` : ""}`;
   if (streak >= 3) return `${count}; derselbe Fahrer ${streak} Monate in Folge – Personalgespräch angesetzt.`;
   if (streak === 2) return `${count}; derselbe Fahrer im zweiten Monat in Folge – schriftlich ermahnt.`;
@@ -411,6 +445,8 @@ export interface SeedDemoFuelSummary {
   closedMonths: string[];
   /** Закрытых месяцев с замороженным итогом месяца — должно совпасть с `closedMonths`. */
   summarizedMonths: number;
+  /** Предупреждения об истории итога месяца (`storyWarnings`): сброс идёт дальше, строки — в журнал. */
+  warnings: string[];
 }
 
 type Vehicle = {
@@ -480,7 +516,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const diesel = vehicleList.filter((v) => v.fuel_type === "diesel" && Number(v.avg_fuel_consumption) > 0);
   // Нечего заправлять — нечего и сеять (так же засев без машин в тестах на фейковой базе).
   if (diesel.length === 0) {
-    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, resolvedFindings: 0, findingRules: [], auditStart: null, closedMonths: [], summarizedMonths: 0 };
+    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, resolvedFindings: 0, findingRules: [], auditStart: null, closedMonths: [], summarizedMonths: 0, warnings: [] };
   }
   const pointsBy = new Map<string, OdoPoint[]>();
   for (const p of points.data) pointsBy.set(p.vehicle_id, [...(pointsBy.get(p.vehicle_id) ?? []), { ...p, odometer: Number(p.odometer) }]);
@@ -674,6 +710,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const blockedDay = (v: Vehicle, day: string) =>
     actDays.has(`${v.id}|${day}`) || workshopDays.has(`${v.id}|${day}`) || ((offRoadFrom.get(v.id) ?? "9999") <= day);
 
+  const storyPinned: Array<StoryPlacement["pinned"][number] & { landed: boolean; driver: string | null }> = [];
   diesel.forEach((v, vi) => {
     // Локация машины: праздники её земли (A5 считает по локации машины) и её станции.
     const org = v.organization_id;
@@ -707,6 +744,11 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
       const eligible = targets.filter((t) => spec.exact || t.closed);
       const order = plantMonths(spec, eligible.map((t) => t.from.slice(0, 7)), today)
         .map((m) => eligible.find((t) => t.from.slice(0, 7) === m) as (typeof targets)[number]);
+      // Прибитая строка закрытого месяца — строка истории итога: где должна лечь — записываем.
+      const pinned = spec.exact && spec.back >= 2
+        ? { plate: spec.plate, kind: spec.kind, month: addMonths(today.slice(0, 7), -spec.back), landed: false, driver: null as string | null }
+        : null;
+      if (pinned) storyPinned.push(pinned);
       for (const tgt of order) {
         const days: string[] = [];
         for (let d = tgt.from; d <= tgt.to; d = addDaysIso(d, 1)) days.push(d);
@@ -750,6 +792,10 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
         }
         const need = found ? found.reduce((s, e) => s + e.liters * 100, 0) : 0;
         if (!found || tgt.cents - need < LITERS_MIN) continue;
+        if (pinned) {
+          pinned.landed = true;
+          pinned.driver = found[0].cand.driver;
+        }
         for (const e of found) reserved.add(e.cand.day);
         tgt.cents -= need;
         extras.set(tgt.from, [...(extras.get(tgt.from) ?? []), ...found]);
@@ -922,14 +968,15 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   // ── Решения по находкам: закрытые месяцы решены, в последнем завершённом и идущем — 2–4 открытые ──
   const found = await must(
     admin.from("fuel_audit_findings")
-      .select("id, rule, severity, period_from, details, status, resolved_gone")
+      .select("id, rule, severity, period_from, vehicle_id, details, status, resolved_gone")
       .eq("organization_id", companyId).eq("resolved_gone", false).order("period_from").order("dedupe_key").limit(1000),
     "findings",
-  ) as Array<{ id: string; rule: string; severity: string; period_from: string | null; details: Record<string, unknown>; status: string; resolved_gone: boolean }>;
+  ) as Array<{ id: string; rule: string; severity: string; period_from: string | null; vehicle_id: string | null; details: Record<string, unknown>; status: string; resolved_gone: boolean }>;
   const keepFrom = lastFinishedMonth(today);
   const verdictCount = new Map<string, number>();
   const latestClosed = addMonths(keepFrom, -1);
   let latestOverNormDecided = false;
+  const overNormVehicleId = vehicleList.find((v) => v.plate_number === STORY_OVER_NORM_PLATE)?.id ?? null;
   // Из открытых месяцев остаётся открытой одна периодная находка с наибольшим расходом к норме
   // (история «перерасход разбирают сейчас»); остальные периодные решены, событийные (заправка
   // ночью, две подряд) — открыты: их как раз и должен разобрать человек.
@@ -940,13 +987,16 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     if (f.severity === "info" || !f.period_from || f.status !== "open") continue;
     const month = f.period_from.slice(0, 7);
     if (month >= keepFrom && (f.id === keepPeriodic || !["N", "A11", "K", "P"].includes(f.rule))) continue;
-    // Перерасход в последнем закрытом месяце (история итога, раунд 3): первая находка нормы —
-    // «нарушение» (оценка перерасхода в итоге), остальные — «в порядке». Без этого исход зависел
-    // бы от чётности находок нормы в прошлых месяцах, то есть от календаря сброса.
+    // Перерасход в последнем закрытом месяце (история итога, раунды 3–4): первая находка нормы
+    // машины `STORY_OVER_NORM_PLATE` — «нарушение» (оценка перерасхода в итоге), остальные — «в
+    // порядке». Без этого исход зависел бы от чётности находок нормы в прошлых месяцах.
     let verdict: DemoVerdict;
     if (f.rule === "N" && month === latestClosed) {
-      verdict = demoVerdict("N", latestOverNormDecided ? 0 : 1);
-      latestOverNormDecided = true;
+      // «Нарушение» — только находке машины перерасхода истории (раунд 4): вторая машина выше
+      // допуска, если появится, его не перехватит.
+      const story = f.vehicle_id !== null && f.vehicle_id === overNormVehicleId && !latestOverNormDecided;
+      verdict = demoVerdict("N", story ? 1 : 0);
+      if (story) latestOverNormDecided = true;
     } else {
       const n = verdictCount.get(f.rule) ?? 0;
       verdictCount.set(f.rule, n + 1);
@@ -1004,6 +1054,12 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     auditStart: monthPlan.auditStart,
     closedMonths: monthPlan.closed,
     summarizedMonths: summarized,
+    warnings: storyWarnings({
+      pinned: storyPinned,
+      overNormDriver: overNormVehicleId
+        ? driverAt(overNormVehicleId, local(`${addMonths(keepFrom, -1)}-15`, "12:00"))
+        : null,
+    }),
   };
 }
 
