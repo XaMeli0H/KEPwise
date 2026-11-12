@@ -70,8 +70,14 @@ import { DroppedNoteNotice } from "@/components/fuel-audit/month/dropped-note-no
 import { SummarySkeleton } from "@/components/fuel-audit/month/month-summary";
 import { DownloadLink } from "@/components/download/download-link";
 import { AppIcon } from "@/components/ui/app-icon";
+import { isDemoSession } from "@/lib/demo/guard";
 import { snapshotState } from "@/lib/fuel-audit/month-summary";
 import { summaryPdfHref, summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
+
+// Повторная отправка письма с итогом (`resendMonthSummaryMail`) собирает полный PDF и ждёт почту до
+// 30 с — дольше обычного лимита функции. `maxDuration` страницы действует и на её server actions
+// (см. settings/telematics/page.tsx), иначе Vercel оборвал бы действие посреди рассылки.
+export const maxDuration = 60;
 
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 50;
@@ -576,6 +582,7 @@ export default async function FuelAuditMonthPage({
             locale={locale}
             tz={tz}
             canEdit={canEdit}
+            canResendMail={canEdit && !isDemoSession(session) && session.isPlatformAdmin}
             steps={{ binding: shift + 1, findings: shift + 3 }}
             findings={findings}
           />

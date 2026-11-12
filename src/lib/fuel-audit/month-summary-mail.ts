@@ -14,6 +14,13 @@ export const MAIL_WAIT_MS = 6000;
  */
 export const REPORT_WAIT_MS = 1500;
 
+/**
+ * Сколько действие «Отправить ещё раз» ждёт почту: человек ждёт именно письмо, полный отчёт
+ * обязателен (`REPORT_WAIT_MS` не действует). Не уложились — «письмо может прийти позже»;
+ * рассылка при этом не бросается (`keepMailAlive`). Внутри `maxDuration` страницы месяца (60 с).
+ */
+export const RESEND_WAIT_MS = 30_000;
+
 export type MailResult = "sent" | "skipped" | "failed";
 
 /**
@@ -91,4 +98,56 @@ export function replacedSummary(eventsBefore: readonly JournalEvent[]): FuelMont
 export function mailOutcome(results: readonly boolean[]): MailResult {
   if (results.length === 0) return "skipped";
   return results.some(Boolean) ? "sent" : "failed";
+}
+
+type ClosingRef = { id: string; created_at: string };
+
+/**
+ * События журнала СТРОГО ДО указанного закрытия (порядок — время записи, затем id). Само закрытие
+ * и всё после него отброшено: повторное письмо называет вид («Итог месяца» / «Итог обновлён»)
+ * по тому, что было до этого закрытия, а не по всему журналу — иначе оно «заменило» бы само себя.
+ */
+export function eventsBeforeClosing<E extends ClosingRef>(events: readonly E[], closing: ClosingRef): E[] {
+  const cmp = (a: ClosingRef, b: ClosingRef) =>
+    Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return events.filter((e) => cmp(e, closing) < 0).sort(cmp);
+}
+
+/** Ответ действия «Отправить ещё раз» — как его читает клиент. */
+export type ResendResult = {
+  ok: boolean;
+  error?: string;
+  mail?: "sent" | "partial" | "skipped" | "failed" | "late";
+  delivered?: number;
+  total?: number;
+};
+
+export type ResendNotice = {
+  kind: "ok" | "warn" | "error";
+  /** Ключ словаря; при `viaTError` — код отказа действия, его переводит `tError`. */
+  key: string;
+  vars?: Record<string, string>;
+  viaTError?: true;
+};
+
+/** Что сказать человеку: чистое решение, компонент только показывает строку. */
+export function resendNotice(r: ResendResult): ResendNotice {
+  if (!r.ok) return { kind: "error", key: r.error ?? "error", viaTError: true };
+  switch (r.mail) {
+    case "sent": return { kind: "ok", key: "fuelSumMailSentAll" };
+    case "partial": return { kind: "warn", key: "fuelSumMailSentPart", vars: { n: String(r.delivered ?? 0), m: String(r.total ?? 0) } };
+    case "skipped": return { kind: "warn", key: "fuelSumMailNobody" };
+    case "late": return { kind: "warn", key: "fuelSumMailLate" };
+    default: return { kind: "error", key: "fuelSumMailFailed" };
+  }
+}
+
+/** Итог рассылки → ответ действия: «ушли все» и «ушла часть» различаются, пока при закрытии это одно «sent». */
+export function resendMailResult(r: { outcome: MailResult; delivered: number; total: number }): ResendResult {
+  if (r.outcome === "sent") {
+    return r.delivered < r.total
+      ? { ok: true, mail: "partial", delivered: r.delivered, total: r.total }
+      : { ok: true, mail: "sent", delivered: r.delivered, total: r.total };
+  }
+  return { ok: true, mail: r.outcome };
 }

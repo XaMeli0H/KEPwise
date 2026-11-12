@@ -55,12 +55,47 @@ export async function notifyOwners(
   session: OrgSessionContext,
   view: MonthView,
   summary: MonthSummarySnapshot,
-  ctx: { note: string; signedAt: string; collected: boolean; eventDetails?: Record<string, unknown> | null },
+  ctx: SummaryMailContext,
   attachments?: EmailAttachment[],
 ): Promise<MailResult> {
+  return (await sendSummaryMail(session, view, summary, ctx, attachments)).outcome;
+}
+
+/** Необязательные поля повторной отправки («Отправить ещё раз»); без них письмо — как при закрытии. */
+export type SummaryMailContext = {
+  note: string;
+  signedAt: string;
+  collected: boolean;
+  eventDetails?: Record<string, unknown> | null;
+  /**
+   * Кто подписал письмо. Задан — подписывает ОН (имя из команды, затем из `eventDetails`), а имени
+   * профиля нажавшего в запасе нет: повторное письмо не должно подписать тот, кто нажал кнопку.
+   * Имени нет — письмо печатает «бывший сотрудник», как экран.
+   */
+  signer?: { actorId: string | null };
+  /** События журнала, от которых считается вид письма («Итог месяца» / «Итог обновлён»); по умолчанию — весь журнал вида. */
+  eventsBefore?: Parameters<typeof replacedSummary>[0];
+  /** На какой момент собраны решения по замечаниям и срок возражения в PDF. */
+  asOf?: string;
+  /** Полный отчёт обязателен: ждём его без короткого срока, а сбой — исключение, письма нет, короткого PDF нет. */
+  fullReportRequired?: boolean;
+};
+
+/**
+ * Рассылка с подсчётом: `delivered` из `total` писем ушло. Тело — то, что раньше было у
+ * `notifyOwners`; нет получателей или демо — `delivered` и `total` нули.
+ */
+export async function sendSummaryMail(
+  session: OrgSessionContext,
+  view: MonthView,
+  summary: MonthSummarySnapshot,
+  ctx: SummaryMailContext,
+  attachments?: EmailAttachment[],
+): Promise<{ outcome: MailResult; delivered: number; total: number }> {
+  const NONE = { outcome: "skipped" as const, delivered: 0, total: 0 };
   if (isDemoSession(session)) {
     console.info(LOG, "skipped: публичное демо, писем нет", view.month);
-    return "skipped";
+    return NONE;
   }
   const head = fuelOrgId(session);
   const admin = createAdminClient();
@@ -72,12 +107,15 @@ export async function notifyOwners(
     .eq("organization_id", head)
     .eq("is_owner", true)
     .eq("is_active", true)
+    // Порядок стабилен: язык PDF — язык первого владельца, а не случайного.
+    .order("created_at")
+    .order("user_id")
     .limit(1000);
   if (membersErr) throw new Error(`owners: ${membersErr.message}`);
   const ids = mailRecipientIds(members ?? []);
   if (ids.length === 0) {
     console.info(LOG, "skipped: у фирмы нет активных владельцев", view.month);
-    return "skipped";
+    return NONE;
   }
 
   // Одна волна: адреса, язык, пояс и название фирмы, имя того, кто закрыл.
@@ -85,7 +123,7 @@ export async function notifyOwners(
     emailsByUserIds(admin as never, ids),
     admin.from("profiles").select("id, locale").in("id", ids),
     admin.from("organizations").select("name, timezone").eq("id", head).maybeSingle(),
-    actorNames(session.organization.id, [session.userId]),
+    actorNames(session.organization.id, ctx.signer ? (ctx.signer.actorId ? [ctx.signer.actorId] : []) : [session.userId]),
   ]);
   if (profiles.error) throw new Error(`profiles: ${profiles.error.message}`);
   if (org.error) throw new Error(`organization: ${org.error.message}`);
@@ -97,7 +135,7 @@ export async function notifyOwners(
   });
   if (addressed.length === 0) {
     console.info(LOG, "skipped: ни у одного владельца нет адреса", view.month);
-    return "skipped";
+    return NONE;
   }
 
   // Находки месяца читаются один раз — для итога и для полного отчёта (блоки 8–9 PDF): решения в
@@ -106,15 +144,14 @@ export async function notifyOwners(
   const findingsRead = getFindings(head, resolvePeriod("month", monthDate(view.month)));
   // Полный отчёт необязателен: свой короткий срок, сбой и опоздание — `null` (PDF без блоков 8–9,
   // без строки в письме). Так медленное чтение отчёта задерживает письмо не больше чем на срок.
-  const reportRead = withTimeout(
-    findingsRead.then((findings) => loadSummaryReportInput(session, view, findings)).catch((e) => {
-      console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
-      return null;
-    }),
-    REPORT_WAIT_MS,
-    null,
-    () => console.error("[fuel-month] summary report: timeout", view.month),
-  );
+  // Повторная отправка (`fullReportRequired`) ждёт отчёт без срока: человек ждёт именно письмо.
+  const reading = findingsRead.then((findings) => loadSummaryReportInput(session, view, findings)).catch((e) => {
+    console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  const reportRead = ctx.fullReportRequired
+    ? reading
+    : withTimeout(reading, REPORT_WAIT_MS, null, () => console.error("[fuel-month] summary report: timeout", view.month));
   // Ошибка общего чтения находок обрабатывается в загрузчике итога; здесь — только чтобы промис
   // не считался «необработанным», пока его ждут.
   findingsRead.catch(() => {});
@@ -124,8 +161,10 @@ export async function notifyOwners(
       summary,
       stamp: {
         note: ctx.note,
-        signedBy: eventActorName({ actor_id: session.userId, details: ctx.eventDetails ?? {} }, names)
-          ?? (session.profile?.full_name?.trim() || null),
+        signedBy: ctx.signer
+          ? eventActorName({ actor_id: ctx.signer.actorId, details: ctx.eventDetails ?? {} }, names)
+          : eventActorName({ actor_id: session.userId, details: ctx.eventDetails ?? {} }, names)
+            ?? (session.profile?.full_name?.trim() || null),
         signedAt: ctx.signedAt,
         collected: ctx.collected,
       },
@@ -138,8 +177,10 @@ export async function notifyOwners(
   } catch (e) {
     console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
   }
+  // Повторная отправка без полного отчёта не уходит вовсе: короткого PDF у неё нет.
+  if (ctx.fullReportRequired && report === null) throw new Error("full report unavailable");
   // Что заменяет этот итог: события ДО записи (view прочитан до неё).
-  const replaces = replacedSummary(view.input.events);
+  const replaces = replacedSummary(ctx.eventsBefore ?? view.input.events);
   const timezone = org.data?.timezone ?? session.organization.timezone;
   const companyName = org.data?.name ?? session.company?.name ?? session.organization.name;
   const url = `${siteUrl}/fuel/audit/${view.month}`;
@@ -153,7 +194,7 @@ export async function notifyOwners(
   // Полный PDF не собрался — собираем итог без блоков 8–9 (это быстро): вложение не теряем.
   let fullReport = false;
   const render = async (withReport: SummaryReport | null) => {
-    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model, report: withReport });
+    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model, report: withReport, ...(ctx.asOf ? { asOf: ctx.asOf } : {}) });
     if (pdf.length === 0) throw new Error("empty pdf");
     return pdf;
   };
@@ -163,6 +204,7 @@ export async function notifyOwners(
     fullReport = report !== null;
   } catch (e) {
     console.error("[fuel-month] summary pdf:", e instanceof Error ? e.message : e);
+    if (ctx.fullReportRequired) throw e instanceof Error ? e : new Error(String(e));
     if (report !== null) {
       try {
         pdf = await render(null);
@@ -197,5 +239,5 @@ export async function notifyOwners(
   const pdfWord = !pdf ? "без PDF" : fullReport ? "PDF полный" : "PDF без замечаний";
   const log = outcome === "failed" ? console.error : console.info;
   log(LOG, outcome, view.month, `писем ${delivered} из ${results.length}`, pdfWord);
-  return outcome;
+  return { outcome, delivered, total: results.length };
 }

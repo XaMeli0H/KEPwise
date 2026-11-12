@@ -8,9 +8,11 @@ vi.mock("@/lib/fuel-audit/month-server", () => ({ actorNames }));
 const loadSummaryScreen = vi.fn();
 vi.mock("@/lib/fuel-audit/month-summary-server", () => ({ loadSummaryScreen }));
 vi.mock("./summary-note-action", () => ({ SummaryNoteAction: () => null }));
+vi.mock("./summary-mail-resend", () => ({ SummaryMailResend: () => null }));
 
 const { MonthSummarySection } = await import("./month-summary-section");
 const { MonthSummary, SummaryNote } = await import("./month-summary");
+const { SummaryMailResend } = await import("./summary-mail-resend");
 const { t } = await import("@/lib/i18n/messages");
 
 const SUMMARY = {
@@ -49,6 +51,20 @@ describe("MonthSummarySection", () => {
     // Обе загрузки стартуют одной волной: имя закрывшего не ждёт модель и наоборот.
     expect(actorNames).toHaveBeenCalledTimes(1);
     expect(loadSummaryScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it("строка «Письмо владельцам» — только с canResendMail и только под блоком итога", async () => {
+    const without = (await MonthSummarySection(props())) as ReactElement;
+    expect(without.type).toBe(MonthSummary);
+    const el = (await MonthSummarySection({ ...props(), canResendMail: true })) as ReactElement<{ children: ReactElement[] }>;
+    const [block, row] = el.props.children;
+    expect(block.type).toBe(MonthSummary);
+    expect((row.props as { children: ReactElement }).children.type).toBe(SummaryMailResend);
+    expect(((row.props as { children: ReactElement }).children.props as { month: string }).month).toBe("2026-10");
+    // Нет итога (открыт снова) — строки нет, как бы ни было право.
+    const reopened = { ...VIEW, status: "reopened", input: { events: [...VIEW.input.events, { id: "e2", kind: "reopened", actor_id: "u1", created_at: "2026-11-03T10:00:00Z", reason: "x", reason_code: "manual", details: {} }] } };
+    const note = (await MonthSummarySection({ ...props(), view: reopened as never, canResendMail: true })) as ReactElement;
+    expect(note.type).toBe(SummaryNote);
   });
 
   it("модель не прочиталась — одна нейтральная строка вместо блока и строка в логе", async () => {

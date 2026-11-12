@@ -18,6 +18,8 @@ export interface EmailAttachment {
 const LOG = "[email]";
 /** Длиннее сообщение службы в журнале не нужно: причина — в первых словах. */
 const REFUSAL_MAX = 300;
+/** Служба молчит дольше — запрос обрывается: зависшая почта не держит действие до предела функции. */
+const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Сообщение почтовой службы для журнала: `name: message` из её JSON, без адресов, коротко. */
 function refusalText(body: string): string {
@@ -52,6 +54,7 @@ export async function sendEmail(
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       body: JSON.stringify({
         from,
         to,

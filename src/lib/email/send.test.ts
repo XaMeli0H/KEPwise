@@ -97,6 +97,15 @@ describe("sendEmail", () => {
     expect(logged(error)).toContain("fetch failed");
   });
 
+  it("запрос к службе ограничен по времени: сигнал передан, обрыв по таймауту — false и строка в журнале", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    await sendEmail(TO, "Тема", "<p>Текст</p>");
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    fetchMock.mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    expect(await sendEmail(TO, "Тема", "<p>Текст</p>")).toBe(false);
+    expect(logged(error)).toContain("timeout");
+  });
+
   it("пустой адрес — false без запроса", async () => {
     expect(await sendEmail("  ", "Тема", "<p>Текст</p>")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();

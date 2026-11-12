@@ -55,7 +55,8 @@ describe("письмо владельцам: граница", () => {
     expect(src).toContain("localeOf.get(id)");
     expect(src).toContain("org.data?.timezone");
     expect(src.match(/loadSummaryScreen\(/g)?.length).toBe(1);
-    expect(src).toContain("replacedSummary(view.input.events)");
+    expect(src).toContain("replacedSummary(ctx.eventsBefore ?? view.input.events)");
+    expect(src).toContain("return (await sendSummaryMail(session, view, summary, ctx, attachments)).outcome;");
     expect(src).toContain("mailOutcome(results)");
     expect(src).toContain("return false;"); // исключение у одного владельца = «не ушло», остальным письма идут
   });
@@ -75,7 +76,8 @@ describe("письмо владельцам: граница", () => {
     expect(src).not.toMatch(/setTimeout|MAIL_WAIT_MS[,)]/);
     expect(src.match(/withTimeout\(/g)?.length).toBe(1);
     const bounded = src.slice(src.indexOf("withTimeout("), src.indexOf("REPORT_WAIT_MS,", src.indexOf("withTimeout(")));
-    expect(bounded).toContain("loadSummaryReportInput(session, view, findings)");
+    expect(bounded).toContain("withTimeout(reading, ");
     expect(bounded).not.toContain("renderMonthSummaryPdf");
+    expect(src).toContain("loadSummaryReportInput(session, view, findings)");
   });
 });

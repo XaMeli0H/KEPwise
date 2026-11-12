@@ -10,12 +10,14 @@ const db = {
   profiles: { data: [], error: null } as Result,
   org: { data: { name: "Spedition Müller", timezone: "Europe/Berlin" }, error: null } as Result,
   from: vi.fn(),
+  orders: [] as unknown[][],
 };
 
 /** Цепочка PostgREST: любые фильтры возвращают её же, ожидание — ответ таблицы. */
 function chain(result: () => Result) {
   const c: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "limit"]) c[m] = () => c;
+  c.order = (...a: unknown[]) => { db.orders.push(a); return c; };
   c.maybeSingle = () => Promise.resolve(result());
   c.then = (ok: (r: Result) => unknown, fail: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, fail);
   return c;
@@ -57,7 +59,7 @@ const REPORT_INPUT = {
   directory: { employees: new Map(), plates: new Map(), cards: new Map() },
 };
 
-const { notifyOwners } = await import("./month-summary-mail-server");
+const { notifyOwners, sendSummaryMail } = await import("./month-summary-mail-server");
 const { t } = await import("@/lib/i18n/messages");
 const { REPORT_WAIT_MS } = await import("./month-summary-mail");
 
@@ -93,6 +95,7 @@ function modelOf(stamp: { signedBy: string | null; signedAt: string; note: strin
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.orders = [];
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   db.members = { data: [owner("o1"), owner("o2")], error: null };
@@ -279,5 +282,80 @@ describe("notifyOwners", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("sendSummaryMail — повторная отправка", () => {
+  const RESEND = {
+    ...CTX, eventDetails: { actor_name: "Stamped Name" }, signer: { actorId: "closer-2" },
+    eventsBefore: [], asOf: "2026-11-12T09:00:00.000Z", fullReportRequired: true,
+  };
+
+  it("без необязательных полей — как notifyOwners; возвращает число ушедших и общее", async () => {
+    sendEmail.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(sendSummaryMail(session(), VIEW, SUMMARY, CTX)).resolves.toEqual({ outcome: "sent", delivered: 1, total: 2 });
+    db.members = { data: [], error: null };
+    await expect(sendSummaryMail(session(), VIEW, SUMMARY, CTX)).resolves.toEqual({ outcome: "skipped", delivered: 0, total: 0 });
+  });
+
+  it("владельцы читаются по порядку: дата добавления, затем user_id", async () => {
+    await sendSummaryMail(session(), VIEW, SUMMARY, CTX);
+    expect(db.orders).toEqual([["created_at"], ["user_id"]]);
+  });
+
+  it("подписывает закрывший: имя по его id, запасного имени нажавшего нет", async () => {
+    actorNames.mockResolvedValue(new Map([["closer-2", "Closer Name"]]));
+    await sendSummaryMail(session({ fullName: "Presser" }), VIEW, SUMMARY, RESEND);
+    expect(actorNames).toHaveBeenCalledWith(ORG, ["closer-2"]);
+    expect(loadSummaryScreen.mock.calls[0][2].stamp.signedBy).toBe("Closer Name");
+
+    actorNames.mockResolvedValue(new Map());
+    await sendSummaryMail(session({ fullName: "Presser" }), VIEW, SUMMARY, RESEND);
+    expect(loadSummaryScreen.mock.calls[1][2].stamp.signedBy).toBe("Stamped Name");
+
+    await sendSummaryMail(session({ fullName: "Presser" }), VIEW, SUMMARY, { ...RESEND, eventDetails: {}, signer: { actorId: null } });
+    expect(actorNames).toHaveBeenLastCalledWith(ORG, []);
+    expect(loadSummaryScreen.mock.calls[2][2].stamp.signedBy).toBeNull();
+  });
+
+  it("вид письма — по событиям ДО закрытия, момент решений — asOf в PDF", async () => {
+    const view = { month: "2026-10", input: { events: [{ kind: "closed", created_at: "2026-11-02T10:00:00Z", reason: "", reason_code: "manual", details: { summary: SUMMARY } }] } } as never;
+    await sendSummaryMail(session(), view, SUMMARY, RESEND);
+    // Журнал вида содержит прежнее закрытие, но «до закрытия» пусто — это первое письмо, не «Итог обновлён».
+    for (const c of sendEmail.mock.calls) expect(c[1]).not.toContain(t(c[0] === "o1@example.com" ? "de" : "ru", "fuelSumMailUpdatedPrefix"));
+    // Для сравнения: с журналом вида (без `eventsBefore`) то же письмо назвало бы себя обновлением.
+    sendEmail.mockClear();
+    await sendSummaryMail(session(), view, SUMMARY, { ...RESEND, eventsBefore: undefined });
+    expect(sendEmail.mock.calls[0][1]).toContain(t("de", "fuelSumMailUpdatedPrefix"));
+    expect(renderMonthSummaryPdf.mock.calls[0][0].asOf).toBe("2026-11-12T09:00:00.000Z");
+  });
+
+  it("полный отчёт обязателен: ждёт его без короткого срока", async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (v: unknown) => void = () => {};
+      loadSummaryReportInput.mockReturnValue(new Promise((r) => { release = r; }));
+      const done = sendSummaryMail(session(), VIEW, SUMMARY, RESEND);
+      await vi.advanceTimersByTimeAsync(REPORT_WAIT_MS + 1000);
+      expect(sendEmail).not.toHaveBeenCalled();
+      release(REPORT_INPUT);
+      await expect(done).resolves.toMatchObject({ outcome: "sent", delivered: 2, total: 2 });
+      expect(renderMonthSummaryPdf.mock.calls[0][0].report).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("отчёт не прочитался — исключение, письма нет", async () => {
+    loadSummaryReportInput.mockRejectedValue(new Error("journal read failed"));
+    await expect(sendSummaryMail(session(), VIEW, SUMMARY, RESEND)).rejects.toThrow("full report unavailable");
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("полный PDF не собрался — исключение, короткого PDF и писем нет", async () => {
+    renderMonthSummaryPdf.mockRejectedValue(new Error("layout"));
+    await expect(sendSummaryMail(session(), VIEW, SUMMARY, RESEND)).rejects.toThrow("layout");
+    expect(renderMonthSummaryPdf).toHaveBeenCalledTimes(1);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

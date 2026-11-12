@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T17:18:01.625Z",
+  "generatedAt": "2026-11-12T17:47:17.055Z",
   "routes": [
     {
       "route": "/cards",
@@ -4571,6 +4571,14 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:resolveMemberUser",
+      "helper": false
+    },
+    {
+      "name": "resendMonthSummaryMail",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {

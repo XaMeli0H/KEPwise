@@ -25,7 +25,11 @@
 // то, что блокирует месяц уже сейчас, ДО действия человека) и только потом делает своё. Запись
 // не удалась — действие не выполняется. Причин от действий человека система не выдумывает.
 //
-// ОТКАЗ — КОДОМ В ОТВЕТЕ. Все восемь действий возвращают `{ ok: false, error }`; исключение
+// «ОТПРАВИТЬ ПИСЬМО ЕЩЁ РАЗ» (`resendMonthSummaryMail`) — не действие над месяцем: журнал не
+// пишется, кеш не сбрасывается, месяц не открывается и не пересчитывается. Письмо с PDF уходит
+// владельцам от того закрытия, которое показывает экран; отказ почты — в ответе, след — в audit_log.
+//
+// ОТКАЗ — КОДОМ В ОТВЕТЕ. Все действия возвращают `{ ok: false, error }`; исключение
 // (`ActionError`) кидает только гард.
 //
 // «УЖЕ ТАК» — НЕ ОШИБКА. Месяц уже закрыт, машина уже возвращена, принятие уже лежит или уже
@@ -57,8 +61,14 @@ import {
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
-import { keepMailAlive, MAIL_WAIT_MS, withTimeout } from "@/lib/fuel-audit/month-summary-mail";
-import { notifyOwners } from "@/lib/fuel-audit/month-summary-mail-server";
+import {
+  eventsBeforeClosing, keepMailAlive, MAIL_WAIT_MS, RESEND_WAIT_MS, resendMailResult, withTimeout, type ResendResult,
+} from "@/lib/fuel-audit/month-summary-mail";
+import { notifyOwners, sendSummaryMail } from "@/lib/fuel-audit/month-summary-mail-server";
+import { isCollectedClose } from "@/lib/fuel-audit/month";
+import { snapshotState } from "@/lib/fuel-audit/month-summary";
+import { summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
+import { assertNotDemo } from "@/lib/demo/guard";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult, type WrittenMonthEvent } from "@/lib/fuel-audit/month-journal-server";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { isUuid } from "@/lib/fuel-audit/validate";
@@ -98,6 +108,27 @@ async function mailSummary(
     MAIL_WAIT_MS,
     "failed" as const,
     () => console.error("[fuel-month] summary mail: timeout", view.month),
+  );
+}
+
+/**
+ * Повторное письмо: ждём не дольше `RESEND_WAIT_MS` и тоже передаём рассылку `after`. Сбой чтения
+ * или сборки полного PDF — «failed» со строкой в логе (письма при этом нет); срок — «late».
+ */
+async function resendSummary(
+  session: OrgSessionContext, view: Parameters<typeof sendSummaryMail>[1],
+  summary: Parameters<typeof sendSummaryMail>[2], ctx: Parameters<typeof sendSummaryMail>[3],
+): Promise<ResendResult> {
+  const sending = sendSummaryMail(session, view, summary, ctx).then(resendMailResult).catch((e): ResendResult => {
+    console.error("[fuel-month] summary mail resend:", view.month, e);
+    return { ok: true, mail: "failed" };
+  });
+  keepMailAlive(sending, after);
+  return withTimeout(
+    sending,
+    RESEND_WAIT_MS,
+    { ok: true, mail: "late" } as ResendResult,
+    () => console.error("[fuel-month] summary mail resend: timeout", view.month),
   );
 }
 
@@ -683,4 +714,61 @@ export async function voidMonthOdometer(month: string, entryId: string, reason: 
   revalidatePath("/inspection", "layout");
   revalidatePath("/fleet", "layout");
   return { ok: true };
+}
+
+/**
+ * «Отправить письмо ещё раз» у закрытого месяца с итогом: то же письмо с полным PDF, что уходит при
+ * закрытии, — от закрытия, которое показывает экран, без открытия и пересчёта месяца. Месяц и итог
+ * сервер читает сам; от клиента приходит только ключ месяца. Подписывает закрывший (не нажавший),
+ * решения в PDF — на момент отправки. Журнал месяца не трогаем и кеш не сбрасываем: месяц не менялся.
+ * След — строка в `audit_log` после отправки (с исходом); её сбой ответ не меняет.
+ *
+ * СЛУЖЕБНОЕ ДЕЙСТВИЕ — только провайдер, вошедший в фирму (решение владельца 12.11.2026: «кнопка
+ * нужна разово, клиентам она не нужна»). Сотрудник фирмы, даже с правом «Топливо: запись», получает
+ * отказ; строку с кнопкой ему не показывают. Гард права остаётся: провайдер действует в фирме с тем
+ * же правом на топливо и той же подпиской, что и её сотрудник.
+ */
+export async function resendMonthSummaryMail(month: string): Promise<ResendResult> {
+  const session = await requireFuelEdit();
+  // `requireFuelEdit` демо не отсекает (у посетителя право на топливо есть): письма в демо закрыты явно.
+  assertNotDemo(session);
+  // Только провайдер: отказ до любого чтения (см. шапку действия).
+  if (!session.isPlatformAdmin) return { ok: false, error: "forbidden" };
+  if (!parseMonthKey(month)) return { ok: false, error: "notFound" };
+
+  const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  // Итог есть тем же правилом, что у экрана и «Скачать PDF»: «закрыт по журналу, но с хвостами» итога не даёт.
+  const state = snapshotState(view.input.events);
+  if (summarySectionKind(view.status, state) !== "block" || state.state !== "snapshot") {
+    return { ok: false, error: "fuelSumPdfNone" };
+  }
+  const { event } = state;
+
+  const result = await resendSummary(session, view, state.summary, {
+    note: event.reason ?? "",
+    signedAt: event.created_at,
+    collected: isCollectedClose({ kind: "closed", details: event.details }),
+    eventDetails: event.details,
+    signer: { actorId: event.actor_id ?? null },
+    eventsBefore: eventsBeforeClosing(view.input.events, event),
+    asOf: new Date().toISOString(),
+    fullReportRequired: true,
+  });
+
+  try {
+    await recordAuditEvent({
+      // В локации, где человек действует (вставку в audit_log RLS пускает только в свою организацию).
+      // Ключ месяца — не uuid, поэтому `entityId` пуст: месяц и исход — в `payload`.
+      organizationId: session.organization.id, actorId: session.userId,
+      entityType: "fuel", action: "month_summary_mail_resent",
+      payload: { month, outcome: result.mail, delivered: result.delivered ?? null, total: result.total ?? null },
+    });
+  } catch (e) {
+    // Письмо уже ушло (или нет) — след не должен менять ответ; пропуск — в логе сервера.
+    console.error("[fuel-month] resend audit failed:", month, e);
+  }
+
+  await trackAction(session, "resendFuelMonthSummaryMail", result.mail === "failed" ? errorResult("mail") : "ok");
+  return result;
 }

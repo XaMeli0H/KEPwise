@@ -22,9 +22,10 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { summarySectionKind } from "@/lib/fuel-audit/month-summary-screen";
 import { MonthSummary, SummaryNote, type Steps } from "./month-summary";
 import { SummaryNoteAction } from "./summary-note-action";
+import { SummaryMailResend } from "./summary-mail-resend";
 
 export async function MonthSummarySection({
-  session, view, locale, tz, canEdit, steps, findings,
+  session, view, locale, tz, canEdit, canResendMail = false, steps, findings,
 }: {
   session: OrgSessionContext;
   view: MonthView;
@@ -32,6 +33,8 @@ export async function MonthSummarySection({
   tz: string;
   /** Право «изменять» топливо: от него зависит, что сказать при закрытии без итога. */
   canEdit: boolean;
+  /** «Отправить письмо ещё раз»: право изменять топливо и не демо (страница решает; повторно — сервер). */
+  canResendMail?: boolean;
   /** Номера шагов «Привязка» и «Находки» на экране: ссылки из блока человека. */
   steps: Steps;
   /** Находки месяца, уже прочитанные страницей: второй раз не читаем. */
@@ -79,5 +82,14 @@ export async function MonthSummarySection({
     console.error("[fuel-month] summary block:", view.month, e instanceof Error ? e.message : e);
     return <SummaryNote>{t(locale, "fuelSumLoadFailed")}</SummaryNote>;
   }
-  return <MonthSummary model={model} locale={locale} tz={tz} steps={steps} />;
+  const block = <MonthSummary model={model} locale={locale} tz={tz} steps={steps} />;
+  if (!canResendMail) return block;
+  return (
+    <>
+      {block}
+      <div className="mt-3">
+        <SummaryMailResend month={view.month} />
+      </div>
+    </>
+  );
 }

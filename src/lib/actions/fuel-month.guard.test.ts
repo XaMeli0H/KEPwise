@@ -17,7 +17,7 @@ const audit = read("src/lib/actions/fuel-audit.ts");
 
 const ACTIONS = [
   "closeMonth", "reopenMonth", "excludeVehicles", "includeVehicle", "acceptHalf", "unacceptHalf", "addMonthOdometer",
-  "voidMonthOdometer", "collectMonthSummary",
+  "voidMonthOdometer", "collectMonthSummary", "resendMonthSummaryMail",
 ] as const;
 
 /** Тело функции: от объявления до её закрывающей скобки в начале строки. */
@@ -41,7 +41,7 @@ const DB_CALLS = [
 const dict = read("src/lib/i18n/action-errors.ts");
 
 describe("fuel-month: гарды", () => {
-  it("файл — server actions, наружу только девять действий", () => {
+  it("файл — server actions, наружу только десять действий", () => {
     expect(src).toMatch(USE_SERVER);
     const exported = [...src.matchAll(/\nexport (?:async function|function|const|type) (\w+)/g)].map((m) => m[1]);
     expect(exported.sort()).toEqual([...ACTIONS].sort());
@@ -591,5 +591,40 @@ describe("fuel-prices: ручной итог счёта закрытый мес�
         if (at !== -1) expect(at, `${name}: ${write}`).toBeGreaterThan(stop);
       }
     }
+  });
+
+  it("resendMonthSummaryMail: гард первым, демо — до любого чтения, без revalidatePath, след после отправки", () => {
+    const b = body(src, "resendMonthSummaryMail");
+    expect(b.indexOf("await requireFuelEdit()")).toBeGreaterThan(0);
+    const demo = b.indexOf("assertNotDemo(session)");
+    expect(demo).toBeGreaterThan(b.indexOf("await requireFuelEdit()"));
+    // Служебное действие: только провайдер, отказ до любого чтения (решение владельца 12.11).
+    const provider = b.indexOf('if (!session.isPlatformAdmin) return { ok: false, error: "forbidden" }');
+    expect(provider).toBeGreaterThan(demo);
+    for (const call of DB_CALLS) {
+      const first = b.indexOf(call);
+      if (first !== -1) expect(first, call).toBeGreaterThan(provider);
+    }
+    // Месяц не менялся: кеш не сбрасываем, журнал месяца не пишем.
+    expect(b).not.toContain("revalidatePath");
+    expect(b).not.toContain("writeMonthEvents(");
+    // Есть ли итог — тем же правилом, что у экрана и «Скачать PDF».
+    expect(b).toContain('summarySectionKind(view.status, state) !== "block" || state.state !== "snapshot"');
+    expect(b).toContain('error: "fuelSumPdfNone"');
+    // Подписывает закрывший, вид письма — по событиям до его закрытия, отчёт обязателен.
+    expect(b).toContain("signer: { actorId: event.actor_id ?? null }");
+    expect(b).toContain("eventsBefore: eventsBeforeClosing(view.input.events, event)");
+    expect(b).toContain("fullReportRequired: true");
+    // Отправка раньше следа: строка audit_log несёт исход; её сбой ответ не меняет.
+    const send = b.indexOf("resendSummary(");
+    const audit = b.indexOf("recordAuditEvent(");
+    expect(send).toBeGreaterThan(0);
+    expect(audit).toBeGreaterThan(send);
+    expect(b).toContain("organizationId: session.organization.id");
+    expect(b).not.toMatch(/entityId\s*:/);
+    expect(b).toContain('trackAction(session, "resendFuelMonthSummaryMail"');
+    const wrapper = body(src, "resendSummary", "async function ");
+    expect(wrapper).toContain("RESEND_WAIT_MS");
+    expect(wrapper).toContain("keepMailAlive(sending, after)");
   });
 });

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { keepMailAlive, mailOutcome, mailRecipientIds, MAIL_WAIT_MS, REPORT_WAIT_MS, replacedSummary, withTimeout } from "./month-summary-mail";
+import {
+  eventsBeforeClosing, keepMailAlive, mailOutcome, mailRecipientIds, MAIL_WAIT_MS, REPORT_WAIT_MS, replacedSummary, RESEND_WAIT_MS, resendMailResult, resendNotice, withTimeout,
+} from "./month-summary-mail";
 import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
 
 const m = (user_id: string, is_owner: boolean, is_active: boolean) => ({ user_id, is_owner, is_active });
@@ -138,5 +140,76 @@ describe("keepMailAlive (after после срока действия)", () => {
 
   it("срок полного отчёта короче срока письма", () => {
     expect(REPORT_WAIT_MS).toBeLessThan(MAIL_WAIT_MS);
+  });
+});
+
+describe("повторная отправка: срок и события до закрытия", () => {
+  it("срок ожидания повторной отправки — 30 с, дольше срока закрытия", () => {
+    expect(RESEND_WAIT_MS).toBe(30_000);
+    expect(RESEND_WAIT_MS).toBeGreaterThan(MAIL_WAIT_MS);
+  });
+
+  const row = (id: string, at: string, kind: "closed" | "reopened", reason: string, details: Record<string, unknown> = {}) =>
+    ({ id, kind, created_at: at, reason, reason_code: "manual", details });
+  const close = (id: string, at: string, summary?: MonthSummarySnapshot) => row(id, at, "closed", "", summary ? { summary } : {});
+
+  it("первое закрытие: до него ничего — заменённого итога нет", () => {
+    const first = close("c1", STAMPS.t1, snapA);
+    expect(replacedSummary(eventsBeforeClosing([first], first))).toBeNull();
+  });
+
+  it("закрыт → открыт → закрыт: находится прежний снимок и событие открытия", () => {
+    const c1 = close("c1", STAMPS.t1, snapA);
+    const r = row("r1", STAMPS.t2, "reopened", "новый счёт");
+    const c2 = close("c2", STAMPS.t3, snap(2000, 5));
+    const before = eventsBeforeClosing([c2, r, c1], c2);
+    expect(before.map((e) => e.id)).toEqual(["c1", "r1"]);
+    expect(replacedSummary(before)).toMatchObject({ spentNet: 1000, violations: 3, reopen: { reason: "новый счёт" }, signedAt: STAMPS.t1 });
+  });
+
+  it("открытие ПОСЛЕ этого закрытия не учитывается, равные времена — по id", () => {
+    const c1 = close("c1", STAMPS.t1, snapA);
+    const c2 = close("c2", STAMPS.t2, snap(2000, 5));
+    const later = row("r9", STAMPS.t3, "reopened", "позже");
+    expect(eventsBeforeClosing([c1, c2, later], c2).map((e) => e.id)).toEqual(["c1"]);
+    const same = close("b", STAMPS.t1, snapA);
+    const same2 = close("c", STAMPS.t1, snapA);
+    expect(eventsBeforeClosing([same2, same], same2).map((e) => e.id)).toEqual(["b"]);
+  });
+});
+
+describe("resendNotice — что сказать после «Отправить ещё раз»", () => {
+  it("ушли все — ok", () => {
+    expect(resendNotice({ ok: true, mail: "sent", delivered: 2, total: 2 })).toEqual({ kind: "ok", key: "fuelSumMailSentAll" });
+  });
+  it("ушла часть — warn с числами", () => {
+    expect(resendNotice({ ok: true, mail: "partial", delivered: 1, total: 3 })).toEqual({
+      kind: "warn", key: "fuelSumMailSentPart", vars: { n: "1", m: "3" },
+    });
+  });
+  it("слать некому — warn", () => {
+    expect(resendNotice({ ok: true, mail: "skipped" })).toEqual({ kind: "warn", key: "fuelSumMailNobody" });
+  });
+  it("почта отказала — error", () => {
+    expect(resendNotice({ ok: true, mail: "failed" })).toEqual({ kind: "error", key: "fuelSumMailFailed" });
+  });
+  it("не уложились в срок — warn", () => {
+    expect(resendNotice({ ok: true, mail: "late" })).toEqual({ kind: "warn", key: "fuelSumMailLate" });
+  });
+  it("у месяца нет итога — error кодом действия", () => {
+    expect(resendNotice({ ok: false, error: "fuelSumPdfNone" })).toEqual({ kind: "error", key: "fuelSumPdfNone", viaTError: true });
+  });
+  it("отказ без кода и ответ без исхода — общий error", () => {
+    expect(resendNotice({ ok: false })).toEqual({ kind: "error", key: "error", viaTError: true });
+    expect(resendNotice({ ok: true })).toEqual({ kind: "error", key: "fuelSumMailFailed" });
+  });
+});
+
+describe("resendMailResult", () => {
+  it("исход рассылки → ответ действия", () => {
+    expect(resendMailResult({ outcome: "sent", delivered: 2, total: 2 })).toEqual({ ok: true, mail: "sent", delivered: 2, total: 2 });
+    expect(resendMailResult({ outcome: "sent", delivered: 1, total: 2 })).toEqual({ ok: true, mail: "partial", delivered: 1, total: 2 });
+    expect(resendMailResult({ outcome: "skipped", delivered: 0, total: 0 })).toEqual({ ok: true, mail: "skipped" });
+    expect(resendMailResult({ outcome: "failed", delivered: 0, total: 2 })).toEqual({ ok: true, mail: "failed" });
   });
 });
