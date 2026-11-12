@@ -181,9 +181,13 @@ export function buildSummaryScreen(p: {
 /** Перевод с подстановкой: экран, письмо и PDF передают свой `t`/`tFormat` (в PDF «≈» заменён). */
 export type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
-/** В месяце не было ни одной заправки: «0 €» и «нарушений нет» читались бы как «проверено, чисто». */
+/**
+ * В месяце не было ни одной заправки: «0 €» и «нарушений нет» читались бы как «проверено, чисто».
+ * Если при этом в снимке остались нарушения или блоки людей (все заправки аннулированы, а решение
+ * уже принято), блок показывается как обычно — иначе строка «заправок не было» спрятала бы их.
+ */
 export function hasNoFills(summary: MonthSummarySnapshot): boolean {
-  return summary.money.liveFills === 0;
+  return summary.money.liveFills === 0 && summary.counts.violations === 0 && summary.people.length === 0;
 }
 
 /**

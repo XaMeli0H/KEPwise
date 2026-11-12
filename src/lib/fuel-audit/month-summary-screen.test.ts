@@ -316,6 +316,11 @@ describe("месяц без заправок", () => {
     expect(hasNoFills(snap())).toBe(false);
     expect(hasNoFills(snap({ money: { ...snap().money, liveFills: 0 } }))).toBe(true);
   });
+  it("заправок нет, а нарушение или блок человека в снимке есть — блок показывается как обычно", () => {
+    const money = { ...snap().money, liveFills: 0 };
+    expect(hasNoFills(snap({ money, counts: { violations: 1, peopleWithViolations: 1 } }))).toBe(false);
+    expect(hasNoFills(snap({ money, people: [p("emp:a")] }))).toBe(false);
+  });
 });
 
 describe("fleetNoDataText", () => {
