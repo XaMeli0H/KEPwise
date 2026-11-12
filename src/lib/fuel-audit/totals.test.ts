@@ -45,6 +45,29 @@ describe("summarize", () => {
     expect(t).toMatchObject({ unpriced: 1, unresolved: 1, netAmount: 86 });
   });
 
+  it("AdBlue без привязки не считается «без привязки», а деньги, сверка и разбивка — до цента как раньше (12.11)", () => {
+    // AdBlue вне аудита: привязать его не просят. Но «Потрачено» и сверка со счётом обязаны
+    // остаться прежними: мочевина есть в счёте провайдера и оплачена.
+    const rows = [
+      row(),
+      row({ product: "adblue", liters: 10.37, net_amount: 8.31, pump_amount_gross: 9.89, resolution: "no_holder", station_id: "s2" }),
+      row({ product: "adblue", liters: 4.2, net_amount: null, price_id: null, resolution: "no_card" }),
+      docRow({ product: "adblue", resolution: "no_vehicle" }),
+      row({ product: "other", liters: 3, net_amount: 2.5, resolution: "no_holder" }),
+    ];
+    const t = summarize(rows);
+    // Ждём ровно те числа, что считались до решения: сумма строк, по центам.
+    expect(t).toMatchObject({ count: 5, netAmount: 188.75, grossPump: 449.3, stations: 2, unpriced: 1, docRows: 1 });
+    expect(t.byProduct).toEqual([
+      { product: "diesel", liters: 50, netAmount: 86, count: 1 },
+      { product: "adblue", liters: 62.62, netAmount: 100.25, count: 3 },
+      { product: "other", liters: 3, netAmount: 2.5, count: 1 },
+    ]);
+    expect(reconcile(t, { net_total: 188.7, gross_total: 449.3 })).toEqual({ netDiff: 0.05, grossDiff: 0, unpricedCount: 1 });
+    // «Без привязки» — только «другое»: оно в аудите.
+    expect(t.unresolved).toBe(1);
+  });
+
   it("resolution override does not count as unresolved", () => {
     const t = summarize([row({ resolution: "override" })]);
     expect(t.unresolved).toBe(0);

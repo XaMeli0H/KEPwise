@@ -20,6 +20,14 @@ describe("ProductBadge", () => {
     expect(badge.className).toContain("bg-accent");
   });
 
+  it("AdBlue вне аудита — подсказка «не проверяется» всплывает только у него (12.11)", () => {
+    const { container } = render(<ProductBadge product="adblue" label="AdBlue" notAudited="nicht geprüft" />);
+    expect(container.querySelector("span")!.getAttribute("title")).toBe("nicht geprüft");
+    cleanup();
+    const other = render(<ProductBadge product="other" label="other" notAudited="nicht geprüft" />);
+    expect(other.container.querySelector("span")!.hasAttribute("title")).toBe(false);
+  });
+
   it("бензин, электро, прочее — тоже с плашкой, но нейтральной", () => {
     for (const p of ["petrol", "electric", "other"] as const) {
       expect(productNeedsBadge(p)).toBe(true);

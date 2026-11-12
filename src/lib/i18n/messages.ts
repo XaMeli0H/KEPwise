@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelAdblueNotAudited: "Wird im Audit nicht geprüft",
     fuelRepHardCap: "Gedruckt sind die ersten {shown} von {total} Auffälligkeiten – die übrigen sind in KEPwise",
     fuelRepOkHidden: "In Ordnung ohne Kommentar: {n}",
     fuelRepSoftCap: "Viele Auffälligkeiten: Entscheidungen „In Ordnung“ ohne Kommentar stehen als Zahl bei der Person",
@@ -7828,6 +7829,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fuelAdblueNotAudited: "В аудите не проверяется",
     fuelRepHardCap: "Напечатаны первые {shown} замечаний из {total} — остальные в KEPwise",
     fuelRepOkHidden: "В порядке без комментария: {n}",
     fuelRepSoftCap: "Замечаний много: решения «В порядке» без комментария показаны числом у человека",
@@ -15650,6 +15652,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fuelAdblueNotAudited: "Nu se verifică în audit",
     fuelRepHardCap: "Sunt tipărite primele {shown} din {total} constatări — restul sunt în KEPwise",
     fuelRepOkHidden: "În regulă fără comentariu: {n}",
     fuelRepSoftCap: "Multe constatări: deciziile „În regulă” fără comentariu apar ca număr la persoană",
@@ -23472,6 +23475,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fuelAdblueNotAudited: "Not checked in the audit",
     fuelRepHardCap: "The first {shown} of {total} findings are printed — the rest are in KEPwise",
     fuelRepOkHidden: "OK without a comment: {n}",
     fuelRepSoftCap: "Many findings: “OK” decisions without a comment are shown as a count per person",
@@ -31294,6 +31298,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fuelAdblueNotAudited: "Denetimde kontrol edilmez",
     fuelRepHardCap: "{total} bulgudan ilk {shown} tanesi yazdırıldı — diğerleri KEPwise'ta",
     fuelRepOkHidden: "Yorumsuz sorun yok: {n}",
     fuelRepSoftCap: "Çok sayıda bulgu: yorumsuz «Sorun yok» kararları kişide sayı olarak gösterilir",
@@ -39116,6 +39121,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fuelAdblueNotAudited: "Nie jest sprawdzany w audycie",
     fuelRepHardCap: "Wydrukowano pierwsze {shown} z {total} ustaleń — pozostałe są w KEPwise",
     fuelRepOkHidden: "W porządku bez komentarza: {n}",
     fuelRepSoftCap: "Dużo ustaleń: decyzje „W porządku” bez komentarza pokazano liczbą przy osobie",

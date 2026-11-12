@@ -137,6 +137,7 @@ const finding = (over: Partial<FindingSubject>): FindingSubject => ({
 
 const row = (over: Partial<OverrideRow>): OverrideRow => ({
   id: "t1",
+  product: "diesel",
   card_id: null,
   card_number_raw: "70001234",
   vehicle_id: null,
@@ -159,6 +160,20 @@ describe("строки находки", () => {
       row({ id: "e", occurred_local: "2026-09-16T00:10" }),
     ];
     expect(rowsOfFinding(finding({}), rows).map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  it("A9: заправки AdBlue той же карты в замечание не входят — ни без привязки, ни привязанные руками (12.11)", () => {
+    // Иначе «Указать машину» группы привязало бы и мочевину, которую аудит не проверяет.
+    const rows = [
+      row({ id: "a" }),
+      row({ id: "b", product: "adblue" }),
+      row({ id: "c", product: "adblue", resolution: "override", vehicle_id: "v1" }),
+      row({ id: "d", product: "other" }),
+    ];
+    expect(rowsOfFinding(finding({}), rows).map((r) => r.id)).toEqual(["a", "d"]);
+    // У других правил карты — все строки, как прежде: A8 считает свой продукт сам.
+    const a8 = finding({ rule: "A8", period_from: "2026-09-05", period_to: "2026-09-05" });
+    expect(rowsOfFinding(a8, rows).map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
   });
 
   it("A8: все строки карты в этот день; карта узнаётся и по card_id", () => {
@@ -244,7 +259,7 @@ describe("заметка ручной привязки на экране", () =>
 describe("overrideBatches: строка, поданная дважды", () => {
   it("считается в пачке один раз (две выборки одной страницы — 06.10 показывало «4» вместо «2»)", () => {
     const row = (id: string) => ({
-      id, card_id: null, card_number_raw: "7008", vehicle_id: null, resolution: "override" as const, occurred_local: "2026-09-22T06:10",
+      id, product: "diesel" as const, card_id: null, card_number_raw: "7008", vehicle_id: null, resolution: "override" as const, occurred_local: "2026-09-22T06:10",
       vehicle_override_id: "v1", override_by: "u1", override_at: "2026-10-06T15:34:14.568Z", override_note: "audit:assigned",
     });
     const batches = overrideBatches([row("a"), row("b"), row("a"), row("b")]);

@@ -47,6 +47,7 @@ import { findingOwners } from "@/lib/fuel-audit/person-blocks";
 import { explainDiff } from "@/lib/fuel-audit/explain-diff";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
 import { UNASSIGNED_BLOCK_SHARE } from "@/lib/fuel-audit/readiness";
+import { isAuditedProduct, needsBinding } from "@/lib/fuel-audit/audited";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { vehicleHref } from "@/lib/fuel/vehicle-link";
 import { withOdometerTraces, type OdometerJournalEntry } from "@/lib/inspection/odometer";
@@ -406,8 +407,11 @@ export default async function FuelAuditMonthPage({
   }) as [HalfView, HalfView];
 
   // ── Шаг 2: привязка ──────────────────────────────────────────────────────────
-  const unassigned = live.filter((r) => r.resolution !== "resolved" && r.resolution !== "override").length;
-  const blocked = live.length > 0 && unassigned / live.length > UNASSIGNED_BLOCK_SHARE;
+  // AdBlue вне аудита (12.11): привязки не просит, в счёт шага не идёт ни сверху, ни снизу —
+  // иначе «все заправки привязаны» стало бы неправдой из-за мочевины с общей карты.
+  const bindable = live.filter((r) => isAuditedProduct(r.product)).length;
+  const unassigned = live.filter(needsBinding).length;
+  const blocked = bindable > 0 && unassigned / bindable > UNASSIGNED_BLOCK_SHARE;
   // Ушедшие группы показываем только ради отмены привязки.
   const withUndo = groups.gone.filter((f) => (batches.get(f.id)?.length ?? 0) > 0);
   const assignedGone = withUndo.filter((f) => f.rule === "A9");
@@ -578,7 +582,7 @@ export default async function FuelAuditMonthPage({
       <StepBinding
         n={shift + 1}
         left={summary.step2}
-        rows={live.length}
+        rows={bindable}
         unassigned={unassigned}
         blocked={blocked}
         canFixCards={canDecide}

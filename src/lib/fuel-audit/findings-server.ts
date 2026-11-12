@@ -34,6 +34,7 @@ import { buildDriverDays, flexNormMap } from "./plan-attribution";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
+import { isAuditedProduct } from "./audited";
 import { KM_EDGE_DAYS, monthBounds, monthKmPass, parseKmKey, type KmReading } from "./month-km";
 import { halfKeyFor, runRules, type Finding, type RuleHandoverAct, type RulePeriod, type RuleTransaction, type RuleVehicle } from "./rules";
 import { addDays, daysInMonth, invoicePeriodFor, sameLastYear } from "./period";
@@ -1052,7 +1053,8 @@ export async function recomputeFindings(
     for (const id of vehicleIds) {
       const ivs = lastYearIntervals[id] ?? [];
       for (const product of new Set<FuelProduct>(ivs.flatMap((iv) => iv.byProduct.map((p) => p.product)))) {
-        if (product === "other") continue;
+        // AdBlue вне аудита (12.11): его прошлогодний «расход» A11 не нужен.
+        if (product === "other" || !isAuditedProduct(product)) continue;
         const per = consumptionForPeriod(ivs, product, back.fromAt, back.toAt);
         if (!per || per.consumption === null || per.consumption <= 0) continue;
         (out[id] ??= {})[product] = per.consumption;

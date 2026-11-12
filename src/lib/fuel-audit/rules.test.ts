@@ -287,13 +287,14 @@ describe("A2 — залито больше бака", () => {
     expect(out[0].dedupeKey).toBe("A2:veh:veh-1:no_tank");
   });
 
-  it("AdBlue сравнивается со своим баком, а не с дизельным (решение 1)", () => {
+  it("AdBlue больше своего бака — находки нет: AdBlue вне аудита (12.11)", () => {
+    // До 12.11 мочевина сравнивалась со своим баком (решение 1); с решения владельца
+    // аудит по AdBlue не проверяет ничего.
     const out = only(
       runRules(ctx({ transactions: [tx({ product: "adblue", liters: 25 })] }), S),
       "A2",
     );
-    expect(out).toHaveLength(1);
-    expect(out[0].details).toMatchObject({ capacity: 20, product: "adblue" });
+    expect(out).toEqual([]);
   });
 
   it("машина не привязана — правило молчит: не с чем сравнивать", () => {
@@ -942,5 +943,159 @@ describe("A11 — расход выше своей группы", () => {
 describe("K — движок половин его больше не выдаёт", () => {
   it("runRules не возвращает K ни при каких интервалах", () => {
     expect(only(runRules(ctx({}), S), "K")).toEqual([]);
+  });
+});
+
+// AdBlue вне аудита (решение владельца 12.11.2026, спек 2026-11-12-audit-ignore-adblue).
+// Поводом стал прод: «расход выше группы ≈ 46,3 л/100 км, медиана 3,1 у 17 машин» — это
+// AdBlue, который фирма заливает двумя общими картами на все машины. Главное обещание —
+// дизельные и бензиновые находки не меняются НИ В ЧЁМ: ни ключ, ни детали, ни порядок.
+// Поэтому сравниваем весь выход движка на смешанных данных с выходом на тех же данных без
+// строк AdBlue — байт в байт.
+describe("AdBlue вне аудита (12.11)", () => {
+  const at = (local: string) => {
+    // Сентябрь — летнее время, Берлин = UTC+2.
+    const d = new Date(`${local}:00+02:00`);
+    return d.toISOString();
+  };
+  const fill = (key: string, local: string, over: Partial<RuleTransaction> = {}): RuleTransaction =>
+    tx({ txKey: key, id: key, occurredLocal: local, occurredAt: at(local), ...over });
+
+  const grouped = (id: string, over: Partial<RuleVehicle> = {}): RuleVehicle =>
+    vehicle({ id, make: "Mercedes", model: "Sprinter", vehicleType: "van", locationId: "org-1", ...over });
+
+  const vehicles: RuleVehicle[] = [
+    ...["veh-1", "veh-2", "veh-3", "veh-4", "veh-5", "veh-6"].map((id) => grouped(id)),
+    // Бака нет ни для дизеля, ни для AdBlue: info «бак не задан» перечисляет продукты.
+    vehicle({ id: "veh-7", tankLiters: null, adblueTankLiters: null }),
+    // Дизельный бак есть, бака AdBlue нет: раньше info «бак не задан (AdBlue)».
+    vehicle({ id: "veh-8", adblueTankLiters: null }),
+  ];
+
+  const diesel: RuleTransaction[] = [
+    fill("d1", "2026-09-17T08:00", { cardNumber: "100", liters: 50 }),
+    // Через два часа той же картой — A1; за день 90 л при баке 80 — A8.
+    fill("d2", "2026-09-17T10:00", { cardNumber: "100", liters: 40 }),
+    // Воскресенье и больше бака — A4 и A2.
+    fill("d3", "2026-09-20T12:00", { cardNumber: "100", liters: 95 }),
+    // Ночью и мало — A6 и A3.
+    fill("d4", "2026-09-22T03:00", { cardNumber: "100", liters: 5 }),
+    // Праздник и без цены — A5 и A10.
+    fill("d5", "2026-09-24T12:00", { cardNumber: "100", liters: 40, priceId: null }),
+    // Без держателя — A9 по карте 200.
+    fill("d6", "2026-09-25T12:00", { cardNumber: "200", cardId: "card-2", liters: 30, resolution: "no_holder", vehicleId: null, employeeId: null }),
+    // Машина в ремонте — A7.
+    fill("d7", "2026-09-26T12:00", { cardNumber: "300", cardId: "card-3", liters: 40, vehicleId: "veh-2" }),
+    fill("d8", "2026-09-18T12:00", { cardNumber: "500", cardId: "card-5", liters: 40, vehicleId: "veh-7" }),
+  ];
+  const adblue: RuleTransaction[] = [
+    // Те же карты и машины, те же поводы, что у дизеля: подряд, больше бака, воскресенье, ночь,
+    // праздник, без цены, без привязки, машина в ремонте.
+    fill("a1", "2026-09-17T08:05", { cardNumber: "100", liters: 10, product: "adblue" }),
+    // За день 35 л AdBlue при баке 20 — перелив AdBlue «сильнее» дизельного (15 против 10):
+    // раньше A8 карты называл AdBlue, теперь — дизель.
+    fill("a2", "2026-09-17T09:00", { cardNumber: "100", liters: 25, product: "adblue" }),
+    fill("a3", "2026-09-20T04:00", { cardNumber: "100", liters: 3, product: "adblue", priceId: null }),
+    fill("a4", "2026-09-24T13:00", { cardNumber: "100", liters: 5, product: "adblue" }),
+    // Карта 200: без привязки и дизель, и AdBlue — A9 считает только дизель.
+    fill("a5", "2026-09-25T13:00", { cardNumber: "200", cardId: "card-2", liters: 10, product: "adblue", resolution: "no_holder", vehicleId: null, employeeId: null }),
+    // Карта 400: без привязки один AdBlue — замечания нет вовсе.
+    fill("a6", "2026-09-26T10:00", { cardNumber: "400", cardId: null, liters: 8, product: "adblue", resolution: "no_card", vehicleId: null, employeeId: null }),
+    fill("a7", "2026-09-26T13:00", { cardNumber: "300", cardId: "card-3", liters: 10, product: "adblue", vehicleId: "veh-2" }),
+    fill("a8", "2026-09-16T01:00", { cardNumber: "100", liters: 10, product: "adblue" }),
+    fill("a9", "2026-09-18T12:10", { cardNumber: "500", cardId: "card-5", liters: 5, product: "adblue", vehicleId: "veh-7" }),
+    fill("a10", "2026-09-19T12:00", { cardNumber: "600", cardId: "card-6", liters: 12, product: "adblue", vehicleId: "veh-8" }),
+  ];
+  // Разбег A1: AdBlue за полчаса до границы половины и AdBlue сразу после (a8) — та же карта.
+  const lookback: RuleTransaction[] = [fill("b1", "2026-09-15T23:30", { cardNumber: "100", liters: 10, product: "adblue" })];
+
+  /** Пробег 1000 км ровно по половине; дизель — литры по машине, AdBlue — 46,3 у первой, 3,1 у прочих. */
+  const intervals = (withAdblue: boolean) => {
+    const dieselLiters = [100, 100, 100, 110, 110, 150];
+    const out: Record<string, ReturnType<typeof buildIntervals>> = {};
+    dieselLiters.forEach((liters, i) => {
+      const rows: { occurredAt: string; liters: number; product: "diesel" | "adblue" }[] = [
+        { occurredAt: "2026-09-20T10:00:00+02:00", liters, product: "diesel" },
+      ];
+      if (withAdblue) rows.push({ occurredAt: "2026-09-21T10:00:00+02:00", liters: i === 0 ? 463 : 31, product: "adblue" });
+      out[`veh-${i + 1}`] = buildIntervals(
+        [
+          { recordedAt: "2026-09-16T00:00:00+02:00", odometer: 100_000, source: "monthly_round" },
+          { recordedAt: "2026-10-01T00:00:00+02:00", odometer: 101_000, source: "monthly_round" },
+        ],
+        rows,
+      );
+    });
+    return out;
+  };
+
+  const base = (withAdblue: boolean): RuleContext =>
+    ctx({
+      transactions: withAdblue ? [...diesel, ...adblue] : diesel,
+      lookbackTransactions: withAdblue ? lookback : [],
+      vehicles,
+      statusEvents: {
+        "veh-2": [{ createdAt: "2026-09-01T08:00:00.000Z", previousStatus: "active", newStatus: "in_maintenance" }],
+      },
+      holidays: new Map([["2026-09-24", "test"]]),
+      intervals: intervals(withAdblue),
+      // Прошлый год есть и у AdBlue: запасная граница A11 для мочевины тоже не должна сработать.
+      lastYearConsumption: withAdblue ? { "veh-1": { adblue: 1.5 } } : {},
+    });
+
+  const mixed = runRules(base(true), S);
+  const plain = runRules(base(false), S);
+
+  it("выход движка на смешанных данных равен выходу без строк AdBlue — ключи, детали, порядок", () => {
+    expect(mixed).toEqual(plain);
+    expect(JSON.stringify(mixed)).toBe(JSON.stringify(plain));
+  });
+
+  it("сравнение не пустое: дизель даёт находки всех правил заправки и периода", () => {
+    // Иначе равенство выше доказывало бы только, что оба прогона молчат.
+    const rules = new Set(plain.map((f) => f.rule));
+    for (const r of ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "N", "A11"] as const) {
+      expect(rules.has(r), r).toBe(true);
+    }
+  });
+
+  it("ни одна находка не ссылается на заправку AdBlue и не называет AdBlue", () => {
+    const adblueIds = new Set([...adblue, ...lookback].map((t) => t.id));
+    expect(mixed.filter((f) => f.transactionId && adblueIds.has(f.transactionId))).toEqual([]);
+    expect(mixed.filter((f) => JSON.stringify(f.details).toLowerCase().includes("adblue"))).toEqual([]);
+  });
+
+  it("A9: карта, у которой без привязки один AdBlue, замечания не даёт; у смешанной — счёт и литры без AdBlue", () => {
+    const a9 = only(mixed, "A9");
+    expect(a9.map((f) => f.dedupeKey)).toEqual(["A9:card:200:2026-09-H2"]);
+    expect(a9[0].details).toMatchObject({ count: 1, liters: 30, reasons: "no_holder" });
+  });
+
+  it("A8: перелив дня называет дизель, даже когда AdBlue перелит сильнее", () => {
+    const a8 = only(mixed, "A8").filter((f) => f.periodFrom === "2026-09-17");
+    expect(a8).toHaveLength(1);
+    expect(a8[0].details).toMatchObject({ product: "diesel", liters: 90, capacity: 80, count: 2 });
+  });
+
+  it("A2 «бак не задан» перечисляет только топливо; машина с одним AdBlue без бака — молчит", () => {
+    const noTank = only(mixed, "A2").filter((f) => f.details.reason === "no_tank");
+    expect(noTank.map((f) => f.vehicleId)).toEqual(["veh-7"]);
+    expect(noTank[0].details).toMatchObject({ products: "diesel", transactions: 1 });
+  });
+
+  it("«расход AdBlue» не считается: 46,3 л/100 км против медианы 3,1 — ни N, ни A11", () => {
+    expect(mixed.filter((f) => (f.rule === "N" || f.rule === "A11") && f.vehicleId === "veh-1")).toEqual([]);
+    // Дизельный выброс той же группы — на месте.
+    expect(only(mixed, "A11").map((f) => f.vehicleId)).toEqual(["veh-6"]);
+    expect(only(mixed, "N").map((f) => f.vehicleId)).toEqual(["veh-6"]);
+  });
+
+  it("только AdBlue за период — находок нет вовсе", () => {
+    expect(runRules(ctx({ transactions: adblue, lookbackTransactions: lookback, vehicles, intervals: {} }), S)).toEqual([]);
+  });
+
+  it("«другое» (нераспознанное название) аудит проверяет, как прежде", () => {
+    const out = runRules(ctx({ transactions: [tx({ product: "other", liters: 5, occurredLocal: "2026-09-20T03:00", occurredAt: "2026-09-20T01:00:00.000Z" })] }), S);
+    expect(out.map((f) => f.rule).sort()).toEqual(["A3", "A4", "A6"]);
   });
 });

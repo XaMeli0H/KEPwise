@@ -11,7 +11,8 @@
 // а у кого она была до и после? Ответ на него дают только журнал передач и его даты.
 import { localToUtcIso } from "./normalize";
 import { addDays } from "./period";
-import type { FuelTransactionResolution } from "@/types/database";
+import { isAuditedProduct } from "./audited";
+import type { FuelProduct, FuelTransactionResolution } from "@/types/database";
 
 // ── Заметка ручной привязки ──────────────────────────────────────────────────
 
@@ -70,6 +71,8 @@ export function isA9Resolution(r: FuelTransactionResolution): boolean {
 
 export type DetailTxRow = {
   id: string;
+  /** Продукт: заправки AdBlue в замечание «без привязки» не входят (12.11). */
+  product: FuelProduct;
   card_id: string | null;
   card_number_raw: string;
   vehicle_id: string | null;
@@ -97,7 +100,10 @@ export function rowsOfFinding<T extends DetailTxRow>(f: FindingSubject, rows: re
   const number = cardKeyOf(typeof f.details?.card === "string" ? f.details.card : String(f.details?.card ?? ""));
   const sameCard = (r: T) =>
     (f.card_id !== null && r.card_id === f.card_id) || (number !== "" && cardKeyOf(r.card_number_raw) === number);
-  return rows.filter((r) => sameCard(r) && inWindow(r) && (f.rule !== "A9" || isA9Resolution(r.resolution)));
+  // У A9 — только то, что аудит проверяет: AdBlue вне аудита (12.11), и «Указать машину»
+  // группы не должно задевать заправки AdBlue той же карты.
+  return rows.filter((r) => sameCard(r) && inWindow(r)
+    && (f.rule !== "A9" || (isA9Resolution(r.resolution) && isAuditedProduct(r.product))));
 }
 
 // ── Кто держал карту ─────────────────────────────────────────────────────────
