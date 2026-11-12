@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T10:09:09.711Z",
+  "generatedAt": "2026-11-12T13:12:21.415Z",
   "routes": [
     {
       "route": "/cards",
@@ -8791,6 +8791,10 @@
     },
     {
       "file": "src/lib/fuel-audit/audit-settings.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/audited.ts",
       "tested": true
     },
     {
