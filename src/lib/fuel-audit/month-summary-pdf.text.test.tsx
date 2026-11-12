@@ -18,7 +18,7 @@ vi.mock("@react-pdf/renderer", async (importOriginal) => {
 });
 
 const { renderMonthSummaryPdf } = await import("./month-summary-pdf");
-const { pdfInput, person } = await import("./month-summary-pdf.fixtures");
+const { pdfInput, person, pageCount } = await import("./month-summary-pdf.fixtures");
 
 beforeEach(() => { printed.length = 0; });
 
@@ -86,5 +86,21 @@ describe("PDF итога: печатаемый текст", () => {
     // «Стр. X из Y» считается при вёрстке (render-узел); словарь для него — `rptPageOf`, он есть во всех локалях.
     expect(t("ru", "rptPageOf")).not.toBe("rptPageOf");
     expect(printed).toContain(t("ru", "fuelSumPdfFooter"));
+  }, 60000);
+
+  it("оговорка «действителен на момент закрытия» печатается ровно один раз — и в обычном месяце, и без заправок", async () => {
+    const sentence = t("ru", "fuelSumPdfFooter");
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru" }));
+    expect(printed.filter((x) => x === sentence)).toHaveLength(1);
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", liveFills: 0, violations: 0 }));
+    expect(printed.filter((x) => x === sentence)).toHaveLength(1);
+  }, 60000);
+
+  it("человек с 40 длинными комментариями: каждый напечатан, страниц больше одной", async () => {
+    const comments = Array.from({ length: 40 }, (_, i) => `Комментарий номер ${i + 1}: ${"объяснение водителя по заправке ".repeat(4)}`.trim());
+    const buf = await renderMonthSummaryPdf(pdfInput({ locale: "ru", people: [person({ title: "Иван Петров", comments })] }));
+    for (const c of comments) expect(printed).toContain(tFormat("ru", "fuelSumComment", { text: c }));
+    expect(pageCount(buf)).toBeGreaterThan(1);
   }, 60000);
 });

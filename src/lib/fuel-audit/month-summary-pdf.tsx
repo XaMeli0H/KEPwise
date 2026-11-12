@@ -64,12 +64,12 @@ const C = {
 };
 
 const s = StyleSheet.create({
-  page: { fontFamily: REPORT_FONT_STACK, fontSize: 8.5, color: C.ink, paddingTop: 26, paddingBottom: 36, paddingHorizontal: 36 },
+  page: { fontFamily: REPORT_FONT_STACK, fontSize: 8.5, color: C.ink, paddingTop: 24, paddingBottom: 42, paddingHorizontal: 36 },
   brandRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderBottomWidth: 0.75, borderBottomColor: C.rule, paddingBottom: 6 },
   brand: { fontSize: 13, fontWeight: 700, color: C.accent },
   brandSection: { fontSize: 8.5, color: C.muted },
-  titleRow: { flexDirection: "row", alignItems: "center", marginTop: 10 },
-  iconBox: { width: 38, height: 38, borderRadius: 10, backgroundColor: C.accentBg, alignItems: "center", justifyContent: "center", marginRight: 10 },
+  titleRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
+  iconBox: { width: 34, height: 34, borderRadius: 9, backgroundColor: C.accentBg, alignItems: "center", justifyContent: "center", marginRight: 10 },
   titleCol: { flex: 1 },
   kicker: { fontSize: 8.5, color: C.muted },
   title: { fontSize: 18, fontWeight: 700 },
@@ -78,7 +78,7 @@ const s = StyleSheet.create({
   noteBox: { borderLeftWidth: 3, borderLeftColor: C.accent, paddingLeft: 9, paddingVertical: 1, marginTop: 12 },
   noteLabel: { fontSize: 7.5, color: C.muted, marginBottom: 2 },
   warnBox: { backgroundColor: C.changedBg, color: C.warn, padding: 7, marginTop: 8, borderRadius: 6 },
-  section: { marginTop: 9 },
+  section: { marginTop: 8 },
   h2: { fontSize: 11, fontWeight: 700, marginBottom: 4 },
   tiles: { flexDirection: "row" },
   tile: { flex: 1, backgroundColor: C.panel, padding: 8, borderRadius: 8 },
@@ -100,7 +100,7 @@ const s = StyleSheet.create({
   pill: { backgroundColor: C.badgeBg, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1.5, marginLeft: 6 },
   pillText: { fontSize: 7.5, color: C.badgeInk, fontWeight: 700 },
   comment: { fontSize: 7.5, color: C.muted, marginTop: 3, marginLeft: 10 },
-  footer: { position: "absolute", left: 36, right: 36, bottom: 20, flexDirection: "row", justifyContent: "space-between", borderTopWidth: 0.5, borderTopColor: C.rule, paddingTop: 5, fontSize: 7, color: C.muted },
+  footer: { position: "absolute", left: 36, right: 36, bottom: 14, flexDirection: "row", justifyContent: "space-between", borderTopWidth: 0.5, borderTopColor: C.rule, paddingTop: 5, fontSize: 7, color: C.muted },
 });
 
 /** Колонка топлива, нарисованная контуром (пути значка `fuel` из app-icon): в шрифте эмодзи нет. */
@@ -225,9 +225,9 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         {/* 6. Данные и хвосты */}
         <Data summary={summary} today={signedDay} locale={locale} int={int} />
 
-        {/* Подвал каждой страницы: слева «KEPwise · итог · месяц · фирма», справа «стр. X из Y». */}
+        {/* Подвал каждой страницы (всегда одна строка: длинное имя фирмы обрезается «…», а не заезжает на текст; отступ страницы снизу выше подвала): слева «KEPwise · итог · месяц · фирма», справа «стр. X из Y». */}
         <View style={s.footer} fixed>
-          <U style={{ flex: 1, paddingRight: 8 }}>{`KEPwise · ${t(locale, "fuelSumTitle")} · ${input.monthLabel} · ${input.companyName}`}</U>
+          <U style={{ flex: 1, paddingRight: 8, maxLines: 1, textOverflow: "ellipsis" }}>{`KEPwise · ${t(locale, "fuelSumTitle")} · ${input.monthLabel} · ${input.companyName}`}</U>
           {/* Узел с render — без lineHeight: react-pdf 4.9 иначе выбрасывает текст (см. render/pdf.tsx). */}
           <Text render={({ pageNumber, totalPages }) => tFormat(locale, "rptPageOf", { n: pageNumber, total: totalPages })} />
         </View>
@@ -345,25 +345,35 @@ function MonthsTable({ model, locale, eur, int }: { model: SummaryScreenModel; l
   );
 }
 
+/** Сколько комментариев держим вместе с головой блока человека. */
+const HEAD_COMMENTS = 2;
+
 function PersonBlock({ line, locale, eur, liters, int }: { line: PersonLine; locale: Locale } & Fmt) {
   const { title, sub } = personTitle(line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
   return (
-    // Блок человека не режем пополам: целиком уходит на следующую страницу.
-    <View style={s.person} wrap={false}>
-      <View style={s.personHead}>
-        <U style={s.personName}>{title}</U>
-        {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
-        {line.streak >= 2 && (
-          <View style={s.pill}>
-            <Text style={s.pillText}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>
-          </View>
-        )}
+    // Голову блока (имя, значки, карты и номера, строка с числами, два первых комментария) не режем
+    // пополам; остальные комментарии не ограничены выше и идут обычными строками, которые вправе
+    // перейти на следующую страницу, — иначе блок выше страницы вылез бы за поле и текст пропал.
+    <View style={s.person}>
+      <View wrap={false}>
+        <View style={s.personHead}>
+          <U style={s.personName}>{title}</U>
+          {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
+          {line.streak >= 2 && (
+            <View style={s.pill}>
+              <Text style={s.pillText}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>
+            </View>
+          )}
+        </View>
+        {sub ? <U style={s.small}>{sub}</U> : null}
+        <Text style={{ marginTop: 2 }}>
+          {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
+        </Text>
+        {line.comments.slice(0, HEAD_COMMENTS).map((c, i) => (
+          <U key={i} style={s.comment}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
+        ))}
       </View>
-      {sub ? <U style={s.small}>{sub}</U> : null}
-      <Text style={{ marginTop: 2 }}>
-        {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
-      </Text>
-      {line.comments.map((c, i) => (
+      {line.comments.slice(HEAD_COMMENTS).map((c, i) => (
         <U key={i} style={s.comment}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
       ))}
     </View>
