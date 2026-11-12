@@ -73,6 +73,8 @@ export type SummaryScreenModel = {
   fleetPrev: ReadonlyMap<string, number | null>;
   /** В компании больше одной локации: итог по всей компании. */
   companyWide: boolean;
+  /** Сегодня (YYYY-MM-DD) в поясе фирмы: по нему срок возражения «истёк» или нет. */
+  today: string;
 };
 
 type CurrentFinding = { id: string; rule: string; status: FuelAuditFindingStatus; resolved_gone: boolean; comment: string | null };
@@ -94,9 +96,12 @@ function personLine(
 ): PersonLine {
   const entry = person.kind === "person" && person.refId ? directory.employees.get(person.refId) : undefined;
   const erased = person.kind === "person" && (!entry || entry.name === ERASED_EMPLOYEE_NAME);
-  const cards = person.cardIds.map((id) => directory.cards.get(id)).filter((x): x is string => Boolean(x));
+  // Блок карты или машины без своих id в списках находит подпись по refId: иначе заголовок пустой.
+  const cardIds = person.cardIds.length === 0 && person.kind === "card" && person.refId ? [person.refId] : person.cardIds;
+  const vehicleIds = person.vehicleIds.length === 0 && person.kind === "vehicle" && person.refId ? [person.refId] : person.vehicleIds;
+  const cards = cardIds.map((id) => directory.cards.get(id)).filter((x): x is string => Boolean(x));
   if (person.cardNumber) cards.push(person.cardNumber);
-  const plates = person.vehicleIds.map((id) => directory.plates.get(id)).filter((x): x is string => Boolean(x));
+  const plates = vehicleIds.map((id) => directory.plates.get(id)).filter((x): x is string => Boolean(x));
   return {
     key: person.key,
     kind: person.kind,
@@ -105,7 +110,7 @@ function personLine(
     erased,
     cards,
     plates,
-    vehicleGone: person.vehicleIds.some((id) => !directory.plates.has(id)),
+    vehicleGone: vehicleIds.some((id) => !directory.plates.has(id)),
     violations: person.violations,
     liters: person.liters,
     netEur: person.netEur,
@@ -134,6 +139,7 @@ export function buildSummaryScreen(p: {
   currentFindings: readonly CurrentFinding[];
   neighbours: readonly { month: MonthKey; status: MonthStatusKind; state: SnapshotState }[];
   companyWide: boolean;
+  today: string;
 }): SummaryScreenModel {
   // Комментарий читается у нарушений на сейчас: решение сменили — старый текст к нему не относится.
   const commentsOf = new Map<string, string>();
@@ -165,7 +171,68 @@ export function buildSummaryScreen(p: {
     columns,
     fleetPrev,
     companyWide: p.companyWide,
+    today: p.today,
   };
+}
+
+// ── Тексты, общие для экрана, письма и PDF ─────────────────────────────────────
+// Правила, которые нельзя писать трижды (иначе три вёрстки разойдутся), живут здесь.
+
+/** Перевод с подстановкой: экран, письмо и PDF передают свой `t`/`tFormat` (в PDF «≈» заменён). */
+export type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
+/** В месяце не было ни одной заправки: «0 €» и «нарушений нет» читались бы как «проверено, чисто». */
+export function hasNoFills(summary: MonthSummarySnapshot): boolean {
+  return summary.money.liveFills === 0;
+}
+
+/**
+ * Заголовок и подзаголовок блока. Без имени (стёрт) блок называют картами и номерами машин; если и
+ * их нет — «Сотрудник удалён», а не «Без привязки»: так в аудите зовут заправку без водителя.
+ * Блок карты без подписи и блок удалённой машины тоже получают читаемый текст, не пустой хвост.
+ */
+export function personTitle(line: PersonLine, tr: Tr): { title: string; sub: string } {
+  const cars = line.plates.join(" · ");
+  const cards = line.cards.join(" · ");
+  let title: string;
+  let sub: string;
+  if (line.kind === "person" && line.title) {
+    title = line.title;
+    sub = [cards, cars].filter(Boolean).join(" · ");
+  } else if (line.kind === "person") {
+    title = [cards, cars].filter(Boolean).join(" · ") || tr("fuelSumErasedPerson");
+    sub = "";
+  } else if (line.kind === "card") {
+    title = cards ? `${tr("fcNumber")}: ${cards}` : tr("fuelSumCardUnknown");
+    sub = cars;
+  } else if (line.kind === "vehicle") {
+    title = cars || tr("fuelSumVehicleGoneTitle");
+    sub = cards;
+  } else {
+    title = tr("fuelBlockUnassigned");
+    sub = "";
+  }
+  // Пометка «машина удалена» — подзаголовку; заголовок «Машина удалена» её уже говорит.
+  if (line.vehicleGone && !(line.kind === "vehicle" && !cars)) sub = [sub, tr("fuelSumVehicleGone")].filter(Boolean).join(" · ");
+  return { title, sub };
+}
+
+/** Строка вместо одинокого прочерка в «Расход парка»; null — медиана есть, строка не нужна. */
+export function fleetNoDataText(summary: MonthSummarySnapshot, tr: Tr, num: (n: number) => string): string | null {
+  if (summary.fleet.median !== null) return null;
+  const n = summary.data.noConsumption;
+  return n > 0 ? tr("fuelSumNoConsumption", { n: num(n) }) : tr("fuelSumFleetNoData");
+}
+
+/**
+ * Срок возражения: прошёл (сегодня уже после него) — «истёк {date}», иначе «до {date}».
+ * `today` и `deadline` — календарные даты YYYY-MM-DD, сравниваются как строки; `day` форматирует дату.
+ */
+export function objectionText(
+  deadline: string, today: string, tr: Tr, day: (iso: string) => string,
+): { text: string; expired: boolean } {
+  const expired = deadline < today;
+  return { text: tr(expired ? "fuelSumObjectionExpired" : "fuelSumObjection", { date: day(deadline) }), expired };
 }
 
 export type SummarySectionKind = "block" | "missing" | "reopened" | "none";

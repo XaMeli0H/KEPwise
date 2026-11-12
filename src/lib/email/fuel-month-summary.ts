@@ -8,7 +8,7 @@
 // Подписи рядом с числами — формой с двоеточием («Нарушений: 4»), чтобы читались при 1, 2 и 5.
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import type { PersonLine, SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
+import { fleetNoDataText, hasNoFills, personTitle, type PersonLine, type SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
 import { reopenReasonText } from "@/lib/fuel-audit/month-text";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
@@ -54,6 +54,7 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
   const eur = (n: number) => `${formatNumber(n, L, 2)} €`;
   const num = (n: number, d = 0) => formatNumber(n, L, d);
   const hasViolations = summary.counts.violations > 0;
+  const noFills = hasNoFills(summary);
   const hasOver = over.liters > 0 || over.vehicles > 0;
 
   const subjectBase = tFormat(L, "fuelSumMailSubject", { month: input.monthLabel, company: input.companyName });
@@ -100,46 +101,52 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
     );
   }
 
-  // Деньги.
-  parts.push(row("spent", [
-    label(t(L, "fuelSumSpent")),
-    big(eur(m.spentNet)),
-    m.unpricedFills > 0 ? small(tFormat(L, "fuelSumUnpriced", { n: num(m.unpricedFills) }), WARN) : "",
-  ].join("")));
-
-  if (hasViolations) {
-    parts.push(row("viol", [
-      label(t(L, "fuelSumViol")),
-      big(eur(m.violationNet), WARN),
-      small(`${t(L, "fuelSumRowCount")}: ${num(summary.counts.violations)} · ${t(L, "fuelSumRowPeople")}: ${num(summary.counts.peopleWithViolations)}`, ""),
-      m.violationUnpricedFills > 0 ? small(tFormat(L, "fuelSumViolUnpriced", { n: num(m.violationUnpricedFills) }), WARN) : "",
-    ].join("")));
+  // Деньги. Месяц без заправок — одна строка: «0,00 €» и «нарушений нет» читались бы как «проверено, чисто».
+  if (noFills) {
+    parts.push(`<p data-row="nofills" style="margin:0 0 12px;font-size:15px;line-height:1.5">${esc(t(L, "fuelSumNoFills"))}</p>`);
   } else {
-    parts.push(`<p data-row="noviol" style="margin:0 0 12px;font-size:15px;line-height:1.5">${esc(t(L, "fuelSumMailNoViolations"))}</p>`);
-  }
-
-  // Оценка перерасхода — отдельная строка, всегда с «≈»; нет оценки — прочерк.
-  if (hasViolations || hasOver) {
-    parts.push(row("over", [
-      label(t(L, "fuelSumOver")),
-      big(over.estimateEur !== null ? `≈ ${eur(over.estimateEur)}` : DASH, WARN),
-      small(hasOver ? tFormat(L, "fuelSumOverLine", { liters: num(over.liters, 1), vehicles: num(over.vehicles) }) : t(L, "fuelSumOverNone")),
-      hasOver && over.estimateEur === null ? small(t(L, "fuelSumOverNoPrice"), WARN) : "",
-      // Как на экране: часть находок без цены в оценку не вошла.
-      over.estimateEur !== null && over.unpricedFindings > 0 ? small(tFormat(L, "fuelSumOverUnpriced", { n: num(over.unpricedFindings) }), WARN) : "",
+    parts.push(row("spent", [
+      label(t(L, "fuelSumSpent")),
+      big(eur(m.spentNet)),
+      m.unpricedFills > 0 ? small(tFormat(L, "fuelSumUnpriced", { n: num(m.unpricedFills) }), WARN) : "",
     ].join("")));
+
+    if (hasViolations) {
+      parts.push(row("viol", [
+        label(t(L, "fuelSumViol")),
+        big(eur(m.violationNet), WARN),
+        small(`${t(L, "fuelSumRowCount")}: ${num(summary.counts.violations)} · ${t(L, "fuelSumRowPeople")}: ${num(summary.counts.peopleWithViolations)}`, ""),
+        m.violationUnpricedFills > 0 ? small(tFormat(L, "fuelSumViolUnpriced", { n: num(m.violationUnpricedFills) }), WARN) : "",
+      ].join("")));
+    } else {
+      parts.push(`<p data-row="noviol" style="margin:0 0 12px;font-size:15px;line-height:1.5">${esc(t(L, "fuelSumMailNoViolations"))}</p>`);
+    }
+
+    // Оценка перерасхода — отдельная строка, всегда с «≈»; нет оценки — прочерк.
+    if (hasViolations || hasOver) {
+      parts.push(row("over", [
+        label(t(L, "fuelSumOver")),
+        big(over.estimateEur !== null ? `≈ ${eur(over.estimateEur)}` : DASH, WARN),
+        small(hasOver ? tFormat(L, "fuelSumOverLine", { liters: num(over.liters, 1), vehicles: num(over.vehicles) }) : t(L, "fuelSumOverNone")),
+        hasOver && over.estimateEur === null ? small(t(L, "fuelSumOverNoPrice"), WARN) : "",
+        // Как на экране: часть находок без цены в оценку не вошла.
+        over.estimateEur !== null && over.unpricedFindings > 0 ? small(tFormat(L, "fuelSumOverUnpriced", { n: num(over.unpricedFindings) }), WARN) : "",
+      ].join("")));
+    }
   }
 
   // Расход парка: одна подпись («Медиана расхода парка»), без повтора «Расход парка: …».
   const fleet = summary.fleet;
   const unit = t(L, fleet.product === "electric" ? "fuelKwhPer100" : "fuelPer100");
+  // Медианы нет — вместо одинокого прочерка строка, почему.
+  const noData = fleetNoDataText(summary, (key, vars) => (vars ? tFormat(L, key, vars) : t(L, key)), num);
   parts.push(row("fleet", [
     label(t(L, "fuelSumRowMedian")),
-    big(fleet.median === null ? DASH : `${fleet.estimated ? "≈ " : ""}${num(fleet.median, 1)} ${unit}`),
+    noData !== null ? small(noData) : big(`${fleet.estimated ? "≈ " : ""}${num(fleet.median as number, 1)} ${unit}`),
   ].join("")));
 
   // С кем говорить.
-  if (hasViolations && input.people.length > 0) {
+  if (!noFills && hasViolations && input.people.length > 0) {
     parts.push(
       `<h2 style="margin:16px 0 8px;font-size:16px">${esc(t(L, "fuelSumMailTalkTo"))}</h2>`,
       ...input.people.map((l) => personBlock(l, L, eur, num)),
@@ -170,27 +177,7 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
 
 /** Блок человека: имя (или карты и госномера вместо стёртого), метки, цифры. Как на экране. */
 function personBlock(line: PersonLine, L: Locale, eur: (n: number) => string, num: (n: number, d?: number) => string): string {
-  const cars = line.plates.join(" · ");
-  const cards = line.cards.join(" · ");
-  let title: string;
-  let sub: string;
-  if (line.kind === "person" && line.title) {
-    title = line.title;
-    sub = [cards, cars].filter(Boolean).join(" · ");
-  } else if (line.kind === "person") {
-    title = [cards, cars].filter(Boolean).join(" · ") || t(L, "fuelBlockUnassigned");
-    sub = "";
-  } else if (line.kind === "card") {
-    title = `${t(L, "fcNumber")}: ${cards}`;
-    sub = cars;
-  } else if (line.kind === "vehicle") {
-    title = cars || t(L, "fuelBlockUnassigned");
-    sub = cards;
-  } else {
-    title = t(L, "fuelBlockUnassigned");
-    sub = "";
-  }
-  if (line.vehicleGone) sub = [sub, t(L, "fuelSumVehicleGone")].filter(Boolean).join(" · ");
+  const { title, sub } = personTitle(line, (key, vars) => (vars ? tFormat(L, key, vars) : t(L, key)));
   const tags = [
     line.former ? t(L, "fuelSumFormer") : "",
     line.streak >= 2 ? tFormat(L, "fuelSumStreak", { n: num(line.streak) }) : "",

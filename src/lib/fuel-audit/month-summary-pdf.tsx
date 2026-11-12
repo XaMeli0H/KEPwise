@@ -11,11 +11,13 @@
 // Шрифты — Noto из отчётов (кириллица и буквы ro/tr/pl).
 import React from "react";
 import { Document, Page, StyleSheet, Text, View, renderToBuffer, type TextProps } from "@react-pdf/renderer";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { dateIn, formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t as tRaw, tFormat as tFormatRaw, type Locale } from "@/lib/i18n/messages";
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "./month-summary";
-import { byRuleLabel, type PersonLine, type SummaryScreenModel } from "./month-summary-screen";
+import {
+  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, type PersonLine, type SummaryScreenModel,
+} from "./month-summary-screen";
 import { monthShortLabel } from "./month-label";
 import type { MonthKey } from "./month";
 
@@ -104,16 +106,6 @@ function signed(d: number, text: string): string {
   return `${d > 0 ? "+" : d < 0 ? "−" : ""}${text}`;
 }
 
-function personTexts(line: PersonLine, locale: Locale): { title: string; sub: string } {
-  const cars = line.plates.join(" · ");
-  const cards = line.cards.join(" · ");
-  if (line.kind === "person" && line.title) return { title: line.title, sub: [cards, cars].filter(Boolean).join(" · ") };
-  if (line.kind === "person") return { title: [cards, cars].filter(Boolean).join(" · ") || t(locale, "fuelBlockUnassigned"), sub: "" };
-  if (line.kind === "card") return { title: `${t(locale, "fcNumber")}: ${cards}`, sub: cars };
-  if (line.kind === "vehicle") return { title: cars || t(locale, "fuelBlockUnassigned"), sub: cards };
-  return { title: t(locale, "fuelBlockUnassigned"), sub: "" };
-}
-
 export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buffer> {
   await prepareReportFonts();
   const { locale, model, timezone } = input;
@@ -128,6 +120,9 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
   const when = formatDateTime(model.signedAt, timezone, locale);
   const who = model.signedBy ?? t(locale, "fuelFormerEmployee");
   const everyone = [...model.people.shown, ...model.people.hidden];
+  const noFills = hasNoFills(summary);
+  // PDF делается в момент закрытия: срок возражения сверяем с днём подписи в поясе фирмы.
+  const signedDay = dateIn(model.signedAt, timezone);
 
   const doc = (
     <Document title={`${t(locale, "fuelSumTitle")} – ${input.monthLabel} – ${input.companyName}`} creator="KEPwise" producer="KEPwise">
@@ -149,16 +144,24 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         )}
 
         {/* 1. Деньги */}
-        <View style={[s.tiles, s.section]} wrap={false}>
-          <SpentTile summary={summary} prev={prev} locale={locale} eur={eur} int={int} />
-          <ViolTile summary={summary} locale={locale} eur={eur} liters={liters} int={int} />
-          <OverTile summary={summary} locale={locale} eur={eur} liters={liters} int={int} />
-        </View>
+        {/* Месяц без заправок: одна строка вместо денег и людей. */}
+        {noFills ? (
+          <View style={s.section}>
+            <Text>{t(locale, "fuelSumNoFills")}</Text>
+          </View>
+        ) : (
+          <View style={[s.tiles, s.section]} wrap={false}>
+            <SpentTile summary={summary} prev={prev} locale={locale} eur={eur} int={int} />
+            <ViolTile summary={summary} locale={locale} eur={eur} liters={liters} int={int} />
+            <OverTile summary={summary} locale={locale} eur={eur} liters={liters} int={int} />
+          </View>
+        )}
 
         {/* 2. Месяцы рядом */}
         <MonthsTable model={model} locale={locale} eur={eur} int={int} />
 
         {/* 3. С кем говорить */}
+        {!noFills && (
         <View style={s.section}>
           <Text style={s.h2}>{t(locale, "fuelSumPeopleTitle")}</Text>
           {everyone.length === 0 ? (
@@ -173,6 +176,7 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
             </>
           )}
         </View>
+        )}
 
         {/* 4. Чем кончился аудит */}
         <Outcome summary={summary} locale={locale} int={int} />
@@ -181,7 +185,7 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
         <Fleet model={model} prev={prev} locale={locale} int={int} one={one} />
 
         {/* 6. Данные и хвосты */}
-        <Data summary={summary} locale={locale} int={int} />
+        <Data summary={summary} today={signedDay} locale={locale} int={int} />
 
         <View style={s.footer} fixed>
           <Text>{t(locale, "fuelSumPdfFooter")}</Text>
@@ -303,7 +307,7 @@ function MonthsTable({ model, locale, eur, int }: { model: SummaryScreenModel; l
 }
 
 function PersonBlock({ line, locale, eur, liters, int }: { line: PersonLine; locale: Locale } & Fmt) {
-  const { title, sub } = personTexts(line, locale);
+  const { title, sub } = personTitle(line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
   return (
     // Блок человека не режем пополам: целиком уходит на следующую страницу.
     <View style={s.person} wrap={false}>
@@ -312,9 +316,7 @@ function PersonBlock({ line, locale, eur, liters, int }: { line: PersonLine; loc
         {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
         {line.streak >= 2 && <Text style={s.badgeWarn}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>}
       </View>
-      {(sub || line.vehicleGone) && (
-        <U style={s.small}>{`${sub}${line.vehicleGone ? `${sub ? " · " : ""}${t(locale, "fuelSumVehicleGone")}` : ""}`}</U>
-      )}
+      {sub ? <U style={s.small}>{sub}</U> : null}
       <Text style={{ marginTop: 2 }}>
         {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
       </Text>
@@ -362,6 +364,15 @@ function Fleet({ model, prev, locale, int, one }: { model: SummaryScreenModel; p
     return d === null ? "" : `  ${d === 0 ? "0" : signed(d, formatNumber(Math.abs(d), locale, 1))}`;
   };
   const val = (n: number | null) => (n === null ? DASH : `${f.estimated ? `${APPROX} ` : ""}${one(n)}`);
+  const noData = fleetNoDataText(model.summary, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)), int);
+  if (noData !== null) {
+    return (
+      <View style={s.section} wrap={false}>
+        <Text style={s.h2}>{t(locale, "fuelSumFleetTitle")}</Text>
+        <Text>{noData}</Text>
+      </View>
+    );
+  }
   return (
     <View style={s.section} wrap={false}>
       <Text style={s.h2}>{t(locale, "fuelSumFleetTitle")}</Text>
@@ -373,18 +384,20 @@ function Fleet({ model, prev, locale, int, one }: { model: SummaryScreenModel; p
           value={`${val(g.median)}${delta(g.median, model.fleetPrev.get(g.key))}`}
         />
       ))}
-      <Text style={s.small}>{tFormat(locale, "fuelSumFleetHint", { unit: t(locale, unitKey) })}</Text>
+      {f.groups.length > 0 && <Text style={s.small}>{tFormat(locale, "fuelSumFleetHint", { unit: t(locale, unitKey) })}</Text>}
       {f.estimated && <Text style={s.small}>{t(locale, "fuelSumFleetEstimated")}</Text>}
     </View>
   );
 }
 
-function Data({ summary, locale, int }: { summary: MonthSummarySnapshot; locale: Locale } & Pick<Fmt, "int">) {
+function Data({ summary, today, locale, int }: { summary: MonthSummarySnapshot; today: string; locale: Locale } & Pick<Fmt, "int">) {
   const d = summary.data;
   // Календарная дата без сдвига пояса: полдень UTC выводится в UTC.
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
   const items: { key: string; warn: boolean; text: string }[] = [];
-  if (d.objectionDeadline) items.push({ key: "obj", warn: false, text: tFormat(locale, "fuelSumObjection", { date: day(d.objectionDeadline) }) });
+  if (d.objectionDeadline) {
+    items.push({ key: "obj", warn: false, text: objectionText(d.objectionDeadline, today, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)), day).text });
+  }
   if (d.noConsumption > 0) items.push({ key: "noc", warn: true, text: tFormat(locale, "fuelSumNoConsumption", { n: int(d.noConsumption) }) });
   if (d.kmReadings > 0) items.push({ key: "kmr", warn: true, text: tFormat(locale, "fuelSumKmReadings", { n: int(d.kmReadings) }) });
   if (d.kmPlanGapVehicles > 0) items.push({ key: "kmp", warn: true, text: tFormat(locale, "fuelSumKmPlan", { n: int(d.kmPlanGapVehicles) }) });

@@ -10,6 +10,7 @@
 // журнал как замороженная правда.
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -157,8 +158,9 @@ async function loadDirectory(
   summary: MonthSummarySnapshot,
 ): Promise<PeopleDirectory> {
   const employeeIds = [...new Set(summary.people.filter((p) => p.kind === "person" && p.refId).map((p) => p.refId as string))];
-  const vehicleIds = [...new Set(summary.people.flatMap((p) => p.vehicleIds))];
-  const cardIds = [...new Set(summary.people.flatMap((p) => p.cardIds))];
+  // Блок карты или машины подписывается и по своему refId — когда списков id у него нет.
+  const vehicleIds = [...new Set(summary.people.flatMap((p) => (p.kind === "vehicle" && p.refId ? [p.refId, ...p.vehicleIds] : p.vehicleIds)))];
+  const cardIds = [...new Set(summary.people.flatMap((p) => (p.kind === "card" && p.refId ? [p.refId, ...p.cardIds] : p.cardIds)))];
 
   const employees = new Map<string, { name: string; archived: boolean }>();
   const plates = new Map<string, string>();
@@ -196,6 +198,8 @@ export async function loadSummaryScreen(
   view: MonthView,
   source: { summary: MonthSummarySnapshot; stamp: SummaryStamp },
   findings?: readonly FindingRow[],
+  /** «Сегодня» для срока возражения; по умолчанию — сейчас в поясе фирмы (письмо передаёт день закрытия). */
+  today?: string,
 ): Promise<SummaryScreenModel> {
   const month = view.month;
   const tz = session.organization.timezone;
@@ -226,5 +230,6 @@ export async function loadSummaryScreen(
       return v ? [{ month: m, status: v.status, state: neighbourStates.get(m) ?? { state: "never_closed" as const } }] : [];
     }),
     companyWide: scope.orgIds.length > 1,
+    today: today ?? todayIn(tz),
   });
 }

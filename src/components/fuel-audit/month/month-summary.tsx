@@ -11,7 +11,9 @@ import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { analyticsHref } from "@/lib/fuel-audit/analytics-query";
 import { deltaOf, type ColumnWord, type MonthSummarySnapshot } from "@/lib/fuel-audit/month-summary";
-import { byRuleLabel, type PersonLine, type SummaryScreenModel } from "@/lib/fuel-audit/month-summary-screen";
+import {
+  byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, type PersonLine, type SummaryScreenModel,
+} from "@/lib/fuel-audit/month-summary-screen";
 import { monthLabel, monthShortLabel } from "@/lib/fuel-audit/month-label";
 import { findingBlockId } from "@/lib/fuel-audit/person-blocks";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
@@ -62,6 +64,7 @@ export function MonthSummary({
   const prevColumn = model.columns[1];
   const prev: MonthSummarySnapshot | null = prevColumn?.column.kind === "snapshot" ? prevColumn.column.summary : null;
 
+  const noFills = hasNoFills(summary);
   const when = formatDateTime(model.signedAt, tz, locale);
   const who = model.signedBy ?? t(locale, "fuelFormerEmployee");
 
@@ -86,14 +89,19 @@ export function MonthSummary({
         )}
       </div>
 
-      <Tiles summary={summary} prev={prev} locale={locale} eur={eur} liters={liters} int={int} />
+      {/* Месяц без заправок: одна строка вместо денег и людей — иначе «0 €» и «нарушений нет» читаются как «проверено, чисто». */}
+      {noFills ? (
+        <p className={`${CARD} text-sm leading-snug text-muted-foreground`}>{t(locale, "fuelSumNoFills")}</p>
+      ) : (
+        <Tiles summary={summary} prev={prev} locale={locale} eur={eur} liters={liters} int={int} />
+      )}
       <MonthsTable model={model} locale={locale} eur={eur} int={int} />
-      <People model={model} locale={locale} steps={steps} eur={eur} liters={liters} int={int} />
+      {!noFills && <People model={model} locale={locale} steps={steps} eur={eur} liters={liters} int={int} />}
       <div className="grid gap-3 lg:grid-cols-2">
         <Outcome summary={summary} locale={locale} int={int} />
         <Fleet model={model} prev={prev} locale={locale} int={int} />
       </div>
-      <Data summary={summary} locale={locale} int={int} />
+      <Data summary={summary} today={model.today} locale={locale} int={int} />
     </section>
   );
 }
@@ -279,27 +287,7 @@ function PersonCard({
   line: PersonLine; locale: Locale; steps: Steps;
   eur: (n: number) => string; liters: (n: number) => string; int: (n: number) => string;
 }) {
-  const cars = line.plates.join(" · ");
-  const cards = line.cards.join(" · ");
-  // Имя есть — карты и машины под ним; имени нет — они сами становятся заголовком (как у блоков шага «Находки»).
-  let title: string;
-  let sub: string;
-  if (line.kind === "person" && line.title) {
-    title = line.title;
-    sub = [cards, cars].filter(Boolean).join(" · ");
-  } else if (line.kind === "person") {
-    title = [cards, cars].filter(Boolean).join(" · ") || t(locale, "fuelBlockUnassigned");
-    sub = "";
-  } else if (line.kind === "card") {
-    title = `${t(locale, "fcNumber")}: ${cards}`;
-    sub = cars;
-  } else if (line.kind === "vehicle") {
-    title = cars || t(locale, "fuelBlockUnassigned");
-    sub = cards;
-  } else {
-    title = t(locale, "fuelBlockUnassigned");
-    sub = "";
-  }
+  const { title, sub } = personTitle(line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
   return (
     <div className="space-y-1.5 rounded-xl bg-muted/60 p-3">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -313,12 +301,7 @@ function PersonCard({
           )}
         </span>
       </div>
-      {(sub || line.vehicleGone) && (
-        <p className="text-xs leading-snug tabular-nums text-muted-foreground">
-          {sub}
-          {line.vehicleGone && <>{sub ? " · " : ""}{t(locale, "fuelSumVehicleGone")}</>}
-        </p>
-      )}
+      {sub && <p className="text-xs leading-snug tabular-nums text-muted-foreground">{sub}</p>}
       <p className="text-sm tabular-nums">
         {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
       </p>
@@ -437,6 +420,7 @@ function Fleet({
   const one = (n: number) => formatNumber(n, locale, 1);
   const href = analyticsHref(resolvePeriod("month", monthDate(model.summary.month)));
   const max = Math.max(0, ...f.groups.map((g) => g.median ?? 0));
+  const noData = fleetNoDataText(model.summary, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)), int);
   const delta = (cur: number | null, before: number | null | undefined) => {
     const d = deltaOf(cur, before ?? null);
     return d === null ? null : <span className={`ml-1.5 ${deltaTone(d)}`}>{d === 0 ? "0" : signed(d, formatNumber(Math.abs(d), locale, 1))}</span>;
@@ -447,6 +431,9 @@ function Fleet({
         <h3 className={TITLE}>{t(locale, "fuelSumFleetTitle")}</h3>
         <Link href={href} className={actionChipClasses()}>{t(locale, "fuelSumFleetOpen")}</Link>
       </div>
+      {noData !== null ? (
+        <p className="text-sm leading-snug text-muted-foreground">{noData}</p>
+      ) : (
       <div className="space-y-3 text-sm tabular-nums">
         <p className="flex justify-between gap-3">
           <span className="font-medium">{t(locale, "fuelSumFleetAll")}</span>
@@ -470,7 +457,11 @@ function Fleet({
           </div>
         ))}
       </div>
-      <p className="text-xs leading-snug text-muted-foreground">{tFormat(locale, "fuelSumFleetHint", { unit: t(locale, unitKey) })}</p>
+      )}
+      {/* Подсказка про группы — только когда есть группы, о которых она. */}
+      {noData === null && f.groups.length > 0 && (
+        <p className="text-xs leading-snug text-muted-foreground">{tFormat(locale, "fuelSumFleetHint", { unit: t(locale, unitKey) })}</p>
+      )}
       {f.estimated && <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelSumFleetEstimated")}</p>}
     </section>
   );
@@ -478,12 +469,15 @@ function Fleet({
 
 // ── 6. Данные и хвосты ───────────────────────────────────────────────────────
 
-function Data({ summary, locale, int }: { summary: MonthSummarySnapshot; locale: Locale; int: (n: number) => string }) {
+function Data({ summary, today, locale, int }: { summary: MonthSummarySnapshot; today: string; locale: Locale; int: (n: number) => string }) {
   const d = summary.data;
   // Календарная дата без сдвига пояса: полдень UTC выводится в UTC (как `day` страницы месяца).
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
   const items: { key: string; tone: "warn" | "mute"; text: string }[] = [];
-  if (d.objectionDeadline) items.push({ key: "obj", tone: "mute", text: tFormat(locale, "fuelSumObjection", { date: day(d.objectionDeadline) }) });
+  // Срок возражения сверяется с «сегодня» в поясе фирмы: прошёл — «истёк», точка по-прежнему нейтральная.
+  if (d.objectionDeadline) {
+    items.push({ key: "obj", tone: "mute", text: objectionText(d.objectionDeadline, today, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)), day).text });
+  }
   if (d.noConsumption > 0) items.push({ key: "noc", tone: "warn", text: tFormat(locale, "fuelSumNoConsumption", { n: int(d.noConsumption) }) });
   if (d.kmReadings > 0) items.push({ key: "kmr", tone: "warn", text: tFormat(locale, "fuelSumKmReadings", { n: int(d.kmReadings) }) });
   if (d.kmPlanGapVehicles > 0) items.push({ key: "kmp", tone: "warn", text: tFormat(locale, "fuelSumKmPlan", { n: int(d.kmPlanGapVehicles) }) });

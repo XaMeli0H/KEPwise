@@ -24,6 +24,7 @@ type Over = {
   violationUnpricedFills?: number; overUnpricedFindings?: number;
   note?: string; people?: PersonLine[]; moreCount?: number; replaces?: FuelMonthMailInput["replaces"];
   companyName?: string; medianEstimated?: boolean; collected?: boolean; signedBy?: string | null;
+  liveFills?: number; median?: number | null; noConsumption?: number;
 };
 
 export function input(o: Over = {}): FuelMonthMailInput {
@@ -32,7 +33,7 @@ export function input(o: Over = {}): FuelMonthMailInput {
     v: SUMMARY_VERSION,
     month: "2026-10",
     money: {
-      spentNet: 12345.6, liveFills: 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
+      spentNet: 12345.6, liveFills: o.liveFills ?? 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
       violationNet: violations ? 543.21 : 0, violationFills: violations, violationLiters: violations ? 321.5 : 0,
       violationUnpricedFills: o.violationUnpricedFills ?? 0,
       overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: o.overUnpricedFindings ?? 0 },
@@ -41,8 +42,8 @@ export function input(o: Over = {}): FuelMonthMailInput {
     prevMonthHadSnapshot: true,
     people: [],
     outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [] },
-    fleet: { product: "diesel", median: 9.4, estimated: o.medianEstimated ?? false, groups: [] },
-    data: { objectionDeadline: null, noConsumption: 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
+    fleet: { product: "diesel", median: o.median === undefined ? 9.4 : o.median, estimated: o.medianEstimated ?? false, groups: [] },
+    data: { objectionDeadline: null, noConsumption: o.noConsumption ?? 0, kmReadings: 0, kmPlanGapVehicles: 0, manualBound: 0, halves: [] },
   } as unknown as MonthSummarySnapshot;
   return {
     locale: o.locale ?? "de",
@@ -84,6 +85,40 @@ describe("fuelMonthSummaryEmail", () => {
     expect(h).not.toContain(t("de", "fuelSumViol"));
     expect(h).not.toMatch(/>\s*0([,.]0+)?\s*(€|<)/);
     expect(h).not.toContain("0,00");
+  });
+
+  it("месяц без заправок: одна строка вместо денег, фразы «нарушений нет» и людей", () => {
+    for (const L of ["de", "ru", "pl"] as const) {
+      const h = html({ locale: L, liveFills: 0, violations: 0, people: [] });
+      expect(h).toContain(esc(t(L, "fuelSumNoFills")));
+      expect(h).not.toContain(t(L, "fuelSumMailNoViolations"));
+      expect(h).not.toContain(t(L, "fuelSumSpent"));
+      expect(h).not.toContain(t(L, "fuelSumViol"));
+      expect(h).not.toContain(t(L, "fuelSumMailTalkTo"));
+      expect(h).not.toContain("0,00");
+    }
+    // С заправками строки нет.
+    expect(html({ violations: 0, people: [] })).not.toContain(esc(t("de", "fuelSumNoFills")));
+  });
+
+  it("расход парка без медианы: строка вместо одинокого прочерка", () => {
+    const withN = row(html({ median: null, noConsumption: 3 }), "fleet");
+    expect(withN).toContain(esc(tFormat("de", "fuelSumNoConsumption", { n: "3" })));
+    expect(withN).not.toContain(">—<");
+    const zero = row(html({ median: null, noConsumption: 0 }), "fleet");
+    expect(zero).toContain(esc(t("de", "fuelSumFleetNoData")));
+    expect(zero).not.toContain(">—<");
+    // Медиана есть — число, а не строка.
+    expect(row(html(), "fleet")).not.toContain(esc(t("de", "fuelSumFleetNoData")));
+  });
+
+  it("блок без имени: заголовок из единой функции, три разных случая различимы", () => {
+    const erased = html({ people: [line({ key: "emp:x", title: null, erased: true, cards: [], plates: [] })] });
+    expect(erased).toContain(esc(t("de", "fuelSumErasedPerson")));
+    expect(erased).not.toContain(esc(t("de", "fuelBlockUnassigned")));
+    const card = html({ people: [line({ key: "card:c", kind: "card", title: null, cards: [], plates: [] })] });
+    expect(card).toContain(esc(t("de", "fuelSumCardUnknown")));
+    expect(card).not.toMatch(new RegExp(`${t("de", "fcNumber")}:\\s*<`));
   });
 
   it("пять имён и «ещё 3»; при moreCount 0 строки нет", () => {

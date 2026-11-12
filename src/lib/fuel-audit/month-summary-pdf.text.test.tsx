@@ -3,7 +3,7 @@
 // подменён обёрткой, которая записывает свои строки и рисует настоящий `Text` дальше.
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tFormat } from "@/lib/i18n/messages";
+import { t, tFormat } from "@/lib/i18n/messages";
 
 const printed: string[] = [];
 
@@ -41,5 +41,37 @@ describe("PDF итога: печатаемый текст", () => {
     printed.length = 0;
     await renderMonthSummaryPdf(pdfInput({ locale: "ru" }));
     expect(printed.some((x) => x.startsWith(tFormat("ru", "fuelSumViolUnpriced", { n: "" }).trim()))).toBe(false);
+  }, 60000);
+
+  it("месяц без заправок: одна строка, ни денег, ни блока людей", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", liveFills: 0, violations: 0 }));
+    expect(printed).toContain(t("ru", "fuelSumNoFills"));
+    // Плитка денег с подсказкой «из чего сумма» не печатается (подпись «Потрачено» есть и в таблице месяцев).
+    expect(printed.some((x) => x.startsWith(t("ru", "fuelSumSpentHint")))).toBe(false);
+    expect(printed).not.toContain(t("ru", "fuelSumNoViol"));
+    expect(printed).not.toContain(t("ru", "fuelSumPeopleTitle"));
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru" }));
+    expect(printed).not.toContain(t("ru", "fuelSumNoFills"));
+  }, 60000);
+
+  it("расход парка без медианы: строка вместо прочерка и без подсказки про группы", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", median: null, noConsumption: 2 }));
+    expect(printed).toContain(tFormat("ru", "fuelSumNoConsumption", { n: "2" }));
+    expect(printed.some((x) => x.startsWith("Медиана группы"))).toBe(false);
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", median: null, noConsumption: 0 }));
+    expect(printed).toContain(t("ru", "fuelSumFleetNoData"));
+  }, 60000);
+
+  it("срок возражения: по дню подписи в поясе фирмы — «до …» или «истёк …»", async () => {
+    // Подпись 02.11 (в 23:30 по Берлину), срок 20.11 — не вышел.
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", objectionDeadline: "2026-11-20" }));
+    expect(printed).toContain(tFormat("ru", "fuelSumObjection", { date: "20.11.2026" }));
+    printed.length = 0;
+    // Подпись 21.11 — срок прошёл.
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", objectionDeadline: "2026-11-20", signedAt: "2026-11-21T10:00:00.000Z" }));
+    expect(printed).toContain(tFormat("ru", "fuelSumObjectionExpired", { date: "20.11.2026" }));
+    expect(printed).not.toContain(tFormat("ru", "fuelSumObjection", { date: "20.11.2026" }));
   }, 60000);
 });

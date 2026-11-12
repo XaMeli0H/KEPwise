@@ -21,6 +21,14 @@ type Over = {
   estimateEur?: number | null; overLiters?: number; unpricedFills?: number; fleetEstimated?: boolean; companyWide?: boolean;
   prev?: boolean; changedDecisions?: number; collected?: boolean; signedBy?: string | null;
   violationUnpricedFills?: number;
+  /** Живых заправок в снимке; 0 — месяц без заправок. */
+  liveFills?: number;
+  /** Медиана парка; null — нет машин с проверенным расходом (группы тогда пусты). */
+  median?: number | null;
+  noConsumption?: number;
+  objectionDeadline?: string | null;
+  /** Момент подписи (ISO); по его дню в поясе фирмы PDF решает, истёк ли срок возражения. */
+  signedAt?: string;
 };
 
 export function pdfInput(o: Over = {}): SummaryPdfInput {
@@ -28,7 +36,7 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
   const summary = {
     v: SUMMARY_VERSION, month: "2026-10",
     money: {
-      spentNet: 12345.6, liveFills: 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
+      spentNet: 12345.6, liveFills: o.liveFills ?? 80, unpricedFills: o.unpricedFills ?? 0, priceSource: "invoice",
       violationNet: violations ? 543.21 : 0, violationFills: violations, violationLiters: violations ? 321.5 : 0,
       violationUnpricedFills: o.violationUnpricedFills ?? 0,
       overNorm: { liters: o.overLiters ?? 0, vehicles: o.overLiters ? 2 : 0, estimateEur: o.estimateEur === undefined ? null : o.estimateEur, unpricedFindings: o.overLiters ? 1 : 0 },
@@ -38,11 +46,11 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     people: [],
     outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [{ key: "fuelRuleOther", n: 1 }, { key: "other", n: 2 }] },
     fleet: {
-      product: "diesel", median: 9.4, estimated: o.fleetEstimated ?? false,
-      groups: [{ key: "g1", make: "Mercedes", model: "Sprinter", vehicleType: "van", size: 12, median: 10.2 }, { key: "g2", make: "Ford", model: "Transit", vehicleType: "van", size: 4, median: null }],
+      product: "diesel", median: o.median === undefined ? 9.4 : o.median, estimated: o.fleetEstimated ?? false,
+      groups: o.median === null ? [] : [{ key: "g1", make: "Mercedes", model: "Sprinter", vehicleType: "van", size: 12, median: 10.2 }, { key: "g2", make: "Ford", model: "Transit", vehicleType: "van", size: 4, median: null }],
     },
     data: {
-      objectionDeadline: "2026-11-20", noConsumption: 2, kmReadings: 3, kmPlanGapVehicles: 1, manualBound: 4,
+      objectionDeadline: o.objectionDeadline === undefined ? "2026-11-20" : o.objectionDeadline, noConsumption: o.noConsumption ?? 2, kmReadings: 3, kmPlanGapVehicles: 1, manualBound: 4,
       halves: [{ half: 1, state: "matches" }, { half: 2, state: "open" }],
     },
     decisions: [],
@@ -51,7 +59,7 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
   const people = o.people ?? (violations ? [person({ title: o.name ?? "Иван Петров" })] : []);
   const model: SummaryScreenModel = {
     summary, note: o.note ?? "", signedBy: o.signedBy === undefined ? "Anna Weber" : o.signedBy,
-    signedAt: "2026-11-02T22:30:00.000Z", collected: o.collected ?? false, changedDecisions: o.changedDecisions ?? 0,
+    signedAt: o.signedAt ?? "2026-11-02T22:30:00.000Z", collected: o.collected ?? false, changedDecisions: o.changedDecisions ?? 0,
     people: { shown: people, hidden: o.hidden ?? [] },
     prevMissingNote: !(o.prev ?? true),
     columns: [
@@ -61,6 +69,7 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     ],
     fleetPrev: new Map(o.prev === false ? [] : [["g1", 10.0]]),
     companyWide: o.companyWide ?? false,
+    today: "2026-11-02",
   };
   return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: "Oktober 2026", model };
 }

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ERASED_EMPLOYEE_NAME, erasedEmployeePatch } from "@/lib/personnel/erasure";
 import { SUMMARY_VERSION, type MonthSummarySnapshot, type SnapshotState, type SummaryPerson } from "./month-summary";
 import type { FuelAuditFindingStatus } from "@/types/database";
-import { PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, summarySectionKind, type PeopleDirectory } from "./month-summary-screen";
-import { t } from "@/lib/i18n/messages";
+import {
+  PEOPLE_SHOWN, buildSummaryScreen, byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, summarySectionKind,
+  type PeopleDirectory, type PersonLine,
+} from "./month-summary-screen";
+import { t, tFormat } from "@/lib/i18n/messages";
 
 function snap(over: Partial<MonthSummarySnapshot> = {}): MonthSummarySnapshot {
   return {
@@ -55,6 +58,7 @@ function build(o: {
     currentFindings: (o.current ?? []).map((f) => ({ rule: "A1", ...f })),
     neighbours: o.neighbours ?? [],
     companyWide: o.companyWide ?? false,
+    today: "2026-11-12",
   });
 }
 
@@ -245,5 +249,96 @@ describe("summarySectionKind", () => {
     for (const st of ["running", "waiting_invoice", "in_work", "ready", "empty", "before_start"] as const) {
       expect(summarySectionKind(st, withSnap)).toBe("none");
     }
+  });
+});
+
+// ── Заголовки блоков людей: одна функция на экран, письмо и PDF ───────────────
+
+const tr = (key: string, vars?: Record<string, string | number>) => (vars ? tFormat("ru", key, vars) : t("ru", key));
+const line = (over: Partial<PersonLine>): PersonLine => ({
+  key: "emp:a", kind: "person", title: null, former: false, erased: false, cards: [], plates: [], vehicleGone: false,
+  violations: 1, liters: 1, netEur: 1, streak: 1, findingIds: [], comments: [], link: "block", ...over,
+});
+
+describe("personTitle", () => {
+  it("человек с именем: имя, а карты и машины под ним", () => {
+    expect(personTitle(line({ title: "Ion Popescu", cards: ["7001"], plates: ["B-KW 1"] }), tr)).toEqual({ title: "Ion Popescu", sub: "7001 · B-KW 1" });
+  });
+  it("бывший человек — имя то же (метку рисует вёрстка)", () => {
+    expect(personTitle(line({ title: "Ion Popescu", former: true }), tr)).toEqual({ title: "Ion Popescu", sub: "" });
+  });
+  it("стёрт, но есть карты: карты и номера машин вместо имени", () => {
+    expect(personTitle(line({ erased: true, cards: ["7001"], plates: ["B-KW 1"] }), tr)).toEqual({ title: "7001 · B-KW 1", sub: "" });
+  });
+  it("стёрт, есть только госномер", () => {
+    expect(personTitle(line({ erased: true, plates: ["B-KW 1"] }), tr).title).toBe("B-KW 1");
+  });
+  it("стёрт и ничего не осталось — «Сотрудник удалён», а не «Без привязки»", () => {
+    const r = personTitle(line({ erased: true }), tr);
+    expect(r.title).toBe(t("ru", "fuelSumErasedPerson"));
+    expect(r.title).not.toBe(t("ru", "fuelBlockUnassigned"));
+  });
+  it("блок карты с номером: «Номер карты: N», машины под ним", () => {
+    expect(personTitle(line({ kind: "card", cards: ["7009"], plates: ["B-KW 1"] }), tr)).toEqual({ title: `${t("ru", "fcNumber")}: 7009`, sub: "B-KW 1" });
+  });
+  it("блок карты без единой подписи — читаемый текст, а не пустой хвост «Номер карты: »", () => {
+    const r = personTitle(line({ kind: "card" }), tr);
+    expect(r.title).toBe(t("ru", "fuelSumCardUnknown"));
+    expect(r.title.trim().endsWith(":")).toBe(false);
+  });
+  it("блок машины: госномер, карты под ним", () => {
+    expect(personTitle(line({ kind: "vehicle", plates: ["B-KW 1"], cards: ["7001"] }), tr)).toEqual({ title: "B-KW 1", sub: "7001" });
+  });
+  it("машины уже нет: «Машина удалена» заголовком, без повтора пометкой под ним", () => {
+    expect(personTitle(line({ kind: "vehicle", vehicleGone: true }), tr)).toEqual({ title: t("ru", "fuelSumVehicleGoneTitle"), sub: "" });
+  });
+  it("одна из машин человека удалена — пометка к подзаголовку", () => {
+    expect(personTitle(line({ title: "Ion", plates: ["B-KW 1"], vehicleGone: true }), tr).sub).toBe(`B-KW 1 · ${t("ru", "fuelSumVehicleGone")}`);
+  });
+  it("прочее — «Без привязки»", () => {
+    expect(personTitle(line({ kind: "other" }), tr)).toEqual({ title: t("ru", "fuelBlockUnassigned"), sub: "" });
+  });
+});
+
+describe("buildSummaryScreen: подписи блока карты и машины по refId", () => {
+  it("блок карты без cardIds берёт номер из справочника по refId", () => {
+    const m = build({ people: [p("card:c9")], directory: dir({}, { cards: new Map([["c9", "7009"]]) }) });
+    expect(m.people.shown[0].cards).toEqual(["7009"]);
+  });
+  it("блок машины без vehicleIds берёт госномер по refId; нет в справочнике — vehicleGone", () => {
+    expect(build({ people: [p("veh:v9")], directory: dir({}, { plates: new Map([["v9", "B-KW 9"]]) }) }).people.shown[0]).toMatchObject({ plates: ["B-KW 9"], vehicleGone: false });
+    expect(build({ people: [p("veh:v9")] }).people.shown[0]).toMatchObject({ plates: [], vehicleGone: true });
+  });
+});
+
+describe("месяц без заправок", () => {
+  it("hasNoFills — по liveFills снимка", () => {
+    expect(hasNoFills(snap())).toBe(false);
+    expect(hasNoFills(snap({ money: { ...snap().money, liveFills: 0 } }))).toBe(true);
+  });
+});
+
+describe("fleetNoDataText", () => {
+  const fleet = (median: number | null) => snap({ fleet: { product: "diesel", median, estimated: false, groups: [] } });
+  const num = (n: number) => String(n);
+  it("медиана есть — строки нет", () => expect(fleetNoDataText(fleet(9), tr, num)).toBeNull());
+  it("медианы нет, есть машины без проверенного расхода — их число", () => {
+    const s = fleet(null);
+    s.data.noConsumption = 3;
+    expect(fleetNoDataText(s, tr, num)).toBe(tFormat("ru", "fuelSumNoConsumption", { n: "3" }));
+  });
+  it("медианы нет и считать не из чего — одна строка без числа", () => {
+    expect(fleetNoDataText(fleet(null), tr, num)).toBe(t("ru", "fuelSumFleetNoData"));
+  });
+});
+
+describe("objectionText: срок возражения", () => {
+  const day = (iso: string) => iso.split("-").reverse().join(".");
+  it("срок не вышел (и в последний день) — «до даты», не истёк", () => {
+    expect(objectionText("2026-03-14", "2026-03-10", tr, day)).toEqual({ text: tFormat("ru", "fuelSumObjection", { date: "14.03.2026" }), expired: false });
+    expect(objectionText("2026-03-14", "2026-03-14", tr, day).expired).toBe(false);
+  });
+  it("срок прошёл — «истёк»", () => {
+    expect(objectionText("2026-03-14", "2026-03-15", tr, day)).toEqual({ text: tFormat("ru", "fuelSumObjectionExpired", { date: "14.03.2026" }), expired: true });
   });
 });
