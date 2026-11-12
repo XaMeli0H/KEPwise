@@ -13,6 +13,10 @@ vi.mock("./findings-server", async () => {
   return { kWindowMonths: real.kWindowMonths, recomputeFindingsQuietly: recompute.recomputeFindingsQuietly };
 });
 
+// Голова компании: локации «loc-a» и «loc-b» — одной фирмы «head-1»; остальные — сами себе голова.
+const heads = vi.hoisted(() => ({ fuelHeadOf: vi.fn(async (orgId: string) => (orgId.startsWith("loc-") ? "head-1" : orgId)) }));
+vi.mock("./fuel-org-server", () => heads);
+
 const { kHalvesTouched, recomputeKmPlanLater, runKmPlanRecompute } = await import("./km-plan-trigger-server");
 
 beforeEach(() => {
@@ -95,28 +99,61 @@ describe("runKmPlanRecompute — правки подряд не запускаю
   it("проход закончился — следующая правка запускает новый", async () => {
     const gates = gated();
     const first = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
+    await tick();
     gates[0]();
     await first;
     const second = runKmPlanRecompute("org-1", "Europe/Berlin", "b", NOV);
+    await tick();
     expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
     gates[1]();
     await second;
   });
 
-  it("разные организации друг друга не ждут", async () => {
+  it("разные компании друг друга не ждут", async () => {
     const gates = gated();
     const a = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
     const b = runKmPlanRecompute("org-2", "Europe/Berlin", "b", NOV);
+    await tick();
     expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
     gates.forEach((g) => g());
     await Promise.all([a, b]);
   });
 
-  it("проход упал — замок снят, следующая правка считается", async () => {
-    recompute.recomputeFindingsQuietly.mockRejectedValueOnce(new Error("boom"));
-    await expect(runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV)).rejects.toThrow("boom");
-    recompute.recomputeFindingsQuietly.mockResolvedValue(undefined);
-    await runKmPlanRecompute("org-1", "Europe/Berlin", "b", NOV);
+  it("две локации одной компании — один проход и один догоняющий, а не два разом", async () => {
+    const gates = gated();
+    const a = runKmPlanRecompute("loc-a", "Europe/Berlin", "a", NOV);
+    await runKmPlanRecompute("loc-b", "Europe/Berlin", "b", OCT);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(1);
+    gates[0]();
+    await tick();
     expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenLastCalledWith("loc-a", "Europe/Berlin", "a", { halves: OCT });
+    gates[1]();
+    await a;
+  });
+
+  it("голову узнать не удалось — проход всё равно состоится", async () => {
+    heads.fuelHeadOf.mockRejectedValueOnce(new Error("no org"));
+    recompute.recomputeFindingsQuietly.mockResolvedValue(undefined);
+    await runKmPlanRecompute("loc-a", "Europe/Berlin", "a", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledWith("loc-a", "Europe/Berlin", "a", { halves: NOV });
+  });
+
+  it("проход упал — накопленные поводы не потеряны, замок снят", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let fail: (e: Error) => void = () => {};
+    recompute.recomputeFindingsQuietly.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+    recompute.recomputeFindingsQuietly.mockResolvedValue(undefined);
+    const first = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
+    await tick();
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "b", OCT);
+    fail(new Error("boom"));
+    await first;
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenLastCalledWith("org-1", "Europe/Berlin", "a", { halves: OCT });
+    expect(log).toHaveBeenCalledTimes(1);
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "c", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(3);
+    log.mockRestore();
   });
 });

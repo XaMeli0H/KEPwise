@@ -14,6 +14,7 @@
 // считается (решение 45), и правка отпуска на март не стоит прохода по выписке.
 import { after } from "next/server";
 import { kWindowMonths, recomputeFindingsQuietly } from "./findings-server";
+import { fuelHeadOf } from "./fuel-org-server";
 import { addDays } from "./period";
 
 /** Отрезок изменённых дней включительно; `to: null` — открытый (больничный без конца). */
@@ -49,38 +50,55 @@ export function kHalvesTouched(today: string, changed: readonly ChangedDays[]): 
 }
 
 /**
- * Идущие проходы, ключ — организация, с которой пришла правка. Лист курьеров правят клетка за
- * клеткой, и без этого двадцать правок запускали бы двадцать полных проходов аудита разом, а
- * отставший проход (прочитал данные до соседней правки, закончил позже) перезаписывал бы
- * свежий результат. Пока проход идёт, новые поводы только копят половины; после него
+ * Идущие проходы, ключ — ГОЛОВА компании: проход один на компанию, из какой бы локации ни
+ * пришла правка (`recomputeFindings` сам приводит организацию к голове). Лист курьеров правят
+ * клетка за клеткой, и без этого двадцать правок запускали бы двадцать полных проходов аудита
+ * разом, а отставший проход (прочитал данные до соседней правки, закончил позже) перезаписывал
+ * бы свежий результат. Пока проход идёт, новые поводы только копят половины; после него
  * выполняется ОДИН догоняющий проход — он читает данные уже со всеми правками.
  *
  * В пределах одного экземпляра сервера: два экземпляра разом — редкость, и расхождение
- * лечит следующий повод. Локации одной компании идут под своими ключами.
+ * лечит следующий повод.
  */
 const inFlight = new Map<string, { pending: Set<string> | null }>();
 
+/** Ключ замка — голова компании; не узнали — сама организация (хуже, но проход состоится). */
+async function lockKey(orgId: string): Promise<string> {
+  try {
+    return await fuelHeadOf(orgId);
+  } catch {
+    return orgId;
+  }
+}
+
 /** Проход с догоном. Экспорт — для тестов; приложение зовёт `recomputeKmPlanLater`. */
 export async function runKmPlanRecompute(orgId: string, tz: string, where: string, halves: readonly string[]): Promise<void> {
-  const running = inFlight.get(orgId);
+  // Ожидание — ДО проверки замка: от неё до записи в `inFlight` ожиданий нет.
+  const key = await lockKey(orgId);
+  const running = inFlight.get(key);
   if (running) {
     running.pending ??= new Set();
     for (const h of halves) running.pending.add(h);
     return;
   }
   const state: { pending: Set<string> | null } = { pending: null };
-  inFlight.set(orgId, state);
+  inFlight.set(key, state);
   try {
     let batch: string[] | null = [...halves];
     while (batch) {
-      await recomputeFindingsQuietly(orgId, tz, where, { halves: batch });
+      // Провал прохода не должен съесть накопленные поводы: логируем и идём к догоняющему.
+      try {
+        await recomputeFindingsQuietly(orgId, tz, where, { halves: batch });
+      } catch (e) {
+        console.error(`[${where}] km plan recompute:`, e instanceof Error ? e.message : e);
+      }
       // Между этой проверкой и выходом из цикла нет ожиданий: новый повод не потеряется.
       const queued: Set<string> | null = state.pending;
       state.pending = null;
       batch = queued ? [...queued].sort() : null;
     }
   } finally {
-    inFlight.delete(orgId);
+    inFlight.delete(key);
   }
 }
 
