@@ -454,6 +454,16 @@ describe("пробег: дни по норме без тура (286)", () => {
     const text = findingText({ rule: "K", severity: "soft", details: withFlex }, fmt);
     expect(secondLine(text, { canEditFlexNorm: true }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays", "auditKmFlexWhere"]);
     expect(secondLine(text, { canEditFlexNorm: false }).map((p) => p.key)).toEqual(["auditTextKmSpanSources", "auditTextKmFlexDays"]);
+    // Ссылка на «Туры» локации машины: своя локация — без названия, чужая — с названием.
+    const own = secondLine(text, { canEditFlexNorm: true, flexWhere: { href: "/daily/tours#flex-norm-row", place: null } });
+    expect(own[2]).toEqual({ key: "auditKmFlexWhere", values: {}, link: { href: "/daily/tours#flex-norm-row" } });
+    const other = secondLine(text, { canEditFlexNorm: true, flexWhere: { href: "/locations/open?org=d&to=x", place: "Depot Süd" } });
+    expect(other[2]).toEqual({ key: "auditKmFlexWhereAt", values: { name: "Depot Süd" }, link: { href: "/locations/open?org=d&to=x" } });
+    // Локация, куда хода нет: слова с названием, без ссылки.
+    const closed = secondLine(text, { canEditFlexNorm: true, flexWhere: { href: null, place: "Depot Süd" } });
+    expect(closed[2]).toEqual({ key: "auditKmFlexWhereAt", values: { name: "Depot Süd" } });
+    // Без права менять норму ссылки нет, какой бы адрес ни дали.
+    expect(secondLine(text, { canEditFlexNorm: false, flexWhere: { href: "/daily/tours", place: null } })).toHaveLength(2);
   });
   it("без дней по норме «где меняют» не пишется никому", () => {
     const text = findingText({ rule: "K", severity: "soft", details: SAMPLES["K:month"].details }, fmt);

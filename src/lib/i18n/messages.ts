@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    auditKmFlexWhereAt: "die Norm änderst du unter „Tagesgeschäft → Touren“ am Standort {name}",
     fuelSumNoteDroppedYours: "Dein Text – kopiere ihn, falls du ihn noch brauchst:",
     toursFlexRowRecalc: "Beim Speichern werden die Kilometer-Auffälligkeiten für diesen und den letzten Monat neu berechnet; ein abgeschlossener Monat bleibt unverändert.",
     fuelSumObjectionExpired: "Einspruchsfrist abgelaufen am {date}",
@@ -7812,6 +7813,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    auditKmFlexWhereAt: "норму меняют в «Операции → Туры» локации {name}",
     fuelSumNoteDroppedYours: "Твой текст — скопируй, если он ещё нужен:",
     toursFlexRowRecalc: "Сохранение пересчитает замечания о пробеге за текущий и прошлый месяц; закрытый месяц не меняется.",
     fuelSumObjectionExpired: "Срок возражения истёк {date}",
@@ -15618,6 +15620,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    auditKmFlexWhereAt: "norma se schimbă în „Operațiuni zilnice → Ture” din locația {name}",
     fuelSumNoteDroppedYours: "Textul tău – copiază-l dacă mai ai nevoie de el:",
     toursFlexRowRecalc: "La salvare se recalculează constatările despre kilometri pentru luna curentă și cea trecută; o lună închisă rămâne neschimbată.",
     fuelSumObjectionExpired: "Termenul de contestație a expirat la {date}",
@@ -23424,6 +23427,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    auditKmFlexWhereAt: "the norm is changed in Daily operations → Tours of location {name}",
     fuelSumNoteDroppedYours: "Your text – copy it if you still need it:",
     toursFlexRowRecalc: "Saving recalculates the mileage findings for this month and last month; a closed month stays as it is.",
     fuelSumObjectionExpired: "Objection period ended {date}",
@@ -31230,6 +31234,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    auditKmFlexWhereAt: "norm, {name} lokasyonunun „Günlük işler → Turlar“ bölümünde değiştirilir",
     fuelSumNoteDroppedYours: "Metnin – hâlâ lazımsa kopyala:",
     toursFlexRowRecalc: "Kaydetmek, bu ay ve geçen ayın kilometre bulgularını yeniden hesaplar; kapatılmış ay değişmez.",
     fuelSumObjectionExpired: "İtiraz süresi {date} tarihinde doldu",
@@ -39036,6 +39041,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    auditKmFlexWhereAt: "normę zmienisz w „Operacje → Trasy” w lokalizacji {name}",
     fuelSumNoteDroppedYours: "Twój tekst – skopiuj go, jeśli jeszcze go potrzebujesz:",
     toursFlexRowRecalc: "Zapisanie przeliczy ustalenia dotyczące przebiegu za bieżący i poprzedni miesiąc; zamknięty miesiąc się nie zmienia.",
     fuelSumObjectionExpired: "Termin sprzeciwu minął {date}",

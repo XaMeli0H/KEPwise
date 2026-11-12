@@ -20,6 +20,7 @@ import {
   canEditModule, canWrite, getSessionContext, hasModuleAccess, isAdmin, moduleEditRightIgnoringScope,
 } from "@/lib/auth/session";
 import { canEditFlexNorm } from "@/lib/tours/flex-norm-rights";
+import { flexNormLink, type FlexNormLink } from "@/lib/tours/flex-norm-link";
 import { isPickScope } from "@/lib/auth/scope";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
@@ -343,11 +344,22 @@ export default async function FuelAuditMonthPage({
     vehicleLinks.set(id, place ? vehicleHref(session, { id, organization_id: place.orgId }) : null);
   }
 
+  // «Норму меняют в „Операции → Туры“» — ссылкой на «Туры» ЛОКАЦИИ МАШИНЫ: норма хранится по локации.
+  const mayEditFlexNorm = canEditFlexNorm(session);
+  const flexNormLinks = new Map<string, FlexNormLink>();
+  if (mayEditFlexNorm) {
+    const depotIds = session.depots.map((d) => d.id);
+    for (const id of vehicleIds) {
+      flexNormLinks.set(id, flexNormLink({ vehicleOrgId: places.vehicles.get(id)?.orgId ?? null, hereOrgId: here, depotIds }));
+    }
+  }
+
   const shared: FindingListShared = {
     // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
     locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, cardOrgs: cardReadOrgIds(session), vehicleLinks, batches, names, owners,
     // Где менять норму, карточка пишет только тому, кто её поменяет (см. `canEditFlexNorm`).
-    canEditFlexNorm: canEditFlexNorm(session),
+    canEditFlexNorm: mayEditFlexNorm,
+    flexNormLinks,
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────

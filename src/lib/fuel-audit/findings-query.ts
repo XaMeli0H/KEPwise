@@ -114,20 +114,36 @@ export type FindingText = {
   flex?: { key: string; values: Record<string, string> };
 };
 
-type TextPart = { key: string; values: Record<string, string> };
+export type TextPart = {
+  key: string;
+  values: Record<string, string>;
+  /** Часть — ссылка. Рисовать через `DashLink`: вход в другую локацию он ставит обычной `<a>`. */
+  link?: { href: string };
+};
+
+/** Куда ведёт «норму меняют…» у этой находки (см. `flexNormLink`): адрес и название чужой локации. */
+export type FlexWhere = { href: string | null; place: string | null };
 
 /**
  * Части второй строки карточки по порядку: подробность расчёта, дни по норме, «где меняют
  * норму». Последнее — только тому, кто норму поменяет (`canEditFlexNorm`: право «изменять» в
  * планировании или кадрах), и только когда дни по норме есть: подсказка без повода — шум.
- * Выгрузка зовёт с `canEditFlexNorm: false`.
+ * Норма принадлежит локации машины: `flexWhere` даёт ссылку на её «Туры» и, если машина не в
+ * текущей локации, название этой локации в тексте. Выгрузка зовёт с `canEditFlexNorm: false`.
  */
-export function secondLine(text: FindingText, opts: { canEditFlexNorm: boolean }): TextPart[] {
+export function secondLine(text: FindingText, opts: { canEditFlexNorm: boolean; flexWhere?: FlexWhere }): TextPart[] {
   const parts: TextPart[] = [];
   if (text.extra) parts.push(text.extra);
   if (text.flex) {
     parts.push(text.flex);
-    if (opts.canEditFlexNorm) parts.push({ key: "auditKmFlexWhere", values: {} });
+    if (opts.canEditFlexNorm) {
+      const where = opts.flexWhere;
+      const part: TextPart = where?.place
+        ? { key: "auditKmFlexWhereAt", values: { name: where.place } }
+        : { key: "auditKmFlexWhere", values: {} };
+      if (where?.href) part.link = { href: where.href };
+      parts.push(part);
+    }
   }
   return parts;
 }
@@ -605,6 +621,18 @@ function failed(what: string, error: { message: string } | null): void {
  */
 export async function getFindings(orgId: string, period: Period): Promise<FindingRow[]> {
   const [supabase, head] = await Promise.all([createClient(), fuelHeadOf(orgId)]);
+  return getFindingsWith(supabase, head, period);
+}
+
+/**
+ * То же чтение готовым клиентом и уже по ГОЛОВЕ компании — для засева демо, где сессии нет
+ * (служебный клиент, `month-summary-seed-server.ts`). Гарда здесь нет: экран зовёт `getFindings`.
+ */
+export async function getFindingsWith(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  head: string,
+  period: Period,
+): Promise<FindingRow[]> {
   const { data, error } = await readAll<FindingRow>((from, to) =>
     supabase
       .from("fuel_audit_findings")

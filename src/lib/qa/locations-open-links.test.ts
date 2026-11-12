@@ -114,6 +114,8 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/reminders/scope-href.ts": ["src/app/(app)/reminders/page.tsx"],
     // KEPgeo «Hauptstandort» (29.10): карточка машины другого депо из листа на общей карте.
     "src/components/kepgeo/vehicle-sheet.tsx": ["self"],
+    // Аудит топлива (12.11): «норму меняют в „Операции → Туры“» — в «Туры» локации машины.
+    "src/lib/tours/flex-norm-link.ts": ["src/components/fuel-audit/finding-list.tsx"],
     // Push огнетушителя: адрес уходит в уведомление, тап открывает его sw.js полным переходом.
     "src/lib/inspection/fx-reminders-server.ts": ["push"],
   };

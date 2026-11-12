@@ -16,8 +16,10 @@ import { cardHandoverHref, findingText, ruleNameKey, secondLine, type FindingRow
 import { depotLabel } from "@/lib/auth/active-org";
 import type { BatchView, SubjectPlace, SubjectPlaces } from "@/lib/fuel-audit/finding-details-server";
 import type { BlockOwner } from "@/lib/fuel-audit/person-blocks";
+import type { FlexNormLink } from "@/lib/tours/flex-norm-link";
 import { buttonClasses } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
+import { DashLink } from "@/components/dashboard/dash-link";
 import { normalizeStatus, type FindingVerdict } from "@/lib/fuel-audit/month";
 import { snapshotDelta, type SnapshotField } from "@/lib/fuel-audit/verdict-snapshot";
 import { FindingActions } from "./finding-actions";
@@ -106,6 +108,8 @@ export type FindingListShared = {
   owners?: ReadonlyMap<string, BlockOwner>;
   /** Может ли человек поменять норму курьеров без тура: только ему карточка пишет, где её менять. */
   canEditFlexNorm?: boolean;
+  /** Машина → куда ведёт «норму меняют…»: «Туры» локации машины (`flexNormLink`). */
+  flexNormLinks?: ReadonlyMap<string, FlexNormLink>;
 };
 
 export function FindingList({
@@ -124,6 +128,7 @@ export function FindingList({
   batches,
   names,
   canEditFlexNorm = false,
+  flexNormLinks,
   empty,
   blockPerson = null,
 }: FindingListShared & {
@@ -168,10 +173,18 @@ export function FindingList({
         const signer = f.status_by ? (names.get(f.status_by) ?? t(locale, "fuelFormerEmployee")) : null;
         const vehicleLink = f.vehicle_id ? (vehicleLinks.get(f.vehicle_id) ?? null) : null;
         const text = findingText(f, fmt);
-        const second = secondLine(text, { canEditFlexNorm });
         const vehicle = f.vehicle_id ? labels.vehicles.get(f.vehicle_id) : undefined;
         const card = f.card_id ? labels.cards.get(f.card_id) : undefined;
         const vehiclePlace = f.vehicle_id ? places.vehicles.get(f.vehicle_id) : undefined;
+        // Норма — у локации машины: ссылка ведёт в её «Туры», чужую локацию называем словами.
+        const flexLink = f.vehicle_id ? flexNormLinks?.get(f.vehicle_id) : undefined;
+        const second = secondLine(text, {
+          canEditFlexNorm,
+          flexWhere: flexLink && {
+            href: flexLink.href,
+            place: flexLink.elsewhere && vehiclePlace?.place ? depotLabel(vehiclePlace.place, t(locale, "depotHead")) : null,
+          },
+        });
         const driverName = f.vehicle_id ? drivers.get(f.vehicle_id) : undefined;
         const vehicleText = vehicle ? vehicleCaption(vehicle.plate_number, blockPerson && driverName === blockPerson ? null : driverName) : "";
         const cardPlace = f.card_id ? places.cards.get(f.card_id) : undefined;
@@ -202,7 +215,21 @@ export function FindingList({
             <p className="mt-0.5 text-sm leading-snug tabular-nums">{tFormat(locale, text.key, text.values)}</p>
             {second.length > 0 && (
               <p className="mt-0.5 text-xs leading-snug tabular-nums text-muted-foreground">
-                {second.map((part) => tFormat(locale, part.key, part.values)).join(" · ")}
+                {second.map((part, i) => {
+                  const label = tFormat(locale, part.key, part.values);
+                  return (
+                    <span key={part.key}>
+                      {i > 0 && " · "}
+                      {/* DashLink: вход в другую локацию (`/locations/open`) он рисует обычной <a> —
+                          GET с побочным эффектом нельзя предзагружать; свою локацию — <Link>. */}
+                      {part.link ? (
+                        <DashLink href={part.link.href} className="underline underline-offset-2 hover:text-foreground">{label}</DashLink>
+                      ) : (
+                        label
+                      )}
+                    </span>
+                  );
+                })}
               </p>
             )}
 

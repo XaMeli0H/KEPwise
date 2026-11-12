@@ -17,6 +17,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { FLEX_ROW_ANCHOR } from '@/lib/tours/flex-norm-link'
 import { saveFlexNorm } from '@/lib/actions/scheduling'
 import { useI18n } from '@/lib/i18n/context'
 import { interpolate } from '@/lib/i18n/interpolate'
@@ -75,7 +76,7 @@ export function FlexNormRow({
   const dirty = text.trim() !== '' && text.trim() !== saved
 
   return (
-    <section className="space-y-2 rounded-2xl bg-card p-3 shadow-sm">
+    <section id={FLEX_ROW_ANCHOR} className="scroll-mt-24 space-y-2 rounded-2xl bg-card p-3 shadow-sm">
       <div className="min-w-0">
         <p className="text-sm font-semibold">{t('toursFlexRowTitle')}</p>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
