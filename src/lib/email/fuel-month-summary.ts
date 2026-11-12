@@ -4,7 +4,8 @@
 //
 // Правила точности те же, что на экране: оценка перерасхода всегда с «≈» и отдельной строкой,
 // с точной суммой нарушений не складывается; нет оценки — прочерк. Нарушений нет — одна фраза
-// словами, без нулей и без блока людей. Комментарии аудитора в письмо не идут (они на экране).
+// словами, без нулей и без блока людей. Комментарии аудитора в письмо не идут (они на экране и в
+// полном отчёте PDF — о нём строка внизу, когда он действительно приложен).
 // Подписи рядом с числами — формой с двоеточием («Нарушений: 4»), чтобы читались при 1, 2 и 5.
 //
 // Вид — вариант А, утверждённый владельцем 12.11: светлая шапка, три цифры в одной строке, люди списком.
@@ -37,6 +38,11 @@ export type FuelMonthMailInput = {
    * его в журнале — null, и строки о причине нет.
    */
   replaces: null | { spentNet: number; violations: number; reopen: ReopenCause | null; signedAt: string };
+  /**
+   * PDF приложен И в нём есть полный отчёт (блоки «Замечания и решения» и «Журнал месяца»):
+   * тогда внизу одна строка о нём. Без PDF или с PDF без этих блоков строки нет.
+   */
+  fullReport?: boolean;
 };
 
 /** Поля события «открыт снова», из которых причина называется словами. */
@@ -196,7 +202,8 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
   const when = formatDateTime(model.signedAt, input.timezone, L);
   rows.push(band("14px 22px 20px",
     p("font-size:12px;line-height:1.45;" + MUTED, esc(tFormat(L, model.collected ? "fuelSumCollectedBy" : "fuelSumClosedBy", { who, date: when })))
-    + p("font-size:12px;line-height:1.45;padding-top:4px;" + MUTED, esc(t(L, "fuelSumMailValid"))),
+    + p("font-size:12px;line-height:1.45;padding-top:4px;" + MUTED, esc(t(L, "fuelSumMailValid")))
+    + (input.fullReport ? `<div data-row="fullreport">${p("font-size:12px;line-height:1.45;padding-top:4px;" + MUTED, esc(t(L, "fuelSumMailFullReport")))}</div>` : ""),
     "footer"));
 
   // Внешний фон и белая карточка до 560 px. Для Outlook ширина карточки задана «призрачной» таблицей.

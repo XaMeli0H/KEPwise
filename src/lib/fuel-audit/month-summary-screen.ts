@@ -88,7 +88,8 @@ function linkOf(person: SummaryPerson, ruleOf: ReadonlyMap<string, string>): Per
   return person.kind === "other" ? "step" : "block";
 }
 
-function personLine(
+/** Блок людей → строка с подписью по справочнику. Её же зовёт полный отчёт PDF для блоков без нарушений. */
+export function personLine(
   person: SummaryPerson,
   directory: PeopleDirectory,
   commentsOf: ReadonlyMap<string, string>,

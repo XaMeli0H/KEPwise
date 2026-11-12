@@ -18,20 +18,29 @@ vi.mock("@react-pdf/renderer", async (importOriginal) => {
 });
 
 const { renderMonthSummaryPdf } = await import("./month-summary-pdf");
-const { pdfInput, person, pageCount } = await import("./month-summary-pdf.fixtures");
+const { pdfInput, person, pageCount, finding, monthEvent, reportOf, uid } = await import("./month-summary-pdf.fixtures");
+const { formatDateTime } = await import("@/lib/i18n/datetime");
 
 beforeEach(() => { printed.length = 0; });
 
 describe("PDF итога: печатаемый текст", () => {
   it("«≈» не печатается нигде: ни в словах словаря, ни в примечании, ни в комментариях и именах", async () => {
+    // Комментарии с 12.11 печатаются у замечаний (блок 8), а не в «С кем говорить».
     await renderMonthSummaryPdf(pdfInput({
       locale: "ru", note: "Расход ≈ 12 л сверх нормы", estimateEur: 18.75, overLiters: 20, fleetEstimated: true,
-      people: [person({ title: "Иван ≈ Петров", comments: ["≈ две заправки"] })],
+      people: [person({ title: "Иван ≈ Петров" })],
+      report: reportOf({ findings: [
+        finding({ id: uid(1, "f"), status: "ok", note: "≈ две заправки" }),
+        // Фраза перерасхода с оценочным расходом несёт «≈» из словаря.
+        finding({ id: uid(2, "f"), rule: "N", subject_kind: "vehicle_period", transaction_id: null, card_id: null, status: "violation",
+          details: { km: 1229.5, norm: 10.8, limit: 152.7, liters: 157.1, product: "diesel", estimated: 1, consumption: 12.8, theoretical: 132.8, tolerancePercent: 15 } }),
+      ] }),
     }));
     const all = printed.join("\n");
     expect(all).toContain("Расход ~ 12 л сверх нормы");
     expect(all).toContain("Иван ~ Петров");
     expect(all).toContain("~ две заправки");
+    expect(all).toContain("~ 12,8");
     expect(all).not.toContain("≈");
   }, 60000);
 
@@ -97,10 +106,103 @@ describe("PDF итога: печатаемый текст", () => {
     expect(printed.filter((x) => x === sentence)).toHaveLength(1);
   }, 60000);
 
-  it("человек с 40 длинными комментариями: каждый напечатан, страниц больше одной", async () => {
+  it("человек с 40 длинными комментариями: каждый напечатан у своего замечания (блок 8), страниц больше одной", async () => {
     const comments = Array.from({ length: 40 }, (_, i) => `Комментарий номер ${i + 1}: ${"объяснение водителя по заправке ".repeat(4)}`.trim());
-    const buf = await renderMonthSummaryPdf(pdfInput({ locale: "ru", people: [person({ title: "Иван Петров", comments })] }));
-    for (const c of comments) expect(printed).toContain(tFormat("ru", "fuelSumComment", { text: c }));
+    const findings = comments.map((note, i) => finding({ id: uid(i + 1, "f"), status: "violation", note }));
+    const buf = await renderMonthSummaryPdf(pdfInput({
+      locale: "ru", people: [person({ title: "Иван Петров", comments, findingIds: findings.map((f) => f.id) })], report: reportOf({ findings }),
+    }));
+    for (const c of comments) expect(printed.filter((x) => x === tFormat("ru", "fuelSumComment", { text: c }))).toHaveLength(1);
     expect(pageCount(buf)).toBeGreaterThan(1);
+  }, 60000);
+});
+
+describe("PDF итога: полный отчёт (блоки 8–9)", () => {
+  const SIGNED = "2026-11-02T22:30:00.000Z";
+
+  it("блоки на месте: «Замечания и решения» со счётчиком и «Решения на <момент итога>», журнал; под «С кем говорить» — ссылка на блок 8", async () => {
+    const report = reportOf({
+      findings: [finding({ id: uid(1, "f"), status: "violation" }), finding({ id: uid(2, "f"), status: "ok" })],
+      events: [monthEvent({ id: uid(1, "a") })],
+    });
+    const buf = await renderMonthSummaryPdf(pdfInput({ locale: "ru", signedAt: SIGNED, report }));
+    expect(printed).toContain(t("ru", "fuelRepTitle"));
+    expect(printed).toContain("2");
+    expect(printed).toContain(tFormat("ru", "fuelRepAsOf", { date: formatDateTime(SIGNED, "Europe/Berlin", "ru") }));
+    expect(printed).toContain(t("ru", "fuelJournalTitle"));
+    expect(printed).toContain(t("ru", "fuelRepPeopleHint"));
+    expect(printed).toContain(t("ru", "fuelVerdictViolation"));
+    expect(printed).toContain(t("ru", "fuelVerdictOk"));
+    expect(printed).toContain(t("ru", "auditRuleOffHours"));
+    expect(printed).not.toContain(t("ru", "fuelRepFailed"));
+    // Блок 8 — с новой страницы.
+    expect(pageCount(buf)).toBeGreaterThanOrEqual(2);
+  }, 60000);
+
+  it("комментарии — только в блоке 8: у человека в «С кем говорить» их больше нет", async () => {
+    await renderMonthSummaryPdf(pdfInput({
+      locale: "ru",
+      people: [person({ title: "Иван Петров", comments: ["Комментарий старого места"], findingIds: [uid(1, "f")] })],
+      report: reportOf({ findings: [finding({ id: uid(1, "f"), status: "violation", note: "Комментарий у замечания" })] }),
+    }));
+    expect(printed).toContain(tFormat("ru", "fuelSumComment", { text: "Комментарий у замечания" }));
+    expect(printed.some((x) => x.includes("Комментарий старого места"))).toBe(false);
+    // Без отчёта комментариев в PDF нет вовсе.
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", people: [person({ comments: ["Комментарий старого места"] })] }));
+    expect(printed.some((x) => x.includes("Комментарий старого места"))).toBe(false);
+  }, 60000);
+
+  it("замечания или журнал не прочитались: одна строка об этом, блоков 8–9 и ссылки на них нет", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: null }));
+    expect(printed).toContain(t("ru", "fuelRepFailed"));
+    expect(printed).not.toContain(t("ru", "fuelRepTitle"));
+    expect(printed).not.toContain(t("ru", "fuelJournalTitle"));
+    expect(printed).not.toContain(t("ru", "fuelRepPeopleHint"));
+    expect(printed.filter((x) => x === t("ru", "fuelSumPdfFooter"))).toHaveLength(1);
+  }, 60000);
+
+  it("без решения: одна строка со счётчиком — только подсказки или вперемешку; неактуальные — числом; нет — строк нет", async () => {
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [
+      finding({ id: uid(1, "f"), rule: "A10", severity: "info", status: "open", details: { date: "2026-10-04", liters: 47.5, product: "diesel" } }),
+      finding({ id: uid(2, "f"), status: "violation", resolved_gone: true }),
+    ] }) }));
+    expect(printed).toContain(tFormat("ru", "fuelRepOpenInfo", { n: "1" }));
+    expect(printed).toContain(tFormat("ru", "fuelRepGone", { n: "1" }));
+    expect(printed).toContain(t("ru", "fuelRepNoDecision"));
+
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [
+      finding({ id: uid(1, "f"), rule: "A10", severity: "info", status: "open" }),
+      finding({ id: uid(2, "f"), rule: "A3", severity: "soft", status: "open" }),
+    ] }) }));
+    expect(printed).toContain(tFormat("ru", "fuelRepOpenMixed", { n: "2", m: "1" }));
+
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [finding({ status: "ok" })] }) }));
+    expect(printed.some((x) => x.startsWith(t("ru", "fuelRepNoDecision")))).toBe(false);
+    expect(printed.some((x) => x.startsWith(tFormat("ru", "fuelRepGone", { n: "" }).trim()))).toBe(false);
+  }, 60000);
+
+  it("журнал: старые сверху, слова ленты экрана, причина «открыт снова», повтор системного события — одной строкой", async () => {
+    const report = reportOf({
+      names: new Map([[uid(1, "b"), "Anna Weber"]]),
+      events: [
+        monthEvent({ id: uid(3, "a"), kind: "closed", created_at: "2026-11-04T10:00:00.000Z" }),
+        monthEvent({ id: uid(1, "a"), kind: "closed", created_at: "2026-11-01T10:00:00.000Z" }),
+        monthEvent({ id: uid(2, "a"), kind: "reopened", actor_id: uid(1, "b"), reason: "Счёт Hoyer пришёл позже", created_at: "2026-11-02T10:00:00.000Z" }),
+        monthEvent({ id: uid(4, "a"), kind: "reopened", actor_id: null, reason_code: "new_statement", created_at: "2026-11-03T10:00:00.000Z" }),
+        monthEvent({ id: uid(5, "a"), kind: "reopened", actor_id: null, reason_code: "new_statement", created_at: "2026-11-03T10:01:00.000Z" }),
+      ],
+    });
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report }));
+    const titles = printed.filter((x) => x === t("ru", "fuelJournalClosed") || x === t("ru", "fuelJournalReopened"));
+    expect(titles).toEqual([t("ru", "fuelJournalClosed"), t("ru", "fuelJournalReopened"), t("ru", "fuelJournalReopened"), t("ru", "fuelJournalClosed")]);
+    expect(printed).toContain("Счёт Hoyer пришёл позже");
+    expect(printed.filter((x) => x === t("ru", "fuelReopenNewStatement"))).toHaveLength(1);
+    expect(printed).toContain(tFormat("ru", "fuelVerdictSigned", { who: t("ru", "fuelJournalSystem"), date: formatDateTime("2026-11-03T10:00:00.000Z", "Europe/Berlin", "ru") }));
+    expect(printed).toContain(tFormat("ru", "fuelVerdictSigned", { who: "Anna Weber", date: formatDateTime("2026-11-02T10:00:00.000Z", "Europe/Berlin", "ru") }));
+    // Оговорка о моменте — один раз и с полным отчётом.
+    expect(printed.filter((x) => x === t("ru", "fuelSumPdfFooter"))).toHaveLength(1);
   }, 60000);
 });

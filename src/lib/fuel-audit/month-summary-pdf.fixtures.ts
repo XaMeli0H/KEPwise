@@ -1,7 +1,10 @@
 // Образцы входа PDF итога месяца для тестов (не тест сам по себе).
 import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
-import type { PersonLine, SummaryScreenModel } from "./month-summary-screen";
+import type { PeopleDirectory, PersonLine, SummaryScreenModel } from "./month-summary-screen";
 import type { SummaryPdfInput } from "./month-summary-pdf";
+import { buildSummaryReport, type ReportInput, type SummaryReport } from "./month-summary-report";
+import type { FindingRow } from "./findings-query";
+import type { FuelAuditMonthEvent } from "@/types/database";
 import type { Locale } from "@/lib/i18n/messages";
 
 /** Число страниц по объектам /Type /Page (без /Pages). */
@@ -29,6 +32,8 @@ type Over = {
   objectionDeadline?: string | null;
   /** Момент подписи (ISO); по его дню в поясе фирмы PDF решает, истёк ли срок возражения. */
   signedAt?: string;
+  /** Блоки 8–9; по умолчанию null — PDF без них (строка «приложить не удалось»). */
+  report?: SummaryReport | null;
 };
 
 export function pdfInput(o: Over = {}): SummaryPdfInput {
@@ -71,5 +76,40 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     companyWide: o.companyWide ?? false,
     today: "2026-11-02",
   };
-  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: "Oktober 2026", model };
+  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: "Oktober 2026", model, report: o.report ?? null };
+}
+
+// ── Полный отчёт (блоки 8–9) ──────────────────────────────────────────────────
+
+/** id вида uuid из номера: находки, люди и события образцов. */
+export const uid = (n: number, prefix = "0") => `${prefix.padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** Находка в том виде, в каком её читает экран (`FindingRow`). */
+export function finding(over: Partial<FindingRow> = {}): FindingRow {
+  return {
+    id: uid(1, "f"), rule: "A6", severity: "soft", subject_kind: "transaction", transaction_id: uid(1, "7"),
+    vehicle_id: uid(1, "e"), card_id: uid(1, "c"), period_from: "2026-10-01", period_to: "2026-10-15",
+    details: { date: "2026-10-12", time: "04:25", from: "05:00", to: "19:00", liters: 46, product: "diesel" },
+    status: "open", note: "", status_by: null, status_at: null,
+    first_seen_at: "2026-10-16T08:00:00.000Z", last_seen_at: "2026-11-02T08:00:00.000Z", resolved_gone: false,
+    ...over,
+  } as FindingRow;
+}
+
+/** Событие журнала месяца. */
+export function monthEvent(over: Partial<FuelAuditMonthEvent> = {}): FuelAuditMonthEvent {
+  return {
+    id: uid(1, "a"), organization_id: uid(1, "9"), month: "2026-10-01", kind: "closed", half: null, vehicle_id: null,
+    reason_code: "manual", reason: "", details: {}, actor_id: uid(1, "b"), created_at: "2026-11-02T22:30:00.000Z",
+    ...over,
+  };
+}
+
+export const emptyDirectory = (): PeopleDirectory => ({ employees: new Map(), plates: new Map(), cards: new Map() });
+
+/** Отчёт из готовых частей: тем же `buildSummaryReport`, что и письмо. */
+export function reportOf(p: Partial<ReportInput> = {}): SummaryReport {
+  return buildSummaryReport({
+    findings: [], owners: new Map(), people: [], directory: emptyDirectory(), names: new Map(), events: [], ...p,
+  });
 }

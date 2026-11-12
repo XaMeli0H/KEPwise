@@ -2,6 +2,10 @@
 // владельцам. A4 портрет, те же шесть блоков в том же порядке и с теми же ключами словаря
 // (`fuelSum*`), что и экран `month-summary.tsx`; примечание сверху, подвал «действителен на момент
 // закрытия». Людей печатаем всех (`shown` + `hidden`), в письме их пять.
+// Полный отчёт (спек 2026-11-12): под итогом — блок 8 «Замечания и решения» (с новой страницы,
+// все замечания месяца по людям, с решением, подписью и комментарием аудитора) и блок 9 «Журнал
+// месяца». Комментарии печатаются только в блоке 8: в «С кем говорить» их больше нет. Данных для
+// блоков нет (`report: null` — чтение не удалось) — вместо них одна строка, а не неполный список.
 //
 // Правила точности те же, что на экране: оценка перерасхода всегда с «≈» и не складывается с точной
 // суммой нарушений; нет оценки — прочерк; разница с прошлым месяцем — только когда снимок есть у
@@ -21,7 +25,10 @@ import {
   byRuleLabel, fleetNoDataText, hasNoFills, objectionText, personTitle, type PersonLine, type SummaryScreenModel,
 } from "./month-summary-screen";
 import { monthShortLabel } from "./month-label";
-import type { MonthKey } from "./month";
+import type { FindingVerdict, MonthKey } from "./month";
+import { findingText, ruleNameKey, secondLine, type FindingFormat } from "./findings-query";
+import { journalEventText } from "./month-text";
+import type { ReportBlock, ReportJournalRow, ReportRow, SummaryReport } from "./month-summary-report";
 
 export type SummaryPdfInput = {
   locale: Locale;
@@ -29,6 +36,8 @@ export type SummaryPdfInput = {
   companyName: string;
   monthLabel: string;
   model: SummaryScreenModel;
+  /** Блоки 8–9; null — замечания или журнал не прочитались, PDF говорит об этом одной строкой. */
+  report: SummaryReport | null;
 };
 
 /** Имя файла вложения. */
@@ -99,7 +108,6 @@ const s = StyleSheet.create({
   badge: { fontSize: 7.5, color: C.muted, marginLeft: 6 },
   pill: { backgroundColor: C.badgeBg, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1.5, marginLeft: 6 },
   pillText: { fontSize: 7.5, color: C.badgeInk, fontWeight: 700 },
-  comment: { fontSize: 7.5, color: C.muted, marginTop: 3, marginLeft: 10 },
   footer: { position: "absolute", left: 36, right: 36, bottom: 14, flexDirection: "row", justifyContent: "space-between", borderTopWidth: 0.5, borderTopColor: C.rule, paddingTop: 5, fontSize: 7, color: C.muted },
 });
 
@@ -211,6 +219,8 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
               {everyone.map((l) => (
                 <PersonBlock key={l.key} line={l} locale={locale} eur={eur} liters={liters} int={int} />
               ))}
+              {/* Комментарии и решения этих людей — в блоке 8; без него ссылаться некуда. */}
+              {input.report && <Text style={[s.caption, { marginTop: 4 }]}>{t(locale, "fuelRepPeopleHint")}</Text>}
             </>
           )}
         </View>
@@ -224,6 +234,23 @@ export async function renderMonthSummaryPdf(input: SummaryPdfInput): Promise<Buf
 
         {/* 6. Данные и хвосты */}
         <Data summary={summary} today={signedDay} locale={locale} int={int} />
+
+        {/* 8–9. Полный отчёт: замечания с решениями и журнал месяца. */}
+        {input.report && (
+          <>
+            <Findings report={input.report} locale={locale} timezone={timezone} signedAt={model.signedAt} int={int} />
+            <Journal rows={input.report.journal} locale={locale} timezone={timezone} plates={input.report.plates} />
+          </>
+        )}
+
+        {/* Конец PDF: оговорка «действителен на момент закрытия» — один раз, в самом конце. Замечания
+            или журнал не прочитались — перед ней, в той же строке, одна фраза об этом вместо неполного
+            списка (одной строкой: итог без блоков 8–9 по-прежнему умещается на страницу). */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: input.report ? 10 : 4 }} wrap={false}>
+          {!input.report && <Text style={[s.small, s.warn, { marginTop: 0 }]}>{t(locale, "fuelRepFailed")}</Text>}
+          {!input.report && <Text style={[s.small, { marginTop: 0, marginHorizontal: 5 }]}>·</Text>}
+          <Text style={[s.small, { marginTop: 0 }]}>{t(locale, "fuelSumPdfFooter")}</Text>
+        </View>
 
         {/* Подвал каждой страницы (всегда одна строка: длинное имя фирмы обрезается «…», а не заезжает на текст; отступ страницы снизу выше подвала): слева «KEPwise · итог · месяц · фирма», справа «стр. X из Y». */}
         <View style={s.footer} fixed>
@@ -345,37 +372,25 @@ function MonthsTable({ model, locale, eur, int }: { model: SummaryScreenModel; l
   );
 }
 
-/** Сколько комментариев держим вместе с головой блока человека. */
-const HEAD_COMMENTS = 2;
-
 function PersonBlock({ line, locale, eur, liters, int }: { line: PersonLine; locale: Locale } & Fmt) {
   const { title, sub } = personTitle(line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
   return (
-    // Голову блока (имя, значки, карты и номера, строка с числами, два первых комментария) не режем
-    // пополам; остальные комментарии не ограничены выше и идут обычными строками, которые вправе
-    // перейти на следующую страницу, — иначе блок выше страницы вылез бы за поле и текст пропал.
-    <View style={s.person}>
-      <View wrap={false}>
-        <View style={s.personHead}>
-          <U style={s.personName}>{title}</U>
-          {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
-          {line.streak >= 2 && (
-            <View style={s.pill}>
-              <Text style={s.pillText}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>
-            </View>
-          )}
-        </View>
-        {sub ? <U style={s.small}>{sub}</U> : null}
-        <Text style={{ marginTop: 2 }}>
-          {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
-        </Text>
-        {line.comments.slice(0, HEAD_COMMENTS).map((c, i) => (
-          <U key={i} style={s.comment}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
-        ))}
+    // Блок человека — имя, значки, карты и номера, строка с числами — не режем пополам.
+    // Комментарии аудитора здесь не печатаются: они у самих замечаний, в блоке «Замечания и решения».
+    <View style={s.person} wrap={false}>
+      <View style={s.personHead}>
+        <U style={s.personName}>{title}</U>
+        {line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
+        {line.streak >= 2 && (
+          <View style={s.pill}>
+            <Text style={s.pillText}>{tFormat(locale, "fuelSumStreak", { n: int(line.streak) })}</Text>
+          </View>
+        )}
       </View>
-      {line.comments.slice(HEAD_COMMENTS).map((c, i) => (
-        <U key={i} style={s.comment}>{tFormat(locale, "fuelSumComment", { text: c })}</U>
-      ))}
+      {sub ? <U style={s.small}>{sub}</U> : null}
+      <Text style={{ marginTop: 2 }}>
+        {tFormat(locale, "fuelSumPersonLine", { n: int(line.violations), liters: liters(line.liters), eur: eur(line.netEur) })}
+      </Text>
     </View>
   );
 }
@@ -468,8 +483,162 @@ function Data({ summary, today, locale, int }: { summary: MonthSummarySnapshot; 
           <Text style={{ flex: 1 }}>{i.text}</Text>
         </View>
       ))}
-      {/* Оговорка «действителен на момент закрытия» — в конце итога, на последней странице. */}
-      <Text style={[s.small, { marginTop: 4 }]}>{t(locale, "fuelSumPdfFooter")}</Text>
+    </View>
+  );
+}
+
+// ── Полный отчёт: блоки 8 «Замечания и решения» и 9 «Журнал месяца» ─────────────
+
+/** Плашка решения: слова — те же ключи, что у кнопок решения; цвета — из палитры файла. */
+const VERDICT_BADGE: Record<FindingVerdict, { key: string; bg: string; ink: string }> = {
+  violation: { key: "fuelVerdictViolation", bg: C.badgeBg, ink: C.badgeInk },
+  open: { key: "fuelRepNoDecision", bg: C.panel, ink: C.muted },
+  wrong_vehicle: { key: "fuelVerdictWrongVehicle", bg: C.warnBg, ink: C.warnInk },
+  ok: { key: "fuelVerdictOk", bg: C.panel, ink: C.good },
+};
+
+const r = StyleSheet.create({
+  headRow: { flexDirection: "row", alignItems: "baseline", marginBottom: 2 },
+  count: { fontSize: 9, color: C.muted, marginLeft: 6 },
+  block: { marginTop: 8 },
+  blockHead: { flexDirection: "row", alignItems: "center", paddingVertical: 3, borderBottomWidth: 0.75, borderBottomColor: C.ink },
+  blockName: { flex: 1, fontSize: 9.5, fontWeight: 700 },
+  item: { paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: C.rule },
+  itemHead: { flexDirection: "row", alignItems: "flex-start" },
+  rule: { flex: 1, fontWeight: 700, paddingRight: 6 },
+  verdict: { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, fontSize: 7, fontWeight: 700 },
+  meta: { fontSize: 7.5, color: C.muted, marginTop: 1.5 },
+  comment: { marginTop: 2, paddingLeft: 6, borderLeftWidth: 1.5, borderLeftColor: C.rule },
+  event: { paddingVertical: 3, borderBottomWidth: 0.5, borderBottomColor: C.rule },
+});
+
+/** Дата или период замечания: дата заправки, иначе один день периода, иначе «с – по». */
+function whenText(f: ReportRow["finding"], fmt: FindingFormat): string {
+  const d = f.details as Record<string, unknown> | null;
+  const day = typeof d?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : null;
+  if (day) return [fmt.date(day), typeof d?.time === "string" ? d.time : ""].filter(Boolean).join(" ");
+  const from = f.period_from;
+  const to = f.period_to ?? from;
+  if (!from) return "";
+  return from === to ? fmt.date(from) : `${fmt.date(from)} – ${fmt.date(to as string)}`;
+}
+
+function FindingItem({ row, locale, fmt, former }: { row: ReportRow; locale: Locale; fmt: FindingFormat; former: string }) {
+  const f = row.finding;
+  // Та же фраза, что на карточке замечания, и та же вторая строка, что в выгрузке Excel.
+  const text = findingText({ rule: f.rule, severity: f.severity, details: f.details ?? {} }, fmt);
+  const second = secondLine(text, { canEditFlexNorm: false }).map((p) => tFormat(locale, p.key, p.values)).join(" · ");
+  const badge = VERDICT_BADGE[row.verdict];
+  const meta = [whenText(f, fmt), row.plate, row.card].filter(Boolean).join(" · ");
+  const who = row.decidedBy === "former" ? former : row.decidedBy;
+  const decided = row.decidedAt ? (who ? tFormat(locale, "fuelVerdictSigned", { who, date: fmt.dateTime(row.decidedAt) }) : fmt.dateTime(row.decidedAt)) : "";
+  // Узлов в строке — минимум: на сотнях замечаний вёрстка react-pdf растёт с их числом.
+  return (
+    // Строка замечания не рвётся между страницами.
+    <View style={r.item} wrap={false}>
+      <View style={r.itemHead}>
+        <Text style={r.rule}>{t(locale, ruleNameKey(f))}</Text>
+        <Text style={[r.verdict, { backgroundColor: badge.bg, color: badge.ink }]}>{t(locale, badge.key)}</Text>
+      </View>
+      <U>{tFormat(locale, text.key, text.values)}</U>
+      {/* Подробность расчёта, дата · машина · карта — мелкой строкой (той же, что в выгрузке Excel). */}
+      {second || meta ? <U style={r.meta}>{[second, meta].filter(Boolean).join("\n")}</U> : null}
+      {row.comment ? <U style={r.comment}>{tFormat(locale, "fuelSumComment", { text: row.comment })}</U> : null}
+      {decided ? <U style={r.meta}>{decided}</U> : null}
+    </View>
+  );
+}
+
+function FindingBlock({ block, locale, fmt, former }: { block: ReportBlock; locale: Locale; fmt: FindingFormat; former: string }) {
+  const { title, sub } = personTitle(block.line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
+  const [first, ...rest] = block.rows;
+  // Блок — фрагмент, а не обёртка: строки встают прямо на страницу. Вложенный высокий View
+  // react-pdf делит постранично заново на каждой странице — на сотнях строк это секунды.
+  return (
+    <>
+      {/* Заголовок человека не остаётся один внизу страницы: он скреплён с первой строкой. */}
+      <View style={r.block} wrap={false}>
+        <View style={r.blockHead}>
+          <U style={r.blockName}>{title}</U>
+          {block.line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
+          <Text style={s.badge}>{int0(locale, block.rows.length)}</Text>
+        </View>
+        {sub ? <U style={s.small}>{sub}</U> : null}
+        {first && <FindingItem row={first} locale={locale} fmt={fmt} former={former} />}
+      </View>
+      {rest.map((row) => (
+        <FindingItem key={row.finding.id} row={row} locale={locale} fmt={fmt} former={former} />
+      ))}
+    </>
+  );
+}
+
+const int0 = (locale: Locale, n: number) => formatNumber(n, locale, 0);
+
+/** Формат фразы замечания в языке PDF: числа, календарные даты и моменты в поясе фирмы. */
+function pdfFormat(locale: Locale, timezone: string): FindingFormat {
+  return {
+    num: (value: number, digits = 0) => formatNumber(value, locale, digits),
+    // Календарная дата: полдень UTC, иначе пояс сдвинет её на сутки (как на карточке).
+    date: (iso: string) => (iso ? formatDate(`${iso.slice(0, 10)}T12:00:00Z`, timezone, locale) : ""),
+    dateTime: (iso: string) => (iso ? formatDateTime(iso, timezone, locale) : ""),
+    label: (key: string) => t(locale, key),
+  };
+}
+
+function Findings({ report, locale, timezone, signedAt, int }: { report: SummaryReport; locale: Locale; timezone: string; signedAt: string } & Pick<Fmt, "int">) {
+  const fmt = pdfFormat(locale, timezone);
+  const former = t(locale, "fuelFormerEmployee");
+  return (
+    <>
+      {/* С новой страницы: дальше — подробности для того, у кого остались вопросы. Строки замечаний —
+          прямо на странице, без общей обёртки (см. FindingBlock). */}
+      <View break>
+      <View style={r.headRow}>
+        <Text style={s.h2}>{t(locale, "fuelRepTitle")}</Text>
+        <Text style={r.count}>{int(report.printed)}</Text>
+      </View>
+      {/* Решения — на момент итога: PDF собирается вместе с ним и потом не пересобирается. */}
+      <Text style={s.caption}>{tFormat(locale, "fuelRepAsOf", { date: formatDateTime(signedAt, timezone, locale) })}</Text>
+      {report.open > 0 && (
+        <Text style={s.caption}>
+          {report.open === report.openInfo
+            ? tFormat(locale, "fuelRepOpenInfo", { n: int(report.open) })
+            : tFormat(locale, "fuelRepOpenMixed", { n: int(report.open), m: int(report.openInfo) })}
+        </Text>
+      )}
+      {report.gone > 0 && <Text style={s.caption}>{tFormat(locale, "fuelRepGone", { n: int(report.gone) })}</Text>}
+      {report.printed === 0 && <Text style={s.section}>{t(locale, "fuelSumOutcomeNone")}</Text>}
+      </View>
+      {report.blocks.map((b) => <FindingBlock key={b.key} block={b} locale={locale} fmt={fmt} former={former} />)}
+    </>
+  );
+}
+
+function Journal({ rows, locale, timezone, plates }: { rows: readonly ReportJournalRow[]; locale: Locale; timezone: string; plates: ReadonlyMap<string, string> }) {
+  return (
+    <View style={[s.section, { marginTop: 14 }]}>
+      <View />
+      <View style={r.headRow} minPresenceAhead={40}>
+        <Text style={s.h2}>{t(locale, "fuelJournalTitle")}</Text>
+        <Text style={r.count}>{int0(locale, rows.length)}</Text>
+      </View>
+      {rows.length === 0 ? (
+        <Text>{t(locale, "fuelJournalEmpty")}</Text>
+      ) : (
+        // Старые сверху: журнал читают как историю месяца. Слова — те же, что в ленте на экране.
+        rows.map(({ event, system, actor }) => {
+          const line = journalEventText(locale, event, plates);
+          const who = system ? t(locale, "fuelJournalSystem") : (actor ?? t(locale, "fuelFormerEmployee"));
+          return (
+            <View key={event.id} style={r.event} wrap={false}>
+              <Text style={{ fontWeight: 700 }}>{noApprox(line.title)}</Text>
+              {line.extra ? <U>{line.extra}</U> : null}
+              <U style={r.meta}>{tFormat(locale, "fuelVerdictSigned", { who, date: formatDateTime(event.created_at, timezone, locale) })}</U>
+            </View>
+          );
+        })
+      )}
     </View>
   );
 }

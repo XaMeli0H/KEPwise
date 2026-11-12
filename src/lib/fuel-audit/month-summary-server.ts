@@ -139,16 +139,16 @@ function chunked<T>(list: readonly T[], size: number): T[][] {
  * (`fuel_company_labels`) внутри `getSubjectLabels`: её сбой там проглатывается, и номера машин и
  * карт других локаций просто не подставляются (блок покажет меньше номеров, а машина такой
  * локации — «удалена»). Поведение общее со страницей месяца; здесь его не меняем.
+ * Списки id даёт вызывающий: блоки итога (`directoryIds`) или все замечания полного отчёта PDF.
  */
-async function loadDirectory(
+export async function loadDirectory(
   session: OrgSessionContext,
   scope: CompanyScope,
-  summary: MonthSummarySnapshot,
+  ids: { employeeIds: readonly string[]; vehicleIds: readonly string[]; cardIds: readonly string[] },
 ): Promise<PeopleDirectory> {
-  const employeeIds = [...new Set(summary.people.filter((p) => p.kind === "person" && p.refId).map((p) => p.refId as string))];
-  // Блок карты или машины подписывается и по своему refId — когда списков id у него нет.
-  const vehicleIds = [...new Set(summary.people.flatMap((p) => (p.kind === "vehicle" && p.refId ? [p.refId, ...p.vehicleIds] : p.vehicleIds)))];
-  const cardIds = [...new Set(summary.people.flatMap((p) => (p.kind === "card" && p.refId ? [p.refId, ...p.cardIds] : p.cardIds)))];
+  const employeeIds = [...new Set(ids.employeeIds)];
+  const vehicleIds = [...new Set(ids.vehicleIds)];
+  const cardIds = [...new Set(ids.cardIds)];
 
   const employees = new Map<string, { name: string; archived: boolean }>();
   const plates = new Map<string, string>();
@@ -175,6 +175,16 @@ async function loadDirectory(
   return { employees, plates, cards };
 }
 
+/** id сотрудников, машин и карт блоков итога. */
+function directoryIds(summary: MonthSummarySnapshot) {
+  return {
+    employeeIds: summary.people.filter((p) => p.kind === "person" && p.refId).map((p) => p.refId as string),
+    // Блок карты или машины подписывается и по своему refId — когда списков id у него нет.
+    vehicleIds: summary.people.flatMap((p) => (p.kind === "vehicle" && p.refId ? [p.refId, ...p.vehicleIds] : p.vehicleIds)),
+    cardIds: summary.people.flatMap((p) => (p.kind === "card" && p.refId ? [p.refId, ...p.cardIds] : p.cardIds)),
+  };
+}
+
 /**
  * Модель блока «Итог месяца» по снимку: экран, письмо и PDF строятся от неё. Читает волнами:
  * соседние месяцы (виды и снимки), справочник людей, находки месяца (комментарии и решения
@@ -198,7 +208,7 @@ export async function loadSummaryScreen(
   const [neighbourViews, neighbourStates, directory, monthFindings] = await Promise.all([
     loadMonthViews(session.organization.id, tz, prevMonths),
     readSnapshotEvents(session, prevMonths),
-    loadDirectory(session, scope, source.summary),
+    loadDirectory(session, scope, directoryIds(source.summary)),
     findings ? Promise.resolve(findings) : getFindings(head, resolvePeriod("month", monthDate(month))),
   ]);
 

@@ -252,6 +252,8 @@ export function FindingActions({
               required={hard && !(canName && vehicleId)}
             />
             {hard && <p className="mt-1 text-[11px] text-muted-foreground">{t("fuelVerdictNoteHard")}</p>}
+            {/* Комментарий любого решения печатается в полном отчёте PDF к итогу месяца (спек 2026-11-12). */}
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("auditNoteToReport")}</p>
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={() => setForm(null)} disabled={pending} className="shrink-0 px-3 text-xs">

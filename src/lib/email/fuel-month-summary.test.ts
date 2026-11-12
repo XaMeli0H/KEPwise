@@ -314,6 +314,25 @@ describe("fuelMonthSummaryEmail", () => {
       replaces: { spentNet: 1, violations: 1, signedAt: "2026-11-09T10:00:00Z", reopen: null } });
     expect(h).not.toMatch(/fuel[A-Z][A-Za-z]+/);
   });
+
+  // Три случая письма: PDF не приложен, приложен без блоков 8–9, приложен полный — сервер сводит их
+  // к одному флагу `fullReport` (только третий случай), см. month-summary-mail-server.test.ts.
+  it("строка о полном отчёте — только при fullReport, одна, в самом низу после оговорки о моменте, на языке письма", () => {
+    for (const locale of ["de", "ru", "ro", "en", "tr", "pl"] as const) {
+      const text = esc(t(locale, "fuelSumMailFullReport"));
+      expect(fuelMonthSummaryEmail({ ...input({ locale }) }).html).not.toContain(text);
+      expect(fuelMonthSummaryEmail({ ...input({ locale }), fullReport: false }).html).not.toContain(text);
+      const h = fuelMonthSummaryEmail({ ...input({ locale }), fullReport: true }).html;
+      expect(h.split(text)).toHaveLength(2);
+      expect(h.indexOf(text)).toBeGreaterThan(h.indexOf(esc(t(locale, "fuelSumMailValid"))));
+      expect(h).toContain('data-row="fullreport"');
+    }
+    // Остальное письмо от строки не меняется.
+    const without = fuelMonthSummaryEmail(input({ locale: "ru" }));
+    const withIt = fuelMonthSummaryEmail({ ...input({ locale: "ru" }), fullReport: true });
+    expect(withIt.subject).toBe(without.subject);
+    expect(withIt.html.replace(/<div data-row="fullreport">.*?<\/div>/, "")).toBe(without.html);
+  });
 });
 
 // Образцы для глаз: SAMPLE_DIR=… npx vitest run src/lib/email/fuel-month-summary.test.ts

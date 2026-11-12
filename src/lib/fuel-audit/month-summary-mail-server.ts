@@ -11,6 +11,10 @@
 // Ошибка отправки месяц не ломает: исключение наружу бросает только неудавшееся чтение (его
 // ловит вызывающий и превращает в «failed»), а отказ почтовой службы — это `false` в итоге.
 //
+// PDF — полный отчёт (спек 2026-11-12): к итогу добавлены все замечания с решениями и журнал
+// месяца (`month-summary-report-server.ts`). Их сбой письмо не останавливает: PDF уходит без них и
+// сам говорит об этом, а строки «Полный отчёт… в PDF» в письме тогда нет.
+//
 // В публичном демо писем нет (src/lib/demo/guard.ts): у посетителя есть право на топливо, а у
 // демо-фирмы — владелец с мёртвым адресом. Демо — «skipped» до любого чтения и до PDF.
 import "server-only";
@@ -31,6 +35,11 @@ import { mailOutcome, mailRecipientIds, replacedSummary, type MailResult } from 
 import type { MonthSummarySnapshot } from "./month-summary";
 import { loadSummaryScreen } from "./month-summary-server";
 import { renderMonthSummaryPdf, summaryPdfFileName } from "./month-summary-pdf";
+import { buildSummaryReport, type SummaryReport } from "./month-summary-report";
+import { loadSummaryReportInput } from "./month-summary-report-server";
+import { getFindings } from "./findings-query";
+import { monthDate } from "./month-actions";
+import { resolvePeriod } from "./period";
 
 const LOG = "[fuel-month] summary mail:";
 
@@ -91,17 +100,33 @@ export async function notifyOwners(
     return "skipped";
   }
 
+  // Находки месяца читаются один раз — для итога и для полного отчёта (блоки 8–9 PDF): решения в
+  // PDF на тот же момент, что цифры итога.
+  const findingsRead = getFindings(head, resolvePeriod("month", monthDate(view.month)));
   // Один справочник людей на экран, письмо и PDF; имена читаются сейчас, в журнал не пишутся.
-  const model = await loadSummaryScreen(session, view, {
-    summary,
-    stamp: {
-      note: ctx.note,
-      signedBy: eventActorName({ actor_id: session.userId, details: ctx.eventDetails ?? {} }, names)
-        ?? (session.profile?.full_name?.trim() || null),
-      signedAt: ctx.signedAt,
-      collected: ctx.collected,
-    },
-  });
+  // Полный отчёт читается рядом: его сбой письмо не роняет — PDF уйдёт без блоков 8–9 и скажет об этом.
+  const [model, reportInput] = await Promise.all([
+    findingsRead.then((findings) => loadSummaryScreen(session, view, {
+      summary,
+      stamp: {
+        note: ctx.note,
+        signedBy: eventActorName({ actor_id: session.userId, details: ctx.eventDetails ?? {} }, names)
+          ?? (session.profile?.full_name?.trim() || null),
+        signedAt: ctx.signedAt,
+        collected: ctx.collected,
+      },
+    }, findings)),
+    findingsRead.then((findings) => loadSummaryReportInput(session, view, findings)).catch((e) => {
+      console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
+      return null;
+    }),
+  ]);
+  let report: SummaryReport | null = null;
+  try {
+    report = reportInput ? buildSummaryReport({ ...reportInput, people: [...model.people.shown, ...model.people.hidden] }) : null;
+  } catch (e) {
+    console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
+  }
   // Что заменяет этот итог: события ДО записи (view прочитан до неё).
   const replaces = replacedSummary(view.input.events);
   const timezone = org.data?.timezone ?? session.organization.timezone;
@@ -113,10 +138,13 @@ export async function notifyOwners(
   // останавливают: уходят без вложения. Время сборки идёт в общий срок `MAIL_WAIT_MS` вызывающего.
   const files = [...(attachments ?? [])];
   const pdfLocale: Locale = localeOf.get(addressed[0].id) ?? "de";
+  // Строка письма «Полный отчёт… в PDF» — только когда PDF приложен И блоки 8–9 в нём есть.
+  let fullReport = false;
   try {
-    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model });
+    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model, report });
     if (pdf.length === 0) throw new Error("empty pdf");
     files.push({ filename: summaryPdfFileName(view.month), content: pdf.toString("base64") });
+    fullReport = report !== null;
   } catch (e) {
     console.error("[fuel-month] summary pdf:", e instanceof Error ? e.message : e);
   }
@@ -129,7 +157,7 @@ export async function notifyOwners(
           locale, timezone, companyName,
           monthLabel: monthLabel(view.month, locale),
           model, people: model.people.shown, moreCount: model.people.hidden.length,
-          url, replaces,
+          url, replaces, fullReport,
         });
         return await sendEmail(to, subject, html, files.length ? files : undefined);
       } catch (e) {

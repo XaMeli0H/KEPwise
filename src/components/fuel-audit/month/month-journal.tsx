@@ -5,41 +5,18 @@
 // Системная причина «открыт снова» собирается из кода и чисел события на языке читателя
 // (`reopenReasonText`) — текста в базе нет. Два одинаковых системных события подряд
 // показываются одним: два пересчёта, сработавшие друг за другом, — это одна новость.
+// Слова строк и схлопывание живут в month-text.ts: их же печатает PDF итога месяца.
 //
 // Журнал живёт 10 лет, а люди уходят: у события, автор которого в команде больше не
 // значится, подпись — имя, записанное базой в само событие (`eventActorName`), и только
 // когда нет и его — «бывший сотрудник», а не пустое место и не идентификатор.
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
-import { closedEventText, reopenReasonText } from "@/lib/fuel-audit/month-text";
+import { formatDateTime } from "@/lib/i18n/datetime";
+import { collapseSystemRepeats, isSystemEvent, journalEventText } from "@/lib/fuel-audit/month-text";
 import { eventActorName } from "@/lib/fuel-audit/month";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
-/** Коды причины, которые пишет человек; всё остальное у `reopened` без автора — система. */
-const HUMAN_CODES: readonly string[] = ["manual", "verdict_returned"];
-
-/** Событие записала система: «открыт снова» без автора и с системным кодом причины. */
-export function isSystemEvent(e: Pick<FuelAuditMonthEvent, "kind" | "actor_id" | "reason_code">): boolean {
-  return e.kind === "reopened" && e.actor_id === null && !HUMAN_CODES.includes(e.reason_code);
-}
-
-/**
- * События по времени, без повторов: подряд идущие одинаковые системные (тот же вид и тот же
- * код причины) схлопнуты в первое. События людей не схлопываются никогда — каждое из них
- * чьё-то действие с подписью.
- */
-export function collapseSystemRepeats<T extends Pick<FuelAuditMonthEvent, "kind" | "actor_id" | "reason_code" | "created_at">>(
-  events: readonly T[],
-): T[] {
-  const sorted = [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-  const out: T[] = [];
-  for (const e of sorted) {
-    const prev = out[out.length - 1];
-    if (prev && isSystemEvent(e) && isSystemEvent(prev) && prev.kind === e.kind && prev.reason_code === e.reason_code) continue;
-    out.push(e);
-  }
-  return out;
-}
+export { collapseSystemRepeats, isSystemEvent };
 
 export function MonthJournal({
   events,
@@ -58,36 +35,6 @@ export function MonthJournal({
 }) {
   // Новые сверху: открывают журнал, чтобы понять, что случилось последним.
   const rows = collapseSystemRepeats(events).reverse();
-  const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
-  const halfLabel = (e: FuelAuditMonthEvent) => {
-    const month = e.month.slice(0, 7);
-    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-    return e.half === 1 ? `${day(`${month}-01`)} – ${day(`${month}-15`)}` : `${day(`${month}-16`)} – ${day(`${month}-${last}`)}`;
-  };
-  const plateOf = (e: FuelAuditMonthEvent) =>
-    (typeof e.details?.plate === "string" && e.details.plate) || (e.vehicle_id ? plates.get(e.vehicle_id) : "") || t(locale, "vehicle");
-
-  const text = (e: FuelAuditMonthEvent): { title: string; extra: string | null } => {
-    switch (e.kind) {
-      case "closed":
-        return closedEventText(locale, e);
-      case "reopened":
-        return { title: t(locale, "fuelJournalReopened"), extra: reopenReasonText(locale, e) };
-      case "vehicle_excluded":
-        return { title: tFormat(locale, "fuelJournalExcluded", { plate: plateOf(e) }), extra: e.reason || null };
-      case "vehicle_included":
-        return { title: tFormat(locale, "fuelJournalIncluded", { plate: plateOf(e) }), extra: null };
-      case "half_accepted":
-        return {
-          title: tFormat(locale, e.details?.no_invoice === true ? "fuelJournalNoInvoice" : "fuelJournalAccepted", { period: halfLabel(e) }),
-          extra: e.reason || null,
-        };
-      case "half_unaccepted":
-        return { title: tFormat(locale, "fuelJournalUnaccepted", { period: halfLabel(e) }), extra: null };
-      default:
-        return { title: t(locale, "fuelJournalOther"), extra: e.reason || null };
-    }
-  };
 
   return (
     <details className="rounded-2xl bg-card shadow-sm">
@@ -101,7 +48,7 @@ export function MonthJournal({
         ) : (
           <ul className="space-y-3">
             {rows.map((e) => {
-              const line = text(e);
+              const line = journalEventText(locale, e, plates);
               const who = isSystemEvent(e)
                 ? t(locale, "fuelJournalSystem")
                 : (eventActorName(e, names) ?? t(locale, "fuelFormerEmployee"));

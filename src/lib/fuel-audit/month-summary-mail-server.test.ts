@@ -47,6 +47,16 @@ vi.mock("./month-summary-pdf", () => ({ renderMonthSummaryPdf, summaryPdfFileNam
 const actorNames = vi.fn();
 vi.mock("./month-server", () => ({ actorNames }));
 
+// Полный отчёт (блоки 8–9 PDF): находки месяца читаются один раз, данные отчёта — отдельным чтением.
+const getFindings = vi.fn();
+vi.mock("./findings-query", () => ({ getFindings }));
+const loadSummaryReportInput = vi.fn();
+vi.mock("./month-summary-report-server", () => ({ loadSummaryReportInput }));
+const REPORT_INPUT = {
+  findings: [], owners: new Map(), names: new Map(), events: [],
+  directory: { employees: new Map(), plates: new Map(), cards: new Map() },
+};
+
 const { notifyOwners } = await import("./month-summary-mail-server");
 const { t } = await import("@/lib/i18n/messages");
 
@@ -92,6 +102,8 @@ beforeEach(() => {
   actorNames.mockResolvedValue(new Map());
   loadSummaryScreen.mockImplementation(async (_s: unknown, _v: unknown, src: { stamp: Parameters<typeof modelOf>[0] }) => modelOf(src.stamp));
   renderMonthSummaryPdf.mockResolvedValue(Buffer.from("%PDF-1.4 test"));
+  getFindings.mockResolvedValue([]);
+  loadSummaryReportInput.mockResolvedValue(REPORT_INPUT);
 });
 
 describe("notifyOwners", () => {
@@ -170,5 +182,45 @@ describe("notifyOwners", () => {
     expect(loadSummaryScreen.mock.calls[2][2].stamp.signedBy).toBe("Profile Name");
     // Момент подписи — тот, что передало действие (created_at записанной строки).
     expect(loadSummaryScreen.mock.calls[2][2].stamp.signedAt).toBe(CTX.signedAt);
+  });
+
+  it("полный отчёт прочитан и PDF собран: в PDF блоки 8–9, в каждом письме строка о полном отчёте на языке владельца", async () => {
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    // Находки читаются один раз — и для итога, и для отчёта.
+    expect(getFindings).toHaveBeenCalledTimes(1);
+    expect(loadSummaryScreen.mock.calls[0][3]).toEqual([]);
+    expect(loadSummaryReportInput.mock.calls[0][2]).toEqual([]);
+    expect(renderMonthSummaryPdf.mock.calls[0][0].report).toEqual(expect.objectContaining({ printed: 0, journal: [] }));
+    const byTo = new Map(sendEmail.mock.calls.map((c) => [c[0], c]));
+    expect(byTo.get("o1@example.com")?.[2]).toContain(t("de", "fuelSumMailFullReport"));
+    expect(byTo.get("o2@example.com")?.[2]).toContain(t("ru", "fuelSumMailFullReport"));
+  });
+
+  it("замечания или журнал не прочитались: PDF без блоков 8–9 (report: null) уходит, строки о полном отчёте нет", async () => {
+    loadSummaryReportInput.mockRejectedValue(new Error("journal read failed"));
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    expect(renderMonthSummaryPdf.mock.calls[0][0].report).toBeNull();
+    for (const c of sendEmail.mock.calls) {
+      expect(c[3]).toEqual([expect.objectContaining({ filename: "summary-2026-10.pdf" })]);
+      expect(c[2]).not.toContain(t("de", "fuelSumMailFullReport"));
+      expect(c[2]).not.toContain(t("ru", "fuelSumMailFullReport"));
+    }
+    expect(console.error).toHaveBeenCalledWith("[fuel-month] summary report:", "journal read failed");
+  });
+
+  it("отчёт прочитан, но PDF не собрался: письма без вложения и без строки о полном отчёте", async () => {
+    renderMonthSummaryPdf.mockRejectedValue(new Error("font missing"));
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    for (const c of sendEmail.mock.calls) {
+      expect(c[3]).toBeUndefined();
+      expect(c[2]).not.toContain(t("de", "fuelSumMailFullReport"));
+      expect(c[2]).not.toContain(t("ru", "fuelSumMailFullReport"));
+    }
+  });
+
+  it("находки месяца не прочитались — промис отклоняется, как при сбое модели экрана", async () => {
+    getFindings.mockRejectedValue(new Error("findings failed"));
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).rejects.toThrow("findings failed");
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
