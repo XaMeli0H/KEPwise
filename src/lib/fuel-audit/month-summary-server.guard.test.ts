@@ -75,7 +75,7 @@ describe("серверная сборка итога месяца", () => {
 
   it("предыдущие месяцы — снимок только у состояния snapshot, остальным null", () => {
     expect(src).toContain('state?.state === "snapshot" ? state.summary : null');
-    expect(src).toContain("previousMonths(month, CHAIN_MONTHS)");
+    expect(src).toContain("previousMonths(month, 1)");
   });
 
   it("ошибка чтения не превращается в пустой список", () => {

@@ -21,7 +21,7 @@ import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
 import { loadMonthViews, type MonthView } from "./month-server";
 import { buildMonthSummary, type AnalyticsForSummary } from "./month-summary-build";
-import { CHAIN_MONTHS, previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
+import { previousMonths, snapshotState, type MonthSummarySnapshot, type SnapshotState } from "./month-summary";
 import {
   buildSummaryScreen, type PeopleDirectory, type SummaryScreenModel, type SummaryStamp,
 } from "./month-summary-screen";
@@ -90,10 +90,11 @@ export async function assembleMonthSummary(session: OrgSessionContext, view: Mon
   const tz = session.organization.timezone;
   const period = resolvePeriod("month", monthDate(month));
   const head = fuelOrgId(session);
-  const prevMonths = previousMonths(month, CHAIN_MONTHS);
+  // Серия повторов берётся из снимка одного предыдущего месяца.
+  const prevMonths = previousMonths(month, 1);
 
   // Первая волна: заправки и находки месяца (как на странице), аналитика парка с прошлым
-  // периодом и снимки пяти предыдущих месяцев.
+  // периодом и снимок предыдущего месяца.
   const [txs, monthFindings, analytics, previousStates] = await Promise.all([
     getTransactions(head, period),
     getFindings(head, period),

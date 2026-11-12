@@ -12,7 +12,7 @@
 import { isDocPriced, lineNet } from "./line-net";
 import { rowsOfFinding } from "./finding-details";
 import { activeMarks, blockingHalves, normalizeStatus, type MonthKey } from "./month";
-import { CHAIN_MONTHS, previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
+import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
 import { summarize, type TotalsInput } from "./totals";
 import type { AnalyticsVehicle } from "./analytics-query";
 import { buildGroups, companyGroupKey, type GroupMember } from "./groups";
@@ -53,7 +53,7 @@ export type SummaryInput = {
   txs: readonly SummaryTx[];
   /** `findingOwners(...)`: чей блок у каждой находки. */
   owners: ReadonlyMap<string, BlockOwner>;
-  /** Пять предыдущих месяцев; null или нет записи — снимка нет. */
+  /** Предыдущий месяц (нужен только он); null или нет записи — снимка нет. */
   previous: ReadonlyMap<MonthKey, MonthSummarySnapshot | null>;
   analytics: AnalyticsForSummary;
   view: ViewForSummary;
@@ -167,14 +167,12 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
   }
 
   // ── Люди и повторы ─────────────────────────────────────────────────────────
-  const chain = previousMonths(month, CHAIN_MONTHS).map((m) => input.previous.get(m) ?? null);
+  // Серия — сохранённая серия блока в снимке ПРЕДЫДУЩЕГО месяца плюс один; без снимка или без блока — 1.
+  // Без предела: достаточно одного прошлого снимка, цепочку не обходим.
+  const prevSnap = input.previous.get(previousMonths(month, 1)[0]) ?? null;
   const streakOf = (key: string): number => {
-    let streak = 1;
-    for (const snap of chain) {
-      if (!snap || !snap.people.some((p) => p.key === key)) break;
-      streak += 1;
-    }
-    return streak;
+    const before = prevSnap?.people.find((p) => p.key === key);
+    return before ? before.streak + 1 : 1;
   };
 
   const people: SummaryPerson[] = [...blocks.values()].map((b) => {
@@ -281,7 +279,7 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
       violations: violations.length,
       peopleWithViolations: people.filter((p) => p.kind === "person").length,
     },
-    prevMonthHadSnapshot: chain[0] != null,
+    prevMonthHadSnapshot: prevSnap != null,
     people,
     outcome,
     fleet: {

@@ -9,9 +9,6 @@ import type {
 
 export const SUMMARY_VERSION = 1;
 
-/** Сколько предыдущих месяцев смотрит цепочка повторов. */
-export const CHAIN_MONTHS = 5;
-
 export type SummaryVerdict = "ok" | "wrong_vehicle" | "violation";
 
 export type SummaryPerson = {

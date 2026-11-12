@@ -78,10 +78,10 @@ function input(o: Partial<SummaryInput> = {}): SummaryInput {
 function snap(people: SummaryPerson[]): MonthSummarySnapshot {
   return { ...buildMonthSummary(input()), people };
 }
-function p(key: string): SummaryPerson {
+function p(key: string, streak = 1): SummaryPerson {
   return {
     key, kind: "person", refId: key.slice(4), cardNumber: null, cardIds: [], vehicleIds: [],
-    violations: 1, fills: 1, liters: 0, netEur: 0, streak: 1, findingIds: [],
+    violations: 1, fills: 1, liters: 0, netEur: 0, streak, findingIds: [],
   };
 }
 
@@ -203,25 +203,32 @@ describe("buildMonthSummary — деньги", () => {
 });
 
 describe("buildMonthSummary — люди и повторы", () => {
-  it("повтор: цепочка подряд идущих месяцев со снимком и нарушением блока", () => {
-    const prev = new Map<string, MonthSummarySnapshot | null>([
-      ["2026-09", snap([p("emp:a"), p("emp:b")])], ["2026-08", snap([p("emp:a")])], ["2026-07", snap([])],
-    ]);
+  it("повтор: серия = сохранённая серия прошлого месяца + 1 (цепочка 1 → 2 → 3)", () => {
+    const run = (streak: number | null) => buildMonthSummary(input({
+      txs: [A], findings: [viol("f1", "transaction", { tx: "A" })], owners: owner(["f1", person("a")]),
+      previous: new Map([["2026-09", streak == null ? snap([]) : snap([p("emp:a", streak)])]]),
+    })).people[0];
+    expect(run(null).streak).toBe(1);
+    const second = run(1);
+    expect(second).toMatchObject({ key: "emp:a", kind: "person", refId: "a", streak: 2, violations: 1, fills: 1, netEur: 100.1, liters: 40 });
+    expect(run(second.streak).streak).toBe(3);
+  });
+
+  it("серия не ограничена: сохранённые 9 дают 10", () => {
     const s = buildMonthSummary(input({
-      txs: [A], findings: [viol("f1", "transaction", { tx: "A" })], owners: owner(["f1", person("a")]), previous: prev,
+      findings: [viol("f1", "transaction", { tx: "A" })], owners: owner(["f1", person("a")]),
+      previous: new Map([["2026-09", snap([p("emp:a", 9)])]]),
     }));
-    expect(s.people[0]).toMatchObject({ key: "emp:a", kind: "person", refId: "a", streak: 3, violations: 1, fills: 1, netEur: 100.1, liters: 40 });
+    expect(s.people[0].streak).toBe(10);
     expect(s.prevMonthHadSnapshot).toBe(true);
   });
 
-  it("цепочка обрывается на месяце без снимка", () => {
-    const prev = new Map<string, MonthSummarySnapshot | null>([
-      ["2026-09", snap([p("emp:a")])], ["2026-08", null], ["2026-07", snap([p("emp:a")])],
-    ]);
+  it("предыдущий месяц есть, но блока в нём нет — серия начинается с 1", () => {
     const s = buildMonthSummary(input({
-      findings: [viol("f1", "transaction", { tx: "A" })], owners: owner(["f1", person("a")]), previous: prev,
+      findings: [viol("f1", "transaction", { tx: "A" })], owners: owner(["f1", person("a")]),
+      previous: new Map([["2026-09", snap([p("emp:b", 4)])], ["2026-08", snap([p("emp:a", 3)])]]),
     }));
-    expect(s.people[0].streak).toBe(2);
+    expect(s.people[0].streak).toBe(1);
   });
 
   it("прошлого снимка нет — цепочки нет, и это записано", () => {
