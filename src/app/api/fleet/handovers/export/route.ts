@@ -48,6 +48,7 @@ export async function GET(request: Request) {
   const locale = (LOCALES as string[]).includes(requested ?? "")
     ? resolveLocale(requested)
     : resolveLocale(session.profile?.locale);
+  // Только pdf и xlsx: любой другой формат (csv) — Excel; CSV у этого файла нет.
   const format = parseExportFormat(params.get("format")) === "pdf" ? "pdf" : "xlsx";
 
   const start = await beginReportExport(session, {
@@ -69,6 +70,8 @@ export async function GET(request: Request) {
   });
   // Журнал прочитан не целиком — файл, выглядящий полным, хуже отказа.
   if (!data || data.incomplete) return refuse(500, "vhExpBuildFailed");
+  // Число строк известно только после чтения, поэтому отказ идёт после beginReportExport
+  // (запись в журнал выгрузок остаётся) — тот же порядок, что у выгрузки передач карт.
   if (format === "pdf" && data.events.length > PDF_ROW_LIMIT) return refuse(413, "vhExpTooMany");
 
   const file = buildHandoverExport(
@@ -98,7 +101,6 @@ export async function GET(request: Request) {
   const emptyNote = t(locale, "vhHoEmpty");
   const tail = (text: string, width: number) => [text, ...Array.from({ length: width - 1 }, () => null)];
   const main = withEmptyNote({ sheetName, headers: file.excelHeaders, rows: file.excelRows }, emptyNote);
-  const excelWidth = file.excelHeaders.length;
   const pdfSheet: PdfSheet = file.empty
     ? { sheetName, headers: file.headers, rows: [tail(emptyNote, file.headers.length)], note: file.notes.join("\n") }
     : { sheetName, headers: file.headers, rows: [], groups: file.groups, note: file.notes.join("\n") };
@@ -107,8 +109,8 @@ export async function GET(request: Request) {
     sheets: [
       {
         ...main,
-        // Итог, пояснение и «Stand» — под таблицей через пустую строку: в Excel их не спутать со строкой журнала.
-        rows: [...main.rows, tail("", excelWidth), ...file.notes.map((n) => tail(n, excelWidth))],
+        // Итог, пояснение и «Stand» — подвал листа: через пустую строку, объединены по колонкам.
+        footer: file.notes,
         dateColumns: file.dateColumns,
       },
       ...(file.empty ? [] : [{ sheetName: file.startSheetName, headers: file.startHeaders, rows: file.startRows }]),

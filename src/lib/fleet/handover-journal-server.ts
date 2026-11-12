@@ -9,7 +9,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { dateIn } from "@/lib/i18n/datetime";
 import { addDays } from "@/lib/fuel-audit/period";
 import { periodDrivers, type DriverAssignment } from "@/lib/fuel-audit/vehicle-drivers";
-import { authorNames } from "@/lib/auth/authors";
+import { authorNamesChecked } from "@/lib/auth/authors";
 import { loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { collectVehicleHandoverEvents, type JournalHandoverRow, type VehicleHandoverEvent } from "./handover-journal";
 import type { HolderAtStart } from "./handover-export";
@@ -88,7 +88,7 @@ export async function loadVehicleHandoverJournal(p: {
           supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", employeeIds).order("id").range(from, to),
         )
       : Promise.resolve({ data: [] as { id: string; full_name: string }[], error: null }),
-    authorNames(supabase, events.map((e) => e.recordedBy)),
+    authorNamesChecked(supabase, events.map((e) => e.recordedBy)),
     loadActOdometerState(supabase, orgId, ids),
     Promise.all(
       chunks.map((chunk) =>
@@ -100,7 +100,7 @@ export async function loadVehicleHandoverJournal(p: {
     p.withStart ? readHolderAssignments(supabase, orgIds, vehicleIds, addDays(period.from, -1)) : Promise.resolve(null),
   ]);
   for (const e of [vehicles.error, employees.error]) if (e) console.error("[fleet] handover journal names:", e.message);
-  let incomplete = Boolean(vehicles.error || employees.error || odo.failed);
+  let incomplete = Boolean(vehicles.error || employees.error || odo.failed || authors.failed);
 
   // Держатель на начало периода — тем же расчётом, что водитель периода в аудите топлива
   // (`periodDrivers`), на один день: «день перед началом». Закрепления не прочитались —
@@ -142,7 +142,7 @@ export async function loadVehicleHandoverJournal(p: {
     // Машина — госномером: внутренний номер парка в передачах не показываем (23.10).
     vehicles: new Map(vehicles.data.map((v) => [v.id, v.plate_number])),
     employees: names,
-    authors,
+    authors: authors.names,
     odometerFixes: odo.fixes,
     reported,
     archived: new Set(vehicles.data.filter((v) => v.is_archived).map((v) => v.id)),

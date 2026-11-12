@@ -13,6 +13,13 @@ export type SheetSpec = {
    * (фильтр и сортировка по датам, а не по тексту). Остальные форматы файла видят строку.
    */
   dateColumns?: number[];
+  /**
+   * Строки под таблицей (итог, пояснение): через одну пустую строку, каждая объединена по
+   * всем колонкам листа и НЕ входит в автоширину — иначе длинный текст раздувает первую
+   * колонку до потолка. Только для Excel: CSV их не знает (выгрузка передач машин CSV не
+   * отдаёт), поэтому поддержки в csv.ts нет.
+   */
+  footer?: string[];
 };
 
 function addSheet(wb: ExcelJS.Workbook, spec: SheetSpec): void {
@@ -43,6 +50,15 @@ function addSheet(wb: ExcelJS.Workbook, spec: SheetSpec): void {
     });
     col.width = Math.min(max + 2, 60);
   });
+  if (spec.footer?.length) {
+    const cols = Math.max(spec.headers.length, 1);
+    ws.addRow([]);
+    for (const line of spec.footer) {
+      const row = ws.addRow([line]);
+      ws.mergeCells(row.number, 1, row.number, cols);
+      row.getCell(1).alignment = { wrapText: true, vertical: "top" };
+    }
+  }
   ws.views = [{ state: "frozen", ySplit: 1 }];
 }
 
