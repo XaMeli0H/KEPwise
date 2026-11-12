@@ -200,6 +200,20 @@ describe("buildMonthSummary — деньги", () => {
     expect(buildMonthSummary(input({ txs: [E], findings: [a, b, c] })).money.overNorm)
       .toEqual({ liters: 14, vehicles: 2, estimateEur: 15, unpricedFindings: 1 });
   });
+
+  it("перерасход: электромобиль в оценку не входит — кВт·ч с литрами не складываем (решение владельца 12.11)", () => {
+    const E = tx({ id: "E", product: "diesel", liters: 100, net_amount: 150, price_id: "p1" });
+    const K = tx({ id: "K", product: "electric", liters: 400, net_amount: 200, price_id: "p2" });
+    const diesel = viol("n1", "vehicle_period", { vehicle: "v1" }, { rule: "N", details: { overLiters: 10, product: "diesel" } });
+    const ev = viol("n2", "vehicle_period", { vehicle: "v2" }, { rule: "N", details: { overLiters: 80, product: "electric" } });
+    const adblue = viol("n3", "vehicle_period", { vehicle: "v3" }, { rule: "N", details: { overLiters: 5, product: "adblue" } });
+    // Только дизель: ни литров, ни машины, ни «без цены» от электромобиля и AdBlue.
+    expect(buildMonthSummary(input({ txs: [E, K], findings: [diesel, ev, adblue] })).money.overNorm)
+      .toEqual({ liters: 10, vehicles: 1, estimateEur: 15, unpricedFindings: 0 });
+    // Один электромобиль — «находок о перерасходе нет», а не оценка в киловатт-часах.
+    expect(buildMonthSummary(input({ txs: [E, K], findings: [ev] })).money.overNorm)
+      .toEqual({ liters: 0, vehicles: 0, estimateEur: null, unpricedFindings: 0 });
+  });
 });
 
 describe("buildMonthSummary — люди и повторы", () => {

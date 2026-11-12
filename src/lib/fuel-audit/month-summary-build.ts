@@ -155,6 +155,12 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
   const overVehicles = new Set<string>();
   for (const f of violations) {
     if (f.rule !== "N") continue;
+    // Только дизель и бензин: у электромобиля «литры» находки — киловатт-часы, у AdBlue — не
+    // топливо. Складывать их с литрами нельзя, а отдельного счёта у них пока нет (решение
+    // владельца 12.11: электромобили не считаем — пропускаем). Находка без продукта в
+    // `details` идёт как раньше: её цена не найдётся, и она попадёт в «без цены».
+    const product = f.details?.product;
+    if (typeof product === "string" && !isFuelLiters(product as FuelProduct)) continue;
     // null и пусто дают 0, а не NaN: находка без литров сверх нормы в итог не идёт совсем.
     const liters = Number(f.details?.overLiters);
     if (!Number.isFinite(liters) || liters <= 0) continue;
