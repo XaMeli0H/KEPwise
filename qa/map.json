@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-11T23:45:00.459Z",
+  "generatedAt": "2026-11-12T01:10:26.268Z",
   "routes": [
     {
       "route": "/cards",
@@ -423,8 +423,6 @@
       ],
       "modules": [
         "fuel",
-        "scheduling",
-        "hr",
         "fleet"
       ],
       "redirects": true
@@ -8892,6 +8890,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/km-plan-trigger-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/labels.ts",
       "tested": true
     },
@@ -8953,7 +8955,7 @@
     },
     {
       "file": "src/lib/fuel-audit/month-summary-mail-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fuel-audit/month-summary-mail.ts",
@@ -8962,6 +8964,10 @@
     {
       "file": "src/lib/fuel-audit/month-summary-note.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-summary-pdf.fixtures.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/month-summary-screen.ts",
@@ -10888,6 +10894,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/tours/flex-norm-rights.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/tours/norm-input.ts",
       "tested": true
     },
@@ -11367,7 +11377,7 @@
       "src/lib/fuel-audit/month-label.ts",
       "src/lib/fuel-audit/month-reopen-server.ts",
       "src/lib/fuel-audit/month-server.ts",
-      "src/lib/fuel-audit/month-summary-mail-server.ts",
+      "src/lib/fuel-audit/month-summary-pdf.fixtures.ts",
       "src/lib/fuel-audit/month-summary-server.ts",
       "src/lib/fuel-audit/override-server.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
