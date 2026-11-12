@@ -32,6 +32,8 @@
 	<string>KEPwise uses Face ID to sign you in and to unlock the app.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>KEPwise uses your location to show where you are on the KEPgeo map and to record the accident location.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>KEPwise uses your location to show where you are on the KEPgeo map and to record the accident location.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>KEPwise lets you attach photos from your library to vehicles, damage reports and chat messages.</string>
 	<key>UIApplicationSceneManifest</key>

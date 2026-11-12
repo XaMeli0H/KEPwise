@@ -1,5 +1,6 @@
 /* Тексты системных запросов разрешений. Источник — mobile/ios/App/App/*.lproj. */
 "NSCameraUsageDescription" = "KEPwise, araç hasarlarının, belgelerin ve sohbet mesajlarının fotoğraflarını çekmek için kamerayı kullanır.";
 "NSLocationWhenInUseUsageDescription" = "KEPwise, seni KEPgeo haritasında göstermek ve kaza yerini kaydetmek için konumunu kullanır.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "KEPwise, seni KEPgeo haritasında göstermek ve kaza yerini kaydetmek için konumunu kullanır.";
 "NSPhotoLibraryUsageDescription" = "KEPwise, galerindeki fotoğrafları araçlara, hasar bildirimlerine ve sohbet mesajlarına ekler.";
 "NSFaceIDUsageDescription" = "KEPwise, giriş yapmak ve uygulamanın kilidini açmak için Face ID kullanır.";
