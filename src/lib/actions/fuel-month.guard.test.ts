@@ -150,7 +150,7 @@ describe("fuel-month: гарды", () => {
     const b = body(src, "collectMonthSummary");
     expect(b).not.toContain("recomputeFindings(");
     expect(b).not.toContain("openStaleClosed(");
-    expect(b).toContain("if (refusal === \"already\") return unchanged();");
+    expect(b).toContain("if (refusal === \"already\") return unchangedClose(note);");
     const assemble = b.indexOf("assembleMonthSummary(session, view)");
     expect(assemble).toBeGreaterThan(b.indexOf("collectRefusal(view)"));
     expect(b.indexOf("writeMonthEvents(")).toBeGreaterThan(assemble);
@@ -257,7 +257,8 @@ describe("fuel-month: гарды", () => {
     const fn = body(src, "unchanged", "function ");
     expect(fn).toContain('revalidatePath("/fuel", "layout")');
     for (const [name, count] of [["closeMonth", 2], ["reopenMonth", 1], ["excludeVehicles", 1], ["includeVehicle", 1], ["acceptHalf", 1], ["unacceptHalf", 1]] as const) {
-      expect(body(src, name).match(/return unchanged\(\);/g)?.length, name).toBe(count);
+      const re = name === "closeMonth" ? /return unchangedClose\(note\);/g : /return unchanged\(\);/g;
+      expect(body(src, name).match(re)?.length, name).toBe(count);
       expect(body(src, name), name).not.toContain("return { ok: true };");
     }
     // Повторное принятие с тем же снимком — тоже «уже так».

@@ -182,7 +182,19 @@ export function closeDetails(view: ActionMonthView): MonthCloseDetails {
  * письма владельцам: `sent` — ушло хоть одно, `skipped` — слать некому (или демо), `failed` —
  * не ушло ни одно или почта не ответила вовремя. Без снимка письма нет, и поля нет.
  */
-export type CloseResult = { ok: boolean; error?: string; summary?: "saved" | "missing"; mail?: "sent" | "skipped" | "failed" };
+export type CloseResult = {
+  ok: boolean; error?: string; summary?: "saved" | "missing"; mail?: "sent" | "skipped" | "failed";
+  /** Месяц уже закрыт (или итог уже собран), а человек ввёл примечание: оно НЕ записано. */
+  noteDropped?: boolean;
+};
+
+/**
+ * Пропало ли примечание: событие не записано («уже так»), а непустой текст (после `cleanReason`)
+ * был. Решает действие без базы; пустое примечание терять нечего.
+ */
+export function noteWasDropped(wrote: boolean, note: unknown): boolean {
+  return !wrote && cleanReason(note) !== "";
+}
 
 /**
  * Что кладём в `details` события `closed`: итог закрытия, замороженный итог месяца (если он

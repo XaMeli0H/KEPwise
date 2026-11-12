@@ -6,8 +6,10 @@
 // поле лишь не пускает больше REASON_MAX.
 //
 // Ответ разбирает чистая `closeResultNotice`: отказ — словами, «итог не собрался» — строкой под
-// кнопкой, письмо руководителю человеку не показывается. После любого ответа страница
-// перечитывается: отказ чаще всего значит, что коллега успел раньше.
+// кнопкой, письмо руководителю человеку не показывается. После ответа страница перечитывается:
+// отказ чаще всего значит, что коллега успел раньше. Исключение — «примечание не сохранено»
+// (месяц уже закрыт коллегой): форма остаётся с введённым текстом и объяснением, а страница
+// обновится, когда человек закроет форму, — иначе кнопка «Закрыть» исчезла бы вместе с текстом.
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -43,16 +45,21 @@ export function SummaryNoteAction({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  const [dropped, setDropped] = useState(false);
 
   const send = () =>
     run(async () => {
       setError(null);
       setMissing(false);
+      setDropped(false);
       try {
         const r = await (mode === "close" ? closeMonth(month, note) : collectMonthSummary(month, note));
         const notice = closeResultNotice(r);
         if (notice?.kind === "error") setError(tError(notice.code));
-        else {
+        else if (notice?.kind === "noteDropped") {
+          setDropped(true);
+          return;
+        } else {
           if (notice?.kind === "missing") setMissing(true);
           setOpen(false);
           setNote("");
@@ -63,11 +70,26 @@ export function SummaryNoteAction({
       router.refresh();
     });
 
+  // Закрыть форму; если коллега уже закрыл месяц, обновляем страницу только теперь.
+  const closeForm = () => {
+    setOpen(false);
+    if (dropped) {
+      setDropped(false);
+      setNote("");
+      router.refresh();
+    }
+  };
+
   const messages = (
     <>
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}
+        </p>
+      )}
+      {dropped && (
+        <p role="status" className="text-xs leading-snug text-foreground">
+          {t(mode === "close" ? "fuelSumNoteDropped" : "fuelSumNoteDroppedCollect")}
         </p>
       )}
       {missing && <p className="text-xs leading-snug text-muted-foreground">{t("fuelSumMissing")}</p>}
@@ -83,6 +105,7 @@ export function SummaryNoteAction({
           onClick={() => {
             setError(null);
             setMissing(false);
+            setDropped(false);
             setOpen(true);
           }}
           disabled={disabled}
@@ -104,7 +127,7 @@ export function SummaryNoteAction({
       onKeyDown={(e) => {
         if (e.key === "Escape" && !pending) {
           e.preventDefault();
-          setOpen(false);
+          closeForm();
         }
       }}
       className="w-full space-y-2 rounded-xl border border-border p-3"
@@ -130,7 +153,7 @@ export function SummaryNoteAction({
       </div>
       {messages}
       <div className="flex gap-2">
-        <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending} className="shrink-0 px-3 text-xs">
+        <Button type="button" variant="secondary" onClick={closeForm} disabled={pending} className="shrink-0 px-3 text-xs">
           {t("cancel")}
         </Button>
         <Button type="submit" variant="primary" loading={pending} disabled={pending} className="flex-1 px-3 text-xs">

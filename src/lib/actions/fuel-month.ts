@@ -52,7 +52,7 @@ import { halvesBetween, recomputeFindings, recomputeFindingsQuietly } from "@/li
 import { activeMarks } from "@/lib/fuel-audit/month";
 import {
   EXCLUDE_MAX, cleanReason, closeEventDetails, closeRefusal, collectRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
-  odometerGate, odometerRecomputeRange, odometerVoidRanges, parseMonthKey, sameAcceptance, type CloseResult,
+  odometerGate, odometerRecomputeRange, odometerVoidRanges, noteWasDropped, parseMonthKey, sameAcceptance, type CloseResult,
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
@@ -117,6 +117,11 @@ function unchanged(): Result {
   return { ok: true };
 }
 
+/** «Уже закрыт / итог уже собран»: ничего не записано; непустое примечание человека — потеряно, скажем об этом. */
+function unchangedClose(note: unknown): CloseResult {
+  return { ...unchanged(), ...(noteWasDropped(false, note) ? { noteDropped: true } : {}) };
+}
+
 /**
  * «Закрыть месяц» (§ 3.8): отметка «кто и когда» с итогом, замка на данные нет.
  *
@@ -138,7 +143,7 @@ export async function closeMonth(month: string, note?: string): Promise<CloseRes
   const early = await loadView(orgId, tz, month);
   if (!early) return { ok: false, error: "error" };
   const earlyRefusal = closeRefusal(early);
-  if (earlyRefusal === "already") return unchanged();
+  if (earlyRefusal === "already") return unchangedClose(note);
   if (earlyRefusal === "fuelMonthNotClosable") {
     await trackAction(session, "closeFuelMonth", errorResult(earlyRefusal));
     return { ok: false, error: earlyRefusal };
@@ -160,7 +165,7 @@ export async function closeMonth(month: string, note?: string): Promise<CloseRes
   const view = await loadView(orgId, tz, month);
   if (!view) return { ok: false, error: "error" };
   const refusal = closeRefusal(view);
-  if (refusal === "already") return unchanged();
+  if (refusal === "already") return unchangedClose(note);
   if (refusal) {
     // Не закрыт заново — но если по журналу он всё ещё «закрыт», а хвосты есть, журнал
     // дописываем здесь же: месяц тронули, и «открыт снова» в нём должно стоять событием.
@@ -213,7 +218,7 @@ export async function collectMonthSummary(month: string, note?: string): Promise
   const view = await loadView(orgId, tz, month);
   if (!view) return { ok: false, error: "error" };
   const refusal = collectRefusal(view);
-  if (refusal === "already") return unchanged();
+  if (refusal === "already") return unchangedClose(note);
   if (refusal) {
     await trackAction(session, "collectFuelMonthSummary", errorResult(refusal));
     return { ok: false, error: refusal };
