@@ -62,6 +62,7 @@ export function input(o: Over = {}): FuelMonthMailInput {
 }
 
 const html = (o?: Over) => fuelMonthSummaryEmail(input(o)).html;
+const cell = (h: string, name: string) => h.match(new RegExp(`<td data-row="${name}"[^>]*>([\\s\\S]*?)</tr></table></td>`))?.[1] ?? "";
 const row = (h: string, name: string) => h.match(new RegExp(`<div data-row="${name}"[^>]*>([\\s\\S]*?)</div>`))?.[1] ?? "";
 
 describe("fuelMonthSummaryEmail", () => {
@@ -241,6 +242,70 @@ describe("fuelMonthSummaryEmail", () => {
     const h = html();
     expect(h).toContain("max-width:560px");
     expect(h).not.toMatch(/width:\s*[6-9]\d\dpx/);
+  });
+
+  it("шапка: название продукта, раздел и месяц; для обновлённого итога — своя подпись", () => {
+    for (const L of ["de", "ru", "pl"] as const) {
+      const h = html({ locale: L });
+      expect(cell(h, "brand")).toContain("KEPwise");
+      expect(cell(h, "brand")).toContain(esc(t(L, "fileNameFuelAudit")));
+      expect(cell(h, "header")).toContain("Oktober 2026");
+      expect(cell(h, "header")).toContain(esc(t(L, "fuelSumTitle")));
+    }
+    const upd = html({ replaces: { spentNet: 1, violations: 1, signedAt: "2026-11-09T10:00:00Z", reopen: null } });
+    expect(cell(upd, "header")).toContain(esc(t("de", "fuelSumMailUpdatedPrefix")));
+    expect(cell(upd, "header")).not.toContain(esc(t("de", "fuelSumTitle")));
+  });
+
+  it("три цифры — три плитки в одном контейнере; без нарушений плитка одна и фраза словами", () => {
+    const h = html({ estimateEur: 18.75, overLiters: 20 });
+    const tiles = h.match(/<div data-row="tiles"[\s\S]*?<!--\[if mso\]><\/td><\/tr><\/table><!\[endif\]--><\/div>/)?.[0] ?? "";
+    expect(tiles).not.toBe("");
+    for (const name of ["spent", "viol", "over"]) expect(tiles).toContain(`data-row="${name}"`);
+    expect(tiles.match(/data-row="(spent|viol|over)"/g)).toHaveLength(3);
+    // Цифры не переносятся внутри плитки.
+    expect(row(h, "spent")).toContain("white-space:nowrap");
+    // Без нарушений и перерасхода — только «Потрачено»; фраза стоит вне плиток.
+    const clean = html({ violations: 0, people: [] });
+    expect(clean).toContain('data-row="spent"');
+    expect(clean).not.toContain('data-row="viol"');
+    expect(clean).not.toContain('data-row="over"');
+    expect(clean).toContain('data-row="noviol"');
+  });
+
+  it("значок серии: у серии 3 есть, у серии 1 нет; «не работает» — приглушённым текстом, не значком", () => {
+    expect(html({ people: [line({ streak: 3 })] })).toContain('data-row="streak"');
+    expect(html({ people: [line({ streak: 1 })] })).not.toContain('data-row="streak"');
+    const former = html({ people: [line({ former: true, streak: 1 })] });
+    expect(former).toContain(esc(t("de", "fuelSumFormer")));
+    expect(former).not.toContain('data-row="streak"');
+  });
+
+  it("месяц без заправок и без нарушений: плиток и блока людей нет", () => {
+    const noFills = html({ liveFills: 0, violations: 0, people: [] });
+    expect(noFills).not.toContain('data-row="tiles"');
+    expect(noFills).not.toContain('data-row="person"');
+    expect(noFills).toContain('data-row="nofills"');
+    const noViol = html({ violations: 0, people: [] });
+    expect(noViol).not.toContain('data-row="person"');
+  });
+
+  it("письмо без картинок, svg, стилевых блоков и внешних ресурсов; единственный адрес — кнопка", () => {
+    const h = html({ note: "x", estimateEur: 18.75, overLiters: 20, people: [line({ streak: 3 })] });
+    expect(h).not.toContain("<img");
+    expect(h).not.toContain("<svg");
+    expect(h).not.toContain("<style");
+    expect(h).not.toMatch(/url\(/);
+    expect(h.match(/https?:\/\//g)).toHaveLength(1);
+    expect(h).toContain('href="https://kepwise.de/fuel/audit/2026-10"');
+    // Ghost-таблица для Outlook есть.
+    expect(h).toContain("<!--[if mso]>");
+  });
+
+  it("немецкое письмо без сырых ключей словаря", () => {
+    const h = html({ note: "x", estimateEur: 18.75, overLiters: 20, people: [line({ streak: 3, former: true })], moreCount: 2,
+      replaces: { spentNet: 1, violations: 1, signedAt: "2026-11-09T10:00:00Z", reopen: null } });
+    expect(h).not.toMatch(/fuel[A-Z][A-Za-z]+/);
   });
 });
 
