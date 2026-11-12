@@ -30,7 +30,7 @@ describe("FlexNormRow — норма для курьеров без тура", (
     expect(container.textContent).toContain("Локация: Depot Nord");
   });
   it("правка: подсказка говорит, что сохранение пересчитает пробег за два месяца", () => {
-    expect(show(200, true).container.textContent).toContain("Сохранение пересчитает замечания о пробеге за текущий и прошлый месяц.");
+    expect(show(200, true).container.textContent).toContain("Сохранение пересчитает замечания о пробеге за текущий и прошлый месяц; закрытый месяц не меняется.");
   });
   it("просмотр и нечитаемая норма — без фразы о пересчёте", () => {
     expect(show(200, false).container.textContent).not.toContain("пересчитает");

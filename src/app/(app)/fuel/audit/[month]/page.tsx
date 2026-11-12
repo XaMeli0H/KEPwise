@@ -64,6 +64,7 @@ import { StepFindings } from "@/components/fuel-audit/month/step-findings";
 import { MonthFooter } from "@/components/fuel-audit/month/month-footer";
 import { MonthJournal } from "@/components/fuel-audit/month/month-journal";
 import { MonthSummarySection } from "@/components/fuel-audit/month/month-summary-section";
+import { DroppedNoteNotice } from "@/components/fuel-audit/month/dropped-note-notice";
 import { SummarySkeleton } from "@/components/fuel-audit/month/month-summary";
 
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
@@ -542,6 +543,8 @@ export default async function FuelAuditMonthPage({
           />
         </Suspense>
       )}
+      {/* «Примечание не сохранено»: коллега закрыл месяц раньше. Под итогом — плашка зовёт смотреть «выше». */}
+      <DroppedNoteNotice month={month} />
 
       {input.reconcile && (
         <StepInvoices

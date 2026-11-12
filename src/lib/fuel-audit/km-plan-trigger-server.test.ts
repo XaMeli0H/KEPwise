@@ -13,7 +13,7 @@ vi.mock("./findings-server", async () => {
   return { kWindowMonths: real.kWindowMonths, recomputeFindingsQuietly: recompute.recomputeFindingsQuietly };
 });
 
-const { kHalvesTouched, recomputeKmPlanLater } = await import("./km-plan-trigger-server");
+const { kHalvesTouched, recomputeKmPlanLater, runKmPlanRecompute } = await import("./km-plan-trigger-server");
 
 beforeEach(() => {
   scheduled.callbacks.length = 0;
@@ -61,5 +61,62 @@ describe("recomputeKmPlanLater — пересчёт после ответа", ()
     expect(() => recomputeKmPlanLater("org-1", "Europe/Berlin", "2026-11-12", "x", [{ from: "2026-11-03", to: null }])).not.toThrow();
     expect(log).toHaveBeenCalledTimes(1);
     log.mockRestore();
+  });
+});
+
+
+describe("runKmPlanRecompute — правки подряд не запускают проходы разом", () => {
+  /** Проход, который заканчивается, когда скажут. */
+  function gated() {
+    const gates: (() => void)[] = [];
+    recompute.recomputeFindingsQuietly.mockImplementation(() => new Promise<void>((resolve) => gates.push(resolve)));
+    return gates;
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const NOV = ["2026-11-H1", "2026-11-H2"];
+  const OCT = ["2026-10-H1", "2026-10-H2"];
+
+  it("три правки, пока идёт первый проход, — один догоняющий проход с объединением половин", async () => {
+    const gates = gated();
+    const first = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "b", NOV);
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "c", OCT);
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "d", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(1);
+    gates[0]();
+    await tick();
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenLastCalledWith("org-1", "Europe/Berlin", "a", { halves: [...OCT, ...NOV] });
+    gates[1]();
+    await first;
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+  });
+
+  it("проход закончился — следующая правка запускает новый", async () => {
+    const gates = gated();
+    const first = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
+    gates[0]();
+    await first;
+    const second = runKmPlanRecompute("org-1", "Europe/Berlin", "b", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+    gates[1]();
+    await second;
+  });
+
+  it("разные организации друг друга не ждут", async () => {
+    const gates = gated();
+    const a = runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV);
+    const b = runKmPlanRecompute("org-2", "Europe/Berlin", "b", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
+    gates.forEach((g) => g());
+    await Promise.all([a, b]);
+  });
+
+  it("проход упал — замок снят, следующая правка считается", async () => {
+    recompute.recomputeFindingsQuietly.mockRejectedValueOnce(new Error("boom"));
+    await expect(runKmPlanRecompute("org-1", "Europe/Berlin", "a", NOV)).rejects.toThrow("boom");
+    recompute.recomputeFindingsQuietly.mockResolvedValue(undefined);
+    await runKmPlanRecompute("org-1", "Europe/Berlin", "b", NOV);
+    expect(recompute.recomputeFindingsQuietly).toHaveBeenCalledTimes(2);
   });
 });

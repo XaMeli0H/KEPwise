@@ -6,7 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    toursFlexRowRecalc: "Beim Speichern werden die Kilometer-Auffälligkeiten für diesen und den letzten Monat neu berechnet.",
+    fuelSumNoteDroppedYours: "Dein Text – kopiere ihn, falls du ihn noch brauchst:",
+    toursFlexRowRecalc: "Beim Speichern werden die Kilometer-Auffälligkeiten für diesen und den letzten Monat neu berechnet; ein abgeschlossener Monat bleibt unverändert.",
     fuelSumObjectionExpired: "Einspruchsfrist abgelaufen am {date}",
     fuelSumFleetNoData: "Verbrauch lässt sich nicht berechnen – es fehlen die Daten",
     fuelSumNoFills: "In diesem Monat gab es keine Betankungen – es gab nichts zu prüfen.",
@@ -7811,7 +7812,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
-    toursFlexRowRecalc: "Сохранение пересчитает замечания о пробеге за текущий и прошлый месяц.",
+    fuelSumNoteDroppedYours: "Твой текст — скопируй, если он ещё нужен:",
+    toursFlexRowRecalc: "Сохранение пересчитает замечания о пробеге за текущий и прошлый месяц; закрытый месяц не меняется.",
     fuelSumObjectionExpired: "Срок возражения истёк {date}",
     fuelSumFleetNoData: "Расход посчитать не из чего",
     fuelSumNoFills: "В этом месяце не было заправок — проверять было нечего.",
@@ -15616,7 +15618,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
-    toursFlexRowRecalc: "La salvare se recalculează constatările despre kilometri pentru luna curentă și cea trecută.",
+    fuelSumNoteDroppedYours: "Textul tău – copiază-l dacă mai ai nevoie de el:",
+    toursFlexRowRecalc: "La salvare se recalculează constatările despre kilometri pentru luna curentă și cea trecută; o lună închisă rămâne neschimbată.",
     fuelSumObjectionExpired: "Termenul de contestație a expirat la {date}",
     fuelSumFleetNoData: "Consumul nu se poate calcula — lipsesc datele",
     fuelSumNoFills: "În această lună nu au fost alimentări — nu a fost nimic de verificat.",
@@ -23421,7 +23424,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
-    toursFlexRowRecalc: "Saving recalculates the mileage findings for this month and last month.",
+    fuelSumNoteDroppedYours: "Your text – copy it if you still need it:",
+    toursFlexRowRecalc: "Saving recalculates the mileage findings for this month and last month; a closed month stays as it is.",
     fuelSumObjectionExpired: "Objection period ended {date}",
     fuelSumFleetNoData: "No data to calculate consumption",
     fuelSumNoFills: "There were no fills this month — nothing to check.",
@@ -31226,7 +31230,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
-    toursFlexRowRecalc: "Kaydetmek, bu ay ve geçen ayın kilometre bulgularını yeniden hesaplar.",
+    fuelSumNoteDroppedYours: "Metnin – hâlâ lazımsa kopyala:",
+    toursFlexRowRecalc: "Kaydetmek, bu ay ve geçen ayın kilometre bulgularını yeniden hesaplar; kapatılmış ay değişmez.",
     fuelSumObjectionExpired: "İtiraz süresi {date} tarihinde doldu",
     fuelSumFleetNoData: "Tüketim hesaplanamıyor — veri yok",
     fuelSumNoFills: "Bu ay yakıt alımı olmadı — kontrol edilecek bir şey yoktu.",
@@ -39031,7 +39036,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
-    toursFlexRowRecalc: "Zapisanie przeliczy ustalenia dotyczące przebiegu za bieżący i poprzedni miesiąc.",
+    fuelSumNoteDroppedYours: "Twój tekst – skopiuj go, jeśli jeszcze go potrzebujesz:",
+    toursFlexRowRecalc: "Zapisanie przeliczy ustalenia dotyczące przebiegu za bieżący i poprzedni miesiąc; zamknięty miesiąc się nie zmienia.",
     fuelSumObjectionExpired: "Termin sprzeciwu minął {date}",
     fuelSumFleetNoData: "Zużycia nie ma z czego obliczyć",
     fuelSumNoFills: "W tym miesiącu nie było tankowań — nie było czego sprawdzać.",

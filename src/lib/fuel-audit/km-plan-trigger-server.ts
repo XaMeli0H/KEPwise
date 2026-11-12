@@ -49,6 +49,42 @@ export function kHalvesTouched(today: string, changed: readonly ChangedDays[]): 
 }
 
 /**
+ * Идущие проходы, ключ — организация, с которой пришла правка. Лист курьеров правят клетка за
+ * клеткой, и без этого двадцать правок запускали бы двадцать полных проходов аудита разом, а
+ * отставший проход (прочитал данные до соседней правки, закончил позже) перезаписывал бы
+ * свежий результат. Пока проход идёт, новые поводы только копят половины; после него
+ * выполняется ОДИН догоняющий проход — он читает данные уже со всеми правками.
+ *
+ * В пределах одного экземпляра сервера: два экземпляра разом — редкость, и расхождение
+ * лечит следующий повод. Локации одной компании идут под своими ключами.
+ */
+const inFlight = new Map<string, { pending: Set<string> | null }>();
+
+/** Проход с догоном. Экспорт — для тестов; приложение зовёт `recomputeKmPlanLater`. */
+export async function runKmPlanRecompute(orgId: string, tz: string, where: string, halves: readonly string[]): Promise<void> {
+  const running = inFlight.get(orgId);
+  if (running) {
+    running.pending ??= new Set();
+    for (const h of halves) running.pending.add(h);
+    return;
+  }
+  const state: { pending: Set<string> | null } = { pending: null };
+  inFlight.set(orgId, state);
+  try {
+    let batch: string[] | null = [...halves];
+    while (batch) {
+      await recomputeFindingsQuietly(orgId, tz, where, { halves: batch });
+      // Между этой проверкой и выходом из цикла нет ожиданий: новый повод не потеряется.
+      const queued: Set<string> | null = state.pending;
+      state.pending = null;
+      batch = queued ? [...queued].sort() : null;
+    }
+  } finally {
+    inFlight.delete(orgId);
+  }
+}
+
+/**
  * Запланировать пересчёт K после ответа. `orgId` — любая локация компании (проход один
  * на компанию). Вне запроса `after` недоступен (скрипт, тест без моков): пересчёта нет,
  * строка в логе — действия приложения всегда идут внутри запроса, и само действие уже
@@ -58,7 +94,7 @@ export function recomputeKmPlanLater(orgId: string, tz: string, today: string, w
   const halves = kHalvesTouched(today, changed);
   if (halves.length === 0) return;
   try {
-    after(() => recomputeFindingsQuietly(orgId, tz, where, { halves }));
+    after(() => runKmPlanRecompute(orgId, tz, where, halves));
   } catch (e) {
     console.error(`[${where}] km plan recompute not scheduled:`, e instanceof Error ? e.message : e);
   }

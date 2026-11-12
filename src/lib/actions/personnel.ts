@@ -437,6 +437,9 @@ export async function addSickLeave(input: {
     }
   }
 
+  // Больничный записан (и не откатан из-за скана) — пересчёт пробега планируем сразу: сбой
+  // записи в журнал ниже не должен оставить находки о пробеге со старыми днями.
+  recomputeKmAfterSick(session, [{ from: input.starts_on, to: input.ends_on ?? null }]);
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
@@ -446,7 +449,6 @@ export async function addSickLeave(input: {
     // Без дат: даты болезни — ст. 9, а журнал читает любой член фирмы (116).
     payload: { employee_id: input.employee_id, with_certificate: Boolean(path) },
   });
-  recomputeKmAfterSick(session, [{ from: input.starts_on, to: input.ends_on ?? null }]);
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
   revalidatePath("/reminders");

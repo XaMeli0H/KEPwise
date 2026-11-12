@@ -7,9 +7,10 @@
 //
 // Ответ разбирает чистая `closeResultNotice`: отказ — словами, «итог не собрался» — строкой под
 // кнопкой, письмо руководителю человеку не показывается. После ответа страница перечитывается:
-// отказ чаще всего значит, что коллега успел раньше. Исключение — «примечание не сохранено»
-// (месяц уже закрыт коллегой): форма остаётся с введённым текстом и объяснением, а страница
-// обновится, когда человек закроет форму, — иначе кнопка «Закрыть» исчезла бы вместе с текстом.
+// отказ чаще всего значит, что коллега успел раньше. «Примечание не сохранено» (месяц уже
+// закрыт коллегой) форма сама НЕ показывает: ответ действия сбрасывает кеш раздела, страница
+// приходит с закрытым месяцем, и форма размонтируется вместе с текстом. Набранное уходит в
+// `dropped-note-store`, а говорит о нём плашка `DroppedNoteNotice` под итогом.
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
@@ -20,6 +21,7 @@ import { REASON_MAX } from "@/lib/fuel-audit/month-actions";
 import { closeResultNotice } from "@/lib/fuel-audit/month-summary-note";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
+import { rememberDroppedNote } from "./dropped-note-store";
 
 export function SummaryNoteAction({
   mode,
@@ -45,21 +47,18 @@ export function SummaryNoteAction({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const [dropped, setDropped] = useState(false);
 
   const send = () =>
     run(async () => {
       setError(null);
       setMissing(false);
-      setDropped(false);
       try {
         const r = await (mode === "close" ? closeMonth(month, note) : collectMonthSummary(month, note));
         const notice = closeResultNotice(r);
         if (notice?.kind === "error") setError(tError(notice.code));
-        else if (notice?.kind === "noteDropped") {
-          setDropped(true);
-          return;
-        } else {
+        else {
+          // Текст — в память страницы ДО очистки поля: плашка под итогом покажет его целиком.
+          if (notice?.kind === "noteDropped") rememberDroppedNote({ month, mode, text: note });
           if (notice?.kind === "missing") setMissing(true);
           setOpen(false);
           setNote("");
@@ -70,26 +69,13 @@ export function SummaryNoteAction({
       router.refresh();
     });
 
-  // Закрыть форму; если коллега уже закрыл месяц, обновляем страницу только теперь.
-  const closeForm = () => {
-    setOpen(false);
-    if (dropped) {
-      setDropped(false);
-      setNote("");
-      router.refresh();
-    }
-  };
+  const closeForm = () => setOpen(false);
 
   const messages = (
     <>
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}
-        </p>
-      )}
-      {dropped && (
-        <p role="status" className="text-xs leading-snug text-foreground">
-          {t(mode === "close" ? "fuelSumNoteDropped" : "fuelSumNoteDroppedCollect")}
         </p>
       )}
       {missing && <p className="text-xs leading-snug text-muted-foreground">{t("fuelSumMissing")}</p>}
@@ -105,7 +91,6 @@ export function SummaryNoteAction({
           onClick={() => {
             setError(null);
             setMissing(false);
-            setDropped(false);
             setOpen(true);
           }}
           disabled={disabled}
