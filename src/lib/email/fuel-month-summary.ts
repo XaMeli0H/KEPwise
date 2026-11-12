@@ -53,8 +53,10 @@ const WARN = "color:#b45309";
 const WARM = "color:#92400e";
 const ACCENT = "#2563eb";
 const DASH = "—";
-/** Ширина карточки внутри боковых полей (560 − 2×16): по ней считается колонка Outlook. */
-const INNER = 528;
+/** Колонка текста карточки (560 − 2×22) плюс по 3 px зазора плитки с каждой стороны: по ней считается колонка Outlook. */
+const INNER = 522;
+/** Порог «Fab Four»: контейнер шире — плитки в ряд, уже — каждая на всю ширину. Колонка на 560 px = 522, на телефоне 300–350. */
+const BREAK = 480;
 
 export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: string; html: string } {
   const { locale: L, model, replaces } = input;
@@ -155,7 +157,7 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
         over.estimateEur !== null && over.unpricedFindings > 0 ? small(tFormat(L, "fuelSumOverUnpriced", { n: num(over.unpricedFindings) }), WARN) : "",
       ].join("") });
     }
-    rows.push(band("16px 16px 0", tilesRow(tiles), "figures"));
+    rows.push(band("13px 22px 0", tilesRow(tiles), "figures"));
 
     if (!hasViolations) {
       rows.push(band("14px 22px 0", p("font-size:15px;line-height:1.5", esc(t(L, "fuelSumMailNoViolations"))), "noviol"));
@@ -209,25 +211,29 @@ export function fuelMonthSummaryEmail(input: FuelMonthMailInput): { subject: str
 }
 
 /**
- * Плитки в один ряд. Клиенты с CSS: inline-block с `width: доля` и `min-width` — в ряд, пока хватает места,
- * иначе переносятся (на 390 px — две и одна, на 320 px — по одной), числа не сжимаются (nowrap).
+ * Плитки в один ряд — приём «Fab Four». Контейнер шире порога: `calc((порог − 100%) × 999)` отрицательно, плитка
+ * садится на `min-width` (треть) — три в ряд. Уже порога: ширина огромна, плитка садится на `max-width: 100%` —
+ * по одной на всю ширину колонки, без промежуточного «2 + 1». Зазор 3 px с каждой стороны плитки (поля
+ * гасит отрицательный margin контейнера), числа не сжимаются (nowrap). Клиент без calc: ширина по содержимому
+ * с тем же min-width — три в ряд при месте, иначе по одной.
  * Outlook на Windows: условный комментарий ставит те же плитки колонками таблицы.
  */
 function tilesRow(tiles: { name: string; bg: string; inner: string }[]): string {
   const n = tiles.length;
   const colWidth = Math.floor(INNER / n);
-  const share = (100 / n).toFixed(2);
+  // Одна треть минус запас 1 px на округление; при n < 3 плитки не тянутся по ширине, как и в ряду из трёх.
+  const minWidth = Math.floor(INNER / 3) - 1;
   const cells = tiles.map((tile, i) => {
     const open = i === 0
       ? `<!--[if mso]><table role="presentation" width="${INNER}" cellpadding="0" cellspacing="0" border="0"><tr><td width="${colWidth}" valign="top"><![endif]-->`
       : `<!--[if mso]></td><td width="${colWidth}" valign="top"><![endif]-->`;
     return open
       + `<!--[if mso]><div style="padding:3px"><![endif]-->`
-      + `<!--[if !mso]><!--><div data-row="${tile.name}" style="display:inline-block;width:${share}%;min-width:160px;max-width:100%;box-sizing:border-box;padding:3px;vertical-align:top;text-align:left"><!--<![endif]-->`
+      + `<!--[if !mso]><!--><div data-row="${tile.name}" style="display:inline-block;vertical-align:top;box-sizing:border-box;min-width:${minWidth}px;max-width:100%;width:calc((${BREAK}px - 100%) * 999);padding:3px;text-align:left"><!--<![endif]-->`
       + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${tile.bg}" style="background:${tile.bg};border-radius:12px"><tr><td valign="top" style="padding:10px 10px 10px 12px;${FONT};${INK}">${tile.inner}</td></tr></table>`
       + `</div>`;
   });
-  return `<div data-row="tiles" style="font-size:0;line-height:0;text-align:center">${cells.join("")}<!--[if mso]></td></tr></table><![endif]--></div>`;
+  return `<div data-row="tiles" style="margin:0 -3px;font-size:0;line-height:0;text-align:left">${cells.join("")}<!--[if mso]></td></tr></table><![endif]--></div>`;
 }
 
 /** Строка человека: имя (или карты и госномера вместо стёрого), значок серии, метки, цифры. Как на экране. */

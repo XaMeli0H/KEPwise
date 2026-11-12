@@ -263,6 +263,13 @@ describe("fuelMonthSummaryEmail", () => {
     expect(tiles).not.toBe("");
     for (const name of ["spent", "viol", "over"]) expect(tiles).toContain(`data-row="${name}"`);
     expect(tiles.match(/data-row="(spent|viol|over)"/g)).toHaveLength(3);
+    // Каждая плитка несёт приём «Fab Four» (разметка, а не проверка раскладки): треть как min-width, calc-ширина, 100% как потолок.
+    for (const name of ["spent", "viol", "over"]) {
+      const tag = h.match(new RegExp(`<div data-row="${name}" style="([^"]*)"`))?.[1] ?? "";
+      expect(tag).toMatch(/min-width:\d+px/);
+      expect(tag).toContain("max-width:100%");
+      expect(tag).toMatch(/width:calc\(\(\d+px - 100%\) \* \d+\)/);
+    }
     // Цифры не переносятся внутри плитки.
     expect(row(h, "spent")).toContain("white-space:nowrap");
     // Без нарушений и перерасхода — только «Потрачено»; фраза стоит вне плиток.
