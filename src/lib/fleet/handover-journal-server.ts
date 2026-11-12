@@ -81,13 +81,13 @@ export async function loadVehicleHandoverJournal(p: {
 
   const [vehicles, employees, authors, odo, hashPages, assignments] = await Promise.all([
     vehicleIds.length
-      ? readAll<{ id: string; plate_number: string; is_archived: boolean }>((from, to) =>
-          supabase.from("vehicles").select("id, plate_number, is_archived").in("organization_id", orgIds).in("id", vehicleIds).order("id").range(from, to),
+      ? readByIds<{ id: string; plate_number: string; is_archived: boolean }>(vehicleIds, (part, from, to) =>
+          supabase.from("vehicles").select("id, plate_number, is_archived").in("organization_id", orgIds).in("id", part).order("id").range(from, to),
         )
       : Promise.resolve({ data: [] as { id: string; plate_number: string; is_archived: boolean }[], error: null }),
     employeeIds.length
-      ? readAll<{ id: string; full_name: string }>((from, to) =>
-          supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", employeeIds).order("id").range(from, to),
+      ? readByIds<{ id: string; full_name: string }>(employeeIds, (part, from, to) =>
+          supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", part).order("id").range(from, to),
         )
       : Promise.resolve({ data: [] as { id: string; full_name: string }[], error: null }),
     authorNamesChecked(supabase, events.map((e) => e.recordedBy)),
@@ -122,8 +122,8 @@ export async function loadVehicleHandoverJournal(p: {
       // Держатель мог не встретиться ни в одной передаче периода — имя читаем отдельно.
       const missing = [...new Set([...holders.values()].filter((id): id is string => Boolean(id) && !names.has(id!)))];
       if (missing.length) {
-        const extra = await readAll<{ id: string; full_name: string }>((from, to) =>
-          supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", missing).order("id").range(from, to),
+        const extra = await readByIds<{ id: string; full_name: string }>(missing, (part, from, to) =>
+          supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", part).order("id").range(from, to),
         );
         if (extra.error) {
           console.error("[fleet] handover journal holders:", extra.error.message);
@@ -162,8 +162,8 @@ export async function loadVehicleHandoverJournal(p: {
         const drivers = periodDrivers(periodAssignments.data, ids, period, tz || "Europe/Berlin");
         const missing = [...new Set([...drivers.values()].filter((id): id is string => Boolean(id) && !names.has(id!)))];
         if (missing.length) {
-          const extra = await readAll<{ id: string; full_name: string }>((from, to) =>
-            supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", missing).order("id").range(from, to),
+          const extra = await readByIds<{ id: string; full_name: string }>(missing, (part, from, to) =>
+            supabase.from("employees").select("id, full_name").in("organization_id", orgIds).in("id", part).order("id").range(from, to),
           );
           if (extra.error) {
             console.error("[fleet] handover journal idle drivers:", extra.error.message);
@@ -199,6 +199,26 @@ export async function loadVehicleHandoverJournal(p: {
     idle,
     incomplete,
   };
+}
+
+/**
+ * Чтение по списку id кусками по HANDOVER_IDS_PER_REQUEST: сотни uuid в одном `.in()` не
+ * влезают в адрес (шлюз режет), и чтение падает. Каждый кусок — постранично; упал любой —
+ * ошибка (вызывающий решает: экран терпит, файл отказывает).
+ */
+async function readByIds<T>(
+  ids: string[],
+  build: (part: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const out: T[] = [];
+  let error: { message: string } | null = null;
+  for (let i = 0; i < ids.length; i += HANDOVER_IDS_PER_REQUEST) {
+    const part = ids.slice(i, i + HANDOVER_IDS_PER_REQUEST);
+    const page = await readAll<T>((from, to) => build(part, from, to));
+    out.push(...page.data);
+    error = error ?? page.error;
+  }
+  return { data: out, error };
 }
 
 /**

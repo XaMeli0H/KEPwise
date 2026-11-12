@@ -5,15 +5,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Res = { data: unknown[] | null; error: { message: string } | null };
 const queues = new Map<string, Res[]>();
 const calls: string[] = [];
+/** Каждый запрос с фильтрами, которые он получил (для проверки организации, кусков, окна). */
+const queries: { table: string; filters: [string, unknown[]][] }[] = [];
 const ok = (data: unknown[]): Res => ({ data, error: null });
 const bad: Res = { data: null, error: { message: "boom" } };
 const queue = (table: string, ...r: Res[]) => queues.set(table, r);
 
 function chain(table: string) {
   const c: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "gte", "lt", "or", "order"]) c[m] = () => c;
+  const filters: [string, unknown[]][] = [];
+  for (const m of ["select", "eq", "in", "gte", "lt", "or", "order"]) c[m] = (...a: unknown[]) => (filters.push([m, a]), c);
   c.range = () => {
     calls.push(table);
+    queries.push({ table, filters });
     const q = queues.get(table) ?? [];
     return Promise.resolve(q.length > 1 ? q.shift()! : (q[0] ?? ok([])));
   };
@@ -46,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   queues.clear();
   calls.length = 0;
+  queries.length = 0;
   queue("vehicle_handovers", ok([handover]));
   queue("vehicles", ok([{ id: "v1", plate_number: "B-AA 1", is_archived: true }]));
   queue("employees", ok([{ id: "e1", full_name: "Anna" }]));
@@ -180,6 +185,64 @@ describe("loadVehicleHandoverJournal", () => {
       expect(calls.filter((c) => c === "vehicles")).toHaveLength(1);
       expect(calls).not.toContain("vehicle_assignments");
       expect(j!.idle).toEqual([]);
+    });
+  });
+
+  describe("куски по 100 id", () => {
+    const rows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...handover, id: `h${i}`, vehicle_id: `v${i}`, to_employee_id: `e${i}` }));
+    const inLen = (table: string) =>
+      queries.filter((q) => q.table === table).map((q) => (q.filters.find((f) => f[0] === "in" && f[1][0] === "id")?.[1][1] as string[]).length);
+
+    it("250 машин и 250 сотрудников — по 3 запроса (100+100+50), результат склеен", async () => {
+      queue("vehicle_handovers", ok(rows(250)));
+      queue("vehicles", ok([{ id: "v0", plate_number: "A", is_archived: false }]), ok([{ id: "v100", plate_number: "B", is_archived: false }]), ok([{ id: "v200", plate_number: "C", is_archived: false }]));
+      queue("employees", ok([{ id: "e0", full_name: "N0" }]), ok([{ id: "e100", full_name: "N1" }]), ok([{ id: "e200", full_name: "N2" }]));
+      const j = await loadVehicleHandoverJournal(P);
+      expect(inLen("vehicles")).toEqual([100, 100, 50]);
+      expect(inLen("employees")).toEqual([100, 100, 50]);
+      expect([...j!.vehicles.keys()].sort()).toEqual(["v0", "v100", "v200"]);
+      expect([...j!.employees.keys()].sort()).toEqual(["e0", "e100", "e200"]);
+    });
+
+    it("упал один кусок: файл — incomplete, экран терпит и отдаёт прочитанное", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      queue("vehicle_handovers", ok(rows(250)));
+      queue("vehicles", ok([{ id: "v0", plate_number: "A", is_archived: false }]), bad, ok([]));
+      queue("employees", ok([]));
+      const file = await loadVehicleHandoverJournal({ ...P, withStart: true });
+      expect(file!.incomplete).toBe(true);
+      queue("vehicles", ok([{ id: "v0", plate_number: "A", is_archived: false }]), bad, ok([]));
+      const screen = await loadVehicleHandoverJournal(P);
+      expect(screen).not.toBeNull();
+      expect(screen!.vehicles.get("v0")).toBe("A");
+    });
+  });
+
+  describe("список без передач: граница дня, организация, окно", () => {
+    const veh = (id: string, created_at: string) => ({ id, plate_number: `P-${id}`, is_archived: false, created_at });
+    const eventVeh = { id: "v1", plate_number: "B-AA 1", is_archived: false, created_at: "2026-01-01T00:00:00Z" };
+
+    it("день создания — в поясе компании: 22:30Z 31.10 (23:30 в Берлине) входит, 23:30Z (01.11 00:30) — нет", async () => {
+      queue("vehicles", ok([eventVeh]), ok([eventVeh, veh("in", "2026-10-31T22:30:00Z"), veh("out", "2026-10-31T23:30:00Z")]));
+      const j = await loadVehicleHandoverJournal({ ...P, withStart: true });
+      expect(j!.idle.map((v) => v.vehicleId)).toEqual(["in"]);
+    });
+
+    it("организация: парк — по orgId, закрепления и сотрудники — по orgIds; окно закреплений — с начала периода, открытые входят", async () => {
+      const orgs = { ...P, orgIds: ["o1", "o2"] };
+      queue("vehicles", ok([eventVeh]), ok([eventVeh, veh("v2", "2026-01-01T00:00:00Z")]));
+      queue("vehicle_assignments", ok([]), ok([{ employee_id: "e8", vehicle_id: "v2", assigned_at: "2026-09-01T08:00:00Z", released_at: null, start_known: true }]));
+      queue("employees", ok([{ id: "e1", full_name: "Anna" }]), ok([{ id: "e8", full_name: "Hans" }]));
+      await loadVehicleHandoverJournal({ ...orgs, withStart: true });
+      const fleet = queries.filter((q) => q.table === "vehicles").at(-1)!;
+      expect(fleet.filters).toContainEqual(["eq", ["organization_id", "o1"]]);
+      const asg = queries.filter((q) => q.table === "vehicle_assignments");
+      expect(asg).toHaveLength(2);
+      for (const q of asg) expect(q.filters).toContainEqual(["in", ["organization_id", ["o1", "o2"]]]);
+      expect(asg[1].filters).toContainEqual(["in", ["vehicle_id", ["v2"]]]);
+      expect(asg[1].filters).toContainEqual(["or", ["released_at.is.null,released_at.gte.2026-09-30"]]);
+      for (const q of queries.filter((x) => x.table === "employees")) expect(q.filters).toContainEqual(["in", ["organization_id", ["o1", "o2"]]]);
     });
   });
 });
