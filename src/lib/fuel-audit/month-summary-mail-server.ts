@@ -31,7 +31,7 @@ import { eventActorName } from "./month";
 import { actorNames, type MonthView } from "./month-server";
 import { monthLabel } from "./month-label";
 import { fuelOrgId } from "./fuel-org";
-import { mailOutcome, mailRecipientIds, replacedSummary, type MailResult } from "./month-summary-mail";
+import { mailOutcome, mailRecipientIds, replacedSummary, REPORT_WAIT_MS, withTimeout, type MailResult } from "./month-summary-mail";
 import type { MonthSummarySnapshot } from "./month-summary";
 import { loadSummaryScreen } from "./month-summary-server";
 import { renderMonthSummaryPdf, summaryPdfFileName } from "./month-summary-pdf";
@@ -101,12 +101,26 @@ export async function notifyOwners(
   }
 
   // Находки месяца читаются один раз — для итога и для полного отчёта (блоки 8–9 PDF): решения в
-  // PDF на тот же момент, что цифры итога.
+  // PDF на тот же момент, что цифры итога. Чтение — промис, который ждут оба: загрузчик итога
+  // получает его в своей первой волне, лишнего шага перед ним нет.
   const findingsRead = getFindings(head, resolvePeriod("month", monthDate(view.month)));
+  // Полный отчёт необязателен: свой короткий срок, сбой и опоздание — `null` (PDF без блоков 8–9,
+  // без строки в письме). Так медленное чтение отчёта задерживает письмо не больше чем на срок.
+  const reportRead = withTimeout(
+    findingsRead.then((findings) => loadSummaryReportInput(session, view, findings)).catch((e) => {
+      console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
+      return null;
+    }),
+    REPORT_WAIT_MS,
+    null,
+    () => console.error("[fuel-month] summary report: timeout", view.month),
+  );
+  // Ошибка общего чтения находок обрабатывается в загрузчике итога; здесь — только чтобы промис
+  // не считался «необработанным», пока его ждут.
+  findingsRead.catch(() => {});
   // Один справочник людей на экран, письмо и PDF; имена читаются сейчас, в журнал не пишутся.
-  // Полный отчёт читается рядом: его сбой письмо не роняет — PDF уйдёт без блоков 8–9 и скажет об этом.
   const [model, reportInput] = await Promise.all([
-    findingsRead.then((findings) => loadSummaryScreen(session, view, {
+    loadSummaryScreen(session, view, {
       summary,
       stamp: {
         note: ctx.note,
@@ -115,11 +129,8 @@ export async function notifyOwners(
         signedAt: ctx.signedAt,
         collected: ctx.collected,
       },
-    }, findings)),
-    findingsRead.then((findings) => loadSummaryReportInput(session, view, findings)).catch((e) => {
-      console.error("[fuel-month] summary report:", e instanceof Error ? e.message : e);
-      return null;
-    }),
+    }, findingsRead),
+    reportRead,
   ]);
   let report: SummaryReport | null = null;
   try {
@@ -139,15 +150,28 @@ export async function notifyOwners(
   const files = [...(attachments ?? [])];
   const pdfLocale: Locale = localeOf.get(addressed[0].id) ?? "de";
   // Строка письма «Полный отчёт… в PDF» — только когда PDF приложен И блоки 8–9 в нём есть.
+  // Полный PDF не собрался — собираем итог без блоков 8–9 (это быстро): вложение не теряем.
   let fullReport = false;
-  try {
-    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model, report });
+  const render = async (withReport: SummaryReport | null) => {
+    const pdf = await renderMonthSummaryPdf({ locale: pdfLocale, timezone, companyName, monthLabel: monthLabel(view.month, pdfLocale), model, report: withReport });
     if (pdf.length === 0) throw new Error("empty pdf");
-    files.push({ filename: summaryPdfFileName(view.month), content: pdf.toString("base64") });
+    return pdf;
+  };
+  let pdf: Buffer | null = null;
+  try {
+    pdf = await render(report);
     fullReport = report !== null;
   } catch (e) {
     console.error("[fuel-month] summary pdf:", e instanceof Error ? e.message : e);
+    if (report !== null) {
+      try {
+        pdf = await render(null);
+      } catch (e2) {
+        console.error("[fuel-month] summary pdf:", e2 instanceof Error ? e2.message : e2);
+      }
+    }
   }
+  if (pdf) files.push({ filename: summaryPdfFileName(view.month), content: pdf.toString("base64") });
 
   const results = await Promise.all(
     addressed.map(async ({ id, to }) => {

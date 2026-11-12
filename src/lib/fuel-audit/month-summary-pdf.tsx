@@ -2,7 +2,7 @@
 // владельцам. A4 портрет, те же шесть блоков в том же порядке и с теми же ключами словаря
 // (`fuelSum*`), что и экран `month-summary.tsx`; примечание сверху, подвал «действителен на момент
 // закрытия». Людей печатаем всех (`shown` + `hidden`), в письме их пять.
-// Полный отчёт (спек 2026-11-12): под итогом — блок 8 «Замечания и решения» (с новой страницы,
+// Полный отчёт (спек 2026-11-12): под итогом — блок 8 «Замечания и решения» (сразу за итогом через черту,
 // все замечания месяца по людям, с решением, подписью и комментарием аудитора) и блок 9 «Журнал
 // месяца». Комментарии печатаются только в блоке 8: в «С кем говорить» их больше нет. Данных для
 // блоков нет (`report: null` — чтение не удалось) — вместо них одна строка, а не неполный список.
@@ -498,6 +498,7 @@ const VERDICT_BADGE: Record<FindingVerdict, { key: string; bg: string; ink: stri
 };
 
 const r = StyleSheet.create({
+  divider: { marginTop: 18, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.rule },
   headRow: { flexDirection: "row", alignItems: "baseline", marginBottom: 2 },
   count: { fontSize: 9, color: C.muted, marginLeft: 6 },
   block: { marginTop: 8 },
@@ -552,6 +553,8 @@ function FindingItem({ row, locale, fmt, former }: { row: ReportRow; locale: Loc
 function FindingBlock({ block, locale, fmt, former }: { block: ReportBlock; locale: Locale; fmt: FindingFormat; former: string }) {
   const { title, sub } = personTitle(block.line, (key, vars) => (vars ? tFormat(locale, key, vars) : t(locale, key)));
   const [first, ...rest] = block.rows;
+  // «В порядке» без комментария при мягком пределе — одной строкой в конце блока.
+  const okLine = block.okHidden > 0 ? <Text style={[r.meta, { paddingVertical: 3 }]}>{tFormat(locale, "fuelRepOkHidden", { n: int0(locale, block.okHidden) })}</Text> : null;
   // Блок — фрагмент, а не обёртка: строки встают прямо на страницу. Вложенный высокий View
   // react-pdf делит постранично заново на каждой странице — на сотнях строк это секунды.
   return (
@@ -561,16 +564,41 @@ function FindingBlock({ block, locale, fmt, former }: { block: ReportBlock; loca
         <View style={r.blockHead}>
           <U style={r.blockName}>{title}</U>
           {block.line.former && <Text style={s.badge}>{t(locale, "fuelSumFormer")}</Text>}
-          <Text style={s.badge}>{int0(locale, block.rows.length)}</Text>
+          <Text style={s.badge}>{int0(locale, block.rows.length + block.okHidden)}</Text>
         </View>
         {sub ? <U style={s.small}>{sub}</U> : null}
-        {first && <FindingItem row={first} locale={locale} fmt={fmt} former={former} />}
+        {first ? <FindingItem row={first} locale={locale} fmt={fmt} former={former} /> : okLine}
       </View>
       {rest.map((row) => (
         <FindingItem key={row.finding.id} row={row} locale={locale} fmt={fmt} former={former} />
       ))}
+      {first ? okLine : null}
     </>
   );
+}
+
+/** Виды подсказок без решения: «нет цены 800, не задан бак 12», не больше пяти, остальное — «и другие N». */
+const HINT_KINDS = 5;
+function hintKinds(report: SummaryReport, locale: Locale, int: (n: number) => string): string {
+  // Название вида стоит посреди фразы: со строчной (кроме немецкого — там существительные с заглавной).
+  const name = (key: string) => {
+    const text = t(locale, key);
+    return locale === "de" ? text : text.charAt(0).toLocaleLowerCase(locale) + text.slice(1);
+  };
+  const shown = report.infoByRule.slice(0, HINT_KINDS).map((k) => `${name(k.key)} ${int(k.n)}`);
+  const rest = report.infoByRule.slice(HINT_KINDS).reduce((a, k) => a + k.n, 0);
+  if (rest > 0) shown.push(tFormat(locale, "fuelRepKindsMore", { n: int(rest) }));
+  return shown.join(", ");
+}
+
+/** Строка «Без решения» под заголовком блока 8: подсказки числом по видам, остальные — откуда они. */
+function openLine(report: SummaryReport, locale: Locale, int: (n: number) => string): string | null {
+  if (report.open === 0) return null;
+  if (report.openInfo === 0) return tFormat(locale, "fuelRepOpenLate", { n: int(report.open) });
+  const kinds = hintKinds(report, locale, int);
+  return report.open === report.openInfo
+    ? tFormat(locale, "fuelRepOpenInfo", { n: int(report.open), kinds })
+    : tFormat(locale, "fuelRepOpenMixed", { n: int(report.open), m: int(report.openInfo), kinds });
 }
 
 const int0 = (locale: Locale, n: number) => formatNumber(n, locale, 0);
@@ -589,28 +617,30 @@ function pdfFormat(locale: Locale, timezone: string): FindingFormat {
 function Findings({ report, locale, timezone, signedAt, int }: { report: SummaryReport; locale: Locale; timezone: string; signedAt: string } & Pick<Fmt, "int">) {
   const fmt = pdfFormat(locale, timezone);
   const former = t(locale, "fuelFormerEmployee");
+  const open = openLine(report, locale, int);
   return (
     <>
-      {/* С новой страницы: дальше — подробности для того, у кого остались вопросы. Строки замечаний —
-          прямо на странице, без общей обёртки (см. FindingBlock). */}
-      <View break>
-      <View style={r.headRow}>
-        <Text style={s.h2}>{t(locale, "fuelRepTitle")}</Text>
-        <Text style={r.count}>{int(report.printed)}</Text>
-      </View>
-      {/* Решения — на момент итога: PDF собирается вместе с ним и потом не пересобирается. */}
-      <Text style={s.caption}>{tFormat(locale, "fuelRepAsOf", { date: formatDateTime(signedAt, timezone, locale) })}</Text>
-      {report.open > 0 && (
-        <Text style={s.caption}>
-          {report.open === report.openInfo
-            ? tFormat(locale, "fuelRepOpenInfo", { n: int(report.open) })
-            : tFormat(locale, "fuelRepOpenMixed", { n: int(report.open), m: int(report.openInfo) })}
-        </Text>
-      )}
-      {report.gone > 0 && <Text style={s.caption}>{tFormat(locale, "fuelRepGone", { n: int(report.gone) })}</Text>}
-      {report.printed === 0 && <Text style={s.section}>{t(locale, "fuelSumOutcomeNone")}</Text>}
+      {/* Сразу за итогом, через черту во всю ширину: дальше — подробности для того, у кого остались
+          вопросы. Заголовок с подписями не остаётся один внизу страницы. Строки замечаний — прямо на
+          странице, без общей обёртки (см. FindingBlock). */}
+      <View />
+      <View style={r.divider} minPresenceAhead={120}>
+        <View style={r.headRow}>
+          <Text style={s.h2}>{t(locale, "fuelRepTitle")}</Text>
+          <Text style={r.count}>{int(report.printed)}</Text>
+        </View>
+        {/* Решения — на момент итога: PDF собирается вместе с ним и потом не пересобирается. */}
+        <Text style={s.caption}>{tFormat(locale, "fuelRepAsOf", { date: formatDateTime(signedAt, timezone, locale) })}</Text>
+        {open && <Text style={s.caption}>{open}</Text>}
+        {report.gone > 0 && <Text style={s.caption}>{tFormat(locale, "fuelRepGone", { n: int(report.gone) })}</Text>}
+        {report.softCapped && <Text style={s.caption}>{t(locale, "fuelRepSoftCap")}</Text>}
+        {report.printed === 0 && report.blocks.length === 0 && <Text style={s.section}>{t(locale, "fuelSumOutcomeNone")}</Text>}
       </View>
       {report.blocks.map((b) => <FindingBlock key={b.key} block={b} locale={locale} fmt={fmt} former={former} />)}
+      {/* Жёсткий предел: честно — сколько напечатано из скольких. */}
+      {report.hardCap && (
+        <Text style={[s.section, s.warn]}>{tFormat(locale, "fuelRepHardCap", { shown: int(report.hardCap.shown), total: int(report.hardCap.total) })}</Text>
+      )}
     </>
   );
 }

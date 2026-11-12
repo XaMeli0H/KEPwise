@@ -59,6 +59,7 @@ const REPORT_INPUT = {
 
 const { notifyOwners } = await import("./month-summary-mail-server");
 const { t } = await import("@/lib/i18n/messages");
+const { REPORT_WAIT_MS } = await import("./month-summary-mail");
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const session = (o: { demo?: boolean; fullName?: string } = {}) => ({
@@ -100,7 +101,11 @@ beforeEach(() => {
   emailsByUserIds.mockResolvedValue(new Map([["o1", { email: "o1@example.com" }], ["o2", { email: "o2@example.com" }]]));
   sendEmail.mockResolvedValue(true);
   actorNames.mockResolvedValue(new Map());
-  loadSummaryScreen.mockImplementation(async (_s: unknown, _v: unknown, src: { stamp: Parameters<typeof modelOf>[0] }) => modelOf(src.stamp));
+  // Как настоящий загрузчик: ждёт общий промис находок в своей волне.
+  loadSummaryScreen.mockImplementation(async (_s: unknown, _v: unknown, src: { stamp: Parameters<typeof modelOf>[0] }, findings?: Promise<unknown>) => {
+    await findings;
+    return modelOf(src.stamp);
+  });
   renderMonthSummaryPdf.mockResolvedValue(Buffer.from("%PDF-1.4 test"));
   getFindings.mockResolvedValue([]);
   loadSummaryReportInput.mockResolvedValue(REPORT_INPUT);
@@ -188,7 +193,7 @@ describe("notifyOwners", () => {
     await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
     // Находки читаются один раз — и для итога, и для отчёта.
     expect(getFindings).toHaveBeenCalledTimes(1);
-    expect(loadSummaryScreen.mock.calls[0][3]).toEqual([]);
+    await expect(loadSummaryScreen.mock.calls[0][3]).resolves.toEqual([]);
     expect(loadSummaryReportInput.mock.calls[0][2]).toEqual([]);
     expect(renderMonthSummaryPdf.mock.calls[0][0].report).toEqual(expect.objectContaining({ printed: 0, journal: [] }));
     const byTo = new Map(sendEmail.mock.calls.map((c) => [c[0], c]));
@@ -222,5 +227,40 @@ describe("notifyOwners", () => {
     getFindings.mockRejectedValue(new Error("findings failed"));
     await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).rejects.toThrow("findings failed");
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("полный PDF не собрался, итог без блоков 8–9 собрался: вложение есть, строки о полном отчёте нет", async () => {
+    renderMonthSummaryPdf.mockRejectedValueOnce(new Error("layout")).mockResolvedValueOnce(Buffer.from("%PDF-1.4 short"));
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    expect(renderMonthSummaryPdf).toHaveBeenCalledTimes(2);
+    expect(renderMonthSummaryPdf.mock.calls[0][0].report).not.toBeNull();
+    expect(renderMonthSummaryPdf.mock.calls[1][0].report).toBeNull();
+    for (const c of sendEmail.mock.calls) {
+      expect(c[3]).toEqual([expect.objectContaining({ filename: "summary-2026-10.pdf", content: Buffer.from("%PDF-1.4 short").toString("base64") })]);
+      expect(c[2]).not.toContain(t("de", "fuelSumMailFullReport"));
+      expect(c[2]).not.toContain(t("ru", "fuelSumMailFullReport"));
+    }
+  });
+
+  it("обе сборки PDF не удались: письма без вложения; полный — одна попытка, короткий — одна", async () => {
+    renderMonthSummaryPdf.mockRejectedValue(new Error("font missing"));
+    await expect(notifyOwners(session(), VIEW, SUMMARY, CTX)).resolves.toBe("sent");
+    expect(renderMonthSummaryPdf).toHaveBeenCalledTimes(2);
+    for (const c of sendEmail.mock.calls) expect(c[3]).toBeUndefined();
+  });
+
+  it("полный отчёт читается дольше своего срока: письмо не ждёт его, PDF без блоков 8–9, строки нет", async () => {
+    vi.useFakeTimers();
+    try {
+      loadSummaryReportInput.mockReturnValue(new Promise(() => {}));
+      const done = notifyOwners(session(), VIEW, SUMMARY, CTX);
+      await vi.advanceTimersByTimeAsync(REPORT_WAIT_MS + 10);
+      await expect(done).resolves.toBe("sent");
+      expect(renderMonthSummaryPdf.mock.calls[0][0].report).toBeNull();
+      for (const c of sendEmail.mock.calls) expect(c[2]).not.toContain(t("de", "fuelSumMailFullReport"));
+      expect(console.error).toHaveBeenCalledWith("[fuel-month] summary report: timeout", "2026-10");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

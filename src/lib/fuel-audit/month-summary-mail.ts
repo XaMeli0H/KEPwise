@@ -8,7 +8,27 @@ import { parseSummary } from "./month-summary";
 /** Сколько действие закрытия ждёт почту: дольше — отвечаем «не ушло», месяц уже закрыт. */
 export const MAIL_WAIT_MS = 6000;
 
+/**
+ * Сколько письмо ждёт данные полного отчёта (блоки 8–9 PDF). Отчёт необязателен: опоздал — PDF
+ * уходит без него, а письмо задерживается не больше чем на этот срок (он внутри `MAIL_WAIT_MS`).
+ */
+export const REPORT_WAIT_MS = 1500;
+
 export type MailResult = "sent" | "skipped" | "failed";
+
+/**
+ * Передать платформе уже идущую рассылку, чтобы она дожила до конца и после ответа действия:
+ * действие ждёт почту только `MAIL_WAIT_MS`, а без `after` функцию на Vercel могут остановить
+ * сразу после ответа — и письмо не уйдёт вовсе. `schedule` — `after` из next/server; вне запроса
+ * (скрипт, тест) он бросает — тогда только строка в логе, закрытие от этого не зависит.
+ */
+export function keepMailAlive(sending: Promise<unknown>, schedule: (task: () => Promise<unknown>) => void): void {
+  try {
+    schedule(() => sending);
+  } catch (e) {
+    console.error("[fuel-month] summary mail: not kept alive", e instanceof Error ? e.message : e);
+  }
+}
 
 /** Получатели — активные владельцы фирмы; каждый id один раз, в порядке появления. */
 export function mailRecipientIds(

@@ -195,7 +195,8 @@ export async function loadSummaryScreen(
   session: OrgSessionContext,
   view: MonthView,
   source: { summary: MonthSummarySnapshot; stamp: SummaryStamp },
-  findings?: readonly FindingRow[],
+  /** Уже прочитанные (или читающиеся — промис) находки месяца: письмо делит одно чтение с полным отчётом. */
+  findings?: readonly FindingRow[] | Promise<readonly FindingRow[]>,
   /** «Сегодня» для срока возражения; по умолчанию — сейчас в поясе фирмы (письмо передаёт день закрытия). */
   today?: string,
 ): Promise<SummaryScreenModel> {

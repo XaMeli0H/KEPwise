@@ -70,6 +70,12 @@ describe("письмо владельцам: граница", () => {
     expect(src).toContain('console.error("[fuel-month] summary pdf:"');
     expect(src).toContain("summaryPdfFileName(view.month)");
     expect(src).toContain('pdf.toString("base64")');
-    expect(src).not.toMatch(/withTimeout|setTimeout|MAIL_WAIT_MS\)/);
+    // Срок письма (`MAIL_WAIT_MS`) держит действие; здесь свой срок есть только у необязательного
+    // полного отчёта (блоки 8–9), сборка PDF его не получает.
+    expect(src).not.toMatch(/setTimeout|MAIL_WAIT_MS[,)]/);
+    expect(src.match(/withTimeout\(/g)?.length).toBe(1);
+    const bounded = src.slice(src.indexOf("withTimeout("), src.indexOf("REPORT_WAIT_MS,", src.indexOf("withTimeout(")));
+    expect(bounded).toContain("loadSummaryReportInput(session, view, findings)");
+    expect(bounded).not.toContain("renderMonthSummaryPdf");
   });
 });

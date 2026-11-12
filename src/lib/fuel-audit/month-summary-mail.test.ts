@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mailOutcome, mailRecipientIds, replacedSummary, withTimeout } from "./month-summary-mail";
+import { keepMailAlive, mailOutcome, mailRecipientIds, MAIL_WAIT_MS, REPORT_WAIT_MS, replacedSummary, withTimeout } from "./month-summary-mail";
 import { SUMMARY_VERSION, type MonthSummarySnapshot } from "./month-summary";
 
 const m = (user_id: string, is_owner: boolean, is_active: boolean) => ({ user_id, is_owner, is_active });
@@ -114,5 +114,29 @@ describe("mailOutcome", () => {
   it("ни одно не ушло — failed", () => {
     expect(mailOutcome([false])).toBe("failed");
     expect(mailOutcome([false, false])).toBe("failed");
+  });
+});
+
+describe("keepMailAlive (after после срока действия)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("платформе передаётся та же рассылка: опоздавшее письмо дойдёт и после ответа", async () => {
+    const sending = Promise.resolve("sent" as const);
+    const tasks: (() => Promise<unknown>)[] = [];
+    keepMailAlive(sending, (task) => tasks.push(task));
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]()).toBe(sending);
+  });
+
+  it("after недоступен (вне запроса) — не бросает, строка в логе; срок ответа и результат прежние", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sending = Promise.resolve("sent" as const);
+    expect(() => keepMailAlive(sending, () => { throw new Error("`after` was called outside a request scope"); })).not.toThrow();
+    expect(log).toHaveBeenCalledWith("[fuel-month] summary mail: not kept alive", "`after` was called outside a request scope");
+    await expect(withTimeout(sending, MAIL_WAIT_MS, "failed" as const)).resolves.toBe("sent");
+  });
+
+  it("срок полного отчёта короче срока письма", () => {
+    expect(REPORT_WAIT_MS).toBeLessThan(MAIL_WAIT_MS);
   });
 });

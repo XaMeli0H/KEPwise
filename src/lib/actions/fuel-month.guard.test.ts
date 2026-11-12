@@ -165,6 +165,11 @@ describe("fuel-month: гарды", () => {
     expect(helper).toContain("MAIL_WAIT_MS");
     expect(helper).toContain('return "failed" as const;');
     expect(helper).toContain("[fuel-month] summary mail:");
+    // Опоздавшее письмо не бросаем: та же рассылка передана `after` до ожидания со сроком.
+    expect(src).toContain('import { after } from "next/server";');
+    expect(helper).toContain("keepMailAlive(sending, after);");
+    expect(helper.indexOf("keepMailAlive(")).toBeLessThan(helper.indexOf("withTimeout("));
+    expect(helper).toMatch(/withTimeout\(\s*sending,\s*MAIL_WAIT_MS/);
     // Закрытие: событие → статистика → письмо; без снимка письма нет; ответ несёт `mail`.
     const close = body(src, "closeMonth");
     expect(close.indexOf("mailSummary(")).toBeGreaterThan(close.indexOf("writeMonthEvents("));

@@ -6,6 +6,7 @@ import { buildSummaryReport, type ReportInput, type SummaryReport } from "./mont
 import type { FindingRow } from "./findings-query";
 import type { FuelAuditMonthEvent } from "@/types/database";
 import type { Locale } from "@/lib/i18n/messages";
+import { monthLabel } from "./month-label";
 
 /** Число страниц по объектам /Type /Page (без /Pages). */
 export const pageCount = (buf: Buffer) => (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
@@ -49,7 +50,10 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     counts: { violations, peopleWithViolations: violations ? 2 : 0 },
     prevMonthHadSnapshot: o.prev ?? true,
     people: [],
-    outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [{ key: "fuelRuleOther", n: 1 }, { key: "other", n: 2 }] },
+    outcome: { ok: 10, wrongVehicle: 1, violation: violations, byRule: [
+      // Настоящие ключи названий правил (как в снимке): одна «Остальные» в конце, а не две.
+      { key: "auditRuleOffHours", n: 12 }, { key: "other", n: 3 },
+    ] },
     fleet: {
       product: "diesel", median: o.median === undefined ? 9.4 : o.median, estimated: o.fleetEstimated ?? false,
       groups: o.median === null ? [] : [{ key: "g1", make: "Mercedes", model: "Sprinter", vehicleType: "van", size: 12, median: 10.2 }, { key: "g2", make: "Ford", model: "Transit", vehicleType: "van", size: 4, median: null }],
@@ -76,7 +80,7 @@ export function pdfInput(o: Over = {}): SummaryPdfInput {
     companyWide: o.companyWide ?? false,
     today: "2026-11-02",
   };
-  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: "Oktober 2026", model, report: o.report ?? null };
+  return { locale: o.locale ?? "de", timezone: "Europe/Berlin", companyName: "Spedition Müller", monthLabel: monthLabel("2026-10", o.locale ?? "de"), model, report: o.report ?? null };
 }
 
 // ── Полный отчёт (блоки 8–9) ──────────────────────────────────────────────────

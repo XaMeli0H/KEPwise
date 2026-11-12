@@ -36,6 +36,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { editRefusalCode, type OrgSessionContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -56,7 +57,7 @@ import {
 } from "@/lib/fuel-audit/month-actions";
 import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { assembleMonthSummary } from "@/lib/fuel-audit/month-summary-server";
-import { MAIL_WAIT_MS, withTimeout } from "@/lib/fuel-audit/month-summary-mail";
+import { keepMailAlive, MAIL_WAIT_MS, withTimeout } from "@/lib/fuel-audit/month-summary-mail";
 import { notifyOwners } from "@/lib/fuel-audit/month-summary-mail-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult, type WrittenMonthEvent } from "@/lib/fuel-audit/month-journal-server";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
@@ -80,16 +81,20 @@ function journalRefused(session: OrgSessionContext, r: Exclude<MonthJournalResul
  * Письмо владельцам ПОСЛЕ записи события и только когда есть снимок. Ждём его не дольше
  * `MAIL_WAIT_MS`: письмо уходит до ответа (так сказано в спеке), но месяц уже закрыт, и зависшая
  * почта его не держит. Любой сбой и истёкший срок — «failed» со строкой в логе, не исключение.
+ * Опоздавшее письмо не бросаем: рассылка передана `after` и уходит и после ответа (`keepMailAlive`).
  */
 async function mailSummary(
   session: OrgSessionContext, view: Parameters<typeof notifyOwners>[1],
   summary: Parameters<typeof notifyOwners>[2], ctx: Parameters<typeof notifyOwners>[3],
 ): Promise<"sent" | "skipped" | "failed"> {
+  const sending = notifyOwners(session, view, summary, ctx).catch((e) => {
+    console.error("[fuel-month] summary mail:", view.month, e);
+    return "failed" as const;
+  });
+  // Срок ждёт только ответ: сама рассылка передана платформе (`after`) и дойдёт и после него.
+  keepMailAlive(sending, after);
   return withTimeout(
-    notifyOwners(session, view, summary, ctx).catch((e) => {
-      console.error("[fuel-month] summary mail:", view.month, e);
-      return "failed" as const;
-    }),
+    sending,
     MAIL_WAIT_MS,
     "failed" as const,
     () => console.error("[fuel-month] summary mail: timeout", view.month),

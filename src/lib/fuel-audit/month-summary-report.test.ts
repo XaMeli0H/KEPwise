@@ -1,7 +1,7 @@
 // Полный отчёт к итогу месяца (блоки 8–9 PDF): чистая модель — кто в каком блоке и в каком порядке,
 // что считается и что не печатается, как подписаны решения и журнал.
 import { describe, expect, it } from "vitest";
-import { buildSummaryReport, type ReportInput } from "./month-summary-report";
+import { buildSummaryReport, HARD_CAP, SOFT_CAP, type ReportInput } from "./month-summary-report";
 import { personTitle } from "./month-summary-screen";
 import { emptyDirectory, finding, monthEvent, person, uid } from "./month-summary-pdf.fixtures";
 import { ERASED_EMPLOYEE_NAME } from "@/lib/personnel/erasure";
@@ -32,7 +32,7 @@ describe("buildSummaryReport: блоки", () => {
       f(5, { status: "ok" }), // стёртый
       f(6, { status: "ok", subject_kind: "card_period", card_id: CARD.b }), // карта без держателя
       f(7, { status: "ok", subject_kind: "vehicle_period", card_id: null, vehicle_id: VEH.b }), // машина без водителя
-      f(8, { status: "open", severity: "info" }), // «без привязки»
+      f(8, { status: "ok" }), // «без привязки»
     ];
     const owners = new Map<string, BlockOwner>([
       [uid(1, "f"), personOwner(EMP.viktor)],
@@ -117,7 +117,7 @@ describe("buildSummaryReport: блоки", () => {
 });
 
 describe("buildSummaryReport: счётчики", () => {
-  it("печатаются решённые и без решения; «больше не актуально» — только числом; подсказки среди нерешённых — отдельно", () => {
+  it("решённые и заметные без решения — строками; подсказки без решения — только числом по видам; «больше не актуально» — числом", () => {
     const findings = [
       finding({ id: uid(1, "f"), status: "violation" }),
       finding({ id: uid(2, "f"), status: "ok" }),
@@ -127,21 +127,26 @@ describe("buildSummaryReport: счётчики", () => {
       finding({ id: uid(6, "f"), status: "open", resolved_gone: true }),
       // Заправки без привязки (A9) с решением — тоже в отчёте, как в «Чем кончился аудит».
       finding({ id: uid(7, "f"), rule: "A9", severity: "hard", subject_kind: "card_period", status: "wrong_vehicle" }),
+      finding({ id: uid(8, "f"), rule: "A10", severity: "info", status: "open" }),
+      finding({ id: uid(9, "f"), rule: "A2", severity: "info", status: "open", details: { reason: "no_tank", products: "diesel", transactions: 2 } }),
+      // Решение по подсказке — решение: печатается строкой.
+      finding({ id: uid(10, "f"), rule: "A10", severity: "info", status: "ok", note: "Цену внесли" }),
     ];
     const report = buildSummaryReport(input({ findings }));
+    const ids = report.blocks.flatMap((b) => b.rows.map((r) => r.finding.id));
+    expect(ids.sort()).toEqual([uid(1, "f"), uid(2, "f"), uid(4, "f"), uid(7, "f"), uid(10, "f")].sort());
     expect(report.printed).toBe(5);
     expect(report.gone).toBe(2);
-    expect(report.open).toBe(2);
-    expect(report.openInfo).toBe(1);
-    const ids = report.blocks.flatMap((b) => b.rows.map((r) => r.finding.id));
-    expect(ids).not.toContain(uid(5, "f"));
-    expect(ids).not.toContain(uid(6, "f"));
-    expect(ids).toContain(uid(7, "f"));
+    expect(report.open).toBe(4);
+    expect(report.openInfo).toBe(3);
+    expect(report.infoByRule).toEqual([{ key: "auditRuleNoPrice", n: 2 }, { key: "auditRuleNoTank", n: 1 }]);
+    expect(report.softCapped).toBe(false);
+    expect(report.hardCap).toBeNull();
   });
 
   it("пустой месяц: ничего не напечатано, ничего не потеряно", () => {
     const report = buildSummaryReport(input({}));
-    expect(report).toEqual(expect.objectContaining({ blocks: [], printed: 0, open: 0, openInfo: 0, gone: 0, journal: [] }));
+    expect(report).toEqual(expect.objectContaining({ blocks: [], printed: 0, open: 0, openInfo: 0, infoByRule: [], gone: 0, journal: [], softCapped: false, hardCap: null }));
   });
 });
 
@@ -197,5 +202,77 @@ describe("buildSummaryReport: журнал месяца", () => {
       [uid(4, "a"), false, null],
       [uid(5, "a"), false, "Anna Weber"],
     ]);
+  });
+});
+
+describe("buildSummaryReport: пределы размера", () => {
+  /** n замечаний одного человека с решением `status`; комментарий — у каждого `withNoteEvery`-го. */
+  const many = (from: number, n: number, employeeId: string, status: string, withNoteEvery = 0) =>
+    Array.from({ length: n }, (_, i) => ({
+      f: finding({ id: uid(from + i, "f"), status: status as never, note: withNoteEvery && i % withNoteEvery === 0 ? "Объяснение" : "" }),
+      owner: personOwner(employeeId),
+    }));
+  const build = (parts: ReturnType<typeof many>[], people: ReturnType<typeof person>[] = []) => {
+    const all = parts.flat();
+    return buildSummaryReport(input({ findings: all.map((x) => x.f), owners: new Map(all.map((x) => [x.f.id, x.owner])), people }));
+  };
+
+  it(`до ${SOFT_CAP} строк — печатается всё, даже «В порядке» без комментария`, () => {
+    const report = build([many(1, SOFT_CAP, EMP.anna, "ok")]);
+    expect(report.printed).toBe(SOFT_CAP);
+    expect(report.softCapped).toBe(false);
+    expect(report.blocks[0].okHidden).toBe(0);
+  });
+
+  it(`больше ${SOFT_CAP}: «В порядке» без комментария — числом у человека, с комментарием и прочие решения — строками`, () => {
+    const report = build([
+      many(1, 150, EMP.anna, "ok", 10), // 15 с комментарием
+      many(1000, 40, EMP.anna, "violation"),
+      many(2000, 20, EMP.bob, "ok"), // у Боба все без комментария: блок — только строкой-числом
+    ]);
+    expect(report.softCapped).toBe(true);
+    const anna = report.blocks.find((b) => b.key === `emp:${EMP.anna}`)!;
+    const bob = report.blocks.find((b) => b.key === `emp:${EMP.bob}`)!;
+    expect(anna.okHidden).toBe(135);
+    expect(anna.rows.filter((r) => r.verdict === "ok").every((r) => r.comment)).toBe(true);
+    expect(anna.rows.filter((r) => r.verdict === "ok")).toHaveLength(15);
+    expect(anna.rows.filter((r) => r.verdict === "violation")).toHaveLength(40);
+    expect(bob.rows).toHaveLength(0);
+    expect(bob.okHidden).toBe(20);
+    expect(report.printed).toBe(55);
+    expect(report.hardCap).toBeNull();
+  });
+
+  it(`больше ${HARD_CAP} и после мягкого предела: печатаются первые ${HARD_CAP} по порядку блоков; люди с нарушениями режутся последними`, () => {
+    // Анна — без нарушений в итоге (по алфавиту она первая), Виктор — с нарушениями: он идёт раньше.
+    const report = build(
+      [many(1, 250, EMP.anna, "wrong_vehicle"), many(1000, 120, EMP.viktor, "violation"), many(2000, 30, EMP.bob, "wrong_vehicle")],
+      [person({ key: `emp:${EMP.viktor}`, title: "Viktor Lang", findingIds: Array.from({ length: 120 }, (_, i) => uid(1000 + i, "f")) })],
+    );
+    expect(report.hardCap).toEqual({ shown: HARD_CAP, total: 400 });
+    expect(report.printed).toBe(HARD_CAP);
+    expect(report.blocks.map((b) => [b.key, b.rows.length])).toEqual([
+      [`emp:${EMP.viktor}`, 120],
+      [`emp:${EMP.anna}`, 180],
+    ]);
+    // Блок, до которого очередь не дошла, не печатается вовсе.
+    expect(report.blocks.some((b) => b.key === `emp:${EMP.bob}`)).toBe(false);
+  });
+
+  it(`больше ${SOFT_CAP}, но «В порядке» без комментария нет — числом показывать нечего, строки о пределе нет`, () => {
+    const report = build([many(1, 250, EMP.anna, "ok", 1)]);
+    expect(report.softCapped).toBe(false);
+    expect(report.printed).toBe(250);
+    expect(report.blocks[0].okHidden).toBe(0);
+  });
+
+  it("подсказки без решения не тратят предел: 900 «нет цены» — ни одной строки", () => {
+    const hints = Array.from({ length: 900 }, (_, i) => finding({ id: uid(i + 1, "f"), rule: "A10", severity: "info", status: "open" }));
+    const report = buildSummaryReport(input({ findings: [...hints, finding({ id: uid(5000, "f"), status: "violation" })] }));
+    expect(report.printed).toBe(1);
+    expect(report.openInfo).toBe(900);
+    expect(report.infoByRule).toEqual([{ key: "auditRuleNoPrice", n: 900 }]);
+    expect(report.softCapped).toBe(false);
+    expect(report.hardCap).toBeNull();
   });
 });

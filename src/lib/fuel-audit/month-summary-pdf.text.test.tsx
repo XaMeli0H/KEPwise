@@ -135,8 +135,16 @@ describe("PDF итога: полный отчёт (блоки 8–9)", () => {
     expect(printed).toContain(t("ru", "fuelVerdictOk"));
     expect(printed).toContain(t("ru", "auditRuleOffHours"));
     expect(printed).not.toContain(t("ru", "fuelRepFailed"));
-    // Блок 8 — с новой страницы.
-    expect(pageCount(buf)).toBeGreaterThanOrEqual(2);
+    expect(pageCount(buf)).toBeGreaterThanOrEqual(1);
+  }, 60000);
+
+  it("блок 8 не начинает новую страницу: короткий итог и одно замечание — на одной странице", async () => {
+    const buf = await renderMonthSummaryPdf(pdfInput({
+      locale: "de", liveFills: 0, violations: 0, median: null, noConsumption: 0, objectionDeadline: null,
+      report: reportOf({ findings: [finding({ status: "ok", note: "Beleg liegt vor" })] }),
+    }));
+    expect(printed).toContain(t("de", "fuelRepTitle"));
+    expect(pageCount(buf)).toBe(1);
   }, 60000);
 
   it("комментарии — только в блоке 8: у человека в «С кем говорить» их больше нет", async () => {
@@ -162,27 +170,79 @@ describe("PDF итога: полный отчёт (блоки 8–9)", () => {
     expect(printed.filter((x) => x === t("ru", "fuelSumPdfFooter"))).toHaveLength(1);
   }, 60000);
 
-  it("без решения: одна строка со счётчиком — только подсказки или вперемешку; неактуальные — числом; нет — строк нет", async () => {
+  it("без решения: подсказки — числом по видам (частые первыми, не больше пяти, дальше «и другие»), строками не печатаются", async () => {
+    const hint = (n: number, rule: string, details: Record<string, string | number> = { date: "2026-10-04", liters: 47.5, product: "diesel" }) =>
+      finding({ id: uid(n, "f"), rule, severity: "info", status: "open", details });
     await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [
-      finding({ id: uid(1, "f"), rule: "A10", severity: "info", status: "open", details: { date: "2026-10-04", liters: 47.5, product: "diesel" } }),
-      finding({ id: uid(2, "f"), status: "violation", resolved_gone: true }),
+      hint(1, "A10"), hint(2, "A10"), hint(3, "A2", { reason: "no_tank", products: "diesel", transactions: 2 }),
+      finding({ id: uid(9, "f"), status: "violation", resolved_gone: true }),
     ] }) }));
-    expect(printed).toContain(tFormat("ru", "fuelRepOpenInfo", { n: "1" }));
+    const lower = (key: string) => { const x = t("ru", key); return x.charAt(0).toLocaleLowerCase("ru") + x.slice(1); };
+    expect(printed).toContain(tFormat("ru", "fuelRepOpenInfo", { n: "3", kinds: `${lower("auditRuleNoPrice")} 2, ${lower("auditRuleNoTank")} 1` }));
     expect(printed).toContain(tFormat("ru", "fuelRepGone", { n: "1" }));
+    // Строкой подсказка не печатается: ни плашки «Без решения», ни фразы карточки.
+    expect(printed).not.toContain(t("ru", "fuelRepNoDecision"));
+    expect(printed).not.toContain(t("ru", "auditRuleNoPrice"));
+
+    // Семь видов: пять названы, остальные — «и другие N».
+    printed.length = 0;
+    const rules = ["A10", "A10", "A10", "A2", "A2", "A1", "A3", "A4", "A6", "A8"];
+    await renderMonthSummaryPdf(pdfInput({ locale: "de", report: reportOf({ findings: rules.map((r, i) => hint(i + 1, r)) }) }));
+    const line = printed.find((x) => x.startsWith("Ohne Entscheidung: 10"));
+    expect(line).toBeDefined();
+    expect(line).toContain(`${t("de", "auditRuleNoPrice")} 3`);
+    expect(line).toContain(tFormat("de", "fuelRepKindsMore", { n: "2" }));
+
+    // Подсказки и заметное, появившееся после закрытия: заметное — строкой, в строке сказано, откуда оно.
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [hint(1, "A10"), finding({ id: uid(2, "f"), rule: "A3", severity: "soft", status: "open" })] }) }));
+    expect(printed).toContain(tFormat("ru", "fuelRepOpenMixed", { n: "2", m: "1", kinds: `${lower("auditRuleNoPrice")} 1` }));
     expect(printed).toContain(t("ru", "fuelRepNoDecision"));
 
+    // Только заметные без решения.
     printed.length = 0;
-    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [
-      finding({ id: uid(1, "f"), rule: "A10", severity: "info", status: "open" }),
-      finding({ id: uid(2, "f"), rule: "A3", severity: "soft", status: "open" }),
-    ] }) }));
-    expect(printed).toContain(tFormat("ru", "fuelRepOpenMixed", { n: "2", m: "1" }));
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [finding({ rule: "A3", severity: "soft", status: "open" })] }) }));
+    expect(printed).toContain(tFormat("ru", "fuelRepOpenLate", { n: "1" }));
 
+    // Всё решено — строк нет.
     printed.length = 0;
     await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: [finding({ status: "ok" })] }) }));
-    expect(printed.some((x) => x.startsWith(t("ru", "fuelRepNoDecision")))).toBe(false);
+    expect(printed.some((x) => x.startsWith("Без решения"))).toBe(false);
     expect(printed.some((x) => x.startsWith(tFormat("ru", "fuelRepGone", { n: "" }).trim()))).toBe(false);
   }, 60000);
+
+  it("пределы: мягкий — строка под заголовком и «В порядке без комментария: N» у человека; жёсткий — «Напечатаны первые 300 из N»", async () => {
+    const owners = new Map<string, import("./person-blocks").BlockOwner>();
+    const rows = Array.from({ length: 420 }, (_, i) => {
+      const f = finding({ id: uid(i + 1, "f"), status: i < 350 ? "wrong_vehicle" : "ok" });
+      owners.set(f.id, { kind: "person", key: "emp:x", employeeId: uid(1, "1"), name: null });
+      return f;
+    });
+    const buf = await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: rows, owners }) }));
+    expect(printed).toContain(t("ru", "fuelRepSoftCap"));
+    expect(printed).toContain(tFormat("ru", "fuelRepHardCap", { shown: "300", total: "350" }));
+    // 300 плашек строк и одна подпись в «Чем кончился аудит».
+    expect(printed.filter((x) => x === t("ru", "fuelVerdictWrongVehicle"))).toHaveLength(301);
+    expect(pageCount(buf)).toBeGreaterThan(10);
+    // Под пределом — ни одной из этих строк.
+    printed.length = 0;
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: rows.slice(0, 50), owners }) }));
+    expect(printed).not.toContain(t("ru", "fuelRepSoftCap"));
+    expect(printed.some((x) => x.startsWith("Напечатаны первые"))).toBe(false);
+  }, 120000);
+
+  it("мягкий предел: у человека, все решения которого «В порядке» без комментария, — заголовок и одна строка-число", async () => {
+    const owners = new Map<string, import("./person-blocks").BlockOwner>();
+    const rows = Array.from({ length: 210 }, (_, i) => {
+      const f = finding({ id: uid(i + 1, "f"), status: i < 200 ? "violation" : "ok" });
+      owners.set(f.id, i < 200 ? { kind: "person", key: "emp:a", employeeId: uid(1, "1"), name: null } : { kind: "person", key: "emp:b", employeeId: uid(2, "1"), name: null });
+      return f;
+    });
+    await renderMonthSummaryPdf(pdfInput({ locale: "ru", report: reportOf({ findings: rows, owners }) }));
+    expect(printed).toContain(tFormat("ru", "fuelRepOkHidden", { n: "10" }));
+    // «В порядке» — только подпись в «Чем кончился аудит», плашек строк нет.
+    expect(printed.filter((x) => x === t("ru", "fuelVerdictOk"))).toHaveLength(1);
+  }, 120000);
 
   it("журнал: старые сверху, слова ленты экрана, причина «открыт снова», повтор системного события — одной строкой", async () => {
     const report = reportOf({
