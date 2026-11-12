@@ -467,7 +467,7 @@ export async function loadAuditBatches(
 
   const supabase = await createClient();
   const orgId = fuelOrgId(s);
-  const cols = "id, card_id, card_number_raw, vehicle_id, resolution, occurred_local, vehicle_override_id, override_by, override_at, override_note";
+  const cols = "id, product, card_id, card_number_raw, vehicle_id, resolution, occurred_local, vehicle_override_id, override_by, override_at, override_note";
   const rows: OverrideRow[] = [];
   if (cardFindings.length) {
     const from = cardFindings.map((f) => f.period_from as string).sort()[0];

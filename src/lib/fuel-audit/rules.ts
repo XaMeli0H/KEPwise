@@ -12,8 +12,14 @@
 //    цифрами (решения 24 и 35). Поэтому `details` обязаны содержать всё, из чего
 //    складывается фраза: литры и бак, часы и порог, факт и норму.
 //
-// Каждый продукт считается отдельно (решение 1): дизель в 06:00 и AdBlue в 06:05 — не
-// «две заправки подряд», ёмкость и норма берутся ЭТОГО продукта.
+// Каждый продукт считается отдельно (решение 1): ёмкость и норма берутся ЭТОГО продукта.
+//
+// AdBlue вне аудита (решение владельца 12.11.2026, `audited.ts`): заправки AdBlue движок не
+// видит вовсе — ни одно правило не выдаёт по ним замечание, «расход AdBlue» не считается
+// (N, A11), без привязки они не идут в A9. Отсев — на входе `runRules` и в выборе продуктов
+// правил периода; интервалы расхода не трогаем: они строятся по одометру, и дизель в них
+// считается так же, как раньше.
+import { isAuditedProduct } from "./audited";
 import { consumptionForPeriod, consumptionIntervals, type Interval } from "./consumption";
 import { buildGroups, groupKeyOf, lastYearBound, LAST_YEAR_FACTOR, type GroupMember } from "./groups";
 import { invoiceHalfKey, invoicePeriodFor } from "./period";
@@ -176,9 +182,8 @@ const HOUR_MS = 3_600_000;
 const HANDOVER_WINDOW_MS = 2 * HOUR_MS;
 const OFF_ROAD = new Set(["in_maintenance", "out_of_service"]);
 /**
- * Коридор правдоподобия задан для дизеля и бензина (5–35 л/100 км). Для AdBlue
- * (около 1,5) и электро пороги вводит владелец, и до тех пор P по ним не считается:
- * дизельный коридор объявил бы мусором каждую машину парка.
+ * Коридор правдоподобия задан для дизеля и бензина (5–35 л/100 км). Для электро пороги
+ * вводит владелец, и до тех пор P по нему не считается. AdBlue вне аудита (12.11).
  */
 const CORRIDOR_PRODUCTS = new Set<FuelProduct>(["diesel", "petrol"]);
 const UNRESOLVED = (r: FuelTransactionResolution) => r !== "resolved" && r !== "override";
@@ -250,8 +255,10 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   // Построчным правилам — и машины депо (201); циклы правил периода идут по `ctx.vehicles`.
   const vehicles = new Map([...(ctx.transactionVehicles ?? []), ...ctx.vehicles].map((v) => [v.id, v]));
   // Порядок задаём здесь: выборка приходит новыми вверх, а правилам «подряд» и
-  // «за день» нужен ход времени.
-  const txs = [...ctx.transactions].sort(byMoment);
+  // «за день» нужен ход времени. AdBlue отсеиваем здесь, один раз для всех правил
+  // заправки (12.11): дальше по файлу заправки AdBlue нет нигде, и ни A1–A10, ни A9
+  // о ней не узнают.
+  const txs = ctx.transactions.filter((t) => isAuditedProduct(t.product)).sort(byMoment);
   const period = { periodFrom: ctx.period.from, periodTo: ctx.period.to };
 
   const txSubject = (tx: RuleTransaction) => ({
@@ -263,8 +270,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   });
 
   // ——— A1: две заправки одной карты подряд ———————————————————————————————
-  // Группа — карта И продукт: долив мочевины сразу после солярки это нормальный
-  // порядок действий на одной колонке, а не «заправился дважды».
+  // Группа — карта И продукт: дизель и бензин одной картой — не «заправился дважды».
   //
   // К заправкам периода добавляем день разбега (`lookbackTransactions`): пара
   // «23:40 пятнадцатого и 02:10 шестнадцатого» иначе невидима — граница половины
@@ -275,8 +281,8 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   const earlier = (ctx.lookbackTransactions ?? []).filter(
     // Половину счёта определяет местный календарь выписки, как везде в движке.
     // Проверяем здесь, а не только у вызывающего: строка периода, пришедшая
-    // вторым списком, иначе встала бы в пару сама с собой.
-    (t) => t.occurredLocal < periodStart && !inPeriod.has(t.txKey),
+    // вторым списком, иначе встала бы в пару сама с собой. AdBlue — вне аудита.
+    (t) => t.occurredLocal < periodStart && !inPeriod.has(t.txKey) && isAuditedProduct(t.product),
   );
   const byCardProduct = new Map<string, RuleTransaction[]>();
   for (const tx of [...earlier, ...txs].sort(byMoment)) {
@@ -453,7 +459,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
 
   // ——— A8: за календарный день по карте залито больше бака ————————————————
   // Ключ — карта и день (решение 27), поэтому находка на них одна. Считаем по каждому
-  // продукту отдельно и называем тот, что перелит сильнее: дизель и AdBlue в один
+  // продукту отдельно и называем тот, что перелит сильнее: дизель и бензин в один
   // день — это два разных бака, их суммирование выдумало бы перелив на ровном месте.
   const byCardDay = new Map<string, Map<FuelProduct, RuleTransaction[]>>();
   for (const tx of txs) {
@@ -604,7 +610,11 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   for (const veh of ctx.vehicles) {
     const intervals = ctx.intervals[veh.id] ?? [];
     if (intervals.length === 0) continue;
-    const products = new Set<FuelProduct>(intervals.flatMap((iv) => iv.byProduct.map((p) => p.product)));
+    // «Расход AdBlue» не считаем (12.11): литры мочевины с общих карт ложатся на машину
+    // держателя карты, и норма AdBlue в аудите больше не участвует.
+    const products = new Set<FuelProduct>(
+      intervals.flatMap((iv) => iv.byProduct.map((p) => p.product)).filter(isAuditedProduct),
+    );
 
     let worst: { product: FuelProduct; ratio: number; details: Record<string, string | number> } | null = null;
     for (const product of products) {
@@ -672,7 +682,9 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     const intervals = ctx.intervals[veh.id] ?? [];
     const products = new Set<FuelProduct>(intervals.flatMap((iv) => iv.byProduct.map((p) => p.product)));
     for (const product of products) {
-      if (product === "other") continue;
+      // «Прочее» сравнивать не с чем; AdBlue вне аудита (12.11) — его «расход выше группы»
+      // и был поводом: 46,3 л/100 км у держателя общей карты при медиане 3,1.
+      if (product === "other" || !isAuditedProduct(product)) continue;
       const per = consumptionForPeriod(intervals, product, ctx.period.fromAt, ctx.period.toAt);
       if (!per || per.consumption === null || per.consumption <= 0) continue;
       candidates.push({
@@ -700,7 +712,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       .map((c) => ({ vehicleId: c.veh.id, key: c.key as string, consumption: c.consumption } satisfies GroupMember)),
   );
 
-  // Худший продукт на машину, как у N: «выше группы по дизелю и по мочевине» —
+  // Худший продукт на машину, как у N: «выше группы по дизелю и по электро» —
   // это один разговор, а не два, и ключ находки один на половину счёта.
   const worstGroup = new Map<string, { ratio: number; details: Record<string, string | number> }>();
   for (const c of candidates) {

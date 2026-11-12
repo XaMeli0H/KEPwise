@@ -16,6 +16,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import { ProductBadge, productNeedsBadge } from "@/components/fuel-audit/product-badge";
+import { needsBinding } from "@/lib/fuel-audit/audited";
 import type { TransactionListRow } from "@/lib/fuel-audit/query";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
 
@@ -76,7 +77,11 @@ export function TransactionList({
                     </span>
                   </p>
                   {productNeedsBadge(r.product) ? (
-                    <ProductBadge product={r.product} label={t(locale, productLabelKey(r.product))} />
+                    <ProductBadge
+                      product={r.product}
+                      label={t(locale, productLabelKey(r.product))}
+                      notAudited={t(locale, "fuelAdblueNotAudited")}
+                    />
                   ) : (
                     <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(r.product))}</p>
                   )}
@@ -99,7 +104,9 @@ export function TransactionList({
                   {resolutionKey && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        r.resolution === "override"
+                        // Привязанная руками и AdBlue (вне аудита, 12.11) — спокойным тоном:
+                        // строка говорит, что удалось определить, но привязать не зовёт.
+                        r.resolution === "override" || !needsBinding(r)
                           ? "bg-muted text-muted-foreground"
                           : "bg-warning/15 text-warning"
                       }`}

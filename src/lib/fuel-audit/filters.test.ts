@@ -53,6 +53,14 @@ describe("matchesFilter", () => {
     expect(matchesFilter(row({ resolution: "resolved" }), "unresolved")).toBe(false);
   });
 
+  it("AdBlue без машины под «без привязки» не попадает — аудит его не проверяет; под своим продуктом виден (12.11)", () => {
+    const adblue = row({ product: "adblue", resolution: "no_vehicle" });
+    expect(matchesFilter(adblue, "unresolved")).toBe(false);
+    expect(matchesFilter(adblue, "all")).toBe(true);
+    expect(matchesFilter(adblue, "product:adblue")).toBe(true);
+    expect(matchesFilter(row({ product: "other", resolution: "no_vehicle" }), "unresolved")).toBe(true);
+  });
+
   it("продукт сравнивается точно", () => {
     expect(matchesFilter(row({ product: "adblue" }), "product:adblue")).toBe(true);
     expect(matchesFilter(row({ product: "diesel" }), "product:adblue")).toBe(false);

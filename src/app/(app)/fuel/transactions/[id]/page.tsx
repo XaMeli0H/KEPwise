@@ -22,6 +22,7 @@ import { fillCardLocked, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { loadView } from "@/lib/fuel-audit/month-gate-server";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import { ProductBadge, productNeedsBadge } from "@/components/fuel-audit/product-badge";
+import { needsBinding } from "@/lib/fuel-audit/audited";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
@@ -101,7 +102,11 @@ export default async function FuelTransactionCardPage({
               <span className="text-base font-normal text-muted-foreground">{unit}</span>
             </p>
             {productNeedsBadge(tx.product) ? (
-              <ProductBadge product={tx.product} label={t(locale, productLabelKey(tx.product))} />
+              <ProductBadge
+                product={tx.product}
+                label={t(locale, productLabelKey(tx.product))}
+                notAudited={t(locale, "fuelAdblueNotAudited")}
+              />
             ) : (
               <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(tx.product))}</p>
             )}
@@ -183,7 +188,8 @@ export default async function FuelTransactionCardPage({
             {resolutionKey && (
               <span
                 className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  tx.resolution === "override" ? "bg-muted text-muted-foreground" : "bg-warning/15 text-warning"
+                  // AdBlue вне аудита (12.11): привязки не просит — без предупреждающего тона.
+                  tx.resolution === "override" || !needsBinding(tx) ? "bg-muted text-muted-foreground" : "bg-warning/15 text-warning"
                 }`}
               >
                 {t(locale, resolutionKey)}

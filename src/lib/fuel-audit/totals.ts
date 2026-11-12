@@ -6,6 +6,7 @@
 // Деньги и литры суммируются в целых сотых (центы / сотые литра), а не как
 // float с округлением в конце: на длинных списках сумма float дрейфует за
 // пределы округления до цента (проверено тестом на 176×0.07).
+import { needsBinding } from "./audited";
 import { isDocPriced, lineNet } from "./line-net";
 import type { FuelInvoice, FuelProduct, FuelTransaction } from "@/types/database";
 
@@ -28,6 +29,7 @@ export type Totals = {
   grossPump: number;
   stations: number;
   unpriced: number;
+  /** Заправки, которые просят привязки (`needsBinding`): AdBlue сюда не входит (12.11). */
   unresolved: number;
   voided: number;
   /** Сколько строк периода подтвердил счёт: ноль — период закрыт одной выпиской. */
@@ -80,7 +82,8 @@ export function summarize(rows: TotalsInput[]): Totals {
     // Цена документа есть — строка не «без цены»: договорной цены у неё может и не
     // быть, но нетто за неё названо счётом, и занижать итог ей нечем.
     if (r.price_id === null && !fromDoc) unpriced += 1;
-    if (r.resolution !== "resolved" && r.resolution !== "override") unresolved += 1;
+    // Деньги выше считаются по всем строкам; «без привязки» — только то, что аудит проверяет.
+    if (needsBinding(r)) unresolved += 1;
   }
 
   return {

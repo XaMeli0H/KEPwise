@@ -8,6 +8,7 @@
 // Аннулированные строки (решение 15) видны только под своим чипом: в «Все», в продукте и
 // в «без привязки» их нет, потому что они вне сумм — иначе список и итоги расходятся.
 import type { FuelProduct, FuelTransaction } from "@/types/database";
+import { needsBinding } from "./audited";
 import type { MonthKey } from "./month";
 import { isIsoDate } from "./period";
 import { stationLabel } from "./station-name";
@@ -90,7 +91,8 @@ export type FilterableRow = Pick<FuelTransaction, "product" | "resolution" | "vo
 export function matchesFilter(row: FilterableRow, filter: TxFilter): boolean {
   if (filter === "voided") return !!row.voided_at;
   if (row.voided_at) return false;
-  if (filter === "unresolved") return row.resolution !== "resolved" && row.resolution !== "override";
+  // «Без привязки» — те, кого аудит просит привязать: AdBlue не просит (12.11).
+  if (filter === "unresolved") return needsBinding(row);
   const product = filterProduct(filter);
   return product === null || row.product === product;
 }
