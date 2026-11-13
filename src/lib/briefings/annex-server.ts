@@ -20,6 +20,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import * as fontkit from "fontkit";
 import sharp from "sharp";
+import { assertRasterBytes } from "@/lib/storage/raster-bytes";
 import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 /**
@@ -113,6 +114,7 @@ export type AnnexContent =
  * чернила на копии отличают оригинал от ксерокопии.
  */
 export async function prepareScanImage(input: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
+  assertRasterBytes(input); // файл от человека: только растровый формат (raster-bytes.ts)
   const { data, info } = await sharp(input)
     .rotate()
     .flatten({ background: "#ffffff" })

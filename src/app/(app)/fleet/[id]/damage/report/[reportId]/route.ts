@@ -29,6 +29,7 @@ import type {
   VehicleView,
 } from "@/types/vehicle-inspection";
 import { contentDisposition } from "@/lib/export/file-name";
+import { downloadCompanyFile } from "@/lib/storage/moved-files-server";
 
 interface MarkRow {
   id: string;
@@ -230,7 +231,9 @@ export async function GET(
     const completion = insp.completion ?? null;
     const signatures: ReportSignature[] = await Promise.all(
       insp.signatures.map(async (s) => {
-        const { data: blob } = await supabase.storage.from("signatures").download(s.signature_path);
+        // Подпись лежит в `<локация>/<id осмотра>/…`; после переезда машины — под старой
+        // локацией. Без запасного пути отчёт пересобрался бы без подписи, молча.
+        const blob = await downloadCompanyFile(session, "signatures", s.signature_path, (rest) => rest.length === 2 && rest[0] === insp.id);
         const dataUrl = blob
           ? `data:image/png;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`
           : null;

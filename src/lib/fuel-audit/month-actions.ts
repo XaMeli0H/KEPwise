@@ -3,6 +3,7 @@
 // (`src/lib/actions/fuel-month.ts`, `setFindingStatus`) только читают и пишут, а «можно ли» и
 // «что положить в журнал» решается здесь и проверяется тестами.
 import { addDays } from "./period";
+import { noteRequirement } from "./note-required";
 import { snapshotState, type MonthSummarySnapshot } from "./month-summary";
 import {
   activeMarks, monthHalves, normalizeStatus,
@@ -257,15 +258,17 @@ export function isVerdict(value: unknown): value is FindingVerdict {
 /**
  * Почему решение нельзя вынести — или null (§ 3.6):
  *   • «не та машина» — только у находки по заправке;
- *   • у жёсткой находки решение без комментария не принимается. Возврат в «открыто»
- *     комментария не требует: вернуть неверное решение должно быть можно всегда.
+ *   • у жёсткой находки решение без комментария не принимается — и у трёх заметных: «две
+ *     заправки подряд», «в нерабочий день», «в праздник» (`noteRequirement`, 13.11.2026).
+ *     Возврат в «открыто» комментария не требует: вернуть неверное решение должно быть
+ *     можно всегда.
  */
 export function verdictRefusal(p: {
-  status: FindingVerdict; severity: string; subjectKind: string; note: string;
+  status: FindingVerdict; severity: string; rule: string; subjectKind: string; note: string;
 }): "findingVerdictNotAllowed" | "findingNoteRequired" | null {
   if (p.status === "open") return null;
   if (p.status === "wrong_vehicle" && p.subjectKind !== "transaction") return "findingVerdictNotAllowed";
-  if (p.severity === "hard" && !p.note.trim()) return "findingNoteRequired";
+  if (noteRequirement(p) !== null && !p.note.trim()) return "findingNoteRequired";
   return null;
 }
 

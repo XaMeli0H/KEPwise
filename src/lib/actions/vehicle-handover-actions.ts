@@ -15,6 +15,7 @@ import type { OdometerPrefill, TraceSource } from "@/lib/telematics/odometer-pre
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, canEditModule, editRefusalCode } from "@/lib/auth/session";
 import { HANDOVER_MAX_PHOTOS, replacementLegs, requiredHandoverSignatureRole } from "@/lib/fleet/handover";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
@@ -203,17 +204,19 @@ async function storeReportSnapshotForAll(
   for (const id of handoverIds) {
     try {
       const path = `${orgId}/${id}.html`;
+      // Снимок кладёт сервер сервисным ключом: с миграции 287 у людей нет права
+      // вставки в бакет `reports`. Иначе любой с правом записи в автопарк клал туда
+      // свой HTML под именем акта, и роут акта отдавал его как страницу kepwise.de
+      // (проверка безопасности 12.11). Путь собран здесь из организации сессии и id
+      // акта, который только что записан под RLS, — от клиента в нём ничего нет.
+      const reports = createAdminClient().storage.from("reports");
       let upErr = (
-        await supabase.storage
-          .from("reports")
-          .upload(path, body, { contentType: "text/html; charset=utf-8", upsert: false })
+        await reports.upload(path, body, { contentType: "text/html; charset=utf-8", upsert: false })
       ).error;
       if (upErr) {
         // Один повтор — сбой заливки может быть кратковременным (сеть/лимит).
         upErr = (
-          await supabase.storage
-            .from("reports")
-            .upload(path, body, { contentType: "text/html; charset=utf-8", upsert: true })
+          await reports.upload(path, body, { contentType: "text/html; charset=utf-8", upsert: true })
         ).error;
       }
       if (upErr) {

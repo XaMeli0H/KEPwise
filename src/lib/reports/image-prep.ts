@@ -4,6 +4,7 @@
 import sharp from "sharp";
 import type { ImageRequest } from "@/lib/reports/vehicle/context";
 import { svgTextToPaths } from "@/lib/reports/render/text-paths";
+import { assertRasterBytes } from "@/lib/storage/raster-bytes";
 
 /**
  * Больше фото в одно досье не вшиваем: «показано N из M». Эскизы и подписи не считаются.
@@ -22,6 +23,7 @@ export const MAX_PHOTO_BYTES = 35 * 1024 * 1024;
 
 /** Фото в досье: длинная сторона ≤ 1200 px, JPEG 70 % (спек § 7). rotate() — по EXIF. */
 export async function downscalePhoto(input: Buffer): Promise<Buffer> {
+  assertRasterBytes(input); // файл от человека: только растровый формат (raster-bytes.ts)
   return sharp(input).rotate().resize(1200, 1200, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer();
 }
 
@@ -43,26 +45,12 @@ export async function svgToPng(svg: string, width: number): Promise<Buffer> {
  * через sharp гарантирует формат и отсекает то, что картинкой не является.
  */
 export async function signaturePng(input: Buffer): Promise<Buffer> {
+  assertRasterBytes(input); // файл от человека: только растровый формат (raster-bytes.ts)
   return sharp(input).png().toBuffer();
 }
 
-/**
- * Граница загрузчика: сервисный ключ качает только путь вида `<id локации компании>/…`.
- * Файлы после переезда остаются под префиксом старой локации — поэтому список, а не
- * одна организация. Отказ: ведущий слэш, обратный слэш, пустой сегмент, `.`/`..`,
- * `?`/`#`/`%` (путь идёт в URL запроса к Storage) и управляющие символы.
- */
-export function isCompanyStoragePath(path: string, companyOrgIds: string[]): boolean {
-  if (typeof path !== "string" || path.length === 0 || path.length > 500) return false;
-  if (path.startsWith("/") || /[\\?#%]/.test(path)) return false;
-  for (const ch of path) {
-    const code = ch.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) return false;
-  }
-  const segments = path.split("/");
-  if (segments.length < 2 || segments.some((s) => s === "" || s === "." || s === "..")) return false;
-  return companyOrgIds.some((id) => id.length > 0 && segments[0] === id);
-}
+// Проверка пути переехала в `storage/company-path.ts` (без sharp) — здесь прежнее имя.
+export { isCompanyStoragePath } from "@/lib/storage/company-path";
 
 /** Первые MAX_PHOTOS фото по порядку запросов (фото повреждений и передач вместе). */
 export function pickPhotos(requests: ImageRequest[]): { allowed: Set<string>; total: number } {

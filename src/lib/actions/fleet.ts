@@ -45,6 +45,19 @@ async function requireFleetAccess() {
 
 // fleet_number намеренно отсутствует: номер в парке выдаёт БД автоматически
 // (триггер assign_fleet_number, миграция 063) и вручную не меняется.
+/**
+ * Колонки, которые форма машины не задаёт никогда. Тип `VehicleFormInput` — обещание
+ * только для компилятора: серверное действие зовётся по сети с любым объектом, и без
+ * этого списка лишний ключ (`organization_id`, `is_archived`) уехал бы в запрос как
+ * есть (проверка безопасности 12.11). Архив — только через archiveVehicle: он пишет
+ * событие в историю машины.
+ */
+const SERVER_OWNED_VEHICLE_KEYS = ["id", "organization_id", "is_archived", "archived_at", "created_at", "updated_at"] as const;
+
+function dropServerOwnedVehicleKeys(cols: object): void {
+  for (const key of SERVER_OWNED_VEHICLE_KEYS) delete (cols as Record<string, unknown>)[key];
+}
+
 export type VehicleFormInput = {
   plate_number: string;
   vehicle_type: VehicleType;
@@ -270,15 +283,28 @@ export async function createVehicle(
   delete cols.new_tour_number;
   delete cols.tour_id;
   delete cols.client_tour_number;
+  dropServerOwnedVehicleKeys(cols);
+  // Закреплённый сотрудник — только из своей организации: внешнего ключа с проверкой
+  // арендатора у этой колонки нет, а действие зовётся напрямую с любым id.
+  if (cols.assigned_employee_id) {
+    const { data: own } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("id", cols.assigned_employee_id)
+      .eq("organization_id", session.organization!.id)
+      .maybeSingle();
+    if (!own) return { ok: false, error: "notFound" };
+  }
   const tourCols = await resolveTourColumns(supabase, session.organization!.id, input);
 
   const { data, error } = await supabase
     .from("vehicles")
     .insert({
-      organization_id: session.organization!.id,
       ...cols,
       ...tourCols,
       geo_zone: geoZone,
+      // Последней: организация всегда из сессии, что бы ни прислал клиент.
+      organization_id: session.organization!.id,
     })
     .select("id")
     .single();
@@ -362,6 +388,7 @@ export async function updateVehicle(
   delete cols.tour_id;
   delete cols.client_tour_number;
   delete cols.assigned_employee_id;
+  dropServerOwnedVehicleKeys(cols);
   // Статус из формы не пишем (находка M5, 27.09): голая правка колонки проходила мимо
   // журнала `vehicle_status_events`, и история машины не знала, кто и когда вывел её
   // из работы. Статус меняется только через «⋯ → Изменить статус» (setVehicleStatus).
@@ -758,7 +785,10 @@ export async function archiveVehicle(vehicleId: string) {
   });
 
   if (replacementId) {
-    await supabase.from("notifications").insert({
+    // Ошибку проверяем: до миграции 287 у таблицы не было политики вставки, и это
+    // уведомление не создавалось НИ РАЗУ — молча. Машина уже выведена, поэтому отказ
+    // не роняет действие, но обязан быть виден в журнале.
+    const { error: noteError } = await supabase.from("notifications").insert({
       organization_id: orgId,
       vehicle_id: vehicleId,
       kind: "replacement_suggested",
@@ -767,6 +797,7 @@ export async function archiveVehicle(vehicleId: string) {
       title: `${t(resolveLocale(session.profile?.locale), "replacementSuggested")} · ${vehicle.plate_number}`,
       body: t(resolveLocale(session.profile?.locale), "replacementHint"),
     });
+    if (noteError) console.error("[archiveVehicle] replacement notification not saved:", noteError.message);
   }
 
   await trackAction(session, "archiveVehicle", "ok");

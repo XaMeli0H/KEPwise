@@ -7,6 +7,7 @@
 // если старый акт разложили на отдельные (scripts/split-combined-handover-acts.ts):
 // разложенный лежит под `<id>.html`, оригинал переехал в `<id>.orig.html` с прежним хэшем.
 
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -76,16 +77,40 @@ export async function GET(
   const snapshot = await blob.text();
   // Онлайн-просмотр: впрыскиваем кнопки «Поделиться»/«←» поверх снапшота;
   // скачиваемый файл остаётся чистым (как подписан).
+  const nonce = randomBytes(16).toString("base64");
   const html = download
     ? snapshot
     : snapshot.replace(
         "</body>",
-        `${reportChromeHtml(resolveLocale(session.profile?.locale), { filename, backHref: `/fleet/${vehicleId}` })}</body>`,
+        `${reportChromeHtml(resolveLocale(session.profile?.locale), { filename, backHref: `/fleet/${vehicleId}` }, nonce)}</body>`,
       );
   return new NextResponse(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": snapshotCsp(nonce),
       ...(download ? { "Content-Disposition": contentDisposition(filename) } : {}),
     },
   });
+}
+
+/**
+ * Снимок — файл из хранилища, а отдаётся он как страница kepwise.de. До миграции 287
+ * такой файл мог положить и человек с правом записи в автопарк, и его скрипт
+ * исполнился бы в сессии открывшего (проверка безопасности 12.11). Запись в бакет
+ * закрыта, а это второй слой: в странице исполняется только скрипт с одноразовым
+ * `nonce` — наши кнопки. Картинки в снимке встроены (`data:`), стили — в теге style.
+ * `frame-ancestors` повторён: заголовки CSP пересекаются, а не заменяют друг друга.
+ */
+function snapshotCsp(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+  ].join("; ");
 }

@@ -17,8 +17,12 @@ async function dropBiometric(): Promise<string | null> {
 // Аккуратное поле смены логина/пароля: подпись + инпут + Сохранить + ✓/ошибка.
 // `confirmPassword` (M3, 27.09): смена почты входа спрашивает текущий пароль —
 // поле появляется, как только адрес изменён.
-// `ownLogin` — поле меняет СВОЮ почту входа (Профиль): после успеха вход по Face ID
-// в приложении выключается. Чужую почту (команда, платформа) это не касается.
+// `ownLogin` — поле меняет СВОЮ почту входа (Профиль). С 13.11 `changeOwnEmail` не
+// меняет адрес сразу, а отвечает `pending: true`: письмо со ссылкой ушло на новый адрес.
+// Тогда поле держит прежний адрес, Face ID не трогаем (прежний адрес ещё действует;
+// после подтверждения неудачный вход по Face ID сам сотрёт запись — afterLoginError)
+// и под полем стоит строка «письмо ушло». Сменился адрес сразу — вход по Face ID
+// выключается, как раньше. Чужую почту (команда, платформа) это не касается.
 export function CredentialField({
   label,
   type,
@@ -34,7 +38,7 @@ export function CredentialField({
   placeholder?: string;
   confirmPassword?: boolean;
   ownLogin?: boolean;
-  action: (value: string, currentPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  action: (value: string, currentPassword: string) => Promise<{ ok: boolean; error?: string; pending?: boolean }>;
 }) {
   const { t, tf, tError } = useI18n();
   const [val, setVal] = useState(initial);
@@ -43,6 +47,8 @@ export function CredentialField({
   const askPassword = confirmPassword && val.trim() !== saved;
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Адрес, на который ушло письмо подтверждения: строка держится, пока не начали новую правку.
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   return (
     <div>
@@ -66,6 +72,14 @@ export function CredentialField({
               // `changeOwnEmail` отвечает ok и на тот же адрес — Face ID тогда не трогаем.
               const changed = val.trim().toLowerCase() !== saved.toLowerCase();
               const r = await action(val, pw);
+              if (r.ok && r.pending && ownLogin && type === "email") {
+                setPw("");
+                setVal(saved);
+                setMsg(null);
+                setSentTo(val.trim());
+                return;
+              }
+              setSentTo(null);
               setMsg({ ok: r.ok, text: r.ok ? "✓" : tError(r.error) });
               if (r.ok) {
                 setPw("");
@@ -98,6 +112,11 @@ export function CredentialField({
         />
       )}
       {msg && <p className={`mt-0.5 text-xs ${msg.ok ? "text-success" : "text-danger"}`}>{msg.text}</p>}
+      {sentTo && !msg && (
+        <p role="status" className="mt-1 text-xs text-muted-foreground">
+          {tf("emailChangePending", { email: sentTo })}
+        </p>
+      )}
     </div>
   );
 }

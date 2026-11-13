@@ -1,5 +1,13 @@
 import type { NextConfig } from "next";
 
+// Маршруты, которые ставят СВОЙ Content-Security-Policy (снимок акта из хранилища,
+// фото сотрудника). Общий заголовок из headers() ниже ПЕРЕЗАПИСЫВАЕТ заголовок с тем же
+// именем, который ставит сам обработчик: 12.11 на прод-сборке строгий CSP акта до
+// браузера не доехал — пришёл общий `frame-ancestors`. Поэтому общий CSP на эти пути
+// не ставится вовсе. Новый маршрут со своим CSP — добавить сюда; сторож —
+// src/lib/qa/stored-html-served-safely.test.ts.
+const OWN_CSP_ROUTES = "fleet/[^/]+/handover-report/|employees/[^/]+/photo";
+
 const nextConfig: NextConfig = {
   // Next 16.3 при `next dev` под ИИ-агентом переписывает блок
   // <!-- BEGIN:nextjs-agent-rules --> в AGENTS.md своим текстом (upsert,
@@ -93,7 +101,6 @@ const nextConfig: NextConfig = {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",
           },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -106,6 +113,11 @@ const nextConfig: NextConfig = {
             value: "camera=(), microphone=(), geolocation=(self)",
           },
         ],
+      },
+      {
+        // Общий CSP — всем, кроме маршрутов со своим (см. OWN_CSP_ROUTES вверху файла).
+        source: `/((?!${OWN_CSP_ROUTES}).*)`,
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }],
       },
       {
         // Картинки из public/, которые меняются только под новым именем или с новым

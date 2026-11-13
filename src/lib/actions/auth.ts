@@ -8,11 +8,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { authErrorKey } from "@/lib/auth/auth-errors";
+import { type EmailChangeOutcome, verifyOutcome } from "@/lib/auth/email-change-outcome";
 import { amrOf, isFreshLinkSession, isRecentLogin } from "@/lib/auth/recent-auth";
 import { verifyOwnPassword } from "@/lib/auth/verify-password";
 import { sendEmail } from "@/lib/email/send";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { siteUrl } from "@/lib/site";
+import { trustedOrigin } from "@/lib/auth/trusted-origin";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, isDemoSession } from "@/lib/auth/session";
@@ -301,9 +302,10 @@ export async function requestPasswordReset(formData: FormData) {
   }
   if (notFound) redirect("/login/forgot?error=notfound");
 
-  // redirectTo — текущий origin (локально 127.0.0.1, на проде kepwise.de);
-  // Supabase сверит его со списком Redirect URLs и иначе подставит Site URL.
-  const origin = (await headers()).get("origin") ?? siteUrl;
+  // redirectTo — текущий origin (локально 127.0.0.1, на проде kepwise.de или кабинет
+  // платформы), но только из своего списка: заголовок присылает клиент. Supabase
+  // сверит адрес ещё раз со списком Redirect URLs — это второй слой, не единственный.
+  const origin = trustedOrigin((await headers()).get("origin"));
 
   // Именно implicit-клиент: PKCE-ссылка открывается только в браузере, где её
   // запросили (verifier в куке), а письмо часто читают с другого устройства.
@@ -486,11 +488,21 @@ export async function changeOwnPassword(
   return { ok: true };
 }
 
-// Сменить СВОЙ email (логин) — мгновенно через admin API (без подтверждения по
-// почте). С 27.09 (M3): текущий пароль, код 2FA у тех, кто его включил, и
-// письмо на СТАРЫЙ адрес — иначе угнанная сессия меняла почту входа, а с ней и
-// «Забыли пароль?», и хозяин узнавал об этом, только не сумев войти.
-export async function changeOwnEmail(email: string, currentPassword = ""): Promise<{ ok: boolean; error?: string }> {
+// Сменить СВОЙ email (логин). С 27.09 (M3): текущий пароль, код 2FA у тех, кто
+// его включил, и письмо на СТАРЫЙ адрес — иначе угнанная сессия меняла почту
+// входа, а с ней и «Забыли пароль?», и хозяин узнавал об этом, только не сумев войти.
+//
+// С 13.11 (проверка безопасности, строка 60) адрес не меняется сразу: раньше
+// служебный ключ ставил новый адрес «подтверждённым», и любой аккаунт мог записать
+// на себя чужой ящик — а фирма, позже пригласив этот адрес, молча прикрепляла к
+// себе захватчика. Теперь заявку подаёт сам человек своей сессией, GoTrue шлёт на
+// НОВЫЙ адрес ссылку (шаблон supabase/templates/email-change.html → /auth/email-change),
+// и адрес меняется только по ней. `pending: true` — письмо ушло; без него — адрес
+// тот же (или GoTrue сменил его сразу, если в проекте отключено подтверждение).
+export async function changeOwnEmail(
+  email: string,
+  currentPassword = "",
+): Promise<{ ok: boolean; error?: string; pending?: boolean }> {
   const next = email.trim();
   if (!next) return { ok: false, error: "error" };
   const supabase = await createClient();
@@ -507,33 +519,64 @@ export async function changeOwnEmail(email: string, currentPassword = ""): Promi
   const refusal = await confirmOwnPassword(supabase, user.email, currentPassword);
   if (refusal) return { ok: false, error: refusal };
 
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch {
-    return { ok: false, error: "serviceKeyMissing" };
-  }
   const oldEmail = user.email;
-  const { error } = await admin.auth.admin.updateUserById(user.id, {
-    email: next,
-    email_confirm: true,
-  });
+  // redirect_to нужен только письму из шаблона Supabase по умолчанию (наш шаблон
+  // ведёт на {{ .SiteURL }}/auth/email-change сам); origin — только из своего списка.
+  const origin = trustedOrigin((await headers()).get("origin"));
+  const { data: updated, error } = await supabase.auth.updateUser(
+    { email: next },
+    { emailRedirectTo: `${origin}/auth/email-change` },
+  );
   // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
-  // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
+  // маппер (см. auth-errors.ts): адрес занят, лимит писем, неверный адрес.
   if (error) return { ok: false, error: authErrorKey(error.message) };
+  const changedNow = updated.user?.email?.toLowerCase() === next.toLowerCase();
 
-  // Письмо на старый адрес — best-effort: почта уже сменена, и отказ почтового
-  // сервиса не повод говорить человеку «не получилось».
+  // Письмо на старый адрес — best-effort: заявка уже принята, и отказ почтового
+  // сервиса не повод говорить человеку «не получилось». Текст говорит правду о
+  // моменте: пока ссылка не открыта, старый адрес действует.
   const { data: prof } = await supabase.from("profiles").select("locale").eq("id", user.id).maybeSingle();
   const locale = resolveLocale(prof?.locale as string | null | undefined);
+  const [subject, body, notYou] = changedNow
+    ? ["mailEmailChangedSubject", "mailEmailChangedBody", "mailEmailChangedNotYou"]
+    : ["mailEmailChangeRequestedSubject", "mailEmailChangeRequestedBody", "mailEmailChangeRequestedNotYou"];
   const sent = await sendEmail(
     oldEmail,
-    t(locale, "mailEmailChangedSubject"),
-    `<p>${escapeHtml(tFormat(locale, "mailEmailChangedBody", { email: next }))}</p>` +
-      `<p>${escapeHtml(t(locale, "mailEmailChangedNotYou"))}</p>`,
+    t(locale, subject),
+    `<p>${escapeHtml(tFormat(locale, body, { email: next }))}</p>` + `<p>${escapeHtml(t(locale, notYou))}</p>`,
   );
   if (!sent) console.warn("[changeOwnEmail] notice to the old address not sent (mail not configured or refused)");
-  return { ok: true };
+  return changedNow ? { ok: true } : { ok: true, pending: true };
+}
+
+/**
+ * Ссылка из письма «смена почты входа» (/auth/email-change?token_hash=…).
+ * Проверяет одноразовый хэш клиентом БЕЗ сохранения сессии: ссылку могли открыть
+ * на чужом компьютере, и вход там оставаться не должен — человек потом входит
+ * обычным образом. Сессию, которую GoTrue выдал на успех, тут же гасим.
+ * Зовётся из браузера после загрузки страницы, а не при отрисовке на сервере:
+ * почтовые сканеры открывают ссылки GET-запросом и сжигали бы одноразовый токен.
+ */
+export async function confirmEmailChange(tokenHash: string): Promise<{ outcome: EmailChangeOutcome }> {
+  // qa-map: public — ссылка из письма смены почты; право даёт сам одноразовый токен, GoTrue его проверяет.
+  const hash = String(tokenHash ?? "").trim();
+  if (!hash || hash.length > 256) return { outcome: "invalid" };
+  const client = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+  );
+  const { data, error } = await client.auth.verifyOtp({ token_hash: hash, type: "email_change" });
+  const outcome = verifyOutcome({ error, user: data.user, session: data.session });
+  if (data.session) {
+    try {
+      await client.auth.signOut({ scope: "local" });
+    } catch {
+      // не погасили — refresh-токен никому не отдан и истечёт сам
+    }
+  }
+  if (outcome === "invalid" && error) console.warn("[confirmEmailChange] link refused:", error.code ?? error.message);
+  return { outcome };
 }
 
 function escapeHtml(s: string): string {

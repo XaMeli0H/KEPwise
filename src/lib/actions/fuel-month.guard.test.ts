@@ -379,6 +379,9 @@ describe("fuel-audit: три решения у находки", () => {
     expect(b).toMatch(/select\("[^"]*severity[^"]*subject_kind/);
     expect(b).toContain("verdictRefusal(");
     expect(b).toContain("severity: before.severity");
+    // Правило — тоже из строки базы: по нему заметная находка требует объяснения (13.11.2026).
+    expect(b).toMatch(/select\("[^"]*\brule\b/);
+    expect(b).toContain("rule: before.rule");
     expect(b).toContain("subjectKind: before.subject_kind");
     // Проверка — до записи статуса.
     expect(b.indexOf("verdictRefusal(")).toBeLessThan(b.indexOf(".update("));

@@ -41,6 +41,10 @@ npm test                    # Vitest watch; npm run test:run — один про
   отвечают 500 на действие («KEPgeo: kein Schlüssel»), и `qa:routes` краснеет на них. Новый
   ключ: комната и `issueKey` через `/h1` с `API_HOST_KEY` из `.env` Telematic. «Demo Nord»
   без ключа намеренно — это нулевое состояние карты.
+  На прод-сборке (`npm run start`) адрес KEPgeo проходит белый список, только пока стенд
+  объявлен: `KEPGEO_LOCAL_BASE_URL` указывает на петлю. Тогда проходит любой адрес петли —
+  и локальный Telematic, и подставной провайдер съёмки витрины (`scripts/showcase/mock-kepgeo.ts`).
+  Переменной нет — экраны KEPgeo отвечают «Adresse nicht erlaubt».
 
 ## Dev и прод-сборка
 

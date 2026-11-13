@@ -104,7 +104,9 @@ describe("addLinkedTeamMember", () => {
     const r = await addLinkedTeamMember({ userId: CAND, moduleAccess: { fleet: "view" }, depotIds: ["org-a"] });
     expect(r).toEqual({ ok: true });
     expect(rpcCalls).toEqual([
-      { name: "company_set_member_access", args: { p_company: "comp-a", p_user: CAND, p_access: { fleet: "view" }, p_depots: ["org-a"] } },
+      { name: "company_set_member_access", args: { p_company: "comp-a", p_user: CAND, // p_attached: существующий аккаунт всегда прикреплённый — фирма не получает над ним
+      // власти admin-API (смена почты, сброс 2FA, удаление), даже если других членств нет.
+      p_access: { fleet: "view" }, p_depots: ["org-a"], p_attached: true } },
     ]);
     expect(emailProbe).not.toHaveBeenCalled();
     expect(emailLookup).not.toHaveBeenCalled();

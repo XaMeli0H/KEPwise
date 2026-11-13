@@ -21,6 +21,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { DashLink } from "@/components/dashboard/dash-link";
 import { normalizeStatus, type FindingVerdict } from "@/lib/fuel-audit/month";
+import { noteRequirement } from "@/lib/fuel-audit/note-required";
 import { snapshotDelta, type SnapshotField } from "@/lib/fuel-audit/verdict-snapshot";
 import { FindingActions } from "./finding-actions";
 import { FindingDetails } from "./finding-details";
@@ -327,7 +328,7 @@ export function FindingList({
                 id={f.id}
                 status={verdict}
                 note={f.note}
-                hard={f.severity === "hard"}
+                noteRequired={noteRequirement(f)}
                 transactionId={f.subject_kind === "transaction" ? f.transaction_id : null}
                 canRebind={canRebind}
               />

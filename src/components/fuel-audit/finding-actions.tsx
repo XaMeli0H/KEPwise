@@ -8,10 +8,13 @@
 // (страж 158), поэтому здесь нет ни одного поля «кто».
 //
 // Комментарий обязателен у ЖЁСТКОЙ находки при любом решении: «я смотрел» без слов у
-// критичного — не разбор. У мягкой «В порядке» ставится одним нажатием, а «Нарушение» и «Не
-// та машина» всё равно открывают поле: там слова почти всегда есть, но требовать их сервер
-// не станет. При возврате отправляем УЖЕ СОХРАНЁННЫЙ комментарий обратно: действие пишет поле
-// целиком, и пустая строка стёрла бы объяснение, написанное коллегой неделю назад.
+// критичного — не разбор. С 13.11.2026 то же у трёх мягких — «две заправки подряд», «в
+// нерабочий день», «в праздник» (решение владельца, `note-required.ts`): у них «В порядке»
+// открывает поле, а не сохраняет сразу. У остальных мягких «В порядке» ставится одним
+// нажатием, а «Нарушение» и «Не та машина» всё равно открывают поле: там слова почти всегда
+// есть, но требовать их сервер не станет. При возврате отправляем УЖЕ СОХРАНЁННЫЙ комментарий
+// обратно: действие пишет поле целиком, и пустая строка стёрла бы объяснение, написанное
+// коллегой неделю назад.
 //
 // «Не та машина» — только у находки по заправке, и нажатие открывает выбор машины: у
 // заправки без машины это та же привязка, что «Указать машину», у заправки с машиной —
@@ -30,12 +33,19 @@ import { assignFindingVehicle, getFindingDetails, reassignFindingVehicle, setFin
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import type { FindingVerdict } from "@/lib/fuel-audit/month";
+import type { NoteRequirement } from "@/lib/fuel-audit/note-required";
 import type { VehicleOptionRow } from "@/lib/fuel-audit/query";
 
 /** Столько же, сколько принимает действие: объяснение в два-три предложения. */
 const NOTE_MAX = 500;
 /** Заметка ручной привязки короче (как на карточке заправки). */
 const ASSIGN_NOTE_MAX = 300;
+
+/** Подсказка под обязательным полем: у заметной находки слово «критичная» было бы неправдой. */
+const REQUIRED_HINT_KEY: Record<Exclude<NoteRequirement, null>, string> = {
+  hard: "fuelVerdictNoteHard",
+  rule: "fuelVerdictNoteRule",
+};
 
 type Decision = Exclude<FindingVerdict, "open">;
 
@@ -58,7 +68,7 @@ export function FindingActions({
   id,
   status,
   note,
-  hard,
+  noteRequired,
   transactionId,
   canRebind,
 }: {
@@ -67,8 +77,11 @@ export function FindingActions({
   status: FindingVerdict;
   /** Комментарий, который уже лежит на находке: его же возвращаем при возврате решения. */
   note: string;
-  /** Жёсткая находка: без комментария решение не принимается. */
-  hard: boolean;
+  /**
+   * Без комментария решение не принимается: находка критичная (`hard`) или её правило велено
+   * закрывать с объяснением (`rule`). Считает `noteRequirement` — тот же, что на сервере.
+   */
+  noteRequired: NoteRequirement;
   /** Заправка находки; null — находка по периоду, и «Не та машина» ей не предлагается. */
   transactionId: string | null;
   /** Можно ли менять машину у заправки: в закрытом месяце — нет, сервер откажет. */
@@ -144,12 +157,14 @@ export function FindingActions({
   };
 
   const pick = (decision: Decision) => {
-    if (!hard && decision === "ok") save("ok", note);
+    if (!noteRequired && decision === "ok") save("ok", note);
     else openForm(decision);
   };
 
   const decisions: Decision[] = transactionId ? ["ok", "wrong_vehicle", "violation"] : ["ok", "violation"];
   const canName = form === "wrong_vehicle" && fleet.state === "ready" && fleet.mode !== "none";
+  // Назвали машину — это привязка, а не решение: объяснения она не требует.
+  const mustExplain = noteRequired !== null && !(canName && vehicleId);
 
   return (
     <div className="mt-2 space-y-2">
@@ -161,7 +176,7 @@ export function FindingActions({
               type="button"
               variant="secondary"
               onClick={() => pick(d)}
-              loading={pending && !hard && d === "ok"}
+              loading={pending && !noteRequired && d === "ok"}
               disabled={pending}
               className="flex-1 px-3 text-xs sm:flex-initial"
             >
@@ -193,7 +208,7 @@ export function FindingActions({
               assign();
               return;
             }
-            if (hard && !text.trim()) {
+            if (mustExplain && !text.trim()) {
               setError(t("findingNoteRequired"));
               return;
             }
@@ -249,9 +264,11 @@ export function FindingActions({
               maxLength={NOTE_MAX}
               placeholder={t("auditNoteHint")}
               autoFocus
-              required={hard && !(canName && vehicleId)}
+              required={mustExplain}
             />
-            {hard && <p className="mt-1 text-[11px] text-muted-foreground">{t("fuelVerdictNoteHard")}</p>}
+            {mustExplain && noteRequired && (
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(REQUIRED_HINT_KEY[noteRequired])}</p>
+            )}
             {/* Комментарий любого решения печатается в полном отчёте PDF к итогу месяца (спек 2026-11-12). */}
             <p className="mt-1 text-[11px] text-muted-foreground">{t("auditNoteToReport")}</p>
           </div>

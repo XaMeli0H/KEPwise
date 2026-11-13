@@ -5,6 +5,7 @@
 // снова будет серое пятно, от которого ушли 05.10. Поэтому размеры сверяет
 // сервер, а перед печатью бумага приводится к белому.
 import sharp from "sharp";
+import { assertRasterBytes } from "@/lib/storage/raster-bytes";
 import { PAPER_SIGNATURE_ASPECT_MAX, PAPER_SIGNATURE_ASPECT_MIN } from "./paper-scan";
 
 /** Допуск пропорции: округление canvas даёт доли пикселя. */
@@ -43,6 +44,7 @@ export type PaperSignatureCheck = "ok" | "not_signature" | "empty";
  */
 export async function checkPaperSignature(buf: Buffer): Promise<PaperSignatureCheck> {
   try {
+    assertRasterBytes(buf); // файл от человека: только растровый формат (raster-bytes.ts)
     const { width, height } = await sharp(buf).metadata();
     if (!width || !height) return "not_signature";
     const aspect = width / height;
@@ -65,6 +67,7 @@ export async function checkPaperSignature(buf: Buffer): Promise<PaperSignatureCh
  * PNG — рендерер читает его размеры.
  */
 export async function preparePaperSignature(input: Buffer): Promise<Buffer> {
+  assertRasterBytes(input); // файл от человека: только растровый формат (raster-bytes.ts)
   const base = await sharp(input)
     .rotate()
     .flatten({ background: "#ffffff" })

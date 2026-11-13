@@ -169,6 +169,8 @@ additional_redirect_urls = [
   "http://localhost:3000/auth/reset",
   "http://127.0.0.1:3000/auth/callback",
   "http://localhost:3000/auth/callback",
+  "http://127.0.0.1:3000/auth/email-change",
+  "http://localhost:3000/auth/email-change",
 ]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
@@ -267,6 +269,13 @@ content_path = "./supabase/templates/invite.html"
 [auth.email.template.recovery]
 subject = "Neues Passwort für KEPwise"
 content_path = "./supabase/templates/recovery.html"
+
+# Письмо «смена почты входа» (Профиль → E-Mail, changeOwnEmail). Ссылка ведёт на свой
+# сайт с одноразовым хэшем (/auth/email-change), а не на /auth/v1/verify Supabase. В облаке —
+# тот же HTML вручную: Supabase → Authentication → Email Templates → Change Email Address.
+[auth.email.template.email_change]
+subject = "Bestätige deine neue E-Mail-Adresse für KEPwise"
+content_path = "./supabase/templates/email-change.html"
 
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]

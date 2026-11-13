@@ -65,7 +65,7 @@ import { getStockOverview } from "@/lib/workshop/query";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { hasServiceBase } from "@/lib/maintenance/calc";
-import { getSignedUrls } from "@/lib/storage/client";
+import { signCompanyFiles } from "@/lib/storage/moved-files-server";
 import { employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import { PhotoImg } from "@/components/ui/photo-img";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
@@ -402,7 +402,9 @@ export default async function VehicleDetailPage({
           .eq("is_active", true)
           .order("tour_number")
       : Promise.resolve({ data: null }),
-    getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths),
+    // Документы машины лежат в `<локация>/<id машины>/…`; после переезда — под старой
+    // локацией, где у человека права может не быть (moved-files-server.ts).
+    signCompanyFiles(session, STORAGE_BUCKETS.documents, docFilePaths, (rest) => rest.length === 2 && rest[0] === id),
     // Фото водителя — постоянный адрес (25.10), сверка его папки под локациями компании:
     // после переезда файл лежит под старой локацией (employeePhotoHrefs).
     driver ? employeePhotoHrefs(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),

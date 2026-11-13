@@ -92,7 +92,7 @@ beforeEach(() => {
     { id: "company", parent_id: null, is_demo: false },
     { id: "depot", parent_id: "company", is_demo: false },
   ];
-  db.conn = { provider: "kepgeo", enabled: true, config: { baseUrl: "https://api.kepgeo.test" } };
+  db.conn = { provider: "kepgeo", enabled: true, config: { baseUrl: "https://geo-api.kepwise.de" } };
   db.flag = true;
   db.positions = [{ vehicle_id: "v1", external_id: "veh_1", organization_id: "depot" }];
   db.vehicles = [{ id: "v1", tank_liters: 71, fuel_type: "diesel", is_archived: false, organization_id: "depot" }];
@@ -130,7 +130,7 @@ describe("сверка", () => {
     const calls = stubKepgeo([{ id: "veh_1" }]);
     const outcome = await syncTankLiters("depot", { vehicleId: "v1", actor: { userId: "u1", email: "a@b.de" } });
     expect(outcome).toEqual({ state: "done", pushed: 1, refused: 0, failed: 0 });
-    expect(calls[1]).toMatchObject({ method: "PUT", url: "https://api.kepgeo.test/v1/vehicles/veh_1", body: { tankLiters: 71 }, actor: "u1|a@b.de" });
+    expect(calls[1]).toMatchObject({ method: "PUT", url: "https://geo-api.kepwise.de/v1/vehicles/veh_1", body: { tankLiters: 71 }, actor: "u1|a@b.de" });
     expect(tankSyncLanded(outcome)).toBe(true);
   });
   it("без человека за действием подписывается сама сверка", async () => {

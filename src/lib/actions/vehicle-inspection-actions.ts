@@ -43,8 +43,10 @@ async function storeReportSnapshot(
   try {
     const sessionId = ref.inspectionId ?? ref.repairId!;
     const path = `${orgId}/${sessionId}.html`;
-    const { error: upErr } = await supabase.storage
-      .from("reports")
+    // Сервисным ключом: с миграции 287 у людей нет права вставки в бакет `reports`
+    // (см. комментарий в storeReportSnapshotForAll, vehicle-handover-actions.ts).
+    const { error: upErr } = await createAdminClient()
+      .storage.from("reports")
       .upload(path, Buffer.from(html, "utf8"), { contentType: "text/html; charset=utf-8", upsert: false });
     if (upErr) return;
     const sha256 = createHash("sha256").update(html, "utf8").digest("hex");

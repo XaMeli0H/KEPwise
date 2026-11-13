@@ -1,5 +1,6 @@
 // Связки Face ID в Профиле (§ 7): смена пароля перекладывает новый пароль в Keychain,
-// смена своей почты входа выключает вход по Face ID, чужая почта его не трогает.
+// смена своей почты входа ждёт ссылки и Face ID не трогает (выключает, только если адрес
+// сменился сразу), чужая почта его не трогает.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -64,8 +65,8 @@ describe("ChangePasswordForm + Face ID", () => {
 });
 
 describe("CredentialField + Face ID", () => {
-  async function changeEmail(ownLogin: boolean, to = "neu@firma.de") {
-    const action = vi.fn(async () => ({ ok: true }));
+  async function changeEmail(ownLogin: boolean, to = "neu@firma.de", answer: { ok: boolean; pending?: boolean } = { ok: true }) {
+    const action = vi.fn(async () => answer);
     render(<CredentialField label="E-Mail" type="email" initial="me@firma.de" ownLogin={ownLogin} action={action} />);
     fireEvent.change(screen.getByDisplayValue("me@firma.de"), { target: { value: to } });
     await act(async () => {
@@ -74,7 +75,18 @@ describe("CredentialField + Face ID", () => {
     expect(action).toHaveBeenCalled();
   }
 
-  it("своя почта сменилась — запись стёрта, замок снят, сказано почему", async () => {
+  it("своя почта ждёт подтверждения (pending) — Face ID не трогаем, поле с прежним адресом, строка «письмо ушло»", async () => {
+    // С 13.11 адрес меняется только по ссылке: прежний адрес ещё действует, запись Face ID — тоже.
+    inApp();
+    await changeEmail(true, "neu@firma.de", { ok: true, pending: true });
+    expect(called("clear")).toHaveLength(0);
+    expect(called("setLock")).toHaveLength(0);
+    expect(screen.queryByText("faceIdOffEmailChanged")).toBeNull();
+    expect(screen.getByDisplayValue("me@firma.de")).toBeInTheDocument();
+    expect(await screen.findByText("emailChangePending")).toBeInTheDocument();
+  });
+
+  it("своя почта сменилась сразу (подтверждение в Supabase выключено) — запись стёрта, замок снят, сказано почему", async () => {
     inApp();
     await changeEmail(true);
     expect(called("clear")).toHaveLength(1);
@@ -95,5 +107,13 @@ describe("CredentialField + Face ID", () => {
     await changeEmail(false);
     expect(called("clear")).toHaveLength(0);
     expect(called("setLock")).toHaveLength(0);
+  });
+
+  it("чужая почта — `pending` не меняет поведения: новый адрес в поле и «✓»", async () => {
+    inApp();
+    await changeEmail(false, "neu@firma.de", { ok: true, pending: true });
+    expect(screen.getByDisplayValue("neu@firma.de")).toBeInTheDocument();
+    expect(screen.getByText("✓")).toBeInTheDocument();
+    expect(screen.queryByText("emailChangePending")).toBeNull();
   });
 });

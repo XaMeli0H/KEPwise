@@ -19,6 +19,7 @@ import { setActiveOrgCookie as setPlaceCookie } from "@/lib/auth/active-org-cook
 import { ensureSupportSession } from "@/lib/platform/support-session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
+import { escapeHtml } from "@/lib/email/escape";
 import { removeChatObjects } from "@/lib/chat/access-server";
 import { chatErrorCode } from "@/lib/chat/rules";
 import {
@@ -212,8 +213,9 @@ async function notifySupportRequest(orgId: string, orgName: string, reason: stri
   await sendEmail(
     email,
     tFormat(locale, "mailRequestSubject", { org: orgName }),
-    `<p>${tFormat(locale, "mailRequestBody1", { org: `<b>${orgName}</b>` })}</p>` +
-      `<p><b>${t(locale, "reasonLabel")}:</b> ${reason}</p>` +
+    // Название фирмы и причина — чужой текст: в HTML письма только экранированными.
+    `<p>${tFormat(locale, "mailRequestBody1", { org: `<b>${escapeHtml(orgName)}</b>` })}</p>` +
+      `<p><b>${t(locale, "reasonLabel")}:</b> ${escapeHtml(reason)}</p>` +
       `<p>${t(locale, "mailRequestBody2")}</p>`,
   );
 }

@@ -258,16 +258,21 @@ async function userConfinedToCompany(
   userId: string,
   depotIds: string[],
 ): Promise<boolean> {
-  const [{ data: platform, error: pErr }, { data: outside, error: oErr }] = await Promise.all([
+  const [{ data: platform, error: pErr }, { data: outside, error: oErr }, { data: attached, error: aErr }] = await Promise.all([
     admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     admin.from("organization_members").select("id").eq("user_id", userId).not("organization_id", "in", `(${depotIds.join(",")})`).limit(1),
+    // Прикреплённый аккаунт (177) — чужой, даже если других членств у него сейчас нет:
+    // человек завёл его не по приглашению этой фирмы. Без этой проверки админ фирмы
+    // прикреплял «ничейный» аккаунт бывшего сотрудника и менял ему почту входа
+    // (проверка безопасности 12.11). То же правило в базе — account_confined_to_company.
+    admin.from("organization_members").select("id").eq("user_id", userId).in("organization_id", depotIds).eq("attached", true).limit(1),
   ]);
   // Fail-closed: не смогли проверить — считаем, что человек может быть чужим.
-  if (pErr || oErr) {
-    console.error("[team/userConfinedToCompany]", pErr?.message ?? oErr?.message);
+  if (pErr || oErr || aErr) {
+    console.error("[team/userConfinedToCompany]", pErr?.message ?? oErr?.message ?? aErr?.message);
     return false;
   }
-  return !platform && !(outside?.length);
+  return !platform && !(outside?.length) && !(attached?.length);
 }
 
 /** Компания и её депо из сессии — параметр функций членства (127). */
@@ -336,6 +341,9 @@ async function attachExistingAccount(
     p_user: userId,
     p_access: access,
     p_depots: depotIds ?? company.depotIds.slice(0, 1),
+    // Существующий аккаунт всегда «прикреплённый»: база сама ставит признак только тому,
+    // у кого есть членства в других фирмах, а у ничейного аккаунта их нет.
+    p_attached: true,
   });
   if (attachErr) {
     console.error(`[${logLabel}] attach existing failed:`, attachErr.message);

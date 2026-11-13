@@ -116,7 +116,15 @@ describe("M3: свой пароль и почта", () => {
     expect(body).toContain("getAuthenticatorAssuranceLevel");
     expect(body).toContain("confirmOwnPassword(");
     expect(body).toContain("sendEmail(");
-    expect(body.indexOf("confirmOwnPassword(")).toBeLessThan(body.indexOf("updateUserById"));
+    expect(body.indexOf("confirmOwnPassword(")).toBeLessThan(body.indexOf("auth.updateUser("));
+  });
+
+  it("смена почты — заявка своей сессией с письмом на новый адрес, не служебным ключом (13.11)", () => {
+    // Служебный ключ ставил адрес «подтверждённым» сразу — захват чужого ящика.
+    const body = fn(auth, "changeOwnEmail");
+    expect(body).not.toContain("updateUserById");
+    expect(body).not.toContain("createAdminClient");
+    expect(body).toContain("emailRedirectTo");
   });
 });
 

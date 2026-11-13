@@ -101,7 +101,9 @@ async function reopenAfterVerdictReturn(session: OrgSessionContext, f: ReturnedF
  *
  * Возврат в «открыто» разрешён всегда: разобрали неверно — это чинится, а не остаётся
  * закрытым навсегда. Комментарий обязателен у жёсткой находки при любом решении: «я смотрел»
- * без слов у критичного — не разбор. «Не та машина» — только у находки по заправке.
+ * без слов у критичного — не разбор. С 13.11.2026 то же у трёх заметных — «две заправки
+ * подряд», «в нерабочий день», «в праздник» (`note-required.ts`); правило читаем из строки
+ * базы, а не от клиента. «Не та машина» — только у находки по заправке.
  *
  * Старые значения `checked` и `explained` в базе ещё лежат и читаются как «В порядке», но
  * действие их больше НЕ ПИШЕТ — отказ кодом `findingVerdictNotAllowed`. Тип параметра
@@ -120,8 +122,8 @@ export async function setFindingStatus(
   const cleanNote = typeof note === "string" ? note.trim().slice(0, NOTE_MAX) : "";
 
   const supabase = await createClient();
-  // Прежние значения — до записи: событие журнала должно показать, с чего на что. Тяжесть и
-  // вид находки — тоже отсюда, а не от клиента: по ним решается, нужен ли комментарий.
+  // Прежние значения — до записи: событие журнала должно показать, с чего на что. Тяжесть,
+  // правило и вид находки — тоже отсюда, а не от клиента: по ним решается, нужен ли комментарий.
   const { data: before, error: readErr } = await supabase.from("fuel_audit_findings")
     .select("id, rule, dedupe_key, status, note, severity, subject_kind, transaction_id, period_from, details, resolved_gone")
     .eq("id", id).eq("organization_id", orgId).maybeSingle();
@@ -131,7 +133,8 @@ export async function setFindingStatus(
   }
   if (!before) return { ok: false, error: "notFound" };
   const refusal = verdictRefusal({
-    status, severity: before.severity as string, subjectKind: before.subject_kind as string, note: cleanNote,
+    status, severity: before.severity as string, rule: before.rule as string,
+    subjectKind: before.subject_kind as string, note: cleanNote,
   });
   if (refusal) return { ok: false, error: refusal };
 

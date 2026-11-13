@@ -98,17 +98,27 @@ export interface ReportChrome {
   backHref?: string
 }
 
-export function reportChromeHtml(locale: Locale, chrome: ReportChrome): string {
+/**
+ * `nonce` — для роута, который отдаёт СОХРАНЁННЫЙ снимок под строгим CSP
+ * (`script-src 'nonce-…'`): в такой странице исполняются только эти кнопки, а скрипт,
+ * оказавшийся в самом снимке, браузер не запустит (проверка безопасности 12.11,
+ * подмена снимка акта). Поэтому обработчики вешаются из скрипта, а не атрибутами
+ * `onclick`: атрибут-обработчик строгий CSP блокирует всегда, с nonce или без.
+ */
+export function reportChromeHtml(locale: Locale, chrome: ReportChrome, nonce?: string): string {
   const backFallback = chrome.backHref
     ? `'${chrome.backHref}'`
     : `location.pathname.replace(/\\/report\\/.*$/,'')`
+  const nonceAttr = nonce ? ` nonce="${nonce}"` : ''
   return `
-<div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
-<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(${backFallback})">←</button></div>
-<script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
-<script>
+<div class="noprint"><button id="__shareBtn">${t(locale, 'dmgShare')}</button></div>
+<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button id="__backBtn" style="background:#f0f1f4;color:#3c4453;box-shadow:none">←</button></div>
+<script${nonceAttr}>
+if(window.self===window.top){document.getElementById('__back').style.display='block'}
+document.getElementById('__backBtn').addEventListener('click',function(){history.length>1?history.back():location.assign(${backFallback})});
+document.getElementById('__shareBtn').addEventListener('click',__share);
 async function __share(){
-  var btn=document.querySelector('.noprint button');
+  var btn=document.getElementById('__shareBtn');
   if(btn.disabled)return; // защита от двойного тапа — иначе уходят два файла
   btn.disabled=true;btn.textContent='…';
   try{

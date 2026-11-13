@@ -4,6 +4,7 @@ import { damageDateStr } from "@/lib/fleet/damage-date";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule, canWrite, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { signCompanyFiles } from "@/lib/storage/moved-files-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { damageAiConfigured } from "@/lib/ai/damage-vision";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -305,9 +306,18 @@ export default async function VehicleDamagePage({
     for (const item of data ?? []) if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
     return map;
   };
+  const inspectionIds = new Set(inspections.map((i) => i.id));
   const [photoUrlByPath, signatureUrlByPath] = await Promise.all([
     signMany("damage-photos", inspections.flatMap((i) => (i.marks ?? []).map((m) => m.photo_url ?? ""))),
-    signMany("signatures", inspections.flatMap((i) => (i.signatures ?? []).map((sg) => sg.signature_path ?? ""))),
+    // Подписи осмотра лежат в `<локация>/<id осмотра>/…`; после переезда машины — под
+    // старой локацией, где у человека права может не быть (moved-files-server.ts).
+    signCompanyFiles(
+      session,
+      "signatures",
+      inspections.flatMap((i) => (i.signatures ?? []).map((sg) => sg.signature_path ?? "")),
+      (rest) => rest.length === 2 && inspectionIds.has(rest[0]),
+      60 * 60,
+    ),
   ]);
 
   const marksById = new Map<string, HubMark>();

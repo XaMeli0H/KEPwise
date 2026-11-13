@@ -14,8 +14,16 @@ const state = {
   verifyResult: { user: { id: "u2", email: "new@firma.de" } } as { user: { id: string; email: string } | null },
   verifyError: null as { message: string } | null,
   demoOrg: false,
+  updateError: null as { message: string } | null,
+  applyNow: false,
 };
-const updateUser = vi.fn(async () => ({ error: null }));
+const updateUser = vi.fn(
+  async (attrs?: { email?: string }) =>
+    ({ data: { user: { id: "u1", email: state.applyNow && attrs?.email ? attrs.email : "old@firma.de" } }, error: state.updateError }) as {
+      data: { user: { id: string; email: string } };
+      error: { message: string } | null;
+    },
+);
 const adminUpdate = vi.fn(async () => ({ error: null }));
 const adminSignOut = vi.fn(async () => ({ error: null }));
 const sendEmail = vi.fn(async () => true);
@@ -23,7 +31,22 @@ const cookieDelete = vi.fn();
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, delete: cookieDelete, set: () => {} }),
-  headers: async () => new Headers(),
+  headers: async () => new Headers({ origin: "https://evil.example" }),
+}));
+// Клиент без сохранения сессии — для ссылки «смена почты» (confirmEmailChange).
+const linkClient = {
+  verify: { data: { user: null, session: null }, error: null } as {
+    data: { user: unknown; session: unknown };
+    error: { message: string; code?: string } | null;
+  },
+  options: null as unknown,
+  signOut: vi.fn(async () => ({ error: null })),
+};
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (_url: string, _key: string, options: unknown) => {
+    linkClient.options = options;
+    return { auth: { verifyOtp: async () => linkClient.verify, signOut: linkClient.signOut } };
+  },
 }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("NEXT_REDIRECT"); } }));
 vi.mock("@/lib/email/send", () => ({ sendEmail: (...a: unknown[]) => sendEmail(...(a as [])) }));
@@ -55,7 +78,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { setInitialPassword, changeOwnPassword, changeOwnEmail, establishInviteSession, checkOwnPassword } = await import("./auth");
+const { setInitialPassword, changeOwnPassword, changeOwnEmail, establishInviteSession, checkOwnPassword, confirmEmailChange } =
+  await import("./auth");
 
 beforeEach(() => {
   state.user = { id: "u1", email: "old@firma.de" };
@@ -66,6 +90,8 @@ beforeEach(() => {
   state.verifyResult = { user: { id: "u2", email: "new@firma.de" } };
   state.verifyError = null;
   state.demoOrg = false;
+  state.updateError = null;
+  state.applyNow = false;
   updateUser.mockClear();
   adminUpdate.mockClear();
   adminSignOut.mockClear();
@@ -121,17 +147,85 @@ describe("changeOwnEmail — пароль, 2FA и письмо на старый
     expect(adminUpdate).not.toHaveBeenCalled();
   });
 
-  it("всё верно — почта сменена, старый адрес получает письмо", async () => {
-    expect(await changeOwnEmail("new@firma.de", "pw")).toEqual({ ok: true });
-    expect(adminUpdate).toHaveBeenCalledWith("u1", { email: "new@firma.de", email_confirm: true });
+  it("всё верно — заявка своей сессией, а не служебным ключом; ждёт ссылки; старый адрес предупреждён", async () => {
+    // До 13.11 служебный ключ ставил адрес «подтверждённым» сразу — захват чужого ящика.
+    expect(await changeOwnEmail("new@firma.de", "pw")).toEqual({ ok: true, pending: true });
+    expect(adminUpdate).not.toHaveBeenCalled();
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    const [attrs, opts] = updateUser.mock.calls[0] as unknown as [object, { emailRedirectTo: string }];
+    expect(attrs).toEqual({ email: "new@firma.de" });
+    // Origin чужой — ссылка всё равно ведёт на свой сайт.
+    expect(opts.emailRedirectTo).toMatch(/^https?:\/\/[^/]+\/auth\/email-change$/);
+    expect(opts.emailRedirectTo).not.toContain("evil.example");
     expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect((sendEmail.mock.calls[0] as unknown[])[0]).toBe("old@firma.de");
-    expect(String((sendEmail.mock.calls[0] as unknown[])[2])).toContain("new@firma.de");
+    const [to, subject, html] = sendEmail.mock.calls[0] as unknown as [string, string, string];
+    expect(to).toBe("old@firma.de");
+    expect(html).toContain("new@firma.de");
+    // Текст «запрошена смена», а не «изменена»: в окне ожидания старый адрес действует.
+    expect(subject).toContain("запрошена");
   });
 
-  it("почта не ушла — смена всё равно состоялась (письмо best-effort)", async () => {
-    sendEmail.mockResolvedValueOnce(false);
+  it("тот же адрес — ничего не запрашиваем, без pending", async () => {
+    expect(await changeOwnEmail(" Old@Firma.de ", "pw")).toEqual({ ok: true });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("адрес занят — emailExists, письма на старый адрес нет", async () => {
+    state.updateError = { message: "A user with this email address has already been registered" };
+    expect(await changeOwnEmail("taken@firma.de", "pw")).toEqual({ ok: false, error: "emailExists" });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("неверный адрес — emailInvalid", async () => {
+    state.updateError = { message: "Unable to validate email address: invalid format" };
+    expect(await changeOwnEmail("not-an-email", "pw")).toEqual({ ok: false, error: "emailInvalid" });
+  });
+
+  it("GoTrue сменил адрес сразу (подтверждение в проекте выключено) — без pending, письмо «изменена»", async () => {
+    state.applyNow = true;
     expect(await changeOwnEmail("new@firma.de", "pw")).toEqual({ ok: true });
+    expect((sendEmail.mock.calls[0] as unknown as [string, string])[1]).toContain("изменена");
+  });
+
+  it("почта не ушла — заявка всё равно принята (письмо best-effort)", async () => {
+    sendEmail.mockResolvedValueOnce(false);
+    expect(await changeOwnEmail("new@firma.de", "pw")).toEqual({ ok: true, pending: true });
+  });
+});
+
+describe("confirmEmailChange — ссылка из письма смены почты", () => {
+  beforeEach(() => {
+    linkClient.verify = { data: { user: null, session: null }, error: null };
+    linkClient.signOut.mockClear();
+  });
+
+  it("адрес сменён — исход changed, сессия из ссылки сразу гасится и не сохраняется", async () => {
+    linkClient.verify = { data: { user: { id: "u1" }, session: { access_token: "t" } }, error: null };
+    expect(await confirmEmailChange("hash")).toEqual({ outcome: "changed" });
+    expect(linkClient.options).toMatchObject({ auth: { persistSession: false } });
+    expect(linkClient.signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("принята первая из двух ссылок — confirmOther", async () => {
+    expect(await confirmEmailChange("hash")).toEqual({ outcome: "confirmOther" });
+    expect(linkClient.signOut).not.toHaveBeenCalled();
+  });
+
+  it("устарела — invalid; адрес занят — taken", async () => {
+    linkClient.verify = { data: { user: null, session: null }, error: { message: "Email link is invalid or has expired", code: "otp_expired" } };
+    expect(await confirmEmailChange("hash")).toEqual({ outcome: "invalid" });
+    linkClient.verify = {
+      data: { user: null, session: null },
+      error: { message: 'duplicate key value violates unique constraint "users_email_partial_key"', code: "23505" },
+    };
+    expect(await confirmEmailChange("hash")).toEqual({ outcome: "taken" });
+  });
+
+  it("пустой хэш — invalid без похода в GoTrue", async () => {
+    linkClient.options = null;
+    expect(await confirmEmailChange("  ")).toEqual({ outcome: "invalid" });
+    expect(linkClient.options).toBeNull();
   });
 });
 

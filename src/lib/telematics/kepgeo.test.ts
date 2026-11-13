@@ -14,6 +14,7 @@ import {
   createKepgeoDriver,
   denyReason,
   denyReasonFromMessage,
+  isLocalStandBase,
   KEPGEO_COMMAND_TIMEOUT_MS,
   KEPGEO_DENY_MARK,
   KepgeoApiError,
@@ -318,6 +319,60 @@ describe("KEPgeo: отказы /v1 различимы", () => {
     expect(denyReasonFromMessage((err as Error).message)).toBe("expired");
     expect(denyReasonFromMessage("KEPgeo: /v1/positions 502")).toBeNull();
     expect(denyReasonFromMessage(null)).toBeNull();
+  });
+});
+
+// Проверка безопасности 12.11: строку связи клиент мог править прямым запросом к API,
+// и сервер слал ключ фирмы туда, куда указывал `config.baseUrl`. Адрес сверяется с
+// белым списком на единственном пути, которым ключ покидает сервер, — перед fetch.
+describe("KEPgeo: ключ фирмы уходит только на свой сервер", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["https://attacker.example", "http://geo-api.kepwise.de", "https://kepwise.de.attacker.example", "https://169.254.169.254"])(
+    "чтение: на адрес %s запрос не уходит",
+    async (baseUrl) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      const driver = createKepgeoDriver({ baseUrl }, { apiKey: "k" });
+      await expect(driver.listVehicles()).rejects.toThrow("Adresse nicht erlaubt");
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("команда: на чужой адрес запрос не уходит", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const cmd = createKepgeoCommands({ baseUrl: "https://attacker.example" }, { apiKey: "k" }, { userId: "u-1", email: "anna@firma.de" });
+    await expect(cmd.blockVehicle("veh_7")).rejects.toThrow("Adresse nicht erlaubt");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("адрес локального стенда проходит только заданный явно и только петля", () => {
+    expect(isLocalStandBase("http://127.0.0.1:8090", "http://127.0.0.1:8090/")).toBe(true);
+    expect(isLocalStandBase("http://localhost:8090", "http://localhost:8090")).toBe(true);
+    // Стенд не объявлен (так на Vercel) — петля закрыта.
+    expect(isLocalStandBase("http://127.0.0.1:8090", undefined)).toBe(false);
+    expect(isLocalStandBase("http://127.0.0.1:8090", "")).toBe(false);
+    // На объявленном стенде проходит и соседний порт петли: подставной провайдер съёмки
+    // витрины (`scripts/showcase/mock-kepgeo.ts`) живёт рядом с локальным Telematic.
+    expect(isLocalStandBase("http://127.0.0.1:4599", "http://127.0.0.1:8090")).toBe(true);
+    // Но только петля: чужой адрес не проходит и на стенде.
+    expect(isLocalStandBase("https://attacker.example", "http://127.0.0.1:8090")).toBe(false);
+    expect(isLocalStandBase("http://169.254.169.254", "http://127.0.0.1:8090")).toBe(false);
+    expect(isLocalStandBase("http://localhost.attacker.example", "http://127.0.0.1:8090")).toBe(false);
+    expect(isLocalStandBase("http://127.0.0.1@attacker.example", "http://127.0.0.1:8090")).toBe(false);
+    // Переменная, по ошибке выставленная на чужой адрес, ничего не открывает.
+    expect(isLocalStandBase("https://attacker.example", "https://attacker.example")).toBe(false);
+    expect(isLocalStandBase("http://127.0.0.1:8090", "https://attacker.example")).toBe(false);
+    expect(isLocalStandBase("http://169.254.169.254", "http://169.254.169.254")).toBe(false);
+  });
+
+  it("свой адрес проходит как раньше", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ vehicles: [] }) }) as unknown as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const driver = createKepgeoDriver({ baseUrl: "https://geo-api.kepwise.de" }, { apiKey: "k" });
+    await expect(driver.listVehicles()).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

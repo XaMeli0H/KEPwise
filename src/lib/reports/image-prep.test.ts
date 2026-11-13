@@ -34,8 +34,12 @@ describe("подготовка картинок", () => {
     await expect(downscalePhoto(Buffer.from("not an image"))).rejects.toThrow();
   });
   it("подпись нормализуется в PNG, мусор — исключение", async () => {
-    const webp = await sharp({ create: { width: 300, height: 100, channels: 4, background: "#0000" } }).webp().toBuffer();
-    expect((await sharp(await signaturePng(webp)).metadata()).format).toBe("png");
+    // Подпись с бумаги приходит JPEG, с экрана — PNG; оба выходят PNG.
+    const base = sharp({ create: { width: 300, height: 100, channels: 3, background: "#fff" } });
+    expect((await sharp(await signaturePng(await base.clone().jpeg().toBuffer())).metadata()).format).toBe("png");
+    // Иной формат — отказ ещё до sharp (raster-bytes.ts): наш загрузчик его не кладёт,
+    // а лишний разборщик на файле от человека — лишняя поверхность атаки.
+    await expect(signaturePng(await base.clone().tiff().toBuffer())).rejects.toThrow("unsupported image bytes");
     await expect(signaturePng(Buffer.from("junk"))).rejects.toThrow();
   });
   it("SVG эскиза превращается в PNG заданной ширины", async () => {

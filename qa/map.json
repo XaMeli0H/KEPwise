@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T20:57:39.967Z",
+  "generatedAt": "2026-11-13T09:44:35.074Z",
   "routes": [
     {
       "route": "/cards",
@@ -2280,6 +2280,14 @@
       "helper": false
     },
     {
+      "name": "confirmEmailChange",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "публичное",
+      "helper": false
+    },
+    {
       "name": "confirmMonth",
       "file": "worktime.ts",
       "tables": [],
@@ -2521,6 +2529,7 @@
       "name": "createVehicle",
       "file": "fleet.ts",
       "tables": [
+        "employees",
         "vehicles"
       ],
       "ops": [
@@ -7906,6 +7915,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/email-change-outcome.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/home.ts",
       "tested": true
     },
@@ -7960,6 +7973,10 @@
     {
       "file": "src/lib/auth/support-request.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/auth/trusted-origin.ts",
+      "tested": true
     },
     {
       "file": "src/lib/auth/user-emails.ts",
@@ -8534,6 +8551,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/email/escape.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/email/fuel-month-summary.ts",
       "tested": true
     },
@@ -9027,6 +9048,10 @@
     },
     {
       "file": "src/lib/fuel-audit/normalize.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/note-required.ts",
       "tested": true
     },
     {
@@ -10638,7 +10663,15 @@
       "tested": false
     },
     {
+      "file": "src/lib/storage/company-path.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/storage/direct-upload.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/storage/moved-files-server.ts",
       "tested": false
     },
     {
@@ -10647,6 +10680,10 @@
     },
     {
       "file": "src/lib/storage/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/storage/raster-bytes.ts",
       "tested": true
     },
     {
@@ -11377,6 +11414,7 @@
       "src/lib/dfz/block-text.ts",
       "src/lib/dfz/edit-scope.ts",
       "src/lib/dfz/read-server.ts",
+      "src/lib/email/escape.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",
       "src/lib/feedback/photo.ts",
@@ -11547,7 +11585,9 @@
       "src/lib/scheduling/leave-create-server.ts",
       "src/lib/signatures/upload-server.ts",
       "src/lib/storage/client.ts",
+      "src/lib/storage/company-path.ts",
       "src/lib/storage/direct-upload.ts",
+      "src/lib/storage/moved-files-server.ts",
       "src/lib/team/access-candidates-server.ts",
       "src/lib/team/load-team.ts",
       "src/lib/telematics/command-memory.ts",

@@ -47,6 +47,18 @@ describe("proxy", () => {
     expect(res.status).toBe(200);
   });
 
+  it("ссылки из писем открываются без сессии (другое устройство) — без ухода на /login", async () => {
+    updateSession.mockResolvedValue({ response: NextResponse.next(), userId: null, authError: false });
+    for (const path of ["/auth/callback", "/auth/reset", "/auth/email-change?token_hash=h&type=email_change"]) {
+      expect((await proxy(req(path))).status).toBe(200);
+    }
+  });
+
+  it("/auth/email-changeXXX не публичный", async () => {
+    updateSession.mockResolvedValue({ response: NextResponse.next(), userId: null, authError: false });
+    expect((await proxy(req("/auth/email-changeXXX"))).status).toBe(307);
+  });
+
   it("/loginXXX не публичный", async () => {
     updateSession.mockResolvedValue({ response: NextResponse.next(), userId: null, authError: false });
     const res = await proxy(req("/loginXXX"));

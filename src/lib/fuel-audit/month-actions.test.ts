@@ -271,21 +271,44 @@ describe("решение у находки", () => {
 
   it("жёсткая находка без комментария решения не получает; мягкая — получает", () => {
     for (const status of ["ok", "wrong_vehicle", "violation"] as const) {
-      expect(verdictRefusal({ status, severity: "hard", subjectKind: "transaction", note: "  " })).toBe("findingNoteRequired");
-      expect(verdictRefusal({ status, severity: "hard", subjectKind: "transaction", note: "канистра" })).toBeNull();
-      expect(verdictRefusal({ status, severity: "soft", subjectKind: "transaction", note: "" })).toBeNull();
+      expect(verdictRefusal({ status, severity: "hard", rule: "A2", subjectKind: "transaction", note: "  " })).toBe("findingNoteRequired");
+      expect(verdictRefusal({ status, severity: "hard", rule: "A2", subjectKind: "transaction", note: "канистра" })).toBeNull();
+      expect(verdictRefusal({ status, severity: "soft", rule: "A3", subjectKind: "transaction", note: "" })).toBeNull();
+    }
+  });
+
+  // Решение владельца 13.11.2026: «две подряд», «нерабочий день» и «праздник» — заметные, но
+  // закрываются только с объяснением, как критичные.
+  it("заметные «две подряд», «нерабочий день», «праздник» без комментария решения не получают", () => {
+    for (const rule of ["A1", "A4", "A5"]) {
+      for (const status of ["ok", "wrong_vehicle", "violation"] as const) {
+        expect(verdictRefusal({ status, severity: "soft", rule, subjectKind: "transaction", note: " \n " }), `${rule} ${status}`)
+          .toBe("findingNoteRequired");
+        expect(verdictRefusal({ status, severity: "soft", rule, subjectKind: "transaction", note: "работал в воскресенье" }), `${rule} ${status}`)
+          .toBeNull();
+      }
+    }
+  });
+
+  it("остальные заметные — по-прежнему без комментария", () => {
+    for (const rule of ["A3", "A6"]) {
+      expect(verdictRefusal({ status: "ok", severity: "soft", rule, subjectKind: "transaction", note: "" }), rule).toBeNull();
+    }
+    for (const rule of ["N", "A11", "K"]) {
+      expect(verdictRefusal({ status: "ok", severity: "soft", rule, subjectKind: "vehicle_period", note: "" }), rule).toBeNull();
     }
   });
 
   it("возврат в «открыто» комментария не требует даже у жёсткой", () => {
-    expect(verdictRefusal({ status: "open", severity: "hard", subjectKind: "card_period", note: "" })).toBeNull();
+    expect(verdictRefusal({ status: "open", severity: "hard", rule: "A8", subjectKind: "card_period", note: "" })).toBeNull();
+    expect(verdictRefusal({ status: "open", severity: "soft", rule: "A4", subjectKind: "transaction", note: "" })).toBeNull();
   });
 
   it("«не та машина» — только у находки по заправке", () => {
     for (const subjectKind of ["vehicle_period", "card_period"]) {
-      expect(verdictRefusal({ status: "wrong_vehicle", severity: "soft", subjectKind, note: "x" })).toBe("findingVerdictNotAllowed");
+      expect(verdictRefusal({ status: "wrong_vehicle", severity: "soft", rule: "N", subjectKind, note: "x" })).toBe("findingVerdictNotAllowed");
     }
-    expect(verdictRefusal({ status: "ok", severity: "soft", subjectKind: "card_period", note: "" })).toBeNull();
+    expect(verdictRefusal({ status: "ok", severity: "soft", rule: "N", subjectKind: "card_period", note: "" })).toBeNull();
   });
 
   it("возврат решения — только из решения в «открыто», старые значения тоже решение", () => {

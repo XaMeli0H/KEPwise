@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>Neue E-Mail-Adresse bestätigen – KEPwise</title>
+</head>
+<body style="margin:0;padding:0;background-color:#eef2f7;-webkit-text-size-adjust:100%;">
+<!--
+  Supabase → Authentication → Email Templates → Change Email Address.
+  Betreff: „Bestätige deine neue E-Mail-Adresse für KEPwise“.
+  Ausgelöst von Profil → E-Mail (src/lib/actions/auth.ts, changeOwnEmail → auth.updateUser);
+  der Link führt auf /auth/email-change (eigene Seite mit Einmal-Hash, nicht /auth/v1/verify),
+  damit er auf jedem Gerät funktioniert. Gültigkeit: otp_expiry = 3600 s (supabase/config.toml).
+  Ist „Secure email change“ an, geht dieselbe Vorlage auch an die bisherige Adresse
+  (mit eigenem Hash) – deshalb nennt der Text beide Adressen.
+-->
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#eef2f7;">
+  Bestätige die neue Anmelde-E-Mail für dein KEPwise-Konto. Der Link ist eine Stunde gültig.
+</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#eef2f7;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+
+        <!-- Logo -->
+        <tr>
+          <td align="left" style="padding:0 4px 20px 4px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="vertical-align:middle;">
+                  <img src="https://kepwise.de/icons/pwa-192.png" width="36" height="36" alt="" style="display:block;border:0;border-radius:9px;">
+                </td>
+                <td style="vertical-align:middle;padding-left:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:19px;font-weight:700;color:#0f1b35;letter-spacing:-0.2px;">
+                  KEPwise
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Karte -->
+        <tr>
+          <td style="background-color:#ffffff;border-radius:16px;border:1px solid #e2e8f0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="height:6px;background-color:#2563eb;border-radius:16px 16px 0 0;font-size:0;line-height:0;">&nbsp;</td>
+              </tr>
+              <tr>
+                <td style="padding:36px 36px 8px 36px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <p style="margin:0 0 8px 0;font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#2563eb;">Neue E-Mail-Adresse</p>
+                  <h1 style="margin:0 0 18px 0;font-size:26px;line-height:1.25;font-weight:700;color:#0f1b35;">
+                    {{ if .Data.full_name }}Hallo {{ .Data.full_name }},{{ else }}Hallo,{{ end }}
+                  </h1>
+                  <p style="margin:0 0 16px 0;font-size:16px;line-height:1.6;color:#334155;">
+                    die Anmelde-E-Mail deines KEPwise-Kontos soll von <span style="color:#0f1b35;">{{ .Email }}</span> auf <span style="color:#0f1b35;">{{ .NewEmail }}</span> geändert werden.
+                  </p>
+                  <p style="margin:0 0 28px 0;font-size:16px;line-height:1.6;color:#334155;">
+                    Tippe auf den Button, um die Änderung zu bestätigen. Bis dahin meldest du dich wie gewohnt mit der bisherigen Adresse an.
+                  </p>
+                </td>
+              </tr>
+
+              <!-- Button -->
+              <tr>
+                <td align="left" style="padding:0 36px 28px 36px;">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td align="center" bgcolor="#2563eb" style="border-radius:10px;">
+                        <a href="{{ .SiteURL }}/auth/email-change?token_hash={{ .TokenHash }}&amp;type=email_change" target="_blank" style="display:inline-block;padding:15px 30px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">Neue Adresse bestätigen</a>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+              <!-- So geht's -->
+              <tr>
+                <td style="padding:0 36px 8px 36px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f8fafc;border-radius:12px;">
+                    <tr>
+                      <td style="padding:18px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#475569;">
+                        <strong style="color:#0f1b35;">Gut zu wissen:</strong><br>
+                        1.&nbsp;Der Link ist eine Stunde gültig und funktioniert nur einmal.<br>
+                        2.&nbsp;Dein Passwort bleibt gleich – nur die Adresse für die Anmeldung ändert sich.<br>
+                        3.&nbsp;Bekommst du danach noch eine zweite E-Mail an deine andere Adresse, bestätige auch dort.
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+              <!-- Link als Text -->
+              <tr>
+                <td style="padding:20px 36px 32px 36px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#64748b;">
+                  Der Button funktioniert nicht? Kopiere diesen Link in deinen Browser:<br>
+                  <a href="{{ .SiteURL }}/auth/email-change?token_hash={{ .TokenHash }}&amp;type=email_change" style="color:#2563eb;word-break:break-all;">{{ .SiteURL }}/auth/email-change?token_hash={{ .TokenHash }}&amp;type=email_change</a><br><br>
+                  Ist der Link abgelaufen, fordere die Änderung in KEPwise unter Profil → E-Mail einfach noch einmal an.
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Fußzeile -->
+        <tr>
+          <td style="padding:24px 8px 0 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#94a3b8;text-align:center;">
+            Du hast diese Änderung nicht angefordert? Dann ignoriere diese E-Mail einfach – ohne Klick bleibt deine Anmelde-E-Mail unverändert. Ändere zur Sicherheit dein Passwort.<br>
+            <a href="https://kepwise.de" style="color:#94a3b8;text-decoration:underline;">kepwise.de</a>
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

@@ -20,6 +20,7 @@
 // выдаётся на фирму, не привязан к человеку и не протухает: логин и пароль
 // живого сотрудника этой системе больше не нужны.
 import { parseCan } from "./can";
+import { validKepgeoBaseUrl } from "./hosts";
 import { odometerKm } from "./readings";
 import type {
   TelematicsConfig,
@@ -218,6 +219,43 @@ export interface KepgeoCommands {
   deleteShare(key: string): Promise<void>;
 }
 
+/**
+ * Адрес сверяется с белым списком ПЕРЕД каждым запросом, а не только при сохранении.
+ * `config.baseUrl` лежит в строке связи, и до миграции 287 её мог править сам клиент
+ * прямым запросом к API: сервер после этого слал ключ фирмы заголовком на чужой сервер
+ * (проверка безопасности 12.11). Проверка при сохранении стоит на одном пути записи;
+ * эта — на единственном пути, которым ключ покидает сервер.
+ */
+function assertKepgeoBase(base: string): void {
+  if (validKepgeoBaseUrl(base) || isLocalStandBase(base)) return;
+  throw new Error("KEPgeo: Adresse nicht erlaubt");
+}
+
+/**
+ * Локальный стенд на ПРОД-сборке (`npm run start`, `qa:routes`, съёмка витрины): `NODE_ENV`
+ * там `production`, и белый список отверг бы адрес локального Telematic — все экраны KEPgeo
+ * отвечали бы 500 (обход 13.11).
+ *
+ * Стенд объявляет переменная `KEPGEO_LOCAL_BASE_URL` в `.env.local`, и только если она сама
+ * указывает на петлю. На объявленном стенде проходит ЛЮБОЙ адрес петли, а не один: у фирмы
+ * сида это локальный Telematic (:8090), у витринной — подставной провайдер съёмки на соседнем
+ * порту (`scripts/showcase/mock-kepgeo.ts`), и оба живут под одной сборкой. На Vercel
+ * переменной нет — петля там закрыта; выставленная туда по ошибке не откроет ничего, кроме
+ * самой машины функции.
+ */
+export function isLocalStandBase(base: string, configured: string | undefined = process.env.KEPGEO_LOCAL_BASE_URL): boolean {
+  return isLoopbackUrl(configured || "") && isLoopbackUrl(base);
+}
+
+function isLoopbackUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "127.0.0.1" || host === "localhost";
+  } catch {
+    return false;
+  }
+}
+
 export function createKepgeoDriver(
   config: TelematicsConfig,
   creds: TelematicsCredentials,
@@ -227,6 +265,7 @@ export function createKepgeoDriver(
 
   async function get<T>(path: string): Promise<T> {
     if (!base) throw new Error("KEPgeo: keine Adresse");
+    assertKepgeoBase(base);
     // Проверяется до запроса: без ключа ходить некуда, и пустой заголовок
     // выглядел бы у той стороны как попытка подбора.
     if (!key) throw new Error("KEPgeo: kein Schlüssel");
@@ -428,6 +467,7 @@ export function createKepgeoCall(
   const xActor = actorHeader(actor.userId, actor.email);
   return async function call(method, path, body) {
     if (!base) throw new Error("KEPgeo: keine Adresse");
+    assertKepgeoBase(base);
     if (!key) throw new Error("KEPgeo: kein Schlüssel");
     let res: Response;
     try {
