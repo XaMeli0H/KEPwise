@@ -3,9 +3,10 @@
 // Кнопка «Анализ фото ИИ» в шаге 1 мастера осмотра: до 3 фото → сжатие →
 // параллельно загрузка в Storage и Vision-анализ → карточки-предложения.
 // Предложения видны «призраками» на эскизе ДО принятия (onPreview), вердикт
-// можно поправить (тип/вид/зона) прямо в карточке. Каждое действие человека
-// (принял/поправил/отклонил) пишется в ai_feedback — материал обучения ИИ.
-// Fail-soft: любая ошибка/лимит не мешает ручной разметке.
+// можно поправить (тип/вид/зона) прямо в карточке. Что человек сделал с предложением
+// (принял/поправил/отклонил), нигде не записывается: журнал «обучающей истории» убран
+// решением владельца 13.11.2026 — распознаванием пользуются мало, улучшать его по журналу
+// пока незачем. Fail-soft: любая ошибка/лимит не мешает ручной разметке.
 
 import { AppIcon } from "@/components/ui/app-icon";
 import { useEffect, useState } from 'react'
@@ -19,7 +20,6 @@ import {
   VIEW_LABEL_KEYS,
 } from '@/lib/fleet/damage-marks'
 import { DAMAGE_TYPE_COLORS } from '@/components/fleet/van-damage-inspector'
-import { logAiFeedback } from '@/lib/actions/ai-feedback'
 import { useI18n } from '@/lib/i18n/context'
 import { useAiConsent } from '@/components/ai/ai-consent-provider'
 
@@ -49,7 +49,7 @@ interface AiPhotoSuggestProps {
 type Phase = 'idle' | 'analyzing' | 'suggesting'
 
 /** Предложение + снимок оригинала для обучающей обратной связи. */
-type Sug = AiMarkSuggestion & { original: AiMarkSuggestion; edited: boolean }
+type Sug = AiMarkSuggestion & { edited: boolean }
 
 const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
 const ALL_TYPES = Object.keys(DAMAGE_TYPE_LABEL_KEYS) as DamageType[]
@@ -209,7 +209,7 @@ export function AiPhotoSuggest({
 
       setPhotoUrl(path)
       setPreviewUrl(URL.createObjectURL(blobs[0]))
-      setSuggestions(data.marks.map((m) => ({ ...m, original: m, edited: false })))
+      setSuggestions(data.marks.map((m) => ({ ...m, edited: false })))
       setPhase('suggesting')
     } catch (e) {
       console.error('[ai-photo-suggest]', e) // диагностика: compress/upload/analyze
@@ -272,21 +272,10 @@ export function AiPhotoSuggest({
     if (!previewUrl) return
     const chosen = indices.map((i) => suggestions[i])
     onAccept(chosen.map(toMark), previewUrl)
-    for (const s of chosen) {
-      // Обучающая история: что предложил ИИ и что в итоге принял человек
-      void logAiFeedback({
-        kind: 'damage_photo',
-        action: s.edited ? 'edited' : 'accepted',
-        suggestion: s.original,
-        final: { view: s.view, zoneId: s.zoneId, damageType: s.damageType },
-      })
-    }
     finish(suggestions.filter((_, i) => !indices.includes(i)))
   }
 
   function dismiss(index: number) {
-    const s = suggestions[index]
-    void logAiFeedback({ kind: 'damage_photo', action: 'dismissed', suggestion: s.original })
     finish(suggestions.filter((_, i) => i !== index))
   }
 

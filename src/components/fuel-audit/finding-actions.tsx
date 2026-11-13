@@ -16,6 +16,12 @@
 // обратно: действие пишет поле целиком, и пустая строка стёрла бы объяснение, написанное
 // коллегой неделю назад.
 //
+// Новое решение начинается с ПУСТОГО поля (решение владельца 13.11.2026), даже если на находке
+// лежит прежнее объяснение: вернули «Нарушение: поговорили с водителем», нажали «В порядке» —
+// и одно нажатие «Сохранить» отправило бы в отчёт «В порядке» со словами про нарушение.
+// Прежний текст остаётся на карточке и возвращается в поле кнопкой «Вставить прежнее
+// объяснение»: поправить опечатку можно, не перепечатывая всё.
+//
 // «Не та машина» — только у находки по заправке, и нажатие открывает выбор машины: у
 // заправки без машины это та же привязка, что «Указать машину», у заправки с машиной —
 // перепривязка (`reassignFindingVehicle`). После неё находка обычно уходит, а строка «Машина
@@ -92,7 +98,7 @@ export function FindingActions({
   const uid = useId();
   const [pending, run] = useGuardedSubmit();
   const [form, setForm] = useState<Decision | null>(null);
-  const [text, setText] = useState(note);
+  const [text, setText] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [fleet, setFleet] = useState<Fleet>({ state: "idle" });
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +156,8 @@ export function FindingActions({
 
   const openForm = (decision: Decision) => {
     setError(null);
-    setText(note);
+    // Поле пустое: прежнее объяснение относилось к прежнему решению (см. шапку файла).
+    setText("");
     setVehicleId("");
     setForm(decision);
     if (decision === "wrong_vehicle" && (fleet.state === "idle" || fleet.state === "error")) loadFleet();
@@ -266,6 +273,17 @@ export function FindingActions({
               autoFocus
               required={mustExplain}
             />
+            {note.trim() && text !== note && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setText(note)}
+                disabled={pending}
+                className="mt-1.5 min-h-8 px-2.5 py-1 text-xs"
+              >
+                {t("fuelVerdictReusePrev")}
+              </Button>
+            )}
             {mustExplain && noteRequired && (
               <p className="mt-1 text-[11px] text-muted-foreground">{t(REQUIRED_HINT_KEY[noteRequired])}</p>
             )}

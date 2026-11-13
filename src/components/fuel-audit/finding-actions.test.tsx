@@ -108,3 +108,46 @@ describe("FindingActions: объяснение у «двух подряд», «�
     expect(setFindingStatus).not.toHaveBeenCalled();
   });
 });
+
+describe("FindingActions: прежнее объяснение при новом решении", () => {
+  const withOld = { ...props, note: "Mit dem Fahrer besprochen", noteRequired: "rule" as const };
+
+  it("поле начинается пустым: старый текст не уезжает в новое решение одним нажатием", () => {
+    render(<FindingActions {...withOld} />);
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictOk" }));
+    const field = screen.getByPlaceholderText("auditNoteHint") as HTMLInputElement;
+    expect(field.value).toBe("");
+    fireEvent.submit(field.closest("form")!);
+    expect(setFindingStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("findingNoteRequired");
+  });
+
+  it("«Вставить прежнее объяснение» возвращает текст в поле — и кнопка уходит", async () => {
+    render(<FindingActions {...withOld} />);
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictViolation" }));
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictReusePrev" }));
+    const field = screen.getByPlaceholderText("auditNoteHint") as HTMLInputElement;
+    expect(field.value).toBe("Mit dem Fahrer besprochen");
+    expect(screen.queryByRole("button", { name: "fuelVerdictReusePrev" })).toBeNull();
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() => expect(setFindingStatus).toHaveBeenCalledWith("f1", "violation", "Mit dem Fahrer besprochen"));
+  });
+
+  it("прежнего объяснения нет — кнопки нет", () => {
+    render(<FindingActions {...props} noteRequired="rule" />);
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictOk" }));
+    expect(screen.queryByRole("button", { name: "fuelVerdictReusePrev" })).toBeNull();
+  });
+
+  it("«Вернуть» по-прежнему отправляет сохранённое объяснение, а не пустую строку", async () => {
+    render(<FindingActions {...withOld} status="violation" />);
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictReturn" }));
+    await waitFor(() => expect(setFindingStatus).toHaveBeenCalledWith("f1", "open", "Mit dem Fahrer besprochen"));
+  });
+
+  it("обычная заметная с прежним текстом: «В порядке» одним нажатием прежний текст не стирает", async () => {
+    render(<FindingActions {...props} note="Tankstelle an der Tour" />);
+    fireEvent.click(screen.getByRole("button", { name: "fuelVerdictOk" }));
+    await waitFor(() => expect(setFindingStatus).toHaveBeenCalledWith("f1", "ok", "Tankstelle an der Tour"));
+  });
+});
