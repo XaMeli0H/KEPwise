@@ -150,7 +150,10 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           Mensch prüft und bestätigt. Je nach Funktion werden an den KI-Anbieter übermittelt:
           beim Assistenten Ihre Frage und die zur Beantwortung nötigen Daten des eigenen
           Unternehmens (Fahrzeuge, Beschäftigte einschließlich aktueller Abwesenheiten und
-          laufender Krankmeldungen, Touren, Tanken, Schäden, Beanstandungen, Fristen; nicht:
+          laufender Krankmeldungen — vergangene Krankmeldungen des laufenden und des
+          vorangegangenen Kalenderjahres nur bei Fragen von Personen mit dem Recht «Personal»,
+          jeweils nur Zeitraum und Anzahl der Tage, nie Grund oder Bescheinigung —, Touren,
+          Tanken, Schäden, Beanstandungen, Fristen; nicht:
           Inhalte des Firmenchats; ohne erteilte Zustimmung arbeitet der Assistent im Modus
           ohne Unternehmensdaten — dann werden nur Ihre Fragen aus diesem Gespräch und Auszüge aus der Programmhilfe
           übermittelt, keine Namen und keine Daten des Unternehmens); bei der Schadensanalyse
@@ -350,7 +353,10 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
         <p className="mb-1.5">
           <b>Import-Dateien:</b> Hochgeladene Dateien zur Datenübernahme werden 90 Tage nach
           dem Upload automatisch gelöscht; der Eintrag über den Upload selbst bleibt als
-          Nachweis erhalten. Auf Wunsch löschen wir eine Datei jederzeit früher.
+          Nachweis erhalten. Auf Wunsch löschen wir eine Datei jederzeit früher. Der
+          vorherige Stand geänderter Datensätze, den KEPwise für das Rückgängigmachen
+          eines Imports sichert, wird 31 Tage nach dem Import gelöscht; bei der Löschung
+          eines Beschäftigten nach Art. 17 DSGVO sofort.
         </p>
         <p className="mb-1.5">
           <b>Firmenchat:</b> Nachrichten nach der vom Kundenunternehmen eingestellten Frist

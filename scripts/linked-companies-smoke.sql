@@ -424,10 +424,11 @@ begin
   insert into public.vehicle_damage_inspections (id, organization_id, vehicle_id, created_by, status, submitted_at)
   values (smoke.id('DI1'), smoke.id('A'), smoke.id('V1'), smoke.id('OA'), 'submitted', now());
   insert into public.vehicle_damage_signatures (organization_id, inspection_id, role, signer_name, signature_path) values
-    (smoke.id('A'), smoke.id('DI1'), 'driver', 'Dieter Fahrer', 'sig/d.png'),
-    (smoke.id('A'), smoke.id('DI1'), 'inspector', 'Olga Alpha', 'sig/i.png');
+    -- Пути — боевой формы (289 проверяет её ограничением): <орг>/<осмотр>/<роль>.png.
+    (smoke.id('A'), smoke.id('DI1'), 'driver', 'Dieter Fahrer', smoke.id('A')::text || '/' || smoke.id('DI1')::text || '/driver.png'),
+    (smoke.id('A'), smoke.id('DI1'), 'inspector', 'Olga Alpha', smoke.id('A')::text || '/' || smoke.id('DI1')::text || '/inspector.png');
   insert into public.vehicle_damage_marks (id, organization_id, inspection_id, view, zone_id, label, damage_type, mark_kind, points, photo_url) values
-    (smoke.id('MK1'), smoke.id('A'), smoke.id('DI1'), 'left', 'door_front', 'Delle Fahrertür', 'dent', 'point', '[{"x":0.4,"y":0.5}]', 'A/photo1.jpg'),
+    (smoke.id('MK1'), smoke.id('A'), smoke.id('DI1'), 'left', 'door_front', 'Delle Fahrertür', 'dent', 'point', '[{"x":0.4,"y":0.5}]', smoke.id('A')::text || '/damage-marks/photo1.jpg'),
     (smoke.id('MK2'), smoke.id('A'), smoke.id('DI1'), 'rear', 'bumper', 'Kratzer Stoßstange', 'scratch', 'line', '[{"x":0.1,"y":0.2},{"x":0.3,"y":0.2}]', null);
   insert into public.vehicle_damage_repairs (id, organization_id, vehicle_id, created_by)
   values ('f2000000-0000-4000-8000-000000000041', smoke.id('A'), smoke.id('V1'), smoke.id('OA'));

@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/session";
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
 import { normalizeViewOnly } from "@/lib/team/module-access";
+import { memberEmailPlan } from "@/lib/team/member-email";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { findUserIdByEmail, probeEmailRegistered } from "@/lib/auth/admin-users";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -832,11 +833,18 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
   return { ok: true };
 }
 
-// Сменить email (логин) аккаунта — мгновенно, без подтверждения (admin API).
+// Сменить email (логин) аккаунта — только тому, кто ещё НИ РАЗУ не входил: исправление
+// опечатки в приглашении (решение владельца 13.11.2026, правило — src/lib/team/member-email.ts).
+// Кто уже входил, меняет почту сам в «Профиле», с подтверждением по ссылке на новый адрес:
+// иначе админ мгновенно записывал на аккаунт любой адрес, и «Не помнишь пароль?» отдавало
+// аккаунт владельцу этого адреса. Исключение — платформа в сессии поддержки: она меняет адрес
+// и вошедшему, как раньше (единственный выход, когда человек потерял и почту, и пароль).
+// `invited` — приглашение было не принято, письмо ушло на новый адрес (true) или уйти не
+// смогло (false: адрес уже сменён, повторить можно кнопкой «Отправить приглашение повторно»).
 export async function changeMemberEmail(
   memberId: string,
   email: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   if (!email.trim()) return { ok: false, error: "error" };
   // Только админ: см. resetMemberTwoFa — почта входа = ключ к аккаунту.
   if (!(await requireAdminOnly())) return { ok: false, error: "errAccountAdminOnly" };
@@ -852,9 +860,18 @@ export async function changeMemberEmail(
   if (!(await userConfinedToCompany(admin, userId, session.depots.map((d) => d.id)))) {
     return { ok: false, error: "forbidden" };
   }
+  // Состояние аккаунта — из Auth, не с экрана: поле на экране спрятано, но действие зовётся
+  // и мимо него. Не прочитали — отказ, а не смена вслепую.
+  const { data: found, error: gErr } = await admin.auth.admin.getUserById(userId);
+  if (gErr || !found?.user) return { ok: false, error: "notFound" };
+  const plan = memberEmailPlan(found.user, email, { support: session.isPlatformAdmin });
+  if (plan.kind === "same") return { ok: true };
+  if (plan.kind === "refuse") return { ok: false, error: "errMemberEmailSelfOnly" };
+  // Непринятое приглашение подтверждённым НЕ помечаем: подтверждённому адресу GoTrue
+  // приглашение не шлёт, и человек с новым адресом остался бы без письма.
   const { error: uErr } = await admin.auth.admin.updateUserById(userId, {
-    email: email.trim(),
-    email_confirm: true,
+    email: plan.email,
+    email_confirm: plan.kind === "direct",
   });
   // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
   // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
@@ -862,6 +879,14 @@ export async function changeMemberEmail(
   // Адресов в журнал не кладём — только факт смены (журнал читают участники фирмы).
   await auditAccess(session, "login_email_changed", userId);
   revalidatePath("/settings/team");
+  if (plan.kind === "reinvite") {
+    // Новое письмо делает ссылку из старого (на адрес с опечаткой) недействительной.
+    const { error: iErr } = await admin.auth.admin.inviteUserByEmail(plan.email, {
+      redirectTo: `${siteUrl}/auth/callback`,
+    });
+    if (iErr) console.error("[team/changeMemberEmail] invite to the new address failed:", iErr.message);
+    return { ok: true, invited: !iErr };
+  }
   return { ok: true };
 }
 

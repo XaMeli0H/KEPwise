@@ -36,6 +36,42 @@ export function mustKeepEmployeeRow(counts: readonly (number | null | undefined)
   return counts.some((n) => (n ?? 0) > 0);
 }
 
+/**
+ * Имя человека, записанное ТЕКСТОМ рядом со ссылкой на него. Обезличивание карточки его не
+ * задевает: у штрафа стёртого «Gelöschte Person» рядом стояло бы настоящее имя «как в
+ * письме». Решение владельца 14.11.2026 (вопрос 82): при стирании такие имена вычищаются.
+ *
+ * `link` — колонка-ссылка на сотрудника: по ней строки человека и находятся. У жалобы она
+ * `on delete set null`, поэтому чистка идёт ДО удаления строки сотрудника — после него
+ * жалобу человека уже не найти.
+ *
+ * Что остаётся и почему: сами письма и сканы (файлы штрафа, фото жалобы) и сырой текст
+ * задания заказчика (`complaints.info_raw`) — это документы фирмы со своим сроком хранения.
+ */
+export const ERASURE_NAME_TEXTS: readonly { table: string; link: string; column: string }[] = [
+  // «Водитель, как написано в письме» (275).
+  { table: "fines", link: "driver_id", column: "driver_name" },
+  // «Водитель по данным заказчика» (257, имя колонки с 270).
+  { table: "complaints", link: "driver_id", column: "client_driver_name" },
+] as const;
+
+/**
+ * Имена текстом, которые стирание НЕ трогает, — с причиной. Каждая колонка-имя из миграций
+ * обязана быть либо в `ERASURE_NAME_TEXTS`, либо здесь — это сверяет тест.
+ *
+ * Все шесть — подпись под актом: имя подписавшего — часть подписанного документа и хранится
+ * вместе с ним (акт передачи, осмотр, ДТП, ведомость инструктажа, Inventur, передача
+ * карты). Убрать имя значило бы испортить доказательство, ради которого акт и хранят.
+ */
+export const NAME_TEXTS_KEPT_ON_ERASURE: Readonly<Record<string, string>> = {
+  "vehicle_handover_signatures.signer_name": "подпись под актом передачи машины",
+  "vehicle_damage_signatures.signer_name": "подпись под актом осмотра повреждений",
+  "accident_signatures.signer_name": "подпись под Unfallbericht",
+  "staff_briefing_participants.signer_name": "подпись в ведомости инструктажа",
+  "inventory_count_signatures.signer_name": "подпись под протоколом Inventur",
+  "fuel_card_handovers.company_signer_name": "подпись фирмы под передачей топливной карты",
+};
+
 /** Имя в карточке после обезличивания (ст. 17 DSGVO): по нему другие экраны узнают стёртого человека. */
 export const ERASED_EMPLOYEE_NAME = "Gelöschte Person";
 

@@ -111,6 +111,7 @@ function candidates(sql) {
         const k = /add constraint ("?\w+"?)/i.exec(c.input.slice(c.index));
         if (k) {
           add("constraint", `${r}::${ident(k[1])}`, `exists (select 1 from pg_constraint where conname = ${q(ident(k[1]))} and conrelid = to_regclass(${q(r)}))`, 6);
+          out[out.length - 1].table = r;
           // Колонки, на которые ссылается ограничение: удаление колонки уносит его молча.
           out[out.length - 1].cols = new Set([...c.input.slice(c.index).toLowerCase().matchAll(/\b[a-z_][a-z0-9_]*\b/g)].map((x) => `column:${r}.${x[0]}`));
         }
@@ -118,6 +119,7 @@ function candidates(sql) {
       }
       if (["primary", "unique", "check", "foreign", "exclude"].includes(col)) continue;
       add("column", `${r}.${col}`, `exists (select 1 from information_schema.columns where table_schema = ${q(schema)} and table_name = ${q(name)} and column_name = ${q(col)})`, 3);
+      out[out.length - 1].table = r;
     }
     const reDropCon = /drop constraint (?:if exists )?("?\w+"?)/gi;
     while ((c = reDropCon.exec(body))) {
@@ -128,6 +130,7 @@ function candidates(sql) {
       const from = ident(c[1]);
       const to = ident(c[2]);
       add("column", `${r}.${to}`, `exists (select 1 from information_schema.columns where table_schema = ${q(schema)} and table_name = ${q(name)} and column_name = ${q(to)})`, 3);
+      out[out.length - 1].table = r;
       add("column", `${r}.${from}`, null, 0, "drop");
     }
     const reDefault = /alter (?:column )?("?\w+"?) set default ('(?:[^']|'')*'|[\w.]+)/gi;
@@ -135,6 +138,7 @@ function candidates(sql) {
       const col = ident(c[1]);
       const val = c[2].replace(/^'|'$/g, "").replace(/''/g, "'");
       add("default", `${r}.${col}=${val}`, `coalesce((select column_default from information_schema.columns where table_schema = ${q(schema)} and table_name = ${q(name)} and column_name = ${q(col)}), '') ilike ${q(`%${val}%`)}`, 7);
+      out[out.length - 1].table = r;
     }
     const reDropCol = /drop (?:column )?(?:if exists )?("?\w+"?)/gi;
     while ((c = reDropCol.exec(body))) {
@@ -179,11 +183,13 @@ function candidates(sql) {
     const { schema } = split(rel(m[2]));
     const r = `${schema}.${ident(m[1])}`;
     add("index", r, `to_regclass(${q(r)}) is not null`, 5);
+    out[out.length - 1].table = rel(m[2]);
   }
   const reTrg = /create (?:or replace )?trigger ("?\w+"?) .*? on ([\w."]+)/gi;
   while ((m = reTrg.exec(s))) {
     const r = rel(m[2]);
     add("trigger", `${r}::${ident(m[1])}`, `exists (select 1 from pg_trigger where tgname = ${q(ident(m[1]))} and tgrelid = to_regclass(${q(r)}))`, 5);
+    out[out.length - 1].table = r;
   }
   const rePol = /create policy ("[^"]+"|\w+) on ([\w."]+)/gi;
   while ((m = rePol.exec(s))) {
@@ -193,6 +199,7 @@ function candidates(sql) {
     const rest = s.slice(m.index);
     const body = rest.slice(0, rest.indexOf(";") + 1);
     add("policy", `${r}::${pol.toLowerCase()}`, `exists (select 1 from pg_policies where schemaname = ${q(schema)} and tablename = ${q(name)} and policyname = ${q(pol)})`, 6);
+    out[out.length - 1].table = r;
     out[out.length - 1].body = tokens(body.toLowerCase());
     out[out.length - 1].bodyProbe = (tok) =>
       `exists (select 1 from pg_policies where schemaname = ${q(schema)} and tablename = ${q(name)} and policyname = ${q(pol)} and lower(coalesce(qual, '') || ' ' || coalesce(with_check, '')) like ${q(`%${tok.replace(/^'/, "")}%`)})`;
@@ -255,6 +262,7 @@ function candidates(sql) {
     const p = priv(m[1]);
     const r = role(m[3]);
     add("grant", `${r0}:${r}:${p}=off`, `case when to_regclass(${q(r0)}) is null then false else not has_table_privilege(${q(r)}, ${q(r0)}, ${q(p)}) end`, 7, "alter");
+    out[out.length - 1].table = r0;
   }
   return out;
 }
@@ -294,6 +302,12 @@ function plan(migrations) {
         const k = `${c.kind}:${c.key}`;
         const created = createdBy.get(k) ?? [];
         const dropped = droppedBy.get(k) ?? [];
+        // Объект живёт НА таблице (индекс, политика, триггер, ограничение, колонка, право), а
+        // таблицу позже удалили: вместе с ней ушло и это, хотя ни один `drop` его не назвал.
+        // 288 удалила `ai_feedback` — пробы 054 (её индекс) и 116 (её политика) прочитались
+        // «не применена» на правильной базе (14.11). Пробы «этого больше нет» остаются: на
+        // удалённой таблице они по-прежнему правда.
+        if (c.table && c.mode !== "drop" && (droppedBy.get(`table:${c.table}`) ?? []).some((j) => j > i)) return null;
         if (c.mode === "create") {
           if (dropped.some((j) => j > i)) return null;
           if (created.some((j) => j > i)) return null;

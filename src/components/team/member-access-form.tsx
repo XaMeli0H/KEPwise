@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import type { MemberEmailState } from "@/lib/team/member-email";
 import { AppIcon } from "@/components/ui/app-icon";
 import {
   updateMemberAccess,
@@ -26,6 +27,7 @@ export function MemberAccessForm({
   viewerIsOwner,
   email,
   inviteAccepted,
+  emailState = "unknown",
   depots = [],
   depotIds = [],
   hiddenModules = [],
@@ -49,6 +51,13 @@ export function MemberAccessForm({
   viewerIsOwner: boolean;
   email?: string;
   inviteAccepted: boolean;
+  /**
+   * "editable" — человек ещё ни разу не входил (или смотрит поддержка платформы): админ может
+   * исправить опечатку в адресе приглашения. "self" — уже входил: почту меняет сам в «Моём
+   * профиле» (решение владельца 13.11.2026). "unknown" — Auth не ответил: поля нет, и экран
+   * ничего не утверждает. Сервер держит то же правило (`changeMemberEmail`).
+   */
+  emailState?: MemberEmailState;
   /** Депо компании (127); галочки показываем, когда их больше одного. */
   depots?: DepotInfo[];
   /** Депо с доступом у этого человека. */
@@ -218,15 +227,27 @@ export function MemberAccessForm({
       )}
 
       <div className="space-y-2 border-t border-border pt-3">
-        {viewerIsAdmin ? (
+        {viewerIsAdmin && emailState === "editable" ? (
           <CredentialField
             label={t("accountEmail")}
             type="email"
             initial={email ?? ""}
-            action={(v) => changeMemberEmail(member.id, v)}
+            action={async (v) => {
+              const r = await changeMemberEmail(member.id, v);
+              // Приглашение было не принято: говорим, ушло ли письмо на новый адрес.
+              if (r.ok && r.invited !== undefined) {
+                return r.invited
+                  ? { ok: true, note: "memberEmailInviteSent" }
+                  : { ok: true, note: "memberEmailInviteFailed", noteWarn: true };
+              }
+              return r;
+            }}
           />
         ) : (
           email && <p className="text-xs text-muted-foreground">{t("accountEmail")}: {email}</p>
+        )}
+        {viewerIsAdmin && emailState === "self" && (
+          <p className="text-xs text-muted-foreground">{t("memberEmailSelfHint")}</p>
         )}
         {inviteAccepted ? (
           <p className="text-xs text-muted-foreground">{t("forgotPasswordSelfHint")}</p>

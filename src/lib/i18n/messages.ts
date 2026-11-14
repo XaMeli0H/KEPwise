@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    memberEmailInviteFailed: "Adresse geändert, aber die Einladung wurde nicht gesendet – drück «Einladung erneut senden».",
+    memberEmailInviteSent: "Adresse geändert – die Einladung ging an die neue Adresse.",
+    memberEmailSelfHint: "Hat sich schon angemeldet – die Anmelde-E-Mail ändert die Person selbst unter «Mein Profil». Hat die falsche Person die Einladung angenommen oder kommt sie weder an ihr Postfach noch an ihr Passwort: Konto löschen und den Zugang für die richtige Adresse neu vergeben.",
+    errMemberEmailSelfOnly: "Diese Person hat sich schon angemeldet – ihre Anmelde-E-Mail ändert sie selbst unter «Mein Profil».",
     fuelVerdictReusePrev: "Vorherige Erklärung einfügen",
     fuelVerdictNoteRule: "Bei dieser Auffälligkeit ist die Erklärung Pflicht.",
     emailChangeTaken: "Diese Adresse gehört inzwischen zu einem anderen Konto. Deine Anmelde-E-Mail bleibt unverändert.",
@@ -7876,6 +7880,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    memberEmailInviteFailed: "Адрес изменён, но приглашение не ушло — нажми «Отправить приглашение повторно».",
+    memberEmailInviteSent: "Адрес изменён — приглашение ушло на новый адрес.",
+    memberEmailSelfHint: "Этот человек уже входил в приложение — почту входа он меняет сам в «Моём профиле». Если приглашение принял не тот человек или доступа к почте и паролю больше нет — удали аккаунт и выдай доступ заново на верный адрес.",
+    errMemberEmailSelfOnly: "Человек уже входил в приложение — почту входа он меняет сам в «Моём профиле».",
     fuelVerdictReusePrev: "Вставить прежнее объяснение",
     fuelVerdictNoteRule: "У этой находки объяснение обязательно.",
     emailChangeTaken: "Этот адрес тем временем занят другим аккаунтом. Почта для входа осталась прежней.",
@@ -15746,6 +15754,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    memberEmailInviteFailed: "Adresă schimbată, dar invitația nu a fost trimisă – apasă «Retrimite invitația».",
+    memberEmailInviteSent: "Adresă schimbată – invitația a fost trimisă la adresa nouă.",
+    memberEmailSelfHint: "S-a conectat deja – e-mailul de conectare îl schimbă persoana singură în «Profilul meu». Dacă invitația a fost acceptată de altcineva sau persoana nu mai are acces nici la e-mail, nici la parolă: șterge contul și acordă din nou accesul pe adresa corectă.",
+    errMemberEmailSelfOnly: "Persoana s-a conectat deja – își schimbă singură e-mailul de conectare în «Profilul meu».",
     fuelVerdictReusePrev: "Inserează explicația anterioară",
     fuelVerdictNoteRule: "La această constatare explicația este obligatorie.",
     emailChangeTaken: "Între timp, această adresă aparține altui cont. E-mailul tău de conectare rămâne neschimbat.",
@@ -23616,6 +23628,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    memberEmailInviteFailed: "Address changed, but the invite was not sent – press «Resend invite».",
+    memberEmailInviteSent: "Address changed – the invite went to the new address.",
+    memberEmailSelfHint: "Has already signed in – the person changes their sign-in email themselves in «My profile». If the wrong person accepted the invite, or they can reach neither the mailbox nor the password: delete the account and grant access again for the correct address.",
+    errMemberEmailSelfOnly: "This person has already signed in – they change their sign-in email themselves in «My profile».",
     fuelVerdictReusePrev: "Insert previous explanation",
     fuelVerdictNoteRule: "This finding needs an explanation.",
     emailChangeTaken: "This address now belongs to another account. Your sign-in email stays unchanged.",
@@ -31486,6 +31502,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    memberEmailInviteFailed: "Adres değişti, ancak davet gönderilmedi – «Daveti yeniden gönder»e bas.",
+    memberEmailInviteSent: "Adres değişti – davet yeni adrese gönderildi.",
+    memberEmailSelfHint: "Zaten giriş yaptı – giriş e-postasını kişi «Profilim» bölümünde kendisi değiştirir. Daveti yanlış kişi kabul ettiyse ya da kişi ne e-postasına ne şifresine ulaşabiliyorsa: hesabı sil ve doğru adres için erişimi yeniden ver.",
+    errMemberEmailSelfOnly: "Bu kişi zaten giriş yaptı – giriş e-postasını «Profilim» bölümünde kendisi değiştirir.",
     fuelVerdictReusePrev: "Önceki açıklamayı ekle",
     fuelVerdictNoteRule: "Bu bulguda açıklama zorunludur.",
     emailChangeTaken: "Bu adres bu arada başka bir hesaba ait oldu. Giriş e-postan değişmeden kalıyor.",
@@ -39356,6 +39376,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    memberEmailInviteFailed: "Adres zmieniony, ale zaproszenie nie zostało wysłane – naciśnij «Wyślij zaproszenie ponownie».",
+    memberEmailInviteSent: "Adres zmieniony – zaproszenie wysłano na nowy adres.",
+    memberEmailSelfHint: "Ta osoba już się logowała – e-mail logowania zmienia sama w «Moim profilu». Jeśli zaproszenie przyjął ktoś inny albo osoba nie ma dostępu ani do poczty, ani do hasła: usuń konto i nadaj dostęp ponownie na właściwy adres.",
+    errMemberEmailSelfOnly: "Ta osoba już się logowała – e-mail logowania zmienia sama w «Moim profilu».",
     fuelVerdictReusePrev: "Wstaw poprzednie wyjaśnienie",
     fuelVerdictNoteRule: "Przy tym ustaleniu wyjaśnienie jest obowiązkowe.",
     emailChangeTaken: "Ten adres należy już do innego konta. Twój e-mail logowania pozostaje bez zmian.",

@@ -1,5 +1,7 @@
--- Смоук мастерской (миграции 246–249, 252, 253): склад и оборудование на фирме, схема
--- ремонтов в три этапа, функции этапов и удержание статуса машины — на живой базе.
+-- Смоук мастерской (миграции 246–249, 252, 253, 255, 279, 280, 282, 290): склад и оборудование на фирме,
+-- схема ремонтов в три этапа, функции этапов и удержание статуса машины, закупки, склад по партиям
+-- («сначала старые», 279), восстановление удалённой закупки (280) и закупка из счёта (282) — на
+-- живой базе. Цена запчасти из склада с 279 — по партиям, а не «последняя».
 --
 -- Запуск (локальный стек):
 --   docker exec -i supabase_db_kepwise psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/workshop-smoke.sql
@@ -58,10 +60,30 @@
 -- purchase_reversal_cancels_receipt, purchase_reversal_once,
 -- purchase_last_price_skips_reversed, purchase_adjustment_gives_price,
 -- purchase_ai_stock_last_price, schema_252.
+-- Секции 255: check_void (отмена проверки UVV), repair_vehicles_fleet_number, ai_views_barrier_all,
+-- schema_255.
+-- Секции 279 (в самом конце, после 255): lots_fifo_consumption (расход — старая партия до конца,
+-- потом новая; разбор хранится; сумма точная, цена — округлённая), lots_uncovered_filled_by_next_receipt
+-- (часть без партии — «цена неизвестна», следующий приход гасит её). В секциях 248/252 под 279
+-- переписаны: stock_part_goes_negative (остаток 3, списали 5 — покрыто 3 из 5, цена неизвестна),
+-- purchase_last_price_skips_reversed (цену даёт партия; отмена закрывает партию и лишает цены
+-- строки, что из неё брали), schema_248/schema_252/ai_stock_flags (триггер line_total, unpriced_stock).
+-- Секции 280 (в самом конце, после 279): purchase_restore (восстановление: копия прихода с
+-- replaces_id, партия гасит списания без закупки и возвращает цену строке ремонта; отказы
+-- workshop_purchase_gone / workshop_item_archived / repair_no_access; право M, не V/X/N/F), schema_280.
+-- Секции 282 (там же): invoice_book (проведение счёта одной транзакцией: файл, новая и
+-- существующая позиции, приходы со ссылкой; откат всего при плохой строке; отказы по форме пути,
+-- праву и дате), invoice_files (политики чтения и вставки, CHECK пути, журнал не правится и не
+-- стирается, страж, restrict), invoice_carry (правка и восстановление закупки сохраняют ссылку
+-- на счёт), schema_282 (права, definer, политики таблицы и Storage). Сцена: позиции IR1…IR3,
+-- файл счёта FI1 на головной WS Smoke; счета в живой базе других фирм не трогаются.
 -- Сцена 253/252: машины Z1…Z3 (Nord), позиции «Zündkerze» и «Kabelbinder», позиции закупок
 -- «Kauf …» заводит сам мастер M. На Z1 два ремонта подряд: RC (закрытость и шаг назад) и
 -- RD (деньги на месте, цена запчасти, last_finished_odometer).
 
+-- Секции 290 (в самом конце): replace_only_by_functions (пометку «заменяет закупку» пишут только
+-- функции правки и восстановления; прямой запрос мастера — отказ; служебная роль — как раньше),
+-- schema_290. Под 290 строже стала и schema_248: repair_parts_line_total клиенту не выдана.
 \set QUIET on
 \set ON_ERROR_STOP on
 
@@ -487,8 +509,10 @@ begin
     'new row for relation "repair_parts" violates check constraint "repair_parts_quantity_check"',
     $q$insert into public.repair_parts (organization_id, repair_id, source, name, quantity, created_by)
        values (smoke.id('HN'), smoke.id('R1'), 'one_off', 'x', 0, smoke.id('M'))$q$);
+  -- 279: line_total считает триггер до проверок, и отрицательная цена даёт отрицательную сумму;
+  -- проверка суммы стоит по имени раньше проверки цены (обе нарушены — сообщает первая).
   perform smoke.expect('repair_parts_shape: отрицательная цена',
-    'new row for relation "repair_parts" violates check constraint "repair_parts_unit_price_check"',
+    'new row for relation "repair_parts" violates check constraint "repair_parts_line_total_check"',
     $q$insert into public.repair_parts (organization_id, repair_id, source, name, quantity, unit_price, created_by)
        values (smoke.id('HN'), smoke.id('R1'), 'one_off', 'x', 1, -1, smoke.id('M'))$q$);
   perform smoke.ok('repair_parts_shape: разовая покупка без позиции проходит, цена по умолчанию известна',
@@ -975,10 +999,12 @@ begin
   perform public.repair_set_stage(smoke.id('RA'), 'in_progress', '{}');
 
   perform smoke.run('PA1', $q$select public.repair_add_stock_part(smoke.id('RA'), smoke.id('I3'), 5)$q$);
-  perform smoke.ok('stock_part_goes_negative: остаток 3, списали 5 → баланс −2, строка запчасти есть',
+  -- 279: цену даёт разбор по партиям. Партия (3 л по 9,90) покрывает только 3 из 5 л — строка
+  -- без цены (price_known = false, 0 / 0), пока остальное не покрыто следующим приходом.
+  perform smoke.ok('stock_part_goes_negative: остаток 3, списали 5 → баланс −2, строка запчасти есть, цена неизвестна (покрыто 3 из 5)',
     smoke.balance('I3') = -2
-    and smoke.q($q$select (source = 'stock' and item_id = smoke.id('I3') and quantity = 5 and unit = 'liter' and unit_price = 9.90
-                          and price_known and name = 'WS Smoke Motoröl' and part_number = 'OEL-5W30' and removed_at is null
+    and smoke.q($q$select (source = 'stock' and item_id = smoke.id('I3') and quantity = 5 and unit = 'liter' and unit_price = 0
+                          and line_total = 0 and not price_known and name = 'WS Smoke Motoröl' and part_number = 'OEL-5W30' and removed_at is null
                           and created_by = smoke.id('M') and organization_id = smoke.id('HN') and company_id = smoke.id('H'))::text
                      from public.repair_parts where id = smoke.id('PA1')$q$) = 'true');
   perform smoke.ok('stock_part_goes_negative: расход записан движением со ссылкой на запчасть, автор — мастер',
@@ -1941,7 +1967,13 @@ begin
        where p.pronamespace = 'public'::regnamespace
          and (p.proname like 'repair\_%' or p.proname in ('vehicle_open_repairs', 'vehicle_repair_history',
                                                          'workshop_repair_vehicles', 'vehicles_repair_status_hold'))
+         -- 279: repair_parts_line_total — триггерная функция без доступа к таблицам (только
+         -- round(quantity × unit_price) над new), исполняется правами вставляющего, не definer.
+         and p.proname <> 'repair_parts_line_total'
          and (not p.prosecdef or p.proconfig is null or not ('search_path=public' = any(p.proconfig)))));
+  perform smoke.ok('schema_279: repair_parts_line_total — триггерная функция (returns trigger), не definer',
+    exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+              and p.proname = 'repair_parts_line_total' and not p.prosecdef and p.prorettype = 'trigger'::regtype));
   perform smoke.ok('schema_248: служебные функции (всё, что не в клиентском списке) клиенту не выданы',
     (select count(*) > 5 from pg_proc p
       where p.pronamespace = 'public'::regnamespace
@@ -2529,7 +2561,10 @@ begin
     (select array_agg(k order by k) from jsonb_object_keys(e) k)
       = (select array_agg(k order by k) from unnest(array[
            'name', 'category', 'unit', 'part_number', 'min_quantity', 'stock', 'below_minimum', 'negative_stock',
-           'last_price', 'stock_value']) k));
+           'last_price', 'stock_value', 'unpriced_stock']) k));
+  -- 279: все партии Keilriemen с ценой — штук без цены нет.
+  perform smoke.ok('ai_stock_flags: unpriced_stock — все партии с ценой, штук без цены 0',
+    (e ->> 'unpriced_stock')::numeric = 0);
   select x into e from jsonb_array_elements(v) x where x ->> 'name' = 'WS Smoke Minus';
   perform smoke.ok('ai_stock_flags: минус (1 − 3 = −2) — negative_stock, без минимума не «ниже минимума», оценка 0',
     (e ->> 'stock')::numeric = -2 and (e ->> 'negative_stock')::boolean and not (e ->> 'below_minimum')::boolean
@@ -2753,13 +2788,22 @@ begin
 end $$;
 
 -- (h) Тайм-аут: отмена запроса не ловится обработчиком функции и выходит как была.
+-- 288: generate_series шлюз теперь отклоняет, поэтому долгий запрос — перекрёстное
+-- соединение трёх списков по 3 000 строк (2,7·10^10 сочетаний): только процессор, без
+-- временных файлов на диске. Генератор на миллиарды строк здесь не ставить — 13.11.2026
+-- такой запрос без предела времени заполнил диск и уронил Docker.
 set local statement_timeout = '3s';
 do $$
 declare v text;
 begin
   perform smoke.as_user('F');
+  perform smoke.ok('ai_run_query_runtime_errors_are_silent: (h) генератор строк отклонён до исполнения (288)',
+    smoke.ai_state('HN', 'select count(*) as n from generate_series(1, 10) g') = '42501|forbidden_keyword');
   begin
-    v := 'no_timeout:' || smoke.ai_state('HN', 'select count(*) as n from generate_series(1, 4000000000) g');
+    v := 'no_timeout:' || smoke.ai_state('HN', $q$select count(*) as n
+      from unnest(string_to_array(repeat('x,', 3000), ',')) a,
+           unnest(string_to_array(repeat('x,', 3000), ',')) b,
+           unnest(string_to_array(repeat('x,', 3000), ',')) c$q$);
   exception when query_canceled then
     v := sqlstate || '|' || sqlerrm;
   end;
@@ -3646,15 +3690,17 @@ begin
 end $$;
 
 -- ═══ 252. purchase_last_price_skips_reversed / purchase_adjustment_gives_price ══
--- «Последняя цена» при списании в ремонт — последний НЕОТМЕНЁННЫЙ приход без ремонта с
--- ценой. Вид прихода (закупка или остаток/корректировка) не важен.
+-- 279: цену списания в ремонт даёт не «последняя цена», а партия, из которой взято (сначала
+-- старые). Отменённая закупка цену не даёт: её партия закрыта, а строки ремонта, что брали из
+-- неё, теряют цену до верной закупки. Вид прихода (закупка или остаток/корректировка) не важен.
+-- Опечатка в цене (99) стоит в СТАРОЙ партии — иначе FIFO до неё не дошёл бы раньше отмены.
 do $$
 begin
   perform smoke.as_user('M');
   insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, supplier)
-  values (smoke.id('MP2A'), smoke.id('H'), smoke.id('IP2'), 'in', 5, 10, current_date - 10, smoke.id('M'), 'WS Teile GmbH');
+  values (smoke.id('MP2A'), smoke.id('H'), smoke.id('IP2'), 'in', 5, 10, current_date - 1, smoke.id('M'), 'WS Teile GmbH');
   insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, supplier)
-  values (smoke.id('MP2B'), smoke.id('H'), smoke.id('IP2'), 'in', 5, 99, current_date - 1, smoke.id('M'), 'WS Tippfehler AG');
+  values (smoke.id('MP2B'), smoke.id('H'), smoke.id('IP2'), 'in', 5, 99, current_date - 10, smoke.id('M'), 'WS Tippfehler AG');
   insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
   values (smoke.id('MP3'), smoke.id('H'), smoke.id('IP3'), 'in', 2, 7, current_date - 3, smoke.id('M'));
   insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, is_adjustment)
@@ -3664,22 +3710,27 @@ begin
   perform public.repair_set_stage(smoke.id('RP'), 'in_progress', '{}');
 
   perform smoke.run('PP0', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IP2'), 1)$q$);
-  perform smoke.ok('purchase_last_price_skips_reversed: до отмены цену даёт поздний приход — 99',
-    smoke.q($q$select (unit_price = 99 and price_known)::text from public.repair_parts where id = smoke.id('PP0')$q$) = 'true');
+  perform smoke.ok('purchase_last_price_skips_reversed: до отмены цену даёт старая партия — 99',
+    smoke.q($q$select (unit_price = 99 and line_total = 99 and price_known)::text from public.repair_parts where id = smoke.id('PP0')$q$) = 'true');
 
   insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
   values (smoke.id('H'), smoke.id('IP2'), 'out', 5, current_date, smoke.id('M'), 'Preis vertippt', smoke.id('MP2B'));
+  perform smoke.ok('purchase_last_price_skips_reversed: приход по 99 отменён — строка, что брала из него, потеряла цену (279)',
+    smoke.q($q$select (unit_price = 0 and line_total = 0 and not price_known)::text from public.repair_parts where id = smoke.id('PP0')$q$) = 'true');
   perform smoke.run('PP1', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IP2'), 1)$q$);
-  perform smoke.ok('purchase_last_price_skips_reversed: приход по 99 отменён — списание в ремонт берёт 10, а не 99',
-    smoke.q($q$select (unit_price = 10 and price_known and source = 'stock')::text from public.repair_parts where id = smoke.id('PP1')$q$) = 'true'
-    and smoke.q($q$select unit_price::text from public.workshop_movements
-                    where repair_part_id = smoke.id('PP1') and kind = 'out'$q$)::numeric = 10);
-  perform smoke.ok('purchase_last_price_skips_reversed: уже списанная запчасть цену не меняет — 99 осталось в ремонте',
-    smoke.q($q$select unit_price::text from public.repair_parts where id = smoke.id('PP0')$q$)::numeric = 99);
-  -- Возврат из ремонта — приход с ценой, но цену он не даёт (правило 248, 252 его не тронул).
+  -- Журнал расхода цену не несёт (279, п. 12): сумма и состав — в строке ремонта и разборах.
+  perform smoke.ok('purchase_last_price_skips_reversed: приход по 99 отменён — списание в ремонт берёт партию по 10, а не 99',
+    smoke.q($q$select (unit_price = 10 and line_total = 10 and price_known and source = 'stock')::text from public.repair_parts where id = smoke.id('PP1')$q$) = 'true'
+    and smoke.q($q$select (unit_price is null)::text from public.workshop_movements
+                    where repair_part_id = smoke.id('PP1') and kind = 'out'$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.workshop_lot_takes t
+                    join public.workshop_movements o on o.id = t.movement_id
+                    where o.repair_part_id = smoke.id('PP1') and t.lot_id = smoke.id('MP2A')
+                      and t.direction = 'take' and t.quantity = 1$q$) = '1');
+  -- Возврат из ремонта — приход с ценой, но партии он не создаёт и цену не даёт (правило 248).
   perform public.repair_remove_part(smoke.id('PP0'));
   perform smoke.run('PP2', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IP2'), 1)$q$);
-  perform smoke.ok('purchase_last_price_skips_reversed: возврат из ремонта по 99 «последней ценой» не стал — снова 10',
+  perform smoke.ok('purchase_last_price_skips_reversed: возврат из ремонта по 99 партией не стал — списание снова по 10',
     smoke.q($q$select (unit_price = 10 and price_known)::text from public.repair_parts where id = smoke.id('PP2')$q$) = 'true');
 
   insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
@@ -3743,12 +3794,17 @@ begin
                  where schemaname = 'public' and indexname = 'workshop_movements_reverses_key' and indexdef like '%UNIQUE%')
     and exists (select 1 from pg_trigger where tgname = 'workshop_movement_reversal_integrity'
                    and tgrelid = 'public.workshop_movements'::regclass and not tgisinternal));
-  perform smoke.ok('schema_252: страж и repair_part_put_stock клиенту не выданы; «последняя цена» пропускает отменённое',
+  perform smoke.ok('schema_252: страж и repair_part_put_stock клиенту не выданы; отменённое закрывает партию в разборе (279)',
     not has_function_privilege('authenticated', 'public.workshop_movement_reversal_integrity()', 'execute')
     and not has_function_privilege('anon', 'public.workshop_movement_reversal_integrity()', 'execute')
     and not has_function_privilege('authenticated', 'public.repair_part_put_stock(uuid, uuid, numeric)', 'execute')
+    -- 279: «отменённое пропускается» живёт в разборе партий: отмена закрывает партию (return по
+    -- разборам) и отвязывает списания; repair_part_put_stock цену больше не выбирает сам.
     and (select p.prosrc like '%reverses_id%' from pg_proc p
-          where p.oid = 'public.repair_part_put_stock(uuid, uuid, numeric)'::regprocedure));
+          where p.oid = 'public.workshop_lot_allocate(uuid)'::regprocedure)
+    and (select p.prosrc like '%workshop_part_reprice%' and p.prosrc not like '%reverses_id%' from pg_proc p
+          where p.oid = 'public.repair_part_put_stock(uuid, uuid, numeric)'::regprocedure)
+    and not has_function_privilege('authenticated', 'public.workshop_lot_allocate(uuid)', 'execute'));
   perform smoke.ok('schema_252: ai.stock — права и security_barrier прежние',
     has_table_privilege('ai_reader', 'ai.stock', 'select')
     and not has_table_privilege('authenticated', 'ai.stock', 'select')
@@ -3884,6 +3940,520 @@ begin
     and not has_function_privilege('authenticated', 'public.workshop_equipment_check_void_integrity()', 'execute')
     and has_table_privilege('ai_reader', 'ai.equipment', 'select')
     and not has_table_privilege('authenticated', 'ai.equipment', 'select'));
+end $$;
+
+-- ═══ 279. lots_fifo_consumption / lots_uncovered_filled_by_next_receipt ══════
+-- Склад по партиям: расход берёт старую партию до конца, потом следующую; цена строки ремонта —
+-- точная сумма по партиям (unit_price — округлённая для показа); часть расхода без партии
+-- (остаток был в минусе) — «цена неизвестна», пока следующий приход не погасит её.
+select smoke.put('IF1', 'a2790000-0000-4000-8000-000000000011'),
+       smoke.put('LF1', 'a2790000-0000-4000-8000-000000000021'),
+       smoke.put('LF2', 'a2790000-0000-4000-8000-000000000022'),
+       smoke.put('LF3', 'a2790000-0000-4000-8000-000000000023') \g /dev/null
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  insert into public.workshop_items (id, company_id, name, unit)
+  values (smoke.id('IF1'), smoke.id('H'), 'WS Smoke FIFO Öl', 'liter');
+  -- Партии: 4 л по 2,50 (старая) и 6 л по 3,00 (новая).
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
+  values (smoke.id('LF1'), smoke.id('H'), smoke.id('IF1'), 'in', 4, 2.50, current_date - 5, smoke.id('M'));
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
+  values (smoke.id('LF2'), smoke.id('H'), smoke.id('IF1'), 'in', 6, 3.00, current_date - 2, smoke.id('M'));
+
+  -- 6 л: вся старая партия (4 × 2,50 = 10) и 2 л новой (2 × 3,00 = 6) — 16,00, показ 2,67.
+  perform smoke.run('FP1', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IF1'), 6)$q$);
+  perform smoke.ok('lots_fifo_consumption: 6 л = старая партия целиком + 2 л новой → сумма 16,00, цена 2,67, цена известна',
+    smoke.q($q$select (line_total = 16.00 and unit_price = 2.67 and price_known)::text from public.repair_parts where id = smoke.id('FP1')$q$) = 'true'
+    and smoke.q($q$select (public.workshop_lot_remaining(smoke.id('LF1')) = 0
+                          and public.workshop_lot_remaining(smoke.id('LF2')) = 4)::text$q$) = 'true');
+  perform smoke.ok('lots_fifo_consumption: разбор хранится — 4 л из старой партии и 2 л из новой',
+    smoke.q($q$select count(*)::text from public.workshop_lot_takes t
+                 join public.workshop_movements o on o.id = t.movement_id
+                where o.repair_part_id = smoke.id('FP1') and t.direction = 'take'
+                  and ((t.lot_id = smoke.id('LF1') and t.quantity = 4) or (t.lot_id = smoke.id('LF2') and t.quantity = 2))$q$) = '2');
+
+  -- Ещё 6 л: в новой партии осталось 4 → 4 × 3,00 покрыто, 2 л без партии, остаток склада −2.
+  perform smoke.run('FP2', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IF1'), 6)$q$);
+  perform smoke.ok('lots_uncovered_filled_by_next_receipt: покрыто 4 из 6 — цена неизвестна (0 / 0), баланс −2',
+    smoke.q($q$select (line_total = 0 and unit_price = 0 and not price_known)::text from public.repair_parts where id = smoke.id('FP2')$q$) = 'true'
+    and smoke.balance('IF1') = -2
+    and smoke.q($q$select public.workshop_lot_remaining(smoke.id('LF2'))::text$q$)::numeric = 0);
+
+  -- Следующий приход (8 л по 4,00) сначала гасит непокрытые 2 л, остаток 6 л — партия.
+  -- В смоуке всё идёт одной транзакцией (now() одинаково у всех строк), а гасятся только
+  -- расходы СТРОГО раньше прихода (279, п. 11) — поэтому created_at прихода задан явно, позже.
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, created_at)
+  values (smoke.id('LF3'), smoke.id('H'), smoke.id('IF1'), 'in', 8, 4.00, current_date, smoke.id('M'), clock_timestamp());
+  perform smoke.ok('lots_uncovered_filled_by_next_receipt: приход погасил непокрытое — 4 × 3,00 + 2 × 4,00 = 20,00, цена 3,33',
+    smoke.q($q$select (line_total = 20.00 and unit_price = 3.33 and price_known)::text from public.repair_parts where id = smoke.id('FP2')$q$) = 'true'
+    and smoke.q($q$select public.workshop_lot_remaining(smoke.id('LF3'))::text$q$)::numeric = 6
+    and smoke.balance('IF1') = 6);
+end $$;
+reset role;
+
+-- ═══ 280. purchase_restore ═══════════════════════════════════════════════════
+-- Восстановление удалённой закупки (280): новая строка-копия прихода со ссылкой replaces_id на
+-- удалённую; её партия гасит списания, оставшиеся без закупки, и возвращает им цену. Только
+-- удалённую (не исправленную, не живую), один раз, не на архивной позиции; право — «Мастерская:
+-- изменять» на головной фирме; любой отказ по праву — repair_no_access без раскрытия существования.
+-- Сцена: позиции IR1 (приход 3 шт. по 5,00, из него списано 2 в ремонт RP, потом приход отменён),
+-- IR2 (приход 2 шт. — для отказов по праву и архива), IR3 (исправленный и живой приходы).
+select smoke.put('IR1', 'a2800000-0000-4000-8000-000000000011'),
+       smoke.put('IR2', 'a2800000-0000-4000-8000-000000000012'),
+       smoke.put('IR3', 'a2800000-0000-4000-8000-000000000013'),
+       smoke.put('MR1', 'a2800000-0000-4000-8000-000000000021'),
+       smoke.put('MR1S','a2800000-0000-4000-8000-000000000022'),
+       smoke.put('MR3', 'a2800000-0000-4000-8000-000000000023'),
+       smoke.put('MR3L','a2800000-0000-4000-8000-000000000024'),
+       smoke.put('MR4', 'a2800000-0000-4000-8000-000000000025'),
+       smoke.put('MR4S','a2800000-0000-4000-8000-000000000026') \g /dev/null
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  insert into public.workshop_items (id, company_id, name, unit)
+  values (smoke.id('IR1'), smoke.id('H'), 'WS Smoke Restore Eins', 'pcs'),
+         (smoke.id('IR2'), smoke.id('H'), 'WS Smoke Restore Zwei', 'pcs'),
+         (smoke.id('IR3'), smoke.id('H'), 'WS Smoke Restore Drei', 'pcs');
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, note, recorded_by, supplier)
+  values (smoke.id('MR1'), smoke.id('H'), smoke.id('IR1'), 'in', 3, 5.00, current_date - 3, 'Rest', smoke.id('M'), 'WS Restore GmbH');
+  perform smoke.run('RR1', $q$select public.repair_add_stock_part(smoke.id('RP'), smoke.id('IR1'), 2)$q$);
+  perform smoke.ok('purchase_restore: до отмены строка ремонта 2 × 5,00 = 10,00, цена известна',
+    smoke.q($q$select (line_total = 10.00 and unit_price = 5.00 and price_known)::text from public.repair_parts where id = smoke.id('RR1')$q$) = 'true');
+  -- Удаление закупки = сторно (252): партия закрыта, строка ремонта теряет цену (279).
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
+  values (smoke.id('MR1S'), smoke.id('H'), smoke.id('IR1'), 'out', 3, current_date, smoke.id('M'), 'Irrtum', smoke.id('MR1'));
+  perform smoke.ok('purchase_restore: после удаления закупки строка ремонта без цены, баланс 3 − 2 − 3 = −2',
+    smoke.q($q$select (line_total = 0 and unit_price = 0 and not price_known)::text from public.repair_parts where id = smoke.id('RR1')$q$) = 'true'
+    and smoke.balance('IR1') = -2);
+  -- Для отказов по праву и архива: приход IR2, который удалили.
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
+  values (smoke.id('MR4'), smoke.id('H'), smoke.id('IR2'), 'in', 2, 1.00, current_date - 1, smoke.id('M'));
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
+  values (smoke.id('MR4S'), smoke.id('H'), smoke.id('IR2'), 'out', 2, current_date, smoke.id('M'), 'Doppelt', smoke.id('MR4'));
+end $$;
+reset role;
+
+-- Гашение непокрытого — только строк, записанных СТРОГО раньше новой партии (279, п. 11), а в
+-- смоуке всё идёт одной транзакцией. Расход в ремонт сдвигаем на минуту назад служебной ролью —
+-- так же он выглядел бы при живой работе (удаление и восстановление — позже списания).
+update public.workshop_movements set created_at = created_at - interval '1 minute'
+ where repair_part_id = smoke.id('RR1');
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('MR1N', $q$select public.workshop_purchase_restore(smoke.id('MR1'))$q$);
+  perform smoke.ok('purchase_restore: новая строка — копия прихода (3 шт. по 5,00, поставщик, заметка, дата), replaces_id → удалённая, автор M',
+    smoke.q($q$select (kind = 'in' and quantity = 3 and unit_price = 5.00 and supplier = 'WS Restore GmbH' and note = 'Rest'
+                       and occurred_on = current_date - 3 and reason = '' and not is_adjustment and replaces_id = smoke.id('MR1')
+                       and reverses_id is null and repair_part_id is null and recorded_by = smoke.id('M')
+                       and company_id = smoke.id('H') and item_id = smoke.id('IR1') and invoice_file_id is null)::text
+                  from public.workshop_movements where id = smoke.id('MR1N')$q$) = 'true');
+  perform smoke.ok('purchase_restore: журнал дописан — удалённый приход и его сторно на месте, восстановление одно',
+    smoke.q($q$select count(*)::text from public.workshop_movements where item_id = smoke.id('IR1') and repair_part_id is null$q$) = '3'
+    and smoke.q($q$select count(*)::text from public.workshop_movements where replaces_id = smoke.id('MR1')$q$) = '1'
+    and smoke.q($q$select (quantity = 3 and reverses_id = smoke.id('MR1'))::text from public.workshop_movements where id = smoke.id('MR1S')$q$) = 'true');
+  perform smoke.ok('purchase_restore: баланс −2 + 3 = 1; в новой партии осталось 1 (2 покрыли списание), в удалённой 0',
+    smoke.balance('IR1') = 1
+    and smoke.q($q$select public.workshop_lot_remaining(smoke.id('MR1N'))::text$q$)::numeric = 1
+    and smoke.q($q$select public.workshop_lot_remaining(smoke.id('MR1'))::text$q$)::numeric = 0);
+  perform smoke.ok('purchase_restore: строка ремонта вернула цену — 2 × 5,00 = 10,00, цена известна',
+    smoke.q($q$select (line_total = 10.00 and unit_price = 5.00 and price_known)::text from public.repair_parts where id = smoke.id('RR1')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.workshop_lot_takes t join public.workshop_movements o on o.id = t.movement_id
+                    where o.repair_part_id = smoke.id('RR1') and t.lot_id = smoke.id('MR1N') and t.direction = 'take' and t.quantity = 2$q$) = '1');
+
+  -- Отказы.
+  perform smoke.expect('purchase_restore: повторное восстановление той же закупки', 'workshop_purchase_gone',
+    $q$select public.workshop_purchase_restore(smoke.id('MR1'))$q$);
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
+  values (smoke.id('MR3'), smoke.id('H'), smoke.id('IR3'), 'in', 4, 2.00, current_date - 1, smoke.id('M'));
+  perform smoke.expect('purchase_restore: живая (не удалённая) закупка', 'workshop_purchase_gone',
+    $q$select public.workshop_purchase_restore(smoke.id('MR3'))$q$);
+  perform smoke.run('MR3L', $q$select public.workshop_purchase_edit(smoke.id('MR3'),
+    jsonb_build_object('occurred_on', current_date - 1, 'quantity', 5, 'unit_price', 2.00, 'supplier', '', 'note', ''))$q$);
+  perform smoke.expect('purchase_restore: исправленная закупка (сторно с причиной replaced) не восстанавливается', 'workshop_purchase_gone',
+    $q$select public.workshop_purchase_restore(smoke.id('MR3'))$q$);
+  perform smoke.expect('purchase_restore: строка-расход (сторно) — не закупка', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(smoke.id('MR1S'))$q$);
+  perform smoke.expect('purchase_restore: возврат из ремонта (приход со ссылкой на запчасть) — не закупка', 'repair_no_access',
+    $q$select public.workshop_purchase_restore((select id from public.workshop_movements
+                                                  where repair_part_id = smoke.id('PP0') and kind = 'in' limit 1))$q$);
+  perform smoke.expect('purchase_restore: несуществующая строка', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(gen_random_uuid())$q$);
+
+  -- Право: ни просмотр, ни другая фирма, ни участник без «Мастерской», ни «Автопарк».
+  perform smoke.as_user('V');
+  perform smoke.expect('purchase_restore: V («Мастерская: только просмотр») → repair_no_access', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(smoke.id('MR4'))$q$);
+  perform smoke.as_user('X');
+  perform smoke.expect('purchase_restore: X (мастер чужой фирмы) → repair_no_access', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(smoke.id('MR4'))$q$);
+  perform smoke.as_user('N');
+  perform smoke.expect('purchase_restore: N (участник без «Мастерской») → repair_no_access', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(smoke.id('MR4'))$q$);
+  perform smoke.as_user('F');
+  perform smoke.expect('purchase_restore: F (только «Автопарк») → repair_no_access', 'repair_no_access',
+    $q$select public.workshop_purchase_restore(smoke.id('MR4'))$q$);
+  perform smoke.ok('purchase_restore: отказы по праву ничего не записали — у MR4 нет восстановления',
+    smoke.q($q$select count(*)::text from public.workshop_movements where replaces_id = smoke.id('MR4')$q$) = '0');
+
+  -- Позиция в архиве — отказ, как у прихода.
+  perform smoke.as_user('M');
+  update public.workshop_items set archived_at = now() where id = smoke.id('IR2');
+  perform smoke.expect('purchase_restore: позиция в архиве', 'workshop_item_archived',
+    $q$select public.workshop_purchase_restore(smoke.id('MR4'))$q$);
+  perform smoke.ok('purchase_restore: отказ по архиву ничего не записал, баланс IR2 = 0',
+    smoke.q($q$select count(*)::text from public.workshop_movements where replaces_id = smoke.id('MR4')$q$) = '0'
+    and smoke.balance('IR2') = 0);
+end $$;
+reset role;
+
+do $$
+begin
+  perform smoke.ok('schema_280: workshop_purchase_restore — definer, search_path = public; authenticated исполняет, anon нет',
+    (select p.prosecdef and 'search_path=public' = any(p.proconfig) from pg_proc p
+      where p.oid = 'public.workshop_purchase_restore(uuid)'::regprocedure)
+    and has_function_privilege('authenticated', 'public.workshop_purchase_restore(uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_purchase_restore(uuid)', 'execute'));
+  perform smoke.ok('schema_280: «восстановить один раз» держит частичный уникальный индекс по replaces_id',
+    exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'workshop_movements_replaces_key'
+               and indexdef like '%UNIQUE%' and indexdef like '%replaces_id%'));
+  perform smoke.ok('schema_280: клиент не правит и не стирает журнал — права UPDATE/DELETE на workshop_movements отозваны',
+    not has_table_privilege('authenticated', 'public.workshop_movements', 'update')
+    and not has_table_privilege('authenticated', 'public.workshop_movements', 'delete')
+    and not has_table_privilege('anon', 'public.workshop_movements', 'insert'));
+end $$;
+
+-- ═══ 282. invoice_book / invoice_files ═══════════════════════════════════════
+-- Закупка из счёта (282): workshop_book_invoice проводит счёт одной транзакцией — строка файла
+-- (журнал, только дописывается), новые позиции, приходы со ссылкой invoice_file_id; всё или
+-- ничего; ссылка на счёт переносится правкой и восстановлением закупки. Путь файла
+-- <головная>/workshop/invoices/<имя>; читают «Мастерская: просмотр», пишут «изменять».
+select smoke.put('FI1', 'a2820000-0000-4000-8000-000000000001') \g /dev/null
+
+set local role authenticated;
+do $$
+declare
+  v_res jsonb;
+  v_path text := smoke.id('H')::text || '/workshop/invoices/rechnung-1.pdf';
+begin
+  perform smoke.as_user('M');
+  v_res := public.workshop_book_invoice(v_path,
+    jsonb_build_object('supplier', 'WS Rechnung GmbH', 'invoice_number', 'RE-2026-77', 'invoice_date', current_date - 2,
+                       'net_total', 126.05, 'vat_total', 23.95, 'gross_total', 150.00, 'currency', '', 'ai_model', 'smoke-model',
+                       'file_name', 'rechnung-1.pdf', 'mime_type', 'application/pdf', 'size_bytes', 1234,
+                       'ai_result', jsonb_build_object('lines', 2)),
+    jsonb_build_array(
+      jsonb_build_object('mode', 'new', 'name', '  WS Smoke Rechnung Bremsbelag ', 'part_number', 'RB-1', 'unit', 'pcs',
+                         'category', 'other', 'quantity', 4, 'unit_price', 12.50),
+      jsonb_build_object('mode', 'existing', 'item_id', smoke.id('IR3'), 'quantity', 2, 'unit_price', 5.50)));
+  perform smoke.put('FI1', (v_res ->> 'file_id')::uuid);
+  perform smoke.ok('invoice_book: результат — 2 строки проведено, 1 новая позиция, id файла',
+    (v_res ->> 'booked')::int = 2 and (v_res ->> 'new_items')::int = 1 and (v_res ->> 'file_id') is not null);
+  perform smoke.ok('invoice_book: строка файла — фирма, путь, заголовок счёта, валюта по умолчанию EUR, автор M',
+    smoke.q($q$select (company_id = smoke.id('H') and file_name = 'rechnung-1.pdf' and mime_type = 'application/pdf'
+                       and size_bytes = 1234 and supplier = 'WS Rechnung GmbH' and invoice_number = 'RE-2026-77'
+                       and invoice_date = current_date - 2 and net_total = 126.05 and vat_total = 23.95 and gross_total = 150.00
+                       and currency = 'EUR' and ai_model = 'smoke-model' and ai_result = '{"lines": 2}'::jsonb
+                       and uploaded_by = smoke.id('M') and file_path like '%/workshop/invoices/rechnung-1.pdf')::text
+                  from public.workshop_invoice_files where id = smoke.id('FI1')$q$) = 'true');
+  perform smoke.ok('invoice_book: новая позиция — на головной, имя без пробелов по краям, артикул, штуки, категория',
+    smoke.q($q$select (company_id = smoke.id('H') and part_number = 'RB-1' and unit = 'pcs' and category = 'other' and archived_at is null)::text
+                from public.workshop_items where name = 'WS Smoke Rechnung Bremsbelag'$q$) = 'true');
+  perform smoke.ok('invoice_book: приходы — 4 × 12,50 на новую позицию и 2 × 5,50 на существующую, дата и поставщик счёта, ссылка на файл',
+    smoke.q($q$select count(*)::text from public.workshop_movements
+                where invoice_file_id = smoke.id('FI1') and kind = 'in' and occurred_on = current_date - 2
+                  and supplier = 'WS Rechnung GmbH' and not is_adjustment and reason = '' and recorded_by = smoke.id('M')
+                  and ((quantity = 4 and unit_price = 12.50 and item_id = (select id from public.workshop_items where name = 'WS Smoke Rechnung Bremsbelag'))
+                       or (quantity = 2 and unit_price = 5.50 and item_id = smoke.id('IR3')))$q$) = '2');
+end $$;
+reset role;
+
+set local role authenticated;
+do $$
+declare
+  v_h text := smoke.id('H')::text;
+  v_ok_line jsonb := jsonb_build_array(jsonb_build_object('mode', 'existing', 'item_id', smoke.id('IR3'), 'quantity', 1, 'unit_price', 1));
+begin
+  perform smoke.as_user('M');
+  -- Всё или ничего: вторая строка с позицией чужой фирмы — вся транзакция откатывается, первая
+  -- (новая позиция) и строка файла не остаются.
+  perform smoke.expect_detail('invoice_book: вторая строка с позицией чужой фирмы — вся транзакция откатывается, индекс строки в detail',
+    'repair_invalid_payload', 'line 2: item',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, jsonb_build_array(
+        jsonb_build_object('mode', 'new', 'name', 'WS Smoke Rechnung Neu', 'quantity', 1, 'unit_price', 1),
+        jsonb_build_object('mode', 'existing', 'item_id', %L::text, 'quantity', 1, 'unit_price', 1)))$q$,
+      v_h || '/workshop/invoices/rechnung-2.pdf', smoke.id('IX')));
+  perform smoke.ok('invoice_book: откат не оставил файла', smoke.q($q$select count(*)::text from public.workshop_invoice_files where file_path like '%rechnung-2.pdf'$q$) = '0');
+  perform smoke.ok('invoice_book: откат не оставил позиции', smoke.q($q$select count(*)::text from public.workshop_items where name = 'WS Smoke Rechnung Neu'$q$) = '0');
+  perform smoke.ok('invoice_book: откат не оставил прихода', smoke.q($q$select count(*)::text from public.workshop_movements where company_id = smoke.id('H') and invoice_file_id is not null$q$) = '2');
+
+  perform smoke.expect_detail('invoice_book: дата счёта в будущем', 'repair_invalid_payload', 'invoice_date in future',
+    format($q$select public.workshop_book_invoice(%L, jsonb_build_object('invoice_date', current_date + 3), %L::jsonb)$q$,
+      v_h || '/workshop/invoices/rechnung-3.pdf', v_ok_line::text));
+  perform smoke.expect_detail('invoice_book: неизвестный режим строки', 'repair_invalid_payload', 'line 1: mode',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, '[{"mode":"x","quantity":1}]'::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf'));
+  perform smoke.expect_detail('invoice_book: количество ноль', 'repair_invalid_payload', 'line 1: quantity',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, '[{"mode":"new","name":"x","quantity":0}]'::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf'));
+  perform smoke.expect_detail('invoice_book: новая позиция без имени', 'repair_invalid_payload', 'line 1: name',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, '[{"mode":"new","name":"   ","quantity":1}]'::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf'));
+  perform smoke.expect_detail('invoice_book: дробное количество штук', 'repair_invalid_payload', 'line 1: qty_whole',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, '[{"mode":"new","name":"WS Smoke Bruch","unit":"pcs","quantity":1.5}]'::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf'));
+  perform smoke.expect_detail('invoice_book: пустой список строк', 'repair_invalid_payload', 'no lines',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, '[]'::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf'));
+  perform smoke.expect_detail('invoice_book: заголовок не объект', 'repair_invalid_payload', '',
+    format($q$select public.workshop_book_invoice(%L, '[]'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/rechnung-3.pdf', v_ok_line::text));
+  perform smoke.expect('invoice_book: тот же путь второй раз — уникальный индекс пути',
+    'duplicate key value violates unique constraint "workshop_invoice_files_path_key"',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/rechnung-1.pdf', v_ok_line::text));
+
+  -- Форма пути: ровно <головная>/workshop/invoices/<имя>.
+  perform smoke.expect('invoice_book: вложенная папка в пути → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/sub/x.pdf', v_ok_line::text));
+  perform smoke.expect('invoice_book: папка оборудования вместо счетов → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/equipment/x.pdf', v_ok_line::text));
+  perform smoke.expect('invoice_book: путь без фирмы → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice('invoices/x.pdf', '{}'::jsonb, %L::jsonb)$q$, v_ok_line::text));
+  perform smoke.expect('invoice_book: путь чужой фирмы (M не ведёт её мастерскую) → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, smoke.id('FR')::text || '/workshop/invoices/x.pdf', v_ok_line::text));
+
+  -- Право.
+  perform smoke.as_user('V');
+  perform smoke.expect('invoice_book: V («Мастерская: только просмотр») → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/v.pdf', v_ok_line::text));
+  perform smoke.as_user('F');
+  perform smoke.expect('invoice_book: F (только «Автопарк») → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/f.pdf', v_ok_line::text));
+  perform smoke.as_user('N');
+  perform smoke.expect('invoice_book: N (участник без «Мастерской») → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/n.pdf', v_ok_line::text));
+  perform smoke.as_user('X');
+  perform smoke.expect('invoice_book: X (мастер чужой фирмы) с путём WS Smoke → repair_no_access', 'repair_no_access',
+    format($q$select public.workshop_book_invoice(%L, '{}'::jsonb, %L::jsonb)$q$, v_h || '/workshop/invoices/x.pdf', v_ok_line::text));
+  perform smoke.ok('invoice_book: отказы по праву и форме ничего не записали — файл один, приходов со счётом два',
+    smoke.q($q$select count(*)::text from public.workshop_invoice_files where company_id = smoke.id('H')$q$) = '1'
+    and smoke.q($q$select count(*)::text from public.workshop_movements where company_id = smoke.id('H') and invoice_file_id is not null$q$) = '2');
+end $$;
+
+-- Чтение и прямая запись в таблицу счетов (политики 282).
+do $$
+declare v_h text := smoke.id('H')::text;
+begin
+  perform smoke.as_user('V');
+  perform smoke.ok('invoice_files: V («Мастерская: просмотр») видит счёт фирмы',
+    (select count(*) from public.workshop_invoice_files where id = smoke.id('FI1')) = 1);
+  perform smoke.expect('invoice_files: V не вставляет строку файла напрямую',
+    'new row violates row-level security policy for table "workshop_invoice_files"',
+    format($q$insert into public.workshop_invoice_files (company_id, file_path, uploaded_by)
+              values (%L, %L, %L)$q$, smoke.id('H'), v_h || '/workshop/invoices/direkt-v.pdf', smoke.id('V')));
+  perform smoke.as_user('N');
+  perform smoke.ok('invoice_files: N (без «Мастерской») счетов не видит',
+    (select count(*) from public.workshop_invoice_files) = 0);
+  perform smoke.as_user('X');
+  perform smoke.ok('invoice_files: X (чужая фирма) счетов WS Smoke не видит',
+    (select count(*) from public.workshop_invoice_files where company_id = smoke.id('H')) = 0);
+  perform smoke.as_user('M');
+  perform smoke.ok('invoice_files: M видит счёт и свои приходы со ссылкой на него',
+    (select count(*) from public.workshop_invoice_files where id = smoke.id('FI1')) = 1
+    and (select count(*) from public.workshop_movements where invoice_file_id = smoke.id('FI1')) = 2);
+  perform smoke.expect('invoice_files: M не пишет чужого автора (uploaded_by ≠ он сам)',
+    'new row violates row-level security policy for table "workshop_invoice_files"',
+    format($q$insert into public.workshop_invoice_files (company_id, file_path, uploaded_by)
+              values (%L, %L, %L)$q$, smoke.id('H'), v_h || '/workshop/invoices/direkt-m.pdf', smoke.id('N')));
+  perform smoke.expect('invoice_files: путь с вложенной папкой — CHECK формы пути',
+    'new row for relation "workshop_invoice_files" violates check constraint "workshop_invoice_files_path_check"',
+    format($q$insert into public.workshop_invoice_files (company_id, file_path, uploaded_by)
+              values (%L, %L, %L)$q$, smoke.id('H'), v_h || '/workshop/invoices/a/b.pdf', smoke.id('M')));
+  perform smoke.expect('invoice_files: имя «..» — CHECK формы пути',
+    'new row for relation "workshop_invoice_files" violates check constraint "workshop_invoice_files_path_check"',
+    format($q$insert into public.workshop_invoice_files (company_id, file_path, uploaded_by)
+              values (%L, %L, %L)$q$, smoke.id('H'), v_h || '/workshop/invoices/..', smoke.id('M')));
+  perform smoke.expect('invoice_files: журнал не правится', 'permission denied for table workshop_invoice_files',
+    $q$update public.workshop_invoice_files set supplier = 'x' where id = smoke.id('FI1')$q$);
+  perform smoke.expect('invoice_files: журнал не стирается', 'permission denied for table workshop_invoice_files',
+    $q$delete from public.workshop_invoice_files where id = smoke.id('FI1')$q$);
+end $$;
+
+-- Ссылка на счёт переносится правкой и восстановлением закупки (282, п. 4).
+do $$
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('FE_OLD', $q$select smoke.q($s$select id::text from public.workshop_movements
+                                where invoice_file_id = smoke.id('FI1') and kind = 'in' and quantity = 2$s$)::uuid$q$);
+  perform smoke.run('FE_NEW', $q$select public.workshop_purchase_edit(smoke.id('FE_OLD'),
+    jsonb_build_object('occurred_on', current_date - 2, 'quantity', 3, 'unit_price', 5.50, 'supplier', 'WS Rechnung GmbH', 'note', ''))$q$);
+  perform smoke.ok('invoice_carry: правка закупки — новая строка (3 × 5,50) и сторно replaced сохранили ссылку на счёт',
+    smoke.q($q$select (quantity = 3 and unit_price = 5.50 and replaces_id = smoke.id('FE_OLD') and invoice_file_id = smoke.id('FI1'))::text
+                from public.workshop_movements where id = smoke.id('FE_NEW')$q$) = 'true'
+    and smoke.q($q$select (reason = 'replaced' and invoice_file_id = smoke.id('FI1'))::text
+                from public.workshop_movements where reverses_id = smoke.id('FE_OLD')$q$) = 'true');
+  -- Удалить позицию счёта (4 × 12,50) и восстановить.
+  perform smoke.run('FR_OLD', $q$select smoke.q($s$select id::text from public.workshop_movements
+                                where invoice_file_id = smoke.id('FI1') and kind = 'in' and quantity = 4$s$)::uuid$q$);
+  insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
+  select company_id, item_id, 'out', quantity, current_date, smoke.id('M'), 'Irrtum', id
+    from public.workshop_movements where id = smoke.id('FR_OLD');
+  perform smoke.run('FR_NEW', $q$select public.workshop_purchase_restore(smoke.id('FR_OLD'))$q$);
+  perform smoke.ok('invoice_carry: восстановление закупки из счёта — копия 4 × 12,50 со ссылкой на тот же счёт',
+    smoke.q($q$select (quantity = 4 and unit_price = 12.50 and supplier = 'WS Rechnung GmbH' and replaces_id = smoke.id('FR_OLD')
+                       and invoice_file_id = smoke.id('FI1') and occurred_on = current_date - 2)::text
+                from public.workshop_movements where id = smoke.id('FR_NEW')$q$) = 'true'
+    and smoke.q($q$select public.workshop_lot_remaining(smoke.id('FR_NEW'))::text$q$)::numeric = 4);
+end $$;
+reset role;
+
+-- Служебной ролью: страж журнала, головная фирма, запрет стереть счёт с приходами.
+do $$
+begin
+  perform smoke.expect('invoice_files: файл со ссылками приходов не стирается даже владельцем таблицы (restrict)',
+    'update or delete on table "workshop_invoice_files" violates foreign key constraint "workshop_movements_invoice_file_id_fkey" on table "workshop_movements"',
+    $q$delete from public.workshop_invoice_files where id = smoke.id('FI1')$q$);
+  perform smoke.expect('invoice_files: страж — UPDATE строки журнала запрещён и служебной ролью', 'workshop_file_append_only',
+    $q$update public.workshop_invoice_files set supplier = 'x' where id = smoke.id('FI1')$q$);
+  perform smoke.expect('invoice_files: страж — счёт только на головной фирме (депо отказ)', 'workshop_head_only',
+    format($q$insert into public.workshop_invoice_files (company_id, file_path, uploaded_by)
+              values (%L, %L, %L)$q$, smoke.id('HN'), smoke.id('HN')::text || '/workshop/invoices/depot.pdf', smoke.id('M')));
+end $$;
+
+-- Путь в Storage: <головная>/workshop/invoices/<имя>, право — «Мастерская: изменять».
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  perform smoke.ok('schema_282: workshop_invoice_uploadable — верный путь да; вложенная папка, чужая фирма и иная папка нет',
+    public.workshop_invoice_uploadable(smoke.id('H')::text || '/workshop/invoices/a.pdf')
+    and not public.workshop_invoice_uploadable(smoke.id('H')::text || '/workshop/invoices/s/a.pdf')
+    and not public.workshop_invoice_uploadable(smoke.id('H')::text || '/workshop/equipment/a.pdf')
+    and not public.workshop_invoice_uploadable(smoke.id('FR')::text || '/workshop/invoices/a.pdf')
+    and not public.workshop_invoice_uploadable('мусор'));
+  perform smoke.as_user('V');
+  perform smoke.ok('schema_282: workshop_invoice_uploadable — V (только просмотр) нет',
+    not public.workshop_invoice_uploadable(smoke.id('H')::text || '/workshop/invoices/a.pdf'));
+end $$;
+reset role;
+
+do $$
+begin
+  perform smoke.ok('schema_282: таблица счетов — RLS включена, ровно две политики (чтение, вставка), UPDATE/DELETE/TRUNCATE клиенту отозваны',
+    (select relrowsecurity from pg_class where oid = 'public.workshop_invoice_files'::regclass)
+    and (select count(*) = 2 from pg_policies where schemaname = 'public' and tablename = 'workshop_invoice_files'
+          and cmd in ('SELECT', 'INSERT'))
+    and not has_table_privilege('authenticated', 'public.workshop_invoice_files', 'update')
+    and not has_table_privilege('authenticated', 'public.workshop_invoice_files', 'delete')
+    and not has_table_privilege('authenticated', 'public.workshop_invoice_files', 'truncate')
+    and not has_table_privilege('anon', 'public.workshop_invoice_files', 'select')
+    and not has_table_privilege('anon', 'public.workshop_invoice_files', 'insert'));
+  perform smoke.ok('schema_282: workshop_book_invoice и workshop_invoice_uploadable — definer с search_path = public; authenticated исполняет, anon нет',
+    (select bool_and(p.prosecdef and 'search_path=public' = any(p.proconfig)) from pg_proc p
+      where p.oid in ('public.workshop_book_invoice(text, jsonb, jsonb)'::regprocedure, 'public.workshop_invoice_uploadable(text)'::regprocedure))
+    and has_function_privilege('authenticated', 'public.workshop_book_invoice(text, jsonb, jsonb)', 'execute')
+    and has_function_privilege('authenticated', 'public.workshop_invoice_uploadable(text)', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_book_invoice(text, jsonb, jsonb)', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_invoice_uploadable(text)', 'execute'));
+  perform smoke.ok('schema_282: страж журнала счетов клиенту не выдан, триггер стоит',
+    not has_function_privilege('authenticated', 'public.workshop_invoice_file_integrity()', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_invoice_file_integrity()', 'execute')
+    and exists (select 1 from pg_trigger where tgname = 'workshop_invoice_file_integrity'
+                   and tgrelid = 'public.workshop_invoice_files'::regclass and not tgisinternal));
+  perform smoke.ok('schema_282: invoice_file_id — внешний ключ с on delete restrict; уникальный индекс пути',
+    exists (select 1 from pg_constraint c where c.conrelid = 'public.workshop_movements'::regclass and c.contype = 'f'
+              and c.confrelid = 'public.workshop_invoice_files'::regclass and c.confdeltype = 'r')
+    and exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'workshop_invoice_files_path_key'
+                   and indexdef like '%UNIQUE%'));
+  perform smoke.ok('schema_282: политики Storage — разрешающая для счетов и ограничивающая со счетами внутри',
+    exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+              and policyname = 'workshop uploads invoice files' and cmd = 'INSERT')
+    and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+                  and policyname = 'documents workshop uploads need maintenance edit' and permissive = 'RESTRICTIVE'
+                  and with_check like '%workshop_invoice_uploadable%'));
+end $$;
+
+-- ═══ 290. replace_only_by_functions ══════════════════════════════════════════
+-- Пометку «заменяет закупку» (replaces_id) пишут только функции правки и восстановления
+-- (290). Прямой запрос клиента с такой пометкой — отказ, даже у мастера с «Мастерская:
+-- изменять», даже на удалённую закупку своей фирмы и даже точной копией. До 290 страж смотрел
+-- только на цель, и мастер мог вписать «восстановление» с любыми количеством и ценой, после
+-- чего настоящая кнопка «Восстановить» отказывала. Служебная роль пишет как раньше.
+-- Правку закупки после 290 держат секции 252/279/282 выше (purchase_edit, invoice_carry):
+-- они идут тем же скриптом на базе с 290.
+-- Сцена: позиция I290, удалённые приходы M290 (4 шт. по 7,00) и M291 (1 шт. по 2,00).
+select smoke.put('I290',  'a2900000-0000-4000-8000-000000000011'),
+       smoke.put('M290',  'a2900000-0000-4000-8000-000000000021'),
+       smoke.put('M290S', 'a2900000-0000-4000-8000-000000000022'),
+       smoke.put('M291',  'a2900000-0000-4000-8000-000000000023'),
+       smoke.put('M291S', 'a2900000-0000-4000-8000-000000000024'),
+       smoke.put('M291N', 'a2900000-0000-4000-8000-000000000025') \g /dev/null
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('M');
+  insert into public.workshop_items (id, company_id, name, unit)
+  values (smoke.id('I290'), smoke.id('H'), 'WS Smoke Nur Funktionen', 'pcs');
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, supplier)
+  values (smoke.id('M290'), smoke.id('H'), smoke.id('I290'), 'in', 4, 7.00, current_date - 2, smoke.id('M'), 'WS Echt GmbH'),
+         (smoke.id('M291'), smoke.id('H'), smoke.id('I290'), 'in', 1, 2.00, current_date - 2, smoke.id('M'), 'WS Echt GmbH');
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
+  values (smoke.id('M290S'), smoke.id('H'), smoke.id('I290'), 'out', 4, current_date, smoke.id('M'), 'Irrtum', smoke.id('M290')),
+         (smoke.id('M291S'), smoke.id('H'), smoke.id('I290'), 'out', 1, current_date, smoke.id('M'), 'Irrtum', smoke.id('M291'));
+
+  perform smoke.expect_detail('replace_only_by_functions: мастер вписывает «восстановление» с другими количеством и ценой',
+    'workshop_replace_invalid', 'замену и восстановление закупки записывают только функции правки и восстановления',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, supplier, replaces_id)
+       values (smoke.id('H'), smoke.id('I290'), 'in', 99, 1.00, current_date, smoke.id('M'), 'WS Falsch AG', smoke.id('M290'))$q$);
+  perform smoke.expect_detail('replace_only_by_functions: и точной копией удалённого прихода — тоже отказ',
+    'workshop_replace_invalid', 'замену и восстановление закупки записывают только функции правки и восстановления',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, supplier, replaces_id)
+       values (smoke.id('H'), smoke.id('I290'), 'in', 4, 7.00, current_date - 2, smoke.id('M'), 'WS Echt GmbH', smoke.id('M290'))$q$);
+  perform smoke.ok('replace_only_by_functions: отказы ничего не записали — замены нет, остаток 0',
+    smoke.q($q$select count(*)::text from public.workshop_movements where replaces_id = smoke.id('M290')$q$) = '0'
+    and smoke.balance('I290') = 0);
+
+  -- Обычный приход без пометки мастер пишет как раньше: 290 его не касается.
+  insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by)
+  values (smoke.id('H'), smoke.id('I290'), 'in', 2, 3.00, current_date, smoke.id('M'));
+  perform smoke.ok('replace_only_by_functions: приход без пометки проходит как раньше — остаток 2',
+    smoke.balance('I290') = 2);
+
+  -- Настоящая кнопка после отказов работает: закупка осталась восстановимой.
+  perform smoke.run('M290N', $q$select public.workshop_purchase_restore(smoke.id('M290'))$q$);
+  perform smoke.ok('replace_only_by_functions: функция восстановления пишет пометку — копия 4 шт. по 7,00, автор M, остаток 6',
+    smoke.q($q$select (kind = 'in' and quantity = 4 and unit_price = 7.00 and supplier = 'WS Echt GmbH'
+                       and replaces_id = smoke.id('M290') and recorded_by = smoke.id('M'))::text
+                  from public.workshop_movements where id = smoke.id('M290N')$q$) = 'true'
+    and smoke.balance('I290') = 6);
+end $$;
+reset role;
+
+-- Служебная роль (сиды, платформа) пишет пометку как раньше; прочие проверки стража на месте.
+do $$
+begin
+  insert into public.workshop_movements (id, company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, replaces_id)
+  values (smoke.id('M291N'), smoke.id('H'), smoke.id('I290'), 'in', 1, 2.00, current_date - 2, smoke.id('M'), smoke.id('M291'));
+  perform smoke.ok('replace_only_by_functions: служебная роль пишет пометку на удалённую закупку',
+    exists (select 1 from public.workshop_movements where id = smoke.id('M291N') and replaces_id = smoke.id('M291')));
+  perform smoke.expect_detail('replace_only_by_functions: служебной роли страж цели по-прежнему отказывает — замена живого прихода без сторно',
+    'workshop_replace_invalid', 'замена без сторно заменяемого прихода',
+    $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, unit_price, occurred_on, recorded_by, replaces_id)
+       values (smoke.id('H'), smoke.id('I290'), 'in', 4, 7.00, current_date, smoke.id('M'), smoke.id('M290N'))$q$);
+  perform smoke.ok('schema_290: страж замены — функция вызывающего с search_path = public, клиенту не выдана, триггер стоит',
+    exists (select 1 from pg_proc p where p.oid = 'public.workshop_movement_replace_integrity()'::regprocedure
+              and not p.prosecdef and 'search_path=public' = any (p.proconfig))
+    and not has_function_privilege('authenticated', 'public.workshop_movement_replace_integrity()', 'execute')
+    and not has_function_privilege('anon', 'public.workshop_movement_replace_integrity()', 'execute')
+    and exists (select 1 from pg_trigger where tgname = 'workshop_movement_replace_integrity'
+                   and tgrelid = 'public.workshop_movements'::regclass and not tgisinternal));
+  perform smoke.ok('schema_290: repair_parts_line_total клиенту не выдана, триггер суммы строки стоит',
+    not has_function_privilege('authenticated', 'public.repair_parts_line_total()', 'execute')
+    and not has_function_privilege('anon', 'public.repair_parts_line_total()', 'execute')
+    and exists (select 1 from pg_trigger where tgname = 'repair_parts_line_total'
+                   and tgrelid = 'public.repair_parts'::regclass and not tgisinternal));
 end $$;
 
 rollback;

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-13T13:00:05.134Z",
+  "generatedAt": "2026-11-14T14:05:44.084Z",
   "routes": [
     {
       "route": "/cards",
@@ -9343,6 +9343,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/import/snapshot-erasure-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/snapshot-retention.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/import/status-check.ts",
       "tested": true
     },
@@ -10703,6 +10711,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/team/member-email.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/team/module-access.ts",
       "tested": true
     },
@@ -11465,6 +11477,7 @@
       "src/lib/import/inventory-server.ts",
       "src/lib/import/logo.ts",
       "src/lib/import/schema.ts",
+      "src/lib/import/snapshot-erasure-server.ts",
       "src/lib/incidents/accident-labels.ts",
       "src/lib/incidents/file-paths.ts",
       "src/lib/incidents/fine-labels.ts",

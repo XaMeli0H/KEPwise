@@ -32,8 +32,8 @@ describe("emailsByUserIds — почты по id, а не первая стра�
     for (let i = 0; i < 300; i++) users[`u${i}`] = { email: `p${i}@x.de`, confirmed_at: i % 2 ? "2026-01-01" : null };
     const { admin, peak } = fakeAdmin(users);
     const res = await emailsByUserIds(admin, ["u250", "u251", "u250"], 8);
-    expect(res.get("u250")).toEqual({ email: "p250@x.de", confirmed: false });
-    expect(res.get("u251")).toEqual({ email: "p251@x.de", confirmed: true });
+    expect(res.get("u250")).toEqual({ email: "p250@x.de", confirmed: false, signedIn: false });
+    expect(res.get("u251")).toEqual({ email: "p251@x.de", confirmed: true, signedIn: false });
     expect(peak()).toBeLessThanOrEqual(2);
   });
 

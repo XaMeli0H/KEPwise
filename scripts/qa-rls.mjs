@@ -476,6 +476,129 @@ const DEFINER_READERS = [
   console.log(`Определители узкого чтения: ${DEFINER_READERS.length} — чужая фирма (сцена в откате) пуста, ссылки на неё не пишутся, anon без execute`);
 }
 
+// 8. Проверка безопасности 12.11.2026 (миграция 287, docs/OPEN.md 57, 59, 61–63, 66).
+// Все находки были ВНУТРИ одной фирмы — проверки 1–7 их не видят: чужих строк никто
+// не читал. Здесь тот же обычный сотрудник получает в сцене (транзакция с откатом)
+// разные наборы модулей и пробует то, что до 287 проходило прямым запросом к API:
+//   а) положить свой файл в бакет `reports` — нельзя никому из людей, даже с правом
+//      записи в автопарк (снимок акта кладёт только сервер);
+//   б) прочитать файл страховки, документ машины, фото обращения и подписи — только
+//      с модулем той папки; без модулей не видно ничего;
+//   в) поменять адрес сервера KEPgeo в строке связи — нельзя; выключатель — можно;
+//   г) обнулить счётчик расхода ИИ — нельзя даже админу фирмы;
+//   д) прочитать чужое обращение в поддержку — нельзя, своё — можно;
+//   е) уведомление пишет право «Автопарк: запись», чужой текст переписать нельзя.
+{
+  const MARK = "qa287";
+  const VEH = "00000000-0000-4000-8000-000000000287";
+  const refused = (sql) => {
+    try {
+      execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", `begin;\n${sql}\nrollback;`], {
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const count = (sql) => Number(psql(`begin;\n${sql}\nrollback;`).split("\n").filter((l) => /^-?\d+$/.test(l)).pop());
+  const rights = (access) =>
+    `update public.organization_members set module_access = '${JSON.stringify(access)}'::jsonb where user_id = '${userId}';`;
+  const asMe = `set local role authenticated;
+      set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated"}';`;
+  const [other] = rows(`select m.user_id from public.organization_members m where m.is_active and m.user_id <> '${userId}' limit 1`);
+
+  // а) reports: вставка закрыта; контроль — тот же человек кладёт фото повреждения.
+  const plant = (bucket, name) => `${rights({ fleet: "edit", inspection: "edit", incidents: "edit" })} ${asMe}
+      insert into storage.objects (bucket_id, name) values ('${bucket}', '${ownOrg}/${name}');`;
+  if (!refused(plant("reports", `${VEH}.orig.html`))) {
+    problems.push("reports: человек с правом записи в автопарк кладёт свой файл в бакет снимков актов (подмена акта, 287)");
+  }
+  if (refused(plant("damage-photos", `${MARK}.jpg`))) {
+    problems.push("сцена 287: контрольная загрузка фото не прошла — проверка reports ничего не доказывает");
+  }
+
+  // б) файлы и подписи: сколько из девяти файлов сцены видно с каждым набором прав.
+  const files = `insert into storage.objects (bucket_id, name) values
+      ('documents', '${ownOrg}/insurance/${MARK}/police.pdf'),
+      ('documents', '${ownOrg}/${VEH}/${MARK}.pdf'),
+      ('documents', '${ownOrg}/feedback/${MARK}.jpg'),
+      ('signatures', '${ownOrg}/handover/${MARK}/driver.png'),
+      ('signatures', '${ownOrg}/briefing/${MARK}/a.png'),
+      ('signatures', '${ownOrg}/accidents/${MARK}/driver.png'),
+      ('signatures', '${ownOrg}/cards/${MARK}/a.png'),
+      ('signatures', '${ownOrg}/${VEH}/${MARK}.png'),
+      ('signatures', '${ownOrg}/${MARK}-unknown/a.png');`;
+  const visible = (access) =>
+    count(`${files} ${rights(access)} ${asMe} select count(*) from storage.objects where name like '${ownOrg}/%${MARK}%';`);
+  const expectVisible = [
+    [{}, 0, "без модулей"],
+    [{ insurance: "view" }, 1, "только «Страховки»"],
+    [{ fleet: "view" }, 3, "только «Автопарк» (документ машины, подпись акта, подпись осмотра)"],
+    [{ maintenance: "view" }, 1, "только «Мастерская» (документ машины)"],
+    [{ inspection: "view" }, 1, "только «Осмотры» (подпись осмотра)"],
+    [{ compliance: "view" }, 1, "только «Инструктажи»"],
+    [{ incidents: "view" }, 1, "только «ДТП»"],
+    [{ fuel: "view" }, 1, "только «Топливо»"],
+  ];
+  for (const [access, want, who] of expectVisible) {
+    const got = visible(access);
+    if (got !== want) problems.push(`файлы и подписи (287): ${who} — видно ${got} из файлов сцены, ждали ${want}`);
+  }
+
+  // в) связь с KEPgeo: адрес и провайдера меняет только платформа.
+  const conn = `insert into public.telematics_connections (organization_id, provider, enabled, config)
+      values ('${ownOrg}', 'kepgeo', true, '{"baseUrl":"https://geo-api.kepwise.de"}'::jsonb)
+      on conflict (organization_id) do update set provider = 'kepgeo', config = excluded.config;`;
+  const asTelematics = `${conn} ${rights({ telematics: "edit" })} ${asMe}`;
+  if (!refused(`${asTelematics} update public.telematics_connections set config = '{"baseUrl":"https://attacker.invalid"}'::jsonb where organization_id = '${ownOrg}';`)) {
+    problems.push("telematics_connections: клиент меняет адрес сервера KEPgeo — ключ фирмы уйдёт на чужой сервер (287)");
+  }
+  if (!refused(`${asTelematics} update public.telematics_connections set provider = 'none' where organization_id = '${ownOrg}';`)) {
+    problems.push("telematics_connections: клиент меняет провайдера связи (287)");
+  }
+  if (!refused(`delete from public.telematics_connections where organization_id = '${ownOrg}'; ${rights({ telematics: "edit" })} ${asMe} insert into public.telematics_connections (organization_id, provider, config) values ('${ownOrg}', 'kepgeo', '{"baseUrl":"https://attacker.invalid"}'::jsonb);`)) {
+    problems.push("telematics_connections: клиент сам заводит строку связи со своим адресом (287)");
+  }
+  const switched = count(`${asTelematics} with u as (update public.telematics_connections set enabled = false where organization_id = '${ownOrg}' returning 1) select count(*) from u;`);
+  if (switched !== 1) problems.push(`telematics_connections: выключатель связи у права «Телематика» не сработал (строк: ${switched}) — 287 отрезала лишнее`);
+
+  // г) счётчик расхода ИИ: людям только чтение.
+  const usage = `insert into public.ai_usage (organization_id, period_month, conversation_count)
+      values ('${ownOrg}', date_trunc('month', now())::date, 7)
+      on conflict (organization_id, period_month) do update set conversation_count = 7;`;
+  if (!refused(`${usage} ${rights({ admin: "edit" })} ${asMe} update public.ai_usage set conversation_count = 0 where organization_id = '${ownOrg}';`)) {
+    problems.push("ai_usage: админ фирмы обнуляет счётчик расхода ИИ (287)");
+  }
+  const usageSeen = count(`${usage} ${rights({ admin: "edit" })} ${asMe} select count(*) from public.ai_usage where organization_id = '${ownOrg}';`);
+  if (usageSeen < 1) problems.push("ai_usage: админ фирмы не видит расход своей фирмы — 287 отрезала лишнее");
+
+  // д) обращения в поддержку: своё видно, чужое и служебное — нет.
+  if (other) {
+    const feedback = `insert into public.feedback_messages (organization_id, user_id, kind, message) values
+        ('${ownOrg}', '${userId}', 'idea', '${MARK}-own'),
+        ('${ownOrg}', '${other[0]}', 'problem', '${MARK}-other'),
+        ('${ownOrg}', null, 'problem', '${MARK}-system');`;
+    const fbSeen = count(`${feedback} ${rights({ admin: "edit" })} ${asMe} select count(*) from public.feedback_messages where message like '${MARK}-%';`);
+    if (fbSeen !== 1) problems.push(`feedback_messages: человек видит ${fbSeen} обращений сцены, ждали 1 (только своё) — 287`);
+  }
+
+  // е) уведомления: пишет «Автопарк: запись», править можно только отметку «прочитано».
+  const note = (access) => `${rights(access)} ${asMe}
+      insert into public.notifications (organization_id, title) values ('${ownOrg}', '${MARK}');`;
+  if (refused(note({ fleet: "edit" }))) problems.push("notifications: право «Автопарк: запись» не может создать уведомление — «предложена замена» снова молчит (287)");
+  if (!refused(note({ fleet: "view" }))) problems.push("notifications: уведомление создаёт человек без права записи в автопарк (287)");
+  const seeded = `insert into public.notifications (organization_id, title) values ('${ownOrg}', '${MARK}');`;
+  if (!refused(`${seeded} ${rights({ fleet: "edit" })} ${asMe} update public.notifications set title = 'x' where title = '${MARK}';`)) {
+    problems.push("notifications: участник переписывает текст уведомления (287)");
+  }
+  const read = count(`${seeded} ${rights({})} ${asMe} with u as (update public.notifications set is_read = true where title = '${MARK}' returning 1) select count(*) from u;`);
+  if (read !== 1) problems.push(`notifications: отметка «прочитано» не ставится (строк: ${read}) — 287 отрезала лишнее`);
+
+  console.log("Проверка 12.11 (287): снимки актов кладёт только сервер; файлы и подписи — по модулю; адрес KEPgeo, счётчик ИИ и чужие обращения закрыты; уведомление пишется");
+}
+
 const byCompany = checked.filter((t) => tenantColumns.get(t) === "company_id").length;
 console.log(`Проверено таблиц с привязкой к арендатору: ${checked.length} (из них только к компании: ${byCompany})`);
 if (problems.length) {

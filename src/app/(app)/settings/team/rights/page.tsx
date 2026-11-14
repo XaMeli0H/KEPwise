@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { memberEmailState } from "@/lib/team/member-email";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
@@ -79,6 +80,8 @@ export default async function TeamRightsPage({ searchParams }: { searchParams: P
                 viewerIsOwner={team.viewerIsOwner}
                 email={team.emailById.get(member.user_id)}
                 inviteAccepted={team.acceptedById.get(member.user_id) ?? true}
+                // Нет ответа Auth — поле закрыто и экран не утверждает, что человек «уже входил».
+                emailState={memberEmailState(team.signedInById.get(member.user_id), session.isPlatformAdmin)}
                 depots={session.depots}
                 depotIds={member.depotIds}
                 hiddenModules={team.hiddenModules}

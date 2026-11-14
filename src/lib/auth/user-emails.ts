@@ -10,13 +10,18 @@
 // Без новой функции в базе: чтение `auth.users` через SECURITY DEFINER было бы
 // ещё одной дверью в таблицу аккаунтов, а admin-API уже закрыт сервисным ключом.
 
-export type AccountEmail = { email: string; confirmed: boolean };
+import { neverSignedIn } from "@/lib/team/member-email";
+
+/** `signedIn` — был хотя бы один вход: такому человеку почту входа админ фирмы уже не меняет (13.11). */
+export type AccountEmail = { email: string; confirmed: boolean; signedIn: boolean };
 
 type AdminLike = {
   auth: {
     admin: {
       getUserById: (id: string) => Promise<{
-        data: { user: { id: string; email?: string | null; confirmed_at?: string | null } | null } | null;
+        data: {
+          user: { id: string; email?: string | null; confirmed_at?: string | null; last_sign_in_at?: string | null } | null;
+        } | null;
         error: { message: string } | null;
       }>;
     };
@@ -40,7 +45,11 @@ export async function emailsByUserIds(
           if (error) console.warn("[emailsByUserIds]", id, error.message);
           continue;
         }
-        out.set(id, { email: data.user.email ?? "", confirmed: Boolean(data.user.confirmed_at) });
+        out.set(id, {
+          email: data.user.email ?? "",
+          confirmed: Boolean(data.user.confirmed_at),
+          signedIn: !neverSignedIn(data.user),
+        });
       } catch (e) {
         console.warn("[emailsByUserIds]", id, e instanceof Error ? e.message : String(e));
       }

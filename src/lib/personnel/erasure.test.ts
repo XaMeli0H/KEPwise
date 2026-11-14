@@ -15,6 +15,8 @@ import { describe, expect, it } from "vitest";
 import {
   EMPLOYEE_COLUMNS_KEPT_ON_ERASURE,
   ERASURE_KEEP_REFS,
+  ERASURE_NAME_TEXTS,
+  NAME_TEXTS_KEPT_ON_ERASURE,
   erasedEmployeePatch,
   mustKeepEmployeeRow,
 } from "./erasure";
@@ -195,4 +197,74 @@ describe("стирание доходит до чата фирмы (202, Р10)",
     expect(m202).toMatch(/o\.id = p_company and o\.parent_id is null\) then\s+raise exception 'not_a_company'/);
     expect(m202).toMatch(/set deleted_by = null\s+where organization_id = p_company and deleted_by = p_user/);
   });
+});
+
+// Вопрос 82 (решение владельца 14.11.2026): имя человека, записанное ТЕКСТОМ рядом со
+// ссылкой на него. Обезличивание карточки его не задевает: у штрафа стёртого «Gelöschte
+// Person» рядом стояло бы настоящее имя «как в письме».
+describe("имя текстом рядом со ссылкой на человека (вопрос 82)", () => {
+  /** Колонки-имена по миграциям: create table + add column, с учётом rename и drop. */
+  function nameTextColumns(): Set<string> {
+    const NAME = /(driver|employee|signer)_name$/;
+    const cols = new Set<string>();
+    for (const text of sql) {
+      for (const m of text.matchAll(/create table (?:if not exists )?public\.(\w+) \(([\s\S]*?)\n\);/g)) {
+        for (const line of m[2].split("\n")) {
+          const c = /^\s+(\w+)\s+text\b/.exec(line.replace(/--.*$/, ""));
+          if (c && NAME.test(c[1])) cols.add(`${m[1]}.${c[1]}`);
+        }
+      }
+      for (const stmt of text.split(";")) {
+        const t = /alter table\s+(?:if exists\s+)?(?:only\s+)?public\.(\w+)\b/i.exec(stmt);
+        if (!t) continue;
+        const code = stmt.replace(/--.*$/gm, "");
+        for (const m of code.matchAll(/add column\s+(?:if not exists\s+)?(\w+)\s+text\b/gi)) if (NAME.test(m[1])) cols.add(`${t[1]}.${m[1]}`);
+        for (const m of code.matchAll(/rename column\s+(\w+)\s+to\s+(\w+)/gi)) {
+          if (cols.delete(`${t[1]}.${m[1]}`) || NAME.test(m[2])) cols.add(`${t[1]}.${m[2]}`);
+        }
+        for (const m of code.matchAll(/drop column\s+(?:if exists\s+)?(\w+)/gi)) cols.delete(`${t[1]}.${m[1]}`);
+      }
+    }
+    return cols;
+  }
+
+  it("каждая такая колонка решена: вычищается при стирании или остаётся с причиной", () => {
+    const erased = ERASURE_NAME_TEXTS.map((n) => `${n.table}.${n.column}`);
+    const kept = Object.keys(NAME_TEXTS_KEPT_ON_ERASURE);
+    const found = nameTextColumns();
+    expect(found.size).toBeGreaterThan(5);
+    const undecided = [...found].filter((c) => !erased.includes(c) && !kept.includes(c));
+    expect(undecided, "новая колонка с именем человека — реши в erasure.ts, стирать её по ст. 17 или нет").toEqual([]);
+    // И обратное: в списках нет колонки, которой нет в базе (опечатка = чистка по пустоте).
+    for (const c of [...erased, ...kept]) expect(found.has(c), c).toBe(true);
+    for (const c of erased) expect(kept.includes(c), `${c} и вычищается, и остаётся`).toBe(false);
+  });
+
+  it("у штрафа и у жалобы имя ищется по ссылке на человека", () => {
+    expect(ERASURE_NAME_TEXTS).toEqual([
+      { table: "fines", link: "driver_id", column: "driver_name" },
+      { table: "complaints", link: "driver_id", column: "client_driver_name" },
+    ]);
+    // Ссылка настоящая: без неё имя осталось бы, а чистка отчиталась бы успехом.
+    const refs = employeeRefs();
+    for (const n of ERASURE_NAME_TEXTS) expect(refs.has(`${n.table}.${n.link}`), `${n.table}.${n.link}`).toBe(true);
+  });
+
+  it("стирание чистит имена ДО удаления строки: у жалобы ссылка при удалении обнуляется", () => {
+    const code = readFileSync("src/lib/actions/employee-data.ts", "utf8");
+    const body = code.slice(code.indexOf("export async function deleteEmployeeData"));
+    const names = body.indexOf("eraseNameTextsOf(admin, employeeId)");
+    expect(names, "стирание не чистит имена текстом").toBeGreaterThan(-1);
+    // `complaints.driver_id` — on delete set null: после удаления строки жалобу человека
+    // уже не найти, и его имя осталось бы в ней навсегда.
+    const rowDelete = body.indexOf('.from("employees")\n      .delete()');
+    expect(rowDelete).toBeGreaterThan(-1);
+    expect(names).toBeLessThan(rowDelete);
+    expect(names).toBeLessThan(body.indexOf("erasedEmployeePatch("));
+    expect(refs_rule("complaints.driver_id")).toBe("set null");
+  });
+
+  function refs_rule(key: string): string | undefined {
+    return employeeRefs().get(key);
+  }
 });

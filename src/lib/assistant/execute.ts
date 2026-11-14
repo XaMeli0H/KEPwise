@@ -1147,6 +1147,9 @@ function readBool(input: Record<string, unknown>, field: string): FieldRead<bool
  */
 const GATE_MESSAGES = new Set([
   "not_a_member",
+  // 288: ИИ выключен у фирмы или запрещён человеку. Приложение проверяет это раньше, сюда
+  // доходит только гонка (админ выключил ИИ посреди разговора) и прямой вызов функции.
+  "ai_disabled",
   "not_select",
   "multiple_statements",
   "too_long",

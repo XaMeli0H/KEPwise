@@ -286,7 +286,34 @@ describe("checkQuery: отношения вне схемы ai", () => {
   });
 
   it("функция вместо таблицы отвергается", () => {
-    expect(errorOf("select * from generate_series(1, 10) g").kind).toBe("unknown_relation");
+    expect(errorOf("select * from unnest(array[1, 2]) g").kind).toBe("unknown_relation");
+  });
+
+  // 288: генераторы строк и рекурсия — отказ словом, чтобы модель знала, что переписать.
+  it("генератор строк отклоняется словом — и в from, и в списке выборки", () => {
+    expect(errorOf("select * from generate_series(1, 10) g")).toEqual({
+      kind: "forbidden_keyword",
+      word: "generate_series",
+    });
+    expect(errorOf("select generate_series(1, 4000000000) as n from ai.fuel")).toEqual({
+      kind: "forbidden_keyword",
+      word: "generate_series",
+    });
+    expect(errorOf("select generate_subscripts(array[1, 2], 1) as n from ai.fuel")).toEqual({
+      kind: "forbidden_keyword",
+      word: "generate_subscripts",
+    });
+  });
+
+  it("рекурсивный CTE отклоняется, обычный — нет", () => {
+    expect(
+      errorOf("with recursive t as (select 1 as n union all select n + 1 from t) select count(*) from t"),
+    ).toEqual({ kind: "forbidden_keyword", word: "recursive" });
+    expect(checkQuery("with recent as (select * from ai.fuel) select * from recent", ALLOWED, KNOWN).ok).toBe(true);
+  });
+
+  it("слово recursive внутри имени колонки и в строке запрос не ломает", () => {
+    expect(checkQuery("select 1 as is_recursive_x from ai.fuel where 'recursive' = 'recursive'", ALLOWED, KNOWN).ok).toBe(true);
   });
 });
 

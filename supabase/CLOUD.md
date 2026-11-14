@@ -5,13 +5,14 @@
 `supabase_migrations.schema_migrations`: туда пишет только CLI, а миграции в
 облако применяются через SQL Editor.
 
-- **Применено по:** `20261111120000_286_tour_settings.sql`
-- **Сверено:** 2026-11-12 — объектом подтверждено 258 из 276, последняя подтверждённая `20261111120000_286_tour_settings.sql`.
+- **Применено по:** `20261114160000_290_workshop_replace_only_by_functions.sql`
+- **Сверено:** 2026-11-14 — объектом подтверждено 261 из 280, последняя подтверждённая `20261114160000_290_workshop_replace_only_by_functions.sql`.
 - **Без проверяемого объекта** (заменена или откачена позже, сид, чистые `update`) — по слову человека:
   - `20250607160400_006_seed_pilot.sql`
   - `20260619160000_020_ui_style_black.sql`
   - `20260619170000_021_ui_style_default_black.sql`
   - `20260627140000_031_repair_is_service.sql`
+  - `20260705210000_054_ai_feedback.sql`
   - `20260707120000_058_complaint_source_photo.sql`
   - `20260908150000_083_workshop_cards_write_gates.sql`
   - `20260908220000_087_vehicle_insurance_details.sql`

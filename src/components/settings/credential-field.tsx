@@ -38,7 +38,14 @@ export function CredentialField({
   placeholder?: string;
   confirmPassword?: boolean;
   ownLogin?: boolean;
-  action: (value: string, currentPassword: string) => Promise<{ ok: boolean; error?: string; pending?: boolean }>;
+  /**
+   * `note` — ключ словаря: что сказать после удачи вместо «✓» (например «приглашение ушло на новый
+   * адрес»). `noteWarn` — дело сделано наполовину (адрес сменён, письмо не ушло): строка не зелёная.
+   */
+  action: (
+    value: string,
+    currentPassword: string,
+  ) => Promise<{ ok: boolean; error?: string; pending?: boolean; note?: string; noteWarn?: boolean }>;
 }) {
   const { t, tf, tError } = useI18n();
   const [val, setVal] = useState(initial);
@@ -46,7 +53,7 @@ export function CredentialField({
   const [saved, setSaved] = useState(initial);
   const askPassword = confirmPassword && val.trim() !== saved;
   const [pending, start] = useTransition();
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; warn?: boolean } | null>(null);
   // Адрес, на который ушло письмо подтверждения: строка держится, пока не начали новую правку.
   const [sentTo, setSentTo] = useState<string | null>(null);
 
@@ -80,7 +87,7 @@ export function CredentialField({
                 return;
               }
               setSentTo(null);
-              setMsg({ ok: r.ok, text: r.ok ? "✓" : tError(r.error) });
+              setMsg({ ok: r.ok, text: r.ok ? (r.note ? t(r.note) : "✓") : tError(r.error), warn: r.ok && r.noteWarn });
               if (r.ok) {
                 setPw("");
                 setSaved(val.trim());
@@ -111,7 +118,14 @@ export function CredentialField({
           className="mt-2 min-h-10 w-full rounded-lg border border-border bg-card px-2 text-sm"
         />
       )}
-      {msg && <p className={`mt-0.5 text-xs ${msg.ok ? "text-success" : "text-danger"}`}>{msg.text}</p>}
+      {msg && (
+        <p
+          role={msg.warn ? "status" : undefined}
+          className={`mt-0.5 text-xs ${msg.warn ? "text-warning" : msg.ok ? "text-success" : "text-danger"}`}
+        >
+          {msg.text}
+        </p>
+      )}
       {sentTo && !msg && (
         <p role="status" className="mt-1 text-xs text-muted-foreground">
           {tf("emailChangePending", { email: sentTo })}

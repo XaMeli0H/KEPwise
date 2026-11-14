@@ -113,3 +113,70 @@ describe("ai.run_query держит фикс 239", () => {
     expect(missing).toEqual([]);
   });
 });
+
+// Сторож 288 (проверка безопасности 12.11.2026, решение владельца 13.11).
+//
+// Три замка стоят в базе, а не только в приложении: функция выдана каждому вошедшему и
+// зовётся напрямую через API, мимо экрана. Каждый из них теряется молча при следующем
+// пересоздании функции «по телу из 279» или вью «по телу из 285» — ни сборка, ни экран
+// этого не покажут.
+describe("ai.run_query держит замки 288", () => {
+  const body = lastRunQuery();
+  const all = files.map((f) => readFileSync(join(DIR, f), "utf8").replace(/--[^\n]*/g, "")).join("\n");
+
+  it("выключатель ИИ фирмы и запрет ИИ человеку проверяются в самой функции", () => {
+    expect(body).toMatch(/if not ai\.ai_allowed\(p_org\) then\s+raise exception 'ai_disabled'/);
+    expect(body, "помощник ai_allowed не в списке v_helpers").toContain("'ai_allowed'");
+  });
+
+  it("генераторы строк и рекурсия отклоняются по обоим текстам", () => {
+    for (const text of ["v_probe", "v_words"]) {
+      expect(body).toContain(`${text} ~* '(generate_series|generate_subscripts|\\mrecursive\\M)'`);
+    }
+  });
+
+  it("рабочий предел времени стоит настройкой обёртки, которую зовёт API", () => {
+    // set_config внутри функции на идущий оператор не действует: таймер взводится до входа.
+    // PostgREST переносит настройку функции в транзакцию до вызова (db-hoisted-tx-settings).
+    expect(all).toMatch(/alter function public\.ai_run_query\(text, uuid, int\) set statement_timeout = '4s'/);
+    // Пересоздание обёртки сбросило бы настройку: после 288 её не пересоздают без неё.
+    const creates = [...all.matchAll(/create\s+(?:or\s+replace\s+)?function\s+public\.ai_run_query\s*\(/gi)];
+    const last = creates.length ? creates[creates.length - 1].index : -1;
+    expect(last, "обёртка public.ai_run_query не найдена").toBeGreaterThan(-1);
+    const lastAlter = all.lastIndexOf("alter function public.ai_run_query(text, uuid, int) set statement_timeout");
+    expect(lastAlter, "обёртку пересоздали после 288 и потеряли предел времени").toBeGreaterThan(last);
+  });
+});
+
+describe("ai.absences держит границу больничных (288)", () => {
+  function lastAbsences(): string {
+    let found = "";
+    for (const f of files) {
+      const sql = readFileSync(join(DIR, f), "utf8").replace(/--[^\n]*/g, "");
+      for (const m of sql.matchAll(/create\s+or\s+replace\s+view\s+ai\.absences\b/gi)) {
+        const rest = sql.slice(m.index);
+        found = rest.slice(0, rest.indexOf(";") + 1);
+      }
+    }
+    return found;
+  }
+  const view = lastAbsences();
+  const sick = view.slice(view.indexOf("'sick'::text"));
+
+  it("последняя редакция найдена и закрыта барьером", () => {
+    expect(sick.length).toBeGreaterThan(100);
+    expect(view).toMatch(/security_barrier\s*=\s*true/);
+    expect(view).toMatch(/ai\.require_org\('scheduling'\)/);
+  });
+
+  it("прошлые больничные — только праву «Персонал» и не глубже прошлого календарного года", () => {
+    expect(sick).toMatch(/coalesce\(s\.ends_on, ai\.org_today\(\)\) >= ai\.org_today\(\)\s+or \(\s+\(select ai\.can\('hr'\)\)\s+and s\.ends_on >= make_date\(extract\(year from ai\.org_today\(\)\)::int - 1, 1, 1\)/);
+  });
+
+  it("аккаунт платформы больничных не видит вовсе, причина и скан в витрину не попадают", () => {
+    expect(sick).toMatch(/and not public\.is_platform_admin\(\)/);
+    for (const column of ["note", "certificate_path", "no_certificate_reason", "no_certificate_note"]) {
+      expect(view, `колонка ${column} больничного попала в витрину`).not.toMatch(new RegExp(`\\bs\\.${column}\\b`));
+    }
+  });
+});

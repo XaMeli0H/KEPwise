@@ -19,6 +19,8 @@ import {
   type DismissalAccessStatus,
 } from "@/lib/personnel/dismissal-access-server";
 import { erasureAccessPlan, type ErasureAccessPlan } from "@/lib/personnel/erasure";
+import { eraseImportSnapshotsOf } from "@/lib/import/snapshot-erasure-server";
+import { eraseNameTextsOf } from "@/lib/personnel/erasure-names-server";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17):
@@ -490,6 +492,32 @@ export async function deleteEmployeeData(
       // Сирот доберёт ночная уборка (chat_orphan_paths): строки вложений уже сняты.
       if (rmErr) console.error("[employee-data] erase: chat files:", rmErr.message);
     }
+  }
+
+  // Снимки импорта (106): строка «как было» этого человека — с адресом, Steuer-ID,
+  // SV-номером и IBAN — и его документов. Без этого шага номера стёртого оставались
+  // в базе, а откат загрузки (30 дней) вернул бы их в карточку поверх обезличивания
+  // (вопрос 77, решение владельца 14.11.2026). Последним из общих шагов, прямо перед
+  // самой строкой: дальше идут только шаги, которые сами стирают человека. Стой он
+  // раньше, сбой чата оставил бы человека нестёртым, а его снимки — уже удалёнными,
+  // и откат загрузки молча не вернул бы ему прежние значения (ревью 14.11). Сбой
+  // здесь — отказ: повтор стирания доделает.
+  const snapshotErr = await eraseImportSnapshotsOf(admin, employeeId);
+  if (snapshotErr) {
+    console.error("[employee-data] erase: import snapshots:", snapshotErr);
+    return { ok: false, error: "errSaveFailed" };
+  }
+
+  // Имя текстом у штрафа («как в письме») и у жалобы («по данным заказчика»): карточка
+  // станет «Gelöschte Person», а рядом осталось бы настоящее имя (вопрос 82, решение
+  // владельца 14.11.2026). Служебным ключом после гарда выше: штрафы и жалобы человека
+  // после его переезда лежат и в других локациях фирмы, а права на эти разделы у
+  // стирающего админа может не быть. ДО удаления строки: у жалобы ссылка на человека при
+  // удалении обнуляется, и потом её уже не найти.
+  const namesErr = await eraseNameTextsOf(admin, employeeId);
+  if (namesErr) {
+    console.error("[employee-data] erase: name texts:", namesErr);
+    return { ok: false, error: "errSaveFailed" };
   }
 
   let mode: "deleted" | "anonymized";

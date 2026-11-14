@@ -13,7 +13,7 @@
 import { sweepSubscriptions } from "@/lib/billing/sweep-server";
 import { runTelematicsSweep } from "@/lib/telematics/sync-server";
 import { TELEMATICS_SWEEP_BUDGET_MS, deadlineAt } from "@/lib/telematics/budget";
-import { sweepFuelStatementFiles, sweepImportFiles } from "@/lib/import/retention-server";
+import { sweepFuelStatementFiles, sweepImportFiles, sweepImportSnapshots } from "@/lib/import/retention-server";
 import { sweepActivity } from "@/lib/activity/sweep";
 import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun, updateCronRun } from "@/lib/activity/track-server";
@@ -61,6 +61,10 @@ export async function GET(req: Request) {
   // цели хранения; удалить их из приложения больше некому.
   const sickNotes = await guarded("sick notes sweep", () => sweepOrphanSickNotes());
   const imports = await guarded("import retention", () => sweepImportFiles());
+  // Содержимое снимков строк старше срока отката (вопрос 77): «как было» с адресом и
+  // кадровыми номерами нужно только откату и после него не хранится. Отметки «строку
+  // создал импорт» остаются.
+  const importSnapshots = await guarded("import snapshots retention", () => sweepImportSnapshots());
   // Исходники выписок топлива старше 90 дней (151): файл убирается, выписка и заправки остаются.
   const fuelStatements = await guarded("fuel statement retention", () => sweepFuelStatementFiles());
   // Статистика активности: события 90 дней, присутствие 30 (спек 13.09).
@@ -80,7 +84,7 @@ export async function GET(req: Request) {
   // остальных; телематика, как и прежде, идёт после записи прогона.
   const transferOrphans = await guarded("transfer orphans sweep", () => sweepTransferOrphans());
 
-  const done = { subscriptions, dismissals, sickNotes, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime, transferOrphans };
+  const done = { subscriptions, dismissals, sickNotes, imports, importSnapshots, fuelStatements, activity, vehicleDays, reportExports, chat, worktime, transferOrphans };
   // «Здоровье» на экране «Нагрузка» краснеет и когда упал прицеп — любым из трёх
   // способов (ключ `error`, массив `errors`, счётчик сбоев): иначе учёт стоит
   // месяцами при зелёном прогоне (случай 065 из AGENTS.md).

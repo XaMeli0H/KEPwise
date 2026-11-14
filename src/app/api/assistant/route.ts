@@ -172,6 +172,12 @@ export async function POST(req: Request) {
         userName: session.profile?.full_name ?? "",
         today: todayIn(session.organization.timezone),
         sickHidden: session.isPlatformAdmin,
+        // Прошлые больничные (288): витрина открывается правом «Отпуска», а историю отдаёт
+        // только праву «Персонал» — те же условия, что `ai.require_org('scheduling')` и
+        // `ai.can('hr')` в базе, по правам активной локации. Владелец и админ — оба сразу.
+        sickHistory:
+          !session.isPlatformAdmin &&
+          (adminBypass || (Boolean(access.scheduling) && (access.hr === "view" || access.hr === "edit"))),
         // Инструкции про ремонт называют только инструменты, которые роли реально предложены.
         toolNames: tools.map((tool) => tool.name),
         // Стабилен для пользователя, поэтому попадает в кэшируемый блок вместе

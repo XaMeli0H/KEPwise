@@ -27,6 +27,8 @@ export type TeamData = {
   dismissedOpen: Set<string>;
   emailById: Map<string, string>;
   acceptedById: Map<string, boolean>;
+  /** user_id → был хотя бы один вход. Почту входа админ меняет только тому, у кого его не было (13.11). */
+  signedInById: Map<string, boolean>;
   /** member_id активной локации → направления, за которые он отвечает. */
   respByMember: Map<string, string[]>;
   readOnly: boolean;
@@ -131,6 +133,7 @@ export async function loadTeam(session: SessionContext): Promise<{ error: string
     ),
     emailById: new Map([...accounts].map(([id, a]) => [id, a.email])),
     acceptedById: new Map([...accounts].map(([id, a]) => [id, a.confirmed])),
+    signedInById: new Map([...accounts].map(([id, a]) => [id, a.signedIn])),
     respByMember,
     readOnly,
     canEdit,

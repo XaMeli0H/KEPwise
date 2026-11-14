@@ -1,4 +1,5 @@
 // Срок хранения исходников импорта: 90 дней, потом файл удаляется.
+// Содержимое снимков строк для отката — 31 день (`sweepImportSnapshots` ниже).
 //
 // Удаляется ФАЙЛ, а не запись о загрузке. Строка в `import_runs` остаётся
 // навсегда: по ней видно, что и когда грузили, даже когда самого файла уже
@@ -10,6 +11,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isFuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
+import { snapshotContentCutoff } from "./snapshot-retention";
 
 export interface RetentionResult {
   /** Сколько загрузок обработано. */
@@ -60,6 +62,37 @@ export async function sweepImportFiles(now = new Date()): Promise<RetentionResul
   if (markError) result.errors.push(markError.message);
 
   return result;
+}
+
+export interface SnapshotSweepResult {
+  /** Сколько снимков с содержимым удалено. */
+  deleted: number;
+  errors: string[];
+}
+
+/**
+ * Содержимое снимков строк (106) старше срока отката — см. `snapshot-retention.ts`.
+ *
+ * Удаляются только снимки с заполненным `before`: строка «как было» нужна одному
+ * откату, а он к этому дню уже закрыт. Отметки «строку создал импорт»
+ * (`before is null`) остаются навсегда — данных в них нет, а по ним считаются
+ * численность, список машин и досье.
+ *
+ * Возраст — по времени самого снимка, а не загрузки: снимок пишется после строки
+ * загрузки, поэтому «снимку больше 31 дня» значит «загрузке тоже», и одного
+ * запроса хватает. Время снимка ставит база; подложить его может только человек
+ * с правом на этот лист, и только своим же снимкам — дальше своей же фирмы это
+ * не уходит.
+ */
+export async function sweepImportSnapshots(now = new Date()): Promise<SnapshotSweepResult> {
+  const supabase = createAdminClient();
+  const { count, error } = await supabase
+    .from("import_row_snapshots")
+    .delete({ count: "exact" })
+    .not("before", "is", null)
+    .lt("created_at", snapshotContentCutoff(now));
+  if (error) return { deleted: 0, errors: [error.message] };
+  return { deleted: count ?? 0, errors: [] };
 }
 
 /** Срок хранения исходника ВЫПИСКИ топлива (спек аудита топлива § 4.1). Счёт живёт бессрочно. */

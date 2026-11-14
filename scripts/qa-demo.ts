@@ -180,7 +180,9 @@ async function main() {
     const all = (fRows ?? []) as Array<{ rule: string; status: string; period_from: string | null; note: string; severity: string }>;
     const open = all.filter((f) => f.status === "open");
     const resolved = all.filter((f) => f.status !== "open");
-    check(all.length >= 8 && all.length <= 18, `fuel audit: a believable set of findings (${all.length}: ${fuel?.findingRules.join(", ")})`);
+    // Верхняя граница поднята с 18 до 26 после истории ролей (12.11): у каждого из девяти закрытых
+    // месяцев своя роль, и решённых находок стало больше. Смысл прежний — набор, а не стена.
+    check(all.length >= 8 && all.length <= 26, `fuel audit: a believable set of findings (${all.length}: ${fuel?.findingRules.join(", ")})`);
     check(open.length >= 2 && open.length <= 4, `fuel audit: 2–4 open findings (open ${open.length})`);
     const openOld = open.filter((f) => (f.period_from ?? "9999").slice(0, 7) < keepFrom);
     check(openOld.length === 0, `fuel audit: open findings only in ${keepFrom} and later (in closed months: ${openOld.length})`);
@@ -244,23 +246,47 @@ async function main() {
     check(latest?.money.overNorm.estimateEur != null && latest.money.overNorm.estimateEur > 0, `latest closed month: overspend estimate (${latest?.money.overNorm.estimateEur} €)`);
     const outcomes = lastThree.reduce((a, x) => ({ ok: a.ok + (x?.outcome.ok ?? 0), wrong: a.wrong + (x?.outcome.wrongVehicle ?? 0), violation: a.violation + (x?.outcome.violation ?? 0) }), { ok: 0, wrong: 0, violation: 0 });
     check(outcomes.ok > 0 && outcomes.wrong > 0 && outcomes.violation > 0, `last three closed months show all three audit outcomes (ok ${outcomes.ok}, wrong vehicle ${outcomes.wrong}, violation ${outcomes.violation})`);
-    // Год работы почти чистый: нарушения — недавняя история, а не каждый месяц.
-    const earlier = snapshots.slice(0, -3).filter((s) => s.state.state === "snapshot" && s.state.summary.counts.violations > 0).map((s) => s.month);
-    check(earlier.length === 0, `earlier closed months stay clean of violations${earlier.length ? ` — ${earlier.join(", ")}` : ""}`);
+    // Нарушения — только в месяцах, которым история их отводит (роли — src/lib/demo/summary-story.ts,
+    // заказ владельца 12.11: посетитель листает ленту и видит РАЗНЫЕ итоги). До 12.11 правило было
+    // «раньше трёх последних месяцев — чисто»; после него нарушения есть ещё у «только перерасход»
+    // и у серии второго водителя, а чистыми обязаны оставаться остальные.
+    const { demoStoryRoles } = await import("../src/lib/demo/summary-story");
+    const storyRoles = demoStoryRoles(snapshots.map((s) => s.month));
+    const MAY_VIOLATE = new Set(["streak3", "streak2", "streak1", "overspend", "otherStreak2", "otherStreak1"]);
+    const stray = snapshots
+      .filter((s) => s.state.state === "snapshot" && s.state.summary.counts.violations > 0 && !MAY_VIOLATE.has(storyRoles.get(s.month) ?? ""))
+      .map((s) => `${s.month} (${storyRoles.get(s.month) ?? "вне истории"})`);
+    check(stray.length === 0, `violations only in the months the story gives them to${stray.length ? ` — ${stray.join(", ")}` : ""}`);
   }
   {
     // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.
+    // Все счета, по порядку: раньше брались любые десять без сортировки, и расхождение попадало
+    // в выборку через раз. Сходиться обязан каждый счёт, кроме одного — история демо (12.11)
+    // кладёт в месяц роли «otherStreak1» ПРИНЯТОЕ расхождение счёта: посетитель видит, как
+    // выглядит половина, которую аудитор принял с разницей.
     const { data: inv } = await admin.from("fuel_invoices")
       .select("organization_id, statement_id, period_from, period_to, net_total, gross_total")
-      .eq("organization_id", companyId).limit(10);
+      .eq("organization_id", companyId).order("period_from", { ascending: false }).limit(100);
     check((inv ?? []).length > 0, `Hoyer invoice for the last closed half seeded (${(inv ?? []).length})`);
+    const { storyRoleBack } = await import("../src/lib/demo/summary-story");
+    const berlinMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()).slice(0, 7);
+    const [by, bm] = berlinMonth.split("-").map(Number);
+    const accepted = new Date(Date.UTC(by, bm - 1 - storyRoleBack("otherStreak1"), 1)).toISOString().slice(0, 7);
+    const differing: string[] = [];
     for (const i of inv ?? []) {
       const { data: rows } = await admin.from("fuel_transactions").select("doc_net_amount, doc_gross_amount")
         .eq("organization_id", i.organization_id).eq("doc_statement_id", i.statement_id).limit(1000);
       const net = Math.round((rows ?? []).reduce((s, r) => s + Number(r.doc_net_amount) * 100, 0)) / 100;
       const gross = Math.round((rows ?? []).reduce((s, r) => s + Number(r.doc_gross_amount) * 100, 0)) / 100;
-      check(net === Number(i.net_total) && gross === Number(i.gross_total), `invoice ${i.period_from}–${i.period_to} reconciles to 0.00 (net ${net} vs ${i.net_total}, gross ${gross} vs ${i.gross_total})`);
+      const same = net === Number(i.net_total) && gross === Number(i.gross_total);
+      if (!same && String(i.period_from).slice(0, 7) === accepted) {
+        differing.push(`${i.period_from}–${i.period_to}`);
+        console.log(`  note invoice ${i.period_from}–${i.period_to}: accepted difference planted by the story (net ${net} vs ${i.net_total})`);
+        continue;
+      }
+      check(same, `invoice ${i.period_from}–${i.period_to} reconciles to 0.00 (net ${net} vs ${i.net_total}, gross ${gross} vs ${i.gross_total})`);
     }
+    check(differing.length <= 1, `at most one invoice differs, and only in the story's month ${accepted} (${differing.join(", ") || "none"})`);
   }
 
   // ── Наполнение ──
