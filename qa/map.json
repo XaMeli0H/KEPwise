@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T14:05:44.084Z",
+  "generatedAt": "2026-11-14T15:40:28.346Z",
   "routes": [
     {
       "route": "/cards",
@@ -9988,6 +9988,10 @@
     },
     {
       "file": "src/lib/personnel/entitlement-snapshot.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/erasure-names-server.ts",
       "tested": true
     },
     {
