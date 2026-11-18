@@ -299,3 +299,12 @@ describe("equipmentSummary — плитки над оборудованием (2
     expect(equipmentSummary([])).toEqual({ value: 0, unpriced: 0, checksDue: 0 });
   });
 });
+
+describe("attentionTileTone", () => {
+  it("красный при счётчике, зелёный только при непустом списке, иначе нейтральный", async () => {
+    const { attentionTileTone } = await import("./logic");
+    expect(attentionTileTone(3, true)).toBe("danger");
+    expect(attentionTileTone(0, true)).toBe("success");
+    expect(attentionTileTone(0, false)).toBe("muted");
+  });
+});

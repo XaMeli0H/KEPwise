@@ -15,6 +15,10 @@ const ANALYZE_ERROR_KEYS: Record<string, string> = {
   allLocPickToEdit: "allLocPickToEdit",
   // Согласие на ИИ (272): мастер показывает диалог сам; текст — если человек отказался.
   aiConsentRequired: "aiConsentRequired",
+  // 17.11.2026: отказ по правам и по подписке раньше падал в «Не удалось распознать» —
+  // человек считал плохим файл, а не своё право.
+  forbidden: "errNoRightsHere",
+  subscription_read_only: "billingReadOnlyBanner",
 };
 
 /** Ключ текста ошибки разбора файла; неизвестный код — «importFailed». */

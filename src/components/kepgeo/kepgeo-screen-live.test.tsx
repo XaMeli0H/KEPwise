@@ -97,6 +97,7 @@ vi.mock("@/lib/maps/held-map", () => ({
 }));
 
 const { KepgeoScreen } = await import("./kepgeo-screen");
+const { clearMapBases } = await import("@/lib/maps/map-base");
 const ru = messagesFor("ru");
 
 const point = (over: Partial<MapPoint> = {}): MapPoint => ({
@@ -213,6 +214,9 @@ afterEach(() => {
   searchParams = new URLSearchParams();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  // Выбор «карта / спутник» живёт в модуле и в хранилище — между тестами не переносим.
+  localStorage.clear();
+  clearMapBases();
 });
 
 describe("KEPgeo: опрос обновляет экран без перерисовки страницы", () => {
@@ -611,5 +615,40 @@ describe("KEPgeo на ПК (владелец 27.10, «как в Локаторе
     const last = liveMapProps.mock.lastCall?.[0] as { leftInset?: number };
     expect(last.leftInset).toBe(0);
     expect(screen.getByRole("button", { name: ru.kepgeoFitAll })).toBeInTheDocument();
+  });
+});
+
+describe("KEPgeo: кнопка «Спутник» (17.11)", () => {
+  const lastBase = () => (liveMapProps.mock.lastCall?.[0] as { base?: string } | undefined)?.base;
+
+  it("переключает подложку карты и показывает нажатое состояние", async () => {
+    await renderScreen();
+    const btn = screen.getByRole("button", { name: "Спутник" });
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(lastBase()).toBe("map");
+    fireEvent.click(btn);
+    await flush();
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(lastBase()).toBe("satellite");
+    fireEvent.click(btn);
+    await flush();
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(lastBase()).toBe("map");
+  });
+
+  it("ушёл в другой раздел и вернулся — кнопка и карта помнят спутник", async () => {
+    await renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "Спутник" }));
+    await flush();
+    cleanup();
+    await renderScreen();
+    expect(screen.getByRole("button", { name: "Спутник" }).getAttribute("aria-pressed")).toBe("true");
+    expect(lastBase()).toBe("satellite");
+  });
+
+  it("KEPgeo не подключён — карты нет, кнопки спутника тоже", async () => {
+    await renderScreen(MAP, status({ connected: false }));
+    expect(screen.queryByRole("button", { name: "Спутник" })).toBeNull();
+    expect(screen.getByRole("button", { name: ru.kgLocate })).toBeTruthy();
   });
 });

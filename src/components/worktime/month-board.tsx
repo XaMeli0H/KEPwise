@@ -17,7 +17,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { saveEmployeeMonth } from "@/lib/actions/worktime";
 import { useI18n } from "@/lib/i18n/context";
-import { intlLocale } from "@/lib/i18n/datetime";
+import { weekdayShortOfDay } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import {
   boardColumns,
@@ -96,11 +96,8 @@ export function MonthBoard({
   // Последние замеры высот кусков — заглушка куска, вернувшегося после смены
   // фильтра, сразу нужного роста. Изменяемая карта, перерисовок не вызывает.
   const [heights] = useState(() => new Map<string, number>());
-  const weekdayFmt = useMemo(
-    () => new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }),
-    [locale],
-  );
-  const wd = (d: string) => weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "");
+  // День недели — из своего справочника: у Intl он на сервере и в Safari разный (datetime.ts).
+  const wd = (d: string) => weekdayShortOfDay(d, locale).replace(/\.$/, "");
   const columnTitle = (c: BoardColumn) =>
     c.kind === "holiday" && c.holiday ? t(HOLIDAY_LABEL_KEY[c.holiday]) : undefined;
   const [editing, setEditing] = useState<{ row: EmployeeRowView; column: BoardColumn } | null>(null);

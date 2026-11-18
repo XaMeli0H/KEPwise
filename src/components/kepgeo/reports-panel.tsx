@@ -73,7 +73,7 @@ export function ReportsPanel({
   const [view, setView] = useState<"vehicles" | "drivers">("vehicles");
   const [busy, startBusy] = useTransition();
   const started = useRef(false);
-  const labels = useMemo(() => weekdayLabels(locale, timezone), [locale, timezone]);
+  const labels = useMemo(() => weekdayLabels(locale), [locale]);
 
   const range = period === "custom" ? custom : periodRange(period, anchor, today);
 

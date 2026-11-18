@@ -616,7 +616,19 @@ export const getReminders = cache(
   const servicePlanP = early(
     Promise.all([
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
-      supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
+      // Страницами: строка на пару «машина × пункт регламента», сто машин на десять пунктов —
+      // уже тысяча, и PostgREST молча отдал бы только её. Машины за порогом получали «точка не
+      // задана», и их просроченные пункты из ленты пропадали, хотя экран мастерской (там readAll)
+      // показывал их красными (прогон QA 17.11.2026).
+      readAll<VehicleServicePoint>((from, to) =>
+        supabase
+          .from("vehicle_service_points")
+          .select("*")
+          .eq("company_id", companyId)
+          .order("vehicle_id")
+          .order("item_id")
+          .range(from, to),
+      ),
     ]),
   );
   // Рекламации (срок ответа Auftraggeber): в ленту идут открытые, у которых срок уже

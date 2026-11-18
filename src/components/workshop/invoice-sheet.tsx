@@ -99,6 +99,8 @@ export function InvoiceSheet({
         return t("aiLimitReached");
       case "not_configured":
         return t("wsInvoiceAiOff");
+      case "aiNoAccess":
+        return t("aiNoAccess");
       case "forbidden":
         return t("wsInvoiceNoRight");
       case "too_large":

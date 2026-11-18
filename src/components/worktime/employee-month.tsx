@@ -19,7 +19,7 @@ import {
   undoBatch,
 } from "@/lib/actions/worktime";
 import { useI18n } from "@/lib/i18n/context";
-import { intlLocale } from "@/lib/i18n/datetime";
+import { weekdayShortOfDay } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { DownloadLink } from "@/components/download/download-link";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
@@ -89,12 +89,8 @@ export function EmployeeMonth({
   const notify = (tone: Tone, text: string, extra?: React.ReactNode) => setNotice({ tone, text, extra });
 
   const columns = useMemo(() => boardColumns(view.month, view.calendar), [view.month, view.calendar]);
-  const weekdayFmt = useMemo(
-    () => new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }),
-    [locale],
-  );
-  const dayLabel = (d: string) =>
-    `${weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "")} ${shortDay(d)}`;
+  // День недели — из своего справочника: у Intl он на сервере и в Safari разный (datetime.ts).
+  const dayLabel = (d: string) => `${weekdayShortOfDay(d, locale).replace(/\.$/, "")} ${shortDay(d)}`;
 
   const findings = visibleFindings(row);
   // Выходные и праздники земли (09.10, как на доске): по умолчанию скрыты. На виду

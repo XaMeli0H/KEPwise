@@ -73,4 +73,18 @@ describe("InvoiceSheet — согласие на ИИ", () => {
     await waitFor(() => expect(uploadDirect).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog", { name: new RegExp(ru.aiConsentTitle) })).toBeNull();
   });
+
+  it("роут ответил aiNoAccess: названо право на ИИ, а не на мастерскую (17.11.2026)", async () => {
+    uploadDirect.mockImplementationOnce(async () => ({ path: "inv/1.jpg" }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "aiNoAccess" }), { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      renderSheet(true);
+      pickFile();
+      expect(await screen.findByText(ru.aiNoAccess)).toBeInTheDocument();
+      expect(screen.queryByText(ru.wsInvoiceNoRight)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

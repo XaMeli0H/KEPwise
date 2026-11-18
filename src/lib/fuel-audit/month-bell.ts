@@ -19,7 +19,7 @@ export type BellLine = { count: number; firstMonth: MonthKey; tone: "info" | "wa
 
 /** «Ждёт счёт» — лишь с 11-го дня после конца месяца: счёт Hoyer приходит не мгновенно. */
 const INVOICE_GRACE_DAYS = 11;
-/** Жёлтая строка за столько дней до конца срока возражения. */
+/** Жёлтая строка за столько дней до конца срока возражения и всё время после него. */
 const WARN_DAYS = 7;
 
 function daysBetween(from: string, to: string): number {
@@ -41,7 +41,10 @@ export function fuelBellLine(months: readonly BellMonth[], today: string, reconc
   const warn = open.some((m) => {
     if (!m.deadline) return false;
     const left = daysBetween(today, m.deadline);
-    return left >= 0 && left <= WARN_DAYS;
+    // Нижней границы нет: после срока возражения месяц тем более требует решения. Раньше
+    // на следующий день строка становилась «info», её можно было скрыть, и она уходила из
+    // «Требует решения» ровно тогда, когда стала срочнее всего (17.11.2026).
+    return left <= WARN_DAYS;
   });
   return { count: open.length, firstMonth: open[0].month, tone: warn ? "warn" : "info" };
 }

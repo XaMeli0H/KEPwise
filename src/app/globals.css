@@ -141,6 +141,19 @@ html:where([data-pad]):has(.app-root) {
 body:has([data-landing]) .cookie-notice {
   bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+/* То же на всех страницах без оболочки приложения — вход, сброс пароля, приглашение,
+   юридические: таб-бара там нет, а баннер висел на его высоте и на телефоне закрывал кнопку
+   «Anmelden» — нажатие попадало в текст баннера, пока его не закроешь (прогон QA 17.11,
+   iPhone 15 Pro 393×659). На низком экране странице даётся запас снизу: форму можно
+   прокрутить над баннером, под ним не остаётся ни одной кнопки. */
+body:not(:has(.app-root)) .cookie-notice {
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+@media (max-height: 820px) {
+  body:has(.cookie-notice):not(:has(.app-root)):not(:has([data-landing])) {
+    padding-bottom: 7.5rem;
+  }
+}
 
 /* Лендинг скроллится самим телом, и «резинка» iOS показывает канву (фон html) —
    в тёмной теме приложения она почти чёрная, за белым футером выглядит как
@@ -986,3 +999,26 @@ html:not(.dark) .kg-zone-label > b::before { color: inherit; }
    ставит блоку inset по padding (после отпускания), --kg-sheet — каждый кадр
    (live-map.tsx). */
 .kg-map .mk-controls-container { bottom: var(--kg-sheet, 0px) !important; }
+
+/* ── Карта без серой сетки (17.11) ──────────────────────────────────────────
+   Пока плитки не пришли, Apple рисует на их месте серую сетку; выключателя у неё нет.
+   Поэтому у новой карты и при смене подложки холсты скрыты, а под ними — цвет суши самой
+   карты: глаз видит ровное поле, затем карта проявляется. Отметку `data-kw-tiles` ставит и
+   снимает `src/lib/maps/tiles-settled.ts` (первая порция плиток, потолок 8 с) на НАШЕМ узле
+   `.kw-map` — карта, уехавшая из него в гараж, не прячется.
+   Прячем оба холста MapKit: сетку рисует тот же холст, что и круги зон с треком, поэтому на
+   время ожидания они пропадают вместе с картой. Метки машин, подписи зон, логотип Apple и
+   «Rechtliches» — узлы DOM, они на месте. Разметка `.mk-map-view > canvas` внутренняя:
+   поменяет её Apple — правило перестанет срабатывать, и карта будет вести себя как до 17.11,
+   с сеткой, но ничего не сломается.
+   Цвета суши сняты с живой карты 17.11.2026: приглушённая светлая и тёмная (KEPgeo),
+   обычная светлая (место ДТП), для спутника — нейтральный тёмный. */
+.kw-map { background-color: #f7f7f1; }
+.kw-map.kw-map-plain { background-color: #f9f5ed; }
+html.dark .kw-map, html.dark .kw-map.kw-map-plain { background-color: #213146; }
+.kw-map[data-kw-base="satellite"], html.dark .kw-map[data-kw-base="satellite"] { background-color: #2b332d; }
+.kw-map .mk-map-view > canvas { transition: opacity 220ms ease-out; }
+.kw-map[data-kw-tiles="wait"] .mk-map-view > canvas { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .kw-map .mk-map-view > canvas { transition: none; }
+}

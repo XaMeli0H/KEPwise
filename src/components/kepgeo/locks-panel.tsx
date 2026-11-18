@@ -59,7 +59,7 @@ export function LocksPanel({
   onShowVehicle: (externalId: string) => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
-  const labels = useMemo(() => weekdayLabels(locale, timezone), [locale, timezone]);
+  const labels = useMemo(() => weekdayLabels(locale), [locale]);
   const [data, setData] = useState<{ schedules: Record<string, NightSchedule | null>; running: boolean } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());

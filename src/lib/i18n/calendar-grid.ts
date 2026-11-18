@@ -6,7 +6,7 @@
 // здесь — только арифметика дат, без DOM и без часового пояса: всё в ISO «ГГГГ-ММ-ДД»,
 // месяц — 0..11, как у `Date`.
 
-import { intlLocale } from "./datetime";
+import { intlLocale, weekdayShortName } from "./datetime";
 
 export type CalendarDay = {
   iso: string;
@@ -61,9 +61,8 @@ export function outOfRange(iso: string, min?: string, max?: string): boolean {
 
 /** «Mo Di Mi …» — на языке приложения, с понедельника. */
 export function weekdayLabels(locale: string): string[] {
-  const f = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" });
-  // 05.01.2026 — понедельник.
-  return Array.from({ length: 7 }, (_, i) => f.format(new Date(Date.UTC(2026, 0, 5 + i))).replace(/\.$/, ""));
+  // Свой справочник, не Intl: тот на сервере и в Safari даёт разные строки (datetime.ts).
+  return Array.from({ length: 7 }, (_, i) => weekdayShortName(i + 1, locale).replace(/\.$/, ""));
 }
 
 /** «Oktober 2026» — на языке приложения, в именительном падеже. */

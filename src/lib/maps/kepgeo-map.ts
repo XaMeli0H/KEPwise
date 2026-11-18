@@ -8,8 +8,12 @@
 // «Весь автопарк»). Позиции ещё нет — заглушка: последний регион этого человека
 // в этой фирме (`last-region.ts`), иначе весь парк; нет и парка — вся Германия.
 // Берлина «на всякий случай» больше нет.
-import { applyTheme, baseMapOptions } from "./mapkit-client";
+//
+// Спутник (17.11.2026, просьба владельца): вторая подложка по кнопке на карте — снимок с
+// названиями улиц (`Hybrid`), тоже без чужих точек интереса. Выбор — `map-base.ts`.
+import { baseMapOptions } from "./mapkit-client";
 import type { Bounds, Region } from "./camera";
+import type { MapBase } from "./map-base";
 
 /** Размах «района» вокруг меня по широте: ~5 км (1° широты ≈ 111 км). */
 export const ME_SPAN_DEG = 0.045;
@@ -39,19 +43,38 @@ function excludeAllPoi(): mapkit.PointOfInterestFilter | undefined {
   }
 }
 
-export function kepgeoMapOptions(dark: boolean): mapkit.MapConstructorOptions {
+/** Тип карты MapKit для подложки: приглушённая карта или снимок с названиями улиц. */
+export function kepgeoMapType(base: MapBase): string {
+  return base === "satellite" ? mapkit.Map.MapTypes.Hybrid : mapkit.Map.MapTypes.MutedStandard;
+}
+
+export function kepgeoMapOptions(dark: boolean, base: MapBase = "map"): mapkit.MapConstructorOptions {
   const poi = excludeAllPoi();
   return {
     ...baseMapOptions(dark),
-    mapType: mapkit.Map.MapTypes.MutedStandard,
+    mapType: kepgeoMapType(base),
     ...(poi ? { pointOfInterestFilter: poi } : {}),
   };
 }
 
-/** Тема KEPwise сменилась: схема — как у всех карт, подложка остаётся приглушённой. */
-export function applyKepgeoTheme(m: mapkit.Map, dark: boolean): void {
-  applyTheme(m, dark);
-  m.mapType = mapkit.Map.MapTypes.MutedStandard;
+/**
+ * Тема KEPwise или подложка сменились — без пересоздания карты. Пишем только то, что
+ * изменилось: MapKit на смену схемы и типа грузит плитки заново. Возвращает true, если
+ * плитки будут другие, — карта прячет холст до их прихода (`tiles-settled.ts`).
+ */
+export function applyKepgeoTheme(m: mapkit.Map, dark: boolean, base: MapBase = "map"): boolean {
+  const scheme = dark ? mapkit.Map.ColorSchemes.Dark : mapkit.Map.ColorSchemes.Light;
+  const type = kepgeoMapType(base);
+  let reloads = false;
+  if (m.colorScheme !== scheme) {
+    m.colorScheme = scheme;
+    reloads = true;
+  }
+  if (m.mapType !== type) {
+    m.mapType = type;
+    reloads = true;
+  }
+  return reloads;
 }
 
 /** Регион «район вокруг меня»: ~5 км в поперечнике и по широте, и по долготе. */

@@ -78,3 +78,24 @@ describe("PurchaseForm — правка", () => {
     await waitFor(() => expect(back).toHaveBeenCalledWith("/workshop/purchases?year=2026", { refresh: true }));
   });
 });
+
+describe("PurchaseForm — «Из счёта»", () => {
+  const item = { id: "i1", name: "Öl", partNumber: "", unit: "liter" as const, lastSupplier: "" };
+  const form = (aiInvoice?: boolean) =>
+    wrap(<PurchaseForm items={[item]} orgToday="2026-11-17" suppliers={[]} closeHref="/workshop/purchases" companyId="c1" aiInvoice={aiInvoice} />);
+
+  it("без права ИИ / ключа фирмы кнопки нет (17.11.2026)", () => {
+    render(form(false));
+    expect(screen.queryByRole("button", { name: ru.wsInvoiceFromInvoice })).toBeNull();
+  });
+
+  it("с флагом кнопка есть", () => {
+    render(form(true));
+    expect(screen.getByRole("button", { name: ru.wsInvoiceFromInvoice })).toBeInTheDocument();
+  });
+
+  it("пустой склад без флага: кнопки тоже нет", () => {
+    render(wrap(<PurchaseForm items={[]} orgToday="2026-11-17" suppliers={[]} closeHref="/x" companyId="c1" />));
+    expect(screen.queryByRole("button", { name: ru.wsInvoiceFromInvoice })).toBeNull();
+  });
+});

@@ -11,7 +11,7 @@ import { localizedBriefingTitle } from "@/lib/briefings/title-i18n";
 import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canOpenEmployeeCard } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
@@ -117,15 +117,20 @@ function Cell({
   employeeId,
   locale,
   canEdit,
+  canCard,
 }: {
   cell: CoverageCell;
   employeeId: string;
   locale: Locale;
   canEdit: boolean;
+  /** Открывается ли карточка сотрудника этому человеку (`canOpenEmployeeCard`). */
+  canCard: boolean;
 }) {
   // Без права на изменение клетка остаётся видимой, но не кликается: обещать
-  // кнопку, которая откажет, хуже, чем её не показывать.
-  if (!canEdit || (cell.status === "ok" && !cell.firstDue) || cell.status === "n_a") {
+  // кнопку, которая откажет, хуже, чем её не показывать. Разовые темы оформляются
+  // только в карточке сотрудника, а в раздел «Инструктажи» её право не входит
+  // (17.11.2026: клик молча уводил на домашний экран) — без карточки это тоже текст.
+  if (!canEdit || (cell.action !== "run" && !canCard) || (cell.status === "ok" && !cell.firstDue) || cell.status === "n_a") {
     return (
       <span className="block">
         <CellBody cell={cell} locale={locale} />
@@ -183,6 +188,8 @@ export default async function BriefingsPage() {
   }
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "compliance");
+  // Карточка закрыта для «только Compliance»: имена в карте покрытия тогда текстом.
+  const canCard = canOpenEmployeeCard(session);
   const supabase = await createClient();
   const orgId = session.organization.id;
   const today = todayIn(session.organization.timezone);
@@ -319,16 +326,20 @@ export default async function BriefingsPage() {
                       {list.map((row) => (
                         <tr key={row.employeeId} className="border-t border-border align-top">
                           <td className="p-2">
-                            <Link prefetch={false} href={`/employees/${row.employeeId}`} className="font-medium">
-                              {nameFor(row)}
-                            </Link>
+                            {canCard ? (
+                              <Link prefetch={false} href={`/employees/${row.employeeId}`} className="font-medium">
+                                {nameFor(row)}
+                              </Link>
+                            ) : (
+                              <span className="font-medium">{nameFor(row)}</span>
+                            )}
                             <span className="mt-0.5 block text-[11px] text-muted-foreground">
                               {t(locale, JOB_ROLE_KEY[row.jobRole])}
                             </span>
                           </td>
                           {row.cells.map((cell) => (
                             <td key={cell.category} className="p-2">
-                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} />
+                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} canCard={canCard} />
                             </td>
                           ))}
                         </tr>
@@ -347,9 +358,13 @@ export default async function BriefingsPage() {
                   </p>
                   {list.map((row) => (
                     <div key={row.employeeId} className="rounded-xl border border-border p-3">
-                      <Link prefetch={false} href={`/employees/${row.employeeId}`} className="block font-medium">
-                        {nameFor(row)}
-                      </Link>
+                      {canCard ? (
+                        <Link prefetch={false} href={`/employees/${row.employeeId}`} className="block font-medium">
+                          {nameFor(row)}
+                        </Link>
+                      ) : (
+                        <span className="block font-medium">{nameFor(row)}</span>
+                      )}
                       <p className="text-[11px] text-muted-foreground">{t(locale, JOB_ROLE_KEY[row.jobRole])}</p>
                       <div className="mt-2 space-y-1.5">
                         {row.cells.map((cell) => (
@@ -358,7 +373,7 @@ export default async function BriefingsPage() {
                               {t(locale, CATEGORY_KEY[cell.category])}
                             </span>
                             <span className="shrink-0 text-right">
-                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} />
+                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} canCard={canCard} />
                             </span>
                           </div>
                         ))}

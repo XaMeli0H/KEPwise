@@ -38,7 +38,8 @@ export async function POST(req: Request) {
   }
   const orgId = session.organization.id;
   if (!hasAiAccess(session)) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+    // Не «forbidden»: клиент иначе назвал бы право на мастерскую, а не хватает права на ИИ (17.11.2026).
+    return Response.json({ error: "aiNoAccess" }, { status: 403 });
   }
   if (!(await aiOrgConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });

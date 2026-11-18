@@ -11,7 +11,7 @@
 // «Скачать» (право просмотра) и «Провести» (право записи).
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, canOpenEmployeeCard, getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
@@ -228,7 +228,10 @@ export async function BriefingGroupView({
         </p>
       </div>
 
-      {group === "einarbeitung" && canEdit && (
+      {/* Приёмная форма живёт в карточке сотрудника. Права «Инструктажи» её не открывает
+          (17.11.2026: ссылка молча уводила на домашний экран), пути внутри раздела нет —
+          без права на карточку кнопки нет, а не мёртвый список имён. */}
+      {group === "einarbeitung" && canEdit && canOpenEmployeeCard(session) && (
         <HireWholePicker
           candidates={hireCandidates}
           labels={{

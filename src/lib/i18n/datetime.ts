@@ -147,13 +147,51 @@ export function formatShortDateTime(iso: string | null | undefined, tz?: string 
   }).format(d);
 }
 
+// ── Короткие дни недели: свой справочник, не Intl ───────────────────────────
+// Движки пишут один и тот же язык по-разному. Сервер (Node, ICU 78) даёт русский день «сб»,
+// Safari и приложение для iPhone — «Сб»; у немецкого в связке с датой расходится запятая
+// («So., 15. Nov.» ↔ «So. 15. Nov.»), у английского — «Sept» ↔ «Sep» (сверено 17.11.2026 по
+// шести языкам; Chrome совпадает с сервером). В разметке, которую сервер отдал, а браузер
+// оживляет, такая разница — ошибка гидрации: React выбрасывает серверную разметку и рисует
+// страницу заново. Так было на /kepgeo в русском интерфейсе на iPhone.
+//
+// Справочник — ровно то, что сервер пишет сегодня: на экране ничего не меняется, а расходиться
+// больше нечему. Новый код берёт день недели только отсюда; сторож —
+// src/lib/qa/intl-weekday.test.ts.
+const WEEKDAYS_SHORT: Record<string, readonly string[]> = {
+  // С воскресенья, как Date#getUTCDay.
+  de: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+  ru: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"],
+  ro: ["dum.", "lun.", "mar.", "mie.", "joi", "vin.", "sâm."],
+  en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  tr: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
+  pl: ["niedz.", "pon.", "wt.", "śr.", "czw.", "pt.", "sob."],
+};
+
+/** Короткий день недели по номеру: 0 — воскресенье … 6 — суббота (7 — тоже воскресенье). */
+export function weekdayShortName(day: number, locale = "de"): string {
+  const names = WEEKDAYS_SHORT[locale.slice(0, 2)] ?? WEEKDAYS_SHORT.de;
+  return names[((Math.trunc(day) % 7) + 7) % 7];
+}
+
+/** Короткий день недели календарного дня `YYYY-MM-DD` (день уже готовый, пояс не нужен). */
+export function weekdayShortOfDay(dayIso: string, locale = "de"): string {
+  const d = new Date(`${dayIso.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "" : weekdayShortName(d.getUTCDay(), locale);
+}
+
+/** Короткий день недели момента `at` в часовом поясе компании. */
+export function weekdayShortAt(at: Date, tz?: string | null, locale = "de"): string {
+  return Number.isNaN(at.getTime()) ? "" : weekdayShortOfDay(dateIn(at.toISOString(), tz), locale);
+}
+
 // Календарный день (YYYY-MM-DD) → «Mo 28» / «пн 28» для подписей графиков. Строка —
 // уже готовый день, не «сейчас»: разбираем в UTC, без часового пояса.
 export function formatWeekdayDay(dayIso: string, locale = "de"): string {
   const d = new Date(`${dayIso}T12:00:00Z`);
   if (Number.isNaN(d.getTime())) return dayIso;
-  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", ...o }).format(d);
-  return `${f({ weekday: "short" }).replace(/\.$/, "")} ${f({ day: "numeric" }).replace(/\.$/, "")}`;
+  const day = new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", day: "numeric" }).format(d);
+  return `${weekdayShortName(d.getUTCDay(), locale).replace(/\.$/, "")} ${day.replace(/\.$/, "")}`;
 }
 
 // Форматтер дат по поясу — один на пояс: `new Intl.DateTimeFormat` дорог, а `dateIn`

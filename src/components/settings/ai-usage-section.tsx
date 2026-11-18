@@ -8,6 +8,7 @@ import { usagePercent } from "@/lib/ai/usage";
 import type { Locale } from "@/lib/i18n/locales";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 
 export async function AiUsageSection({ session, locale }: { session: OrgSessionContext; locale: Locale }) {
   let aiUsage: OrgAiUsage | null = null;
@@ -26,14 +27,26 @@ export async function AiUsageSection({ session, locale }: { session: OrgSessionC
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
-  const { data: events } = await supabase
-    .from("ai_usage_events")
-    .select("user_id, input_tokens, output_tokens")
-    // Расход ИИ — на компании (128): события лежат на головной.
-    .eq("organization_id", session.company?.id ?? session.organization.id)
-    .gte("created_at", monthStart.toISOString());
+  // Через readAll: при лимите 1500 вызовов в месяц PostgREST молча обрезал бы выборку на
+  // тысяче, и таблица по аккаунтам не сходилась с итогом (17.11.2026).
+  const orgForUsage = session.company?.id ?? session.organization.id;
+  const { data: events, error: eventsError } = await readAll<{ user_id: string | null; input_tokens: number; output_tokens: number }>(
+    (from, to) =>
+      supabase
+        .from("ai_usage_events")
+        .select("user_id, input_tokens, output_tokens")
+        // Расход ИИ — на компании (128): события лежат на головной.
+        .eq("organization_id", orgForUsage)
+        .gte("created_at", monthStart.toISOString())
+        .order("id")
+        .range(from, to),
+  );
+  // Чтение сорвалось посреди страниц — таблицу по аккаунтам не показываем вовсе: половина
+  // строк выглядела бы как полная разбивка, не сходящаяся с итогом. Итог месяца выше — из
+  // счётчиков, он от этой выборки не зависит.
+  if (eventsError) console.error("[ai-usage] расход по аккаунтам не прочитан:", eventsError.message);
   const agg = new Map<string, { tokens: number; count: number }>();
-  for (const ev of events ?? []) {
+  for (const ev of eventsError ? [] : (events ?? [])) {
     const key = (ev.user_id as string | null) ?? "unknown";
     const cur = agg.get(key) ?? { tokens: 0, count: 0 };
     cur.tokens += Number(ev.input_tokens) + Number(ev.output_tokens);

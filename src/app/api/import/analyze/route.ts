@@ -1,6 +1,7 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
+import { analyzeRefusalCode } from "@/lib/import/access-state";
+import { canEditModule, getSessionContext, hasOrgContext, hasAiAccess, hasAiConsent } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
@@ -19,6 +20,7 @@ import {
   type ExistingData,
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
+import { damageKeysOf, type DamageMarkRef } from "@/lib/import/damage-keys";
 import { nameRefKeys } from "@/lib/import/name-keys";
 import { EMPLOYEE_CARD_SELECT, type EmployeeCard } from "@/lib/import/employee-fill";
 import type { AnalyzeResult } from "@/lib/import/schema";
@@ -55,7 +57,17 @@ async function loadExisting(
         .order("id")
         .range(from, to),
     ),
-    supabase.from("vehicle_damage_marks").select("comment, inspection_id, organization_id").eq("organization_id", orgId),
+    // Метки страницами и сразу с машиной через осмотр: без `.range` PostgREST молча
+    // обрезал выборку на тысяче, а второй `.in()` по всем осмотрам фирмы падал с 414
+    // (17.11.2026) — уже внесённые повреждения выглядели новыми, и импорт плодил дубли.
+    readAll<DamageMarkRef>((from, to) =>
+      supabase
+        .from("vehicle_damage_marks")
+        .select("comment, inspection:vehicle_damage_inspections!inner(vehicle_id)")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: DamageMarkRef[] | null; error: { message: string } | null }>,
+    ),
     supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId),
   ]);
 
@@ -63,6 +75,10 @@ async function loadExisting(
   // предпросмотр показал бы всех «новыми», и запись завела бы вторые карточки.
   // Лучше честный отказ предпросмотра, чем предпросмотр, который врёт.
   if (employees.error) throw new Error(`employees read failed: ${employees.error.message}`);
+  // То же для машин, карт и меток: пустой список = «всё новое» и дубли при записи.
+  if (vehicles.error) throw new Error(`vehicles read failed: ${vehicles.error.message}`);
+  if (cards.error) throw new Error(`fuel_cards read failed: ${cards.error.message}`);
+  if (marks.error) throw new Error(`vehicle_damage_marks read failed: ${marks.error.message}`);
   const vehicleRefs = new Set<string>();
   const vehicleIdByRef = new Map<string, string>();
   for (const v of vehicles.data ?? []) {
@@ -83,22 +99,7 @@ async function loadExisting(
     }
   }
 
-  // Метки → id машины через инспекции (marks не хранят vehicle_id напрямую)
-  const damageKeys = new Set<string>();
-  const inspectionIds = [...new Set((marks.data ?? []).map((m) => m.inspection_id))];
-  if (inspectionIds.length) {
-    const { data: inspections } = await supabase
-      .from("vehicle_damage_inspections")
-      .select("id, vehicle_id")
-      .in("id", inspectionIds);
-    const vehicleByInspection = new Map(
-      (inspections ?? []).map((i) => [i.id, i.vehicle_id as string]),
-    );
-    for (const m of marks.data ?? []) {
-      const vid = vehicleByInspection.get(m.inspection_id);
-      if (vid && m.comment) damageKeys.add(`${vid}:${normRef(m.comment)}`);
-    }
-  }
+  const damageKeys = damageKeysOf(marks.data);
 
   return {
     vehicleRefs,
@@ -285,7 +286,7 @@ export async function POST(req: Request) {
       !canEditModule(session, "inventory") &&
       !canEditModule(session, "incidents"))
   ) {
-    return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
+    return Response.json({ error: analyzeRefusalCode(session) }, { status: 403 });
   }
   const orgId = session.organization.id;
 
@@ -404,7 +405,7 @@ export async function POST(req: Request) {
   // топливо из чужих файлов больше не заводится (спек 2026-10-11, § 5) —
   // заправки приходят выпиской провайдера, карты — листом шаблона.
   if (!canEditModule(session, "fleet") && !canEditModule(session, "hr")) {
-    return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
+    return Response.json({ error: analyzeRefusalCode(session) }, { status: 403 });
   }
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });

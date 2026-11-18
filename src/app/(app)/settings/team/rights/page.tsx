@@ -2,7 +2,7 @@ import Link from "next/link";
 import { memberEmailState } from "@/lib/team/member-email";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, hasModuleAccess, canOpenEmployeeCard } from "@/lib/auth/session";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { TeamTabs } from "@/components/team/team-tabs";
 import { PersonSwitcher } from "@/components/team/person-switcher";
@@ -19,6 +19,7 @@ export default async function TeamRightsPage({ searchParams }: { searchParams: P
   if (!isAdmin(session) && !hasModuleAccess(session, "team")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canResp = isAdmin(session) || hasModuleAccess(session, "responsibilities");
+  const canCard = canOpenEmployeeCard(session);
 
   const team = await loadTeam(session);
   if ("error" in team) {
@@ -59,13 +60,21 @@ export default async function TeamRightsPage({ searchParams }: { searchParams: P
         <>
           <PersonSwitcher label={t(locale, "teamWhoseRights")} people={people} current={member.user_id} />
           {team.employeeByUserId.get(member.user_id) && (
-            <Link
-              prefetch={false}
-              href={`/employees/${team.employeeByUserId.get(member.user_id)!.id}`}
-              className="inline-flex rounded-full bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent hover:underline"
-            >
-              {tFormat(locale, "linkedEmployee", { name: team.employeeByUserId.get(member.user_id)!.full_name })}
-            </Link>
+            // Право «Команда» карточку не открывает (17.11.2026): без права на неё —
+            // та же плашка, но текстом, а не ссылкой на домашний экран.
+            canCard ? (
+              <Link
+                prefetch={false}
+                href={`/employees/${team.employeeByUserId.get(member.user_id)!.id}`}
+                className="inline-flex rounded-full bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent hover:underline"
+              >
+                {tFormat(locale, "linkedEmployee", { name: team.employeeByUserId.get(member.user_id)!.full_name })}
+              </Link>
+            ) : (
+              <span className="inline-flex rounded-full bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent">
+                {tFormat(locale, "linkedEmployee", { name: team.employeeByUserId.get(member.user_id)!.full_name })}
+              </span>
+            )
           )}
           <fieldset disabled={team.readOnly} className="contents">
             <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">

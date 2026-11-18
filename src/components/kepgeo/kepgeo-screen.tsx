@@ -37,6 +37,7 @@ import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/use
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useMyLocation, useMyPosition, usesNativeGeo } from "@/lib/maps/my-location";
 import { isHeldFor, releaseMap } from "@/lib/maps/held-map";
+import { useMapBase } from "@/lib/maps/map-base";
 import { useDesktopLayout } from "@/lib/layout/use-desktop";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
@@ -201,6 +202,9 @@ export function KepgeoScreen({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [fitAllAt, setFitAllAt] = useState<number | null>(null);
+  // Подложка «карта / спутник» — привычка человека на этом устройстве, не настройка фирмы.
+  const [mapBase, setMapBase] = useMapBase(userId);
+  const satellite = mapBase === "satellite";
   // Своя позиция (§ 5.3): спрашиваем при входе в карту, дальше — следим, пока
   // экран видим. Только в памяти: на сервер не уходит и не хранится.
   // Камера встаёт на точку входа, только если карту ещё не трогали; «Где я» — всегда.
@@ -728,10 +732,22 @@ export function KepgeoScreen({
 
   const onList = currentTab === "map" && !view.history;
 
-  // Кнопки карты (обновить · весь парк · где я): на телефоне — над шторкой, на ПК —
+  // Кнопки карты (спутник · обновить · весь парк · где я): на телефоне — над шторкой, на ПК —
   // в правом нижнем углу карты (владелец 27.10). Одна разметка, два места.
   const mapButtons = (
     <>
+      {/* Спутник (владелец 17.11): есть там же, где есть карта. Включён — значок цветом акцента. */}
+      {status.connected && (
+        <button
+          type="button"
+          onClick={() => setMapBase(satellite ? "map" : "satellite")}
+          aria-label={t("kgSatellite")}
+          aria-pressed={satellite}
+          className={`bg-card grid size-11 place-items-center rounded-full active:scale-95 ${satellite ? "text-accent ring-2 ring-accent/60" : "text-foreground"}`}
+        >
+          <AppIcon name="globe" className="size-5" />
+        </button>
+      )}
       {canRefresh && status.connected && !readOnly && (
         <button
           type="button"
@@ -787,6 +803,7 @@ export function KepgeoScreen({
             nativeGeo={nativeGeo}
             me={me}
             meLabel={t("kgMeHere")}
+            base={mapBase}
           />
         )}
       </div>
@@ -819,7 +836,11 @@ export function KepgeoScreen({
         {/* Круглые кнопки — над шторкой и едут вместе с ней (телефон). На ПК ту же
             группу рисует область карты справа внизу; здесь её нет, чтобы кнопки не
             задваивались для читалки экрана. */}
-        {!desktop && <div className="app-sheet-float absolute bottom-full right-3 mb-3 flex flex-col gap-2">{mapButtons}</div>}
+        {/* Низкий экран (телефон боком, открытая клавиатура): четыре кнопки столбиком выше
+            шторки не помещаются — верхние уходили за край. Там они встают в ряд. */}
+        {!desktop && (
+          <div className="app-sheet-float absolute bottom-full right-3 mb-3 flex flex-col gap-2 [@media(max-height:500px)]:flex-row">{mapButtons}</div>
+        )}
 
         {/* Шапка: тянется вверх-вниз (указатель), листается вбок (лента вкладок и чипов). */}
         <div className="shrink-0 select-none [touch-action:pan-x]" {...(desktop ? {} : sheet.headerHandlers)}>

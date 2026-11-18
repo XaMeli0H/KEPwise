@@ -21,6 +21,10 @@
 // метки машин те же, Apple на возврате не спрашивается. Состояние экрана
 // (выбранная машина, зоны, черновик, трек) не переносится. Слушатели меток и
 // карты читают экран, который держит карту СЕЙЧАС (`held.handlers.current`).
+//
+// С 17.11: новая карта проявляется, когда пришла первая порция плиток, — до того на её месте
+// цвет суши и метки, а не серая сетка Apple (`@/lib/maps/tiles-settled`); то же при смене
+// подложки «карта ↔ спутник» (`base`, кнопка на экране, выбор — `@/lib/maps/map-base`).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, zoneLabelCompact, zoneLook, type KepgeoZone, type KepgeoZoneKind, type ZoneOtherColor, type ZoneOtherIcon } from "@/lib/telematics/kepgeo-zones";
@@ -36,12 +40,37 @@ import {
 } from "@/lib/maps/mapkit-client";
 import { applyKepgeoTheme, entryCamera, kepgeoMapOptions, regionAroundMe } from "@/lib/maps/kepgeo-map";
 import { readLastRegion, writeLastRegion } from "@/lib/maps/last-region";
+import type { MapBase } from "@/lib/maps/map-base";
+import { coverUntilTiles } from "@/lib/maps/tiles-settled";
 import { useGeoDenied, type MyPosition } from "@/lib/maps/my-location";
 import { claimMap, returnMap, type HeldMap, type MapHandlers, type ReleaseReason } from "@/lib/maps/held-map";
 import { lastUserInputAt } from "@/lib/activity/user-input";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 import { appIconElement } from "@/components/ui/app-icon";
 import { zoneColor } from "./zone-kind";
+
+/**
+ * Какие подложки («карта / спутник» в светлой и тёмной схеме) эта карта уже показывала. У
+ * показанной плитки основы лежат в памяти MapKit и по сети не идут — ждать их нужно иначе
+ * (`tiles-settled.ts`, режим `back`). Живёт с картой, а не с экраном: карта переживает уход
+ * в гараж, и память её плиток тоже.
+ */
+const shownBases = new WeakMap<mapkit.Map, Set<string>>();
+const baseKey = (base: MapBase, dark: boolean) => `${base}|${dark ? "dark" : "light"}`;
+/** Показывала ли карта эту подложку: ожидание её плиток хоть раз дошло до конца. */
+function baseShown(m: mapkit.Map, base: MapBase, dark: boolean): boolean {
+  return shownBases.get(m)?.has(baseKey(base, dark)) ?? false;
+}
+/**
+ * Отметить подложку показанной. Зовётся, когда ожидание плиток кончилось само, а не в момент
+ * нажатия: «спутник → карта → спутник» за секунду обрывает первое ожидание, снимок ещё в пути,
+ * и короткое правило `back` открыло бы холст на серой сетке (ревью 18.11).
+ */
+function markBaseShown(m: mapkit.Map, base: MapBase, dark: boolean): void {
+  const seen = shownBases.get(m) ?? new Set<string>();
+  shownBases.set(m, seen);
+  seen.add(baseKey(base, dark));
+}
 
 /** Регион пишем не чаще: пальцем карту двигают десятками событий подряд. */
 const REGION_SAVE_MS = 1_000;
@@ -369,6 +398,7 @@ export function LiveMap({
   nativeGeo = false,
   me = null,
   meLabel = "",
+  base = "map",
 }: {
   points: MapPoint[];
   picked: string | null;
@@ -404,6 +434,8 @@ export function LiveMap({
   me?: MyPosition | null;
   /** Подпись метки «я» для экранного диктора. */
   meLabel?: string;
+  /** Подложка: приглушённая карта или спутник с названиями улиц. */
+  base?: MapBase;
 }) {
   const kit = useMapkit();
   const dark = useDarkTheme();
@@ -443,6 +475,11 @@ export function LiveMap({
   const pickRef = useRef(false);
   const onPickRef = useRef(onPick);
   const darkRef = useRef(dark);
+  const baseRef = useRef(base);
+  // Холст подложки скрыт до первой порции плиток; здесь — отмена (она же снимает отметку).
+  const uncover = useRef<(() => void) | null>(null);
+  // Идёт ли ещё первое проявление новой карты: смена подложки в этот момент ждёт по её правилу.
+  const newMapCover = useRef(false);
   // Камере входа и «Весь автопарк» нужны свежие данные — без пересоздания карты по ним.
   const fleetRef = useRef(fleet);
   const geoDeniedRef = useRef(geoDenied);
@@ -478,6 +515,7 @@ export function LiveMap({
     clickRef.current = onMapClick;
     pickRef.current = Boolean(zones?.pick);
     darkRef.current = dark;
+    baseRef.current = base;
     fleetRef.current = fleet;
     geoDeniedRef.current = geoDenied;
     locateRef.current = locateAt;
@@ -518,6 +556,8 @@ export function LiveMap({
       held.current = null;
       map.current = null;
       box.current?.removeAttribute("data-kw-map-ready");
+      uncover.current?.();
+      uncover.current = null;
       setReady(false);
       const o = ownerRef.current;
       setReleased({ reason, fleet: fleetRef.current, owner: `${o.userId}|${o.orgId}|${o.scope}` });
@@ -535,7 +575,7 @@ export function LiveMap({
     const rebuild = rebuildAt.current;
     rebuildAt.current = null;
     const claimed = claimMap(el, { userId, orgId, scope }, (container) => {
-      if (rebuild) return new mapkit.Map(container, { ...kepgeoMapOptions(darkRef.current), region: rebuild.region });
+      if (rebuild) return new mapkit.Map(container, { ...kepgeoMapOptions(darkRef.current, baseRef.current), region: rebuild.region });
       // Первый кадр — сразу туда, куда смотрит камера входа (без Берлина); точная
       // постановка под шторку — эффектом ниже, когда у карты уже есть `padding`.
       const entry = entryCamera({
@@ -545,10 +585,22 @@ export function LiveMap({
         geoDenied: geoDeniedRef.current,
       });
       return new mapkit.Map(container, {
-        ...kepgeoMapOptions(darkRef.current),
+        ...kepgeoMapOptions(darkRef.current, baseRef.current),
         region: toMapkitRegion(entry.region),
       });
     }, screen);
+    // Новая карта — плиток ещё нет: холст скрыт до первой порции (до первого кадра, эффект —
+    // layout). Вернувшаяся из гаража уже нарисована — её не прячем.
+    el.dataset.kwBase = baseRef.current;
+    uncover.current?.();
+    if (claimed.reused) uncover.current = null;
+    else {
+      const fresh = claimed.held.map;
+      const freshBase = baseRef.current;
+      const freshDark = darkRef.current;
+      uncover.current = coverUntilTiles(el, "new", () => markBaseShown(fresh, freshBase, freshDark));
+    }
+    newMapCover.current = !claimed.reused;
     const h = claimed.held;
     held.current = h;
     map.current = h.map;
@@ -587,6 +639,8 @@ export function LiveMap({
       entryKind.current = null;
       restore.current = null;
       el.removeAttribute("data-kw-map-ready");
+      uncover.current?.();
+      uncover.current = null;
       setReady(false);
     };
   }, [kitReady, userId, orgId, scope, epoch]);
@@ -817,10 +871,24 @@ export function LiveMap({
     };
   }, [ready, sheetRef]);
 
-  // Тема KEPwise сменилась — подложка следом, без пересоздания карты.
+  // Тема KEPwise или подложка сменились — карта следом, без пересоздания. Плитки при этом
+  // грузятся заново: холсты прячем до их прихода, как у новой карты. Быстрое «туда-обратно»
+  // по кнопке отменяет прежнее ожидание — старый таймер не откроет холст раньше времени.
   useEffect(() => {
-    if (map.current) applyKepgeoTheme(map.current, dark);
-  }, [dark, ready]);
+    const m = map.current;
+    const el = box.current;
+    if (!m || !el) return;
+    el.dataset.kwBase = base;
+    if (!applyKepgeoTheme(m, dark, base)) return;
+    // Та же карта меняет подложку. Эту подложку она уже показывала — плитки основы в её
+    // памяти, ждём коротко (`back`); показывает впервые или прошлое ожидание оборвали — они идут
+    // по сети (`swap`). Новая карта ещё не проявилась — ждём по её правилу дальше.
+    const pendingNew = el.getAttribute("data-kw-tiles") === "wait" && newMapCover.current;
+    const mode = pendingNew ? "new" : baseShown(m, base, dark) ? "back" : "swap";
+    newMapCover.current = mode === "new";
+    uncover.current?.();
+    uncover.current = coverUntilTiles(el, mode, () => markBaseShown(m, base, dark));
+  }, [dark, base, ready]);
 
   const raiseZoneLabels = (m: mapkit.Map) => {
     const anns = [...zoneLabels.current.values()].map((x) => x.ann);
@@ -1116,5 +1184,5 @@ export function LiveMap({
       />
     );
   // Родитель уже absolute inset-0, здесь достаточно заполнить его.
-  return <div ref={box} className="kg-map h-full w-full" />;
+  return <div ref={box} className="kg-map kw-map h-full w-full" />;
 }

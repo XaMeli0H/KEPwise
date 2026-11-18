@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { formatNumber, intlLocale } from "@/lib/i18n/datetime";
+import { formatNumber, weekdayShortOfDay } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { setVehicleDayMark } from "@/lib/actions/fleet-usage";
 import { usageEmptyNote, usageNotes } from "@/lib/fleet-usage/sheet";
@@ -61,11 +61,8 @@ export function UsageBoard({
   }, [workDays, data.today]);
   const [day, setDay] = useState<string | null>(initialDay);
 
-  const weekdayFmt = useMemo(
-    () => new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }),
-    [locale],
-  );
-  const wd = (d: string) => weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "");
+  // День недели — из своего справочника: у Intl он на сервере и в Safari разный (datetime.ts).
+  const wd = (d: string) => weekdayShortOfDay(d, locale).replace(/\.$/, "");
   const share = (n: number) => formatNumber(n, locale, 2);
 
   const mark = async (vehicleId: string, d: string, code: UsageCode | null) => {

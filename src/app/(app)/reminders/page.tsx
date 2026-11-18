@@ -1,7 +1,7 @@
 import { isPickScope } from "@/lib/auth/scope";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, isDemoSession } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, isDemoSession, canOpenEmployeeCard } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { badgeCount, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
@@ -14,6 +14,7 @@ import type { Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { hiddenDepotLabel } from "@/lib/auth/place-switch";
 import { reminderScopeHref } from "@/lib/reminders/scope-href";
+import { reminderHrefForViewer } from "@/lib/reminders/viewer-href";
 import type { ReactNode } from "react";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
@@ -99,7 +100,7 @@ function RowLink({ href, className, prefetch, children }: { href: string; classN
 // Строка напоминания. Крестик — только у информационных строк (дни рождения):
 // они приходят всем, и человеку нужно убрать их у себя, не трогая у остальных.
 // То, что требует действия, крестиком не прячется — см. isDismissible.
-function ReminderRow({ r, locale, href }: { r: Reminder; locale: Locale; href: string }) {
+function ReminderRow({ r, locale, href }: { r: Reminder; locale: Locale; href: string | null }) {
   // Для обхода — локализованный отсчёт «через N дней» / «Просрочен» вместо даты.
   // Остальным подпись собирает reminderDetail: движок отдаёт её частями (ключ
   // словаря, день), потому что не знает локали зрителя.
@@ -113,7 +114,10 @@ function ReminderRow({ r, locale, href }: { r: Reminder; locale: Locale; href: s
         : reminderDetail(r, locale);
   return (
     <div className="flex items-center gap-1 rounded-2xl bg-card p-4 shadow-sm">
-      <RowLink href={href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
+      {/* Без ссылки (href === null) строка остаётся видимой: зрителю закрыта карточка,
+          куда она вела, а мёртвая ссылка уводила на домашний экран. */}
+      {href ? (
+        <RowLink href={href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span
             className={`size-2 shrink-0 rounded-full ${
@@ -135,7 +139,32 @@ function ReminderRow({ r, locale, href }: { r: Reminder; locale: Locale; href: s
         ) : (
           <span className="text-muted-foreground">›</span>
         )}
-      </RowLink>
+        </RowLink>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`size-2 shrink-0 rounded-full ${
+              r.severity === "red" ? "bg-danger" : "bg-warning"
+            }`}
+          />
+          <div className="min-w-0">
+            <p className="font-medium">{reminderTitle(r, locale)}</p>
+            <p className="text-xs text-muted-foreground">
+              {categoryLabel(r.category, locale)}
+              {sub ? ` · ${sub}` : ""}
+            </p>
+          </div>
+        </div>
+        {r.key === "security-2fa" ? (
+          <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
+            {t(locale, "twoFaSetup")}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">›</span>
+        )}
+        </div>
+      )}
       {isDismissible(r) && <DismissButton reminderKey={r.key} label={t(locale, "remHide")} />}
     </div>
   );
@@ -150,6 +179,12 @@ export default async function RemindersPage() {
   const hiddenDepot = hiddenDepotLabel(isPickScope(session), session.depots, orgId, t(locale, "depotHead"));
   // Лента — по активной локации, значит и строки ведут в неё (обычный режим — как есть).
   const hrefOf = (href: string) => reminderScopeHref(href, isPickScope(session), orgId);
+  // Карточка сотрудника открыта не всем: ссылку строки решаем по зрителю (viewer-href.ts).
+  const canCard = canOpenEmployeeCard(session);
+  const rowHref = (r: Reminder) => {
+    const h = reminderHrefForViewer(r, canCard);
+    return h === null ? null : hrefOf(h);
+  };
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
   const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([
@@ -217,7 +252,7 @@ export default async function RemindersPage() {
                 {t(locale, "remCatOnboarding")}
               </p>
               {hiring.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={rowHref(r)} />
               ))}
             </section>
           )}
@@ -227,7 +262,7 @@ export default async function RemindersPage() {
                 {t(locale, "remActionRequired")}
               </p>
               {action.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={rowHref(r)} />
               ))}
             </section>
           )}
@@ -237,7 +272,7 @@ export default async function RemindersPage() {
                 {t(locale, "remInfo")}
               </p>
               {info.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={rowHref(r)} />
               ))}
             </section>
           )}

@@ -9,7 +9,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
-import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock } from "@/lib/workshop/logic";
+import { ATTENTION_TONE_CLASS, attentionTileTone, isStockMismatch, itemMatchesModelKey, modelKey, needsRestock } from "@/lib/workshop/logic";
 import { stockValueFromLots } from "@/lib/workshop/lots";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
@@ -108,7 +108,7 @@ export default async function WorkshopStockPage({
         </div>
         <div className="rounded-2xl bg-card p-3 shadow-sm">
           <p className="text-xs text-muted-foreground">{t(locale, "wsLowStock")}</p>
-          <p className={`mt-1 text-2xl font-bold tabular-nums ${lowCount > 0 ? "text-danger" : "text-success"}`}>
+          <p className={`mt-1 text-2xl font-bold tabular-nums ${ATTENTION_TONE_CLASS[attentionTileTone(lowCount, items.length > 0)]}`}>
             {lowCount}
           </p>
         </div>
@@ -162,7 +162,10 @@ export default async function WorkshopStockPage({
         </div>
       )}
 
-      <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
+      {/* Без единой модели выпадашка из одного «Все модели» — мёртвый фильтр (прогон 17.11.2026). */}
+      {filterModels.length > 0 && (
+        <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
+      )}
 
       {/* Под фильтром по модели пустой список — это не «склад пуст». */}
       <StockSections

@@ -91,6 +91,7 @@ export function HiringBriefingForm({
   defaultVariant,
   variantOptions,
   labels,
+  cardOpen = true,
 }: {
   employeeId: string;
   options: HiringTopicOption[];
@@ -106,6 +107,8 @@ export function HiringBriefingForm({
   defaultVariant: BriefingTemplateVariant;
   variantOptions: HiringVariantOption[];
   labels: HiringFormLabels;
+  /** Открывается ли карточка этому человеку (`canOpenEmployeeCard`); нет — после записи назад в «Инструктажи». */
+  cardOpen?: boolean;
 }) {
   const { tError, locale } = useI18n();
   const router = useRouter();
@@ -188,7 +191,7 @@ export function HiringBriefingForm({
         // из обхода ведёт в карточку сотрудника. Подписывать нечего — шаг назад в
         // карточку под формой: replace клал её в историю второй раз (17.10).
         if (first) router.replace(`/compliance-management/briefings/${first.briefingId}/round`);
-        else leave.back(`/employees/${employeeId}`, { refresh: true });
+        else leave.back(cardOpen ? `/employees/${employeeId}` : "/compliance-management/briefings", { refresh: true });
       } catch (e) {
         setError(tError(errorCode(e)));
       }

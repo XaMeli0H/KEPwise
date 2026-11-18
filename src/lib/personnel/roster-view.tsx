@@ -24,7 +24,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { hasModuleAccess, isAdmin, canWrite, moduleEditRightIgnoringScope } from "@/lib/auth/session";
+import { canOpenEmployeeCard, isAdmin, canWrite, moduleEditRightIgnoringScope } from "@/lib/auth/session";
 import { isAllScope, locationsOpenHref, scopeGaps, scopeOrgIds } from "@/lib/auth/scope";
 import { depotLabel } from "@/lib/auth/active-org";
 import { attentionModule } from "@/lib/dashboard/scoped-reminders";
@@ -147,7 +147,8 @@ export function employeesDashTiles(
 
 /** Право видеть список сотрудников — то же, что гард страницы `/employees`. */
 export function employeesListRight(session: SessionContext): boolean {
-  return isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
+  // Правило одно с карточкой сотрудника — см. canOpenEmployeeCard.
+  return canOpenEmployeeCard(session);
 }
 
 /**

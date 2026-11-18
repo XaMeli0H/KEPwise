@@ -7,7 +7,7 @@ import { safeNextPath } from "@/lib/auth/safe-next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canOpenEmployeeCard } from "@/lib/auth/session";
 import {
   type AbsencePeriod,
   absentEmployeesInRange,
@@ -55,7 +55,7 @@ export default async function SchedulingPage({
   // Карточка сотрудника открыта админу, «Персоналу» и «Автопарку» (см.
   // employees/[id]/page.tsx). Диспетчеру с одним «Планированием» — нет: ссылки
   // на карточку ему не показываем, больничный он правит под календарём.
-  const cardAccess = isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
+  const cardAccess = canOpenEmployeeCard(session);
   const canSeeCalendar = isAdmin(session) || hasModuleAccess(session, "scheduling");
   // Экран «Добавить отсутствие» открыт и кадровику без планирования (ночной
   // аудит 27.09, S1-M3): запись отпуска ему разрешают и действие (addLeave:

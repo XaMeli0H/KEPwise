@@ -29,14 +29,20 @@ export async function getVehicleServicePoints(
   vehicleId: string,
 ): Promise<VehicleServicePoint[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("vehicle_service_points")
-    .select("*")
-    .eq("company_id", companyId)
-    .eq("vehicle_id", vehicleId);
+  // Одна машина — столько строк, сколько пунктов в регламенте фирмы; читаем тем же способом,
+  // что и остальные выборки этой таблицы (сторож unbounded-select не различает «по машине»).
+  const { data, error } = await readAll<VehicleServicePoint>((from, to) =>
+    supabase
+      .from("vehicle_service_points")
+      .select("*")
+      .eq("company_id", companyId)
+      .eq("vehicle_id", vehicleId)
+      .order("item_id")
+      .range(from, to),
+  );
   if (error) {
     console.error("[service-plan] points read failed:", error.message);
     return [];
   }
-  return (data ?? []) as VehicleServicePoint[];
+  return data;
 }

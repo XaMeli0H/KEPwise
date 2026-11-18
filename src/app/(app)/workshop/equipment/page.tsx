@@ -5,7 +5,7 @@ import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { getEquipmentList } from "@/lib/workshop/query";
-import { equipmentSummary } from "@/lib/workshop/logic";
+import { ATTENTION_TONE_CLASS, attentionTileTone, equipmentSummary } from "@/lib/workshop/logic";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { EquipmentSection } from "@/components/workshop/equipment-section";
@@ -53,7 +53,7 @@ export default async function WorkshopEquipmentPage() {
         </div>
         <div className="rounded-2xl bg-card p-3 shadow-sm">
           <p className="text-xs text-muted-foreground">{t(locale, "wsEquipmentChecksDue")}</p>
-          <p className={`mt-1 text-2xl font-bold tabular-nums ${summary.checksDue > 0 ? "text-danger" : "text-success"}`}>
+          <p className={`mt-1 text-2xl font-bold tabular-nums ${ATTENTION_TONE_CLASS[attentionTileTone(summary.checksDue, equipment.some((e) => e.status === "active"))]}`}>
             {summary.checksDue}
           </p>
         </div>

@@ -9,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
 import { CardBlock, CardColumns } from "@/components/layout/card-columns";
 import { CardToc, type CardTocItem } from "@/components/layout/card-toc";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite, canOpenEmployeeCard } from "@/lib/auth/session";
 import { cancelScheduledDismissal, restoreEmployee } from "@/lib/actions/personnel";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import {
@@ -181,11 +181,7 @@ export default async function EmployeeDetailPage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
-  const canAccess =
-    isAdmin(session) ||
-    hasModuleAccess(session, "hr") ||
-    hasModuleAccess(session, "fleet");
-  if (!canAccess) redirect(homePath(session));
+  if (!canOpenEmployeeCard(session)) redirect(homePath(session));
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
   // Инструктажи — своё право, не кадровое. Читать ведомости и писать в них
   // может только доступ к Compliance: ведомость с подписями — доказательный

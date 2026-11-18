@@ -654,12 +654,16 @@ export async function setLeaveStatus(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("leaves")
     .update({ status: input.status })
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  // Отказ RLS — ноль строк без ошибки; без этой проверки в журнал писалось «одобрено»
+  // для отпуска, который не менялся (17.11.2026).
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
 
   await recordAuditEvent({
     organizationId: orgId,

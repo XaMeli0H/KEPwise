@@ -12,7 +12,10 @@ import { syncTankLitersLater } from "@/lib/telematics/kepgeo-tank-sync";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import {
+  SubscriptionReadOnlyError, canWrite, getSessionContext, hasModuleEditRight, hasOrgContext, refuseEdit,
+} from "@/lib/auth/session";
+import { rollbackAccessBlock, type RollbackAccessBlock } from "@/lib/import/access-state";
 import { explainDbError } from "./explain-error";
 import { getSignedUrl } from "@/lib/storage/client";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -156,7 +159,7 @@ export interface RollbackPreview {
    * `check_failed` — это не удалось проверить (сбой запроса): откат закрыт, но причина
    * честная — «не проверили», а не «не видишь».
    */
-  block: RollbackBlock | "no_permission" | "hidden_rows" | "check_failed" | "nothing";
+  block: RollbackBlock | "no_permission" | "subscription_read_only" | "hidden_rows" | "check_failed" | "nothing";
   /** Правки после импорта посчитать не удалось — число `editedAfter` неполно. */
   editedUnknown: boolean;
 }
@@ -268,14 +271,17 @@ async function loadSnapshots(supabase: Db, orgs: RowOrgs, runId: string) {
  * целом. Смешанный файл трогает и кадры, и автопарк: у кого только автопарк,
  * тот не должен одним нажатием переписать кадровые карточки.
  */
-function missingModule(
-  session: Parameters<typeof canEditModule>[0],
+function accessBlock(
+  session: Parameters<typeof canWrite>[0],
   byTable: Map<TrackedTable, string[]>,
-): boolean {
-  for (const table of byTable.keys()) {
-    if (!canEditModule(session, MODULE_BY_TABLE[table])) return true;
-  }
-  return false;
+): RollbackAccessBlock {
+  // Право и подписка — разные причины (17.11.2026): админ при «только просмотр»
+  // читал «Нет прав на все затронутые разделы», хотя права у него есть.
+  return rollbackAccessBlock(
+    [...byTable.keys()].map((table) => MODULE_BY_TABLE[table]),
+    (m) => hasModuleEditRight(session, m),
+    canWrite(session),
+  );
 }
 
 /**
@@ -339,9 +345,8 @@ export async function previewRollback(runId: string): Promise<RollbackPreview> {
   // срок, потом права, и только потом «нечего откатывать».
   const block =
     rollbackBlock(run, new Date()) ??
-    (missingModule(session, byTable)
-      ? "no_permission"
-      : hidden === "hidden"
+    (accessBlock(session, byTable) ??
+      (hidden === "hidden"
         ? "hidden_rows"
         : hidden === "failed"
           ? "check_failed"
@@ -349,7 +354,7 @@ export async function previewRollback(runId: string): Promise<RollbackPreview> {
       // «откачено» за это ставить не за что.
       : byTable.size === 0
         ? "nothing"
-        : null);
+        : null));
 
   return {
     restore: plan.restore.length,
@@ -367,7 +372,9 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
 
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
-  if (missingModule(session, byTable)) throw refuseEdit(session, "forbidden");
+  const denied = accessBlock(session, byTable);
+  if (denied === "subscription_read_only") throw new SubscriptionReadOnlyError();
+  if (denied) throw refuseEdit(session, "forbidden");
   const hidden = await hiddenSnapshotsCheck(supabase, run);
   if (hidden === "hidden") throw new ActionError("rollback_hidden_rows");
   if (hidden === "failed") throw new ActionError("rollback_check_failed");
@@ -535,7 +542,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     }
     // Снимок меняет водителя машины — сервисным ключом (265): сессия пользователя
     // меняет водителя только актом, а откат загрузки возвращает то, что поставил файл.
-    // Право «Автопарк: изменять» на таблицу vehicles проверил missingModule выше,
+    // Право «Автопарк: изменять» на таблицу vehicles проверил accessBlock выше,
     // правка привязана к строке и организации снимка.
     const driverChanges =
       touchesDriver && ((patch.assigned_employee_id as string | null | undefined) ?? null) !== currentDriver;

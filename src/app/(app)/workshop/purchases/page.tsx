@@ -3,7 +3,7 @@
 // таблицы нет: это журнал склада, отобранный правилом из `src/lib/workshop/purchases.ts`.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasAiAccess, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/workshop/purchases";
 import { formatQty } from "@/lib/workshop/repair-ui";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
+import { aiOrgConfigured } from "@/lib/ai/client";
 import { PurchaseForm } from "@/components/workshop/purchase-form";
 import { PurchaseMenu } from "@/components/workshop/purchase-menu";
 import { DeletePurchaseForm } from "@/components/workshop/delete-purchase-form";
@@ -67,9 +68,11 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
   // Адрес — первым: от него зависит, читать ли ссылки «движение → ремонт» (три лишних чтения
   // только для ?edit= / ?delete=); право и журнал — одной волной.
   const rawSp = await searchParams;
-  const [rights, data] = await Promise.all([
+  const [rights, data, aiKey] = await Promise.all([
     workshopPageRights(session),
     getPurchases(workshopCompanyId(session), { refs: Boolean(one(rawSp.edit) || one(rawSp.delete)) }),
+    // «Из счёта» — только с правом ИИ и ключом фирмы (как в жалобах); запрос в той же волне.
+    hasAiAccess(session) ? aiOrgConfigured(session.organization.id) : Promise.resolve(false),
   ]);
   const sp = {
     year: one(rawSp.year),
@@ -198,6 +201,7 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
           suppliers={supplierSuggestions(valid.map(flow))}
           closeHref={href({ year })}
           companyId={workshopCompanyId(session)}
+          aiInvoice={aiKey}
         />
       )}
 

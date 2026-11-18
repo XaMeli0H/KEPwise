@@ -351,3 +351,20 @@ export function stickerWillBreak(
   if (line.source !== "added" || !line.item_id || line.item_existed) return false;
   return applied.has(line.item_id);
 }
+
+/**
+ * Сколько строк запишет «Отметить остальное как не найденное» при выбранной области —
+ * то же число, что вернёт `inventory_mark_rest_missing` (живые строки среза без единой отметки,
+ * своей или строки «та же вещь»; `placeId` null — все места). Число показывает и подсказка рядом
+ * с кнопкой, и подтверждение: каждая запись неизменна, править их потом только по одной
+ * (17.11.2026: подсказка считала весь пересчёт, а кнопка писала выбранное место).
+ * `rows` — живые строки; `entryCount` — отметки строки вместе со связанными «та же вещь».
+ */
+export function restMissingCount(
+  rows: { source: LineLite["source"]; place_id: string | null; entryCount: number }[],
+  placeId: string | null,
+): number {
+  return rows.filter(
+    (r) => r.source === "snapshot" && r.entryCount === 0 && (placeId === null || r.place_id === placeId),
+  ).length;
+}

@@ -5,6 +5,7 @@ import {
   effectiveEntry,
   lineResult,
   placeProgress,
+  restMissingCount,
   stickerWillBreak,
   type EntryLite,
   type LineLite,
@@ -390,5 +391,30 @@ describe("stickerWillBreak", () => {
     expect(stickerWillBreak({ ...added, item_existed: true }, new Set(["I1"]))).toBe(false);
     expect(stickerWillBreak({ ...added, source: "snapshot" }, new Set(["I1"]))).toBe(false);
     expect(stickerWillBreak({ ...added, item_id: null }, new Set(["I1"]))).toBe(false);
+  });
+});
+
+describe("restMissingCount", () => {
+  const r = (place_id: string | null, entryCount = 0, source: "snapshot" | "added" = "snapshot") => ({
+    source,
+    place_id,
+    entryCount,
+  });
+  const rows = [r("P1"), r("P1"), r("P2"), r("P1", 2), r("P2", 1), r("P3", 0, "added")];
+
+  it("все места — все строки без отметок", () => {
+    expect(restMissingCount(rows, null)).toBe(3);
+  });
+  it("одно место — только его строки", () => {
+    expect(restMissingCount(rows, "P1")).toBe(2);
+    expect(restMissingCount(rows, "P2")).toBe(1);
+  });
+  it("место, где ничего не осталось (или нет такого), — ноль", () => {
+    expect(restMissingCount(rows, "P3")).toBe(0);
+    expect(restMissingCount(rows, "P9")).toBe(0);
+  });
+  it("уже отмеченные и строки обхода не считаются", () => {
+    expect(restMissingCount([r("P1", 1), r("P1", 3)], null)).toBe(0);
+    expect(restMissingCount([r("P1", 0, "added")], null)).toBe(0);
   });
 });

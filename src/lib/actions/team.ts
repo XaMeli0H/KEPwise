@@ -106,9 +106,12 @@ async function requireAdminOrRefusal(): Promise<SessionContext | { refused: stri
  * Действия на уровне аккаунта (почта входа, 2FA) — только админ/владелец/
  * платформа в режиме поддержки. `requireAdmin` пускает и держателя `team`.
  */
-async function requireAdminOnly(): Promise<boolean> {
-  const session = await requireAdmin();
-  return isAdmin(session);
+async function requireAdminOnly(): Promise<{ session: SessionContext } | { refused: string }> {
+  // Через отказ-значение, а не исключение: клиент `credential-field` не ловит throw, и
+  // read-only фирма получала экран ошибки вместо строки под полем (17.11.2026).
+  const session = await requireAdminOrRefusal();
+  if ("refused" in session) return session;
+  return isAdmin(session) ? { session } : { refused: "errAccountAdminOnly" };
 }
 
 /**
@@ -807,7 +810,9 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
   // Только админ (прогон 14.09, захват аккаунта): сброс 2FA идёт admin-API мимо
   // правил базы и лимитом выдачи не ограничивается. С почтой и «забыли пароль»
   // держатель права «Команда и права» входил бы под чужим аккаунтом.
-  if (!(await requireAdminOnly())) return { ok: false, error: "errAccountAdminOnly" };
+  const gate = await requireAdminOnly();
+  if ("refused" in gate) return { ok: false, error: gate.refused };
+  const { session } = gate;
   const { userId, error } = await resolveMemberUser(memberId, true);
   if (!userId) return { ok: false, error };
   let admin;
@@ -816,7 +821,6 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const session = await requireAdmin();
   // Аккаунт живёт и в другой фирме (или это провайдер): его защиту админ этой
   // фирмы не снимает — сбрасывает поддержка в кабинете платформы (U1, /qa 28.09).
   // Код говорит, к кому идти, а не общее «нет доступа».
@@ -847,7 +851,9 @@ export async function changeMemberEmail(
 ): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   if (!email.trim()) return { ok: false, error: "error" };
   // Только админ: см. resetMemberTwoFa — почта входа = ключ к аккаунту.
-  if (!(await requireAdminOnly())) return { ok: false, error: "errAccountAdminOnly" };
+  const gate = await requireAdminOnly();
+  if ("refused" in gate) return { ok: false, error: gate.refused };
+  const { session } = gate;
   const { userId, error } = await resolveMemberUser(memberId, true);
   if (!userId) return { ok: false, error };
   let admin;
@@ -856,7 +862,6 @@ export async function changeMemberEmail(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const session = await requireAdmin();
   if (!(await userConfinedToCompany(admin, userId, session.depots.map((d) => d.id)))) {
     return { ok: false, error: "forbidden" };
   }

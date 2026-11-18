@@ -144,20 +144,51 @@ describe("сборщик досье: граница", () => {
     }
   });
 
-  it("хеши актов — и по осмотрам, и по ремонтам повреждений", async () => {
+  it("хеши актов — отдельно по осмотрам и по ремонтам повреждений, без or со всеми id", async () => {
     const { db, calls } = fakeDb("org-a");
     await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
-    const c = calls.find((x) => x.table === "vehicle_damage_report_hashes")!;
-    expect(c.filters).toContainEqual(["or", "", "inspection_id.in.(i1),repair_id.in.(dr1)"]);
+    const hashes = calls.filter((x) => x.table === "vehicle_damage_report_hashes");
+    expect(hashes).toHaveLength(2);
+    expect(hashes.some((c) => c.filters.some(([op]) => op === "or"))).toBe(false);
+    expect(hashes.map((c) => c.filters.find(([op]) => op === "in"))).toEqual([["in", "inspection_id", ["i1"]], ["in", "repair_id", ["dr1"]]]);
   });
 
-  it("хеши: пустая половина не попадает в or, обе пустые — запроса нет", async () => {
+  it("хеши: пустая половина без запроса, обе пустые — запросов нет", async () => {
     const noRepairs = fakeDb("org-a", (t) => (t === "vehicle_damage_repairs" ? ok([]) : undefined));
     await collectVehicleDossier(noRepairs.db, { orgIds: ["org-a"], companyId: "co" }, params);
-    expect(noRepairs.calls.find((x) => x.table === "vehicle_damage_report_hashes")!.filters).toContainEqual(["or", "", "inspection_id.in.(i1)"]);
+    const only = noRepairs.calls.filter((x) => x.table === "vehicle_damage_report_hashes");
+    expect(only).toHaveLength(1);
+    expect(only[0].filters).toContainEqual(["in", "inspection_id", ["i1"]]);
     const neither = fakeDb("org-a", (t) => (t === "vehicle_damage_repairs" || t === "vehicle_damage_inspections" ? ok([]) : undefined));
     await collectVehicleDossier(neither.db, { orgIds: ["org-a"], companyId: "co" }, params);
     expect(neither.calls.some((x) => x.table === "vehicle_damage_report_hashes")).toBe(false);
+  });
+
+  it("250 актов передачи (17.11.2026): ни один запрос не несёт больше 100 id, подписи собраны все", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `h${i}`);
+    const { db, calls } = fakeDb("org-a", (t) =>
+      t === "vehicle_handovers" ? ok(ids.map((id) => ({ id })))
+        : t === "vehicle_handover_signatures" ? ok([{ id: "s", handover_id: "h0", role: "to", signer_employee_id: null, signature_path: "p", signed_at: "2026-01-01T00:00:00Z" }])
+          : undefined);
+    const data = await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
+    const perHandover = calls.filter((c) => ["vehicle_handover_signatures", "vehicle_handover_photos", "vehicle_handover_report_hashes"].includes(c.table));
+    expect(perHandover).toHaveLength(9);
+    for (const c of calls) {
+      for (const [op, , val] of c.filters) if (op === "in" && Array.isArray(val)) expect(val.length, c.table).toBeLessThanOrEqual(100);
+    }
+    // Каждая порция вернула строку-заглушку: 3 порции → 3 подписи, ни одна не потеряна.
+    expect(data?.handoverSignatures).toHaveLength(3);
+  });
+
+  it("ошибка порции второго круга роняет досье, а не теряет подписи", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `h${i}`);
+    let n = 0;
+    const { db } = fakeDb("org-a", (t) => {
+      if (t === "vehicle_handovers") return ok(ids.map((id) => ({ id })));
+      if (t === "vehicle_handover_signatures") return ++n === 2 ? { data: null, error: { message: "414" } } : ok([]);
+      return undefined;
+    });
+    await expect(collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: vehicle_handover_signatures: 414");
   });
 
   it("имена, журнал переездов и импорт — по организациям компании", async () => {

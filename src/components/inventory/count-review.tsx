@@ -27,9 +27,10 @@ import {
   setLineResolution,
   withdrawAddedLine,
 } from "@/lib/actions/inventory-counts";
-import { effectiveEntry, lineResult, type EntryLite, type LineLite, type LineState } from "@/lib/inventory/count-logic";
+import { effectiveEntry, lineResult, restMissingCount, type EntryLite, type LineLite, type LineState } from "@/lib/inventory/count-logic";
 import { reviewStateFor } from "@/lib/inventory/count-roles";
 import { formatQty, qtyWithUnit, unitWord } from "@/lib/inventory/labels";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import { CountSheet } from "@/components/inventory/count-sheet";
@@ -92,6 +93,7 @@ export function CountReview({
 }) {
   const { locale, t, tf, tError } = useI18n();
   const router = useRouter();
+  const { confirm, dialog } = useConfirm();
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -122,6 +124,12 @@ export function CountReview({
   const gone = rows.filter((r) => !(r.line.withdrawn_at === null && r.line.same_as_line_id === null));
   const openCount = live.filter((r) => r.all.length === 0 && r.line.source === "snapshot").length;
   const diffCount = live.filter((r) => r.state !== null && DIFF_STATES.has(r.state)).length;
+  // Сколько строк запишет кнопка «остальное — не найдено» при выбранном месте (все места — все):
+  // одно число и для подсказки, и для подтверждения; считается по тем же строкам, что и база.
+  const restCount = restMissingCount(
+    live.map((r) => ({ source: r.line.source, place_id: r.line.place_id, entryCount: r.all.length })),
+    restPlace || null,
+  );
   const snapshotLines = live.filter((r) => r.line.source === "snapshot");
 
   const query = q.trim().toLowerCase();
@@ -147,6 +155,7 @@ export function CountReview({
 
   return (
     <div className="space-y-3">
+      {dialog}
       {canLead && (
         <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           {status === "counting" ? (
@@ -166,7 +175,7 @@ export function CountReview({
               {openCount > 0 && (
                 <div className="space-y-2 rounded-xl border border-dashed border-border p-3">
                   <p className="text-sm font-medium">{t("invReviewMarkRest")}</p>
-                  <p className="text-xs text-muted-foreground">{tf("invReviewMarkRestHint", { n: openCount })}</p>
+                  <p className="text-xs text-muted-foreground">{tf("invReviewMarkRestHintSel", { n: restCount })}</p>
                   <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                     <select
                       value={restReason}
@@ -198,13 +207,16 @@ export function CountReview({
                     </select>
                     <button
                       type="button"
-                      disabled={pending || !restReason}
-                      onClick={() =>
+                      disabled={pending || !restReason || restCount === 0}
+                      onClick={async () => {
+                        // Массовая запись неизменна: исправить её можно только по строке, с причиной —
+                        // поэтому, как и закрытие, за подтверждением с числом строк (17.11.2026).
+                        if (!(await confirm(tf("invReviewMarkRestConfirm", { n: restCount }), t("invReviewMarkRest")))) return;
                         run(
                           () => markRestMissing(countId, restPlace || null, restReason as DifferenceReason),
                           (n) => setNotice(tf("invReviewMarkedRest", { n: Number(n) })),
-                        )
-                      }
+                        );
+                      }}
                       className="min-h-11 rounded-xl bg-danger px-4 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       {t("invReviewMarkRest")}

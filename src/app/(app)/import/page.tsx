@@ -7,6 +7,7 @@ import { allowedImportSections } from "@/lib/import/template-access";
 import type { ImportSection } from "@/lib/import/schema";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { aiOrgStatus } from "@/lib/ai/client";
+import { importUploadState, UPLOAD_STATE_KEYS } from "@/lib/import/access-state";
 import { ImportWizard } from "@/components/import/import-wizard";
 
 // Импорт штрафов за годы (сотни строк: сопоставление, запись, архив) идёт server action
@@ -23,6 +24,9 @@ export default async function ImportPage() {
     isAdmin(session) ||
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel") ||
+    // Лист сотрудников грузит кадровик (`hr`): архив его пускает, маршрут разбора и
+    // allowedImportSections — тоже, а страница отправляла домой (17.11.2026).
+    hasModuleAccess(session, "hr") ||
     // «Инвентарь» (225): лист «Inventar» грузит и тот, у кого только этот раздел, —
     // но с правом ПРАВКИ (M14): с одним просмотром здесь нечего делать, мастер
     // был бы пуст, а ссылка в «Инструментах» и так требует правку.
@@ -36,6 +40,9 @@ export default async function ImportPage() {
   // Листы — по праву записи (то же правило, что и в самом импорте и в
   // маршруте шаблона): роль «топливо» не получает шаблон сотрудников.
   const allowed: ImportSection[] = allowedImportSections(session);
+  // Нет ни одного листа — зона файла бессмысленна: любой файл получил бы 403, а это
+  // читалось как «файл плохой» (17.11.2026). Называем причину вместо мастера.
+  const uploadState = importUploadState(session, allowed.length);
 
   return (
     <div>
@@ -55,7 +62,13 @@ export default async function ImportPage() {
           {t(locale, aiStatus === "off" ? "aiDisabledByOrg" : "importNotConfigured")}
         </p>
       )}
-      <ImportWizard allowed={allowed} />
+      {uploadState === "ok" ? (
+        <ImportWizard allowed={allowed} />
+      ) : (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground">
+          {t(locale, UPLOAD_STATE_KEYS[uploadState])}
+        </p>
+      )}
     </div>
   );
 }

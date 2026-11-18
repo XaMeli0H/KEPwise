@@ -2,7 +2,7 @@
 // отсутствий): праздники земли депо и дни рождения активных людей на 30 дней
 // вперёд. Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
 import { locationsOpenHref } from "@/lib/auth/scope";
-import { intlLocale } from "@/lib/i18n/datetime";
+import { intlLocale, weekdayShortOfDay } from "@/lib/i18n/datetime";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { HOLIDAY_LABEL_KEY, holidaysBetween, type HolidayKey } from "@/lib/scheduling/holidays";
 import { addDays } from "@/lib/tourenplanung/week";
@@ -142,7 +142,7 @@ function capDay(s: string, locale: string): string {
 export function upcomingDate(iso: string, locale: Locale): string {
   const d = new Date(`${iso}T12:00:00Z`);
   const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", ...o }).format(d);
-  return `${capDay(f({ weekday: "short" }), locale)} ${f({ day: "numeric", month: "short" })}`;
+  return `${capDay(weekdayShortOfDay(iso, locale), locale)} ${f({ day: "numeric", month: "short" })}`;
 }
 
 /**

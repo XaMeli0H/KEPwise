@@ -4,7 +4,7 @@
 // Выходные и праздники остаются столбиками, но под ними приглушённая полоса:
 // провал в субботу объясним с одного взгляда. Подсказку отдаёт TrendHover.
 import { niceTicks } from "@/lib/dashboard/months";
-import { formatNumber, intlLocale } from "@/lib/i18n/datetime";
+import { formatNumber, intlLocale, weekdayShortOfDay } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/messages";
 import { TrendHover, type HoverColumn } from "./trend-hover";
 
@@ -112,7 +112,7 @@ export function DailyChart({ title, days, series, nowLabel, totalTemplate, footn
     labels.push(
       <g key={`l-${d.date}`} className={tone} fontWeight={today ? 700 : undefined}>
         <text data-weekday="" x={cx} y={TOP + PLOT_H + 12} textAnchor="middle" fontSize="10">
-          {fmt(d.date, locale, { weekday: "short" }).replace(/\.$/, "")}
+          {weekdayShortOfDay(d.date, locale).replace(/\.$/, "")}
         </text>
         <text data-day="" x={cx} y={TOP + PLOT_H + 25} textAnchor="middle" fontSize="11">
           {day}

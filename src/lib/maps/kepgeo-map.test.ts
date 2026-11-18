@@ -10,7 +10,7 @@ const mk = () => (globalThis as unknown as { mapkit: { PointOfInterestFilter: Re
 beforeEach(() => {
   (globalThis as unknown as { mapkit: unknown }).mapkit = {
     Map: {
-      MapTypes: { Standard: "standard", MutedStandard: "mutedStandard" },
+      MapTypes: { Standard: "standard", MutedStandard: "mutedStandard", Hybrid: "hybrid", Satellite: "satellite" },
       ColorSchemes: { Light: "light", Dark: "dark" },
     },
     FeatureVisibility: { Hidden: "hidden", Adaptive: "adaptive" },
@@ -71,6 +71,29 @@ describe("kepgeoMapOptions", () => {
     applyKepgeoTheme(m, true);
     expect(m.colorScheme).toBe("dark");
     expect(m.mapType).toBe("mutedStandard");
+  });
+
+  it("спутник: снимок с названиями улиц, тоже без точек интереса", () => {
+    const o = kepgeoMapOptions(false, "satellite");
+    expect(o.mapType).toBe("hybrid");
+    expect(o.pointOfInterestFilter).toBe(EXCLUDE_ALL);
+  });
+
+  it("смена темы спутник не сбрасывает; смена подложки меняет только тип", () => {
+    const m = { colorScheme: "light", mapType: "hybrid" } as unknown as mapkit.Map;
+    expect(applyKepgeoTheme(m, true, "satellite")).toBe(true);
+    expect(m.colorScheme).toBe("dark");
+    expect(m.mapType).toBe("hybrid");
+    expect(applyKepgeoTheme(m, true, "map")).toBe(true);
+    expect(m.mapType).toBe("mutedStandard");
+  });
+
+  it("ничего не сменилось — карту не трогаем и плитки заново не ждём", () => {
+    const m = { colorScheme: "dark", mapType: "mutedStandard" } as unknown as mapkit.Map;
+    const set = vi.fn();
+    Object.defineProperty(m, "mapType", { get: () => "mutedStandard", set });
+    expect(applyKepgeoTheme(m, true, "map")).toBe(false);
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("карта аварии не меняется: светлая — Standard, точки интереса — как у Apple", () => {

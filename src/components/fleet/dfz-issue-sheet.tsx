@@ -187,6 +187,21 @@ export function DfzCopies({
           {t("dfzBtnIssue")}
         </Button>
       )}
+      {/* Выдавать некому — одна строка вместо молчаливо пропавшей кнопки (17.11.2026). `grow`
+          значит право правки автопарка, а оно же открывает «Добавить сотрудника» (fleet/hr edit). */}
+      {grow && !assignedNoCopy && pickable.length === 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {t(drivers.length === 0 ? "dfzIssueNobodyNoEmployees" : "dfzIssueNobodyAllHave")}
+          {drivers.length === 0 && (
+            <>
+              {" "}
+              <Link href="/employees/new" prefetch={false} className="font-medium text-accent">
+                {t("dfzIssueAddEmployee")}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {sheet && (
         <DfzIssueSheet
           key={sheet.mode === "issue" ? `i-${sheet.employeeId}` : `r-${sheet.row.id}`}

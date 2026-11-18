@@ -22,6 +22,8 @@ const rpcs: { fn: string; args: Row }[] = [];
 let hiddenSnapshots: number | null = 0;
 /** import_run_hidden_snapshots отвечает ошибкой (сбой запроса). */
 let rpcError = false;
+/** Подписка позволяет писать (canWrite). */
+let writable = true;
 /** import_rollback_fines отвечает ошибкой. */
 let finesRpcError = false;
 const writes: { table: string; op: string; filters: [string, unknown][] }[] = [];
@@ -141,7 +143,9 @@ vi.mock("@/lib/auth/session", () => ({
     profile: { locale: "ru" },
   }),
   hasOrgContext: () => true,
-  canEditModule: () => true,
+  canWrite: () => writable,
+  hasModuleEditRight: () => true,
+  SubscriptionReadOnlyError: class extends Error {},
   refuseEdit: () => new Error("forbidden"),
 }));
 
@@ -149,6 +153,7 @@ const { rollbackImport, previewRollback } = await import("./import-archive");
 
 beforeEach(() => {
   hiddenSnapshots = 0;
+  writable = true;
   rpcError = false;
   finesRpcError = false;
   hiddenIds = new Set();
@@ -246,6 +251,14 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
     const preview = await previewRollback(RUN);
     expect(preview.block).toBe("hidden_rows");
     expect(rpcs.find((r) => r.fn === "import_run_hidden_snapshots")?.args).toEqual({ p_run: RUN });
+  });
+
+  it("подписка «только просмотр» при правах — причина «подписка», а не «нет прав»; откат отказывает до заявки", async () => {
+    writable = false;
+    expect((await previewRollback(RUN)).block).toBe("subscription_read_only");
+    await expect(rollbackImport(RUN)).rejects.toThrow();
+    expect(rpcs.some((r) => r.fn === "claim_import_rollback")).toBe(false);
+    expect(writes).toEqual([]);
   });
 
   it("есть скрытые снимки — откат отказывает ДО заявки, ничего не тронуто", async () => {

@@ -6,8 +6,9 @@ import { InspectionIntervalForm } from "@/components/settings/inspection-interva
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { VacationWeekForm } from "@/components/settings/vacation-week-form";
 import { WarenschadenRulesForm } from "@/components/settings/warenschaden-rules-form";
-import { canEditModule, canWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasModuleEditRight, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { orgEditState } from "@/lib/settings/org-edit";
 import { settingsAccess } from "@/lib/settings/sections";
 
 export default async function SettingsRulesPage() {
@@ -16,7 +17,14 @@ export default async function SettingsRulesPage() {
   const locale = resolveLocale(session.profile?.locale);
   const a = settingsAccess(session);
   // Просмотр — не правка (B3); админ при «только чтение» по подписке видит формы открытыми.
-  const canEditOrg = canEditModule(session, "org") || (isAdmin(session) && !canWrite(session));
+  // Сотрудник с правом при «только чтение» — отдельная строка про подписку, не «нет прав».
+  const editState = orgEditState({
+    canEdit: canEditModule(session, "org"),
+    hasRight: hasModuleEditRight(session, "org"),
+    isAdmin: isAdmin(session),
+    canWrite: canWrite(session),
+  });
+  const canEditOrg = editState === "edit";
   // Правила Warenschaden — настройка компании, задаётся только в головной организации:
   // крон и действия берут её у головной для всех депо, значение в депо не действовало бы.
   const isHeadOrg = !session.company || session.company.id === session.organization.id;
@@ -24,7 +32,11 @@ export default async function SettingsRulesPage() {
 
   return (
     <SettingsShell session={session} locale={locale} active="rules">
-      {a.org && !canEditOrg && <p className="px-1 text-xs text-muted-foreground">{t(locale, "errNoRightsHere")}</p>}
+      {a.org && editState !== "edit" && (
+        <p className="px-1 text-xs text-muted-foreground">
+          {t(locale, editState === "subscription" ? "billingReadOnlyBanner" : "errNoRightsHere")}
+        </p>
+      )}
       {a.org && (
         <fieldset disabled={!canEditOrg} className="contents">
           <section className="rounded-2xl bg-card p-4 shadow-sm">

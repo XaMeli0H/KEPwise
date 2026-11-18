@@ -50,6 +50,7 @@ export function PurchaseForm({
   edit,
   sheet = false,
   companyId,
+  aiInvoice = false,
 }: {
   /** Активные позиции склада (в архивную не закупают). */
   items: PurchaseFormItem[];
@@ -60,6 +61,8 @@ export function PurchaseForm({
   edit?: PurchaseEdit;
   /** Головная фирма — для окна «Из счёта» (папка загрузки); без неё кнопка не показывается. */
   companyId?: string;
+  /** Право ИИ у сотрудника и включённый ключ фирмы: без них «Из счёта» не показываем (17.11.2026). */
+  aiInvoice?: boolean;
   /**
    * Всплывающим окном поверх списка (29.10, владелец: форма над списком толкала его вниз).
    * Тап по затемнению — то же, что «Отмена» / «Готово».
@@ -117,7 +120,7 @@ export function PurchaseForm({
     return wrap(
       <div className={`space-y-2 ${box}`}>
         <p className="text-sm text-muted-foreground">{t("wsPurchaseNoItems")}</p>
-        {companyId && (
+        {companyId && aiInvoice && (
           <button
             type="button"
             onClick={() => setInvoiceOpen(true)}
@@ -129,7 +132,7 @@ export function PurchaseForm({
         <Link href="/workshop/stock?add=1" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
           {t("wsAddItem")} ›
         </Link>
-        {invoiceOpen && companyId && (
+        {invoiceOpen && companyId && aiInvoice && (
           <InvoiceSheet
             items={[]}
             suppliers={suppliers}
@@ -235,7 +238,7 @@ export function PurchaseForm({
     <form onSubmit={submit} noValidate className={`space-y-3 ${box}`}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-base font-semibold">{t(edit ? "wsPurchaseEditTitle" : "wsPurchaseNewTitle")}</p>
-        {!edit && companyId && (
+        {!edit && companyId && aiInvoice && (
           <button
             type="button"
             onClick={() => setInvoiceOpen(true)}
@@ -245,7 +248,7 @@ export function PurchaseForm({
           </button>
         )}
       </div>
-      {invoiceOpen && companyId && (
+      {invoiceOpen && companyId && aiInvoice && (
         <InvoiceSheet
           items={items.map((i) => ({ id: i.id, name: i.name, partNumber: i.partNumber, unit: i.unit }))}
           suppliers={suppliers}

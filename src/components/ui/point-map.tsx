@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { regionAt } from "@/lib/maps/camera";
 import { applyTheme, baseMapOptions, toMapkitRegion, useDarkTheme, useMapkit } from "@/lib/maps/mapkit-client";
+import { coverUntilTiles } from "@/lib/maps/tiles-settled";
 import { MapUnavailable } from "@/components/ui/map-unavailable";
 
 export function PointMap({ lat, lon, label }: { lat: number; lon: number; label: string }) {
@@ -20,17 +21,25 @@ export function PointMap({ lat, lon, label }: { lat: number; lon: number; label:
   useEffect(() => {
     darkRef.current = dark;
   });
+  // Отмена ожидания плиток и тема, под которую холст сейчас скрыт или показан.
+  const uncover = useRef<(() => void) | null>(null);
+  const coveredDark = useRef(dark);
 
   const kitReady = kit.status === "ready";
   useEffect(() => {
     if (!kitReady || !box.current || map.current) return;
     const el = box.current;
     const m = new mapkit.Map(el, baseMapOptions(darkRef.current));
+    // Плиток ещё нет: холст скрыт до первой порции — цвет суши вместо серой сетки Apple.
+    coveredDark.current = darkRef.current;
+    uncover.current = coverUntilTiles(el);
     marker.current = new mapkit.MarkerAnnotation(new mapkit.Coordinate(lat, lon), { color: "#ef4444", enabled: false });
     m.addAnnotation(marker.current);
     map.current = m;
     setReady(true);
     return () => {
+      uncover.current?.();
+      uncover.current = null;
       m.destroy();
       map.current = null;
       marker.current = null;
@@ -49,12 +58,22 @@ export function PointMap({ lat, lon, label }: { lat: number; lon: number; label:
   }, [ready, lat, lon]);
 
   useEffect(() => {
-    if (map.current) applyTheme(map.current, dark);
+    const m = map.current;
+    const el = box.current;
+    if (!m || !el) return;
+    applyTheme(m, dark);
+    if (coveredDark.current === dark) return;
+    // Тема сменилась при открытой карте: плитки грузятся заново — холст прячем, как при
+    // создании. Карта ещё не проявилась — ждём по её правилу дальше.
+    coveredDark.current = dark;
+    const pendingNew = el.getAttribute("data-kw-tiles") === "wait";
+    uncover.current?.();
+    uncover.current = coverUntilTiles(el, pendingNew ? "new" : "swap");
   }, [dark, ready]);
 
   return (
     <div role="img" aria-label={label} className="h-48 w-full overflow-hidden rounded-xl border border-border">
-      {kit.status === "failed" ? <MapUnavailable onRetry={kit.retry} /> : <div ref={box} className="h-full w-full" />}
+      {kit.status === "failed" ? <MapUnavailable onRetry={kit.retry} /> : <div ref={box} className="kw-map kw-map-plain h-full w-full" />}
     </div>
   );
 }

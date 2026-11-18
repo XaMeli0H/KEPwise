@@ -11,6 +11,7 @@ import {
 import type { VacationWeek } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
+import { weekdayShortName } from "@/lib/i18n/datetime";
 
 const STATUS_CELL: Record<"green" | "yellow" | "red", string> = {
   green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
@@ -76,12 +77,9 @@ export function MonthAbsenceCalendar({
   });
   const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
 
-  const weekdays = Array.from({ length: 7 }, (_, i) =>
-    new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale, {
-      weekday: "short",
-      timeZone: "UTC",
-    }),
-  );
+  // С понедельника. Свой справочник, не Intl: Safari пишет русские дни с заглавной, сервер —
+  // со строчной, и календарь на iPhone перерисовывался заново (17.11).
+  const weekdays = Array.from({ length: 7 }, (_, i) => weekdayShortName(i + 1, locale));
 
   const cells: (
     | { day: number; iso: string; count: number; names: string[]; counts: boolean; holiday: string | null }

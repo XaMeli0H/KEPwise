@@ -13,11 +13,12 @@ describe("importAnalyzeErrorKey", () => {
     expect(importAnalyzeErrorKey("not_configured")).toBe("importNotConfigured");
     expect(importAnalyzeErrorKey("too_large")).toBe("importUnsupported");
     expect(importAnalyzeErrorKey("import_archive_failed")).toBe("invImpArchiveFailed");
-    expect(importAnalyzeErrorKey("forbidden")).toBe("importFailed");
+    expect(importAnalyzeErrorKey("forbidden")).toBe("errNoRightsHere");
+    expect(importAnalyzeErrorKey("subscription_read_only")).toBe("billingReadOnlyBanner");
     expect(importAnalyzeErrorKey(undefined)).toBe("importFailed");
   });
   it("все ключи есть в словаре", () => {
-    for (const code of ["allLocPickToEdit", "not_configured", "ai_disabled", "unsupported", "ai_limit_reached", "preview_failed", "import_archive_failed", "x"]) {
+    for (const code of ["allLocPickToEdit", "not_configured", "ai_disabled", "unsupported", "ai_limit_reached", "preview_failed", "import_archive_failed", "forbidden", "subscription_read_only", "x"]) {
       expect(messages.ru).toHaveProperty(importAnalyzeErrorKey(code));
     }
   });

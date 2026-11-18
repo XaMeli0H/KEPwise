@@ -2,7 +2,7 @@
 // встала вчера вечером, диспетчер утром читает «стоит с 22:40» как будущее
 // (прогон 25.09). Поэтому: сегодня — только время; на этой неделе — день
 // недели и время («вт 14:20»); дальше — дата и время. Пояс — организации.
-import { formatDateTime, formatTime, intlLocale } from "@/lib/i18n/datetime";
+import { formatDateTime, formatTime, weekdayShortAt } from "@/lib/i18n/datetime";
 
 const WEEK_MS = 6 * 24 * 60 * 60_000;
 
@@ -16,8 +16,8 @@ export function whenLabel(iso: string | null, now: Date, tz: string | null, loca
   if (Number.isNaN(d.getTime())) return "";
   if (dayKey(d, tz) === dayKey(now, tz)) return formatTime(iso, tz, locale);
   if (now.getTime() - d.getTime() < WEEK_MS) {
-    const weekday = new Intl.DateTimeFormat(intlLocale(locale), { timeZone: tz ?? "Europe/Berlin", weekday: "short" }).format(d);
-    return `${weekday} ${formatTime(iso, tz, locale)}`;
+    // День недели — из своего справочника: у Intl он на сервере и в Safari разный («сб» ↔ «Сб»).
+    return `${weekdayShortAt(d, tz, locale)} ${formatTime(iso, tz, locale)}`;
   }
   return formatDateTime(iso, tz, locale);
 }

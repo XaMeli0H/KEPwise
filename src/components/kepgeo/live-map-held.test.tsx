@@ -9,6 +9,7 @@ import type { MapPoint } from "@/lib/telematics/map";
 import type { KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { MapGarage } from "./map-garage";
 import { heldOwner, IDLE_RELEASE_MS, releaseMap } from "@/lib/maps/held-map";
+import { TILES_BACK_FIRST_MS, TILES_BLIND_MS } from "@/lib/maps/tiles-settled";
 
 let dark = false;
 vi.mock("@/lib/maps/mapkit-client", async (orig) => ({
@@ -87,12 +88,13 @@ class FakeMap {
   tracksUserLocation = false;
   destroyed = false;
   listeners = new Map<string, ((e: unknown) => void)[]>();
-  constructor(parent: HTMLElement, opts: { region?: CoordinateRegion; colorScheme?: string }) {
+  constructor(parent: HTMLElement, opts: { region?: CoordinateRegion; colorScheme?: string; mapType?: string }) {
     this.element = document.createElement("div");
     this.element.className = "mk-map-view";
     parent.appendChild(this.element);
     if (opts.region) this.region = opts.region;
     this.colorScheme = opts.colorScheme ?? "";
+    this.mapType = opts.mapType ?? "";
     made.push(this);
   }
   addEventListener(t: string, fn: (e: unknown) => void) {
@@ -154,7 +156,7 @@ beforeEach(() => {
   );
   (globalThis as unknown as { mapkit: unknown }).mapkit = {
     Map: Object.assign(FakeMap, {
-      MapTypes: { Standard: "standard", MutedStandard: "mutedStandard" },
+      MapTypes: { Standard: "standard", MutedStandard: "mutedStandard", Hybrid: "hybrid", Satellite: "satellite" },
       ColorSchemes: { Light: "light", Dark: "dark" },
     }),
     Coordinate,
@@ -706,5 +708,183 @@ describe("LiveMap: зоны — круги всегда, подписи со с�
     await flush();
     expect(labels(made[0])).toHaveLength(1);
     expect(labels(made[0])[0].element.querySelector("b")?.textContent).toBe("2");
+  });
+});
+
+// ── Без серой сетки и спутник (17.11) ──────────────────────────────────────
+describe("LiveMap: холст скрыт до первой порции плиток", () => {
+  const tiles = () => document.querySelector(".kg-map")?.getAttribute("data-kw-tiles") ?? null;
+  // Наблюдатель Resource Timing в тестовой среде есть (Node), но плиток он не увидит:
+  // убираем его — сторож берёт фиксированную паузу, и время в тесте предсказуемо.
+  beforeEach(() => vi.stubGlobal("PerformanceObserver", undefined));
+
+  it("новая карта — «ждём», потом «готово»; вернувшаяся из гаража не прячется", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    expect(tiles()).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS));
+    expect(tiles()).toBe("ok");
+    r.rerender(<Shell onKepgeo={false} />);
+    await flush();
+    r.rerender(<Shell onKepgeo />);
+    await flush();
+    expect(made).toHaveLength(1);
+    expect(tiles()).toBeNull();
+  });
+
+  it("ушёл с экрана, пока холст скрыт, — отметки не остаётся, на возврате карта видна", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    expect(tiles()).toBe("wait");
+    r.rerender(<Shell onKepgeo={false} />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS * 10));
+    r.rerender(<Shell onKepgeo />);
+    await flush();
+    expect(tiles()).toBeNull();
+  });
+});
+
+describe("LiveMap: подложка «карта / спутник»", () => {
+  const box = () => document.querySelector<HTMLElement>(".kg-map")!;
+  beforeEach(() => vi.stubGlobal("PerformanceObserver", undefined));
+
+  it("по умолчанию — приглушённая карта; со спутником карта СОЗДАЁТСЯ снимком, без промежуточной", async () => {
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    expect(made[0].mapType).toBe("mutedStandard");
+    expect(box().dataset.kwBase).toBe("map");
+    r.unmount();
+    releaseMap("signout");
+    render(<Shell onKepgeo base="satellite" />);
+    await flush();
+    expect(made[1].mapType).toBe("hybrid");
+    expect(box().dataset.kwBase).toBe("satellite");
+  });
+
+  it("переключили — та же карта меняет тип, холст снова ждёт плиток; метки на месте", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS));
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    expect(made).toHaveLength(1);
+    expect(made[0].mapType).toBe("hybrid");
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    expect(markerButtons(made[0])).toHaveLength(2);
+    // Спутник эта карта показывает впервые — снимок идёт по сети, короткое правило не годится.
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS - TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+    // Назад к обычной карте: её плитки в памяти карты — ждём коротко.
+    r.rerender(<Shell onKepgeo base="map" />);
+    await flush();
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+    // И снова спутник — теперь и он уже показан.
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+  });
+
+  it("быстро туда-обратно — прежнее ожидание отменено, холст открывается один раз и вовремя", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS));
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS - 100));
+    r.rerender(<Shell onKepgeo base="map" />);
+    await flush();
+    // Таймер первого переключения истёк бы сейчас — но он отменён.
+    act(() => vi.advanceTimersByTime(150));
+    expect(made[0].mapType).toBe("mutedStandard");
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+  });
+
+  it("переключили, пока новая карта ещё не проявилась, — ждём по правилу новой карты, не по короткому", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    // Движок ещё грузится: короткое правило открыло бы холст на сетке.
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+    // Следующее переключение — к карте, с которой эта карта создана. Её ожидание оборвали
+    // переключением: дошли ли её плитки, неизвестно — короткое правило не годится.
+    r.rerender(<Shell onKepgeo base="map" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS - TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+    // Теперь обе подложки показаны до конца — дальше возвраты короткие.
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+  });
+
+  it("спутник → карта → спутник за секунду: снимок ещё в пути — второй раз ждём его, а не 350 мс", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const r = render(<Shell onKepgeo />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS));
+    // Первое включение спутника оборвано раньше, чем снимок пришёл.
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(200));
+    r.rerender(<Shell onKepgeo base="map" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(200));
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    // Короткое правило открыло бы холст на серой сетке (ревью 18.11).
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("wait");
+    act(() => vi.advanceTimersByTime(TILES_BLIND_MS - TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+    // Снимок показан до конца — следующий возврат к спутнику уже короткий.
+    r.rerender(<Shell onKepgeo base="map" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    act(() => vi.advanceTimersByTime(TILES_BACK_FIRST_MS));
+    expect(box().getAttribute("data-kw-tiles")).toBe("ok");
+  });
+
+  it("смена темы спутник не сбрасывает", async () => {
+    const r = render(<Shell onKepgeo base="satellite" />);
+    await flush();
+    dark = true;
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    expect(made[0].mapType).toBe("hybrid");
+    expect(made[0].colorScheme).toBe("dark");
+  });
+
+  it("карта вернулась из гаража спутником — остаётся спутником", async () => {
+    const r = render(<Shell onKepgeo base="satellite" />);
+    await flush();
+    r.rerender(<Shell onKepgeo={false} />);
+    await flush();
+    r.rerender(<Shell onKepgeo base="satellite" />);
+    await flush();
+    expect(made).toHaveLength(1);
+    expect(made[0].mapType).toBe("hybrid");
   });
 });

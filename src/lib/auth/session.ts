@@ -389,6 +389,16 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
 }
 
 /**
+ * Открывается ли карточка сотрудника (`/employees/<id>`): админ, «Персонал» (`hr`) или «Автопарк»
+ * (`fleet`). В карточке налоговые номера, IBAN и больничные, поэтому правило узкое и одно на всех:
+ * гард страницы и каждая ссылка на неё берут решение отсюда. Ссылка без права молча уводила человека
+ * на домашний экран (17.11.2026) — без права имя выводим текстом.
+ */
+export function canOpenEmployeeCard(session: SessionContext): boolean {
+  return isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
+}
+
+/**
  * Уровень права на модуль в ЛЮБОЙ локации фирмы — для разделов, общих на фирму (мастерская:
  * право `maintenance` в любой её организации открывает всю мастерскую, как решают RLS-хелперы
  * `module_company_ids` / `edit_company_ids`). Только для видимости входа (вкладка, плитка,

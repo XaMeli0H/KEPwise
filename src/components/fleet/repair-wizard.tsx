@@ -162,6 +162,10 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone, preselect
 
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
+      {/* Закрытие не отменить (отчёт с подписями — доказательство, qa/decisions.md). Обратный
+          путь — завести повреждение заново; до 17.11 об этом человеку нигде не говорилось. */}
+      <p className="mt-3 text-xs text-muted-foreground">{t('dmgRepairNoUndo')}</p>
+
       <div className="mt-3 flex gap-2">
         <button type="button" onClick={onCancel} className="flex-1 rounded-md border border-border px-4 py-2 text-sm font-medium">
           {t('cancel')}

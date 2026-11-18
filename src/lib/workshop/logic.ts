@@ -264,3 +264,19 @@ export function equipmentSummary(
     checksDue: active.filter((r) => ["overdue", "defect_open", "first_due", "due_soon"].includes(r.uvv.kind)).length,
   };
 }
+
+/**
+ * Тон плитки-счётчика «сколько требует внимания» (закупить / проверки).
+ * Зелёный «0» — это утверждение «всё в порядке», а на пустом складе или без оборудования
+ * проверять нечего: показываем нейтральным, а не зелёным (прогон 17.11.2026).
+ */
+export function attentionTileTone(count: number, hasEntries: boolean): "danger" | "success" | "muted" {
+  if (count > 0) return "danger";
+  return hasEntries ? "success" : "muted";
+}
+
+export const ATTENTION_TONE_CLASS = {
+  danger: "text-danger",
+  success: "text-success",
+  muted: "text-muted-foreground",
+} as const;

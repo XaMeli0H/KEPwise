@@ -297,7 +297,10 @@ export async function generateWeeklyReport(period?: {
   const admin = createAdminClient();
 
   const hasReport = async (periodStart: string) => {
-    const { data } = await admin.from("platform_reports").select("id").eq("period_start", periodStart).maybeSingle();
+    const { data, error } = await admin.from("platform_reports").select("id").eq("period_start", periodStart).maybeSingle();
+    // Ошибка чтения ≠ «отчёта нет»: иначе отчёт за неделю генерировался и оплачивался
+    // дважды (17.11.2026). Падаем — крон отчитается об ошибке, как при остальных сбоях.
+    if (error) throw new Error(`platform_reports read failed: ${error.message}`);
     return (data?.id as string | undefined) ?? null;
   };
 

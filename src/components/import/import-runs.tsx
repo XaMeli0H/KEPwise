@@ -232,7 +232,9 @@ function RollbackDialog({
   const blockText =
     preview.block === "no_permission"
       ? t("importRollbackNoRights")
-      : preview.block === "hidden_rows"
+      : preview.block === "subscription_read_only"
+        ? t("billingReadOnlyBanner")
+        : preview.block === "hidden_rows"
         ? t("errRollbackHiddenRows")
         : preview.block === "check_failed"
           ? t("errRollbackCheckFailed")

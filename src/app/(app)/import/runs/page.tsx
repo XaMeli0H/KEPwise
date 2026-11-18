@@ -12,6 +12,7 @@ import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session"
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { importArchiveView } from "@/lib/import/access-state";
 import { rollbackBlock } from "@/lib/import/rollback";
 import { ImportRunsList, type RunView } from "@/components/import/import-runs";
 import type { ImportRun } from "@/types/database";
@@ -39,7 +40,11 @@ export default async function ImportRunsPage() {
   // выпадала из списка, пока её исходник ещё лежал в бакете — дотянуться до
   // него было нечем. Читаем страницами; горизонт и так ограничен чисткой.
   const orgId = session.organization.id;
-  const { data } = await readAll((from, to) =>
+  // Пустой список и «ты не видишь загрузки» — разные вещи (17.11.2026): RLS пускает по
+  // праву ПРАВКИ листа, а страница — по просмотру. Без права ни на один лист базу не
+  // спрашиваем и пустоту не выдаём за «ничего не грузили».
+  const view = importArchiveView(session);
+  const { data } = view === "none" ? { data: [] } : await readAll((from, to) =>
     supabase
       .from("import_runs")
       .select("*")
@@ -79,7 +84,16 @@ export default async function ImportRunsPage() {
         </Link>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">{t(locale, "importRunsDesc")}</p>
-      <ImportRunsList runs={views} />
+      {view === "none" ? (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground">{t(locale, "importRunsNoRights")}</p>
+      ) : (
+        <>
+          <ImportRunsList runs={views} />
+          {view === "partial" && (
+            <p className="mt-3 text-xs text-muted-foreground">{t(locale, "importRunsPartialNote")}</p>
+          )}
+        </>
+      )}
     </div>
   );
 }

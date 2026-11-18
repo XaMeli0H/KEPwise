@@ -12,7 +12,7 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { addDays } from "@/lib/fuel-audit/period";
-import { formatDate, intlLocale, todayIn } from "@/lib/i18n/datetime";
+import { formatDate, intlLocale, todayIn, weekdayShortOfDay } from "@/lib/i18n/datetime";
 import { handoverOrgIds, loadCardHandoverData } from "@/lib/cards/handover-report-server";
 import { awayDay } from "@/lib/fleet/driver-away";
 import { collectHandoverEvents, summarizeHandoverEvents, type HandoverEvent } from "@/lib/cards/handover-report";
@@ -54,13 +54,12 @@ export default async function CardHandoversPage({
 
   // Календарная дата — полдень UTC, иначе пояс сдвинет её на сутки.
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
-  const weekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" });
   const groupOf = (iso: string) =>
     iso === today
       ? t(locale, "fcHoToday")
       : iso === addDays(today, -1)
         ? t(locale, "fcHoYesterday")
-        : `${weekday.format(new Date(`${iso}T12:00:00Z`))}, ${awayDay(iso, today, intlLocale(locale))}`;
+        : `${weekdayShortOfDay(iso, locale)}, ${awayDay(iso, today, intlLocale(locale))}`;
   const place = (name: string) => name || t(locale, "depotHead");
   const author = (e: HandoverEvent) => {
     if (e.system) return t(locale, "cardHandoverBySystem");

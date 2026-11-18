@@ -10,6 +10,7 @@
 // Метки времени отдаются сырыми; период по timestamptz фильтруют построители.
 // Любая ошибка запроса — исключение: частичное досье выглядело бы целым.
 import { readAll } from "@/lib/supabase/paged";
+import { pageByIds } from "./chunked";
 import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
 import { carriedFromName } from "@/lib/fleet/damage-origin";
 import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
@@ -138,7 +139,6 @@ export async function collectVehicleDossier(
   const iIds = inspectionRows.map((i) => i.id);
   const rIds = repairRows.map((r) => r.id);
   const drIds = dRepairRows.map((r) => r.id);
-  const hashFilter = [iIds.length ? `inspection_id.in.(${iIds.join(",")})` : "", drIds.length ? `repair_id.in.(${drIds.join(",")})` : ""].filter(Boolean).join(",");
   // Регламент и имя компании читаются по scope.companyId — он обязан быть компанией
   // проверенной машины. Иначе чужой регламент и «пустое имя, Берлин» молча попали бы в досье.
   if (!company || !companyOrgIds.includes(org)) throw new DossierScopeError();
@@ -169,21 +169,24 @@ export async function collectVehicleDossier(
   const actFixesWave = loadActOdometerFixes(db, org, hIds);
 
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
-  // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
-  const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashes, items, parts, planItems, employees, snaps, moves, fuelOdometer] = await Promise.all([
-    hIds.length ? page((f, t) => db.from("vehicle_handover_signatures").select("id, handover_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("handover_id", hIds).order("signed_at").order("id").range(f, t)) : none,
-    hIds.length ? page((f, t) => db.from("vehicle_handover_photos").select("id, handover_id, photo_path, note").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
-    hIds.length ? page((f, t) => db.from("vehicle_handover_report_hashes").select("handover_id, report_html_sha256").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
-    iIds.length ? page((f, t) => db.from("vehicle_damage_marks").select("id, inspection_id, view, zone_id, label, severity, comment, photo_url, damage_type, mark_kind, points").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
-    iIds.length ? page((f, t) => db.from("vehicle_damage_inspection_completions").select("inspection_id, fault, culprit_employee_id, other_party_name, other_party_plate, other_party_insurer, repair_cost_estimate").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
-    iIds.length ? page((f, t) => db.from("vehicle_damage_signatures").select("id, inspection_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("inspection_id", iIds).order("signed_at").order("id").range(f, t)) : none,
-    // Хеши актов осмотров и актов ремонта повреждений; пустой список id в or не кладём.
-    hashFilter ? page((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, repair_id, sha256").eq("organization_id", org).or(hashFilter).order("created_at").order("id").range(f, t)) : none,
+  // запроса (PostgREST на `in.()` отвечает ошибкой разбора); id идут порциями по 100
+  // (chunked.ts) — иначе у машины с сотнями актов адрес запроса упирался в 414.
+  const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashesI, dHashesR, items, parts, planItems, employees, snaps, moves, fuelOdometer] = await Promise.all([
+    pageByIds(hIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_handover_signatures").select("id, handover_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("handover_id", part).order("signed_at").order("id").range(f, t))),
+    pageByIds(hIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_handover_photos").select("id, handover_id, photo_path, note").eq("organization_id", org).in("handover_id", part).order("created_at").order("id").range(f, t))),
+    pageByIds(hIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_handover_report_hashes").select("handover_id, report_html_sha256").eq("organization_id", org).in("handover_id", part).order("created_at").order("id").range(f, t))),
+    pageByIds(iIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_marks").select("id, inspection_id, view, zone_id, label, severity, comment, photo_url, damage_type, mark_kind, points").eq("organization_id", org).in("inspection_id", part).order("created_at").order("id").range(f, t))),
+    pageByIds(iIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_inspection_completions").select("inspection_id, fault, culprit_employee_id, other_party_name, other_party_plate, other_party_insurer, repair_cost_estimate").eq("organization_id", org).in("inspection_id", part).order("created_at").order("id").range(f, t))),
+    pageByIds(iIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_signatures").select("id, inspection_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("inspection_id", part).order("signed_at").order("id").range(f, t))),
+    // Хеши актов осмотров и актов ремонта повреждений — два семейства запросов (у строки
+    // ровно один из двух id, 046), а не один or со всеми id: or в адресе упирался в 414.
+    pageByIds(iIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, repair_id, sha256").eq("organization_id", org).in("inspection_id", part).order("created_at").order("id").range(f, t))),
+    pageByIds(drIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, repair_id, sha256").eq("organization_id", org).in("repair_id", part).order("created_at").order("id").range(f, t))),
     // Позиции ремонтов повреждений — по id ремонтов (у позиции нет vehicle_id).
-    drIds.length ? page((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", drIds).order("id").range(f, t)) : none,
+    pageByIds(drIds, (part) => readAll<unknown>((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", part).order("id").range(f, t))),
     // Живые запчасти ремонтов (убранные — `removed_at` — в документ не идут); граница — организация
     // машины и id её ремонтов (запчасть переезжает вместе с ремонтом, 249).
-    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, quantity, unit, unit_price, price_known, line_total").eq("organization_id", org).in("repair_id", rIds).is("removed_at", null).order("created_at").order("id").range(f, t)) : none,
+    pageByIds(rIds, (part) => readAll<unknown>((f, t) => db.from("repair_parts").select("repair_id, name, quantity, unit, unit_price, price_known, line_total").eq("organization_id", org).in("repair_id", part).is("removed_at", null).order("created_at").order("id").range(f, t))),
     page((f, t) => db.from("service_plan_items").select("*").eq("company_id", scope.companyId).order("title").order("id").range(f, t)),
     page((f, t) => db.from("employees").select("id, full_name, archive_reason").in("organization_id", companyOrgIds).order("id").range(f, t)),
     vehicle.is_archived
@@ -257,7 +260,7 @@ export async function collectVehicleDossier(
     completions: must<CompletionRow>("vehicle_damage_inspection_completions", completions),
     damageSignatures: toSig(must<Row>("vehicle_damage_signatures", dSigs), "inspection_id"),
     damageRepairs: dRepairRows.map((r) => ({ ...r, mark_ids: itemRows.filter((i) => i.repair_id === r.id).map((i) => i.mark_id) })),
-    damageHashes: must<{ inspection_id: string | null; repair_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashes),
+    damageHashes: [...must<{ inspection_id: string | null; repair_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashesI), ...must<{ inspection_id: string | null; repair_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashesR)],
     odometer: must<OdometerRow>("vehicle_odometer_entries", odometer),
     repairs: repairRows.map((r) => ({ ...r, labor_cost: Number(r.labor_cost) })),
     repairParts: must<RepairPartRow>("repair_parts", parts).map((x) => ({ ...x, quantity: Number(x.quantity), unit_price: Number(x.unit_price) })),

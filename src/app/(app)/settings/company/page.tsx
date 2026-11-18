@@ -5,8 +5,9 @@ import { HubLink } from "@/components/ui/hub-link";
 import { OrgNameForm } from "@/components/settings/org-name-form";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { TimezoneForm } from "@/components/settings/timezone-form";
-import { canEditModule, canWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasModuleEditRight, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { orgEditState } from "@/lib/settings/org-edit";
 import { settingsAccess } from "@/lib/settings/sections";
 
 export default async function SettingsCompanyPage() {
@@ -17,11 +18,22 @@ export default async function SettingsCompanyPage() {
   // Просмотр настроек компании — не правка (B3): формы видны, но закрыты, и одна строка
   // объясняет почему. Админ в режиме «только чтение» по подписке формы видит открытыми:
   // причину (подписка) форма называет при сохранении.
-  const canEditOrg = canEditModule(session, "org") || (isAdmin(session) && !canWrite(session));
+  // Сотрудник с правом при «только чтение» — отдельная строка про подписку, не «нет прав».
+  const editState = orgEditState({
+    canEdit: canEditModule(session, "org"),
+    hasRight: hasModuleEditRight(session, "org"),
+    isAdmin: isAdmin(session),
+    canWrite: canWrite(session),
+  });
+  const canEditOrg = editState === "edit";
 
   return (
     <SettingsShell session={session} locale={locale} active="company">
-      {a.org && !canEditOrg && <p className="px-1 text-xs text-muted-foreground">{t(locale, "errNoRightsHere")}</p>}
+      {a.org && editState !== "edit" && (
+        <p className="px-1 text-xs text-muted-foreground">
+          {t(locale, editState === "subscription" ? "billingReadOnlyBanner" : "errNoRightsHere")}
+        </p>
+      )}
       <fieldset disabled={!canEditOrg} className="contents">
         {a.org && session.membership && session.organization.parent_id === null && (
           <section className="rounded-2xl bg-card p-4 shadow-sm">

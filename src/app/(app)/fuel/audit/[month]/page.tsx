@@ -532,7 +532,8 @@ export default async function FuelAuditMonthPage({
           )}
         </div>
         {statusLine && <p className="text-xs leading-snug tabular-nums text-muted-foreground">{statusLine}</p>}
-        {counted && (
+        {/* Месяц без заправок: полоса на 100 % без подписи «N из M» читается как «всё проверено» (прогон 17.11.2026). */}
+        {counted && total > 0 && (
           <div
             role="progressbar"
             aria-valuemin={0}

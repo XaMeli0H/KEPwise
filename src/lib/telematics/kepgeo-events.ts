@@ -3,7 +3,7 @@
 // в поясе фирмы, модель ночного графика с проверкой и подписи дней недели через
 // Intl. Без I/O — всё проверяется тестами.
 
-import { intlLocale } from "@/lib/i18n/datetime";
+import { weekdayShortName } from "@/lib/i18n/datetime";
 import { isHistoryRange, isoOrNull, rangeBounds as historyRangeBounds, rangeDays, type HistoryRange } from "./kepgeo-history";
 
 // ═══ События ══════════════════════════════════════════════════════════════
@@ -318,12 +318,13 @@ export function parseScheduleResponse(body: unknown): { schedule: NightSchedule 
 /** Порядок дней в чипах — с понедельника. */
 export const WEEK_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
 
-/** Короткие подписи дней 1..7 на языке человека («Mo», «пн») через Intl. */
-export function weekdayLabels(locale: string, tz: string | null = null): Record<number, string> {
-  const fmt = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: tz || "Europe/Berlin" });
+/**
+ * Короткие подписи дней 1..7 на языке человека («Mo», «пн»). Из своего справочника, не из
+ * Intl: чипы дней рисует и сервер, и браузер, а Safari пишет русские дни с заглавной.
+ */
+export function weekdayLabels(locale: string): Record<number, string> {
   const out: Record<number, string> = {};
-  // 2024-01-01 — понедельник; полдень UTC, чтобы пояс не сдвинул дату.
-  for (const d of WEEK_DAYS) out[d] = fmt.format(new Date(Date.UTC(2024, 0, d, 12)));
+  for (const d of WEEK_DAYS) out[d] = weekdayShortName(d, locale);
   return out;
 }
 

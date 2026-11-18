@@ -2,9 +2,10 @@
 // сервера и клиента. Intl по локали приложения, дата всегда без часового
 // пояса (день плана — календарный). Локаль — через `intlLocale`: `en` у Intl
 // американский, и в плане туров вместо 14.09 выходило 09/14.
-import { intlLocale } from "@/lib/i18n/datetime";
+import { intlLocale, weekdayShortOfDay } from "@/lib/i18n/datetime";
+/** День недели — из своего справочника: у Intl он на сервере и в Safari разный (datetime.ts). */
 export function dayShort(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+  return weekdayShortOfDay(iso, locale);
 }
 
 export function dayNum(iso: string, locale: string): string {

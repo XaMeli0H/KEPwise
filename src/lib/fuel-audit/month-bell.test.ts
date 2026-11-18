@@ -25,11 +25,16 @@ describe("fuelBellLine — колокольчик месяцев топлива"
   it("срок возражения через 6 дней — жёлтая", () => {
     expect(fuelBellLine([sep({ hasBothInvoices: true, deadline: "2026-10-30" })], "2026-10-24", true)?.tone).toBe("warn");
   });
-  it("срок через 8 дней — ещё обычная, в день срока — жёлтая, на следующий день после срока — обычная", () => {
-    const m = sep({ hasBothInvoices: true, deadline: "2026-10-30" });
-    expect(fuelBellLine([m], "2026-10-22", true)?.tone).toBe("info");
-    expect(fuelBellLine([m], "2026-10-30", true)?.tone).toBe("warn");
-    expect(fuelBellLine([m], "2026-10-31", true)?.tone).toBe("info");
+  it("граница срока: -8 дней info, -7 warn, 0 warn, +1 warn, +30 warn", () => {
+    const m = sep({ hasBothInvoices: true, deadline: "2026-12-15" });
+    expect(fuelBellLine([m], "2026-12-07", true)?.tone).toBe("info");
+    expect(fuelBellLine([m], "2026-12-08", true)?.tone).toBe("warn");
+    expect(fuelBellLine([m], "2026-12-15", true)?.tone).toBe("warn");
+    expect(fuelBellLine([m], "2026-12-16", true)?.tone).toBe("warn");
+    expect(fuelBellLine([m], "2027-01-14", true)?.tone).toBe("warn");
+  });
+  it("закрытый месяц после срока молчит", () => {
+    expect(fuelBellLine([sep({ closed: true, hasBothInvoices: true, deadline: "2026-12-15" })], "2026-12-20", true)).toBeNull();
   });
   it("«счета не сверяем» — строка сразу, без ожидания счёта", () => {
     expect(fuelBellLine([sep()], "2026-10-02", false)).toEqual({ count: 1, firstMonth: "2026-09", tone: "info" });
