@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T15:40:28.346Z",
+  "generatedAt": "2026-11-18T00:57:59.044Z",
   "routes": [
     {
       "route": "/cards",
@@ -497,6 +497,7 @@
       "modules": [
         "fleet",
         "fuel",
+        "hr",
         "inventory",
         "incidents"
       ],
@@ -1018,7 +1019,6 @@
       "modules": [
         "scheduling",
         "hr",
-        "fleet",
         "depots"
       ],
       "redirects": true
@@ -8004,7 +8004,7 @@
     },
     {
       "file": "src/lib/billing/sweep-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/billing/vehicle-days-server.ts",
@@ -9255,6 +9255,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/import/access-state.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/import/ai.ts",
       "tested": false
     },
@@ -9276,6 +9280,10 @@
     },
     {
       "file": "src/lib/import/completeness.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/damage-keys.ts",
       "tested": true
     },
     {
@@ -9799,6 +9807,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/maps/map-base.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/maps/mapkit-client.ts",
       "tested": false
     },
@@ -9812,6 +9824,10 @@
     },
     {
       "file": "src/lib/maps/my-location.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maps/tiles-settled.ts",
       "tested": true
     },
     {
@@ -10247,6 +10263,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/viewer-href.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reminders/worktime-block.ts",
       "tested": true
     },
@@ -10527,6 +10547,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/vehicle/chunked.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reports/vehicle/collect-server.ts",
       "tested": false
     },
@@ -10640,6 +10664,10 @@
     },
     {
       "file": "src/lib/scheduling/year-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/settings/org-edit.ts",
       "tested": true
     },
     {
@@ -11358,7 +11386,6 @@
       "src/lib/billing/alert-server.ts",
       "src/lib/billing/mutate-server.ts",
       "src/lib/billing/provider.ts",
-      "src/lib/billing/sweep-server.ts",
       "src/lib/billing/vehicle-days-server.ts",
       "src/lib/briefings/labels.ts",
       "src/lib/briefings/material-upload.ts",
@@ -11537,6 +11564,7 @@
       "src/lib/pwa/install-prompt-store.ts",
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",
+      "src/lib/reminders/viewer-href.ts",
       "src/lib/report/damage-report-html.ts",
       "src/lib/report/photo-data-urls.ts",
       "src/lib/report/report-date.ts",
