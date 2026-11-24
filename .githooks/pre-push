@@ -1,5 +1,6 @@
 #!/bin/sh
-# Шлагбаум перед push: облако сверено (для main) + lint + тесты (~30 с).
+# Шлагбаум перед push: облако сверено и изоляция фирм проверена запросом (для main,
+# ~50 с на поднятом стенде) + lint + тесты.
 # Push в main = деплой на прод, поэтому красное сюда не должно доезжать.
 # Сборка (4 мин) идёт в GitHub Actions.
 #
@@ -13,6 +14,8 @@ done
 if [ "$to_main" = 1 ]; then
   echo "pre-push: облако"
   sh scripts/cloud-sync-check.sh
+  echo "pre-push: изоляция фирм (qa:rls)"
+  sh scripts/pre-push-rls.sh
 fi
 echo "pre-push: lint"
 npm run lint --silent

@@ -1,11 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { REAL_HOYER_INVOICES_DIR } from "./__fixtures__/private-dir";
 import { parseHoyerInvoicePdf } from "./hoyer-invoice";
 
 /**
- * Настоящие счета Hoyer — все, что лежат в «Счета Hoyer/» (папка в .gitignore:
- * в счетах IBAN, номера НДС и номера карт, в репозиторий они не идут).
+ * Настоящие счета Hoyer — все, что лежат в «~/KEPwise-private/Счета Hoyer/» (вне
+ * папки проекта, см. __fixtures__/private-dir.ts: в счетах IBAN, номера НДС и
+ * номера карт, в репозиторий и в папку проекта они не идут).
  *
  * Зачем отдельно от опоры: опора синтетическая и покрывает то, чего нет в одном
  * счёте, — но она же и написана нами, то есть подтверждает только, что разбор
@@ -16,7 +18,7 @@ import { parseHoyerInvoicePdf } from "./hoyer-invoice";
  * Правило простое: положил в папку новый счёт — он проверяется здесь же. Файлов
  * нет (CI, чужая машина) — тест пропускается, а не падает.
  */
-const DIR = join(process.cwd(), "Счета Hoyer");
+const DIR = REAL_HOYER_INVOICES_DIR;
 const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith(".pdf")) : [];
 
 describe.skipIf(files.length === 0)("настоящие счета Hoyer", () => {

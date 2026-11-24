@@ -5,29 +5,49 @@
 // Провайдер выбирается env `AI_PROVIDER`:
 //   - "anthropic" (по умолчанию) — прямой API Anthropic, ключ: ключ орги →
 //     кабинет владельца → env (getOrgSecret / getSecret);
-//   - "bedrock" — Claude в Amazon Bedrock (Mantle, регион ЕС) ради резидентности
-//     данных по DSGVO. Ключи организаций в этом режиме НЕ используются вовсе:
-//     данные не должны уходить из ЕС ни в каком исключении. Креды — стандартные
-//     AWS env (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN).
+//   - "bedrock" — Claude в Amazon Bedrock ради резидентности данных по DSGVO:
+//     точка `bedrock-runtime` во Франкфурте и географический профиль ЕС (`eu.`).
+//     Запрос входит во Франкфурт, обрабатывается в одном из регионов ЕС
+//     (Франкфурт, Стокгольм, Милан, Испания, Ирландия, Париж) и ЕС не покидает.
+//     Ключи организаций в этом режиме НЕ используются вовсе: данные не должны
+//     уходить из ЕС ни в каком исключении. Креды — СВОИ имена в env:
+//     AI_BEDROCK_ACCESS_KEY_ID / AI_BEDROCK_SECRET_ACCESS_KEY (ключ пользователя
+//     IAM с правом только на профили `eu.`). Стандартные AWS_* не читаем: на
+//     Vercel часть этих имён занята самой платформой, а ключ «из окружения» —
+//     это вызов не от того аккаунта.
 //
-// На Bedrock не поддерживаются: structured outputs (output_format), Files API,
-// источники картинок по URL, batches. Сейчас ни один вызов ими не пользуется —
-// новые вызовы обязаны держаться base64 + tool_use.
+// Почему не точка Mantle (`AnthropicBedrockMantle`, была здесь до 15.11.2026):
+// во Франкфурте Mantle наши модели не обслуживает, профилей `eu.` у неё нет
+// (только один регион — Стокгольм или Ирландия), а Sonnet 4.6 и Opus 4.6 на
+// ней нет вовсе. Сверено по карточкам моделей AWS 15.11.2026.
+//
+// На Bedrock не поддерживаются: Files API, источники картинок по URL, batches,
+// подсчёт токенов, верхнеуровневый `cache_control` (у моделей 4.6 и старше —
+// только явные метки кэша). Сейчас ни один вызов ими не пользуется — новые
+// вызовы обязаны держаться base64 + tool_use и `messages.create`.
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { AnthropicBedrockMantle } from "@anthropic-ai/bedrock-sdk";
+import { AnthropicBedrock } from "@anthropic-ai/bedrock-sdk";
 import { getOrgSecret, getSecret } from "@/lib/platform/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type AiProvider = "anthropic" | "bedrock";
 
-/** Узкий интерфейс клиента: всё, чем пользуется приложение, — messages. */
-export type AiClient = { messages: Anthropic["messages"] };
+/** Узкий интерфейс клиента: всё, чем пользуется приложение, — messages.create
+ *  (у Bedrock-клиента нет batches и countTokens, поэтому не весь ресурс). */
+export type AiClient = { messages: Pick<Anthropic["messages"], "create"> };
 
 export type AiClientOptions = { timeout?: number; maxRetries?: number };
 
 const DEFAULT_BEDROCK_REGION = "eu-central-1";
-const DEFAULT_BEDROCK_MODEL_PREFIX = "eu.anthropic.";
+/** Географический профиль инференса: только ЕС. Не настройка — обещание клиенту. */
+const BEDROCK_EU_PROFILE = "eu.";
+/** Имя модели в Bedrock там, где оно не равно `anthropic.<короткое имя>`
+ *  (карточки моделей AWS, сверено 15.11.2026; живьём — `npm run qa:bedrock`). */
+const BEDROCK_BASE_MODEL_IDS: Record<string, string> = {
+  "claude-haiku-4-5": "anthropic.claude-haiku-4-5-20251001-v1:0",
+  "claude-opus-4-6": "anthropic.claude-opus-4-6-v1",
+};
 
 type Env = Record<string, string | undefined>;
 
@@ -43,27 +63,30 @@ export function bedrockRegion(env: Env = process.env): string {
 /**
  * Идентификатор модели для провайдера. В приложении модели хранятся коротко
  * (`claude-sonnet-5`, см. src/lib/assistant/model.ts) — в учёт расхода идёт
- * именно короткое имя; провайдеру — с префиксом профиля инференса ЕС.
+ * именно короткое имя; провайдеру — профиль инференса ЕС: `eu.anthropic.<имя>`.
+ * Полный идентификатор принимается только с тем же профилем: `global.` и `us.`
+ * увели бы данные из ЕС, поэтому это ошибка, а не «как передали».
  */
 export function aiModelId(model: string, env: Env = process.env): string {
   if (aiProvider(env) !== "bedrock") return model;
-  if (model.includes("anthropic.")) return model; // уже полный идентификатор
-  const prefix = env.AI_BEDROCK_MODEL_PREFIX ?? DEFAULT_BEDROCK_MODEL_PREFIX;
-  return `${prefix}${model}`;
+  if (model.startsWith(`${BEDROCK_EU_PROFILE}anthropic.`)) return model;
+  if (model.includes("anthropic.")) throw new Error(`Bedrock: модель «${model}» вне профиля ЕС`);
+  return `${BEDROCK_EU_PROFILE}${BEDROCK_BASE_MODEL_IDS[model] ?? `anthropic.${model}`}`;
 }
 
-function bedrockCredsPresent(env: Env): boolean {
-  return (
-    (!!env.AWS_ACCESS_KEY_ID && !!env.AWS_SECRET_ACCESS_KEY) || !!env.AWS_BEARER_TOKEN_BEDROCK
-  );
+/** Ключ пользователя IAM для Bedrock: оба значения или ничего. */
+function bedrockCreds(env: Env): { accessKey: string; secretKey: string } | null {
+  const accessKey = env.AI_BEDROCK_ACCESS_KEY_ID?.trim();
+  const secretKey = env.AI_BEDROCK_SECRET_ACCESS_KEY?.trim();
+  return accessKey && secretKey ? { accessKey, secretKey } : null;
 }
 
 /**
- * Можно ли звать модель. bedrock — есть AWS-креды в env (ключ Anthropic не
+ * Можно ли звать модель. bedrock — в env есть ключ IAM (ключ Anthropic не
  * нужен и не учитывается); anthropic — есть ключ.
  */
 export function aiConfigured(apiKey: string | null, env: Env = process.env): boolean {
-  return aiProvider(env) === "bedrock" ? bedrockCredsPresent(env) : !!apiKey;
+  return aiProvider(env) === "bedrock" ? !!bedrockCreds(env) : !!apiKey;
 }
 
 /**
@@ -204,20 +227,15 @@ export async function createPlatformAiClient(options: AiClientOptions = {}): Pro
 
 function createAiClient(apiKey: string | null, options: AiClientOptions = {}): AiClient {
   if (aiProvider() === "bedrock") {
-    const env = process.env;
     // apiKey игнорируем намеренно: ключ Anthropic никогда не уходит в Bedrock,
-    // а данные — в Anthropic напрямую.
-    const explicit =
-      env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY
-        ? {
-            awsAccessKey: env.AWS_ACCESS_KEY_ID,
-            awsSecretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-            awsSessionToken: env.AWS_SESSION_TOKEN ?? null,
-          }
-        : {};
-    return new AnthropicBedrockMantle({
-      awsRegion: bedrockRegion(env),
-      ...explicit,
+    // а данные — в Anthropic напрямую. Ключ IAM передаём явно: без него клиент
+    // взял бы креды «из окружения» — на Vercel это не наш аккаунт.
+    const creds = bedrockCreds(process.env);
+    if (!creds) throw new AiNotConfiguredError();
+    return new AnthropicBedrock({
+      awsRegion: bedrockRegion(process.env),
+      awsAccessKey: creds.accessKey,
+      awsSecretKey: creds.secretKey,
       ...options,
     });
   }

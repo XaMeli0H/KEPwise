@@ -8,6 +8,29 @@ import type { NextConfig } from "next";
 // src/lib/qa/stored-html-served-safely.test.ts.
 const OWN_CSP_ROUTES = "fleet/[^/]+/handover-report/|employees/[^/]+/photo";
 
+// Откуда странице можно брать картинки. Всё остальное браузер не загрузит — в том числе
+// «пиксель» чужого сервера, вставленный через текст, который ввёл пользователь.
+//  • 'self' — public/, /_next/image, свои маршруты (аватары чата, фото, наклейки);
+//  • data: и blob: — подписи, QR, эскиз повреждений, предпросмотр выбранного файла;
+//  • хранилище Supabase — подписанные ссылки на фото и сканы (адрес из env, как у клиента);
+//  • *.apple-mapkit.com — плитки карты и спутника (MapKit JS);
+//  • cdn.imagin.studio — картинка модели машины (только при NEXT_PUBLIC_VEHICLE_IMAGE_KEY).
+// Новый внешний источник картинок — добавить сюда, иначе на проде будет пустое место без
+// ошибки на экране (в консоли — «Refused to load the image»). Сторож —
+// src/lib/qa/csp-img-src.test.ts.
+function supabaseOrigin(): string | null {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin;
+  } catch {
+    return null;
+  }
+}
+const IMG_SRC = ["'self'", "data:", "blob:", supabaseOrigin(), "https://*.apple-mapkit.com", "https://cdn.imagin.studio"]
+  .filter(Boolean)
+  .join(" ");
+// Полный CSP (script-src и др.) отложен: OPEN.md, вопрос 65 (к).
+const SITE_CSP = `frame-ancestors 'self'; img-src ${IMG_SRC}`;
+
 const nextConfig: NextConfig = {
   // Next 16.3 при `next dev` под ИИ-агентом переписывает блок
   // <!-- BEGIN:nextjs-agent-rules --> в AGENTS.md своим текстом (upsert,
@@ -87,7 +110,8 @@ const nextConfig: NextConfig = {
       {
         // Baseline security headers for every response. A full CSP (script-src
         // etc.) is deferred: Turnstile/Supabase/Next inline scripts need careful
-        // allowlisting; frame-ancestors alone already blocks clickjacking.
+        // allowlisting; frame-ancestors blocks clickjacking, img-src (SITE_CSP above)
+        // limits where images may come from.
         // 'self' (not 'none') so the app can frame its OWN pages — e.g. the
         // damage-report preview iframe — while still blocking cross-origin
         // framing (clickjacking needs a THIRD-party origin). Multiple CSP
@@ -117,7 +141,7 @@ const nextConfig: NextConfig = {
       {
         // Общий CSP — всем, кроме маршрутов со своим (см. OWN_CSP_ROUTES вверху файла).
         source: `/((?!${OWN_CSP_ROUTES}).*)`,
-        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }],
+        headers: [{ key: "Content-Security-Policy", value: SITE_CSP }],
       },
       {
         // Картинки из public/, которые меняются только под новым именем или с новым

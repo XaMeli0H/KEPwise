@@ -1,5 +1,5 @@
 #!/bin/sh
-# PreToolUse(Bash): три запрета из AGENTS.md, которые раньше держались на памяти.
+# PreToolUse(Bash): запреты из AGENTS.md, которые раньше держались на памяти.
 #
 # Смотрим на голову каждой команды в цепочке (после ; | && ||, без env-префиксов),
 # а не на подстроку: иначе heredoc с текстом «vercel --prod» в документации
@@ -36,6 +36,35 @@ segment_heads() {
   done
 }
 heads=$(segment_heads)
+
+# Секреты: содержимое .env* не должно попадать в вывод команды, а значит и в
+# разговор с моделью. Read(.env*) закрыт в settings.json (permissions.deny), здесь —
+# то же для cat/grep и прочих «показать файл». Скрипты читают .env.local сами
+# (сид, tsx) — им это не мешает; `.env.example` секретов не содержит.
+prints_env() {
+  # Скобка и обратная кавычка — тоже границы: `curl -H "$(grep KEY .env.local)"`.
+  printf '%s\n' "$cmd" | tr ';|&(`' '\n' | while IFS= read -r seg; do
+    # shellcheck disable=SC2086
+    set -- $seg
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        *=*|sudo|timeout) shift ;;
+        *) break ;;
+      esac
+    done
+    case "${1:-}" in
+      cat|head|tail|less|more|bat|nl|grep|egrep|fgrep|rg|sed|awk|cut|sort|strings|xxd|od|base64|pbcopy|open|diff) ;;
+      *) continue ;;
+    esac
+    if printf '%s\n' "$seg" | sed 's/\.env\.example//g' | grep -Eq "(^|[ /\"'=<])\.env([^A-Za-z0-9_/-]|\$)"; then
+      echo 1
+    fi
+  done
+}
+if [ -n "$(prints_env)" ]; then
+  echo "Чтение .env* запрещено: в файле ключи прода и локального стенда, вывод команды уходит в разговор. Нужна переменная — пусть её прочитает скрипт (tsx/node сами грузят .env.local), нужно значение — спроси владельца." >&2
+  exit 2
+fi
 
 if printf '%s\n' "$heads" | grep -q '^vercel deploy \|^vercel .* 1 [01]$'; then
   echo "vercel --prod вручную не вызывать: push в main уже деплоит прод, второй деплой будет дублем (AGENTS.md)." >&2

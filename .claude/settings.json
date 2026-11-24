@@ -40,6 +40,12 @@
       "mcp__plugin_vercel_vercel__get_deployment",
       "mcp__plugin_vercel_vercel__list_projects",
       "mcp__plugin_vercel_vercel__list_teams"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
     ]
   },
   "hooks": {

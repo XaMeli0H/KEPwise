@@ -61,7 +61,7 @@ export function SickLeaveSection({
         {/* «0 · 0d» без подписей не читается. При нуле — словами. */}
         {leaves.length > 0 && (
           <span className="text-xs text-muted-foreground">
-            {stats.episodes} · {stats.totalDays}d
+            {stats.episodes} · {stats.totalDays} {t(locale, "daysShort")}
             {stats.currentlyOff ? ` · ${t(locale, "currentlyOff")}` : ""}
           </span>
         )}

@@ -1,5 +1,5 @@
-# Машина, которая не забывает: lint, тесты, сборка, карта — на каждый push в main
-# и на каждый PR. Push в main деплоит Vercel независимо от этого прогона, поэтому
+# Машина, которая не забывает: lint, тесты, сборка, карта и изоляция фирм — на
+# каждый push в main и на каждый PR. Push в main деплоит Vercel независимо от этого прогона, поэтому
 # красный статус здесь — сигнал откатить или чинить сразу, а не блокировка.
 # Локальный шлагбаум до push — .githooks/pre-push (lint + тесты).
 name: ci
@@ -45,3 +45,38 @@ jobs:
           name: qa-map
           path: qa/map.json
           retention-days: 14
+
+  # Изоляция фирм, проверенная запросом, а не чтением кода: чистая база из всех
+  # миграций, сид, затем `npm run qa:rls` — сотрудник не видит чужих строк, anon не
+  # видит ничего. До 21.11.2026 это шло только руками и в /qa. Отдельная задача:
+  # стенд поднимается несколько минут и не должен задерживать lint/тесты/сборку.
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Локальный Supabase (все миграции с нуля)
+        # Версия CLI — из package-lock. Студия, логи и функции проверке не нужны.
+        run: npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+      - name: Ключи стенда в .env.local (сид читает только его)
+        run: |
+          npx supabase status -o env > /tmp/supabase.env
+          . /tmp/supabase.env
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } > .env.local
+      - name: Индекс хранилища (грабли storage-api, см. скилл local-stack)
+        run: >
+          docker exec supabase_db_kepwise psql -U supabase_admin -d postgres -c
+          "create unique index if not exists bucketid_objname on storage.objects (bucket_id, name);"
+      - run: npm run seed
+      - run: npm run qa:rls

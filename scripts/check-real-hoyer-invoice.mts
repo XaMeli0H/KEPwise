@@ -4,14 +4,14 @@
 // Запуск (обязательно через tsx, не голым node — модули разбора импортируют друг
 // друга без расширений, и node такие пути не разрешает):
 //
-//   npx tsx scripts/check-real-hoyer-invoice.mts "Счета Hoyer/D926382_2026-09-15.pdf"
+//   npx tsx scripts/check-real-hoyer-invoice.mts ~/KEPwise-private/"Счета Hoyer/D926382_2026-09-15.pdf"
 //
 // Зачем скрипт вообще есть. Тестовая опора
 // (`src/lib/fuel-audit/providers/__fixtures__/hoyer-invoice.pdf`) — СИНТЕТИЧЕСКИЙ
 // счёт: он собран нами по той же раскладке, поэтому доказывает только то, что код
 // читает собственную выдумку. Истина — настоящий счёт от Hoyer. Он в git не идёт
-// (IBAN, номера НДС, номера карт) и лежит в папке «Счета Hoyer/», которая
-// перечислена в .gitignore. Поэтому проверка на правде — ручной прогон этим
+// (IBAN, номера НДС, номера карт) и лежит вне папки проекта, в
+// «~/KEPwise-private/Счета Hoyer/». Поэтому проверка на правде — ручной прогон этим
 // скриптом, а не тест в CI.
 //
 // Что печатает: номер счёта, число страниц, блоков карт и строк, три итога
@@ -25,7 +25,7 @@ import { fmtDe } from "../src/lib/fuel-audit/money";
 
 const path = process.argv[2];
 if (!path) {
-  console.error('Укажи путь к счёту: npx tsx scripts/check-real-hoyer-invoice.mts "Счета Hoyer/D926382_2026-09-15.pdf"');
+  console.error('Укажи путь к счёту: npx tsx scripts/check-real-hoyer-invoice.mts ~/KEPwise-private/"Счета Hoyer/D926382_2026-09-15.pdf"');
   process.exit(2);
 }
 

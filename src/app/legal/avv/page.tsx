@@ -109,7 +109,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
     p: [
       "Supabase — Datenbank, Authentifizierung, Datei-Speicher; Region Frankfurt (EU).",
       "Vercel Inc. — Hosting der Anwendung (Region Frankfurt), Server-Protokolle, Ladezeit-Messung (Speed Insights).",
-      "Anthropic (Claude) — KI-Funktionen (Assistent, Schadensanalyse, Beanstandungen und Warenschäden aus Foto, Datenimport, Marktzugang-Dokumentenerkennung, Wochenbericht); je nach Konfiguration direkt bei Anthropic PBC (USA, auf Grundlage von EU-Standardvertragsklauseln) oder über Amazon Web Services in der Region Frankfurt (EU). Keine Verwendung der Daten zum Training.",
+      "Anthropic (Claude) — KI-Funktionen (Assistent, Schadensanalyse, Beanstandungen und Warenschäden aus Foto, Datenimport, Marktzugang-Dokumentenerkennung, Wochenbericht); je nach Konfiguration direkt bei Anthropic PBC (USA, auf Grundlage von EU-Standardvertragsklauseln) oder über Amazon Web Services innerhalb der EU (Zugang über Frankfurt, Verarbeitung in einer der EU-Regionen des Anbieters). Keine Verwendung der Daten zum Training.",
       "DeepL SE (Köln, EU) — maschinelle Übersetzung von Schadensnotizen und Unterweisungstexten.",
       "KEPgeo (geo-api.kepwise.de) — Telematik: Fahrzeugpositionen, Strecken, Fahrten, Auswertungen, Zonen, Startsperre; nur bei Anbindung durch den Verantwortlichen.",
       "Apple Inc. / Apple Distribution International Ltd. (Irland) — Kartendarstellung (MapKit JS: IP-Adresse und Kartenausschnitt) und Zustellung von Push-Benachrichtigungen an die iPhone-App (APNs: Titel und Vorschau bis 40 Zeichen lesbar).",
@@ -127,7 +127,7 @@ export default function AvvPage() {
       <h1 className="mb-2 text-2xl font-semibold">Auftragsverarbeitungsvertrag (AVV)</h1>
       <p className="mb-6 text-xs text-muted-foreground">
         zwischen dem Kundenunternehmen (Verantwortlicher) und Ruslan Babenko, Am Kirschgarten 3,
-        15732 Schulzendorf (Auftragsverarbeiter). Stand: 19. Oktober 2026.
+        15732 Schulzendorf (Auftragsverarbeiter). Stand: 21. November 2026.
       </p>
 
       {SECTIONS.map((s) => (

@@ -36,7 +36,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { aiConfigured, aiModelId, aiProvider, bedrockRegion } from "./client";
 
-const AWS = { AWS_ACCESS_KEY_ID: "AKIA", AWS_SECRET_ACCESS_KEY: "secret" };
+const AWS = { AI_BEDROCK_ACCESS_KEY_ID: "AKIA", AI_BEDROCK_SECRET_ACCESS_KEY: "secret" };
 
 describe("aiProvider", () => {
   it("по умолчанию anthropic", () => {
@@ -52,18 +52,32 @@ describe("aiModelId", () => {
   it("anthropic — имя без изменений", () => {
     expect(aiModelId("claude-sonnet-5", {})).toBe("claude-sonnet-5");
   });
-  it("bedrock — префикс профиля ЕС по умолчанию", () => {
-    expect(aiModelId("claude-haiku-4-5", { AI_PROVIDER: "bedrock" })).toBe("eu.anthropic.claude-haiku-4-5");
+  it("bedrock — профиль ЕС перед именем модели", () => {
+    expect(aiModelId("claude-sonnet-5", { AI_PROVIDER: "bedrock" })).toBe("eu.anthropic.claude-sonnet-5");
+    expect(aiModelId("claude-opus-4-8", { AI_PROVIDER: "bedrock" })).toBe("eu.anthropic.claude-opus-4-8");
+    expect(aiModelId("claude-sonnet-4-6", { AI_PROVIDER: "bedrock" })).toBe("eu.anthropic.claude-sonnet-4-6");
   });
-  it("bedrock — префикс из env", () => {
-    expect(
-      aiModelId("claude-opus-4-8", { AI_PROVIDER: "bedrock", AI_BEDROCK_MODEL_PREFIX: "anthropic." }),
-    ).toBe("anthropic.claude-opus-4-8");
+  // У двух моделей имя в Bedrock длиннее короткого: без таблицы запрос падает «model identifier is invalid».
+  it("bedrock — модели с другим именем в Bedrock", () => {
+    expect(aiModelId("claude-haiku-4-5", { AI_PROVIDER: "bedrock" })).toBe(
+      "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    );
+    expect(aiModelId("claude-opus-4-6", { AI_PROVIDER: "bedrock" })).toBe("eu.anthropic.claude-opus-4-6-v1");
+  });
+  it("bedrock — профиль не настраивается из env", () => {
+    expect(aiModelId("claude-opus-4-8", { AI_PROVIDER: "bedrock", AI_BEDROCK_MODEL_PREFIX: "global.anthropic." })).toBe(
+      "eu.anthropic.claude-opus-4-8",
+    );
   });
   it("bedrock — полный идентификатор не префиксуется дважды", () => {
     expect(aiModelId("eu.anthropic.claude-sonnet-5", { AI_PROVIDER: "bedrock" })).toBe(
       "eu.anthropic.claude-sonnet-5",
     );
+  });
+  it("bedrock — идентификатор вне профиля ЕС — ошибка, а не вызов", () => {
+    for (const id of ["global.anthropic.claude-sonnet-5", "us.anthropic.claude-sonnet-5", "anthropic.claude-sonnet-5"]) {
+      expect(() => aiModelId(id, { AI_PROVIDER: "bedrock" })).toThrow(/вне профиля ЕС/);
+    }
   });
 });
 
@@ -73,11 +87,17 @@ describe("aiConfigured", () => {
     expect(aiConfigured(null, {})).toBe(false);
     expect(aiConfigured("", {})).toBe(false);
   });
-  it("bedrock — решают AWS-креды, ключ Anthropic не учитывается", () => {
+  it("bedrock — решает ключ IAM под своими именами, ключ Anthropic не учитывается", () => {
     expect(aiConfigured(null, { AI_PROVIDER: "bedrock", ...AWS })).toBe(true);
     expect(aiConfigured("sk", { AI_PROVIDER: "bedrock" })).toBe(false);
-    expect(aiConfigured(null, { AI_PROVIDER: "bedrock", AWS_ACCESS_KEY_ID: "AKIA" })).toBe(false);
-    expect(aiConfigured(null, { AI_PROVIDER: "bedrock", AWS_BEARER_TOKEN_BEDROCK: "tok" })).toBe(true);
+    expect(aiConfigured(null, { AI_PROVIDER: "bedrock", AI_BEDROCK_ACCESS_KEY_ID: "AKIA" })).toBe(false);
+  });
+  // Стандартные AWS_* на Vercel может выставить сама платформа — это не наш аккаунт.
+  it("bedrock — стандартные AWS_* из окружения ключом не считаются", () => {
+    expect(
+      aiConfigured(null, { AI_PROVIDER: "bedrock", AWS_ACCESS_KEY_ID: "AKIA", AWS_SECRET_ACCESS_KEY: "secret" }),
+    ).toBe(false);
+    expect(aiConfigured(null, { AI_PROVIDER: "bedrock", AWS_BEARER_TOKEN_BEDROCK: "tok" })).toBe(false);
   });
 });
 
@@ -91,8 +111,8 @@ describe("bedrockRegion", () => {
 describe("фабрика и ключи организаций", () => {
   it("bedrock: ключ организации не читается, клиент без ключа создаётся", async () => {
     vi.stubEnv("AI_PROVIDER", "bedrock");
-    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIA");
-    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "secret");
+    vi.stubEnv("AI_BEDROCK_ACCESS_KEY_ID", "AKIA");
+    vi.stubEnv("AI_BEDROCK_SECRET_ACCESS_KEY", "secret");
     try {
       const secrets = await import("@/lib/platform/secrets");
       const { aiOrgKey, aiPlatformKey, aiOrgConfigured, createOrgAiClient } = await import("./client");
@@ -101,7 +121,20 @@ describe("фабрика и ключи организаций", () => {
       expect(await aiOrgConfigured("org")).toBe(true);
       expect(secrets.getOrgSecret).not.toHaveBeenCalled();
       const client = await createOrgAiClient("org");
-      expect(client.constructor.name).toBe("AnthropicBedrockMantle");
+      expect(client.constructor.name).toBe("AnthropicBedrock");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("bedrock без ключа IAM: «не настроен», клиент из окружения не создаётся", async () => {
+    vi.stubEnv("AI_PROVIDER", "bedrock");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIA");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "secret");
+    try {
+      const { aiOrgStatus, createOrgAiClient, createPlatformAiClient } = await import("./client");
+      expect(await aiOrgStatus("org")).toBe("unconfigured");
+      await expect(createOrgAiClient("org")).rejects.toMatchObject({ code: "not_configured" });
+      await expect(createPlatformAiClient()).rejects.toMatchObject({ code: "not_configured" });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -138,8 +171,8 @@ describe("выключатель ИИ фирмы (216, BetrVG §87)", () => {
     const { createOrgAiClient, aiOrgStatus } = await import("./client");
     for (const provider of ["", "bedrock"]) {
       vi.stubEnv("AI_PROVIDER", provider);
-      vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIA");
-      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "secret");
+      vi.stubEnv("AI_BEDROCK_ACCESS_KEY_ID", "AKIA");
+      vi.stubEnv("AI_BEDROCK_SECRET_ACCESS_KEY", "secret");
       try {
         expect(await aiOrgStatus("off")).toBe("off");
         await expect(createOrgAiClient("off")).rejects.toMatchObject({ code: "ai_disabled" });

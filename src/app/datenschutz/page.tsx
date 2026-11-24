@@ -263,7 +263,8 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           <li>
             <b>Anthropic (Claude)</b> — KI-Funktionen; je nach Konfiguration direkt bei Anthropic
             PBC (USA, auf Grundlage von EU-Standardvertragsklauseln) oder über Amazon Web
-            Services in der Region Frankfurt (EU). Keine Verwendung der Daten zum Training.
+            Services innerhalb der EU (Zugang über Frankfurt, Verarbeitung in einer der
+            EU-Regionen des Anbieters). Keine Verwendung der Daten zum Training.
           </li>
           <li>
             <b>DeepL SE</b> (Köln) — maschinelle Übersetzung von Notizen und
@@ -575,7 +576,7 @@ export default function DatenschutzPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Datenschutzerklärung</h1>
-      <p className="mb-6 text-xs text-muted-foreground">Stand: 19. Oktober 2026</p>
+      <p className="mb-6 text-xs text-muted-foreground">Stand: 21. November 2026</p>
       {SECTIONS.map((s) => (
         <section key={s.h} id={s.id} className="mb-4">
           <h2 className="mb-1 text-base font-semibold">{s.h}</h2>

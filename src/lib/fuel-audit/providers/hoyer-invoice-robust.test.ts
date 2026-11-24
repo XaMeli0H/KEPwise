@@ -8,19 +8,20 @@
 //      пункта 1 не должно пропускать потерю строки, страницы или карты.
 //
 // Поэтому тест не перечисляет случаи руками, а ПОРТИТ документ: и опору, и все
-// настоящие счета из «Счета Hoyer/» (папка в .gitignore — в CI их нет, тогда
+// настоящие счета из «~/KEPwise-private/Счета Hoyer/» (вне проекта — в CI их нет, тогда
 // проверяется только опора). Порча «как Hoyer» — по всему документу сразу;
 // порча «как потеря» — для КАЖДОЙ строки счёта по очереди.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
+import { REAL_HOYER_INVOICES_DIR } from "./__fixtures__/private-dir";
 import { buildInvoiceDoc, type InvoiceDoc } from "./hoyer-invoice-doc";
 import { readInvoiceTextPages } from "./hoyer-invoice-text";
 import { ROW_CENT_TOLERANCE, verifyInvoiceDoc } from "./hoyer-invoice-verify";
 import { mulMicro, toCents } from "../money";
 
-const DIR = join(process.cwd(), "Счета Hoyer");
+const DIR = REAL_HOYER_INVOICES_DIR;
 const real = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith(".pdf")) : [];
 const sources: { name: string; path: string }[] = [
   { name: "опора", path: INVOICE_FIXTURE },
