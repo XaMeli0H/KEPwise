@@ -469,6 +469,10 @@ export default async function VehicleDetailPage({
                 v.status,
                 h?.health_status ?? "green",
                 Boolean(v.assigned_employee_id) && !driverAway,
+                // Пока первое ТО не внесено, сервисного статуса нет (173) — как у метки
+                // ниже и в списке: иначе строка писала «Просрочен сервис» машине, которую
+                // список наверх не поднимает (проверка стыков 25.11).
+                hasServiceBase(v.last_service_odometer),
               )
             ],
           ),

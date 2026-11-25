@@ -39,6 +39,30 @@ export function resolveVehicleStage(
   return "free"; // нет закреплённого водителя
 }
 
+/**
+ * Сервис просрочен по данным ТО — независимо от того, что написано на метке
+ * стадии. Красный сигнал базы (до ТО 500 км и меньше) при внесённом первом ТО.
+ * По этому признаку строка поднимается наверх списка «Автопарк» (владелец 24.11).
+ */
+export function isServiceOverdue(health: HealthStatus, hasServiceBase: boolean): boolean {
+  return hasServiceBase && health === "red";
+}
+
+/**
+ * Просрочка ТО, которую метка стадии НЕ показывает: машина сломана или в
+ * ремонте, и на её строке стоит «Сломана» / «В ремонте» (операционка важнее
+ * сервиса, см. `resolveVehicleStage`). Владелец 24.11: «машина просто в списке,
+ * и мы даже не знаем, что там ТО просроченное» — таким строкам нужна вторая,
+ * сервисная пометка рядом с меткой стадии.
+ */
+export function serviceOverdueBesideStage(
+  status: VehicleStatus,
+  health: HealthStatus,
+  hasServiceBase: boolean,
+): boolean {
+  return isServiceOverdue(health, hasServiceBase) && (status === "out_of_service" || status === "in_maintenance");
+}
+
 // Цвет точки чипа (Tailwind-классы).
 export const STAGE_COLOR: Record<VehicleStage, string> = {
   broken: "bg-slate-400",

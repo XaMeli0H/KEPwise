@@ -9,6 +9,8 @@
 //
 // Логика запросов и порядка — без изменений относительно страницы до выноса:
 // одна волна запросов, порядок по цифрам госномера, те же метки у карточки.
+// С 24.11 строки списка (`cards`) начинаются с машин «Просрочен сервис»
+// (`liftServiceOverdue`); остальные поля результата идут по госномеру.
 // Фильтры (`?stage=`, `?fuel=`, чипы колонки) накладываются уже по тегам
 // строк: порядок устойчивый, результат тот же, что фильтровать до сортировки.
 //
@@ -33,9 +35,10 @@ import type { FleetCard } from "@/components/fleet/fleet-search-list";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
-import { comparePlates } from "@/lib/fleet/sort";
+import { comparePlates, liftServiceOverdue } from "@/lib/fleet/sort";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
+  isServiceOverdue,
   resolveVehicleStage,
   stageToFilter,
   STAGE_FILTER_ALL,
@@ -77,7 +80,10 @@ export type ArchivedVehicleRow = {
 };
 
 export type FleetRoster = {
-  /** Действующие машины по цифрам госномера — без фильтров. */
+  /**
+   * Действующие машины без фильтров, в порядке показа: сначала «Просрочен сервис»,
+   * дальше по цифрам госномера. Нужен чистый порядок по номеру — бери `stages`.
+   */
   cards: FleetRosterCard[];
   archived: ArchivedVehicleRow[];
   /** Электро во всём парке — счётчик тумблера не зависит от стадии. */
@@ -394,7 +400,16 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   };
   const awayTextOf = (v: Vehicle) =>
     v.assigned_employee_id ? driverAwayText(away.get(v.assigned_employee_id), today, locale) : null;
-  const cards: FleetRosterCard[] = allVehicles.map((v) => ({
+  // Строки списка: просроченный сервис — вверху (владелец 24.11), дальше по госномеру.
+  // Только строки: плитки, «Свободна сегодня» и группы дашборда идут по `allVehicles`.
+  // Признак — данные ТО, а не метка стадии: машина в ремонте или сломанная с
+  // просроченным ТО поднимается тоже (её строка получает вторую, сервисную
+  // пометку — `serviceOverdueBesideStage` в `VehicleCard`). Иначе про её ТО никто
+  // не узнал бы до конца ремонта.
+  const listVehicles = liftServiceOverdue(allVehicles, (v) =>
+    isServiceOverdue(healthMap.get(v.id)?.health_status ?? "green", hasServiceBase(v.last_service_odometer)),
+  );
+  const cards: FleetRosterCard[] = listVehicles.map((v) => ({
     key: v.id,
     haystack: [
       v.plate_number,
@@ -448,7 +463,14 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     })),
     today,
     service: serviceRows(
-      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stage6Of(v) })),
+      allVehicles.map((v) => ({
+        id: v.id,
+        plate: v.plate_number,
+        last_service_odometer: v.last_service_odometer,
+        stage: stage6Of(v),
+        // Тот же признак, что поднимает строку наверх списка (№31): экран не спорит сам с собой.
+        serviceOverdue: isServiceOverdue(healthMap.get(v.id)?.health_status ?? "green", hasServiceBase(v.last_service_odometer)),
+      })),
       new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),
     ).map((s) => ({ ...s, orgId: orgOf.get(s.id) ?? orgId })),
     locChips: all ? scopeChips(session.depots.filter((d) => inScope.has(d.id)), perDepot, headLabel) : [],
