@@ -11,6 +11,8 @@ import { CookieNotice } from "@/components/layout/cookie-notice";
 import { HistoryLedger } from "@/components/layout/history-ledger";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
+import { jsonLdHtml, siteJsonLd } from "@/lib/landing/metadata";
+import { LANDING_LOCALE_HEADER, landingLocaleFromHeader } from "@/lib/landing/paths";
 import {
   APPEARANCE_SCRIPT,
   LEGACY_STYLE_COOKIE,
@@ -71,37 +73,6 @@ export const metadata: Metadata = {
   },
 };
 
-// Граф сущностей для поисковиков и AI-поиска. Без адреса/реквизитов —
-// появятся при легализации; без offers у SoftwareApplication — цен нет.
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": `${siteUrl}/#organization`,
-      name: "KEPwise",
-      url: siteUrl,
-      logo: `${siteUrl}/icon-512`,
-    },
-    {
-      "@type": "WebSite",
-      "@id": `${siteUrl}/#website`,
-      name: "KEPwise",
-      url: siteUrl,
-      publisher: { "@id": `${siteUrl}/#organization` },
-    },
-    {
-      "@type": "SoftwareApplication",
-      name: "KEPwise",
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web",
-      description:
-        "Die App für Subunternehmer in der Paketlogistik: Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil und in 6 Sprachen.",
-      url: siteUrl,
-    },
-  ],
-};
-
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -125,11 +96,18 @@ export default async function RootLayout({
     legacyStyle: store.get(LEGACY_STYLE_COOKIE)?.value,
   });
 
-  // Локаль для cookie-баннера (профиля может ещё не быть — cookie/браузер)
-  const locale = resolveRequestLocale({
-    cookieLocale: store.get("kepwise-locale")?.value,
-    acceptLanguage: (await headers()).get("accept-language"),
-  });
+  // Язык страницы для `<html lang>` и cookie-баннера. На языковой версии лендинга
+  // его задаёт адрес (заголовок от proxy.ts): поисковик приходит без куки и без
+  // языка браузера, и русская страница иначе была бы помечена lang="de". На
+  // остальных страницах — как раньше: профиля может ещё не быть, cookie/браузер.
+  const requestHeaders = await headers();
+  const landingLocale = landingLocaleFromHeader(requestHeaders.get(LANDING_LOCALE_HEADER));
+  const locale =
+    landingLocale ??
+    resolveRequestLocale({
+      cookieLocale: store.get("kepwise-locale")?.value,
+      acceptLanguage: requestHeaders.get("accept-language"),
+    });
 
   return (
     <html
@@ -146,7 +124,7 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdHtml(siteJsonLd(landingLocale)) }}
         />
         <ServiceWorkerRegistrar />
         {/* В приложении KEPwise ссылки «в новой вкладке» открываются на месте или через

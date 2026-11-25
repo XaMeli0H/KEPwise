@@ -28,6 +28,14 @@ describe("admin host", () => {
     expect(hostRule("evil.example", "/login", "admin.kepwise.de")).toBe("not-found");
     expect(hostRule("evil.example", "/platform", "admin.kepwise.de")).toBe("not-found");
     expect(hostRule("evil.example", "/", "admin.kepwise.de")).toBe("ok");
+    // Языковые версии лендинга — как «/»; их подстраницы на чужом хосте не отдаём.
+    for (const path of ["/de", "/ru", "/ro", "/en", "/tr", "/pl"]) {
+      expect(hostRule("evil.example", path, "admin.kepwise.de")).toBe("ok");
+    }
+    expect(hostRule("evil.example", "/xx", "admin.kepwise.de")).toBe("not-found");
+    // Подстраницы языкового адреса (страницы тем) чужому хосту не отдаём: открыт только сам лендинг.
+    expect(hostRule("evil.example", "/de/eintragung-bundesnetzagentur", "admin.kepwise.de")).toBe("not-found");
+    expect(hostRule("evil.example", "/ru/", "admin.kepwise.de")).toBe("not-found");
     expect(hostRule("evil.example", "/datenschutz", "admin.kepwise.de")).toBe("ok");
     expect(hostRule("evil.example", "/legal/avv", "admin.kepwise.de")).toBe("ok");
     expect(hostRule("evil.example", "/icon-192", "admin.kepwise.de")).toBe("ok");
