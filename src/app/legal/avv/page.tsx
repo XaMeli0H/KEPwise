@@ -4,12 +4,15 @@
 // субпроцессоров (Anlage 3) сверен с кодом: Supabase, Vercel, Anthropic/AWS Bedrock, DeepL,
 // KEPgeo, Apple, Cloudflare, Infomaniak, Resend, push-сервисы. Структура § 1–12 сохранена.
 
-export const metadata = {
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/landing/metadata";
+
+export const metadata: Metadata = publicPageMetadata({
   title: "Auftragsverarbeitungsvertrag (AVV) — KEPwise",
   description:
     "Auftragsverarbeitungsvertrag (AVV) nach Art. 28 DSGVO für die Nutzung der KEPwise-Plattform.",
-  alternates: { canonical: "/legal/avv" },
-};
+  path: "/legal/avv",
+});
 
 const SECTIONS: { h: string; p: string[] }[] = [
   {
@@ -23,7 +26,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
     h: "§ 1 Gegenstand, Dauer und Beendigung",
     p: [
       "(1) Gegenstand ist die Verarbeitung personenbezogener Daten durch den Auftragsverarbeiter für den Verantwortlichen im Rahmen der Nutzung von KEPwise nach den Nutzungsbedingungen.",
-      "(2) Die Laufzeit entspricht der Dauer der Nutzung. Die Beendigung der Nutzung (durch den Verantwortlichen, durch Ende der Pilotphase oder durch Einstellung des Dienstes) gilt zugleich als Beendigung dieses AVV; § 10 bleibt anwendbar.",
+      "(2) Die Laufzeit entspricht der Dauer der Nutzung. Die Beendigung der Nutzung (durch Ende des Vertrags nach den Nutzungsbedingungen oder durch Einstellung des Dienstes) gilt zugleich als Beendigung dieses AVV; § 10 bleibt anwendbar.",
     ],
   },
   {

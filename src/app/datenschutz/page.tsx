@@ -6,12 +6,15 @@
 // место ДТП сохраняется на сервере, присутствие «в сети» видит админ фирмы, срок хранения
 // чата настраивает фирма (1–120 мес), реальный список cookies.
 
-export const metadata = {
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/landing/metadata";
+
+export const metadata: Metadata = publicPageMetadata({
   title: "Datenschutzerklärung — KEPwise",
   description:
     "Datenschutzerklärung der KEPwise-Plattform: welche Daten wir verarbeiten, Rechtsgrundlagen, Speicherfristen und Ihre Rechte nach DSGVO.",
-  alternates: { canonical: "/datenschutz" },
-};
+  path: "/datenschutz",
+});
 
 const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
   {
