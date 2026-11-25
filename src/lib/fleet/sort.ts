@@ -18,3 +18,18 @@ export function comparePlates(a: string | null | undefined, b: string | null | u
   if (nb === null && na !== null) return -1;
   return (a ?? "").localeCompare(b ?? "");
 }
+
+/**
+ * Список «Автопарк»: машины с просроченным сервисом — в самом верху (решение
+ * владельца 24.11). В парке из 60 машин красная метка «Просрочен сервис» терялась
+ * посреди списка по госномеру — тот же довод, что у именинников в «Сотрудниках»
+ * (`roster-order.ts`). Внутри обеих групп порядок входного списка сохраняется,
+ * то есть по госномеру. Внесли ТО — метка гаснет, и машина сама возвращается на
+ * своё место: порядок считается при каждой загрузке, нигде не хранится.
+ */
+export function liftServiceOverdue<T>(list: T[], overdue: (item: T) => boolean): T[] {
+  const top: T[] = [];
+  const rest: T[] = [];
+  for (const item of list) (overdue(item) ? top : rest).push(item);
+  return [...top, ...rest];
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveVehicleStage, stageToFilter } from "./stage";
+import { isServiceOverdue, resolveVehicleStage, serviceOverdueBesideStage, stageToFilter } from "./stage";
 
 describe("resolveVehicleStage — приоритет операционка > сервис", () => {
   it("out_of_service → broken даже при просроченном сервисе", () => {
@@ -62,5 +62,26 @@ describe("первое ТО ещё не внесено", () => {
   });
   it("вызов без четвёртого аргумента ведёт себя как раньше", () => {
     expect(resolveVehicleStage("active", "red", true)).toBe("service_overdue");
+  });
+});
+
+// Владелец 24.11: просрочка ТО должна быть видна всегда — и у машины в ремонте.
+describe("просроченный сервис независимо от метки стадии", () => {
+  it("isServiceOverdue — красный сигнал при внесённом первом ТО", () => {
+    expect(isServiceOverdue("red", true)).toBe(true);
+    expect(isServiceOverdue("yellow", true)).toBe(false);
+    expect(isServiceOverdue("green", true)).toBe(false);
+    // Первое ТО не внесено — про сервис сказать нечего (173).
+    expect(isServiceOverdue("red", false)).toBe(false);
+  });
+
+  it("вторая пометка нужна только там, где метка стадии про сервис молчит", () => {
+    expect(serviceOverdueBesideStage("in_maintenance", "red", true)).toBe(true);
+    expect(serviceOverdueBesideStage("out_of_service", "red", true)).toBe(true);
+    // У доступной машины метка стадии сама «Просрочен сервис» — дубль не нужен.
+    expect(serviceOverdueBesideStage("active", "red", true)).toBe(false);
+    expect(resolveVehicleStage("active", "red", true, true)).toBe("service_overdue");
+    expect(serviceOverdueBesideStage("in_maintenance", "yellow", true)).toBe(false);
+    expect(serviceOverdueBesideStage("in_maintenance", "red", false)).toBe(false);
   });
 });

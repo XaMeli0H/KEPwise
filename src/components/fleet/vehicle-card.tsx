@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Vehicle, VehicleHealth } from "@/types/database";
 import { StageBadge } from "@/components/fleet/stage-badge";
+import { serviceOverdueBesideStage, STAGE_COLOR } from "@/lib/fleet/stage";
 import { PhotoImg } from "@/components/ui/photo-img";
 import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { MakeLogo } from "@/components/fleet/make-logo";
@@ -50,6 +51,14 @@ export function VehicleCard({
   const showService =
     health && Number.isFinite(health.km_until_service) && hasServiceBase(vehicle.last_service_odometer);
   const serviceLow = health ? health.km_until_service <= 2000 : false;
+  // Машина сломана или в ремонте, а ТО просрочено: метка стадии про сервис молчит,
+  // поэтому рядом — вторая, сервисная (владелец 24.11: «мы даже не знаем, что там
+  // ТО просроченное»). Такая строка стоит в верхней группе списка.
+  const overdueBeside = serviceOverdueBesideStage(
+    vehicle.status,
+    health?.health_status ?? "green",
+    hasServiceBase(vehicle.last_service_odometer),
+  );
   const target = href ?? `/fleet/${vehicle.id}`;
   const cardClass =
     "block rounded-2xl border border-border bg-card p-4 shadow-sm transition duration-100 hover:border-accent/40 active:scale-[0.99]";
@@ -86,6 +95,12 @@ export function VehicleCard({
             hasDriver={Boolean(vehicle.assigned_employee_id) && !driverAwayText}
             hasServiceBase={hasServiceBase(vehicle.last_service_odometer)}
           />
+          {overdueBeside && (
+            <span className="inline-flex items-center gap-2 text-xs font-medium">
+              <span className={`size-2.5 rounded-full ${STAGE_COLOR.service_overdue}`} />
+              {t(locale, "vehicleStageServiceOverdue")}
+            </span>
+          )}
         </div>
       </div>
 

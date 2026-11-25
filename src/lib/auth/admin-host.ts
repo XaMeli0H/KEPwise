@@ -8,6 +8,8 @@
 // Без I/O, кроме `process.env.ADMIN_HOST`. Переменная серверная (в бандл не
 // попадает); без неё правило выключено — dev и тесты ведут себя как раньше.
 
+import { LANDING_PATHS } from "@/lib/landing/paths";
+
 export type HostRule = "ok" | "platform-elsewhere" | "not-found";
 
 const KNOWN_CLIENT_HOSTS = new Set(["kepwise.de", "www.kepwise.de"]);
@@ -16,6 +18,8 @@ const KNOWN_CLIENT_HOSTS = new Set(["kepwise.de", "www.kepwise.de"]);
 // страницы, PWA-ассеты и OG-картинку. `/login` там не нужен.
 const PUBLIC_EXACT = new Set([
   "/",
+  // Языковые версии лендинга: «/» с 24.11 только перенаправляет на них.
+  ...LANDING_PATHS,
   "/datenschutz",
   "/impressum",
   "/nutzungsbedingungen",

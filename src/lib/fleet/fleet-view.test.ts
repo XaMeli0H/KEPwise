@@ -31,7 +31,9 @@ vi.mock("@/lib/inspection/extinguisher-query", () => ({
   getFxDuesByVehicle: async (ids: unknown) => (fxCalls.push(ids), new Map()),
 }));
 vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoHrefs: async () => new Map(), companyOrgIdsOf: async () => [] }));
-vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => new Map() }));
+/** Ответственные в отпуске или на больничном: id сотрудника → отсутствие. Пусто — все на месте. */
+const away = new Map<string, unknown>();
+vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => away }));
 
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { fleetDashTiles, fleetEmptyKey, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
@@ -236,6 +238,7 @@ describe("loadFleetRoster — общий режим", () => {
 
   beforeEach(() => {
     fxCalls.length = 0;
+    away.clear();
     db.vehicles = [
       vehicle("v1", "H", "B-HH 2"),
       vehicle("v2", "S", "B-SS 1"),
@@ -263,6 +266,45 @@ describe("loadFleetRoster — общий режим", () => {
     expect(r.cards.find((c) => c.key === "v2")?.haystack).toContain("süd");
     expect(r.archived.map((a) => [a.id, a.organization_id])).toEqual([["a1", "S"]]);
     expect(fxCalls).toEqual([["H", "S"]]);
+  });
+
+  // Владелец 24.11: в парке из 60 машин красная метка терялась посреди списка.
+  it("просроченный сервис — вверху строк списка; плитки и группы дашборда идут по госномеру", async () => {
+    db.vehicles = [
+      vehicle("p1", "H", "B-HH 1"),
+      vehicle("p2", "H", "B-HH 2"),
+      vehicle("p3", "S", "B-SS 3"),
+      vehicle("p4", "H", "B-HH 4"),
+      // Красный по ТО и в ремонте: метка строки — «В ремонте», но наверх идёт тоже —
+      // иначе про её ТО никто не узнает до конца ремонта (владелец 24.11).
+      vehicle("p5", "H", "B-HH 5", { status: "in_maintenance" }),
+      // Красный по ТО без внесённого первого ТО: сервисного сигнала нет вовсе (173).
+      vehicle("p6", "H", "B-HH 6", { last_service_odometer: 0 }),
+      vehicle("p7", "S", "B-SS 7"),
+      // Сломана и с просроченным ТО — тоже вверху.
+      vehicle("p8", "H", "B-HH 8", { status: "out_of_service" }),
+      // Водитель в отпуске: машина «свободна», но красная метка сервиса остаётся — поднимается.
+      vehicle("p9", "H", "B-HH 9", { assigned_employee_id: "e-away" }),
+    ];
+    away.set("e-away", { kind: "vacation", until: "2026-12-01" });
+    db.vehicle_health = [
+      { id: "p2", organization_id: "H", health_status: "yellow", km_until_service: 1500 },
+      { id: "p4", organization_id: "H", health_status: "red", km_until_service: 300 },
+      { id: "p5", organization_id: "H", health_status: "red", km_until_service: -900 },
+      { id: "p6", organization_id: "H", health_status: "red", km_until_service: -134000 },
+      { id: "p7", organization_id: "S", health_status: "red", km_until_service: -50 },
+      { id: "p8", organization_id: "H", health_status: "red", km_until_service: -2000 },
+      { id: "p9", organization_id: "H", health_status: "red", km_until_service: 100 },
+    ];
+    const r = await loadFleetRoster(allSession());
+    expect(r.cards.map((c) => c.key)).toEqual(["p4", "p5", "p7", "p8", "p9", "p1", "p2", "p3", "p6"]);
+    expect(r.stages.map((x) => x.id)).toEqual(["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"]);
+    // «Требует внимания → ТО по пробегу» (№31): сервисные стадии и машины в ремонте или
+    // сломанные с просроченным ТО; без внесённого первого ТО (p6) — никогда.
+    expect(r.service.map((x) => x.id)).toEqual(["p2", "p4", "p5", "p7", "p8", "p9"]);
+    // ТО внесли — здоровье зелёное, машина на своём месте по номеру.
+    db.vehicle_health = db.vehicle_health.filter((h) => h.id !== "p7");
+    expect((await loadFleetRoster(allSession())).cards.map((c) => c.key)).toEqual(["p4", "p5", "p8", "p9", "p1", "p2", "p3", "p6", "p7"]);
   });
 
   it("чипы — все депо с правом, и с нулём; депо без права — строкой", async () => {

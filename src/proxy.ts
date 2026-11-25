@@ -2,11 +2,20 @@ import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { adminHost, hostRule, requestHost } from "@/lib/auth/admin-host";
 import { allScopePathAllowed, pickHref, SCOPE_COOKIE } from "@/lib/auth/scope";
+import {
+  LANDING_LOCALE_HEADER,
+  LANDING_PATHS,
+  landingLocaleOf,
+  landingRedirectPath,
+} from "@/lib/landing/paths";
 
 const PUBLIC_PATHS = [
   // Лендинг: «/» публичный (точное совпадение — startsWith даёт лишь "//…").
   // Вошедших он тоже показывает: с 10.09 автоматического ухода в /fleet нет.
+  // С 24.11 «/» текста не отдаёт — перенаправляет на языковой адрес (ниже).
   "/",
+  // Шесть языковых версий лендинга (/de, /ru, …) и будущие страницы под ними.
+  ...LANDING_PATHS,
   "/login",
   "/auth/callback",
   // Ссылка из письма сброса пароля (сессию ставит сама страница).
@@ -40,12 +49,27 @@ const PUBLIC_PATHS = [
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Язык адреса — корневому layout (`<html lang>`, плашка про куки, JSON-LD) и
+  // странице «не найдено»: пути они не знают. Заголовок ЗАПРОСА ставим до
+  // updateSession — тот строит ответ из `request`, и позже выставленное до layout
+  // не доедет. Присланное снаружи значение стираем: язык задаёт только адрес.
+  // Делается ДО раннего выхода ниже: адрес с точкой («/de/thema.» — точка,
+  // прилипшая к вставленной ссылке, или «/de/wp-login.php») рисует тот же layout
+  // и ту же 404, и без заголовка она вела бы гостя сайта «в автопарк», то есть на
+  // форму входа (проверка безопасности 25.11).
+  const spoofedLocale = request.headers.has(LANDING_LOCALE_HEADER);
+  request.headers.delete(LANDING_LOCALE_HEADER);
+  const landingLocale = landingLocaleOf(pathname);
+  if (landingLocale) request.headers.set(LANDING_LOCALE_HEADER, landingLocale);
+
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
     pathname.includes(".")
   ) {
-    return NextResponse.next();
+    // `{ request }` — только когда заголовок языка надо донести или стереть: так
+    // обычный запрос к /api и к файлам идёт как раньше, без лишних заголовков.
+    return landingLocale || spoofedLocale ? NextResponse.next({ request }) : NextResponse.next();
   }
 
   // Правило хоста (спек 2026-09-13-admin-domain-analytics): чужой хост вне
@@ -66,6 +90,27 @@ export async function proxy(request: NextRequest) {
     const target = request.nextUrl.clone();
     target.pathname = `/i/${pathname.slice(3)}`;
     return NextResponse.redirect(target, 308);
+  }
+
+  // Корень сайта — только перенаправление на язык посетителя: кука → язык
+  // браузера → немецкий (решения владельца №2 и №3 от 24.11, спек
+  // 2026-11-24-site-locale-urls). Текст живёт на шести языковых адресах, которые
+  // не перенаправляют никогда, — иначе поисковик без куки и без языка браузера
+  // видел бы одну немецкую версию. 307, а не 308: цель зависит от посетителя.
+  // До похода в Auth: гостю с главной сессия не нужна.
+  if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+    const target = request.nextUrl.clone();
+    target.pathname = landingRedirectPath({
+      cookieLocale: request.cookies.get("kepwise-locale")?.value,
+      acceptLanguage: request.headers.get("accept-language"),
+    });
+    const redirect = NextResponse.redirect(target, 307);
+    redirect.headers.set("Vary", "Accept-Language, Cookie");
+    // Ответ зависит от посетителя и храниться не должен нигде. Сегодня 307 без срока
+    // годности и так не кэшируют, но защита была неявной: замена кода на 308 сделала
+    // бы редирект на «/ru» общим — и его получили бы немец и поисковик.
+    redirect.headers.set("Cache-Control", "private, no-store");
+    return redirect;
   }
 
   const { response, userId, authError } = await updateSession(request);

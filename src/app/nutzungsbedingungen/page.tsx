@@ -4,13 +4,29 @@
 // оболочка, бесплатная пилотная фаза без счетов, право завершить пилот или ввести платные
 // тарифы с уведомлением. Формулировки платного договора («Vertragszweck», «vertragstypisch»)
 // и пункт о Gerichtsstand убраны — для не-коммерсанта § 38 ZPO его не допускает.
+//
+// 2026-11-24 (решение владельца №5): раздел 3 переписан под платный договор — те же
+// условия, что обещает главная (`src/lib/landing/copy.ts`, блок `price`): договор с первого
+// дня, первые 30 дней выход бесплатный, после них срок год (решение №22 от 25.11), цена пилотного клиента
+// на 12 месяцев, от 5 машин. Расчёт по числу машин описан так, как его считает экран
+// «Abo und Rechnung» (наибольшее число машин за месяц, не меньше пяти). Первые 30 дней
+// названы «Testphase», и её дни в счёт не идут — так считает само приложение
+// (`TRIAL_DAYS` в `src/lib/billing/access.ts`, строка `subTrialFreeHint`).
+// Решения владельца 25.11.2026: после Testphase сразу год (№22); год продлевается ещё на
+// год, если не расторгнут за месяц до конца (№23, №28); гарантия цены пилотного клиента —
+// только на цену за машину, изменение цен — с уведомлением за три месяца (№24).
+// Формулировки агента, которых нет на главной: расторжение «in Textform, z. B. per
+// E-Mail» и «дни Testphase в счёт не идут» (так считает приложение).
 
-export const metadata = {
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/landing/metadata";
+
+export const metadata: Metadata = publicPageMetadata({
   title: "Nutzungsbedingungen — KEPwise",
   description:
-    "Nutzungsbedingungen der KEPwise-Plattform: Leistungsumfang, Pilotphase, Pflichten der Nutzer, Verfügbarkeit und Haftung.",
-  alternates: { canonical: "/nutzungsbedingungen" },
-};
+    "Nutzungsbedingungen der KEPwise-Plattform: Leistungsumfang, Vertrag und Entgelt, Pflichten der Nutzer, Verfügbarkeit und Haftung.",
+  path: "/nutzungsbedingungen",
+});
 
 const SECTIONS: { h: string; body: React.ReactNode }[] = [
   {
@@ -54,25 +70,40 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    h: "3. Pilotphase, Entgelt, Änderungen und Beendigung",
+    h: "3. Vertrag, Entgelt, Laufzeit und Beendigung",
     body: (
       <>
         <p className="mb-1.5">
-          KEPwise befindet sich derzeit in einer Pilotphase. Während dieser Phase ist die
-          Nutzung für alle Kundenunternehmen unentgeltlich; Rechnungen werden nicht gestellt.
+          Die Nutzung von KEPwise ist entgeltlich. Der Vertrag läuft ab dem Tag der Freischaltung
+          des Kundenunternehmens. Die ersten 30 Tage nach der Freischaltung sind eine Testphase:
+          In dieser Zeit kann das Kundenunternehmen den Vertrag jederzeit kostenfrei beenden, und
+          die Tage der Testphase werden nicht berechnet. Der Anbieter kann die Testphase
+          verlängern; ihr Ende wird in der Anwendung angezeigt. Nach Ablauf der Testphase läuft
+          der Vertrag ein Jahr. Er verlängert sich jeweils um ein weiteres Jahr, wenn er nicht
+          spätestens einen Monat vor Ablauf gekündigt wird.
         </p>
         <p className="mb-1.5">
-          Der Anbieter kann die Pilotphase beenden, die Software weiterentwickeln oder ändern,
-          den Dienst einstellen oder kostenpflichtige Tarife einführen. Solche Änderungen
-          werden den Kundenunternehmen mit angemessener Frist in der Anwendung oder per E-Mail
-          angekündigt. Eine kostenpflichtige Nutzung kommt nur durch gesonderte Vereinbarung mit
-          dem Kundenunternehmen zustande; ohne eine solche Vereinbarung endet die Nutzung mit
-          dem Ende der Pilotphase.
+          Das Entgelt wird monatlich nach der Größe des Fuhrparks berechnet. Maßgeblich ist die
+          höchste Zahl der Fahrzeuge, die im Kalendermonat gleichzeitig im Fuhrpark des
+          Kundenunternehmens (einschließlich aller Standorte) geführt wurden, mindestens jedoch
+          fünf Fahrzeuge. Die Höhe des Entgelts teilt der Anbieter dem Kundenunternehmen vor
+          Vertragsbeginn mit; die laufende Berechnung ist in der Anwendung unter „Abo und
+          Rechnung“ einsehbar. Für Pilotkunden bleibt der Preis je Fahrzeug zwölf Monate
+          unverändert.
+        </p>
+        <p className="mb-1.5">
+          Der Anbieter kann die Software weiterentwickeln und ändern. Änderungen dieser
+          Bedingungen sowie eine Einstellung des Dienstes werden den Kundenunternehmen mit
+          angemessener Frist in der Anwendung oder per E-Mail angekündigt. Preisänderungen kündigt der
+          Anbieter mindestens drei Monate vorher an; die Zusage für Pilotkunden bleibt davon
+          unberührt.
         </p>
         <p>
-          Das Kundenunternehmen kann die Nutzung jederzeit beenden. Bei Beendigung werden die
-          Daten des Kunden gemäß Löschkonzept gelöscht bzw. auf Wunsch zuvor exportiert;
-          gesetzliche Aufbewahrungsfristen (z. B. HGB, AO) bleiben unberührt.
+          Die Beendigung erklärt das Kundenunternehmen gegenüber dem Anbieter in Textform, zum
+          Beispiel per E-Mail. Endet der Vertrag, werden die Daten des Kundenunternehmens gemäß
+          Löschkonzept gelöscht bzw. auf Wunsch zuvor exportiert; gesetzliche
+          Aufbewahrungsfristen (z. B. HGB, AO) bleiben unberührt. Während der Vertragslaufzeit
+          kann das Kundenunternehmen seine Daten jederzeit selbst als Excel-Datei exportieren.
         </p>
       </>
     ),
@@ -145,8 +176,9 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
       <p>
         Der Anbieter haftet unbeschränkt bei Vorsatz und grober Fahrlässigkeit sowie nach dem
         Produkthaftungsgesetz. Im Übrigen ist die Haftung auf den vorhersehbaren, typischerweise
-        eintretenden Schaden begrenzt. Der Dienst wird während der Pilotphase unentgeltlich
-        bereitgestellt; dies ist bei der Bemessung der Sorgfaltspflichten zu berücksichtigen.
+        eintretenden Schaden begrenzt. Soweit der Dienst unentgeltlich bereitgestellt wird
+        (Testphase nach Abschnitt 3), ist dies bei der Bemessung der Sorgfaltspflichten zu
+        berücksichtigen.
         KI-Ausgaben sind Unterstützungsvorschläge; die fachliche Prüfung obliegt dem Nutzer.
         Für Entscheidungen des Kundenunternehmens über den Einsatz der Telematik, insbesondere
         der Startsperre, haftet der Anbieter nicht.

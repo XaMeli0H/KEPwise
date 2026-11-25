@@ -2,12 +2,19 @@
 // Обновлено 2026-10-19: плашка «Entwurf» и плейсхолдеры убраны, указан реальный оператор
 // (частное лицо, без фирмы, реестра и USt-ID; телефона нет). Абзац о платформе ОС ЕС
 // удалён — платформа закрыта 20.07.2025.
+// 2026-11-24 (решение владельца №5): фраза «в пилотной фазе бесплатно» убрана — главная
+// обещает платный договор с 30 днями на выход, два разных условия на одном сайте быть не
+// должно. Условия живут в одном месте: Nutzungsbedingungen, раздел 3.
 
-export const metadata = {
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/landing/metadata";
+
+export const metadata: Metadata = publicPageMetadata({
   title: "Impressum — KEPwise",
-  description: "Impressum und Anbieterkennzeichnung der KEPwise-Plattform.",
-  alternates: { canonical: "/impressum" },
-};
+  description:
+    "Impressum und Anbieterkennzeichnung der KEPwise-Plattform.",
+  path: "/impressum",
+});
 
 export default function ImpressumPage() {
   return (
@@ -48,8 +55,12 @@ export default function ImpressumPage() {
       <p>
         KEPwise ist eine Anwendung für Unternehmen (KEP-Subunternehmer) und deren Beschäftigte.
         Zugänge werden ausschließlich durch den Administrator des jeweiligen Kundenunternehmens
-        eingerichtet; eine öffentliche Registrierung gibt es nicht. Während der laufenden
-        Pilotphase wird KEPwise unentgeltlich bereitgestellt.
+        eingerichtet; eine öffentliche Registrierung gibt es nicht. Die Nutzung ist
+        entgeltlich; Vertrag, Entgelt und Laufzeit regeln die{" "}
+        <a href="/nutzungsbedingungen" className="underline">
+          Nutzungsbedingungen
+        </a>
+        .
       </p>
 
       <h2 className="mt-4 mb-1 text-base font-semibold">Streitbeilegung</h2>
