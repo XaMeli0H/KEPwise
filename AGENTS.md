@@ -24,12 +24,6 @@
 - **security-guard** — Проверяет второй слой защиты KEPwise — гарды в server actions, привязку к организации, права модулей и редиректы. Вызывать при изменениях в src/lib/actions/, при новых server actions и перед деплоем.
 - **slice-check** — Проверяет полноту вертикального среза нового модуля KEPwise — все семь слоёв от миграции до i18n. Вызывать после реализации новой функциональности, чтобы найти забытые слои.
 
-<!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
-<!-- END:nextjs-agent-rules -->
-
 # KEPwise — конвенции проекта
 
 Подробный продуктовый план и порядок работ: `docs/ROADMAP.md`. Зафиксированные
