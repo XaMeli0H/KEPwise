@@ -23,6 +23,8 @@
 // durch gesonderte Vereinbarung»), и программа держит фирму без подписки с полным доступом
 // (`grandfatheredContext` в `src/lib/billing/access.ts`). Строка «Stand» под заголовком —
 // дата редакции условий.
+// 2026-11-26 (решение владельца №44): раздел 2 называет все приложения — для iPhone, iPad и
+// Mac из App Store и программу для Windows; раньше стояло только «iPhone-App».
 
 import type { Metadata } from "next";
 import { publicPageMetadata } from "@/lib/landing/metadata";
@@ -54,10 +56,10 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p className="mb-1.5">
-          KEPwise wird als Web-Anwendung unter kepwise.de bereitgestellt sowie als iPhone-App
-          im Apple App Store, die dieselbe Anwendung in einer nativen Hülle (WKWebView) anzeigt.
-          Für den Bezug der App über den App Store gelten zusätzlich die Nutzungsbedingungen
-          von Apple. Funktionen sind u. a. Fahrzeug- und Personalverwaltung, Tanken,
+          KEPwise wird als Web-Anwendung unter kepwise.de bereitgestellt sowie als App für
+          iPhone, iPad und Mac im Apple App Store und als Windows-Programm; diese zeigen dieselbe
+          Anwendung in einer nativen Hülle an. Für den Bezug der App über den App Store gelten
+          zusätzlich die Nutzungsbedingungen von Apple. Funktionen sind u. a. Fahrzeug- und Personalverwaltung, Tanken,
           Schadensdokumentation, Urlaubs- und Tourenplanung, Beanstandungen, Firmenchat,
           Anbindung der Telematik KEPgeo sowie optionale KI-Funktionen (z. B. Assistent,
           Fotoanalyse von Schäden, Datenimport, Dokumentenerkennung).

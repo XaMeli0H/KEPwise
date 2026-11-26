@@ -18,7 +18,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
   {
     h: "Präambel",
     p: [
-      "Dieser Vertrag konkretisiert die Pflichten der Parteien zum Datenschutz im Rahmen der Nutzung der Software KEPwise (Verwaltung von Fahrzeugen, Personal und Abläufen für KEP-Subunternehmer; Web-Anwendung und iPhone-App). Das Kundenunternehmen („Verantwortlicher“) entscheidet über Zwecke und Mittel der Verarbeitung der von ihm eingegebenen personenbezogenen Daten; Ruslan Babenko, Am Kirschgarten 3, 15732 Schulzendorf („Auftragsverarbeiter“), verarbeitet diese ausschließlich in dessen Auftrag (Art. 28 DSGVO).",
+      "Dieser Vertrag konkretisiert die Pflichten der Parteien zum Datenschutz im Rahmen der Nutzung der Software KEPwise (Verwaltung von Fahrzeugen, Personal und Abläufen für KEP-Subunternehmer; Web-Anwendung, App für iPhone, iPad und Mac, Windows-Programm). Das Kundenunternehmen („Verantwortlicher“) entscheidet über Zwecke und Mittel der Verarbeitung der von ihm eingegebenen personenbezogenen Daten; Ruslan Babenko, Am Kirschgarten 3, 15732 Schulzendorf („Auftragsverarbeiter“), verarbeitet diese ausschließlich in dessen Auftrag (Art. 28 DSGVO).",
       "Hinweis: Alternativ können die von der EU-Kommission angenommenen Standardvertragsklauseln für Auftragsverarbeitung (Durchführungsbeschluss (EU) 2021/915) verwendet werden; diese erfüllen Art. 28 Abs. 3 unmittelbar.",
     ],
   },
@@ -130,7 +130,7 @@ export default function AvvPage() {
       <h1 className="mb-2 text-2xl font-semibold">Auftragsverarbeitungsvertrag (AVV)</h1>
       <p className="mb-6 text-xs text-muted-foreground">
         zwischen dem Kundenunternehmen (Verantwortlicher) und Ruslan Babenko, Am Kirschgarten 3,
-        15732 Schulzendorf (Auftragsverarbeiter). Stand: 25. November 2026.
+        15732 Schulzendorf (Auftragsverarbeiter). Stand: 26. November 2026.
       </p>
 
       {SECTIONS.map((s) => (

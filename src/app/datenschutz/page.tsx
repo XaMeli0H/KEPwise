@@ -22,8 +22,8 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
     body: (
       <>
         <p className="mb-1.5">
-          Verantwortlicher i. S. d. DSGVO für diese Website, die Anwendung (Web und iPhone-App)
-          und die Konto-/Anmeldedaten: Ruslan Babenko, Am Kirschgarten 3, 15732 Schulzendorf,
+          Verantwortlicher i. S. d. DSGVO für diese Website, die Anwendung (Web, App für iPhone,
+          iPad und Mac, Windows-Programm) und die Konto-/Anmeldedaten: Ruslan Babenko, Am Kirschgarten 3, 15732 Schulzendorf,
           Deutschland, E-Mail:{" "}
           <a href="mailto:admin@kepwise.de" className="underline">
             admin@kepwise.de
@@ -292,6 +292,10 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           </li>
           <li>
             <b>Resend, Inc.</b> (USA) — Versand weiterer System-E-Mails, soweit konfiguriert.
+          </li>
+          <li>
+            <b>GitHub, Inc.</b> (USA) — Download und Aktualisierung des Windows-Programms; dabei
+            wird die IP-Adresse übermittelt.
           </li>
           <li>
             Push-Dienste der Browser-Hersteller (Google FCM, Apple, Mozilla, Microsoft) — nur

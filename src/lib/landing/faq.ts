@@ -17,6 +17,13 @@
 //
 // ИСКЛЮЧЕНИЕ из правила «только факты лендинга»: ответ о данных называет AVV —
 // страница `/legal/avv` опубликована и стоит в подвале лендинга.
+//
+// ВТОРОЕ ИСКЛЮЧЕНИЕ (решение владельца №43 от 26.11.2026): тот же ответ говорит о функциях
+// ИИ. «Серверы во Франкфурте» верно для базы, файлов и хостинга, но не для ИИ: данные фирмы,
+// нужные функции ИИ, уходят провайдеру — только после согласия. Без этой фразы на вопрос «кто
+// видит» ответ был неполным. Сказано именно про ДАННЫЕ ФИРМЫ: без согласия ассистент работает
+// в режиме без данных, и провайдеру уходит только текст самого вопроса (см. справочник
+// ассистента). Источник факта — Datenschutz и согласие на ИИ в программе, не лендинг.
 
 import type { Locale } from "@/lib/i18n/locales";
 import { landingFor } from "./copy";
@@ -58,7 +65,7 @@ const de: LandingFaq = {
     },
     {
       q: "Wo liegen meine Daten, und wer sieht sie?",
-      a: "Auf Servern in Frankfurt, DSGVO-konform. Wer was sieht, entscheiden Sie: Rechte pro Modul und Mitarbeiter, Zugang mit einem Klick entziehen, Zwei-Faktor-Anmeldung für jedes Konto. Den Auftragsverarbeitungsvertrag (AVV) finden Sie auf dieser Website.",
+      a: "Auf Servern in Frankfurt, DSGVO-konform. Wer was sieht, entscheiden Sie: Rechte pro Modul und Mitarbeiter, Zugang mit einem Klick entziehen, Zwei-Faktor-Anmeldung für jedes Konto. KI-Funktionen sind freiwillig: Die dafür nötigen Daten Ihres Unternehmens gehen erst nach Zustimmung an den KI-Anbieter — Details in der Datenschutzerklärung. Den Auftragsverarbeitungsvertrag (AVV) finden Sie auf dieser Website.",
     },
     {
       q: "Auf welchen Geräten läuft KEPwise?",
@@ -108,7 +115,7 @@ const ru: LandingFaq = {
     },
     {
       q: "Где лежат мои данные и кто их видит?",
-      a: "На серверах во Франкфурте, с соблюдением DSGVO. Кто что видит, решаете вы: права по модулям и по сотрудникам, доступ отзывается в один клик, двухфакторный вход для любого аккаунта. Договор об обработке данных (AVV) опубликован на этом сайте.",
+      a: "На серверах во Франкфурте, с соблюдением DSGVO. Кто что видит, решаете вы: права по модулям и по сотрудникам, доступ отзывается в один клик, двухфакторный вход для любого аккаунта. Функции ИИ — по желанию: нужные для них данные вашей фирмы уходят провайдеру ИИ только после согласия; подробности в Datenschutzerklärung. Договор об обработке данных (AVV) опубликован на этом сайте.",
     },
     {
       q: "На каких устройствах работает KEPwise?",
@@ -158,7 +165,7 @@ const ro: LandingFaq = {
     },
     {
       q: "Unde sunt datele mele și cine le vede?",
-      a: "Pe servere la Frankfurt, conform GDPR. Cine ce vede hotărâți dvs.: drepturi pe modul și pe angajat, accesul se revocă cu un clic, autentificare în doi pași pentru orice cont. Contractul de prelucrare a datelor (AVV) îl găsiți pe acest site.",
+      a: "Pe servere la Frankfurt, conform GDPR. Cine ce vede hotărâți dvs.: drepturi pe modul și pe angajat, accesul se revocă cu un clic, autentificare în doi pași pentru orice cont. Funcțiile AI sunt opționale: datele firmei dvs. necesare pentru ele ajung la furnizorul de AI abia după acord — detalii în Datenschutzerklärung. Contractul de prelucrare a datelor (AVV) îl găsiți pe acest site.",
     },
     {
       q: "Pe ce dispozitive funcționează KEPwise?",
@@ -208,7 +215,7 @@ const en: LandingFaq = {
     },
     {
       q: "Where is my data stored, and who can see it?",
-      a: "On servers in Frankfurt, GDPR-compliant. You decide who sees what: rights per module and per employee, access revoked in one click, two-factor sign-in for any account. The data processing agreement (AVV) is published on this website.",
+      a: "On servers in Frankfurt, GDPR-compliant. You decide who sees what: rights per module and per employee, access revoked in one click, two-factor sign-in for any account. AI features are optional: the company data they need goes to the AI provider only after consent — details in the privacy policy (Datenschutzerklärung). The data processing agreement (AVV) is published on this website.",
     },
     {
       q: "Which devices does KEPwise run on?",
@@ -258,7 +265,7 @@ const tr: LandingFaq = {
     },
     {
       q: "Verilerim nerede duruyor ve kim görüyor?",
-      a: "Frankfurt'taki sunucularda, GDPR uyumlu. Kimin neyi göreceğine siz karar verirsiniz: modül ve çalışan bazında yetki, erişim tek tıkla geri alınır, her hesap için iki adımlı giriş. Veri işleme sözleşmesi (AVV) bu sitede yayımlanmıştır.",
+      a: "Frankfurt'taki sunucularda, GDPR uyumlu. Kimin neyi göreceğine siz karar verirsiniz: modül ve çalışan bazında yetki, erişim tek tıkla geri alınır, her hesap için iki adımlı giriş. Yapay zekâ işlevleri isteğe bağlıdır: bunlar için gereken firma verileriniz ancak onaydan sonra yapay zekâ sağlayıcısına iletilir — ayrıntılar Datenschutzerklärung'da. Veri işleme sözleşmesi (AVV) bu sitede yayımlanmıştır.",
     },
     {
       q: "KEPwise hangi cihazlarda çalışır?",
@@ -308,7 +315,7 @@ const pl: LandingFaq = {
     },
     {
       q: "Gdzie są moje dane i kto je widzi?",
-      a: "Na serwerach we Frankfurcie, zgodnie z RODO. O tym, kto co widzi, decydujecie wy: uprawnienia na moduł i na pracownika, dostęp odbierany jednym kliknięciem, logowanie dwuskładnikowe dla każdego konta. Umowa powierzenia przetwarzania danych (AVV) jest opublikowana na tej stronie.",
+      a: "Na serwerach we Frankfurcie, zgodnie z RODO. O tym, kto co widzi, decydujecie wy: uprawnienia na moduł i na pracownika, dostęp odbierany jednym kliknięciem, logowanie dwuskładnikowe dla każdego konta. Funkcje AI są dobrowolne: potrzebne do nich dane waszej firmy trafiają do dostawcy AI dopiero po wyrażeniu zgody — szczegóły w Datenschutzerklärung. Umowa powierzenia przetwarzania danych (AVV) jest opublikowana na tej stronie.",
     },
     {
       q: "Na jakich urządzeniach działa KEPwise?",
