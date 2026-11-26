@@ -11,18 +11,18 @@
 // настоящие счета из «~/KEPwise-private/Счета Hoyer/» (вне проекта — в CI их нет, тогда
 // проверяется только опора). Порча «как Hoyer» — по всему документу сразу;
 // порча «как потеря» — для КАЖДОЙ строки счёта по очереди.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
-import { REAL_HOYER_INVOICES_DIR } from "./__fixtures__/private-dir";
+import { REAL_HOYER_INVOICES_DIR, realHoyerInvoiceFiles } from "./__fixtures__/private-dir";
 import { buildInvoiceDoc, type InvoiceDoc } from "./hoyer-invoice-doc";
 import { readInvoiceTextPages } from "./hoyer-invoice-text";
 import { ROW_CENT_TOLERANCE, verifyInvoiceDoc } from "./hoyer-invoice-verify";
 import { mulMicro, toCents } from "../money";
 
 const DIR = REAL_HOYER_INVOICES_DIR;
-const real = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith(".pdf")) : [];
+const real = realHoyerInvoiceFiles();
 const sources: { name: string; path: string }[] = [
   { name: "опора", path: INVOICE_FIXTURE },
   ...real.map((f) => ({ name: f, path: join(DIR, f) })),

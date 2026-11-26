@@ -88,7 +88,7 @@ export const eintragungBundesnetzagenturPl: TopicPage = {
       },
     ],
     limit:
-      "Czego KEPwise nie robi: wniosek do Bundesnetzagentur składacie sami. Führungszeugnis nie jest przechowywane w KEPwise — widać tam tylko datę, kiedy zostało zamówione.",
+      "Czego KEPwise nie robi: wniosek do Bundesnetzagentur składacie sami. Führungszeugnis dla Bundesnetzagentur nie jest przechowywane w KEPwise — widać tam tylko datę, kiedy zostało zamówione.",
   },
   faq: [
     {

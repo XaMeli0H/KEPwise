@@ -88,7 +88,7 @@ export const eintragungBundesnetzagenturTr: TopicPage = {
       },
     ],
     limit:
-      "KEPwise neyi yapmaz: Bundesnetzagentur'a başvuruyu siz yaparsınız. Führungszeugnis KEPwise'da saklanmaz — orada yalnızca ne zaman istendiği yazar.",
+      "KEPwise neyi yapmaz: Bundesnetzagentur'a başvuruyu siz yaparsınız. Bundesnetzagentur için istenen Führungszeugnis KEPwise'da saklanmaz — orada yalnızca ne zaman istendiği yazar.",
   },
   faq: [
     {

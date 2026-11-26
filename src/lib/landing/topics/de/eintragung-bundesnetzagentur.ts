@@ -94,7 +94,7 @@ export const eintragungBundesnetzagenturDe: TopicPage = {
       },
     ],
     limit:
-      "Was KEPwise nicht tut: Den Antrag stellen Sie selbst bei der Bundesnetzagentur. Das Führungszeugnis wird in KEPwise nicht gespeichert — dort steht nur, wann es bestellt wurde.",
+      "Was KEPwise nicht tut: Den Antrag stellen Sie selbst bei der Bundesnetzagentur. Das Führungszeugnis für die Bundesnetzagentur wird in KEPwise nicht gespeichert — dort steht nur, wann es bestellt wurde.",
   },
   faq: [
     {

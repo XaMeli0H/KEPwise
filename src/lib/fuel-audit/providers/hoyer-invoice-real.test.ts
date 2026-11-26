@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { REAL_HOYER_INVOICES_DIR } from "./__fixtures__/private-dir";
+import { REAL_HOYER_INVOICES_DIR, realHoyerInvoiceFiles } from "./__fixtures__/private-dir";
 import { parseHoyerInvoicePdf } from "./hoyer-invoice";
 
 /**
@@ -19,7 +19,7 @@ import { parseHoyerInvoicePdf } from "./hoyer-invoice";
  * нет (CI, чужая машина) — тест пропускается, а не падает.
  */
 const DIR = REAL_HOYER_INVOICES_DIR;
-const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith(".pdf")) : [];
+const files = realHoyerInvoiceFiles();
 
 describe.skipIf(files.length === 0)("настоящие счета Hoyer", () => {
   for (const name of files) {

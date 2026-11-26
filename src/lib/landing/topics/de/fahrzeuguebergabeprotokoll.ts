@@ -92,7 +92,7 @@ export const fahrzeuguebergabeprotokollDe: TopicPage = {
   faq: [
     {
       q: "Ist ein Fahrzeugübergabeprotokoll Pflicht?",
-      a: "Eine eigene gesetzliche Pflicht dazu gibt es nicht. Verlangen können es aber Leasingvertrag, Versicherer oder Auftraggeber — und ohne Protokoll lässt sich im Streitfall nicht belegen, wann ein Schaden entstanden ist.",
+      a: "Eine eigene gesetzliche Pflicht dazu gibt es nicht. Verlangen können es aber Leasingvertrag, Versicherer oder Auftraggeber — und ohne Protokoll lässt sich im Streitfall nicht belegen, wann ein Schaden entstanden ist. Diese Seite ist keine Rechtsberatung.",
     },
     {
       q: "Wer unterschreibt das Protokoll?",

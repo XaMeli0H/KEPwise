@@ -88,7 +88,7 @@ export const eintragungBundesnetzagenturRo: TopicPage = {
       },
     ],
     limit:
-      "Ce nu face KEPwise: cererea la Bundesnetzagentur o depuneți dvs. Führungszeugnis nu se păstrează în KEPwise — acolo apare doar data la care a fost comandat.",
+      "Ce nu face KEPwise: cererea la Bundesnetzagentur o depuneți dvs. Führungszeugnis pentru Bundesnetzagentur nu se păstrează în KEPwise — acolo apare doar data la care a fost comandat.",
   },
   faq: [
     {

@@ -325,7 +325,8 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           <li>
             KI-Funktionen: je nach Konfiguration an Anthropic PBC (USA) auf Grundlage von
             EU-Standardvertragsklauseln bzw. des EU-US Data Privacy Framework — oder innerhalb
-            der EU über Amazon Web Services (Frankfurt).
+            der EU über Amazon Web Services (Zugang über Frankfurt, Verarbeitung in einer der
+            EU-Regionen des Anbieters).
           </li>
           <li>
             Cloudflare Turnstile (USA/EU), Vercel (Betreiber in den USA, Hosting in Frankfurt),
@@ -579,7 +580,7 @@ export default function DatenschutzPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Datenschutzerklärung</h1>
-      <p className="mb-6 text-xs text-muted-foreground">Stand: 21. November 2026</p>
+      <p className="mb-6 text-xs text-muted-foreground">Stand: 26. November 2026</p>
       {SECTIONS.map((s) => (
         <section key={s.h} id={s.id} className="mb-4">
           <h2 className="mb-1 text-base font-semibold">{s.h}</h2>

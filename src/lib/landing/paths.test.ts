@@ -89,8 +89,10 @@ describe("языковые адреса лендинга", () => {
     const ALLOWED = new Set(["page.tsx", "[topic]/page.tsx"]);
     for (const l of LOCALES) {
       const dir = join(process.cwd(), "src/app", l);
+      // `.DS_Store` кладёт Finder, стоит открыть папку на Mac: это не страница, а без
+      // исключения шлагбаум `pre-push` краснел бы на машине владельца при зелёном CI.
       const files = readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((e) => e.isFile())
+        .filter((e) => e.isFile() && e.name !== ".DS_Store")
         .map((e) => join(e.parentPath, e.name).slice(dir.length + 1).split("\\").join("/"));
       expect(files.length, l).toBeGreaterThan(0);
       for (const f of files) expect(ALLOWED.has(f), `src/app/${l}/${f} открыт без сессии — нет в списке разрешённых`).toBe(true);

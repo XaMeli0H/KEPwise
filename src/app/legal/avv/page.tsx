@@ -130,7 +130,7 @@ export default function AvvPage() {
       <h1 className="mb-2 text-2xl font-semibold">Auftragsverarbeitungsvertrag (AVV)</h1>
       <p className="mb-6 text-xs text-muted-foreground">
         zwischen dem Kundenunternehmen (Verantwortlicher) und Ruslan Babenko, Am Kirschgarten 3,
-        15732 Schulzendorf (Auftragsverarbeiter). Stand: 21. November 2026.
+        15732 Schulzendorf (Auftragsverarbeiter). Stand: 25. November 2026.
       </p>
 
       {SECTIONS.map((s) => (

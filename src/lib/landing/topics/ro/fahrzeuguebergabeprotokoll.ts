@@ -80,7 +80,7 @@ export const fahrzeuguebergabeprotokollRo: TopicPage = {
   faq: [
     {
       q: "Este obligatoriu un Fahrzeugübergabeprotokoll?",
-      a: "O obligație legală distinctă nu există. Îl pot cere însă contractul de leasing, asigurătorul sau clientul — iar fără proces-verbal nu se poate dovedi, la o dispută, când a apărut o daună.",
+      a: "O obligație legală distinctă nu există. Îl pot cere însă contractul de leasing, asigurătorul sau clientul — iar fără proces-verbal nu se poate dovedi, la o dispută, când a apărut o daună. Această pagină nu este consultanță juridică.",
     },
     {
       q: "Cine semnează procesul-verbal?",

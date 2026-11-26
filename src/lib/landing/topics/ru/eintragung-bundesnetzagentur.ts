@@ -87,7 +87,7 @@ export const eintragungBundesnetzagenturRu: TopicPage = {
       },
     ],
     limit:
-      "Чего KEPwise не делает: заявление в Bundesnetzagentur вы подаёте сами. Führungszeugnis в KEPwise не хранится — там стоит только дата, когда его заказали.",
+      "Чего KEPwise не делает: заявление в Bundesnetzagentur вы подаёте сами. Führungszeugnis для Bundesnetzagentur в KEPwise не хранится — там стоит только дата, когда его заказали.",
   },
   faq: [
     {

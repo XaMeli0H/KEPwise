@@ -199,7 +199,8 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
 export default function NutzungsbedingungenPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
-      <h1 className="mb-6 text-2xl font-semibold">Nutzungsbedingungen</h1>
+      <h1 className="mb-2 text-2xl font-semibold">Nutzungsbedingungen</h1>
+      <p className="mb-6 text-xs text-muted-foreground">Stand: 26. November 2026</p>
       {SECTIONS.map((s) => (
         <section key={s.h} className="mb-4">
           <h2 className="mb-1 text-base font-semibold">{s.h}</h2>

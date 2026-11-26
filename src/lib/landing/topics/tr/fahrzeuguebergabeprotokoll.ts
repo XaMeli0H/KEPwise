@@ -80,7 +80,7 @@ export const fahrzeuguebergabeprotokollTr: TopicPage = {
   faq: [
     {
       q: "Fahrzeugübergabeprotokoll zorunlu mu?",
-      a: "Ayrı bir yasal zorunluluk yoktur. Ama leasing sözleşmesi, sigortacı ya da müşteri isteyebilir — tutanak olmadan da bir anlaşmazlıkta hasarın ne zaman oluştuğu kanıtlanamaz.",
+      a: "Ayrı bir yasal zorunluluk yoktur. Ama leasing sözleşmesi, sigortacı ya da müşteri isteyebilir — tutanak olmadan da bir anlaşmazlıkta hasarın ne zaman oluştuğu kanıtlanamaz. Bu sayfa hukuki danışmanlık değildir.",
     },
     {
       q: "Tutanağı kim imzalar?",

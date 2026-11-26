@@ -81,7 +81,7 @@ export const fahrzeuguebergabeprotokollPl: TopicPage = {
   faq: [
     {
       q: "Czy Fahrzeugübergabeprotokoll jest obowiązkowy?",
-      a: "Odrębnego obowiązku ustawowego nie ma. Mogą go jednak wymagać umowa leasingu, ubezpieczyciel albo zleceniodawca — a bez protokołu nie da się w sporze wykazać, kiedy powstało uszkodzenie.",
+      a: "Odrębnego obowiązku ustawowego nie ma. Mogą go jednak wymagać umowa leasingu, ubezpieczyciel albo zleceniodawca — a bez protokołu nie da się w sporze wykazać, kiedy powstało uszkodzenie. Ta strona nie jest poradą prawną.",
     },
     {
       q: "Kto podpisuje protokół?",
