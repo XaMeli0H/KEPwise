@@ -17,6 +17,12 @@
 // только на цену за машину, изменение цен — с уведомлением за три месяца (№24).
 // Формулировки агента, которых нет на главной: расторжение «in Textform, z. B. per
 // E-Mail» и «дни Testphase в счёт не идут» (так считает приложение).
+// 2026-11-26 (решение владельца №37): переходная фраза для фирм, которые пользовались
+// KEPwise бесплатно до 26.11.2026, — плата и срок для них начинаются только с отдельной
+// договорённости. До выпуска раздел 3 обещал им именно это («kostenpflichtige Nutzung nur
+// durch gesonderte Vereinbarung»), и программа держит фирму без подписки с полным доступом
+// (`grandfatheredContext` в `src/lib/billing/access.ts`). Строка «Stand» под заголовком —
+// дата редакции условий.
 
 import type { Metadata } from "next";
 import { publicPageMetadata } from "@/lib/landing/metadata";
@@ -81,6 +87,12 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
           verlängern; ihr Ende wird in der Anwendung angezeigt. Nach Ablauf der Testphase läuft
           der Vertrag ein Jahr. Er verlängert sich jeweils um ein weiteres Jahr, wenn er nicht
           spätestens einen Monat vor Ablauf gekündigt wird.
+        </p>
+        <p className="mb-1.5">
+          Für Kundenunternehmen, die KEPwise bereits vor dem 26. November 2026 in der Pilotphase
+          unentgeltlich genutzt haben, gelten Entgelt und Laufzeit nach diesem Abschnitt erst ab
+          einer gesonderten Vereinbarung mit dem Anbieter; bis dahin bleibt die Nutzung für sie
+          unentgeltlich.
         </p>
         <p className="mb-1.5">
           Das Entgelt wird monatlich nach der Größe des Fuhrparks berechnet. Maßgeblich ist die

@@ -18,11 +18,18 @@ export const REAL_HOYER_INVOICES_DIR = join(PRIVATE_DATA_DIR, "Счета Hoyer"
  * `readdirSync` получает EPERM) — пустой список: тесты на настоящих файлах пропускаются,
  * а не падают при сборе. 25.11.2026 так падали оба файла, и полный прогон в песочнице
  * был красным без единой ошибки в разборе.
+ *
+ * Закрытая папка — не то же, что «проверять нечего»: настоящие счета при этом НЕ проверены.
+ * Поэтому пропуск говорит о себе строкой в выводе тестов, а не молчит.
  */
 export function realHoyerInvoiceFiles(): string[] {
   try {
     return readdirSync(REAL_HOYER_INVOICES_DIR).filter((f) => f.toLowerCase().endsWith(".pdf"));
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") {
+      console.warn(`[hoyer] настоящие счета НЕ проверены: папка ${REAL_HOYER_INVOICES_DIR} недоступна (${code ?? "ошибка чтения"})`);
+    }
     return [];
   }
 }
