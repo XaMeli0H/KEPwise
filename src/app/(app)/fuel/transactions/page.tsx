@@ -138,7 +138,7 @@ export default async function FuelTransactionsPage({
                 href: `${exportHref}&format=pdf`,
                 icon: "pdf",
               },
-              { label: t(locale, "exportOpen"), href: `${exportHref}&format=pdf&view=1`, icon: "file", newTab: true },
+              { label: t(locale, "exportOpen"), href: `${exportHref}&format=pdf&view=1`, icon: "file", newTab: true, fileName: t(locale, "fuelTransactionsTitle") },
               { label: t(locale, "fuelStatementsTitle"), href: "/fuel/transactions/statements", icon: "list" },
             ]}
           />

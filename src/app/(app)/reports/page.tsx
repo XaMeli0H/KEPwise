@@ -97,7 +97,7 @@ export default async function ReportsPage() {
                       <DownloadLink href={r.href!} className={pill}>Excel</DownloadLink>
                       <DownloadLink href={pdfHref} className={pill}>PDF</DownloadLink>
                       {/* «Открыть» (02.11): тот же PDF во вкладке (`&view=1`, inline); обычная <a> — один запуск роута. */}
-                      <a href={`${pdfHref}&view=1`} target="_blank" rel="noopener" className={pill}>
+                      <a href={`${pdfHref}&view=1`} target="_blank" rel="noopener" data-file-name={t(locale, r.titleKey)} className={pill}>
                         {t(locale, "exportOpen")}
                       </a>
                     </span>

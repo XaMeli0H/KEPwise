@@ -78,7 +78,7 @@ export default async function ComplaintsPage({
               : []),
             { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "excel" as const },
             { label: t(locale, "exportPdf"), href: "/api/complaints/export?format=pdf", icon: "pdf" as const },
-            { label: t(locale, "exportOpen"), href: "/api/complaints/export?format=pdf&view=1", icon: "file" as const, newTab: true },
+            { label: t(locale, "exportOpen"), href: "/api/complaints/export?format=pdf&view=1", icon: "file" as const, newTab: true, fileName: t(locale, "claims") },
           ]}
         />
       </div>

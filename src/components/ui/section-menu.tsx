@@ -19,6 +19,12 @@ export type SectionMenuItem = {
   listLoc?: boolean;
   /** Открыть во вкладке (PDF для чтения, 02.11), а не скачать файлом. */
   newTab?: boolean;
+  /**
+   * Видимое имя файла для шапки просмотрщика на телефоне (data-file-name): пока файл
+   * грузится и при ошибке шапка иначе показывает последний сегмент адреса («export»).
+   * Итоговое имя всё равно берётся из Content-Disposition.
+   */
+  fileName?: string;
 };
 
 /** Меню «⋯» в шапке раздела: добавление, экспорт и прочие действия. */
@@ -116,7 +122,15 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
                 );
                 const key = raw.href + it.label;
                 return it.newTab ? (
-                  <a key={key} href={it.href} target="_blank" rel="noopener" className={item} onClick={() => setOpen(false)}>
+                  <a
+                    key={key}
+                    href={it.href}
+                    target="_blank"
+                    rel="noopener"
+                    data-file-name={it.fileName}
+                    className={item}
+                    onClick={() => setOpen(false)}
+                  >
                     {body}
                   </a>
                 ) : it.href.startsWith("/api/") ? (
