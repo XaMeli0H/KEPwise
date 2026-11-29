@@ -12,8 +12,20 @@
 //
 // Состояние (идёт загрузка, «файл готов», ошибка) живёт здесь, рисует его
 // `DownloadHost` в оболочке. Спек: docs/superpowers/specs/2026-10-02-downloads-names-pdf-design.md § 1.
+//
+// «Открыть» (`openFile`, `openSigned`) — второй путь: на телефоне, планшете и в приложении
+// файл не скачивается, а показывается. Просмотр открывается сразу по нажатию («загрузка», ✕),
+// запрос идёт с его сигналом отмены, готовый файл `presentFile` отдаёт системному просмотру
+// оболочки (плагин `FilePreview`), просмотрщику сайта или — тип, который они не показывают, —
+// прежнему `deliverFile`. Загрузку и ошибки запроса показывает сам просмотр: «Готовлю файл…»
+// и защита выгрузок от повторного нажатия в этом пути не участвуют. На ПК `openFile`/`openSigned`
+// — ровно `downloadFile`/`downloadSigned`.
+// Спек: docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.2.
 
-import { callNative, isNativeApp } from "@/lib/native/bridge";
+import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
+import { viewerKindOfType } from "@/lib/viewer/kind";
+import { beginViewer, closeViewer, getViewerState, showError, showFile } from "@/lib/viewer/store";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 
 export type DownloadState =
   | { kind: "idle" }
@@ -78,14 +90,26 @@ const EXT_BY_TYPE: Record<string, string> = {
 };
 
 /**
- * Имя файла с расширением. Документ из хранилища приходил как «versicherungsschein» —
+ * Что в конце имени считается расширением. Подпись «Anhörungsbogen 12.03.2026» кончается
+ * на «.2026» — это дата, и без «.pdf» системный просмотр файл бы не открыл (прогулка 29.11).
+ */
+const KNOWN_EXT = new Set([...Object.values(EXT_BY_TYPE), "jpeg", "heic", "heif", "doc", "ppt", "pptx", "xls"]);
+
+/**
+ * Имя файла с расширением ЕГО типа. Документ из хранилища приходил как «versicherungsschein» —
  * без «.pdf» телефон не знает, чем его открыть, и в «Файлах» он лежит безымянным типом
- * (прогон на iPad, 11.11). Есть расширение — имя не трогаем.
+ * (прогон на iPad, 11.11). Тип — по самому файлу, не по подписи: «IMG_0123.HEIC» у фото,
+ * пережатого в JPEG, становится «IMG_0123.jpg» — системный просмотр судит по расширению.
+ * Своё расширение (jpg и jpeg — одно) не трогаем; тип неизвестен — имя как есть.
  */
 export function withExtension(name: string, type: string | null | undefined): string {
-  if (/\.[A-Za-z0-9]{1,5}$/.test(name)) return name;
   const ext = EXT_BY_TYPE[(type ?? "").split(";")[0].trim().toLowerCase()];
-  return ext ? `${name}.${ext}` : name;
+  if (!ext) return name;
+  const m = /\.([A-Za-z0-9]{1,5})$/.exec(name);
+  if (!m || !KNOWN_EXT.has(m[1].toLowerCase())) return `${name}.${ext}`;
+  const own = m[1].toLowerCase();
+  if (own === ext || (own === "jpeg" && ext === "jpg")) return name;
+  return `${name.slice(0, m.index)}.${ext}`;
 }
 
 /** Имя из `filename*` (UTF-8) или `filename` заголовка ответа. */
@@ -103,16 +127,19 @@ export function fileNameFromDisposition(header: string | null): string | null {
   return plain ? plain[1].trim() : null;
 }
 
+/** Технический префикс имени объекта хранилища `‹13 цифр›-‹8 знаков›-` — человеку он ни к чему. */
+const STORAGE_PREFIX = /^\d{10,}-[0-9a-f]{8}-/;
+
 /**
  * Запасное имя по адресу: ASCII-параметр `download` подписанной ссылки Storage,
- * иначе последний сегмент пути.
+ * иначе последний сегмент пути без технического префикса.
  */
 function nameFromUrl(raw: string): string {
   try {
     const u = new URL(raw, location.href);
     const param = u.searchParams.get("download");
     if (param && param !== "true") return param;
-    return decodeURIComponent(u.pathname.split("/").pop() || "") || "KEPwise";
+    return decodeURIComponent(u.pathname.split("/").pop() || "").replace(STORAGE_PREFIX, "") || "KEPwise";
   } catch {
     return "KEPwise";
   }
@@ -129,6 +156,19 @@ async function errorKey(res: Response): Promise<string> {
   if (res.status === 401) return "errSessionExpired";
   if (res.status === 403) return "dlErrNoRight";
   return "dlErrBuild";
+}
+
+/**
+ * Подписанная ссылка хранилища живёт час: 400/401/403 от Storage — ссылка протухла, а не
+ * «нет права». Просмотр скажет «обнови страницу» и даст кнопку; плашка выгрузок — по-старому.
+ */
+function linkExpired(res: Response, url: string): boolean {
+  if (res.status !== 400 && res.status !== 401 && res.status !== 403) return false;
+  try {
+    return /\/storage\/v1\/object\//.test(new URL(res.url || url, location.href).pathname);
+  } catch {
+    return false;
+  }
 }
 
 function saveViaAnchor(file: File) {
@@ -155,6 +195,44 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(bin);
 }
 
+/** Копии в кэше приложения живут только в `downloads/` — эту папку целиком чистит запуск. */
+function cachePath(file: File): string {
+  return `downloads/${file.name.replace(/[/\\]/g, "-")}`;
+}
+
+/** Копия файла в кэше приложения; её `file://`-адрес отдаём плагинам оболочки. */
+async function writeCache(file: File): Promise<string> {
+  const written = await callNative<{ uri: string }>("Filesystem", "writeFile", {
+    path: cachePath(file),
+    data: await toBase64(file),
+    directory: "CACHE",
+    recursive: true,
+  });
+  return written.uri;
+}
+
+/** Убрать копию из кэша. Её уже нет — не беда. */
+async function dropCache(file: File): Promise<void> {
+  await callNative("Filesystem", "deleteFile", { path: cachePath(file), directory: "CACHE" }).catch(() => {});
+}
+
+/**
+ * Кэш → нативное меню «Поделиться»; копия удаляется, когда меню закрылось: документы людей
+ * не копятся на устройстве. Меню закрыл человек — промис решён (его выбор, не ошибка); сбой
+ * записи или меню — отклонён. `onWritten` — файл записан, меню вот-вот откроется.
+ */
+async function shareViaShell(file: File, onWritten?: () => void): Promise<void> {
+  const uri = await writeCache(file);
+  onWritten?.();
+  try {
+    await callNative("Share", "share", { files: [uri], title: file.name });
+  } catch (e) {
+    if (!/cancel/i.test((e as { message?: string })?.message ?? "")) throw e;
+  } finally {
+    await dropCache(file);
+  }
+}
+
 /**
  * Файл → кэш приложения → системное меню «Поделиться» («Сохранить в Файлы»,
  * WhatsApp, почта). Жест пользователя нативному меню не нужен — плашка «Файл
@@ -162,21 +240,44 @@ async function toBase64(blob: Blob): Promise<string> {
  */
 async function shareNative(file: File): Promise<void> {
   try {
-    const written = await callNative<{ uri: string }>("Filesystem", "writeFile", {
-      path: `downloads/${file.name.replace(/[/\\]/g, "-")}`,
-      data: await toBase64(file),
-      directory: "CACHE",
-      recursive: true,
-    });
     // Файл готов — плашку «готовится» убираем ДО меню: «Поделиться» ждёт человека сколько
     // угодно, и плашка висела под ним всё это время (прогон на iPad, 11.11).
-    set({ kind: "idle" });
-    await callNative("Share", "share", { files: [written.uri], title: file.name });
-  } catch (e) {
-    // Человек закрыл меню — это его выбор, не ошибка.
-    const message = (e as { message?: string })?.message ?? "";
-    set(/cancel/i.test(message) ? { kind: "idle" } : { kind: "error", key: "dlErrBuild" });
+    await shareViaShell(file, () => set({ kind: "idle" }));
+  } catch {
+    set({ kind: "error", key: "dlErrBuild" });
   }
+}
+
+/**
+ * Файл → кэш → системный просмотр (QuickLook, плагин оболочки `FilePreview`, приложение
+ * 1.0.2+). true — показан; свою копию плагин удалит сам, когда просмотр закроют. false —
+ * плагин отказал (`invalid` / `missing` / `unsupported`) или, пока файл писался, нажатие
+ * перестало быть в силе (`wanted`): тогда поверх чужой страницы ничего не всплывает.
+ */
+async function previewNative(file: File, wanted: () => boolean): Promise<boolean> {
+  try {
+    const uri = await writeCache(file);
+    if (!wanted()) {
+      await dropCache(file);
+      return false;
+    }
+    await callNative("FilePreview", "open", { uri, title: file.name });
+    return true;
+  } catch {
+    // Копию после отказа не трогаем: «Поделиться» следом перепишет её и уберёт сам,
+    // остальное подчистит запуск приложения.
+    return false;
+  }
+}
+
+/**
+ * Папка `downloads/` кэша приложения — целиком в корзину. Зовётся один раз при запуске
+ * (`NativeLinks`): остатки прерванных отправок, в т.ч. закрытых документов Marktzugang, на
+ * телефоне не живут. Папки нет, вне приложения — молча.
+ */
+export async function sweepNativeDownloads(): Promise<void> {
+  if (!isNativeApp()) return;
+  await callNative("Filesystem", "rmdir", { path: "downloads", directory: "CACHE", recursive: true }).catch(() => {});
 }
 
 /**
@@ -222,12 +323,62 @@ const TIMEOUT_MS = 310_000;
 const FRESH_MS = 3000;
 
 /**
- * Скачать файл по адресу нашего маршрута. Ответ — сам файл вложением или JSON
- * `{ url, fileName }` (подписанная ссылка Storage: досье, анкета, Nachweis).
+ * Сигнал одного запроса — свой предел на каждый: у досье маршрут и Storage — два запроса,
+ * и второй не доедает время первого. У «открыть» к пределу добавляется отмена просмотра.
+ */
+function requestSignal(cancel?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  if (!cancel) return timeout;
+  // AbortSignal.any — Safari 17.4+; в старом Safari ждать без конца не даст ✕ самого просмотра.
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([cancel, timeout]) : cancel;
+}
+
+/**
+ * Итог запроса файла: сам файл или ключ словаря с причиной отказа. `expired` — протухла
+ * подписанная ссылка Storage; его слушает только просмотр, плашка выгрузок — по-старому.
+ */
+type Fetched = { ok: true; file: File } | { ok: false; key: string; expired: boolean };
+
+function fileFrom(blob: Blob, name: string): File {
+  return new File([blob], withExtension(name, blob.type), { type: blob.type || "application/octet-stream" });
+}
+
+/**
+ * Файл по адресу нашего маршрута (или по ссылке хранилища, которую перехватил NativeLinks).
+ * Ответ — сам файл вложением или JSON `{ url, fileName }` (подписанная ссылка Storage: досье,
+ * анкета, Nachweis).
  *
  * `name` — имя, если сервер его не скажет (вложение чата, архив импорта).
  * UTF-8 имя у Storage кросс-доменно не прочесть, а параметр `download`
  * storage-js кодирует дважды — поэтому имя приходит в JSON (спек § 1, П1).
+ */
+async function fetchToFile(url: string, opts: { name?: string; signal?: AbortSignal }): Promise<Fetched> {
+  let res = await fetch(url, { cache: "no-store", signal: requestSignal(opts.signal) });
+  if (!res.ok) return { ok: false, key: await errorKey(res), expired: linkExpired(res, url) };
+  let name = opts.name ?? null;
+  if (res.headers.get("content-type")?.includes("application/json")) {
+    const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
+    if (!json?.url) return { ok: false, key: json?.error ?? "dlErrBuild", expired: false };
+    name = json.fileName ?? name;
+    res = await fetch(json.url, { cache: "no-store", signal: requestSignal(opts.signal) });
+    if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, json.url) };
+  } else {
+    name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
+  }
+  const blob = await res.blob();
+  return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url)) };
+}
+
+/** Файл по подписанной ссылке Storage. Без отмены (выгрузка) — как было, без предела ожидания. */
+async function fetchSigned(url: string, name: string | undefined, cancel?: AbortSignal): Promise<Fetched> {
+  const res = await fetch(url, cancel ? { cache: "no-store", signal: requestSignal(cancel) } : { cache: "no-store" });
+  if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, url) };
+  return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url)) };
+}
+
+/**
+ * Скачать файл по адресу нашего маршрута. Ответ — сам файл вложением или JSON
+ * `{ url, fileName }` (подписанная ссылка Storage: досье, анкета, Nachweis) — см. fetchToFile.
  */
 export async function downloadFile(url: string, opts: { name?: string } = {}): Promise<boolean> {
   // Повторный тап, пока файл собирается, — не второй запрос: журнал выгрузок —
@@ -240,30 +391,12 @@ export async function downloadFile(url: string, opts: { name?: string } = {}): P
   set({ kind: "busy", url });
   const started = Date.now();
   try {
-    let res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) {
-      set({ kind: "error", key: await errorKey(res) });
+    const got = await fetchToFile(url, { name: opts.name });
+    if (!got.ok) {
+      set({ kind: "error", key: got.key });
       return false;
     }
-    let name = opts.name ?? null;
-    if (res.headers.get("content-type")?.includes("application/json")) {
-      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
-      if (!json?.url) {
-        set({ kind: "error", key: json?.error ?? "dlErrBuild" });
-        return false;
-      }
-      name = json.fileName ?? name;
-      res = await fetch(json.url, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!res.ok) {
-        set({ kind: "error", key: "dlErrBuild" });
-        return false;
-      }
-    } else {
-      name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
-    }
-    const blob = await res.blob();
-    const file = new File([blob], withExtension(name || nameFromUrl(res.url || url), blob.type), { type: blob.type || "application/octet-stream" });
-    await deliverFile(file, { gestureFresh: Date.now() - started < FRESH_MS });
+    await deliverFile(got.file, { gestureFresh: Date.now() - started < FRESH_MS });
     return true;
   } catch {
     set({ kind: "error", key: "rptErrNetwork" });
@@ -278,19 +411,147 @@ export async function downloadFile(url: string, opts: { name?: string } = {}): P
  */
 export async function downloadSigned(url: string, name: string | undefined, startedAt = Date.now()): Promise<boolean> {
   try {
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) {
-      set({ kind: "error", key: "dlErrBuild" });
+    const got = await fetchSigned(url, name);
+    if (!got.ok) {
+      set({ kind: "error", key: got.key });
       return false;
     }
-    const blob = await res.blob();
-    const file = new File([blob], withExtension(name || nameFromUrl(url), blob.type), { type: blob.type || "application/octet-stream" });
-    await deliverFile(file, { gestureFresh: Date.now() - startedAt < FRESH_MS });
+    await deliverFile(got.file, { gestureFresh: Date.now() - startedAt < FRESH_MS });
     return true;
   } catch {
     set({ kind: "error", key: "rptErrNetwork" });
     return false;
   }
+}
+
+/** Нажатие ещё в силе: его просмотр не закрыли, и новое «открыть» его не сменило. */
+function isCurrent(seq: number): boolean {
+  const s = getViewerState();
+  return s.kind !== "closed" && s.seq === seq;
+}
+
+/**
+ * Готовый файл «открыть» — тому, кто его покажет (спек 2026-11-28 § 6.2), по порядку:
+ * 1. приложение с плагином `FilePreview`, и это не ссылка на страницу N > 1 (на странице
+ *    системный просмотр открыть не умеет) — системный просмотр; просмотр сайта закрывается,
+ *    когда тот показал файл; отказ плагина — просмотрщик сайта, если тип ему по силам, иначе
+ *    «Поделиться»;
+ * 2. тип по силам просмотрщику сайта (PDF, JPEG, PNG, WebP, GIF) — показывает он;
+ * 3. иначе просмотр закрывается, а файл уходит прежним путём `deliverFile`.
+ * Нажатие уже не в силе (✕, «назад», новое «открыть») — ничего не делаем.
+ */
+export async function presentFile(file: File, opts: { page?: number | null; seq: number }): Promise<void> {
+  const { seq } = opts;
+  const page = opts.page ?? null;
+  if (!isCurrent(seq)) return;
+  const viewer = viewerKindOfType(file.type);
+  const onPage = page !== null && page > 1;
+  if (isNativeApp() && hasNativePlugin("FilePreview") && !onPage) {
+    if (await previewNative(file, () => isCurrent(seq))) {
+      closeViewer(seq);
+      return;
+    }
+    if (!isCurrent(seq)) return;
+    if (viewer) {
+      showFile(seq, file, viewer, page);
+      return;
+    }
+    closeViewer(seq);
+    await shareNative(file);
+    return;
+  }
+  if (viewer) {
+    showFile(seq, file, viewer, page);
+    return;
+  }
+  closeViewer(seq);
+  await deliverFile(file);
+}
+
+/** Общая часть «открыть»: запрос с сигналом просмотра → отказ словами в нём же → presentFile. */
+async function openInViewer(
+  view: { seq: number; signal: AbortSignal },
+  page: number | null | undefined,
+  load: () => Promise<Fetched>,
+): Promise<boolean> {
+  try {
+    const got = await load();
+    // Отменили (✕, «назад», другая страница, новое нажатие) — молча: просмотр уже закрыт или
+    // показывает другой файл. Смотрим после await, а не из обработчика abort: в момент отмены
+    // прежнее нажатие ещё числится текущим.
+    if (view.signal.aborted) return false;
+    if (!got.ok) {
+      showError(view.seq, got.expired ? "viewerLinkExpired" : got.key, got.expired);
+      return false;
+    }
+    await presentFile(got.file, { page, seq: view.seq });
+    return true;
+  } catch {
+    if (!view.signal.aborted) showError(view.seq, "rptErrNetwork");
+    return false;
+  }
+}
+
+/**
+ * «Открыть» файл по адресу нашего маршрута или по ссылке хранилища (NativeLinks, ScanLink).
+ * На ПК — ровно downloadFile; хоста просмотра на странице нет (вне оболочки) — тоже.
+ * `page` — из `#page=N` ссылки на страницу пакета.
+ */
+export async function openFile(url: string, opts: { name?: string; page?: number | null } = {}): Promise<boolean> {
+  if (!wantsInPageViewer()) return downloadFile(url, { name: opts.name });
+  const view = beginViewer(opts.name || nameFromUrl(url));
+  if (!view) return downloadFile(url, { name: opts.name });
+  return openInViewer(view, opts.page, () => fetchToFile(url, { name: opts.name, signal: view.signal }));
+}
+
+/**
+ * «Открыть» по подписанной ссылке, которую экран получил сам (чат, мастерская, закрытый
+ * документ Marktzugang). На ПК и без хоста просмотра — ровно downloadSigned.
+ */
+export async function openSigned(
+  url: string,
+  name: string | undefined,
+  startedAt = Date.now(),
+  opts: { page?: number | null } = {},
+): Promise<boolean> {
+  if (!wantsInPageViewer()) return downloadSigned(url, name, startedAt);
+  const view = beginViewer(name || nameFromUrl(url));
+  if (!view) return downloadSigned(url, name, startedAt);
+  return openInViewer(view, opts.page, () => fetchSigned(url, name, view.signal));
+}
+
+// «Поделиться» и «Скачать» внутри просмотрщика сайта (спек 2026-11-28 § 6.4). Отказ — промисом:
+// ошибку просмотр показывает сам, плашку выгрузок эти кнопки не трогают.
+
+/** «Поделиться»: в приложении — нативное меню, в браузере — `navigator.share`. */
+export async function shareFile(file: File): Promise<void> {
+  try {
+    if (isNativeApp()) await shareViaShell(file);
+    else await navigator.share({ files: [file] });
+  } catch (e) {
+    // Человек закрыл меню — это его выбор, не ошибка.
+    if ((e as { name?: string })?.name === "AbortError") return;
+    throw e instanceof Error ? e : new Error(String(e));
+  }
+}
+
+/** Есть ли «Поделиться»: в приложении — всегда (плагин Share), в браузере — если умеет файлы. */
+export function canShareFile(file: File): boolean {
+  if (isNativeApp()) return true;
+  return navigator.canShare?.({ files: [file] }) === true;
+}
+
+/** «Скачать» — обычное сохранение через `a[download]`. */
+export function saveFile(file: File): void {
+  saveViaAnchor(file);
+}
+
+/**
+ * Есть ли «Скачать»: в приложении `a[download]` не работает (WKWebView молча игнорирует), а на
+ * ярлыке iPhone «Домой» запирает человека в просмотрщике без «назад» (02.10).
+ */
+export function canSaveFile(): boolean {
+  return !isNativeApp() && !(isIos() && isStandalone());
 }
 
 /** Файл, собранный прямо в браузере (KEPgeo CSV, выгрузка данных сотрудника). */
