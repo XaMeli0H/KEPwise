@@ -17,9 +17,10 @@
 // файл не скачивается, а показывается. Просмотр открывается сразу по нажатию («загрузка», ✕),
 // запрос идёт с его сигналом отмены, готовый файл `presentFile` отдаёт системному просмотру
 // оболочки (плагин `FilePreview`), просмотрщику сайта или — тип, который они не показывают, —
-// прежнему `deliverFile`. Загрузку и ошибки запроса показывает сам просмотр: «Готовлю файл…»
-// и защита выгрузок от повторного нажатия в этом пути не участвуют. На ПК `openFile`/`openSigned`
-// — ровно `downloadFile`/`downloadSigned`.
+// прежнему `deliverFile`, тихо. Загрузку, ошибки и запасной путь показывает сам просмотр:
+// плашку выгрузок и её защиту от повторного нажатия «открыть» не трогает (исключение — «Файл
+// готов» на ярлыке iPhone, когда протух жест). На ПК `openFile`/`openSigned` — ровно
+// `downloadFile`/`downloadSigned`.
 // Спек: docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.2.
 
 import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
@@ -219,12 +220,13 @@ async function dropCache(file: File): Promise<void> {
 /**
  * Кэш → нативное меню «Поделиться»; копия удаляется, когда меню закрылось: документы людей
  * не копятся на устройстве. Меню закрыл человек — промис решён (его выбор, не ошибка); сбой
- * записи или меню — отклонён. `onWritten` — файл записан, меню вот-вот откроется.
+ * записи или меню — отклонён. `beforeMenu` — файл записан; false — меню уже не нужно
+ * (просмотр закрыли, пока файл писался), копия сразу уходит.
  */
-async function shareViaShell(file: File, onWritten?: () => void): Promise<void> {
+async function shareViaShell(file: File, beforeMenu?: () => boolean): Promise<void> {
   const uri = await writeCache(file);
-  onWritten?.();
   try {
+    if (beforeMenu && !beforeMenu()) return;
     await callNative("Share", "share", { files: [uri], title: file.name });
   } catch (e) {
     if (!/cancel/i.test((e as { message?: string })?.message ?? "")) throw e;
@@ -237,12 +239,19 @@ async function shareViaShell(file: File, onWritten?: () => void): Promise<void> 
  * Файл → кэш приложения → системное меню «Поделиться» («Сохранить в Файлы»,
  * WhatsApp, почта). Жест пользователя нативному меню не нужен — плашка «Файл
  * готов» здесь не появляется.
+ *
+ * `quiet` — для «открыть»: плашку выгрузок не трогаем (у выгрузки, идущей в это время, она
+ * своя), исход — промисом; `wanted` — нажатие ещё в силе, когда файл записан.
  */
-async function shareNative(file: File): Promise<void> {
+async function shareNative(file: File, opts: { quiet?: boolean; wanted?: () => boolean } = {}): Promise<void> {
+  if (opts.quiet) return shareViaShell(file, opts.wanted);
   try {
     // Файл готов — плашку «готовится» убираем ДО меню: «Поделиться» ждёт человека сколько
     // угодно, и плашка висела под ним всё это время (прогон на iPad, 11.11).
-    await shareViaShell(file, () => set({ kind: "idle" }));
+    await shareViaShell(file, () => {
+      set({ kind: "idle" });
+      return true;
+    });
   } catch {
     set({ kind: "error", key: "dlErrBuild" });
   }
@@ -285,28 +294,39 @@ export async function sweepNativeDownloads(): Promise<void> {
  * На iOS с экрана «Домой» — меню «Поделиться» браузера;
  * если жест протух (файл собирался дольше пары секунд) — плашка «Файл готов»,
  * тап по ней даёт свежий жест.
+ *
+ * `quiet` — запасной путь «открыть» (presentFile): «Готовлю файл…» он не ставил и не убирает —
+ * у выгрузки, идущей в это время, плашка и защита свои; сбой — отказом промиса.
+ * `wanted` — см. shareNative.
  */
-export async function deliverFile(file: File, opts: { gestureFresh?: boolean } = {}): Promise<void> {
-  if (isNativeApp()) return shareNative(file);
+export async function deliverFile(
+  file: File,
+  opts: { gestureFresh?: boolean; quiet?: boolean; wanted?: () => boolean } = {},
+): Promise<void> {
+  const done = () => {
+    if (!opts.quiet) set({ kind: "idle" });
+  };
+  if (isNativeApp()) return shareNative(file, { quiet: opts.quiet, wanted: opts.wanted });
   if (isIos() && isStandalone() && navigator.canShare?.({ files: [file] })) {
+    // «Файл готов» и у «открыть»: без свежего тапа меню не откроется; сменить им чужое «Готовлю файл…» — редкость, принято.
     if (opts.gestureFresh === false) {
       set({ kind: "ready", file });
       return;
     }
     try {
       await navigator.share({ files: [file] });
-      set({ kind: "idle" });
+      done();
     } catch (e) {
       const name = (e as { name?: string })?.name;
       // Человек закрыл меню — это его выбор, не ошибка.
-      if (name === "AbortError") set({ kind: "idle" });
+      if (name === "AbortError") done();
       // NotAllowedError — жест протух; InvalidStateError — прошлое меню ещё открыто.
       else set({ kind: "ready", file });
     }
     return;
   }
   saveViaAnchor(file);
-  set({ kind: "idle" });
+  done();
 }
 
 /** Момент нажатия — от него downloadSigned считает, годен ли ещё жест. */
@@ -437,17 +457,22 @@ function isCurrent(seq: number): boolean {
  *    когда тот показал файл; отказ плагина — просмотрщик сайта, если тип ему по силам, иначе
  *    «Поделиться»;
  * 2. тип по силам просмотрщику сайта (PDF, JPEG, PNG, WebP, GIF) — показывает он;
- * 3. иначе просмотр закрывается, а файл уходит прежним путём `deliverFile`.
- * Нажатие уже не в силе (✕, «назад», новое «открыть») — ничего не делаем.
+ * 3. иначе файл уходит прежним путём `deliverFile`.
+ * «Поделиться» и сохранение в шагах 1 и 3 — тихие (handOver). Нажатие уже не в силе (✕, «назад»,
+ * новое «открыть») — ничего не делаем. `gestureFresh` — годен ли ещё жест нажатия (см. deliverFile).
  */
-export async function presentFile(file: File, opts: { page?: number | null; seq: number }): Promise<void> {
+export async function presentFile(
+  file: File,
+  opts: { page?: number | null; seq: number; gestureFresh?: boolean },
+): Promise<void> {
   const { seq } = opts;
   const page = opts.page ?? null;
   if (!isCurrent(seq)) return;
   const viewer = viewerKindOfType(file.type);
+  const wanted = () => isCurrent(seq);
   const onPage = page !== null && page > 1;
   if (isNativeApp() && hasNativePlugin("FilePreview") && !onPage) {
-    if (await previewNative(file, () => isCurrent(seq))) {
+    if (await previewNative(file, wanted)) {
       closeViewer(seq);
       return;
     }
@@ -456,22 +481,47 @@ export async function presentFile(file: File, opts: { page?: number | null; seq:
       showFile(seq, file, viewer, page);
       return;
     }
-    closeViewer(seq);
-    await shareNative(file);
-    return;
+    return handOver(seq, () => shareNative(file, { quiet: true, wanted }));
   }
   if (viewer) {
     showFile(seq, file, viewer, page);
     return;
   }
-  closeViewer(seq);
-  await deliverFile(file);
+  return handOver(seq, () => deliverFile(file, { gestureFresh: opts.gestureFresh, quiet: true, wanted }));
+}
+
+/**
+ * Запасной путь «открыть»: пока идёт «Поделиться» или сохранение, просмотр стоит в «загрузке»
+ * (✕ ещё отменяет), плашку выгрузок не трогаем. Меню закрылось — закрываем и просмотр;
+ * не вышло — причина словами в нём же.
+ */
+async function handOver(seq: number, deliver: () => Promise<void>): Promise<void> {
+  try {
+    await deliver();
+    closeViewer(seq);
+  } catch {
+    showError(seq, "dlErrBuild");
+  }
+}
+
+/**
+ * Тип по расширению имени, когда хранилище его не знает: вложения чата лежат как
+ * `application/octet-stream`, и PDF из чата иначе не открылся бы в просмотре. Только для
+ * «открыть» — выгрузки отдают файл как есть.
+ */
+function typedByName(file: File): File {
+  const type = file.type.split(";")[0].trim().toLowerCase();
+  if (type && type !== "application/octet-stream") return file;
+  const ext = /\.(pdf|jpe?g|png|webp|gif)$/i.exec(file.name)?.[1].toLowerCase();
+  if (!ext) return file;
+  const mime = ext === "pdf" ? "application/pdf" : `image/${ext === "jpg" ? "jpeg" : ext}`;
+  return new File([file], file.name, { type: mime });
 }
 
 /** Общая часть «открыть»: запрос с сигналом просмотра → отказ словами в нём же → presentFile. */
 async function openInViewer(
   view: { seq: number; signal: AbortSignal },
-  page: number | null | undefined,
+  opts: { page?: number | null; startedAt: number },
   load: () => Promise<Fetched>,
 ): Promise<boolean> {
   try {
@@ -484,7 +534,11 @@ async function openInViewer(
       showError(view.seq, got.expired ? "viewerLinkExpired" : got.key, got.expired);
       return false;
     }
-    await presentFile(got.file, { page, seq: view.seq });
+    await presentFile(typedByName(got.file), {
+      page: opts.page,
+      seq: view.seq,
+      gestureFresh: Date.now() - opts.startedAt < FRESH_MS,
+    });
     return true;
   } catch {
     if (!view.signal.aborted) showError(view.seq, "rptErrNetwork");
@@ -498,10 +552,11 @@ async function openInViewer(
  * `page` — из `#page=N` ссылки на страницу пакета.
  */
 export async function openFile(url: string, opts: { name?: string; page?: number | null } = {}): Promise<boolean> {
+  const startedAt = Date.now();
   if (!wantsInPageViewer()) return downloadFile(url, { name: opts.name });
   const view = beginViewer(opts.name || nameFromUrl(url));
   if (!view) return downloadFile(url, { name: opts.name });
-  return openInViewer(view, opts.page, () => fetchToFile(url, { name: opts.name, signal: view.signal }));
+  return openInViewer(view, { page: opts.page, startedAt }, () => fetchToFile(url, { name: opts.name, signal: view.signal }));
 }
 
 /**
@@ -517,7 +572,7 @@ export async function openSigned(
   if (!wantsInPageViewer()) return downloadSigned(url, name, startedAt);
   const view = beginViewer(name || nameFromUrl(url));
   if (!view) return downloadSigned(url, name, startedAt);
-  return openInViewer(view, opts.page, () => fetchSigned(url, name, view.signal));
+  return openInViewer(view, { page: opts.page, startedAt }, () => fetchSigned(url, name, view.signal));
 }
 
 // «Поделиться» и «Скачать» внутри просмотрщика сайта (спек 2026-11-28 § 6.4). Отказ — промисом:

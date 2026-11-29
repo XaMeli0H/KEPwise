@@ -420,6 +420,8 @@ describe("openFile на телефоне и планшете в браузере
 
     expect(saved).toEqual(["schaden.jpg"]);
     expect(getViewerState()).toEqual({ kind: "closed" });
+    // Прежний путь сам убирает своё «Готовлю файл…».
+    expect(getDownloadState()).toEqual({ kind: "idle" });
   });
 
   it("два быстрых openFile — первый запрос отменён, показан второй файл", async () => {
@@ -668,5 +670,146 @@ describe("«Поделиться» и «Скачать» для просмотр
 
     vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
     expect(canSaveFile()).toBe(false);
+  });
+});
+
+describe("запасной путь «открыть» не трогает плашку выгрузки (спек § 6.2)", () => {
+  it("«открыть» .pptx в приложении без FilePreview во время выгрузки — выгрузка остаётся busy, «Поделиться» открыт, просмотр закрыт после меню", async () => {
+    host();
+    let closeMenu!: () => void;
+    const nativePromise = vi.fn<Native>((plugin, method, options) => {
+      if (plugin === "Filesystem" && method === "writeFile") return Promise.resolve({ uri: `file:///cache/${options?.path}` });
+      if (plugin === "Share") return new Promise((r) => (closeMenu = () => r({ activityType: "save" })));
+      return Promise.resolve({});
+    });
+    app(nativePromise, false);
+    const job: { release: (r: Response) => void } = { release: () => {} };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.startsWith("/api/reports/")
+          ? new Promise<Response>((r) => (job.release = r))
+          : Promise.resolve(reply(PPTX, "Unterweisung.pptx")),
+      ),
+    );
+
+    const exporting = downloadFile("/api/reports/employee-dossier?id=e1");
+    const busy = getDownloadState();
+    expect(busy).toMatchObject({ kind: "busy" });
+
+    const opening = openFile("/api/briefings/material?id=b1");
+    await vi.waitFor(() => expect(calls(nativePromise)).toContain("Share.share"));
+    // Меню поверх просмотра: тот ещё в «загрузке», у выгрузки — своё «Готовлю файл…».
+    expect(getViewerState()).toMatchObject({ kind: "loading" });
+    expect(getDownloadState()).toBe(busy);
+
+    closeMenu();
+    await opening;
+    expect(getViewerState()).toEqual({ kind: "closed" });
+    expect(getDownloadState()).toBe(busy);
+    // Защита выгрузки цела: повторное нажатие — не второй запрос.
+    expect(await downloadFile("/api/reports/employee-dossier?id=e1")).toBe(false);
+
+    job.release(new Response("x", { status: 403 }));
+    await exporting;
+    expect(getDownloadState()).toEqual({ kind: "error", key: "dlErrNoRight" });
+  });
+
+  it("«Поделиться» в запасном пути не вышло — dlErrBuild в просмотре, плашка выгрузки не тронута", async () => {
+    host();
+    const nativePromise = vi.fn<Native>(async (plugin, method, options) => {
+      if (plugin === "Filesystem" && method === "writeFile") return { uri: `file:///cache/${options?.path}` };
+      if (plugin === "Share") throw new Error("Unable to present the share sheet");
+      return {};
+    });
+    app(nativePromise, false);
+    const job: { release: (r: Response) => void } = { release: () => {} };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.startsWith("/api/reports/")
+          ? new Promise<Response>((r) => (job.release = r))
+          : Promise.resolve(reply(PPTX, "Unterweisung.pptx")),
+      ),
+    );
+
+    const exporting = downloadFile("/api/reports/employee-dossier?id=e1");
+    const busy = getDownloadState();
+    const seen: string[] = [];
+    const off = subscribeDownload(() => seen.push(getDownloadState().kind));
+
+    await openFile("/api/briefings/material?id=b1");
+    off();
+
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild", refresh: false, name: "material" });
+    expect(seen).toEqual([]);
+    expect(getDownloadState()).toBe(busy);
+    // Копия в кэше не осталась и после сбоя.
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Share.share", "Filesystem.deleteFile"]);
+
+    job.release(new Response("x", { status: 403 }));
+    await exporting;
+  });
+
+  it("просмотр закрыли, пока файл писался для «Поделиться», — меню не открывается, копия удалена", async () => {
+    host();
+    let written!: () => void;
+    const nativePromise = vi.fn<Native>((plugin, method, options) => {
+      if (plugin === "Filesystem" && method === "writeFile") {
+        return new Promise((r) => (written = () => r({ uri: `file:///cache/${options?.path}` })));
+      }
+      return Promise.resolve({});
+    });
+    app(nativePromise, false);
+    vi.stubGlobal("fetch", vi.fn(async () => reply(PPTX, "Unterweisung.pptx")));
+
+    const done = openFile("/api/briefings/material?id=b1");
+    await vi.waitFor(() => expect(calls(nativePromise)).toContain("Filesystem.writeFile"));
+    cancelViewer();
+    written();
+    await done;
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Filesystem.deleteFile"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+    expect(getDownloadState()).toEqual({ kind: "idle" });
+  });
+});
+
+describe("тип по имени, когда хранилище его не знает (вложения чата — octet-stream)", () => {
+  const CHAT = "https://x.supabase.co/storage/v1/object/sign/chat/c/u/ab12cd34-Rechnung.pdf?token=1";
+
+  it("чат: PDF как application/octet-stream с именем Rechnung.pdf → просмотрщик сайта (pdf)", async () => {
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+
+    await openSigned(CHAT, "Rechnung.pdf");
+
+    expect(shown()).toMatchObject({ viewer: "pdf" });
+    expect(shown().file.name).toBe("Rechnung.pdf");
+    expect(shown().file.type).toBe("application/pdf");
+  });
+
+  it("тип не выдумываем: Word из чата остаётся octet-stream и уходит прежним путём, плашку не трогая; выгрузка тип не меняет", async () => {
+    const saved = anchors();
+    const created = vi.mocked(URL.createObjectURL);
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+    const seen: string[] = [];
+    const off = subscribeDownload(() => seen.push(getDownloadState().kind));
+
+    await openSigned(CHAT.replace("Rechnung.pdf", "Bericht.docx"), "Bericht.docx");
+    off();
+    expect(saved).toEqual(["Bericht.docx"]);
+    expect((created.mock.calls[0][0] as File).type).toBe("application/octet-stream");
+    expect(getViewerState()).toEqual({ kind: "closed" });
+    expect(seen).toEqual([]);
+
+    // На ПК тот же PDF из чата — прежнее скачивание, тип как отдало хранилище.
+    pc();
+    await openSigned(CHAT, "Rechnung.pdf");
+    expect(saved).toEqual(["Bericht.docx", "Rechnung.pdf"]);
+    expect((created.mock.calls[1][0] as File).type).toBe("application/octet-stream");
   });
 });
