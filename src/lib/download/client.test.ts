@@ -1079,6 +1079,15 @@ describe("openSignedAfter — ссылку берут уже в открытом
     expect(getViewerState()).toEqual({ kind: "closed" });
   });
 
+  it("экран кидает свой ключ словаря («ссылки нет» мастерской) — он и в просмотре", async () => {
+    phone();
+    host();
+    await openSignedAfter("Счёт", Date.now(), async () => {
+      throw new Error("invFileNoLink");
+    });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "invFileNoLink", name: "Счёт" });
+  });
+
   it("ссылки нет или сбой без кода — «Файл не собрался», а не общее «Ошибка»", async () => {
     phone();
     host();

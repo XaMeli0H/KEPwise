@@ -8,7 +8,8 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Spinner } from "@/components/ui/spinner";
 import { invoiceFileUrl } from "@/lib/actions/workshop-invoice";
-import { openSigned, gestureStart } from "@/lib/download/client";
+import { openSigned, openSignedAfter, gestureStart } from "@/lib/download/client";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 
 export function InvoiceLink({ fileId }: { fileId: string }) {
   const { t, tError } = useI18n();
@@ -19,6 +20,22 @@ export function InvoiceLink({ fileId }: { fileId: string }) {
     if (opening) return;
     const startedAt = gestureStart();
     setError(null);
+    if (wantsInPageViewer()) {
+      // Телефон и приложение: просмотр открывается сразу («Открываю…», ✕), ссылку сервер
+      // подписывает уже в нём — ✕ и новое нажатие во время ожидания отменяют показ (спек § 6.2).
+      // Кнопку не держим: закрыл просмотр — можно нажать снова.
+      try {
+        await openSignedAfter(t("wsInvoiceOpen"), startedAt, async () => {
+          const { url, name } = await invoiceFileUrl(fileId);
+          // Свой ключ словаря: его покажет просмотр, а без просмотра на странице — строка ниже
+          if (!url) throw new Error("invFileNoLink");
+          return { url, name };
+        });
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+      return;
+    }
     setOpening(true);
     try {
       const { url, name } = await invoiceFileUrl(fileId);

@@ -2,7 +2,7 @@
 // если на сообщение можно пожаловаться; скрытые автор и сообщения не попадают в
 // ленту с первой же страницы.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/lib/actions/chat", () => ({
@@ -27,8 +27,14 @@ vi.mock("./chat-push", () => ({
   ChatSwitchedBanner: () => null,
   useChatViewingPulse: () => {},
 }));
+const dl = vi.hoisted(() => ({
+  openSigned: vi.fn(async () => true),
+  openSignedAfter: vi.fn(async () => true),
+}));
+vi.mock("@/lib/download/client", () => ({ ...dl, gestureStart: () => 7 }));
 
 import { ChatScreen, menuEnabled } from "./chat-screen";
+import { chatClient } from "@/lib/chat/live-client";
 import type { ChatFeedMessage } from "@/lib/chat/feed";
 
 beforeAll(() => {
@@ -154,5 +160,53 @@ describe("ChatScreen подпись файла", () => {
     show();
     expect(screen.getByText(/docOpenFile/)).toBeInTheDocument();
     expect(screen.queryByText(/chatDownload/)).toBeNull();
+  });
+
+  /** Хранилище чата: подпись ссылки ждёт, пока тест не скажет. */
+  function storage() {
+    let sign!: (url: string | null) => void;
+    const createSignedUrl = vi.fn(
+      () => new Promise<{ data: { signedUrl: string } | null }>((r) => (sign = (url) => r({ data: url ? { signedUrl: url } : null }))),
+    );
+    vi.mocked(chatClient).mockImplementation(async () =>
+      ({
+        rpc: vi.fn(async () => ({ data: [], error: null })),
+        storage: { from: () => ({ createSignedUrl, createSignedUrls: vi.fn(async () => ({ data: [] })) }) },
+      }) as never,
+    );
+    return { createSignedUrl, sign: (url: string | null) => sign(url) };
+  }
+
+  it("телефон: нажатие сразу открывает просмотр, ссылку подписываем уже в нём (QA U1)", async () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    dl.openSignedAfter.mockClear();
+    dl.openSigned.mockClear();
+    const s = storage();
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /Rechnung\.pdf/ }));
+    // В том же нажатии, до подписи ссылки
+    expect(dl.openSignedAfter).toHaveBeenCalledTimes(1);
+    expect(dl.openSignedAfter).toHaveBeenCalledWith("Rechnung.pdf", 7, expect.any(Function));
+    const getUrl = (dl.openSignedAfter.mock.calls[0] as unknown[])[2] as () => Promise<unknown>;
+    const link = getUrl();
+    await waitFor(() => expect(s.createSignedUrl).toHaveBeenCalledWith("c1/x.pdf", 60, { download: "Rechnung.pdf" }));
+    s.sign("https://x.supabase.co/storage/v1/object/sign/chat/c1/x.pdf?token=1");
+    await expect(link).resolves.toEqual({ url: "https://x.supabase.co/storage/v1/object/sign/chat/c1/x.pdf?token=1", name: "Rechnung.pdf" });
+    expect(dl.openSigned).not.toHaveBeenCalled();
+  });
+
+  it("ПК: как было — подпись ссылки, затем загрузка (openSigned = downloadSigned)", async () => {
+    vi.stubGlobal("navigator", { userAgent: WINDOWS, maxTouchPoints: 0 });
+    dl.openSignedAfter.mockClear();
+    dl.openSigned.mockClear();
+    const s = storage();
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /Rechnung\.pdf/ }));
+    await waitFor(() => expect(s.createSignedUrl).toHaveBeenCalledWith("c1/x.pdf", 60, { download: "Rechnung.pdf" }));
+    s.sign("https://x.supabase.co/storage/v1/object/sign/chat/c1/x.pdf?token=1");
+    await waitFor(() =>
+      expect(dl.openSigned).toHaveBeenCalledWith("https://x.supabase.co/storage/v1/object/sign/chat/c1/x.pdf?token=1", "Rechnung.pdf"),
+    );
+    expect(dl.openSignedAfter).not.toHaveBeenCalled();
   });
 });

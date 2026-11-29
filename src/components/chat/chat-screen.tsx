@@ -79,7 +79,7 @@ import {
 } from "@/lib/chat/live-client";
 import { onUserResume, userIsActive } from "@/lib/activity/user-input";
 import { QUICK_REACTIONS, emojiOnlyCount, firstEmoji, graphemeCount, summarizeReactions } from "@/lib/chat/emoji";
-import { openSigned } from "@/lib/download/client";
+import { gestureStart, openSigned, openSignedAfter } from "@/lib/download/client";
 import { wantsInPageViewer } from "@/lib/viewer/where";
 
 interface Upload {
@@ -1113,17 +1113,26 @@ function Bubble({
     : {};
 
   async function download(path: string, name: string) {
-    // На ПК — загрузкой (Content-Disposition: attachment), как было; на телефоне и в
-    // приложении `openSigned` откроет файл просмотром внутри страницы.
-    const supabase = await chatClient();
-    // Имя в `download` — только ASCII: storage-js кодирует его дважды, и «Счёт.pdf»
-    // доезжал бы как «%D0%A1…» (спек 02.10 § 2, П1).
-    const { data } = await supabase.storage
-      .from(CHAT_BUCKET)
-      .createSignedUrl(path, 60, { download: name ? storageDownloadName(name) : true });
-    // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
-    // без «назад» (02.10). Имя — исходное: у Storage UTF-8 кросс-доменно не прочесть.
-    if (data?.signedUrl) await openSigned(data.signedUrl, name || undefined);
+    const signedUrl = async () => {
+      const supabase = await chatClient();
+      // Имя в `download` — только ASCII: storage-js кодирует его дважды, и «Счёт.pdf»
+      // доезжал бы как «%D0%A1…» (спек 02.10 § 2, П1).
+      const { data } = await supabase.storage
+        .from(CHAT_BUCKET)
+        .createSignedUrl(path, 60, { download: name ? storageDownloadName(name) : true });
+      return data?.signedUrl ?? null;
+    };
+    // Телефон и приложение: просмотр открывается сразу («Открываю…», ✕), ссылку подписываем уже
+    // в нём — ✕ и новое нажатие во время ожидания отменяют показ (спек § 6.2). Имя — исходное:
+    // у Storage UTF-8 кросс-доменно не прочесть.
+    if (wantsInPageViewer()) {
+      await openSignedAfter(name, gestureStart(), async () => ({ url: await signedUrl(), name }));
+      return;
+    }
+    // ПК — загрузкой (Content-Disposition: attachment), как было. Не переход по ссылке: на
+    // iPhone с экрана «Домой» он запирает в просмотрщике без «назад» (02.10).
+    const url = await signedUrl();
+    if (url) await openSigned(url, name || undefined);
   }
 
   return (
