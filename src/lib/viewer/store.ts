@@ -10,7 +10,9 @@ import type { ViewerKind } from "./kind";
 export type ViewerState =
   | { kind: "closed" }
   | { kind: "loading"; seq: number; name: string }
-  | { kind: "open"; seq: number; name: string; file: File; viewer: ViewerKind; page: number | null }
+  /** `viewer: null` — файл пришёл, но показать его просмотр не может (тип не его или для
+   *  «Поделиться» нужен свежий тап): текст «Не получилось показать» и кнопки «Поделиться»/«Скачать». */
+  | { kind: "open"; seq: number; name: string; file: File; viewer: ViewerKind | null; page: number | null }
   | { kind: "error"; seq: number; name: string; key: string; refresh: boolean };
 
 let state: ViewerState = { kind: "closed" };
@@ -41,10 +43,16 @@ export function beginViewer(name: string): { seq: number; signal: AbortSignal } 
   return { seq, signal: controller.signal };
 }
 
-export function showFile(seq: number, file: File, viewer: ViewerKind, page: number | null): boolean {
+export function showFile(seq: number, file: File, viewer: ViewerKind | null, page: number | null): boolean {
   if (current?.seq !== seq || state.kind === "closed") return false;
   set({ kind: "open", seq, name: state.name, file, viewer, page });
   return true;
+}
+
+/** Подпись «загрузки», когда имя стало известно позже нажатия (ссылку выдал сервер). */
+export function renameViewer(seq: number, name: string): void {
+  if (current?.seq !== seq || state.kind !== "loading" || state.name === name) return;
+  set({ ...state, name });
 }
 
 export function showError(seq: number, key: string, refresh = false): boolean {

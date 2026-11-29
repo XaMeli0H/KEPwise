@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ActionError } from "@/lib/actions/action-error";
 import {
   canSaveFile,
   canShareFile,
@@ -9,10 +10,12 @@ import {
   getDownloadState,
   openFile,
   openSigned,
+  openSignedAfter,
   saveFile,
   shareFile,
   subscribeDownload,
   sweepNativeDownloads,
+  systemPreviewAllowed,
   withExtension,
 } from "./client";
 import { beginViewer, cancelViewer, getViewerState, registerViewerHost } from "@/lib/viewer/store";
@@ -973,5 +976,338 @@ describe("имя по адресу: префикс времени у матер�
     await done;
 
     expect(saved).toEqual(["Erste_Hilfe.pptx"]);
+  });
+});
+
+/** Ответ, который придёт, когда скажет тест. */
+function later<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("openSignedAfter — ссылку берут уже в открытом просмотре (QA U1, спек § 6.2)", () => {
+  const OTHER = SIGNED.replace("scan.pdf", "zweit.pdf");
+
+  it("просмотр открыт сразу по нажатию, ссылка — одним вызовом; файл приходит в тот же просмотр", async () => {
+    phone();
+    host();
+    const fetchMock = vi.fn(async () => reply("application/pdf"));
+    vi.stubGlobal("fetch", fetchMock);
+    const link = later<{ url: string; name: string }>();
+    const getUrl = vi.fn(() => link.promise);
+
+    const done = openSignedAfter("Счёт", Date.now(), getUrl);
+    expect(getViewerState()).toMatchObject({ kind: "loading", name: "Счёт" });
+    expect(getUrl).toHaveBeenCalledTimes(1);
+    const { seq } = getViewerState() as { seq: number };
+
+    link.resolve({ url: SIGNED, name: "Rechnung 4711.pdf" });
+    expect(await done).toBe(true);
+    expect(shown()).toMatchObject({ seq, viewer: "pdf" });
+    expect(shown().file.name).toBe("Rechnung 4711.pdf");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getUrl).toHaveBeenCalledTimes(1);
+    expect(beginViewer).toHaveBeenCalledTimes(1);
+  });
+
+  it("ушёл, пока сервер выдавал ссылку (✕, «назад», другая страница), — ни запроса файла, ни показа", async () => {
+    phone();
+    host();
+    const fetchMock = vi.fn(async () => reply("application/pdf"));
+    vi.stubGlobal("fetch", fetchMock);
+    const link = later<string>();
+
+    const done = openSignedAfter("Datei öffnen", Date.now(), () => link.promise);
+    cancelViewer();
+    link.resolve(SIGNED);
+
+    expect(await done).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("второе нажатие, пока первое ждёт ссылку, — побеждает второе: поздний ответ первого отброшен", async () => {
+    phone();
+    host();
+    const fetchMock = vi.fn(async () => reply("application/pdf"));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = later<string>();
+    const second = later<{ url: string; name: string }>();
+
+    const a = openSignedAfter("A", Date.now(), () => first.promise);
+    const b = openSignedAfter("B", Date.now(), () => second.promise);
+    // Первый ответ пришёл раньше второго — но его нажатие уже не в силе
+    first.resolve(SIGNED);
+    expect(await a).toBe(false);
+    expect(getViewerState()).toMatchObject({ kind: "loading", name: "B" });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    second.resolve({ url: OTHER, name: "B.pdf" });
+    expect(await b).toBe(true);
+    expect(shown().file.name).toBe("B.pdf");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(OTHER, expect.objectContaining({ cache: "no-store" }));
+  });
+
+  it("сервер отказал кодом (ActionError) — причина словами в просмотре; ушёл до отказа — ничего не всплывает", async () => {
+    phone();
+    host();
+    expect(
+      await openSignedAfter("Datei öffnen", Date.now(), async () => {
+        throw new ActionError("maErrRestrictedAdminOnly");
+      }),
+    ).toBe(false);
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "maErrRestrictedAdminOnly", refresh: false, name: "Datei öffnen" });
+
+    // Прод-сборка: текст стёрт, код — в digest
+    const stripped = Object.assign(new Error("Minified React error #441"), { digest: "Unauthorized" });
+    await openSignedAfter("Datei öffnen", Date.now(), async () => {
+      throw stripped;
+    });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "Unauthorized" });
+
+    const refusal = later<string>();
+    const done = openSignedAfter("Datei öffnen", Date.now(), () => refusal.promise);
+    cancelViewer();
+    refusal.reject(new ActionError("Forbidden"));
+    expect(await done).toBe(false);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("ссылки нет или сбой без кода — «Файл не собрался», а не общее «Ошибка»", async () => {
+    phone();
+    host();
+    await openSignedAfter("Счёт", Date.now(), async () => null);
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+    await openSignedAfter("Счёт", Date.now(), async () => ({ url: null, name: "" }));
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+    await openSignedAfter("Счёт", Date.now(), async () => {
+      throw new TypeError("Load failed");
+    });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+  });
+
+  it("ссылка пришла без имени — подпись «загрузки» становится именем файла, как у openSigned", async () => {
+    phone();
+    host();
+    let release!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (release = r))));
+
+    const done = openSignedAfter("Datei öffnen", Date.now(), async () => SIGNED);
+    await vi.waitFor(() => expect(getViewerState()).toMatchObject({ kind: "loading", name: "scan.pdf" }));
+    release(reply("application/pdf"));
+    await done;
+    expect(shown().file.name).toBe("scan.pdf");
+  });
+
+  it("ПК: просмотра нет — ссылка, затем прежнее скачивание (downloadSigned)", async () => {
+    pc();
+    host();
+    const saved = anchors();
+    const fetchMock = vi.fn(async () => reply("application/pdf"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await openSignedAfter("Счёт", Date.now(), async () => ({ url: SIGNED, name: "Rechnung.pdf" }))).toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledWith(SIGNED, { cache: "no-store" });
+    expect(saved).toEqual(["Rechnung.pdf"]);
+    expect(beginViewer).not.toHaveBeenCalled();
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("хоста просмотра нет — прежний путь; отказ того, кто выдаёт ссылку, — отказом промиса, экран покажет его сам", async () => {
+    phone();
+    const saved = anchors();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/pdf")));
+
+    expect(await openSignedAfter("Счёт", Date.now(), async () => SIGNED)).toBe(true);
+    expect(saved).toEqual(["scan.pdf"]);
+
+    const refusal = new Error("invFileNoLink");
+    await expect(
+      openSignedAfter("Счёт", Date.now(), async () => {
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+});
+
+describe("«Поделиться» в приложении: просмотр закрыли, пока файл писался (QA U4)", () => {
+  it("wanted() — false: меню не открывается, копия удалена", async () => {
+    const nativePromise = shell();
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true, nativePromise });
+    const doc = new File([new Uint8Array([37, 80, 68, 70])], "Sotrudniki.pdf", { type: "application/pdf" });
+
+    await shareFile(doc, () => false);
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Filesystem.deleteFile"]);
+  });
+});
+
+describe("«открыть» никогда не трогает плашку выгрузок — и на ярлыке iPhone «Домой» (QA U5, спек § 6.2)", () => {
+  const CHAT_DOCX = "https://x.supabase.co/storage/v1/object/sign/chat/c/u/ab12cd34-Bericht.docx?token=1";
+
+  /** iPhone, KEPwise с экрана «Домой»: «Поделиться» браузера есть, «Скачать» — нет. */
+  function homeScreen(share: (data: ShareData) => Promise<void>) {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true, canShare: () => true, share });
+  }
+
+  it("жест протух (тип не для просмотрщика, файл шёл дольше 3 с) — файл остаётся в просмотре с кнопками; «Готовлю файл…» выгрузки на месте, её защита цела", async () => {
+    const share = vi.fn<(data: ShareData) => Promise<void>>(async () => {});
+    homeScreen(share);
+    host();
+    let releaseExport!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.startsWith("/api/reports/") ? new Promise<Response>((r) => (releaseExport = r)) : Promise.resolve(reply("application/octet-stream")),
+      ),
+    );
+
+    const exporting = downloadFile("/api/reports/employee-dossier?id=e1");
+    const busy = getDownloadState();
+    expect(busy).toMatchObject({ kind: "busy" });
+    const seen: string[] = [];
+    const off = subscribeDownload(() => seen.push(getDownloadState().kind));
+
+    expect(await openSigned(CHAT_DOCX, "Bericht.docx", Date.now() - 10_000)).toBe(true);
+    off();
+
+    expect(seen).toEqual([]);
+    expect(getDownloadState()).toBe(busy);
+    expect(share).not.toHaveBeenCalled();
+    expect(shown()).toMatchObject({ viewer: null, page: null });
+    expect(shown().file.name).toBe("Bericht.docx");
+    // Защита выгрузки цела: повторное нажатие — не второй запрос.
+    expect(await downloadFile("/api/reports/employee-dossier?id=e1")).toBe(false);
+
+    releaseExport(new Response("x", { status: 403 }));
+    await exporting;
+  });
+
+  it("меню не открылось (NotAllowedError) — файл остаётся в просмотре, плашка не тронута; человек закрыл меню — просмотр закрыт", async () => {
+    const share = vi.fn<(data: ShareData) => Promise<void>>(async () => {
+      throw new DOMException("no gesture", "NotAllowedError");
+    });
+    homeScreen(share);
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+    const seen: string[] = [];
+    const off = subscribeDownload(() => seen.push(getDownloadState().kind));
+
+    await openSigned(CHAT_DOCX, "Bericht.docx");
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(shown()).toMatchObject({ viewer: null });
+
+    share.mockRejectedValueOnce(new DOMException("closed", "AbortError"));
+    await openSigned(CHAT_DOCX, "Bericht.docx");
+    off();
+    expect(getViewerState()).toEqual({ kind: "closed" });
+    expect(seen).toEqual([]);
+    expect(getDownloadState()).toEqual({ kind: "idle" });
+  });
+});
+
+describe("системный просмотр после отказа не оставляет копию в кэше (QA S2)", () => {
+  it("FilePreview отказал — копия удалена сразу, PDF показывает просмотрщик сайта", async () => {
+    host();
+    const nativePromise = shell("refused");
+    app(nativePromise, true);
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/pdf", "Sotrudniki.pdf")));
+
+    await openFile("/api/lists/employees?format=pdf");
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open", "Filesystem.deleteFile"]);
+    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: "downloads/Sotrudniki.pdf", directory: "CACHE" });
+    expect(shown()).toMatchObject({ viewer: "pdf" });
+  });
+});
+
+describe("системный просмотр — только документы и фото, которые он знает (QA S4, решение В3)", () => {
+  const file = (name: string, type = "application/octet-stream") => new File(["x"], name, { type });
+
+  it.each([
+    "Scan.pdf",
+    "foto.JPG",
+    "foto.jpeg",
+    "bild.png",
+    "bild.gif",
+    "bild.webp",
+    "IMG_0123.HEIC",
+    "IMG_0124.heif",
+    "Bericht.doc",
+    "Bericht.docx",
+    "Liste.xls",
+    "Liste.xlsx",
+    "Folien.ppt",
+    "Folien.pptx",
+    "Angebot.pages",
+    "Tabelle.numbers",
+    "Vortrag.key",
+    "Brief.rtf",
+    "notiz.txt",
+    "daten.csv",
+  ])("%s — да", (name) => {
+    expect(systemPreviewAllowed(file(name))).toBe(true);
+  });
+
+  it.each(["seite.html", "seite.htm", "seite.xhtml", "bild.svg", "modell.usdz", "modell.reality", "archiv.zip", "web.webarchive", "programm.exe", "ohne-endung"])(
+    "%s — нет",
+    (name) => {
+      expect(systemPreviewAllowed(file(name))).toBe(false);
+    },
+  );
+
+  it("знакомое расширение, но тип со скриптами — нет", () => {
+    expect(systemPreviewAllowed(file("x.pdf", "image/svg+xml"))).toBe(false);
+    expect(systemPreviewAllowed(file("x.txt", "text/html; charset=utf-8"))).toBe(false);
+  });
+
+  it("вложение чата .html в приложении с FilePreview — не в системный просмотр, а «Поделиться», как до ветки", async () => {
+    host();
+    const nativePromise = shell();
+    app(nativePromise, true);
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+
+    await openSigned("https://x.supabase.co/storage/v1/object/sign/chat/c/u/ab12cd34-seite.html?token=1", "seite.html");
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Share.share", "Filesystem.deleteFile"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("Word из чата в приложении с FilePreview — системный просмотр (спек § 5)", async () => {
+    host();
+    const nativePromise = shell();
+    app(nativePromise, true);
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+
+    await openSigned("https://x.supabase.co/storage/v1/object/sign/chat/c/u/ab12cd34-Bericht.docx?token=1", "Bericht.docx");
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+});
+
+describe("ответ маршрута ведёт только на http(s) (QA S3)", () => {
+  it("JSON со ссылкой blob: своей страницы — второго запроса нет, dlErrBuild", async () => {
+    phone();
+    host();
+    const f = vi.fn(async () =>
+      new Response(JSON.stringify({ url: `blob:${location.origin}/3b26f069-79a3-4046`, fileName: "x.pdf" }), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", f);
+
+    await openFile("/api/personnel/fragebogen?id=e1");
+
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
   });
 });

@@ -13,20 +13,21 @@
 // Состояние (идёт загрузка, «файл готов», ошибка) живёт здесь, рисует его
 // `DownloadHost` в оболочке. Спек: docs/superpowers/specs/2026-10-02-downloads-names-pdf-design.md § 1.
 //
-// «Открыть» (`openFile`, `openSigned`) — второй путь: на телефоне, планшете и в приложении
-// файл не скачивается, а показывается. Просмотр открывается сразу по нажатию («загрузка», ✕),
-// запрос идёт с его сигналом отмены, готовый файл `presentFile` отдаёт системному просмотру
-// оболочки (плагин `FilePreview`), просмотрщику сайта или — тип, который они не показывают, —
-// прежнему `deliverFile`, тихо. Загрузку, ошибки и запасной путь показывает сам просмотр:
-// плашку выгрузок и её защиту от повторного нажатия «открыть» не трогает (исключение — «Файл
-// готов» на ярлыке iPhone, когда протух жест). На ПК `openFile`/`openSigned` — ровно
-// `downloadFile`/`downloadSigned`.
+// «Открыть» (`openFile`, `openSigned`, `openSignedAfter`) — второй путь: на телефоне, планшете
+// и в приложении файл не скачивается, а показывается. Просмотр открывается сразу по нажатию
+// («загрузка», ✕), запрос идёт с его сигналом отмены, готовый файл `presentFile` отдаёт системному
+// просмотру оболочки (плагин `FilePreview`), просмотрщику сайта или — тип, который они не
+// показывают, — «Поделиться» или сохранению (`handOver`). Загрузку, ошибки и запасной путь
+// показывает сам просмотр: плашку выгрузок и её защиту от повторного нажатия «открыть» не
+// трогает никогда — и на ярлыке iPhone, где для «Поделиться» протух жест: тогда файл остаётся в
+// просмотре с кнопкой. На ПК `openFile`/`openSigned` — ровно `downloadFile`/`downloadSigned`.
 // Спек: docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.2.
 
+import { errorCode } from "@/lib/i18n/action-errors";
 import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
 import { isOurStorageUrl } from "@/lib/storage/origin";
 import { viewerKindOfType } from "@/lib/viewer/kind";
-import { beginViewer, closeViewer, getViewerState, showError, showFile } from "@/lib/viewer/store";
+import { beginViewer, closeViewer, getViewerState, renameViewer, showError, showFile } from "@/lib/viewer/store";
 import { wantsInPageViewer } from "@/lib/viewer/where";
 
 export type DownloadState =
@@ -242,13 +243,9 @@ async function shareViaShell(file: File, beforeMenu?: () => boolean): Promise<vo
 /**
  * Файл → кэш приложения → системное меню «Поделиться» («Сохранить в Файлы»,
  * WhatsApp, почта). Жест пользователя нативному меню не нужен — плашка «Файл
- * готов» здесь не появляется.
- *
- * `quiet` — для «открыть»: плашку выгрузок не трогаем (у выгрузки, идущей в это время, она
- * своя), исход — промисом; `wanted` — нажатие ещё в силе, когда файл записан.
+ * готов» здесь не появляется. Путь выгрузок: «открыть» сюда не ходит (deliverQuiet).
  */
-async function shareNative(file: File, opts: { quiet?: boolean; wanted?: () => boolean } = {}): Promise<void> {
-  if (opts.quiet) return shareViaShell(file, opts.wanted);
+async function shareNative(file: File): Promise<void> {
   try {
     // Файл готов — плашку «готовится» убираем ДО меню: «Поделиться» ждёт человека сколько
     // угодно, и плашка висела под ним всё это время (прогон на iPad, 11.11).
@@ -278,10 +275,48 @@ async function previewNative(file: File, wanted: () => boolean): Promise<boolean
     await callNative("FilePreview", "open", { uri, title: file.name });
     return true;
   } catch {
-    // Копию после отказа не трогаем: «Поделиться» следом перепишет её и уберёт сам,
-    // остальное подчистит запуск приложения.
+    // Отказ — копию убираем сразу: просмотрщику сайта она не нужна, а «Поделиться» следом
+    // запишет файл заново и уберёт сам. Иначе документ лежал бы в кэше до запуска приложения.
+    await dropCache(file);
     return false;
   }
+}
+
+/**
+ * Что отдаём системному просмотру (QuickLook): документы и фото, которые он показывает. Судим
+ * по расширению имени — по нему QuickLook и выбирает, чем показать. Прочее — прежним путём
+ * (просмотрщик сайта или «Поделиться», как до него): вложение чата лежит как octet-stream под
+ * именем, которое выбрал отправитель, а HTML и SVG из чата не должны показываться никогда
+ * (решение владельца В3, 28.09, src/lib/chat/attachments.ts); USDZ и прочее — тоже не сюда.
+ * Тип со скриптами при знакомом расширении — тоже нет.
+ */
+const SYSTEM_PREVIEW_EXT = new Set([
+  "pdf",
+  "jpg",
+  "jpeg",
+  "png",
+  "gif",
+  "webp",
+  "heic",
+  "heif",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "pages",
+  "numbers",
+  "key",
+  "rtf",
+  "txt",
+  "csv",
+]);
+const SCRIPTED_TYPE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml)\b/i;
+
+export function systemPreviewAllowed(file: { name: string; type?: string }): boolean {
+  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(file.name)?.[1].toLowerCase();
+  return ext !== undefined && SYSTEM_PREVIEW_EXT.has(ext) && !SCRIPTED_TYPE.test((file.type ?? "").trim());
 }
 
 /**
@@ -298,40 +333,56 @@ export async function sweepNativeDownloads(): Promise<void> {
  * Отдать готовый файл человеку. В приложении KEPwise — нативное меню «Поделиться».
  * На iOS с экрана «Домой» — меню «Поделиться» браузера;
  * если жест протух (файл собирался дольше пары секунд) — плашка «Файл готов»,
- * тап по ней даёт свежий жест.
- *
- * `quiet` — запасной путь «открыть» (presentFile): «Готовлю файл…» он не ставил и не убирает —
- * у выгрузки, идущей в это время, плашка и защита свои; сбой — отказом промиса.
- * `wanted` — см. shareNative.
+ * тап по ней даёт свежий жест. Путь выгрузок: «открыть» отдаёт файл через deliverQuiet.
  */
-export async function deliverFile(
-  file: File,
-  opts: { gestureFresh?: boolean; quiet?: boolean; wanted?: () => boolean } = {},
-): Promise<void> {
-  const done = () => {
-    if (!opts.quiet) set({ kind: "idle" });
-  };
-  if (isNativeApp()) return shareNative(file, { quiet: opts.quiet, wanted: opts.wanted });
+export async function deliverFile(file: File, opts: { gestureFresh?: boolean } = {}): Promise<void> {
+  if (isNativeApp()) return shareNative(file);
   if (isIos() && isStandalone() && navigator.canShare?.({ files: [file] })) {
-    // «Файл готов» и у «открыть»: без свежего тапа меню не откроется; сменить им чужое «Готовлю файл…» — редкость, принято.
     if (opts.gestureFresh === false) {
       set({ kind: "ready", file });
       return;
     }
     try {
       await navigator.share({ files: [file] });
-      done();
+      set({ kind: "idle" });
     } catch (e) {
       const name = (e as { name?: string })?.name;
       // Человек закрыл меню — это его выбор, не ошибка.
-      if (name === "AbortError") done();
+      if (name === "AbortError") set({ kind: "idle" });
       // NotAllowedError — жест протух; InvalidStateError — прошлое меню ещё открыто.
       else set({ kind: "ready", file });
     }
     return;
   }
   saveViaAnchor(file);
-  done();
+  set({ kind: "idle" });
+}
+
+/**
+ * Тихая доставка для «открыть» (handOver): та же развилка, что у deliverFile, но плашку выгрузок
+ * не трогает никогда — у выгрузки, идущей в это время, «Готовлю файл…» и защита от повторного
+ * нажатия свои (спек § 6.2). "gesture" — меню «Поделиться» без свежего тапа не откроется (ярлык
+ * iPhone: жест протух или меню отказало): файл остаётся в просмотре с кнопкой. Сбой записи или
+ * меню в приложении — отказом промиса. `wanted` — нажатие ещё в силе, когда файл записан.
+ */
+async function deliverQuiet(file: File, gestureFresh: boolean | undefined, wanted: () => boolean): Promise<"done" | "gesture"> {
+  if (isNativeApp()) {
+    await shareViaShell(file, wanted);
+    return "done";
+  }
+  if (isIos() && isStandalone() && navigator.canShare?.({ files: [file] })) {
+    if (gestureFresh === false) return "gesture";
+    try {
+      await navigator.share({ files: [file] });
+    } catch (e) {
+      // Человек закрыл меню — его выбор; NotAllowedError (жест протух), InvalidStateError
+      // (прошлое меню ещё открыто) и прочее — нужен тап по «Поделиться» в просмотре
+      if ((e as { name?: string })?.name !== "AbortError") return "gesture";
+    }
+    return "done";
+  }
+  saveViaAnchor(file);
+  return "done";
 }
 
 /** Момент нажатия — от него downloadSigned считает, годен ли ещё жест. */
@@ -382,9 +433,11 @@ function fileFrom(blob: Blob, name: string): File {
   return new File([blob], withExtension(name, blob.type), { type: blob.type || "application/octet-stream" });
 }
 
+/** Адрес нашего сайта — только http(s): у `blob:` и подобных origin — страницы, что их создала. */
 function isSameOrigin(href: string): boolean {
   try {
-    return new URL(href, location.href).origin === location.origin;
+    const u = new URL(href, location.href);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === location.origin;
   } catch {
     return false;
   }
@@ -493,14 +546,14 @@ function isCurrent(seq: number): boolean {
 
 /**
  * Готовый файл «открыть» — тому, кто его покажет (спек 2026-11-28 § 6.2), по порядку:
- * 1. приложение с плагином `FilePreview`, и это не ссылка на страницу N > 1 (на странице
- *    системный просмотр открыть не умеет) — системный просмотр; просмотр сайта закрывается,
- *    когда тот показал файл; отказ плагина — просмотрщик сайта, если тип ему по силам, иначе
- *    «Поделиться»;
+ * 1. приложение с плагином `FilePreview`, это не ссылка на страницу N > 1 (на странице
+ *    системный просмотр открыть не умеет) и тип ему по силам (`systemPreviewAllowed`) —
+ *    системный просмотр; просмотр сайта закрывается, когда тот показал файл; отказ плагина —
+ *    дальше по шагам;
  * 2. тип по силам просмотрщику сайта (PDF, JPEG, PNG, WebP, GIF) — показывает он;
- * 3. иначе файл уходит прежним путём `deliverFile`.
- * «Поделиться» и сохранение в шагах 1 и 3 — тихие (handOver). Нажатие уже не в силе (✕, «назад»,
- * новое «открыть») — ничего не делаем. `gestureFresh` — годен ли ещё жест нажатия (см. deliverFile).
+ * 3. иначе «Поделиться» или сохранение, тихо (handOver).
+ * Нажатие уже не в силе (✕, «назад», новое «открыть») — ничего не делаем. `gestureFresh` —
+ * годен ли ещё жест нажатия (см. deliverFile).
  */
 export async function presentFile(
   file: File,
@@ -510,36 +563,31 @@ export async function presentFile(
   const page = opts.page ?? null;
   if (!isCurrent(seq)) return;
   const viewer = viewerKindOfType(file.type);
-  const wanted = () => isCurrent(seq);
   const onPage = page !== null && page > 1;
-  if (isNativeApp() && hasNativePlugin("FilePreview") && !onPage) {
-    if (await previewNative(file, wanted)) {
+  if (isNativeApp() && hasNativePlugin("FilePreview") && !onPage && systemPreviewAllowed(file)) {
+    if (await previewNative(file, () => isCurrent(seq))) {
       closeViewer(seq);
       return;
     }
     if (!isCurrent(seq)) return;
-    if (viewer) {
-      showFile(seq, file, viewer, page);
-      return;
-    }
-    return handOver(seq, () => shareNative(file, { quiet: true, wanted }));
   }
   if (viewer) {
     showFile(seq, file, viewer, page);
     return;
   }
-  return handOver(seq, () => deliverFile(file, { gestureFresh: opts.gestureFresh, quiet: true, wanted }));
+  return handOver(seq, file, opts.gestureFresh);
 }
 
 /**
  * Запасной путь «открыть»: пока идёт «Поделиться» или сохранение, просмотр стоит в «загрузке»
- * (✕ ещё отменяет), плашку выгрузок не трогаем. Меню закрылось — закрываем и просмотр;
- * не вышло — причина словами в нём же.
+ * (✕ ещё отменяет), плашку выгрузок не трогаем (deliverQuiet). Меню закрылось — закрываем и
+ * просмотр; без свежего тапа меню не откроется — файл остаётся в просмотре с «Поделиться»
+ * (тап по ней и есть свежий жест); не вышло — причина словами в нём же.
  */
-async function handOver(seq: number, deliver: () => Promise<void>): Promise<void> {
+async function handOver(seq: number, file: File, gestureFresh: boolean | undefined): Promise<void> {
   try {
-    await deliver();
-    closeViewer(seq);
+    if ((await deliverQuiet(file, gestureFresh, () => isCurrent(seq))) === "gesture") showFile(seq, file, null, null);
+    else closeViewer(seq);
   } catch {
     showError(seq, "dlErrBuild");
   }
@@ -600,6 +648,16 @@ export async function openFile(url: string, opts: { name?: string; page?: number
   return openInViewer(view, { page: opts.page, startedAt }, () => fetchToFile(url, { name: opts.name, signal: view.signal }));
 }
 
+/** Файл по подписанной ссылке — в уже открытый просмотр нажатия (его seq и сигнал отмены). */
+function showSigned(
+  view: { seq: number; signal: AbortSignal },
+  url: string,
+  name: string | undefined,
+  opts: { page?: number | null; startedAt: number },
+): Promise<boolean> {
+  return openInViewer(view, opts, () => fetchSigned(url, name, view.signal));
+}
+
 /**
  * «Открыть» по подписанной ссылке, которую экран получил сам (чат, мастерская, закрытый
  * документ Marktzugang). На ПК и без хоста просмотра — ровно downloadSigned.
@@ -613,16 +671,83 @@ export async function openSigned(
   if (!wantsInPageViewer()) return downloadSigned(url, name, startedAt);
   const view = beginViewer(name || nameFromUrl(url));
   if (!view) return downloadSigned(url, name, startedAt);
-  return openInViewer(view, { page: opts.page, startedAt }, () => fetchSigned(url, name, view.signal));
+  return showSigned(view, url, name, { page: opts.page, startedAt });
+}
+
+/**
+ * Ссылка, которую экран берёт уже после нажатия: адрес или адрес с именем файла, если его знает
+ * сервер. null (или адрес null) — ссылки нет.
+ */
+export type SignedLink = string | { url: string | null; name?: string | null } | null;
+
+function linkOf(got: SignedLink): { url: string; name?: string } | null {
+  if (!got) return null;
+  if (typeof got === "string") return { url: got };
+  return got.url ? { url: got.url, name: got.name || undefined } : null;
+}
+
+/**
+ * Отказ того, кто выдаёт ссылку, — ключом для просмотра: код ActionError (tError переведёт и его,
+ * и псевдонимы вроде Unauthorized); сырой текст («Load failed») или ничего — «Файл не собрался»,
+ * а не общее «Ошибка».
+ */
+function refusalKey(e: unknown): string {
+  const code = errorCode(e);
+  return code && /^[A-Za-z]\w*(?::[\s\S]+)?$/.test(code) ? code : "dlErrBuild";
+}
+
+/**
+ * «Открыть», когда ссылку ещё надо получить после нажатия: у сервера (закрытый документ
+ * Marktzugang — выдача ссылки пишет журнал; счёт и файлы мастерской) или у хранилища (чат).
+ * На телефоне и в приложении просмотр открывается сразу, с подписью `title`, а ссылка берётся
+ * уже в нём: ✕, «назад», другая страница и новое «открыть» во время ожидания отменяют показ —
+ * поздний ответ не всплывает ни поверх чужой страницы, ни вместо нового нажатия («побеждает
+ * последнее», спек § 6.2). Отказ — словами в просмотре. `getUrl` зовётся ровно один раз: у
+ * Marktzugang одно нажатие — одна строка журнала (решение владельца №109).
+ * ПК или хоста просмотра нет (вне оболочки) — прежний путь: ссылка, затем downloadSigned; отказ
+ * `getUrl` — отказом промиса, его, как раньше, покажет сам экран.
+ */
+export async function openSignedAfter(
+  title: string,
+  startedAt: number,
+  getUrl: () => Promise<SignedLink>,
+  opts: { page?: number | null } = {},
+): Promise<boolean> {
+  const view = wantsInPageViewer() ? beginViewer(title || "KEPwise") : null;
+  if (!view) {
+    const link = linkOf(await getUrl());
+    return link ? downloadSigned(link.url, link.name, startedAt) : false;
+  }
+  let link: { url: string; name?: string } | null;
+  try {
+    link = linkOf(await getUrl());
+  } catch (e) {
+    if (!view.signal.aborted) showError(view.seq, refusalKey(e));
+    return false;
+  }
+  // Ушли или нажали другое, пока ждали ссылку, — ответ никому не нужен: ни запроса, ни показа.
+  // Смотрим после await: в момент отмены прежнее нажатие ещё числится текущим.
+  if (view.signal.aborted || !isCurrent(view.seq)) return false;
+  if (!link) {
+    showError(view.seq, "dlErrBuild");
+    return false;
+  }
+  // Подпись «загрузки» — имя файла, как у openSigned, когда ссылка известна сразу
+  renameViewer(view.seq, link.name || nameFromUrl(link.url));
+  return showSigned(view, link.url, link.name, { page: opts.page, startedAt });
 }
 
 // «Поделиться» и «Скачать» внутри просмотрщика сайта (спек 2026-11-28 § 6.4). Отказ — промисом:
 // ошибку просмотр показывает сам, плашку выгрузок эти кнопки не трогают.
 
-/** «Поделиться»: в приложении — нативное меню, в браузере — `navigator.share`. */
-export async function shareFile(file: File): Promise<void> {
+/**
+ * «Поделиться»: в приложении — нативное меню, в браузере — `navigator.share`. `wanted` — в
+ * приложении файл сначала пишется в кэш («готовлю»): просмотр за это время закрыли (✕, «назад») —
+ * меню не открывается, копия уходит. В браузере меню открывается сразу, в том же нажатии.
+ */
+export async function shareFile(file: File, wanted?: () => boolean): Promise<void> {
   try {
-    if (isNativeApp()) await shareViaShell(file);
+    if (isNativeApp()) await shareViaShell(file, wanted);
     else await navigator.share({ files: [file] });
   } catch (e) {
     // Человек закрыл меню — это его выбор, не ошибка.

@@ -5,6 +5,7 @@ import {
   closeViewer,
   getViewerState,
   registerViewerHost,
+  renameViewer,
   showError,
   showFile,
   subscribeViewer,
@@ -72,6 +73,14 @@ describe("showFile / showError", () => {
     expect(getViewerState()).toMatchObject({ kind: "error", key: "other", refresh: false });
   });
 
+  it("showFile без вида просмотра (тип не его или нужен свежий тап) — open с viewer null", () => {
+    host();
+    const b = beginViewer("Bericht.docx")!;
+    const docx = new File(["x"], "Bericht.docx", { type: "application/octet-stream" });
+    expect(showFile(b.seq, docx, null, null)).toBe(true);
+    expect(getViewerState()).toEqual({ kind: "open", seq: b.seq, name: "Bericht.docx", file: docx, viewer: null, page: null });
+  });
+
   it("после cancelViewer старый seq ничего не меняет", () => {
     host();
     const b = beginViewer("a.pdf")!;
@@ -104,6 +113,38 @@ describe("cancelViewer / closeViewer", () => {
     closeViewer(b.seq + 1);
     expect(getViewerState()).toMatchObject({ kind: "loading" });
     closeViewer(b.seq);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+});
+
+describe("renameViewer — подпись «загрузки», когда имя стало известно позже нажатия", () => {
+  it("текущая «загрузка» получает имя; без изменения имени подписчики не зовутся", () => {
+    host();
+    const b = beginViewer("Datei öffnen")!;
+    const l = vi.fn();
+    const off = subscribeViewer(l);
+    renameViewer(b.seq, "Führungszeugnis.pdf");
+    expect(getViewerState()).toEqual({ kind: "loading", seq: b.seq, name: "Führungszeugnis.pdf" });
+    renameViewer(b.seq, "Führungszeugnis.pdf");
+    expect(l).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("чужой seq, закрытый просмотр, показанный файл или ошибка — без изменений", () => {
+    host();
+    const old = beginViewer("a.pdf")!;
+    const b = beginViewer("b.pdf")!;
+    renameViewer(old.seq, "x.pdf");
+    expect(getViewerState()).toMatchObject({ kind: "loading", name: "b.pdf" });
+    showFile(b.seq, file, "pdf", null);
+    renameViewer(b.seq, "x.pdf");
+    expect(getViewerState()).toMatchObject({ kind: "open", name: "b.pdf" });
+    const c = beginViewer("c.pdf")!;
+    showError(c.seq, "dlErrBuild");
+    renameViewer(c.seq, "x.pdf");
+    expect(getViewerState()).toMatchObject({ kind: "error", name: "c.pdf" });
+    cancelViewer();
+    renameViewer(c.seq, "x.pdf");
     expect(getViewerState()).toEqual({ kind: "closed" });
   });
 });
