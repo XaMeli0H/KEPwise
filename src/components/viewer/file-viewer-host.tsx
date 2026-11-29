@@ -9,6 +9,7 @@
 import { Component, lazy, Suspense, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LEDGER_STATE_KEY } from "@/components/layout/history-ledger";
+import { useI18n } from "@/lib/i18n/context";
 import { cancelViewer, getViewerState, registerViewerHost, subscribeViewer, type ViewerState } from "@/lib/viewer/store";
 
 const CLOSED: ViewerState = { kind: "closed" };
@@ -34,12 +35,40 @@ class ViewerGuard extends Component<{ children: ReactNode }, { failed: boolean }
   }
 }
 
-/** Пока грузится кусок просмотра — тёмный экран на его месте. Пометка ожидания — для сторожа
- *  зависаний; «part», а не «page»: страницу под просмотром он не перезагрузит. */
-function Pending() {
+/** Пока грузится кусок просмотра — тот же кадр, что у просмотра в «загрузке» (§ 6.4): имя, ✕ на
+ *  том же месте и «Открываю…»; на ярлыке iPhone системного «назад» нет, выход — только ✕.
+ *  Разметка повторяет шапку FileViewer: импорт из file-viewer.tsx втянул бы его в оболочку.
+ *  Пометка ожидания — для сторожа зависаний; «part»: страницу под просмотром он не перезагрузит. */
+function Pending({ title, onClose }: { title: string; onClose: () => void }) {
+  const { t } = useI18n();
   return (
-    <div aria-busy="true" data-kw-loading="part" className="fixed inset-0 z-[96] flex items-center justify-center bg-black/95">
-      <span aria-hidden className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      data-kw-loading="part"
+      className="fixed inset-0 z-[96] flex h-[100dvh] touch-none select-none flex-col bg-black/95 text-white"
+    >
+      <div className="flex shrink-0 items-center gap-2 pb-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <h2 className="min-w-0 flex-1 truncate text-base font-medium">{title}</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t("photoClose")}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden>
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+      <div className="relative min-h-0 flex-1 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        <div className="flex size-full flex-col items-center justify-center gap-4 px-6 pb-[env(safe-area-inset-bottom)] text-center">
+          <span aria-hidden className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          <p role="status">{t("viewerLoading")}</p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -126,10 +155,13 @@ export function FileViewerHost() {
     if (refresh) router.refresh();
   };
 
+  const close = () => leave(false);
+  // Заголовок — как у FileViewer: пришедший файл называет себя сам, иначе подпись нажатия
+  const title = state.kind === "open" ? state.file.name : state.name;
   return (
     <ViewerGuard>
-      <Suspense fallback={<Pending />}>
-        <LazyViewer state={state} onClose={() => leave(false)} onRefresh={() => leave(true)} />
+      <Suspense fallback={<Pending title={title} onClose={close} />}>
+        <LazyViewer state={state} onClose={close} onRefresh={() => leave(true)} />
       </Suspense>
     </ViewerGuard>
   );
