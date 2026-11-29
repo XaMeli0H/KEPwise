@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installHistoryLedger, uninstallHistoryLedger } from "@/components/layout/history-ledger";
+import { registerShellRefresh } from "@/components/layout/use-leave";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import { beginViewer, cancelViewer, closeViewer, getViewerState, showError, showFile } from "@/lib/viewer/store";
@@ -215,6 +216,36 @@ describe("FileViewerHost", () => {
     await waitFor(() => expect(nav.refresh).toHaveBeenCalledTimes(1));
   });
 
+  it("«Обновить» перечитывает страницу устойчивым обновлением оболочки (settledRefresh), а не голым router.refresh() (QA U3)", async () => {
+    const shellRefresh = vi.fn();
+    const off = registerShellRefresh(shellRefresh);
+    try {
+      render(<FileViewerHost />);
+      const back = stubBack();
+      const view = open();
+      act(() => {
+        showError(view.seq, "viewerLinkExpired", true);
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "refresh" }));
+      expect(back).toHaveBeenCalledTimes(1);
+      pop();
+      await waitFor(() => expect(shellRefresh).toHaveBeenCalledTimes(1));
+      expect(nav.refresh).not.toHaveBeenCalled();
+
+      // Своей записи сверху нет — сразу, тем же путём
+      const next = open();
+      act(() => {
+        showError(next.seq, "viewerLinkExpired", true);
+      });
+      window.history.pushState({ other: true }, "", window.location.href);
+      fireEvent.click(await screen.findByRole("button", { name: "refresh" }));
+      expect(shellRefresh).toHaveBeenCalledTimes(2);
+      expect(nav.refresh).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
   it("«Обновить», когда своей записи сверху нет, — закрытие и router.refresh() сразу", async () => {
     render(<FileViewerHost />);
     const back = stubBack();
@@ -229,7 +260,7 @@ describe("FileViewerHost", () => {
     expect(nav.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("экран просмотра упал — оболочка цела, вместо пустоты «Не получилось показать файл.» и ✕ через «назад»; следующее открытие показывает просмотр", async () => {
+  it("экран просмотра упал — оболочка цела, вместо пустоты кадр с ✕ через «назад»: пока файл в пути — «Открываю…», пришёл — «Не получилось показать файл.» и «Скачать»; следующее открытие показывает просмотр", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     ui.broken = true;
     render(
@@ -240,11 +271,16 @@ describe("FileViewerHost", () => {
     );
     const back = stubBack();
     const view = open("a.pdf");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось показать файл.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Открываю…");
     expect(screen.getByRole("dialog", { name: "a.pdf" })).not.toHaveAttribute("data-kw-loading");
     expect(screen.getByText("shell")).toBeInTheDocument();
+    act(() => {
+      showFile(view.seq, pdf, "pdf", null);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Не получилось показать файл.");
+    expect(screen.getByRole("button", { name: ru.viewerDownload })).toBeInTheDocument();
     // Не закрыт молча: просмотр открыт, пока человек не нажмёт ✕
-    expect(getViewerState()).toMatchObject({ kind: "loading" });
+    expect(getViewerState()).toMatchObject({ kind: "open" });
     fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
     expect(back).toHaveBeenCalledTimes(1);
     pop();

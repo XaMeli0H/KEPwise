@@ -14,6 +14,7 @@
 // отбирает touch-action.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { stopPageZoom } from "@/lib/viewer/page-zoom";
 import { panBy, toggleZoom, zoomBy, ZOOM_MAX, ZOOM_MIN, ZOOM_TAP, type Box, type Zoom } from "@/lib/viewer/zoom";
 
 /** Дольше — это уже не касание, а удержание. Столько же ждём второго касания. */
@@ -89,21 +90,21 @@ class Gestures {
   attach(): () => void {
     const v = this.view;
     const passive = { passive: true } as const;
-    // Safari до touch-action увеличивал всю страницу своим щипком — его жест гасим отдельно
-    const stopSafariZoom = (e: Event) => e.preventDefault();
+    // Safari до touch-action увеличивал всю страницу своим щипком — его жест гасим отдельно;
+    // уже увеличенную страницу — нет: её надо суметь вернуть к 1 (page-zoom.ts)
     v.addEventListener("touchstart", this.onStart, passive);
     v.addEventListener("touchmove", this.onMove, passive);
     v.addEventListener("touchend", this.onEnd, passive);
     v.addEventListener("touchcancel", this.onCancel, passive);
-    v.addEventListener("gesturestart", stopSafariZoom);
-    v.addEventListener("gesturechange", stopSafariZoom);
+    v.addEventListener("gesturestart", stopPageZoom);
+    v.addEventListener("gesturechange", stopPageZoom);
     return () => {
       v.removeEventListener("touchstart", this.onStart);
       v.removeEventListener("touchmove", this.onMove);
       v.removeEventListener("touchend", this.onEnd);
       v.removeEventListener("touchcancel", this.onCancel);
-      v.removeEventListener("gesturestart", stopSafariZoom);
-      v.removeEventListener("gesturechange", stopSafariZoom);
+      v.removeEventListener("gesturestart", stopPageZoom);
+      v.removeEventListener("gesturechange", stopPageZoom);
     };
   }
 

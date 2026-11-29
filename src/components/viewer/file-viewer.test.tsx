@@ -254,7 +254,7 @@ describe("FileViewer — «Поделиться» и «Скачать»", () => 
     show(openImage());
     const share = screen.getByRole("button", { name: ru.viewerShare });
     fireEvent.click(share);
-    expect(shareFile).toHaveBeenCalledWith(photo);
+    expect(shareFile).toHaveBeenCalledWith(photo, expect.any(Function));
     expect(share).toHaveAttribute("aria-busy", "true");
     expect(share).toBeDisabled();
     fireEvent.click(share);
@@ -274,6 +274,31 @@ describe("FileViewer — «Поделиться» и «Скачать»", () => 
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("«Поделиться» в силе, пока показан этот файл: закрыли или сменили просмотр — меню уже не нужно (QA U4)", () => {
+    vi.mocked(shareFile).mockImplementation(() => new Promise<void>(() => {}));
+    const { rerender, unmount } = show(openImage());
+    fireEvent.click(screen.getByRole("button", { name: ru.viewerShare }));
+    const wanted = vi.mocked(shareFile).mock.calls[0][1] as () => boolean;
+    expect(wanted()).toBe(true);
+    // Новое «открыть» — просмотр тот же, файл другой
+    rerender(
+      <I18nProvider locale="ru" messages={ru}>
+        <FileViewer state={{ kind: "loading", seq: 5, name: "x" }} onClose={() => {}} onRefresh={() => {}} />
+      </I18nProvider>,
+    );
+    expect(wanted()).toBe(false);
+    unmount();
+    expect(wanted()).toBe(false);
+
+    // ✕ во время «готовлю» — просмотр закрыт, меню не нужно
+    const second = show(openImage());
+    fireEvent.click(screen.getByRole("button", { name: ru.viewerShare }));
+    const again = vi.mocked(shareFile).mock.calls[1][1] as () => boolean;
+    expect(again()).toBe(true);
+    second.unmount();
+    expect(again()).toBe(false);
+  });
+
   it("«Поделиться» — только где умеет среда", () => {
     vi.mocked(canShareFile).mockReturnValue(false);
     show(openImage());
@@ -289,6 +314,32 @@ describe("FileViewer — «Поделиться» и «Скачать»", () => 
     show(openImage());
     fireEvent.click(screen.getByRole("button", { name: ru.viewerDownload }));
     expect(saveFile).toHaveBeenCalledWith(photo);
+  });
+});
+
+describe("FileViewer — файл пришёл, а показать его просмотр не может (viewer: null, QA U5)", () => {
+  const docx = new File(["PK"], "Bericht.docx", { type: "application/octet-stream" });
+  const openDoc = (): Shown => ({ kind: "open", seq: 7, name: "Bericht.docx", file: docx, viewer: null, page: null });
+
+  it("«Не получилось показать файл.» и кнопки «Поделиться»/«Скачать» — тап по ним и есть свежий жест", async () => {
+    show(openDoc());
+    expect(screen.getByText(ru.viewerCantShow)).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(openPdf).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Bericht.docx" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: ru.viewerShare }));
+    });
+    expect(shareFile).toHaveBeenCalledWith(docx, expect.any(Function));
+    fireEvent.click(screen.getByRole("button", { name: ru.viewerDownload }));
+    expect(saveFile).toHaveBeenCalledWith(docx);
+  });
+
+  it("ярлык iPhone «Домой»: «Скачать» нет, «Поделиться» есть", () => {
+    vi.mocked(canSaveFile).mockReturnValue(false);
+    show(openDoc());
+    expect(screen.getByRole("button", { name: ru.viewerShare })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: ru.viewerDownload })).toBeNull();
   });
 });
 
@@ -453,6 +504,51 @@ describe("FileViewer — страница под просмотром", () => {
     expect(onClose).not.toHaveBeenCalled();
     swipe(dialog, 10, 120);
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("страница увеличена щипком — её жест не гасится ни шапкой, ни окном фото: страницу можно вернуть к 1 (QA U2)", () => {
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 0 } });
+    try {
+      natural(1000, 500);
+      show(openImage());
+      for (const type of ["gesturestart", "gesturechange"]) {
+        const onHeading = new Event(type, { bubbles: true, cancelable: true });
+        screen.getByRole("heading", { name: photo.name }).dispatchEvent(onHeading);
+        expect(onHeading.defaultPrevented).toBe(false);
+        // Своё окно увеличения (ZoomPane) — тоже не гасит
+        const onPane = new Event(type, { bubbles: false, cancelable: true });
+        pane().dispatchEvent(onPane);
+        expect(onPane.defaultPrevented).toBe(false);
+      }
+    } finally {
+      delete (window as unknown as Record<string, unknown>).visualViewport;
+    }
+    // Страница снова в 1 — жест опять гасится, и в окне увеличения тоже
+    const back = new Event("gesturestart", { bubbles: false, cancelable: true });
+    pane().dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+  });
+
+  it("ярлык iPhone, страница увеличена: свайп от края меряется по экрану, а не по раскладке (QA U2)", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
+    try {
+      // 2×, страница сдвинута: край экрана — x 100 раскладки
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 100 } });
+      const { onClose } = show({ kind: "loading", seq: 1, name: "x" });
+      const dialog = screen.getByRole("dialog");
+      swipe(dialog, 140, 240); // 80 px экрана от края — не «назад»
+      expect(onClose).not.toHaveBeenCalled();
+      swipe(dialog, 105, 150); // 10 px экрана от края, ушёл на 90 px экрана
+      expect(onClose).toHaveBeenCalledOnce();
+
+      // 2× без сдвига: 20 px раскладки — это 40 px экрана, уже не край
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 0 } });
+      onClose.mockClear();
+      swipe(dialog, 20, 120);
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      delete (window as unknown as Record<string, unknown>).visualViewport;
+    }
   });
 
   it("в приложении свайп «назад» делает WebKit — сам просмотр не закрывается", () => {

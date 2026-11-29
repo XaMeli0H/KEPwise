@@ -14,6 +14,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { edgeSwipeBackAllowed } from "@/lib/layout/edge-swipe";
 import { isNativeApp } from "@/lib/native/bridge";
 import { isStandalone } from "@/lib/pwa/install";
+import { screenX, stopPageZoom } from "@/lib/viewer/page-zoom";
 import type { ViewerState } from "@/lib/viewer/store";
 import type { Box } from "@/lib/viewer/zoom";
 import { Opening, PdfPane } from "./pdf-pane";
@@ -150,11 +151,13 @@ export function FileViewer({
   const title = state.kind === "open" ? state.file.name : state.name;
   const file = state.kind === "open" ? state.file : null;
 
-  // «Не вышло показать» и «Поделиться» — про этот файл: следующий начинает с чистого листа
+  // «Не вышло показать» и «Поделиться» — про этот файл: следующий начинает с чистого листа.
+  // Просмотр сам такой файл не показывает (viewer: null — тип не его или нужен свежий тап для
+  // «Поделиться») — сразу текст и кнопки
   const [failedFile, setFailedFile] = useState<File | null>(null);
   const [sharing, setSharing] = useState<File | null>(null);
   const [shareError, setShareError] = useState<{ file: File; key: string } | null>(null);
-  const failed = file !== null && failedFile === file;
+  const failed = file !== null && (failedFile === file || (state.kind === "open" && state.viewer === null));
   const busy = file !== null && sharing === file;
   const errorKey = file !== null && shareError?.file === file ? shareError.key : null;
 
@@ -162,6 +165,18 @@ export function FileViewer({
   useEffect(() => {
     closeLatest.current = onClose;
   });
+  // Какой файл показан сейчас: «Поделиться» в приложении сперва пишет файл в кэш («готовлю»), и
+  // если за это время просмотр закрыли (✕, «назад») или сменили, меню уже не открывается
+  const shownRef = useRef<File | null>(null);
+  useEffect(() => {
+    shownRef.current = file;
+  });
+  useEffect(
+    () => () => {
+      shownRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -177,9 +192,9 @@ export function FileViewer({
     };
     window.addEventListener("keydown", onKey);
     // Щипок в любом месте просмотра (шапка, поля у «чёлки») Safari иначе отдал бы увеличению
-    // всей страницы — и ✕ уехал бы за край экрана
+    // всей страницы — и ✕ уехал бы за край экрана. Уже увеличенную страницу жест не держит:
+    // её надо суметь вернуть к 1 (page-zoom.ts)
     const dialog = dialogRef.current;
-    const stopPageZoom = (e: Event) => e.preventDefault();
     dialog?.addEventListener("gesturestart", stopPageZoom, { passive: false });
     dialog?.addEventListener("gesturechange", stopPageZoom, { passive: false });
     return () => {
@@ -204,7 +219,7 @@ export function FileViewer({
     setSharing(f);
     setShareError(null);
     try {
-      await shareFile(f);
+      await shareFile(f, () => shownRef.current === f);
     } catch (e) {
       // Свой код словаря — его текст; сырой текст браузера или оболочки человеку ни к чему
       const code = e instanceof Error ? e.message : "";
@@ -215,13 +230,15 @@ export function FileViewer({
   }
 
   // Свайп «назад» от края на ярлыке iPhone: просмотр — портал вне оболочки, её жест сюда не
-  // доходит. В приложении «назад» от края даёт WebKit — свой жест сделал бы второй шаг.
+  // доходит. В приложении «назад» от края даёт WebKit — свой жест сделал бы второй шаг. Край и
+  // путь пальца — в точках экрана: у увеличенной щипком страницы clientX — в раскладке
   const edge = useRef<{ x: number; y: number; t: number } | null>(null);
   function onTouchStart(e: React.TouchEvent) {
     edge.current = null;
     if (e.touches.length !== 1) return;
     const p = e.touches[0];
-    if (p.clientX > EDGE_PX) return;
+    const x = screenX(p.clientX);
+    if (x > EDGE_PX) return;
     // Увеличенное палец двигает, а не уводит «назад»
     if (e.target instanceof Element && e.target.closest("[data-zoomed]")) return;
     const standalone = isStandalone(
@@ -229,15 +246,16 @@ export function FileViewer({
       (navigator as Navigator & { standalone?: boolean }).standalone,
     );
     if (!edgeSwipeBackAllowed({ nativeApp: isNativeApp(), standalone })) return;
-    edge.current = { x: p.clientX, y: p.clientY, t: Date.now() };
+    edge.current = { x, y: p.clientY, t: Date.now() };
   }
   function onTouchEnd(e: React.TouchEvent) {
     const s = edge.current;
     edge.current = null;
     const p = e.changedTouches[0];
     if (!s || !p) return;
-    const dx = p.clientX - s.x;
-    const dy = p.clientY - s.y;
+    const dx = screenX(p.clientX) - s.x;
+    // По вертикали — тот же масштаб, что по горизонтали: сравниваем направления
+    const dy = (p.clientY - s.y) * (window.visualViewport?.scale ?? 1);
     if (dx >= EDGE_SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - s.t < 600) onClose();
   }
 

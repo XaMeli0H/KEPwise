@@ -6,14 +6,22 @@
 // ним те же. Клиентский, без запросов (правило layout); код просмотра и pdf.js за ним —
 // отдельным куском, при первом открытии.
 
-import { Component, lazy, Suspense, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LEDGER_STATE_KEY } from "@/components/layout/history-ledger";
+import { settledRefresh } from "@/components/layout/use-leave";
+import { canSaveFile, canShareFile, saveFile, shareFile } from "@/lib/download/client";
 import { useI18n } from "@/lib/i18n/context";
+import { stopPageZoom } from "@/lib/viewer/page-zoom";
 import { cancelViewer, getViewerState, registerViewerHost, subscribeViewer, type ViewerState } from "@/lib/viewer/store";
 
 const CLOSED: ViewerState = { kind: "closed" };
 const closedOnServer = () => CLOSED;
+
+type Shown = Exclude<ViewerState, { kind: "closed" }>;
+
+const PILL =
+  "flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm font-medium text-white hover:bg-white/25 disabled:opacity-60";
 
 const loadViewer = () => import("./file-viewer").then((m) => ({ default: m.FileViewer }));
 let LazyViewer = lazy(loadViewer);
@@ -34,13 +42,77 @@ class ViewerGuard extends Component<{ children: ReactNode; failed: ReactNode }, 
   }
 }
 
+/** «Поделиться» и «Скачать» кадра — каждая только там, где работает, как у FileViewer. Отказ
+ *  «Поделиться» — словами в кадре; закрыли кадр, пока файл писался в кэш, — меню не открывается. */
+function FrameActions({ file }: { file: File }) {
+  const { t, tError } = useI18n();
+  const [sharing, setSharing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const share = async () => {
+    if (sharing) return;
+    setSharing(true);
+    setError(null);
+    try {
+      await shareFile(file, () => mounted.current);
+    } catch (e) {
+      // Свой код словаря — его текст; сырой текст браузера или оболочки человеку ни к чему
+      const code = e instanceof Error ? e.message : "";
+      if (mounted.current) setError(code && t(code) !== code ? code : "dlErrBuild");
+    } finally {
+      if (mounted.current) setSharing(false);
+    }
+  };
+  return (
+    <>
+      <div className="flex flex-wrap justify-center gap-3">
+        {canShareFile(file) && (
+          <button type="button" onClick={share} disabled={sharing} aria-busy={sharing} className={PILL}>
+            {t("viewerShare")}
+          </button>
+        )}
+        {canSaveFile() && (
+          <button type="button" onClick={() => saveFile(file)} className={PILL}>
+            {t("viewerDownload")}
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="max-w-md text-sm text-red-300">
+          {tError(error)}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Кадр на месте просмотра, пока его код грузится или если не загрузился (§ 6.4): имя, ✕ на том
- *  же месте, «Открываю…» или «Не получилось показать файл». На ярлыке iPhone системного «назад»
- *  нет — выход ✕ и Esc. Разметка и поведение повторяют FileViewer: импорт из file-viewer.tsx
- *  втянул бы его в оболочку. Пометка ожидания — только пока грузится, для сторожа зависаний;
- *  «part»: страницу под просмотром он не перезагрузит. */
-function Frame({ title, onClose, failed = false }: { title: string; onClose: () => void; failed?: boolean }) {
-  const { t } = useI18n();
+ *  же месте и то, что известно о файле: «Открываю…», причина отказа запроса (с «Обновить», если
+ *  ссылка протухла) или — код просмотра не загрузился, а файл пришёл — «Не получилось показать
+ *  файл» и прежний путь кнопками «Поделиться»/«Скачать», не пустой экран (§ 2). На ярлыке iPhone
+ *  системного «назад» нет — выход ✕ и Esc. Разметка и поведение повторяют FileViewer: импорт из
+ *  file-viewer.tsx втянул бы его в оболочку. Пометка ожидания — только пока код грузится, для
+ *  сторожа зависаний; «part»: страницу под просмотром он не перезагрузит. */
+function Frame({
+  state,
+  onClose,
+  onRefresh,
+  failed = false,
+}: {
+  state: Shown;
+  onClose: () => void;
+  onRefresh: () => void;
+  failed?: boolean;
+}) {
+  const { t, tError } = useI18n();
+  // Заголовок — как у FileViewer: пришедший файл называет себя сам, иначе подпись нажатия
+  const title = state.kind === "open" ? state.file.name : state.name;
   const rootRef = useRef<HTMLDivElement>(null);
   const closeLatest = useRef(onClose);
   useEffect(() => {
@@ -59,9 +131,9 @@ function Frame({ title, onClose, failed = false }: { title: string; onClose: () 
       if (e.key === "Escape") closeLatest.current();
     };
     window.addEventListener("keydown", onKey);
-    // Щипок по кадру Safari отдал бы увеличению всей страницы — и ✕ уехал бы за край экрана
+    // Щипок по кадру Safari отдал бы увеличению всей страницы — и ✕ уехал бы за край экрана;
+    // уже увеличенную страницу жест не держит: её надо суметь вернуть к 1 (page-zoom.ts)
     const root = rootRef.current;
-    const stopPageZoom = (e: Event) => e.preventDefault();
     root?.addEventListener("gesturestart", stopPageZoom, { passive: false });
     root?.addEventListener("gesturechange", stopPageZoom, { passive: false });
     return () => {
@@ -98,10 +170,24 @@ function Frame({ title, onClose, failed = false }: { title: string; onClose: () 
       </div>
       <div className="relative min-h-0 flex-1 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <div className="flex size-full flex-col items-center justify-center gap-4 px-6 pb-[env(safe-area-inset-bottom)] text-center">
-          {failed ? (
-            <p role="alert" className="max-w-md">
-              {t("viewerCantShow")}
-            </p>
+          {state.kind === "error" ? (
+            <>
+              <p role="alert" className="max-w-md">
+                {tError(state.key)}
+              </p>
+              {state.refresh && (
+                <button type="button" onClick={onRefresh} className={PILL}>
+                  {t("viewerRefresh")}
+                </button>
+              )}
+            </>
+          ) : failed && state.kind === "open" ? (
+            <>
+              <p role="alert" className="max-w-md">
+                {t("viewerCantShow")}
+              </p>
+              <FrameActions key={state.seq} file={state.file} />
+            </>
           ) : (
             <>
               <span aria-hidden className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
@@ -185,26 +271,27 @@ export function FileViewerHost() {
   if (state.kind === "closed") return null;
 
   // ✕, Esc, свайп от края и «Обновить» — через историю: своя запись сверху — шаг назад, закроет
-  // его popstate (иначе запись осталась бы лишним «назад» на месте); её нет сверху — закрываем сами
+  // его popstate (иначе запись осталась бы лишним «назад» на месте); её нет сверху — закрываем сами.
+  // Обновление — устойчивое, через оболочку (settledRefresh): голый router.refresh() после шага по
+  // истории на большой карточке сотрудника в прод-сборке повисал до первого клика (27.09)
   const leave = (refresh: boolean) => {
     const e = entry.current;
     entry.current = null;
     if (e && onTop(e)) {
-      afterPop.current = refresh ? () => router.refresh() : null;
+      afterPop.current = refresh ? () => settledRefresh(router) : null;
       window.history.back();
       return;
     }
     cancelViewer();
-    if (refresh) router.refresh();
+    if (refresh) settledRefresh(router);
   };
 
   const close = () => leave(false);
-  // Заголовок — как у FileViewer: пришедший файл называет себя сам, иначе подпись нажатия
-  const title = state.kind === "open" ? state.file.name : state.name;
+  const refresh = () => leave(true);
   return (
-    <ViewerGuard failed={<Frame title={title} onClose={close} failed />}>
-      <Suspense fallback={<Frame title={title} onClose={close} />}>
-        <LazyViewer state={state} onClose={close} onRefresh={() => leave(true)} />
+    <ViewerGuard failed={<Frame state={state} onClose={close} onRefresh={refresh} failed />}>
+      <Suspense fallback={<Frame state={state} onClose={close} onRefresh={refresh} />}>
+        <LazyViewer state={state} onClose={close} onRefresh={refresh} />
       </Suspense>
     </ViewerGuard>
   );

@@ -7,22 +7,32 @@
 // Каждый тест сам решает, что с куском просмотра (динамический импорт ./file-viewer): подвешен
 // или падает один раз. Модули свежие на каждый тест (vi.resetModules + vi.doMock: так заменяется
 // и кусок, уже пришедший в прошлом тесте) — от порядка тестов ничего не зависит.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messagesFor } from "@/lib/i18n/messages";
 
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/employees/a",
-  useRouter: () => ({ refresh: () => {} }),
+  useRouter: () => ({ refresh: nav.refresh }),
 }));
 
 const ru = messagesFor("ru");
+
+/** «Поделиться» и «Скачать» кадра — под наблюдением; среда умеет обе. */
+const dl = vi.hoisted(() => ({
+  shareFile: vi.fn<(file: File, wanted?: () => boolean) => Promise<void>>(async () => {}),
+  saveFile: vi.fn<(file: File) => void>(),
+  canShareFile: vi.fn(() => true),
+  canSaveFile: vi.fn(() => true),
+}));
 
 /** Свежие хост, состояние и словарь и свой кусок просмотра: подвешен (до `release`) или падает
  *  при первой загрузке. */
 async function mount(chunk: "pending" | "fail-once") {
   const load = { calls: 0, released: false, wake: () => {} };
   vi.resetModules();
+  vi.doMock("@/lib/download/client", () => dl);
   vi.doMock("./file-viewer", async () => {
     load.calls++;
     if (chunk === "fail-once" && load.calls === 1) throw new Error("кусок просмотра не загрузился");
@@ -74,7 +84,15 @@ async function mount(chunk: "pending" | "fail-once") {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  nav.refresh.mockReset();
+  dl.shareFile.mockClear();
+  dl.saveFile.mockClear();
+  dl.canShareFile.mockReturnValue(true);
+  dl.canSaveFile.mockReturnValue(true);
+  delete (window as unknown as Record<string, unknown>).visualViewport;
 });
+
+const pdf = new File(["%PDF-1.7"], "Führerschein – Max Mustermann.pdf", { type: "application/pdf" });
 
 describe("FileViewerHost: кадр, пока код просмотра грузится", () => {
   it("сразу имя файла, «Открываю…» и ✕; ✕ — шаг назад, popstate закрывает, запрос отменён", async () => {
@@ -137,6 +155,26 @@ describe("FileViewerHost: кадр, пока код просмотра груз�
     expect(change.defaultPrevented).toBe(true);
   });
 
+  it("страница увеличена щипком — жест по кадру не гасится: страницу можно вернуть к 1 (QA U2)", async () => {
+    const { open } = await mount("pending");
+    open("a.pdf");
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 0 } });
+    const start = new Event("gesturestart", { bubbles: true, cancelable: true });
+    screen.getByRole("dialog", { name: "a.pdf" }).dispatchEvent(start);
+    expect(start.defaultPrevented).toBe(false);
+  });
+
+  it("запрос отказал, пока код ещё в пути, — причина словами, а не «Открываю…» (QA E5)", async () => {
+    const { store, open } = await mount("pending");
+    const view = open("a.pdf");
+    act(() => {
+      store.showError(view.seq, "rptErrNetwork");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(ru.rptErrNetwork);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.viewerRefresh })).toBeNull();
+  });
+
   it("код пришёл — кадр сменяется просмотром, запись истории та же", async () => {
     const { open, release } = await mount("pending");
     const push = vi.spyOn(window.history, "pushState");
@@ -149,14 +187,21 @@ describe("FileViewerHost: кадр, пока код просмотра груз�
   });
 });
 
-describe("FileViewerHost: кусок просмотра не загрузился", () => {
-  it("«Не получилось показать файл.» и ✕ через «назад», а не пустой экран; следующее открытие показывает просмотр", async () => {
+describe("FileViewerHost: кусок просмотра не загрузился (QA E5)", () => {
+  /** Кусок упал: кадр на месте просмотра — уже не «пока грузится». */
+  async function failed() {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { store, back, open, pop, loads } = await mount("fail-once");
-    const view = open("a.pdf");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось показать файл.");
+    const m = await mount("fail-once");
+    const view = m.open("a.pdf");
+    await waitFor(() => expect(m.loads()).toBe(1));
     // Не ожидание: сторож зависаний не должен его «лечить»
-    expect(screen.getByRole("dialog", { name: "a.pdf" })).not.toHaveAttribute("data-kw-loading");
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "a.pdf" })).not.toHaveAttribute("data-kw-loading"));
+    return { ...m, view };
+  }
+
+  it("файл ещё в пути — «Открываю…» и ✕ через «назад», а не пустой экран; следующее открытие показывает просмотр", async () => {
+    const { store, back, open, pop, loads, view } = await failed();
+    expect(screen.getByRole("status")).toHaveTextContent("Открываю…");
     expect(store.getViewerState()).toMatchObject({ kind: "loading" });
 
     fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
@@ -169,5 +214,68 @@ describe("FileViewerHost: кусок просмотра не загрузилс�
     open("b.pdf");
     expect(await screen.findByTestId("viewer")).toHaveAttribute("data-kind", "loading");
     expect(loads()).toBe(2);
+  });
+
+  it("файл пришёл — «Не получилось показать файл.» и прежний путь кнопками «Поделиться»/«Скачать»", async () => {
+    const { store, view } = await failed();
+    act(() => {
+      store.showFile(view.seq, pdf, "pdf", null);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(ru.viewerCantShow);
+    // Пришедший файл называет себя сам
+    expect(screen.getByRole("dialog", { name: pdf.name })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: ru.viewerShare }));
+    });
+    expect(dl.shareFile).toHaveBeenCalledWith(pdf, expect.any(Function));
+    const wanted = dl.shareFile.mock.calls[0][1] as () => boolean;
+    expect(wanted()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: ru.viewerDownload }));
+    expect(dl.saveFile).toHaveBeenCalledWith(pdf);
+  });
+
+  it("«Поделиться» не вышло — причина в кадре; «Поделиться» и «Скачать» — только где работают", async () => {
+    dl.shareFile.mockRejectedValueOnce(new Error("Share failed"));
+    const { store, view } = await failed();
+    act(() => {
+      store.showFile(view.seq, pdf, null, null);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: ru.viewerShare }));
+    });
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(ru.dlErrBuild);
+
+    cleanup();
+    dl.canShareFile.mockReturnValue(false);
+    dl.canSaveFile.mockReturnValue(false);
+    const again = await failed();
+    act(() => {
+      again.store.showFile(again.view.seq, pdf, "pdf", null);
+    });
+    expect(screen.queryByRole("button", { name: ru.viewerShare })).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.viewerDownload })).toBeNull();
+  });
+
+  it("ссылка протухла — «Ссылка на файл устарела» и «Обновить»: шаг назад, затем обновление страницы", async () => {
+    const { store, back, pop, view } = await failed();
+    act(() => {
+      store.showError(view.seq, "viewerLinkExpired", true);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(ru.viewerLinkExpired);
+    fireEvent.click(screen.getByRole("button", { name: ru.viewerRefresh }));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).not.toHaveBeenCalled();
+    pop();
+    expect(store.getViewerState()).toEqual({ kind: "closed" });
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("сеть оборвалась — свои слова, без «Обновить»", async () => {
+    const { store, view } = await failed();
+    act(() => {
+      store.showError(view.seq, "rptErrNetwork");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(ru.rptErrNetwork);
+    expect(screen.queryByRole("button", { name: ru.viewerRefresh })).toBeNull();
   });
 });
