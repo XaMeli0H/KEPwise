@@ -229,6 +229,11 @@ describe("withExtension — расширение по типу самого фа
     expect(withExtension("IMG_0123.HEIC", "image/jpeg")).toBe("IMG_0123.jpg");
     expect(withExtension("scan.JPG", "image/png")).toBe("scan.png");
   });
+  it("общий тип (zip, text/plain) не заменяет известное расширение", () => {
+    expect(withExtension("Abrechnung.xlsx", "application/zip")).toBe("Abrechnung.xlsx");
+    expect(withExtension("data.csv", "text/plain")).toBe("data.csv");
+    expect(withExtension("bericht", "application/zip")).toBe("bericht.zip");
+  });
   it("своё расширение остаётся; jpg и jpeg — одно и то же", () => {
     expect(withExtension("Scan.pdf", "application/pdf")).toBe("Scan.pdf");
     expect(withExtension("foto.jpeg", "image/jpeg")).toBe("foto.jpeg");

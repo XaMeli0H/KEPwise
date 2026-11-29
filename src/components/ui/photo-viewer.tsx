@@ -63,8 +63,11 @@ function PhotoViewerOpen({ urls, startIndex, onClose }: Props) {
   // При увеличении палец двигает снимок, а не листает; на другой снимок размер и масштаб — заново
   const go = (step: number) => {
     if (zoomed) return;
+    // На краю снимок тот же: сброс размера спрятал бы его навсегда — onLoad второй раз не придёт
+    const next = Math.min(Math.max(index + step, 0), last);
+    if (next === index) return;
     setNatural(null);
-    setIndex((i) => Math.min(Math.max(i + step, 0), last));
+    setIndex(next);
   };
   const goRef = useRef(go);
   const closeRef = useRef(onClose);

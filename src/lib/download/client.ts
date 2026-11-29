@@ -107,6 +107,9 @@ const EXT_BY_TYPE: Record<string, string> = {
  */
 const KNOWN_EXT = new Set([...Object.values(EXT_BY_TYPE), "jpeg", "htm", "heic", "heif", "doc", "ppt", "pptx", "xls"]);
 
+/** Расширения общих типов: своё известное расширение файла они не заменяют. */
+const GENERIC_EXT = new Set(["zip", "txt"]);
+
 /**
  * Имя файла с расширением ЕГО типа. Документ из хранилища приходил как «versicherungsschein» —
  * без «.pdf» телефон не знает, чем его открыть, и в «Файлах» он лежит безымянным типом
@@ -128,6 +131,8 @@ export function withExtension(
   if (!m || !KNOWN_EXT.has(m[1].toLowerCase())) return `${name}.${ext}`;
   const own = m[1].toLowerCase();
   if (own === ext || (own === "jpeg" && ext === "jpg")) return name;
+  // Общий тип точнее не скажет: xlsx/docx внутри — zip, csv отдают как text/plain
+  if (GENERIC_EXT.has(ext)) return name;
   return `${name.slice(0, m.index)}.${ext}`;
 }
 

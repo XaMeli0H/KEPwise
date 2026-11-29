@@ -149,6 +149,17 @@ describe("PhotoViewer", () => {
     expect(ev.defaultPrevented).toBe(true);
   });
 
+  it("свайп и стрелка на краю не прячут снимок: размер не сбрасывается (одно фото)", () => {
+    show(["/a.jpg"]);
+    const img = loadImage();
+    const root = screen.getByRole("dialog");
+    pointer(root, "pointerdown", 300);
+    pointer(root, "pointerup", 100);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(img.closest(".invisible")).toBeNull();
+  });
+
   it("StrictMode: запись одна, фото не закрывается само, после ✕ и popstate state — страницы", () => {
     window.history.replaceState({ page: 1 }, "");
     const push = vi.spyOn(window.history, "pushState");
