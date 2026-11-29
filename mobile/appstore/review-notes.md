@@ -1,4 +1,4 @@
-# Заметки для App Review — KEPwise 1.0 (4)
+# Заметки для App Review — KEPwise 1.0.2 (8)
 
 Что вписать в App Store Connect → версия → **App Review Information** и что
 держать в голове, когда придёт ответ ревьюера. Английский блок внизу — готовый
@@ -27,8 +27,8 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
   push § 3.1), ревьюер уведомлений не увидит — либо дать ему аккаунт в
   обычной тестовой фирме, либо описать в Notes, что push включается в
   «Настройки → Профиль → Уведомления».
-- У одной из машин демо-фирмы ревьюера есть документ с PDF-файлом (пример для
-  «Open document» в английском Notes).
+- **Владельцу сделать до отправки:** завести у одной из машин демо-фирмы ревьюера документ с
+  PDF-файлом (пример для «Open document» в английском Notes) — проверить и завести, если нет.
 - **Отправлять 1.0.2 на проверку Apple только после выпуска сайта** (`/ship`): оболочка
   грузит kepwise.de, и без нового кода на проде просмотр документов, описанный в Notes,
   не появится.
@@ -60,7 +60,7 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
    браузере на iPhone это невозможно без потери экрана.
 4. **Системный просмотр документов** (свой плагин `FilePreview`, QuickLook,
    версия 1.0.2): документы сотрудников и машин, сканы и PDF открываются тем
-   же экраном, что в «Файлах» и «Почте» — все страницы, щипок, «Готово»,
+   же экраном, что в «Файлах» и «Почте» — все страницы, щипок, «Готово» или ✕,
    «Поделиться»; открываются и Word/Excel/PowerPoint.
 5. **Вход по Face ID / Touch ID и замок приложения**: галочка на экране входа,
    данные остаются в Keychain устройства (только по биометрии, без запасного
@@ -169,7 +169,7 @@ Native functionality beyond the web experience:
     Mail) — e.g. Fleet → vehicle → handover protocol → PDF.
   - Documents (employee and vehicle documents, scans, PDF and Office files)
     open in the native iOS document viewer (QuickLook) with page navigation,
-    pinch zoom, "Done" and the share button — e.g. Fleet → vehicle → Documents →
+    pinch zoom, "Done"/close (✕) and the share button — e.g. Fleet → vehicle → Documents →
     "Open document".
   - Face ID / Touch ID login (checkbox on the login screen, credentials stay in
     the device Keychain, readable only with biometrics) and an app lock on cold

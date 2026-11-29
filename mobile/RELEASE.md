@@ -92,8 +92,8 @@ Apple. Отдельное приложение для macOS (как для Windo
 | Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
 | Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |
 | Заметки для ревью, ответы анкеты рейтинга | `appstore/review-notes.md`, `appstore/age-rating.md` |
-| Системный просмотр документов: плагин `FilePreview` (QuickLook, только Caches, файл удаляется после закрытия) | `ios/App/App/FilePreview.swift`, `project.pbxproj` |
-| Сборка под симулятор проходит (`xcodebuild … -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO`) — для 1.0.2 (8) **не проверена**: нативный код просмотра и замка написан без сборки (решение владельца №127), первым собирает владелец | — |
+| Системный просмотр документов: плагин `FilePreview` (QuickLook, только Caches, своя папка кэша на каждую попытку `downloads/<id>/<имя>`, файл удаляется после закрытия; отмена `cancel` — ✕ на сайте во время показа; уборка `Caches/downloads/` при запуске приложения и раз за сеанс на сайте) | `ios/App/App/FilePreview.swift`, `project.pbxproj` |
+| Сборка 1.0.2 (8) под симулятор: 29.11 первая сборка владельца (BUILD SUCCEEDED), затем пересборки в песочнице агента — BUILD SUCCEEDED, 0 предупреждений; запуск в симуляторе iPhone 17 и iPad Air (iOS 27.2): замок в своём окне, QuickLook, «Выйти» — отчёт `.superpowers/sdd/2026-11-29-document-preview/task-12-report.md`. На живом iPhone и iPad не проверено | — |
 
 Чего **не** декларируем намеренно (лишняя декларация = вопрос на ревью):
 `UIBackgroundModes` — push только `alert`, фоновых/тихих push нет (спек
@@ -116,10 +116,14 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   (`my-location.ts`), скачивание через Share (`download/client.ts`). Проверить
   `git log origin/main -- src/lib/native src/lib/push/native-client.ts` — всё
   уже в `main` на 18.10. **Для 1.0.2 (8) добавляется просмотр документов** (ветка
-  `feat/doc-preview`: `FilePreview` вызывает сайт, `native-links.tsx`, `download/client.ts`): оболочка
+  `feat/doc-preview`: `FilePreview` вызывает сайт, `native-links.tsx`, `download/client.ts`; оболочка
+  1.0.2 (8) уже собрана и прогнана в симуляторе 29.11): оболочка
   грузит https://kepwise.de, и пока этого кода нет на проде, сборка 1.0.2 идёт по-старому (меню
   «Поделиться» вместо просмотра), а ревью Apple увидит не то, что обещают заметки. Выпустить сайт
   (`/ship`) ДО проверки поведения и ДО отправки 1.0.2 на проверку.
+  **Первой проверкой после `/ship`** — PDF и фото документа сотрудника на телефоне (iPhone Safari
+  и ярлык «Домой», Android Chrome): просмотр сайта в живую на телефоне не смотрели (решение №188);
+  остальные проверки 1.0.2 — `docs/OPEN.md`, строка 54.
 - [ ] **Миграции в облаке** применены по `supabase/CLOUD.md` (push — 262;
   `qa:cloud` зелёный). Иначе «Включить уведомления» в приложении молча падает.
 - [ ] **Переменные Vercel Production**: `APNS_KEY_ID`, `APNS_TEAM_ID`,
