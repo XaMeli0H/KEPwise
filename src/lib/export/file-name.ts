@@ -115,12 +115,15 @@ export type ExportFileNameInput = {
   | { /** День выгрузки, ISO. */ date: string; period?: never; label?: never }
   | { /** Период отчёта, ISO. */ period: { from: string; to: string }; date?: never; label?: never }
   | { /** Готовая метка: «KW 40 2026». */ label: string; date?: never; period?: never }
+  | { /** Без даты: у документа дата выдачи неизвестна. */ undated: true; date?: never; period?: never; label?: never }
 );
 
 /** «Что – [Предмет –] Фирма – Дата.ext». */
 export function exportFileName(input: ExportFileNameInput): string {
   const when =
-    "period" in input && input.period
+    "undated" in input && input.undated
+      ? ""
+      : "period" in input && input.period
       ? input.period.from === input.period.to
         ? fileDate(input.period.from)
         : `${fileDate(input.period.from)}–${fileDate(input.period.to)}`

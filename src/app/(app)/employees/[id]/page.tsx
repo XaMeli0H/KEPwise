@@ -116,6 +116,7 @@ import { vacationFact } from "@/lib/scheduling/vacation-fact";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
+import { fileCompanyLabel } from "@/lib/export/file-name";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { employeesListRight } from "@/lib/personnel/roster-view";
 import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
@@ -1116,6 +1117,8 @@ export default async function EmployeeDetailPage({
           <DocumentsSection
             employeeId={id}
             orgId={orgId}
+            fileSubject={e.full_name}
+            fileCompany={fileCompanyLabel(session)}
             documents={(documents as EmployeeDocument[]) ?? []}
             today={today}
             locale={locale}
@@ -1913,6 +1916,8 @@ export default async function EmployeeDetailPage({
             <DocumentsSection
               employeeId={id}
               orgId={orgId}
+              fileSubject={e.full_name}
+              fileCompany={fileCompanyLabel(session)}
               documents={(documents as EmployeeDocument[]) ?? []}
               fileUrls={docFileUrls}
               today={today}

@@ -8,7 +8,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Spinner } from "@/components/ui/spinner";
 import { invoiceFileUrl } from "@/lib/actions/workshop-invoice";
-import { downloadSigned, gestureStart } from "@/lib/download/client";
+import { openSigned, gestureStart } from "@/lib/download/client";
 
 export function InvoiceLink({ fileId }: { fileId: string }) {
   const { t, tError } = useI18n();
@@ -23,7 +23,7 @@ export function InvoiceLink({ fileId }: { fileId: string }) {
     try {
       const { url, name } = await invoiceFileUrl(fileId);
       if (!url) setError(t("invFileNoLink"));
-      else await downloadSigned(url, name || undefined, startedAt);
+      else await openSigned(url, name || undefined, startedAt);
     } catch (e) {
       setError(tError(errorCode(e)));
     } finally {

@@ -8,6 +8,8 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { openMaRestrictedFile } from "@/lib/actions/marktzugang";
 import { isNativeApp } from "@/lib/native/bridge";
 import { planOpen } from "@/lib/native/open-plan";
+import { gestureStart, openSigned } from "@/lib/download/client";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 
 export function MaRestrictedOpen({ id }: { id: string }) {
   const { t, tError } = useI18n();
@@ -22,8 +24,16 @@ export function MaRestrictedOpen({ id }: { id: string }) {
         onClick={() =>
           start(async () => {
             setError(null);
+            // Момент нажатия — до действия: плашка выгрузки считает время от жеста.
+            const startedAt = gestureStart();
             try {
               const url = await openMaRestrictedFile({ id });
+              // Телефон и приложение — просмотр внутри страницы (ссылка живёт минуту, берём сразу);
+              // ПК — как было.
+              if (wantsInPageViewer()) {
+                await openSigned(url, undefined, startedAt);
+                return;
+              }
               // После await браузер (iOS) может не дать открыть окно — тогда в этой вкладке.
               // В приложении iPhone — сразу переходом: Capacitor отдаёт чужой адрес Safari
               // один раз; `window.open` там вернул бы null и открыл документ дважды.

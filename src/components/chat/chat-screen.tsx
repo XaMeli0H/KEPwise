@@ -79,7 +79,8 @@ import {
 } from "@/lib/chat/live-client";
 import { onUserResume, userIsActive } from "@/lib/activity/user-input";
 import { QUICK_REACTIONS, emojiOnlyCount, firstEmoji, graphemeCount, summarizeReactions } from "@/lib/chat/emoji";
-import { downloadSigned } from "@/lib/download/client";
+import { openSigned } from "@/lib/download/client";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 
 interface Upload {
   key: string;
@@ -103,6 +104,9 @@ interface Outgoing {
 }
 
 const noopSubscribe = () => () => {};
+/** Подписки нет: устройство за сессию не меняется, нужен лишь серверный снимок до гидратации. */
+const subscribeNever = () => () => {};
+
 const EMPTY_ONLINE: PresenceSnapshot = { online: [], seen: {} };
 const POLL_MS = 20_000;
 const NO_AVATARS: Record<string, string> = {};
@@ -1084,6 +1088,9 @@ function Bubble({
   const badge = roleBadgeKey(role);
   // 1–3 эмодзи без вложений — крупно и без пузыря, как в Телеграме.
   const bigEmoji = !deleted && atts.length === 0 ? emojiOnlyCount(m.body) : 0;
+  // Подпись файла зависит от устройства: после монтирования (на сервере и при
+  // гидратации — прежняя, иначе расхождение разметки).
+  const opensInPage = useSyncExternalStore(subscribeNever, wantsInPageViewer, () => false);
   const reactions = deleted ? [] : summarizeReactions(m.company_chat_reactions ?? [], userId);
 
   // Долгое нажатие — то же меню, что «⋯».
@@ -1106,7 +1113,8 @@ function Bubble({
     : {};
 
   async function download(path: string, name: string) {
-    // Любой файл — только загрузкой (Content-Disposition: attachment), не в браузере.
+    // На ПК — загрузкой (Content-Disposition: attachment), как было; на телефоне и в
+    // приложении `openSigned` откроет файл просмотром внутри страницы.
     const supabase = await chatClient();
     // Имя в `download` — только ASCII: storage-js кодирует его дважды, и «Счёт.pdf»
     // доезжал бы как «%D0%A1…» (спек 02.10 § 2, П1).
@@ -1115,7 +1123,7 @@ function Bubble({
       .createSignedUrl(path, 60, { download: name ? storageDownloadName(name) : true });
     // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
     // без «назад» (02.10). Имя — исходное: у Storage UTF-8 кросс-доменно не прочесть.
-    if (data?.signedUrl) await downloadSigned(data.signedUrl, name || undefined);
+    if (data?.signedUrl) await openSigned(data.signedUrl, name || undefined);
   }
 
   return (
@@ -1199,7 +1207,7 @@ function Bubble({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium">{a.file_name || "—"}</span>
                   <span className="block text-[11px] text-muted-foreground">
-                    {formatBytes(a.size_bytes, locale)} · {t("chatDownload")}
+                    {formatBytes(a.size_bytes, locale)} · {t(opensInPage ? "docOpenFile" : "chatDownload")}
                   </span>
                 </span>
                 <AppIcon name="download" className="size-4 shrink-0 text-muted-foreground" />

@@ -102,3 +102,57 @@ describe("ChatScreen модерация первой страницы", () => {
     expect(screen.queryByText("спрятано жалобой")).toBeNull();
   });
 });
+
+describe("ChatScreen подпись файла", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
+  const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+
+  function withFile(): ChatFeedMessage {
+    return {
+      ...msg("m1", "a", "см. файл"),
+      company_chat_attachments: [
+        { id: "a1", message_id: "m1", kind: "file", storage_path: "c1/x.pdf", file_name: "Rechnung.pdf", size_bytes: 1200, width: null, height: null },
+      ],
+    } as unknown as ChatFeedMessage;
+  }
+
+  function show() {
+    render(
+      <ChatScreen
+        companyId="c1"
+        companyName="Firma"
+        userId="me"
+        isAdmin={false}
+        canWrite
+        timezone="Europe/Berlin"
+        initial={[withFile()]}
+        hasMore={false}
+        imageUrls={{}}
+        directory={{ members: [{ id: "a", name: "Anna", orgs: [], role: null }], locations: [] }}
+        lastReadAt={null}
+        horizon={null}
+        noAccountCount={null}
+        moderation={{ mutedAuthors: [], hiddenMessages: [] }}
+        isDemo={false}
+      />,
+    );
+  }
+
+  // Не unstubAllGlobals: он снял бы и заглушку IntersectionObserver из beforeAll.
+  const realNavigator = globalThis.navigator;
+  afterEach(() => vi.stubGlobal("navigator", realNavigator));
+
+  it("на ПК — прежняя «Скачать»", () => {
+    vi.stubGlobal("navigator", { userAgent: WINDOWS, maxTouchPoints: 0 });
+    show();
+    expect(screen.getByText(/chatDownload/)).toBeInTheDocument();
+    expect(screen.queryByText(/docOpenFile/)).toBeNull();
+  });
+
+  it("на телефоне — «Открыть»", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    show();
+    expect(screen.getByText(/docOpenFile/)).toBeInTheDocument();
+    expect(screen.queryByText(/chatDownload/)).toBeNull();
+  });
+});

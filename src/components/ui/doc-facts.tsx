@@ -15,6 +15,7 @@ export interface DocFactRow {
 export function DocFacts({
   rows,
   fileUrl,
+  fileName,
   openLabel,
   noFileLabel,
   editLabel,
@@ -22,6 +23,8 @@ export function DocFacts({
 }: {
   rows: DocFactRow[];
   fileUrl?: string | null;
+  /** Имя файла для просмотра/скачивания на телефоне (`data-file-name` читает NativeLinks). */
+  fileName?: string;
   openLabel: string;
   noFileLabel: string;
   editLabel: string;
@@ -46,6 +49,7 @@ export function DocFacts({
           href={fileUrl}
           target="_blank"
           rel="noopener"
+          data-file-name={fileName}
           className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
         >
           <AppIcon name="file" className="size-4.5" />

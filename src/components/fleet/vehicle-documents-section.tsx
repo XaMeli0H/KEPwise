@@ -7,6 +7,7 @@ import { DirectUploadForm } from "@/components/ui/direct-upload-form";
 import { VehicleDocTypeFields } from "./doc-type-fields";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
+import { docFileName, docWhat } from "@/lib/export/doc-file-name";
 import { DocFacts } from "@/components/ui/doc-facts";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
 import { DocumentDeleteButton } from "@/components/ui/document-delete-button";
@@ -34,6 +35,8 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
 export function VehicleDocumentsSection({
   orgId,
   vehicleId,
+  fileSubject,
+  fileCompany,
   documents,
   fileUrls = {},
   today,
@@ -46,6 +49,10 @@ export function VehicleDocumentsSection({
   /** Организация — первый сегмент папки скана в бакете (прямая загрузка). */
   orgId: string;
   vehicleId: string;
+  /** Предмет в имени файла — номер машины. */
+  fileSubject: string;
+  /** Фирма в имени файла — `fileCompanyLabel(session)`. */
+  fileCompany: string;
   documents: VehicleDocument[];
   /** Подписанные (signed) URL по file_path — для просмотра/скачивания скана. */
   fileUrls?: Record<string, string>;
@@ -124,6 +131,17 @@ export function VehicleDocumentsSection({
               },
             ]}
             fileUrl={scanUrl}
+            fileName={
+              doc.file_path
+                ? docFileName({
+                    what: docWhat("vehicle", doc.doc_type, doc.file_path),
+                    subject: fileSubject,
+                    company: fileCompany,
+                    filePath: doc.file_path,
+                    issuedOn: doc.issued_on,
+                  })
+                : undefined
+            }
             openLabel={t(locale, "docOpenDocument")}
             noFileLabel={t(locale, "docNoFile")}
             editLabel={t(locale, "edit")}

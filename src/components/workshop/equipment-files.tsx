@@ -10,7 +10,7 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatDate } from "@/lib/i18n/datetime";
-import { downloadSigned, gestureStart } from "@/lib/download/client";
+import { openSigned, gestureStart } from "@/lib/download/client";
 import { uploadDirect, uploadErrorKey } from "@/lib/storage/direct-upload";
 import { useDirectFile } from "@/components/ui/direct-upload-form";
 import { FileField } from "@/components/ui/file-field";
@@ -50,7 +50,7 @@ export function EquipmentFiles({
     try {
       const { url, name } = await equipmentFileUrl(file.id);
       if (!url) setError(t("invFileNoLink"));
-      else await downloadSigned(url, name || file.name || undefined, startedAt);
+      else await openSigned(url, name || file.name || undefined, startedAt);
     } catch (e) {
       setError(tError(errorCode(e)));
     } finally {

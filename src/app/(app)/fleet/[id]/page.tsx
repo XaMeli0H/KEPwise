@@ -63,6 +63,7 @@ import { openRepairState } from "@/lib/fleet/open-repair-state";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import { getStockOverview } from "@/lib/workshop/query";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
+import { fileCompanyLabel } from "@/lib/export/file-name";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import { signCompanyFiles } from "@/lib/storage/moved-files-server";
@@ -526,6 +527,8 @@ export default async function VehicleDetailPage({
           <VehicleDocumentsSection
             orgId={session.organization!.id}
             vehicleId={id}
+            fileSubject={v.plate_number}
+            fileCompany={fileCompanyLabel(session)}
             documents={(vehicleDocs as VehicleDocument[]) ?? []}
             fileUrls={docFileUrls}
             today={today}
@@ -1025,6 +1028,8 @@ export default async function VehicleDetailPage({
               <VehicleDocumentsSection
                 orgId={session.organization!.id}
                 vehicleId={id}
+                fileSubject={v.plate_number}
+                fileCompany={fileCompanyLabel(session)}
                 documents={(vehicleDocs as VehicleDocument[]) ?? []}
                 fileUrls={docFileUrls}
                 today={today}
