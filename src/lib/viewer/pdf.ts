@@ -41,6 +41,8 @@ type Shared = {
   worker: Worker;
   pdfWorker: { destroy(): void };
   failed: Promise<never>;
+  ready: boolean;
+  drop(e: Error): void;
 };
 let shared: Shared | null = null;
 
@@ -64,16 +66,23 @@ function getShared(pdfjs: Pdfjs): Shared {
   let fail!: (e: unknown) => void;
   const failed = new Promise<never>((_, reject) => (fail = reject));
   failed.catch(() => {});
-  const me: Shared = { worker, pdfWorker, failed };
-  const drop = (e: unknown) => {
-    if (shared === me) shared = null;
-    try {
-      pdfWorker.destroy();
-    } catch {}
-    worker.terminate();
-    fail(e);
+  const me: Shared = {
+    worker,
+    pdfWorker,
+    failed,
+    ready: false,
+    drop(e) {
+      if (shared === me) shared = null;
+      try {
+        pdfWorker.destroy();
+      } catch {}
+      worker.terminate();
+      fail(e);
+    },
   };
-  worker.addEventListener("error", (ev) => drop(ev), { once: true });
+  worker.addEventListener("error", () => me.drop(new Error("pdf-worker-failed")), {
+    once: true,
+  });
   shared = me;
   return me;
 }
@@ -92,9 +101,17 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
     useSystemFonts: true,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Лимит только пока воркер не ответил ни на один документ; потом открытие
+  // большого файла на живом воркере не режем (закрытие — destroy задачи).
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("pdf-load-timeout")), LOAD_TIMEOUT_MS);
+    if (mine.ready) return;
+    timer = setTimeout(() => {
+      const e = new Error("pdf-load-timeout");
+      mine.drop(e);
+      reject(e);
+    }, LOAD_TIMEOUT_MS);
   });
+  timeout.catch(() => {});
   let doc;
   try {
     doc = await Promise.race([task.promise, mine.failed, timeout]);
@@ -105,6 +122,7 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
   } finally {
     clearTimeout(timer);
   }
+  mine.ready = true;
 
   return {
     pageCount: doc.numPages,

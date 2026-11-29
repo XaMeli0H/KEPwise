@@ -148,7 +148,7 @@ describe("openPdf", () => {
     const p = open(new ArrayBuffer(1));
     await vi.waitFor(() => expect(listeners.length).toBe(1));
     listeners[0](new Event("error"));
-    await expect(p).rejects.toBeDefined();
+    await expect(p).rejects.toMatchObject({ message: "pdf-worker-failed" });
     expect(terminate).toHaveBeenCalledTimes(1);
     expect(pdfWorkerDestroy).toHaveBeenCalledTimes(1);
     expect(destroyTask).toHaveBeenCalledTimes(1);
@@ -179,5 +179,48 @@ describe("openPdf", () => {
     const { width, height } = calls[0][0].viewport;
     expect(width).toBeLessThanOrEqual(4096);
     expect(Math.floor(width) * Math.floor(height)).toBeLessThanOrEqual(16_777_216);
+  });
+
+  it("первая загрузка без ответа: через 30 с отказ, сброс, новый воркер", async () => {
+    vi.useFakeTimers();
+    try {
+      const { openPdf: open } = await import("./pdf");
+      getDocument.mockReturnValueOnce({
+        promise: new Promise(() => {}),
+        destroy: destroyTask,
+      });
+      const p = open(new ArrayBuffer(1));
+      const assertion = expect(p).rejects.toMatchObject({ message: "pdf-load-timeout" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect(pdfWorkerDestroy).toHaveBeenCalledTimes(1);
+      expect(destroyTask).toHaveBeenCalledTimes(1);
+      await open(new ArrayBuffer(1));
+      expect(WorkerStub).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("после первого успеха лимита времени нет", async () => {
+    vi.useFakeTimers();
+    try {
+      const { openPdf: open } = await import("./pdf");
+      await open(new ArrayBuffer(1));
+      expect(vi.getTimerCount()).toBe(0);
+      let resolveDoc!: (d: unknown) => void;
+      getDocument.mockReturnValueOnce({
+        promise: new Promise((r) => (resolveDoc = r)),
+        destroy: destroyTask,
+      });
+      const p = open(new ArrayBuffer(1));
+      await vi.advanceTimersByTimeAsync(60_000);
+      resolveDoc({ numPages: 3, getPage });
+      expect((await p).pageCount).toBe(3);
+      expect(terminate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
