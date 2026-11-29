@@ -171,8 +171,23 @@ public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("forbidden", "forbidden")
                 return
             }
-            LockCover.shared.hide()
-            call.resolve(["ok": true])
+            let cover = LockCover.shared
+            // Страница входа зовёт unlock() при каждом показе: без крышки показанное
+            // поверх страницы не наше дело — ничего не закрываем.
+            guard cover.isShown else {
+                cover.hide()
+                call.resolve(["ok": true])
+                return
+            }
+            // Сначала закрыть показанное поверх страницы (просмотр, «Поделиться»), потом
+            // снять крышку — иначе оно осталось бы над страницей входа.
+            cover.closePresentedThenHide { hidden in
+                if hidden {
+                    call.resolve(["ok": true])
+                } else {
+                    call.reject("Cover stays: content on screen could not be closed", "busy")
+                }
+            }
         }
     }
 
@@ -218,6 +233,10 @@ private enum Keychain {
 // Состояния: скрыта; «приватность» (ушли в фон — размытие в переключателе, проверка
 // не нужна); «закрыто» (нужен Face ID — снимается только успехом, «Выйти» или unlock()).
 // Биометрия выключена в системе — тоже «закрыто», но без «Повторить»: только «Выйти».
+//
+// Крышка живёт в своём окне выше .alert: всё, что окно приложения покажет позже
+// (просмотр QuickLook, «Поделиться», алерты), ложится под неё. Пока крышка стоит, её
+// окно — ключевое: клавиатура (в т.ч. внешняя) и VoiceOver достаются ей, а не странице.
 final class LockCover: UIView {
     static let shared = LockCover()
 
@@ -229,11 +248,20 @@ final class LockCover: UIView {
     private var verifying = false
     private var verifyWhenActive = false
     private var attempt = 0
+    // Растёт при каждом снятии: отложенный шаг closePresentedThenHide узнаёт по нему,
+    // что крышку, ради которой он ждал, уже сняли.
+    private var hideCount = 0
     private var resignedAt: Date?
     private var context: LAContext?
     // Тип биометрии — из контекста, у которого уже вызван canEvaluatePolicy
     // (у свежего LAContext biometryType всегда .none).
     private var biometryType: LABiometryType = .none
+
+    // Окно крышки. UIKit окна не удерживает — держим сами; снятая крышка окно только
+    // прячет, следующий показ его переиспользует.
+    private var coverWindow: UIWindow?
+    // Окно приложения, спрятанное от VoiceOver, — ему же вернуть голос при снятии.
+    private weak var coveredWindow: UIWindow?
 
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
     private let logo = UIImageView(image: UIImage(named: "Splash"))
@@ -300,6 +328,14 @@ final class LockCover: UIView {
             stack.trailingAnchor.constraint(lessThanOrEqualTo: blur.contentView.trailingAnchor, constant: -32)
         ])
         setControls(visible: false)
+        // Ключ у крышки могут увести: окно приложения при запуске (makeKeyAndVisible),
+        // поле страницы под крышкой, ставшее first responder. Пока крышка стоит — вернуть.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowBecameKey(_:)),
+            name: UIWindow.didBecomeKeyNotification,
+            object: nil
+        )
     }
 
     // VoiceOver не должен дотянуться до страницы под крышкой.
@@ -324,22 +360,35 @@ final class LockCover: UIView {
         install()
     }
 
-    /// Окно появляется позже viewDidLoad — SceneDelegate зовёт это после makeKeyAndVisible.
+    /// Ставит окно крышки поверх всего и делает его ключевым. Зовётся несколько раз: из
+    /// show() (на холодном старте — в viewDidLoad, окно приложения ещё не на экране), из
+    /// SceneDelegate после makeKeyAndVisible (тот забрал ключ — вернуть) и при уходе в фон.
     func install() {
-        guard isShown, let window = Self.hostWindow() else { return }
-        let attached = superview !== window
-        if attached {
-            removeFromSuperview()
-            frame = window.bounds
-            window.addSubview(self)
+        guard isShown, let app = appWindow(), let scene = app.windowScene else { return }
+        if coverWindow?.windowScene !== scene {
+            coverWindow?.isHidden = true
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
+            let root = LockCoverController()
+            window.rootViewController = root
+            frame = root.view.bounds
+            root.view.addSubview(self)
+            coverWindow = window
         }
-        window.bringSubviewToFront(self)
-        if attached {
-            // Клавиатура живёт в своём окне над крышкой — убрать, чтобы в скрытую
-            // страницу нельзя было печатать.
-            window.endEditing(true)
-            UIAccessibility.post(notification: .screenChanged, argument: self)
-        }
+        guard let window = coverWindow else { return }
+        let appeared = window.isHidden
+        window.isHidden = false
+        if !window.isKeyWindow { window.makeKey() }
+        guard appeared || coveredWindow !== app else { return }
+        // Клавиатура живёт в своём окне над крышкой — убрать, чтобы в скрытую
+        // страницу нельзя было печатать.
+        app.endEditing(true)
+        // VoiceOver не должен дотянуться до страницы под крышкой.
+        coveredWindow?.accessibilityElementsHidden = false
+        app.accessibilityElementsHidden = true
+        coveredWindow = app
+        window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+        UIAccessibility.post(notification: .screenChanged, argument: self)
     }
 
     func hide() {
@@ -348,10 +397,81 @@ final class LockCover: UIView {
         verifying = false
         verifyWhenActive = false
         attempt += 1 // ответ Face ID, пришедший после снятия крышки, игнорируется
+        hideCount += 1
         // Окно Face ID от прерванной проверки (unlock(), «Выйти») закрыть сразу.
         context?.invalidate()
         context = nil
-        removeFromSuperview()
+        coveredWindow?.accessibilityElementsHidden = false
+        coveredWindow = nil
+        guard let window = coverWindow, !window.isHidden else { return }
+        window.isHidden = true
+        let app = appWindow()
+        app?.accessibilityElementsHidden = false
+        // Ключ — обратно окну приложения: поле страницы снова принимает ввод.
+        app?.makeKey()
+        app?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    /// Снять крышку, сначала закрыв всё показанное поверх страницы (просмотр, «Поделиться»):
+    /// иначе после снятия оно осталось бы на экране — над страницей входа, с файлом и
+    /// кнопками отправки. Крышка уходит, только когда показанного не осталось.
+    /// done(false) — закрыть не вышло, крышка стоит.
+    func closePresentedThenHide(_ done: @escaping (Bool) -> Void) {
+        let target = hideCount
+        var triesLeft = 8
+        var settled = false
+        func settle(_ hidden: Bool) {
+            guard !settled else { return }
+            settled = true
+            done(hidden)
+        }
+        func step() {
+            guard !settled else { return }
+            // Крышку тем временем сняли (успешный Face ID) — закрывать уже не нам.
+            guard isShown, hideCount == target else {
+                settle(true)
+                return
+            }
+            guard let root = appWindow()?.rootViewController, root.presentedViewController != nil else {
+                hide()
+                settle(true)
+                return
+            }
+            let stack = LockCover.presentedStack(over: root)
+            // alert()/confirm() страницы: WebKit ждёт ответа, а закрытое без ответа окно
+            // роняет приложение. Ответить за человека нельзя — крышка остаётся.
+            if stack.contains(where: { $0 is UIAlertController }) {
+                settle(false)
+                return
+            }
+            guard triesLeft > 0 else {
+                settle(false)
+                return
+            }
+            triesLeft -= 1
+            // Посреди показа или закрытия UIKit отклоняет dismiss и не зовёт его
+            // completion — дождаться конца перехода.
+            if stack.contains(where: { $0.isBeingPresented || $0.isBeingDismissed }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
+                return
+            }
+            root.dismiss(animated: false) { step() }
+            // Отказ без completion — проверить ещё раз самим.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { step() }
+        }
+        step()
+    }
+
+    // Ключ увели, пока крышка стоит, — вернуть. Не внутри самой смены ключа: асинхронно.
+    @objc private func windowBecameKey(_ note: Notification) {
+        guard isShown, let window = coverWindow, !window.isHidden,
+              let other = note.object as? UIWindow, other !== window,
+              other.windowScene === window.windowScene else { return }
+        DispatchQueue.main.async {
+            guard self.isShown, !window.isHidden, !window.isKeyWindow else { return }
+            window.makeKey()
+        }
     }
 
     // MARK: Проверка
@@ -453,12 +573,20 @@ final class LockCover: UIView {
     }
 
     @objc private func signOutTapped() {
-        hide()
-        LockFlag.enabled = false
-        // Keychain не трогаем: вход по Face ID остаётся.
-        plugin?.emitSignOut()
-        if let url = URL(string: "https://kepwise.de/login?signout=1") {
-            webView?.load(URLRequest(url: url))
+        // Второе нажатие, пока закрывается показанное, — не второй выход.
+        signOutButton.isEnabled = false
+        // Сначала закрыть показанное поверх страницы, потом снять крышку и выйти. Не вышло —
+        // крышка стоит и выход не начат: флаг замка цел, иначе перезапуск открыл бы живую
+        // сессию без Face ID.
+        closePresentedThenHide { hidden in
+            self.signOutButton.isEnabled = true
+            guard hidden else { return }
+            LockFlag.enabled = false
+            // Keychain не трогаем: вход по Face ID остаётся.
+            self.plugin?.emitSignOut()
+            if let url = URL(string: "https://kepwise.de/login?signout=1") {
+                self.webView?.load(URLRequest(url: url))
+            }
         }
     }
 
@@ -468,10 +596,45 @@ final class LockCover: UIView {
         signOutButton.isHidden = !visible
     }
 
-    private static func hostWindow() -> UIWindow? {
-        let windows = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-        return windows.first(where: { $0.isKeyWindow }) ?? windows.first
+    /// Окно приложения — то, что SceneDelegate создал под страницу. Не окно крышки: став
+    /// ключевым, оно нашлось бы поиском по key само. И не системное окно клавиатуры.
+    private func appWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let ordered = scenes.filter { $0.activationState == .foregroundActive }
+            + scenes.filter { $0.activationState != .foregroundActive }
+        for scene in ordered {
+            if let window = (scene.delegate as? SceneDelegate)?.window, window !== coverWindow {
+                return window
+            }
+        }
+        let windows = ordered.flatMap { $0.windows }.filter { $0 !== coverWindow }
+        return windows.first(where: { $0.isKeyWindow })
+            ?? windows.first(where: { $0.windowLevel == .normal })
+    }
+
+    // Всё, что показано поверх страницы, снизу вверх.
+    private static func presentedStack(over root: UIViewController) -> [UIViewController] {
+        var stack: [UIViewController] = []
+        var next = root.presentedViewController
+        while let controller = next {
+            stack.append(controller)
+            next = controller.presentedViewController
+        }
+        return stack
+    }
+}
+
+// Корень окна крышки: сам вид прозрачный, рисует крышка. Строка состояния светлая — под
+// ней тёмное размытие; повороты — как у приложения: iPhone только портрет (№108).
+private final class LockCoverController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .phone ? .portrait : .all
     }
 }
