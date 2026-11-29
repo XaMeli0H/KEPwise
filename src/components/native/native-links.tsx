@@ -17,10 +17,19 @@
 //   меню «Поделиться», как делает DownloadLink; на месте открыть нельзя — чужой
 //   хост оболочка тоже отдала бы в Safari;
 // - чужой сайт (Karten, App Store, портал заказчика) — как раньше, снаружи.
-// Вне приложения не делает ничего.
+// Вне приложения — только на телефоне и планшете (с 29.11): ссылка на файл, который умеет
+// показать встроенный просмотр (PDF, jpg, png, webp, gif из Storage; свой `/api/…?view=1`),
+// открывается в нём, остальное — как было. ПК не меняется совсем: перехватчик там даже не
+// зовёт openFile.
+//
+// Решаем ДО скачивания, по адресу: после `await` новую вкладку iOS Safari не откроет
+// (см. marktzugang/restricted-open.tsx), а просмотр без вкладки мы выбрали заранее.
+// Поэтому тип берём из расширения пути ссылки, а не из ответа сервера.
 import { useEffect } from "react";
-import { downloadFile } from "@/lib/download/client";
+import { openFile, sweepNativeDownloads } from "@/lib/download/client";
 import { isNativeApp } from "@/lib/native/bridge";
+import { isPhoneOrTablet } from "@/lib/viewer/where";
+import { pageFromHash, viewerKindOfName } from "@/lib/viewer/kind";
 
 /** Подписанная ссылка Supabase Storage (фото, сканы, PDF досье). */
 function isStorageFile(url: URL): boolean {
@@ -32,13 +41,55 @@ export function isOwnFile(url: URL): boolean {
   return url.pathname.startsWith("/api/");
 }
 
+export type InterceptPlan =
+  | { action: "open"; href: string; name?: string; page: number | null }
+  | { action: "assign"; href: string }
+  | { action: "none" };
+
+/** Что сделать с кликом по ссылке «в новой вкладке» (таблица § 6.3 спека). */
+export function interceptPlan(input: {
+  native: boolean;
+  phone: boolean;
+  url: URL;
+  origin: string;
+  fileName: string | null;
+}): InterceptPlan {
+  const { native, phone, url, origin, fileName } = input;
+  if (!native && !phone) return { action: "none" };
+  const open = (u: URL): InterceptPlan => ({
+    action: "open",
+    href: u.href,
+    ...(fileName ? { name: fileName } : {}),
+    page: pageFromHash(url.href),
+  });
+  if (url.origin === origin) {
+    if (!isOwnFile(url)) return native ? { action: "assign", href: url.href } : { action: "none" };
+    // На телефоне свой файл берём только если страница просила показ во вкладке.
+    if (!native && url.searchParams.get("view") !== "1") return { action: "none" };
+    // `view=1` просит PDF «для показа во вкладке» — просмотру нужен обычный файл с именем.
+    const u = new URL(url.href);
+    u.searchParams.delete("view");
+    return open(u);
+  }
+  if (!isStorageFile(url)) return { action: "none" };
+  if (native) return open(url);
+  // Имена в Storage честные: тип — по последнему сегменту пути, не по подписи ссылки.
+  const last = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  return viewerKindOfName(last) ? open(url) : { action: "none" };
+}
+
 export function NativeLinks() {
   useEffect(() => {
-    if (!isNativeApp()) return;
+    // Чистка недокачанного — только в приложении, там файлы лежат на устройстве.
+    if (isNativeApp()) void sweepNativeDownloads();
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[target]");
       if (!(a instanceof HTMLAnchorElement) || a.target !== "_blank" || !a.href) return;
+      // Телефон проверяем в момент клика: на этапе рендера navigator ещё не тот (SSR).
+      const native = isNativeApp();
+      const phone = !native && isPhoneOrTablet();
+      if (!native && !phone) return;
       let url: URL;
       try {
         url = new URL(a.href, location.href);
@@ -46,21 +97,11 @@ export function NativeLinks() {
         return;
       }
       if (url.protocol !== "https:" && url.protocol !== "http:") return;
-      if (url.origin === location.origin) {
-        e.preventDefault();
-        if (isOwnFile(url)) {
-          // `view=1` просит PDF «для показа во вкладке» — в приложении нужен обычный файл с именем.
-          url.searchParams.delete("view");
-          void downloadFile(url.href, {});
-        } else {
-          location.assign(url.href);
-        }
-        return;
-      }
-      if (isStorageFile(url)) {
-        e.preventDefault();
-        void downloadFile(url.href, {});
-      }
+      const p = interceptPlan({ native, phone, url, origin: location.origin, fileName: a.dataset.fileName ?? null });
+      if (p.action === "none") return;
+      e.preventDefault();
+      if (p.action === "assign") location.assign(p.href);
+      else void openFile(p.href, { name: p.name, page: p.page });
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
