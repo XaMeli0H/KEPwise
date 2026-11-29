@@ -12,11 +12,11 @@
 
 ## Global Constraints
 
-- ПК (не приложение и не телефон/планшет по `isMobileDevice`/`isPadDevice`) — поведение ВСЕХ мест § 6.1 спека как сегодня: вкладка, скачивание, `PhotoViewer` у `ScanLink`, окно у закрытого документа Marktzugang.
+- ПК (не приложение и не телефон/планшет по `isMobileDevice`/`isPadDevice`) — поведение ВСЕХ мест § 6.1 спека как сегодня: вкладка, скачивание, `PhotoViewer` у `ScanLink`, окно у закрытого документа Marktzugang. Исключения ровно два (спек § 2): фото сотрудника крупно и «назад» закрывает открытый `PhotoViewer` (Task 9).
 - Выгрузки и печать (§ 6.1 «Выгрузить») не трогаем.
 - `pdfjs-dist` остаётся ровно `4.10.38`; в браузере — `pdfjs-dist/legacy/build/pdf.mjs` и воркер той же сборки; `isEvalSupported: false`; данные — байтами; скрипты, аннотации, слой текста выключены.
 - Типы просмотрщика сайта: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, `image/gif` (по расширению: pdf, jpg, jpeg, png, webp, gif).
-- Имена документов: `exportFileName` — «Что – Предмет – Фирма.ext», разделитель « – », фирма — `fileCompanyLabel(session)`, без даты; «Что» — по-немецки при любом языке (решение №105).
+- Имена документов: `exportFileName` — «Что – Предмет – Фирма – Дата.ext», разделитель « – », фирма — `fileCompanyLabel(session)`, дата — `issued_on` (нет — без даты), номера документа в имени нет; «Что» — по-немецки при любом языке (решение №105).
 - Новые строки интерфейса — только через `npm run i18n:add -- <key> "<de>" "<ru>" "<ro>" "<en>" "<tr>" "<pl>"`; текста между тегами JSX мимо словаря нет (`npm run lint`).
 - `(app)/layout.tsx`: хост просмотра — клиентский, без запросов и `await`.
 - Никаких миграций, новых прав, маршрутов, server actions.
@@ -283,13 +283,12 @@
 - Swift: `@objc(FilePreviewPlugin) public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin` (`jsName = "FilePreview"`); `static func isAllowedCacheFile(_ url: URL, caches: URL) -> Bool` — оба пути через `resolvingSymlinksInPath().standardizedFileURL`, префикс с `/` на конце.
 
 - [ ] **Step 1: Implement**: показ `QLPreviewController` модально от `bridge?.viewController` в `DispatchQueue.main`, `resolve` после показа; источник данных — один элемент с `previewItemTitle = title ?? имя файла`; сеанс держится сильной ссылкой до `previewControllerDidDismiss`, там файл удаляется (`try? FileManager.default.removeItem`); пометки выключены (делегат не включает редактирование); регистрация `bridge?.registerPluginInstance(FilePreviewPlugin())` рядом с `BiometricLoginPlugin`.
-- [ ] **Step 2: Build**:
+- [ ] **Step 2: Build** (новых npm-плагинов нет, `cap sync` не нужен; пакет `capacitor-swift-pm` SPM тянет с GitHub — нужен доступ песочницы к `github.com` и хостам файлов релизов, карточка владельцу):
   ```bash
-  cd mobile && npm ci && npx cap sync ios && cd ..
   CFFIXED_USER_HOME='/Users/ruslan/Projects/kepwise/.outpost-xcode/home' xcodebuild -IDEPackageSupportDisableManifestSandbox=YES -project mobile/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath '/Users/ruslan/Projects/kepwise/.outpost-xcode/dd' -clonedSourcePackagesDirPath '/Users/ruslan/Projects/kepwise/.outpost-xcode/spm-src' -packageCachePath '/Users/ruslan/Projects/kepwise/.outpost-xcode/pkgcache' CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO build
   ```
   Expected: `** BUILD SUCCEEDED **`, без новых предупреждений в `FilePreview.swift`.
-  Если `cap sync` упирается в сеть (песочница пускает только registry.npmjs.org) — сказать, какой адрес нужен, и спросить владельца карточкой.
+  Нет доступа к GitHub (сборка упала на разрешении пакетов) — не обходить: записать точную ошибку и ждать ответа владельца на карточку о доступе.
 - [ ] **Step 3: Commit**: `feat(ios): FilePreview — системный просмотр файлов (QuickLook)`.
 
 ### Task 11: Замок Face ID в своём окне
