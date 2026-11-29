@@ -31,35 +31,61 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("File is not in the app cache", "invalid")
             return
         }
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             call.reject("File not found", "missing")
+            return
+        }
+        // Каталог не открываем: закрытие удалило бы папку целиком.
+        guard !isDirectory.boolValue else {
+            call.reject("Not a file", "invalid")
             return
         }
         let title = call.getString("title")
         let item = PreviewItem(url: url, title: (title?.isEmpty == false ? title : nil) ?? url.lastPathComponent)
-        guard QLPreviewController.canPreview(item) else {
-            call.reject("File type is not supported", "unsupported")
-            return
-        }
 
         DispatchQueue.main.async {
             guard self.session == nil else {
                 call.reject("Another preview is open", "busy")
                 return
             }
+            // На странице входа документов нет; открытие, пришедшее после «Выйти»
+            // на замке, не должно всплыть над ней.
+            guard !BiometricLoginPlugin.isLoginPage(self.bridge?.webView?.url) else {
+                call.reject("Login page", "busy")
+                return
+            }
             guard let host = self.bridge?.viewController else {
                 call.reject("No view controller", "unavailable")
                 return
             }
-            let session = FilePreviewSession(item: item) { [weak self] in
-                self?.session = nil
+            // Поверх уже что-то показано (например, лист «Поделиться»): UIKit молча
+            // отказал бы, и ответ на вызов не пришёл бы никогда.
+            guard host.presentedViewController == nil else {
+                call.reject("Something else is on screen", "busy")
+                return
             }
-            self.session = session
-            let controller = QLPreviewController()
+            // QLPreviewController — UIViewController, трогаем только на main.
+            guard QLPreviewController.canPreview(item) else {
+                call.reject("File type is not supported", "unsupported")
+                return
+            }
+            let session = FilePreviewSession(item: item) { [weak self] ended in
+                if self?.session === ended { self?.session = nil }
+            }
+            let controller = FilePreviewController()
             controller.dataSource = session
             controller.delegate = session
-            host.present(controller, animated: true) {
-                call.resolve()
+            // «Выйти» на замке закрывает всё показанное программно — делегат может
+            // не услышать этого, поэтому уборка ещё и на жизненном цикле самого окна.
+            controller.onGone = { [weak session] in session?.finish() }
+            self.session = session
+            host.present(controller, animated: true) { call.resolve() }
+            if controller.presentingViewController == nil {
+                // UIKit отказал показать: completion не придёт. Копию не удаляем:
+                // «Поделиться» сайта следом перепишет и уберёт её, остальное — уборка при запуске.
+                self.session = nil
+                call.reject("Preview could not be shown", "unavailable")
             }
         }
     }
@@ -70,6 +96,20 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
         let file = url.resolvingSymlinksInPath().standardizedFileURL.path
         let root = caches.resolvingSymlinksInPath().standardizedFileURL.path
         return file.hasPrefix(root + "/")
+    }
+}
+
+// Окно просмотра, которое сообщает о своём закрытии независимо от делегата.
+final class FilePreviewController: QLPreviewController {
+    var onGone: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Лист поверх просмотра (его «Поделиться») — не закрытие.
+        guard isBeingDismissed else { return }
+        let gone = onGone
+        onGone = nil
+        gone?()
     }
 }
 
@@ -87,9 +127,9 @@ final class PreviewItem: NSObject, QLPreviewItem {
 // Один показ: источник данных и делегат окна просмотра.
 final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
     private let item: PreviewItem
-    private let onFinish: () -> Void
+    private var onFinish: ((FilePreviewSession) -> Void)?
 
-    init(item: PreviewItem, onFinish: @escaping () -> Void) {
+    init(item: PreviewItem, onFinish: @escaping (FilePreviewSession) -> Void) {
         self.item = item
         self.onFinish = onFinish
         super.init()
@@ -104,10 +144,15 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
     // previewController(_:editingModeFor:) намеренно не реализован: по умолчанию пометки
     // и правка выключены, файл только смотрят.
 
-    func previewControllerDidDismiss(_ controller: QLPreviewController) {
+    // Уборка один раз: делегат и viewDidDisappear могут прийти оба.
+    func finish() {
+        guard let done = onFinish else { return }
+        onFinish = nil
         if let url = item.previewItemURL {
             try? FileManager.default.removeItem(at: url)
         }
-        onFinish()
+        done(self)
     }
+
+    func previewControllerDidDismiss(_ controller: QLPreviewController) { finish() }
 }

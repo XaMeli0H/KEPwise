@@ -264,7 +264,8 @@ async function shareNative(file: File, opts: { quiet?: boolean; wanted?: () => b
 /**
  * Файл → кэш → системный просмотр (QuickLook, плагин оболочки `FilePreview`, приложение
  * 1.0.2+). true — показан; свою копию плагин удалит сам, когда просмотр закроют. false —
- * плагин отказал (`invalid` / `missing` / `unsupported`) или, пока файл писался, нажатие
+ * плагин отказал (`invalid` / `missing` / `unsupported`; `busy` — окно уже открыто, поверх
+ * что-то показано или страница входа; `unavailable` — показ не удался) или, пока файл писался, нажатие
  * перестало быть в силе (`wanted`): тогда поверх чужой страницы ничего не всплывает.
  */
 async function previewNative(file: File, wanted: () => boolean): Promise<boolean> {
