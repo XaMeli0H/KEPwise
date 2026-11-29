@@ -84,7 +84,7 @@ function FrameActions({ file }: { file: File }) {
         )}
       </div>
       {error && (
-        <p role="alert" className="max-w-md text-sm text-red-300">
+        <p role="alert" className="max-w-md rounded-xl bg-red-600/90 px-3 py-2 text-center text-sm text-white">
           {tError(error)}
         </p>
       )}
