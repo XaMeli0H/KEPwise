@@ -7,12 +7,13 @@
 // Листается стрелками, свайпом и клавишами ← →; закрывается крестиком, Esc или тапом по
 // чёрному полю. Щипок и двойное касание увеличивают снимок (ZoomPane), «назад» закрывает фото,
 // а не страницу под ним (спек 2026-11-28 § 6.7). Портал: fixed внутри карточек ломается о
-// backdrop-filter оболочки.
+// backdrop-filter оболочки. Снимок не загрузился (адрес мёртвый) — текст, а не чёрное поле.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LEDGER_STATE_KEY } from "@/components/layout/history-ledger";
 import { useBoxSize, ZoomPane } from "@/components/viewer/zoom-pane";
 import { useI18n } from "@/lib/i18n/context";
+import { stopPageZoom } from "@/lib/viewer/page-zoom";
 
 /** Короче — это тап, а не свайп. */
 const SWIPE_PX = 50;
@@ -29,20 +30,26 @@ const histState = () => window.history.state as Record<string, unknown> | null;
 const onTop = (e: Entry | null) =>
   e && e.key !== undefined ? histState()?.[LEDGER_STATE_KEY] === e.key : histState()?.kwPhoto === true;
 
-export function PhotoViewer({
-  urls,
-  startIndex,
-  onClose,
-}: {
+type Props = {
   urls: string[];
   startIndex: number;
   onClose: () => void;
-}) {
+};
+
+export function PhotoViewer(props: Props) {
+  // Пустой список — показывать нечего: ни записи в истории, ни запертой прокрутки страницы
+  if (!props.urls.length) return null;
+  return <PhotoViewerOpen {...props} />;
+}
+
+function PhotoViewerOpen({ urls, startIndex, onClose }: Props) {
   const { t } = useI18n();
   const [index, setIndex] = useState(() => Math.min(Math.max(startIndex, 0), urls.length - 1));
   // Собственный размер снимка — ZoomPane вписывает его в окно, но крупнее оригинала не тянет
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [zoomed, setZoomed] = useState(false);
+  // Адрес, который не загрузился: на его месте — текст; другой снимок пробует свой
+  const [broken, setBroken] = useState<string | null>(null);
   const swipeFrom = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -102,9 +109,9 @@ export function PhotoViewer({
       if (e.key === "ArrowLeft") goRef.current(-1);
       if (e.key === "ArrowRight") goRef.current(1);
     }
-    // Щипок по окну Safari иначе отдал бы увеличению всей страницы
+    // Щипок по окну Safari иначе отдал бы увеличению всей страницы; уже увеличенную страницу
+    // жест не держит: её надо суметь вернуть к 1 (page-zoom.ts)
     const root = rootRef.current;
-    const stopPageZoom = (e: Event) => e.preventDefault();
     root?.addEventListener("gesturestart", stopPageZoom, { passive: false });
     root?.addEventListener("gesturechange", stopPageZoom, { passive: false });
     window.addEventListener("popstate", onPop);
@@ -129,7 +136,7 @@ export function PhotoViewer({
     };
   }, []);
 
-  if (!urls.length) return null;
+  const src = urls[index];
   // При масштабе 1 — с запасом под счётчик, как раньше; увеличенное занимает весь экран
   const fitted =
     natural && area && area.width > 0 && area.height > INSET_PX
@@ -178,24 +185,31 @@ export function PhotoViewer({
           }, DOUBLE_TAP_MS);
         }}
       >
-        <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => {
-            // Двойное касание по чёрному уже сработало как зум: отложенное закрытие от первого тапа снимаем
-            if (tapTimer.current) clearTimeout(tapTimer.current);
-            tapTimer.current = null;
-            zoomedAt.current = Date.now();
-            setZoomed(scale > 1);
-          }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={urls[index]}
-            alt=""
-            draggable={false}
-            onLoad={(e) =>
-              setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
-            }
-            className="size-full object-contain"
-          />
-        </ZoomPane>
+        {broken === src ? (
+          <div className="flex size-full items-center justify-center px-6 text-center text-white">
+            <p className="max-w-md">{t("viewerCantShow")}</p>
+          </div>
+        ) : (
+          <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => {
+              // Двойное касание по чёрному уже сработало как зум: отложенное закрытие от первого тапа снимаем
+              if (tapTimer.current) clearTimeout(tapTimer.current);
+              tapTimer.current = null;
+              zoomedAt.current = Date.now();
+              setZoomed(scale > 1);
+            }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt=""
+              draggable={false}
+              onLoad={(e) =>
+                setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
+              }
+              onError={() => setBroken(src)}
+              className="size-full object-contain"
+            />
+          </ZoomPane>
+        )}
       </div>
       <button
         type="button"

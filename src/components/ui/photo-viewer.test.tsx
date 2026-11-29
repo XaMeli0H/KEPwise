@@ -274,6 +274,45 @@ describe("PhotoViewer", () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it("снимок не загрузился — «Не получилось показать файл.», а не чёрное поле; ✕ и листание работают (QA E4)", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    show(["/dead.jpg", "/b.jpg"]);
+    fireEvent.error(document.querySelector("img") as HTMLImageElement);
+    expect(screen.getByText(ru.viewerCantShow)).toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+    // Следующий снимок — снова картинка
+    fireEvent.click(screen.getByRole("button", { name: ru.photoNext }));
+    expect(screen.queryByText(ru.viewerCantShow)).toBeNull();
+    expect(document.querySelector("img")?.getAttribute("src")).toBe("/b.jpg");
+    fireEvent.click(screen.getByRole("button", { name: ru.photoClose }));
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("пустой список — ничего: ни записи в истории, ни запертой прокрутки (QA L2)", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    document.body.style.overflow = "";
+    show([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    expect(document.body.style.overflow).toBe("");
+    cleanup();
+    vi.advanceTimersByTime(10);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("страница увеличена щипком — жест по окну не гасится: страницу можно вернуть к 1 (QA U2)", () => {
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 0 } });
+    try {
+      show();
+      const ev = new Event("gesturestart", { bubbles: true, cancelable: true });
+      screen.getByRole("dialog").dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    } finally {
+      delete (window as unknown as Record<string, unknown>).visualViewport;
+    }
+  });
+
   it("✕ поставил back(), родитель размонтировал до popstate — второго back() нет", () => {
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
     show();
