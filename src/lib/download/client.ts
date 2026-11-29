@@ -219,15 +219,28 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(bin);
 }
 
-/** Копии в кэше приложения живут только в `downloads/` — эту папку целиком чистит запуск. */
+/** Номер попытки для папки копии там, где `crypto.randomUUID` нет (iOS до 15.4). */
+let attemptSeq = 0;
+
+/**
+ * Путь копии в кэше приложения — своя папка на каждую попытку: `downloads/<id>/<имя>`. У двух
+ * попыток имя бывает одно (✕, пока QuickLook встаёт на экран, и тут же новое «открыть»), а
+ * оболочка стирает копию по пути, когда её показ кончился, — и с общим путём запоздавшая уборка
+ * первой попытки стёрла бы файл, который уже предлагает «Поделиться» второй (ревью 29.11).
+ * Копии живут только в `downloads/` — её целиком, с подпапками, чистит запуск.
+ */
 function cachePath(file: File): string {
-  return `downloads/${file.name.replace(/[/\\]/g, "-")}`;
+  const id =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${++attemptSeq}`;
+  return `downloads/${id}/${file.name.replace(/[/\\]/g, "-")}`;
 }
 
-/** Копия файла в кэше приложения; её `file://`-адрес отдаём плагинам оболочки. */
-async function writeCache(file: File): Promise<string> {
+/** Копия файла по пути попытки; её `file://`-адрес отдаём плагинам оболочки. */
+async function writeCache(file: File, path: string): Promise<string> {
   const written = await callNative<{ uri: string }>("Filesystem", "writeFile", {
-    path: cachePath(file),
+    path,
     data: await toBase64(file),
     directory: "CACHE",
     recursive: true,
@@ -235,9 +248,9 @@ async function writeCache(file: File): Promise<string> {
   return written.uri;
 }
 
-/** Убрать копию из кэша. Её уже нет — не беда. */
-async function dropCache(file: File): Promise<void> {
-  await callNative("Filesystem", "deleteFile", { path: cachePath(file), directory: "CACHE" }).catch(() => {});
+/** Убрать копию этой попытки — чужую с тем же именем не тронет. Её уже нет — не беда. */
+async function dropCache(path: string): Promise<void> {
+  await callNative("Filesystem", "deleteFile", { path, directory: "CACHE" }).catch(() => {});
 }
 
 /**
@@ -247,14 +260,15 @@ async function dropCache(file: File): Promise<void> {
  * (просмотр закрыли, пока файл писался), копия сразу уходит.
  */
 async function shareViaShell(file: File, beforeMenu?: () => boolean): Promise<void> {
-  const uri = await writeCache(file);
+  const path = cachePath(file);
+  const uri = await writeCache(file, path);
   try {
     if (beforeMenu && !beforeMenu()) return;
     await callNative("Share", "share", { files: [uri], title: file.name });
   } catch (e) {
     if (!/cancel/i.test((e as { message?: string })?.message ?? "")) throw e;
   } finally {
-    await dropCache(file);
+    await dropCache(path);
   }
 }
 
@@ -293,15 +307,16 @@ function previewCancelled(e: unknown): boolean {
  * `cancel` плагина. Его нет (сборка до него) — отказ молча, окно покажется, как раньше.
  */
 async function previewNative(file: File, wanted: () => boolean): Promise<"shown" | "refused" | "cancelled"> {
+  const path = cachePath(file);
   let uri: string;
   try {
-    uri = await writeCache(file);
+    uri = await writeCache(file, path);
   } catch {
-    await dropCache(file);
+    await dropCache(path);
     return "refused";
   }
   if (!wanted()) {
-    await dropCache(file);
+    await dropCache(path);
     return "cancelled";
   }
   let watching = true;
@@ -317,8 +332,8 @@ async function previewNative(file: File, wanted: () => boolean): Promise<"shown"
     // Отменённый показ плагин уберёт сам (окно закроется, едва появится, и удалит копию).
     if (previewCancelled(e)) return "cancelled";
     // Отказ — копию убираем сразу: просмотрщику сайта она не нужна, а «Поделиться» следом
-    // запишет файл заново и уберёт сам. Иначе документ лежал бы в кэше до запуска приложения.
-    await dropCache(file);
+    // запишет файл заново (своей попыткой) и уберёт сам. Иначе документ лежал бы в кэше до запуска.
+    await dropCache(path);
     return "refused";
   } finally {
     watching = false;
@@ -364,8 +379,8 @@ export function systemPreviewAllowed(file: { name: string; type?: string }): boo
 }
 
 /**
- * Папка `downloads/` кэша приложения — целиком в корзину. Зовётся один раз при запуске
- * (`NativeLinks`): остатки прерванных отправок, в т.ч. закрытых документов Marktzugang, на
+ * Папка `downloads/` кэша приложения — целиком, с папками попыток, в корзину. Зовётся один раз при
+ * запуске (`NativeLinks`): остатки прерванных отправок, в т.ч. закрытых документов Marktzugang, на
  * телефоне не живут. Папки нет, вне приложения — молча.
  */
 export async function sweepNativeDownloads(): Promise<void> {

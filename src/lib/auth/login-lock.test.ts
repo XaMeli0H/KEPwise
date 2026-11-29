@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { hasAuthCookie, loginLockDecision, type SessionRead } from "./login-lock";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { authCookieName, hasAuthCookie, loginLockDecision, type SessionRead } from "./login-lock";
 
 describe("loginLockDecision — когда /login снимает крышку замка (ревью 29.11, №166)", () => {
   // [чтение сессии, кука сессии, ?signout=1] → [форма выхода, гость]
@@ -30,19 +30,46 @@ describe("loginLockDecision — когда /login снимает крышку з
   });
 });
 
-describe("hasAuthCookie", () => {
-  const c = (name: string, value = "x") => ({ name, value });
-
-  it("кука сессии Supabase — целиком или частями", () => {
-    expect(hasAuthCookie([c("sb-abcdefghijklmnopqrst-auth-token")])).toBe(true);
-    expect(hasAuthCookie([c("sb-abcdefghijklmnopqrst-auth-token.0"), c("sb-abcdefghijklmnopqrst-auth-token.1")])).toBe(true);
-    expect(hasAuthCookie([c("kepwise-locale"), c("sb-127-auth-token")])).toBe(true);
+describe("authCookieName — ключ куки этого проекта, как его строит supabase-js", () => {
+  it("первая метка хоста Supabase", () => {
+    expect(authCookieName("https://abcdefghijklmnopqrst.supabase.co")).toBe("sb-abcdefghijklmnopqrst-auth-token");
+    expect(authCookieName("http://127.0.0.1:54321")).toBe("sb-127-auth-token");
   });
 
-  it("не кука сессии: пустая (стёрта middleware), code-verifier, чужие", () => {
-    expect(hasAuthCookie([])).toBe(false);
-    expect(hasAuthCookie([c("sb-abc-auth-token", "")])).toBe(false);
-    expect(hasAuthCookie([c("sb-abc-auth-token-code-verifier")])).toBe(false);
-    expect(hasAuthCookie([c("kepwise-locale"), c("sb-abc-auth-tokens"), c("xsb-abc-auth-token")])).toBe(false);
+  it("адреса нет или он битый — ключа нет", () => {
+    expect(authCookieName("")).toBeNull();
+    expect(authCookieName("not a url")).toBeNull();
+  });
+});
+
+describe("hasAuthCookie", () => {
+  const CLOUD = "https://abcdefghijklmnopqrst.supabase.co";
+  const KEY = "sb-abcdefghijklmnopqrst-auth-token";
+  const c = (name: string, value = "x") => ({ name, value });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("кука сессии этого проекта — целиком или частями", () => {
+    expect(hasAuthCookie([c(KEY)], CLOUD)).toBe(true);
+    expect(hasAuthCookie([c(`${KEY}.0`), c(`${KEY}.1`)], CLOUD)).toBe(true);
+    expect(hasAuthCookie([c("kepwise-locale"), c("sb-127-auth-token")], "http://127.0.0.1:54321")).toBe(true);
+  });
+
+  it("не кука сессии: пустая (стёрта middleware), code-verifier, не часть, чужие", () => {
+    expect(hasAuthCookie([], CLOUD)).toBe(false);
+    expect(hasAuthCookie([c(KEY, "")], CLOUD)).toBe(false);
+    expect(hasAuthCookie([c(`${KEY}-code-verifier`)], CLOUD)).toBe(false);
+    expect(hasAuthCookie([c(`${KEY}.01`), c(`${KEY}.x`), c(`${KEY}s`), c(`x${KEY}`)], CLOUD)).toBe(false);
+  });
+
+  it("кука другого проекта (осталась после смены адреса Supabase) — не наша сессия", () => {
+    expect(hasAuthCookie([c("sb-oldprojectrefxxxxxx-auth-token"), c("sb-oldprojectrefxxxxxx-auth-token.0")], CLOUD)).toBe(false);
+  });
+
+  it("без адреса Supabase кука ничего не значит; по умолчанию адрес — из NEXT_PUBLIC_SUPABASE_URL", () => {
+    expect(hasAuthCookie([c(KEY)], "")).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", CLOUD);
+    expect(hasAuthCookie([c(KEY)])).toBe(true);
+    expect(hasAuthCookie([c("sb-127-auth-token")])).toBe(false);
   });
 });

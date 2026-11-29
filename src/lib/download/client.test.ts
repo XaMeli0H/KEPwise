@@ -77,6 +77,16 @@ function shell(preview: "shown" | "refused" = "shown") {
 
 const calls = (m: { mock: { calls: unknown[][] } }) => m.mock.calls.map(([plugin, method]) => `${plugin}.${method}`);
 
+/** Пути Filesystem-вызовов `method` по порядку. */
+const pathsOf = (m: { mock: { calls: unknown[][] } }, method: string) =>
+  m.mock.calls
+    .filter(([plugin, name]) => plugin === "Filesystem" && name === method)
+    .map(([, , options]) => (options as { path?: string } | undefined)?.path);
+
+/** Копия попытки: своя папка в `downloads/`, имя файла как было (ревью 29.11). */
+const attemptPath = (name: string) => expect.stringMatching(new RegExp(`^downloads/[^/]+/${name.replace(/\./g, "\\.")}$`));
+const attemptUri = (name: string) => expect.stringMatching(new RegExp(`^file:///cache/downloads/[^/]+/${name.replace(/\./g, "\\.")}$`));
+
 function reply(type: string, fileName?: string): Response {
   const headers: Record<string, string> = { "content-type": type };
   if (fileName) headers["content-disposition"] = `attachment; filename="${fileName}"`;
@@ -158,7 +168,7 @@ describe("downloadFile — внутри приложения KEPwise (оболо
     await deliverFile(new File([new Uint8Array([37, 80, 68, 70])], "Sotrudniki.pdf", { type: "application/pdf" }));
 
     expect(nativePromise).toHaveBeenNthCalledWith(1, "Filesystem", "writeFile", {
-      path: "downloads/Sotrudniki.pdf",
+      path: attemptPath("Sotrudniki.pdf"),
       data: btoa("%PDF"),
       directory: "CACHE",
       recursive: true,
@@ -343,13 +353,13 @@ describe("openFile в приложении KEPwise", () => {
     expect(await done).toBe(true);
 
     expect(nativePromise).toHaveBeenNthCalledWith(1, "Filesystem", "writeFile", {
-      path: "downloads/Sotrudniki.pdf",
+      path: attemptPath("Sotrudniki.pdf"),
       data: expect.any(String),
       directory: "CACHE",
       recursive: true,
     });
     expect(nativePromise).toHaveBeenNthCalledWith(2, "FilePreview", "open", {
-      uri: "file:///cache/downloads/Sotrudniki.pdf",
+      uri: attemptUri("Sotrudniki.pdf"),
       title: "Sotrudniki.pdf",
     });
     expect(calls(nativePromise)).not.toContain("Share.share");
@@ -382,7 +392,7 @@ describe("openFile в приложении KEPwise", () => {
 
     expect(calls(nativePromise)).toContain("FilePreview.open");
     expect(nativePromise).toHaveBeenCalledWith("Share", "share", {
-      files: ["file:///cache/downloads/Brandschutz.pptx"],
+      files: [attemptUri("Brandschutz.pptx")],
       title: "Brandschutz.pptx",
     });
     expect(getViewerState()).toEqual({ kind: "closed" });
@@ -443,7 +453,8 @@ describe("openFile в приложении KEPwise", () => {
     await done;
 
     expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Filesystem.deleteFile"]);
-    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: "downloads/Sotrudniki.pdf", directory: "CACHE" });
+    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: pathsOf(nativePromise, "writeFile")[0], directory: "CACHE" });
+    expect(pathsOf(nativePromise, "writeFile")[0]).toEqual(attemptPath("Sotrudniki.pdf"));
     expect(getViewerState()).toEqual({ kind: "closed" });
   });
 
@@ -572,6 +583,40 @@ describe("openFile в приложении: QuickLook ещё встаёт на �
 
     expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open", "FilePreview.cancel"]);
     expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+});
+
+describe("копия в кэше — своя у каждой попытки (ревью 29.11)", () => {
+  it("две попытки с одним именем — разные пути; уборка первой не трогает копию второй", async () => {
+    host();
+    // Меню «Поделиться» каждой попытки ждёт, пока его закроют (как настоящее).
+    const menus: Array<() => void> = [];
+    const nativePromise = vi.fn<Native>((plugin, method, options) => {
+      if (plugin === "Filesystem" && method === "writeFile") return Promise.resolve({ uri: `file:///cache/${options?.path}` });
+      if (plugin === "Share") return new Promise((r) => menus.push(() => r({})));
+      return Promise.resolve({});
+    });
+    app(nativePromise, false);
+    vi.stubGlobal("fetch", vi.fn(async () => reply(PPTX, "Unterweisung.pptx")));
+
+    const first = openFile("/api/briefings/material?id=b1");
+    await vi.waitFor(() => expect(menus).toHaveLength(1));
+    const second = openFile("/api/briefings/material?id=b1");
+    await vi.waitFor(() => expect(menus).toHaveLength(2));
+
+    const [one, two] = pathsOf(nativePromise, "writeFile");
+    expect(one).toEqual(attemptPath("Unterweisung.pptx"));
+    expect(two).toEqual(attemptPath("Unterweisung.pptx"));
+    expect(one).not.toBe(two);
+
+    // Меню первой попытки закрыли — уходит её копия, копия второй (её меню открыто) цела.
+    menus[0]();
+    await first;
+    expect(pathsOf(nativePromise, "deleteFile")).toEqual([one]);
+
+    menus[1]();
+    await second;
+    expect(pathsOf(nativePromise, "deleteFile")).toEqual([one, two]);
   });
 });
 
@@ -786,7 +831,8 @@ describe("копии файлов в кэше приложения не копя
     vi.stubGlobal("Capacitor", { isNativePlatform: () => true, nativePromise });
     await deliverFile(doc());
     expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "Share.share", "Filesystem.deleteFile"]);
-    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: "downloads/Sotrudniki.pdf", directory: "CACHE" });
+    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: pathsOf(nativePromise, "writeFile")[0], directory: "CACHE" });
+    expect(pathsOf(nativePromise, "writeFile")[0]).toEqual(attemptPath("Sotrudniki.pdf"));
 
     const cancelled = vi.fn<Native>(async (plugin) => {
       if (plugin === "Share") throw new Error("Share canceled");
@@ -1407,7 +1453,8 @@ describe("системный просмотр после отказа не ос�
     await openFile("/api/lists/employees?format=pdf");
 
     expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open", "Filesystem.deleteFile"]);
-    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: "downloads/Sotrudniki.pdf", directory: "CACHE" });
+    expect(nativePromise).toHaveBeenLastCalledWith("Filesystem", "deleteFile", { path: pathsOf(nativePromise, "writeFile")[0], directory: "CACHE" });
+    expect(pathsOf(nativePromise, "writeFile")[0]).toEqual(attemptPath("Sotrudniki.pdf"));
     expect(shown()).toMatchObject({ viewer: "pdf" });
   });
 });

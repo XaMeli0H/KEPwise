@@ -8,15 +8,38 @@
 /** Чем кончилось чтение сессии на /login: `ok` — есть, `none` — нет, `failed` — не прочиталась. */
 export type SessionRead = "ok" | "none" | "failed";
 
-/** Кука сессии Supabase: `sb-<ref>-auth-token`, большой токен — частями `.0`, `.1`, … */
-const AUTH_COOKIE = /^sb-[^.]+-auth-token(?:\.\d+)?$/;
+/**
+ * Имя куки сессии ЭТОГО проекта — так его строит supabase-js: `sb-<первая метка хоста
+ * Supabase>-auth-token`. Кука с другим ключом (осталась после смены NEXT_PUBLIC_SUPABASE_URL) —
+ * не наша сессия: её не сотрут ни middleware, ни выход, и с ней /login никогда не стал бы
+ * гостевым — при выключенной биометрии человек застрял бы под крышкой (ревью 29.11).
+ */
+export function authCookieName(supabaseUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL): string | null {
+  try {
+    const label = new URL(supabaseUrl ?? "").hostname.split(".")[0];
+    return label ? `sb-${label}-auth-token` : null;
+  } catch {
+    return null;
+  }
+}
+
+// Часть большой куки: `<ключ>.<номер>` без ведущих нулей — правило CHUNK_LIKE_REGEX @supabase/ssr.
+function isChunkOf(name: string, key: string): boolean {
+  return name.startsWith(`${key}.`) && /^(?:0|[1-9]\d*)$/.test(name.slice(key.length + 1));
+}
 
 /**
- * Запрос несёт куку сессии. Пустая не в счёт: middleware, не сумев обновить сессию, стирает её
- * в запросе пустым значением. `…-auth-token-code-verifier` (вход по ссылке) — не сессия.
+ * Запрос несёт куку сессии этого проекта — целиком или частями `.0`, `.1`, … Пустая не в счёт:
+ * middleware, не сумев обновить сессию, стирает её в запросе пустым значением.
+ * `…-auth-token-code-verifier` (вход по ссылке) — не сессия.
  */
-export function hasAuthCookie(cookies: ReadonlyArray<{ name: string; value: string }>): boolean {
-  return cookies.some((c) => AUTH_COOKIE.test(c.name) && c.value !== "");
+export function hasAuthCookie(
+  cookies: ReadonlyArray<{ name: string; value: string }>,
+  supabaseUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL,
+): boolean {
+  const key = authCookieName(supabaseUrl);
+  if (!key) return false;
+  return cookies.some((c) => c.value !== "" && (c.name === key || isChunkOf(c.name, key)));
 }
 
 /**
