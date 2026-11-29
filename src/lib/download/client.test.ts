@@ -8,6 +8,7 @@ import {
   downloadFile,
   downloadSigned,
   fileNameFromDisposition,
+  nameFromUrl,
   getDownloadState,
   openFile,
   openSigned,
@@ -1539,5 +1540,26 @@ describe("ответ маршрута ведёт только на http(s) (QA S
 
     expect(f).toHaveBeenCalledTimes(1);
     expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+  });
+});
+
+describe("nameFromUrl: нечитаемое имя — Dokument (решение владельца №196)", () => {
+  const u = (n: string) => `https://x.supabase.co/storage/v1/object/sign/b/${n}`;
+  it("одни «_» → Dokument с расширением", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-_______.pdf"))).toBe("Dokument.pdf");
+  });
+  it("слово с дырой → Dokument", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-F_hrungszeugnis.pdf"))).toBe("Dokument.pdf");
+  });
+  it("читаемое имя остаётся", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-Unfallfoto.jpg"))).toBe("Unfallfoto.jpg");
+    expect(nameFromUrl(u("1712345678901-abcd1234-Erste_Hilfe.pdf"))).toBe("Erste_Hilfe.pdf");
+  });
+  it("без расширения", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-_______"))).toBe("Dokument");
+    expect(nameFromUrl(u("1712345678901-abcd1234-Unfallfoto"))).toBe("Unfallfoto");
+  });
+  it("пустое имя — KEPwise", () => {
+    expect(nameFromUrl("https://x.supabase.co/storage/v1/object/sign/b/")).toBe("KEPwise");
   });
 });

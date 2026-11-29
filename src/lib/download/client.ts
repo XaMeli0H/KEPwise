@@ -23,6 +23,7 @@
 // просмотре с кнопкой. На ПК `openFile`/`openSigned` — ровно `downloadFile`/`downloadSigned`.
 // Спек: docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.2.
 
+import { FALLBACK_DOC_NAME, isReadableBase } from "@/lib/export/doc-file-name";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
 import { isOurStorageUrl } from "@/lib/storage/origin";
@@ -155,12 +156,16 @@ const STORAGE_PREFIX = /^\d{10,}-(?:[0-9a-f]{8}-)?/;
  * Запасное имя по адресу: ASCII-параметр `download` подписанной ссылки Storage,
  * иначе последний сегмент пути без технического префикса.
  */
-function nameFromUrl(raw: string): string {
+export function nameFromUrl(raw: string): string {
   try {
     const u = new URL(raw, location.href);
     const param = u.searchParams.get("download");
     if (param && param !== "true") return param;
-    return decodeURIComponent(u.pathname.split("/").pop() || "").replace(STORAGE_PREFIX, "") || "KEPwise";
+    const name = decodeURIComponent(u.pathname.split("/").pop() || "").replace(STORAGE_PREFIX, "");
+    if (!name) return "KEPwise";
+    // Кириллица при загрузке стала «_» (решение владельца №196): нечитаемое имя — «Dokument»
+    const ext = /\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0] ?? "";
+    return isReadableBase(name.slice(0, name.length - ext.length), { keepWordSeparators: true }) ? name : FALLBACK_DOC_NAME + ext;
   } catch {
     return "KEPwise";
   }

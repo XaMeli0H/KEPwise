@@ -45,6 +45,15 @@ function extOf(filePath: string): string {
   return KNOWN_EXT.has(ext) ? ext : "";
 }
 
+/** Имя без расширения читаемо: не битое («F_hrungszeugnis», «_rztlich») и минимум 3 латинские буквы. */
+export const FALLBACK_DOC_NAME = FALLBACK_WHAT;
+export function isReadableBase(raw: string, opts: { keepWordSeparators?: boolean } = {}): boolean {
+  // keepWordSeparators: «_» перед ЗАГЛАВНОЙ — разделитель слов («Erste_Hilfe»), дыра от ä/ö/ü — перед строчной
+  const next = opts.keepWordSeparators ? "[a-z]" : "[A-Za-z]";
+  if (new RegExp(`[A-Za-z]_+${next}`).test(raw) || new RegExp(`^_+${next}`).test(raw)) return false;
+  return (raw.match(/[A-Za-z]/g) ?? []).length >= 3;
+}
+
 /**
  * Читаемая часть имени объекта: без префикса `‹метка времени›-‹8 знаков›-` и
  * расширения. Загрузчик заменяет не-ASCII на «_» («F_hrungszeugnis», «_rztliche»),
@@ -56,12 +65,11 @@ function extOf(filePath: string): string {
 function readableObjectName(filePath: string): string {
   const last = filePath.split("/").pop() ?? "";
   const raw = last.replace(/^\d{10,}-(?:[0-9a-f]{8}-)?/, "").replace(/\.[A-Za-z0-9]{1,8}$/, "");
-  if (/[A-Za-z]_+[A-Za-z]/.test(raw) || /^_+[A-Za-z]/.test(raw)) return FALLBACK_WHAT;
-  const base = raw
+  if (!isReadableBase(raw)) return FALLBACK_WHAT;
+  return raw
     .replace(/_/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return (base.match(/[A-Za-z]/g) ?? []).length >= 3 ? base : FALLBACK_WHAT;
 }
 
 /** Немецкое «Что» для документа сотрудника или машины; у «other» — имя самого файла. */
