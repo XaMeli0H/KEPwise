@@ -4,13 +4,17 @@ import QuickLook
 import Capacitor
 
 // Системный просмотр файла (QuickLook) в оболочке: документ сотрудника открывается
-// штатным окном iOS с кнопками «Готово» и «Поделиться». Спек —
+// штатным окном iOS с кнопками «Готово» и «Поделиться» — без пометок (Markup) и без
+// переходов по ссылкам внутри документа, как в просмотрщике сайта. Спек —
 // docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.5.
 //
-// Открываем только файлы из Caches приложения: сюда веб-часть кладёт скачанный
-// документ (downloads/<имя>), и любой другой путь плагину подсунуть нельзя.
-// После закрытия окна файл удаляется: документы сотрудников не должны копиться
-// на устройстве.
+// Открываем только файлы из Caches/downloads/ приложения: туда веб-часть кладёт
+// скачанный документ, и любой другой путь плагину подсунуть нельзя. После закрытия
+// окна файл удаляется: документы сотрудников не должны копиться на устройстве.
+//
+// QuickLook встаёт на экран с задержкой (готовит просмотр, бывает — секунды). Поэтому
+// ответ — только когда окно показано, а показ, который за это время отменил замок или
+// который пришёл на страницу входа, закрывается сам, едва появится.
 
 @objc(FilePreviewPlugin)
 public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -20,8 +24,11 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)
     ]
 
+    // Для замка (cancelPending): плагин, через который открывали просмотр.
+    private static weak var current: FilePreviewPlugin?
+
     // Сильная ссылка: QLPreviewController держит dataSource и delegate слабо.
-    // Не nil — окно уже показано, второе поверх не открываем.
+    // Не nil — окно показано или ещё в пути, второе поверх не открываем.
     private var session: FilePreviewSession?
 
     @objc func open(_ call: CAPPluginCall) {
@@ -45,7 +52,8 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
         let title = call.getString("title")
         let item = PreviewItem(url: url, title: (title?.isEmpty == false ? title : nil) ?? url.lastPathComponent)
 
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [self] in
+            FilePreviewPlugin.current = self
             guard self.session == nil else {
                 call.reject("Another preview is open", "busy")
                 return
@@ -60,9 +68,12 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("No view controller", "unavailable")
                 return
             }
-            // Поверх уже что-то показано (например, лист «Поделиться»): UIKit молча
-            // отказал бы, и ответ на вызов не пришёл бы никогда.
-            guard host.presentedViewController == nil else {
+            // Показывать можно, только когда хост на экране и ничем не занят (поверх ничего,
+            // переходов нет): иначе UIKit молча откажет, и ответ на вызов не придёт никогда.
+            guard host.viewIfLoaded?.window != nil,
+                  host.transitionCoordinator == nil,
+                  !host.isBeingPresented, !host.isBeingDismissed,
+                  host.presentedViewController == nil else {
                 call.reject("Something else is on screen", "busy")
                 return
             }
@@ -80,29 +91,51 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             // «Выйти» на замке закрывает всё показанное программно — делегат может
             // не услышать этого, поэтому уборка ещё и на жизненном цикле самого окна.
             controller.onGone = { [weak session] in session?.finish() }
-            self.session = session
-            host.present(controller, animated: true) { call.resolve() }
-            if controller.presentingViewController == nil {
-                // UIKit отказал показать: completion не придёт. Копию не удаляем:
-                // «Поделиться» сайта следом перепишет и уберёт её, остальное — уборка при запуске.
-                self.session = nil
-                call.reject("Preview could not be shown", "unavailable")
+            // Окно появилось, а показ уже не нужен: его отменил замок или страница — уже вход.
+            controller.shouldClose = { [weak self, weak session] in
+                session?.isCancelled == true || BiometricLoginPlugin.isLoginPage(self?.bridge?.webView?.url)
             }
+            session.controller = controller
+            self.session = session
+            // QuickLook встаёт на экран с задержкой — отвечаем, когда окно показано.
+            host.present(controller, animated: true) { call.resolve() }
         }
     }
 
-    // Оба пути приводим к одному виду (симлинки, «..»): префикс с «/» на конце не даёт
-    // принять соседнюю папку вроде «Caches-evil».
+    /// Замок: «Выйти» и снятие крышки со страницы входа. Показ, который ещё в пути, не должен
+    /// всплыть потом (появившись, закроется сам и до того невидим); показанный — закрыть сразу.
+    static func cancelPending() {
+        current?.session?.cancel()
+    }
+
+    // Только Caches/downloads/. Оба пути приводим к одному виду (симлинки, «..»): префикс
+    // с «/» на конце не даёт принять соседнюю папку вроде «downloads-evil».
     static func isAllowedCacheFile(_ url: URL, caches: URL) -> Bool {
         let file = url.resolvingSymlinksInPath().standardizedFileURL.path
         let root = caches.resolvingSymlinksInPath().standardizedFileURL.path
-        return file.hasPrefix(root + "/")
+        return file.hasPrefix(root + "/downloads/")
     }
 }
 
-// Окно просмотра, которое сообщает о своём закрытии независимо от делегата.
+// Окно просмотра: сообщает о своём закрытии независимо от делегата и закрывает себя само,
+// если, пока QuickLook готовил показ, тот перестал быть нужен.
 final class FilePreviewController: QLPreviewController {
     var onGone: (() -> Void)?
+    var shouldClose: (() -> Bool)?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Показ уже отменён — документ не должен мелькнуть ни на миг.
+        if shouldClose?() == true { view.alpha = 0 }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard shouldClose?() == true else { return }
+        view.alpha = 0
+        // Не внутри завершения показа: посреди перехода UIKit закрытие отклонил бы.
+        DispatchQueue.main.async { [weak self] in self?.closePreview() }
+    }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
@@ -111,6 +144,13 @@ final class FilePreviewController: QLPreviewController {
         let gone = onGone
         onGone = nil
         gone?()
+    }
+
+    /// Закрыть себя вместе со всем, что показано поверх (его «Поделиться»): dismiss у самого
+    /// окна закрыл бы только лист над ним.
+    func closePreview() {
+        guard viewIfLoaded?.window != nil, !isBeingDismissed else { return }
+        presentingViewController?.dismiss(animated: false)
     }
 }
 
@@ -129,6 +169,10 @@ final class PreviewItem: NSObject, QLPreviewItem {
 final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
     private let item: PreviewItem
     private var onFinish: ((FilePreviewSession) -> Void)?
+    // Окно этого показа; держит его UIKit, пока оно показано.
+    weak var controller: FilePreviewController?
+    // Показ отменил замок: окно, появившись, закроется само.
+    private(set) var isCancelled = false
 
     init(item: PreviewItem, onFinish: @escaping (FilePreviewSession) -> Void) {
         self.item = item
@@ -142,8 +186,28 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
         item
     }
 
-    // previewController(_:editingModeFor:) намеренно не реализован: по умолчанию пометки
-    // и правка выключены, файл только смотрят.
+    // Пометки и правка выключены явно: файл только смотрят (без этого на iOS 27 кнопка
+    // Markup видна).
+    func previewController(_ controller: QLPreviewController, editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode {
+        .disabled
+    }
+
+    // Ссылки внутри документа не открываем — как просмотрщик сайта.
+    func previewController(_ controller: QLPreviewController, shouldOpen url: URL, for item: QLPreviewItem) -> Bool {
+        false
+    }
+
+    /// Замок отменил показ. Уже показанное окно закрывается сразу; то, что ещё встаёт на
+    /// экран, становится невидимым и закроется само, едва появится.
+    func cancel() {
+        isCancelled = true
+        guard let controller = controller else { return }
+        if controller.viewIfLoaded?.window != nil, !controller.isBeingPresented {
+            controller.closePreview()
+        } else {
+            controller.viewIfLoaded?.alpha = 0
+        }
+    }
 
     // Уборка один раз: делегат и viewDidDisappear могут прийти оба.
     func finish() {
