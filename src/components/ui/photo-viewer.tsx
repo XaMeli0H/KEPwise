@@ -51,6 +51,7 @@ export function PhotoViewer({
   const leaving = useRef(false);
   const backTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const zoomedAt = useRef(0);
   const last = urls.length - 1;
   // При увеличении палец двигает снимок, а не листает; на другой снимок размер и масштаб — заново
   const go = (step: number) => {
@@ -117,11 +118,12 @@ export function PhotoViewer({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
       if (tapTimer.current) clearTimeout(tapTimer.current);
+      tapTimer.current = null;
       // Закрыл родитель кодом — наша запись осталась бы лишним «назад»; снимаем, её popstate уже
       // не слушаем. С задержкой: в StrictMode следом придёт повторный запуск и отменит её
       backTimer.current = setTimeout(() => {
         backTimer.current = null;
-        if (entry.current && onTop(entry.current)) window.history.back();
+        if (entry.current && !leaving.current && onTop(entry.current)) window.history.back();
         entry.current = null;
       }, 0);
     };
@@ -161,6 +163,8 @@ export function PhotoViewer({
         ref={areaRef}
         className="absolute inset-0"
         onClick={(e) => {
+          // Клик двойного касания, что только что увеличило или вернуло снимок, — не «тап по чёрному»
+          if (Date.now() - zoomedAt.current < DOUBLE_TAP_MS) return;
           if (e.target instanceof HTMLImageElement || zoomed) return;
           // Второй тап в окне — двойное касание, а не закрытие
           if (tapTimer.current) {
@@ -174,7 +178,13 @@ export function PhotoViewer({
           }, DOUBLE_TAP_MS);
         }}
       >
-        <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => setZoomed(scale > 1)}>
+        <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => {
+            // Двойное касание по чёрному уже сработало как зум: отложенное закрытие от первого тапа снимаем
+            if (tapTimer.current) clearTimeout(tapTimer.current);
+            tapTimer.current = null;
+            zoomedAt.current = Date.now();
+            setZoomed(scale > 1);
+          }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={urls[index]}

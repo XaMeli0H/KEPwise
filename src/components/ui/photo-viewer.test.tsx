@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
+import { installHistoryLedger, uninstallHistoryLedger } from "@/components/layout/history-ledger";
 import { PhotoViewer } from "./photo-viewer";
 
 const ru = messagesFor("ru");
@@ -151,9 +152,15 @@ describe("PhotoViewer", () => {
   it("StrictMode: запись одна, фото не закрывается само, после ✕ и popstate state — страницы", () => {
     window.history.replaceState({ page: 1 }, "");
     const push = vi.spyOn(window.history, "pushState");
+    const depth = { n: 0 };
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {
-      window.history.replaceState({ page: 1 }, "");
+      depth.n -= 1;
       window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const realPush = History.prototype.pushState.bind(window.history);
+    push.mockImplementation((st, t) => {
+      depth.n += 1;
+      realPush(st, t);
     });
     const onClose = vi.fn();
     render(
@@ -171,21 +178,26 @@ describe("PhotoViewer", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: ru.photoClose }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(window.history.state).toEqual({ page: 1 });
+    // Одна запись положена, одна снята: ни лишней, ни двойного «назад»
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(depth.n).toBe(0);
   });
 
   it("router.refresh() стёр метку, но ключ книги жив — ✕ всё равно идёт через back()", () => {
-    window.history.replaceState({ __kw: "k0" }, "");
-    const realPush = window.history.pushState.bind(window.history);
-    vi.spyOn(window.history, "pushState").mockImplementation((st, t) =>
-      realPush({ ...(st as object), __kw: "k1" }, t),
-    );
-    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
-    const { onClose } = show();
-    window.history.replaceState({ __NA: true, __kw: "k1" }, "");
-    fireEvent.click(screen.getByRole("button", { name: ru.photoClose }));
-    expect(back).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
+    installHistoryLedger();
+    try {
+      const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+      const { onClose } = show();
+      // Как HistoryUpdater Next: запись переписана без чужих меток
+      window.history.replaceState({ __NA: true }, "");
+      expect(window.history.state.kwPhoto).toBeUndefined();
+      fireEvent.click(screen.getByRole("button", { name: ru.photoClose }));
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      uninstallHistoryLedger();
+    }
   });
 
   it("второй ✕ до popstate не шлёт второй back()", () => {
@@ -214,5 +226,60 @@ describe("PhotoViewer", () => {
     show();
     const img = loadImage(400, 2000);
     expect(parseFloat((img.parentElement as HTMLElement).style.height)).toBeLessThanOrEqual(800 - 96);
+  });
+
+  it("настоящий двойной тап по чёрному полю: зум есть, закрытия нет", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    show();
+    const img = loadImage();
+    tap(pane(), 200, 100);
+    fireEvent.click(pane());
+    tap(pane(), 200, 100);
+    fireEvent.click(pane());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect((img.parentElement as HTMLElement).style.transform).toContain("scale(2.5)");
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("двойной тап для возврата масштаба, второй тап по чёрному, — не закрывает", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    show();
+    loadImage();
+    tap(pane(), 200, 400);
+    tap(pane(), 200, 400);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    tap(pane(), 200, 100);
+    fireEvent.click(pane());
+    tap(pane(), 200, 100);
+    fireEvent.click(pane());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("одиночный тап по чёрному закрывает после окна — один back()", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    show();
+    loadImage();
+    tap(pane(), 200, 100);
+    fireEvent.click(pane());
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("✕ поставил back(), родитель размонтировал до popstate — второго back() нет", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    show();
+    fireEvent.click(screen.getByRole("button", { name: ru.photoClose }));
+    cleanup();
+    vi.advanceTimersByTime(10);
+    expect(back).toHaveBeenCalledTimes(1);
   });
 });
