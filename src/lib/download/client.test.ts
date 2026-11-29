@@ -384,7 +384,7 @@ describe("openFile в приложении KEPwise", () => {
     let refuse!: () => void;
     const nativePromise = vi.fn<Native>((plugin, method, options) => {
       if (plugin === "Filesystem" && method === "writeFile") return Promise.resolve({ uri: `file:///cache/${options?.path}` });
-      if (plugin === "FilePreview") return new Promise((_, reject) => (refuse = () => reject(new Error("unsupported"))));
+      if (plugin === "FilePreview" && method === "open") return new Promise((_, reject) => (refuse = () => reject(new Error("unsupported"))));
       return Promise.resolve({});
     });
     app(nativePromise, true);
@@ -397,6 +397,112 @@ describe("openFile в приложении KEPwise", () => {
     await done;
 
     expect(calls(nativePromise)).not.toContain("Share.share");
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+});
+
+describe("openFile в приложении: QuickLook ещё встаёт на экран (FilePreview.cancel)", () => {
+  /** Оболочка, где open ждёт показа, а cancel отменяет его, как настоящий плагин: open → «cancelled». */
+  function slowShell(cancel: "works" | "missing" = "works") {
+    let show!: () => void;
+    let drop!: () => void;
+    const nativePromise = vi.fn<Native>((plugin, method, options) => {
+      if (plugin === "Filesystem" && method === "writeFile") return Promise.resolve({ uri: `file:///cache/${options?.path}` });
+      if (plugin === "FilePreview" && method === "open") {
+        return new Promise((resolve, reject) => {
+          show = () => resolve({});
+          drop = () => reject(Object.assign(new Error("Preview cancelled"), { code: "cancelled" }));
+        });
+      }
+      if (plugin === "FilePreview" && method === "cancel") {
+        if (cancel === "missing") return Promise.reject(new Error("not implemented"));
+        drop();
+        return Promise.resolve({});
+      }
+      return Promise.resolve({});
+    });
+    return { nativePromise, show: () => show(), drop: () => drop() };
+  }
+
+  /** «Открыть», дождавшись, пока open ушёл в оболочку. Промис — в объекте: async-функция,
+   *  вернувшая его как есть, ждала бы конца самого «открыть». */
+  async function opening(nativePromise: ReturnType<typeof slowShell>["nativePromise"], type = "application/pdf") {
+    host();
+    app(nativePromise, true);
+    vi.stubGlobal("fetch", vi.fn(async () => reply(type, type === PPTX ? "Unterweisung.pptx" : "Sotrudniki.pdf")));
+    const done = openFile("/api/lists/employees?format=pdf");
+    await vi.waitFor(() => expect(calls(nativePromise)).toContain("FilePreview.open"));
+    return { done };
+  }
+
+  it("✕ в «загрузке» — оболочке уходит cancel, запасного пути нет", async () => {
+    const { nativePromise } = slowShell();
+    const { done } = await opening(nativePromise);
+
+    cancelViewer(); // ✕ (и «назад», и другая страница — тот же cancelViewer хоста)
+    await done;
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open", "FilePreview.cancel"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("новое «открыть» во время показа — прежний показ отменяется", async () => {
+    const { nativePromise } = slowShell();
+    const { done } = await opening(nativePromise);
+
+    const next = beginViewer("Andere.pdf");
+    await done;
+
+    expect(calls(nativePromise)).toContain("FilePreview.cancel");
+    // Новое нажатие не тронуто: его «загрузка» стоит.
+    expect(getViewerState()).toMatchObject({ kind: "loading", seq: next?.seq, name: "Andere.pdf" });
+  });
+
+  it("показ отменил замок (open → «cancelled») — ни просмотрщика сайта, ни «Поделиться», «загрузка» закрыта", async () => {
+    const { nativePromise, drop } = slowShell();
+    const { done } = await opening(nativePromise);
+
+    drop(); // нажатие ещё в силе, а показ отменён на стороне оболочки
+    expect(await done).toBe(true);
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it(".pptx: отменённый показ не уходит в «Поделиться»", async () => {
+    const { nativePromise, drop } = slowShell();
+    const { done } = await opening(nativePromise, PPTX);
+
+    drop();
+    await done;
+
+    expect(calls(nativePromise)).not.toContain("Share.share");
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("обычный показ — cancel не зовётся, и после показа тоже", async () => {
+    const { nativePromise, show } = slowShell();
+    const { done } = await opening(nativePromise);
+
+    show();
+    expect(await done).toBe(true);
+    // Закрытие своей «загрузки» после показа — не повод отменять показанное окно.
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open"]);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+
+    cancelViewer();
+    expect(calls(nativePromise)).not.toContain("FilePreview.cancel");
+  });
+
+  it("оболочка без cancel (сборка до него) — отказ cancel молча, окно покажется, как раньше", async () => {
+    const { nativePromise, show } = slowShell("missing");
+    const { done } = await opening(nativePromise);
+
+    cancelViewer();
+    show();
+    await done;
+
+    expect(calls(nativePromise)).toEqual(["Filesystem.writeFile", "FilePreview.open", "FilePreview.cancel"]);
     expect(getViewerState()).toEqual({ kind: "closed" });
   });
 });

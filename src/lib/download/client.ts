@@ -27,7 +27,15 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
 import { isOurStorageUrl } from "@/lib/storage/origin";
 import { viewerKindOfType } from "@/lib/viewer/kind";
-import { beginViewer, closeViewer, getViewerState, renameViewer, showError, showFile } from "@/lib/viewer/store";
+import {
+  beginViewer,
+  closeViewer,
+  getViewerState,
+  renameViewer,
+  showError,
+  showFile,
+  subscribeViewer,
+} from "@/lib/viewer/store";
 import { wantsInPageViewer } from "@/lib/viewer/where";
 
 export type DownloadState =
@@ -258,27 +266,53 @@ async function shareNative(file: File): Promise<void> {
   }
 }
 
+/** Отказ плагина `FilePreview` из-за отмены показа (сайтом или замком оболочки). */
+function previewCancelled(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === "cancelled";
+}
+
 /**
  * Файл → кэш → системный просмотр (QuickLook, плагин оболочки `FilePreview`, приложение
- * 1.0.2+). true — показан; свою копию плагин удалит сам, когда просмотр закроют. false —
- * плагин отказал (`invalid` / `missing` / `unsupported`; `busy` — окно уже открыто, поверх
- * что-то показано или страница входа; `unavailable` — показ не удался) или, пока файл писался, нажатие
- * перестало быть в силе (`wanted`): тогда поверх чужой страницы ничего не всплывает.
+ * 1.0.2+). `shown` — показан; свою копию плагин удалит сам, когда просмотр закроют.
+ * `refused` — плагин отказал (`invalid` / `missing` / `unsupported`; `busy` — окно уже открыто,
+ * поверх что-то показано или страница входа; `unavailable` — показ не удался): дальше запасной
+ * путь. `cancelled` — нажатие перестало быть в силе (`wanted`) или показ отменил замок
+ * оболочки: это конец, запасного пути нет, поверх чужой страницы ничего не всплывает.
+ * QuickLook встаёт на экран не сразу (бывает — секунды): нажатие, переставшее быть в силе за
+ * это время (✕, «назад», другая страница, новое «открыть»), отменяет и сам показ — метод
+ * `cancel` плагина. Его нет (сборка до него) — отказ молча, окно покажется, как раньше.
  */
-async function previewNative(file: File, wanted: () => boolean): Promise<boolean> {
+async function previewNative(file: File, wanted: () => boolean): Promise<"shown" | "refused" | "cancelled"> {
+  let uri: string;
   try {
-    const uri = await writeCache(file);
-    if (!wanted()) {
-      await dropCache(file);
-      return false;
-    }
-    await callNative("FilePreview", "open", { uri, title: file.name });
-    return true;
+    uri = await writeCache(file);
   } catch {
+    await dropCache(file);
+    return "refused";
+  }
+  if (!wanted()) {
+    await dropCache(file);
+    return "cancelled";
+  }
+  let watching = true;
+  const unsubscribe = subscribeViewer(() => {
+    if (!watching || wanted()) return;
+    watching = false;
+    void callNative("FilePreview", "cancel").catch(() => {});
+  });
+  try {
+    await callNative("FilePreview", "open", { uri, title: file.name });
+    return "shown";
+  } catch (e) {
+    // Отменённый показ плагин уберёт сам (окно закроется, едва появится, и удалит копию).
+    if (previewCancelled(e)) return "cancelled";
     // Отказ — копию убираем сразу: просмотрщику сайта она не нужна, а «Поделиться» следом
     // запишет файл заново и уберёт сам. Иначе документ лежал бы в кэше до запуска приложения.
     await dropCache(file);
-    return false;
+    return "refused";
+  } finally {
+    watching = false;
+    unsubscribe();
   }
 }
 
@@ -548,8 +582,8 @@ function isCurrent(seq: number): boolean {
  * Готовый файл «открыть» — тому, кто его покажет (спек 2026-11-28 § 6.2), по порядку:
  * 1. приложение с плагином `FilePreview`, это не ссылка на страницу N > 1 (на странице
  *    системный просмотр открыть не умеет) и тип ему по силам (`systemPreviewAllowed`) —
- *    системный просмотр; просмотр сайта закрывается, когда тот показал файл; отказ плагина —
- *    дальше по шагам;
+ *    системный просмотр; просмотр сайта закрывается, когда тот показал файл или показ
+ *    отменили (сайт или замок оболочки — дальше ничего); отказ плагина — дальше по шагам;
  * 2. тип по силам просмотрщику сайта (PDF, JPEG, PNG, WebP, GIF) — показывает он;
  * 3. иначе «Поделиться» или сохранение, тихо (handOver).
  * Нажатие уже не в силе (✕, «назад», новое «открыть») — ничего не делаем. `gestureFresh` —
@@ -565,7 +599,9 @@ export async function presentFile(
   const viewer = viewerKindOfType(file.type);
   const onPage = page !== null && page > 1;
   if (isNativeApp() && hasNativePlugin("FilePreview") && !onPage && systemPreviewAllowed(file)) {
-    if (await previewNative(file, () => isCurrent(seq))) {
+    // Показан или отменён — конец (своя «загрузка», если она ещё наша, закрывается);
+    // запасной путь — только после отказа плагина.
+    if ((await previewNative(file, () => isCurrent(seq))) !== "refused") {
       closeViewer(seq);
       return;
     }

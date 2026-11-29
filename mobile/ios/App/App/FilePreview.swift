@@ -13,15 +13,17 @@ import Capacitor
 // окна файл удаляется: документы сотрудников не должны копиться на устройстве.
 //
 // QuickLook встаёт на экран с задержкой (готовит просмотр, бывает — секунды). Поэтому
-// ответ — только когда окно показано, а показ, который за это время отменил замок или
-// который пришёл на страницу входа, закрывается сам, едва появится.
+// ответ — только когда окно показано, а показ, который за это время отменили (сайт —
+// методом cancel, когда нажатие перестало быть в силе; замок — cancelPending) или который
+// пришёл на страницу входа, закрывается сам, едва появится.
 
 @objc(FilePreviewPlugin)
 public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "FilePreviewPlugin"
     public let jsName = "FilePreview"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
 
     // Для замка (cancelPending): плагин, через который открывали просмотр.
@@ -82,7 +84,7 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("File type is not supported", "unsupported")
                 return
             }
-            let session = FilePreviewSession(item: item) { [weak self] ended in
+            let session = FilePreviewSession(item: item, call: call) { [weak self] ended in
                 if self?.session === ended { self?.session = nil }
             }
             let controller = FilePreviewController()
@@ -97,8 +99,19 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             session.controller = controller
             self.session = session
-            // QuickLook встаёт на экран с задержкой — отвечаем, когда окно показано.
-            host.present(controller, animated: true) { call.resolve() }
+            // QuickLook встаёт на экран с задержкой — отвечаем, когда окно показано
+            // (если до того показ не отменили: тогда ответ уже ушёл — «cancelled»).
+            host.present(controller, animated: true) { session.presented() }
+        }
+    }
+
+    // Сайт: нажатие перестало быть в силе (✕, «назад», другая страница, новое «открыть»),
+    // пока QuickLook встаёт на экран, — отменить показ тем же путём, что и замок. Иначе окно
+    // всплыло бы потом поверх того, что уже на экране. Ответ — всегда успех.
+    @objc func cancel(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [self] in
+            self.session?.cancel()
+            call.resolve()
         }
     }
 
@@ -171,13 +184,24 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
     private var onFinish: ((FilePreviewSession) -> Void)?
     // Окно этого показа; держит его UIKit, пока оно показано.
     weak var controller: FilePreviewController?
-    // Показ отменил замок: окно, появившись, закроется само.
+    // Показ отменили (сайт или замок): окно, появившись, закроется само.
     private(set) var isCancelled = false
+    // Вызов open, который ждёт показа. Ответ ровно один: показали — resolve, отменили до
+    // показа — reject «cancelled»; что придёт вторым, уже ничего не меняет.
+    private var pendingCall: CAPPluginCall?
 
-    init(item: PreviewItem, onFinish: @escaping (FilePreviewSession) -> Void) {
+    init(item: PreviewItem, call: CAPPluginCall, onFinish: @escaping (FilePreviewSession) -> Void) {
         self.item = item
+        self.pendingCall = call
         self.onFinish = onFinish
         super.init()
+    }
+
+    /// UIKit показал окно — ответить open, если показ не отменили раньше.
+    func presented() {
+        let call = pendingCall
+        pendingCall = nil
+        call?.resolve()
     }
 
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
@@ -197,10 +221,15 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
         false
     }
 
-    /// Замок отменил показ. Уже показанное окно закрывается сразу; то, что ещё встаёт на
-    /// экран, становится невидимым и закроется само, едва появится.
+    /// Показ отменили (сайт или замок). Вызов open, который ещё ждёт показа, получает
+    /// «cancelled». Уже показанное окно закрывается сразу; то, что ещё встаёт на экран,
+    /// становится невидимым и закроется само, едва появится. Файл удалит finish().
     func cancel() {
         isCancelled = true
+        if let call = pendingCall {
+            pendingCall = nil
+            call.reject("Preview cancelled", "cancelled")
+        }
         guard let controller = controller else { return }
         if controller.viewIfLoaded?.window != nil, !controller.isBeingPresented {
             controller.closePreview()
