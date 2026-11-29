@@ -10,14 +10,24 @@
 // backdrop-filter оболочки.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ZoomPane } from "@/components/viewer/zoom-pane";
+import { LEDGER_STATE_KEY } from "@/components/layout/history-ledger";
+import { useBoxSize, ZoomPane } from "@/components/viewer/zoom-pane";
 import { useI18n } from "@/lib/i18n/context";
 
 /** Короче — это тап, а не свайп. */
 const SWIPE_PX = 50;
 
-/** Метка нашей записи истории. */
-const onTop = () => (window.history.state as { kwPhoto?: boolean } | null)?.kwPhoto === true;
+/** Окно двойного касания: чёрное поле закрываем не сразу, чтобы двойной тап не закрыл и не «призрачно» тапнул под ним. */
+const DOUBLE_TAP_MS = 300;
+/** Запас сверху и снизу при масштабе 1 (как было до ZoomPane): под снимком счётчик «1 / 3». */
+const INSET_PX = 96;
+
+type Entry = { key: unknown };
+const histState = () => window.history.state as Record<string, unknown> | null;
+/** Наша запись сверху? Ключ книги истории Next не стирает при router.refresh() (метку kwPhoto
+ *  стирает), поэтому сравниваем его, как FileViewerHost; без книги — по метке. */
+const onTop = (e: Entry | null) =>
+  e && e.key !== undefined ? histState()?.[LEDGER_STATE_KEY] === e.key : histState()?.kwPhoto === true;
 
 export function PhotoViewer({
   urls,
@@ -35,6 +45,12 @@ export function PhotoViewer({
   const [zoomed, setZoomed] = useState(false);
   const swipeFrom = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
+  const area = useBoxSize(areaRef);
+  const entry = useRef<Entry | null>(null);
+  const leaving = useRef(false);
+  const backTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const last = urls.length - 1;
   // При увеличении палец двигает снимок, а не листает; на другой снимок размер и масштаб — заново
   const go = (step: number) => {
@@ -50,8 +66,15 @@ export function PhotoViewer({
   });
 
   // Выход через историю: своя запись сверху — шаг назад, закроет её popstate (иначе запись
-  // осталась бы лишним «назад»); её нет сверху — закрываем сами
-  const leave = () => (onTop() ? window.history.back() : onClose());
+  // осталась бы лишним «назад»); её нет сверху — закрываем сами. Второй выход до popstate —
+  // не второй back(): он увёл бы с карточки
+  const leave = () => {
+    if (leaving.current) return;
+    if (onTop(entry.current)) {
+      leaving.current = true;
+      window.history.back();
+    } else onClose();
+  };
   const leaveRef = useRef(leave);
   useEffect(() => {
     leaveRef.current = leave;
@@ -60,10 +83,17 @@ export function PhotoViewer({
   useEffect(() => {
     // Одна запись на показ, и без адреса: с адресом Next шлёт ACTION_RESTORE и может потерять
     // незавершённое обновление (D1, см. bulk-select.tsx)
-    window.history.pushState({ kwPhoto: true }, "");
-    let popped = false;
+    // Запись одна и в StrictMode: имитация перемонтирования в dev не кладёт вторую, а отложенный
+    // back() прошлого запуска снимаем (иначе он закрыл бы только что открытое фото)
+    if (backTimer.current) clearTimeout(backTimer.current);
+    backTimer.current = null;
+    if (!entry.current) {
+      window.history.pushState({ kwPhoto: true }, "");
+      entry.current = { key: histState()?.[LEDGER_STATE_KEY] };
+    }
     const onPop = () => {
-      popped = true;
+      entry.current = null;
+      leaving.current = false;
       closeRef.current();
     };
     function onKey(e: KeyboardEvent) {
@@ -86,12 +116,26 @@ export function PhotoViewer({
       window.removeEventListener("popstate", onPop);
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
-      // Закрыл родитель кодом — наша запись осталась бы лишним «назад»; снимаем, её popstate уже не слушаем
-      if (!popped && onTop()) window.history.back();
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+      // Закрыл родитель кодом — наша запись осталась бы лишним «назад»; снимаем, её popstate уже
+      // не слушаем. С задержкой: в StrictMode следом придёт повторный запуск и отменит её
+      backTimer.current = setTimeout(() => {
+        backTimer.current = null;
+        if (entry.current && onTop(entry.current)) window.history.back();
+        entry.current = null;
+      }, 0);
     };
   }, []);
 
   if (!urls.length) return null;
+  // При масштабе 1 — с запасом под счётчик, как раньше; увеличенное занимает весь экран
+  const fitted =
+    natural && area && area.width > 0 && area.height > INSET_PX
+      ? (() => {
+          const k = Math.min(area.width / natural.width, (area.height - INSET_PX) / natural.height, 1);
+          return { width: natural.width * k, height: natural.height * k };
+        })()
+      : null;
   const arrow =
     "absolute top-1/2 flex size-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-2xl text-white hover:bg-white/25";
 
@@ -114,13 +158,23 @@ export function PhotoViewer({
     >
       {/* ZoomPane закрывает чёрное поле, поэтому «тап по чёрному» — клик по нему, не по снимку */}
       <div
+        ref={areaRef}
         className="absolute inset-0"
         onClick={(e) => {
           if (e.target instanceof HTMLImageElement || zoomed) return;
-          leave();
+          // Второй тап в окне — двойное касание, а не закрытие
+          if (tapTimer.current) {
+            clearTimeout(tapTimer.current);
+            tapTimer.current = null;
+            return;
+          }
+          tapTimer.current = setTimeout(() => {
+            tapTimer.current = null;
+            leaveRef.current();
+          }, DOUBLE_TAP_MS);
         }}
       >
-        <ZoomPane key={index} fit contentSize={natural} onZoomSettled={(scale) => setZoomed(scale > 1)}>
+        <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => setZoomed(scale > 1)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={urls[index]}
