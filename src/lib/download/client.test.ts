@@ -6,6 +6,7 @@ import {
   deliverFile,
   dismissDownload,
   downloadFile,
+  downloadSigned,
   fileNameFromDisposition,
   getDownloadState,
   openFile,
@@ -220,6 +221,73 @@ describe("withExtension — расширение по типу самого фа
   it("своё расширение остаётся; jpg и jpeg — одно и то же", () => {
     expect(withExtension("Scan.pdf", "application/pdf")).toBe("Scan.pdf");
     expect(withExtension("foto.jpeg", "image/jpeg")).toBe("foto.jpeg");
+  });
+});
+
+describe("withExtension — выгрузки на ПК называются как до просмотра (main)", () => {
+  it("режим скачивания: любое своё «расширение» остаётся, чужое не заменяется", () => {
+    expect(withExtension("IMG_0123.HEIC", "image/jpeg", "download")).toBe("IMG_0123.HEIC");
+    expect(withExtension("Anhörungsbogen 12.03.2026", "application/pdf", "download")).toBe("Anhörungsbogen 12.03.2026");
+    expect(withExtension("versicherungsschein", "application/pdf", "download")).toBe("versicherungsschein.pdf");
+  });
+  it("htm — известное расширение: «bericht.htm» с типом pdf заменяется при открытии", () => {
+    expect(withExtension("bericht.htm", "application/pdf")).toBe("bericht.pdf");
+  });
+  it("ПК: downloadSigned не переименовывает файл с чужим расширением", async () => {
+    pc();
+    const saved = anchors();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("image/jpeg")));
+    await downloadSigned(SIGNED, "IMG_0123.HEIC");
+    expect(saved).toEqual(["IMG_0123.HEIC"]);
+  });
+  it("телефон: открытие чужое расширение заменяет", async () => {
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("image/jpeg")));
+    await openSigned(SIGNED, "IMG_0123.HEIC");
+    expect(shown().file.name).toBe("IMG_0123.jpg");
+  });
+});
+
+describe("отказ хранилища — словами, а не сырым кодом (не истёк срок)", () => {
+  it("404 от Storage с JSON-телом → dlErrBuild; 403 — по-прежнему viewerLinkExpired", async () => {
+    phone();
+    host();
+    const body = (status: number) =>
+      vi.fn(async () => new Response(JSON.stringify({ statusCode: String(status), error: "not_found" }), { status, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", body(404));
+    await openFile(SIGNED, { name: "a.pdf" });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+    cancelViewer();
+    vi.stubGlobal("fetch", body(403));
+    await openFile(SIGNED, { name: "a.pdf" });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "viewerLinkExpired" });
+  });
+  it("свой маршрут с JSON-ошибкой — код как раньше", async () => {
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "dlErrNoRight" }), { status: 404, headers: { "content-type": "application/json" } })));
+    await openFile("/api/x", { name: "a.pdf" });
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrNoRight" });
+  });
+});
+
+describe("подсказка типа от перехватчика ссылок — когда хранилище отдало octet-stream", () => {
+  it("имя без расширения + typeHint pdf → просмотр pdf с именем .pdf", async () => {
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+    await openFile(SIGNED, { name: "Bußgeldbescheid", typeHint: "pdf" });
+    expect(shown()).toMatchObject({ viewer: "pdf" });
+    expect(shown().file.name).toBe("Bußgeldbescheid.pdf");
+    expect(shown().file.type).toBe("application/pdf");
+  });
+  it("без подсказки — как раньше (handOver); ПК подсказку не читает", async () => {
+    pc();
+    const saved = anchors();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/octet-stream")));
+    await openFile(SIGNED, { name: "Bußgeldbescheid", typeHint: "pdf" });
+    expect(saved).toEqual(["Bußgeldbescheid"]);
   });
 });
 

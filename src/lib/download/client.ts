@@ -104,18 +104,25 @@ const EXT_BY_TYPE: Record<string, string> = {
  * Что в конце имени считается расширением. Подпись «Anhörungsbogen 12.03.2026» кончается
  * на «.2026» — это дата, и без «.pdf» системный просмотр файл бы не открыл (прогулка 29.11).
  */
-const KNOWN_EXT = new Set([...Object.values(EXT_BY_TYPE), "jpeg", "heic", "heif", "doc", "ppt", "pptx", "xls"]);
+const KNOWN_EXT = new Set([...Object.values(EXT_BY_TYPE), "jpeg", "htm", "heic", "heif", "doc", "ppt", "pptx", "xls"]);
 
 /**
  * Имя файла с расширением ЕГО типа. Документ из хранилища приходил как «versicherungsschein» —
  * без «.pdf» телефон не знает, чем его открыть, и в «Файлах» он лежит безымянным типом
  * (прогон на iPad, 11.11). Тип — по самому файлу, не по подписи: «IMG_0123.HEIC» у фото,
  * пережатого в JPEG, становится «IMG_0123.jpg» — системный просмотр судит по расширению.
- * Своё расширение (jpg и jpeg — одно) не трогаем; тип неизвестен — имя как есть.
+ * Своё расширение (jpg и jpeg — одно) не трогаем; тип неизвестен — имя как есть. Замена чужого
+ * расширения — только при «открыть» (`mode: "open"`); выгрузка (`"download"`) — как на main.
  */
-export function withExtension(name: string, type: string | null | undefined): string {
+export function withExtension(
+  name: string,
+  type: string | null | undefined,
+  mode: "open" | "download" = "open",
+): string {
   const ext = EXT_BY_TYPE[(type ?? "").split(";")[0].trim().toLowerCase()];
   if (!ext) return name;
+  // Выгрузки (ПК и приложение) называются как до просмотра: есть любое расширение — имя не трогаем
+  if (mode === "download") return /\.[A-Za-z0-9]{1,5}$/.test(name) ? name : `${name}.${ext}`;
   const m = /\.([A-Za-z0-9]{1,5})$/.exec(name);
   if (!m || !KNOWN_EXT.has(m[1].toLowerCase())) return `${name}.${ext}`;
   const own = m[1].toLowerCase();
@@ -160,7 +167,10 @@ function nameFromUrl(raw: string): string {
 }
 
 /** Код отказа → ключ словаря. Голое «Forbidden» человеку ничего не объясняет. */
-async function errorKey(res: Response): Promise<string> {
+async function errorKey(res: Response, url: string): Promise<string> {
+  // Хранилище говорит своими кодами (`not_found`, …) — словарь их не знает; протухшую ссылку
+  // (400/401/403) объясняет флаг expired, остальное — «файл не собрался»
+  if (!isSameOrigin(res.url || url) && res.status !== 400 && res.status !== 401 && res.status !== 403) return "dlErrBuild";
   const header = res.headers.get("x-error-code");
   if (header) return header;
   if (res.headers.get("content-type")?.includes("application/json")) {
@@ -463,8 +473,8 @@ function requestLimit(cancel?: AbortSignal): { signal: AbortSignal; release: () 
  */
 type Fetched = { ok: true; file: File } | { ok: false; key: string; expired: boolean };
 
-function fileFrom(blob: Blob, name: string): File {
-  return new File([blob], withExtension(name, blob.type), { type: blob.type || "application/octet-stream" });
+function fileFrom(blob: Blob, name: string, mode: "open" | "download"): File {
+  return new File([blob], withExtension(name, blob.type, mode), { type: blob.type || "application/octet-stream" });
 }
 
 /** Адрес нашего сайта — только http(s): у `blob:` и подобных origin — страницы, что их создала. */
@@ -486,11 +496,14 @@ function isSameOrigin(href: string): boolean {
  * UTF-8 имя у Storage кросс-доменно не прочесть, а параметр `download`
  * storage-js кодирует дважды — поэтому имя приходит в JSON (спек § 1, П1).
  */
-async function fetchToFile(url: string, opts: { name?: string; signal?: AbortSignal }): Promise<Fetched> {
+async function fetchToFile(
+  url: string,
+  opts: { name?: string; signal?: AbortSignal; mode?: "open" | "download" },
+): Promise<Fetched> {
   let limit = requestLimit(opts.signal);
   try {
     let res = await fetch(url, { cache: "no-store", signal: limit.signal });
-    if (!res.ok) return { ok: false, key: await errorKey(res), expired: linkExpired(res, url) };
+    if (!res.ok) return { ok: false, key: await errorKey(res, url), expired: linkExpired(res, url) };
     let name = opts.name ?? null;
     if (res.headers.get("content-type")?.includes("application/json")) {
       const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
@@ -506,19 +519,24 @@ async function fetchToFile(url: string, opts: { name?: string; signal?: AbortSig
       name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
     }
     const blob = await res.blob();
-    return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url)) };
+    return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url), opts.mode ?? "download") };
   } finally {
     limit.release();
   }
 }
 
 /** Файл по подписанной ссылке Storage. Без отмены (выгрузка) — как было, без сигнала и предела. */
-async function fetchSigned(url: string, name: string | undefined, cancel?: AbortSignal): Promise<Fetched> {
+async function fetchSigned(
+  url: string,
+  name: string | undefined,
+  cancel?: AbortSignal,
+  mode: "open" | "download" = "download",
+): Promise<Fetched> {
   const limit = cancel ? requestLimit(cancel) : null;
   try {
     const res = await fetch(url, limit ? { cache: "no-store", signal: limit.signal } : { cache: "no-store" });
     if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, url) };
-    return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url)) };
+    return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url), mode) };
   } finally {
     limit?.release();
   }
@@ -631,22 +649,26 @@ async function handOver(seq: number, file: File, gestureFresh: boolean | undefin
 
 /**
  * Тип по расширению имени, когда хранилище его не знает: вложения чата лежат как
- * `application/octet-stream`, и PDF из чата иначе не открылся бы в просмотре. Только для
+ * `application/octet-stream`, и PDF из чата иначе не открылся бы в просмотре. `hint` — расширение
+ * пути ссылки, когда в имени его нет (подписи штрафов и страховок). Только для
  * «открыть» — выгрузки отдают файл как есть.
  */
-function typedByName(file: File): File {
+function typedByName(file: File, hint?: string): File {
   const type = file.type.split(";")[0].trim().toLowerCase();
   if (type && type !== "application/octet-stream") return file;
-  const ext = /\.(pdf|jpe?g|png|webp|gif)$/i.exec(file.name)?.[1].toLowerCase();
+  const pick = (v: string | undefined) => /^(pdf|jpe?g|png|webp|gif)$/i.exec(v ?? "")?.[1].toLowerCase();
+  // Расширение имени — прежде всего; нет его (подпись «Bußgeldbescheid») — подсказка перехватчика,
+  // он судил по расширению пути в хранилище
+  const ext = pick(/\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1]) ?? pick(hint);
   if (!ext) return file;
   const mime = ext === "pdf" ? "application/pdf" : `image/${ext === "jpg" ? "jpeg" : ext}`;
-  return new File([file], file.name, { type: mime });
+  return new File([file], withExtension(file.name, mime), { type: mime });
 }
 
 /** Общая часть «открыть»: запрос с сигналом просмотра → отказ словами в нём же → presentFile. */
 async function openInViewer(
   view: { seq: number; signal: AbortSignal },
-  opts: { page?: number | null; startedAt: number },
+  opts: { page?: number | null; startedAt: number; typeHint?: string },
   load: () => Promise<Fetched>,
 ): Promise<boolean> {
   try {
@@ -659,7 +681,7 @@ async function openInViewer(
       showError(view.seq, got.expired ? "viewerLinkExpired" : got.key, got.expired);
       return false;
     }
-    await presentFile(typedByName(got.file), {
+    await presentFile(typedByName(got.file, opts.typeHint), {
       page: opts.page,
       seq: view.seq,
       gestureFresh: Date.now() - opts.startedAt < FRESH_MS,
@@ -676,12 +698,17 @@ async function openInViewer(
  * На ПК — ровно downloadFile; хоста просмотра на странице нет (вне оболочки) — тоже.
  * `page` — из `#page=N` ссылки на страницу пакета.
  */
-export async function openFile(url: string, opts: { name?: string; page?: number | null } = {}): Promise<boolean> {
+export async function openFile(
+  url: string,
+  opts: { name?: string; page?: number | null; typeHint?: string } = {},
+): Promise<boolean> {
   const startedAt = Date.now();
   if (!wantsInPageViewer()) return downloadFile(url, { name: opts.name });
   const view = beginViewer(opts.name || nameFromUrl(url));
   if (!view) return downloadFile(url, { name: opts.name });
-  return openInViewer(view, { page: opts.page, startedAt }, () => fetchToFile(url, { name: opts.name, signal: view.signal }));
+  return openInViewer(view, { page: opts.page, startedAt, typeHint: opts.typeHint }, () =>
+    fetchToFile(url, { name: opts.name, signal: view.signal, mode: "open" }),
+  );
 }
 
 /** Файл по подписанной ссылке — в уже открытый просмотр нажатия (его seq и сигнал отмены). */
@@ -691,7 +718,7 @@ function showSigned(
   name: string | undefined,
   opts: { page?: number | null; startedAt: number },
 ): Promise<boolean> {
-  return openInViewer(view, opts, () => fetchSigned(url, name, view.signal));
+  return openInViewer(view, opts, () => fetchSigned(url, name, view.signal, "open"));
 }
 
 /**
