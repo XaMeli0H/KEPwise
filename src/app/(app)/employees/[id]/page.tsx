@@ -52,7 +52,7 @@ import { EmployeeAccessSection } from "@/components/personnel/employee-access-se
 import { SickLeaveSection, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
 import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
 import { employeeFileSignedUrls, employeePhotoHrefs, sickNoteSignedUrls } from "@/lib/personnel/sick-notes-server";
-import { PhotoImg } from "@/components/ui/photo-img";
+import { EmployeePhotoZoom } from "@/components/personnel/employee-photo-zoom";
 import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 import { roundDays } from "@/lib/personnel/card-form";
 import { MoveToLocation } from "@/components/locations/move-to-location";
@@ -1576,13 +1576,7 @@ export default async function EmployeeDetailPage({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 {photoUrl ? (
-                  <PhotoImg
-                    src={photoUrl}
-                    alt={e.full_name}
-                    loading="eager"
-                    className="size-24 shrink-0 rounded-full object-cover"
-                    brokenView={<InitialsAvatar name={e.full_name} seed={e.id} size={96} />}
-                  />
+                  <EmployeePhotoZoom src={photoUrl} name={e.full_name} seed={e.id} />
                 ) : (
                   <InitialsAvatar name={e.full_name} seed={e.id} size={96} />
                 )}
