@@ -26,6 +26,22 @@ function clampZoom(z: Zoom, view: Box, content: Box): Zoom {
   };
 }
 
+// Общий путь для щипка и двойного касания: целевой масштаб задаётся числом,
+// а не множителем, иначе при возврате к минимуму выйдет 1.0000000000000002
+function zoomTo(
+  z: Zoom,
+  target: number,
+  focal: { x: number; y: number },
+  view: Box,
+  content: Box,
+): Zoom {
+  const scale = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, target));
+  // Точка содержимого под пальцем должна остаться под ним
+  const cx = (focal.x - z.x) / z.scale;
+  const cy = (focal.y - z.y) / z.scale;
+  return clampZoom({ scale, x: focal.x - cx * scale, y: focal.y - cy * scale }, view, content);
+}
+
 export function zoomBy(
   z: Zoom,
   factor: number,
@@ -33,21 +49,17 @@ export function zoomBy(
   view: Box,
   content: Box,
 ): Zoom {
-  const scale = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z.scale * factor));
-  // Точка содержимого под пальцем должна остаться под ним
-  const cx = (focal.x - z.x) / z.scale;
-  const cy = (focal.y - z.y) / z.scale;
-  return clampZoom({ scale, x: focal.x - cx * scale, y: focal.y - cy * scale }, view, content);
+  return zoomTo(z, z.scale * factor, focal, view, content);
 }
 
+// Уменьшение идёт тем же расчётом, что и щипок, чтобы место на высокой странице не терялось
 export function toggleZoom(
   z: Zoom,
   focal: { x: number; y: number },
   view: Box,
   content: Box,
 ): Zoom {
-  if (z.scale > ZOOM_MIN) return IDENTITY;
-  return zoomBy(z, ZOOM_TAP / z.scale, focal, view, content);
+  return zoomTo(z, z.scale > ZOOM_MIN ? ZOOM_MIN : ZOOM_TAP, focal, view, content);
 }
 
 export function panBy(z: Zoom, dx: number, dy: number, view: Box, content: Box): Zoom {

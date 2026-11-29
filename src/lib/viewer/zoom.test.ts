@@ -36,6 +36,17 @@ describe("toggleZoom", () => {
   it("из исходного — на ZOOM_TAP", () => {
     expect(toggleZoom(IDENTITY, focal, view, content).scale).toBe(ZOOM_TAP);
   });
+  it("на высокой странице туда и обратно возвращает то же место", () => {
+    const tall = { width: 400, height: 2000 };
+    const start = panBy(IDENTITY, 0, -1000, view, tall);
+    const f = { x: 200, y: 400 };
+    const zin = toggleZoom(start, f, view, tall);
+    expect(zin.scale).toBe(ZOOM_TAP);
+    const back = toggleZoom(zin, f, view, tall);
+    expect(back.scale).toBe(1);
+    expect(back.x).toBe(0);
+    expect(back.y).toBeCloseTo(-1000, 6);
+  });
   it("из увеличенного — обратно", () => {
     const z = toggleZoom(IDENTITY, focal, view, content);
     expect(toggleZoom(z, focal, view, content)).toEqual(IDENTITY);
