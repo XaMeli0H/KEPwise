@@ -10,3 +10,4 @@
 "lock_signing_out" = "Deconectare în curs…";
 "lock_signout_offline" = "Deconectarea nu a reușit: nu există conexiune cu KEPwise. Verifică internetul și apasă din nou „Deconectare”.";
 "lock_signout_blocked" = "Deconectarea nu a reușit: în KEPwise este deschisă o fereastră de mesaj. Închide aplicația KEPwise din comutatorul de aplicații și deschide-o din nou.";
+"lock_signout_retry" = "Fereastra deschisă nu s-a putut închide. Apasă din nou „Deconectare”.";

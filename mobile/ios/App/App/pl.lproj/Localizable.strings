@@ -10,3 +10,4 @@
 "lock_signing_out" = "Wylogowywanie…";
 "lock_signout_offline" = "Nie udało się wylogować: brak połączenia z KEPwise. Sprawdź internet i dotknij „Wyloguj” jeszcze raz.";
 "lock_signout_blocked" = "Nie udało się wylogować: w KEPwise jest otwarte okno komunikatu. Zamknij KEPwise w przełączniku aplikacji i otwórz ponownie.";
+"lock_signout_retry" = "Nie udało się zamknąć otwartego okna. Dotknij „Wyloguj” jeszcze raz.";

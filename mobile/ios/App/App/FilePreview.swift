@@ -51,6 +51,12 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Not a file", "invalid")
             return
         }
+        // Тот же список типов, что у сайта (systemPreviewAllowed): HTML, SVG и прочее
+        // системному просмотру не отдаём, даже если сайт ошибся (решение владельца В3).
+        guard FilePreviewPlugin.previewableExtensions.contains(url.pathExtension.lowercased()) else {
+            call.reject("File type is not supported", "unsupported")
+            return
+        }
         let title = call.getString("title")
         let item = PreviewItem(url: url, title: (title?.isEmpty == false ? title : nil) ?? url.lastPathComponent)
 
@@ -93,15 +99,23 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             // «Выйти» на замке закрывает всё показанное программно — делегат может
             // не услышать этого, поэтому уборка ещё и на жизненном цикле самого окна.
             controller.onGone = { [weak session] in session?.finish() }
-            // Окно появилось, а показ уже не нужен: его отменил замок или страница — уже вход.
+            // Окно появилось, а показ уже не нужен: его отменили (сайт, замок), страница — уже
+            // вход, или сеанс давно закончил сторож — окну без сеанса незачем быть на экране.
             controller.shouldClose = { [weak self, weak session] in
-                session?.isCancelled == true || BiometricLoginPlugin.isLoginPage(self?.bridge?.webView?.url)
+                guard let session = session else { return true }
+                return session.isCancelled || BiometricLoginPlugin.isLoginPage(self?.bridge?.webView?.url)
             }
             session.controller = controller
             self.session = session
             // QuickLook встаёт на экран с задержкой — отвечаем, когда окно показано
             // (если до того показ не отменили: тогда ответ уже ушёл — «cancelled»).
             host.present(controller, animated: true) { session.presented() }
+            // Сторож: UIKit мог молча отбросить отложенный показ (хост к тому времени показал
+            // другое) — тогда не будет ни ответа, ни закрытия. 25 с без показа — уборка.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak session, weak controller] in
+                guard let session = session, session.isWaiting, controller?.viewIfLoaded?.window == nil else { return }
+                session.finish()
+            }
         }
     }
 
@@ -121,12 +135,27 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
         current?.session?.cancel()
     }
 
+    // Расширения, которые сайт отдаёт системному просмотру (client.ts, SYSTEM_PREVIEW_EXT).
+    static let previewableExtensions: Set<String> = [
+        "pdf", "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
+        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key",
+        "rtf", "txt", "csv"
+    ]
+
     // Только Caches/downloads/. Оба пути приводим к одному виду (симлинки, «..»): префикс
     // с «/» на конце не даёт принять соседнюю папку вроде «downloads-evil».
     static func isAllowedCacheFile(_ url: URL, caches: URL) -> Bool {
         let file = url.resolvingSymlinksInPath().standardizedFileURL.path
         let root = caches.resolvingSymlinksInPath().standardizedFileURL.path
         return file.hasPrefix(root + "/downloads/")
+    }
+
+    /// Запуск приложения: Caches/downloads/ — целиком прочь (спек § 6.5). Копии от прерванных
+    /// показов и отправок (приложение убили при открытом QuickLook) не живут на телефоне, даже
+    /// если сайт не загрузится: без сети на экране offline.html, и уборка сайта не сработает.
+    static func sweepDownloads() {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+        try? FileManager.default.removeItem(at: caches.appendingPathComponent("downloads", isDirectory: true))
     }
 }
 
@@ -154,16 +183,29 @@ final class FilePreviewController: QLPreviewController {
         super.viewDidDisappear(animated)
         // Лист поверх просмотра (его «Поделиться») — не закрытие.
         guard isBeingDismissed else { return }
-        let gone = onGone
-        onGone = nil
-        gone?()
+        fireGone()
+    }
+
+    // Окно отпустили, так и не закрыв (UIKit отбросил отложенный показ; его закрыли, пока
+    // оно ещё не появилось): освободить сеанс, иначе «busy» до перезапуска и файл в кэше.
+    deinit {
+        if let gone = onGone {
+            DispatchQueue.main.async { gone() }
+        }
     }
 
     /// Закрыть себя вместе со всем, что показано поверх (его «Поделиться»): dismiss у самого
-    /// окна закрыл бы только лист над ним.
+    /// окна закрыл бы только лист над ним. Уборка — и по завершении закрытия.
     func closePreview() {
         guard viewIfLoaded?.window != nil, !isBeingDismissed else { return }
-        presentingViewController?.dismiss(animated: false)
+        presentingViewController?.dismiss(animated: false) { [weak self] in self?.fireGone() }
+    }
+
+    // О закрытии — ровно один раз, что бы ни пришло первым.
+    private func fireGone() {
+        let gone = onGone
+        onGone = nil
+        gone?()
     }
 }
 
@@ -204,6 +246,9 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
         call?.resolve()
     }
 
+    /// open ещё ждёт ответа: окно не показано и показ не отменён.
+    var isWaiting: Bool { pendingCall != nil }
+
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
 
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
@@ -230,6 +275,8 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
             pendingCall = nil
             call.reject("Preview cancelled", "cancelled")
         }
+        // Сторож: отменённое окно, которое так и не появится, не держит сеанс вечно.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.finish() }
         guard let controller = controller else { return }
         if controller.viewIfLoaded?.window != nil, !controller.isBeingPresented {
             controller.closePreview()
@@ -238,10 +285,15 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
         }
     }
 
-    // Уборка один раз: делегат и viewDidDisappear могут прийти оба.
+    // Уборка один раз: делегат, viewDidDisappear, закрытие, deinit окна и сторожа могут прийти
+    // в любом порядке. open, так и не дождавшийся показа, получает ответ — «unavailable».
     func finish() {
         guard let done = onFinish else { return }
         onFinish = nil
+        if let call = pendingCall {
+            pendingCall = nil
+            call.reject("Preview could not be shown", "unavailable")
+        }
         if let url = item.previewItemURL {
             try? FileManager.default.removeItem(at: url)
         }

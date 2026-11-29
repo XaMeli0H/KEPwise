@@ -10,3 +10,4 @@
 "lock_signing_out" = "Du wirst abgemeldet …";
 "lock_signout_offline" = "Abmelden fehlgeschlagen: keine Verbindung zu KEPwise. Prüfe deine Internetverbindung und tippe noch einmal auf „Abmelden“.";
 "lock_signout_blocked" = "Abmelden fehlgeschlagen: In KEPwise ist ein Meldungsfenster geöffnet. Schließe KEPwise im App-Umschalter und öffne es erneut.";
+"lock_signout_retry" = "Das geöffnete Fenster ließ sich nicht schließen. Tippe noch einmal auf „Abmelden“.";

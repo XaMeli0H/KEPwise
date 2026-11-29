@@ -7,7 +7,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Один раз на запуск и до загрузки сайта: копии документов в Caches/downloads/
+        // (FilePreview.swift) не переживают перезапуск, даже если сайт не откроется.
+        FilePreviewPlugin.sweepDownloads()
         return true
     }
 

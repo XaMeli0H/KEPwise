@@ -184,24 +184,29 @@ public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             // снять крышку — иначе оно осталось бы над страницей входа.
             cover.closePresented { outcome in
                 switch outcome {
-                case .closed, .unlockedMeanwhile:
+                case .closed:
                     // Просмотр, который QuickLook ещё ставит на экран, не всплывёт над входом.
                     FilePreviewPlugin.cancelPending()
                     cover.hide()
                     call.resolve(["ok": true])
-                case .refused:
-                    cover.showSignOutBlocked()
+                case .unlockedMeanwhile:
+                    // Крышку уже сняли (Face ID) — или сняли и поставили новую: её не трогаем.
+                    call.resolve(["ok": true])
+                case .alert, .stuck:
+                    // «Выйти» тут могли и не нажимать — его текстов не показываем, крышка как есть.
                     call.reject("Cover stays: content on screen could not be closed", "busy")
                 }
             }
         }
     }
 
+    // Только сам сайт: на других поддоменах (gps.kepwise.de и прочие) своя /login —
+    // не наша страница входа, и снимать с неё крышку нельзя.
     static func isLoginPage(_ url: URL?) -> Bool {
         guard let url = url, url.scheme == "https", let host = url.host?.lowercased() else {
             return false
         }
-        let ourHost = host == "kepwise.de" || host.hasSuffix(".kepwise.de")
+        let ourHost = host == "kepwise.de" || host == "www.kepwise.de"
         return ourHost && (url.path == "/login" || url.path.hasPrefix("/login/"))
     }
 
@@ -428,8 +433,10 @@ final class LockCover: UIView {
         case closed
         /// Крышку тем временем сняли (успешный Face ID) — закрывать уже не нам.
         case unlockedMeanwhile
-        /// Закрыть нельзя (alert/confirm страницы) или не вышло за отведённые попытки.
-        case refused
+        /// Поверх страницы alert/confirm страницы — закрыть его без ответа нельзя.
+        case alert
+        /// Закрыть не вышло за отведённые попытки (переход так и не кончился).
+        case stuck
     }
 
     /// Закрыть всё показанное поверх страницы (просмотр, «Поделиться»): иначе после снятия
@@ -458,7 +465,7 @@ final class LockCover: UIView {
             // alert()/confirm() страницы: WebKit ждёт ответа, а закрытое без ответа окно
             // роняет приложение. Ответить за человека нельзя — крышка остаётся.
             if stack.contains(where: { $0 is UIAlertController }) {
-                settle(.refused)
+                settle(.alert)
                 return
             }
             // QuickLook ещё встаёт на экран (готовит себя, бывает — секундами): ждать его
@@ -469,7 +476,7 @@ final class LockCover: UIView {
                 return
             }
             guard triesLeft > 0 else {
-                settle(.refused)
+                settle(.stuck)
                 return
             }
             triesLeft -= 1
@@ -622,16 +629,18 @@ final class LockCover: UIView {
             case .unlockedMeanwhile:
                 // Face ID успел раньше: человек внутри, выходить не нужно.
                 break
-            case .refused:
-                self.showSignOutBlocked()
+            case .alert:
+                // Окно сообщения страницы не закрыть без ответа — помогает только перезапуск.
+                self.showSignOutProblem("lock_signout_blocked")
+            case .stuck:
+                self.showSignOutProblem("lock_signout_retry")
             }
         }
     }
 
-    /// Закрыть показанное не вышло (alert/confirm страницы или упорный переход): крышка
-    /// стоит — сказать человеку, что делать, и вернуть кнопки.
-    func showSignOutBlocked() {
-        say("lock_signout_blocked")
+    /// Закрыть показанное не вышло: крышка стоит — сказать человеку, что делать, и вернуть кнопки.
+    private func showSignOutProblem(_ key: String) {
+        say(key)
         setButtons(enabled: true)
     }
 
