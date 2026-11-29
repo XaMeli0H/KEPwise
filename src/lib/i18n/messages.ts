@@ -7,7 +7,7 @@ import type { Locale } from "./locales";
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
     viewerRefresh: "Neu laden",
-    viewerLinkExpired: "Der Link zur Datei ist abgelaufen. Bitte Seite neu laden.",
+    viewerLinkExpired: "Der Link zur Datei ist abgelaufen. Lade die Seite neu.",
     viewerLoading: "Wird geöffnet…",
     viewerCantShow: "Die Datei lässt sich hier nicht anzeigen.",
     viewerDownload: "Herunterladen",

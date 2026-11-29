@@ -2,5 +2,5 @@ Noutăți:
 
 • Mac: aplicația are acum aceeași mărime ca în browser – textul și cardurile nu mai sunt mici.
 • Mac: partea de jos a ferestrei nu mai dispare, iar la tastare nu mai apare bara gri de jos.
-• Documentele se deschid acum direct în aplicație, iar pentru a le trimite există butonul „Partajare”.
+• Documentele se deschid acum direct în aplicație, iar pentru a le trimite există butonul de partajare.
 • Mici corecturi.
