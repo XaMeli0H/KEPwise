@@ -132,7 +132,8 @@ export function exportFileName(input: ExportFileNameInput): string {
         : fileDate(("date" in input && input.date) || "");
   const subject = input.subject ? cut(sanitize(input.subject), SUBJECT_MAX) : "";
   const parts = [sanitize(input.what) || FALLBACK, subject, fileCompanyPart(input.company), when].filter(Boolean);
-  return `${parts.join(SEP)}.${input.ext.replace(/^\.+/, "")}`;
+  const ext = input.ext.replace(/^\.+/, "");
+  return ext ? `${parts.join(SEP)}.${ext}` : parts.join(SEP);
 }
 
 // ── ASCII-замена ──────────────────────────────────────────────────────────────

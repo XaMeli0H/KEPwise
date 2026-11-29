@@ -28,23 +28,36 @@ export const VEHICLE_DOC_WHAT_DE: Record<VehicleDocumentType, string> = {
 
 const FALLBACK_WHAT = "Dokument";
 
-/** Расширение объекта хранилища, в нижнем регистре и без точки; нет — пусто. */
+/** Расширения, которые принимаем из имени объекта; всё прочее («Scan 12.03» → «03») — не расширение. */
+const KNOWN_EXT = new Set([
+  "pdf", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif",
+  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf",
+]);
+
+/**
+ * Расширение объекта хранилища, в нижнем регистре и без точки; нет или неизвестное —
+ * пусто (правильное добавит withExtension по MIME при скачивании).
+ */
 function extOf(filePath: string): string {
   const last = filePath.split("/").pop() ?? "";
   const m = /\.([A-Za-z0-9]{1,8})$/.exec(last);
-  return m ? m[1].toLowerCase() : "";
+  const ext = m ? m[1].toLowerCase() : "";
+  return KNOWN_EXT.has(ext) ? ext : "";
 }
 
 /**
  * Читаемая часть имени объекта: без префикса `‹метка времени›-‹8 знаков›-` и
- * расширения. Загрузчик заменяет не-ASCII на «_» («F_hrerschein»), поэтому
- * от русского или турецкого имени остаются одни подчёркивания — тогда это не имя.
+ * расширения. Загрузчик заменяет не-ASCII на «_» («F_hrungszeugnis», «_rztliche»),
+ * поэтому от русского или турецкого имени остаются одни подчёркивания, а от немецкого —
+ * слово с дырой. «_» между буквами или в начале перед буквой — след такой замены:
+ * имя битое, берём «Dokument» (цена: честное «vertrag_neu» тоже станет «Dokument»).
+ * Проверка идёт ДО превращения «_» в пробелы — потом следов уже не видно.
  */
 function readableObjectName(filePath: string): string {
   const last = filePath.split("/").pop() ?? "";
-  const base = last
-    .replace(/^\d{10,}-(?:[0-9a-f]{8}-)?/, "")
-    .replace(/\.[A-Za-z0-9]{1,8}$/, "")
+  const raw = last.replace(/^\d{10,}-(?:[0-9a-f]{8}-)?/, "").replace(/\.[A-Za-z0-9]{1,8}$/, "");
+  if (/[A-Za-z]_+[A-Za-z]/.test(raw) || /^_+[A-Za-z]/.test(raw)) return FALLBACK_WHAT;
+  const base = raw
     .replace(/_/g, " ")
     .replace(/\s+/g, " ")
     .trim();

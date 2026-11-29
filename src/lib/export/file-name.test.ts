@@ -25,6 +25,8 @@ describe("exportFileName", () => {
 
   it("undated: части даты нет", () => {
     expect(exportFileName({ what: "X", company: "C", undated: true, ext: "pdf" })).toBe("X – C.pdf");
+    // пустое расширение — без точки в конце
+    expect(exportFileName({ what: "X", company: "C", date: "2019-05-12", ext: "" })).toBe("X – C – 12.05.2019");
   });
 
   it("период — две даты через тире, один день — одна дата", () => {
