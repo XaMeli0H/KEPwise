@@ -2,5 +2,5 @@ Co nowego:
 
 • Mac: aplikacja ma teraz taki sam rozmiar jak w przeglądarce – tekst i karty nie są już małe.
 • Mac: dolna część okna już nie znika, a podczas pisania na dole nie pojawia się szary pasek.
-• Dokumenty otwierają się od razu w aplikacji, a „Udostępnij” to przycisk.
+• Dokumenty otwierają się teraz od razu w aplikacji, a wysłać je można przyciskiem „Udostępnij”.
 • Drobne poprawki.
