@@ -93,6 +93,13 @@ afterEach(() => {
 });
 
 const pdf = new File(["%PDF-1.7"], "Führerschein – Max Mustermann.pdf", { type: "application/pdf" });
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+
+function swipe(el: Element, fromX: number, toX: number) {
+  fireEvent.touchStart(el, { touches: [{ clientX: fromX, clientY: 300 }] });
+  fireEvent.touchEnd(el, { touches: [], changedTouches: [{ clientX: toX, clientY: 310 }] });
+}
 
 describe("FileViewerHost: кадр, пока код просмотра грузится", () => {
   it("сразу имя файла, «Открываю…» и ✕; ✕ — шаг назад, popstate закрывает, запрос отменён", async () => {
@@ -277,5 +284,102 @@ describe("FileViewerHost: кусок просмотра не загрузилс�
     });
     expect(screen.getByRole("alert")).toHaveTextContent(ru.rptErrNetwork);
     expect(screen.queryByRole("button", { name: ru.viewerRefresh })).toBeNull();
+  });
+
+  it("«Поделиться» в кадре: пока файл пишется — «готовлю» (крутилка, второй раз не нажимается); отказ уходит сам, как в просмотре", async () => {
+    const { store, view } = await failed();
+    act(() => {
+      store.showFile(view.seq, pdf, "pdf", null);
+    });
+    let fail!: (e: unknown) => void;
+    dl.shareFile.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+    const share = screen.getByRole("button", { name: ru.viewerShare });
+    fireEvent.click(share);
+    expect(share).toHaveAttribute("aria-busy", "true");
+    expect(share).toBeDisabled();
+    expect(share.querySelector(".animate-spin")).not.toBeNull();
+    fireEvent.click(share);
+    expect(dl.shareFile).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => fail(new Error("Share failed")));
+      expect(share.querySelector(".animate-spin")).toBeNull();
+      expect(share).not.toBeDisabled();
+      const texts = () => screen.getAllByRole("alert").map((a) => a.textContent);
+      expect(texts()).toContain(ru.dlErrBuild);
+      act(() => {
+        vi.advanceTimersByTime(5999);
+      });
+      expect(texts()).toContain(ru.dlErrBuild);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(texts()).not.toContain(ru.dlErrBuild);
+      // «Не получилось показать файл.» остаётся
+      expect(texts()).toContain(ru.viewerCantShow);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("FileViewerHost: свайп «назад» от края у кадра (ярлык iPhone «Домой»)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("от левого края вправо — закрывает тем же путём, что ✕; не от края и короткий — нет", async () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
+    const { store, back, open, pop } = await mount("pending");
+    const view = open("a.pdf");
+    const frame = screen.getByRole("dialog", { name: "a.pdf" });
+    swipe(frame, 30, 200); // начат не у края
+    swipe(frame, 10, 60); // короткий
+    expect(back).not.toHaveBeenCalled();
+    swipe(frame, 10, 120);
+    expect(back).toHaveBeenCalledTimes(1);
+    pop();
+    expect(store.getViewerState()).toEqual({ kind: "closed" });
+    expect(view.signal.aborted).toBe(true);
+  });
+
+  it("страница увеличена щипком — край и путь пальца по экрану, а не по раскладке (QA U2)", async () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
+    const { back, open } = await mount("pending");
+    open("a.pdf");
+    // 2×, страница сдвинута: край экрана — x 100 раскладки
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: { scale: 2, offsetLeft: 100 } });
+    const frame = screen.getByRole("dialog", { name: "a.pdf" });
+    swipe(frame, 140, 240); // 80 px экрана от края — не «назад»
+    expect(back).not.toHaveBeenCalled();
+    swipe(frame, 105, 150); // 10 px экрана от края, ушёл на 90 px экрана
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("кусок просмотра не загрузился — свайп у кадра тоже работает", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
+    const { back, open, loads } = await mount("fail-once");
+    open("a.pdf");
+    await waitFor(() => expect(loads()).toBe(1));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "a.pdf" })).not.toHaveAttribute("data-kw-loading"));
+    swipe(screen.getByRole("dialog", { name: "a.pdf" }), 10, 120);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("в приложении «назад» от края даёт WebKit, а во вкладке браузера — сам браузер: кадр сам не закрывается", async () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5, standalone: true });
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true });
+    const app = await mount("pending");
+    app.open("a.pdf");
+    swipe(screen.getByRole("dialog", { name: "a.pdf" }), 10, 120);
+    expect(app.back).not.toHaveBeenCalled();
+    cleanup();
+
+    vi.unstubAllGlobals();
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    const tab = await mount("pending");
+    tab.open("b.pdf");
+    swipe(screen.getByRole("dialog", { name: "b.pdf" }), 10, 120);
+    expect(tab.back).not.toHaveBeenCalled();
   });
 });
