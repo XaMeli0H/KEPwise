@@ -32,6 +32,7 @@ const hosts: Array<() => void> = [];
 const restores: Array<() => void> = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const off of hosts.splice(0)) off();
   for (const undo of restores.splice(0)) undo();
   cancelViewer();
@@ -811,5 +812,143 @@ describe("тип по имени, когда хранилище его не зн
     await openSigned(CHAT, "Rechnung.pdf");
     expect(saved).toEqual(["Bericht.docx", "Rechnung.pdf"]);
     expect((created.mock.calls[1][0] as File).type).toBe("application/octet-stream");
+  });
+});
+
+describe("отмена и предел ожидания без AbortSignal.timeout/any (iOS 15 — 17.3)", () => {
+  /** Старый Safari: AbortSignal.timeout — только с 16, AbortSignal.any — с 17.4; приложение ставится с iOS 15. */
+  function oldSafari() {
+    for (const key of ["timeout", "any"] as const) {
+      const own = Object.getOwnPropertyDescriptor(AbortSignal, key);
+      Object.defineProperty(AbortSignal, key, { value: undefined, configurable: true, writable: true });
+      restores.push(() => {
+        if (own) Object.defineProperty(AbortSignal, key, own);
+        else delete (AbortSignal as unknown as Record<string, unknown>)[key];
+      });
+    }
+  }
+
+  /** Запрос, который ждёт; отмену слышит, как настоящий fetch. */
+  function hangingFetch() {
+    const seen: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = init.signal as AbortSignal;
+            seen.push(signal);
+            const fail = () => reject(new DOMException("aborted", "AbortError"));
+            if (signal.aborted) fail();
+            else signal.addEventListener("abort", fail);
+          }),
+      ),
+    );
+    return seen;
+  }
+
+  it("без AbortSignal.timeout и AbortSignal.any openSigned на телефоне доходит до showFile", async () => {
+    oldSafari();
+    phone();
+    host();
+    vi.stubGlobal("fetch", vi.fn(async () => reply("application/pdf")));
+
+    await openSigned(SIGNED, "Rechnung.pdf");
+
+    expect(shown()).toMatchObject({ viewer: "pdf", name: "Rechnung.pdf" });
+  });
+
+  it("отмена во время запроса обрывает fetch — и без AbortSignal.any", async () => {
+    oldSafari();
+    phone();
+    host();
+    const seen = hangingFetch();
+
+    const done = openSigned(SIGNED, "Rechnung.pdf");
+    expect(seen[0].aborted).toBe(false);
+    cancelViewer();
+
+    expect(seen[0].aborted).toBe(true);
+    expect(await done).toBe(false);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("отмена, случившаяся раньше запроса, обрывает его сразу", async () => {
+    phone();
+    host();
+    const seen = hangingFetch();
+    const real = vi.mocked(beginViewer).getMockImplementation()!;
+    vi.mocked(beginViewer).mockImplementationOnce((name: string) => {
+      const view = real(name);
+      cancelViewer();
+      return view;
+    });
+
+    expect(await openSigned(SIGNED, "Rechnung.pdf")).toBe(false);
+
+    expect(seen[0].aborted).toBe(true);
+    expect(getViewerState()).toEqual({ kind: "closed" });
+  });
+
+  it("downloadFile по-прежнему ждёт не дольше 310 с: предел вышел — запрос оборван, «rptErrNetwork»", async () => {
+    vi.useFakeTimers();
+    const seen = hangingFetch();
+
+    const done = downloadFile("/api/reports/employee-dossier?id=e1");
+    await vi.advanceTimersByTimeAsync(309_999);
+    expect(seen[0].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+
+    expect(seen[0].aborted).toBe(true);
+    expect(await done).toBe(false);
+    expect(getDownloadState()).toEqual({ kind: "error", key: "rptErrNetwork" });
+  });
+
+  it("у досье маршрут и Storage — у каждого свой предел: второй запрос не доедает время первого", async () => {
+    vi.useFakeTimers();
+    const seen: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init: RequestInit) => {
+        const signal = init.signal as AbortSignal;
+        seen.push(signal);
+        return new Promise<Response>((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          // Маршрут думает 300 с и отдаёт подписанную ссылку; Storage потом молчит.
+          if (url.startsWith("/api/")) {
+            const json = JSON.stringify({ url: SIGNED, fileName: "Dossier.pdf" });
+            setTimeout(() => resolve(new Response(json, { headers: { "content-type": "application/json" } })), 300_000);
+          }
+        });
+      }),
+    );
+
+    const done = downloadFile("/api/reports/employee-dossier?id=e1");
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(seen).toHaveLength(2);
+    // 600 с от нажатия, 300 с второго запроса: предел первого не в счёт, его таймер снят.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(seen[0].aborted).toBe(false);
+    expect(seen[1].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_001);
+
+    expect(seen[1].aborted).toBe(true);
+    expect(await done).toBe(false);
+    expect(getDownloadState()).toEqual({ kind: "error", key: "rptErrNetwork" });
+  });
+});
+
+describe("имя по адресу: префикс времени у материалов инструктажа", () => {
+  it("…/1732712345678-Erste_Hilfe.pptx → Erste_Hilfe.pptx (материал лежит без 8 знаков)", async () => {
+    phone();
+    host();
+    const saved = anchors();
+    vi.stubGlobal("fetch", vi.fn(async () => reply(PPTX)));
+
+    const done = openFile("https://x.supabase.co/storage/v1/object/sign/documents/org/briefings/1732712345678-Erste_Hilfe.pptx?token=1");
+    expect(getViewerState()).toMatchObject({ kind: "loading", name: "Erste_Hilfe.pptx" });
+    await done;
+
+    expect(saved).toEqual(["Erste_Hilfe.pptx"]);
   });
 });

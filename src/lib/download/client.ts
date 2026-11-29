@@ -128,8 +128,11 @@ export function fileNameFromDisposition(header: string | null): string | null {
   return plain ? plain[1].trim() : null;
 }
 
-/** Технический префикс имени объекта хранилища `‹13 цифр›-‹8 знаков›-` — человеку он ни к чему. */
-const STORAGE_PREFIX = /^\d{10,}-[0-9a-f]{8}-/;
+/**
+ * Технический префикс имени объекта хранилища `‹13 цифр›-‹8 знаков›-` — человеку он ни к чему.
+ * Материалы инструктажа лежат как `‹13 цифр›-имя`, без 8 знаков (`material-upload.ts`).
+ */
+const STORAGE_PREFIX = /^\d{10,}-(?:[0-9a-f]{8}-)?/;
 
 /**
  * Запасное имя по адресу: ASCII-параметр `download` подписанной ссылки Storage,
@@ -343,14 +346,28 @@ const TIMEOUT_MS = 310_000;
 const FRESH_MS = 3000;
 
 /**
- * Сигнал одного запроса — свой предел на каждый: у досье маршрут и Storage — два запроса,
- * и второй не доедает время первого. У «открыть» к пределу добавляется отмена просмотра.
+ * Предел ожидания одного запроса и (у «открыть») отмена просмотра — на обычном AbortController
+ * и setTimeout: AbortSignal.timeout есть только с Safari 16, AbortSignal.any — с 17.4, а
+ * приложение ставится с iOS 15 (ревью 29.11). Предел свой у каждого запроса: у досье маршрут и
+ * Storage — два запроса, и второй не доедает время первого. Он держит и чтение ответа (сеть рвётся
+ * и посреди файла), поэтому `release` зовут, когда ответ прочитан или запрос сорвался.
  */
-function requestSignal(cancel?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  if (!cancel) return timeout;
-  // AbortSignal.any — Safari 17.4+; в старом Safari ждать без конца не даст ✕ самого просмотра.
-  return typeof AbortSignal.any === "function" ? AbortSignal.any([cancel, timeout]) : cancel;
+function requestLimit(cancel?: AbortSignal): { signal: AbortSignal; release: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const onCancel = () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
+  if (cancel?.aborted) onCancel();
+  else cancel?.addEventListener("abort", onCancel, { once: true });
+  return {
+    signal: controller.signal,
+    release: () => {
+      clearTimeout(timer);
+      cancel?.removeEventListener("abort", onCancel);
+    },
+  };
 }
 
 /**
@@ -373,27 +390,39 @@ function fileFrom(blob: Blob, name: string): File {
  * storage-js кодирует дважды — поэтому имя приходит в JSON (спек § 1, П1).
  */
 async function fetchToFile(url: string, opts: { name?: string; signal?: AbortSignal }): Promise<Fetched> {
-  let res = await fetch(url, { cache: "no-store", signal: requestSignal(opts.signal) });
-  if (!res.ok) return { ok: false, key: await errorKey(res), expired: linkExpired(res, url) };
-  let name = opts.name ?? null;
-  if (res.headers.get("content-type")?.includes("application/json")) {
-    const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
-    if (!json?.url) return { ok: false, key: json?.error ?? "dlErrBuild", expired: false };
-    name = json.fileName ?? name;
-    res = await fetch(json.url, { cache: "no-store", signal: requestSignal(opts.signal) });
-    if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, json.url) };
-  } else {
-    name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
+  let limit = requestLimit(opts.signal);
+  try {
+    let res = await fetch(url, { cache: "no-store", signal: limit.signal });
+    if (!res.ok) return { ok: false, key: await errorKey(res), expired: linkExpired(res, url) };
+    let name = opts.name ?? null;
+    if (res.headers.get("content-type")?.includes("application/json")) {
+      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
+      if (!json?.url) return { ok: false, key: json?.error ?? "dlErrBuild", expired: false };
+      name = json.fileName ?? name;
+      limit.release();
+      limit = requestLimit(opts.signal);
+      res = await fetch(json.url, { cache: "no-store", signal: limit.signal });
+      if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, json.url) };
+    } else {
+      name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
+    }
+    const blob = await res.blob();
+    return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url)) };
+  } finally {
+    limit.release();
   }
-  const blob = await res.blob();
-  return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url)) };
 }
 
-/** Файл по подписанной ссылке Storage. Без отмены (выгрузка) — как было, без предела ожидания. */
+/** Файл по подписанной ссылке Storage. Без отмены (выгрузка) — как было, без сигнала и предела. */
 async function fetchSigned(url: string, name: string | undefined, cancel?: AbortSignal): Promise<Fetched> {
-  const res = await fetch(url, cancel ? { cache: "no-store", signal: requestSignal(cancel) } : { cache: "no-store" });
-  if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, url) };
-  return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url)) };
+  const limit = cancel ? requestLimit(cancel) : null;
+  try {
+    const res = await fetch(url, limit ? { cache: "no-store", signal: limit.signal } : { cache: "no-store" });
+    if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, url) };
+    return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url)) };
+  } finally {
+    limit?.release();
+  }
 }
 
 /**
