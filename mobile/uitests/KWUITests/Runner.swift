@@ -29,6 +29,8 @@ final class ScenarioRunner: XCTestCase {
         var hold: Double?
         /// Для assert: ждём, что элемента НЕТ.
         var absent: Bool?
+        /// Для launch: аргументы этого запуска (["-kw.lock", "YES"] — значение UserDefaults).
+        var args: [String]?
     }
 
     struct Outcome: Encodable {
@@ -93,6 +95,8 @@ final class ScenarioRunner: XCTestCase {
             case "launch":
                 // Холодный старт: сколько до окна и до первого содержимого страницы.
                 app.terminate()
+                // Аргументы — только этого запуска: шаг без args запускает без них.
+                app.launchArguments = s.args ?? []
                 let t0 = Date()
                 app.launch()
                 let web = app.webViews.firstMatch.waitForExistence(timeout: 40)
