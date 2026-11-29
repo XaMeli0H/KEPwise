@@ -5,6 +5,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installHistoryLedger, uninstallHistoryLedger } from "@/components/layout/history-ledger";
+import { I18nProvider } from "@/lib/i18n/context";
+import { messagesFor } from "@/lib/i18n/messages";
 import { beginViewer, cancelViewer, closeViewer, getViewerState, showError, showFile } from "@/lib/viewer/store";
 
 const nav = vi.hoisted(() => ({ pathname: "/employees/a", refresh: vi.fn() }));
@@ -29,7 +31,8 @@ vi.mock("./file-viewer", () => ({
 import { FileViewerHost } from "./file-viewer-host";
 
 const CLOSED = { kind: "closed" };
-const pdf = new File(["%PDF-1.7"], "a.pdf", { type: "application/pdf" });
+const ru = messagesFor("ru");
+const pdf =new File(["%PDF-1.7"], "a.pdf", { type: "application/pdf" });
 
 /** Нажатие «открыть»: просмотр в «загрузке». */
 function open(name = "a.pdf") {
@@ -76,12 +79,17 @@ describe("FileViewerHost", () => {
     expect(beginViewer("b.pdf")).toBeNull();
   });
 
-  it("closed → loading кладёт одну запись тем же адресом; loading → open того же seq второй не кладёт", async () => {
+  it("closed → loading кладёт одну запись без адреса; loading → open того же seq второй не кладёт", async () => {
     render(<FileViewerHost />);
     const push = vi.spyOn(window.history, "pushState");
+    const before = window.location.href;
     const view = open();
     expect(push).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledWith({ kwViewer: view.seq }, "", window.location.href);
+    // Ровно два аргумента: с адресом Next счёл бы запись переходом (ACTION_RESTORE) и вытеснил
+    // незавершённое обновление или переход
+    expect(push.mock.calls[0]).toEqual([{ kwViewer: view.seq }, ""]);
+    expect(push.mock.calls[0]).toHaveLength(2);
+    expect(window.location.href).toBe(before);
     act(() => {
       showFile(view.seq, pdf, "pdf", null);
     });
@@ -221,22 +229,27 @@ describe("FileViewerHost", () => {
     expect(nav.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("экран просмотра упал (или его кусок не загрузился) — оболочка цела, просмотр закрыт; следующее открытие грузит заново", async () => {
+  it("экран просмотра упал — оболочка цела, вместо пустоты «Не получилось показать файл.» и ✕ через «назад»; следующее открытие показывает просмотр", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     ui.broken = true;
     render(
-      <>
+      <I18nProvider locale="ru" messages={ru}>
         <p>shell</p>
         <FileViewerHost />
-      </>,
+      </I18nProvider>,
     );
     const back = stubBack();
-    const view = open();
-    await waitFor(() => expect(getViewerState()).toEqual(CLOSED));
-    expect(view.signal.aborted).toBe(true);
+    const view = open("a.pdf");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось показать файл.");
+    expect(screen.getByRole("dialog", { name: "a.pdf" })).not.toHaveAttribute("data-kw-loading");
     expect(screen.getByText("shell")).toBeInTheDocument();
-    // закрыли кодом — своя запись снята
+    // Не закрыт молча: просмотр открыт, пока человек не нажмёт ✕
+    expect(getViewerState()).toMatchObject({ kind: "loading" });
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
     expect(back).toHaveBeenCalledTimes(1);
+    pop();
+    expect(getViewerState()).toEqual(CLOSED);
+    expect(view.signal.aborted).toBe(true);
     ui.broken = false;
     open("b.pdf");
     expect(await screen.findByTestId("viewer")).toHaveAttribute("data-kind", "loading");
