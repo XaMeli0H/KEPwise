@@ -36,6 +36,9 @@ class MainViewController: CAPBridgeViewController {
         LockCover.shared.plugin = biometric
         LockCover.shared.webView = webView
 
+        // Просмотр скачанных файлов системным окном QuickLook (FilePreview.swift).
+        bridge?.registerPluginInstance(FilePreviewPlugin())
+
         if runsOnMac {
             watchInputAssistant()
             silenceKeyboardPlugin()
