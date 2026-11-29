@@ -43,6 +43,7 @@ function mount(href: string, target = "_blank"): HTMLAnchorElement {
 }
 
 afterEach(() => {
+  sessionStorage.clear();
   cleanup();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
@@ -113,7 +114,7 @@ describe("NativeLinks", () => {
     a.dataset.fileName = "Police 2026";
     const ev = click(a);
     expect(ev.defaultPrevented).toBe(true);
-    expect(openFile).toHaveBeenCalledWith(url, { name: "Police 2026", page: null });
+    expect(openFile).toHaveBeenCalledWith(url, { name: "Police 2026", page: null, typeHint: "pdf" });
     expect(sweepNativeDownloads).not.toHaveBeenCalled();
   });
 
@@ -162,7 +163,7 @@ describe("NativeLinks", () => {
     const url = "https://abc.supabase.co/storage/v1/object/sign/docs/x.pdf?token=1";
     const ev = click(mount(url));
     expect(ev.defaultPrevented).toBe(true);
-    expect(openFile).toHaveBeenCalledWith(url, { page: null });
+    expect(openFile).toHaveBeenCalledWith(url, { page: null, typeHint: "pdf" });
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -204,5 +205,42 @@ describe("NativeLinks", () => {
     a.addEventListener("click", (e) => e.preventDefault());
     a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("имя без data-file-name берётся из атрибута download (Unfallbericht)", () => {
+    stubUa(IPHONE, 5);
+    const url = STORAGE("a.pdf");
+    const a = mount(url);
+    a.setAttribute("download", "Unfallbericht_2026-11-01.pdf");
+    click(a);
+    expect(openFile).toHaveBeenCalledWith(url, { name: "Unfallbericht_2026-11-01.pdf", page: null, typeHint: "pdf" });
+  });
+
+  it("data-file-name важнее download", () => {
+    stubUa(IPHONE, 5);
+    const url = STORAGE("a.pdf");
+    const a = mount(url);
+    a.dataset.fileName = "Police";
+    a.setAttribute("download", "x.pdf");
+    click(a);
+    expect(openFile).toHaveBeenCalledWith(url, { name: "Police", page: null, typeHint: "pdf" });
+  });
+
+  it("подсказка типа — расширение пути ссылки, а не имени", () => {
+    stubUa(IPHONE, 5);
+    const url = STORAGE("1732-ab12cd34-scan.JPG");
+    const a = mount(url);
+    a.dataset.fileName = "Bußgeldbescheid";
+    click(a);
+    expect(openFile).toHaveBeenCalledWith(url, { name: "Bußgeldbescheid", page: null, typeHint: "jpg" });
+  });
+
+  it("чистка скачанного в приложении — раз за сеанс, перезагрузка её не повторяет", () => {
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true });
+    render(<NativeLinks />);
+    expect(sweepNativeDownloads).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<NativeLinks />);
+    expect(sweepNativeDownloads).toHaveBeenCalledTimes(1);
   });
 });

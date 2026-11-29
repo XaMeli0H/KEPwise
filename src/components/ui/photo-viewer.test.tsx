@@ -274,6 +274,13 @@ describe("PhotoViewer", () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it("снимок скрыт, пока не известен его размер: без кадра «на весь экран» до подгонки", () => {
+    show();
+    expect(pane().closest(".invisible")).not.toBeNull();
+    loadImage();
+    expect(pane().closest(".invisible")).toBeNull();
+  });
+
   it("снимок не загрузился — «Не получилось показать файл.», а не чёрное поле; ✕ и листание работают (QA E4)", () => {
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
     show(["/dead.jpg", "/b.jpg"]);

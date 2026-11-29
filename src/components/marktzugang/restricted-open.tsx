@@ -2,7 +2,7 @@
 
 // Открыть файл документа высокой чувствительности: ссылка на минуту, выдаёт
 // сервер только админу компании, и каждый просмотр — в журнал (П8, ТЗ § 10).
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { openMaRestrictedFile } from "@/lib/actions/marktzugang";
@@ -15,6 +15,9 @@ export function MaRestrictedOpen({ id }: { id: string }) {
   const { t, tError } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Просмотр на телефоне открывается не сразу: второй тап до его появления выдал бы вторую ссылку
+  // и вторую строку журнала — как на ПК, пока идёт запрос, нажатия игнорируем
+  const opening = useRef(false);
   return (
     <span className="inline-flex items-center gap-2">
       <button
@@ -27,11 +30,17 @@ export function MaRestrictedOpen({ id }: { id: string }) {
             // сервер выдаёт уже в нём — ✕, «назад» и новое нажатие во время ожидания отменяют показ
             // (спек § 6.2). Действие — одно на нажатие: выдача ссылки пишет журнал (решение №109).
             // Момент нажатия — до действия: от него считается, годен ли ещё жест.
+            if (opening.current) return;
+            opening.current = true;
             setError(null);
-            openSignedAfter(t("maDocOpenFile"), gestureStart(), () => openMaRestrictedFile({ id })).catch((e) =>
-              // Просмотра на странице нет — отказ рядом с кнопкой, как раньше
-              setError(tError(errorCode(e) ?? "error")),
-            );
+            openSignedAfter(t("maDocOpenFile"), gestureStart(), () => openMaRestrictedFile({ id }))
+              .catch((e) =>
+                // Просмотра на странице нет — отказ рядом с кнопкой, как раньше
+                setError(tError(errorCode(e) ?? "error")),
+              )
+              .finally(() => {
+                opening.current = false;
+              });
             return;
           }
           start(async () => {

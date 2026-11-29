@@ -190,6 +190,8 @@ function PhotoViewerOpen({ urls, startIndex, onClose }: Props) {
             <p className="max-w-md">{t("viewerCantShow")}</p>
           </div>
         ) : (
+          // Пока размер снимка неизвестен, скрыт: иначе кадр он стоит растянутым на весь экран
+          <div className={natural ? "size-full" : "invisible size-full"}>
           <ZoomPane key={index} contentSize={fitted} onZoomSettled={(scale) => {
               // Двойное касание по чёрному уже сработало как зум: отложенное закрытие от первого тапа снимаем
               if (tapTimer.current) clearTimeout(tapTimer.current);
@@ -209,6 +211,7 @@ function PhotoViewerOpen({ urls, startIndex, onClose }: Props) {
               className="size-full object-contain"
             />
           </ZoomPane>
+          </div>
         )}
       </div>
       <button

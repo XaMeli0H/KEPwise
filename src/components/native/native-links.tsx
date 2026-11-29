@@ -74,10 +74,35 @@ export function interceptPlan(input: {
   return viewerKindOfName(last) ? open(url) : { action: "none" };
 }
 
+const SWEPT_KEY = "kw-downloads-swept";
+
+/** Чистка уже была в этом сеансе? Отмечаем сразу; сеанс недоступен — чистим как раньше. */
+function sweptThisSession(): boolean {
+  try {
+    if (sessionStorage.getItem(SWEPT_KEY)) return true;
+    sessionStorage.setItem(SWEPT_KEY, "1");
+  } catch {
+    /* хранилище закрыто — не мешаем чистке */
+  }
+  return false;
+}
+
+/** Расширение последнего сегмента пути ссылки: подсказка типа для файла без расширения в подписи. */
+function pathExt(href: string): string | undefined {
+  try {
+    const last = new URL(href).pathname.split("/").pop() ?? "";
+    return /\.([A-Za-z0-9]{1,5})$/.exec(last)?.[1].toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
 export function NativeLinks() {
   useEffect(() => {
     // Чистка недокачанного — только в приложении, там файлы лежат на устройстве.
-    if (isNativeApp()) void sweepNativeDownloads();
+    // Раз за сеанс приложения: перезагрузка страницы под открытым QuickLook или «Поделиться» не
+    // должна стереть файл, который сейчас показан (при запуске оболочка чистит сама).
+    if (isNativeApp() && !sweptThisSession()) void sweepNativeDownloads();
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[target]");
@@ -93,11 +118,11 @@ export function NativeLinks() {
         return;
       }
       if (url.protocol !== "https:" && url.protocol !== "http:") return;
-      const p = interceptPlan({ native, phone, url, origin: location.origin, fileName: a.dataset.fileName ?? null });
+      const p = interceptPlan({ native, phone, url, origin: location.origin, fileName: a.dataset.fileName ?? (a.getAttribute("download") || null) });
       if (p.action === "none") return;
       e.preventDefault();
       if (p.action === "assign") location.assign(p.href);
-      else void openFile(p.href, { name: p.name, page: p.page });
+      else void openFile(p.href, { name: p.name, page: p.page, typeHint: pathExt(p.href) });
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);

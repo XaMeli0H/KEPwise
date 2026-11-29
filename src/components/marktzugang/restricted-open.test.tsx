@@ -82,6 +82,21 @@ describe("MaRestrictedOpen", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("телефон: повторный тап, пока просмотр ещё открывается, — не вторая ссылка и не вторая строка журнала", async () => {
+    m.wants = true;
+    let done!: (v: boolean) => void;
+    m.openSignedAfter.mockImplementation(() => new Promise<boolean>((r) => (done = r)));
+    show();
+    click();
+    click();
+    expect(m.openSignedAfter).toHaveBeenCalledTimes(1);
+    done(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    click();
+    expect(m.openSignedAfter).toHaveBeenCalledTimes(2);
+  });
+
   it("телефон без просмотра на странице — отказ сервера рядом с кнопкой, как раньше", async () => {
     m.wants = true;
     m.openAction.mockRejectedValue(new ActionError("maErrRestrictedAdminOnly"));
