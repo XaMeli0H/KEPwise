@@ -191,7 +191,11 @@ describe("openPdf", () => {
       });
       const p = open(new ArrayBuffer(1));
       const assertion = expect(p).rejects.toMatchObject({ message: "pdf-load-timeout" });
-      await vi.advanceTimersByTimeAsync(30_000);
+      let settled = false;
+      p.catch(() => {}).finally(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
       await assertion;
       expect(terminate).toHaveBeenCalledTimes(1);
       expect(pdfWorkerDestroy).toHaveBeenCalledTimes(1);
@@ -219,6 +223,35 @@ describe("openPdf", () => {
       resolveDoc({ numPages: 3, getPage });
       expect((await p).pageCount).toBe(3);
       expect(terminate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("таймер второго первого открытия не сбрасывает уже готовый воркер", async () => {
+    vi.useFakeTimers();
+    try {
+      const { openPdf: open } = await import("./pdf");
+      let resolveA!: (d: unknown) => void;
+      let resolveB!: (d: unknown) => void;
+      getDocument
+        .mockReturnValueOnce({ promise: new Promise((r) => (resolveA = r)), destroy: destroyTask })
+        .mockReturnValueOnce({ promise: new Promise((r) => (resolveB = r)), destroy: destroyTask });
+      const a = open(new ArrayBuffer(1));
+      await vi.advanceTimersByTimeAsync(1);
+      const b = open(new ArrayBuffer(1));
+      let bSettled = false;
+      b.catch(() => {}).finally(() => (bSettled = true));
+      await vi.advanceTimersByTimeAsync(1);
+      resolveA({ numPages: 2, getPage });
+      await a;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(bSettled).toBe(false);
+      expect(terminate).not.toHaveBeenCalled();
+      resolveB({ numPages: 5, getPage });
+      expect((await b).pageCount).toBe(5);
+      await open(new ArrayBuffer(1));
+      expect(WorkerStub).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

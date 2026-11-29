@@ -106,6 +106,8 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
   const timeout = new Promise<never>((_, reject) => {
     if (mine.ready) return;
     timer = setTimeout(() => {
+      // Воркер мог стать готовым, пока ждали: тогда это открытие ждёт без лимита.
+      if (mine.ready) return;
       const e = new Error("pdf-load-timeout");
       mine.drop(e);
       reject(e);
