@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn, signOut } from "@/lib/actions/auth";
 import { getSessionContext, isSecondFactorPending } from "@/lib/auth/session";
+import { hasAuthCookie, loginLockDecision } from "@/lib/auth/login-lock";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { DemoSubmit, LoginSubmit } from "@/components/auth/login-submit";
 import { demoSignIn } from "@/lib/actions/demo-auth";
@@ -51,12 +52,24 @@ export default async function LoginPage({
   // /login ↔ /fleet зациклятся (fleet без организации шлёт на /login); с 27.09
   // он видит не форму, а причину и кнопку «Выйти» (ниже).
   // Публичная страница спрашивает сессию только «вошёл ли человек». Сбой базы
-  // (session_unavailable) здесь не повод для экрана ошибки — показываем как гостю.
-  const session = await getSessionContext().catch(() => null);
+  // (session_unavailable) здесь не повод для экрана ошибки — показываем форму входа, но не
+  // как гостю: крышку замка приложения и сам замок такая страница не трогает (login-lock.ts).
+  const read = await getSessionContext().then(
+    (s) => ({ session: s, failed: false }),
+    () => ({ session: null, failed: true }),
+  );
+  const session = read.session;
+  const lock = loginLockDecision({
+    read: read.failed ? "failed" : session ? "ok" : "none",
+    pending: !session && (await isSecondFactorPending().catch(() => false)),
+    authCookie: hasAuthCookie((await cookies()).getAll()),
+    signout: signoutRequested,
+  });
   // «Выйти» на крышке замка приложения (Face ID): оболочка грузит /login?signout=1.
   // Вошедшего не уводим в приложение, а показываем форму выхода — её отправляет
-  // `NativeLockSignedOut` (спек face-id-app-lock § 5.3). Так же и при незаконченной 2FA.
-  if (signoutRequested && (session || (await isSecondFactorPending().catch(() => false)))) {
+  // `NativeLockSignedOut` (спек face-id-app-lock § 5.3). Так же при незаконченной 2FA, сбое
+  // чтения сессии и куке сессии без самой сессии: выход сотрёт куки, и следом придёт гость.
+  if (lock.signoutForm) {
     const outLocale = resolveLocale(session?.profile?.locale);
     return (
       <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
@@ -150,8 +163,9 @@ export default async function LoginPage({
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       {/* В приложении на iPhone (203): значок убрать; тап по уведомлению — вход с next. */}
       <NativePushSignedOut />
-      {/* Замка на экране входа нет: крышку снять, флаг выключить (Face ID, спек § 5.3). */}
-      <NativeLockSignedOut signout={signoutRequested} guest />
+      {/* Замка на экране входа нет: гостю крышку снять, флаг выключить (Face ID, спек § 5.3).
+          Сессия, может, жива (сбой чтения, кука) — не гость, крышку не трогаем (login-lock.ts). */}
+      <NativeLockSignedOut signout={signoutRequested} guest={lock.guest} />
       {/* Последний регион карты KEPgeo не переживает выход (спек 16.10, § 5.2). */}
       <ForgetMapRegions />
       <div className="rounded-3xl bg-card p-6 shadow-sm">
