@@ -59,9 +59,11 @@ export default async function LoginPage({
     () => ({ session: null, failed: true }),
   );
   const session = read.session;
+  // Один запрос на страницу: тот же ответ решает и крышку замка, и переход на экран кода
+  const pending = !session && (await isSecondFactorPending().catch(() => false));
   const lock = loginLockDecision({
     read: read.failed ? "failed" : session ? "ok" : "none",
-    pending: !session && (await isSecondFactorPending().catch(() => false)),
+    pending,
     authCookie: hasAuthCookie((await cookies()).getAll()),
     signout: signoutRequested,
   });
@@ -90,7 +92,7 @@ export default async function LoginPage({
   }
   // Пароль введён, а код 2FA нет (28.09): сессии для приложения нет, но и форма
   // пароля ему не нужна — только экран кода, с тем же безопасным ?next=.
-  if (!session && (await isSecondFactorPending().catch(() => false))) {
+  if (pending) {
     const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     redirect(safeNext ? `/login/2fa?next=${encodeURIComponent(safeNext)}` : "/login/2fa");
   }

@@ -161,16 +161,21 @@ const STORAGE_PREFIX = /^\d{10,}-(?:[0-9a-f]{8}-)?/;
  * Запасное имя по адресу: ASCII-параметр `download` подписанной ссылки Storage,
  * иначе последний сегмент пути без технического префикса.
  */
-export function nameFromUrl(raw: string): string {
+export function nameFromUrl(raw: string, mode: "open" | "download" = "open"): string {
   try {
     const u = new URL(raw, location.href);
     const param = u.searchParams.get("download");
     if (param && param !== "true") return param;
     const name = decodeURIComponent(u.pathname.split("/").pop() || "").replace(STORAGE_PREFIX, "");
     if (!name) return "KEPwise";
-    // Кириллица при загрузке стала «_» (решение владельца №196): нечитаемое имя — «Dokument»
+    // Выгрузки (ПК и приложение) называются как на main — подмена «Dokument» только при «открыть»
+    if (mode === "download") return name;
+    // Кириллица при загрузке стала «_» (решение владельца №196): нечитаемое имя — «Dokument».
+    // Номер без «_» («2026-0412», «RE-4711») — читаемый, хоть букв в нём и меньше трёх
     const ext = /\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0] ?? "";
-    return isReadableBase(name.slice(0, name.length - ext.length), { keepWordSeparators: true }) ? name : FALLBACK_DOC_NAME + ext;
+    const base = name.slice(0, name.length - ext.length);
+    const readable = isReadableBase(base, { keepWordSeparators: true }) || (!base.includes("_") && /\d/.test(base));
+    return readable ? name : FALLBACK_DOC_NAME + ext;
   } catch {
     return "KEPwise";
   }
@@ -544,7 +549,7 @@ async function fetchToFile(
       name = fileNameFromDisposition(res.headers.get("content-disposition")) ?? name;
     }
     const blob = await res.blob();
-    return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url), opts.mode ?? "download") };
+    return { ok: true, file: fileFrom(blob, name || nameFromUrl(res.url || url, opts.mode ?? "download"), opts.mode ?? "download") };
   } finally {
     limit.release();
   }
@@ -561,7 +566,7 @@ async function fetchSigned(
   try {
     const res = await fetch(url, limit ? { cache: "no-store", signal: limit.signal } : { cache: "no-store" });
     if (!res.ok) return { ok: false, key: "dlErrBuild", expired: linkExpired(res, url) };
-    return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url), mode) };
+    return { ok: true, file: fileFrom(await res.blob(), name || nameFromUrl(url, mode), mode) };
   } finally {
     limit?.release();
   }

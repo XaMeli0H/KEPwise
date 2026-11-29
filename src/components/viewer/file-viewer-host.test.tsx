@@ -176,6 +176,18 @@ describe("FileViewerHost", () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it("запоздалый popstate прошлого закрытия кодом не закрывает просмотр, открытый следом", () => {
+    render(<FileViewerHost />);
+    stubBack();
+    const first = open("a.pdf");
+    act(() => closeViewer(first.seq));
+    open("b.pdf");
+    pop(); // шаг назад от закрытия «a.pdf» пришёл, когда «b.pdf» уже открыт со своей записью
+    expect(getViewerState().kind).not.toBe("closed");
+    pop(); // а настоящий «назад» человека закрывает
+    expect(getViewerState()).toEqual(CLOSED);
+  });
+
   it("закрыли кодом, а сверху чужая запись — история не тронута", () => {
     render(<FileViewerHost />);
     const back = stubBack();

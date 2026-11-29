@@ -1564,6 +1564,14 @@ describe("nameFromUrl: нечитаемое имя — Dokument (решение 
     expect(nameFromUrl(u("1712345678901-abcd1234-_______"))).toBe("Dokument");
     expect(nameFromUrl(u("1712345678901-abcd1234-Unfallfoto"))).toBe("Unfallfoto");
   });
+  it("номер без «_» остаётся, хоть букв меньше трёх", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-2026-0412.pdf"))).toBe("2026-0412.pdf");
+    expect(nameFromUrl(u("1712345678901-abcd1234-RE-4711.pdf"))).toBe("RE-4711.pdf");
+  });
+  it("выгрузка (ПК) — имя как на main, без подмены на Dokument", () => {
+    expect(nameFromUrl(u("1712345678901-abcd1234-unterweisung_vorlage.pdf"), "download")).toBe("unterweisung_vorlage.pdf");
+    expect(nameFromUrl(u("1712345678901-abcd1234-_______.pdf"), "download")).toBe("_______.pdf");
+  });
   it("пустое имя — KEPwise", () => {
     expect(nameFromUrl("https://x.supabase.co/storage/v1/object/sign/b/")).toBe("KEPwise");
   });

@@ -175,6 +175,9 @@ export function FileViewerHost() {
   const pathname = usePathname();
   const entry = useRef<Entry | null>(null);
   const afterPop = useRef<(() => void) | null>(null);
+  // Шаги назад после закрытия кодом, чей popstate ещё не пришёл: он не должен закрыть
+  // просмотр, открытый следом, если запись того просмотра на месте
+  const codeBacks = useRef(0);
   const path = useRef(pathname);
 
   // Без зависимостей, router сюда не берём: его объект Next не обещает постоянным (useMemo по
@@ -195,10 +198,18 @@ export function FileViewerHost() {
         // сверху — снимаем; её popstate придёт при закрытом просмотре и ничего не сделает
         const e = entry.current;
         entry.current = null;
-        if (onTop(e)) window.history.back();
+        if (onTop(e)) {
+          codeBacks.current += 1;
+          window.history.back();
+        }
       }
     });
     const onPop = () => {
+      if (codeBacks.current > 0) {
+        codeBacks.current -= 1;
+        // Запоздалый шаг прошлого закрытия: новый просмотр со своей записью сверху не трогаем
+        if (entry.current && onTop(entry.current)) return;
+      }
       entry.current = null;
       if (getViewerState().kind !== "closed") cancelViewer();
       const after = afterPop.current;
