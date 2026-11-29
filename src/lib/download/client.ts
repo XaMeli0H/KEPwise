@@ -24,6 +24,7 @@
 // Спек: docs/superpowers/specs/2026-11-28-document-preview-design.md § 6.2.
 
 import { callNative, hasNativePlugin, isNativeApp } from "@/lib/native/bridge";
+import { isOurStorageUrl } from "@/lib/storage/origin";
 import { viewerKindOfType } from "@/lib/viewer/kind";
 import { beginViewer, closeViewer, getViewerState, showError, showFile } from "@/lib/viewer/store";
 import { wantsInPageViewer } from "@/lib/viewer/where";
@@ -380,6 +381,14 @@ function fileFrom(blob: Blob, name: string): File {
   return new File([blob], withExtension(name, blob.type), { type: blob.type || "application/octet-stream" });
 }
 
+function isSameOrigin(href: string): boolean {
+  try {
+    return new URL(href, location.href).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Файл по адресу нашего маршрута (или по ссылке хранилища, которую перехватил NativeLinks).
  * Ответ — сам файл вложением или JSON `{ url, fileName }` (подписанная ссылка Storage: досье,
@@ -398,6 +407,8 @@ async function fetchToFile(url: string, opts: { name?: string; signal?: AbortSig
     if (res.headers.get("content-type")?.includes("application/json")) {
       const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
       if (!json?.url) return { ok: false, key: json?.error ?? "dlErrBuild", expired: false };
+      // Ответ маршрута не должен уводить нас на чужой адрес (подмена содержимого)
+      if (!isOurStorageUrl(json.url) && !isSameOrigin(json.url)) return { ok: false, key: "dlErrBuild", expired: false };
       name = json.fileName ?? name;
       limit.release();
       limit = requestLimit(opts.signal);

@@ -27,14 +27,10 @@
 // Поэтому тип берём из расширения пути ссылки, а не из ответа сервера.
 import { useEffect } from "react";
 import { openFile, sweepNativeDownloads } from "@/lib/download/client";
+import { isOurStorageUrl } from "@/lib/storage/origin";
 import { isNativeApp } from "@/lib/native/bridge";
 import { isPhoneOrTablet } from "@/lib/viewer/where";
 import { pageFromHash, viewerKindOfName } from "@/lib/viewer/kind";
-
-/** Подписанная ссылка Supabase Storage (фото, сканы, PDF досье). */
-function isStorageFile(url: URL): boolean {
-  return /\/storage\/v1\/object\//.test(url.pathname);
-}
 
 /** Свой адрес, который отдаёт файл, а не страницу: выгрузки и отчёты живут под `/api/`. */
 export function isOwnFile(url: URL): boolean {
@@ -71,7 +67,7 @@ export function interceptPlan(input: {
     u.searchParams.delete("view");
     return open(u);
   }
-  if (!isStorageFile(url)) return { action: "none" };
+  if (!isOurStorageUrl(url)) return { action: "none" };
   if (native) return open(url);
   // Имена в Storage честные: тип — по последнему сегменту пути, не по подписи ссылки.
   const last = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);

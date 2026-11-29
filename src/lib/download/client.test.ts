@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canSaveFile,
   canShareFile,
@@ -28,6 +28,9 @@ const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Ch
 const SIGNED = "https://x.supabase.co/storage/v1/object/sign/documents/org/employee-docs/e/1732712345678-ab12cd34-scan.pdf?token=1";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
+// Ответ маршрута принимается только со ссылкой на наш Supabase (SIGNED — оттуда)
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://x.supabase.co"));
+
 const hosts: Array<() => void> = [];
 const restores: Array<() => void> = [];
 
@@ -38,6 +41,7 @@ afterEach(() => {
   cancelViewer();
   vi.mocked(beginViewer).mockClear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   dismissDownload();
   dismissDownload();
 });
@@ -548,6 +552,25 @@ describe("«открыть» отменили или не вышло — отв�
     expect(getViewerState()).toMatchObject({ kind: "error", key: "viewerLinkExpired", refresh: true });
 
     await downloadFile("/api/personnel/fragebogen?id=e1");
+    expect(getDownloadState()).toEqual({ kind: "error", key: "dlErrBuild" });
+  });
+
+  it("JSON маршрута со ссылкой на чужой адрес — второго запроса нет, dlErrBuild", async () => {
+    phone();
+    host();
+    const f = vi.fn(async () =>
+      new Response(JSON.stringify({ url: "https://evil.example/storage/v1/object/sign/x.pdf", fileName: "x.pdf" }), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", f);
+
+    await openFile("/api/personnel/fragebogen?id=e1");
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(getViewerState()).toMatchObject({ kind: "error", key: "dlErrBuild" });
+
+    await downloadFile("/api/personnel/fragebogen?id=e1");
+    expect(f).toHaveBeenCalledTimes(2);
     expect(getDownloadState()).toEqual({ kind: "error", key: "dlErrBuild" });
   });
 

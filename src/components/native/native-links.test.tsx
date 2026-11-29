@@ -2,7 +2,7 @@
 // оболочка любой target="_blank" отдаёт в Safari, а у Safari свои куки — акт
 // передачи там отвечал «not found». Внутри приложения такие ссылки открываются
 // на месте (свой адрес) или уходят в меню «Поделиться» (файл из Storage).
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
 const openFile = vi.fn<(url: string, opts: object) => Promise<boolean>>(async () => true);
@@ -46,11 +46,13 @@ afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   openFile.mockClear();
   sweepNativeDownloads.mockClear();
 });
 
 const ORIGIN = "http://localhost:3000";
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abc.supabase.co"));
 const STORAGE = (name: string) => `https://abc.supabase.co/storage/v1/object/sign/docs/${name}?token=1`;
 const plan = (o: { native?: boolean; phone?: boolean; href: string; fileName?: string | null }) =>
   interceptPlan({ native: !!o.native, phone: !!o.phone, url: new URL(o.href), origin: ORIGIN, fileName: o.fileName ?? null });
@@ -85,6 +87,11 @@ describe("interceptPlan", () => {
       action: "open", href: STORAGE("abc-scan.pdf"), name: "Police 2026", page: null,
     });
     expect(plan({ phone: true, href: STORAGE("abc"), fileName: "x.pdf" })).toEqual({ action: "none" });
+  });
+  it("чужой адрес с путём Storage — none: на телефоне и в приложении", () => {
+    const evil = "https://evil.example/storage/v1/object/sign/x.pdf";
+    expect(plan({ phone: true, href: evil })).toEqual({ action: "none" });
+    expect(plan({ native: true, href: evil })).toEqual({ action: "none" });
   });
   it("ПК — всегда none", () => {
     expect(plan({ href: STORAGE("a.pdf") })).toEqual({ action: "none" });
