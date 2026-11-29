@@ -52,13 +52,14 @@ describe("NativeLockSignedOut", () => {
     expect(submitted).toHaveBeenCalledTimes(1);
   });
 
-  it("живая сессия (guest=false) — крышку снимает, замок не выключает", async () => {
+  it("живая сессия (guest=false) — крышку не снимает и замок не выключает (№166)", async () => {
     inApp();
     withSignoutForm(true, false);
     await act(async () => {});
     const methods = nativePromise.mock.calls.map((c) => (c as unknown[])[1]);
-    expect(methods).toContain("unlock");
+    expect(methods).not.toContain("unlock");
     expect(methods).not.toContain("setLock");
+    expect(submitted).toHaveBeenCalledTimes(1);
   });
 
   it("вне приложения ничего не делает", async () => {

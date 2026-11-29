@@ -10,7 +10,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = MainViewController()
         window?.makeKeyAndVisible()
-        // Крышка замка могла встать в viewDidLoad раньше, чем вид окна, — поднять наверх.
+        // Крышка замка (своё окно) могла встать ещё в viewDidLoad; makeKeyAndVisible забрал
+        // у неё ключ — вернуть, чтобы клавиатура и VoiceOver достались крышке, а не странице.
         LockCover.shared.install()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)

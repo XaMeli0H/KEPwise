@@ -164,7 +164,8 @@ public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // Снять крышку можно только со страницы входа kepwise.de: там данных нет.
     // Любая другая страница (в том числе www/offline.html — иначе авиарежим снимал
-    // бы замок без Face ID) получает отказ, крышка остаётся.
+    // бы замок без Face ID) получает отказ, крышка остаётся. Зовёт только гостевая
+    // страница входа — ею и кончается «Выйти» на крышке.
     @objc func unlock(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard Self.isLoginPage(self.bridge?.webView?.url) else {
@@ -181,10 +182,15 @@ public class BiometricLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             // Сначала закрыть показанное поверх страницы (просмотр, «Поделиться»), потом
             // снять крышку — иначе оно осталось бы над страницей входа.
-            cover.closePresentedThenHide { hidden in
-                if hidden {
+            cover.closePresented { outcome in
+                switch outcome {
+                case .closed, .unlockedMeanwhile:
+                    // Просмотр, который QuickLook ещё ставит на экран, не всплывёт над входом.
+                    FilePreviewPlugin.cancelPending()
+                    cover.hide()
                     call.resolve(["ok": true])
-                } else {
+                case .refused:
+                    cover.showSignOutBlocked()
                     call.reject("Cover stays: content on screen could not be closed", "busy")
                 }
             }
@@ -231,7 +237,8 @@ private enum Keychain {
 
 // Нативная крышка поверх окна: веб-шторка опаздывает (SSR рисуется до гидратации).
 // Состояния: скрыта; «приватность» (ушли в фон — размытие в переключателе, проверка
-// не нужна); «закрыто» (нужен Face ID — снимается только успехом, «Выйти» или unlock()).
+// не нужна); «закрыто» (нужен Face ID — снимается только успехом или unlock() с гостевой
+// страницы входа; «Выйти» ведёт туда, а крышку не снимает).
 // Биометрия выключена в системе — тоже «закрыто», но без «Повторить»: только «Выйти».
 //
 // Крышка живёт в своём окне выше .alert: всё, что окно приложения покажет позже
@@ -248,9 +255,11 @@ final class LockCover: UIView {
     private var verifying = false
     private var verifyWhenActive = false
     private var attempt = 0
-    // Растёт при каждом снятии: отложенный шаг closePresentedThenHide узнаёт по нему,
-    // что крышку, ради которой он ждал, уже сняли.
+    // Растёт при каждом снятии: отложенный шаг closePresented и проверка выхода узнают по
+    // нему, что крышку, ради которой они ждали, уже сняли.
     private var hideCount = 0
+    // Номер нажатия «Выйти»: проверка через 8 с отвечает только за своё нажатие.
+    private var signOutRound = 0
     private var resignedAt: Date?
     private var context: LAContext?
     // Тип биометрии — из контекста, у которого уже вызван canEvaluatePolicy
@@ -398,7 +407,7 @@ final class LockCover: UIView {
         verifyWhenActive = false
         attempt += 1 // ответ Face ID, пришедший после снятия крышки, игнорируется
         hideCount += 1
-        // Окно Face ID от прерванной проверки (unlock(), «Выйти») закрыть сразу.
+        // Окно Face ID от прерванной проверки (unlock() со страницы входа) закрыть сразу.
         context?.invalidate()
         context = nil
         coveredWindow?.accessibilityElementsHidden = false
@@ -413,40 +422,54 @@ final class LockCover: UIView {
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
-    /// Снять крышку, сначала закрыв всё показанное поверх страницы (просмотр, «Поделиться»):
-    /// иначе после снятия оно осталось бы на экране — над страницей входа, с файлом и
-    /// кнопками отправки. Крышка уходит, только когда показанного не осталось.
-    /// done(false) — закрыть не вышло, крышка стоит.
-    func closePresentedThenHide(_ done: @escaping (Bool) -> Void) {
+    /// Чем кончилось закрытие показанного поверх страницы.
+    enum CloseOutcome {
+        /// Поверх страницы ничего не осталось.
+        case closed
+        /// Крышку тем временем сняли (успешный Face ID) — закрывать уже не нам.
+        case unlockedMeanwhile
+        /// Закрыть нельзя (alert/confirm страницы) или не вышло за отведённые попытки.
+        case refused
+    }
+
+    /// Закрыть всё показанное поверх страницы (просмотр, «Поделиться»): иначе после снятия
+    /// крышки оно осталось бы на экране — над страницей входа, с файлом и кнопками
+    /// отправки. Крышку не снимает — это решает вызвавший. Ответ — ровно один раз.
+    func closePresented(_ done: @escaping (CloseOutcome) -> Void) {
         let target = hideCount
         var triesLeft = 8
         var settled = false
-        func settle(_ hidden: Bool) {
+        func settle(_ outcome: CloseOutcome) {
             guard !settled else { return }
             settled = true
-            done(hidden)
+            done(outcome)
         }
         func step() {
             guard !settled else { return }
-            // Крышку тем временем сняли (успешный Face ID) — закрывать уже не нам.
             guard isShown, hideCount == target else {
-                settle(true)
+                settle(.unlockedMeanwhile)
                 return
             }
             guard let root = appWindow()?.rootViewController, root.presentedViewController != nil else {
-                hide()
-                settle(true)
+                settle(.closed)
                 return
             }
             let stack = LockCover.presentedStack(over: root)
             // alert()/confirm() страницы: WebKit ждёт ответа, а закрытое без ответа окно
             // роняет приложение. Ответить за человека нельзя — крышка остаётся.
             if stack.contains(where: { $0 is UIAlertController }) {
-                settle(false)
+                settle(.refused)
+                return
+            }
+            // QuickLook ещё встаёт на экран (готовит себя, бывает — секундами): ждать его
+            // нельзя — отменить. Он невидим и закроется сам, едва появится.
+            if stack.count == 1, let preview = stack.first as? FilePreviewController, preview.isBeingPresented {
+                FilePreviewPlugin.cancelPending()
+                settle(.closed)
                 return
             }
             guard triesLeft > 0 else {
-                settle(false)
+                settle(.refused)
                 return
             }
             triesLeft -= 1
@@ -518,7 +541,8 @@ final class LockCover: UIView {
             // Биометрию выключили в системе (или сняли код устройства — тогда Face ID
             // выключается вместе с ним). Крышка НЕ снимается и флаг не трогаем: кто
             // знает код телефона, иначе выключил бы Face ID для KEPwise в настройках
-            // iOS и вошёл бы в живую сессию. Только «Выйти» (он и снимает флаг).
+            // iOS и вошёл бы в живую сессию. Только «Выйти»: флаг после выхода снимает
+            // гостевая страница входа (setLock(false)).
             // Вернулись в приложение (например, из Настроек, включив Face ID
             // обратно) — проверим ещё раз сами. Тот же набор кодов read() называет
             // «unavailable».
@@ -572,28 +596,81 @@ final class LockCover: UIView {
         verify()
     }
 
+    // «Выйти» крышку не снимает и флаг замка не трогает: крышку снимет гостевая страница
+    // входа (unlock()), флаг выключит она же (setLock(false)). Иначе выход без связи
+    // (авиарежим: страница выхода не грузится, offline.html ведёт в /fleet) оставлял живую
+    // сессию без крышки и без Face ID. Face ID всё это время работает и снимает крышку, как
+    // всегда. Keychain не трогаем: вход по Face ID остаётся.
     @objc private func signOutTapped() {
-        // Второе нажатие, пока закрывается показанное, — не второй выход.
-        signOutButton.isEnabled = false
-        // Сначала закрыть показанное поверх страницы, потом снять крышку и выйти. Не вышло —
-        // крышка стоит и выход не начат: флаг замка цел, иначе перезапуск открыл бы живую
-        // сессию без Face ID.
-        closePresentedThenHide { hidden in
-            self.signOutButton.isEnabled = true
-            guard hidden else { return }
-            LockFlag.enabled = false
-            // Keychain не трогаем: вход по Face ID остаётся.
-            self.plugin?.emitSignOut()
-            if let url = URL(string: "https://kepwise.de/login?signout=1") {
-                self.webView?.load(URLRequest(url: url))
+        signOutRound += 1
+        let round = signOutRound
+        say("lock_signing_out")
+        // Второе нажатие, пока идёт выход, — не второй выход.
+        setButtons(enabled: false)
+        // Сначала закрыть показанное поверх страницы (просмотр, «Поделиться»): иначе оно
+        // осталось бы над страницей входа.
+        closePresented { outcome in
+            switch outcome {
+            case .closed:
+                // Просмотр, который QuickLook ещё ставит на экран, не всплывёт потом.
+                FilePreviewPlugin.cancelPending()
+                self.plugin?.emitSignOut()
+                if let url = URL(string: "https://kepwise.de/login?signout=1") {
+                    self.webView?.load(URLRequest(url: url))
+                }
+                self.checkSignOut(round: round, late: false)
+            case .unlockedMeanwhile:
+                // Face ID успел раньше: человек внутри, выходить не нужно.
+                break
+            case .refused:
+                self.showSignOutBlocked()
             }
         }
+    }
+
+    /// Закрыть показанное не вышло (alert/confirm страницы или упорный переход): крышка
+    /// стоит — сказать человеку, что делать, и вернуть кнопки.
+    func showSignOutBlocked() {
+        say("lock_signout_blocked")
+        setButtons(enabled: true)
+    }
+
+    // Через 8 с крышка всё ещё стоит, а страницы входа нет (нет связи: на экране offline.html
+    // или прежняя страница) — сказать об этом и вернуть кнопки. На странице входа выход ещё
+    // может идти — подождать ещё раз, но не бесконечно, иначе без кнопок был бы тупик.
+    private func checkSignOut(round: Int, late: Bool) {
+        let target = hideCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            // Успешный Face ID (крышку сняли) или новое «Выйти» — проверка не наша; идёт
+            // проверка Face ID — её итог сам покажет кнопки.
+            guard self.isShown, self.hideCount == target, self.signOutRound == round, !self.verifying else { return }
+            if !late, BiometricLoginPlugin.isLoginPage(self.webView?.url) {
+                self.checkSignOut(round: round, late: true)
+                return
+            }
+            self.say("lock_signout_offline")
+            self.setButtons(enabled: true)
+        }
+    }
+
+    // Сообщение на крышке — и голосом VoiceOver: нажатая кнопка о нём не скажет.
+    private func say(_ key: String) {
+        let text = NSLocalizedString(key, comment: "")
+        messageLabel.text = text
+        messageLabel.isHidden = false
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    private func setButtons(enabled: Bool) {
+        retryButton.isEnabled = enabled
+        signOutButton.isEnabled = enabled
     }
 
     private func setControls(visible: Bool, retry: Bool = true) {
         messageLabel.isHidden = !visible
         retryButton.isHidden = !visible || !retry
         signOutButton.isHidden = !visible
+        setButtons(enabled: true)
     }
 
     /// Окно приложения — то, что SceneDelegate создал под страницу. Не окно крышки: став

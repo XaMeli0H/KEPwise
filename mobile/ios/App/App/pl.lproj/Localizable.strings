@@ -7,3 +7,6 @@
 "lock_retry_button" = "Spróbuj ponownie";
 "lock_signout_button" = "Wyloguj";
 "lock_biometry_off" = "Biometria dla KEPwise jest wyłączona w ustawieniach urządzenia. Wyloguj się i zaloguj hasłem.";
+"lock_signing_out" = "Wylogowywanie…";
+"lock_signout_offline" = "Nie udało się wylogować: brak połączenia z KEPwise. Sprawdź internet i dotknij „Wyloguj” jeszcze raz.";
+"lock_signout_blocked" = "Nie udało się wylogować: w KEPwise jest otwarte okno komunikatu. Zamknij KEPwise w przełączniku aplikacji i otwórz ponownie.";
