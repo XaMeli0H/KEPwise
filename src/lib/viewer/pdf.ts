@@ -19,7 +19,12 @@ export function renderWidth(
   pageW: number,
   pageH: number,
 ): number {
-  let w = Math.round(cssWidth * dpr * 2);
+  return clampWidth(Math.round(cssWidth * dpr * 2), pageW, pageH);
+}
+
+// Общий предел: и renderWidth, и renderPage не выпускают холст за границы iOS.
+function clampWidth(wanted: number, pageW: number, pageH: number): number {
+  let w = wanted;
   if (!(w > 0)) return 1;
   w = Math.min(w, MAX_SIDE);
   if (pageW > 0 && pageH > 0) {
@@ -29,7 +34,15 @@ export function renderWidth(
   return Math.max(1, w);
 }
 
-let workerCreated = false;
+// Предел ожидания первого документа: мёртвый воркер ничего не отвечает.
+const LOAD_TIMEOUT_MS = 30_000;
+
+type Shared = {
+  worker: Worker;
+  pdfWorker: { destroy(): void };
+  failed: Promise<never>;
+};
+let shared: Shared | null = null;
 
 // Отдельная функция, чтобы тесты подменяли Worker.
 function createWorker(): Worker {
@@ -39,23 +52,59 @@ function createWorker(): Worker {
   );
 }
 
+type Pdfjs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+
+// Один воркер и один PDFWorker на вкладку: задачи загрузки им не владеют и
+// не уничтожают его. Ошибка воркера сбрасывает общий экземпляр, следующий
+// openPdf создаёт новый (иначе pdf.js ждал бы ответа вечно).
+function getShared(pdfjs: Pdfjs): Shared {
+  if (shared) return shared;
+  const worker = createWorker();
+  const pdfWorker = new pdfjs.PDFWorker({ port: worker as never });
+  let fail!: (e: unknown) => void;
+  const failed = new Promise<never>((_, reject) => (fail = reject));
+  failed.catch(() => {});
+  const me: Shared = { worker, pdfWorker, failed };
+  const drop = (e: unknown) => {
+    if (shared === me) shared = null;
+    try {
+      pdfWorker.destroy();
+    } catch {}
+    worker.terminate();
+    fail(e);
+  };
+  worker.addEventListener("error", (ev) => drop(ev), { once: true });
+  shared = me;
+  return me;
+}
+
 export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  // Один воркер на вкладку: каждый документ не плодит свой поток.
-  if (!workerCreated) {
-    pdfjs.GlobalWorkerOptions.workerPort = createWorker();
-    workerCreated = true;
-  }
+  const mine = getShared(pdfjs);
 
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
+    worker: mine.pdfWorker as never,
     isEvalSupported: false,
     enableXfa: false,
     disableAutoFetch: true,
     disableStream: true,
     useSystemFonts: true,
   });
-  const doc = await task.promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("pdf-load-timeout")), LOAD_TIMEOUT_MS);
+  });
+  let doc;
+  try {
+    doc = await Promise.race([task.promise, mine.failed, timeout]);
+  } catch (e) {
+    // Не оставляем документ с целым файлом жить в воркере.
+    void task.destroy().catch(() => {});
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 
   return {
     pageCount: doc.numPages,
@@ -70,7 +119,8 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
       const canvas = document.createElement("canvas");
       try {
         const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: pixelWidth / base.width });
+        const w = clampWidth(pixelWidth, base.width, base.height);
+        const viewport = page.getViewport({ scale: w / base.width });
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
         const canvasContext = canvas.getContext("2d");
@@ -78,7 +128,7 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDoc> {
         await page.render({
           canvasContext,
           viewport,
-          annotationMode: pdfjs.AnnotationMode.DISABLE,
+          annotationMode: pdfjs.AnnotationMode.ENABLE,
         }).promise;
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, "image/jpeg", 0.9),

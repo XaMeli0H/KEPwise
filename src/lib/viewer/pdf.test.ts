@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const destroyTask = vi.fn(async () => {});
 const getDocument = vi.fn();
 const GlobalWorkerOptions: { workerPort?: unknown } = {};
+const pdfWorkerDestroy = vi.fn();
+const PDFWorkerStub = vi.fn(function (this: { destroy: () => void }) {
+  this.destroy = pdfWorkerDestroy;
+});
 const render = vi.fn(() => ({ promise: Promise.resolve() }));
 const cleanup = vi.fn();
 const getPage = vi.fn(async () => ({
@@ -17,7 +21,8 @@ const getPage = vi.fn(async () => ({
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
   getDocument: (opts: unknown) => getDocument(opts),
   GlobalWorkerOptions,
-  AnnotationMode: { DISABLE: 0 },
+  PDFWorker: PDFWorkerStub,
+  AnnotationMode: { DISABLE: 0, ENABLE: 1 },
 }));
 
 import { openPdf, renderWidth } from "./pdf";
@@ -42,7 +47,13 @@ describe("renderWidth", () => {
 });
 
 describe("openPdf", () => {
-  const WorkerStub = vi.fn();
+  const listeners: Array<(e: unknown) => void> = [];
+  const terminate = vi.fn();
+  const WorkerStub = vi.fn(function (this: Record<string, unknown>) {
+    this.addEventListener = (_: string, cb: (e: unknown) => void) => listeners.push(cb);
+    this.terminate = terminate;
+  });
+  const sizes: Array<[number, number]> = [];
   const canvases: HTMLCanvasElement[] = [];
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   const origToBlob = HTMLCanvasElement.prototype.toBlob;
@@ -50,9 +61,14 @@ describe("openPdf", () => {
   beforeEach(() => {
     vi.resetModules();
     WorkerStub.mockClear();
+    PDFWorkerStub.mockClear();
+    pdfWorkerDestroy.mockClear();
+    terminate.mockClear();
+    render.mockClear();
+    listeners.length = 0;
+    sizes.length = 0;
     getDocument.mockReset();
     destroyTask.mockClear();
-    delete GlobalWorkerOptions.workerPort;
     getDocument.mockReturnValue({
       promise: Promise.resolve({ numPages: 7, getPage }),
       destroy: destroyTask,
@@ -61,6 +77,7 @@ describe("openPdf", () => {
     canvases.length = 0;
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
       canvases.push(this);
+      sizes.push([this.width, this.height]);
       return {} as never;
     } as never;
     HTMLCanvasElement.prototype.toBlob = function (cb, type) {
@@ -109,11 +126,58 @@ describe("openPdf", () => {
     await open(new ArrayBuffer(1));
     await open(new ArrayBuffer(1));
     expect(WorkerStub).toHaveBeenCalledTimes(1);
-    expect(GlobalWorkerOptions.workerPort).toBeDefined();
+    expect(PDFWorkerStub).toHaveBeenCalledTimes(1);
   });
 
   it("pageSize отдаёт размер страницы при масштабе 1", async () => {
     const doc = await openPdf(new ArrayBuffer(1));
     expect(await doc.pageSize(1)).toEqual({ width: 600, height: 800 });
+  });
+
+  it("getDocument получает общий PDFWorker", async () => {
+    await openPdf(new ArrayBuffer(1));
+    expect(getDocument.mock.calls[0][0].worker).toBeDefined();
+  });
+
+  it("ошибка воркера: openPdf отказывает, воркер сброшен, следующий open создаёт новый", async () => {
+    const { openPdf: open } = await import("./pdf");
+    getDocument.mockReturnValueOnce({
+      promise: new Promise(() => {}),
+      destroy: destroyTask,
+    });
+    const p = open(new ArrayBuffer(1));
+    await vi.waitFor(() => expect(listeners.length).toBe(1));
+    listeners[0](new Event("error"));
+    await expect(p).rejects.toBeDefined();
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(pdfWorkerDestroy).toHaveBeenCalledTimes(1);
+    expect(destroyTask).toHaveBeenCalledTimes(1);
+    await open(new ArrayBuffer(1));
+    expect(WorkerStub).toHaveBeenCalledTimes(2);
+  });
+
+  it("отказ загрузки уничтожает задачу и пробрасывает ошибку", async () => {
+    getDocument.mockReturnValueOnce({
+      promise: Promise.reject(new Error("bad pdf")),
+      destroy: destroyTask,
+    });
+    await expect(openPdf(new ArrayBuffer(1))).rejects.toThrow("bad pdf");
+    expect(destroyTask).toHaveBeenCalledTimes(1);
+  });
+
+  it("render получает AnnotationMode.ENABLE", async () => {
+    const doc = await openPdf(new ArrayBuffer(1));
+    await doc.renderPage(1, 300);
+    const calls = render.mock.calls as unknown as Array<[{ annotationMode: number }]>;
+    expect(calls[0][0].annotationMode).toBe(1);
+  });
+
+  it("renderPage сам ограничивает огромную ширину", async () => {
+    const doc = await openPdf(new ArrayBuffer(1));
+    await doc.renderPage(1, 100000);
+    const calls = render.mock.calls as unknown as Array<[{ viewport: { width: number; height: number } }]>;
+    const { width, height } = calls[0][0].viewport;
+    expect(width).toBeLessThanOrEqual(4096);
+    expect(Math.floor(width) * Math.floor(height)).toBeLessThanOrEqual(16_777_216);
   });
 });
