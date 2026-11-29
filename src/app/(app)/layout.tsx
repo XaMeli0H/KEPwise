@@ -32,6 +32,7 @@ import { apnsConfig } from "@/lib/push/apns-server";
 import { aiOrgConfigured } from "@/lib/ai/client";
 import { ReminderBell } from "@/components/layout/reminder-bell";
 import { DownloadHost } from "@/components/download/download-host";
+import { FileViewerHost } from "@/components/viewer/file-viewer-host";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
 import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
@@ -350,6 +351,10 @@ export default async function AppLayout({
       {/* Скачивание файлов (02.10): на iPhone с экрана «Домой» файл уходит в меню
           «Поделиться», а не в просмотрщик без «назад». Клиентский, без ожиданий. */}
       <DownloadHost />
+      {/* Просмотр документа на телефоне, планшете и в приложении (спек 2026-11-28 § 6.4):
+          «назад» закрывает его, а не уводит страницу. Клиентский, без ожиданий; код
+          просмотра и pdf.js грузятся при первом открытии. */}
+      <FileViewerHost />
       {/* Нативный push (203): тихое обновление токена, тап по уведомлению, значок на
           иконке. Клиентский, без ожиданий; вне приложения ничего не делает. */}
       {session.organization && <NativePushBoot userId={session.userId} />}
