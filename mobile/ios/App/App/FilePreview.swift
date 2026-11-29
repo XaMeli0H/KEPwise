@@ -142,8 +142,9 @@ public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin {
         "rtf", "txt", "csv"
     ]
 
-    // Только Caches/downloads/. Оба пути приводим к одному виду (симлинки, «..»): префикс
-    // с «/» на конце не даёт принять соседнюю папку вроде «downloads-evil».
+    // Только Caches/downloads/ — с папками попыток сайта внутри (`downloads/<id>/<имя>`).
+    // Оба пути приводим к одному виду (симлинки, «..»): префикс с «/» на конце не даёт
+    // принять соседнюю папку вроде «downloads-evil».
     static func isAllowedCacheFile(_ url: URL, caches: URL) -> Bool {
         let file = url.resolvingSymlinksInPath().standardizedFileURL.path
         let root = caches.resolvingSymlinksInPath().standardizedFileURL.path
@@ -226,7 +227,7 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
     private var onFinish: ((FilePreviewSession) -> Void)?
     // Окно этого показа; держит его UIKit, пока оно показано.
     weak var controller: FilePreviewController?
-    // Показ отменили (сайт или замок): окно, появившись, закроется само.
+    // Показ отменили (сайт или замок) или сеанс уже кончился: окно, появившись, закроется само.
     private(set) var isCancelled = false
     // Вызов open, который ждёт показа. Ответ ровно один: показали — resolve, отменили до
     // показа — reject «cancelled»; что придёт вторым, уже ничего не меняет.
@@ -275,8 +276,12 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
             pendingCall = nil
             call.reject("Preview cancelled", "cancelled")
         }
-        // Сторож: отменённое окно, которое так и не появится, не держит сеанс вечно.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.finish() }
+        // Сторож: отменённое окно, которое так и не появится, не держит сеанс вечно. Окно на
+        // экране не трогаем — его файл ещё показывают, уберёт его закрытие.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let session = self, session.controller?.viewIfLoaded?.window == nil else { return }
+            session.finish()
+        }
         guard let controller = controller else { return }
         if controller.viewIfLoaded?.window != nil, !controller.isBeingPresented {
             controller.closePreview()
@@ -290,6 +295,9 @@ final class FilePreviewSession: NSObject, QLPreviewControllerDataSource, QLPrevi
     func finish() {
         guard let done = onFinish else { return }
         onFinish = nil
+        // Окно, которое появится уже после конца сеанса (приложение уходило в фон посреди
+        // показа), — без файла и без ответа open: пусть закроется само, а не стоит пустым.
+        isCancelled = true
         if let call = pendingCall {
             pendingCall = nil
             call.reject("Preview could not be shown", "unavailable")
