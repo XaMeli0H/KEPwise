@@ -2,4 +2,5 @@ Neu in dieser Version:
 
 • Mac: Die App wird jetzt in derselben Größe dargestellt wie im Browser – Text und Karten sind nicht mehr klein.
 • Mac: Der untere Teil des Fensters verschwindet nicht mehr, und beim Tippen erscheint unten kein grauer Balken.
+• Dokumente öffnen sich direkt in der App, „Teilen“ geht per Knopf.
 • Kleine Fehlerbehebungen.

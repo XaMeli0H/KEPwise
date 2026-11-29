@@ -1,8 +1,10 @@
 # Выпуск iOS-оболочки в App Store — чек-лист
 
-Версия к выпуску: **1.0.1 (6)** — `MARKETING_VERSION = 1.0.1`,
-`CURRENT_PROJECT_VERSION = 6`: приложение для **iPhone и iPad** (раздел «iPad» ниже) и новые
-кадры стора. Прежние: 1.0 (5) — в App Store с 23.10.2026 (сборки 1–3 уходили в TestFlight
+Версия к выпуску: **1.0.2 (8)** — `MARKETING_VERSION = 1.0.2`,
+`CURRENT_PROJECT_VERSION = 8`: системный просмотр документов (плагин `FilePreview`,
+QuickLook), замок Face ID в своём окне поверх всего и правки Mac. Прежние: 1.0.1 (6) —
+приложение для **iPhone и iPad** (раздел «iPad» ниже), в App Store с 12.11.2026;
+1.0 (5) — с 23.10.2026 (сборки 1–3 уходили в TestFlight
 14–15.10, 4 — 19.10; 5 — Face ID: вход и замок, спек
 `docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
 Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
@@ -85,7 +87,7 @@ Apple. Отдельное приложение для macOS (как для Windo
 | Манифест приватности, добавлен в цель App (Resources) | `ios/App/App/PrivacyInfo.xcprivacy`, `project.pbxproj` |
 | Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`; iPhone — портрет, iPad — все ориентации (см. «iPad») | `ios/App/App/Info.plist` |
 | Тексты разрешений на 6 языках (все три ключа в каждой локали) | `ios/App/App/*.lproj/InfoPlist.strings` |
-| Версия 1.0.1, build 6 в обеих конфигурациях | `project.pbxproj` |
+| Версия 1.0.2, build 8 в обеих конфигурациях | `project.pbxproj` |
 | Face ID: плагин `BiometricLogin` (Keychain `.biometryCurrentSet`, без запасного кода) и нативная крышка-замок; `NSFaceIDUsageDescription` в Info.plist и в 6 `InfoPlist.strings`, тексты крышки — 6 `Localizable.strings` | `ios/App/App/BiometricLogin.swift`, `project.pbxproj` |
 | Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
 | Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |
@@ -234,27 +236,24 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
 - Ответы маршрутов идут с `Content-Disposition` через общий помощник
   (`src/lib/export/file-name.ts`); имя файла читается из `filename*`.
 
-Что **не** через общий путь и как ведёт себя в оболочке (знать, не чинить
-в этом релизе):
+Что **не** через общий путь «Поделиться» и как ведёт себя в оболочке:
 
-- `<a target="_blank">` на подписанные ссылки Storage (`doc-facts.tsx`,
+- «Открыть» (просмотр документов, спек `2026-11-28-document-preview-design.md`):
+  `<a target="_blank">` на подписанные ссылки Storage (`doc-facts.tsx`,
   `repair-card.tsx`, `policy-files.tsx`, `fine-files.tsx`,
   `sick-leave-section.tsx`, `item-files.tsx`, `accident-photos-step.tsx`,
-  `complaints/comment-feed.tsx` и др.): хост `*.supabase.co` не в
-  `allowNavigation`, Capacitor отдаёт такую навигацию системе
-  (`WebViewDelegationHandler.createWebViewWith` → `UIApplication.open`) —
-  файл открывается **в Safari**, приложение остаётся на месте. Не блокер, но
-  человек выходит из приложения; кандидат на перевод в `DownloadLink`
-  (образец — `briefings/scan-link.tsx`).
+  `complaints/comment-feed.tsx` и др.) больше не уходят в Safari: их перехватывает
+  сайт (`src/components/native/native-links.tsx`) и открывает в просмотре —
+  системном (QuickLook, плагин `FilePreview`) в приложении 1.0.2+, в просмотре сайта в
+  старой версии. Выгрузки (Excel, PDF, «Скачать …») не менялись — меню «Поделиться».
 - `PrintButton` (Tourenplanung, печать листа) — **починено 18.10** в этой
   ветке: в оболочке (и в браузере с заблокированным попапом) кнопка отдаёт тот
   же лист готовым PDF через общий путь скачивания (`/api/tourenplanung/export
   …&format=pdf` → «Поделиться», там есть и «Напечатать»). Решение «окно или
   запасной путь» — `src/lib/native/open-plan.ts` (`planOpen`, тест рядом).
-- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке) — **починено
-  18.10**: в оболочке `window.open` не пробуется, сразу `location.assign` —
-  Capacitor отдаёт адрес Safari один раз, двойного открытия нет. Та же
-  `planOpen`.
+- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке): на телефоне и в
+  приложении теперь открывается в просмотре (раньше `location.assign` → Safari);
+  на ПК — окном, как прежде (`planOpen`).
 
 ## 6. Сомнительные места — решить до подачи
 

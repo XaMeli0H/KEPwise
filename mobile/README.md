@@ -18,7 +18,8 @@
 | `ios/App/App/PrivacyInfo.xcprivacy` | Манифест приватности для App Store: какие API плагинов трогают UserDefaults и даты файлов, что уходит на сервер; трекинга нет |
 | `ios/App/App/App.entitlements` | `aps-environment` для push (в репозитории `development`, при архиве Xcode ставит `production`) |
 | `ios/App/App/*.lproj/InfoPlist.strings` | Тексты запросов разрешений на de/ru/ro/en/tr/pl |
-| `ios/App/App/BiometricLogin.swift` | Свой плагин `BiometricLogin`: почта и пароль для входа по Face ID в Keychain (только текущий набор лиц, только это устройство, без запасного кода) и нативная крышка-замок (`LockCover`: холодный старт, фон ≥ 5 минут, «Повторить» / «Выйти»); тексты крышки — `*.lproj/Localizable.strings` |
+| `ios/App/App/BiometricLogin.swift` | Свой плагин `BiometricLogin`: почта и пароль для входа по Face ID в Keychain (только текущий набор лиц, только это устройство, без запасного кода) и нативная крышка-замок (`LockCover`: холодный старт, фон ≥ 5 минут, «Повторить» / «Выйти»; крышка живёт в своём окне выше всего, поэтому открытый документ или меню «Поделиться» оказываются под ней); тексты крышки — `*.lproj/Localizable.strings` |
+| `ios/App/App/FilePreview.swift` | Свой плагин `FilePreview`: `open({ uri, title })` показывает файл из кэша приложения (только Caches) системным просмотром QuickLook (PDF, фото, Word, Excel, PowerPoint; «Готово» и «Поделиться»); после закрытия файл удаляется |
 | `scripts/icons.mjs` | Иконка и заставка из `kepwise-logo/NEW2/deliver` (`npm run icons`) |
 | `appstore/metadata/<lang>/` | Черновики текстов стора на 6 языках: название, подзаголовок, описание, ключевые слова, ссылки, «Что нового» |
 | `appstore/review-notes.md`, `appstore/age-rating.md` | Что сказать ревьюеру Apple (демо-аккаунт, риск 4.2), ответы анкеты рейтинга |
@@ -117,12 +118,17 @@ KEPgeo и записать место аварии. Для старых сбор
 
 ## Скачивание файлов
 
-Excel и PDF в приложении идут через системное меню «Поделиться»: сайт забирает
-файл сам (`src/lib/download/client.ts` → `deliverFile` → при `isNativeApp()`
-плагины `Filesystem` + `Share`), потому что `a[download]` в WKWebView не
-работает. Проверено владельцем 15.10 и по коду 18.10. Что осталось вне общего
-пути (ссылки `target="_blank"` на Storage открываются в Safari, кнопка печати в
-Tourenplanung в приложении молчит) — `RELEASE.md`, раздел 5.
+Выгрузки (Excel, PDF) в приложении идут через системное меню «Поделиться»: сайт
+забирает файл сам (`src/lib/download/client.ts` → `deliverFile` → при
+`isNativeApp()` плагины `Filesystem` + `Share`), потому что `a[download]` в
+WKWebView не работает. Проверено владельцем 15.10 и по коду 18.10.
+
+«Открыть» файл (документы людей и машин, сканы, фото, PDF-отчёты) — не выгрузка:
+в приложении 1.0.2+ это системный просмотр QuickLook (плагин `FilePreview`), в
+старой версии — просмотр на сайте с «Поделиться». Ссылки на хранилище больше не
+уходят в Safari: их перехватывает сайт (`src/components/native/native-links.tsx`).
+При запуске приложение чистит папку `downloads/` в Caches — остатки прерванных
+отправок не копятся. Подробности — `RELEASE.md`, раздел 5.
 
 ## Дальше (не сделано)
 

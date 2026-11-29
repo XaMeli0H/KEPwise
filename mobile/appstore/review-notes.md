@@ -53,14 +53,18 @@ KEPgeo. Аккаунты заводит фирма-клиент в «Коман�
 3. **Файлы через системное меню «Поделиться»** (`@capacitor/filesystem` +
    `@capacitor/share`): Excel/PDF уходят в «Файлы», WhatsApp, почту — в
    браузере на iPhone это невозможно без потери экрана.
-4. **Вход по Face ID / Touch ID и замок приложения**: галочка на экране входа,
+4. **Системный просмотр документов** (свой плагин `FilePreview`, QuickLook,
+   версия 1.0.2): документы сотрудников и машин, сканы и PDF открываются тем
+   же экраном, что в «Файлах» и «Почте» — все страницы, щипок, «Готово»,
+   «Поделиться»; открываются и Word/Excel/PowerPoint.
+5. **Вход по Face ID / Touch ID и замок приложения**: галочка на экране входа,
    данные остаются в Keychain устройства (только по биометрии, без запасного
    кода), замок при холодном старте и через 5 минут в фоне, на крышке
    «Повторить» и «Выйти»; включается и выключается в «Настройки → Профиль →
    Face ID». Face ID никогда не заменяет код второго фактора. У ревьюера на
    тестовом устройстве должен быть заведён Face ID.
-5. **Экран «Нет соединения»** с кнопкой «Повторить» (`www/offline.html`).
-6. Свайп «назад» от края, статус-бар следует оформлению, тактильный отклик,
+6. **Экран «Нет соединения»** с кнопкой «Повторить» (`www/offline.html`).
+7. Свайп «назад» от края, статус-бар следует оформлению, тактильный отклик,
    клавиатура без скачков вёрстки.
 
 Смягчения, которые можно применить **до** подачи (решает владелец):
@@ -158,6 +162,10 @@ Native functionality beyond the web experience:
     map (map → locate button) and accident location in the accident report.
   - Excel/PDF exports are handed to the iOS share sheet (Files, WhatsApp,
     Mail) — e.g. Fleet → vehicle → handover protocol → PDF.
+  - Documents (employee and vehicle documents, scans, PDF and Office files)
+    open in the native iOS document viewer (QuickLook) with page navigation,
+    pinch zoom, "Done" and the share button — e.g. Employees → employee →
+    Documents → "Open document".
   - Face ID / Touch ID login (checkbox on the login screen, credentials stay in
     the device Keychain, readable only with biometrics) and an app lock on cold
     start and after 5 minutes in background (cover with "Retry" / "Sign out";
