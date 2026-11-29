@@ -6,7 +6,7 @@
 // приносит хост (file-viewer-host.tsx); ✕, Esc и свайп от края зовут onClose, а «назад» и
 // история — дело хоста. Не вышло показать — текст и прежний путь кнопками, не пустой экран.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon } from "@/components/ui/app-icon";
 import { canSaveFile, canShareFile, saveFile, shareFile } from "@/lib/download/client";
@@ -16,7 +16,7 @@ import { isNativeApp } from "@/lib/native/bridge";
 import { isStandalone } from "@/lib/pwa/install";
 import type { ViewerState } from "@/lib/viewer/store";
 import type { Box } from "@/lib/viewer/zoom";
-import { PdfPane } from "./pdf-pane";
+import { Opening, PdfPane } from "./pdf-pane";
 import { ZoomPane } from "./zoom-pane";
 
 /** Свайп «назад» на ярлыке iPhone: начат у самого края и ушёл вправо достаточно далеко. */
@@ -30,8 +30,8 @@ const ROUND =
 const PILL =
   "flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm font-medium text-white hover:bg-white/25 disabled:opacity-60";
 
-function Spinner({ className = "size-5" }: { className?: string }) {
-  return <span className={`${className} animate-spin rounded-full border-2 border-white/30 border-t-white`} aria-hidden />;
+function Spinner() {
+  return <span className="size-5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden />;
 }
 
 function ShareIcon() {
@@ -99,8 +99,11 @@ function Message({ children }: { children: ReactNode }) {
 function ImagePane({ file, onFail }: { file: File; onFail: () => void }) {
   const imgRef = useRef<HTMLImageElement>(null);
   const [own, setOwn] = useState<Box | null>(null);
-  // Адрес живёт, пока показан этот файл: закрыли или сменили — отзываем
-  useEffect(() => {
+  // Пока картинка не разобрана — «Открываю…», а не пустое чёрное поле
+  const [loaded, setLoaded] = useState(false);
+  // Адрес живёт, пока показан этот файл: закрыли или сменили — отзываем. До первого кадра —
+  // чтобы картинка начала грузиться сразу, а не кадром позже
+  useLayoutEffect(() => {
     const img = imgRef.current;
     if (!img) return;
     const url = URL.createObjectURL(file);
@@ -108,20 +111,26 @@ function ImagePane({ file, onFail }: { file: File; onFail: () => void }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
   return (
-    <ZoomPane contentSize={own} fit>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        ref={imgRef}
-        alt={file.name}
-        draggable={false}
-        className="block size-full select-none object-contain [-webkit-touch-callout:none]"
-        onLoad={(e) => {
-          const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-          if (width > 0 && height > 0) setOwn({ width, height });
-        }}
-        onError={onFail}
-      />
-    </ZoomPane>
+    <>
+      <div className={loaded ? "size-full" : "invisible size-full"}>
+        <ZoomPane contentSize={own} fit>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            ref={imgRef}
+            alt={file.name}
+            draggable={false}
+            className="block size-full select-none object-contain [-webkit-touch-callout:none]"
+            onLoad={(e) => {
+              const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+              if (width > 0 && height > 0) setOwn({ width, height });
+              setLoaded(true);
+            }}
+            onError={onFail}
+          />
+        </ZoomPane>
+      </div>
+      {!loaded && <Opening overlay />}
+    </>
   );
 }
 
@@ -136,6 +145,7 @@ export function FileViewer({
 }) {
   const { t, tError } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   // Итоговое имя от сервера, а не подпись ссылки, по которой нажали
   const title = state.kind === "open" ? state.file.name : state.name;
   const file = state.kind === "open" ? state.file : null;
@@ -166,7 +176,15 @@ export function FileViewer({
       if (e.key === "Escape") closeLatest.current();
     };
     window.addEventListener("keydown", onKey);
+    // Щипок в любом месте просмотра (шапка, поля у «чёлки») Safari иначе отдал бы увеличению
+    // всей страницы — и ✕ уехал бы за край экрана
+    const dialog = dialogRef.current;
+    const stopPageZoom = (e: Event) => e.preventDefault();
+    dialog?.addEventListener("gesturestart", stopPageZoom, { passive: false });
+    dialog?.addEventListener("gesturechange", stopPageZoom, { passive: false });
     return () => {
+      dialog?.removeEventListener("gesturestart", stopPageZoom);
+      dialog?.removeEventListener("gesturechange", stopPageZoom);
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
       if (shell && !wasInert) shell.removeAttribute("inert");
@@ -225,12 +243,7 @@ export function FileViewer({
 
   let body: ReactNode;
   if (state.kind === "loading") {
-    body = (
-      <Message>
-        <Spinner className="size-6" />
-        <p role="status">{t("viewerLoading")}</p>
-      </Message>
-    );
+    body = <Opening />;
   } else if (state.kind === "error") {
     body = (
       <Message>
@@ -267,6 +280,7 @@ export function FileViewer({
   if (typeof document === "undefined") return null;
   return createPortal(
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -281,8 +295,9 @@ export function FileViewer({
           <CloseIcon />
         </button>
       </div>
-      {/* Поля — под «чёлкой», когда телефон в браузере повернули */}
-      <div className="relative min-h-0 flex-1 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+      {/* Поля — под «чёлкой», когда телефон в браузере повернули. touch-none: щипок в полях не
+          увеличивает страницу; прокрутке PDF не мешает — окно прокрутки ставит свой touch-action */}
+      <div className="relative min-h-0 flex-1 touch-none pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         {body}
         {errorKey && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">

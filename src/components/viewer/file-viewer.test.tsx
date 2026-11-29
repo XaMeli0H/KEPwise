@@ -52,10 +52,11 @@ function show(state: Shown) {
   return { ...r, onClose, onRefresh };
 }
 
+/** Страница 400×600: в колонке 400 она 600 px, места — с 8, 616, 1224 (отступ 8, промежуток 8). */
 function fakeDoc(pageCount = 3) {
   const doc = {
     pageCount,
-    pageSize: vi.fn(async () => ({ width: 600, height: 800 })),
+    pageSize: vi.fn(async () => ({ width: 400, height: 600 })),
     renderPage: vi.fn<(n: number, pixelWidth: number) => Promise<Blob>>(
       async () => new Blob(["jpg"], { type: "image/jpeg" }),
     ),
@@ -76,6 +77,19 @@ function swipe(el: Element, fromX: number, toX: number) {
   fireEvent.touchEnd(el, { touches: [], changedTouches: [{ clientX: toX, clientY: 310 }] });
 }
 
+/** Картинка страницы n пришла из очереди — и «загрузилась» (jsdom сам load не шлёт). */
+async function paintPage(n: number): Promise<HTMLImageElement> {
+  const img = await waitFor(() => {
+    const el = document.querySelector<HTMLImageElement>(`[data-page="${n}"] img`);
+    expect(el?.getAttribute("src")).toMatch(/^blob:/);
+    return el as HTMLImageElement;
+  });
+  fireEvent.load(img);
+  return img;
+}
+
+const pane = () => document.querySelector<HTMLElement>("[data-zoom-pane]") as HTMLElement;
+
 /** Собственный размер картинки — jsdom картинки не декодирует. */
 function natural(width: number, height: number) {
   Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => width });
@@ -84,6 +98,17 @@ function natural(width: number, height: number) {
 
 const scrollIntoView = vi.fn();
 let urlSeq = 0;
+// Окно просмотра — у jsdom раскладки нет; resize() меняет его и будит ResizeObserver
+let viewW = 400;
+let viewH = 800;
+let observed: { cb: ResizeObserverCallback; el: Element; ro: ResizeObserver }[] = [];
+function resize(width: number, height: number) {
+  viewW = width;
+  viewH = height;
+  act(() => {
+    for (const o of [...observed]) o.cb([{ target: o.el } as unknown as ResizeObserverEntry], o.ro);
+  });
+}
 
 beforeEach(() => {
   vi.mocked(canShareFile).mockReturnValue(true);
@@ -116,19 +141,25 @@ beforeEach(() => {
         this.cb = cb;
       }
       observe(el: Element) {
-        this.cb([{ target: el } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+        const ro = this as unknown as ResizeObserver;
+        observed.push({ cb: this.cb, el, ro });
+        this.cb([{ target: el } as unknown as ResizeObserverEntry], ro);
       }
       unobserve() {}
-      disconnect() {}
+      disconnect() {
+        observed = observed.filter((o) => o.ro !== (this as unknown as ResizeObserver));
+      }
     },
   );
-  // Окно просмотра 400×800 — у jsdom раскладки нет
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 400 });
-  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  viewW = 400;
+  viewH = 800;
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => viewW });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => viewH });
 });
 
 afterEach(() => {
   cleanup();
+  observed = [];
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   for (const key of ["clientWidth", "clientHeight"])
@@ -176,6 +207,16 @@ describe("FileViewer — фото", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(src);
+  });
+
+  it("«Открываю…», пока картинка не загрузилась", () => {
+    natural(1000, 500);
+    show(openImage());
+    const img = screen.getByRole("img", { name: photo.name });
+    expect(img.getAttribute("src")).toMatch(/^blob:/);
+    expect(screen.getByText(ru.viewerLoading)).toBeTruthy();
+    fireEvent.load(img);
+    expect(screen.queryByText(ru.viewerLoading)).toBeNull();
   });
 
   it("картинка не читается — «Не получилось показать файл.» и кнопки", () => {
@@ -255,32 +296,63 @@ describe("FileViewer — PDF", () => {
   it("3 страницы — «Стр. 1 из 3», три места под страницы, первой рисуется первая", async () => {
     const doc = fakeDoc(3);
     const { unmount } = show(openScan());
-    expect(await screen.findByText("Стр. 1 из 3")).toBeTruthy();
+    const img = await paintPage(1);
+    expect(screen.getByText("Стр. 1 из 3")).toBeTruthy();
     expect(document.querySelectorAll("[data-page]")).toHaveLength(3);
-    await waitFor(() =>
-      expect(document.querySelector('[data-page="1"] img')?.getAttribute("src")).toMatch(/^blob:/),
-    );
     expect(doc.renderPage.mock.calls[0][0]).toBe(1);
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    const src = document.querySelector('[data-page="1"] img')?.getAttribute("src");
+    expect(pane().scrollTop).toBe(0);
+    const src = img.getAttribute("src");
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(src);
     expect(doc.destroy).toHaveBeenCalled();
   });
 
-  it("страница из адреса — прокрутка к ней", async () => {
-    fakeDoc(3);
+  it("«Открываю…» держится, пока не легла первая картинка, — не белый лист со счётчиком", async () => {
+    const doc = fakeDoc(3);
+    let first!: (b: Blob) => void;
+    doc.renderPage.mockImplementationOnce(
+      () =>
+        new Promise<Blob>((r) => {
+          first = r;
+        }),
+    );
+    show(openScan());
+    await waitFor(() => expect(document.querySelectorAll("[data-page]")).toHaveLength(3));
+    await waitFor(() => expect(doc.renderPage).toHaveBeenCalledOnce());
+    expect(screen.getByText(ru.viewerLoading)).toBeTruthy();
+    expect(screen.queryByText("Стр. 1 из 3")).toBeNull();
+    await act(async () => first(new Blob(["jpg"], { type: "image/jpeg" })));
+    expect(screen.getByText(ru.viewerLoading)).toBeTruthy(); // картинка ещё не разобрана
+    await paintPage(1);
+    expect(screen.queryByText(ru.viewerLoading)).toBeNull();
+    expect(screen.getByText("Стр. 1 из 3")).toBeTruthy();
+  });
+
+  it("первая страница не нарисовалась — «Открываю…» уходит, на её месте текст", async () => {
+    const doc = fakeDoc(1);
+    doc.renderPage.mockRejectedValueOnce(new Error("canvas-to-blob-failed"));
+    show(openScan());
+    await waitFor(() => expect(document.querySelector('[data-page="1"]')).toHaveTextContent(ru.viewerCantShow));
+    expect(screen.queryByText(ru.viewerLoading)).toBeNull();
+  });
+
+  it("страница из адреса — прокрутка окна просмотра к ней, без scrollIntoView", async () => {
+    const doc = fakeDoc(3);
     show(openScan(2));
-    expect(await screen.findByText("Стр. 2 из 3")).toBeTruthy();
-    expect(scrollIntoView).toHaveBeenCalledOnce();
-    expect(scrollIntoView.mock.contexts[0]).toBe(document.querySelector('[data-page="2"]'));
+    await paintPage(2);
+    expect(screen.getByText("Стр. 2 из 3")).toBeTruthy();
+    expect(pane().scrollTop).toBe(608);
+    expect(doc.renderPage.mock.calls[0][0]).toBe(2);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("страница больше числа страниц — последняя", async () => {
     fakeDoc(3);
     show(openScan(99));
-    expect(await screen.findByText("Стр. 3 из 3")).toBeTruthy();
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(document.querySelector('[data-page="3"]'));
+    await paintPage(3);
+    expect(screen.getByText("Стр. 3 из 3")).toBeTruthy();
+    expect(pane().scrollTop).toBe(1216);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("openPdf отказал — «Не получилось показать файл.» и кнопки по среде, не пустой экран", async () => {
@@ -312,27 +384,39 @@ describe("FileViewer — PDF", () => {
   it("увеличение забирает прокрутку в модель, возврат к 1 отдаёт её обратно", async () => {
     fakeDoc(3);
     show(openScan());
-    await screen.findByText("Стр. 1 из 3");
-    const pane = document.querySelector<HTMLElement>("[data-zoom-pane]") as HTMLElement;
-    let top = 300;
-    Object.defineProperty(pane, "scrollTop", {
-      configurable: true,
-      get: () => top,
-      set: (v: number) => {
-        top = v;
-      },
-    });
-    const content = pane.firstElementChild as HTMLElement;
-    tap(pane, 200, 400);
-    tap(pane, 200, 400);
-    expect(top).toBe(0);
+    await paintPage(1);
+    const view = pane();
+    view.scrollTop = 300;
+    const content = view.firstElementChild as HTMLElement;
+    tap(view, 200, 400);
+    tap(view, 200, 400);
+    expect(view.scrollTop).toBe(0);
     expect(content.style.transform).toBe("translate(-300px, -1350px) scale(2.5)");
-    expect(pane.style.overflow).toBe("hidden");
-    tap(pane, 200, 400);
-    tap(pane, 200, 400);
+    expect(view.style.overflow).toBe("hidden");
+    tap(view, 200, 400);
+    tap(view, 200, 400);
     expect(content.style.transform).toBe("");
-    expect(pane.style.overflow).toBe("");
-    expect(top).toBe(300);
+    expect(view.style.overflow).toBe("");
+    expect(view.scrollTop).toBe(300);
+  });
+
+  it("поворот iPad при увеличении: колонка та же 1000, место в документе остаётся", async () => {
+    viewW = 1200;
+    fakeDoc(3);
+    show(openScan());
+    await paintPage(1);
+    const view = pane();
+    view.scrollTop = 2000;
+    const content = view.firstElementChild as HTMLElement;
+    tap(view, 600, 400);
+    tap(view, 600, 400);
+    // точка (600, 400) осталась под пальцем: верх окна — 2240-й пиксель документа
+    expect(content.style.transform).toBe("translate(-650px, -5600px) scale(2.5)");
+    expect(view.scrollTop).toBe(0);
+    resize(1400, 800);
+    expect(content.style.transform).toBe("");
+    expect(view.dataset.zoomed).toBeUndefined();
+    expect(view.scrollTop).toBe(2240);
   });
 });
 
@@ -348,6 +432,16 @@ describe("FileViewer — страница под просмотром", () => {
     expect(shell.hasAttribute("inert")).toBe(false);
     expect(document.body.style.overflow).toBe("");
     shell.remove();
+  });
+
+  it("щипок по шапке и в полях не увеличивает страницу: жест Safari гасится, у области — touch-none", () => {
+    show({ kind: "loading", seq: 1, name: "x" });
+    for (const type of ["gesturestart", "gesturechange"]) {
+      const gesture = new Event(type, { bubbles: true, cancelable: true });
+      screen.getByRole("heading", { name: "x" }).dispatchEvent(gesture);
+      expect(gesture.defaultPrevented).toBe(true);
+    }
+    expect(screen.getByRole("dialog").lastElementChild).toHaveClass("touch-none");
   });
 
   it("ярлык iPhone «Домой»: свайп от левого края закрывает", () => {

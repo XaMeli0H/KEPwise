@@ -57,6 +57,22 @@ async function pageSizes(pdf: PdfDoc): Promise<Box[] | null> {
   });
 }
 
+/**
+ * «Открываю…» — пока файл качается и до первой картинки (спек § 6.4): белые места под
+ * страницы со счётчиком поверх выглядели пустым листом. `overlay` — поверх готовящейся панели.
+ */
+export function Opening({ overlay = false }: { overlay?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className={`${overlay ? "absolute inset-0" : "size-full"} flex touch-none flex-col items-center justify-center gap-4 px-6 pb-[env(safe-area-inset-bottom)] text-center`}
+    >
+      <span className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden />
+      <p role="status">{t("viewerLoading")}</p>
+    </div>
+  );
+}
+
 function layoutPages(sizes: Box[], width: number): Layout {
   const tops: number[] = [];
   const heights: number[] = [];
@@ -77,6 +93,8 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
   const [doc, setDoc] = useState<Loaded | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const [shots, setShots] = useState<Record<number, Shot>>({});
+  // Первая страница легла картинкой (или отказом) — до этого вместо панели «Открываю…»
+  const [painted, setPainted] = useState(false);
 
   const count = doc?.sizes.length ?? 0;
   // `#page=N` больше числа страниц — последняя
@@ -181,6 +199,7 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
           have.set(job.n, shot);
           evict();
           setShots(Object.fromEntries(have));
+          if ("failed" in shot) setPainted(true);
         }
       } finally {
         busy = false;
@@ -228,16 +247,17 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
     return () => io.disconnect();
   }, [layout]);
 
-  // Первый раз — к странице из адреса; после поворота и Split View — к той, что была на экране
+  // Первый раз — к странице из адреса; после поворота и Split View — к той, что была на экране.
+  // Прокруткой самого окна просмотра: scrollIntoView листает и предков — страницу под просмотром
   const placed = useRef(false);
   useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!layout || !root) return;
+    const pane = rootRef.current?.querySelector<HTMLElement>("[data-zoom-pane]");
+    if (!layout || !pane) return;
     const first = !placed.current;
     placed.current = true;
     const n = first ? target : want.current.current;
     if (first && n <= 1) return;
-    root.querySelector<HTMLElement>(`[data-page="${n}"]`)?.scrollIntoView({ block: "start" });
+    pane.scrollTop = layout.tops[n - 1] - PAD_TOP;
   }, [layout, target]);
 
   const onZoomSettled = (scale: number) => {
@@ -247,13 +267,9 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
 
   return (
     <div ref={rootRef} className="relative size-full">
-      {!doc || !layout ? (
-        <div className="flex size-full touch-none flex-col items-center justify-center gap-4 px-6 text-center">
-          <span className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden />
-          <p role="status">{t("viewerLoading")}</p>
-        </div>
-      ) : (
-        <>
+      {doc && layout && (
+        // Невидимая панель уже разложена: прокрутка к странице и очередь идут, пока на экране «Открываю…»
+        <div className={painted ? "size-full" : "invisible size-full"}>
           <ZoomPane contentSize={{ width: layout.width, height: layout.total }} onZoomSettled={onZoomSettled}>
             {doc.sizes.map((_, i) => {
               const n = i + 1;
@@ -263,7 +279,7 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
                   key={n}
                   data-page={n}
                   className="absolute left-0 overflow-hidden bg-white"
-                  style={{ top: layout.tops[i], width: layout.width, height: layout.heights[i], scrollMarginTop: PAD_TOP }}
+                  style={{ top: layout.tops[i], width: layout.width, height: layout.heights[i] }}
                 >
                   {shot && "url" in shot ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -272,21 +288,32 @@ export function PdfPane({ file, page, onFail }: { file: File; page: number | nul
                       alt={tf("rptPageOf", { n, total: count })}
                       draggable={false}
                       className="block size-full select-none [-webkit-touch-callout:none]"
+                      onLoad={() => setPainted(true)}
+                      onError={() => setPainted(true)}
                     />
                   ) : shot ? (
                     <p className="flex size-full items-center justify-center p-4 text-center text-sm text-neutral-500">
                       {t("viewerCantShow")}
                     </p>
+                  ) : Math.abs(n - (current ?? target)) <= KEEP ? (
+                    // Страница вот-вот нарисуется — крутилка, а не пустой лист
+                    <span
+                      className="absolute left-1/2 top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-500"
+                      aria-hidden
+                    />
                   ) : null}
                 </div>
               );
             })}
           </ZoomPane>
-          <p className="pointer-events-none absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-sm tabular-nums text-white">
-            {tf("rptPageOf", { n: current ?? target, total: count })}
-          </p>
-        </>
+          {painted && (
+            <p className="pointer-events-none absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-sm tabular-nums text-white">
+              {tf("rptPageOf", { n: current ?? target, total: count })}
+            </p>
+          )}
+        </div>
       )}
+      {!painted && <Opening overlay />}
     </div>
   );
 }

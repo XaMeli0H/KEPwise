@@ -125,12 +125,17 @@ class Gestures {
       this.paint();
       return;
     }
-    // Поворот, Split View, другое содержимое — прежние сдвиги не к месту: обратно в 1
+    // Поворот, Split View, другое содержимое — прежние сдвиги не к месту: обратно в 1. Место в
+    // документе не теряем: что было у верха окна при увеличении, то и встаёт туда прокруткой
+    // (iPad 1024 ↔ 1366: колонка та же 1000, страницу заново никто не ставит)
     const was = this.z.scale;
+    const wasTransformed = this.transformed;
+    const top = Math.max(0, -this.z.y / this.z.scale);
     this.pinch = this.pan = this.tap = this.lastTap = null;
     this.z = { scale: ZOOM_MIN, x: 0, y: 0 };
     this.transformed = this.moving = false;
     this.paint();
+    if (wasTransformed) this.view.scrollTop = top;
     if (was !== ZOOM_MIN) this.settled(ZOOM_MIN);
   }
 
