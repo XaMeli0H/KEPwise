@@ -277,14 +277,12 @@
 
 **Files:**
 - Create: `mobile/ios/App/App/FilePreview.swift`
-- Modify: `mobile/ios/App/App/MainViewController.swift` (`capacitorDidLoad`), `mobile/ios/App/App.xcodeproj/project.pbxproj` (четыре записи, как у `BiometricLogin.swift`: `PBXBuildFile`, `PBXFileReference`, группа, Sources; ID по образцу `4B5E1A002F00000000000403`/`…404`), `mobile/ios/App/App/AppDelegate.swift` (только Step 1а)
-
+- Modify: `mobile/ios/App/App/MainViewController.swift` (`capacitorDidLoad`), `mobile/ios/App/App.xcodeproj/project.pbxproj` (четыре записи, как у `BiometricLogin.swift`: `PBXBuildFile`, `PBXFileReference`, группа, Sources; ID по образцу `4B5E1A002F00000000000403`/`…404`)
 **Interfaces:**
 - Produces (JS): `FilePreview.open({ uri: string; title?: string }) → {}`; отказы `"invalid"` (не `file://` или вне Caches), `"missing"`, `"unsupported"` (`QLPreviewController.canPreview` = false).
 - Swift: `@objc(FilePreviewPlugin) public class FilePreviewPlugin: CAPPlugin, CAPBridgedPlugin` (`jsName = "FilePreview"`); `static func isAllowedCacheFile(_ url: URL, caches: URL) -> Bool` — оба пути через `resolvingSymlinksInPath().standardizedFileURL`, префикс с `/` на конце.
 
 - [ ] **Step 1: Implement**: показ `QLPreviewController` модально от `bridge?.viewController` в `DispatchQueue.main`, `resolve` после показа; источник данных — один элемент с `previewItemTitle = title ?? имя файла`; сеанс держится сильной ссылкой до `previewControllerDidDismiss`, там файл удаляется (`try? FileManager.default.removeItem`); пометки выключены (делегат не включает редактирование); регистрация `bridge?.registerPluginInstance(FilePreviewPlugin())` рядом с `BiometricLoginPlugin`.
-- [ ] **Step 1а — только если владелец одобрил поворот (карточка «Поворот документа…»):** `AppDelegate.application(_:supportedInterfaceOrientationsFor:)` — на iPhone `.portrait`, пока системный просмотр не показан, и `.allButUpsideDown`, пока показан (флаг ставит `FilePreviewPlugin` при показе и снимает в `previewControllerDidDismiss`, затем `setNeedsUpdateOfSupportedInterfaceOrientations()` на iOS 16+ / `UIViewController.attemptRotationToDeviceOrientation()` раньше); iPad — как в `Info.plist`; сам `Info.plist` не меняется (запуск остаётся портретным); `MainViewController` и окно крышки на iPhone — `.portrait`.
 - [ ] **Step 2: Build**:
   ```bash
   cd mobile && npm ci && npx cap sync ios && cd ..
@@ -322,8 +320,8 @@
   - (а) «PDF» → `waitFor` QuickLook (кнопка «Готово»/«Done»), `screenshot`, есть кнопка «Поделиться»; «Готово» → страница снова;
   - (б) запуск с `args ["-kw.lock", "YES"]` и `?delayed=5` → крышка (текст замка) → через 6 с `screenshot`: крышка видна, «Готово» QuickLook не нажимается; то же для «Поделиться»;
   - (в) в состоянии (б) — «Выйти» → QuickLook/меню закрыты (`assert absent`);
-  - (г) запуск с замком, уход «Домой» и возврат раньше 5 минут → крышка снята, `tapXY` по полю ввода тестовой страницы и `type` → текст в поле (ключ вернулся окну приложения);
-  - (д) если поворот одобрен: «Фото» → `rotate landscapeLeft` → снимок повёрнут; «Готово» → `frame` портретный.
+  - (г) запуск с замком, уход «Домой» и возврат раньше 5 минут → крышка снята, `tapXY` по полю ввода тестовой страницы и `type` → текст в поле (ключ вернулся окну приложения).
+  Поворота на iPhone нет (решение №108) — сценарий его не проверяет; на iPad просмотр поворачивается, как всё приложение.
   Expected: все шаги `ok`; снимки просмотрены глазами.
 - [ ] **Step 5:** если установка через `.xctestrun` в этой среде не работает — записать точную ошибку, сказать владельцу прямо и перенести (а)–(в) в его проверку TestFlight (Task 13, OPEN.md).
 - [ ] **Step 6:** убрать временное (`.outpost-xcode/uitest-preview/`, сервер остановлен).
