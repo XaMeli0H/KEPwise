@@ -34,3 +34,18 @@ describe("просроченный сервис — в самом верху с�
     expect(mixed.map((r) => r.plate)).toEqual(["KW BL 10", "KW BL 11"]);
   });
 });
+
+describe("выбор машины: буквы, потом число", () => {
+  it("от А до Я, при равных буквах — по числу", async () => {
+    const { comparePlatesAlpha } = await import("./sort");
+    const plates = ["KW BL 501", "KW BL 124E", "KW BL 26", "B-KEP 7", "KW BL 60", "KW BL 1000", "B-KEP 10"];
+    expect([...plates].sort(comparePlatesAlpha)).toEqual([
+      "B-KEP 7", "B-KEP 10", "KW BL 26", "KW BL 60", "KW BL 124E", "KW BL 501", "KW BL 1000",
+    ]);
+  });
+  it("поиск находит номер и без пробелов", async () => {
+    const { plateSearchText } = await import("./sort");
+    expect(plateSearchText("KW BL 124E")).toContain("bl124");
+    expect(plateSearchText("KW BL 124E")).toContain("bl 124");
+  });
+});

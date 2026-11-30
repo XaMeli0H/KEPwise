@@ -406,8 +406,17 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   // просроченным ТО поднимается тоже (её строка получает вторую, сервисную
   // пометку — `serviceOverdueBesideStage` в `VehicleCard`). Иначе про её ТО никто
   // не узнал бы до конца ремонта.
-  const listVehicles = liftServiceOverdue(allVehicles, (v) =>
-    isServiceOverdue(healthMap.get(v.id)?.health_status ?? "green", hasServiceBase(v.last_service_odometer)),
+  // Просроченный огнетушитель — туда же (владелец 30.11): красная метка «Огнетушитель
+  // просрочен» в середине парка терялась так же, как сервисная. «Скоро» не поднимаем.
+  const fxExpired = (vehicleId: string) => {
+    const due = fxDues.get(vehicleId);
+    return due ? fxDaysLeft(due, today) < 0 : false;
+  };
+  const listVehicles = liftServiceOverdue(
+    allVehicles,
+    (v) =>
+      isServiceOverdue(healthMap.get(v.id)?.health_status ?? "green", hasServiceBase(v.last_service_odometer)) ||
+      fxExpired(v.id),
   );
   const cards: FleetRosterCard[] = listVehicles.map((v) => ({
     key: v.id,

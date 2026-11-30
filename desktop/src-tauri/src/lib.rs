@@ -10,7 +10,7 @@ use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 /// Куда ведёт главное окно: тот же сайт, что и в браузере.
-pub const SITE_URL: &str = "https://kepwise.de/fleet";
+pub const SITE_URL: &str = "https://kepwise.de/start";
 
 /// Хост проекта Supabase на проде (хранилище файлов): открывается внутри окна.
 pub const SUPABASE_HOST: &str = "qzqvvldtyhbsuvkwfatg.supabase.co";

@@ -44,11 +44,11 @@ describe("signIn — next только своего сайта", () => {
     expect(redirects).toEqual(["/scheduling?week=2026-W41"]);
   });
 
-  it("обход через нормализацию — на /fleet, не на чужой хост", async () => {
+  it("обход через нормализацию — на /start, не на чужой хост", async () => {
     for (const next of ["/.//evil.com//attacker.example/x", "/a/..//evil.com", "/%2e//evil.com"]) {
       redirects.length = 0;
       await expect(signIn(form(next))).rejects.toThrow("NEXT_REDIRECT");
-      expect(redirects, next).toEqual(["/fleet"]);
+      expect(redirects, next).toEqual(["/start"]);
     }
   });
 });

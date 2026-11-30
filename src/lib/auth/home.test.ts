@@ -36,3 +36,9 @@ describe("homePathFor: только «Рабочее время»", () => {
     expect(homePathFor((m) => m === "worktime")).toBe("/worktime");
   });
 });
+
+describe("homePathFor: «Сотрудники» первыми (решение владельца №261)", () => {
+  it("право «Персонал» вместе с автопарком — в «Сотрудники»", () => {
+    expect(homePathFor((m) => ["fleet", "hr"].includes(m))).toBe("/employees");
+  });
+});

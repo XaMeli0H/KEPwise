@@ -9,14 +9,14 @@ import { FinesTabs } from "@/components/incidents/fines-tabs";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { accidentCostLine, accidentStatsByDriver, type AccidentForStats } from "@/lib/incidents/accidents-by-driver";
 import { finePeriodFromSearch, shiftDay, type FinePeriodPreset } from "@/lib/incidents/period";
-import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { incidentsLookup, incidentsOrgIds } from "@/lib/incidents/lookup-server";
 import { DateField } from "@/components/ui/date-field";
 
 const PERIOD_KEY: Record<FinePeriodPreset, string> = {
@@ -31,16 +31,18 @@ export default async function AccidentsByDriverPage({
   searchParams: Promise<{ period?: string; from?: string; to?: string }>;
 }) {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "incidents")) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
-  const orgId = session.organization.id;
   const sp = await searchParams;
   const period = finePeriodFromSearch(sp, todayIn(tz));
 
   const supabase = await createClient();
+  // Все локации фирмы с правом «Происшествия», как список ДТП (решение №275):
+  // ссылка в список показывает ровно число статистики (F15).
+  const companyOrgIds = await incidentsOrgIds(session);
   // Волной, не ступенями: справочник имён не зависит от ДТП, и ждать его
   // после выборки значит платить второй поход в базу на каждом открытии.
   const [accRes, lookup] = await Promise.all([
@@ -48,7 +50,7 @@ export default async function AccidentsByDriverPage({
       supabase
         .from("accidents")
         .select("driver_id, driver_source, occurred_at, fault, company_amount, voided_at")
-        .eq("organization_id", orgId)
+        .in("organization_id", companyOrgIds)
         .gte("occurred_at", `${shiftDay(period.from, -1)}T00:00:00Z`)
         .lte("occurred_at", `${shiftDay(period.to, 1)}T23:59:59Z`)
         .order("occurred_at", { ascending: false })

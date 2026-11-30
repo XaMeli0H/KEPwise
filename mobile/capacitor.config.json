@@ -3,7 +3,7 @@
   "appName": "KEPwise",
   "webDir": "www",
   "server": {
-    "url": "https://kepwise.de/fleet",
+    "url": "https://kepwise.de/start",
     "allowNavigation": [
       "kepwise.de",
       "*.kepwise.de"

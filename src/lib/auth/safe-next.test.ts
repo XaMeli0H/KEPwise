@@ -10,28 +10,28 @@ describe("safeNextPath", () => {
   });
 
   it("откатывает на fallback для protocol-relative //", () => {
-    expect(safeNextPath("//evil.com")).toBe("/fleet");
-    expect(safeNextPath("//evil.com/phish")).toBe("/fleet");
+    expect(safeNextPath("//evil.com")).toBe("/start");
+    expect(safeNextPath("//evil.com/phish")).toBe("/start");
   });
 
   it("откатывает для backslash-обхода /\\ (нормализуется браузером в //)", () => {
-    expect(safeNextPath("/\\evil.com/phish")).toBe("/fleet");
-    expect(safeNextPath("/\\/evil.com")).toBe("/fleet");
-    expect(safeNextPath("/\\\\evil.com")).toBe("/fleet");
+    expect(safeNextPath("/\\evil.com/phish")).toBe("/start");
+    expect(safeNextPath("/\\/evil.com")).toBe("/start");
+    expect(safeNextPath("/\\\\evil.com")).toBe("/start");
   });
 
   it("откатывает для абсолютных и scheme-URL", () => {
-    expect(safeNextPath("https://evil.com")).toBe("/fleet");
-    expect(safeNextPath("http://evil.com")).toBe("/fleet");
-    expect(safeNextPath("javascript:alert(1)")).toBe("/fleet");
-    expect(safeNextPath("fleet")).toBe("/fleet"); // без ведущего слэша
+    expect(safeNextPath("https://evil.com")).toBe("/start");
+    expect(safeNextPath("http://evil.com")).toBe("/start");
+    expect(safeNextPath("javascript:alert(1)")).toBe("/start");
+    expect(safeNextPath("fleet")).toBe("/start"); // без ведущего слэша
   });
 
   it("откатывает для пустого/невалидного ввода", () => {
-    expect(safeNextPath("")).toBe("/fleet");
-    expect(safeNextPath(undefined)).toBe("/fleet");
-    expect(safeNextPath(null)).toBe("/fleet");
-    expect(safeNextPath(123 as unknown)).toBe("/fleet");
+    expect(safeNextPath("")).toBe("/start");
+    expect(safeNextPath(undefined)).toBe("/start");
+    expect(safeNextPath(null)).toBe("/start");
+    expect(safeNextPath(123 as unknown)).toBe("/start");
   });
 
   it("уважает кастомный fallback", () => {
@@ -56,7 +56,7 @@ describe("safeNextPath", () => {
     // До фикса: safeNextPath("/.//evil.com//attacker.example/x") === "//evil.com//attacker.example/x",
     // и браузер уходил на evil.com.
     for (const raw of ["/.//evil.com//attacker.example/x", "/a/..//evil.com", "/%2e//evil.com", "/%2e%2e//evil.com", "/./\\evil.com"]) {
-      expect(safeNextPath(raw), raw).toBe("/fleet");
+      expect(safeNextPath(raw), raw).toBe("/start");
     }
     // Закодированный слэш браузер не раскодирует: это обычный путь своего сайта.
     const encoded = safeNextPath("/.%2F/evil.com");

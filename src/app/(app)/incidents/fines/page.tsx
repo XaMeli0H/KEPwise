@@ -3,16 +3,19 @@ import { FinesTabs } from "@/components/incidents/fines-tabs";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import { inListScope, listPeriodWindow, listScopeFromSearch, listScopeQuery } from "@/lib/incidents/list-scope";
-import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { incidentsLookup, incidentsOrgIds } from "@/lib/incidents/lookup-server";
 import { fineBucket, fineNeedsAmount, fineStatus, type FineBucket } from "@/lib/incidents/fine-status";
 import { fineDeadlines, type FineDeadline } from "@/lib/incidents/fine-deadlines";
 import { FINE_KIND_KEY, FINE_SOURCE_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
+import { depotLabel } from "@/lib/auth/active-org";
+import { locationsOpenHref } from "@/lib/auth/scope";
+import { DashLink } from "@/components/dashboard/dash-link";
 import type { FineDriverSource, FineKind } from "@/types/database";
 
 /**
@@ -27,6 +30,7 @@ import type { FineDriverSource, FineKind } from "@/types/database";
 /** Ровно те колонки, которые рисует строка и по которым считаются чипы. */
 interface FineRow {
   id: string;
+  organization_id: string;
   vehicle_id: string | null;
   plate_text: string;
   driver_name: string;
@@ -51,7 +55,7 @@ interface FineRow {
 }
 
 const COLUMNS =
-  "id, vehicle_id, plate_text, driver_name, secondary_kind, location, estimated_dates, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
+  "id, organization_id, vehicle_id, plate_text, driver_name, secondary_kind, location, estimated_dates, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
   "driver_unresolved, forwarded_on, paid_on, appealed_on, hearing_due_on, payment_due_on, voided_at, is_history";
 
 const BUCKETS: FineBucket[] = ["needs_driver", "awaiting_authority", "to_pay", "closed"];
@@ -87,7 +91,7 @@ export default async function FinesPage({
   }>;
 }) {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "incidents")) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
@@ -102,6 +106,16 @@ export default async function FinesPage({
   // поясе фирмы делает `inListScope`, тем же правилом, что и статистика.
   const scope = listScopeFromSearch(sp);
   const periodWindow = scope.period ? listPeriodWindow(scope.period) : null;
+  // Штрафы всех локаций одним списком, всегда (решение владельца №259, 30.11): без
+  // переключения локации. Набор депо — `incidentsOrgIds`, тот же, что у справочника
+  // машин и людей: право «Происшествия» по членству, наблюдатель — только своё депо.
+  // На RLS одной не полагаемся: платформенному админу она пропускает все организации.
+  // «По водителям» считает тот же набор (решение №275), поэтому список по её
+  // ссылке показывает ровно её число (F15).
+  const companyOrgIds = await incidentsOrgIds(session);
+  const multiDepot = companyOrgIds.length > 1;
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map((session.depots ?? []).map((d) => [d.id, depotLabel(d, headLabel)]));
 
   // Одна волна: список штрафов и справочник машин и людей независимы, и ступенью
   // человек ждал бы их по очереди.
@@ -112,7 +126,7 @@ export default async function FinesPage({
       const q = supabase
         .from("fines")
         .select(COLUMNS)
-        .eq("organization_id", orgId)
+        .in("organization_id", companyOrgIds)
         .order("occurred_at", { ascending: false })
         .order("id")
         .range(a, b);
@@ -152,7 +166,16 @@ export default async function FinesPage({
   const scoped = period ? inScope : inScope.filter((r) => r.is_history === historyOn);
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
-  const byState = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
+  // «Все» без «Переотправлен» (решение владельца №260, 30.11): штраф ушёл водителю
+  // или органу, либо обжалован — с нашей стороны действий нет. Плитка с числом
+  // остаётся, поиск по ней — нажатием. Период из «По водителям» — исключение: тот
+  // список обязан показать ровно число статистики (F15).
+  const hideForwarded = !stateFilter && !period;
+  const byState = stateFilter
+    ? scoped.filter((r) => fineBucket(r) === stateFilter)
+    : hideForwarded
+      ? scoped.filter((r) => fineBucket(r) !== "awaiting_authority")
+      : scoped;
   // «Без суммы» — отдельный срез поверх чипов: штраф без суммы живёт в корзине
   // «к оплате», и чип сам по себе не отделяет его от тех, где сумма уже есть.
   const shown = amountMissing ? byState.filter((r) => fineNeedsAmount(r)) : byState;
@@ -184,7 +207,12 @@ export default async function FinesPage({
   };
 
   const chips: { key: FineBucket | null; label: string; n: number; cls: string }[] = [
-    { key: null, label: t(locale, "all"), n: scoped.length, cls: "" },
+    {
+      key: null,
+      label: t(locale, "all"),
+      n: period ? scoped.length : scoped.filter((r) => fineBucket(r) !== "awaiting_authority").length,
+      cls: "",
+    },
     {
       key: "needs_driver",
       label: t(locale, "fineChipNeedsDriver"),
@@ -226,19 +254,23 @@ export default async function FinesPage({
     const driverName = linkedName ?? (!r.driver_unresolved && r.driver_name ? r.driver_name : null);
     const due = deadlinesOf.get(r.id)?.[0] ?? null;
     const status = fineStatus(r);
+    const depot = multiDepot ? (depotNames.get(r.organization_id) ?? "") : "";
+    const cardPath = `/incidents/fines/${r.id}`;
+    // Карточка и действия штрафа живут в его локации: штраф соседней открываем
+    // через `/locations/open` (переключает локацию). `DashLink` рисует такой адрес
+    // обычной `<a>` — `<Link>` предзагрузкой молча переключил бы локацию.
+    const foreign = r.organization_id !== orgId;
+    const cardClass = `block rounded-2xl bg-card p-4 shadow-sm ${r.voided_at ? "opacity-60" : ""}`;
     return {
       key: r.id,
       // Ищут по тому, что лежит в письме: госномер, номер дела, имя
       // водителя и название органа (спек § 4.2). Номера парка нет (23.10).
-      haystack: [plate, r.plate_text, r.case_number, driverName, r.driver_name, r.location, r.authority]
+      haystack: [plate, r.plate_text, r.case_number, driverName, r.driver_name, r.location, r.authority, depot]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
       node: (
-        <Link prefetch={false}
-          href={`/incidents/fines/${r.id}`}
-          className={`block rounded-2xl bg-card p-4 shadow-sm ${r.voided_at ? "opacity-60" : ""}`}
-        >
+        <DashLink href={foreign ? locationsOpenHref(r.organization_id, cardPath) : cardPath} className={cardClass}>
           {/* Плашка статуса — внизу, а не справа (30.09): справа она отнимала ширину,
               сумма падала на свою строку, имя водителя обрезалось. */}
           <div className="min-w-0 space-y-0.5">
@@ -277,8 +309,13 @@ export default async function FinesPage({
               {t(locale, FINE_STATUS_KEY[status])}
               {r.is_history ? ` · ${t(locale, "fineChipHistory")}` : ""}
             </span>
+            {depot && (
+              <span className="ml-1.5 mt-1.5 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {depot}
+              </span>
+            )}
           </div>
-        </Link>
+        </DashLink>
       ),
     };
   });
@@ -446,3 +483,4 @@ export default async function FinesPage({
     </div>
   );
 }
+

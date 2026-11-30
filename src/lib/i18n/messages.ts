@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fineVehicleSearch: "Kennzeichen suchen …",
     backToSite: "Zur Startseite",
     importRunsPartialNote: "Dateien zu Bereichen, für die dir die Rechte zum Ändern fehlen, werden hier nicht angezeigt.",
     importRunsNoRights: "Das Archiv sehen nur Personen, die Dateien hochladen dürfen. Ein Firmen-Administrator sieht alle Dateien.",
@@ -7891,6 +7892,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    fineVehicleSearch: "Поиск по номеру…",
     backToSite: "На главную",
     importRunsPartialNote: "Загрузки по разделам, на которые у тебя нет права изменения, здесь не показаны.",
     importRunsNoRights: "Архив видят только те, кому можно загружать файлы. Администратор компании видит все загрузки.",
@@ -15776,6 +15778,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    fineVehicleSearch: "Caută după număr…",
     backToSite: "La pagina principală",
     importRunsPartialNote: "Încărcările pentru secțiunile în care nu ai drept de modificare nu sunt afișate aici.",
     importRunsNoRights: "Arhiva e vizibilă doar pentru cei care au voie să încarce fișiere. Administratorul firmei vede toate încărcările.",
@@ -23661,6 +23664,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    fineVehicleSearch: "Search by plate…",
     backToSite: "To the home page",
     importRunsPartialNote: "Uploads for areas where you have no right to edit are not shown here.",
     importRunsNoRights: "Only people who may upload files can see the archive. A company admin sees all uploads.",
@@ -31546,6 +31550,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    fineVehicleSearch: "Plakaya göre ara…",
     backToSite: "Ana sayfaya",
     importRunsPartialNote: "Düzenleme yetkin olmayan bölümlerin yüklemeleri burada gösterilmez.",
     importRunsNoRights: "Arşivi yalnızca dosya yükleme yetkisi olanlar görür. Şirket yöneticisi tüm yüklemeleri görür.",
@@ -39431,6 +39436,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    fineVehicleSearch: "Szukaj po numerze…",
     backToSite: "Na stronę główną",
     importRunsPartialNote: "Wgrania dotyczące działów, w których nie masz prawa do zmian, nie są tu pokazane.",
     importRunsNoRights: "Archiwum widzą tylko osoby, które mogą wgrywać pliki. Administrator firmy widzi wszystkie wgrania.",

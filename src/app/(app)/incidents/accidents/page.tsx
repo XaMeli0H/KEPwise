@@ -2,12 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { depotLabel } from "@/lib/auth/active-org";
+import { locationsOpenHref } from "@/lib/auth/scope";
+import { DashLink } from "@/components/dashboard/dash-link";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { dateIn, formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import { inListScope, listPeriodWindow, listScopeFromSearch, listScopeQuery } from "@/lib/incidents/list-scope";
-import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { incidentsLookup, incidentsOrgIds } from "@/lib/incidents/lookup-server";
 import { accidentBucket, accidentStatus, type AccidentBucket } from "@/lib/incidents/accident-status";
 import { accidentDeadlines, type AccidentDeadline } from "@/lib/incidents/accident-deadlines";
 import {
@@ -36,6 +39,7 @@ import type { AccidentFault, FineDriverSource } from "@/types/database";
 /** Ровно те колонки, которые рисует строка, чипы и поиск. */
 interface AccidentRow {
   id: string;
+  organization_id: string;
   vehicle_id: string;
   occurred_at: string;
   driver_id: string | null;
@@ -52,7 +56,7 @@ interface AccidentRow {
 }
 
 const COLUMNS =
-  "id, vehicle_id, occurred_at, driver_id, driver_source, location_text, other_plate, fault, " +
+  "id, organization_id, vehicle_id, occurred_at, driver_id, driver_source, location_text, other_plate, fault, " +
   "police_called, insurer_reported_on, settled_on, report_path, voided_at, no_photos_at";
 
 const BUCKETS: AccidentBucket[] = ["to_report", "in_progress", "closed"];
@@ -78,7 +82,7 @@ export default async function AccidentsPage({
   searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; from?: string; to?: string }>;
 }) {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "incidents")) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
@@ -93,6 +97,14 @@ export default async function AccidentsPage({
   // поясе фирмы делает `inListScope`, тем же правилом, что и статистика.
   const scope = listScopeFromSearch(sp);
   const periodWindow = scope.period ? listPeriodWindow(scope.period) : null;
+  // ДТП всех локаций одним списком, как штрафы (решение владельца №275, 30.11).
+  // Набор депо — `incidentsOrgIds`: право «Происшествия» по членству, наблюдатель —
+  // только своё депо; на RLS одной не полагаемся (платформенному админу она
+  // пропускает все организации).
+  const companyOrgIds = await incidentsOrgIds(session);
+  const multiDepot = companyOrgIds.length > 1;
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map((session.depots ?? []).map((d) => [d.id, depotLabel(d, headLabel)]));
 
   // Одна волна: сами ДТП, их снимки и справочник машин с людьми независимы.
   const [accRes, lookup, photoRes] = await Promise.all([
@@ -102,7 +114,7 @@ export default async function AccidentsPage({
       const q = supabase
         .from("accidents")
         .select(COLUMNS)
-        .eq("organization_id", orgId)
+        .in("organization_id", companyOrgIds)
         .order("occurred_at", { ascending: false })
         .order("id")
         .range(a, b);
@@ -119,7 +131,7 @@ export default async function AccidentsPage({
       supabase
         .from("accident_photos")
         .select("accident_id")
-        .eq("organization_id", orgId)
+        .in("organization_id", companyOrgIds)
         .order("id")
         .range(a, b)
         .overrideTypes<{ accident_id: string }[], { merge: false }>(),
@@ -196,6 +208,11 @@ export default async function AccidentsPage({
     const due = deadlinesOf.get(r.id)?.[0] ?? null;
     const status = accidentStatus(r);
     const photos = photosOf.get(r.id) ?? 0;
+    const depot = multiDepot ? (depotNames.get(r.organization_id) ?? "") : "";
+    const cardPath = `/incidents/accidents/${r.id}`;
+    // Карточка ДТП привязана к активной локации: ДТП соседней открываем с
+    // переключением в неё (обычной <a> через DashLink).
+    const foreign = r.organization_id !== orgId;
     const photoBadge = accidentPhotoBadge({
       photos,
       noPhotos: Boolean(r.no_photos_at),
@@ -211,13 +228,14 @@ export default async function AccidentsPage({
         driverName,
         r.location_text,
         r.other_plate,
+        depot,
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
       node: (
-        <Link prefetch={false}
-          href={`/incidents/accidents/${r.id}`}
+        <DashLink
+          href={foreign ? locationsOpenHref(r.organization_id, cardPath) : cardPath}
           className={`block rounded-2xl bg-card p-4 shadow-sm ${r.voided_at ? "opacity-60" : ""}`}
         >
           {/* Статус и фото — внизу, а не колонкой справа (30.09, как у штрафов):
@@ -274,9 +292,14 @@ export default async function AccidentsPage({
             ) : photoBadge === "missing" ? (
               <span className="text-xs font-medium text-warning">{t(locale, "accNoPhotos")}</span>
             ) : null}
+            {depot && (
+              <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {depot}
+              </span>
+            )}
           </div>
           </div>
-        </Link>
+        </DashLink>
       ),
     };
   });

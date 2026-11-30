@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { incidentsOrgIds } from "@/lib/incidents/lookup-server";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
@@ -37,13 +38,14 @@ type AccidentLite = {
 // пустая подпись честнее «просрочено: 0», а хаб остаётся спокойным.
 export default async function IncidentsPage() {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
+  if (!hasOrgContext(session)) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "incidents")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const orgId = session.organization.id;
   const tz = session.organization.timezone;
   const today = todayIn(tz);
   const supabase = await createClient();
+  // Числа под плитками — по тем же локациям, что списки (решение №275).
+  const orgIds = await incidentsOrgIds(session);
 
   // Обе таблицы растущие — только readAll; обе выборки независимы — одной волной.
   const [fines, accidents] = await Promise.all([
@@ -53,7 +55,7 @@ export default async function IncidentsPage() {
         .select(
           "id, driver_id, driver_name, driver_unresolved, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
         )
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .is("voided_at", null)
         // История (276) в подписи хаба не считается: это не очередь.
         .eq("is_history", false)
@@ -65,7 +67,7 @@ export default async function IncidentsPage() {
       supabase
         .from("accidents")
         .select("id, occurred_at, insurer_reported_on, voided_at")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .is("voided_at", null)
         .is("insurer_reported_on", null)
         .order("id")

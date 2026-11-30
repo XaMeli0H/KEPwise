@@ -48,8 +48,23 @@ const SECTION_MODULES: Partial<Record<(typeof ONE_LOCATION_SECTIONS)[number], re
   "/compliance-management": ["compliance"],
 };
 
+/**
+ * Экраны внутри раздела одной локации, которые уже читают всю фирму: строка «показывает
+ * только головную» над ними соврала бы. Списки и статистика «ДТП и штрафы» — общие на
+ * все локации с правом (решения владельца №259, №275, 30.11); новый штраф и карточка
+ * по-прежнему в своей локации.
+ */
+const COMPANY_WIDE_PAGES = new Set([
+  "/incidents",
+  "/incidents/fines",
+  "/incidents/fines/by-driver",
+  "/incidents/accidents",
+  "/incidents/accidents/by-driver",
+]);
+
 /** Раздел одной локации, к которому относится адрес, или null. */
 export function oneLocationSection(pathname: string): string | null {
+  if (COMPANY_WIDE_PAGES.has(pathname)) return null;
   return ONE_LOCATION_SECTIONS.find((p) => pathname === p || pathname.startsWith(`${p}/`)) ?? null;
 }
 

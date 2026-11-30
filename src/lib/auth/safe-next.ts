@@ -7,7 +7,14 @@
 // только тот же origin.
 const BASE = "https://kepwise.internal";
 
-export function safeNextPath(raw: unknown, fallback = "/fleet"): string {
+/**
+ * Вход в приложение (30.11, решение владельца №261): `/start` сам решает, куда
+ * сажать человека, — `homePath` («Сотрудники», если есть право «Персонал»).
+ * До 30.11 вход по умолчанию вёл прямо в `/fleet`.
+ */
+export const START_PATH = "/start";
+
+export function safeNextPath(raw: unknown, fallback = START_PATH): string {
   if (typeof raw !== "string" || raw.length === 0) return fallback;
   // Должен быть корневой путь и не protocol-relative (`//`) и не backslash-обход (`/\`).
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {

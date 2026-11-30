@@ -6,7 +6,7 @@ import { allowLoginAttempt, clientKey } from "@/lib/auth/login-rate-limit";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { safeNextPath } from "@/lib/auth/safe-next";
+import { START_PATH, safeNextPath } from "@/lib/auth/safe-next";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { type EmailChangeOutcome, verifyOutcome } from "@/lib/auth/email-change-outcome";
 import { amrOf, isFreshLinkSession, isRecentLogin } from "@/lib/auth/recent-auth";
@@ -71,7 +71,7 @@ export async function signIn(formData: FormData) {
       : /invalid login|invalid cred/i.test(error.message)
         ? "invalid_credentials"
         : "generic";
-    const suffix = next !== "/fleet" ? `&next=${encodeURIComponent(next)}` : "";
+    const suffix = next !== START_PATH ? `&next=${encodeURIComponent(next)}` : "";
     redirect(`/login?error=${code}${suffix}`);
   }
 
@@ -119,7 +119,7 @@ export async function signIn(formData: FormData) {
 
   // Платформенный админ без выбранной компании приземляется в кабинет.
   let target = next;
-  if (next === "/fleet" && signedIn?.user) {
+  if (next === START_PATH && signedIn?.user) {
     const store = await cookies();
     const hasActiveOrg = Boolean(store.get("kepwise-active-org")?.value);
     if (!hasActiveOrg) {

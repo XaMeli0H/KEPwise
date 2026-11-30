@@ -24,6 +24,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { DirectFileInput, useDirectFile } from "@/components/ui/direct-upload-form";
 import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { Input, Label, Select } from "@/components/ui/input";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { comparePlatesAlpha, plateSearchText } from "@/lib/fleet/sort";
 import type { FineKind } from "@/types/database";
 
 export interface VehicleOption {
@@ -98,8 +100,22 @@ export function FineForm({
   }, [fine, receivedOn, amount]);
 
   const val = (v: string | number | null | undefined) => (v == null ? "" : String(v));
-  const active = vehicles.filter((v) => !v.archived);
-  const archived = vehicles.filter((v) => v.archived);
+  const byPlate = (a: VehicleOption, b: VehicleOption) => comparePlatesAlpha(a.label, b.label);
+  const vehicleOptions: ComboboxOption[] = [
+    ...vehicles.filter((v) => !v.archived).sort(byPlate),
+    ...vehicles.filter((v) => v.archived).sort(byPlate),
+  ].map((v) => ({
+    value: v.id,
+    label: v.label,
+    searchText: plateSearchText(v.label),
+    hint: v.archived ? t("archivedLabel") : undefined,
+  }));
+  // Машина штрафа вне справочника (удалена или в депо без права): показываем её по
+  // снимку номера, иначе поле выглядело бы пустым, а сохранилась бы старая машина.
+  if (fine?.vehicle_id && !vehicles.some((v) => v.id === fine.vehicle_id)) {
+    const label = fine.plate_text || "—";
+    vehicleOptions.push({ value: fine.vehicle_id, label, searchText: plateSearchText(label) });
+  }
 
   return (
     <form
@@ -147,30 +163,19 @@ export function FineForm({
     >
       <div>
         <Label htmlFor="vehicle_id">{t("vehicle")}</Label>
-        <Select
+        {/* Поиск по цифрам и буквам, порядок «буквы, потом число» (владелец 30.11):
+            в длинном нативном списке «KW BL 124E» стоял раньше «KW BL 26». Архивные —
+            в конце с пометкой: письмо за прошлый месяц называет машину, которую вчера
+            убрали из парка. Пустое поле — «машины нет в парке», ниже номер из письма. */}
+        <input type="hidden" name="vehicle_id" value={vehicleId} />
+        <Combobox
           id="vehicle_id"
-          name="vehicle_id"
+          options={vehicleOptions}
           value={vehicleId}
-          onChange={(e) => setVehicleId(e.target.value)}
-        >
-          <option value="">—</option>
-          {active.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.label}
-            </option>
-          ))}
-          {/* Архивные отдельной группой: письмо за прошлый месяц называет
-              машину, которую вчера убрали из парка. */}
-          {archived.length > 0 && (
-            <optgroup label={t("archivedLabel")}>
-              {archived.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </Select>
+          onChange={setVehicleId}
+          placeholder={t("fineVehicleSearch")}
+          maxVisible={vehicleOptions.length}
+        />
         {/* Номер как в письме — когда машины нет в парке. Машина выбрана, а
             снимок уже есть (импорт) — шлём его скрытым, чтобы правка не стёрла. */}
         {vehicleId === "" ? (

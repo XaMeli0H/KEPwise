@@ -33,4 +33,11 @@ describe("oneLocationSection", () => {
     expect(oneLocationSection("/cards/registry/1")).toBeNull();
     expect(oneLocationSection("/fleet")).toBeNull();
   });
+
+  it("списки «ДТП и штрафы» — на всю фирму, запись — в своей локации (№259, №275)", () => {
+    expect(oneLocationSection("/incidents/fines")).toBeNull();
+    expect(oneLocationSection("/incidents/accidents/by-driver")).toBeNull();
+    expect(oneLocationSection("/incidents/fines/new")).toBe("/incidents");
+    expect(oneLocationSection("/incidents/fines/abc")).toBe("/incidents");
+  });
 });

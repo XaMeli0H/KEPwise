@@ -11,8 +11,10 @@ export default function manifest(): MetadataRoute.Manifest {
     // уводил вошедших в /fleet; с 10.09 он этого не делает (по ссылке на сайт
     // человек должен видеть сайт). Не вошедшего middleware отправит на /login.
     // id = прежний start_url: установленные приложения остаются теми же, а не «вторым KEPwise».
+    // С 30.11 (решение владельца №261) старт — `/start`: он сам ведёт в «Сотрудники»
+    // при праве «Персонал», иначе в первый доступный раздел.
     id: "/fleet",
-    start_url: "/fleet",
+    start_url: "/start",
     display: "standalone",
     orientation: "portrait",
     background_color: "#0f1b35",

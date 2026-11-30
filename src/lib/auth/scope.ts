@@ -151,6 +151,8 @@ export function scopePickable(session: Pick<SessionContext, "scope">): boolean {
 
 /** Точные пути: списки, хаб «Инструменты» без подстраниц, личные настройки. */
 const ALL_SCOPE_EXACT = new Set([
+  // Вход в приложение: сам решает, куда дальше (`homePath`).
+  "/start",
   "/fleet",
   "/employees",
   "/inventory",

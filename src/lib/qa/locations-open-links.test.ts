@@ -97,6 +97,10 @@ describe("/locations/open — только обычной ссылкой", () =>
    * Новый производитель — сначала найди, кем рисуется его ссылка, потом впиши.
    */
   const PRODUCERS: Record<string, string[]> = {
+    // Штрафы всех локаций одним списком (решение владельца №259): карточка — через DashLink.
+    "src/app/(app)/incidents/fines/page.tsx": ["self"],
+    // ДТП всех локаций одним списком (решение владельца №275): карточка — через DashLink.
+    "src/app/(app)/incidents/accidents/page.tsx": ["self"],
     "src/app/(app)/locations/pick/page.tsx": ["self"],
     "src/components/locations/record-elsewhere.tsx": ["self"],
     // «Hauptstandort» = вся фирма (12.10): кнопки локаций над разделом по одной локации.

@@ -11,10 +11,11 @@ import { cabinetHref } from "@/lib/auth/admin-host";
 import { FUEL_HOME } from "@/lib/layout/desktop";
 import type { SessionContext } from "@/types/database";
 
+// «Сотрудники» первыми (решение владельца №261, 30.11): день начинают с людей.
 const HOMES: [module: string, path: string][] = [
+  ["hr", "/employees"],
   ["fleet", "/fleet"],
   ["kepgeo", "/kepgeo"],
-  ["hr", "/employees"],
   ["fuel", FUEL_HOME],
   ["maintenance", "/workshop"],
   ["scheduling", "/scheduling"],

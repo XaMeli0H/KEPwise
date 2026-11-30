@@ -22,11 +22,17 @@ export function Combobox({
   value,
   onChange,
   placeholder,
+  id,
+  maxVisible = MAX_VISIBLE,
 }: {
   options: ComboboxOption[]
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  /** Для <Label htmlFor>. */
+  id?: string
+  /** Сколько строк показать; весь парк в 35 машин не должен обрезаться на 30-й. */
+  maxVisible?: number
 }) {
   const { t } = useI18n()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -55,7 +61,12 @@ export function Combobox({
   }, [selected])
 
   const q = query.trim().toLowerCase()
-  const filtered = (q ? options.filter((o) => o.searchText.includes(q)) : options).slice(0, MAX_VISIBLE)
+  // «kw bl124» и «kwbl 124» тоже находят: запрос без пробелов и дефисов сверяем со
+  // сжатой частью searchText (номера машин, `plateSearchText`).
+  const qCompact = q.replace(/[\s-]+/g, '')
+  const filtered = (
+    q ? options.filter((o) => o.searchText.includes(q) || (qCompact !== q && o.searchText.includes(qCompact))) : options
+  ).slice(0, maxVisible)
 
   function pick(o: ComboboxOption) {
     onChange(o.value)
@@ -66,6 +77,7 @@ export function Combobox({
   return (
     <div ref={containerRef} className="relative">
       <input
+        id={id}
         type="text"
         value={query}
         onChange={(e) => {
@@ -78,9 +90,11 @@ export function Combobox({
           if (e.key === 'Escape') {
             setOpen(false)
             setQuery(selected?.label ?? '')
-          } else if (e.key === 'Enter' && filtered.length === 1) {
+          } else if (e.key === 'Enter') {
+            // Enter в поле поиска не отправляет форму: иначе при нескольких
+            // совпадениях форма уходила бы с пустым выбором (машина отвязана).
             e.preventDefault()
-            pick(filtered[0])
+            if (filtered.length === 1) pick(filtered[0])
           }
         }}
         placeholder={placeholder}

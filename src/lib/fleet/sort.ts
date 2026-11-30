@@ -33,3 +33,20 @@ export function liftServiceOverdue<T>(list: T[], overdue: (item: T) => boolean):
   for (const item of list) (overdue(item) ? top : rest).push(item);
   return [...top, ...rest];
 }
+
+const ALPHA_NUM = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
+
+/**
+ * Выбор машины в форме (штраф, 30.11, владелец): сначала буквы от А до Я, при
+ * одинаковых буквах — число от 1 до 10000. «KW BL 26» < «KW BL 124E» < «KW BL 501»,
+ * а «B-KEP 7» раньше «KW BL 1». Списку «Автопарк» по-прежнему `comparePlates`.
+ */
+export function comparePlatesAlpha(a: string | null | undefined, b: string | null | undefined): number {
+  return ALPHA_NUM.compare(a ?? "", b ?? "");
+}
+
+/** Строка поиска по госномеру: «bl124» и «bl 124» оба находят «KW BL 124E». */
+export function plateSearchText(plate: string): string {
+  const lower = plate.toLowerCase();
+  return `${lower} ${lower.replace(/[\s-]+/g, "")}`;
+}
