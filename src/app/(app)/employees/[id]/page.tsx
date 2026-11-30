@@ -52,7 +52,7 @@ import { EmployeeAccessSection } from "@/components/personnel/employee-access-se
 import { SickLeaveSection, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
 import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
 import { employeeFileSignedUrls, employeePhotoHrefs, sickNoteSignedUrls } from "@/lib/personnel/sick-notes-server";
-import { PhotoImg } from "@/components/ui/photo-img";
+import { EmployeePhotoZoom } from "@/components/personnel/employee-photo-zoom";
 import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 import { roundDays } from "@/lib/personnel/card-form";
 import { MoveToLocation } from "@/components/locations/move-to-location";
@@ -116,6 +116,7 @@ import { vacationFact } from "@/lib/scheduling/vacation-fact";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
+import { fileCompanyLabel } from "@/lib/export/file-name";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { employeesListRight } from "@/lib/personnel/roster-view";
 import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
@@ -1116,6 +1117,8 @@ export default async function EmployeeDetailPage({
           <DocumentsSection
             employeeId={id}
             orgId={orgId}
+            fileSubject={e.full_name}
+            fileCompany={fileCompanyLabel(session)}
             documents={(documents as EmployeeDocument[]) ?? []}
             today={today}
             locale={locale}
@@ -1573,13 +1576,7 @@ export default async function EmployeeDetailPage({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 {photoUrl ? (
-                  <PhotoImg
-                    src={photoUrl}
-                    alt={e.full_name}
-                    loading="eager"
-                    className="size-24 shrink-0 rounded-full object-cover"
-                    brokenView={<InitialsAvatar name={e.full_name} seed={e.id} size={96} />}
-                  />
+                  <EmployeePhotoZoom src={photoUrl} name={e.full_name} seed={e.id} />
                 ) : (
                   <InitialsAvatar name={e.full_name} seed={e.id} size={96} />
                 )}
@@ -1913,6 +1910,8 @@ export default async function EmployeeDetailPage({
             <DocumentsSection
               employeeId={id}
               orgId={orgId}
+              fileSubject={e.full_name}
+              fileCompany={fileCompanyLabel(session)}
               documents={(documents as EmployeeDocument[]) ?? []}
               fileUrls={docFileUrls}
               today={today}

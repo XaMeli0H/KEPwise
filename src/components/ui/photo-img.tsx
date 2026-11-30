@@ -15,6 +15,7 @@ export function PhotoImg({
   className,
   brokenView = null,
   loading = "lazy",
+  onBroken,
 }: {
   src: string;
   alt: string;
@@ -22,10 +23,16 @@ export function PhotoImg({
   /** Что показать, если фото не загрузилось (не `fallback`: это слово — у <Suspense>, сторож loading-marker). */
   brokenView?: ReactNode;
   loading?: "lazy" | "eager";
+  /** Фото не загрузилось (и по onError, и «упало ещё до оживления страницы») — родителю убрать кнопку над ним. */
+  onBroken?: () => void;
 }) {
   const ref = useRef<HTMLImageElement>(null);
   const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const fail = () => {
+    setFailed(true);
+    onBroken?.();
+  };
   // До первой отрисовки на клиенте: ещё грузится — прячем и покажем плавно по onLoad; уже
   // готова (кэш) — не трогаем. Ошибка могла случиться до того, как страница ожила, — onError
   // тогда уже не придёт, узнаём по нулевой ширине.
@@ -33,8 +40,9 @@ export function PhotoImg({
     const img = ref.current;
     if (!img) return;
     if (!img.complete) setWaiting(true);
-    else if (img.naturalWidth === 0) setFailed(true);
+    else if (img.naturalWidth === 0) fail();
     else setWaiting(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
   if (failed) return <>{brokenView}</>;
   return (
@@ -46,7 +54,7 @@ export function PhotoImg({
       loading={loading}
       decoding="async"
       onLoad={() => setWaiting(false)}
-      onError={() => setFailed(true)}
+      onError={fail}
       className={`${className} transition-opacity duration-200 ${waiting ? "opacity-0" : "opacity-100"}`}
     />
   );

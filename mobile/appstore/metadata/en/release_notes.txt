@@ -2,4 +2,5 @@ What’s new:
 
 • Mac: the app is now the same size as in the browser – text and cards are no longer small.
 • Mac: the lower part of the window no longer disappears, and no grey bar appears at the bottom while typing.
+• Documents now open right inside the app, with a Share button when you need it.
 • Minor fixes.

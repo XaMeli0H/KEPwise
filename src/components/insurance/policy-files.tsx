@@ -43,7 +43,9 @@ export function PolicyFiles({
                 className="flex items-center justify-between gap-2 rounded-xl border border-border p-2 text-sm"
               >
                 {url ? (
-                  <a href={url} target="_blank" rel="noopener" className="min-w-0 truncate">
+                  // Имя — только заголовок: путь хранилища с префиксом и «_» именем не бывает;
+                  // расширение потом ставит тип файла.
+                  <a href={url} target="_blank" rel="noopener" data-file-name={f.title || undefined} className="min-w-0 truncate">
                     📎 {name}
                   </a>
                 ) : (

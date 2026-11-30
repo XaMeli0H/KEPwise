@@ -1,8 +1,10 @@
 # Выпуск iOS-оболочки в App Store — чек-лист
 
-Версия к выпуску: **1.0.1 (6)** — `MARKETING_VERSION = 1.0.1`,
-`CURRENT_PROJECT_VERSION = 6`: приложение для **iPhone и iPad** (раздел «iPad» ниже) и новые
-кадры стора. Прежние: 1.0 (5) — в App Store с 23.10.2026 (сборки 1–3 уходили в TestFlight
+Версия к выпуску: **1.0.2 (8)** — `MARKETING_VERSION = 1.0.2`,
+`CURRENT_PROJECT_VERSION = 8`: системный просмотр документов (плагин `FilePreview`,
+QuickLook), замок Face ID в своём окне поверх всего и правки Mac. Прежние: 1.0.1 (6) —
+приложение для **iPhone и iPad** (раздел «iPad» ниже), в App Store с 12.11.2026;
+1.0 (5) — с 23.10.2026 (сборки 1–3 уходили в TestFlight
 14–15.10, 4 — 19.10; 5 — Face ID: вход и замок, спек
 `docs/superpowers/specs/2026-10-20-face-id-app-lock-design.md`).
 Пометка **владелец** — шаг требует аккаунта Apple, денег или решения, агент
@@ -76,7 +78,7 @@ Apple. Отдельное приложение для macOS (как для Windo
   «Приложения для iPhone и iPad на компьютерах Mac с чипом Apple» → сделать доступным
   (19.10 Mac и Vision Pro были сняты). Отдельной сборки и отдельной проверки не нужно.
 - Ограничения: только Mac с чипом Apple; это приложение iPad в окне — без строки меню macOS,
-  файлы уходят через «Поделиться», а не в «Загрузки».
+  выгрузки уходят через «Поделиться», документы открываются в просмотре, а не в «Загрузки».
 
 ## 0. Что уже сделано в репозитории
 
@@ -85,12 +87,13 @@ Apple. Отдельное приложение для macOS (как для Windo
 | Манифест приватности, добавлен в цель App (Resources) | `ios/App/App/PrivacyInfo.xcprivacy`, `project.pbxproj` |
 | Info.plist: камера, фото, геолокация «при использовании», `ITSAppUsesNonExemptEncryption=false`; iPhone — портрет, iPad — все ориентации (см. «iPad») | `ios/App/App/Info.plist` |
 | Тексты разрешений на 6 языках (все три ключа в каждой локали) | `ios/App/App/*.lproj/InfoPlist.strings` |
-| Версия 1.0.1, build 6 в обеих конфигурациях | `project.pbxproj` |
+| Версия 1.0.2, build 8 в обеих конфигурациях | `project.pbxproj` |
 | Face ID: плагин `BiometricLogin` (Keychain `.biometryCurrentSet`, без запасного кода) и нативная крышка-замок; `NSFaceIDUsageDescription` в Info.plist и в 6 `InfoPlist.strings`, тексты крышки — 6 `Localizable.strings` | `ios/App/App/BiometricLogin.swift`, `project.pbxproj` |
 | Иконка 1024×1024 без альфы, заставка; `npm run icons` воспроизводит их байт в байт | `Assets.xcassets` |
 | Черновики метаданных стора на 6 языках | `appstore/metadata/<de|en|ru|ro|tr|pl>/` |
 | Заметки для ревью, ответы анкеты рейтинга | `appstore/review-notes.md`, `appstore/age-rating.md` |
-| Сборка под симулятор проходит (`xcodebuild … -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO`) | — |
+| Системный просмотр документов: плагин `FilePreview` (QuickLook, только Caches, своя папка кэша на каждую попытку `downloads/<id>/<имя>`, файл удаляется после закрытия; отмена `cancel` — ✕ на сайте во время показа; уборка `Caches/downloads/` при запуске приложения и раз за сеанс на сайте) | `ios/App/App/FilePreview.swift`, `project.pbxproj` |
+| Сборка 1.0.2 (8) под симулятор: 29.11 первая сборка владельца (BUILD SUCCEEDED), затем пересборки в песочнице агента — BUILD SUCCEEDED, 0 предупреждений; запуск в симуляторе iPhone 17 и iPad Air (iOS 27.2): замок в своём окне, QuickLook, «Выйти» — отчёт `.superpowers/sdd/2026-11-29-document-preview/task-12-report.md`. На живом iPhone и iPad не проверено | — |
 
 Чего **не** декларируем намеренно (лишняя декларация = вопрос на ревью):
 `UIBackgroundModes` — push только `alert`, фоновых/тихих push нет (спек
@@ -108,11 +111,19 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
   пересортировка Xcode — уже есть в `main`; слияние откатило бы push,
   entitlements, `MainViewController` и плагин геолокации. Удалить ветку —
   **владелец** (`git branch -D chore/ios-team`, на GitHub — через UI).
-- [ ] **Сайт на проде** содержит всё, на что опирается оболочка 1.0 (4): мост
+- [ ] **Сайт на проде** содержит всё, на что опирается оболочка 1.0.2 (8) (раньше 1.0 (4)): мост
   `src/lib/native/bridge.ts`, нативный push (`native-client.ts`), геолокация
   (`my-location.ts`), скачивание через Share (`download/client.ts`). Проверить
   `git log origin/main -- src/lib/native src/lib/push/native-client.ts` — всё
-  уже в `main` на 18.10.
+  уже в `main` на 18.10. **Для 1.0.2 (8) добавляется просмотр документов** (ветка
+  `feat/doc-preview`: `FilePreview` вызывает сайт, `native-links.tsx`, `download/client.ts`; оболочка
+  1.0.2 (8) уже собрана и прогнана в симуляторе 29.11): оболочка
+  грузит https://kepwise.de, и пока этого кода нет на проде, сборка 1.0.2 идёт по-старому (меню
+  «Поделиться» вместо просмотра), а ревью Apple увидит не то, что обещают заметки. Выпустить сайт
+  (`/ship`) ДО проверки поведения и ДО отправки 1.0.2 на проверку.
+  **Первой проверкой после `/ship`** — PDF и фото документа сотрудника на телефоне (iPhone Safari
+  и ярлык «Домой», Android Chrome): просмотр сайта в живую на телефоне не смотрели (решение №188);
+  остальные проверки 1.0.2 — `docs/OPEN.md`, строка 54.
 - [ ] **Миграции в облаке** применены по `supabase/CLOUD.md` (push — 262;
   `qa:cloud` зелёный). Иначе «Включить уведомления» в приложении молча падает.
 - [ ] **Переменные Vercel Production**: `APNS_KEY_ID`, `APNS_TEAM_ID`,
@@ -234,27 +245,24 @@ native-push § 6.3); `LSApplicationQueriesSchemes` — `canOpenURL` не выз�
 - Ответы маршрутов идут с `Content-Disposition` через общий помощник
   (`src/lib/export/file-name.ts`); имя файла читается из `filename*`.
 
-Что **не** через общий путь и как ведёт себя в оболочке (знать, не чинить
-в этом релизе):
+Что **не** через общий путь «Поделиться» и как ведёт себя в оболочке:
 
-- `<a target="_blank">` на подписанные ссылки Storage (`doc-facts.tsx`,
+- «Открыть» (просмотр документов, спек `2026-11-28-document-preview-design.md`):
+  `<a target="_blank">` на подписанные ссылки Storage (`doc-facts.tsx`,
   `repair-card.tsx`, `policy-files.tsx`, `fine-files.tsx`,
   `sick-leave-section.tsx`, `item-files.tsx`, `accident-photos-step.tsx`,
-  `complaints/comment-feed.tsx` и др.): хост `*.supabase.co` не в
-  `allowNavigation`, Capacitor отдаёт такую навигацию системе
-  (`WebViewDelegationHandler.createWebViewWith` → `UIApplication.open`) —
-  файл открывается **в Safari**, приложение остаётся на месте. Не блокер, но
-  человек выходит из приложения; кандидат на перевод в `DownloadLink`
-  (образец — `briefings/scan-link.tsx`).
+  `complaints/comment-feed.tsx` и др.) больше не уходят в Safari: их перехватывает
+  сайт (`src/components/native/native-links.tsx`) и открывает в просмотре —
+  системном (QuickLook, плагин `FilePreview`) в приложении 1.0.2+, в просмотре сайта в
+  старой версии. Выгрузки (Excel, PDF, «Скачать …») не менялись — меню «Поделиться».
 - `PrintButton` (Tourenplanung, печать листа) — **починено 18.10** в этой
   ветке: в оболочке (и в браузере с заблокированным попапом) кнопка отдаёт тот
   же лист готовым PDF через общий путь скачивания (`/api/tourenplanung/export
   …&format=pdf` → «Поделиться», там есть и «Напечатать»). Решение «окно или
   запасной путь» — `src/lib/native/open-plan.ts` (`planOpen`, тест рядом).
-- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке) — **починено
-  18.10**: в оболочке `window.open` не пробуется, сразу `location.assign` —
-  Capacitor отдаёт адрес Safari один раз, двойного открытия нет. Та же
-  `planOpen`.
+- `MaRestrictedOpen` (Marktzugang, документ по минутной ссылке): на телефоне и в
+  приложении теперь открывается в просмотре (раньше `location.assign` → Safari);
+  на ПК — окном, как прежде (`planOpen`).
 
 ## 6. Сомнительные места — решить до подачи
 

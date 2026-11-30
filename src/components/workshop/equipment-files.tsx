@@ -10,7 +10,8 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatDate } from "@/lib/i18n/datetime";
-import { downloadSigned, gestureStart } from "@/lib/download/client";
+import { openSigned, openSignedAfter, gestureStart } from "@/lib/download/client";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 import { uploadDirect, uploadErrorKey } from "@/lib/storage/direct-upload";
 import { useDirectFile } from "@/components/ui/direct-upload-form";
 import { FileField } from "@/components/ui/file-field";
@@ -46,11 +47,27 @@ export function EquipmentFiles({
     if (opening) return;
     const startedAt = gestureStart();
     setError(null);
+    if (wantsInPageViewer()) {
+      // Телефон и приложение: просмотр открывается сразу («Открываю…», ✕), ссылку сервер
+      // подписывает уже в нём — ✕ и новое нажатие во время ожидания отменяют показ (спек § 6.2).
+      // Список не держим: закрыл просмотр — можно открыть другой файл.
+      try {
+        await openSignedAfter(file.name || t("wsFileUnnamed"), startedAt, async () => {
+          const { url, name } = await equipmentFileUrl(file.id);
+          // Свой ключ словаря: его покажет просмотр, а без просмотра на странице — строка ниже
+          if (!url) throw new Error("invFileNoLink");
+          return { url, name: name || file.name };
+        });
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+      return;
+    }
     setOpening(file.id);
     try {
       const { url, name } = await equipmentFileUrl(file.id);
       if (!url) setError(t("invFileNoLink"));
-      else await downloadSigned(url, name || file.name || undefined, startedAt);
+      else await openSigned(url, name || file.name || undefined, startedAt);
     } catch (e) {
       setError(tError(errorCode(e)));
     } finally {

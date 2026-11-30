@@ -7,3 +7,7 @@
 "lock_retry_button" = "Try again";
 "lock_signout_button" = "Sign out";
 "lock_biometry_off" = "Biometrics for KEPwise are turned off in your device’s settings. Sign out and sign in with your password.";
+"lock_signing_out" = "Signing out…";
+"lock_signout_offline" = "Couldn’t sign out: no connection to KEPwise. Check your internet connection and tap “Sign out” again.";
+"lock_signout_blocked" = "Couldn’t sign out: a message window is open in KEPwise. Close KEPwise in the App Switcher and open it again.";
+"lock_signout_retry" = "Couldn’t close the open window. Tap “Sign out” again.";

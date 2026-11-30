@@ -23,6 +23,12 @@ describe("exportFileName", () => {
     ).toBe("Personalfragebogen – Müller Anna – Sigma Spedition GmbH – 02.10.2026.pdf");
   });
 
+  it("undated: части даты нет", () => {
+    expect(exportFileName({ what: "X", company: "C", undated: true, ext: "pdf" })).toBe("X – C.pdf");
+    // пустое расширение — без точки в конце
+    expect(exportFileName({ what: "X", company: "C", date: "2019-05-12", ext: "" })).toBe("X – C – 12.05.2019");
+  });
+
   it("период — две даты через тире, один день — одна дата", () => {
     expect(
       exportFileName({ what: "Tankungen", company: "Meier", period: { from: "2026-09-01", to: "2026-09-15" }, ext: "csv" }),

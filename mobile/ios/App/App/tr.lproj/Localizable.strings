@@ -7,3 +7,7 @@
 "lock_retry_button" = "Tekrar dene";
 "lock_signout_button" = "Çıkış yap";
 "lock_biometry_off" = "KEPwise için biyometri cihaz ayarlarında kapalı. Çıkış yap ve şifrenle tekrar giriş yap.";
+"lock_signing_out" = "Çıkış yapılıyor…";
+"lock_signout_offline" = "Çıkış yapılamadı: KEPwise ile bağlantı yok. İnternet bağlantını kontrol et ve „Çıkış yap“a tekrar dokun.";
+"lock_signout_blocked" = "Çıkış yapılamadı: KEPwise içinde bir mesaj penceresi açık. Uygulamayı Uygulama Değiştirici’de kapat ve yeniden aç.";
+"lock_signout_retry" = "Açık pencere kapatılamadı. „Çıkış yap“a tekrar dokun.";

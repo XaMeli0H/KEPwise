@@ -10,6 +10,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
+import { docFileName, docWhat } from "@/lib/export/doc-file-name";
 import { DocFacts } from "@/components/ui/doc-facts";
 import type { DocumentType, EmployeeDocument } from "@/types/database";
 import { DocumentDeleteButton } from "@/components/ui/document-delete-button";
@@ -69,6 +70,8 @@ function assertFileSettled(formData: FormData) {
 export function DocumentsSection({
   employeeId,
   orgId,
+  fileSubject,
+  fileCompany,
   documents,
   fileUrls = {},
   today,
@@ -84,6 +87,10 @@ export function DocumentsSection({
   employeeId: string;
   /** Для пути файла в бакете: <org>/employees/<id>/… */
   orgId: string;
+  /** Предмет в имени файла — ФИО сотрудника. */
+  fileSubject: string;
+  /** Фирма в имени файла — `fileCompanyLabel(session)`. */
+  fileCompany: string;
   documents: EmployeeDocument[];
   /** Подписанные ссылки по file_path — «Открыть» у документа с файлом. */
   fileUrls?: Record<string, string>;
@@ -188,6 +195,17 @@ export function DocumentsSection({
                       : []),
                   ]}
                   fileUrl={fileUrl}
+                  fileName={
+                    doc.file_path
+                      ? docFileName({
+                          what: docWhat("employee", doc.doc_type, doc.file_path),
+                          subject: fileSubject,
+                          company: fileCompany,
+                          filePath: doc.file_path,
+                          issuedOn: doc.issued_on,
+                        })
+                      : undefined
+                  }
                   openLabel={t(locale, "docOpenDocument")}
                   noFileLabel={t(locale, "docNoFile")}
                   editLabel={t(locale, "edit")}

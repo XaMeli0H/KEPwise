@@ -6,8 +6,11 @@
 // просмотрщик без «назад», а в приложении Chrome на Mac окно при этом
 // закрывалось (заявка владельца 13.10). Фото открываем внутри приложения на
 // весь экран, PDF отдаём общим путём скачивания (`downloadFile`).
+// На телефоне и в приложении оба — в просмотр внутри страницы (`openFile`); решает
+// клик, а не рендер: на сервере устройства не знаем, иначе гидратация разойдётся.
 import { useState, type ReactNode } from "react";
-import { DownloadLink } from "@/components/download/download-link";
+import { downloadFile, openFile } from "@/lib/download/client";
+import { wantsInPageViewer } from "@/lib/viewer/where";
 import { PhotoViewer } from "@/components/ui/photo-viewer";
 
 export function ScanLink({
@@ -26,14 +29,30 @@ export function ScanLink({
   const [open, setOpen] = useState(false);
   if (pdf) {
     return (
-      <DownloadLink href={url} name={name} className="underline">
+      <a
+        href={url}
+        className="underline"
+        onClick={(e) => {
+          // Ctrl/⌘-клик — человек сам просит вкладку (как в DownloadLink).
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          void (wantsInPageViewer() ? openFile(url, { name }) : downloadFile(url, { name }));
+        }}
+      >
         {children}
-      </DownloadLink>
+      </a>
     );
   }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="underline">
+      <button
+        type="button"
+        onClick={() => {
+          if (wantsInPageViewer()) void openFile(url, { name });
+          else setOpen(true);
+        }}
+        className="underline"
+      >
         {children}
       </button>
       {open && <PhotoViewer urls={[url]} startIndex={0} onClose={() => setOpen(false)} />}

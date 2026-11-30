@@ -2,4 +2,5 @@ Yenilikler:
 
 • Mac: uygulama artık tarayıcıdakiyle aynı boyutta – metin ve kartlar küçük görünmüyor.
 • Mac: pencerenin alt kısmı artık kaybolmuyor, yazarken altta gri şerit çıkmıyor.
+• Belgeler artık doğrudan uygulamanın içinde açılıyor; paylaşmak için “Paylaş” düğmesi var.
 • Küçük düzeltmeler.

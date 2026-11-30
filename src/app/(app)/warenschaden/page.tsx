@@ -126,6 +126,7 @@ export default async function WarenschadenPage({
               href: `/api/warenschaden/export?month=${month}&format=pdf&view=1`,
               icon: "file" as const,
               newTab: true,
+              fileName: t(locale, "uhbTitle"),
             },
           ]}
         />
