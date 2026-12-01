@@ -1649,7 +1649,11 @@ export const getReminders = cache(
   // 8. Обход авто: просрочен или подходит срок — напоминания за 10/5/1 день.
   const inspections = await inspectionsP;
   for (const r of inspections) {
-    const upcoming = r.daysUntil != null && r.daysUntil > 0 && r.daysUntil <= 10;
+    // Срок календарный (№365): при интервале 1 мес. машина, проверенная 30.11, ждёт
+    // обхода уже 01.12. Проверенную в ЭТОМ месяце «скоро» не пугаем — за месяц она
+    // закрыта, а 1 числа станет «нужен обход» сама.
+    const doneThisMonth = r.lastInspectedOn != null && r.lastInspectedOn.slice(0, 7) === todayLocal.slice(0, 7);
+    const upcoming = !doneThisMonth && r.daysUntil != null && r.daysUntil > 0 && r.daysUntil <= 10;
     if (!r.due && !upcoming) continue;
     const overdue = r.due; // просрочен или ещё не осматривался
     const severity: ReminderSeverity =

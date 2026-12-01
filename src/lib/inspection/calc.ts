@@ -3,7 +3,15 @@
 
 export const INSPECTION_INTERVAL_MONTHS = 2;
 
-/** Дата следующего осмотра = последний осмотр + интервал. null, если осмотров не было. */
+/**
+ * Дата следующего осмотра — 1 число месяца «месяц последнего обхода + интервал».
+ * null, если осмотров не было.
+ *
+ * Срок календарный (решение владельца №365, 01.12.2026): обход засчитывается за весь
+ * месяц, а 1 числа нового периода машина снова ждёт обхода. При интервале 1 мес.
+ * обход 20.11 нужен снова 01.12, при 2 мес. — 01.01. До этого срок был скользящим
+ * («дата обхода + интервал»), и 1 числа ничего не обнулялось.
+ */
 export function nextInspectionDue(
   lastInspectedOn: string | null,
   intervalMonths = INSPECTION_INTERVAL_MONTHS,
@@ -11,14 +19,7 @@ export function nextInspectionDue(
   if (!lastInspectedOn) return null;
   const d = new Date(`${lastInspectedOn}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return null;
-  // Конец месяца зажимаем: 31.12 + 2 мес = 28.02, а не 03.03. `setUTCMonth`
-  // перескакивал через короткий месяц, и срок молча уезжал на несколько дней
-  // вместе с напоминаниями. Мастерская (workshop/logic.ts) считала верно —
-  // два модуля давали разный ответ на один вопрос.
-  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + intervalMonths, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(d.getUTCDate(), lastDay));
-  return target.toISOString().slice(0, 10);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + intervalMonths, 1)).toISOString().slice(0, 10);
 }
 
 /** Нужен ли обход: осмотров не было ИЛИ пора (следующая дата <= сегодня). */

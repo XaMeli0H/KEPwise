@@ -2,10 +2,20 @@ import { describe, it, expect } from "vitest";
 import { nextInspectionDue, isInspectionDue, isInspectionRound, latestRoundByVehicle } from "./calc";
 import { currentFxDue, currentFxDueByVehicle } from "./extinguisher";
 
-describe("nextInspectionDue", () => {
-  it("adds the interval (2 months) to the last inspection", () => {
-    expect(nextInspectionDue("2026-01-15")).toBe("2026-03-15");
-    expect(nextInspectionDue("2026-11-30")).toBe("2027-01-30");
+// Решение владельца №365 (01.12.2026): срок обхода — календарный. Обход засчитывается
+// за весь месяц, а 1 числа месяца «месяц обхода + интервал» машина снова ждёт обхода.
+describe("nextInspectionDue — календарный срок", () => {
+  it("1 число месяца через интервал (2 мес.) от месяца обхода", () => {
+    expect(nextInspectionDue("2026-01-15")).toBe("2026-03-01");
+    expect(nextInspectionDue("2026-11-30")).toBe("2027-01-01");
+  });
+  it("интервал 1 мес.: обход 20.11 → снова нужен 01.12", () => {
+    expect(nextInspectionDue("2026-11-20", 1)).toBe("2026-12-01");
+    expect(nextInspectionDue("2026-11-01", 1)).toBe("2026-12-01");
+  });
+  it("переход через год", () => {
+    expect(nextInspectionDue("2026-12-31", 2)).toBe("2027-02-01");
+    expect(nextInspectionDue("2026-12-01", 1)).toBe("2027-01-01");
   });
   it("returns null when never inspected", () => {
     expect(nextInspectionDue(null)).toBeNull();
@@ -16,23 +26,13 @@ describe("isInspectionDue", () => {
   it("is due when never inspected", () => {
     expect(isInspectionDue(null, "2026-06-26")).toBe(true);
   });
-  it("is due when the interval has passed", () => {
-    expect(isInspectionDue("2026-04-01", "2026-06-26")).toBe(true); // due 2026-06-01
+  it("интервал 1 мес.: 1 числа нового месяца — снова нужен", () => {
+    expect(isInspectionDue("2026-11-30", "2026-11-30", 1)).toBe(false);
+    expect(isInspectionDue("2026-11-30", "2026-12-01", 1)).toBe(true);
   });
-  it("is not due within the interval", () => {
-    expect(isInspectionDue("2026-06-01", "2026-06-26")).toBe(false); // due 2026-08-01
-  });
-});
-
-describe("nextInspectionDue — граница месяца", () => {
-  it("31 декабря + 2 месяца = 28 февраля, а не 3 марта", () => {
-    expect(nextInspectionDue("2026-12-31", 2)).toBe("2027-02-28");
-  });
-  it("31 июля + 2 месяца = 30 сентября", () => {
-    expect(nextInspectionDue("2026-07-31", 2)).toBe("2026-09-30");
-  });
-  it("обычная дата не меняется", () => {
-    expect(nextInspectionDue("2026-03-15", 2)).toBe("2026-05-15");
+  it("интервал 2 мес.: обход в октябре нужен с 1 декабря, не раньше", () => {
+    expect(isInspectionDue("2026-10-02", "2026-11-30", 2)).toBe(false);
+    expect(isInspectionDue("2026-10-31", "2026-12-01", 2)).toBe(true);
   });
 });
 
