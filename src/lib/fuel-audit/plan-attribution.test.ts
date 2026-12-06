@@ -8,6 +8,8 @@ import { addDays } from "./period";
 import {
   attributeTourDays,
   buildDriverDays,
+  buildPlanDays,
+  courierDashDays,
   flexDaysForVehicle,
   flexNormMap,
   offRoadDays,
@@ -145,6 +147,11 @@ describe("flexDaysForVehicle — норма без тура", () => {
   it("норма не задана — ничего", () => {
     expect(flexDaysForVehicle(input({ norm: null }))).toEqual([]);
   });
+  it("дни «—» (courierDashDays) — те же дни, что дни по норме, но без нормы", () => {
+    const { norm: _norm, ...rest } = input({ tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) });
+    expect(courierDashDays(rest)).toEqual(days(flexDaysForVehicle(input({ tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) }))));
+    expect(courierDashDays(rest)).toEqual(["2026-10-05", "2026-10-07", "2026-10-09"]);
+  });
   it("день с приписанным туром — без нормы", () => {
     expect(days(flexDaysForVehicle(input({ tourDays: new Set(["2026-10-06"]) })))).toEqual(["2026-10-05", "2026-10-07", "2026-10-08", "2026-10-09"]);
   });
@@ -274,6 +281,27 @@ describe("buildDriverDays — неделя с подменой и курьеро
 
   it("норма локации не задана — у курьера плана нет, как раньше", () => {
     expect(buildDriverDays(base({ flexNorms: new Map() })).vF).toEqual([]);
+  });
+
+  it("норма не задана — дни «—» курьера отдельным списком, кроме больничного; у машины без курьера пусто", () => {
+    const out = buildPlanDays(base({ flexNorms: new Map() }));
+    expect(out.dashDays.vF).toEqual(DAYS.slice(0, 4));
+    expect(out.driverDays.vF).toEqual([]);
+    expect(out.dashDays.vX).toEqual([]);
+    // Машина штатного: тур во все дни — дней «—» нет.
+    expect(out.dashDays.vS).toEqual([]);
+  });
+
+  it("норма не задана, машина в ремонте со вторника — день «—» только понедельник", () => {
+    const statusEvents = { vF: [{ createdAt: "2026-10-06T07:00:00Z", previousStatus: "active", newStatus: "in_maintenance" }] };
+    expect(buildPlanDays(base({ flexNorms: new Map(), statusEvents })).dashDays.vF).toEqual(["2026-10-05"]);
+  });
+
+  it("норма задана — дни «—» уже в плане по норме, отдельный список пуст (нет двойного учёта)", () => {
+    const out = buildPlanDays(base());
+    expect(out.dashDays.vF).toEqual([]);
+    expect(out.driverDays.vF.map((d) => d.day)).toEqual(DAYS.slice(0, 4));
+    expect(buildDriverDays(base())).toEqual(out.driverDays);
   });
 
   it("передача машины посреди дня: прежний водитель в этот день без машины", () => {
@@ -416,7 +444,7 @@ describe("buildDriverDays — F3, F6, F1, F2 (финальная волна)", (
   });
   const v = (id: string, assignedEmployeeId: string | null = null) => ({ id, organizationId: "L1", status: "active", assignedEmployeeId });
 
-  it("F3: у локации без нормы история статусов не читается вовсе", () => {
+  it("F3 (с 06.12): и без нормы история статусов читается — ремонт снимает день «—»", () => {
     let reads = 0;
     const statusEvents = new Proxy({} as Record<string, readonly StatusEvent[]>, {
       get(_t, key) {
@@ -430,10 +458,11 @@ describe("buildDriverDays — F3, F6, F1, F2 (финальная волна)", (
       plan: { days: days.map((day) => ({ day, tourId: "t1", employeeId: "s", stammId: "s" })), employees: [person("c"), person("s")], absences: [], marks: [] },
       statusEvents,
     });
-    buildDriverDays({ ...base, flexNorms: new Map() });
-    buildDriverDays({ ...base, flexNorms: new Map([["L1", null]]) });
-    expect(reads).toBe(0);
-    // С нормой — читаются, и ремонт со вторника снимает норму.
+    // Без нормы ремонт со вторника оставляет день «—» только в понедельник (№462).
+    expect(buildPlanDays({ ...base, flexNorms: new Map() }).dashDays.vF).toEqual([days[0]]);
+    expect(buildPlanDays({ ...base, flexNorms: new Map([["L1", null]]) }).dashDays.vF).toEqual([days[0]]);
+    expect(reads).toBeGreaterThan(0);
+    // С нормой — ремонт со вторника снимает норму.
     expect(buildDriverDays(base).vF.map((r) => r.day)).toEqual([days[0]]);
     expect(reads).toBeGreaterThan(0);
   });

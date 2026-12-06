@@ -123,6 +123,35 @@ export type FlexDayInput = {
   tz: string | null;
 };
 
+/** Пара «день — кто ездил» для дня «—»: условия 2–10 ниже. */
+function courierDashPicks(p: Omit<FlexDayInput, "norm">): { day: string; employeeId: string }[] {
+  const absences = [...p.absences]; // absenceOn принимает изменяемый массив
+  const out: { day: string; employeeId: string }[] = [];
+  for (const day of p.workdays) {
+    if (p.holidays.has(day) || p.tourDays.has(day) || p.offRoad.has(day)) continue;
+    const pick = p.picks.get(day);
+    if (!pick || pick.fromFallback) continue;
+    if (!pick.startKnown && !(pick.assignedAt !== null && day > dateIn(pick.assignedAt, p.tz))) continue;
+    const employee = p.employees.get(pick.employeeId);
+    if (!employee || !placeable(employee, day, p.tz)) continue;
+    if (absenceOn(absences, pick.employeeId, day)) continue;
+    if (p.marks.has(`${pick.employeeId}|${day}`)) continue;
+    if (p.displaced.has(`${pick.employeeId}|${day}`)) continue;
+    if (!p.isMainVehicle(day, pick.employeeId)) continue;
+    out.push({ day, employeeId: pick.employeeId });
+  }
+  return out;
+}
+
+/**
+ * Дни «—» курьера без тура: клетка листа пустая, а человек на машине работал
+ * (решения владельца №462, №464 от 06.12.2026). Условия 2–10 из `flexDaysForVehicle`,
+ * без нормы. Дни идут в порядке `workdays`.
+ */
+export function courierDashDays(p: Omit<FlexDayInput, "norm">): string[] {
+  return courierDashPicks(p).map((x) => x.day);
+}
+
 /**
  * Дни по норме для курьера без тура (спек § 2). Норма начисляется ТОЛЬКО когда
  * выполнены все условия: завышенный план прячет настоящий перепробег.
@@ -142,23 +171,9 @@ export type FlexDayInput = {
  * Признак `is_flex` не участвует. Строки идут в порядке `workdays`.
  */
 export function flexDaysForVehicle(p: FlexDayInput): DriverDay[] {
-  if (p.norm === null) return [];
-  const absences = [...p.absences]; // absenceOn принимает изменяемый массив
-  const out: DriverDay[] = [];
-  for (const day of p.workdays) {
-    if (p.holidays.has(day) || p.tourDays.has(day) || p.offRoad.has(day)) continue;
-    const pick = p.picks.get(day);
-    if (!pick || pick.fromFallback) continue;
-    if (!pick.startKnown && !(pick.assignedAt !== null && day > dateIn(pick.assignedAt, p.tz))) continue;
-    const employee = p.employees.get(pick.employeeId);
-    if (!employee || !placeable(employee, day, p.tz)) continue;
-    if (absenceOn(absences, pick.employeeId, day)) continue;
-    if (p.marks.has(`${pick.employeeId}|${day}`)) continue;
-    if (p.displaced.has(`${pick.employeeId}|${day}`)) continue;
-    if (!p.isMainVehicle(day, pick.employeeId)) continue;
-    out.push({ day, employeeId: pick.employeeId, tourKmNorm: p.norm, extraKm: 0, flex: true });
-  }
-  return out;
+  const norm = p.norm;
+  if (norm === null) return [];
+  return courierDashPicks(p).map(({ day, employeeId }) => ({ day, employeeId, tourKmNorm: norm, extraKm: 0, flex: true }));
 }
 
 export type PlanVehicle = { id: string; organizationId: string; status: string; assignedEmployeeId: string | null };
@@ -182,13 +197,24 @@ export type BuildDriverDaysInput = {
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Дни плана всех машин — см. `buildPlanDays`. */
+export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverDay[]> {
+  return buildPlanDays(p).driverDays;
+}
+
 /**
  * Дни плана ВСЕХ машин: машина → строки для `expectedKm`. Сначала тур-дни
  * (машине, на которой их вели), затем дни по норме для курьера без тура.
- * У каждой машины есть ключ, пусть с пустым массивом. Строки идут по дням;
- * порядок входных массивов и карт на результат не влияет.
+ * `dashDays` — дни «—» курьера у машин, чья локация нормы не задала: они в план
+ * не входят (нормы нет), но день рабочий — правило K по ним не кричит
+ * «план неполный» (№462). При заданной норме эти дни уже в `driverDays`, и
+ * `dashDays` пуст. У каждой машины есть ключ в обоих словарях, пусть с пустым
+ * массивом. Строки идут по дням; порядок входа на результат не влияет.
  */
-export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverDay[]> {
+export function buildPlanDays(p: BuildDriverDaysInput): {
+  driverDays: Record<string, DriverDay[]>;
+  dashDays: Record<string, string[]>;
+} {
   // Кто на какой машине в день — считаем один раз на день, не на каждый тур-день.
   const picksByDay = new Map<string, Map<string, VehicleDriverPick | null>>();
   const picks = (day: string): Map<string, VehicleDriverPick | null> => {
@@ -221,7 +247,8 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
     p.plan.days.filter((d) => d.stammId && d.employeeId !== null && d.employeeId !== d.stammId).map((d) => `${d.stammId}|${d.day}`),
   );
 
-  const out: Record<string, DriverDay[]> = {};
+  const driverDays: Record<string, DriverDay[]> = {};
+  const dashDays: Record<string, string[]> = {};
   for (const v of [...p.vehicles].sort((a, b) => byText(a.id, b.id))) {
     // Порядок строк не должен зависеть от порядка входа: день, тур, водитель.
     const tourRows = [...(attributed.get(v.id) ?? [])].sort(
@@ -229,26 +256,27 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
     );
     const workdays = p.workdaysOf(v.id) ?? [];
     const norm = p.flexNorms.get(v.organizationId) ?? null;
-    // Нормы нет — дни по норме не нужны, и историю статусов не разбираем вовсе (F3):
-    // это самая дорогая часть, а у большинства фирм нормы нет.
-    const flex = norm === null ? [] : flexDaysForVehicle({
-      norm,
+    // История статусов нужна всем машинам: и для дней по норме, и для дней «—»
+    // без нормы (машина в ремонте — день не рабочий).
+    const input = {
       workdays: [...workdays].sort(byText),
       holidays: p.holidaysOf(v.id),
       tourDays: new Set(tourRows.map((r) => r.day)),
       picks: new Map(workdays.map((day) => [day, picks(day).get(v.id) ?? null] as const)),
-      isMainVehicle: (day, employeeId) => vehicleOf(day, employeeId) === v.id,
+      isMainVehicle: (day: string, employeeId: string) => vehicleOf(day, employeeId) === v.id,
       employees,
       absences: p.plan.absences,
       marks,
       displaced,
       offRoad: offRoadDays(p.statusEvents[v.id] ?? [], workdays, (at) => dateIn(at, p.tz), v.status),
       tz: p.tz,
-    });
+    };
+    const flex = norm === null ? [] : flexDaysForVehicle({ ...input, norm });
+    dashDays[v.id] = norm === null ? courierDashDays(input) : [];
     // Строки нормы и тура не делят день (`tourDays`), так что сортировка по дню однозначна.
-    out[v.id] = [...tourDriverDays(tourRows, p.tourNorms, p.extraKm), ...flex].sort((a, b) => byText(a.day, b.day));
+    driverDays[v.id] = [...tourDriverDays(tourRows, p.tourNorms, p.extraKm), ...flex].sort((a, b) => byText(a.day, b.day));
   }
-  return out;
+  return { driverDays, dashDays };
 }
 
 /** Ответ PostgREST «такой таблицы нет» — код выкатили раньше миграции 286. */

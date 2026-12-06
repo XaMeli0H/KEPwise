@@ -30,7 +30,7 @@ import { readMonthJournal, reopenClosedMonths } from "./month-reopen-server";
 import { closedMonthsOf, frozenMonths, halvesOfMonths, passHalves, type JournalEvent, type ReopenHint } from "./month-reopen";
 import { auditStartMonth } from "./month-server";
 import { loadPlanContext, mergePlanContexts, planDays as planWorkdays, type PlanContext } from "@/lib/tourenplanung/period";
-import { buildDriverDays, flexNormMap } from "./plan-attribution";
+import { buildPlanDays, flexNormMap } from "./plan-attribution";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
 import { parseAuditSettings } from "./audit-settings";
@@ -1094,9 +1094,10 @@ export async function recomputeFindings(
   for (const [vehicleId, rows] of Object.entries(groupBy<StatusRow, string>(statusEvents.data, (r) => r.vehicle_id))) {
     events[vehicleId] = rows.map((r) => ({ createdAt: r.created_at, previousStatus: r.previous_status, newStatus: r.new_status }));
   }
-  const driverDays = planFailed
-    ? {}
-    : buildDriverDays({
+  // `dashDays` — дни «—» курьера у машин без нормы FLEX: рабочие, но не в плане (№462).
+  const { driverDays, dashDays } = planFailed
+    ? { driverDays: {}, dashDays: {} as Record<string, string[]> }
+    : buildPlanDays({
         vehicles: vehicles.data.map((v) => ({ id: v.id, organizationId: v.organization_id, status: v.status, assignedEmployeeId: v.assigned_employee_id })),
         spans,
         dayBounds,
