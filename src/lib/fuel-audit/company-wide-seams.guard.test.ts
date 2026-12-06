@@ -109,7 +109,7 @@ describe("S1: построчные правила видят машину деп
       expect(body.slice(at, at + 200), table).toContain('.eq("organization_id", head)');
     }
     // План пробега собирает чистая сборка: тур — машине, на которой ехал, плюс норма без тура.
-    expect(body).toContain("buildDriverDays(");
+    expect(body).toContain("buildPlanDays(");
     expect(body).not.toContain("driverDaysForVehicle(");
     // Запись находок — только голова; «заправок машин в других локациях» больше нет.
     expect(body).toContain('upsert(part, { onConflict: "organization_id,dedupe_key" })');
