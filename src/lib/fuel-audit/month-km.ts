@@ -63,9 +63,13 @@ export type KmKind = "over" | "plan_gaps" | "readings";
  *                  в одометре» (P): сначала чинят одометр;
  *   no_plan      — на отрезке машина по плану не ездила (или норму сложить не из чего);
  *   norm_gaps    — на отрезке есть дни без нормы тура или без километров водителя:
- *                  факт их включает, норма нет — сравнение стало бы обвинением.
+ *                  факт их включает, норма нет — сравнение стало бы обвинением;
+ *   no_flex_norm — на отрезке есть дни «—» курьера, а нормы FLEX у локации нет:
+ *                  курьер работал, но плана на эти дни нет — ни «перепробег», ни
+ *                  «план неполный» не правда (решения владельца №462, №464 от 06.12.2026).
+ *                  Остаётся только грубая ошибка показаний (×2, №465).
  */
-export type MonthKmSilence = "no_readings" | "short_span" | "bad_odometer" | "no_plan" | "norm_gaps";
+export type MonthKmSilence = "no_readings" | "short_span" | "bad_odometer" | "no_plan" | "norm_gaps" | "no_flex_norm";
 
 export type MonthKmRow =
   | { vehicleId: string; outcome: "silent"; reason: MonthKmSilence }
@@ -149,6 +153,8 @@ export function monthKm(p: {
    * Не поданы — «непокрытых дней» нет, и находка, как раньше, только «перепробег».
    */
   workdays?: readonly string[];
+  /** Дни «—» курьера у машины, чья локация нормы FLEX не задала (`buildPlanDays`). */
+  dashDays?: readonly string[];
 }): MonthKmRow {
   const silent = (reason: MonthKmSilence): MonthKmRow => ({ vehicleId: p.vehicleId, outcome: "silent", reason });
   if (p.broken) return silent("bad_odometer");
@@ -177,8 +183,13 @@ export function monthKm(p: {
   // «Щедрый» план: непокрытые дни достроены средним плановым днём ЭТОЙ машины. Он решает
   // только, какими словами сказать о разнице, — в находку идёт настоящий план.
   const generous = uncovered > 0 ? (expected.km / expected.days) * (expected.days + uncovered) : expected.km;
+  // Дни «—» без нормы FLEX на отрезке: курьер работал, а плана на них нет. Говорим
+  // только о грубой ошибке показаний, иначе молчим (№462, №464, №465).
+  const dash = (p.dashDays ?? []).filter((d) => d >= fromDay && d <= toDay && !p.holidays.has(d)).length;
+  if (workdays !== null && dash > 0 && km < KM_READINGS_FACTOR * generous) return silent("no_flex_norm");
   const kind: KmKind =
-    uncovered > 0 && round(km - generous * tolerance, 2) <= 0 ? "plan_gaps"
+    workdays !== null && dash > 0 ? "readings"
+      : uncovered > 0 && round(km - generous * tolerance, 2) <= 0 ? "plan_gaps"
       : km >= KM_READINGS_FACTOR * generous ? "readings"
       : "over";
   return {
@@ -220,7 +231,9 @@ export type StoredKmRow = { dedupe_key: string; period_from: string | null; reso
  * аннулировал показание, из которого родилась находка, а новое пишется сегодняшним днём и
  * в прошлый месяц уже не попадёт. Месячная находка этого же расчёта тогда гаснет — иначе
  * она висела бы с километрами аннулированного показания и держала «осталось N» (/qa
- * 12.10). Другие причины молчания (`bad_odometer`, `no_plan`, `norm_gaps`) её не гасят:
+ * 12.10). Так же гаснет и при `no_flex_norm`: дни «—» без нормы FLEX — рабочие, прежняя
+ * «план неполный» по ним стала неправдой (№462). Другие причины молчания (`bad_odometer`,
+ * `no_plan`, `norm_gaps`) её не гасят:
  * одометр чинят, план мог не прочитаться, норма — пробел настройки. Прежние половинные
  * находки по `unsupported` не гаснут никогда — о чужом расчёте молчание ничего не говорит.
  */
@@ -238,6 +251,8 @@ export function monthKmPass(p: {
   halfOf: (date: string) => string;
   /** Рабочие дни локации машины в окне плана; нет — находка только «перепробег». */
   workdaysOf?: (vehicleId: string) => readonly string[] | undefined;
+  /** Дни «—» курьера у машин без нормы FLEX (`buildPlanDays().dashDays`). */
+  dashDaysOf?: (vehicleId: string) => readonly string[];
 }): { findings: Finding[]; answered: Set<string>; unsupported: Set<string>; rows: Map<string, MonthKmRow[]> } {
   const findings: Finding[] = [];
   const answered = new Set<string>();
@@ -264,10 +279,11 @@ export function monthKmPass(p: {
         tolerancePercent: p.tolerancePercent,
         broken: broken.has(vehicleId),
         workdays: p.workdaysOf?.(vehicleId),
+        dashDays: p.dashDaysOf?.(vehicleId),
       });
       monthRows.push(row);
       if (row.outcome === "silent") {
-        if (row.reason === "no_readings" || row.reason === "short_span") unsupported.add(`${month}|${vehicleId}`);
+        if (row.reason === "no_readings" || row.reason === "short_span" || row.reason === "no_flex_norm") unsupported.add(`${month}|${vehicleId}`);
         continue;
       }
       answered.add(`${month}|${vehicleId}`);

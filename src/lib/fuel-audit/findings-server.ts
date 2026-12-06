@@ -1192,6 +1192,7 @@ export async function recomputeFindings(
       tolerancePercent: settings.kmTolerancePercent,
       halfOf: halfKeyFor,
       workdaysOf: (id) => workdaysByLocation.get(vehicleLocation.get(id) ?? ""),
+      dashDaysOf: (id) => dashDays[id] ?? [],
     });
     produced.push(...pass.findings);
     for (const key of pass.answered) kAnswered.add(key);

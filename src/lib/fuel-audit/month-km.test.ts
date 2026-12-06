@@ -101,11 +101,19 @@ describe("monthKm — какими словами сказать о разниц
   const full = plan("2026-09-01", "2026-09-30");
   // План только на 1–10 сентября: 8 рабочих дней × 120 = 960 км, ещё 14 рабочих дней без плана.
   const part = plan("2026-09-01", "2026-09-10");
-  const kind = (toKm: number, days: DriverDay[], extra: { workdays?: string[] | null; holidays?: Map<string, string> } = {}) => {
+  const rowOf = (toKm: number, days: DriverDay[], extra: { workdays?: string[] | null; holidays?: Map<string, string>; dashDays?: string[] } = {}) =>
+    monthKm({
+      vehicleId: "v1", month: MONTH, driverDays: days, holidays: extra.holidays ?? new Map(), tolerancePercent: 15,
+      readings: [{ day: "2026-09-01", odometer: 10_000, source: "handover" }, { day: "2026-09-30", odometer: 10_000 + toKm, source: "manual" }],
+      workdays: extra.workdays === null ? undefined : (extra.workdays ?? workdays),
+      ...(extra.dashDays ? { dashDays: extra.dashDays } : {}),
+    });
+  const kind = (toKm: number, days: DriverDay[], extra: { workdays?: string[] | null; holidays?: Map<string, string>; dashDays?: string[] } = {}) => {
     const row = monthKm({
       vehicleId: "v1", month: MONTH, driverDays: days, holidays: extra.holidays ?? new Map(), tolerancePercent: 15,
       readings: [{ day: "2026-09-01", odometer: 10_000, source: "handover" }, { day: "2026-09-30", odometer: 10_000 + toKm, source: "manual" }],
       workdays: extra.workdays === null ? undefined : (extra.workdays ?? workdays),
+      ...(extra.dashDays ? { dashDays: extra.dashDays } : {}),
     });
     if (row.outcome === "silent") throw new Error(`silent: ${row.reason}`);
     return row;
@@ -141,6 +149,28 @@ describe("monthKm — какими словами сказать о разниц
     // Календарь машины короче плана на два дня: непокрытых дней нет, счёт «из них с планом» не превышает целого.
     const row = kind(3100, full, { workdays: workdays.slice(2) });
     expect(row).toMatchObject({ kind: "over", workdays: 22 });
+  });
+  // Дни «—» курьера (нормы FLEX у локации нет): рабочие дни 11–30 сентября (№462, №464).
+  const dash = workdays.filter((d) => d > "2026-09-10");
+  it("нормы нет, есть дни «—»: перепробега и «план неполный» нет", () => {
+    expect(rowOf(2400, part, { dashDays: dash })).toEqual({ vehicleId: "v1", outcome: "silent", reason: "no_flex_norm" });
+    expect(rowOf(3500, part, { dashDays: dash })).toEqual({ vehicleId: "v1", outcome: "silent", reason: "no_flex_norm" });
+  });
+  it("нормы нет, факт вдвое выше щедрого плана — проверь показания (№465)", () => {
+    expect(kind(6000, part, { dashDays: dash })).toMatchObject({ outcome: "over", kind: "readings" });
+  });
+  it("дни «—» вне отрезка показаний не влияют", () => {
+    expect(kind(3100, full, { dashDays: ["2026-10-05"] })).toMatchObject({ outcome: "over", kind: "over" });
+  });
+  it("дни «—» в праздник не считаются", () => {
+    expect(kind(3100, full, { holidays: new Map(), dashDays: [] }).kind).toBe("over");
+    expect(kind(2400, part, { holidays: new Map(dash.map((d) => [d, "x"])), dashDays: dash }).kind).not.toBe("plan_gaps");
+  });
+  it("дни «—» при неподанном календаре — как раньше, только перепробег", () => {
+    expect(kind(1500, part, { workdays: null, dashDays: dash })).toMatchObject({ outcome: "over", kind: "over" });
+  });
+  it("отпуск без подмены (дней «—» нет) — «план неполный», как сейчас (№464)", () => {
+    expect(kind(2400, part, { dashDays: [] }).kind).toBe("plan_gaps");
   });
   it("в норме вид не важен: находки нет", () => {
     expect(kind(900, part).outcome).toBe("within");
@@ -206,6 +236,20 @@ describe("monthKmPass — проход по месяцам окна", () => {
     });
     expect(r.findings.map((f) => f.details.reason)).toEqual(["plan_gaps"]);
     expect([...r.answered]).toEqual(["2026-09|part"]);
+  });
+
+  it("нормы FLEX нет, дни «—»: находки нет, прежняя находка месяца гаснет (unsupported)", () => {
+    const r = monthKmPass({
+      ...base,
+      vehicleIds: ["part"],
+      readings: { part: [{ day: "2026-09-01", odometer: 10_000 }, { day: "2026-09-30", odometer: 12_400 }] },
+      driverDays: { part: plan("2026-09-01", "2026-09-10") },
+      workdaysOf: () => days.map((d) => d.day),
+      dashDaysOf: () => days.map((d) => d.day).filter((d) => d > "2026-09-10"),
+    });
+    expect(r.findings).toEqual([]);
+    expect([...r.unsupported]).toEqual(["2026-09|part"]);
+    expect([...r.answered]).toEqual([]);
   });
 
   it("находка — только «выше нормы»; ответ дан и по машине в норме, по молчащей — нет", () => {
