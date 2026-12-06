@@ -7,17 +7,19 @@
 -- Не ноль — отдельное решение владельца (часть из них может быть законной: отпуск без подмены).
 --
 -- Закрыт ли месяц — по последнему событию closed/reopened журнала месяца; событие «итог
--- собран» (details.collected = true) закрытием не считается.
+-- собран» (details.collected = true) закрытием не считается. Два события с одинаковым временем
+-- на деле не встречаются; на этот случай порядок задаёт id — чтобы ответ не менялся от запуска
+-- к запуску.
 with last_close as (
   select distinct on (e.organization_id, e.month)
     e.organization_id, e.month, e.kind
   from public.fuel_audit_month_events e
   where e.kind in ('closed', 'reopened')
     and coalesce(e.details->>'collected', 'false') <> 'true'
-  order by e.organization_id, e.month, e.created_at desc
+  order by e.organization_id, e.month, e.created_at desc, e.id desc
 ),
 old_gaps as (
-  select f.organization_id, date_trunc('month', f.period_from)::date as month
+  select f.organization_id, date_trunc('month', f.period_from)::date as month, f.status
   from public.fuel_audit_findings f
   left join last_close c
     on c.organization_id = f.organization_id
@@ -30,6 +32,8 @@ old_gaps as (
 )
 select
   count(*) as plan_gaps_in_old_open_months,
+  count(*) filter (where status = 'open') as without_decision,
+  count(*) filter (where status <> 'open') as with_decision,
   coalesce(string_agg(distinct to_char(month, 'YYYY-MM'), ', '), '') as months,
   count(*) = 0 as ok
 from old_gaps;
