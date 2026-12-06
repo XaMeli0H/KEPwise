@@ -148,9 +148,10 @@ describe("flexDaysForVehicle — норма без тура", () => {
     expect(flexDaysForVehicle(input({ norm: null }))).toEqual([]);
   });
   it("дни «—» (courierDashDays) — те же дни, что дни по норме, но без нормы", () => {
-    const { norm: _norm, ...rest } = input({ tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) });
-    expect(courierDashDays(rest)).toEqual(days(flexDaysForVehicle(input({ tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) }))));
-    expect(courierDashDays(rest)).toEqual(["2026-10-05", "2026-10-07", "2026-10-09"]);
+    const week = input({ tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) });
+    expect(courierDashDays(week)).toEqual(days(flexDaysForVehicle(week)));
+    // Без нормы дни те же: норма на выбор дней не влияет.
+    expect(courierDashDays(input({ norm: null, tourDays: new Set(["2026-10-06"]), marks: new Set(["c1|2026-10-08"]) }))).toEqual(["2026-10-05", "2026-10-07", "2026-10-09"]);
   });
   it("день с приписанным туром — без нормы", () => {
     expect(days(flexDaysForVehicle(input({ tourDays: new Set(["2026-10-06"]) })))).toEqual(["2026-10-05", "2026-10-07", "2026-10-08", "2026-10-09"]);
