@@ -172,6 +172,7 @@ async function unchangedOdometerProblem(
     // Причину сохраняем только там, где она нужна: на изменившемся числе она была бы
     // объяснением того, чего не случилось.
     leg.unchangedReason = unchanged ? (leg.unchangedReason ?? "").trim().slice(0, ACT_UNCHANGED_REASON_MAX) : null;
+    leg.unchangedGrowthKm = unchanged && points[i] ? Math.round(leg.odometerKm) - Math.round(points[i]!.odometer) : null;
   }
   return null;
 }
@@ -183,7 +184,14 @@ async function unchangedOdometerProblem(
  */
 function actNote(leg: HandoverVehicleLegInput): string | null {
   const parts = [leg.note?.trim() || null];
-  if (leg.unchangedReason) parts.push(tFormat(REPORT_LOCALE, "handoverOdoUnchangedNote", { reason: leg.unchangedReason }));
+  // Вырос на 1–19 км — «почти не изменился», а не «не изменился» (решение владельца №608).
+  const grown = leg.unchangedGrowthKm ?? 0;
+  if (leg.unchangedReason)
+    parts.push(
+      grown > 0
+        ? tFormat(REPORT_LOCALE, "handoverOdoBarelyChangedNote", { km: String(grown), reason: leg.unchangedReason })
+        : tFormat(REPORT_LOCALE, "handoverOdoUnchangedNote", { reason: leg.unchangedReason }),
+    );
   return parts.filter(Boolean).join("\n") || null;
 }
 
@@ -717,7 +725,10 @@ export async function replaceDriverVehicle(
   if (currentVehicle && oldVehicle) fromDriver.push({ vehicleId: currentVehicle.id, leg: oldVehicle });
   // Донор сдаёт новую машину своей ногой без записи пробега — число берётся из приёмки.
   if (donorLeg) fromDriver.push({ vehicleId: targetVehicle.id, leg: newVehicle });
-  else newVehicle.unchangedReason = null;
+  else {
+    newVehicle.unchangedReason = null;
+    newVehicle.unchangedGrowthKm = null;
+  }
   const unchanged = await unchangedOdometerProblem(supabase, fromDriver);
   if (unchanged) return { success: false, error: unchanged };
 
@@ -1034,6 +1045,7 @@ export async function handOverVehicle(
     if (unchanged) return { success: false, error: unchanged };
   } else {
     leg.unchangedReason = null;
+    leg.unchangedGrowthKm = null;
   }
 
   const result = await createHandoverLeg(supabase, {

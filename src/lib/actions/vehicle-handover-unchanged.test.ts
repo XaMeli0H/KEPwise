@@ -144,6 +144,21 @@ describe("возврат машины водителем с прежним пр�
     expect((handoverInserts()[0].payload as { note: string }).note).toContain("Водитель болел");
   });
 
+  it("ноль — подпись «Kilometerstand unverändert»", async () => {
+    await handOverVehicle({ ...ret, leg: leg(127_731, { unchangedReason: "Водитель болел" }) });
+    expect((handoverInserts()[0].payload as { note: string }).note).toBe("Kilometerstand unverändert: Водитель болел");
+  });
+
+  it("+5 км — своя подпись «kaum verändert (+5 km)» (решение №608); присланный клиентом рост не в счёт", async () => {
+    const res = await handOverVehicle({ ...ret, leg: leg(127_736, { unchangedReason: "Стояла во дворе", unchangedGrowthKm: 0 }) });
+    expect(res.success).toBe(true);
+    expect((handoverInserts()[0].payload as { note: string }).note).toBe("Kilometerstand kaum verändert (+5 km): Стояла во дворе");
+  });
+
+  it("+5 км без причины — отказ", async () => {
+    expect(await handOverVehicle({ ...ret, leg: leg(127_736) })).toEqual({ success: false, error: "odometer_unchanged" });
+  });
+
   it("пробег вырос — причина не нужна и не сохраняется", async () => {
     const res = await handOverVehicle({ ...ret, leg: leg(129_100, { unchangedReason: "лишнее" }) });
     expect(res.success).toBe(true);

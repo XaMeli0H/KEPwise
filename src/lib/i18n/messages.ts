@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew4: "Im Protokoll und im PDF steht der Grund bei 1–19 km jetzt unter „Kilometerstand kaum verändert (+N km)“ statt „unverändert“.",
+    handoverOdoBarelyChangedNote: "Kilometerstand kaum verändert (+{km} km): {reason}",
     auditTextOdoBarelyGrowing: "Vom {from} bis {to} ist der Kilometerstand kaum gewachsen: {km} km in {days} Tagen, obwohl getankt wurde",
     odoActBarelyChangedWarn: "Seit dem {date} (vor {days} Tagen) nur {km} km mehr. Trag die Zahl vom Tacho ein. Ist das Fahrzeug wirklich kaum gefahren, schreib warum – sonst lässt sich das Protokoll nicht abschließen.",
     auditTextUnlinkedFlex: "Tankkarte {card}: {count} Betankungen ({liters} {unit}) eines FLEX-Fahrers ohne festes Fahrzeug — gib das Fahrzeug an, wenn du weißt, mit welchem er gefahren ist",
@@ -7945,6 +7947,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew4: "В акте и в PDF (они на немецком) причина при росте пробега на 1–19 км теперь подписана «Kilometerstand kaum verändert (+N km)», а не «unverändert».",
+    handoverOdoBarelyChangedNote: "Пробег почти не изменился (+{km} км): {reason}",
     auditTextOdoBarelyGrowing: "С {from} по {to} пробег почти не вырос: {km} км за {days} дн., хотя заправки были",
     odoActBarelyChangedWarn: "Пробег вырос всего на {km} км с {date} ({days} дн. назад). Впиши число с одометра. Если машина правда почти не ездила — напиши почему, иначе акт не проведётся.",
     auditTextUnlinkedFlex: "По карте {card} заправок водителя FLEX без закреплённой машины: {count} ({liters} {unit}) — укажи машину, если знаешь, на какой он ездил",
@@ -15884,6 +15888,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew4: "În procesul-verbal și în PDF (sunt în germană), motivul la 1–19 km apare acum sub „Kilometerstand kaum verändert (+N km)”, nu „unverändert”.",
+    handoverOdoBarelyChangedNote: "Kilometraj aproape neschimbat (+{km} km): {reason}",
     auditTextOdoBarelyGrowing: "De pe {from} până pe {to} kilometrajul aproape nu a crescut: {km} km în {days} zile, deși s-a alimentat",
     odoActBarelyChangedWarn: "Kilometrajul a crescut doar cu {km} km de pe {date} (acum {days} zile). Trece cifra de pe bord. Dacă mașina chiar aproape n-a circulat, scrie de ce — altfel procesul-verbal nu se poate încheia.",
     auditTextUnlinkedFlex: "Cardul {card}: {count} alimentări ({liters} {unit}) ale unui șofer FLEX fără vehicul fix — indică vehiculul, dacă știi cu care a condus",
@@ -23823,6 +23829,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew4: "In the record and the PDF (they're in German), the reason for 1–19 km is now labelled “Kilometerstand kaum verändert (+N km)” instead of “unverändert”.",
+    handoverOdoBarelyChangedNote: "Mileage barely changed (+{km} km): {reason}",
     auditTextOdoBarelyGrowing: "From {from} to {to} the mileage barely grew: {km} km in {days} days, although there were fill-ups",
     odoActBarelyChangedWarn: "Only {km} km more since {date} ({days} days ago). Enter the number from the odometer. If the vehicle really was barely driven, say why — otherwise the handover can't be completed.",
     auditTextUnlinkedFlex: "Card {card}: {count} fill-ups ({liters} {unit}) by a FLEX driver without a fixed vehicle — enter the vehicle if you know which one they drove",
@@ -31762,6 +31770,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew4: "Tutanakta ve PDF'te (Almanca) 1–19 km'de sebep artık „unverändert“ yerine „Kilometerstand kaum verändert (+N km)“ başlığıyla yazılıyor.",
+    handoverOdoBarelyChangedNote: "Kilometre neredeyse değişmedi (+{km} km): {reason}",
     auditTextOdoBarelyGrowing: "{from} ile {to} arasında kilometre neredeyse hiç artmadı: {days} günde {km} km, oysa dolum yapıldı",
     odoActBarelyChangedWarn: "{date} tarihinden bu yana ({days} gün önce) yalnızca {km} km arttı. Kilometre sayacındaki sayıyı gir. Araç gerçekten neredeyse hiç kullanılmadıysa nedenini yaz — yoksa tutanak tamamlanamaz.",
     auditTextUnlinkedFlex: "{card} kartı: sabit aracı olmayan FLEX sürücüsünün {count} dolumu ({liters} {unit}) — hangi araçla gittiğini biliyorsan aracı belirt",
@@ -39701,6 +39711,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew4: "W protokole i w PDF (są po niemiecku) powód przy 1–19 km ma teraz podpis „Kilometerstand kaum verändert (+N km)”, a nie „unverändert”.",
+    handoverOdoBarelyChangedNote: "Przebieg prawie bez zmian (+{km} km): {reason}",
     auditTextOdoBarelyGrowing: "Od {from} do {to} przebieg prawie nie wzrósł: {km} km w {days} dni, choć były tankowania",
     odoActBarelyChangedWarn: "Od {date} ({days} dni temu) przybyło tylko {km} km. Wpisz liczbę z licznika. Jeśli pojazd naprawdę prawie nie jeździł, napisz dlaczego — inaczej protokołu nie da się zakończyć.",
     auditTextUnlinkedFlex: "Karta {card}: {count} tankowań ({liters} {unit}) kierowcy FLEX bez stałego pojazdu — wskaż pojazd, jeśli wiesz, którym jeździł",
