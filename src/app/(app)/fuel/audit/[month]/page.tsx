@@ -423,7 +423,10 @@ export default async function FuelAuditMonthPage({
   // AdBlue вне аудита (12.11): привязки не просит, в счёт шага не идёт ни сверху, ни снизу —
   // иначе «все заправки привязаны» стало бы неправдой из-за мочевины с общей карты.
   const bindable = live.filter((r) => isAuditedProduct(r.product)).length;
-  const unassigned = live.filter(needsBinding).length;
+  // Заправки спокойных A9 — до начала журнала и FLEX (№601, №602) — не просят привязки
+  // так, как дыра в журнале: плашка «слишком много без привязки» их не считает.
+  const calmA9 = groups.setup.filter((f) => f.rule === "A9").reduce((sum, f) => sum + Number(f.details?.count ?? 0), 0);
+  const unassigned = Math.max(0, live.filter(needsBinding).length - calmA9);
   const blocked = bindable > 0 && unassigned / bindable > UNASSIGNED_BLOCK_SHARE;
   // Ушедшие группы показываем только ради отмены привязки.
   const withUndo = groups.gone.filter((f) => (batches.get(f.id)?.length ?? 0) > 0);

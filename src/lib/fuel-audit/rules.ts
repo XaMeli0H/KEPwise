@@ -28,6 +28,9 @@ import type { StatusEvent } from "@/lib/fleet/status-at";
 import type { AssignmentSpan } from "@/lib/fleet/driver-at";
 import { isOverConsumption, theoreticalLiters } from "@/lib/fuel/calc";
 import type { AuditSettings } from "./audit-settings";
+import { a9JournalSince, a9Kind, type A9Journal, type A9Kind } from "./a9-kind";
+import { ACT_ODOMETER_MIN_GROWTH_KM } from "@/lib/fleet/odometer-rules";
+import { dateIn } from "@/lib/i18n/datetime";
 import type { FuelProduct, FuelTransactionResolution, VehicleFuelType } from "@/types/database";
 
 export type RuleCode =
@@ -205,6 +208,11 @@ export type RuleContext = {
   lastYearConsumption?: Record<string, Partial<Record<FuelProduct, number>>>;
   /** Пояс организации — для справки в находке; вся арифметика идёт по моментам. */
   tz: string;
+  /**
+   * Начало журналов и FLEX — вид заправки A9 (`a9-kind.ts`, решения №601, №602). Нет —
+   * каждая непривязанная заправка настоящая, как до 08.12.
+   */
+  a9Journal?: A9Journal;
 };
 
 const HOUR_MS = 3_600_000;
@@ -574,27 +582,39 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   // ——— A9: заправки без привязки ——————————————————————————————————————————
   // Одна находка на карту за период счёта (решение 16): пока карта не заведена или
   // журнал передач пуст, непривязанной оказывается КАЖДАЯ её строка.
-  const unresolved = new Map<string, RuleTransaction[]>();
+  // С 08.12 (решения №601, №602) — по виду: до начала журналов и у FLEX-водителя это не
+  // нарушение, а спокойная строка (`info`) на карту; настоящие дыры — `hard`, как прежде,
+  // с тем же ключом, чтобы не потерять уже принятые решения.
+  const unresolved = new Map<string, { kind: A9Kind; rows: RuleTransaction[] }>();
   for (const tx of txs) {
     if (!UNRESOLVED(tx.resolution)) continue;
-    const key = cardKey(tx.cardNumber);
-    unresolved.set(key, [...(unresolved.get(key) ?? []), tx]);
+    const kind = a9Kind(tx, ctx.a9Journal);
+    const id = `${kind}|${cardKey(tx.cardNumber)}`;
+    const group = unresolved.get(id) ?? { kind, rows: [] };
+    group.rows.push(tx);
+    unresolved.set(id, group);
   }
-  for (const [key, rows] of unresolved) {
+  for (const { kind, rows } of unresolved.values()) {
+    const key = cardKey(rows[0].cardNumber);
     const reasons = [...new Set(rows.map((r) => r.resolution))].sort();
+    const base = {
+      count: rows.length,
+      reasons: reasons.join(", "),
+      card: rows[0].cardNumber,
+      liters: round(rows.reduce((sum, r) => sum + r.liters, 0)),
+    };
+    const journal = ctx.a9Journal;
+    const since = kind === "journal" && journal
+      ? rows.map((r) => a9JournalSince(r, journal, (at) => dateIn(at, ctx.tz))).filter((d): d is string => Boolean(d)).sort()[0] ?? null
+      : null;
     out.push({
       rule: "A9",
-      severity: "hard",
+      severity: kind === "real" ? "hard" : "info",
       subjectKind: "card_period",
       cardId: rows.find((r) => r.cardId)?.cardId ?? undefined,
       ...period,
-      details: {
-        count: rows.length,
-        reasons: reasons.join(", "),
-        card: rows[0].cardNumber,
-        liters: round(rows.reduce((sum, r) => sum + r.liters, 0)),
-      },
-      dedupeKey: `A9:card:${key}:${ctx.period.half}`,
+      details: kind === "real" ? base : kind === "journal" ? { ...base, kind, ...(since ? { since } : {}) } : { ...base, kind },
+      dedupeKey: kind === "real" ? `A9:card:${key}:${ctx.period.half}` : `A9:${kind}:card:${key}:${ctx.period.half}`,
     });
   }
 
@@ -607,7 +627,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       return to > instant(ctx.period.fromAt) && to <= instant(ctx.period.toAt);
     });
 
-    type Defect = { reason: "not_growing" | "corridor"; interval: Interval; product?: FuelProduct; consumption?: number; deviation: number };
+    type Defect = { reason: "not_growing" | "barely_growing" | "corridor"; interval: Interval; product?: FuelProduct; consumption?: number; deviation: number };
     const defects: Defect[] = [];
     // «Не растёт» — по сырым отрезкам: повтор прежнего числа и есть то, о чём находка. Коридор
     // расхода — по склеенным (`consumptionIntervals`, 05.11): иначе отрезок после повтора нёс
@@ -616,11 +636,15 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       const to = instant(iv.to);
       return iv.km > 0 && to > instant(ctx.period.fromAt) && to <= instant(ctx.period.toAt);
     });
-    for (const iv of [...intervals.filter((iv) => iv.km <= 0), ...merged]) {
+    // «Почти не вырос» (решение владельца №603, 08.12): «+1 км» за неделю с заправками —
+    // та же опечатка или подставленное число, что и ноль, только обходило правило.
+    const barely = (iv: Interval) =>
+      iv.km > 0 && iv.km < ACT_ODOMETER_MIN_GROWTH_KM && iv.byProduct.some((p) => p.liters > 0);
+    for (const iv of [...intervals.filter((iv) => iv.km <= 0 || barely(iv)), ...merged]) {
       // Короткие интервалы не разбираем (решение 33): телематика пишет десятки точек
       // в месяц, и «день, 5 км, одна заправка» даёт 1200 л/100 км каждый такой день.
       if (iv.days < s.pMinDays) continue;
-      if (iv.km <= 0) {
+      if (iv.km <= 0 || barely(iv)) {
         // Порог километров сюда не применяем намеренно: у такого интервала км по
         // определению не больше нуля, и правило, которое ждёт ≥ 200, не сработало бы
         // никогда — а решение 30 обещает hard-находку именно на такое показание.
@@ -630,7 +654,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
         // Журнала закреплений нет вовсе (`null`) — весь отрезок, как прежде.
         const driven = drivenDays(iv.from, iv.to, ctx.assignmentSpans?.[veh.id] ?? [], ctx.statusEvents[veh.id] ?? [], veh.status);
         if (driven !== null && (driven < s.pMinDays || driven <= 0)) continue;
-        defects.push({ reason: "not_growing", interval: iv, deviation: Math.abs(iv.km) });
+        defects.push({ reason: iv.km <= 0 ? "not_growing" : "barely_growing", interval: iv, deviation: Math.abs(iv.km) });
         continue;
       }
       if (iv.km < s.pMinKm) continue;
@@ -653,10 +677,11 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     // Ключ — половина счёта, интервал живёт в деталях (решение 27): аннулирование
     // показания двигает границы интервала, и ключ по интервалу осиротил бы статус
     // «уже смотрели». Поэтому находка одна, а в ней — худший случай и их число.
+    // Неверное показание объясняет и весь остальной мусор: называем его первым — ноль,
+    // затем «почти не вырос», затем коридор.
+    const RANK = { not_growing: 0, barely_growing: 1, corridor: 2 } as const;
     const worst = defects.reduce((a, b) =>
-      // Неверное показание объясняет и весь остальной мусор: называем его первым.
-      a.reason === "not_growing" && b.reason !== "not_growing" ? a
-        : b.reason === "not_growing" && a.reason !== "not_growing" ? b
+      RANK[a.reason] !== RANK[b.reason] ? (RANK[b.reason] < RANK[a.reason] ? b : a)
         : b.deviation > a.deviation ? b : a,
     );
     out.push({

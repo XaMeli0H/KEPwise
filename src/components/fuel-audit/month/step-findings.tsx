@@ -111,7 +111,10 @@ export function StepFindings({
             )}
           </p>
           {/* Пробел настройки — не отклонение: решения по нему не выносят, его закрывают данными. */}
-          <FindingList rows={setup} empty={null} {...shared} canEdit={false} />
+          <FindingList rows={setup.filter((f) => f.rule !== "A9")} empty={null} {...shared} canEdit={false} />
+          {/* Спокойная A9 (до начала журнала карты, FLEX — решения №601, №602) — те же заправки
+              без машины: «Указать машину», её «Отменить» и решение по группе остаются. */}
+          <FindingList rows={setup.filter((f) => f.rule === "A9")} empty={null} {...shared} />
         </section>
       )}
     </StepShell>

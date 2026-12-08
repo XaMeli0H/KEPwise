@@ -25,6 +25,7 @@ import { sourceLabelKey } from "./odometer-journal";
 import { localToUtcIso } from "./normalize";
 import { isLateSoft, normalizeStatus } from "./month";
 import { addDays, type Period } from "./period";
+import { a9KindOfFinding } from "./a9-kind";
 import type {
   FuelAuditFinding,
   FuelAuditFindingStatus,
@@ -306,7 +307,17 @@ export function findingText(
           count: String(num(d.count)),
         },
       };
-    case "A9":
+    case "A9": {
+      const kind = a9KindOfFinding(d);
+      if (kind === "journal") {
+        return {
+          key: d.since ? "auditTextUnlinkedJournal" : "auditTextUnlinkedJournalNoDate",
+          values: { card: str(d.card), count: String(num(d.count)), liters, unit, since: d.since ? fmt.date(str(d.since)) : "" },
+        };
+      }
+      if (kind === "flex") {
+        return { key: "auditTextUnlinkedFlex", values: { card: str(d.card), count: String(num(d.count)), liters, unit } };
+      }
       return {
         key: "auditTextUnlinked",
         values: {
@@ -317,6 +328,7 @@ export function findingText(
           reasons: resolutionList(str(d.reasons), fmt),
         },
       };
+    }
     case "A10":
       return { key: "auditTextNoPrice", values: { date, liters, unit } };
     case "P": {
@@ -331,6 +343,7 @@ export function findingText(
       // «И ещё N таких отрезков»: находка одна на половину счёта (решение 27), но молчать
       // о числе значило бы показать один случай там, где их десяток.
       const extra = more > 0 ? { key: "auditTextMoreIntervals", values: { n: String(more) } } : undefined;
+      if (reason === "barely_growing") return { key: "auditTextOdoBarelyGrowing", values, extra };
       return reason === "not_growing"
         ? { key: "auditTextOdoNotGrowing", values, extra }
         : {
@@ -582,8 +595,12 @@ export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string |
   for (const f of rows) {
     if (f.resolved_gone) {
       g.gone.push(f);
-    } else if (f.rule === "A9") {
+    } else if (f.rule === "A9" && !isSetupFinding(f)) {
       (isOpenStatus(f.status) ? g.binding : g.bindingDecided).push(f);
+    } else if (f.rule === "A9") {
+      // «До начала журнала» и FLEX — спокойная строка (№601, №602): не шаг привязки, а
+      // «не хватает данных»; решённая — к решённым привязки, там и её отмена.
+      (isOpenStatus(f.status) ? g.setup : g.bindingDecided).push(f);
     } else if (!isOpenStatus(f.status)) {
       // Решение по настроечной находке — тоже решение: его показываем с подписью.
       g.decided.push(f);

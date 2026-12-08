@@ -16,7 +16,7 @@ import type { OrgSessionContext } from "@/lib/auth/session";
 import type { FuelAuditMonthEvent } from "@/types/database";
 import { comparisonPeriod, getAnalytics } from "./analytics-query";
 import { fuelOrgId } from "./fuel-org";
-import { companyScope, type CompanyScope } from "./finding-details-server";
+import { a9JournalFor, a9KindOf, companyScope, type CompanyScope } from "./finding-details-server";
 import { getFindings, getSubjectLabels, type FindingRow } from "./findings-query";
 import { monthDate } from "./month-actions";
 import type { MonthKey } from "./month";
@@ -107,10 +107,16 @@ export async function assembleMonthSummary(session: OrgSessionContext, view: Mon
     }),
   );
 
+  // Вид A9 строки — по тому же журналу, что у прохода аудита (№601, №602).
+  const liveTxs = txs.filter((t) => !t.voided_at);
+  const a9Kind = findings.some((f) => f.rule === "A9") ? a9KindOf(await a9JournalFor(await companyScope(session), liveTxs)) : null;
+  const txById = new Map(liveTxs.map((t) => [t.id, t]));
+
   return buildMonthSummary({
     month,
     findings,
     txs,
+    a9KindOf: a9Kind ? (r) => { const t = txById.get(r.id); return t ? a9Kind(t) : "real"; } : undefined,
     owners: findingOwners(findings, txs, periodDrivers),
     previous,
     analytics: analyticsForSummary(analytics),

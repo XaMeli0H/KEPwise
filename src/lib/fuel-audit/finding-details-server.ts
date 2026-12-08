@@ -45,6 +45,7 @@ import {
   type OverrideRow,
 } from "./finding-details";
 import type { FuelAuditFindingStatus, FuelProduct, VehicleStatus } from "@/types/database";
+import { a9Kind, buildA9Journal, type A9Journal, type A9Kind } from "./a9-kind";
 import { buildTimeline, timelineFocus, timelineRange, type TimelineEvent, type TimelineFocus, type TimelineInput } from "./finding-timeline";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,6 +161,8 @@ export type DetailFinding = FindingSubject & { id: string; status: FuelAuditFind
 const FINDING_COLUMNS =
   "id, rule, subject_kind, transaction_id, vehicle_id, card_id, period_from, period_to, details, status, resolved_gone";
 
+/** Строка пачки привязки: плюс держатель и момент — по ним узнаётся вид A9. */
+type BatchRow = OverrideRow & { employee_id: string | null; occurred_at: string };
 type TxRow = OverrideRow & {
   occurred_at: string;
   liters: number | string;
@@ -219,7 +222,9 @@ export async function readFindingRows(session: OrgSessionContext, f: DetailFindi
       .gte("occurred_local", `${window.from}T00:00`).lt("occurred_local", `${addDays(window.to, 1)}T00:00`)
       .order("occurred_at").order("id").range(from, to).overrideTypes<TxRow[], { merge: false }>());
   failed("rows", error);
-  return rowsOfFinding(f, data);
+  if (f.rule !== "A9") return rowsOfFinding(f, data);
+  const journal = await a9JournalFor(await companyScope(session), data);
+  return rowsOfFinding(f, data, a9KindOf(journal));
 }
 
 // ── «Подробнее» ──────────────────────────────────────────────────────────────
@@ -299,6 +304,42 @@ async function employeeNames(scope: CompanyScope, ids: readonly string[]): Promi
     for (const e of data ?? []) out.set(e.id, e.full_name);
   }
   return out;
+}
+
+/** Строка заправки, по которой узнаётся вид A9: карта, держатель, момент. */
+type A9TxRow = { card_id: string | null; employee_id: string | null; occurred_at: string; occurred_local: string };
+
+/**
+ * Журнал видов A9 для строк находки — те же три источника, что у прохода аудита
+ * (`findings-server.ts`): первая живая передача карты, первое закрепление водителя, FLEX.
+ * Нужен, чтобы находка показывала и привязывала только строки своего вида (№601, №602).
+ */
+export async function a9JournalFor(scope: CompanyScope, rows: readonly A9TxRow[]): Promise<A9Journal> {
+  const cardIds = [...new Set(rows.map((r) => r.card_id).filter((x): x is string => Boolean(x)))];
+  const employeeIds = [...new Set(rows.map((r) => r.employee_id).filter((x): x is string => Boolean(x)))];
+  const cards: { card_id: string; occurred_on: string }[] = [];
+  for (const part of chunks(cardIds, IDS_PER_QUERY)) {
+    const { data, error } = await readAll<{ card_id: string; occurred_on: string }>((from, to) =>
+      scope.db.from("fuel_card_handovers").select("card_id, occurred_on")
+        .in("organization_id", scope.orgIds).is("voided_at", null).in("card_id", part)
+        .order("card_id").order("occurred_on").order("id").range(from, to));
+    failed("a9 card start", error);
+    cards.push(...data);
+  }
+  const flex: string[] = [];
+  for (const part of chunks(employeeIds, IDS_PER_QUERY)) {
+    const { data, error } = await scope.db.from("employees").select("id")
+      .in("organization_id", scope.orgIds).in("id", part).eq("is_flex", true);
+    failed("a9 flex", error);
+    flex.push(...((data ?? []) as { id: string }[]).map((e) => e.id));
+  }
+  const assignments = employeeIds.length ? await assignmentsWhere(scope, "employee_id", employeeIds) : [];
+  return buildA9Journal(cards, assignments, flex);
+}
+
+/** Вид строки по журналу — тот же `a9Kind`, что у движка. */
+export function a9KindOf(journal: A9Journal): (r: A9TxRow) => A9Kind {
+  return (r) => a9Kind({ cardId: r.card_id, employeeId: r.employee_id, occurredAt: r.occurred_at, occurredLocal: r.occurred_local }, journal);
 }
 
 async function assignmentsWhere(scope: CompanyScope, column: "employee_id" | "vehicle_id", ids: readonly string[]): Promise<AssignmentRow[]> {
@@ -659,24 +700,24 @@ export async function loadAuditBatches(
 
   const supabase = await createClient();
   const orgId = fuelOrgId(s);
-  const cols = "id, product, card_id, card_number_raw, vehicle_id, resolution, occurred_local, vehicle_override_id, override_by, override_at, override_note";
-  const rows: OverrideRow[] = [];
+  const cols = "id, product, card_id, card_number_raw, vehicle_id, employee_id, resolution, occurred_at, occurred_local, vehicle_override_id, override_by, override_at, override_note";
+  const rows: BatchRow[] = [];
   if (cardFindings.length) {
     const from = cardFindings.map((f) => f.period_from as string).sort()[0];
     const to = cardFindings.map((f) => f.period_to as string).sort().at(-1) as string;
-    const { data, error } = await readAll<OverrideRow>((a, b) =>
+    const { data, error } = await readAll<BatchRow>((a, b) =>
       supabase.from("fuel_transactions").select(cols).eq("organization_id", orgId).is("voided_at", null)
         .not("vehicle_override_id", "is", null)
         .gte("occurred_local", `${from}T00:00`).lt("occurred_local", `${addDays(to, 1)}T00:00`)
-        .order("id").range(a, b).overrideTypes<OverrideRow[], { merge: false }>());
+        .order("id").range(a, b).overrideTypes<BatchRow[], { merge: false }>());
     failed("batches", error);
     rows.push(...data);
   }
   for (const part of chunks(txIds, IDS_PER_QUERY)) {
-    const { data, error } = await readAll<OverrideRow>((a, b) =>
+    const { data, error } = await readAll<BatchRow>((a, b) =>
       supabase.from("fuel_transactions").select(cols).eq("organization_id", orgId).is("voided_at", null)
         .not("vehicle_override_id", "is", null).in("id", part)
-        .order("id").range(a, b).overrideTypes<OverrideRow[], { merge: false }>());
+        .order("id").range(a, b).overrideTypes<BatchRow[], { merge: false }>());
     failed("batches tx", error);
     rows.push(...data);
   }
@@ -688,12 +729,14 @@ export async function loadAuditBatches(
   // Только у находок по карте и по заправке — там «Указать машину» и делается. Находка по
   // машине (перерасход, перепробег) получила бы чужую строку отмены: привязка добавила ей
   // заправку, но отменять её оттуда — не тот разговор.
+  const scope = await companyScope(s);
+  // Вид A9 — по тому же журналу, что у прохода: отмена привязки остаётся при своей находке.
+  const kindOf = findings.some((f) => f.rule === "A9") ? a9KindOf(await a9JournalFor(scope, unique)) : undefined;
   const perFinding = findings
     .filter((f) => f.subject_kind === "card_period" || f.subject_kind === "transaction")
-    .map((f) => [f.id, overrideBatches(rowsOfFinding(f, unique))] as const)
+    .map((f) => [f.id, overrideBatches(rowsOfFinding(f, unique, kindOf))] as const)
     .filter(([, b]) => b.length > 0);
   if (perFinding.length === 0) return out;
-  const scope = await companyScope(s);
   const plates = await vehicleViews(scope, s.organization.id, perFinding.flatMap(([, b]) => b.map((x) => x.vehicleId)));
   for (const [id, batches] of perFinding) {
     out.set(id, batches.map((b) => ({

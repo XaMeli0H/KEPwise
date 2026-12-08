@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACT_ODOMETER_JUMP_WARN_KM,
+  ACT_ODOMETER_MIN_GROWTH_KM,
   actCorrectionRefusal,
   actOdometerUnchanged,
   actOdometerWarning,
@@ -58,8 +59,17 @@ describe("actOdometerUnchanged — водитель сдаёт машину с �
     expect(actOdometerUnchanged(127_731, last, at("2026-10-02T06:19:06Z"))).toBe(false);
     expect(actOdometerUnchanged(127_731, last, at("2026-10-02T06:19:07Z"))).toBe(true);
   });
-  it("число изменилось — проверять нечего, хоть +1 км", () => {
-    expect(actOdometerUnchanged(127_732, last, at("2026-10-29T06:09:25Z"))).toBe(false);
+  // Решение владельца №603 (08.12): «+1 км» обходил вопрос (прод, KW BL 83) — рост меньше
+  // `ACT_ODOMETER_MIN_GROWTH_KM` за сутки с лишним тоже просит причину.
+  it("вырос меньше чем на 20 км за сутки с лишним — тоже просит причину", () => {
+    expect(actOdometerUnchanged(127_732, last, at("2026-10-29T06:09:25Z"))).toBe(true);
+    expect(actOdometerUnchanged(127_731 + ACT_ODOMETER_MIN_GROWTH_KM - 1, last, at("2026-10-29T06:09:25Z"))).toBe(true);
+  });
+  it("вырос на 20 км и больше — машина ездила, проверять нечего", () => {
+    expect(actOdometerUnchanged(127_731 + ACT_ODOMETER_MIN_GROWTH_KM, last, at("2026-10-29T06:09:25Z"))).toBe(false);
+  });
+  it("+1 км в пределах суток — честно, причину не просим", () => {
+    expect(actOdometerUnchanged(127_732, last, Date.parse(last.recordedAt) + 3_600_000)).toBe(false);
   });
   it("дробное число округляется так же, как запись в журнал", () => {
     expect(actOdometerUnchanged(127_731.4, last, at("2026-10-29T06:09:25Z"))).toBe(true);

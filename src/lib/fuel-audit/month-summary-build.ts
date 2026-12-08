@@ -11,6 +11,7 @@
 //   • суммы — в целых сотых, как в totals.ts.
 import { isDocPriced, lineNet } from "./line-net";
 import { rowsOfFinding } from "./finding-details";
+import type { A9Kind } from "./a9-kind";
 import { activeMarks, blockingHalves, normalizeStatus, type MonthKey } from "./month";
 import { previousMonths, SUMMARY_VERSION, type MonthSummarySnapshot, type SummaryHalfState, type SummaryPerson, type SummaryVerdict } from "./month-summary";
 import { summarize, type TotalsInput } from "./totals";
@@ -77,6 +78,11 @@ export type SummaryInput = {
   previous: ReadonlyMap<MonthKey, MonthSummarySnapshot | null>;
   analytics: AnalyticsForSummary;
   view: ViewForSummary;
+  /**
+   * Вид заправки A9 по журналу (`a9JournalFor`): у карты бывают спокойная и настоящая A9
+   * сразу (№601, №602), и строки каждой — свои. Нет — все строки карты, как до 08.12.
+   */
+  a9KindOf?: (r: SummaryTx) => A9Kind;
 };
 
 const OTHER: BlockOwner = { kind: "other", key: "other" };
@@ -115,7 +121,7 @@ export function buildMonthSummary(input: SummaryInput): MonthSummarySnapshot {
 
   /** Живые заправки находки; машина за период евро и литров не несёт. */
   const fillsOf = (f: FindingRow): SummaryTx[] =>
-    f.subject_kind === "transaction" || f.subject_kind === "card_period" ? rowsOfFinding(f, live) : [];
+    f.subject_kind === "transaction" || f.subject_kind === "card_period" ? rowsOfFinding(f, live, input.a9KindOf) : [];
 
   const violationTx = new Set<string>();
   const blocks = new Map<string, Acc>();

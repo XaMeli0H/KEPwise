@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import {
+  ACT_ODOMETER_MIN_GROWTH_KM,
   ACT_UNCHANGED_REASON_MAX,
   actOdometerUnchanged,
   trackerConfirmsUnchanged,
@@ -33,8 +34,17 @@ export function actOdometerNeedsReason(
   const n = Number(km);
   if (trackerConfirmsUnchanged(n, prefill, nowMs)) return false;
   // Сервер отказал, а сверить не с чем (данные мастера ещё не пришли) — просим причину.
-  if (forced) return last == null || Math.round(n) === Math.round(last.odometer);
+  if (forced) {
+    if (last == null) return true;
+    const grown = Math.round(n) - Math.round(last.odometer);
+    return grown >= 0 && grown < ACT_ODOMETER_MIN_GROWTH_KM;
+  }
   return actOdometerUnchanged(n, last, nowMs);
+}
+
+/** На сколько километров число акта выше последнего показания (для текста «всего на N км»). */
+function grownKm(km: string, last: LastOdometerPoint): number {
+  return Math.round(Number(km)) - Math.round(last.odometer);
 }
 
 /** Акт можно проводить: причина либо не нужна, либо написана. */
@@ -88,7 +98,8 @@ export function ActOdometerUnchanged({
         <div role="alert" className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs">
           <p className="leading-snug">
             {last
-              ? interpolate(t("odoActUnchangedWarn"), {
+              ? interpolate(t(grownKm(km, last) > 0 ? "odoActBarelyChangedWarn" : "odoActUnchangedWarn"), {
+                  km: formatNumber(grownKm(km, last), locale),
                   date: formatDate(last.recordedAt, timezone, locale),
                   days: String(Math.max(1, Math.floor((now - Date.parse(last.recordedAt)) / 86_400_000))),
                 })

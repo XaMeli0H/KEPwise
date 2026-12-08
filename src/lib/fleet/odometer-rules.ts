@@ -69,11 +69,19 @@ export function actCorrectionRefusal(correctKm: number, actKm: number): ActCorre
  */
 export const ACT_ODOMETER_UNCHANGED_HOURS = 24;
 
+/**
+ * Меньше стольких километров за сутки с лишним у водителя — «почти не ездила» (решение
+ * владельца №603, 08.12): прод, KW BL 83 — 93 569 09.11 и 93 570 в акте 12.11 при
+ * заправке 60 л. «+1 км» обходил вопрос о неизменном пробеге, теперь не обходит.
+ */
+export const ACT_ODOMETER_MIN_GROWTH_KM = 20;
+
 /** Точка журнала, с которой сверяем акт: наибольшее живое показание и когда его записали. */
 export type LastOdometerPoint = { odometer: number; recordedAt: string };
 
 /**
- * Акт, в котором машину СДАЁТ водитель, с тем же пробегом, что и больше суток назад
+ * Акт, в котором машину СДАЁТ водитель, с тем же пробегом (или выросшим меньше чем на
+ * `ACT_ODOMETER_MIN_GROWTH_KM`), что и больше суток назад
  * (прод, октябрь: KW BL 76 — 127 731 и 01.10, и в акте 29.10, хотя по карте водителя
  * 135 л). Мастер подставлял прежнее число, его подтверждали не глядя, и пробег водителя
  * пропадал: акт — единственная граница между водителями, а топливная карта — у водителя.
@@ -88,7 +96,9 @@ export function actOdometerUnchanged(
   nowMs: number,
 ): boolean {
   if (!last || !Number.isFinite(km) || km <= 0 || !(last.odometer > 0)) return false;
-  if (Math.round(km) !== Math.round(last.odometer)) return false;
+  // Ниже прежнего — другое предупреждение («below»); рост от 20 км — машина ездила.
+  const grown = Math.round(km) - Math.round(last.odometer);
+  if (grown < 0 || grown >= ACT_ODOMETER_MIN_GROWTH_KM) return false;
   const at = Date.parse(last.recordedAt);
   if (!Number.isFinite(at)) return false;
   return nowMs - at >= ACT_ODOMETER_UNCHANGED_HOURS * 3_600_000;

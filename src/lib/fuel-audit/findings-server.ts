@@ -42,6 +42,7 @@ import { localToUtcIso } from "./normalize";
 import { chunk, toNum, toNumOrNull } from "./recompute-diff";
 import type { StatusEvent } from "@/lib/fleet/status-at";
 import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at";
+import { buildA9Journal } from "./a9-kind";
 import type { FuelProduct, FuelTransactionResolution, VacationWeek, VehicleFuelType } from "@/types/database";
 
 /** Служебный клиент: RLS обойдён, границей остаётся `organization_id` в каждом запросе. */
@@ -599,7 +600,8 @@ type OdoRow = { vehicle_id: string; odometer: number | string; recorded_at: stri
 type StatusRow = { vehicle_id: string; previous_status: string | null; new_status: string; created_at: string };
 type HandoverRow = { vehicle_id: string; submitted_at: string; from_employee_id: string | null; to_employee_id: string | null };
 type TourRow = { id: string; km_norm: number | string | null };
-type EmpRow = { id: string; extra_km: number | string | null };
+type EmpRow = { id: string; extra_km: number | string | null; is_flex: boolean | null };
+type CardStartRow = { card_id: string; occurred_on: string };
 type AssignmentRow = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
 /** Заправка глазами интервалов расхода — и своя, и прошлогодняя. */
 type FuelTxRow = { vehicle_id: string | null; occurred_at: string; liters: number | string; product: FuelProduct };
@@ -860,7 +862,7 @@ export async function recomputeFindings(
   const scopedWindow = scoped ? contextWindow(scoped, zone) : null;
 
   // Первая волна: всё, что не зависит от состава половин.
-  const [txs, stored, vehicles, statusEvents, tours, employees, assignments, tourSettings] = await Promise.all([
+  const [txs, stored, vehicles, statusEvents, tours, employees, assignments, tourSettings, cardStarts] = await Promise.all([
     readAll<TxRow>((from, to) =>
       scopedWindow
         ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
@@ -896,7 +898,7 @@ export async function recomputeFindings(
       db.from("tours").select("id, km_norm").in("organization_id", companyIds).order("id").range(from, to),
     ),
     readAll<EmpRow>((from, to) =>
-      db.from("employees").select("id, extra_km").in("organization_id", companyIds).order("id").range(from, to),
+      db.from("employees").select("id, extra_km, is_flex").in("organization_id", companyIds).order("id").range(from, to),
     ),
     // Кто вёл машину в конкретный день: за полмесяца водитель у машины меняется, и туры
     // прежнего нельзя приписывать новому.
@@ -907,6 +909,13 @@ export async function recomputeFindings(
     // Норма км для курьера без тура — по строке на локацию (`tour_settings`), строк мало,
     // постраничность не нужна.
     db.from("tour_settings").select("organization_id, flex_km_norm").in("organization_id", companyIds),
+    // Начало журнала карты — первая живая передача (A9, решение №601): заправка до неё —
+    // спокойная строка «до начала журнала», а не красная находка.
+    readAll<CardStartRow>((from, to) =>
+      db.from("fuel_card_handovers").select("card_id, occurred_on")
+        .in("organization_id", companyIds).is("voided_at", null)
+        .order("card_id").order("occurred_on").order("id").range(from, to),
+    ),
   ]);
   failed("transactions", txs.error);
   failed("stored", stored.error);
@@ -915,6 +924,7 @@ export async function recomputeFindings(
   failed("tours", tours.error);
   failed("employees", employees.error);
   failed("assignments", assignments.error);
+  failed("card handovers", cardStarts.error);
   // Сбой нормы не роняет проход, но и «нормы нет» не значит: K в этот прогон молчит
   // (`flexNormMap` → null), сохранённые находки K не трогаются. Таблицы ещё нет
   // (миграция 286 не применена) — нормы нет ни у кого, K считается как прежде.
@@ -1067,6 +1077,12 @@ export async function recomputeFindings(
   // доска плана: «рабочий день без плана» обязан значить одно и то же у доски и у правила.
   const tourNorms = new Map(tours.data.map((t) => [t.id, toNumOrNull(t.km_norm)]));
   const extraKm = new Map(employees.data.map((e) => [e.id, toNumOrNull(e.extra_km)]));
+  // Виды A9 (решения №601, №602): начало журнала карты, первое закрепление водителя, FLEX.
+  const a9Journal = buildA9Journal(
+    cardStarts.data,
+    assignments.data,
+    employees.data.filter((e) => e.is_flex === true).map((e) => e.id),
+  );
   const spansByVehicle = groupBy<AssignmentRow, string>(assignments.data, (r) => r.vehicle_id);
   const spans: Record<string, AssignmentSpan[]> = {};
   for (const v of vehicles.data) {
@@ -1168,6 +1184,7 @@ export async function recomputeFindings(
         intervals,
         lastYearConsumption: lastYearFor(half),
         tz: zone,
+        a9Journal,
       },
       settings,
     ));

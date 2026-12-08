@@ -13,6 +13,7 @@ import { localToUtcIso } from "./normalize";
 import { addDays } from "./period";
 import { isAuditedProduct } from "./audited";
 import type { FuelProduct, FuelTransactionResolution } from "@/types/database";
+import { a9KindOfFinding, type A9Kind } from "./a9-kind";
 
 // ── Заметка ручной привязки ──────────────────────────────────────────────────
 
@@ -86,7 +87,7 @@ export type DetailTxRow = {
  * руками (иначе после «Указать машину» блок опустел бы, а отмене нечего было бы показать);
  * карта узнаётся по номеру, потому что у «карты не в учёте» `card_id` пуст.
  */
-export function rowsOfFinding<T extends DetailTxRow>(f: FindingSubject, rows: readonly T[]): T[] {
+export function rowsOfFinding<T extends DetailTxRow>(f: FindingSubject, rows: readonly T[], kindOf?: (r: T) => A9Kind): T[] {
   if (f.subject_kind === "transaction") return rows.filter((r) => r.id === f.transaction_id);
   const window = findingWindow(f);
   if (!window) return [];
@@ -102,8 +103,13 @@ export function rowsOfFinding<T extends DetailTxRow>(f: FindingSubject, rows: re
     (f.card_id !== null && r.card_id === f.card_id) || (number !== "" && cardKeyOf(r.card_number_raw) === number);
   // У A9 — только то, что аудит проверяет: AdBlue вне аудита (12.11), и «Указать машину»
   // группы не должно задевать заправки AdBlue той же карты.
+  // С 08.12 у одной карты бывает до трёх A9 — «до начала журнала», «FLEX» и настоящая
+  // (решения №601, №602): `kindOf` отбирает строки своего вида, иначе «Указать машину»
+  // спокойной строки привязала бы и строки настоящей дыры.
+  const kind = f.rule === "A9" && kindOf ? a9KindOfFinding(f.details) : null;
   return rows.filter((r) => sameCard(r) && inWindow(r)
-    && (f.rule !== "A9" || (isA9Resolution(r.resolution) && isAuditedProduct(r.product))));
+    && (f.rule !== "A9" || (isA9Resolution(r.resolution) && isAuditedProduct(r.product)))
+    && (kind === null || (kindOf as (r: T) => A9Kind)(r) === kind));
 }
 
 // ── Кто держал карту ─────────────────────────────────────────────────────────

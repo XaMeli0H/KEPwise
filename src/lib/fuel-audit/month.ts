@@ -218,7 +218,8 @@ export function monthSummary(input: MonthInput): MonthSummary {
   let step2 = 0, step4 = 0, lateSoft = 0;
   for (const f of input.findings) {
     if (f.resolved_gone || normalizeStatus(f.status) !== "open") continue;
-    if (f.rule === "A9") { step2++; continue; }
+    // A9 «до начала журнала» и FLEX — спокойная строка (`info`, №601, №602): в счёт не идут.
+    if (f.rule === "A9") { if (f.severity !== "info") step2++; continue; }
     if (f.severity === "info") continue;
     if (isLateSoft(f, lastCloseAt)) lateSoft++; else step4++;
   }
