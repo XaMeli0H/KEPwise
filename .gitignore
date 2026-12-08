@@ -87,3 +87,13 @@ qa/**/evidence/*.png
 
 # Ключи APNs (Apple Developer) — никогда в репозиторий
 *.p8
+
+# Рабочие материалы владельца в папке проекта — не код (решение владельца №509, 08.12.2026)
+/.claude/settings.local.json.bak
+/KEPwise-наклейки.zip
+/kepwise-logo/Claude outputs/
+/kepwise-logo/aufkleber/
+/kepwise-logo/sticker/
+/kepwise-logo/techwise-logo-A 2/
+/kepwise-logo/techwise-logo-A/
+/kepwise-logo/techwise-logo-A.zip
