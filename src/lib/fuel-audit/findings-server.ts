@@ -1153,6 +1153,8 @@ export async function recomputeFindings(
         lookbackTransactions,
         vehicles: ruleVehicles,
         statusEvents: events,
+        // Правило P: «пробег не вырос» считается только по суткам у водителя (№501).
+        assignmentSpans: spans,
         handovers: acts,
         holidays,
         vehicleHolidays,

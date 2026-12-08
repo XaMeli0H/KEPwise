@@ -20,10 +20,12 @@
 // правил периода; интервалы расхода не трогаем: они строятся по одометру, и дизель в них
 // считается так же, как раньше.
 import { isAuditedProduct } from "./audited";
+import { drivenDays } from "./driven-days";
 import { consumptionForPeriod, consumptionIntervals, type Interval } from "./consumption";
 import { buildGroups, groupKeyOf, lastYearBound, LAST_YEAR_FACTOR, type GroupMember } from "./groups";
 import { invoiceHalfKey, invoicePeriodFor } from "./period";
 import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
+import type { AssignmentSpan } from "@/lib/fleet/driver-at";
 import { isOverConsumption, theoreticalLiters } from "@/lib/fuel/calc";
 import type { AuditSettings } from "./audit-settings";
 import type { FuelProduct, FuelTransactionResolution, VehicleFuelType } from "@/types/database";
@@ -151,6 +153,11 @@ export type RuleContext = {
   transactionVehicles?: RuleVehicle[];
   /** События статусов по машинам; ключ — `vehicleId`. Пусто — истории нет. */
   statusEvents: Record<string, StatusEvent[]>;
+  /**
+   * Журнал закреплений по машинам; ключ — `vehicleId`. Правилу P нужен ответ «был ли у
+   * машины водитель» (решение №501). Машины нет в карте — журнала нет, P считает весь отрезок.
+   */
+  assignmentSpans?: Record<string, AssignmentSpan[]>;
   handovers: RuleHandoverAct[];
   /**
    * ISO-дата → ключ праздника (`HolidayKey` из `holidaysBetween`). ПУСТАЯ карта —
@@ -555,6 +562,12 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
         // Порог километров сюда не применяем намеренно: у такого интервала км по
         // определению не больше нуля, и правило, которое ждёт ≥ 200, не сработало бы
         // никогда — а решение 30 обещает hard-находку именно на такое показание.
+        //
+        // Считаются только сутки у водителя и на ходу (решение №501, 07.12.2026): машина
+        // на площадке без водителя или в ремонте честно стоит, 0 км там — правда.
+        // Журнала закреплений нет вовсе (`null`) — весь отрезок, как прежде.
+        const driven = drivenDays(iv.from, iv.to, ctx.assignmentSpans?.[veh.id] ?? [], ctx.statusEvents[veh.id] ?? [], veh.status);
+        if (driven !== null && (driven < s.pMinDays || driven <= 0)) continue;
         defects.push({ reason: "not_growing", interval: iv, deviation: Math.abs(iv.km) });
         continue;
       }

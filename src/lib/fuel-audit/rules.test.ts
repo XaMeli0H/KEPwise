@@ -723,6 +723,66 @@ describe("P — мусор в данных одометра", () => {
     expect(out[0].details).toMatchObject({ reason: "not_growing", km: -1000 });
   });
 
+  describe("«не растёт» — только сутки у водителя и на ходу (решение №501)", () => {
+    // 16.09 → 30.09: 14 суток, 0 км.
+    const still = () =>
+      intervalsFor(
+        [
+          { recordedAt: "2026-09-16T08:00:00+02:00", odometer: 100_000 },
+          { recordedAt: "2026-09-30T08:00:00+02:00", odometer: 100_000 },
+        ],
+        [],
+      );
+    const span = (assignedAt: string, releasedAt: string | null, startKnown = true) => ({
+      employeeId: "emp-1",
+      assignedAt,
+      releasedAt,
+      startKnown,
+    });
+    const run = (over: Partial<RuleContext>) => only(runRules(ctx({ intervals: { "veh-1": still() }, ...over }), S), "P");
+
+    it("KW BL 74: вернули на площадку, ремонт, выдали в конце — находки нет", () => {
+      const out = run({
+        assignmentSpans: { "veh-1": [span("2026-08-01T08:00:00+02:00", "2026-09-16T08:00:00+02:00"), span("2026-09-29T08:00:00+02:00", null)] },
+        statusEvents: {
+          "veh-1": [
+            { createdAt: "2026-09-16T09:00:00+02:00", previousStatus: "active", newStatus: "in_maintenance" },
+            { createdAt: "2026-09-27T09:00:00+02:00", previousStatus: "in_maintenance", newStatus: "active" },
+          ],
+        },
+      });
+      expect(out).toEqual([]);
+    });
+
+    it("водитель есть, но машина почти всё время в ремонте — находки нет", () => {
+      const out = run({
+        assignmentSpans: { "veh-1": [span("2026-08-01T08:00:00+02:00", null)] },
+        statusEvents: {
+          "veh-1": [
+            { createdAt: "2026-09-18T08:00:00+02:00", previousStatus: "active", newStatus: "in_maintenance" },
+            { createdAt: "2026-09-29T08:00:00+02:00", previousStatus: "in_maintenance", newStatus: "active" },
+          ],
+        },
+      });
+      expect(out).toEqual([]);
+    });
+
+    it("водитель держал машину 7+ суток на ходу, а пробег не вырос — находка", () => {
+      const out = run({ assignmentSpans: { "veh-1": [span("2026-09-20T08:00:00+02:00", null)] } });
+      expect(out).toHaveLength(1);
+      expect(out[0].details).toMatchObject({ reason: "not_growing", km: 0 });
+    });
+
+    it("закрепление «с начала времён» считается водителем — находка", () => {
+      const out = run({ assignmentSpans: { "veh-1": [span("2026-09-28T08:00:00+02:00", null, false)] } });
+      expect(out).toHaveLength(1);
+    });
+
+    it("журнала закреплений нет — весь отрезок, как прежде", () => {
+      expect(run({})).toHaveLength(1);
+    });
+  });
+
   it("05.11, KW BL 40: повтор пробега в акте — «не растёт» остаётся, а отрезок после повтора коридор не ломает", () => {
     // 01.09 → 10.09 повтор (0 км, 120 л), затем настоящий пробег 25.09: 2 800 км на всё время.
     // Без склейки отрезок 10.09 → 25.09 нёс 2 800 км при 90 л — «расход ниже коридора».
