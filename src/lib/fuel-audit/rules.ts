@@ -445,12 +445,17 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     const veh = tx.vehicleId ? vehicles.get(tx.vehicleId) : undefined;
     if (veh) {
       const status = vehicleStatusAt(ctx.statusEvents[veh.id] ?? [], tx.occurredAt, veh.status);
-      const act = ctx.handovers.find(
+      // Возврат и выдача — два акта подряд (сдающий → площадка, площадка → принимающий).
+      // Заправку объясняет ЛЮБОЙ акт рядом: сдающий заправился до возврата, принимающий
+      // после выдачи. Иначе второй акт пары поднимал ложную A7 (Sigma, KW BL 303/55/900).
+      const near = ctx.handovers.filter(
         (h) =>
           h.vehicleId === veh.id &&
-          Math.abs(instant(h.submittedAt) - instant(tx.occurredAt)) <= HANDOVER_WINDOW_MS &&
-          !handoverExplainsFuelling(h, tx.employeeId, tx.occurredAt),
+          Math.abs(instant(h.submittedAt) - instant(tx.occurredAt)) <= HANDOVER_WINDOW_MS,
       );
+      const act = near.some((h) => handoverExplainsFuelling(h, tx.employeeId, tx.occurredAt))
+        ? undefined
+        : near[0];
       // Одна находка на строку: два повода сказать «машина не на ходу» — это один
       // разговор с человеком, а не два.
       if (OFF_ROAD.has(status)) {
