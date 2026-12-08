@@ -59,6 +59,10 @@ const eslintConfig = defineConfig([
     "mobile/**",
     // Оболочка для Windows (Tauri): свой package.json и Rust-проект.
     "desktop/**",
+    // Рабочие копии агентов и файлы секретов: кода сайта там нет, а песочница агента их
+    // читать не даёт — без исключения `npm run lint` падает до проверки (решение №510).
+    ".claude/worktrees/**",
+    ".env*",
   ]),
 ]);
 
