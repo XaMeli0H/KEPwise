@@ -982,10 +982,12 @@ export async function recomputeFindings(
         .gte("recorded_at", window.fromAt).lt("recorded_at", window.toAt)
         .order("vehicle_id").order("recorded_at").order("id").range(from, to),
     ),
+    // Акты — вся история до конца окна: акт выдачи задолго до периода возвращает машину
+    // на ход (offRoadAt, решение владельца 08.12).
     readAll<HandoverRow>((from, to) =>
       db.from("vehicle_handovers").select("vehicle_id, submitted_at, from_employee_id, to_employee_id").in("organization_id", companyIds)
         .eq("status", "submitted").not("submitted_at", "is", null)
-        .gte("submitted_at", window.fromAt).lt("submitted_at", window.toAt)
+        .lt("submitted_at", window.toAt)
         .order("submitted_at").order("id").range(from, to),
     ),
     lastYearWindow

@@ -547,6 +547,100 @@ describe("A7 — машина не на ходу", () => {
   it("истории статусов нет — правило молчит, а не считает машину сломанной", () => {
     expect(only(runRules(ctx(), S), "A7")).toEqual([]);
   });
+
+  // Решения владельца 08.12. Заправка — 2026-09-17T06:10Z, держатель карты emp-1.
+  const repair = { createdAt: "2026-09-15T09:00:00.000Z", previousStatus: "active", newStatus: "in_maintenance" };
+
+  it("событие только ПОСЛЕ заправки — статус не выводим из его «было» (KW BL 306)", () => {
+    const out = only(
+      runRules(
+        ctx({ statusEvents: { "veh-1": [{ createdAt: "2026-09-20T09:00:00.000Z", previousStatus: "in_maintenance", newStatus: "active" }] } }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("ремонт с прошлых дней — hard и момент начала в находке", () => {
+    const out = only(runRules(ctx({ statusEvents: { "veh-1": [repair] } }), S), "A7");
+    expect(out).toHaveLength(1);
+    expect(out[0].details).toMatchObject({ reason: "status", since: repair.createdAt });
+  });
+
+  it("акт выдачи после начала ремонта возвращает машину на ход, ремонт не закрыт (KW BL 83)", () => {
+    const out = only(
+      runRules(
+        ctx({
+          statusEvents: { "veh-1": [repair] },
+          handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-16T08:00:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-2" }],
+        }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("акт ВОЗВРАТА после начала ремонта машину на ход не возвращает", () => {
+    const out = only(
+      runRules(
+        ctx({
+          statusEvents: { "veh-1": [repair] },
+          handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-16T08:00:00.000Z", fromEmployeeId: "emp-2", toEmployeeId: null }],
+        }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("акт выдачи ДО начала ремонта ремонт не отменяет", () => {
+    const out = only(
+      runRules(
+        ctx({
+          statusEvents: { "veh-1": [repair] },
+          handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-14T08:00:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-2" }],
+        }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("пара «сдал — выдал»: прежний сдал, новый принял и заправился — находки нет (№566)", () => {
+    const out = only(
+      runRules(
+        ctx({
+          handovers: [
+            { vehicleId: "veh-1", submittedAt: "2026-09-17T05:00:00.000Z", fromEmployeeId: "emp-2", toEmployeeId: null },
+            { vehicleId: "veh-1", submittedAt: "2026-09-17T05:05:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-1" },
+          ],
+        }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("пара «сдал — выдал»: сдающий заправился перед возвратом — находки нет (№566)", () => {
+    const out = only(
+      runRules(
+        ctx({
+          handovers: [
+            { vehicleId: "veh-1", submittedAt: "2026-09-17T07:00:00.000Z", fromEmployeeId: "emp-1", toEmployeeId: null },
+            { vehicleId: "veh-1", submittedAt: "2026-09-17T07:05:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-3" },
+          ],
+        }),
+        S,
+      ),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
 });
 
 describe("A8 — за день по карте залито больше бака", () => {

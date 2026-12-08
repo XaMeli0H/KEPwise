@@ -24,7 +24,7 @@ import { drivenDays } from "./driven-days";
 import { consumptionForPeriod, consumptionIntervals, type Interval } from "./consumption";
 import { buildGroups, groupKeyOf, lastYearBound, LAST_YEAR_FACTOR, type GroupMember } from "./groups";
 import { invoiceHalfKey, invoicePeriodFor } from "./period";
-import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
+import type { StatusEvent } from "@/lib/fleet/status-at";
 import type { AssignmentSpan } from "@/lib/fleet/driver-at";
 import { isOverConsumption, theoreticalLiters } from "@/lib/fuel/calc";
 import type { AuditSettings } from "./audit-settings";
@@ -211,6 +211,37 @@ const HOUR_MS = 3_600_000;
 /** A7: акт подписывают не в ту же секунду, когда машину отдали, — окно вокруг подписи. */
 const HANDOVER_WINDOW_MS = 2 * HOUR_MS;
 const OFF_ROAD = new Set(["in_maintenance", "out_of_service"]);
+
+/**
+ * Машина «не на ходу» в момент заправки — и с какого момента. Решения владельца 08.12:
+ * - только по ЗАПИСАННОМУ событию до заправки. Без него статус выводился из
+ *   `previousStatus` следующего события, то есть из догадки (KW BL 306: событий до
+ *   заправок нет, а три жёсткие A7 стояли);
+ * - акт выдачи водителю после этого события возвращает машину на ход, даже если ремонт
+ *   тогда не закрыли (KW BL 83, 62: забрали из сервиса по акту, ремонт держал статус).
+ */
+export function offRoadAt(
+  events: readonly StatusEvent[],
+  acts: readonly RuleHandoverAct[],
+  vehicleId: string,
+  at: string,
+): { status: string; since: string } | null {
+  const atMs = instant(at);
+  let last: StatusEvent | undefined;
+  for (const e of events) {
+    if (instant(e.createdAt) <= atMs && (!last || instant(e.createdAt) >= instant(last.createdAt))) last = e;
+  }
+  if (!last || !OFF_ROAD.has(last.newStatus)) return null;
+  const sinceMs = instant(last.createdAt);
+  const issued = acts.some(
+    (h) =>
+      h.vehicleId === vehicleId &&
+      Boolean(h.toEmployeeId) &&
+      instant(h.submittedAt) > sinceMs &&
+      instant(h.submittedAt) <= atMs,
+  );
+  return issued ? null : { status: last.newStatus, since: last.createdAt };
+}
 /**
  * Коридор правдоподобия задан для дизеля и бензина (5–35 л/100 км). Для электро пороги
  * вводит владелец, и до тех пор P по нему не считается. AdBlue вне аудита (12.11).
@@ -444,7 +475,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
 
     const veh = tx.vehicleId ? vehicles.get(tx.vehicleId) : undefined;
     if (veh) {
-      const status = vehicleStatusAt(ctx.statusEvents[veh.id] ?? [], tx.occurredAt, veh.status);
+      const offRoad = offRoadAt(ctx.statusEvents[veh.id] ?? [], ctx.handovers, veh.id, tx.occurredAt);
       // Возврат и выдача — два акта подряд (сдающий → площадка, площадка → принимающий).
       // Заправку объясняет ЛЮБОЙ акт рядом: сдающий заправился до возврата, принимающий
       // после выдачи. Иначе второй акт пары поднимал ложную A7 (Sigma, KW BL 303/55/900).
@@ -458,12 +489,12 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
         : near[0];
       // Одна находка на строку: два повода сказать «машина не на ходу» — это один
       // разговор с человеком, а не два.
-      if (OFF_ROAD.has(status)) {
+      if (offRoad) {
         out.push({
           rule: "A7",
           severity: "hard",
           ...txSubject(tx),
-          details: { reason: "status", status, date, time, liters: tx.liters },
+          details: { reason: "status", status: offRoad.status, since: offRoad.since, date, time, liters: tx.liters },
           dedupeKey: `A7:tx:${tx.txKey}`,
         });
       } else if (act) {

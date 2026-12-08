@@ -70,7 +70,12 @@ describe("S1: построчные правила видят машину деп
 
   it("машина депо в ремонте в момент заправки — A7", () => {
     const f = runRules(
-      baseCtx({ transactions: [tx], transactionVehicles: [veh("veh-depot", { status: "in_maintenance" })] }),
+      // Статус — по записанному событию до заправки, не по нынешнему (решение владельца 08.12).
+      baseCtx({
+        transactions: [tx],
+        transactionVehicles: [veh("veh-depot", { status: "in_maintenance" })],
+        statusEvents: { "veh-depot": [{ createdAt: "2026-09-02T08:00:00Z", previousStatus: "active", newStatus: "in_maintenance" }] },
+      }),
       DEFAULT_AUDIT_SETTINGS,
     );
     expect(f.some((x) => x.rule === "A7" && x.vehicleId === "veh-depot")).toBe(true);
