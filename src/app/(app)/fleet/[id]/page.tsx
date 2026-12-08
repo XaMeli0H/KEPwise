@@ -87,7 +87,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tank?: string; held?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string; dfz?: string }>;
+  searchParams: Promise<{ tank?: string; held?: string; repairClosed?: string; add?: string; edit?: string; tab?: string; breakdown?: string; repair?: string; recorded?: string; move?: string; status?: string; transfer?: string; dfz?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -798,6 +798,12 @@ export default async function VehicleDetailPage({
           {sp.held === "1" && (
             <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
               {t(locale, "repairHandoverHeld")}
+            </p>
+          )}
+          {/* Акт выдачи закрыл открытый ремонт (292): говорим, иначе ремонт молча пропал из мастерской. */}
+          {sp.repairClosed && sp.held !== "1" && (
+            <p role="status" className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
+              {t(locale, "repairClosedByHandoverNotice")}
             </p>
           )}
           {/* Машина сохранена, а объём бака до KEPgeo не дошёл (форма, ?tank=pending):

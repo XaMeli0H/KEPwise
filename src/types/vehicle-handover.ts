@@ -85,6 +85,8 @@ export interface ReplaceDriverVehicleResult {
   newHandoverId?: string
   /** Статус новой машины не сменился: его держит открытый ремонт (акт при этом проведён). */
   statusHeld?: boolean
+  /** Акт выдачи закрыл столько открытых ремонтов машины (292). */
+  repairsClosed?: number
   /** У машины активен Digitaler Fahrzeugschein — мастер ведёт к его блоку на карточке. */
   dfzActive?: boolean
   error?: string
@@ -165,6 +167,8 @@ export interface HandoverVehicleResult {
   handoverId?: string
   /** Статус машины не сменился: его держит открытый ремонт (акт при этом проведён). */
   statusHeld?: boolean
+  /** Акт выдачи закрыл столько открытых ремонтов машины (292). */
+  repairsClosed?: number
   /** У машины активен Digitaler Fahrzeugschein — мастер ведёт к его блоку на карточке. */
   dfzActive?: boolean
   error?: string

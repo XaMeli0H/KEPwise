@@ -285,7 +285,7 @@ interface CreateLegParams {
 async function createHandoverLeg(
   supabase: Supabase,
   p: CreateLegParams,
-): Promise<{ id: string; statusHeld?: boolean; trace?: TraceSource } | { error: string }> {
+): Promise<{ id: string; statusHeld?: boolean; repairsClosed?: number; trace?: TraceSource } | { error: string }> {
   const role = requiredHandoverSignatureRole(p.toEmployeeId);
   const driverSigns = p.driverSigns !== false;
   // Акт без подписи водителя держится только на подписи фирмы, и осмотра у него нет:
@@ -468,6 +468,10 @@ async function createHandoverLeg(
   // сравнивая «до» и «после», поэтому удержанный ремонтом статус события не даёт. Экран
   // должен знать, что «На базе»/«В работе» не наступило, и не обещать этого.
   const statusHeld = statusWasHeld(requestedStatus, (assignData as { status?: unknown }).status);
+  // Акт выдачи закрыл открытые ремонты машины (292, решения владельца 08.12, №573): экран
+  // говорит об этом, иначе ремонт «пропадёт» из мастерской без объяснения.
+  const closedRaw = (assignData as { repairs_closed?: unknown }).repairs_closed;
+  const repairsClosed = typeof closedRaw === "number" && closedRaw > 0 ? closedRaw : 0;
 
   // Показание из акта — точка журнала. `update vehicles.current_odometer` отсюда
   // убран: счётчик держит триггер 157 по живым точкам и только вверх. Ручная
@@ -598,7 +602,13 @@ async function createHandoverLeg(
     recordedBy: p.createdBy,
   });
 
-  return { id: handover.id, ...(statusHeld ? { statusHeld: true } : {}), ...(trace ? { trace } : {}) };
+  if (repairsClosed > 0) revalidatePath("/workshop", "layout");
+  return {
+    id: handover.id,
+    ...(statusHeld ? { statusHeld: true } : {}),
+    ...(repairsClosed > 0 ? { repairsClosed } : {}),
+    ...(trace ? { trace } : {}),
+  };
 }
 
 /** Марка и модель под госномером в акте; пусто — акт называет машину одним госномером. */
@@ -939,6 +949,7 @@ export async function replaceDriverVehicle(
     oldHandoverId,
     newHandoverId: newResult.id,
     ...(newResult.statusHeld ? { statusHeld: true } : {}),
+    ...(newResult.repairsClosed ? { repairsClosed: newResult.repairsClosed } : {}),
     ...(dfzActive === undefined ? {} : { dfzActive }),
   };
 }
@@ -1111,6 +1122,7 @@ export async function handOverVehicle(
     success: true,
     handoverId: result.id,
     ...(result.statusHeld ? { statusHeld: true } : {}),
+    ...(result.repairsClosed ? { repairsClosed: result.repairsClosed } : {}),
     ...(dfzActive === undefined ? {} : { dfzActive }),
   };
 }

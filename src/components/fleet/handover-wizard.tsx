@@ -34,7 +34,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import type { HandoverMode, HandoverPhotoInput, HandoverReason } from "@/types/vehicle-handover";
 import type { IssueActSummary, LastCheck } from "@/lib/fleet/last-handover";
 import type { DamageMark } from "@/types/vehicle-inspection";
-import { dfzLeavePath } from "@/lib/fleet/handover-leave";
+import { dfzLeavePath, noticeLeavePath } from "@/lib/fleet/handover-leave";
 
 export interface HandoverDriverOption {
   id: string;
@@ -257,8 +257,9 @@ export function HandoverWizard({
         // «карточка, карточка?held=1», первое «назад» на месте); пришли из карточки
         // сотрудника — она остаётся в истории, а карточка машины встаёт вместо мастера.
         const dfzPath = dfzLeavePath(vehicle.id, result);
+        const noticePath = noticeLeavePath(vehicle.id, result);
         if (dfzPath) leave.returnTo(dfzPath, { maxSteps: 1 });
-        else if (result.statusHeld) leave.returnTo(`/fleet/${vehicle.id}?held=1`, { maxSteps: 1 });
+        else if (noticePath) leave.returnTo(noticePath, { maxSteps: 1 });
         else leave.back(returnTo ?? `/fleet/${vehicle.id}`, { refresh: true });
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть

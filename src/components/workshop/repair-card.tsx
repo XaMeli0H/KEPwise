@@ -67,6 +67,9 @@ export function RepairCard({
     if (!prev || e.created_at > prev) entered.set(e.to_stage, e.created_at);
   }
   const stageDates = Object.fromEntries([...entered].map(([s, at]) => [s, formatDate(at, tz, locale)]));
+  // Системные причины акта выдачи (292) — переводим; свободный текст человека — как есть.
+  const reasonText = (r: string) =>
+    r === "handover" ? t(locale, "repairJournalByHandover") : r === "handover_reverted" ? t(locale, "repairJournalHandoverReverted") : r;
   const stageLabel = (s: string) => (s in REPAIR_STAGE_KEY ? t(locale, REPAIR_STAGE_KEY[s as keyof typeof REPAIR_STAGE_KEY]) : s);
 
   return (
@@ -140,6 +143,10 @@ export function RepairCard({
         {/* Шага назад и возврата из отмены у такой машины нет (repairActions) — говорим почему. */}
         {v?.is_archived && (stage !== "cancelled" || repair.kind === "repair") && (
           <p className="rounded-xl bg-warning/10 p-3 text-sm">{t(locale, "repairVehicleArchivedNote")}</p>
+        )}
+        {/* Закрыт актом выдачи (292): без пометки выглядел бы работой за 0 € без счёта. */}
+        {stage === "done" && repair.closed_by_handover_id && (
+          <p className="rounded-xl bg-muted/40 p-3 text-sm">{t(locale, "repairClosedByHandover")}</p>
         )}
         {stage === "cancelled" && (
           <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger">
@@ -217,7 +224,7 @@ export function RepairCard({
                   {formatDateTime(e.created_at, tz, locale)}
                   {e.actorName ? ` · ${e.actorName}` : ""}
                   {/* Системная причина «edited» уже переведена в заголовке; свободный текст человека печатаем как есть. */}
-                  {e.reason && !isEdit(e) ? ` · ${e.reason}` : ""}
+                  {e.reason && !isEdit(e) ? ` · ${reasonText(e.reason)}` : ""}
                 </p>
               </li>
             ))}

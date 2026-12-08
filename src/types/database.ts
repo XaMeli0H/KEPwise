@@ -735,6 +735,12 @@ export interface Repair {
   counter_before: number | null;
   /** Итоговый пробег прошлого завершения (248): подсказка форме повторного завершения после шага назад. */
   last_finished_odometer: number | null;
+  /** Акт выдачи, закрывший ремонт (292); стирается, когда ремонт уходит из done. */
+  closed_by_handover_id: string | null;
+  /** Этап до закрытия актом (292) — для отката акта. */
+  handover_closed_from: RepairStage | null;
+  /** Дата ремонта до закрытия актом (292) — для отката акта. */
+  handover_closed_occurred_on: string | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
