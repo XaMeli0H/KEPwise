@@ -495,6 +495,47 @@ describe("A7 — машина не на ходу", () => {
     expect(out[0].details.reason).toBe("handover");
   });
 
+  // Решение №529: заправку у акта объясняет сторона акта. Заправка в 06:10 UTC.
+  it("сдающий заправился до акта возврата — находки нет", () => {
+    const out = only(
+      runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T07:00:00.000Z", fromEmployeeId: "emp-1", toEmployeeId: null }] }), S),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("принимающий заправился после акта выдачи — находки нет", () => {
+    const out = only(
+      runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T05:30:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-1" }] }), S),
+      "A7",
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("принимающий заправился ДО акта выдачи — hard", () => {
+    const out = only(
+      runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T07:00:00.000Z", fromEmployeeId: null, toEmployeeId: "emp-1" }] }), S),
+      "A7",
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("сдающий заправился ПОСЛЕ акта возврата — hard", () => {
+    const out = only(
+      runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T05:30:00.000Z", fromEmployeeId: "emp-1", toEmployeeId: null }] }), S),
+      "A7",
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("карта чужого человека у акта — hard", () => {
+    const out = only(
+      runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T07:00:00.000Z", fromEmployeeId: "emp-2", toEmployeeId: "emp-3" }] }), S),
+      "A7",
+    );
+    expect(out).toHaveLength(1);
+  });
+
   it("акт двумя часами и минутой позже — уже вне окна", () => {
     const out = only(
       runRules(ctx({ handovers: [{ vehicleId: "veh-1", submittedAt: "2026-09-17T08:11:00.000Z" }] }), S),

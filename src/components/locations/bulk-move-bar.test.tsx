@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ back: () => {}, refresh: () => {}, push: () => {}, replace: () => {} }),
 }));
 vi.mock("@/lib/actions/depots", () => ({
-  moveImpactPreview: async () => ({ numberChanges: 0, cardsReleased: 0, tourBlocked: [] }),
+  moveImpactPreview: async () => ({ numberChanges: 0, cardsStay: [], cardsAlong: [], vehiclesAlong: [], driverBlocked: [], tourBlocked: [] }),
   moveManyToLocation: async () => [],
 }));
 

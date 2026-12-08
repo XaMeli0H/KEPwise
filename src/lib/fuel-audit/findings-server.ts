@@ -597,7 +597,7 @@ type VehicleRow = {
 
 type OdoRow = { vehicle_id: string; odometer: number | string; recorded_at: string; source: string };
 type StatusRow = { vehicle_id: string; previous_status: string | null; new_status: string; created_at: string };
-type HandoverRow = { vehicle_id: string; submitted_at: string };
+type HandoverRow = { vehicle_id: string; submitted_at: string; from_employee_id: string | null; to_employee_id: string | null };
 type TourRow = { id: string; km_norm: number | string | null };
 type EmpRow = { id: string; extra_km: number | string | null };
 type AssignmentRow = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
@@ -983,7 +983,7 @@ export async function recomputeFindings(
         .order("vehicle_id").order("recorded_at").order("id").range(from, to),
     ),
     readAll<HandoverRow>((from, to) =>
-      db.from("vehicle_handovers").select("vehicle_id, submitted_at").in("organization_id", companyIds)
+      db.from("vehicle_handovers").select("vehicle_id, submitted_at, from_employee_id, to_employee_id").in("organization_id", companyIds)
         .eq("status", "submitted").not("submitted_at", "is", null)
         .gte("submitted_at", window.fromAt).lt("submitted_at", window.toAt)
         .order("submitted_at").order("id").range(from, to),
@@ -1116,7 +1116,12 @@ export async function recomputeFindings(
     const back = lastYearPeriodForHalf(half, zone);
     return back ? lastYearConsumption(vehicleIds, lastYearIntervals, back) : {};
   };
-  const acts: RuleHandoverAct[] = handovers.data.map((h) => ({ vehicleId: h.vehicle_id, submittedAt: h.submitted_at }));
+  const acts: RuleHandoverAct[] = handovers.data.map((h) => ({
+    vehicleId: h.vehicle_id,
+    submittedAt: h.submitted_at,
+    fromEmployeeId: h.from_employee_id,
+    toEmployeeId: h.to_employee_id,
+  }));
 
   // Прогон по половинам. Машины, статусы, акты и интервалы у всех половин одни и те же —
   // меняются период и его заправки.

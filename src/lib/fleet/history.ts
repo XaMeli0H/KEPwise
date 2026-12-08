@@ -12,7 +12,7 @@ import { accidentStatus, type AccidentStatusInput } from "@/lib/incidents/accide
 import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
 import type { FineKind, VehicleDfzEvent } from "@/types/database";
 import { dfzHistoryEvents } from "@/lib/fleet/dfz-history";
-import { getMoveHistory } from "@/lib/locations/move-history";
+import { getDriversMovedAway, getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerState, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { loadVehicleOdometerTraces } from "@/lib/fleet/odometer-trace-server";
@@ -440,6 +440,24 @@ export async function getVehicleHistory(
       icon: "truck",
       title: t(locale, "historyMovedLocation"),
       detail: [m.fromName ? `← ${m.fromName}` : "", m.detail].filter(Boolean).join(" · "),
+    });
+  }
+  // Перевод водителя до 291 снимал машину без акта (№523): строка объясняет разрыв между
+  // двумя «Смена водителя».
+  for (const m of await getDriversMovedAway(
+    orgId,
+    assignments.data ?? [],
+    (handovers.data ?? []) as { from_employee_id: string | null; submitted_at: string | null }[],
+  )) {
+    events.push({
+      sort: m.at,
+      date: day(m.at, tz),
+      icon: "truck",
+      title: tFormat(locale, "historyDriverMovedAway", {
+        name: nameById.get(m.employeeId) ?? "—",
+        location: m.toName ?? "—",
+      }),
+      detail: "",
     });
   }
   const currentDriver = vehicle.assigned_employee_id

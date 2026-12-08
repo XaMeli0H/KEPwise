@@ -97,8 +97,31 @@ export type RuleVehicle = {
   locationId?: string | null;
 };
 
-/** Поданный акт передачи: момент подписи — центр окна правила A7. */
-export type RuleHandoverAct = { vehicleId: string; submittedAt: string };
+/**
+ * Поданный акт передачи: момент подписи — центр окна правила A7. Стороны акта
+ * объясняют заправку рядом с ним (решение владельца №529): сдающий заправился ДО
+ * акта, принимающий — ПОСЛЕ. Остальное у акта — по-прежнему критично.
+ */
+export type RuleHandoverAct = {
+  vehicleId: string;
+  submittedAt: string;
+  fromEmployeeId?: string | null;
+  toEmployeeId?: string | null;
+};
+
+/**
+ * Заправку у акта объясняет сам акт: держатель карты — сдающий и заправился до
+ * подписи или принимающий и заправился после (KW BL 87: водитель заправил машину
+ * утром и вечером сдал её — три ложные критические A7).
+ */
+export function handoverExplainsFuelling(act: RuleHandoverAct, employeeId: string | null, occurredAt: string): boolean {
+  if (!employeeId) return false;
+  const tx = instant(occurredAt);
+  const at = instant(act.submittedAt);
+  if (act.fromEmployeeId === employeeId && tx <= at) return true;
+  if (act.toEmployeeId === employeeId && tx >= at) return true;
+  return false;
+}
 
 export type RulePeriod = {
   /** Границы периода датами — они же в находке и в подписи на экране. */
@@ -423,7 +446,10 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     if (veh) {
       const status = vehicleStatusAt(ctx.statusEvents[veh.id] ?? [], tx.occurredAt, veh.status);
       const act = ctx.handovers.find(
-        (h) => h.vehicleId === veh.id && Math.abs(instant(h.submittedAt) - instant(tx.occurredAt)) <= HANDOVER_WINDOW_MS,
+        (h) =>
+          h.vehicleId === veh.id &&
+          Math.abs(instant(h.submittedAt) - instant(tx.occurredAt)) <= HANDOVER_WINDOW_MS &&
+          !handoverExplainsFuelling(h, tx.employeeId, tx.occurredAt),
       );
       // Одна находка на строку: два повода сказать «машина не на ходу» — это один
       // разговор с человеком, а не два.

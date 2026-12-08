@@ -9,7 +9,8 @@ import { useEffect, useState, useSyncExternalStore, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import { useLeave } from "@/components/layout/use-leave";
 import { createPortal } from "react-dom";
-import { moveEmployeeToLocation, moveVehicleToLocation } from "@/lib/actions/depots";
+import { moveEmployeeToLocation, moveImpactPreview, moveVehicleToLocation, type MoveImpact } from "@/lib/actions/depots";
+import { MoveImpactLines } from "@/components/locations/move-impact-lines";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
@@ -36,6 +37,8 @@ export function MoveToLocation({
 }) {
   const { t, tf, tError } = useI18n();
   const [target, setTarget] = useState("");
+  // Что поедет вместе и что не поедет (291) — до подтверждения, как в массовом переводе.
+  const [impact, setImpact] = useState<{ target: string; impact: MoveImpact } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Переезд прошёл, но возврат карты не попал в журнал: панель не закрываем, иначе
   // человек уйдёт с мыслью «всё хорошо», а в истории карты останется дыра.
@@ -113,7 +116,17 @@ export function MoveToLocation({
         <div className="mt-3 flex flex-wrap gap-2">
           <select
             value={target}
-            onChange={(e) => setTarget(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTarget(next);
+              setImpact(null);
+              if (!next) return;
+              // Предпросмотр — подсказка: не прочитался, значит переезд всё равно скажет
+              // причину отказа сам, а окно не ломаем.
+              moveImpactPreview(kind, [id], next)
+                .then((res) => setImpact({ target: next, impact: res }))
+                .catch(() => setImpact(null));
+            }}
             className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm"
             aria-label={t("locMoveTo")}
           >
@@ -172,6 +185,12 @@ export function MoveToLocation({
             {t("locMove")}
           </button>
         </div>
+        {/* Ответ для прежнего выбора (человек успел сменить локацию) не показываем. */}
+        {impact && impact.target === target && (
+          <div className="mt-3">
+            <MoveImpactLines impact={impact.impact} kind={kind} locations={locations} currentId={currentId} />
+          </div>
+        )}
       </div>
     </div>,
     document.body,

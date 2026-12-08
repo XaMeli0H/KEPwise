@@ -15,6 +15,7 @@ import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { MoveImpactLines } from "@/components/locations/move-impact-lines";
 import { moveImpactPreview, moveManyToLocation, type MoveImpact } from "@/lib/actions/depots";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
@@ -214,20 +215,7 @@ export function BulkMoveBar({
                     ))}
                   </select>
 
-                  {impact && (
-                    <div className="mb-3 space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                      {/* Номер парка людям не показываем (23.10) — о его смене у машин не предупреждаем. */}
-                      {impact.numberChanges > 0 && kind !== "vehicle" && (
-                        <p>{fill(t("bulkImpactCodes"), { n: impact.numberChanges })}</p>
-                      )}
-                      {impact.cardsReleased > 0 && <p>{fill(t("bulkImpactCards"), { n: impact.cardsReleased })}</p>}
-                      {impact.tourBlocked.map((b) => (
-                        <p key={`${b.name}-${b.tour}`} className="text-danger">
-                          {fill(t("bulkTourBlocked"), { name: b.name, tour: b.tour })}
-                        </p>
-                      ))}
-                    </div>
-                  )}
+                  {impact && <MoveImpactLines impact={impact} kind={kind} locations={locations} currentId={currentId} />}
 
                   {done !== null && pending && (
                     <p className="mb-2 text-sm">{fill(t("bulkProgress"), { done, total: ids.length })}</p>

@@ -75,8 +75,14 @@ describe("массовый перевод", () => {
 
   it("цена названа ДО подтверждения, включая тех, кто не поедет", () => {
     expect(preview).toContain("tourBlocked");
-    expect(bar).toContain("bulkImpactCards");
-    expect(bar).toContain("bulkTourBlocked");
+    // Строки цены живут в общем блоке (291): его показывают и массовый перевод, и перевод
+    // с карточки.
+    const lines = readFileSync("src/components/locations/move-impact-lines.tsx", "utf8");
+    expect(bar).toContain("MoveImpactLines");
+    expect(readFileSync("src/components/locations/move-to-location.tsx", "utf8")).toContain("MoveImpactLines");
+    for (const key of ["moveCardStays", "moveDriverBlocked", "moveAlongVehicleFrom", "bulkTourBlocked"]) {
+      expect(lines).toContain(key);
+    }
   });
 
   it("источник переезда и цены — только активная локация, для людей и машин (R24, 04.10)", () => {

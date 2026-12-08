@@ -59,7 +59,33 @@ function moveErrorCode(message: string): string {
   // человек знает, что «что-то занято», но не знает, что переименовывать.
   const tour = /tour_number_taken:(.+)$/.exec(message);
   if (tour) return `errTourNumberTaken:${tour[1].trim()}`;
+  // 291 (№522): у машины водитель из другой локации — переводят его, машина едет с ним.
+  // Деталь «имя · локация» несём с собой: этого водителя в списке активной локации нет.
+  const driver = /vehicle_has_driver:(.+)$/.exec(message);
+  if (driver) return `errVehicleHasDriver:${driver[1].trim()}`;
+  // 291 (№534): по машине прямо сейчас оформляется акт передачи.
+  const act = /vehicle_handover_in_progress(?::(.+))?$/.exec(message);
+  if (act) return act[1] ? `errVehicleHandoverInProgressPlate:${act[1].trim()}` : "errVehicleHandoverInProgress";
   return explainDbError({ message } as { message: string });
+}
+
+/** Пометка возврата карты, оставшейся при переезде: номер уже есть в целевой локации (№532). */
+const NUMBER_TAKEN_NOTE_KEY = "fcNoteMovedNumberTaken";
+
+/** Карты, которые не поехали с человеком (291): id → причина. */
+function cardsLeft(result: MoveResult): Map<string, string> {
+  const list = Array.isArray(result.cards_left) ? (result.cards_left as { id?: unknown; reason?: unknown }[]) : [];
+  return new Map(
+    list.filter((c) => typeof c.id === "string").map((c) => [c.id as string, typeof c.reason === "string" ? c.reason : ""]),
+  );
+}
+
+/** Машины, уехавшие вместе с человеком (291). */
+function vehiclesMoved(result: MoveResult): { id: string; from: string }[] {
+  const list = Array.isArray(result.vehicles_moved) ? (result.vehicles_moved as { id?: unknown; from?: unknown }[]) : [];
+  return list
+    .filter((v) => typeof v.id === "string" && typeof v.from === "string")
+    .map((v) => ({ id: v.id as string, from: v.from as string }));
 }
 
 /**
@@ -124,6 +150,7 @@ async function journalMovedCards(
   targetId: string,
   cards: MovedCard[],
   allowedOrgIds: string[],
+  noteKey: string = MOVED_NOTE_KEY,
 ): Promise<{ written: number; missing: number }> {
   const sourceOrgs = [...new Set(cards.map((c) => c.organization_id))].filter(
     (org) => org !== targetId && allowedOrgIds.includes(org),
@@ -141,7 +168,7 @@ async function journalMovedCards(
   const tzOf = new Map(
     (orgs ?? []).map((o) => [o.id as string, ((o.timezone as string | null) ?? "") || fallbackTz]),
   );
-  const note = t(resolveLocale(session.profile?.locale), MOVED_NOTE_KEY);
+  const note = t(resolveLocale(session.profile?.locale), noteKey);
   const returns = sourceOrgs.flatMap((org) =>
     movedCardReturns(
       cards.filter((c) => c.organization_id === org),
@@ -211,19 +238,22 @@ async function moveTo(
 
   let cardsBefore: MovedCard[] = [];
   let cardsUnread = false;
+  let employeeName = "";
   if (rpc === "move_employee_to_location") {
     // Сотрудник обязан быть из активной локации: «та же компания» проверяет только
     // функция базы — и уже ПОСЛЕ того, как мы прочитали его карты. Своей сессией,
     // не сервисным ключом.
     const { data: employee, error: employeeError } = await supabase
       .from("employees")
-      .select("id")
+      .select("id, full_name")
       .eq("id", id)
       .eq("organization_id", sourceOrgId)
       .maybeSingle();
     if (employeeError) throw new ActionError(explainDbError(employeeError));
     if (!employee) throw new ActionError("notFound");
-    // Карты читаем ДО переезда: он снимает держателя у карт покинутых локаций сам.
+    employeeName = (employee.full_name as string | null) ?? "";
+    // Карты читаем ДО переезда: те, что не могут ехать (номер занят в цели, архив — 291),
+    // функция базы оставляет на месте и снимает с них держателя сама.
     const read = await heldCards(supabase, id, depotIds);
     cardsBefore = read.cards;
     cardsUnread = read.failed;
@@ -243,13 +273,26 @@ async function moveTo(
   if (error) throw new ActionError(moveErrorCode(error.message));
   const result: MoveResult = data && typeof data === "object" && !Array.isArray(data) ? (data as MoveResult) : {};
 
-  const journal = cardsBefore.length
-    ? await journalMovedCards(supabase, session, id, targetId, cardsBefore, depotIds)
-    : { written: 0, missing: 0 };
-  // Переезд уже случился и держателя карт снял. Если журнал не записался (или карты не
-  // прочитались), экран обязан это сказать: пробел в истории карты чинят руками, а
-  // молчание здесь — это «всё хорошо» поверх дыры.
-  if (cardsUnread) result.cards_journal_unread = true;
+  // 291: карты едут с человеком (журнал карты едет с ней, держатель тот же). Возврат в
+  // журнал пишем только по картам, которые остались: номер занят в целевой локации
+  // (№532, своя пометка) или карта в архиве.
+  const left = cardsLeft(result);
+  const stays = (reason: "number_taken" | "other") =>
+    cardsBefore.filter((c) => left.has(c.id) && (left.get(c.id) === "number_taken") === (reason === "number_taken"));
+  const journal = { written: 0, missing: 0 };
+  for (const [cards, noteKey] of [
+    [stays("number_taken"), NUMBER_TAKEN_NOTE_KEY],
+    [stays("other"), MOVED_NOTE_KEY],
+  ] as const) {
+    if (!cards.length) continue;
+    const r = await journalMovedCards(supabase, session, id, targetId, cards, depotIds, noteKey);
+    journal.written += r.written;
+    journal.missing += r.missing;
+  }
+  // Переезд уже случился и держателя оставшихся карт снял. Если журнал не записался (или
+  // карты не прочитались), экран обязан это сказать: пробел в истории карты чинят руками,
+  // а молчание здесь — это «всё хорошо» поверх дыры.
+  if (cardsUnread && left.size > 0) result.cards_journal_unread = true;
   if (journal.missing > 0) result.cards_journal_missing = journal.missing;
 
   // След в журнале ОБЕИХ локаций: из старой запись «уехала», в новой — «приехала»,
@@ -270,6 +313,23 @@ async function moveTo(
       }),
     ),
   );
+  // 291 (спек П.9): машина, уехавшая вместе с водителем, — тоже переезд в её истории, в
+  // журнале обеих локаций, как отдельный перевод машины. «Вместе с <имя>» — в payload.
+  for (const v of vehiclesMoved(result)) {
+    const payload = { from: v.from, to: targetId, with_employee: id, with_employee_name: employeeName };
+    await Promise.all(
+      [...new Set([v.from, targetId])].map((organizationId) =>
+        recordAuditEvent({
+          organizationId,
+          actorId: session.userId,
+          entityType: "vehicle",
+          entityId: v.id,
+          action: "moved_location",
+          payload,
+        }),
+      ),
+    );
+  }
   // Cookie активной локации НЕ трогаем (решение 23.09, см. шапку блока): человек
   // остаётся там, откуда переводит. Экран после успеха уводит в список этой
   // локации сам — redirect из action внутри try/catch клиента выглядел бы как
@@ -335,8 +395,20 @@ export type MoveImpact = {
   movable: number;
   /** У скольких людей очистится табельный. У машин всегда 0: номер парка людям не показываем (23.10). */
   numberChanges: number;
-  /** Сколько топливных карт снимется с держателей. */
-  cardsReleased: number;
+  /**
+   * Карты, которые НЕ поедут с человеком (291, №532): номер уже есть в целевой локации.
+   * Последние четыре цифры — карта снимется с держателя и останется в старой локации.
+   */
+  cardsStay: string[];
+  /** Карты, которые поедут с человеком (291): последние четыре цифры. */
+  cardsAlong: string[];
+  /**
+   * Машины, которые поедут с водителем (291, №521, №533). `fromId` — локация машины:
+   * если она не та, откуда переводят, окно называет её («KW BL 901 из Hamburg»).
+   */
+  vehiclesAlong: { plate: string; fromId: string }[];
+  /** Машины, которые не поедут: на них водитель из другой локации (№522). */
+  driverBlocked: { plate: string; name: string; locationId: string }[];
   /** Кто не поедет из-за занятого номера тура: имя и номер. */
   tourBlocked: { name: string; tour: string }[];
 };
@@ -353,7 +425,15 @@ export async function moveImpactPreview(
   const sourceOrgId = session.organization!.id;
   const supabase = await createClient();
   const picked = ids.slice(0, BULK_MOVE_MAX);
-  const empty: MoveImpact = { movable: picked.length, numberChanges: 0, cardsReleased: 0, tourBlocked: [] };
+  const empty: MoveImpact = {
+    movable: picked.length,
+    numberChanges: 0,
+    cardsStay: [],
+    cardsAlong: [],
+    vehiclesAlong: [],
+    driverBlocked: [],
+    tourBlocked: [],
+  };
   if (!picked.length) return empty;
 
   if (kind === "vehicle") {
@@ -362,10 +442,30 @@ export async function moveImpactPreview(
     // номера парка больше не предсказываем (23.10): номер служебный, людям не виден.
     const { data: mine } = await supabase
       .from("vehicles")
-      .select("id")
+      .select("id, plate_number, assigned_employee_id")
       .in("id", picked)
       .eq("organization_id", sourceOrgId);
-    return { ...empty, movable: (mine ?? []).length };
+    const own = mine ?? [];
+    // 291 (№522): машина с водителем из другой локации не поедет — переводят водителя.
+    const driverIds = [...new Set(own.map((v) => v.assigned_employee_id as string | null).filter(Boolean))] as string[];
+    const driverBlocked: MoveImpact["driverBlocked"] = [];
+    if (driverIds.length) {
+      const { data: drivers } = await supabase
+        .from("employees")
+        .select("id, full_name, organization_id")
+        .in("id", driverIds);
+      const byId = new Map((drivers ?? []).map((d) => [d.id as string, d]));
+      for (const v of own) {
+        const d = byId.get((v.assigned_employee_id as string | null) ?? "");
+        if (!d || d.organization_id === targetId) continue;
+        driverBlocked.push({
+          plate: (v.plate_number as string | null) ?? "",
+          name: (d.full_name as string | null) ?? "",
+          locationId: d.organization_id as string,
+        });
+      }
+    }
+    return { ...empty, movable: own.length - driverBlocked.length, driverBlocked };
   }
 
   const { data: mine } = await supabase
@@ -388,11 +488,48 @@ export async function moveImpactPreview(
       .in("employee_code", codes);
     numberChanges = (taken ?? []).length;
   }
-  const { count: cards } = await supabase
-    .from("fuel_cards")
-    .select("id", { count: "exact", head: true })
-    .in("current_holder_id", ownIds)
-    .in("organization_id", depotIds.filter((d) => d !== targetId));
+  const elsewhere = depotIds.filter((d) => d !== targetId);
+  // 291: машины и карты едут вместе с человеком — окно называет их заранее.
+  const [{ data: along }, { data: held }] = await Promise.all([
+    supabase
+      .from("vehicles")
+      .select("plate_number, organization_id")
+      .in("assigned_employee_id", ownIds)
+      .eq("is_archived", false)
+      .in("organization_id", elsewhere)
+      .order("plate_number"),
+    supabase
+      .from("fuel_cards")
+      .select("provider, card_number, status")
+      .in("current_holder_id", ownIds)
+      .in("organization_id", elsewhere),
+  ]);
+  const vehiclesAlong = (along ?? []).map((v) => ({
+    plate: (v.plate_number as string | null) ?? "",
+    fromId: v.organization_id as string,
+  }));
+  const heldCards = held ?? [];
+  const numbers = [...new Set(heldCards.map((c) => c.card_number as string))];
+  const taken = new Set<string>();
+  if (numbers.length) {
+    const { data: clash } = await supabase
+      .from("fuel_cards")
+      .select("provider, card_number")
+      .eq("organization_id", targetId)
+      .neq("status", "archived")
+      .in("card_number", numbers);
+    for (const c of clash ?? []) taken.add(`${c.provider}|${c.card_number}`);
+  }
+  const last4 = (n: string) => n.slice(-4);
+  const cardsStay: string[] = [];
+  const cardsAlong: string[] = [];
+  for (const c of heldCards) {
+    const number = c.card_number as string;
+    // Карта в архиве не едет и в окне не называется: держателя у неё быть не должно.
+    if (c.status === "archived") continue;
+    if (taken.has(`${c.provider}|${number}`)) cardsStay.push(last4(number));
+    else cardsAlong.push(last4(number));
+  }
 
   // Занятый номер тура: сверяем туры выбранных с турами целевой локации.
   const { data: myTours } = await supabase
@@ -422,7 +559,10 @@ export async function moveImpactPreview(
   return {
     movable: ownIds.length - blockedIds.size,
     numberChanges,
-    cardsReleased: cards ?? 0,
+    cardsStay,
+    cardsAlong,
+    vehiclesAlong,
+    driverBlocked: [],
     tourBlocked,
   };
 }
