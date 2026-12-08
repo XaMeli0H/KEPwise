@@ -44,7 +44,8 @@ import {
   type HoldingSegment,
   type OverrideRow,
 } from "./finding-details";
-import type { FuelAuditFindingStatus, FuelProduct } from "@/types/database";
+import type { FuelAuditFindingStatus, FuelProduct, VehicleStatus } from "@/types/database";
+import { buildTimeline, timelineFocus, timelineRange, type TimelineEvent, type TimelineFocus, type TimelineInput } from "./finding-timeline";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** id в одном `.in(...)`: адрес PostgREST не резиновый. */
@@ -251,6 +252,13 @@ export type FindingDetailsView = {
    * находки по одной живой заправке с машиной; иначе null.
    */
   reassign: { vehicles: VehicleOptionRow[] } | null;
+  /**
+   * Хронология событий машины и людей вокруг окна находки (`finding-timeline.ts`); без окна —
+   * null; "failed" — не загрузилась (блок говорит об этом, а не исчезает молча).
+   */
+  timeline: TimelineEvent[] | "failed" | null;
+  /** Какой набор событий показан — по виду нарушения; лента подписывает, на что смотреть. */
+  timelineFocus: TimelineFocus;
 };
 
 const num = (v: number | string | null): number | null => (v === null || v === undefined ? null : Number(v));
@@ -414,6 +422,7 @@ export async function loadFindingDetails(session: SessionContext | null, finding
     reassign = { vehicles: fleet.filter((v) => v.id !== tx.vehicle_id) };
   }
 
+  const focus = timelineFocus(f.rule, typeof f.details?.reason === "string" ? f.details.reason : null);
   return {
     window,
     refuels,
@@ -441,7 +450,179 @@ export async function loadFindingDetails(session: SessionContext | null, finding
       : null,
     assign,
     reassign,
+    timelineFocus: focus,
+    timeline: window
+      ? await safeTimeline(() => loadTimeline(scope, tz, window, rows, {
+          vehicleIds: [
+            f.vehicle_id, tx?.vehicle_id ?? null, ...rows.map((r) => r.vehicle_id),
+            ...shown.flatMap((x) => personFrom(x, names, holderAsg, vehicles, window, tz).vehicles.map((v) => v.id)),
+          ],
+          peopleIds: [...shown.map((x) => x.employeeId), ...driverAsg.map((a) => a.employee_id), tx?.employee_id ?? null],
+          cardHandovers: handovers.data,
+          focus,
+          // Концы отрезка пробега у «одометр не сходится» — моменты точек журнала.
+          causeAt: f.rule === "P" ? [f.details?.from, f.details?.to].filter((x): x is string => typeof x === "string") : [],
+        }))
+      : null,
   };
+}
+
+type RepairRow = {
+  vehicle_id: string;
+  description: string;
+  recorded_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  cancelled_at: string | null;
+  closed_by_handover_id: string | null;
+};
+
+/**
+ * Ремонт → шаги для хронологии. Читаем сами ремонты, а не журнал этапов: у журнала нет
+ * `organization_id`, а служебный клиент здесь ходит только с фильтром по локациям компании.
+ * Ремонт, заведённый сразу «в работе», — одна строка, а не «новый» и «в работе» подряд.
+ */
+function repairSteps(r: RepairRow): TimelineInput["repairs"] {
+  const title = r.description.trim().replace(/\s+/g, " ");
+  const short = title.length > 60 ? `${title.slice(0, 59)}…` : title;
+  const out: TimelineInput["repairs"] = [];
+  // Ремонт часто записывают задним числом: работу начали 08-го, в программу внесли 09-го.
+  // Строка «Новый» после «В работе» путает — тогда хватает одной «В работе» с датой начала.
+  const startedFirst = r.started_at !== null && Date.parse(r.started_at) < Date.parse(r.recorded_at) + 60_000;
+  if (!startedFirst) out.push({ vehicle_id: r.vehicle_id, to_stage: "new", reason: "", created_at: r.recorded_at, title: short });
+  if (r.started_at) out.push({ vehicle_id: r.vehicle_id, to_stage: "in_progress", reason: "", created_at: r.started_at, title: short });
+  if (r.finished_at) out.push({ vehicle_id: r.vehicle_id, to_stage: "done", reason: r.closed_by_handover_id ? "handover" : "", created_at: r.finished_at, title: short });
+  if (r.cancelled_at) out.push({ vehicle_id: r.vehicle_id, to_stage: "cancelled", reason: "", created_at: r.cancelled_at, title: short });
+  return out;
+}
+
+/** Машин в хронологии не больше: иначе список превращается в журнал парка. */
+const TIMELINE_VEHICLES = 4;
+
+/**
+ * Хронология — подсказка, а не суть находки: её сбой не должен прятать заправки и
+ * держателей. Ошибку пишем в лог, а человеку блок говорит «не удалось загрузить» —
+ * пустое место выглядело бы как «событий не было».
+ */
+async function safeTimeline(load: () => Promise<TimelineEvent[]>): Promise<TimelineEvent[] | "failed"> {
+  try {
+    return await load();
+  } catch (e) {
+    console.error("fuel-audit timeline", e);
+    return "failed";
+  }
+}
+
+/**
+ * Данные хронологии. Статусы и акты — вся история машины до конца хронологии: «машина в
+ * ремонте с сентября» и акт выдачи между тем и заправкой решают, есть ли пробел в данных.
+ * Отпуска и больничные читаются только у людей находки и показываются без причины.
+ */
+async function loadTimeline(
+  scope: CompanyScope,
+  tz: string,
+  window: { from: string; to: string },
+  rows: readonly TxRow[],
+  who: {
+    vehicleIds: (string | null)[];
+    peopleIds: (string | null)[];
+    cardHandovers: HandoverRow[];
+    focus: TimelineFocus;
+    causeAt: string[];
+  },
+): Promise<TimelineEvent[]> {
+  const range = timelineRange(window, tz);
+  const vehicleIds = [...new Set(who.vehicleIds.filter((id): id is string => Boolean(id)))].slice(0, TIMELINE_VEHICLES);
+  const none = <T,>() => Promise.resolve({ data: [] as T[], error: null });
+  type Reading = NonNullable<TimelineInput["readings"]>[number];
+  const [statuses, handovers, repairs, assignments, readings] = await Promise.all([
+    vehicleIds.length
+      ? readAll<TimelineInput["statuses"][number]>((from, to) =>
+          scope.db.from("vehicle_status_events").select("vehicle_id, previous_status, new_status, created_at")
+            .in("organization_id", scope.orgIds).in("vehicle_id", vehicleIds).lt("created_at", range.toAt)
+            .order("created_at").order("id").range(from, to))
+      : none<TimelineInput["statuses"][number]>(),
+    vehicleIds.length
+      ? readAll<TimelineInput["handovers"][number]>((from, to) =>
+          scope.db.from("vehicle_handovers").select("vehicle_id, submitted_at, from_employee_id, to_employee_id")
+            .in("organization_id", scope.orgIds).in("vehicle_id", vehicleIds)
+            .eq("status", "submitted").not("submitted_at", "is", null).lt("submitted_at", range.toAt)
+            .order("submitted_at").order("id").range(from, to))
+      : none<TimelineInput["handovers"][number]>(),
+    vehicleIds.length
+      ? readAll<RepairRow>((from, to) =>
+          scope.db.from("repairs").select("vehicle_id, description, recorded_at, started_at, finished_at, cancelled_at, closed_by_handover_id")
+            .in("organization_id", scope.orgIds).in("vehicle_id", vehicleIds).lt("recorded_at", range.toAt)
+            .order("recorded_at").order("id").range(from, to))
+      : none<RepairRow>(),
+    vehicleIds.length ? assignmentsWhere(scope, "vehicle_id", vehicleIds) : Promise.resolve([] as AssignmentRow[]),
+    // Показания пробега — только находкам о пробеге: остальным они были бы шумом.
+    vehicleIds.length && who.focus === "odometer"
+      ? readAll<Reading>((from, to) =>
+          scope.db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at")
+            .in("organization_id", scope.orgIds).in("vehicle_id", vehicleIds).is("voided_at", null)
+            .gte("recorded_at", range.fromAt).lt("recorded_at", range.toAt)
+            .order("recorded_at").order("id").range(from, to))
+      : none<Reading>(),
+  ]);
+  failed("timeline statuses", statuses.error);
+  failed("timeline readings", readings.error);
+  failed("timeline handovers", handovers.error);
+  failed("timeline repairs", repairs.error);
+
+  // Люди: из находки плюс водители этих машин в хронологии.
+  const inRange = overlappingAssignments(assignments, {}, range.fromAt, range.toAt);
+  const people = [...new Set([
+    ...who.peopleIds.filter((id): id is string => Boolean(id)),
+    ...inRange.map((a) => a.employee_id),
+  ])];
+  const [leaves, sick] = await Promise.all([
+    people.length
+      ? readAll<{ employee_id: string; starts_on: string; ends_on: string }>((from, to) =>
+          scope.db.from("leaves").select("employee_id, starts_on, ends_on")
+            .in("organization_id", scope.orgIds).in("employee_id", people).eq("status", "approved")
+            .lte("starts_on", range.to).gte("ends_on", range.from)
+            .order("starts_on").order("id").range(from, to))
+      : none<{ employee_id: string; starts_on: string; ends_on: string }>(),
+    people.length
+      ? readAll<{ employee_id: string; starts_on: string; ends_on: string | null }>((from, to) =>
+          scope.db.from("sick_leaves").select("employee_id, starts_on, ends_on")
+            .in("organization_id", scope.orgIds).in("employee_id", people)
+            .lte("starts_on", range.to).or(`ends_on.is.null,ends_on.gte.${range.from}`)
+            .order("starts_on").order("id").range(from, to))
+      : none<{ employee_id: string; starts_on: string; ends_on: string | null }>(),
+  ]);
+  failed("timeline leaves", leaves.error);
+  failed("timeline sick leaves", sick.error);
+
+  const [plates, names] = await Promise.all([
+    vehicleViews(scope, "", vehicleIds),
+    employeeNames(scope, [
+      ...people,
+      ...handovers.data.flatMap((h) => [h.from_employee_id, h.to_employee_id]),
+      ...assignments.map((a) => a.employee_id),
+      ...who.cardHandovers.map((c) => c.employee_id),
+    ].filter((id): id is string => Boolean(id))),
+  ]);
+
+  return buildTimeline({
+    tz,
+    window,
+    plates: new Map([...plates].map(([id, v]) => [id, v.plate])),
+    names,
+    refuels: rows
+      .filter((r) => !r.voided_at)
+      .map((r) => ({ occurred_at: r.occurred_at, vehicle_id: r.vehicle_id, liters: Number(r.liters), product: r.product, station: stationLabel(r.station) })),
+    statuses: statuses.data as { vehicle_id: string; previous_status: VehicleStatus | null; new_status: VehicleStatus; created_at: string }[],
+    handovers: handovers.data,
+    repairs: repairs.data.flatMap(repairSteps),
+    assignments: assignments.filter((a) => vehicleIds.includes(a.vehicle_id)),
+    cardHandovers: who.cardHandovers,
+    absences: [...leaves.data, ...sick.data],
+    readings: readings.data,
+    focus: who.focus,
+    causeAt: who.causeAt,
+  });
 }
 
 // ── Пачки «Указать машину» на карточках списка ───────────────────────────────

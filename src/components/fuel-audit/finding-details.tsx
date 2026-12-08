@@ -21,8 +21,11 @@ import { ProductBadge } from "@/components/fuel-audit/product-badge";
 import { overrideNoteText } from "@/lib/fuel-audit/finding-details";
 import { assignFindingVehicle, getFindingDetails } from "@/lib/actions/fuel-audit";
 import type { FindingDetailsView, HeldVehicleView, PersonView, VehicleView } from "@/lib/fuel-audit/finding-details-server";
+import type { TimelineEvent, TimelineFocus } from "@/lib/fuel-audit/finding-timeline";
+import type { VehicleStatus } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { RecomputeRetry } from "./recompute-retry";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Input, Label, Select } from "@/components/ui/input";
 
 type State =
@@ -305,7 +308,169 @@ function DetailsBody({
           )}
         </section>
       )}
+
+      {data.timeline && <Timeline events={data.timeline} focus={data.timelineFocus} tz={tz} />}
     </>
+  );
+}
+
+const STATUS_KEY: Record<VehicleStatus, string> = {
+  active: "active",
+  at_base: "atBase",
+  in_maintenance: "inMaintenance",
+  out_of_service: "outOfService",
+  reserved: "reserved",
+};
+
+const STAGE_KEY: Record<string, string> = {
+  new: "repairStageNew",
+  in_progress: "repairStageInProgress",
+  done: "repairStageDone",
+  cancelled: "repairStageCancelled",
+};
+
+/**
+ * Хронология (задача №6): события по порядку, заправки находки — жирным, пробел в данных —
+ * предупреждением. Строки «раньше» — положение на начало: последний статус и акт до окна.
+ */
+/** Цвет кружка ленты по виду события: красное — причина находки, жёлтое — пробел в данных. */
+const TL_LOOK: Record<TimelineEvent["kind"], { badge: string }> = {
+  refuel: { badge: "bg-accent/15 text-accent" },
+  gap: { badge: "bg-warning text-white" },
+  status: { badge: "bg-muted text-foreground" },
+  handover: { badge: "bg-accent/15 text-accent" },
+  repair: { badge: "bg-muted text-foreground" },
+  assigned: { badge: "bg-accent/15 text-accent" },
+  released: { badge: "bg-muted text-muted-foreground" },
+  cardIssued: { badge: "bg-accent/15 text-accent" },
+  cardReturned: { badge: "bg-muted text-muted-foreground" },
+  absent: { badge: "bg-muted text-muted-foreground" },
+  reading: { badge: "bg-muted text-foreground" },
+};
+
+/** «На что смотреть» — одна строка над лентой: свой вопрос у каждого вида нарушения. */
+const FOCUS_HINT: Record<TimelineFocus, string> = {
+  drivers: "auditTlFocusDrivers",
+  workday: "auditTlFocusWorkday",
+  offroad: "auditTlFocusOffroad",
+  odometer: "auditTlFocusOdometer",
+  month: "auditTlFocusMonth",
+  price: "auditTlFocusPrice",
+  all: "auditTimelineHint",
+};
+
+/** Значок события: что произошло — видно раньше, чем прочитан текст. */
+function tlIcon(e: TimelineEvent): AppIconName {
+  switch (e.kind) {
+    case "refuel": return "fuel";
+    case "gap": return "warn";
+    case "status": return "truck";
+    case "handover": return e.from && e.to ? "swap" : e.to ? "arrowOut" : "arrowIn";
+    case "repair": return e.stage === "done" ? "ok" : "wrench";
+    case "assigned": case "released": return "user";
+    case "cardIssued": case "cardReturned": return "card";
+    case "absent": return "calendar";
+    case "reading": return "gauge";
+  }
+}
+
+function Timeline({ events, focus, tz }: { events: TimelineEvent[] | "failed"; focus: TimelineFocus; tz: string }) {
+  const { t, tf, locale } = useI18n();
+  const status = (s: VehicleStatus) => t(STATUS_KEY[s]);
+  const when = (e: TimelineEvent) => (e.allDay ? formatDate(e.at, tz, locale) : formatDateTime(e.at, tz, locale));
+
+  const text = (e: TimelineEvent): string => {
+    switch (e.kind) {
+      case "refuel":
+        return tf("auditTlRefuel", { amount: `${formatNumber(e.liters, locale, 1)} ${t(productUnitKey(e.product))}`, station: e.station });
+      case "status":
+        return e.from ? tf("auditTlStatus", { from: status(e.from), to: status(e.to) }) : tf("auditTlStatusSet", { to: status(e.to) });
+      case "handover":
+        return e.from && e.to ? tf("auditTlPass", { from: e.from, to: e.to })
+          : e.to ? tf("auditTlIssue", { to: e.to })
+          : tf("auditTlReturn", { from: e.from ?? "—" });
+      case "repair": {
+        // Что чинили — после основного текста: два ремонта подряд иначе не различить.
+        const what = e.title ? ` · ${e.title}` : "";
+        if (e.byHandover) return t("auditTlRepairByHandover") + what;
+        if (e.stage === "deleted") return t("auditTlRepairDeleted") + what;
+        return tf("auditTlRepair", { stage: t(STAGE_KEY[e.stage]) }) + what;
+      }
+      case "assigned":
+        return tf("auditTlAssigned", { name: e.name || "—" });
+      case "released":
+        return tf("auditTlReleased", { name: e.name || "—" });
+      case "cardIssued":
+        return tf("auditTlCardIssued", { name: e.name || "—" });
+      case "cardReturned":
+        return tf("auditTlCardReturned", { name: e.name || "—" });
+      case "absent":
+        return e.until
+          ? tf("auditTlAbsent", { name: e.name || "—", from: formatDate(e.at, tz, locale), to: formatDate(e.until, tz, locale) })
+          : tf("auditTlAbsentOpen", { name: e.name || "—", from: formatDate(e.at, tz, locale) });
+      case "reading":
+        return tf("auditTlReading", { km: formatNumber(e.km, locale, 0) });
+      case "gap":
+        return e.returnedAt
+          ? tf("auditTlGapLater", { since: formatDate(e.since, tz, locale), back: formatDate(e.returnedAt, tz, locale) })
+          : tf("auditTlGapOpen", { since: formatDate(e.since, tz, locale) });
+    }
+  };
+
+  return (
+    <section>
+      <h3 className="text-xs font-semibold">{t("auditTimelineTitle")}</h3>
+      <p className="mt-1 flex items-start gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs">
+        <AppIcon name="eye" className="mt-px size-3.5 shrink-0" strokeWidth={2} />
+        <span>{t(FOCUS_HINT[focus])}</span>
+      </p>
+      {events === "failed" ? (
+        <p className="mt-1 text-xs text-warning">{t("auditTlFailed")}</p>
+      ) : events.length === 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">{t("auditTlEmpty")}</p>
+      ) : (
+        <ol className="mt-2">
+          {events.map((e, i) => {
+            const look = TL_LOOK[e.kind];
+            const cause = e.cause;
+            const last = i === events.length - 1;
+            return (
+              <li key={i} className="relative flex gap-2.5 pb-2.5">
+                {/* Линия ленты: от кружка вниз к следующему событию. */}
+                {!last && <span aria-hidden className="absolute left-3 top-6 bottom-0 w-px bg-border" />}
+                <span
+                  aria-hidden
+                  className={`relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full ${cause ? "bg-danger text-white" : look.badge}`}
+                >
+                  <AppIcon name={tlIcon(e)} className="size-3.5" strokeWidth={2} />
+                </span>
+                <div
+                  className={
+                    cause ? "min-w-0 flex-1 rounded-md border-2 border-danger bg-danger/5 px-2 py-1"
+                      : e.kind === "gap" ? "min-w-0 flex-1 rounded-md border border-warning bg-warning/10 px-2 py-1"
+                      : `min-w-0 flex-1 pt-0.5 ${e.earlier ? "opacity-70" : ""}`
+                  }
+                >
+                  {cause && <p className="text-[11px] font-semibold uppercase tracking-wide text-danger">{t("auditTlCause")}</p>}
+                  {e.kind !== "gap" && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {when(e)}
+                      {e.earlier && (
+                        <span className="ml-1.5 rounded bg-muted px-1 py-px">{t("auditTlEarlier")}</span>
+                      )}
+                    </p>
+                  )}
+                  <p className={`text-xs leading-snug ${cause ? "font-semibold" : ""} ${e.kind === "gap" ? "text-warning" : ""}`}>
+                    {e.plate && <span className="font-medium">{e.plate} · </span>}
+                    {text(e)}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
