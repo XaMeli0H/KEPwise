@@ -71,6 +71,14 @@ export function canReadFuel(session: SessionContext | null): session is OrgSessi
 }
 
 /** Гард чтения: без права — отказ кодом, а не пустой ответ, похожий на «ничего нет». */
+/**
+ * Отсутствия в хронологии — данные «Персонала»: право на топливо их не открывает. Без права
+ * «Персонал» или «Отпуска» (и не админ) лента идёт без строк «не на работе».
+ */
+export function canSeeAbsences(session: OrgSessionContext): boolean {
+  return isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "scheduling");
+}
+
 export function requireFuelRead(session: SessionContext | null): OrgSessionContext {
   if (!session?.organization) throw new ActionError("Unauthorized");
   if (!canReadFuel(session)) throw new ActionError("Forbidden");
@@ -460,6 +468,7 @@ export async function loadFindingDetails(session: SessionContext | null, finding
           peopleIds: [...shown.map((x) => x.employeeId), ...driverAsg.map((a) => a.employee_id), tx?.employee_id ?? null],
           cardHandovers: handovers.data,
           focus,
+          absences: canSeeAbsences(s),
           // Концы отрезка пробега у «одометр не сходится» — моменты точек журнала.
           causeAt: f.rule === "P" ? [f.details?.from, f.details?.to].filter((x): x is string => typeof x === "string") : [],
         }))
@@ -529,6 +538,8 @@ async function loadTimeline(
     cardHandovers: HandoverRow[];
     focus: TimelineFocus;
     causeAt: string[];
+    /** Отпуска и больничные — только тому, кто видит их и в «Персонале» или «Отпусках». */
+    absences: boolean;
   },
 ): Promise<TimelineEvent[]> {
   const range = timelineRange(window, tz);
@@ -572,7 +583,7 @@ async function loadTimeline(
 
   // Люди: из находки плюс водители этих машин в хронологии.
   const inRange = overlappingAssignments(assignments, {}, range.fromAt, range.toAt);
-  const people = [...new Set([
+  const people = !who.absences ? [] : [...new Set([
     ...who.peopleIds.filter((id): id is string => Boolean(id)),
     ...inRange.map((a) => a.employee_id),
   ])];
