@@ -377,6 +377,14 @@ async function cardRefuelsOf(
  */
 export const REFUEL_PREVIEW = 10;
 
+/**
+ * Предел строк для «всех» заправок карты. Без предела функция `fuel_card_refuels` (230)
+ * требует окно не длиннее квартала и иначе отказывает `bad_window` — так 09.12 (v0.135.0)
+ * у всех карт пропал блок «Заправки»: отказ уходил в журнал, карточка показывала пусто.
+ * 1000 — верхняя граница, которую функция принимает.
+ */
+export const REFUEL_FETCH_MAX = 1000;
+
 /** Границы месяца «YYYY-MM» для occurred_local: [from, toExclusive). */
 function monthBounds(ym: string): { from: string; toExclusive: string } {
   const [y, m] = ym.split("-").map(Number);
@@ -482,7 +490,7 @@ export async function getCard(
         .limit(CARD_HISTORY_PREVIEW + 1),
       // Заправки этой карты: последние сверху, все — срез делает страница (`REFUEL_PREVIEW`).
       // Из любой локации компании (201) — см. `companyCardRefuels`.
-      companyCardRefuels(supabase, orgId, { cardId }),
+      companyCardRefuels(supabase, orgId, { cardId, limit: REFUEL_FETCH_MAX }),
       // Счётчик месячного лимита — по заправкам самой карты за текущий месяц.
       companyCardRefuels(supabase, orgId, { cardId, from: month.from, to: month.toExclusive, liveOnly: true }),
       // Переносы между локациями (198) — третий источник «Истории».
