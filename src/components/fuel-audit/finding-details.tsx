@@ -194,6 +194,12 @@ function DetailsBody({
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <ProductBadge product={r.product} label={t(productLabelKey(r.product))} />
+                  {/* Вид заправки «без привязки»: спокойные строки видны рядом с настоящими (№625). */}
+                  {(r.a9Kind === "journal" || r.a9Kind === "flex") && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
+                      {t(r.a9Kind === "journal" ? "auditRowKindJournal" : "auditRowKindFlex")}
+                    </span>
+                  )}
                   {r.vehicle ? (
                     <VehicleText v={r.vehicle} />
                   ) : (
@@ -353,6 +359,7 @@ const FOCUS_HINT: Record<TimelineFocus, string> = {
   drivers: "auditTlFocusDrivers",
   workday: "auditTlFocusWorkday",
   offroad: "auditTlFocusOffroad",
+  handover: "auditTlFocusHandover",
   odometer: "auditTlFocusOdometer",
   month: "auditTlFocusMonth",
   price: "auditTlFocusPrice",

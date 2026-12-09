@@ -58,6 +58,8 @@ const RULE_NAME_KEY: Record<string, string> = {
   A5: "auditRuleHoliday",
   A6: "auditRuleOffHours",
   A7: "auditRuleOffRoad",
+  // Повод «рядом акт» — не «машина стояла»: машина в работе, вопрос к передаче (№628).
+  "A7:handover": "auditRuleNearHandover",
   A8: "auditRuleDayOverTank",
   A9: "auditRuleUnlinked",
   A10: "auditRuleNoPrice",

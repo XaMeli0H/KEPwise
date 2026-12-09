@@ -23,6 +23,7 @@ import { DashLink } from "@/components/dashboard/dash-link";
 import { normalizeStatus, type FindingVerdict } from "@/lib/fuel-audit/month";
 import { noteRequirement } from "@/lib/fuel-audit/note-required";
 import { snapshotDelta, type SnapshotField } from "@/lib/fuel-audit/verdict-snapshot";
+import { kmSpanView, type KmSpanView } from "@/lib/fuel-audit/km-span";
 import { FindingActions } from "./finding-actions";
 import { FindingDetails } from "./finding-details";
 import { AssignmentUndo } from "./assignment-undo";
@@ -179,7 +180,10 @@ export function FindingList({
         const vehiclePlace = f.vehicle_id ? places.vehicles.get(f.vehicle_id) : undefined;
         // Норма — у локации машины: ссылка ведёт в её «Туры», чужую локацию называем словами.
         const flexLink = f.vehicle_id ? flexNormLinks?.get(f.vehicle_id) : undefined;
-        const second = secondLine(text, {
+        // Месячный пробег (K) — по шагам и полоской дней (решение №627); строку-пояснение
+        // тогда заменяют три строки ниже, а норма FLEX остаётся во второй строке.
+        const kmView = kmSpanView(f, fmt);
+        const second = secondLine(kmView ? { ...text, extra: undefined } : text, {
           canEditFlexNorm,
           flexWhere: flexLink && {
             href: flexLink.href,
@@ -233,6 +237,8 @@ export function FindingList({
                 })}
               </p>
             )}
+
+            {kmView && <KmSpan view={kmView} locale={locale} date={fmt.date} />}
 
             {lapsed && (
               <p className="mt-1.5 rounded-xl bg-warning/10 px-2.5 py-1.5 text-xs leading-snug tabular-nums text-warning">{lapsed}</p>
@@ -337,5 +343,33 @@ export function FindingList({
         );
       })}
     </ul>
+  );
+}
+
+const DAY_CLS = (d: KmSpanView["strip"][number]) =>
+  d.gap ? "bg-warning" : d.inSpan ? "bg-accent/70" : "bg-muted";
+
+/** Пробег за месяц по шагам: показания → план → факт, и полоска дней под ними. */
+export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Locale; date: (iso: string) => string }) {
+  return (
+    <div className="mt-1.5 space-y-0.5 text-xs leading-snug tabular-nums text-muted-foreground">
+      {view.lines.map((line) => (
+        <p key={line.key}>{tFormat(locale, line.key, line.values)}</p>
+      ))}
+      <div className="flex flex-wrap gap-0.5 pt-1" aria-hidden="true">
+        {view.strip.map((d) => (
+          <span
+            key={d.day}
+            title={date(d.day)}
+            className={`h-3.5 w-2 rounded-sm border-b-2 ${DAY_CLS(d)} ${d.inMonth ? "border-foreground/60" : "border-transparent"}`}
+          />
+        ))}
+      </div>
+      <p className="flex flex-wrap gap-x-3 pt-0.5">
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2 rounded-sm bg-accent/70" />{t(locale, "auditKmLegendSpan")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2 rounded-sm bg-warning" />{t(locale, "auditKmLegendGap")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 bg-foreground/60" />{t(locale, "auditKmLegendMonth")}</span>
+      </p>
+    </div>
   );
 }

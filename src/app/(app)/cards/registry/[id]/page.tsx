@@ -7,7 +7,7 @@ import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, hasModuleEditRight, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { getCard, getCardMoveTargets, getTakenCardLabels } from "@/lib/cards/query";
+import { getCard, getCardMoveTargets, getTakenCardLabels, REFUEL_PREVIEW } from "@/lib/cards/query";
 import { restorableLabel, VOID_BLOCK_KEY } from "@/lib/cards/corrections";
 import { depotLabel } from "@/lib/auth/active-org";
 import { CardMoveForm } from "@/components/cards/card-move-form";
@@ -36,7 +36,7 @@ export default async function FuelCardPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; pin?: string; status?: string; move?: string; void?: string }>;
+  searchParams: Promise<{ edit?: string; pin?: string; status?: string; move?: string; void?: string; refuels?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -73,7 +73,9 @@ export default async function FuelCardPage({
         : getCardMoveTargets(session.userId, cardOrg, session.depots),
   ]);
   if (!data) notFound();
-  const { card, history, historyMore, hasPin, refuels, voidable, latestMove } = data;
+  const { card, history, historyMore, hasPin, refuels: allRefuels, voidable, latestMove } = data;
+  // Сразу — последние десять; «Показать все» (?refuels=all) открывает остальные (№626).
+  const refuels = sp.refuels === "all" ? allRefuels : allRefuels.slice(0, REFUEL_PREVIEW);
   // Метки при переносе (QA 28.09, U4) — только когда открыта панель переноса: занята ли метка
   // карты в целевой локации (снимут) и можно ли вернуть снятую прошлым переносом.
   const moveOpen = menu === "menu" && sp.move === "1" && moveTargets.length > 0;
@@ -201,6 +203,14 @@ export default async function FuelCardPage({
               );
             })}
           </ul>
+        )}
+        {refuels.length < allRefuels.length && (
+          <p className="mt-2 flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted-foreground">
+            <span>{tFormat(locale, "fcRefuelsShown", { shown: String(refuels.length), total: String(allRefuels.length) })}</span>
+            <Link prefetch={false} scroll={false} href={`${base}?refuels=all`} className="text-sm font-medium text-accent">
+              {t(locale, "fcRefuelsAll")} →
+            </Link>
+          </p>
         )}
       </div>
 

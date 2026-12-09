@@ -38,7 +38,7 @@ describe("служебный клиент — только после гарда
   it("данные топлива — сессией и под fuelOrgId, а не служебным клиентом", () => {
     expect(server).not.toMatch(/scope\.db\.from\("fuel_(transactions|audit_findings|stations)"\)/);
     expect(between(server, "export async function readFinding(", "\n}\n")).toContain("fuelOrgId(session)");
-    expect(between(server, "export async function readFindingRows(", "\n}\n")).toContain("fuelOrgId(session)");
+    expect(between(server, "async function readFindingWindowRows(", "\n}\n")).toContain("fuelOrgId(session)");
   });
 });
 

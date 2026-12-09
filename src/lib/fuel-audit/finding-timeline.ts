@@ -93,10 +93,12 @@ export type TimelineInput = {
  *   водителя); заправки и так перечислены выше, в ленте они были бы кучей.
  * - `price` — нет цены: к машине и людям отношения не имеет, только сама заправка.
  */
-export type TimelineFocus = "drivers" | "workday" | "offroad" | "odometer" | "month" | "price" | "all";
+export type TimelineFocus = "drivers" | "workday" | "offroad" | "handover" | "odometer" | "month" | "price" | "all";
 
 export function timelineFocus(rule: string, reason?: string | null): TimelineFocus {
   if (rule === "K" && reason === "readings") return "odometer";
+  // A7 у акта передачи: смотреть на акты и карты, а не на ремонт (№628).
+  if (rule === "A7" && reason === "handover") return "handover";
   switch (rule) {
     case "A1": case "A2": case "A3": case "A8": case "A9": return "drivers";
     case "A4": case "A5": case "A6": return "workday";
@@ -114,6 +116,7 @@ const FOCUS_KINDS: Record<TimelineFocus, ReadonlySet<Kind> | null> = {
   drivers: new Set(WHO),
   workday: new Set(WHO),
   offroad: new Set<Kind>(["refuel", "status", "repair", "handover", "gap", "assigned", "released"]),
+  handover: new Set<Kind>(["refuel", "handover", "assigned", "released", "cardIssued", "cardReturned"]),
   odometer: new Set<Kind>(["reading", "refuel", "status", "repair", "handover"]),
   month: new Set<Kind>(["status", "repair", "handover", "gap", "assigned", "released", "absent"]),
   price: new Set<Kind>(["refuel"]),

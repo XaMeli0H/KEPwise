@@ -11,11 +11,13 @@ import {
   overrideNoteKey,
   overrideNoteText,
   rowsOfFinding,
+  a9RowSets,
   segmentWindow,
   type FindingSubject,
   type HandoverRow,
   type OverrideRow,
 } from "./finding-details";
+import type { A9Kind } from "./a9-kind";
 
 const h = (action: "issued" | "returned", employee: string | null, day: string, created = `${day}T08:00:00Z`): HandoverRow => ({
   action,
@@ -151,6 +153,22 @@ const row = (over: Partial<OverrideRow>): OverrideRow => ({
 });
 
 describe("строки находки", () => {
+  it("A9 (№625): старая находка без вида показывает и спокойные строки, с пометкой; действия — по всем", () => {
+    const rows = [row({ id: "a" }), row({ id: "b", occurred_local: "2026-09-06T10:00" })];
+    const kindOf = (r: { id: string }): A9Kind => (r.id === "a" ? "journal" : "flex");
+    const sets = a9RowSets(finding({}), rows, kindOf);
+    expect(sets.shown.map((r) => [r.id, r.a9Kind])).toEqual([["a", "journal"], ["b", "flex"]]);
+    expect(sets.own.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  it("A9 (№625): у находки своего вида действия — только по своим строкам, а видно все", () => {
+    const rows = [row({ id: "a" }), row({ id: "b", occurred_local: "2026-09-06T10:00" })];
+    const kindOf = (r: { id: string }): A9Kind => (r.id === "a" ? "journal" : "real");
+    const sets = a9RowSets(finding({ details: { card: "70001234", kind: "journal" } }), rows, kindOf);
+    expect(sets.own.map((r) => r.id)).toEqual(["a"]);
+    expect(sets.shown.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
   it("A9: непривязанные строки карты по номеру из выписки плюс привязанные руками; обычные — нет", () => {
     const rows = [
       row({ id: "a" }),

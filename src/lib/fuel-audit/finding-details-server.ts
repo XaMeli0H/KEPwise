@@ -37,6 +37,7 @@ import {
   overlappingAssignments,
   overrideBatches,
   rowsOfFinding,
+  a9RowSets,
   segmentWindow,
   type AssignmentRow,
   type FindingSubject,
@@ -198,6 +199,31 @@ export async function readFinding(session: OrgSessionContext, findingId: string)
  * применится, обязаны совпадать строка в строку).
  */
 export async function readFindingRows(session: OrgSessionContext, f: DetailFinding): Promise<TxRow[]> {
+  return (await readFindingRowSets(session, f)).own;
+}
+
+/** Строка заправки с видом A9 (у прочих правил вида нет). */
+export type ShownTxRow = TxRow & { a9Kind: A9Kind | null };
+
+/**
+ * Две выборки находки. `own` — строки, к которым применяются действия («Указать машину»,
+ * отмена), `shown` — что видит человек. У A9 показываем ВСЕ непривязанные заправки карты за
+ * полумесяц с пометкой вида: находки, посчитанные до 08.12, вида не знают, и отсев по виду
+ * молча опустошал блок и хронологию (Sigma, 09.12, решение №625). Если своих строк вида не
+ * осталось (находка старая или журнал карты поправили задним числом), `own` — все строки карты:
+ * иначе «Указать машину» пропала бы у находки, которая на экране висит.
+ */
+export async function readFindingRowSets(session: OrgSessionContext, f: DetailFinding): Promise<{ own: TxRow[]; shown: ShownTxRow[] }> {
+  const data = await readFindingWindowRows(session, f);
+  if (f.rule !== "A9" || f.subject_kind === "transaction") {
+    const own = f.subject_kind === "transaction" ? data : rowsOfFinding(f, data);
+    return { own, shown: own.map((r) => ({ ...r, a9Kind: null })) };
+  }
+  const journal = await a9JournalFor(await companyScope(session), data);
+  return a9RowSets(f, data, a9KindOf(journal));
+}
+
+async function readFindingWindowRows(session: OrgSessionContext, f: DetailFinding): Promise<TxRow[]> {
   const supabase = await createClient();
   const orgId = fuelOrgId(session);
   if (f.subject_kind === "transaction") {
@@ -222,9 +248,7 @@ export async function readFindingRows(session: OrgSessionContext, f: DetailFindi
       .gte("occurred_local", `${window.from}T00:00`).lt("occurred_local", `${addDays(window.to, 1)}T00:00`)
       .order("occurred_at").order("id").range(from, to).overrideTypes<TxRow[], { merge: false }>());
   failed("rows", error);
-  if (f.rule !== "A9") return rowsOfFinding(f, data);
-  const journal = await a9JournalFor(await companyScope(session), data);
-  return rowsOfFinding(f, data, a9KindOf(journal));
+  return data;
 }
 
 // ── «Подробнее» ──────────────────────────────────────────────────────────────
@@ -244,6 +268,8 @@ export type RefuelView = {
   voided: boolean;
   /** Ручная привязка: заметка как в базе (ключ `audit:assigned` подписывает экран). */
   overrideNote: string | null;
+  /** Вид заправки A9 («до журнала», «FLEX», настоящая); у прочих правил — null. */
+  a9Kind: A9Kind | null;
 };
 
 /** Машина держателя с границами закрепления (моменты): «до 25.09» объясняет «без машины» в заправке. */
@@ -393,7 +419,7 @@ export async function loadFindingDetails(session: SessionContext | null, finding
   if (!f) return null;
   const tz = s.organization.timezone;
   const here = s.organization.id;
-  const [rows, scope] = await Promise.all([readFindingRows(s, f), companyScope(s)]);
+  const [{ own, shown: rows }, scope] = await Promise.all([readFindingRowSets(s, f), companyScope(s)]);
 
   const tx = f.subject_kind === "transaction" ? rows[0] : undefined;
   const window = findingWindow(f, tx ? tx.occurred_local.slice(0, 10) : null);
@@ -455,9 +481,10 @@ export async function loadFindingDetails(session: SessionContext | null, finding
     vehicle: r.vehicle_id ? (vehicles.get(r.vehicle_id) ?? null) : null,
     voided: Boolean(r.voided_at),
     overrideNote: r.vehicle_override_id ? r.override_note : null,
+    a9Kind: r.a9Kind,
   }));
 
-  const ids = assignableIds(rows.filter((r) => !r.voided_at));
+  const ids = assignableIds(own.filter((r) => !r.voided_at));
   let assign: FindingDetailsView["assign"] = null;
   if (ids.length > 0 && canEditModule(s, "fuel")) {
     const earliest = rows.filter((r) => ids.includes(r.id)).map((r) => r.occurred_local.slice(0, 10)).sort()[0] ?? null;

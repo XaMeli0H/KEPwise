@@ -92,6 +92,11 @@ export type MonthKmRow =
       toSource?: string;
       /** Рабочих дней локации машины на отрезке (без праздников); `null` — календарь не подан. */
       workdays: number | null;
+      /**
+       * Рабочие дни отрезка без единого дня плана, по порядку: карточка называет их и
+       * отмечает на полоске дней (решение №627). Пусто — непокрытых дней нет или календарь не подан.
+       */
+      gapDays: string[];
       /** Вид находки; у исхода «в норме» не читается. */
       kind: KmKind;
     };
@@ -180,6 +185,10 @@ export function monthKm(p: {
     ? Math.max(p.workdays.filter((d) => d >= fromDay && d <= toDay && !p.holidays.has(d)).length, expected.days)
     : null;
   const uncovered = workdays === null ? 0 : Math.max(0, workdays - expected.days);
+  const planned = new Set(days.map((d) => d.day));
+  const gapDays = p.workdays
+    ? [...new Set(p.workdays)].filter((d) => d >= fromDay && d <= toDay && !p.holidays.has(d) && !planned.has(d)).sort()
+    : [];
   // «Щедрый» план: непокрытые дни достроены средним плановым днём ЭТОЙ машины. Он решает
   // только, какими словами сказать о разнице, — в находку идёт настоящий план.
   const generous = uncovered > 0 ? (expected.km / expected.days) * (expected.days + uncovered) : expected.km;
@@ -197,7 +206,7 @@ export function monthKm(p: {
     fromKm: span.first.odometer, toKm: span.last.odometer,
     ...(span.first.source ? { fromSource: span.first.source } : {}),
     ...(span.last.source ? { toSource: span.last.source } : {}),
-    workdays, kind,
+    workdays, gapDays, kind,
   };
 }
 
@@ -331,6 +340,9 @@ export function monthKmFinding(row: Extract<MonthKmRow, { outcome: "over" | "wit
       ...(row.fromSource ? { fromSource: row.fromSource } : {}),
       ...(row.toSource ? { toSource: row.toSource } : {}),
       ...(row.workdays !== null ? { workdays: row.workdays } : {}),
+      // Какие именно рабочие дни без плана (№627): у находок до 09.12 поля нет.
+      // Строкой через запятую: детали находки — плоские числа и строки.
+      ...(row.gapDays.length > 0 ? { gapDays: row.gapDays.join(",") } : {}),
       // Вид находки — в `reason`, как «бак не задан» у A2: название и фразу выбирает экран.
       ...(row.kind !== "over" ? { reason: row.kind } : {}),
     },

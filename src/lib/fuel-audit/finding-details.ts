@@ -112,6 +112,18 @@ export function rowsOfFinding<T extends DetailTxRow>(f: FindingSubject, rows: re
     && (kind === null || (kindOf as (r: T) => A9Kind)(r) === kind));
 }
 
+/**
+ * Строки находки A9 для экрана и для действий. `shown` — все непривязанные заправки карты за
+ * полумесяц с видом: находки до 08.12 вида не знают, и отсев по виду молча опустошал блок
+ * «Подробнее» и хронологию (Sigma, 09.12, решение №625). `own` — строки своего вида, а если их
+ * не осталось (старая находка, журнал поправлен задним числом) — все строки карты.
+ */
+export function a9RowSets<T extends DetailTxRow>(f: FindingSubject, rows: readonly T[], kindOf: (r: T) => A9Kind): { own: T[]; shown: (T & { a9Kind: A9Kind })[] } {
+  const all = rowsOfFinding(f, rows);
+  const mine = rowsOfFinding(f, rows, kindOf);
+  return { own: mine.length > 0 ? mine : all, shown: all.map((r) => ({ ...r, a9Kind: kindOf(r) })) };
+}
+
 // ── Кто держал карту ─────────────────────────────────────────────────────────
 
 export type HandoverRow = {

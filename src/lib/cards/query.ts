@@ -369,8 +369,13 @@ async function cardRefuelsOf(
   return { data: parts.flatMap((p) => p.data), error: parts.find((p) => p.error)?.error ?? null };
 }
 
-/** Сколько последних заправок карты показываем: карточка отвечает «что по ней было», не «всё». */
-const REFUEL_LIMIT = 10;
+/**
+ * Сколько последних заправок карты страница показывает сразу. Читаем все (одна карта — сотни
+ * строк, функция отдаёт jsonb без среза в 1000), чтобы назвать «10 из N» и по «Показать все»
+ * открыть остальные: до 09.12 список молча обрывался на десяти, и старую заправку искали
+ * руками (Sigma, решение №626).
+ */
+export const REFUEL_PREVIEW = 10;
 
 /** Границы месяца «YYYY-MM» для occurred_local: [from, toExclusive). */
 function monthBounds(ym: string): { from: string; toExclusive: string } {
@@ -432,7 +437,7 @@ export async function getCard(
   /** Последний перенос карты между локациями (198); null — не переносили. */
   latestMove: CardLatestMove | null;
   /**
-   * Последние заправки САМОЙ карты (спек § 7, экран 7). До выписок здесь стоял расход
+   * Все заправки САМОЙ карты, последние сверху (спек § 7, экран 7). До выписок здесь стоял расход
    * машины держателя — подмена: он про машину, а карточка отвечает за карту.
    */
   refuels: CardRefuel[];
@@ -475,9 +480,9 @@ export async function getCard(
         .eq("card_id", cardId)
         .order("occurred_at", { ascending: false })
         .limit(CARD_HISTORY_PREVIEW + 1),
-      // Заправки этой карты: последние сверху. Граница — limit, а не весь журнал.
+      // Заправки этой карты: последние сверху, все — срез делает страница (`REFUEL_PREVIEW`).
       // Из любой локации компании (201) — см. `companyCardRefuels`.
-      companyCardRefuels(supabase, orgId, { cardId, limit: REFUEL_LIMIT }),
+      companyCardRefuels(supabase, orgId, { cardId }),
       // Счётчик месячного лимита — по заправкам самой карты за текущий месяц.
       companyCardRefuels(supabase, orgId, { cardId, from: month.from, to: month.toExclusive, liveOnly: true }),
       // Переносы между локациями (198) — третий источник «Истории».
