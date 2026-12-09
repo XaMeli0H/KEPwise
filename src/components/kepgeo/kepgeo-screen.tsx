@@ -55,7 +55,7 @@ import { deviceOf } from "@/lib/activity/names";
 import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
 import { KepgeoTabs } from "./kepgeo-tabs";
-import type { MapFocus, TrackOverlay, ZonesDraftOverlay, ZonesOverlay } from "./live-map";
+import type { MapFocus, StopPin, TrackOverlay, ZonesDraftOverlay, ZonesOverlay } from "./live-map";
 import { pointStateParts } from "./point-state";
 import { ZonePlace } from "./zone-kind";
 
@@ -649,6 +649,10 @@ export function KepgeoScreen({
   if (track.id !== view.history) setTrack({ id: view.history, points: null });
   const historyId = view.history;
   const onTrack = useCallback((points: TrackPoint[] | null) => setTrack({ id: historyId, points }), [historyId]);
+  // Метка выбранной стоянки живёт, пока открыта история той же машины.
+  const [stopPin, setStopPin] = useState<{ id: string | null; pin: StopPin | null }>({ id: view.history, pin: null });
+  if (stopPin.id !== view.history) setStopPin({ id: view.history, pin: null });
+  const onPin = useCallback((pin: StopPin | null) => setStopPin({ id: historyId, pin }), [historyId]);
   const onHistoryFocus = useCallback(
     (lat: number, lon: number) => {
       setFocus({ lat, lon, at: Date.now() });
@@ -732,22 +736,11 @@ export function KepgeoScreen({
 
   const onList = currentTab === "map" && !view.history;
 
-  // Кнопки карты (спутник · обновить · весь парк · где я): на телефоне — над шторкой, на ПК —
-  // в правом нижнем углу карты (владелец 27.10). Одна разметка, два места.
+  // Кнопки карты (обновить · весь парк · где я): на телефоне — над шторкой, на ПК — в правом
+  // нижнем углу карты (владелец 27.10). Одна разметка, два места. Спутник — отдельно, в правом
+  // верхнем углу (владелец 09.12): внизу он стоял вплотную к компасу карты.
   const mapButtons = (
     <>
-      {/* Спутник (владелец 17.11): есть там же, где есть карта. Включён — значок цветом акцента. */}
-      {status.connected && (
-        <button
-          type="button"
-          onClick={() => setMapBase(satellite ? "map" : "satellite")}
-          aria-label={t("kgSatellite")}
-          aria-pressed={satellite}
-          className={`bg-card grid size-11 place-items-center rounded-full active:scale-95 ${satellite ? "text-accent ring-2 ring-accent/60" : "text-foreground"}`}
-        >
-          <AppIcon name="globe" className="size-5" />
-        </button>
-      )}
       {canRefresh && status.connected && !readOnly && (
         <button
           type="button"
@@ -795,6 +788,7 @@ export function KepgeoScreen({
             zones={zonesOnMap}
             track={trackOnMap}
             focus={focus}
+            pin={view.history ? stopPin.pin : null}
             onMapClick={onZoneMapClick}
             sheetRef={sheetRef}
             owner={mapOwner}
@@ -820,6 +814,20 @@ export function KepgeoScreen({
           </span>
         )}
       </div>
+      {/* Спутник (владелец 17.11; в правый верхний угол — 09.12). Включён — значок цветом акцента. */}
+      {status.connected && (
+        <div className="app-sheet-float absolute right-3 top-3 z-[5] lg:right-4 lg:top-4">
+          <button
+            type="button"
+            onClick={() => setMapBase(satellite ? "map" : "satellite")}
+            aria-label={t("kgSatellite")}
+            aria-pressed={satellite}
+            className={`bg-card grid size-11 place-items-center rounded-full active:scale-95 ${satellite ? "text-accent ring-2 ring-accent/60" : "text-foreground"}`}
+          >
+            <AppIcon name="globe" className="size-5" />
+          </button>
+        </div>
+      )}
       {desktop && <div className="app-sheet-float absolute bottom-4 right-4 z-[5] flex flex-col gap-2">{mapButtons}</div>}
 
       {/* Шторка. Высоту ставит use-sheet-drag (px); до замера — половина области. */}
@@ -945,6 +953,7 @@ export function KepgeoScreen({
               onBack={closeHistory}
               onTrack={onTrack}
               onFocus={onHistoryFocus}
+              onPin={onPin}
             />
           )}
 

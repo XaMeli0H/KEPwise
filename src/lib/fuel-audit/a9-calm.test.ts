@@ -120,14 +120,15 @@ const finding = (over: Partial<FindingRow> = {}): FindingRow => ({
 });
 
 describe("экран месяца и счётчик шага 2", () => {
-  it("спокойная A9 — в «не хватает данных», решённая — к решённым привязки; дыра — в шаге 2", () => {
+  it("спокойная A9 — отдельным блоком шага 2 (№642), решённая — к решённым привязки; дыра — в шаге 2", () => {
     const g = splitForMonth([
       finding({ id: "real" }),
       finding({ id: "calm", severity: "info", details: { card: "482682", count: 5, kind: "journal" } }),
       finding({ id: "calm-done", severity: "info", status: "ok", details: { card: "482682", count: 1, kind: "flex" } }),
     ], null);
     expect(g.binding.map((f) => f.id)).toEqual(["real"]);
-    expect(g.setup.map((f) => f.id)).toEqual(["calm"]);
+    expect(g.bindingCalm.map((f) => f.id)).toEqual(["calm"]);
+    expect(g.setup).toEqual([]);
     expect(g.bindingDecided.map((f) => f.id)).toEqual(["calm-done"]);
   });
 

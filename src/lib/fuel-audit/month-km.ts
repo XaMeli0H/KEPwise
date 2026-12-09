@@ -97,6 +97,12 @@ export type MonthKmRow =
        * отмечает на полоске дней (решение №627). Пусто — непокрытых дней нет или календарь не подан.
        */
       gapDays: string[];
+      /**
+       * Рабочие дни отрезка без плана, когда машина стояла в ремонте или вне эксплуатации
+       * (№641): в `gapDays` их нет, карточка называет их отдельно. Счёт рабочих дней и вид
+       * находки они не меняют.
+       */
+      repairDays: string[];
       /** Вид находки; у исхода «в норме» не читается. */
       kind: KmKind;
     };
@@ -116,7 +122,8 @@ function daysBetween(a: string, b: string): number {
 /**
  * Два показания, между которыми лежит месяц: последнее не позже 1-го числа (но не
  * раньше чем за 7 дней до него), иначе первое в месяце; первое не раньше последнего
- * дня (но не позже чем через 7 дней), иначе последнее в месяце.
+ * дня (но не позже чем через 7 дней), иначе последнее в месяце. Края, где пробег не
+ * менялся (машина стояла), отрезаются: отрезок — от последнего из равных показаний.
  */
 export function monthReadings(
   readings: readonly KmReading[],
@@ -132,13 +139,23 @@ export function monthReadings(
   let lastAt = pool.length - 1;
   for (let i = pool.length - 1; i >= 0; i--) if (pool[i].day >= to) lastAt = i;
   if (lastAt <= firstAt) return "no_readings";
-  const first = pool[firstAt];
-  const last = pool[lastAt];
-  if (daysBetween(first.day, last.day) < KM_MIN_SPAN_DAYS) return "short_span";
+  if (daysBetween(pool[firstAt].day, pool[lastAt].day) < KM_MIN_SPAN_DAYS) return "short_span";
   for (let i = firstAt + 1; i <= lastAt; i++) {
     if (pool[i].odometer < pool[i - 1].odometer) return "bad_odometer";
   }
-  return { first, last };
+  // Машина стояла на краю отрезка — показания не менялись (акт возврата 29.10 и акт выдачи
+  // 04.11 с тем же пробегом, KW BL 76, решение владельца 09.12): эти дни доказанно без
+  // километров, и план за них не нужен. Отрезок начинается с последнего такого показания и
+  // кончается первым. Слишком короткий после этого отрезок — считаем по прежним краям.
+  let from_ = firstAt;
+  while (from_ + 1 < lastAt && pool[from_ + 1].odometer === pool[from_].odometer) from_++;
+  let to_ = lastAt;
+  while (to_ - 1 > from_ && pool[to_ - 1].odometer === pool[to_].odometer) to_--;
+  if (daysBetween(pool[from_].day, pool[to_].day) >= KM_MIN_SPAN_DAYS) {
+    firstAt = from_;
+    lastAt = to_;
+  }
+  return { first: pool[firstAt], last: pool[lastAt] };
 }
 
 /**
@@ -160,6 +177,8 @@ export function monthKm(p: {
   workdays?: readonly string[];
   /** Дни «—» курьера у машины, чья локация нормы FLEX не задала (`buildPlanDays`). */
   dashDays?: readonly string[];
+  /** Дни машины в ремонте или вне эксплуатации (`buildPlanDays`). */
+  offRoadDays?: readonly string[];
 }): MonthKmRow {
   const silent = (reason: MonthKmSilence): MonthKmRow => ({ vehicleId: p.vehicleId, outcome: "silent", reason });
   if (p.broken) return silent("bad_odometer");
@@ -186,9 +205,13 @@ export function monthKm(p: {
     : null;
   const uncovered = workdays === null ? 0 : Math.max(0, workdays - expected.days);
   const planned = new Set(days.map((d) => d.day));
-  const gapDays = p.workdays
+  const unplanned = p.workdays
     ? [...new Set(p.workdays)].filter((d) => d >= fromDay && d <= toDay && !p.holidays.has(d) && !planned.has(d)).sort()
     : [];
+  // Машина в ремонте — плана и не должно быть: такие дни не «дыра в плане» (№641).
+  const offRoad = new Set(p.offRoadDays ?? []);
+  const gapDays = unplanned.filter((d) => !offRoad.has(d));
+  const repairDays = unplanned.filter((d) => offRoad.has(d));
   // «Щедрый» план: непокрытые дни достроены средним плановым днём ЭТОЙ машины. Он решает
   // только, какими словами сказать о разнице, — в находку идёт настоящий план.
   const generous = uncovered > 0 ? (expected.km / expected.days) * (expected.days + uncovered) : expected.km;
@@ -206,7 +229,7 @@ export function monthKm(p: {
     fromKm: span.first.odometer, toKm: span.last.odometer,
     ...(span.first.source ? { fromSource: span.first.source } : {}),
     ...(span.last.source ? { toSource: span.last.source } : {}),
-    workdays, gapDays, kind,
+    workdays, gapDays, repairDays, kind,
   };
 }
 
@@ -266,6 +289,8 @@ export function monthKmPass(p: {
   workdaysOf?: (vehicleId: string) => readonly string[] | undefined;
   /** Дни «—» курьера у машин без нормы FLEX (`buildPlanDays().dashDays`). */
   dashDaysOf?: (vehicleId: string) => readonly string[];
+  /** Дни машины в ремонте или вне эксплуатации (№641). */
+  offRoadDaysOf?: (vehicleId: string) => readonly string[];
 }): { findings: Finding[]; answered: Set<string>; unsupported: Set<string>; rows: Map<string, MonthKmRow[]> } {
   const findings: Finding[] = [];
   const answered = new Set<string>();
@@ -293,6 +318,7 @@ export function monthKmPass(p: {
         broken: broken.has(vehicleId),
         workdays: p.workdaysOf?.(vehicleId),
         dashDays: p.dashDaysOf?.(vehicleId),
+        offRoadDays: p.offRoadDaysOf?.(vehicleId),
       });
       monthRows.push(row);
       if (row.outcome === "silent") {
@@ -343,6 +369,8 @@ export function monthKmFinding(row: Extract<MonthKmRow, { outcome: "over" | "wit
       // Какие именно рабочие дни без плана (№627): у находок до 09.12 поля нет.
       // Строкой через запятую: детали находки — плоские числа и строки.
       ...(row.gapDays.length > 0 ? { gapDays: row.gapDays.join(",") } : {}),
+      // Дни ремонта без плана (№641): у находок до 10.12 поля нет.
+      ...(row.repairDays.length > 0 ? { repairDays: row.repairDays.join(",") } : {}),
       // Вид находки — в `reason`, как «бак не задан» у A2: название и фразу выбирает экран.
       ...(row.kind !== "over" ? { reason: row.kind } : {}),
     },

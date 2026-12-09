@@ -425,7 +425,7 @@ export default async function FuelAuditMonthPage({
   const bindable = live.filter((r) => isAuditedProduct(r.product)).length;
   // Заправки спокойных A9 — до начала журнала и FLEX (№601, №602) — не просят привязки
   // так, как дыра в журнале: плашка «слишком много без привязки» их не считает.
-  const calmA9 = groups.setup.filter((f) => f.rule === "A9").reduce((sum, f) => sum + Number(f.details?.count ?? 0), 0);
+  const calmA9 = groups.bindingCalm.reduce((sum, f) => sum + Number(f.details?.count ?? 0), 0);
   const unassigned = Math.max(0, live.filter(needsBinding).length - calmA9);
   const blocked = bindable > 0 && unassigned / bindable > UNASSIGNED_BLOCK_SHARE;
   // Ушедшие группы показываем только ради отмены привязки.
@@ -621,6 +621,7 @@ export default async function FuelAuditMonthPage({
         canFixCards={canDecide}
         open={sortForMonth(groups.binding)}
         decided={sortForMonth(groups.bindingDecided)}
+        calm={sortForMonth(groups.bindingCalm)}
         gone={assignedGone}
         plain={beforeStart}
         // В закрытом месяце привязку не меняют: кнопок нет, причина — словами.

@@ -8,7 +8,7 @@ import { sourceLabelKey } from "./odometer-journal";
 import { addDays } from "./period";
 
 /** День полоски: `weekday` 0 = понедельник … 6 = воскресенье, `reading` — день показания одометра. */
-export type KmStripDay = { day: string; weekday: number; inSpan: boolean; inMonth: boolean; gap: boolean; reading: boolean };
+export type KmStripDay = { day: string; weekday: number; inSpan: boolean; inMonth: boolean; gap: boolean; repair: boolean; reading: boolean };
 
 export type KmSpanView = {
   lines: { key: string; values: Record<string, string> }[];
@@ -50,6 +50,9 @@ export function kmSpanView(
 
   const gaps = s(d.gapDays).split(",").filter((x) => DAY.test(x));
   const gapSet = new Set(gaps);
+  // Дни ремонта без плана — отдельно от «дыр» (№641): плана в них и не должно быть.
+  const repairs = s(d.repairDays).split(",").filter((x) => DAY.test(x));
+  const repairSet = new Set(repairs);
   const first = fromDay < f.period_from ? fromDay : f.period_from;
   const last = toDay > f.period_to ? toDay : f.period_to;
   const strip: KmStripDay[] = [];
@@ -61,6 +64,7 @@ export function kmSpanView(
       inSpan: day >= fromDay && day <= toDay,
       inMonth: day >= (f.period_from as string) && day <= (f.period_to as string),
       gap: gapSet.has(day),
+      repair: repairSet.has(day),
     });
   }
   const span = strip.filter((x) => x.inSpan).length;
@@ -80,6 +84,38 @@ export function kmSpanView(
     },
   ];
   if (gaps.length > 0) lines.push({ key: "auditKmLineGaps", values: { list: gaps.map(fmt.date).join(", ") } });
+  if (repairs.length > 0) lines.push({ key: "auditKmLineRepair", values: { list: repairRanges(repairs, fmt.date) } });
   lines.push({ key: "auditKmLineFact", values: { km: fmt.num(n(d.km)) } });
   return { lines, strip };
+}
+
+/**
+ * Дни ремонта одной строкой: подряд идущие рабочие дни — диапазоном «29.10–03.11».
+ * Подряд — если между ними нет ни одного рабочего дня вне списка: выходные не рвут ремонт.
+ */
+function repairRanges(days: readonly string[], date: (iso: string) => string): string {
+  const out: string[] = [];
+  let start = days[0];
+  let prev = days[0];
+  const flush = () => out.push(start === prev ? date(start) : `${date(start)}–${date(prev)}`);
+  for (const day of days.slice(1)) {
+    let next = addDays(prev, 1);
+    // Через субботу и воскресенье: рабочая неделя локации здесь не известна, а будний
+    // день вне списка — это точно не ремонт (он был бы в списке или в плане).
+    while (next < day && isWeekend(next)) next = addDays(next, 1);
+    if (next === day) {
+      prev = day;
+      continue;
+    }
+    flush();
+    start = day;
+    prev = day;
+  }
+  flush();
+  return out.join(", ");
+}
+
+function isWeekend(day: string): boolean {
+  const w = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return w === 0 || w === 6;
 }

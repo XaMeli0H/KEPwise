@@ -34,6 +34,15 @@ describe("kmSpanView", () => {
     expect(kmSpanView(noGaps, fmt)!.lines.map((l) => l.key)).toEqual(["auditKmLineReadings", "auditKmLinePlan", "auditKmLineFact"]);
   });
 
+  it("дни ремонта — своя строка диапазонами (выходные не рвут ремонт) и своя метка в полоске (№641)", () => {
+    // 29.10 чт, 30.10 пт, 02.11 пн, 03.11 вт — один ремонт; 10.11 — отдельный день.
+    const v = kmSpanView({ ...base, details: { ...base.details, gapDays: "", repairDays: "2026-10-29,2026-10-30,2026-11-02,2026-11-03,2026-11-10" } }, fmt)!;
+    expect(v.lines.map((l) => l.key)).toEqual(["auditKmLineReadings", "auditKmLinePlan", "auditKmLineRepair", "auditKmLineFact"]);
+    expect(v.lines[2].values.list).toBe("2026-10-29–2026-11-03, 2026-11-10");
+    expect(v.strip.filter((d) => d.repair).map((d) => d.day)).toEqual(["2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-10"]);
+    expect(v.strip.some((d) => d.gap)).toBe(false);
+  });
+
   it("отрезок внутри месяца: дни месяца вне показаний не в отрезке", () => {
     const v = kmSpanView({ ...base, details: { ...base.details, fromDay: "2026-11-05", toDay: "2026-11-20" } }, fmt)!;
     expect(v.strip).toHaveLength(30);

@@ -214,6 +214,8 @@ export function buildDriverDays(p: BuildDriverDaysInput): Record<string, DriverD
 export function buildPlanDays(p: BuildDriverDaysInput): {
   driverDays: Record<string, DriverDay[]>;
   dashDays: Record<string, string[]>;
+  /** Рабочие дни, когда машина в ремонте или вне эксплуатации (№641: карточка K называет их отдельно). */
+  offRoadDays: Record<string, string[]>;
 } {
   // Кто на какой машине в день — считаем один раз на день, не на каждый тур-день.
   const picksByDay = new Map<string, Map<string, VehicleDriverPick | null>>();
@@ -249,6 +251,7 @@ export function buildPlanDays(p: BuildDriverDaysInput): {
 
   const driverDays: Record<string, DriverDay[]> = {};
   const dashDays: Record<string, string[]> = {};
+  const offRoadByVehicle: Record<string, string[]> = {};
   for (const v of [...p.vehicles].sort((a, b) => byText(a.id, b.id))) {
     // Порядок строк не должен зависеть от порядка входа: день, тур, водитель.
     const tourRows = [...(attributed.get(v.id) ?? [])].sort(
@@ -271,12 +274,13 @@ export function buildPlanDays(p: BuildDriverDaysInput): {
       offRoad: offRoadDays(p.statusEvents[v.id] ?? [], workdays, (at) => dateIn(at, p.tz), v.status),
       tz: p.tz,
     };
+    offRoadByVehicle[v.id] = [...input.offRoad].sort(byText);
     const flex = norm === null ? [] : flexDaysForVehicle({ ...input, norm });
     dashDays[v.id] = norm === null ? courierDashDays(input) : [];
     // Строки нормы и тура не делят день (`tourDays`), так что сортировка по дню однозначна.
     driverDays[v.id] = [...tourDriverDays(tourRows, p.tourNorms, p.extraKm), ...flex].sort((a, b) => byText(a.day, b.day));
   }
-  return { driverDays, dashDays };
+  return { driverDays, dashDays, offRoadDays: offRoadByVehicle };
 }
 
 /** Ответ PostgREST «такой таблицы нет» — код выкатили раньше миграции 286. */

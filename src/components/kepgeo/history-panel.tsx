@@ -47,6 +47,7 @@ import {
 import { AppIcon } from "@/components/ui/app-icon";
 import { PeriodPicker, periodChip as chip } from "./period-picker";
 import { downloadBlob } from "@/lib/download/client";
+import type { StopPin } from "./live-map";
 
 export interface HistoryVehicle {
   plate: string;
@@ -89,6 +90,7 @@ export function HistoryPanel({
   onBack,
   onTrack,
   onFocus,
+  onPin,
 }: {
   locale: Locale;
   timezone: string | null;
@@ -107,6 +109,11 @@ export function HistoryPanel({
   onTrack: (points: TrackPoint[] | null) => void;
   /** «На карте» у поездки или стоянки. */
   onFocus: (lat: number, lon: number) => void;
+  /**
+   * Метка стоянки на карте (09.12, просьба владельца: «нет точки, где машина стояла»):
+   * выбранная стоянка — метка с временем и длительностью, всё остальное — снять.
+   */
+  onPin?: (pin: StopPin | null) => void;
 }) {
   const { t, tf, tError } = useI18n();
   // Сегодня — своими датами, а не пресетом `today`: тот же ключ даёт листание «День»,
@@ -123,6 +130,7 @@ export function HistoryPanel({
   const clearPick = () => {
     setSeg(null);
     setPicked(null);
+    onPin?.(null);
   };
   // Стартовые запросы помечены «грузится» уже в начальном состоянии — эффект
   // монтирования только шлёт их, синхронного setState в нём нет.
@@ -217,6 +225,11 @@ export function HistoryPanel({
     const { h, m } = durationParts(s);
     return h > 0 ? tf("kgHistDurHm", { h, m }) : tf("kgHistDurM", { m });
   };
+  /** Метка стоянки: «Стоянка 17:07–19:08 · 2 ч 1 мин» — адрес карта допишет сама. */
+  const stopPin = (lat: number, lon: number, start: string | null, end: string | null, durationS: number | null): StopPin => {
+    const hm = (iso: string | null) => (iso ? formatTime(iso, timezone, locale) : "—");
+    return { lat, lon, title: `${t("kgHistFeedStop")} ${hm(start)}–${hm(end)} · ${dur(durationS)}` };
+  };
 
   const trackSlot = trackAllowed(range) ? slots.track[range] : undefined;
   const allPoints = track && trackSlot?.status === "ok" ? trackSlot.data.points : null;
@@ -252,6 +265,7 @@ export function HistoryPanel({
       return;
     }
     setPicked(row.key);
+    onPin?.(row.kind === "stop" && row.lat !== null && row.lon !== null ? stopPin(row.lat, row.lon, row.start, row.end, row.durationS) : null);
     // Отрезок — только когда в треке есть хотя бы две точки этой поездки. Иначе (трек
     // выключен, период длиннее 7 дней, поездка без конца, точек в интервале нет) карта
     // подъезжает к началу: пустая линия вместо трека выглядела бы как поломка.
@@ -445,7 +459,11 @@ export function HistoryPanel({
               dur={dur}
               t={t}
               btn={btn}
-              onFocus={onFocus}
+              onFocus={(s) => {
+                if (s.lat === null || s.lon === null) return;
+                onPin?.(stopPin(s.lat, s.lon, s.startTime, s.endTime, s.durationS));
+                onFocus(s.lat, s.lon);
+              }}
               onCsv={() => download("stops")}
             />
           ) : (
@@ -633,7 +651,7 @@ function StopsList({
   dur: (s: number | null) => string;
   t: T;
   btn: string;
-  onFocus: (lat: number, lon: number) => void;
+  onFocus: (stop: Stop) => void;
   onCsv: () => void;
 }) {
   if (stops.length === 0) return <EmptyCard title={t("kgHistNoStops")} />;
@@ -658,7 +676,7 @@ function StopsList({
               {s.address ?? (s.lat !== null && s.lon !== null ? `${nf(s.lat, 5)}, ${nf(s.lon, 5)}` : "—")}
             </p>
             {s.lat !== null && s.lon !== null && (
-              <button type="button" className="mt-1.5 text-xs text-accent underline" onClick={() => onFocus(s.lat as number, s.lon as number)}>
+              <button type="button" className="mt-1.5 text-xs text-accent underline" onClick={() => onFocus(s)}>
                 {t("kgHistOnMap")}
               </button>
             )}

@@ -580,7 +580,10 @@ export type MonthFindingGroups = {
   decided: FindingRow[];
   /** Мягкие, которые система открыла после закрытия месяца: в счётчик не идут. */
   late: FindingRow[];
-  /** «Не хватает данных»: пробелы настройки, в счётчик не идут. */
+  /** Шаг 2, отдельным блоком: спокойная A9 без решения — до начала журнала карты и FLEX
+   *  (№601, №602, №642). Не нарушение и не единица шага, но заправки те же — привязывают там же. */
+  bindingCalm: FindingRow[];
+  /** «Не хватает данных»: пробелы настройки (цены, баки), в счётчик не идут. */
   setup: FindingRow[];
   /** Правило больше не срабатывает: нужны только ради строки отмены «Машина указана». */
   gone: FindingRow[];
@@ -593,16 +596,17 @@ export type MonthFindingGroups = {
  * момент закрытия, пока месяц закрыт сейчас; в открытом снова месяце — null.
  */
 export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string | null): MonthFindingGroups {
-  const g: MonthFindingGroups = { binding: [], bindingDecided: [], open: [], decided: [], late: [], setup: [], gone: [] };
+  const g: MonthFindingGroups = { binding: [], bindingDecided: [], bindingCalm: [], open: [], decided: [], late: [], setup: [], gone: [] };
   for (const f of rows) {
     if (f.resolved_gone) {
       g.gone.push(f);
     } else if (f.rule === "A9" && !isSetupFinding(f)) {
       (isOpenStatus(f.status) ? g.binding : g.bindingDecided).push(f);
     } else if (f.rule === "A9") {
-      // «До начала журнала» и FLEX — спокойная строка (№601, №602): не шаг привязки, а
-      // «не хватает данных»; решённая — к решённым привязки, там и её отмена.
-      (isOpenStatus(f.status) ? g.setup : g.bindingDecided).push(f);
+      // «До начала журнала» и FLEX — спокойная строка (№601, №602): не единица шага, а
+      // отдельный блок шага «Привязка» (№642) — всё про привязку в одном месте; решённая —
+      // к решённым привязки, там и её отмена.
+      (isOpenStatus(f.status) ? g.bindingCalm : g.bindingDecided).push(f);
     } else if (!isOpenStatus(f.status)) {
       // Решение по настроечной находке — тоже решение: его показываем с подписью.
       g.decided.push(f);

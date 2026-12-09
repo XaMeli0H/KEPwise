@@ -157,6 +157,13 @@ export interface TrackOverlay {
   labels: { start: string; end: string; now: string };
 }
 
+/** Выбранная стоянка истории: метка с подписью, адрес дописывается обратным геокодом. */
+export interface StopPin {
+  lat: number;
+  lon: number;
+  title: string;
+}
+
 /** Куда подлететь: меняется `at` — летим. `zoom` — не меньше этого. */
 export interface MapFocus {
   lat: number;
@@ -390,6 +397,7 @@ export function LiveMap({
   zones,
   track,
   focus,
+  pin = null,
   onMapClick,
   sheetRef,
   owner,
@@ -415,6 +423,8 @@ export function LiveMap({
   zones: ZonesOverlay | null;
   track: TrackOverlay | null;
   focus: MapFocus | null;
+  /** Метка выбранной стоянки (история); null — нет. */
+  pin?: StopPin | null;
   /** Нажатие на пустую карту (выбор центра зоны). */
   onMapClick?: (lat: number, lon: number) => void;
   /** Шторка: логотип Apple едет за её верхним краем каждый кадр, не после отпускания. */
@@ -1001,6 +1011,32 @@ export function LiveMap({
     flyTo(m, focus, focus.zoom ?? Math.max(currentZoom(m), 15));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
+
+  // Стоянка из истории — булавка Apple с подписью «Стоянка 17:07–19:08 · 2 ч 1 мин» и
+  // адресом под ней (09.12: раньше карта лишь подъезжала, а где стояла машина — не видно).
+  const pinLat = pin?.lat;
+  const pinLon = pin?.lon;
+  const pinTitle = pin?.title;
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || pinLat === undefined || pinLon === undefined || pinTitle === undefined) return;
+    const coord = new mapkit.Coordinate(pinLat, pinLon);
+    const ann = new mapkit.MarkerAnnotation(coord, { title: pinTitle, color: "#2563eb", glyphText: "P", selected: true, displayPriority: 1000 });
+    m.addAnnotation(ann);
+    let alive = true;
+    try {
+      new mapkit.Geocoder({ language: document.documentElement.lang || undefined }).reverseLookup(coord, (err, data) => {
+        const address = !err ? data?.results?.[0]?.formattedAddress : undefined;
+        if (alive && address) ann.subtitle = address;
+      });
+    } catch {
+      // Геокод недоступен — метка остаётся с временем, без адреса.
+    }
+    return () => {
+      alive = false;
+      m.removeAnnotation(ann);
+    };
+  }, [ready, pinLat, pinLon, pinTitle]);
 
   // ── Зоны ───────────────────────────────────────────────────────────────
   // Круги — всегда, цветом типа (спек § 3.2); вкладка «Зоны» — заливка у

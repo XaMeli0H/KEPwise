@@ -7,7 +7,11 @@
 //   помнит. `navigator.geolocation` в WKWebView спрашивал бы заново каждый запуск.
 // - Браузер и старые сборки приложения без плагина: `navigator.geolocation`.
 //   Сам, без нажатия, спрашиваем только когда Permissions API отвечает `prompt`
-//   (или его нет) и в этой вкладке ещё не спрашивали; `denied` — молчим. В
+//   (или его нет) и на этом устройстве ещё не спрашивали; `denied` — молчим.
+//   «На устройстве», а не «во вкладке» — с 09.12 (просьба владельца): сайт,
+//   установленный на телефон с экрана «Домой», каждый запуск — новая вкладка,
+//   iOS ответа не помнит, и вопрос вылезал при каждом входе. Теперь сами
+//   спрашиваем один раз; дальше точку «я» даёт кнопка «Где я». В
 //   старой сборке приложения сами — только при `granted` (WKWebView без
 //   плагина спрашивал бы каждый запуск).
 //   Нажатие человека («Где я», «Место по GPS») спрашивает всегда — решает браузер.
@@ -22,7 +26,7 @@ export type MyPosition = { lat: number; lon: number; accuracy: number };
 export type GeoPermission = "granted" | "denied" | "prompt" | "unknown";
 
 const PLUGIN = "Geolocation";
-/** В этой вкладке уже спрашивали сами (без нажатия) — второй раз не спрашиваем. */
+/** На этом устройстве уже спрашивали сами (без нажатия) — второй раз не спрашиваем. */
 const ASKED_KEY = "kw-geo-asked";
 
 type NativePosition = { coords?: { latitude?: number; longitude?: number; accuracy?: number } };
@@ -68,9 +72,9 @@ export function geoPermission(): Promise<GeoPermission> {
   return usesNativeGeo() ? nativePermission() : browserPermission();
 }
 
-function askedInTab(): boolean {
+function askedBefore(): boolean {
   try {
-    return sessionStorage.getItem(ASKED_KEY) === "1";
+    return localStorage.getItem(ASKED_KEY) === "1";
   } catch {
     return false;
   }
@@ -78,14 +82,14 @@ function askedInTab(): boolean {
 
 function markAsked(): void {
   try {
-    sessionStorage.setItem(ASKED_KEY, "1");
+    localStorage.setItem(ASKED_KEY, "1");
   } catch {
     // Хранилище закрыто — спросим ещё раз при следующем входе, не страшно.
   }
 }
 
 export type MyPositionOptions = {
-  /** Человек нажал кнопку сам — спрашиваем, даже если во вкладке уже спрашивали. */
+  /** Человек нажал кнопку сам — спрашиваем, даже если на устройстве уже спрашивали. */
   explicit?: boolean;
   timeout?: number;
   /** Насколько старую точку можно взять из кэша, мс. */
@@ -125,7 +129,7 @@ async function browserPosition(o: Required<MyPositionOptions>): Promise<MyPositi
     // при уже данном разрешении; спросить может лишь нажатие «Где я».
     if (isNativeApp() && perm !== "granted") return null;
     if (perm !== "granted") {
-      if (askedInTab()) return null;
+      if (askedBefore()) return null;
       markAsked();
     }
   }

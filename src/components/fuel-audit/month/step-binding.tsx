@@ -22,6 +22,7 @@ export function StepBinding({
   canFixCards,
   open,
   decided,
+  calm = [],
   gone,
   plain = false,
   note,
@@ -39,6 +40,9 @@ export function StepBinding({
   /** Группы без решения — единицы шага. */
   open: FindingRow[];
   decided: FindingRow[];
+  /** Спокойная A9 — до начала журнала карты и FLEX (№601, №602): не нарушение и не единица
+   *  шага, но те же заправки без машины — «Указать машину» здесь же (№642). */
+  calm?: FindingRow[];
   /** Группы, которые ушли после привязки: остаются ради строки «Машина указана · Отменить». */
   gone: FindingRow[];
   /** Месяц до начала аудита: строка шага без «к решению». */
@@ -94,7 +98,15 @@ export function StepBinding({
           groups
         ))}
 
-      {left === 0 && open.length === 0 && decided.length === 0 && gone.length === 0 && (
+      {calm.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{tFormat(locale, "fuelStep2Calm", { n: String(calm.length) })}</h3>
+          <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelStep2CalmHint")}</p>
+          <FindingList rows={calm} empty={null} {...shared} />
+        </section>
+      )}
+
+      {left === 0 && open.length === 0 && calm.length === 0 && decided.length === 0 && gone.length === 0 && (
         <p className="text-sm text-muted-foreground">{line}</p>
       )}
 

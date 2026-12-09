@@ -53,6 +53,7 @@ function stubNative(location: string, opts: { plugin?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   sessionStorage.clear();
   inputAt = 0;
 });
@@ -131,17 +132,25 @@ describe("getMyPosition — браузер", () => {
     expect(b.getCurrentPosition).not.toHaveBeenCalled();
   });
 
-  it("явная просьба («Где я») спрашивает и после вопроса во вкладке", async () => {
+  it("явная просьба («Где я») спрашивает и после вопроса на устройстве", async () => {
     const b = stubBrowser({ perm: "prompt", fix: { lat: 1, lon: 2 } });
-    sessionStorage.setItem("kw-geo-asked", "1");
+    localStorage.setItem("kw-geo-asked", "1");
     await expect(getMyPosition({ explicit: true })).resolves.toEqual({ lat: 1, lon: 2, accuracy: 12 });
     expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
-  it("нет Permissions API — тоже один вопрос на вкладку", async () => {
+  it("нет Permissions API — тоже один вопрос на устройство", async () => {
     const b = stubBrowser({ perm: null, fix: { lat: 1, lon: 2 } });
     await expect(getMyPosition()).resolves.toEqual({ lat: 1, lon: 2, accuracy: 12 });
     await getMyPosition();
+    expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("сайт на экране «Домой»: новый запуск (вкладка) — второй раз сам не спрашивает (09.12)", async () => {
+    const b = stubBrowser({ perm: "prompt", fix: { lat: 1, lon: 2 } });
+    await getMyPosition();
+    sessionStorage.clear(); // новый запуск — новая вкладка
+    await expect(getMyPosition()).resolves.toBeNull();
     expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
@@ -155,7 +164,7 @@ describe("getMyPosition — браузер", () => {
 
   it("старая сборка приложения без плагина: при входе без разрешения — не спрашиваем (WebKit спросил бы каждый запуск)", async () => {
     for (const perm of ["prompt", null] as const) {
-      sessionStorage.clear();
+      localStorage.clear();
       const b = stubBrowser({ perm, fix: { lat: 3, lon: 4 } });
       stubNative("granted", { plugin: false });
       await expect(getMyPosition()).resolves.toBeNull();
@@ -170,7 +179,7 @@ describe("getMyPosition — браузер", () => {
     expect(b.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
-  it("sessionStorage бросает — не падаем", async () => {
+  it("хранилище бросает — не падаем", async () => {
     stubBrowser({ perm: "prompt", fix: { lat: 1, lon: 2 } });
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");

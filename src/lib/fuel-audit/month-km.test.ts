@@ -46,6 +46,17 @@ describe("monthReadings — два показания вокруг месяца"
     expect(monthReadings([{ day: "2026-09-01", odometer: 2000 }, { day: "2026-09-10", odometer: 1500 }, { day: "2026-09-30", odometer: 3000 }], MONTH)).toBe("bad_odometer");
     expect(monthReadings([{ day: "2026-09-01", odometer: 2000 }, { day: "2026-09-10", odometer: 2000 }, { day: "2026-09-30", odometer: 3000 }], MONTH)).not.toBe("bad_odometer");
   });
+  it("машина стояла на краю (акт возврата и акт выдачи с тем же пробегом) — отрезок с последнего равного показания (09.12)", () => {
+    // KW BL 76: 29.10 вернули 127 731, ремонт, 04.11 выдали 127 731 — дни 29.10–03.11 без километров.
+    const nov = [
+      { day: "2026-10-29", odometer: 127_731 }, { day: "2026-11-04", odometer: 127_731 },
+      { day: "2026-11-20", odometer: 130_000 }, { day: "2026-12-01", odometer: 132_000 }, { day: "2026-12-03", odometer: 132_000 },
+    ];
+    expect(monthReadings(nov, "2026-11")).toEqual({ first: { day: "2026-11-04", odometer: 127_731 }, last: { day: "2026-12-01", odometer: 132_000 } });
+    // После обрезки меньше 14 дней — прежние края, без «short_span» на ровном месте.
+    const tight = [{ day: "2026-09-01", odometer: 1000 }, { day: "2026-09-25", odometer: 1000 }, { day: "2026-09-30", odometer: 1500 }];
+    expect(monthReadings(tight, MONTH)).toEqual({ first: { day: "2026-09-01", odometer: 1000 }, last: { day: "2026-09-30", odometer: 1500 } });
+  });
   it("пустое поле «0 км» показанием не считается", () => {
     expect(monthReadings([{ day: "2026-09-01", odometer: 0 }, { day: "2026-09-02", odometer: 1000 }, { day: "2026-09-30", odometer: 3000 }], MONTH))
       .toEqual({ first: { day: "2026-09-02", odometer: 1000 }, last: { day: "2026-09-30", odometer: 3000 } });
@@ -149,6 +160,22 @@ describe("monthKm — какими словами сказать о разниц
     // Календарь машины короче плана на два дня: непокрытых дней нет, счёт «из них с планом» не превышает целого.
     const row = kind(3100, full, { workdays: workdays.slice(2) });
     expect(row).toMatchObject({ kind: "over", workdays: 22 });
+  });
+  it("машина в ремонте — дни без плана названы отдельно, счёт рабочих дней и вид находки прежние (№641)", () => {
+    const args = {
+      vehicleId: "v1", month: MONTH, driverDays: part, holidays: new Map<string, string>(), tolerancePercent: 15, workdays,
+      readings: [{ day: "2026-09-01", odometer: 10_000, source: "handover" }, { day: "2026-09-30", odometer: 12_400, source: "manual" }],
+    };
+    const before = monthKm(args);
+    // 11.09 — пятница, 14.09 — понедельник; 05.09 — суббота (не рабочий) и 02.09 — день плана: в ремонт не попадают.
+    const row = monthKm({ ...args, offRoadDays: ["2026-09-02", "2026-09-05", "2026-09-11", "2026-09-14"] });
+    if (row.outcome === "silent" || before.outcome === "silent") throw new Error("silent");
+    expect(row.repairDays).toEqual(["2026-09-11", "2026-09-14"]);
+    expect(row.gapDays).not.toContain("2026-09-11");
+    expect(row.gapDays).toHaveLength(before.gapDays.length - 2);
+    expect(row).toMatchObject({ kind: before.kind, outcome: before.outcome, workdays: before.workdays });
+    expect(before.repairDays).toEqual([]);
+    expect(monthKmFinding(row, MONTH, 15).details).toMatchObject({ repairDays: "2026-09-11,2026-09-14" });
   });
   // Дни «—» курьера (нормы FLEX у локации нет): рабочие дни 11–30 сентября (№462, №464).
   const dash = workdays.filter((d) => d > "2026-09-10");

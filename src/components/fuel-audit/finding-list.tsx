@@ -349,7 +349,7 @@ export function FindingList({
 type KmDay = KmSpanView["strip"][number];
 
 const DAY_CLS = (d: KmDay) =>
-  d.gap ? "bg-warning/30 font-semibold text-foreground" : d.inSpan ? "bg-accent/15 text-foreground" : "bg-muted/50";
+  d.gap ? "bg-warning/30 font-semibold text-foreground" : d.repair ? "bg-muted text-foreground line-through decoration-muted-foreground/60" : d.inSpan ? "bg-accent/15 text-foreground" : "bg-muted/50";
 
 
 /**
@@ -392,6 +392,9 @@ export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Local
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded ring-2 ring-accent" />{t(locale, "auditKmLegendReading")}</span>
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-accent/15" />{t(locale, "auditKmLegendSpan")}</span>
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/30" />{t(locale, "auditKmLegendGap")}</span>
+        {view.strip.some((d) => d.repair) && (
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted" />{t(locale, "auditKmLegendRepair")}</span>
+        )}
         <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted/50 opacity-45" />{t(locale, "auditKmLegendOther")}</span>
       </p>
     </div>
