@@ -7,7 +7,8 @@
 import { sourceLabelKey } from "./odometer-journal";
 import { addDays } from "./period";
 
-export type KmStripDay = { day: string; inSpan: boolean; inMonth: boolean; gap: boolean };
+/** День полоски: `weekday` 0 = понедельник … 6 = воскресенье, `reading` — день показания одометра. */
+export type KmStripDay = { day: string; weekday: number; inSpan: boolean; inMonth: boolean; gap: boolean; reading: boolean };
 
 export type KmSpanView = {
   lines: { key: string; values: Record<string, string> }[];
@@ -55,6 +56,8 @@ export function kmSpanView(
   for (let day = first; day <= last && strip.length < MAX_STRIP_DAYS; day = addDays(day, 1)) {
     strip.push({
       day,
+      weekday: (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7,
+      reading: day === fromDay || day === toDay,
       inSpan: day >= fromDay && day <= toDay,
       inMonth: day >= (f.period_from as string) && day <= (f.period_to as string),
       gap: gapSet.has(day),

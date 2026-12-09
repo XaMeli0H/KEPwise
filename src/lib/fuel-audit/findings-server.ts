@@ -109,6 +109,40 @@ export function periodForHalf(half: string, tz: string): RulePeriod | null {
   };
 }
 
+/**
+ * Календарный месяц половины — период A11 с 09.12 (решение владельца №634): за полмесяца
+ * расход скачет от того, куда попал полный бак, а за месяц сходится с «Аналитикой».
+ * `half` у такого периода — ключ месяца «ГГГГ-ММ»: он же хвост ключа находки.
+ */
+export function monthPeriodForHalf(half: string, tz: string): RulePeriod | null {
+  const m = HALF_RE.exec(half);
+  if (!m) return null;
+  const [, y, mm] = m;
+  const month = Number(mm);
+  if (month < 1 || month > 12) return null;
+  const from = `${y}-${mm}-01`;
+  const to = `${y}-${mm}-${String(daysInMonth(Number(y), month)).padStart(2, "0")}`;
+  return {
+    from,
+    to,
+    half: `${y}-${mm}`,
+    fromAt: localToUtcIso(`${from}T00:00`, tz),
+    toAt: localToUtcIso(`${addDays(to, 1)}T00:00`, tz),
+  };
+}
+
+/**
+ * A11 закрытого месяца пересчёт не трогает (№634): до 09.12 находка жила под ключом половины
+ * («A11:veh:…:2026-11-H1»), теперь — месяца («…:2026-11»). Без этого правка в закрытом месяце
+ * пометила бы прежние проверенные находки ушедшими и выдала месячную открытой — месяц открылся
+ * бы из-за смены способа счёта, а не из-за новой причины. Месяц откроют по другой причине —
+ * он перестанет быть закрытым, и находка перейдёт на месячный ключ обычным путём.
+ */
+export function isA11KeyOfClosedMonth(key: string, closedMonths: ReadonlySet<string>): boolean {
+  const m = /^A11:veh:[^:]+:(\d{4}-\d{2})(?:-H[12])?$/.exec(key);
+  return m !== null && closedMonths.has(m[1]);
+}
+
 /** Половины счёта, которых касаются эти даты (принимает и момент «ГГГГ-ММ-ДДTЧЧ:ММ»). */
 export function halvesForDates(dates: readonly (string | null | undefined)[]): string[] {
   const out = new Set<string>();
@@ -399,6 +433,13 @@ export function keysToMarkGone(
       // `monthKmPass.unsupported`; половинный («…-H1/-H2») — только при ответе.
       const monthly = row.dedupe_key.endsWith(`:${k.month}`);
       if (kAnswered.has(pair) || (monthly && kUnsupported.has(pair))) out.push(row.dedupe_key);
+      continue;
+    }
+    // Месячный A11 (№634) лежит с period_from = 1-е число, а пересчитать могли и только
+    // вторую половину — находка того же месяца гаснет при пересчёте любой из двух.
+    const a11Month = /^A11:veh:[^:]+:(\d{4}-\d{2})$/.exec(row.dedupe_key)?.[1];
+    if (a11Month) {
+      if (halves.has(`${a11Month}-H1`) || halves.has(`${a11Month}-H2`)) out.push(row.dedupe_key);
       continue;
     }
     if (!row.period_from || !ISO_DATE_RE.test(row.period_from)) continue;
@@ -1129,9 +1170,14 @@ export async function recomputeFindings(
         tz: zone,
       });
 
-  /** Расход того же периода прошлого года по продуктам — запасная граница A11. */
+  /**
+   * Расход того же МЕСЯЦА прошлого года по продуктам — запасная граница A11 (A11 с 09.12
+   * считается за месяц, №634). Окно прошлого года шире половин на `WINDOW_MARGIN_DAYS`,
+   * так что весь месяц в нём есть.
+   */
   const lastYearFor = (half: string): Record<string, Partial<Record<FuelProduct, number>>> => {
-    const back = lastYearPeriodForHalf(half, zone);
+    const backHalf = lastYearPeriodForHalf(half, zone);
+    const back = backHalf ? monthPeriodForHalf(backHalf.half, zone) : null;
     return back ? lastYearConsumption(vehicleIds, lastYearIntervals, back) : {};
   };
   const acts: RuleHandoverAct[] = handovers.data.map((h) => ({
@@ -1182,6 +1228,8 @@ export async function recomputeFindings(
         holidays,
         vehicleHolidays,
         intervals,
+        // A11 — за весь месяц половины (№634): обе половины выдают одну находку.
+        monthPeriod: monthPeriodForHalf(half, zone) ?? undefined,
         lastYearConsumption: lastYearFor(half),
         tz: zone,
         a9Journal,
@@ -1236,6 +1284,11 @@ export async function recomputeFindings(
   // пишутся, решения под ними не гаснут, «вернулась» и «ушла» к ним не применяются.
   const closedNow = closedMonthsOf(fullJournal ?? []);
   const held = keysHeldInClosedMonths(allRows, storedByKey, closedNow);
+  // A11 закрытого месяца — как было до перехода на месяц (№634): новую строку не пишем,
+  // если под этим ключом ещё ничего не лежит (см. `isA11KeyOfClosedMonth`).
+  for (const r of allRows) {
+    if (isA11KeyOfClosedMonth(r.dedupe_key, closedNow) && !storedByKey.has(r.dedupe_key)) held.add(r.dedupe_key);
+  }
   const rows = allRows.filter((r) => !held.has(r.dedupe_key));
   // Смена продукта гасит решение только в незакрытых месяцах (`planVerdictLapses`, 12.11).
   const closedKeys = new Set(rows.filter((r) => r.period_from && closedNow.has(r.period_from.slice(0, 7))).map((r) => r.dedupe_key));
@@ -1299,7 +1352,9 @@ export async function recomputeFindings(
   // обе стороны в голове и по всем машинам компании, поэтому «ушло» значит именно «ушло»,
   // а не «эту машину считала другая локация».
   // Удержанные ключи — «выданы» (`allRows`): помечать их ушедшими нельзя так же, как переписывать.
-  const goneKeys = keysToMarkGone(stored.data, new Set(allRows.map((r) => r.dedupe_key)), new Set(halves), kAnswered, kUnsupported);
+  const goneKeys = keysToMarkGone(stored.data, new Set(allRows.map((r) => r.dedupe_key)), new Set(halves), kAnswered, kUnsupported)
+    // Половинные A11 закрытого месяца остаются как проверены (№634).
+    .filter((key) => !isA11KeyOfClosedMonth(key, closedNow));
   let gone = 0;
   for (const part of chunk(goneKeys, KEYS_PER_QUERY)) {
     try {

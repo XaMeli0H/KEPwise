@@ -10,7 +10,7 @@
 // «бывший сотрудник» — журнал живёт 10 лет, и пустая подпись в нём хуже нейтральной.
 import Link from "next/link";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { formatDate, formatDateTime, formatNumber, weekdayShortName } from "@/lib/i18n/datetime";
 import { vehicleCaption } from "@/lib/fuel/vehicle-caption";
 import { cardHandoverHref, findingText, ruleNameKey, secondLine, type FindingRow, type SubjectLabels } from "@/lib/fuel-audit/findings-query";
 import { depotLabel } from "@/lib/auth/active-org";
@@ -346,29 +346,53 @@ export function FindingList({
   );
 }
 
-const DAY_CLS = (d: KmSpanView["strip"][number]) =>
-  d.gap ? "bg-warning" : d.inSpan ? "bg-accent/70" : "bg-muted";
+type KmDay = KmSpanView["strip"][number];
 
-/** Пробег за месяц по шагам: показания → план → факт, и полоска дней под ними. */
+const DAY_CLS = (d: KmDay) =>
+  d.gap ? "bg-warning/30 font-semibold text-foreground" : d.inSpan ? "bg-accent/15 text-foreground" : "bg-muted/50";
+
+
+/**
+ * Пробег за месяц по шагам: показания → план → факт, и под ними календарь по неделям
+ * (решение №627; 09.12 полоска без чисел оказалась непонятной — теперь в клетке число,
+ * у первого дня месяца — его название, дни показаний обведены, чужой месяц бледный).
+ */
 export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Locale; date: (iso: string) => string }) {
+  const month = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
+  const lead = view.strip[0]?.weekday ?? 0;
+  const cell = "flex h-8 w-9 flex-col items-center justify-center rounded leading-none";
   return (
     <div className="mt-1.5 space-y-0.5 text-xs leading-snug tabular-nums text-muted-foreground">
       {view.lines.map((line) => (
         <p key={line.key}>{tFormat(locale, line.key, line.values)}</p>
       ))}
-      <div className="flex flex-wrap gap-0.5 pt-1" aria-hidden="true">
-        {view.strip.map((d) => (
-          <span
-            key={d.day}
-            title={date(d.day)}
-            className={`h-3.5 w-2 rounded-sm border-b-2 ${DAY_CLS(d)} ${d.inMonth ? "border-foreground/60" : "border-transparent"}`}
-          />
+      <div className="grid w-max grid-cols-7 gap-0.5 pt-1.5 text-[11px]">
+        {Array.from({ length: 7 }, (_, i) => (
+          <span key={`h${i}`} className="text-center text-[10px] text-muted-foreground">
+            {weekdayShortName((i + 1) % 7, locale)}
+          </span>
         ))}
+        {Array.from({ length: lead }, (_, i) => <span key={`e${i}`} />)}
+        {view.strip.map((d, i) => {
+          const at = new Date(`${d.day}T12:00:00Z`);
+          const showMonth = i === 0 || d.day.endsWith("-01");
+          return (
+            <span
+              key={d.day}
+              title={date(d.day)}
+              className={`${cell} ${DAY_CLS(d)} ${d.inMonth ? "" : "opacity-45"} ${d.reading ? "ring-2 ring-accent" : ""}`}
+            >
+              <span>{at.getUTCDate()}</span>
+              {showMonth && <span className="text-[9px]">{month.format(at)}</span>}
+            </span>
+          );
+        })}
       </div>
-      <p className="flex flex-wrap gap-x-3 pt-0.5">
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2 rounded-sm bg-accent/70" />{t(locale, "auditKmLegendSpan")}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2 rounded-sm bg-warning" />{t(locale, "auditKmLegendGap")}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 bg-foreground/60" />{t(locale, "auditKmLegendMonth")}</span>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded ring-2 ring-accent" />{t(locale, "auditKmLegendReading")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-accent/15" />{t(locale, "auditKmLegendSpan")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/30" />{t(locale, "auditKmLegendGap")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted/50 opacity-45" />{t(locale, "auditKmLegendOther")}</span>
       </p>
     </div>
   );

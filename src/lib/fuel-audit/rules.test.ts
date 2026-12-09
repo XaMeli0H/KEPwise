@@ -1059,6 +1059,17 @@ describe("A11 — расход выше своей группы", () => {
     expect(out[0].details).toMatchObject({ reason: "group", product: "diesel", bound: 12.5, median: 10.5, count: 6 });
   });
 
+  it("с месяцем находки (№634) — считает за весь месяц, ключ и период месячные", () => {
+    const month = {
+      half: "2026-09", from: "2026-09-01", to: "2026-09-30",
+      fromAt: "2026-09-01T00:00:00+02:00", toAt: "2026-10-01T00:00:00+02:00",
+    };
+    const out = only(runRules(ctx({ ...fleet([10, 10, 10, 11, 11, 25]), monthPeriod: month }), S), "A11");
+    expect(out).toHaveLength(1);
+    expect(out[0].dedupeKey).toBe("A11:veh:veh-6:2026-09");
+    expect(out[0]).toMatchObject({ periodFrom: "2026-09-01", periodTo: "2026-09-30" });
+  });
+
   it("группа ровно из group_min_size сравнивается сама с собой, а не с прошлым годом", () => {
     // Шесть — наименьшая группа, где граница вообще достижима: на 4–5 машинах Q3
     // встаёт ровно на самой прожорливой, и перешагнуть себя она не может. Поэтому

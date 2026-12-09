@@ -17,7 +17,7 @@ import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
-import { getTransactions } from "@/lib/fuel-audit/query";
+import { getLatestTransactionMonth, getTransactions } from "@/lib/fuel-audit/query";
 import { summarize } from "@/lib/fuel-audit/totals";
 import { getCompanyFuelOverview } from "@/lib/fuel-audit/company-overview";
 import { resetNoticeOf } from "@/lib/fuel/reset-notice";
@@ -62,7 +62,11 @@ export default async function FuelTransactionsPage({
   const canEdit = canEditModule(session, "fuel");
   const sp = await searchParams;
   const today = todayIn(tz);
-  const month = monthFromSearch(sp, today);
+  // Месяц не указан — последний, где есть заправки: счёт за текущий месяц приходит в следующем,
+  // и пустой текущий месяц выглядел как «ничего не загружено». Стрелки ведут дальше как обычно.
+  const explicit = Boolean(sp.month || sp.anchor || sp.from);
+  const latest = explicit ? null : await getLatestTransactionMonth(session.organization.id);
+  const month = latest && latest < today.slice(0, 7) ? latest : monthFromSearch(sp, today);
   const period = resolvePeriod("month", `${month}-01`);
   const filter = parseFilter(sp.filter);
   const query = parseQuery(sp.q);

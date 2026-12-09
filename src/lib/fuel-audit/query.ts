@@ -126,6 +126,21 @@ export async function getTransactionsWith(db: FuelDb, orgId: string, period: Per
   return (await withCompanyLabels(supabase, orgId, data)).map(normalizeTx);
 }
 
+/**
+ * Месяц последней загруженной заправки (`YYYY-MM`) или null, если заправок нет. Экран заправок
+ * без месяца в адресе открывается на нём: счёт за текущий месяц приходит только в следующем,
+ * и пустой текущий месяц читался как «ничего не загружено» (09.12, Sigma).
+ */
+export async function getLatestTransactionMonth(orgId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
+  const { data, error } = await supabase.from("fuel_transactions").select("occurred_local")
+    .eq("organization_id", head).order("occurred_local", { ascending: false }).limit(1).maybeSingle();
+  failed("latest transaction", error);
+  const at = (data as { occurred_local: string | null } | null)?.occurred_local;
+  return at && /^\d{4}-\d{2}/.test(at) ? at.slice(0, 7) : null;
+}
+
 /** Заправки за период сессией пользователя — обычный путь экранов (RLS). */
 export async function getTransactions(orgId: string, period: Period): Promise<TransactionListRow[]> {
   return getTransactionsWith(await createClient(), orgId, period);

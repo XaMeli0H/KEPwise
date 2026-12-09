@@ -201,6 +201,15 @@ export type RuleContext = {
   /** Интервалы расхода по машинам из `buildIntervals`; ключ — `vehicleId`. */
   intervals: Record<string, Interval[]>;
   /**
+   * Календарный месяц этой половины — период A11 (решение владельца №634, 09.12): расход
+   * за полмесяца скачет от того, в какую половину попал полный бак и в какую — показание
+   * одометра (KW BL 83: ≈21,7 за 1–15.11 при 14,1 за ноябрь), и «выше группы» оказывалось
+   * ложным. За месяц литры и километры сходятся, и число совпадает с «Аналитикой». Обе
+   * половины месяца выдают одну и ту же находку под месячным ключом. Нет поля (старые
+   * тесты движка) — A11 считается за половину, как до 09.12.
+   */
+  monthPeriod?: RulePeriod;
+  /**
    * Расход того же периода ПРОШЛОГО года, л/100 км или кВт·ч/100 км:
    * `vehicleId` → продукт → число. Запасная граница A11, когда группа не
    * набралась (решение 53). Нет числа — правило молчит.
@@ -775,6 +784,8 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   // оценка по пропорции дней это по-прежнему её расход, и экран пишет «≈».
   const brokenOdometer = new Set(out.filter((f) => f.rule === "P").map((f) => f.vehicleId));
 
+  // Месяц, если вызывающий его дал (№634), иначе половина — см. `RuleContext.monthPeriod`.
+  const a11Period = ctx.monthPeriod ?? ctx.period;
   type Candidate = { veh: RuleVehicle; product: FuelProduct; consumption: number; estimated: boolean; key: string | null };
   const candidates: Candidate[] = [];
   for (const veh of ctx.vehicles) {
@@ -785,7 +796,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       // «Прочее» сравнивать не с чем; AdBlue вне аудита (12.11) — его «расход выше группы»
       // и был поводом: 46,3 л/100 км у держателя общей карты при медиане 3,1.
       if (product === "other" || !isAuditedProduct(product)) continue;
-      const per = consumptionForPeriod(intervals, product, ctx.period.fromAt, ctx.period.toAt);
+      const per = consumptionForPeriod(intervals, product, a11Period.fromAt, a11Period.toAt);
       if (!per || per.consumption === null || per.consumption <= 0) continue;
       candidates.push({
         veh,
@@ -866,9 +877,10 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       severity: "soft",
       subjectKind: "vehicle_period",
       vehicleId: veh.id,
-      ...period,
+      periodFrom: a11Period.from,
+      periodTo: a11Period.to,
       details: worst.details,
-      dedupeKey: `A11:veh:${veh.id}:${ctx.period.half}`,
+      dedupeKey: `A11:veh:${veh.id}:${a11Period.half}`,
     });
   }
 

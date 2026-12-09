@@ -7,6 +7,8 @@
 // второй раз разбирает находку, про которую уже всё выяснил.
 import { describe, it, expect } from "vitest";
 import {
+  monthPeriodForHalf,
+  isA11KeyOfClosedMonth,
   a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings,
   driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, idsBackFromGone, keysToMarkGone, kMonthsOf, kPlanWindow, kWindowMonths,
   lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, splitHalfTransactions,
@@ -517,5 +519,29 @@ describe("idsBackFromGone — ушедшая открытая находка в�
   });
   it("новая находка (в базе её не было) — не трогаем", () => {
     expect(idsBackFromGone([row({ dedupe_key: "другая" })], map(stored()))).toEqual([]);
+  });
+});
+
+describe("A11 за месяц (№634)", () => {
+  it("monthPeriodForHalf — весь календарный месяц половины", () => {
+    expect(monthPeriodForHalf("2026-11-H1", "Europe/Berlin")).toMatchObject({
+      half: "2026-11", from: "2026-11-01", to: "2026-11-30",
+    });
+    expect(monthPeriodForHalf("2028-02-H2", "Europe/Berlin")).toMatchObject({ to: "2028-02-29" });
+    expect(monthPeriodForHalf("мусор", "Europe/Berlin")).toBeNull();
+  });
+
+  it("isA11KeyOfClosedMonth — только A11 закрытого месяца, и половинный, и месячный ключ", () => {
+    const closed = new Set(["2026-10"]);
+    expect(isA11KeyOfClosedMonth("A11:veh:v1:2026-10-H2", closed)).toBe(true);
+    expect(isA11KeyOfClosedMonth("A11:veh:v1:2026-10", closed)).toBe(true);
+    expect(isA11KeyOfClosedMonth("A11:veh:v1:2026-11", closed)).toBe(false);
+    expect(isA11KeyOfClosedMonth("N:veh:v1:2026-10-H2", closed)).toBe(false);
+  });
+
+  it("месячный A11 гаснет при пересчёте и второй половины месяца", () => {
+    const stored = [{ dedupe_key: "A11:veh:v1:2026-11", period_from: "2026-11-01", resolved_gone: false }];
+    expect(keysToMarkGone(stored, new Set(), new Set(["2026-11-H2"]))).toEqual(["A11:veh:v1:2026-11"]);
+    expect(keysToMarkGone(stored, new Set(), new Set(["2026-12-H1"]))).toEqual([]);
   });
 });
