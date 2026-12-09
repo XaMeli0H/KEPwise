@@ -348,14 +348,23 @@ export function FindingList({
 
 type KmDay = KmSpanView["strip"][number];
 
+// Цвет — что было в этот день (10.12, после «по цветам ничего не понятно»): синий — снимали
+// одометр, зелёный — рабочий день с планом, жёлтый — рабочий день без плана, серый —
+// выходной, штриховка — машина в ремонте, пунктир — день вне отрезка, в расчёт не входит.
+const REPAIR_BG = "bg-[repeating-linear-gradient(135deg,var(--color-muted)_0_4px,transparent_4px_8px)]";
 const DAY_CLS = (d: KmDay) =>
-  d.gap ? "bg-warning/30 font-semibold text-foreground" : d.repair ? "bg-muted text-foreground line-through decoration-muted-foreground/60" : d.inSpan ? "bg-accent/15 text-foreground" : "bg-muted/50";
+  d.reading ? "bg-accent font-semibold text-accent-foreground"
+  : d.gap ? "bg-warning/60 font-semibold text-foreground"
+  : d.repair ? `${REPAIR_BG} border border-border text-foreground`
+  : d.off ? "bg-muted text-muted-foreground"
+  : d.inSpan ? "bg-success/40 text-foreground"
+  : "border border-dashed border-border text-muted-foreground";
 
 
 /**
  * Пробег за месяц по шагам: показания → план → факт, и под ними календарь по неделям
  * (решение №627; 09.12 полоска без чисел оказалась непонятной — теперь в клетке число,
- * у первого дня месяца — его название, дни показаний обведены, чужой месяц бледный).
+ * у первого дня месяца — его название; цвета — у `DAY_CLS`).
  */
 export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Locale; date: (iso: string) => string }) {
   const month = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
@@ -380,7 +389,7 @@ export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Local
             <span
               key={d.day}
               title={date(d.day)}
-              className={`${cell} ${DAY_CLS(d)} ${d.inMonth ? "" : "opacity-45"} ${d.reading ? "ring-2 ring-accent" : ""}`}
+              className={`${cell} ${DAY_CLS(d)}`}
             >
               <span>{at.getUTCDate()}</span>
               {showMonth && <span className="text-[9px]">{month.format(at)}</span>}
@@ -389,13 +398,14 @@ export function KmSpan({ view, locale, date }: { view: KmSpanView; locale: Local
         })}
       </div>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded ring-2 ring-accent" />{t(locale, "auditKmLegendReading")}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-accent/15" />{t(locale, "auditKmLegendSpan")}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/30" />{t(locale, "auditKmLegendGap")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-accent" />{t(locale, "auditKmLegendReading")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-success/40" />{t(locale, "auditKmLegendSpan")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/60" />{t(locale, "auditKmLegendGap")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted" />{t(locale, "auditKmLegendOff")}</span>
         {view.strip.some((d) => d.repair) && (
-          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted" />{t(locale, "auditKmLegendRepair")}</span>
+          <span className="inline-flex items-center gap-1"><span className={`h-3 w-3 rounded border border-border ${REPAIR_BG}`} />{t(locale, "auditKmLegendRepair")}</span>
         )}
-        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-muted/50 opacity-45" />{t(locale, "auditKmLegendOther")}</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-dashed border-border" />{t(locale, "auditKmLegendOut")}</span>
       </p>
     </div>
   );

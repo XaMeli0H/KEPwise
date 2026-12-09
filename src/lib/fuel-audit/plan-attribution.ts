@@ -216,6 +216,11 @@ export function buildPlanDays(p: BuildDriverDaysInput): {
   dashDays: Record<string, string[]>;
   /** Рабочие дни, когда машина в ремонте или вне эксплуатации (№641: карточка K называет их отдельно). */
   offRoadDays: Record<string, string[]>;
+  /**
+   * Рабочие дни без плана на машине, когда её водитель (по журналу закреплений) в отпуске
+   * или на больничном (решение владельца №649: календарь K показывает их как выходной).
+   */
+  absentDays: Record<string, string[]>;
 } {
   // Кто на какой машине в день — считаем один раз на день, не на каждый тур-день.
   const picksByDay = new Map<string, Map<string, VehicleDriverPick | null>>();
@@ -252,6 +257,8 @@ export function buildPlanDays(p: BuildDriverDaysInput): {
   const driverDays: Record<string, DriverDay[]> = {};
   const dashDays: Record<string, string[]> = {};
   const offRoadByVehicle: Record<string, string[]> = {};
+  const absentByVehicle: Record<string, string[]> = {};
+  const absenceList = [...p.plan.absences]; // absenceOn принимает изменяемый массив
   for (const v of [...p.vehicles].sort((a, b) => byText(a.id, b.id))) {
     // Порядок строк не должен зависеть от порядка входа: день, тур, водитель.
     const tourRows = [...(attributed.get(v.id) ?? [])].sort(
@@ -275,12 +282,19 @@ export function buildPlanDays(p: BuildDriverDaysInput): {
       tz: p.tz,
     };
     offRoadByVehicle[v.id] = [...input.offRoad].sort(byText);
+    // Водитель назван журналом (не запасным «нынешним»): иначе отпуск чужого человека
+    // спрятал бы настоящую дыру в плане.
+    absentByVehicle[v.id] = input.workdays.filter((day) => {
+      if (input.holidays.has(day) || input.tourDays.has(day) || input.offRoad.has(day)) return false;
+      const pick = input.picks.get(day);
+      return !!pick && !pick.fromFallback && absenceOn(absenceList, pick.employeeId, day) !== null;
+    });
     const flex = norm === null ? [] : flexDaysForVehicle({ ...input, norm });
     dashDays[v.id] = norm === null ? courierDashDays(input) : [];
     // Строки нормы и тура не делят день (`tourDays`), так что сортировка по дню однозначна.
     driverDays[v.id] = [...tourDriverDays(tourRows, p.tourNorms, p.extraKm), ...flex].sort((a, b) => byText(a.day, b.day));
   }
-  return { driverDays, dashDays, offRoadDays: offRoadByVehicle };
+  return { driverDays, dashDays, offRoadDays: offRoadByVehicle, absentDays: absentByVehicle };
 }
 
 /** Ответ PostgREST «такой таблицы нет» — код выкатили раньше миграции 286. */

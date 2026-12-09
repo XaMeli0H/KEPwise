@@ -8,7 +8,7 @@ import { sourceLabelKey } from "./odometer-journal";
 import { addDays } from "./period";
 
 /** День полоски: `weekday` 0 = понедельник … 6 = воскресенье, `reading` — день показания одометра. */
-export type KmStripDay = { day: string; weekday: number; inSpan: boolean; inMonth: boolean; gap: boolean; repair: boolean; reading: boolean };
+export type KmStripDay = { day: string; weekday: number; inSpan: boolean; inMonth: boolean; gap: boolean; repair: boolean; off: boolean; reading: boolean };
 
 export type KmSpanView = {
   lines: { key: string; values: Record<string, string> }[];
@@ -53,6 +53,11 @@ export function kmSpanView(
   // Дни ремонта без плана — отдельно от «дыр» (№641): плана в них и не должно быть.
   const repairs = s(d.repairDays).split(",").filter((x) => DAY.test(x));
   const repairSet = new Set(repairs);
+  // Выходные отрезка — из находки (неделя локации и праздники); у находок до 10.12 поля нет —
+  // тогда суббота и воскресенье.
+  const offSet = typeof d.offDays === "string"
+    ? new Set(d.offDays.split(",").filter((x) => DAY.test(x)))
+    : null;
   const first = fromDay < f.period_from ? fromDay : f.period_from;
   const last = toDay > f.period_to ? toDay : f.period_to;
   const strip: KmStripDay[] = [];
@@ -65,6 +70,8 @@ export function kmSpanView(
       inMonth: day >= (f.period_from as string) && day <= (f.period_to as string),
       gap: gapSet.has(day),
       repair: repairSet.has(day),
+      off: day >= fromDay && day <= toDay && !gapSet.has(day) && !repairSet.has(day)
+        && (offSet ? offSet.has(day) : isWeekend(day)),
     });
   }
   const span = strip.filter((x) => x.inSpan).length;

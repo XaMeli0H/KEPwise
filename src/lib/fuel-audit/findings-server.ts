@@ -1154,8 +1154,13 @@ export async function recomputeFindings(
     events[vehicleId] = rows.map((r) => ({ createdAt: r.created_at, previousStatus: r.previous_status, newStatus: r.new_status }));
   }
   // `dashDays` — дни «—» курьера у машин без нормы FLEX: рабочие, но не в плане (№462).
-  const { driverDays, dashDays, offRoadDays } = planFailed
-    ? { driverDays: {}, dashDays: {} as Record<string, string[]>, offRoadDays: {} as Record<string, string[]> }
+  const { driverDays, dashDays, offRoadDays, absentDays } = planFailed
+    ? {
+        driverDays: {},
+        dashDays: {} as Record<string, string[]>,
+        offRoadDays: {} as Record<string, string[]>,
+        absentDays: {} as Record<string, string[]>,
+      }
     : buildPlanDays({
         vehicles: vehicles.data.map((v) => ({ id: v.id, organizationId: v.organization_id, status: v.status, assignedEmployeeId: v.assigned_employee_id })),
         spans,
@@ -1268,6 +1273,7 @@ export async function recomputeFindings(
       workdaysOf: (id) => workdaysByLocation.get(vehicleLocation.get(id) ?? ""),
       dashDaysOf: (id) => dashDays[id] ?? [],
       offRoadDaysOf: (id) => offRoadDays[id] ?? [],
+      absentDaysOf: (id) => absentDays[id] ?? [],
     });
     produced.push(...pass.findings);
     for (const key of pass.answered) kAnswered.add(key);

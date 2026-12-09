@@ -177,6 +177,39 @@ describe("monthKm — какими словами сказать о разниц
     expect(before.repairDays).toEqual([]);
     expect(monthKmFinding(row, MONTH, 15).details).toMatchObject({ repairDays: "2026-09-11,2026-09-14" });
   });
+  it("выходные отрезка — по неделе локации и праздникам; день с планом выходным не бывает (10.12)", () => {
+    // Сентябрь 2026: 1.09 — вторник; субботы 5, 12, 19, 26; воскресенья 6, 13, 20, 27.
+    const sundays = ["2026-09-06", "2026-09-13", "2026-09-20", "2026-09-27"];
+    const saturdays = ["2026-09-05", "2026-09-12", "2026-09-19", "2026-09-26"];
+    const plain = kind(3100, full);
+    expect(plain.offDays).toEqual([...saturdays, ...sundays].sort());
+    // Рабочая суббота у локации: выходные — только воскресенья.
+    expect(kind(3100, full, { workdays: [...workdays, ...saturdays].sort() }).offDays).toEqual(sundays);
+    // Праздник — тоже выходной.
+    expect(kind(3000, full, { holidays: new Map([["2026-09-10", "x"]]) }).offDays).toContain("2026-09-10");
+    // Вышел в субботу по плану — это рабочий день, не выходной.
+    const sat = [...full, { day: "2026-09-12", employeeId: "e1", tourKmNorm: 100, extraKm: 20 }];
+    expect(kind(3100, sat).offDays).not.toContain("2026-09-12");
+    expect(monthKmFinding(plain, MONTH, 15).details).toMatchObject({ offDays: [...saturdays, ...sundays].sort().join(",") });
+  });
+  it("водитель в отпуске или на больничном без замены — день как выходной, не «план неполный» (№649)", () => {
+    const args = {
+      vehicleId: "v1", month: MONTH, driverDays: part, holidays: new Map<string, string>(), tolerancePercent: 15, workdays,
+      readings: [{ day: "2026-09-01", odometer: 10_000, source: "handover" }, { day: "2026-09-30", odometer: 12_400, source: "manual" }],
+    };
+    const before = monthKm(args);
+    if (before.outcome === "silent") throw new Error("silent");
+    // Все рабочие дни без плана — отпуск водителя; 02.09 — день плана, отпуском не станет.
+    const row = monthKm({ ...args, absentDays: [...before.gapDays, "2026-09-02"] });
+    if (row.outcome === "silent") throw new Error("silent");
+    expect(row.gapDays).toEqual([]);
+    expect(row.offDays).toEqual(expect.arrayContaining(before.gapDays));
+    expect(row.offDays).not.toContain("2026-09-02");
+    // Рабочих дней столько, сколько дней плана; 2400 км при плане 960 — уже не «план неполный».
+    expect(row.workdays).toBe(row.expected.days);
+    expect(before.kind).toBe("plan_gaps");
+    expect(row.kind).not.toBe("plan_gaps");
+  });
   // Дни «—» курьера (нормы FLEX у локации нет): рабочие дни 11–30 сентября (№462, №464).
   const dash = workdays.filter((d) => d > "2026-09-10");
   it("нормы нет, есть дни «—»: перепробега и «план неполный» нет", () => {

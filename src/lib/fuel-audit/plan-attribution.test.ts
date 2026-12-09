@@ -298,6 +298,20 @@ describe("buildDriverDays — неделя с подменой и курьеро
     expect(buildPlanDays(base({ flexNorms: new Map(), statusEvents })).dashDays.vF).toEqual(["2026-10-05"]);
   });
 
+  it("отпуск и больничный водителя машины без плана на ней — отдельным списком (№649)", () => {
+    const out = buildPlanDays(base());
+    // Курьер c на больничном в пятницу: на vF никого — день как выходной.
+    expect(out.absentDays.vF).toEqual(["2026-10-09"]);
+    // Штатный s в отпуске чт–пт, но его тур на его машине вёл r — дни в плане, не «отсутствие».
+    expect(out.absentDays.vS).toEqual([]);
+    expect(out.absentDays.vX).toEqual([]);
+    // Водитель известен только как «нынешний» (журнала нет) — отпуск не прячет дыру в плане.
+    expect(buildPlanDays(base({ spans: { vS: [span("s")] } })).absentDays.vF).toEqual([]);
+    // Машина в ремонте в этот день — это ремонт, не отсутствие.
+    const statusEvents = { vF: [{ createdAt: "2026-10-08T07:00:00Z", previousStatus: "active", newStatus: "in_maintenance" }] };
+    expect(buildPlanDays(base({ statusEvents })).absentDays.vF).toEqual([]);
+  });
+
   it("норма задана — дни «—» уже в плане по норме, отдельный список пуст (нет двойного учёта)", () => {
     const out = buildPlanDays(base());
     expect(out.dashDays.vF).toEqual([]);
